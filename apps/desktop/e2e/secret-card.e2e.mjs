@@ -172,8 +172,15 @@ try {
   // Declining.
   const refused = ask('Another key')
   check('a second card shows', await until(async () => card.isVisible(), 20000))
-  await card.getByRole('button', { name: 'Decline' }).click()
+  // "Your turn" shows the same card, and it is answered from there.
+  await page.locator('.sidebar .side-turn').click()
+  const box = page.getByRole('dialog', { name: 'Your turn' })
+  check('"Your turn" shows the card, not a note to answer in a terminal',
+    await until(async () => (await box.locator('.secret-card').isVisible()) && !(await box.innerText()).includes('terminal'), 10000), await box.innerText())
+  await shoot('secret-card-your-turn.png')
+  await box.locator('.secret-card').getByRole('button', { name: 'Decline' }).click()
   const declined = await refused
+  await page.keyboard.press('Escape')
   check('declining tells the agent not to ask again', /not ask again/i.test(String(declined.message)), JSON.stringify(declined))
   check('and the card and the mark are gone', await until(async () => !(await card.isVisible()) && (await page.locator('.st-needs-approval').count()) === 0, 10000))
 } finally {

@@ -18,7 +18,7 @@
 // defensive: a line that cannot be understood is skipped, never fatal.
 
 import { parseAskQuestions, type AskQuestion, type AskSelection } from './agentPrompts.ts'
-import { parsePermissionRequest, type ApprovalAnswer, type ApprovalRequest } from './approval.ts'
+import { denialMessage, parsePermissionRequest, type ApprovalAnswer, type ApprovalRequest } from './approval.ts'
 import type { AgentHookEvent } from './status.ts'
 import { isValidOptionValue, launchOptionArgv, startLaunchOptions, type LaunchOptions } from './launch.ts'
 import type { ChatItem } from './chat.ts'
@@ -71,6 +71,8 @@ export type ClaudeStreamEvent =
   | { kind: 'plan'; requestId: string; toolUseId?: string; agentId?: string; input: Record<string, unknown>; plan: string }
   /** Any other tool Claude Code asks to use through `can_use_tool`. */
   | { kind: 'permission'; requestId: string; toolName: string; toolUseId?: string; agentId?: string; input: Record<string, unknown>; suggestions: unknown[] }
+  /** Tools Claude ran in the turn are done: their results go back to the model next. */
+  | { kind: 'tools-done' }
   /** Claude Code took back something it asked (the turn was stopped, or it was settled elsewhere). */
   | { kind: 'ask-withdrawn'; requestId: string }
   | {
@@ -106,9 +108,10 @@ export type ClaudeStreamEvent =
    * conversation was compacted (`compacted`): what is left of it, until a reply counts it all.
    */
   | { kind: 'context'; model?: string; usedTokens: number; compacted?: true }
-  /** The answer to a request the app sent. */
-  /** `autoCompactWindow` comes with the answer about the context (see claudeContextUsageLine). */
-  | { kind: 'control-response'; requestId: string; ok: boolean; error?: string; autoCompactWindow?: number; mcpServers?: LiveMcpServer[] }
+  /** The answer to a request the app sent. The context request distinguishes the full window from the compaction threshold. */
+  | { kind: 'control-response'; requestId: string; ok: boolean; error?: string; fullWindow?: number; autoCompactWindow?: number; breakdown?: ClaudeContextBreakdown; mcpServers?: LiveMcpServer[]; flagDirectories?: string[]; model?: string
+      /** The permission mode it runs in, as its answer to the hello names it (checked with 2.1.353), as one of its permission choices. */
+      permissionMode?: string }
   /**
    * The skills and commands it takes (its bundled skills, the user's, its plugins', its MCP
    * servers'), from its answer to the hello (see claudeInitializeLine and claudeSessionCommands).
@@ -138,7 +141,7 @@ export function parseClaudeStreamLine(line: string): ClaudeStreamEvent[] {
     case 'stream_event':
       return o.parent_tool_use_id ? [] : streamEvent(o.event)
     case 'user':
-      return claudeTaskShellFile(o)
+      return [...(hasToolResult(o) ? [{ kind: 'tools-done' } as const] : []), ...claudeTaskShellFile(o)]
     case 'control_request':
       return controlRequest(o)
     case 'control_cancel_request': {
@@ -160,6 +163,11 @@ export function parseClaudeStreamLine(line: string): ClaudeStreamEvent[] {
     default:
       return []
   }
+}
+
+/** Whether a user line hands the turn's own tool results back (not a subagent's). */
+function hasToolResult(o: Record<string, unknown>): boolean {
+  return !o.parent_tool_use_id && isRecord(o.message) && Array.isArray(o.message.content) && o.message.content.some((c) => isRecord(c) && c.type === 'tool_result')
 }
 
 function initEvent(o: Record<string, unknown>): ClaudeStreamEvent[] {
@@ -237,6 +245,34 @@ export function claudeMcpServers(list: readonly unknown[]): LiveMcpServer[] {
   return out
 }
 
+export interface ClaudeContextBreakdown {
+  used: number
+  size: number
+  percent: number
+  categories: { name: string; tokens: number; deferred: boolean }[]
+}
+
+/** The ring and menu show the same share of the full window, even when compaction comes earlier. */
+export function claudeContextPercent({ used, size }: { used: number; size: number }): number {
+  return Math.min(100, Math.round((used / size) * 100))
+}
+
+function contextBreakdown(reply: unknown, size: number): ClaudeContextBreakdown | undefined {
+  if (!isRecord(reply) || !Array.isArray(reply.categories)) return
+  const used = num(reply.totalTokens)
+  if (used === undefined || used < 0) return
+  const categories: ClaudeContextBreakdown['categories'] = []
+  for (const row of reply.categories.slice(0, 100)) {
+    if (!isRecord(row)) continue
+    const name = str(row.name)?.trim().slice(0, 120)
+    const tokens = num(row.tokens)
+    if (name && tokens && tokens > 0) categories.push({ name, tokens, deferred: row.isDeferred === true })
+  }
+  if (!categories.length) return
+  categories.sort((a, b) => b.tokens - a.tokens)
+  return { used, size, percent: claudeContextPercent({ used, size }), categories }
+}
+
 function controlResponse(r: unknown): ClaudeStreamEvent[] {
   if (!isRecord(r)) return []
   const requestId = str(r.request_id)
@@ -245,10 +281,26 @@ function controlResponse(r: unknown): ClaudeStreamEvent[] {
   // 2.1.351): a chat taken up as it runs, which says hello again, asks those again.
   const open = Array.isArray(r.pending_permission_requests) ? r.pending_permission_requests.flatMap((o) => (isRecord(o) ? controlRequest(o) : [])) : []
   if (r.subtype === 'success') {
-    // The answer about the context: the window Claude Code counts "how full" against is its `maxTokens`.
-    const window = isRecord(r.response) && num(r.response.rawMaxTokens) ? num(r.response.maxTokens) : undefined
+    const raw = isRecord(r.response) ? num(r.response.rawMaxTokens) : undefined
+    const max = isRecord(r.response) ? num(r.response.maxTokens) : undefined
+    const fullWindow = raw && raw > 0 ? raw : undefined
+    const size = fullWindow ?? max
     const mcpServers = isRecord(r.response) && Array.isArray(r.response.mcpServers) ? claudeMcpServers(r.response.mcpServers) : undefined
-    const answered: ClaudeStreamEvent[] = [{ kind: 'control-response', requestId, ok: true, ...(window ? { autoCompactWindow: window } : {}), ...(mcpServers ? { mcpServers } : {}) }]
+    const breakdown = size && size > 0 ? contextBreakdown(r.response, size) : undefined
+    const permissionMode = isRecord(r.response) ? streamPermissionMode(r.response.current_permission_mode) : undefined
+    const flagDirectories = isRecord(r.response) && Array.isArray(r.response.sources) ? flagSettingsDirectories(r.response.sources) : undefined
+    // The model a set_model request now runs: an alias is read by the version that runs, so it can be an older one.
+    const model = isRecord(r.response) ? str(r.response.model) : undefined
+    const answered: ClaudeStreamEvent[] = [{
+      kind: 'control-response', requestId, ok: true,
+      ...(fullWindow || breakdown ? { fullWindow: size } : {}),
+      ...(fullWindow && max && max > 0 ? { autoCompactWindow: max } : {}),
+      ...(breakdown ? { breakdown } : {}),
+      ...(mcpServers ? { mcpServers } : {}),
+      ...(permissionMode ? { permissionMode } : {}),
+      ...(flagDirectories ? { flagDirectories } : {}),
+      ...(model ? { model } : {}),
+    }]
     if (isRecord(r.response) && Array.isArray(r.response.commands)) answered.push({ kind: 'commands', commands: claudeSessionCommands(r.response.commands) })
     return [...answered, ...open]
   }
@@ -554,6 +606,24 @@ export const claudeSetPermissionModeLine = (requestId: string, mode: string): st
 export const claudeMcpStatusLine = (requestId: string): string => controlLine(requestId, { subtype: 'mcp_status' })
 export const claudeMcpReconnectLine = (requestId: string, serverName: string): string => controlLine(requestId, { subtype: 'mcp_reconnect', serverName })
 export const claudeMcpToggleLine = (requestId: string, serverName: string, enabled: boolean): string => controlLine(requestId, { subtype: 'mcp_toggle', serverName, enabled })
+/** The settings it runs with, each source apart. */
+export const claudeGetSettingsLine = (requestId: string): string => controlLine(requestId, { subtype: 'get_settings' })
+/**
+ * Lets a running session work in more folders (there is no `/add-dir` in the stream mode). It holds
+ * until the process ends, and the whole `permissions` of an earlier call is replaced, so every
+ * folder is named each time (see `flagDirectories`).
+ */
+export const claudeAddDirectoriesLine = (requestId: string, directories: string[]): string =>
+  controlLine(requestId, { subtype: 'apply_flag_settings', settings: { permissions: { additionalDirectories: directories } } })
+
+/** The folders the flag settings (those it was started with, and those added since) let it work in. */
+function flagSettingsDirectories(sources: unknown[]): string[] {
+  const flags = sources.find((s) => isRecord(s) && s.source === 'flagSettings')
+  const settings = isRecord(flags) && isRecord(flags.settings) ? flags.settings : undefined
+  const list = settings && isRecord(settings.permissions) ? settings.permissions.additionalDirectories : undefined
+  return Array.isArray(list) ? list.filter((d): d is string => typeof d === 'string') : []
+}
+
 export const claudeSetModelLine = (requestId: string, model: string): string => controlLine(requestId, { subtype: 'set_model', model })
 
 const controlAnswer = (requestId: string, response: Record<string, unknown>): string =>
@@ -753,7 +823,7 @@ export const CLAUDE_NOT_ANSWERED = 'Nobody answered this in Oyakata before the t
 /** The line that gives the user's answer back to the stream. No answer allows nothing, and says that nobody answered. */
 export function claudeStreamAnswerLine(ask: ClaudeStreamAsk, request: ApprovalRequest, answer: ApprovalAnswer | null): string {
   if (!answer) return claudeDenyLine(ask.requestId, CLAUDE_NOT_ANSWERED)
-  if (answer.behavior === 'deny') return claudeDenyLine(ask.requestId, 'The user declined this in Oyakata.')
+  if (answer.behavior === 'deny') return claudeDenyLine(ask.requestId, denialMessage(ask.kind === 'permission' ? answer.reason : undefined))
   if (ask.kind === 'question') {
     return answer.behavior === 'answer' ? claudeQuestionAnswerLine(ask, answer.selections) : claudeDenyLine(ask.requestId, 'The user did not answer.')
   }
@@ -761,7 +831,7 @@ export function claudeStreamAnswerLine(ask: ClaudeStreamAsk, request: ApprovalRe
     if (answer.behavior !== 'plan') return claudeDenyLine(ask.requestId, 'Keep planning.')
     return claudePlanAnswerLine(ask, answer.approve ? { approve: true, ...(answer.mode ? { mode: answer.mode } : {}) } : { approve: false, feedback: answer.feedback })
   }
-  if (answer.behavior !== 'allow') return claudeDenyLine(ask.requestId, 'The user declined this in Oyakata.')
+  if (answer.behavior !== 'allow') return claudeDenyLine(ask.requestId, denialMessage())
   const picked = answer.suggestion === undefined ? undefined : request.suggestions[answer.suggestion]
   return controlAnswer(ask.requestId, { behavior: 'allow', updatedInput: ask.input, ...(picked ? { updatedPermissions: [picked.update] } : {}) })
 }
@@ -791,6 +861,8 @@ export interface ClaudeStreamStatus {
   /** `usedTokens` is what a compaction left, not yet counted by a reply. */
   compacted?: true
   contextWindow?: number
+  /** The full window reported by get_context_usage takes precedence over the model's default. */
+  fullWindow?: number
   /** The window the context is compacted at, which can be smaller than the model's. */
   autoCompactWindow?: number
   /** The model of its last reply, as the reply names it (the start of a turn may name it differently). */
@@ -806,9 +878,16 @@ export interface ClaudeStreamStatus {
 export function claudeStreamStatusLine(status: ClaudeStreamStatus, event: ClaudeStreamEvent): { status: ClaudeStreamStatus; payload: Record<string, unknown> | null } {
   let next = status
   if (event.kind === 'init' && event.model) next = { ...status, model: event.model }
-  else if (event.kind === 'context') next = { ...status, usedTokens: event.usedTokens, compacted: event.compacted, ...(event.model ? { model: event.model, repliedModel: event.model } : {}) }
-  else if (event.kind === 'control-response' && event.autoCompactWindow) next = { ...status, autoCompactWindow: event.autoCompactWindow }
-  else if (event.kind === 'turn-end' && event.contextWindow) next = { ...status, contextWindow: event.contextWindow }
+  else if (event.kind === 'context') {
+    next = { ...status, usedTokens: event.usedTokens, compacted: event.compacted }
+    if (event.model && event.model !== status.repliedModel) {
+      next.fullWindow = undefined
+      next.autoCompactWindow = undefined
+    }
+    if (event.model) next.model = next.repliedModel = event.model
+  } else if (event.kind === 'control-response' && event.fullWindow) {
+    next = { ...status, fullWindow: event.fullWindow, autoCompactWindow: event.autoCompactWindow ?? status.autoCompactWindow }
+  } else if (event.kind === 'turn-end' && event.contextWindow) next = { ...status, contextWindow: event.contextWindow }
   else if (event.kind === 'rate-limit') {
     if (!event.windows.length) return { status, payload: null }
     const limits: Record<string, unknown> = {}
@@ -818,10 +897,13 @@ export function claudeStreamStatusLine(status: ClaudeStreamStatus, event: Claude
   if (next === status) return { status, payload: null }
   const payload: Record<string, unknown> = {}
   if (next.model) payload.model = { id: next.model }
-  if (next.usedTokens !== undefined && next.contextWindow) {
-    // As the status line counts it: the share is of the window it compacts at, the size the model's.
-    const share = next.autoCompactWindow ? { used_percentage: (next.usedTokens / next.autoCompactWindow) * 100 } : {}
-    payload.context_window = { context_window_size: next.contextWindow, current_usage: { input_tokens: next.usedTokens }, ...share, ...(next.compacted ? { compacted: true } : {}) }
+  const size = next.fullWindow ?? next.contextWindow
+  if (next.usedTokens !== undefined && size) {
+    // A single limit only sizes the ring. For session send --compact, keep the known threshold
+    // or the model window. Until either is known, the display alone must not trigger compaction.
+    const sendWindow = next.autoCompactWindow ?? next.contextWindow
+    const share = next.fullWindow ? { used_percentage: sendWindow ? (next.usedTokens / sendWindow) * 100 : 0 } : {}
+    payload.context_window = { context_window_size: size, current_usage: { input_tokens: next.usedTokens }, ...share, ...(next.compacted ? { compacted: true } : {}) }
   }
   return { status: next, payload: Object.keys(payload).length ? payload : null }
 }
@@ -872,4 +954,9 @@ export const CHAT_IMAGE_MAX_BYTES = 10 * 1024 * 1024
 /** Whether a picture of this many bytes reaches the session as its path, not as the picture. */
 export function pictureGoesByPath(session: Pick<Session, 'vendor' | 'chatOnly'>, bytes: number): boolean {
   return bytes > CHAT_IMAGE_MAX_BYTES && runsChatOnly(session) && session.vendor !== 'codex'
+}
+
+/** A permission mode as the stream names it, as one of Claude Code's permission choices (`default` is Manual). */
+function streamPermissionMode(mode: unknown): string | undefined {
+  return typeof mode === 'string' && /^[A-Za-z]{1,40}$/.test(mode) ? claudePermissionFromHook(mode) : undefined
 }

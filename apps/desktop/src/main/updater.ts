@@ -1,6 +1,6 @@
 // Updates for the installed app (electron-updater).
 //
-// - The installed app checks at launch, after the computer wakes, and every few hours (every hour on
+// - By default the app checks at launch, after the computer wakes, and every few hours (every hour on
 //   the Latest channel), and downloads a newer version in the background. A check that came to
 //   nothing is tried again sooner (see nextCheckAfter).
 // - It never restarts on its own: the update is installed when the user quits
@@ -41,7 +41,7 @@ import { createReadStream, readFileSync, statSync, watch, type FSWatcher } from 
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
-import { isLocalHost, type UpdateChannel } from '@oyakata/core'
+import { isLocalHost, type UpdateChannel, type UpdateMode } from '@oyakata/core'
 import type { UpdateStatus } from '../shared/api'
 import { updateFileAsked } from './updateFolderFiles'
 import { verifyUpdateSignature } from './updateSignature'
@@ -60,12 +60,14 @@ let notify: (status: UpdateStatus) => void = () => {}
 let started = false
 let installOnQuit = true
 let channel: UpdateChannel = 'stable'
+let mode: UpdateMode = 'download'
 let folder: string | undefined
 let folderServer: { server: Server; folder: string; url: string } | null = null
 /** The source changed while a check was running: check again when it ends. */
 let recheck = false
 /** A check under way (the status may not say so: one ready stays offered while it runs). */
-let checking = false
+let checking: 'manual' | 'automatic' | 'discard' | undefined
+const discarding = () => checking === 'discard'
 let watcher: { watcher: FSWatcher; folder: string } | null = null
 let watchTimer: ReturnType<typeof setTimeout> | undefined
 let builtIn: string | null | undefined
@@ -81,19 +83,21 @@ let failures = 0
 /** Sets the first check, or puts it off by as long again. */
 function scheduleFirstCheck(): void {
   clearTimeout(firstCheck)
+  if (mode === 'off') return
   firstCheck = setTimeout(() => {
     firstCheck = undefined
-    void checkForUpdates()
+    void checkForUpdates(true)
   }, FIRST_CHECK_AFTER_MS).unref()
 }
 
 /** Sets the next check, in place of the one set before. */
 function scheduleNextCheck(after = nextCheckAfter(failures, channel)): void {
   clearTimeout(nextCheck)
+  if (mode === 'off') return
   nextCheck = setTimeout(() => {
     // Not begun while a download is under way: the next one is set all the same.
     scheduleNextCheck()
-    void checkForUpdates()
+    void checkForUpdates(true)
   }, after).unref()
 }
 
@@ -124,7 +128,7 @@ function watchFolder(dir: string | undefined): void {
       if (name && String(name).toLowerCase() !== 'latest.yml') return
       // `latest.yml` is written last, after the installer; wait for it to settle.
       clearTimeout(watchTimer)
-      watchTimer = setTimeout(() => void checkForUpdates(), 2000)
+      watchTimer = setTimeout(() => void checkForUpdates(true), 2000)
     })
     w.on('error', () => {
       w.close()
@@ -206,7 +210,6 @@ async function loadUpdater(): Promise<AppUpdater> {
   // CommonJS, its autoUpdater a getter: on the default export when imported.
   const imported = await import('electron-updater')
   const { autoUpdater } = imported.default ?? imported
-  autoUpdater.autoDownload = true
   // Its own limit on a silent server never starts under Electron (see updateTimeout.ts).
   const { httpExecutor } = autoUpdater as unknown as { httpExecutor?: object }
   if (httpExecutor) Object.assign(httpExecutor, { addTimeOutHandler: endWhenSilent })
@@ -218,7 +221,9 @@ async function loadUpdater(): Promise<AppUpdater> {
     Object.assign(autoUpdater, { verifyUpdateCodeSignature: verifyUpdateSignature })
   }
   autoUpdater.autoInstallOnAppQuit = installOnQuit && !isTestRun
-  autoUpdater.on('update-available', (info) => set(onAvailable(status, info.version)))
+  autoUpdater.on('update-available', (info) => {
+    if (!discarding()) set(onAvailable(status, info.version, autoUpdater.autoDownload))
+  })
   autoUpdater.on('download-progress', (p) => {
     if (status.kind === 'downloading') set(onProgress(status, p.percent))
   })
@@ -252,7 +257,7 @@ async function ask(url: string): Promise<string | null> {
 async function useSource(autoUpdater: AppUpdater): Promise<LatestFound | null> {
   const url = process.env.OYAKATA_UPDATE_URL
   const dir = sourceFolder()
-  watchFolder(url ? undefined : dir)
+  watchFolder(url || mode === 'off' ? undefined : dir)
   // The folder's server sends whole files only: asked for the changed parts, it fails, the failure
   // goes to the log, and the whole file is fetched after all.
   autoUpdater.disableDifferentialDownload = !url && !!dir
@@ -285,54 +290,101 @@ async function useSource(autoUpdater: AppUpdater): Promise<LatestFound | null> {
  * Checks now, also while an update is ready: a newer one may have come since (see updateState.ts).
  * The result arrives as a status.
  */
-export async function checkForUpdates(): Promise<void> {
-  if (!started || !mayCheck(current()) || checking) return
-  checking = true
+export async function checkForUpdates(automatic = false): Promise<void> {
+  if (!started || (automatic && mode === 'off') || !mayCheck(current()) || checking) return
+  checking = automatic ? 'automatic' : 'manual'
   set(whileChecking(current()))
   try {
     const autoUpdater = await loadUpdater()
-    const nothing = await useSource(autoUpdater)
-    if (nothing?.preparing) {
+    autoUpdater.autoDownload = !discarding() && mode === 'download'
+    const nothing = discarding() ? null : await useSource(autoUpdater)
+    if (nothing?.preparing && !discarding()) {
       failures++
       set(onPreparing(current(), nothing.preparing))
-    } else if (nothing || !(await autoUpdater.checkForUpdates())?.isUpdateAvailable) {
+    } else if (!discarding() && (nothing || !(await autoUpdater.checkForUpdates())?.isUpdateAvailable)) {
       failures = 0
       set(onNothingNewer(current(), Date.now()))
     }
-    // A newer version starts downloading; its progress and end arrive as events. (One ready is
-    // found again as newer than the app: it is downloaded already, and comes back ready at once.)
+    // A newer version is announced by update-available. Download events follow only
+    // with automatic downloads or after the person asks for it.
   } catch (err) {
-    console.error('Update check failed:', messageOf(err))
-    failures++
-    set(onFailed(current(), shortReason(err)))
+    if (!discarding()) {
+      console.error('Update check failed:', messageOf(err))
+      failures++
+      set(onFailed(current(), shortReason(err)))
+    }
   } finally {
-    checking = false
+    if (discarding() && current().kind !== 'ready') set({ kind: 'none' })
+    checking = undefined
     scheduleNextCheck()
   }
   if (recheck) {
     recheck = false
-    if (mayCheck(current())) void checkForUpdates()
+    if (mayCheck(current())) void checkForUpdates(true)
   }
+}
+
+/** Download only the version already offered by the updater. */
+export async function downloadUpdate(): Promise<void> {
+  if (!loaded || status.kind !== 'available' || checking) return
+  set(onAvailable(status, status.version))
+  try {
+    await loaded.downloadUpdate()
+  } catch (err) {
+    // The updater normally emits an error too. Handle a rejection without that event.
+    if (current().kind === 'downloading') {
+      failures++
+      set(onFailed(current(), shortReason(err)))
+      scheduleNextCheck()
+    }
+  }
+}
+
+/** No automatic checks in off mode, including after wake and folder changes. */
+export function setUpdateMode(next: UpdateMode): void {
+  if (mode === next) return
+  const wasOff = mode === 'off'
+  mode = next
+  if (next === 'off' && checking === 'automatic') checking = 'discard'
+  if (loaded) loaded.autoDownload = !discarding() && next === 'download'
+  if (!started) return
+  if (next === 'off') {
+    clearTimeout(firstCheck)
+    firstCheck = undefined
+    clearTimeout(nextCheck)
+    clearTimeout(watchTimer)
+    watchFolder(undefined)
+    recheck = false
+  } else if (next === 'download' && status.kind === 'available') {
+    if (wasOff && !process.env.OYAKATA_UPDATE_URL) watchFolder(sourceFolder())
+    scheduleNextCheck()
+    void downloadUpdate()
+  } else if (wasOff) scheduleFirstCheck()
+}
+
+function sourceChanged(): void {
+  failures = 0
+  if (!started || status.kind === 'downloading') return
+  if (status.kind === 'available') set({ kind: 'none' })
+  if (checking) {
+    checking = 'discard'
+    if (loaded) loaded.autoDownload = false
+    recheck = true
+  } else void checkForUpdates(true)
 }
 
 /** The Update folder setting changed (or was read at launch). Checks again from the new place. */
 export function setUpdateFolder(next: string | undefined): void {
   if (next === folder) return
   folder = next
-  failures = 0
-  if (!started || status.kind === 'downloading') return
-  if (checking) recheck = true
-  else void checkForUpdates()
+  sourceChanged()
 }
 
 /** The Update channel setting changed. Checks again, for what the other channel offers. */
 export function setUpdateChannel(next: UpdateChannel): void {
   if (next === channel) return
   channel = next
-  failures = 0
-  if (!started || status.kind === 'downloading') return
-  if (checking) recheck = true
-  else void checkForUpdates()
+  sourceChanged()
 }
 
 /** The "Install updates when quitting" setting. The Restart button works either way. */
@@ -346,10 +398,12 @@ export function startUpdater(
   initialFolder: string | undefined,
   initialInstallOnQuit: boolean,
   initialChannel: UpdateChannel = 'stable',
+  initialMode: UpdateMode = 'download',
 ): void {
   if (!app.isPackaged) return
   installOnQuit = initialInstallOnQuit
   channel = initialChannel
+  mode = initialMode
   notify = onStatus
   folder = initialFolder
   started = true

@@ -3,6 +3,7 @@
 // shapes are Cloudflare's (see its Durable Objects WebSocket Hibernation API).
 
 interface CfWebSocket {
+  readonly readyState: number
   send(message: string | ArrayBuffer | ArrayBufferView): void
   close(code?: number, reason?: string): void
   accept(): void

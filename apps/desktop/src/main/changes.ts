@@ -218,6 +218,24 @@ export async function abortGitOperation(folder: unknown, kind: unknown, token: u
   return result.ok ? 'ok' : /required filter|external filter/i.test(result.err) ? 'filtered' : 'failed'
 }
 
+/** Carries the merge or rebase on once its conflicts are staged, as `--continue` does in a terminal. */
+export async function continueGitOperation(folder: unknown, kind: unknown, token: unknown): Promise<OperationResult> {
+  if (!folderOk(folder) || (kind !== 'merge' && kind !== 'rebase') || typeof token !== 'string') return 'failed'
+  const repo = await repoOf(folder)
+  if (!repo) return 'failed'
+  const filters = await disabledFilters(repo, true)
+  if (filters === 'failed') return filters
+  const found = await gitOperation(folder)
+  if (found?.kind !== kind || found.token !== token || found.conflicts.length) return 'stale'
+  // The configured hooks stay, as for a commit, and Git's own message is taken without an editor.
+  const result = await git(repo.top, [`--git-dir=${repo.gitDir}`, `--work-tree=${repo.top}`, ...filters, kind, '--continue'],
+    120_000, undefined, { localObjectsOnly: true, env: { GIT_EDITOR: 'true' } })
+  if (result.ok) return 'ok'
+  // A rebase that stops at the next commit's conflicts has still gone on.
+  if ((await operationOf(repo))?.token !== token) return 'ok'
+  return /required filter|external filter/i.test(result.err) ? 'filtered' : 'failed'
+}
+
 type IndexDiffScope = 'staged' | 'unstaged'
 
 function indexDiffArgs(scope: IndexDiffScope, path: string): string[] {
@@ -420,6 +438,15 @@ function describeNewFile(path: string, text: string | null): BranchFile {
   return file
 }
 
+/** The branch checked out in a folder; undefined when HEAD is detached or it is in no repository. */
+export async function checkedOutBranch(folder: unknown): Promise<string | undefined> {
+  if (!folderOk(folder)) return undefined
+  const repo = await repoOf(folder)
+  if (!repo) return undefined
+  const ref = await gitIn(repo, ['symbolic-ref', '--quiet', '--short', 'HEAD'], 10_000)
+  return ref.ok ? ref.out.trim() : undefined
+}
+
 /** The changes of a session's folder. None outside git, or when git cannot tell. */
 export async function branchChanges(folder: unknown, scope?: unknown, comparison?: unknown): Promise<BranchChanges> {
   if (!folderOk(folder)) return NONE
@@ -574,65 +601,85 @@ function imageData(data: string): string {
   return 'unavailable'
 }
 
+// The sides of a change below are the file's bytes in base64, null where it does not exist, or
+// 'unavailable' (which no base64 text can be).
+
 /** Read a regular blob by its immutable ID after checking its size. */
-async function revisionImage(repo: Repo, ref: string, path: string): Promise<string | null> {
+async function revisionSide(repo: Repo, ref: string, path: string, max: number): Promise<string | null> {
   const entry = await gitIn(repo, ['--literal-pathspecs', 'ls-tree', '-l', '-z', ref, '--', path])
   if (!entry.ok) return 'unavailable'
   if (!entry.out) return null
   const blob = /^100(?:644|755) blob ([0-9a-f]{40,64}) +(\d+)\t/.exec(entry.out)
-  return blob ? blobImage(repo, blob[1]!, Number(blob[2])) : 'unavailable'
+  return blob ? blobSide(repo, blob[1]!, Number(blob[2]), max) : 'unavailable'
 }
 
-async function indexImage(repo: Repo, path: string): Promise<string | null> {
+async function indexSide(repo: Repo, path: string, max: number): Promise<string | null> {
   const entry = await gitIn(repo, ['ls-files', '--stage', '-z', '--', pathspec(path)])
   if (!entry.ok) return 'unavailable'
   if (!entry.out) return null
   const blob = /^100(?:644|755) ([0-9a-f]{40,64}) 0\t/.exec(entry.out)
   if (!blob) return 'unavailable'
   const size = await gitIn(repo, ['cat-file', '-s', blob[1]!])
-  return size.ok && /^\d+$/.test(size.out.trim()) ? blobImage(repo, blob[1]!, Number(size.out)) : 'unavailable'
+  return size.ok && /^\d+$/.test(size.out.trim()) ? blobSide(repo, blob[1]!, Number(size.out), max) : 'unavailable'
 }
 
-async function blobImage(repo: Repo, id: string, size: number): Promise<string> {
-  if (size > IMAGE_MAX) return 'unavailable'
+async function blobSide(repo: Repo, id: string, size: number, max: number): Promise<string> {
+  if (size > max) return 'unavailable'
   const data = await git(tmpdir(), ['--git-dir=' + repo.gitDir, 'cat-file', 'blob', id], 10_000, undefined,
-    { about: repo.top, optional: true, base64Limit: IMAGE_MAX * 2, localObjectsOnly: true })
-  return data.ok ? imageData(data.out) : 'unavailable'
+    { about: repo.top, optional: true, base64Limit: max * 2, localObjectsOnly: true })
+  return data.ok ? data.out : 'unavailable'
 }
 
-async function workingImage(repo: Repo, folder: string, path: string): Promise<string | null> {
-  // Only files git tracks or would list as new. Never read an ignored or linked image.
+async function workingSide(repo: Repo, folder: string, path: string, max: number): Promise<string | null> {
+  // Only files git tracks or would list as new. Never read an ignored or linked file.
   const listed = await gitIn(repo, ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', pathspec(path)])
   if (!listed.ok || !listed.out.split('\0').includes(path)) return null
   const file = join(repo.top, path)
   try {
     const info = await lstat(file)
-    if (!info.isFile() || info.size > IMAGE_MAX) return 'unavailable'
+    if (!info.isFile() || info.size > max) return 'unavailable'
     const real = await realpath(file)
     if (!insidePath(toSlash(relative(await realpath(folder), real)))) return 'unavailable'
-    const data = await readBoundedFile(real, IMAGE_MAX)
-    return data === null ? 'unavailable' : imageData(data.toString('base64'))
+    const data = await readBoundedFile(real, max)
+    return data === null ? 'unavailable' : data.toString('base64')
   } catch (e) {
     return (e as NodeJS.ErrnoException).code === 'ENOENT' ? null : 'unavailable'
   }
 }
 
-export async function changeImages(folder: unknown, group: unknown, path: unknown, oldPath: unknown, scope?: unknown, comparison?: unknown): Promise<ImageChange | null> {
-  if (!folderOk(folder) || !imagePath(path) || (oldPath !== undefined && !imagePath(oldPath))) return null
+/** Whether HEAD names a branch with no commit on it yet: nothing was there before, which is not a failed read. */
+async function unborn(repo: Repo): Promise<boolean> {
+  const head = await gitIn(repo, ['symbolic-ref', '--quiet', 'HEAD'])
+  if (!head.ok) return false
+  const found = await gitIn(repo, ['for-each-ref', '--format=%(refname)', head.out.trim()])
+  return found.ok && !found.out.trim() && !found.err.trim()
+}
+
+/** Both sides of one file's change, and where each is from the session's folder. */
+export async function changeSides(folder: unknown, group: unknown, path: unknown, oldPath: unknown, scope: unknown, comparison: unknown,
+  wanted: (path: unknown) => path is string, max: number): Promise<{ folder: string; oldName: string; name: string; before: string | null; after: string | null } | null> {
+  if (!folderOk(folder) || !wanted(path) || (oldPath !== undefined && !wanted(oldPath))) return null
   if (group !== 'committed' && group !== 'uncommitted') return null
   const repo = await repoOf(folder)
   const fromPath = typeof oldPath === 'string' ? oldPath : path
   if (!repo || ![fromPath, path].every((p) => insidePath(toSlash(relative(folder, join(repo.top, p)))))) return null
   const range = group === 'committed' ? await committedRange(repo, comparison) : null
   if (group === 'committed' && !range) return null
-  const from = range ? range.before : 'HEAD'
   const staged = group === 'uncommitted' && scope === 'staged'
   const unstaged = group === 'uncommitted' && scope === 'unstaged'
+  const from = range ? range.before : !unstaged && await unborn(repo) ? null : 'HEAD'
   const [before, after] = await Promise.all([
-    unstaged ? indexImage(repo, fromPath) : from === null ? null : revisionImage(repo, from, fromPath),
-    range ? revisionImage(repo, range.after, path)
-      : staged ? indexImage(repo, path)
-      : workingImage(repo, folder, path),
+    unstaged ? indexSide(repo, fromPath, max) : from === null ? null : revisionSide(repo, from, fromPath, max),
+    range ? revisionSide(repo, range.after, path, max)
+      : staged ? indexSide(repo, path, max)
+      : workingSide(repo, folder, path, max),
   ])
-  return before || after ? { before, after } : null
+  const named = (p: string) => toSlash(relative(folder, join(repo.top, p)))
+  return { folder, oldName: named(fromPath), name: named(path), before, after }
+}
+
+export async function changeImages(folder: unknown, group: unknown, path: unknown, oldPath: unknown, scope?: unknown, comparison?: unknown): Promise<ImageChange | null> {
+  const sides = await changeSides(folder, group, path, oldPath, scope, comparison, imagePath, IMAGE_MAX)
+  const shown = (data: string | null) => (data === null || data === 'unavailable' ? data : imageData(data))
+  return sides && (sides.before !== null || sides.after !== null) ? { before: shown(sides.before), after: shown(sides.after) } : null
 }

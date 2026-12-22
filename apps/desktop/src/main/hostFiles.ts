@@ -26,7 +26,7 @@
 
 import { randomBytes } from 'node:crypto'
 import { existsSync, readdirSync, statSync } from 'node:fs'
-import { copyFile, cp, link, mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises'
+import { copyFile, cp, link, mkdir, open, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { execFileHidden } from '../shared/hiddenChild.ts'
@@ -170,6 +170,24 @@ function ptyFilter(from: string): (src: string) => boolean {
 }
 
 /**
+ * Waits until a program just copied is on the disk. Windows starts none before that, and the call
+ * that starts it waits meanwhile: started at once, this large one held the whole app still for up to
+ * a second or more, its first window drawn and empty. Waited for here, nothing else is held.
+ */
+async function writtenOut(program: string): Promise<void> {
+  try {
+    const file = await open(program, 'r+')
+    try {
+      await file.sync()
+    } finally {
+      await file.close()
+    }
+  } catch {
+    // It only starts as it would have.
+  }
+}
+
+/**
  * Copies the host into `home`, once for each runtime and each host's code. A development build
  * links the runtime's files rather than copying them (they are not replaced by an installer); an
  * app bundle is cloned where it can be anyway.
@@ -188,6 +206,7 @@ export async function copyHostFiles(o: { home: string; runtime: HostRuntime; scr
       if (o.linkRuntime) await link(from, target).catch(() => copyFile(from, target))
       else await copyFile(from, target)
     }
+    if (!o.linkRuntime) await writtenOut(join(to, o.runtime.copyName))
   })
   const codeDir = await made(join(o.home, o.fingerprint), async (to) => {
     const base = dirname(o.script)

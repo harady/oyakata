@@ -25,17 +25,21 @@ Starts another session as a tab beside this one. `<agent>` is the id of a built-
 | `--message <text>` | Its first message. For a shell, a command it runs. |
 | `--view <chat\|terminal>` | How to start it. Default: the app's setting. A shell and the terminal-only agents start only in a terminal. |
 | `--worktree <new\|name>` | A new worktree of the folder's repository, or one there already (by its folder name or path). |
+| `--model <model>` | Its model: one the New session page lists for that agent, by its ID or alias, such as `opus`. Default: what the app starts that agent with. |
+| `--effort <level>` | Its effort level: one that model takes, such as `high`. |
 | `--permission <mode>` | Its permission mode, one of that agent's own. Claude: `manual`, `acceptEdits`, `plan`, `auto`, `bypassPermissions`. Codex: `read-only`, `workspace-write`, `full-access`. Grok Build: `default`, `acceptEdits`, `plan`, `auto`, `bypassPermissions`. Antigravity: `acceptEdits`, `auto`, `plan`, `bypassPermissions`. |
 | `--report` | Tell this session each time the new one finishes a turn (with its answer) or waits for a person. |
 
 Rules:
 
 - The new session never gets a looser permission mode than the session that started it.
+- A model or effort the agent does not have starts nothing; the answer lists the ones it has. A shell and the terminal-only agents take neither.
 - An agent with no permission mode takes no `--permission`. A first message for such an agent, as for a shell, is accepted only from a session that never asks, because the app does not know what mode it would run in.
 
 ```
 oyakata session new --agent claude --cwd ../docs --name "Docs"
 oyakata session new --agent codex --worktree new --name "Login fix" --message "Fix the login redirect" --report
+oyakata session new --agent claude --model opus --effort high --name "Plan" --permission plan
 ```
 
 To try one task on several agents, start each in a worktree of its own with the same message and `--report`, then compare what they changed.
@@ -68,7 +72,7 @@ Compacts a session's conversation, as `/compact` typed there would (Claude Code 
 
 ### `oyakata session rename <name>`
 
-Renames the session the command runs in. With `--session <name or ID>` it renames another one, but not one that may do more than this session. Neither form takes a name another session already has.
+Renames the session the command runs in. With `--session <name or ID>` it renames another one. Neither form takes a name another session already has. If this session runs commands without asking, it cannot rename a session that may do more than it may.
 
 ### `oyakata session note <text>`
 
@@ -83,6 +87,14 @@ Lists the workbenches and the sessions each one shows.
 ### `oyakata workbench rename <name>`
 
 Renames the workbench that shows this session (the one on screen, if it shows the session).
+
+### `oyakata workbench new --name <name> [--session <name or ID>]...`
+
+Makes a workbench with the sessions given, and prints its ID. The workbench on screen does not change, so the person is not moved away from what they are looking at. The name must not be one a workbench has already. Up to 12 sessions at once; a session may stay on its other workbenches too.
+
+### `oyakata workbench add <workbench> --session <name or ID> [--session ...]`
+
+Shows more sessions on a workbench, given by its name or ID, in an empty pane or one split off the largest. A session already there stays where it is. If this session runs commands without asking, neither command moves a session that may do more than it may (the same rule as `session rename --session`). Neither takes a session off a workbench or changes how panes are laid out.
 
 ## Scheduled tasks
 
@@ -125,7 +137,7 @@ A task runs later with nobody asking, so it never lets a session do more than it
 
 - A task added by a command keeps a permission mode no looser than that session's.
 - `--precheck`, and a task for a shell or for an agent with no permission mode, are accepted only from a session that never asks.
-- A session runs or resumes only a task that may do no more than it may.
+- A session runs, resumes, pauses or removes only a task that may do no more than it may. You can pause or remove any task on the Scheduled page.
 
 Adding and running tasks is limited like starting sessions: at most 3 a minute from one session, and 5 from all.
 
@@ -149,6 +161,7 @@ oyakata ask --agent codex "How does the sandbox work?"
 
 | Command | What it does |
 | --- | --- |
+| `oyakata file list [--json]` | Lists the file tabs in this session's workbench in pane and tab order. With `--json` each entry in the array has only `path`, `active` (selected in its pane) and `unsaved` (has unsaved edits). No file contents are returned. |
 | `oyakata open <file>` | Opens a file in the app as a tab beside this session. What is on screen does not change and the window is not brought forward. The file must exist. |
 | `oyakata file diff <file> [--staged] [--json]` | Prepares the file's unstaged (or staged) diff: it is shown unfolded when you open the Changes panel for this session. |
 | `oyakata file open-changed [--json]` | Opens the changed files as tabs, up to 20 at a time. |

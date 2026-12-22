@@ -2,24 +2,25 @@
 // where the session runs, see statusTracker.ts), so it goes on with no window open:
 //   - a session that finished its turn or needs the person, while they looked elsewhere, is
 //     unread, and the computer says so (as the settings say, each session at most once in a few
-//     seconds). The end of a turn done for another agent is only unread (see core's
-//     DelegatedTurns): its news is for the agents. So is the end of one no one's words started, if
-//     an agent was the last to speak to the session;
+//     seconds). A finished turn only calls for the person when they submitted input to it.
 //   - a session the person can see (shown in the window, with the window in front) is read;
 //   - each session's last activity (a prompt, a reply, a request), for the lists' order.
 // The window shows the marks and says what it shows. They stay in the app's state (state.json),
 // as before: whatever writes it (the window, or this when no window does), they are written as
 // they are kept here (`withAttention`).
 
-import { attentionFrom, type CodexGoalChange, DelegatedTurns, notificationDelivery, vendorById, withAttentionMarks, type AppSettings, type AppState, type Attention, type AttentionMarks, type SessionStatus, type VendorId } from '@oyakata/core'
+import { attentionFrom, type CodexGoalChange, DelegatedTurns, notificationDelivery, parseRepositoryPreferences, projectMuted, savedWorktree, vendorById, withAttentionMarks, type AppSettings, type AppState, type Attention, type AttentionMarks, type Session, type SessionStatus, type VendorId } from '@oyakata/core'
 import { basename } from 'node:path'
-import type { CodexReviewResult } from '../shared/api'
+import type { SessionAnnouncement } from '../shared/api'
 
 /** What is known of a session, from the app's state. */
 interface SessionFacts {
   title: string
   vendor: VendorId
+  createdAt: number
   cwd: string
+  /** The worktree it is in, which belongs to its repository's project. */
+  worktree: Session['worktree']
   archived: boolean
   draft: boolean
 }
@@ -38,14 +39,16 @@ const NOTIFY_AGAIN_AFTER_MS = 5000
 const sessions = new Map<string, SessionFacts>()
 let settings: AppSettings | undefined
 const unread = new Set<string>()
-/** Of the unread, the sessions whose last finished turn was for another agent (the person's "Your turn" leaves them out). */
-const forAgent = new Set<string>()
+/** The replies the person has not read yet. A later automatic turn cannot claim one. */
+const replies = new Set<string>()
 /** Of the unread, when the person's latest turn ended (see Session.yourTurnAt). */
 const yourTurnAt = new Map<string, number>()
 /** The agents whose conversations say when each line was written, so an earlier answer can be read. */
 const TIMED: readonly VendorId[] = ['claude', 'codex', 'antigravity']
 const lastActive = new Map<string, number>()
 const lastNotified = new Map<string, number>()
+const pendingAnnouncements = new Map<string, Attention>()
+let announcementTimer: ReturnType<typeof setTimeout> | undefined
 /** Sessions at work for another agent (see sessionMail.ts, which says so). */
 export const delegated = new DelegatedTurns()
 /** Whether the state has been read once: until then, the marks it holds are taken as they are. */
@@ -55,6 +58,9 @@ let hooks: {
   /** Whether the person can see the session now (shown, with the window in front). */
   looking: (sessionId: string) => boolean
   notify: (note: AttentionNote) => void
+  /** Whether the person has Your turn open in a window in front: an item's question is in sight there. */
+  turnShown?: () => boolean
+  announce?: (changes: SessionAnnouncement[]) => void
   /** The phones that asked are told too (see mobilePush in mobile.ts). */
   push?: (note: AttentionNote) => void
   sound: () => void
@@ -75,7 +81,9 @@ export function startAttention(h: NonNullable<typeof hooks>): void {
 export function noteState(state: unknown): void {
   const s = state as { sessions?: unknown; settings?: unknown } | null
   if (!s || !Array.isArray(s.sessions)) return
+  // This is read before the state is checked: the preferences looked into here are checked as parseState does.
   settings = s.settings && typeof s.settings === 'object' ? (s.settings as AppSettings) : undefined
+  if (settings) settings = { ...settings, repositoryPreferences: parseRepositoryPreferences(settings.repositoryPreferences) }
   const seen = new Set<string>()
   let changed = false
   for (const x of s.sessions as Record<string, unknown>[]) {
@@ -83,32 +91,35 @@ export function noteState(state: unknown): void {
     const id = x.id
     seen.add(id)
     const wasArchived = sessions.get(id)?.archived === true
+    const vendor = (typeof x.vendor === 'string' ? x.vendor : 'shell') as VendorId
     sessions.set(id, {
       title: typeof x.title === 'string' ? x.title : '',
-      vendor: (typeof x.vendor === 'string' ? x.vendor : 'shell') as VendorId,
+      vendor,
+      createdAt: typeof x.createdAt === 'number' ? x.createdAt : Date.now(),
       cwd: typeof x.cwd === 'string' ? x.cwd : '',
+      worktree: savedWorktree(x),
       archived: x.archived === true,
       draft: x.draft === true,
     })
     if (!known) {
-      if (x.askedByAgent === true) delegated.restored(id)
-      if (x.unread === true) {
-        unread.add(id)
-        if (x.unreadForAgent === true) forAgent.add(id)
-        else if (typeof x.yourTurnAt === 'number' && Number.isFinite(x.yourTurnAt)) yourTurnAt.set(id, x.yourTurnAt)
-      }
+      delegated.restore(id, x.personPending === true && !x.archived, x.askedByAgent === true)
       if (typeof x.lastActiveAt === 'number' && Number.isFinite(x.lastActiveAt)) lastActive.set(id, x.lastActiveAt)
     }
     // Archive clears the mark. Undo can put back the mark the session had before archiving.
+    if (x.archived === true) delegated.forget(id)
     if (x.archived === true && unread.delete(id)) {
-      forAgent.delete(id)
+      replies.delete(id)
       yourTurnAt.delete(id)
       changed = true
     }
-    if (wasArchived && x.archived !== true && x.unread === true && !unread.has(id)) {
+    if ((!known || wasArchived) && x.archived !== true && x.unread === true && !unread.has(id)) {
       unread.add(id)
-      if (x.unreadForAgent === true) forAgent.add(id)
-      changed = true
+      // Older builds inferred ownership from missing information, even for timestamped answers.
+      if (x.personReply === true && x.unreadForAgent !== true) {
+        replies.add(id)
+        if (typeof x.yourTurnAt === 'number' && Number.isFinite(x.yourTurnAt) && x.yourTurnAt > 0) yourTurnAt.set(id, x.yourTurnAt)
+      }
+      if (wasArchived) changed = true
     }
   }
   for (const id of [...sessions.keys()]) {
@@ -117,7 +128,7 @@ export function noteState(state: unknown): void {
     lastNotified.delete(id)
     lastActive.delete(id)
     delegated.forget(id)
-    forAgent.delete(id)
+    replies.delete(id)
     yourTurnAt.delete(id)
     if (unread.delete(id)) changed = true
   }
@@ -133,7 +144,11 @@ export function withAttention<T>(state: T): T {
 }
 
 export function attentionMarks(): AttentionMarks {
-  return { unread: [...unread], forAgent: [...forAgent], askedByAgent: delegated.kept(), lastActive: Object.fromEntries(lastActive), yourTurnAt: Object.fromEntries(yourTurnAt) }
+  return {
+    unread: [...unread], forAgent: [...unread].filter((id) => !replies.has(id)),
+    personPending: delegated.pendingIds(), personReplies: [...replies], askedByAgent: delegated.kept(),
+    lastActive: Object.fromEntries(lastActive), yourTurnAt: Object.fromEntries(yourTurnAt),
+  }
 }
 
 /** When the person's latest turn they have not looked at ended, if kept. */
@@ -143,47 +158,82 @@ export function turnEndedAt(sessionId: string): number | undefined {
 
 /** A person changes a Codex chat's goal. One set, reworded or resumed puts it to work for them, with no prompt. */
 export function goalChanged(sessionId: string, change: CodexGoalChange): void {
-  if (change.kind !== 'pause' && change.kind !== 'clear') delegated.personPrompted(sessionId)
+  if (change.kind !== 'pause' && change.kind !== 'clear') notePrompt(sessionId, 'composer')
 }
 
-/** A person asked a Codex chat for a review: it is theirs, with no prompt. One that "failed" may have had a slow answer only, and start yet. */
-export function reviewAsked(sessionId: string, result: CodexReviewResult): void {
-  if (result === 'started' || result === 'failed') delegated.personPrompted(sessionId)
+/** Called on submission, never inferred from the words a vendor reports back. */
+export function notePrompt(id: string, source: unknown): (() => void) | undefined {
+  const undo = delegated.submitted(id, source)
+  if (!undo) return
+  hooks?.changed()
+  return () => { if (undo()) hooks?.changed() }
 }
 
-/** A session's status changed where it runs. `told`: a person's prompts to it are told to the app (see DelegatedTurns). */
-export function noteStatus(sessionId: string, before: SessionStatus, after: SessionStatus, told: boolean): void {
+/** A phone sends one validated line to the live terminal or to one still held by the host. */
+export function sendPhoneLine(id: string, text: string, terminal: { write(data: string): void } | undefined,
+  writeFound: (id: string, data: string) => boolean): boolean {
+  const data = text + '\r'
+  if (terminal) terminal.write(data)
+  else if (!writeFound(id, data)) return false
+  notePrompt(id, 'phone')
+  return true
+}
+
+// Batch nearby changes into one live-region update. Bound the wait from the first change
+// so a steady stream of requests cannot keep postponing the announcement.
+function queueAnnouncement(id: string, reason: Attention): void {
+  if (!hooks?.announce) return
+  pendingAnnouncements.set(id, reason)
+  announcementTimer ??= setTimeout(() => {
+    announcementTimer = undefined
+    const changes: SessionAnnouncement[] = []
+    for (const [sessionId, reason] of pendingAnnouncements) {
+      const session = sessions.get(sessionId)
+      if (!session || session.archived || session.draft || !unread.has(sessionId) || hooks?.looking(sessionId)) continue
+      changes.push({ sessionId, title: session.title, reason })
+    }
+    pendingAnnouncements.clear()
+    if (changes.length) hooks?.announce?.(changes)
+  }, 300)
+}
+
+export function noteStatus(sessionId: string, before: SessionStatus, after: SessionStatus): void {
   if (!hooks) return
+  if (before !== after) pendingAnnouncements.delete(sessionId)
   let changed = false
-  if (ACTIVE.includes(after) && after !== before) {
+  // A host first reports what was already on screen. An idle prompt as the process opens
+  // likewise says nothing about when the last reply arrived.
+  const alreadyWaiting = after === 'waiting' && (before === 'not-started' || before === 'running')
+  if (ACTIVE.includes(after) && after !== before && !alreadyWaiting) {
     lastActive.set(sessionId, Date.now())
     changed = true
   }
-  const reason = attentionFrom(before, after)
-  const forAgentTurn = delegated.statusChanged(sessionId, before, after, told)
+  const personal = delegated.finished(sessionId, before, after)
+  const reason = personal && before === 'not-started' ? 'finished' : attentionFrom(before, after)
+  if (personal || after === 'exited') changed = true
   const session = sessions.get(sessionId)
   if (reason && session && !session.draft && !session.archived && !hooks.looking(sessionId)) {
-    // Whose turn it is, not whether it ended: what the person has not looked at yet stays as it was,
-    // unless the turn is theirs. A turn another agent asked for must not take a turn of the person's
-    // off their list, and what it asks of them on the way (a question) is listed whatever the mark says.
-    if (!unread.has(sessionId)) {
-      unread.add(sessionId)
-      if (forAgentTurn) forAgent.add(sessionId)
-      changed = true
-    } else if (!forAgentTurn && forAgent.delete(sessionId)) changed = true
-    if (reason === 'finished' && !forAgentTurn && TIMED.includes(session.vendor)) {
+    // Preserve an earlier unread personal reply through later requests, including approvals.
+    if (!unread.has(sessionId) || personal) changed = true
+    unread.add(sessionId)
+    if (personal) replies.add(sessionId)
+    if (personal && TIMED.includes(session.vendor)) {
       yourTurnAt.set(sessionId, Date.now())
       changed = true
     }
     // Its end is news for the agents; what it asks of the person is not.
-    if (!(forAgentTurn && reason === 'finished')) notifyOf(sessionId, session, reason)
+    if (personal || reason === 'needs-you') {
+      // A newly attached session can report a request that was already there.
+      if (before !== 'not-started' && session.vendor !== 'shell') queueAnnouncement(sessionId, reason)
+      notifyOf(sessionId, session, reason)
+    }
   }
   if (changed) hooks.changed()
 }
 
 function notifyOf(sessionId: string, session: SessionFacts, reason: Attention): void {
   const delivery = notificationDelivery(settings, reason)
-  if (!hooks || delivery === 'unread') return
+  if (!hooks || delivery === 'unread' || projectMuted(settings, session, process.platform)) return
   const now = Date.now()
   if (now - (lastNotified.get(sessionId) ?? 0) < NOTIFY_AGAIN_AFTER_MS) return
   lastNotified.set(sessionId, now)
@@ -198,15 +248,37 @@ function notifyOf(sessionId: string, session: SessionFacts, reason: Attention): 
   else hooks.notify(note)
 }
 
-/** The person marked a session read or unread. A session put away is never unread. */
-export function setUnread(sessionId: string, on: boolean): void {
-  if (on && (sessions.get(sessionId)?.archived ?? false)) return
-  // Marked by the person: theirs, whatever the turn was.
-  if (on ? unread.has(sessionId) && !forAgent.has(sessionId) : !unread.has(sessionId)) return
-  forAgent.delete(sessionId)
+/** The id a notification about an item's question carries in place of a session's: clicked, it opens Your turn. */
+export const itemNoteId = (n: number): string => `item:${n}`
+
+/**
+ * An item asks the person something: the computer says so the way it does for a session that needs
+ * them (the same setting, sound and muted projects), unless Your turn is in front, showing it. The
+ * phones are told by mobilePushItem. Clicked, it opens Your turn.
+ */
+export function notifyItemAsk(note: { n: number; title: string; question: string; askedBy?: string }): void {
+  const delivery = notificationDelivery(settings, 'needs-you')
+  if (!hooks || delivery === 'unread' || hooks.turnShown?.()) return
+  const asking = note.askedBy ? sessions.get(note.askedBy) : undefined
+  if (asking && projectMuted(settings, asking, process.platform)) return
+  const ja = hooks.language() === 'ja'
+  if (delivery === 'sound') hooks.sound()
+  else hooks.notify({ sessionId: itemNoteId(note.n), title: `${note.title} - ${ja ? '質問があります' : 'asks you'}`, body: note.question })
+}
+
+/** A new session can be unread for its caller. Marked by hand, it belongs to the person. */
+export function setUnread(sessionId: string, on: boolean, agentStart = false): void {
+  const session = sessions.get(sessionId)
+  if (on && session?.archived) return
+  if (on ? unread.has(sessionId) && (agentStart || replies.has(sessionId)) : !unread.has(sessionId)) return
+  replies.delete(sessionId)
   yourTurnAt.delete(sessionId)
-  if (on) unread.add(sessionId)
-  else unread.delete(sessionId)
+  if (on) {
+    unread.add(sessionId)
+    if (!agentStart) replies.add(sessionId)
+    // Pin the same answer and position turnSince would show now. Marking it is not activity.
+    if (!agentStart && session && TIMED.includes(session.vendor)) yourTurnAt.set(sessionId, lastActive.get(sessionId) ?? session.createdAt)
+  } else unread.delete(sessionId)
   hooks?.changed()
 }
 
@@ -214,7 +286,7 @@ export function setUnread(sessionId: string, on: boolean): void {
 export function clearUnread(): void {
   if (!unread.size) return
   unread.clear()
-  forAgent.clear()
+  replies.clear()
   yourTurnAt.clear()
   hooks?.changed()
 }
@@ -223,7 +295,7 @@ export function clearUnread(): void {
 export function seen(sessionIds: readonly string[]): void {
   let changed = false
   for (const id of sessionIds) {
-    forAgent.delete(id)
+    replies.delete(id)
     yourTurnAt.delete(id)
     if (unread.delete(id)) changed = true
   }

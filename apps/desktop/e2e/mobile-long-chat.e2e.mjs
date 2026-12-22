@@ -75,6 +75,13 @@ const until = async (fn, timeout = 15_000) => {
   return false
 }
 
+/**
+ * How long the app of before leaves between its pieces. The phone takes the conversation for all there
+ * when nothing has come for half a second, so a gap well under that leaves room for a busy machine
+ * to be slow once without the phone drawing it in two.
+ */
+const PIECE_GAP_MS = 30
+
 /** What the phone was sent of the conversation, and what it asked; `older`: the app is one of before; `breaks`: requests to cut off. */
 const way = { sent: 0, asked: [], older: false, breaks: 0 }
 const proxy = createServer((req, res) => {
@@ -100,7 +107,7 @@ const proxy = createServer((req, res) => {
       rest += data
       for (let at; (at = rest.indexOf('\n')) >= 0; rest = rest.slice(at + 1)) {
         const { caughtUp: _caughtUp, before: _before, ...line } = JSON.parse(rest.slice(0, at))
-        turn = turn.then(() => new Promise((r) => setTimeout(r, 120))).then(() => res.write(`${JSON.stringify(line)}\n`))
+        turn = turn.then(() => new Promise((r) => setTimeout(r, PIECE_GAP_MS))).then(() => res.write(`${JSON.stringify(line)}\n`))
       }
     })
     from.on('end', () => void turn.then(() => res.end()))

@@ -15,7 +15,7 @@ import { execFileSync } from 'node:child_process'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
 import { basename, delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -30,6 +30,21 @@ const userData = tempFolder()
 const claudeConfig = join(userData, 'claude-config')
 const work = join(userData, 'work')
 mkdirSync(work, { recursive: true })
+// Claude Code's model catalog: what the aliases are now (opus is Opus 5.5, sonnet Sonnet 5.5).
+mkdirSync(join(claudeConfig, 'cache', 'model-catalog'), { recursive: true })
+const catalogModel = (id, name, short) => ({ id, name, short_name: short, section: 'main', runtime: { effort_levels: ['low', 'medium', 'high'], default_effort: 'medium' } })
+writeFileSync(join(claudeConfig, 'cache', 'model-catalog', 'test-org-0000-cc.json'), JSON.stringify({
+  version: 2,
+  catalog: {
+    surface: 'cc',
+    config: {
+      id: 'cc',
+      models: [catalogModel('claude-opus-5-5', 'Opus 5.5', 'Opus'), catalogModel('claude-sonnet-5-5', 'Sonnet 5.5', 'Sonnet')],
+      provider_alias_targets: { opus: { default: 'claude-opus-5-5' }, sonnet: { default: 'claude-sonnet-5-5' } },
+    },
+    state: { id: 'cc', model: 'claude-opus-5-5' },
+  },
+}))
 execFileSync('git', ['init', '--quiet'], { cwd: work, windowsHide: true })
 mkdirSync(join(work, 'guide', 'chapter'), { recursive: true })
 writeFileSync(join(work, 'guide', 'chapter', 'intro.md'), '# Introduction\n')
@@ -168,7 +183,7 @@ if (args.includes('--no-session-persistence')) {
     const now = Math.floor(Date.now() / 1000)
     const weekReset = now + 7 * 24 * 3600
     out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'seven_day', resetsAt: weekReset, unifiedWindows: { five_hour: { utilization: 0.12, resetsAt: now + 5 * 3600 }, seven_day: { utilization: 0.38, resetsAt: weekReset } } } })
-    out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed', modelUsage: { 'claude-stand-in': { contextWindow: 200000 } } })
+    out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed', modelUsage: { 'claude-stand-in': { contextWindow: 1000000 } } })
     // Asked to (--prompt-suggestions), it says what it thinks the person sends next, after the turn.
     if (args.includes('--prompt-suggestions') && text.startsWith('Got it: hello')) out({ type: 'prompt_suggestion', suggestion: 'Now say it in one line', uuid: 'ps' + n, session_id: id })
     await hook('Stop')
@@ -183,7 +198,23 @@ if (args.includes('--no-session-persistence')) {
       rest = rest.slice(i + 1)
       if (m.type === 'control_request' && (m.request.subtype === 'set_model' || m.request.subtype === 'set_permission_mode')) {
         appendFileSync(${JSON.stringify(join(userData, 'controls.log'))}, JSON.stringify(m.request) + '\\n')
-        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } })
+        // Like Claude Code, a set_model answer names the model it now runs. An older one reads opus as 5.4.
+        const runs = m.request.subtype === 'set_model' ? { model: m.request.model === 'opus' ? 'claude-opus-5-4' : 'claude-sonnet-5-5' } : {}
+        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: runs } })
+        continue
+      }
+      if (m.type === 'control_request' && m.request.subtype === 'get_context_usage') {
+        // Opening after compaction gives a newer count than the compaction event's estimate.
+        const used = existsSync(${JSON.stringify(finishCompact)}) ? 8000 : 50000
+        const categories = [
+          { name: 'System prompt', tokens: 3500 },
+          { name: 'MCP tools (deferred)', tokens: 18600, isDeferred: true },
+          { name: 'Messages', tokens: used - 3500 },
+          { name: 'Free space', tokens: 200000 - used },
+        ]
+        // The agent reports progress toward compaction, which happens before the window is full.
+        const response = { totalTokens: used, rawMaxTokens: 200000, maxTokens: 180000, percentage: Math.round(used / 180000 * 100), categories }
+        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response } })
         continue
       }
       // Its hello is answered with what it takes: its built-in commands, and a plugin's skill.
@@ -194,6 +225,17 @@ if (args.includes('--no-session-persistence')) {
           { name: 'stand-in:helper', description: '(stand-in) Helps with the stand-in work', argumentHint: '<what>' },
         ]
         out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { commands, models: [] } } })
+        continue
+      }
+      // Its settings, asked before a folder is added, and the change that adds it.
+      if (m.type === 'control_request' && m.request.subtype === 'get_settings') {
+        const sources = [{ source: 'flagSettings', settings: { permissions: { additionalDirectories: [${JSON.stringify(join(userData, 'from-the-start'))}] } } }]
+        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { effective: {}, sources } } })
+        continue
+      }
+      if (m.type === 'control_request' && m.request.subtype === 'apply_flag_settings') {
+        appendFileSync(${JSON.stringify(join(userData, 'controls.log'))}, JSON.stringify(m.request) + '\\n')
+        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } })
         continue
       }
       // Its MCP servers: asked how they stand, connected again, turned on or off.
@@ -248,7 +290,7 @@ if (args.includes('--no-session-persistence')) {
           record({ type: 'assistant', uuid: 'w' + n, message: { role: 'assistant', content: [{ type: 'tool_use', id: call, name: 'Write', input: { file_path: join(process.cwd(), 'note.txt'), content: 'hi' } }] } })
           record({ type: 'user', uuid: 'wr' + n, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: call, content: 'File created successfully' }] } })
         }
-        if (was === 'write') await reply((r.behavior === 'allow' ? 'Wrote it' : 'Did not write it') + (hookDecided ? ' (the hook decided: ' + hookSaid + ').' : ' (the hook left it).'))
+        if (was === 'write') await reply((r.behavior === 'allow' ? 'Wrote it' : 'Did not write it: ' + r.message) + (hookDecided ? ' (the hook decided: ' + hookSaid + ').' : ' (the hook left it).'))
         if (was === 'background') await reply(r.behavior === 'allow' ? 'The background agent wrote it.' : 'The background agent was told: ' + r.message)
         if (was === 'plan') await reply(r.behavior === 'allow' ? 'Plan approved (' + (r.updatedPermissions?.[0]?.mode ?? 'as it was') + ').' : 'Back to planning: ' + r.message)
         continue
@@ -322,6 +364,7 @@ if (args.includes('--no-session-persistence')) {
         continue
       }
       if (text === 'hit limit') {
+        await waitForSignal(join(process.env.CLAUDE_CONFIG_DIR, 'finish-limit'))
         // As Claude Code says the plan's limit was reached: it resets a few seconds from now.
         const resetsAt = Math.floor(Date.now() / 1000) + 3
         out({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt, unifiedWindows: { five_hour: { utilization: 1, resetsAt } } } })
@@ -329,6 +372,7 @@ if (args.includes('--no-session-persistence')) {
         continue
       }
       if (text === 'old sign-in') {
+        await waitForSignal(join(process.env.CLAUDE_CONFIG_DIR, 'finish-sign-in'))
         // As Claude Code says a request failed on the sign-in; no hook reports the turn's end.
         out({ type: 'assistant', error: 'authentication_failed', parent_tool_use_id: null, message: { id: 'msg_x' + ++n, model: '<synthetic>', role: 'assistant', content: [{ type: 'text', text: 'Login reached its time limit · Please run /login' }] } })
         out({ type: 'result', subtype: 'success', is_error: true, terminal_reason: 'completed' })
@@ -339,6 +383,7 @@ if (args.includes('--no-session-persistence')) {
         const rid = 'r' + ++n
         asked.set(rid, 'background')
         const input = { file_path: 'later.txt', content: 'hi' }
+        await hook('SubagentStart', { agent_id: 'agent-bg', agent_type: 'general-purpose' })
         await hook('PermissionRequest', { tool_name: 'Write', tool_input: input, agent_id: 'agent-bg', agent_type: 'general-purpose' })
         out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'Write', input, tool_use_id: 'toolu_' + rid, agent_id: 'agent-bg' } })
         await reply('It works in the background.')
@@ -350,7 +395,13 @@ if (args.includes('--no-session-persistence')) {
         const color = { question: 'Which color?', header: 'Color', options: [{ label: 'Red', description: 'r' }, { label: 'Blue', description: 'b' }], multiSelect: false }
         const sizes = { question: 'Which sizes?', header: 'Sizes', options: [{ label: 'Small' }, { label: 'Large' }, { label: 'Huge' }], multiSelect: true }
         const input = { questions: text === 'ask' ? [color] : [color, sizes] }
-        out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input, tool_use_id: 'toolu_' + rid, requires_user_interaction: true } })
+        const child = text === 'ask two' ? { agent_id: 'agent-colors' } : {}
+        if (child.agent_id) {
+          mkdirSync(join(dir, id, 'subagents'), { recursive: true })
+          appendFileSync(join(dir, id, 'subagents', 'agent-agent-colors.meta.json'), JSON.stringify({ description: 'Check theme settings' }))
+          await hook('SubagentStart', { ...child, agent_type: 'Explore' })
+        }
+        out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input, tool_use_id: 'toolu_' + rid, requires_user_interaction: true, ...child } })
       } else if (text === 'plan') {
         const rid = 'r' + ++n
         const input = { plan: '# The plan\\n1. Write hello.txt' }
@@ -359,8 +410,9 @@ if (args.includes('--no-session-persistence')) {
           { type: 'tool_use', id: 'older_' + rid, name: 'ExitPlanMode', input: { plan: 'Older plan' } },
           { type: 'tool_use', id: 'toolu_' + rid, name: 'ExitPlanMode', input },
         ] } })
-        out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'ExitPlanMode', input, tool_use_id: 'toolu_' + rid } })
-      } else if (text === 'write') {
+        await hook('SubagentStart', { agent_id: 'agent-plan', agent_type: 'Planner' })
+        out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'ExitPlanMode', input, tool_use_id: 'toolu_' + rid, agent_id: 'agent-plan' } })
+      } else if (text === 'write' || text === 'review another edit') {
         // As Claude Code does in its stream mode, both its hook and the stream are asked. The hook
         // is asked first here, so what it was told is known (it must not hold the prompt).
         const url = hooks.PermissionRequest?.[0]?.hooks?.[0]?.url
@@ -413,7 +465,8 @@ writeFileSync(
       { id: 's_chat', vendor: 'claude', cwd: work, title: 'Chat only', createdAt: 1, view: 'chat', chatOnly: true },
       { id: 's_shell', vendor: 'shell', cwd: work, title: 'Shell', createdAt: 2 },
     ],
-    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_chat' } }],
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_chat' } },
+      { id: 'wb_away', name: 'Away', layout: { kind: 'pane', id: 'p_away', sessionId: null } }],
     activeWorkbenchId: 'wb_main',
     settings: { commands: { claude: 'claude' } },
   }),
@@ -584,7 +637,22 @@ try {
     (await page.locator('.chat-list .chat-tool-run').count()) === 1 && (await thoughtRow.count()) === 0))
   // With no status line, the stream says how full the context is and how much of the limits is used.
   const contextChip = page.locator('.context-chip')
-  check('the context ring shows how full the context is', await until(async () => (await contextChip.innerText()).includes('25%')), await contextChip.innerText().catch(() => 'none'))
+  check('the ring measures the full window even when compaction comes earlier', await until(async () => (await contextChip.innerText()).includes('25%')), await contextChip.innerText().catch(() => 'none'))
+  await contextChip.click()
+  const breakdown = page.locator('.options-menu .context-breakdown')
+  await breakdown.waitFor()
+  const contextRows = await breakdown.locator('.context-row').allTextContents()
+  check('the menu shows the count and shares in descending order, with deferred tools counted separately',
+    (await contextChip.innerText()).trim() === '25%' && (await breakdown.locator('.context-heading').textContent()).includes('50k/200k (25%)') &&
+    (await breakdown.locator('.context-track > div').evaluate((bar) => bar.style.width)) === '25%' &&
+    contextRows.join('|') === 'Free space75%|Messages23.3%|System prompt1.8%|MCP tools (deferred)18.6k' &&
+    (await breakdown.locator('.context-deferred').innerText()).includes('Loaded on demand. Not included in usage.'), contextRows.join('|'))
+  const compactAction = page.locator('.options-menu .menu-item', { hasText: 'Compact conversation' })
+  check('only compaction is offered, on one line below the breakdown', await compactAction.evaluate((item) =>
+    item.previousElementSibling?.tagName === 'HR' && item.parentElement.querySelectorAll('.menu-item').length === 1 &&
+    Math.abs(item.querySelector('.mi-label').getBoundingClientRect().top - item.querySelector('.mi-hint').getBoundingClientRect().top) < 3))
+  await captureWindow(app, join(shotsDir, 'chat-only-context.png'))
+  await page.keyboard.press('Escape')
   const claudeUsage = page.locator('footer.usage-bar .usage-vendor[data-vendor="claude"]')
   check('the usage bar shows the limits', await until(async () => /5h\s*12%/.test(await claudeUsage.innerText()) && /Week\s*38%/.test(await claudeUsage.innerText())), await claudeUsage.innerText().catch(() => 'none'))
 
@@ -629,7 +697,32 @@ try {
   await page.locator('.options-menu').getByRole('menuitemradio', { name: /Accept edits/ }).click()
   check('so does a permission mode', await until(() => controls().some((c) => c.subtype === 'set_permission_mode' && c.mode === 'acceptEdits')), JSON.stringify(controls()))
   check('it is not started again', launches().length === started, JSON.stringify(launches()))
-  check('the chips show the new options', (await page.locator('.pane .permission-chip').innerText()) === 'Accept edits' && /Sonnet/.test(await page.locator('.pane .model-chip').innerText()))
+  check('the chips show the new options', await until(async () => (await page.locator('.pane .permission-chip').innerText()) === 'Accept edits' && /Sonnet/.test(await page.locator('.pane .model-chip').innerText())),
+    `${await page.locator('.pane .permission-chip').innerText()} / ${await page.locator('.pane .model-chip').innerText()}`)
+
+  // A folder is added to it as it runs: named with those it was started with, and said in the chat.
+  const added = join(userData, 'another folder')
+  await app.evaluate(({ dialog }, folder) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] })
+  }, added)
+  await page.locator('.pane .plus-button').click()
+  await page.getByRole('menuitem', { name: 'Add working folder…' }).click()
+  const folders = () => controls().find((c) => c.subtype === 'apply_flag_settings')?.settings.permissions.additionalDirectories
+  check('a folder picked from ＋ is added as it runs, keeping those it had',
+    await until(() => JSON.stringify(folders()) === JSON.stringify([join(userData, 'from-the-start'), added])), JSON.stringify(controls()))
+  check('the chat says which folder was added', await until(async () => (await page.locator('.pane .chat-notice', { hasText: added }).count()) === 1))
+  check('nothing is written in the message box, and it is not started again', (await box.inputValue()) === '' && launches().length === started)
+
+  // An alias the running Claude Code reads as an older model (it answers claude-opus-5-4 for opus, which
+  // the list says is Opus 5.5): the chat is started again so the installed one reads it, once idle.
+  await page.locator('.pane .model-chip').click()
+  await page.locator('.options-menu').first().locator('.mi-label', { hasText: /^Opus 5\.5$/ }).first().click()
+  check('an alias answered as another model starts the chat again', await until(() => launches().length > started, 15_000), JSON.stringify(launches().length - started))
+  await page.locator('.pane .model-chip').click()
+  await page.locator('.options-menu').first().locator('.mi-label', { hasText: /^Sonnet 5\.5$/ }).first().click()
+  const startedAgain = launches().length
+  await page.waitForTimeout(1500)
+  check('an alias answered as the model the list names does not', launches().length === startedAgain)
 
   // A reply from another model than the one asked for (Claude Code moves a request its safety checks
   // hold back): the chip names the model that answered, and the next reply from the first one names it again.
@@ -651,6 +744,7 @@ try {
   await box.press('Enter')
   const card = page.locator('.question-card')
   check('a question asked in the stream shows as a card', await until(async () => (await card.count()) === 1))
+  check('a parent question has no subagent line', await card.locator('.prompt-source').count() === 0)
   check('with no terminal to show', (await card.getByText('Show terminal').count()) === 0)
   check('its choices are numbered, with nothing to press after picking one', (await card.locator('.question-badge').allInnerTexts()).join(',') === '1,2' && (await card.getByRole('button', { name: 'Submit' }).count()) === 0)
   // Picked again at once (before the card goes on), a pick is taken back.
@@ -660,7 +754,48 @@ try {
   })
   await page.waitForTimeout(600)
   check('a pick picked again at once is taken back, nothing sent', (await card.count()) === 1 && (await card.locator('.question-option.on').count()) === 0)
-  await card.getByRole('button', { name: /Blue/ }).click()
+  // Number keys pick an option, but never take a key meant for typing.
+  const message = page.getByRole('textbox', { name: 'Message Claude' })
+  const chosen = () => card.locator('.question-option.on').count()
+  const blur = () => page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur())
+  await message.click()
+  await page.keyboard.press('2')
+  await page.waitForTimeout(500)
+  check('a number typed in the message box types it and picks nothing', (await message.inputValue()) === '2' && (await chosen()) === 0 && (await card.count()) === 1)
+  await blur()
+  await page.keyboard.press('2')
+  await page.waitForTimeout(500)
+  check('with a draft in the message box a number picks nothing, keyboard elsewhere', (await chosen()) === 0 && (await card.count()) === 1 && (await message.inputValue()) === '2')
+  await message.fill('')
+  await blur()
+  await page.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: '2', isComposing: true, keyCode: 229, bubbles: true, cancelable: true })))
+  await page.waitForTimeout(500)
+  check('a key of an input method that is composing picks nothing', (await chosen()) === 0 && (await card.count()) === 1)
+  await page.keyboard.press('Control+2')
+  await page.keyboard.press('3')
+  await page.waitForTimeout(500)
+  check('a number with Ctrl, or one with no such option, picks nothing', (await chosen()) === 0 && (await card.count()) === 1)
+  // A card out of sight (its pane behind a maximized one) takes no number and does not count as a card.
+  const hide = (on) => page.evaluate((hidden) => {
+    const chat = document.querySelector('.question-card')?.closest('.chat')
+    if (chat) chat.style.display = hidden ? 'none' : ''
+  }, on)
+  await hide(true)
+  await page.keyboard.press('2')
+  await page.waitForTimeout(600)
+  await hide(false)
+  check('a question out of sight picks nothing', (await chosen()) === 0 && (await card.count()) === 1)
+  await page.evaluate(() => {
+    const decoy = document.createElement('div')
+    decoy.className = 'question-card'
+    decoy.id = 'decoy-card'
+    decoy.style.display = 'none'
+    document.body.append(decoy)
+  })
+  await page.keyboard.press('2')
+  check('and one out of sight does not stop the shown one from taking it', await until(async () => (await page.locator('.chat-list').innerText()).includes('You chose Blue.')))
+  await page.evaluate(() => document.getElementById('decoy-card')?.remove())
+  check('the number of an option picks it, as a click does', await until(async () => (await page.locator('.chat-list').innerText()).includes('You chose Blue.')))
   check('picking one answers: it goes back to the stream', await until(async () => (await page.locator('.chat-list').innerText()).includes('You chose Blue.')))
   // The turn ends before the next message (the stand-in does not queue messages as Claude Code does).
   const turnEnded = () => until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
@@ -678,9 +813,15 @@ try {
   const taskOutput = (id) => page.evaluate((taskId) => window.oyakata.streamTaskOutput('s_chat', taskId), id)
   check('only the tasks running are listed: one that failed is not', (await tasks.locator('.chat-task').count()) === 2 && (await tasks.locator('.chat-task', { hasText: 'Other shell' }).count()) === 0)
   // A small chip over the left of the composer's column, with no line across the pane.
-  const column = await page.locator('.chat .composer-box').boundingBox()
-  const bar = await tasks.boundingBox()
-  check('the chip lines up with the composer’s column, with no line above it', !!column && !!bar && Math.abs(bar.x - column.x) <= 1 && Math.abs(bar.width - column.width) <= 1 &&
+  // Read together: the list may get its scroll bar between two readings, which moves both.
+  const { column, bar } = await tasks.evaluate((el) => {
+    const place = (of) => {
+      const { x, y, width, height } = of.getBoundingClientRect()
+      return { x, y, width, height }
+    }
+    return { column: place(el.closest('.chat').querySelector('.composer-box')), bar: place(el) }
+  })
+  check('the chip lines up with the composer’s column, with no line above it', Math.abs(bar.x - column.x) <= 1 && Math.abs(bar.width - column.width) <= 1 &&
     await tasks.evaluate((el) => getComputedStyle(el).borderTopStyle === 'none'), JSON.stringify({ bar, column }))
   await shell.getByRole('button', { name: /Check build.*Shell command/ }).click()
   check('the running shell output is displayed', await until(async () => (await shell.locator('pre').innerText()).includes('Shell output, still running')))
@@ -795,6 +936,7 @@ try {
   await box.fill('ask two')
   await box.press('Enter')
   check('of several questions, the first shows, saying where it is', await until(async () => (await card.count()) === 1 && (await card.locator('.question-steps').innerText()).includes('1 of 2')))
+  check('the question names its subagent and task', await until(async () => (await card.locator('.prompt-source').allTextContents()).join() === 'Explore · Check theme settings'))
   await card.getByRole('button', { name: /Red/ }).click()
   check('picking an answer goes on to the next', await until(async () => (await card.locator('.question-text').innerText()) === 'Which sizes?'))
   await card.getByRole('button', { name: /Small/ }).click()
@@ -817,8 +959,8 @@ try {
   await turnEnded()
 
   // /compact: said while it compacts, and where it did once done, with how much it held before.
-  await box.fill('/compact')
-  await box.press('Enter')
+  await contextChip.click()
+  await compactAction.click()
   const working = page.locator('.chat-working')
   check('while it compacts, the working line says so', await until(async () => (await working.count()) === 1 && (await working.innerText()).includes('Compacting the session')), (await working.allInnerTexts()).join('|'))
   check('with how long it usually takes', (await working.innerText()).includes('usually 1–2 min'))
@@ -827,6 +969,10 @@ try {
   const compacted = page.locator('.chat-compaction')
   check('once done, one line says where it compacted, from how many tokens', await until(async () => (await compacted.count()) === 1 && (await compacted.innerText()) === 'Session compacted · compacted from 108K tokens'), (await compacted.allInnerTexts()).join('|'))
   check('the context chip shows what the compaction left, before any reply', await until(async () => (await contextChip.innerText()).trim() === '3%'), await contextChip.innerText().catch(() => 'none'))
+  await contextChip.click()
+  check('the ring follows the fresh count in the open menu', await until(async () =>
+    (await breakdown.textContent()).includes('8k/200k (4%)') && (await contextChip.innerText()).trim() === '4%'))
+  await page.keyboard.press('Escape')
   check('the summary it goes on from is not shown as the user’s', !(await page.locator('.chat-list').innerText()).includes('continued from a previous conversation'))
   await page.locator('.chat-list').screenshot({ path: join(shotsDir, 'chat-only-compacted.png') })
   await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
@@ -849,17 +995,18 @@ try {
   const plan = page.locator('.plan-card')
   check('a plan asked in the stream shows with its choices', await until(async () => (await plan.getByRole('button', { name: 'Yes, and auto-accept edits' }).count()) === 1))
   check('the plan is shown', (await plan.innerText()).includes('Write hello.txt'))
+  check('the plan names its own subagent', await until(async () => (await plan.locator('.prompt-source').allTextContents()).join() === 'Planner'))
   await plan.getByRole('button', { name: 'Yes, and auto-accept edits' }).click()
   check('approving it goes back to the stream, in the mode chosen', await until(async () => (await page.locator('.chat-list').innerText()).includes('Plan approved (acceptEdits).')), (await page.locator('.chat-list').innerText()).slice(-400))
   check('the permission chip follows the mode the approval put it in', await until(async () => (await permissionChip.innerText()) === 'Accept edits'), await permissionChip.innerText())
   const chatSaved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_chat')
   check('its next start is still no looser than the one chosen', await until(() => chatSaved()?.launch?.permission === 'acceptEdits' && chatSaved()?.chosenPermission === 'manual'), JSON.stringify(chatSaved()))
-  // Default chosen: the agent then says its own default mode, which leaves the chip on Default.
+  // Default chosen: the chip names the mode the agent then says it runs in, and the choice stays Default.
   await permissionChip.click()
   await page.locator('.options-menu').getByRole('menuitemradio', { name: /^Default/ }).click()
   await until(() => controls().some((c) => c.subtype === 'set_permission_mode' && c.mode === 'default'))
   await page.waitForTimeout(1500)
-  check('Default picked on the chip stays Default', (await permissionChip.innerText()) === 'Default permissions', await permissionChip.innerText())
+  check('Default picked on the chip shows the mode the agent runs in', (await permissionChip.innerText()) === 'Ask permissions', await permissionChip.innerText())
   check('and leaves the mode to the agent’s settings at its next start', await until(() => chatSaved() && !chatSaved().launch?.permission && !chatSaved().chosenPermission), JSON.stringify(chatSaved()))
   const latestPlan = page.locator('.composer .task-panel').filter({ hasText: 'Latest plan' })
   await latestPlan.waitFor()
@@ -873,6 +1020,31 @@ try {
 
   await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
 
+  await box.fill('review another edit')
+  await box.press('Enter')
+  const allow = page.locator('.composer .approval').filter({ hasText: 'wants to use' })
+  const explain = allow.getByRole('button', { name: 'Decline with reason' })
+  await explain.waitFor()
+  await box.fill('A separate follow-up')
+  await box.press(command('Control+Enter'))
+  const followUp = page.locator('.chat-sent-card').filter({ hasText: 'A separate follow-up' })
+  await followUp.waitFor()
+  await explain.click()
+  const reason = allow.getByRole('textbox', { name: 'What should change?' })
+  await reason.fill('Discard this draft')
+  await reason.press('Escape')
+  await explain.click()
+  check('back leaves the approval pending and drops only the reason', (await reason.inputValue()) === '' &&
+    await explain.isDisabled() && await followUp.isVisible())
+  await reason.fill('Show the diff first.')
+  await shotTasks('chat-decline-reason.png')
+  await followUp.getByRole('button', { name: 'Cancel queued message' }).click()
+  check('taking back a queued message leaves the denial reason alone', (await reason.inputValue()) === 'Show the diff first.')
+  await explain.click()
+  check('the stream receives the denial reason with the decision', await until(async () =>
+    (await page.locator('.chat-list').innerText()).includes('Did not write it: The user declined this in Oyakata and said: Show the diff first. (the hook left it).')))
+  await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
+
   // A subagent in the background asks: the session's turns end, and its question waits.
   const backgroundText = () => page.locator('.chat-list').innerText()
   const statusWord = () => page.locator('.pane .tab.on .tab-status').first().getAttribute('title', { timeout: 2000 }).catch(() => 'not shown')
@@ -882,6 +1054,7 @@ try {
   const later = page.locator('.composer .approval').filter({ hasText: 'later.txt' })
   await page.waitForTimeout(1500)
   check('what a background agent asks stays when the turn ends', (await later.count()) === 1 && !(await backgroundText()).includes('was told'), (await backgroundText()).slice(-300))
+  check('the permission still names the background agent', (await later.locator('.prompt-source').allTextContents()).join() === 'general-purpose')
   check('and the session still needs the person', (await statusWord()) === 'Needs you', await statusWord())
   await later.getByRole('button', { name: 'Yes', exact: true }).click()
   check('allowing it then reaches the background agent', await until(async () => (await backgroundText()).includes('The background agent wrote it.')), (await backgroundText()).slice(-300))
@@ -890,7 +1063,6 @@ try {
 
   await box.fill('write')
   await box.press('Enter')
-  const allow = page.locator('.composer .approval').filter({ hasText: 'wants to use' })
   check('a tool asked about in the stream shows as an approval', await until(async () => (await allow.count()) === 1))
   check('with its own suggestion', (await allow.getByRole('button', { name: 'Yes, and auto-accept edits' }).count()) === 1)
   await allow.getByRole('button', { name: 'Yes', exact: true }).click()
@@ -923,10 +1095,23 @@ try {
   // The page's clock is moved on from here, for the app's own waits of several seconds.
   await page.clock.install()
   const pageTime = () => page.evaluate(() => Date.now())
-  const limitedAt = await pageTime()
   await box.fill('hit limit')
   await box.press('Enter')
+  await page.locator('.composer .stop').waitFor()
+  await box.fill('After the limit')
+  await box.press(command('Control+Enter'))
+  const behindLimit = page.locator('.chat-sent-card').filter({ hasText: 'After the limit' })
+  const cancelBehindLimit = behindLimit.getByRole('button', { name: 'Cancel queued message' })
+  await cancelBehindLimit.waitFor()
+  const limitedAt = await pageTime()
+  writeFileSync(join(claudeConfig, 'finish-limit'), '')
   const limitBar = page.locator('.usage-limit')
+  await turnEnded()
+  const resumeQueue = page.locator('.composer-note').getByRole('button', { name: 'Resume', exact: true })
+  await resumeQueue.waitFor()
+  await captureWindow(app, join(shotsDir, 'chat-queue-limit.png'))
+  check('a failed turn leaves the next message queued and cancellable', await cancelBehindLimit.isVisible(),
+    (await page.locator('.chat-list').innerText()).slice(-200))
   check('a limit reached shows which one and when it resets', await until(async () => /Claude hit its 5-hour limit\. It resets at /.test(await limitBar.innerText().catch(() => ''))))
   check('it does not go on by itself unless chosen', !(await limitBar.innerText()).includes('The app will continue then.') && (await page.locator('.chat-list').innerText()).split('Continue where you left off.').length === 1)
   await limitBar.getByRole('button', { name: 'Continue when it resets' }).click()
@@ -934,11 +1119,17 @@ try {
   // It resets two or three seconds after it was reached, and the app sends five seconds after that.
   await page.clock.fastForward(Math.max(0, limitedAt + 6_000 - (await pageTime())))
   check('nothing is sent before the reset', (await limitBar.count()) === 1 && !(await page.locator('.chat-list').innerText()).includes('Continue where you left off.'))
+  check('the queue waits too', await cancelBehindLimit.isVisible() && !(await page.locator('.chat-list').innerText()).includes('After the limit'))
   // What the stop dropped says so once the agent has been quiet for eight seconds, to be sent again.
   const droppedUpdate = page.locator('.chat-sent-card.lost').filter({ hasText: 'update the running reply' })
   check('a message the stop dropped is not said to be lost while it may still be on its way', (await queuedUpdate.count()) === 1 && (await droppedUpdate.count()) === 0)
   await page.clock.fastForward(5_000)
   check('at the reset the app sends the one message, and the bar goes', await until(async () => (await page.locator('.chat-list').innerText()).includes('Continue where you left off.') && (await limitBar.count()) === 0, 20_000))
+  check('only a successful continuation releases the queue, once', await until(async () => {
+    const log = await page.locator('.chat-list').innerText()
+    return log.includes('Got it: After the limit.') && log.indexOf('After the limit') > log.indexOf('Got it: Continue where you left off.') &&
+      log.split('Got it: After the limit.').length === 2 && !await resumeQueue.isVisible()
+  }))
   await page.screenshot({ path: join(shotsDir, 'chat-only.png') })
   // The turn just sent may have begun the eight seconds anew.
   await turnEnded()
@@ -981,6 +1172,22 @@ try {
   const signInBar = page.locator('.pane .sign-in-bar')
   await box.fill('old sign-in')
   await box.press('Enter')
+  await page.locator('.composer .stop').waitFor()
+  await box.fill('Keep until signed in')
+  await box.press(command('Control+Enter'))
+  const cancelAfterFailure = page.locator('.chat-sent-card').filter({ hasText: 'Keep until signed in' }).getByRole('button', { name: 'Cancel queued message' })
+  await cancelAfterFailure.waitFor()
+  await page.locator('.workbench', { hasText: 'Away' }).first().click()
+  await page.locator('.chat').waitFor({ state: 'hidden' })
+  writeFileSync(join(claudeConfig, 'finish-sign-in'), '')
+  check('the sign-in failure ends the turn out of sight', await until(() => page.evaluate(async () =>
+    new Map(await window.oyakata.agentStatuses()).get('s_chat') === 'waiting')))
+  await page.locator('.workbench', { hasText: 'Main' }).first().click()
+  await resumeQueue.waitFor()
+  await cancelAfterFailure.click()
+  check('a queue held off screen can be taken back after returning', await box.inputValue() === 'Keep until signed in' &&
+    !await resumeQueue.isVisible() && !(await page.locator('.chat-list').innerText()).includes('Keep until signed in'))
+  await box.fill('')
   check('a chat with no terminal says its sign-in failed', await until(async () => (await signInBar.getByRole('button', { name: 'Sign in' }).count()) === 1))
   await signInBar.getByRole('button', { name: 'Sign in' }).click()
   check('pressed, a shell opens beside it', await until(async () => (await page.locator('.pane').count()) === 2))
@@ -1022,7 +1229,7 @@ try {
   await sidePanel.getByRole('button', { name: 'Put in the message box' }).click()
   check('Put in the message box closes the panel and quotes the question and answer in the box', (await until(async () => (await sidePanel.count()) === 0)) && (await messageBox.inputValue()).startsWith('> which file was it?') && (await messageBox.inputValue()).includes('Side answer: which file was it?'), await messageBox.inputValue())
   await messageBox.fill('')
-  await page.keyboard.press('Control+;')
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+;' : 'Control+;')
   check('Ctrl+; opens the panel again, with the earlier answers kept', (await until(async () => (await sidePanel.count()) === 1)) && (await sidePanel.locator('.side-pager').count()) === 1)
   await sidePanel.getByRole('button', { name: 'Close side chat' }).click()
   check('closing it takes the panel away', await until(async () => (await sidePanel.count()) === 0))
@@ -1088,9 +1295,15 @@ try {
   // change is shown first, with what is not put back.
   await until(async () => (await page.locator('.composer .stop').count()) === 0)
   const writeMessage = page.locator('.chat-user').filter({ has: page.locator('.chat-user-text', { hasText: /^write$/ }) })
+  // The list draws only the messages near the view: on a window that is not tall (a Mac's here) the
+  // message is not drawn until the list has been scrolled to it. Down from the top, half a view at a time.
+  for (let step = 0; step < 40 && (await writeMessage.count()) !== 1; step++) {
+    await page.locator('.chat-list').evaluate((el, n) => { el.scrollTop = (n * el.clientHeight) / 2 }, step)
+    await page.waitForTimeout(250)
+  }
   await writeMessage.hover()
   await writeMessage.getByRole('button', { name: 'Rewind to here' }).click()
-  check('a message whose turn wrote a file offers to restore the code too', (await rewindMenu.getByRole('menuitem').allInnerTexts()).join('|') === 'Restore code and conversation|Restore conversation|Restore code|Continue in a new chat|Never mind', (await rewindMenu.getByRole('menuitem').allInnerTexts()).join('|'))
+  check('a message whose turn wrote a file offers to restore the code too', (await rewindMenu.getByRole('menuitem').allInnerTexts()).join('|') === 'Restore code and conversation|Restore conversation|Restore code|Fork from here|Never mind', (await rewindMenu.getByRole('menuitem').allInnerTexts()).join('|'))
   check('and says which files change, and what is not put back', (await rewindMenu.innerText()).includes('note.txt') && (await rewindMenu.innerText()).includes('not put back'), await rewindMenu.innerText())
   await page.locator('.chat-list').screenshot({ path: join(shotsDir, 'chat-only-rewind-code.png') })
   const copyRecords = await copiedRecords(copyId, before)
@@ -1104,7 +1317,7 @@ try {
   check('then the conversation goes on from before it', await until(() => !!refork()) && refork()[refork().indexOf('--resume-session-at') + 1] === writeRecord?.parentUuid, JSON.stringify(refork()))
   check('the menu closes once done', await until(async () => (await rewindMenu.count()) === 0))
 
-  // Continue in a new chat: a copy of the conversation up to before the message in a new tab, the
+  // Fork from here: a copy of the conversation up to before the message in a new tab, the
   // message in its box, and the chat as it was left alone.
   await until(async () => (await page.locator(".composer .stop").count()) === 0)
   // The conversation the chat holds now: where the last rewind above went on from.
@@ -1121,13 +1334,82 @@ try {
   await oldTyped.getByRole('button', { name: 'Rewind to here' }).click()
   const forkTabs = await page.locator('.pane .tab').count()
   const launchesAtFork = launches().length
-  await rewindMenu.getByRole('menuitem', { name: 'Continue in a new chat' }).click()
-  check('Continue in a new chat opens a new tab', await until(async () => (await page.locator('.pane .tab').count()) === forkTabs + 1), String(forkTabs))
+  await rewindMenu.getByRole('menuitem', { name: 'Fork from here' }).click()
+  check('Fork from here in the rewind menu opens a new tab', await until(async () => (await page.locator('.pane .tab').count()) === forkTabs + 1), String(forkTabs))
   const forkLaunch = () => launches().slice(launchesAtFork).find((a) => a.includes('--fork-session') && a.includes('--resume-session-at'))
   check('it starts from this conversation, at the record before the message', await until(() => !!oldMessage && !!forkLaunch()) && forkLaunch()[forkLaunch().indexOf('--resume') + 1] === forkSource && forkLaunch()[forkLaunch().indexOf('--resume-session-at') + 1] === oldMessage.parentUuid, JSON.stringify([forkSource, oldText, oldMessage?.parentUuid, launches().slice(launchesAtFork)]))
   check('the chat it was made from is left as it was', JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_chat')?.vendorSessionId === forkSource, savedSource())
   check('the new chat has the message in its box', await until(async () => (await box.inputValue()).includes(oldText)), await box.inputValue())
   await page.locator('.pane .tab').first().click()
+
+  // A text edit is separate from both the original conversation and the current draft.
+  await oldTyped.getByRole('button', { name: 'Fork from here' }).click()
+  check('the shortcut forks the same message without sending it', await until(async () =>
+    (await page.locator('.pane .tab').count()) === forkTabs + 2 && (await box.inputValue()) === oldText &&
+    launches().slice(launchesAtFork).filter((a) => a.includes('--resume-session-at') && a[a.indexOf('--resume-session-at') + 1] === oldMessage.parentUuid).length === 2))
+  await page.locator('.pane .tab').first().click()
+  await box.fill('A separate draft')
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.locator('.modal.settings').getByRole('radio', { name: '日本語' }).click()
+  await page.keyboard.press('Escape')
+  const editButton = oldTyped.getByRole('button', { name: 'メッセージを編集' })
+  // The pointer stays where the last hover left it: on a window that is not tall it can be over this message.
+  await page.mouse.move(0, 0)
+  check('edit stays hidden until the message is hovered or focused', await editButton.evaluate((el) => getComputedStyle(el).opacity === '0'))
+  await oldTyped.hover()
+  check('the message offers edit and fork together', await editButton.evaluate((el) => getComputedStyle(el).opacity === '1') &&
+    await oldTyped.getByRole('button', { name: 'ここから分岐' }).isVisible())
+  const rect = await oldTyped.boundingBox()
+  const actionWidth = Math.min(280, Math.floor(rect.width))
+  await captureWindow(app, join(shotsDir, 'chat-sent-actions.png'), {
+    x: Math.ceil(rect.x + rect.width) - actionWidth + 8, y: Math.floor(rect.y) - 8, width: actionWidth, height: Math.ceil(rect.height) + 16,
+  })
+  const editsBefore = launches().length
+  await editButton.click()
+  const inlineEdit = oldTyped.getByRole('region', { name: 'メッセージを編集中' })
+  const editBox = inlineEdit.getByRole('textbox')
+  await editBox.waitFor()
+  check('the editor replaces the message in place', !(await page.locator('dialog[open]').count()) &&
+    !(await oldTyped.locator('.chat-user-text, .chat-user-actions').count()) && await box.inputValue() === 'A separate draft')
+  check('editing focuses the selected message', await editBox.inputValue() === oldText && await editBox.evaluate((el) => el === document.activeElement))
+  await editBox.fill('Do not send this')
+  await page.keyboard.press('Escape')
+  check('Escape discards the edit without rewinding or touching the draft', await until(async () =>
+    !(await inlineEdit.count()) && await editButton.evaluate((el) => el === document.activeElement)) &&
+    launches().length === editsBefore && await box.inputValue() === 'A separate draft')
+  await editButton.click()
+  check('reopening the edit starts again from the original', await editBox.inputValue() === oldText)
+  await editBox.fill('Discard this too')
+  await inlineEdit.getByRole('button', { name: 'キャンセル' }).click()
+  check('Cancel restores the original bubble', await oldTyped.locator('.chat-user-text').innerText() === oldText && launches().length === editsBefore)
+  await editButton.click()
+  const changedPrompt = 'Explain the latest change.'
+  await editBox.fill(changedPrompt)
+  check('the inline editor clears the jump button', await until(() => inlineEdit.evaluate((el) => {
+    const jump = el.closest('.chat').querySelector('.chat-latest')
+    return !jump || el.getBoundingClientRect().bottom <= jump.getBoundingClientRect().top
+  })))
+  const editRect = await inlineEdit.boundingBox()
+  await captureWindow(app, join(shotsDir, 'chat-edit-message.png'), {
+    x: Math.floor(editRect.x) - 24, y: Math.floor(editRect.y) - 24, width: Math.ceil(editRect.width) + 48, height: Math.ceil(editRect.height) + 48,
+  })
+  const listRect = await page.locator('.chat-list').boundingBox()
+  await captureWindow(app, join(shotsDir, 'chat-edit-in-place.png'), {
+    x: Math.ceil(listRect.x), y: Math.ceil(listRect.y), width: Math.floor(listRect.width), height: Math.floor(listRect.height),
+  })
+  await inlineEdit.getByRole('button', { name: '送信', exact: true }).click()
+  check('the edited message gets an answer', await until(async () => (await page.locator('.chat-list').innerText()).includes('Got it: ' + changedPrompt)))
+  const editLaunch = launches().slice(editsBefore).find((a) => a.includes('--resume-session-at'))
+  check('editing resumes at the record before that message, leaving files alone', !!editLaunch &&
+    editLaunch[editLaunch.indexOf('--resume') + 1] === forkSource && editLaunch[editLaunch.indexOf('--resume-session-at') + 1] === oldMessage.parentUuid &&
+    !launches().slice(editsBefore).some((a) => a.includes('--rewind-files')))
+  check('the old message was replaced once and the draft was not sent', await until(async () =>
+    (await page.locator('.chat-user').getByText(changedPrompt, { exact: true }).count()) === 1 &&
+    (await page.locator('.chat-user').getByText(oldText, { exact: true }).count()) === 0) &&
+    !(await page.locator('.chat-list').innerText()).includes('A separate draft') && await box.inputValue() === 'A separate draft')
+  await page.getByRole('button', { name: '設定', exact: true }).click()
+  await page.locator('.modal.settings').getByRole('radiogroup', { name: '言語' }).getByRole('radio', { name: 'システムに合わせる' }).click()
+  await page.keyboard.press('Escape')
 
   // A turn begun with the menu open closes it: what it offers is never done to a working chat.
   await until(async () => (await page.locator('.composer .stop').count()) === 0)
@@ -1140,6 +1422,21 @@ try {
   check('a turn begun meanwhile closes the menu', await until(async () => (await rewindMenu.count()) === 0 && (await page.locator('.composer .stop').count()) === 1))
   check('and Rewind to here waits for the chat to be idle', await page.locator('.chat-rewind-button').first().isDisabled())
   await page.locator('.composer .stop').click()
+
+  // Reply to a message of one's own: what goes to the agent quotes it over the words typed.
+  await until(async () => (await page.locator('.composer .stop').count()) === 0)
+  const answered = page.locator('.chat-user').last()
+  const answeredText = (await answered.locator('.chat-user-text').innerText()).trim()
+  await answered.hover()
+  await answered.getByRole('button', { name: 'Reply', exact: true }).click()
+  await box.fill('going on from that')
+  await box.press('Enter')
+  const repliedText = page.locator('.chat-user').last().locator('.chat-user-text')
+  check('a reply goes with the message it answers quoted', await until(async () => {
+    const sent = (await repliedText.innerText()).trim()
+    return sent.startsWith(`> ${answeredText.split('\n')[0]}`) && sent.endsWith('going on from that')
+  }), await repliedText.innerText())
+  check('and the line over the box goes with it', (await page.getByRole('group', { name: 'Replying to your message' }).count()) === 0 && (await box.inputValue()) === '')
 
   let previewRequests = 0
   previewServer = createServer((request, response) => {
@@ -1180,7 +1477,7 @@ try {
   check('saving a local preview does not start the command', !existsSync(startedFile) && previewRequests === 0)
   await commands.getByRole('button', { name: 'Run Local preview command', exact: true }).click()
   check('running the command starts it in the chat folder', await until(() =>
-    existsSync(startedFile) && readFileSync(startedFile, 'utf8') === work))
+    existsSync(startedFile) && realpathSync(readFileSync(startedFile, 'utf8')) === realpathSync(work)))
   await chatTab.click()
   const localPreviews = page.getByRole('region', { name: 'Local previews' })
   await localPreviews.getByText(previewUrl, { exact: true }).waitFor()

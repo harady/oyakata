@@ -208,6 +208,19 @@ try {
   check('in words for the pointer and a screen reader', (await mark.getAttribute('aria-label')) === 'Checks of pull request #7: 1 failed, 1 running, 1 passed', await mark.getAttribute('aria-label'))
   check('running ones show as running, when none fails', true)
 
+  // The jump palette finds a session by its pull request: the title's words, or the number without #.
+  const jumpBox = page.getByRole('textbox', { name: 'Jump to a session' })
+  await page.keyboard.press(command('Control+J'))
+  await jumpBox.fill('fix the')
+  const found = page.getByRole('option', { name: /Loader work/ })
+  check('the jump palette finds a session by words of its pull request title, and says why',
+    await until(page, async () => (await found.count()) === 1 && (await found.innerText()).includes('#7 Fix the loader')),
+    await page.locator('.jump-palette').innerText())
+  await shot('pr-checks-jump-title.png')
+  await jumpBox.fill('7')
+  check('and by the number without #', await until(page, async () => (await found.count()) === 1))
+  await page.keyboard.press('Escape')
+
   const copied = () => app.evaluate(() => globalThis.oyakataTestClipboard)
   const sessionMenu = page.getByRole('menu', { name: 'Session' })
   await row.click({ button: 'right' })
@@ -216,6 +229,28 @@ try {
   await row.click({ button: 'right' })
   await sessionMenu.getByText('Copy pull request link', { exact: true }).click()
   check('the separate link action still copies the URL', await until(page, async () => (await copied()) === 'https://github.com/example/app/pull/7'))
+
+  // A pull request tied by hand is the one shown for the branch, until it is let go.
+  const prBadge = row.locator('.s-pr')
+  const linkDialog = page.getByRole('dialog', { name: 'Link a pull request' })
+  await row.click({ button: 'right' })
+  check('a session with a branch offers to link a pull request, and no way back while none is linked',
+    await sessionMenu.getByText('Link a pull request…', { exact: true }).isVisible() && (await sessionMenu.getByText('Use the pull request of its branch', { exact: true }).count()) === 0)
+  await sessionMenu.getByText('Link a pull request…', { exact: true }).click()
+  await linkDialog.getByRole('textbox').fill('999')
+  await linkDialog.getByRole('button', { name: 'Link', exact: true }).click()
+  check('a number with no pull request is refused in the dialog, and nothing changes', await until(page, async () => /no pull request #999/.test(await linkDialog.innerText())) && (await prBadge.getAttribute('aria-label'))?.startsWith('Pull request #7'))
+  await linkDialog.getByRole('textbox').fill('https://github.com/other/app/pull/8')
+  await linkDialog.getByRole('button', { name: 'Link', exact: true }).click()
+  check('the address of another repository’s pull request is refused', await until(page, async () => /another repository/.test(await linkDialog.innerText())))
+  await linkDialog.getByRole('textbox').fill('#8')
+  await linkDialog.getByRole('textbox').press('Enter')
+  check('linking #8 shows it for the session instead of the one its branch finds', await until(page, async () => (await prBadge.getAttribute('aria-label'))?.startsWith('Pull request #8') === true), await prBadge.getAttribute('aria-label'))
+  check('the link is saved with the session', await until(page, async () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_loader')?.existingWorktree?.pullRequest === 8))
+  await row.click({ button: 'right' })
+  await sessionMenu.getByText('Use the pull request of its branch', { exact: true }).click()
+  check('letting it go brings back the one found by the branch', await until(page, async () => (await prBadge.getAttribute('aria-label'))?.startsWith('Pull request #7') === true), await prBadge.getAttribute('aria-label'))
+  check('and the link is gone from what is saved', await until(page, async () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_loader')?.existingWorktree?.pullRequest === undefined))
 
   // Its list: failing and running first.
   await mark.click()
@@ -257,6 +292,32 @@ try {
   check('for a chat, the message goes in its box, shown and not sent', await until(page, async () => (await box.count()) > 0 && (await box.first().inputValue()).includes('pull request #8 (Tidy the docs)')), (await box.first().inputValue().catch(() => '')).slice(0, 120))
   check('with its log too', (await box.first().inputValue()).includes('teh: did you mean the?'))
   await shot('pr-checks-2-chat.png')
+
+  // A run that finishes is said in the chat, once, and the line goes when a new run starts.
+  // The pull requests are looked at every two minutes: the window's clock is moved past that, and it comes back.
+  const lookAgain = async () => {
+    await advanceMainTime(app, 21_000)
+    await page.evaluate(() => {
+      const now = Date.now.bind(Date)
+      Date.now = () => now() + 130_000
+      window.dispatchEvent(new Event('focus'))
+    })
+  }
+  const checksBefore = readFileSync(checksFile, 'utf8')
+  const spelling = (bucket, state) => writeFileSync(checksFile, JSON.stringify({ ...JSON.parse(checksBefore), 8: [{ bucket, name: 'spelling', state, link: job(4), workflow: 'Docs' }] }))
+  const line = page.locator('.chat .chat-ci')
+  check('a result already there when first seen is not said', (await line.count()) === 0)
+  spelling('pending', 'IN_PROGRESS')
+  await lookAgain()
+  check('while it runs the chat says nothing', await until(page, async () => (await docsRow.locator('.s-checks').innerText().catch(() => '')) !== '✗') && (await line.count()) === 0)
+  spelling('fail', 'FAILURE')
+  await lookAgain()
+  check('a run that fails is said in the chat, with the check that failed', await until(page, async () => (await line.innerText().catch(() => '')) === 'CI failed on PR #8: spelling'), await line.innerText().catch(() => 'no line'))
+  await shot('pr-checks-ci-line.png')
+  spelling('pending', 'IN_PROGRESS')
+  await lookAgain()
+  check('and it goes when checks run again', await until(page, async () => (await line.count()) === 0))
+  writeFileSync(checksFile, checksBefore)
 
   // All passed since: the mark says so, read again with the pull requests.
   writeFileSync(checksFile, JSON.stringify({ 7: [{ bucket: 'pass', name: 'build', state: 'SUCCESS', link: buildJob, workflow: 'CI' }], 8: [] }))

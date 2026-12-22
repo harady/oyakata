@@ -96,6 +96,18 @@ export const CHAT_TEXT_CHOICES: readonly { id: ChatTextSize; label: string }[] =
   { id: 'large', label: 'Large' },
 ]
 
+/**
+ * How wide the chat's column (messages, the composer and its cards) may grow. Standard keeps lines
+ * short enough to read; the others are for a large window. In pixels; undefined is all there is.
+ */
+export type ChatWidth = 'standard' | 'wide' | 'full'
+export const CHAT_WIDTHS: Readonly<Record<ChatWidth, number | undefined>> = { standard: 760, wide: 960, full: undefined }
+export const CHAT_WIDTH_CHOICES: readonly { id: ChatWidth; label: string }[] = [
+  { id: 'standard', label: 'Standard' },
+  { id: 'wide', label: 'Wide' },
+  { id: 'full', label: 'Full' },
+]
+
 /** The language of the app's own words. Agents and terminals are not translated. */
 export type Language = 'en' | 'ja'
 export type LanguageSetting = 'system' | Language
@@ -150,6 +162,20 @@ export function removeTerminalPalette(state: AppState, key: string): AppState {
   return { ...state, settings }
 }
 
+export const BROWSER_IDLE_HOURS = [0, 1, 2, 4, 8, 12, 24] as const
+export const DEFAULT_BROWSER_IDLE_HOURS = 4
+
+function browserIdleHours(value: unknown): number | undefined {
+  return BROWSER_IDLE_HOURS.find(hours => hours === value && hours !== DEFAULT_BROWSER_IDLE_HOURS)
+}
+
+/** The zooms a page of the built-in browser steps through, and the choices for the one it starts at. */
+export const BROWSER_ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5] as const
+
+function browserDefaultZoom(value: unknown): number | undefined {
+  return BROWSER_ZOOM_STEPS.find(zoom => zoom === value && zoom !== 1)
+}
+
 /** A browser profile besides the built-in one: its own cookies, site storage and cache. */
 export interface BrowserProfile {
   id: string
@@ -180,6 +206,8 @@ export interface AppSettings {
   theme?: ThemeSetting
   /** The interface's accent. Missing uses the theme's neutral accent. */
   accentColor?: 'blue' | 'purple'
+  /** The colors added and removed lines are drawn in; red and green when unset. */
+  diffColors?: 'blue-orange'
   /** More closely spaced navigation rows. Missing keeps the standard spacing. */
   interfaceDensity?: 'compact'
   /** Text size in the terminals, in pixels. */
@@ -202,12 +230,16 @@ export interface AppSettings {
   terminalCursor?: 'bar' | 'underline'
   /** The terminals' cursor blinks unless turned off; only `false` is stored. */
   terminalCursorBlink?: false
+  /** Only kept when off: bold text in the eight base colors is drawn in their bright ones otherwise. */
+  terminalBoldBright?: false
   /** The file editor wraps long lines unless turned off (Alt+Z in it); only `false` is stored. */
   editorWordWrap?: false
   /** The editor can show a miniature outline beside its text, off by default. */
   editorMinimap?: true
   /** Add a final newline when saving a nonempty text file, off by default. */
   editorFinalNewline?: true
+  /** Only kept when on: a file saved by hand is formatted first, with the editor's own formatters. */
+  editorFormatOnSave?: true
   /** An agent may be set to run without asking (the loosest mode) unless turned off; only `false` is stored. */
   allowSkippingPermissions?: false
   /** Managed status hooks are enabled by default for new agent terminals. */
@@ -231,18 +263,26 @@ export interface AppSettings {
   terminalUrlClick?: 'open' | 'modifier'
   /** Use the Chromium user agent without the application and Electron version tokens. */
   cleanBrowserUserAgent?: true
+  /** Hours before releasing an idle browser page. Zero disables it, missing means four. */
+  browserIdleHours?: number
+  /** The zoom a page of the built-in browser starts at. Missing means 1 (100%). */
+  browserDefaultZoom?: number
   /** Extra browser profiles (cookies and site storage kept apart). The first, built-in one is not listed. Missing means only that one. */
   browserProfiles?: BrowserProfile[]
   /** The profile new browser tabs, and the tabs agents open, use. Missing means the built-in one. */
   browserProfile?: string
   /** Text size in the chat view. Missing means standard; only `large` is stored. */
   chatTextSize?: 'large'
+  /** How wide the chat's column grows. Missing means standard. */
+  chatWidth?: 'wide' | 'full'
   /** The app's language. Missing means the system's language (Japanese for Japanese, English otherwise). */
   language?: Language
   /** The agent the new session form starts with. */
   defaultVendor?: VendorId
   /** How new sessions start. Missing means chat where supported. */
   defaultSessionView?: 'terminal'
+  /** How one agent's new sessions start, where it was chosen apart from defaultSessionView. */
+  sessionViews?: Partial<Record<VendorId, SessionView>>
   /** Each agent's model, effort and permission mode for new sessions. */
   newSessionDefaults?: Partial<Record<VendorId, LaunchOptions>>
   /**
@@ -300,6 +340,8 @@ export interface AppSettings {
    * stable; only `latest` is stored.
    */
   updateChannel?: 'latest'
+  /** By default updates download as soon as they are found. */
+  updateMode?: 'notify' | 'off'
   /** Install a downloaded update when Oyakata quits. Missing means yes; only `false` is stored. */
   installUpdatesOnQuit?: false
   /** Compact a large Claude Code conversation resting near an hour (see compactsAtRest). Missing means yes; only `false` is stored. */
@@ -328,6 +370,10 @@ export interface AppSettings {
   notifyFinished?: false | 'sound'
   /** When an agent needs the user: absent means the OS notification, false means the unread mark only. */
   notifyNeedsYou?: false | 'sound'
+  /** The sound of a notification. Missing means the computer's own. */
+  notificationSound?: NotificationSound
+  /** How loud that sound is, in percent. Missing means full. The computer's own is not changed. */
+  notificationVolume?: number
   /** Keys chosen for shortcuts in place of the ones the list gives. Missing means none were changed. */
   shortcutKeys?: ShortcutKeyChoices
   /** Serve the phone's page (see mobile.ts). Missing means no: it is opened only when asked. */
@@ -345,7 +391,31 @@ export function notificationDelivery(settings: AppSettings | undefined, reason: 
   return choice === false ? 'unread' : choice === 'sound' ? 'sound' : 'system'
 }
 
+/** The sounds Oyakata makes itself (see the desktop app's notificationSound.ts). */
+export const NOTIFICATION_SOUNDS = [
+  { id: 'two-tone', label: 'Two tone' },
+  { id: 'ding', label: 'Ding' },
+  { id: 'blip', label: 'Blip' },
+  { id: 'bong', label: 'Bong' },
+] as const
+
+export type NotificationSound = (typeof NOTIFICATION_SOUNDS)[number]['id']
+
+export function isNotificationSound(value: unknown): value is NotificationSound {
+  return NOTIFICATION_SOUNDS.some((sound) => sound.id === value)
+}
+
+/** A volume in percent; anything else, and full, is left out. */
+function cleanNotificationVolume(value: unknown): number | undefined {
+  return typeof value === 'number' && value >= 0 && value < 100 ? Math.round(value) : undefined
+}
+
 export type UpdateChannel = 'stable' | 'latest'
+export type UpdateMode = 'download' | 'notify' | 'off'
+
+export function updateModeOf(settings: AppSettings | undefined): UpdateMode {
+  return settings?.updateMode === 'notify' || settings?.updateMode === 'off' ? settings.updateMode : 'download'
+}
 
 /** Which releases the app updates to (stable unless latest is chosen). */
 export function updateChannelOf(settings: AppSettings | undefined): UpdateChannel {
@@ -465,6 +535,10 @@ export function resolvedLanguage(settings: AppSettings | undefined, systemLangua
   return systemLanguage.toLowerCase().startsWith('ja') ? 'ja' : 'en'
 }
 
+export function chatWidth(settings: AppSettings | undefined): ChatWidth {
+  return settings?.chatWidth ?? 'standard'
+}
+
 export function chatTextSize(settings: AppSettings | undefined): ChatTextSize {
   return settings?.chatTextSize === 'large' ? 'large' : 'standard'
 }
@@ -486,13 +560,14 @@ export function terminalScrollback(settings: AppSettings | undefined): number {
 }
 
 /** The terminals' fonts, line spacing, padding and cursor, as set or by default. */
-export function terminalLook(settings: AppSettings | undefined): { fontFamily: string; lineHeight: number; padding: number; cursor: TerminalCursor; cursorBlink: boolean } {
+export function terminalLook(settings: AppSettings | undefined): { fontFamily: string; lineHeight: number; padding: number; cursor: TerminalCursor; cursorBlink: boolean; boldBright: boolean } {
   return {
     fontFamily: cleanFontFamily(settings?.terminalFontFamily) ?? TERMINAL_FONT_FAMILY_DEFAULT,
     lineHeight: cleanLineHeight(settings?.terminalLineHeight) ?? TERMINAL_LINE_HEIGHT.default,
     padding: cleanTerminalPadding(settings?.terminalPadding) ?? TERMINAL_PADDING.default,
     cursor: settings?.terminalCursor === 'bar' || settings?.terminalCursor === 'underline' ? settings.terminalCursor : 'block',
     cursorBlink: settings?.terminalCursorBlink !== false,
+    boldBright: settings?.terminalBoldBright !== false,
   }
 }
 
@@ -559,13 +634,23 @@ export function canStartAsChat(vendor: VendorId): boolean {
   return hasChatView(vendor) || acpAgentArgs(vendor) !== null
 }
 
-export function defaultSessionView(settings: AppSettings | undefined): SessionView {
-  return settings?.defaultSessionView ?? 'chat'
+export function defaultSessionView(settings: AppSettings | undefined, vendor?: VendorId): SessionView {
+  return (vendor && settings?.sessionViews?.[vendor]) ?? settings?.defaultSessionView ?? 'chat'
+}
+
+/** Chooses how one agent's new sessions start; nothing chosen goes by the setting for all. */
+export function setVendorSessionView(state: AppState, vendor: VendorId, view: SessionView | undefined): AppState {
+  const sessionViews = { ...state.settings?.sessionViews }
+  if (view) sessionViews[vendor] = view
+  else delete sessionViews[vendor]
+  const settings: AppSettings = { ...state.settings, sessionViews }
+  if (!Object.keys(sessionViews).length) delete settings.sessionViews
+  return { ...state, settings }
 }
 
 /** An explicit choice for this launch wins over the setting. */
 export function newSessionView(settings: AppSettings | undefined, vendor: VendorId, requested?: SessionView): SessionView {
-  return canStartAsChat(vendor) ? requested ?? defaultSessionView(settings) : 'terminal'
+  return canStartAsChat(vendor) ? requested ?? defaultSessionView(settings, vendor) : 'terminal'
 }
 
 /** The process type is saved with the session, so reopening it uses the same one. */
@@ -850,7 +935,7 @@ export function rememberStartedOptions(state: AppState, vendor: VendorId, launch
  */
 export function updateSettings(
   state: AppState,
-  patch: Partial<Pick<AppSettings, 'theme' | 'accentColor' | 'interfaceDensity' | 'terminalFontSize' | 'terminalScrollback' | 'defaultVendor' | 'updateFolder' | 'keepAwake'>> & {
+  patch: Partial<Pick<AppSettings, 'theme' | 'accentColor' | 'interfaceDensity' | 'diffColors' | 'terminalFontSize' | 'terminalScrollback' | 'defaultVendor' | 'updateFolder' | 'keepAwake'>> & {
     terminalFontFamily?: string
     terminalColorTheme?: TerminalColorTheme | 'match'
     appFontFamily?: string
@@ -859,13 +944,16 @@ export function updateSettings(
     terminalPadding?: number
     terminalCursor?: TerminalCursor
     terminalCursorBlink?: boolean
+    terminalBoldBright?: boolean
     editorWordWrap?: boolean
     editorMinimap?: boolean
     editorFinalNewline?: boolean
+    editorFormatOnSave?: boolean
     allowSkippingPermissions?: boolean
     agentStatusHooks?: boolean
     installUpdatesOnQuit?: boolean
     updateChannel?: UpdateChannel
+    updateMode?: UpdateMode
     compactIdleClaude?: boolean
     claudePromptSuggestions?: boolean
     followUps?: FollowUps
@@ -885,15 +973,21 @@ export function updateSettings(
     browserLinksInApp?: boolean
     terminalUrlClick?: 'menu' | NonNullable<AppSettings['terminalUrlClick']>
     cleanBrowserUserAgent?: boolean
+    browserIdleHours?: number
+    browserDefaultZoom?: number
     /** Replaces the whole list; empty or missing removes it (and the chosen profile with it). */
     browserProfiles?: BrowserProfile[]
     /** A profile of the list for new tabs; empty or missing means the built-in one. */
     browserProfile?: string
     notifyNeedsYou?: boolean | 'sound'
+    /** A name not on the list means the computer's own sound. */
+    notificationSound?: string
+    notificationVolume?: number
     mobile?: boolean
     mobileRelay?: boolean
     language?: LanguageSetting
     chatTextSize?: ChatTextSize
+    chatWidth?: ChatWidth
     defaultSessionView?: SessionView
   },
 ): AppState {
@@ -902,6 +996,10 @@ export function updateSettings(
     const palette = cleanTerminalColorTheme(patch.terminalColorTheme, next.terminalPalettes)
     if (palette) next.terminalColorTheme = palette
     else delete next.terminalColorTheme
+  }
+  if ('chatWidth' in patch) {
+    if (patch.chatWidth === 'wide' || patch.chatWidth === 'full') next.chatWidth = patch.chatWidth
+    else delete next.chatWidth
   }
   if ('chatTextSize' in patch) {
     if (patch.chatTextSize === 'large') next.chatTextSize = 'large'
@@ -914,6 +1012,10 @@ export function updateSettings(
   if ('theme' in patch) {
     if (patch.theme && patch.theme !== 'system' && THEME_CHOICES.some((t) => t.id === patch.theme)) next.theme = patch.theme
     else delete next.theme
+  }
+  if ('diffColors' in patch) {
+    if (patch.diffColors === 'blue-orange') next.diffColors = 'blue-orange'
+    else delete next.diffColors
   }
   if ('accentColor' in patch) {
     const accent = cleanAccentColor(patch.accentColor)
@@ -970,10 +1072,14 @@ export function updateSettings(
     if (patch.editorWordWrap === false) next.editorWordWrap = false
     else delete next.editorWordWrap
   }
-  for (const key of ['editorMinimap', 'editorFinalNewline'] as const) {
+  for (const key of ['editorMinimap', 'editorFinalNewline', 'editorFormatOnSave'] as const) {
     if (!(key in patch)) continue
     if (patch[key] === true) next[key] = true
     else delete next[key]
+  }
+  if ('terminalBoldBright' in patch) {
+    if (patch.terminalBoldBright === false) next.terminalBoldBright = false
+    else delete next.terminalBoldBright
   }
   if ('terminalCursorBlink' in patch) {
     if (patch.terminalCursorBlink === false) next.terminalCursorBlink = false
@@ -995,6 +1101,10 @@ export function updateSettings(
   if ('installUpdatesOnQuit' in patch) {
     if (patch.installUpdatesOnQuit === false) next.installUpdatesOnQuit = false
     else delete next.installUpdatesOnQuit
+  }
+  if ('updateMode' in patch) {
+    if (patch.updateMode === 'notify' || patch.updateMode === 'off') next.updateMode = patch.updateMode
+    else delete next.updateMode
   }
   if ('updateChannel' in patch) {
     if (patch.updateChannel === 'latest') next.updateChannel = 'latest'
@@ -1029,6 +1139,15 @@ export function updateSettings(
     const choice = patch[key]
     if (choice === false || choice === 'sound') next[key] = choice
     else delete next[key]
+  }
+  if ('notificationSound' in patch) {
+    if (isNotificationSound(patch.notificationSound)) next.notificationSound = patch.notificationSound
+    else delete next.notificationSound
+  }
+  if ('notificationVolume' in patch) {
+    const volume = cleanNotificationVolume(patch.notificationVolume)
+    if (volume === undefined) delete next.notificationVolume
+    else next.notificationVolume = volume
   }
   if ('terminalClipboardWrites' in patch) {
     if (patch.terminalClipboardWrites === false) next.terminalClipboardWrites = false
@@ -1068,6 +1187,16 @@ export function updateSettings(
     if (!(key in patch)) continue
     if (patch[key] === true) next[key] = true
     else delete next[key]
+  }
+  if ('browserIdleHours' in patch) {
+    const hours = browserIdleHours(patch.browserIdleHours)
+    if (hours === undefined) delete next.browserIdleHours
+    else next.browserIdleHours = hours
+  }
+  if ('browserDefaultZoom' in patch) {
+    const zoom = browserDefaultZoom(patch.browserDefaultZoom)
+    if (zoom === undefined) delete next.browserDefaultZoom
+    else next.browserDefaultZoom = zoom
   }
   if ('browserProfiles' in patch || 'browserProfile' in patch) {
     const profiles = 'browserProfiles' in patch ? validBrowserProfiles(patch.browserProfiles) : next.browserProfiles
@@ -1289,11 +1418,13 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.theme === 'light' || r.theme === 'dark') settings.theme = r.theme
   const accent = cleanAccentColor(r.accentColor)
   if (accent) settings.accentColor = accent
+  if (r.diffColors === 'blue-orange') settings.diffColors = 'blue-orange'
   if (r.interfaceDensity === 'compact') settings.interfaceDensity = 'compact'
   if (r.language === 'en' || r.language === 'ja') settings.language = r.language
   const size = cleanFontSize(r.terminalFontSize)
   if (size !== undefined && size !== TERMINAL_FONT_SIZE.default) settings.terminalFontSize = size
   if (r.chatTextSize === 'large') settings.chatTextSize = 'large'
+  if (r.chatWidth === 'wide' || r.chatWidth === 'full') settings.chatWidth = r.chatWidth
   if (Array.isArray(r.hiddenAgents)) {
     const hidden = [...new Set(r.hiddenAgents.filter((v): v is VendorId => isVendorId(v) && v !== 'shell'))]
     if (hidden.length) settings.hiddenAgents = hidden
@@ -1314,18 +1445,25 @@ export function parseSettings(raw: unknown): AppSettings {
   if (padding !== undefined && padding !== TERMINAL_PADDING.default) settings.terminalPadding = padding
   if (r.terminalCursor === 'bar' || r.terminalCursor === 'underline') settings.terminalCursor = r.terminalCursor
   if (r.terminalCursorBlink === false) settings.terminalCursorBlink = false
+  if (r.terminalBoldBright === false) settings.terminalBoldBright = false
   if (r.editorWordWrap === false) settings.editorWordWrap = false
   if (r.editorMinimap === true) settings.editorMinimap = true
   if (r.editorFinalNewline === true) settings.editorFinalNewline = true
+  if (r.editorFormatOnSave === true) settings.editorFormatOnSave = true
   if (r.allowSkippingPermissions === false) settings.allowSkippingPermissions = false
   if (r.agentStatusHooks === false) settings.agentStatusHooks = false
   if (isScrollbackChoice(r.terminalScrollback) && r.terminalScrollback !== DEFAULT_TERMINAL_SCROLLBACK) settings.terminalScrollback = r.terminalScrollback
   if (isVendorId(r.defaultVendor) && r.defaultVendor !== 'claude') settings.defaultVendor = r.defaultVendor
   if (r.defaultSessionView === 'terminal') settings.defaultSessionView = 'terminal'
+  if (r.sessionViews && typeof r.sessionViews === 'object') {
+    const views = Object.entries(r.sessionViews).filter(([vendor, view]) => isVendorId(vendor) && (view === 'chat' || view === 'terminal'))
+    if (views.length) settings.sessionViews = Object.fromEntries(views)
+  }
   const folder = cleanFolder(r.updateFolder)
   if (folder) settings.updateFolder = folder
   if (r.installUpdatesOnQuit === false) settings.installUpdatesOnQuit = false
   if (r.updateChannel === 'latest') settings.updateChannel = 'latest'
+  if (r.updateMode === 'notify' || r.updateMode === 'off') settings.updateMode = r.updateMode
   if (r.compactIdleClaude === false) settings.compactIdleClaude = false
   if (r.claudePromptSuggestions === false) settings.claudePromptSuggestions = false
   if (r.followUps === 'agent' || r.followUps === 'queue' || r.followUps === 'steer') settings.followUps = r.followUps
@@ -1349,6 +1487,9 @@ export function parseSettings(raw: unknown): AppSettings {
   if (repositoryPreferences) settings.repositoryPreferences = repositoryPreferences
   if (isKeepAwakeMode(r.keepAwake) && r.keepAwake !== DEFAULT_KEEP_AWAKE) settings.keepAwake = r.keepAwake
   if (r.notifyFinished === false || r.notifyFinished === 'sound') settings.notifyFinished = r.notifyFinished
+  if (isNotificationSound(r.notificationSound)) settings.notificationSound = r.notificationSound
+  const notificationVolume = cleanNotificationVolume(r.notificationVolume)
+  if (notificationVolume !== undefined) settings.notificationVolume = notificationVolume
   if (r.terminalClipboardWrites === false) settings.terminalClipboardWrites = false
   if (r.terminalYenBackslash === true) settings.terminalYenBackslash = true
   if (r.sendWithModifierEnter === true) settings.sendWithModifierEnter = true
@@ -1362,6 +1503,10 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.browserLinksInApp === true) settings.browserLinksInApp = true
   if (r.terminalUrlClick === 'open' || r.terminalUrlClick === 'modifier') settings.terminalUrlClick = r.terminalUrlClick
   if (r.cleanBrowserUserAgent === true) settings.cleanBrowserUserAgent = true
+  const hours = browserIdleHours(r.browserIdleHours)
+  if (hours !== undefined) settings.browserIdleHours = hours
+  const zoom = browserDefaultZoom(r.browserDefaultZoom)
+  if (zoom !== undefined) settings.browserDefaultZoom = zoom
   const browserProfiles = validBrowserProfiles(r.browserProfiles)
   if (browserProfiles) {
     settings.browserProfiles = browserProfiles
@@ -1476,6 +1621,12 @@ export function claudeTrustsFolder(claudeJson: string | undefined, folder: strin
 
 /** What a chat's start answers when the folder is not trusted yet (the page asks the user). */
 export const FOLDER_NOT_TRUSTED = 'The folder is not trusted yet'
+
+/**
+ * What a Claude Code start answers when its command (its flags, or a `--settings` it names) would
+ * start it in Bypass permissions while Settings forbid that (see claudeWordsSkipPermissions).
+ */
+export const SKIPPING_NOT_ALLOWED = 'Claude Code’s command starts it in Bypass permissions, which Settings do not allow. Check the command for Claude Code in Settings → Agents.'
 
 /** Marks a folder as trusted for chats here. */
 export function trustFolder(state: AppState, folder: string): AppState {

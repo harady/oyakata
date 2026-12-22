@@ -1,6 +1,6 @@
-# Troubleshooting on Windows
+# Troubleshooting
 
-On Linux (experimental), see [Install and update](install-and-update.md#linux-experimental): what to do when the AppImage asks for FUSE, and where it runs [without the sandbox](install-and-update.md#the-sandbox) (the .deb and .rpm do not).
+What follows holds on every system unless a heading or a line names Windows, macOS or Linux. Linux (experimental) has a section of its own, [below](#on-linux-the-app-does-not-start-or-shows-boxes-for-japanese); how to install and update it, and where it runs [without the sandbox](install-and-update.md#the-sandbox), is in [Install and update](install-and-update.md#linux-experimental).
 
 ## Windows stops the installer
 
@@ -9,8 +9,19 @@ The installer is not code-signed yet, so Windows SmartScreen may say **Windows p
 ## The app feels slow
 
 1. Open **Settings → General → Memory usage** and select **Measure memory usage**. Compare the computer's free memory with its total memory. The other number sums the working sets of the app's Electron processes. Shared pages may be counted more than once, and the session host and agents have their own processes.
-2. Open Windows Task Manager with **Ctrl+Shift+Esc**. Sort the Processes list by CPU or Memory. Check what stays busy while you wait and whether an agent, build, or browser tab is responsible.
+2. Open the system's own monitor: on Windows, Task Manager with **Ctrl+Shift+Esc**; on macOS, Activity Monitor (in Applications → Utilities); on Linux, your desktop's system monitor, or `top` in a terminal. Sort the processes by CPU or Memory. Check what stays busy while you wait and whether an agent, build, or browser tab is responsible.
 3. Close built-in browser tabs you have finished with. Closing a session tab leaves its agent running. When an agent is no longer needed, save any work and archive the session (right-click it in the sidebar, then **Archive**), which stops its process.
+
+## On Windows, free memory keeps shrinking but no program uses it
+
+This is not Oyakata's own memory, and **Measure memory usage** shows nothing large. Some graphics drivers for AMD processors with built-in graphics were reported by users to keep a reference to every program that has exited, so the memory is never given back. Oyakata and its agents start many short-lived programs, such as `git`, so such a driver may fill up sooner. This is the reports of other users, not a statement of AMD or of Oyakata, and you cannot fix it from inside the app.
+
+1. Open Task Manager, then **Details**, and add the **PID** column. A PID is reused once its program is gone, so it normally stays in the tens of thousands. PIDs in the hundreds of thousands, with an ordinary number of programs, suggest that exited programs are piling up.
+2. Optionally, open Microsoft's [RAMMap](https://learn.microsoft.com/en-us/sysinternals/downloads/rammap) and look at **Page Table** on the **Use Counts** tab. It is normally a few hundred MB.
+3. If both are large, update the graphics driver to the newest one from AMD's own site, not the computer maker's older package. A package from the computer's maker can be newer by date and still hold the old driver, so compare the version in Device Manager with AMD's.
+4. Restart, and do not only shut down. With **Fast startup** on, shutting down keeps the leaked memory.
+
+If it keeps happening after the update, quitting Oyakata completely does not return the memory, so please [prepare a problem report](#prepare-a-problem-report) with the driver version.
 
 ## An agent is not signed in
 
@@ -24,12 +35,14 @@ Oyakata never signs in for you and never handles the agent's credentials. It run
 
 ## An agent is not found
 
-An agent that cannot be found is marked **Not installed**, and the line under the list says that the program is not installed here, with a link to the vendor's own setup guide. In **Settings → Agents**, the agent's row says that the command was not found.
+An agent that cannot be found is marked **Not installed**. The line under the list shows **Setup guide** and **Install** when available. In **Settings → Agents**, check the agent's row for its command.
 
-1. Install the agent by following the vendor's guide. [Agents](agents.md) links each one.
+1. If **Install** is available, it opens a terminal with the command filled in. Review it and press **Enter** to run it. Otherwise, follow the vendor's installation instructions. See [Agents](agents.md) for setup links.
 2. Open a terminal and run the command by name, such as `claude --version`. If the terminal does not find it either, the program is not on your `PATH`: fix that first. A terminal that was already open before the install may need to be reopened.
 3. If Oyakata was open during the install, select **Check again** in **Settings → Agents**. If the program is still not found, choose **Quit completely** (closing the window is not enough) and start Oyakata again.
 4. If the program lives somewhere else, or has a different name on your computer, set its command in **Settings → Agents**. Use the full path or the name your terminal finds.
+
+On macOS and Linux, an app opened from the Finder, the Dock, Spotlight or a desktop's menu may be given a shorter `PATH` than a terminal has. Oyakata asks your login shell for its `PATH` when it starts (it waits up to 10 seconds), so a program added only where that shell does not look, or that the shell takes longer than that to find, can be missed: set the program's full path in **Settings → Agents**.
 
 If the command runs in your terminal but the app still says it was not found, check that the command in Settings → Agents is the one you ran, and that it does not need a shell alias, which the app does not read.
 
@@ -66,9 +79,19 @@ Agents connect to their vendors themselves. Oyakata has no proxy setting of its 
 1. Run the agent in the terminal where you normally use it. If it cannot connect there either, ask the vendor's guide or your network's administrator.
 2. If it works there but not in Oyakata, that terminal probably sets variables Oyakata does not have. Put the ones your agent's vendor documents (often `HTTPS_PROXY`) under **Environment variables** for the agent in **Settings → Agents**, one `NAME=value` a line, and start a new session. They are saved as plain text, so keep passwords and keys out.
 
-## A folder on the network or inside WSL does not work
+## Claude sessions stopped at once, or a bar says the Claude sign-in ends
+
+Claude's sign-in lasts a limited time (a few weeks). In the last 3 days Oyakata shows a bar above a Claude session once a day with the date it ends. Choose **Sign in** and finish the sign-in in the terminal before then; when it ends, every Claude session stops until you sign in again. The bar needs a Claude Code that names the date; with an older one, nothing is shown.
+
+## On Windows, a folder on the network or inside WSL does not work
 
 Oyakata does not read paths that start with `\\`, which includes network shares and a WSL distribution's `\\wsl.localhost\...`. Use a folder on a drive of this computer. [Using Oyakata with WSL](wsl.md) says what works with WSL.
+
+## On Linux, the app does not start or shows boxes for Japanese
+
+- **The AppImage says that AppImages require FUSE** or prints `dlopen(): error loading libfuse.so.2`. On Ubuntu 24.04 and 26.04, run `sudo apt install libfuse2t64` and launch the AppImage again. For other systems, see [Install and update](install-and-update.md#linux-experimental).
+- **Starting from a terminal prints `error while loading shared libraries: lib…`.** A library the system lacks is named: install it with your package manager. The .deb and .rpm name what they need, so a package installed with `apt` or `dnf` brings them in; a bare system or container may lack more than a desktop does.
+- **Japanese text appears as empty boxes.** Install a font with Japanese characters, then restart Oyakata. On Debian and Ubuntu, run `sudo apt install fonts-noto-cjk`. On Fedora, install `google-noto-sans-cjk-fonts`.
 
 ## An update does not arrive
 

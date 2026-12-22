@@ -48,6 +48,75 @@ test('a row measured takes its measure, at the width it was measured at', () => 
   assert.equal(widthStep(810), widthStep(800))
 })
 
+test('a conversation that grows has only its end worked out again, to what all of it worked out anew gives', () => {
+  const heights = new RowHeights()
+  heights.setWidth(800)
+  const noted = new Map<string, number>()
+  const anew = (blocks: readonly ChatShown[]) => {
+    const fresh = new RowHeights()
+    fresh.setWidth(800)
+    for (const [key, px] of noted) fresh.note(key, px)
+    return fresh.tops(blocks, keyOf)
+  }
+  let looks = 0
+  const counted = (block: ChatShown) => {
+    looks++
+    return keyOf(block)
+  }
+  let blocks: ChatShown[] = Array.from({ length: 2000 }, (_, i) => reply(String(i), 'word '.repeat(i % 90)))
+  const look = () => {
+    looks = 0
+    const tops = heights.tops(blocks, counted)
+    assert.deepEqual(tops, anew(blocks))
+    return tops
+  }
+  /** A row laid out, as the chat measures those it draws. */
+  const measure = (at: number, px: number) => {
+    heights.note(keyOf(blocks[at]!), px, blocks, at)
+    noted.set(keyOf(blocks[at]!), px)
+  }
+  look()
+  assert.equal(looks, 2000)
+  assert.equal(look(), look(), 'nothing changed: the same')
+  assert.equal(looks, 0)
+  // Grown by a turn, and its rows measured.
+  blocks = [...blocks, question('q', 'And then?'), reply('r', 'Done.')]
+  look()
+  assert.equal(looks, 2)
+  measure(2001, 333)
+  measure(1990, 77)
+  look()
+  assert.equal(looks, 12)
+  // Measured at what it took already: nothing to work out.
+  measure(1990, 77)
+  look()
+  assert.equal(looks, 0)
+  // The last turn folded: fewer rows, others in their place.
+  blocks = [...blocks.slice(0, 1995), call('folded'), blocks.at(-1)!]
+  look()
+  assert.equal(looks, 2)
+  // Cut short, and older rows read before the first.
+  blocks = blocks.slice(0, 1200)
+  look()
+  assert.equal(looks, 0)
+  blocks = [call('older'), ...blocks]
+  look()
+  assert.equal(looks, 1201)
+  // Measured as one of other rows than the last worked out: where it is now is not known.
+  const before = blocks
+  blocks = [...blocks, call('after')]
+  look()
+  heights.note(keyOf(before[3]!), 444, before, 3)
+  noted.set(keyOf(before[3]!), 444)
+  look()
+  assert.equal(looks, 1202)
+  // At another width all is estimated anew.
+  heights.setWidth(500)
+  looks = 0
+  heights.tops(blocks, counted)
+  assert.equal(looks, 1202)
+})
+
 test('the latest rows measured are kept', () => {
   const heights = new RowHeights()
   heights.setWidth(800)

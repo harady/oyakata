@@ -12,6 +12,7 @@ import {
   effortModel,
   findModel,
   hasFastMode,
+  ignoresFastMode,
   hasLaunchOptions,
   offersUpdate,
   isValidOptionValue,
@@ -25,6 +26,7 @@ import {
   vendorProgram,
   type AgentDefaults,
   type AgentInfo,
+  type ClaudeContextBreakdown,
   type ContextUsage,
   type LaunchOptions,
   type ModelChoice,
@@ -32,6 +34,7 @@ import {
   type SessionStatus,
   type VendorId,
   type VendorUsage,
+  claudeContextPercent,
   claudeStreamLiveChange,
   usesAcp,
   acpCarriesPermission,
@@ -43,6 +46,7 @@ import {
 } from '@oyakata/core'
 import type { AgentCheck } from '../../shared/api'
 import { OPEN_CHIP_EVENT } from './chatTerminal'
+import { firstScreen } from './firstScreen'
 import { t } from './i18n'
 import * as terminals from './terminalPool'
 
@@ -64,26 +68,35 @@ const AGAIN_AFTER_TIMEOUT_MS = 3 * 60_000
 /** How long a screen has to stay open before the newer release is asked, so starting a session at once never waits for it. */
 const UPDATE_ASK_AFTER_MS = 2500
 
+/** What was last answered for each program, so a menu opened again has its line from the start. */
+const updatesSeen = new Map<string, string | null>()
+
 /**
  * The newer release of an agent's program than the installed one, as its version: asked once for
  * each time a screen that shows the agent has stayed open a moment (and kept for hours by the app),
  * and only for a program that is installed. Asking runs the program to read its version, which
- * would slow the start of a session started right away.
+ * would slow the start of a session started right away; a menu the person opened asks at once
+ * (`after` 0), and until the answer is given what was last heard, so its rows do not move under the
+ * pointer. A screen says nothing until then: the program may have been updated since.
  */
-export function useAgentUpdate(vendor: VendorId, command: string, installed: boolean | null | undefined): string | null {
-  const [version, setVersion] = useState<string | null>(null)
+export function useAgentUpdate(vendor: VendorId, command: string, installed: boolean | null | undefined, after = UPDATE_ASK_AFTER_MS): string | null {
+  const key = `${vendor}\n${command}`
+  const [answer, setAnswer] = useState<{ key: string; version: string | null } | null>(null)
   useEffect(() => {
-    setVersion(null)
+    setAnswer(null)
     if (!offersUpdate(vendor) || installed !== true) return
     let live = true
     const timer = setTimeout(() => {
-      void window.oyakata.agentUpdate(vendor).catch(() => null).then((found) => {
-        if (live) setVersion(found)
+      void window.oyakata.agentUpdate(vendor).catch(() => null).then((version) => {
+        updatesSeen.set(key, version)
+        if (live) setAnswer({ key, version })
       })
-    }, UPDATE_ASK_AFTER_MS)
+    }, after)
     return () => { live = false; clearTimeout(timer) }
   }, [vendor, command, installed])
-  return version
+  if (installed === false) return null
+  if (answer?.key === key) return answer.version
+  return after === 0 ? (updatesSeen.get(key) ?? null) : null
 }
 
 /**
@@ -95,7 +108,7 @@ export function useAgentUpdate(vendor: VendorId, command: string, installed: boo
  */
 export function useAgentCheck(
   vendor: VendorId,
-  command: string,
+  command: string | undefined,
   cwd?: string,
   light = false,
   account?: string,
@@ -104,19 +117,23 @@ export function useAgentCheck(
   const [round, setRound] = useState(0)
   const [reads, setReads] = useState(0)
   useEffect(() => {
-    if (!hasLaunchOptions(vendor)) {
+    if (command === undefined || !hasLaunchOptions(vendor)) {
       setCheck(null)
       return
     }
     let live = true
     setCheck(null)
-    void window.oyakata.checkAgent(vendor, command, round > 0, cwd, light, account).then((c) => live && setCheck(c))
+    // As the app opens, its programs are asked once the first screen is there (see firstScreen.ts).
+    const end = firstScreen.after(() => {
+      void window.oyakata.checkAgent(vendor, command, round > 0, cwd, light, account).then((c) => live && setCheck(c))
+    })
     return () => {
       live = false
+      end()
     }
   }, [vendor, command, cwd, round, light, account])
   useEffect(() => {
-    if (!reads || !hasLaunchOptions(vendor)) return
+    if (!reads || command === undefined || !hasLaunchOptions(vendor)) return
     let live = true
     void window.oyakata.checkAgent(vendor, command, false, cwd, light, account).then((c) => live && setCheck(c))
     return () => {
@@ -301,6 +318,8 @@ export function SessionOptionsChips(props: {
   /** A draft whose start button starts a chat. */
   startsAsChat?: boolean
   onApply: ApplyOptions
+  /** Opens a terminal with the agent's update command typed: offered at the top of the model menu. */
+  onUpdate?: () => void
 }) {
   const { session, status } = props
   const launch = session.launch ?? {}
@@ -329,11 +348,17 @@ export function SessionOptionsChips(props: {
   const models = check?.models ?? []
   const defaults = check?.defaults
   const info = useAgentInfo(session.id)
-  const modelId = launch.model ?? defaults?.model
+  // With no model chosen here, a running agent's chip names the model it says it runs: it may have been
+  // switched inside the agent (/model), which the default says nothing of. A model chosen here is what
+  // the chip shows at once (the agent says so only with its next reply). The next start is unchanged.
+  const modelId = launch.model ?? (running && !session.draft ? info?.model : undefined) ?? defaults?.model
   const effort = launch.effort ?? defaultEffort(findModel(models, modelId), defaults)?.effort
   // A model the lists do not name (one the agent switched to itself) goes by the name the agent gives it.
   const shownModel = !modelId ? t('Default model') : findModel(models, modelId) ? modelName(models, modelId) : (info?.model === modelId && info.modelName) || modelId
-  const fast = hasFastMode(session.vendor) && (launch.fast ?? info?.fast ?? false)
+  // Not beside a model that runs at standard speed all the same. The default is not taken for one: with
+  // fast mode on, Claude Code can start another model than its default, so only what it runs is.
+  const fast = hasFastMode(session.vendor) && (launch.fast ?? info?.fast ?? false) &&
+    !ignoresFastMode(findModel(models, launch.model ?? (running ? info?.model : undefined)))
   // Codex: the speed tier chosen, by the name the model's own list gives it ("Fast").
   const speedName = launch.speed ? t(speedChoices(models, modelId).find((s) => s.id === launch.speed)?.label ?? launch.speed) : undefined
   const permissionDefault = defaultPermissionName(session.vendor, defaults)
@@ -352,6 +377,11 @@ export function SessionOptionsChips(props: {
   const activeLabel = activeMode ? t(activeMode.label) : active === 'custom' ? t('Custom permissions') : t('Checking permissions…')
   const queuedPermission = info?.codexNextPermission === undefined ? snapshot?.codexNextPermission : info.codexNextPermission
   const pendingMode = serverRunning && permissionChoices(session.vendor).find((p) => p.id === queuedPermission && p.id !== active)
+  // Claude Code, once running, names the mode it runs in (its answer to the hello, its screen): the
+  // chip shows that, not what was chosen or read from its settings, which its own settings or the
+  // flags of its command can override. Until it has said, the chip says it is checking.
+  const claudeSays = session.vendor === 'claude' && running && !session.draft
+  const stoppedSkipping = session.vendor === 'claude' && terminals.stoppedForSkipping(session.id)
   // The chip shows the mode the agent runs in; its next start is never looser than chosen. On the
   // New session page the chips show what is chosen, and it starts with that (see startDraft).
   const next = session.draft ? launch : startLaunchOptions(session)
@@ -376,20 +406,23 @@ export function SessionOptionsChips(props: {
         className="model-chip"
         label={[shownModel, effort && effortLabel(effort), fast ? t('Fast') : null, speedName ?? null].filter(Boolean).join(' · ')}
         title={t('Model and effort')}
+        fits
         onOpen={reread}
         openRequest={modelRequest}
       >
         {(close, byKeys) => (
           <ModelMenu session={session} check={check} running={running} apply={apply} close={close}
-            recentModels={props.recentModels}
+            recentModels={props.recentModels} command={props.command} onUpdate={props.onUpdate}
             startWithEffort={byKeys && request.which === 'effort'} info={info} />
         )}
       </ChipMenu>
       {permissions.length > 0 && (
         <ChipMenu
           className="permission-chip"
-          label={serverRunning ? activeLabel : permission ? t(permission.label) : (permissionDefault ?? t('Default permissions'))}
-          title={t('Permission mode')}
+          scrolls
+          label={stoppedSkipping ? t('Stopped: bypass permissions not allowed') : serverRunning || claudeSays ? activeLabel
+            : permission ? t(permission.label) : (permissionDefault ?? t('Default permissions'))}
+          title={stoppedSkipping ? t('Claude Code would run in Bypass permissions, which Settings do not allow, so it was stopped. Check the command for Claude Code in Settings.') : t('Permission mode')}
           onOpen={reread}
           openRequest={request.which === 'permission' ? request.n : 0}
         >
@@ -454,57 +487,100 @@ function ContextRing(props: { percent: number }) {
   )
 }
 
-/** Slash commands that act on the context, for each agent that has them. */
-const CONTEXT_COMMANDS: Partial<Record<VendorId, { compact: string; details?: string }>> = {
-  claude: { compact: '/compact', details: '/context' },
-  codex: { compact: '/compact' },
+function shortTokens(n: number): string {
+  if (n < 1000) return String(n)
+  return n < 999_950 ? `${Math.round(n / 100) / 10}k` : `${Math.round(n / 100_000) / 10}M`
 }
 
-/**
- * How full the session's context window is, as the agent last reported it, with ways to make
- * room (its own /compact) and to see what fills it (Claude Code's /context, shown in the chat or the
- * terminal, wherever the session is shown).
- */
+/** Mounted only while the menu is open. Keep the last count until the chat has a breakdown. */
+function ClaudeContextDetails({ sessionId, onPercent, children }: { sessionId: string; onPercent: (percent: number | undefined) => void; children: ReactNode }) {
+  const [usage, setUsage] = useState<ClaudeContextBreakdown | null>(null)
+  useEffect(() => {
+    let live = true
+    void window.oyakata.streamContext(sessionId).then((reply) => {
+      if (!live) return
+      setUsage(reply)
+      onPercent(reply?.percent)
+    }, () => {}) // A stopped chat can still show the last count.
+    return () => { live = false; onPercent(undefined) }
+  }, [sessionId, onPercent])
+  if (!usage) return children
+  const { used, size, percent, categories } = usage
+  const rows = (deferred: boolean) => categories.filter((row) => row.deferred === deferred).map(({ name, tokens }, i) => (
+    <div className="context-row" key={i}>
+      <span>{name}</span>
+      <span>{deferred ? shortTokens(tokens) : `${Math.round((tokens / size) * 1000) / 10}%`}</span>
+    </div>
+  ))
+  const deferred = rows(true)
+  return (
+    <div className="context-breakdown">
+      <div className="context-heading">
+        <strong>{t('Context')}</strong>
+        <span>{shortTokens(used)}/{shortTokens(size)} ({percent}%)</span>
+      </div>
+      <div className="context-track" aria-hidden="true">
+        <div style={{ width: `${Math.max(0, Math.min(percent, 100))}%` }} />
+      </div>
+      {rows(false)}
+      {deferred.length > 0 && (
+        <div className="context-deferred">
+          <p>{t('Loaded on demand. Not included in usage.')}</p>
+          {deferred}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** How full the session's context window is, with the agent's own command to make room. */
 function ContextChip(props: { session: Session; context?: ContextUsage; openRequest: number }) {
   const { session, context } = props
-  const commands = CONTEXT_COMMANDS[session.vendor]
-  const percent = context?.percent ?? 0
+  const stream = usesClaudeStream(session)
+  const canCompact = session.vendor === 'claude' || session.vendor === 'codex'
+  // While open, the menu's fresh count can differ from the last reply's input token count.
+  const [menuPercent, setMenuPercent] = useState<number>()
+  const percent = menuPercent ?? (stream && context ? claudeContextPercent(context) : context?.percent) ?? 0
   const level = percent >= 90 ? 'full' : percent >= 70 ? 'filling' : ''
   const codex = usesCodexAppServer(session)
+  const count = (
+    <p className="menu-note">
+      {context ? t(context.compacted ? 'About {used} of {size} tokens after compacting. The next reply gives the full count.' : '{used} of {size} tokens of context used', { used: tokenCount(context.used), size: tokenCount(context.size) }) : t('Context usage has not been reported yet')}
+    </p>
+  )
   return (
     <ChipMenu
       className={`context-chip ${level}`}
+      scrolls
       label={
-        context ? <><ContextRing percent={percent} />{percent}%</> : t('Context')
+        context || menuPercent !== undefined ? <><ContextRing percent={percent} />{percent}%</> : t('Context')
       }
       title={t('Context')}
       openRequest={props.openRequest}
     >
       {(close) => (
         <MenuList>
-          <p className="menu-note">
-            {context ? t(context.compacted ? 'About {used} of {size} tokens after compacting. The next reply gives the full count.' : '{used} of {size} tokens of context used', { used: tokenCount(context.used), size: tokenCount(context.size) }) : t('Context usage has not been reported yet')}
-          </p>
+          {stream ? <ClaudeContextDetails key={session.id} sessionId={session.id} onPercent={setMenuPercent}>{count}</ClaudeContextDetails> : count}
           {codex && <CodexContextDetails conversationId={session.vendorSessionId} account={session.account?.folder} />}
-          {commands && (
+          {session.vendor === 'claude' && <hr />}
+          {canCompact && (
             <MenuItem
-              label={t('Compact the conversation')}
-              detail={commands.compact}
+              label={stream ? t('Compact conversation') : t('Compact the conversation')}
+              hint={session.vendor === 'claude' ? '/compact' : undefined}
+              detail={session.vendor === 'codex' ? '/compact' : undefined}
               onPick={() => {
                 close()
-                terminals.sendMessage(session.id, commands.compact, session.vendor)
+                terminals.sendMessage(session.id, '/compact', session.vendor)
               }}
             />
           )}
-          {commands?.details && (
-            // Its report shows where the session is shown: in the chat, or in the terminal. The view
-            // is never switched for it.
+          {session.vendor === 'claude' && !stream && session.view !== 'chat' && (
             <MenuItem
               label={t('See what fills it')}
-              detail={commands.details}
+              hint="/context"
               onPick={() => {
                 close()
-                terminals.sendMessage(session.id, commands.details!, session.vendor)
+                terminals.sendMessage(session.id, '/context', session.vendor)
               }}
             />
           )}
@@ -583,6 +659,8 @@ export function ChipMenu(props: {
   minRoomBelow?: number
   /** A long list: the menu keeps inside the window and scrolls within itself. Not for menus with submenus (they would be clipped). */
   scrolls?: boolean
+  /** The menu keeps inside the window by scrolling its `.menu-scroll` part; its submenus stay unclipped. */
+  fits?: boolean
 }) {
   const [at, setAt] = useState<{ right: number; bottom?: number; top?: number; byKeys: boolean; maxHeight?: number } | null>(null)
   const ref = useRef<HTMLDivElement>(null)
@@ -604,7 +682,7 @@ export function ChipMenu(props: {
     back.current = document.activeElement instanceof HTMLElement && document.activeElement !== button.current ? document.activeElement : null
     const below = props.below && window.innerHeight - r.bottom >= (props.minRoomBelow ?? 0)
     // The room on the side it opens to, less a margin from the window's edge.
-    const maxHeight = props.scrolls ? Math.max(120, (below ? window.innerHeight - r.bottom : r.top) - 4 - 8) : undefined
+    const maxHeight = props.scrolls || props.fits ? Math.max(120, (below ? window.innerHeight - r.bottom : r.top) - 4 - 8) : undefined
     setAt(below ? { right: window.innerWidth - r.right, top: r.bottom + 4, byKeys, maxHeight } : { right: window.innerWidth - r.right, bottom: window.innerHeight - r.top + 4, byKeys, maxHeight })
     // The agent's settings may have changed since; read them again.
     props.onOpen?.()
@@ -654,10 +732,10 @@ export function ChipMenu(props: {
       </button>
       {at && (
         <div
-          className={props.scrolls ? 'options-menu scrolls' : 'options-menu'}
+          className={props.scrolls ? 'options-menu scrolls' : props.fits ? 'options-menu fits' : 'options-menu'}
           role="menu"
           aria-label={props.title}
-          style={{ right: at.right, bottom: at.bottom, top: at.top, maxHeight: at.maxHeight }}
+          style={{ right: at.right, bottom: at.bottom, top: at.top, maxHeight: at.maxHeight, ['--room' as string]: at.maxHeight === undefined ? undefined : `${at.maxHeight}px` }}
           ref={menu}
           onKeyDown={(e) => menuKeys(e.nativeEvent)}
         >
@@ -788,10 +866,13 @@ function RestartNote(props: { session: Session; running: boolean }) {
   )
 }
 
+/** A model list longer than this gets a search box. */
+const SEARCH_MODELS_OVER = 12
+
 /**
  * Models as a list (number keys pick them), then Effort and Other model as
  * submenus that open to the left. "Default" and each alias say which model
- * they are now ("Default (Opus 5.5)", "Opus 5.5 · Latest Opus").
+ * they are now ("Default (Opus 5.5)", "Opus 5.5"). The list holds the newest of each family; older ones are under Other model.
  */
 function ModelMenu(props: {
   session: Session
@@ -800,6 +881,8 @@ function ModelMenu(props: {
   apply: (next: LaunchOptions) => boolean
   close: () => void
   recentModels?: readonly string[]
+  command: string
+  onUpdate?: () => void
   /** Opens with the effort list showing (its shortcut, Ctrl+Shift+E). */
   startWithEffort?: boolean
   /** What the running agent says about itself (its fast mode, when the session has not chosen one). */
@@ -810,15 +893,30 @@ function ModelMenu(props: {
   const agent = vendorProgram(session.vendor)
   const [sub, setSub] = useState<'effort' | 'other' | null>(props.startWithEffort ? 'effort' : null)
   const [custom, setCustom] = useState('')
+  const [query, setQuery] = useState('')
   const all = check?.models ?? []
+  // A long list gets a search box on top; a short one stays as it is.
+  const searchable = all.length > SEARCH_MODELS_OVER
+  const searchBox = useRef<HTMLInputElement>(null)
+  // The menu puts the keyboard on its checked item as it opens; a long list is for typing instead.
+  useEffect(() => {
+    if (!searchable || props.startWithEffort) return
+    const timer = setTimeout(() => searchBox.current?.focus(), 0)
+    return () => clearTimeout(timer)
+  }, [searchable, props.startWithEffort])
+  const needle = searchable ? query.trim().toLowerCase() : ''
+  const found = needle ? all.filter((m) => t(m.label).toLowerCase().includes(needle) || m.id.toLowerCase().includes(needle)) : []
   const models = all.filter((m) => !m.more)
   const others = all.filter((m) => m.more)
-  const recent = (props.recentModels ?? []).flatMap((id) => all.find((m) => m.id === id) ?? [])
+  // Only a model the list above does not show: that list already holds the newest of each family.
+  const recent = (props.recentModels ?? []).flatMap((id) => all.find((m) => m.id === id && m.more) ?? [])
   const defaults = check?.defaults
   // The model that runs: the chosen one, or the agent's default.
   const current = findModel(all, launch.model ?? defaults?.model)
   const efforts = effortChoices(session.vendor, effortModel(session.vendor, all, launch.model, defaults?.model))
   const effortDefault = defaultEffort(current, defaults)
+  // Antigravity picks its model itself, on its side: what its settings say is nothing, and what it ran last time is its own word.
+  const ownDefault = session.vendor === 'antigravity'
   // A chosen model that is not in the main list (one from Other model, or typed in) is shown there too.
   const chosenElsewhere = launch.model && check && !models.some((m) => m.id === launch.model) ? (all.find((m) => m.id === launch.model)?.label ?? launch.model) : null
   const pickModel = (model: string | undefined) => {
@@ -831,15 +929,66 @@ function ModelMenu(props: {
     if (model && all.some((choice) => choice.id === model)) window.oyakata.rememberModel(session.vendor, model)
     close()
   }
+  const update = useAgentUpdate(session.vendor, props.command, props.onUpdate ? check?.installed : false, 0)
   const fast = launch.fast ?? props.info?.fast ?? false
+  // The model chosen or running, when fast mode does nothing for it (see the chip).
+  const notFast = [findModel(all, launch.model ?? (props.running ? props.info?.model : undefined))].find(ignoresFastMode)
   const speeds = speedChoices(all, launch.model ?? defaults?.model)
   return (
     <MenuList>
+      {update && (
+        <>
+          <MenuItem
+            label={t('Update {agent}', { agent })}
+            detail={`${t('{agent} {version} is available.', { agent, version: update })} ${t('Opens a terminal with the command typed. You press Enter.')}`}
+            onPick={() => { close(); props.onUpdate?.() }}
+            onHover={() => setSub(null)}
+          />
+          <hr />
+        </>
+      )}
+      {searchable && (
+        <input
+          type="search"
+          className="menu-search"
+          ref={searchBox}
+          value={query}
+          spellCheck={false}
+          placeholder={t('Search models')}
+          aria-label={t('Search models')}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return
+            if (e.key === 'Enter' && found[0]) {
+              e.preventDefault()
+              pickModel(found[0].id)
+            } else if (e.key === 'ArrowDown') {
+              e.preventDefault()
+              // The first row after the box: a match, or with the box empty the first model (not the update row above it).
+              const box = e.currentTarget
+              const rows = [...(box.closest('[role="menu"]')?.querySelectorAll<HTMLElement>('.menu-item') ?? [])]
+              rows.find((row) => box.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING)?.focus()
+            }
+          }}
+        />
+      )}
+      {needle ? (
+        found.length ? (
+          <div data-found className="menu-scroll">
+            {found.map((m) => (
+              <MenuItem key={m.id} label={t(m.label)} detail={m.id !== m.label ? m.id : undefined} checked={launch.model === m.id} onPick={() => pickModel(m.id)} />
+            ))}
+          </div>
+        ) : (
+          <p className="menu-note">{t('No models match.')}</p>
+        )
+      ) : (
+      <div className="menu-scroll">
       {recent.length > 0 && (
         <div role="group" aria-label={t('Recent models')}>
           <p className="menu-note" aria-hidden="true">{t('Recent models')}</p>
           {recent.map((m) => (
-            <MenuItem key={m.id} label={t(m.label)} detail={m.latest ? t('Latest {model}', { model: m.latest }) : undefined}
+            <MenuItem key={m.id} label={t(m.label)}
               checked={launch.model === m.id} onPick={() => pickModel(m.id)} onHover={() => setSub(null)} />
           ))}
           <hr />
@@ -847,7 +996,7 @@ function ModelMenu(props: {
       )}
       <MenuItem
         label={defaults?.model ? t('Default ({model})', { model: modelName(all, defaults.model) }) : t('Default')}
-        detail={t('As configured for {agent}', { agent })}
+        detail={ownDefault ? t('Chosen by {agent}', { agent }) : t('As configured for {agent}', { agent })}
         checked={!launch.model}
         onPick={() => pickModel(undefined)}
         onHover={() => setSub(null)}
@@ -857,7 +1006,6 @@ function ModelMenu(props: {
         <MenuItem
           key={m.id}
           label={t(m.label)}
-          detail={m.latest ? t('Latest {model}', { model: m.latest }) : undefined}
           checked={launch.model === m.id}
           digit={i + 1}
           onPick={() => pickModel(m.id)}
@@ -865,6 +1013,8 @@ function ModelMenu(props: {
         />
       ))}
       {chosenElsewhere && <MenuItem label={t(chosenElsewhere)} checked onPick={close} onHover={() => setSub(null)} />}
+      </div>
+      )}
       <hr />
       <div className="submenu-anchor">
         <MenuItem
@@ -883,7 +1033,7 @@ function ModelMenu(props: {
                 label={effortDefault ? t('Default ({effort})', { effort: effortLabel(effortDefault.effort) }) : t('Default')}
                 detail={
                   effortDefault?.from === 'settings'
-                    ? t('As configured for {agent}', { agent })
+                    ? ownDefault ? t('Chosen by {agent}', { agent }) : t('As configured for {agent}', { agent })
                     : effortDefault && current
                       ? t('Default for {model}', { model: t(current.label) })
                       : undefined
@@ -952,7 +1102,7 @@ function ModelMenu(props: {
       {hasFastMode(session.vendor) && (
         <MenuItem
           label={t('Fast mode')}
-          detail={t('Faster replies on models that support it')}
+          detail={notFast ? t('{model} runs at standard speed, even with this on', { model: t(notFast.label) }) : t('Faster replies on models that support it')}
           checked={fast}
           toggle
           onPick={() => apply({ ...launch, fast: !fast }) && close()}

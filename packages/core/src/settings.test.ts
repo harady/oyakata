@@ -27,6 +27,7 @@ import {
   TERMINAL_FONT_FAMILY_DEFAULT,
   installsUpdatesOnQuit,
   updateChannelOf,
+  updateModeOf,
   compactsIdleClaude,
   suggestsPrompts,
   followUpsOf,
@@ -50,6 +51,8 @@ import {
   keepAwakeBlocker,
   parseEnvLines,
   setVendorEnv,
+  setVendorSessionView,
+  newSessionView,
   vendorEnv,
   type AppSettings,
   type AppState,
@@ -94,6 +97,30 @@ test('the session format defaults to chat where available and accepts explicit c
   assert.deepEqual(newSessionViewFields(undefined, 'shell'), {})
   assert.equal(updateSettings(terminal, { defaultSessionView: 'chat' }).settings?.defaultSessionView, undefined)
   assert.equal(parseSettings({ defaultSessionView: 'unknown' }).defaultSessionView, undefined)
+})
+
+test('Memory Saver preserves Off and the chosen delay, with four hours as the default', () => {
+  const initial = createInitialState()
+  for (const browserIdleHours of [0, 1, 2, 8, 12, 24]) {
+    const state = updateSettings(initial, { browserIdleHours })
+    assert.equal(parseSettings(state.settings).browserIdleHours, browserIdleHours)
+    assert.equal(updateSettings(state, { browserIdleHours: 4 }).settings?.browserIdleHours, undefined)
+  }
+  for (const browserIdleHours of [-1, 25, null, '0', 1.5, 4]) {
+    assert.equal(parseSettings({ browserIdleHours }).browserIdleHours, undefined)
+  }
+})
+
+test('a notification sound and volume are kept only when they differ from the computer’s own', () => {
+  const chosen = updateSettings(createInitialState(), { notificationSound: 'ding', notificationVolume: 40 })
+  assert.equal(chosen.settings?.notificationSound, 'ding')
+  assert.equal(chosen.settings?.notificationVolume, 40)
+  const reloaded = parseSettings(JSON.parse(JSON.stringify(chosen.settings)))
+  assert.deepEqual([reloaded.notificationSound, reloaded.notificationVolume], ['ding', 40])
+  const back = updateSettings(chosen, { notificationSound: '', notificationVolume: 100 })
+  assert.equal(back.settings?.notificationSound, undefined)
+  assert.equal(back.settings?.notificationVolume, undefined)
+  assert.equal(parseSettings({ notificationSound: 'siren', notificationVolume: 400 }).notificationSound, undefined)
 })
 
 test('browser preferences remain opt-in and survive loading saved settings', () => {
@@ -242,6 +269,17 @@ test('a downloaded update is installed on quit unless turned off', () => {
   assert.equal(installsUpdatesOnQuit(parseState(JSON.parse(JSON.stringify(off)))!.settings), false)
   const on = updateSettings(off, { installUpdatesOnQuit: true })
   assert.equal('installUpdatesOnQuit' in on.settings!, false, 'the default is not stored')
+})
+
+test('automatic downloads are the default for old and invalid settings', () => {
+  const fresh = createInitialState()
+  assert.equal(updateModeOf(fresh.settings), 'download')
+  assert.equal(updateModeOf(parseState({ ...fresh, settings: { updateMode: 'other' } })!.settings), 'download')
+  for (const updateMode of ['notify', 'off'] as const) {
+    const saved = updateSettings(fresh, { updateMode })
+    assert.equal(updateModeOf(parseState(JSON.parse(JSON.stringify(saved)))!.settings), updateMode)
+    assert.equal(updateSettings(saved, { updateMode: 'download' }).settings?.updateMode, undefined)
+  }
 })
 
 test('updates come from stable releases unless latest is chosen', () => {
@@ -411,14 +449,14 @@ test('an agent can be left out of the new session list, a shell never, and only 
 
 test('the terminals’ font, line spacing, padding and cursor: kept only when not the default, and nothing unsafe taken', () => {
   const state = createInitialState()
-  assert.deepEqual(terminalLook(state.settings), { fontFamily: TERMINAL_FONT_FAMILY_DEFAULT, lineHeight: 1, padding: 0, cursor: 'block', cursorBlink: true })
-  const set = updateSettings(state, { terminalFontFamily: ' Consolas, monospace ', terminalLineHeight: 1.2000001, terminalPadding: 7.9, terminalCursor: 'bar', terminalCursorBlink: false })
-  assert.deepEqual(terminalLook(set.settings), { fontFamily: 'Consolas, monospace', lineHeight: 1.2, padding: 8, cursor: 'bar', cursorBlink: false })
+  assert.deepEqual(terminalLook(state.settings), { fontFamily: TERMINAL_FONT_FAMILY_DEFAULT, lineHeight: 1, padding: 0, cursor: 'block', cursorBlink: true, boldBright: true })
+  const set = updateSettings(state, { terminalFontFamily: ' Consolas, monospace ', terminalLineHeight: 1.2000001, terminalPadding: 7.9, terminalCursor: 'bar', terminalCursorBlink: false, terminalBoldBright: false })
+  assert.deepEqual(terminalLook(set.settings), { fontFamily: 'Consolas, monospace', lineHeight: 1.2, padding: 8, cursor: 'bar', cursorBlink: false, boldBright: false })
   // Through a save.
   assert.deepEqual(terminalLook(parseSettings(JSON.parse(JSON.stringify(set.settings)))), terminalLook(set.settings))
   // Back to the defaults: none of them kept.
-  const back = updateSettings(set, { terminalFontFamily: TERMINAL_FONT_FAMILY_DEFAULT, terminalLineHeight: 1, terminalPadding: 0, terminalCursor: 'block', terminalCursorBlink: true })
-  for (const key of ['terminalFontFamily', 'terminalLineHeight', 'terminalPadding', 'terminalCursor', 'terminalCursorBlink']) assert.equal(key in (back.settings ?? {}), false, key)
+  const back = updateSettings(set, { terminalFontFamily: TERMINAL_FONT_FAMILY_DEFAULT, terminalLineHeight: 1, terminalPadding: 0, terminalCursor: 'block', terminalCursorBlink: true, terminalBoldBright: true })
+  for (const key of ['terminalFontFamily', 'terminalLineHeight', 'terminalPadding', 'terminalCursor', 'terminalCursorBlink', 'terminalBoldBright']) assert.equal(key in (back.settings ?? {}), false, key)
   // A line spacing out of range is brought in; a font list that could end the CSS value is not taken.
   assert.equal(terminalLook(updateSettings(state, { terminalLineHeight: 9 }).settings).lineHeight, 2)
   assert.equal(terminalLook(updateSettings(state, { terminalPadding: 100 }).settings).padding, 24)
@@ -721,4 +759,50 @@ test('the worktree is remembered for the folder it was started in, and forgotten
   assert.equal(worktreeRemembered(many.settings, '/w/f59'), true)
   assert.equal(parseState({ ...JSON.parse(JSON.stringify(state)), settings: {} })!.settings?.rememberedWorktrees, undefined)
   assert.deepEqual(parseState({ ...JSON.parse(JSON.stringify(state)), settings: { rememberedWorktrees: ['/a', 3, '', '/a', '/b'] } })!.settings?.rememberedWorktrees, ['/a', '/b'])
+})
+
+test('diff colors: blue and orange are kept, red and green are not saved', () => {
+  const set = updateSettings(createInitialState(), { diffColors: 'blue-orange' })
+  assert.equal(set.settings?.diffColors, 'blue-orange')
+  assert.equal(parseSettings(JSON.parse(JSON.stringify(set.settings))).diffColors, 'blue-orange')
+  assert.equal('diffColors' in (updateSettings(set, { diffColors: undefined }).settings ?? {}), false)
+  assert.equal(parseSettings({ diffColors: 'pink' }).diffColors, undefined)
+})
+
+test('the built-in browser’s default zoom is one of the steps, and 100% is not kept', () => {
+  const initial = createInitialState()
+  const state = updateSettings(initial, { browserDefaultZoom: 1.25 })
+  assert.equal(parseSettings(state.settings).browserDefaultZoom, 1.25)
+  assert.equal(updateSettings(state, { browserDefaultZoom: 1 }).settings?.browserDefaultZoom, undefined)
+  for (const browserDefaultZoom of [1, 0, 6, 1.2, '1.25', null]) {
+    assert.equal(parseSettings({ browserDefaultZoom }).browserDefaultZoom, undefined)
+  }
+})
+
+test('format on save is off until turned on, and off is not saved', () => {
+  const on = updateSettings(createInitialState(), { editorFormatOnSave: true })
+  assert.equal(parseSettings(JSON.parse(JSON.stringify(on.settings))).editorFormatOnSave, true)
+  assert.equal('editorFormatOnSave' in (updateSettings(on, { editorFormatOnSave: false }).settings ?? {}), false)
+  assert.equal(parseSettings({ editorFormatOnSave: 'yes' }).editorFormatOnSave, undefined)
+})
+
+test('a project mark in letters keeps two letters or one emoji, and needs something to show', () => {
+  const mark = (text: string) => parseSettings({ repositoryPreferences: [{ folder: '/app', badge: { shape: 'text', color: '#336699', text } }] }).repositoryPreferences?.[0]?.badge?.text
+  assert.equal(mark('  abc '), 'ab')
+  assert.equal(mark('親方'), '親方')
+  assert.equal(mark('👩‍💻 dev'), '👩‍💻')
+  assert.equal(mark('a🚀'), 'a')
+  assert.equal(mark('   '), undefined)
+})
+
+test('one agent can start its sessions otherwise than the rest, and going back is not saved', () => {
+  const all = updateSettings(createInitialState(), { defaultSessionView: 'terminal' })
+  const one = setVendorSessionView(all, 'claude', 'chat')
+  assert.equal(newSessionView(one.settings, 'claude'), 'chat')
+  assert.equal(newSessionView(one.settings, 'codex'), 'terminal')
+  assert.equal(newSessionView(one.settings, 'claude', 'terminal'), 'terminal')
+  assert.equal(newSessionView(one.settings, 'shell'), 'terminal')
+  assert.deepEqual(parseSettings(JSON.parse(JSON.stringify(one.settings))).sessionViews, { claude: 'chat' })
+  assert.equal('sessionViews' in (setVendorSessionView(one, 'claude', undefined).settings ?? {}), false)
+  assert.equal(parseSettings({ sessionViews: { nobody: 'chat', codex: 'pane' } }).sessionViews, undefined)
 })

@@ -10,6 +10,10 @@ import {
   NAME_MAX,
   cliLauncherFiles,
   createInitialState,
+  fileTabId,
+  htmlPreviewTabId,
+  listFileTabs,
+  pane,
   paneHolding,
   parseCliArgs,
   parseState,
@@ -70,6 +74,53 @@ test('workbenchForSession prefers the workbench on screen, then any that shows t
   assert.equal(workbenchForSession(both, id)?.name, 'Main')
   assert.equal(workbenchForSession(setActiveWorkbench(both, both.workbenches[1]!.id), id)?.name, 'Second')
   assert.equal(workbenchForSession(state, 'nope'), null)
+})
+
+test('file list accepts only an optional --json and cannot target another workbench', () => {
+  assert.deepEqual(parseCliArgs(['file', 'list']), { kind: 'file-list', json: false })
+  assert.deepEqual(parseCliArgs(['file', 'list', '--json']), { kind: 'file-list', json: true })
+  for (const args of [['other'], ['--workbench', 'Main'], ['--staged'], ['--json', '--json'], ['--']]) {
+    const reply = parseCliArgs(['file', 'list', ...args])
+    assert.ok('ok' in reply && !reply.ok)
+  }
+})
+
+test('file list uses the caller’s workbench, in pane and tab order, even behind a file', () => {
+  const { state, id } = twoWorkbenches()
+  state.workbenches[0]!.layout = pane(fileTabId('/elsewhere'))
+  const first = fileTabId('/first')
+  const draft = fileTabId('/draft')
+  const last = fileTabId('/two\nlines')
+  state.workbenches[1]!.layout = {
+    kind: 'split', id: 'split', direction: 'row', sizes: [0.5, 0.5],
+    children: [
+      { ...pane(first), tabs: [id, first, 'web:site', htmlPreviewTabId('/preview'), draft] },
+      pane(last),
+    ],
+  }
+  const visited: string[] = []
+  const reply = listFileTabs(state, id, true, (path) => {
+    visited.push(path)
+    return path === '/draft'
+  })
+  assert.ok(reply.ok)
+  assert.deepEqual(visited, ['/first', '/draft', '/two\nlines'])
+  assert.deepEqual(JSON.parse(reply.message), [
+    { path: '/first', active: true, unsaved: false },
+    { path: '/draft', active: false, unsaved: true },
+    { path: '/two\nlines', active: true, unsaved: false },
+  ])
+  assert.equal(listFileTabs(state, id, false, (path) => path === '/draft').message,
+    'active\tsaved\t/first\nbackground\tunsaved\t/draft\nactive\tsaved\t/two lines')
+})
+
+test('file list distinguishes an empty list from a missing caller or workbench', () => {
+  const { state, id } = twoWorkbenches()
+  const noFiles = () => assert.fail('no editor should be queried')
+  assert.deepEqual(listFileTabs(state, id, true, noFiles), { ok: true, message: '[]' })
+  assert.deepEqual(listFileTabs(state, id, false, noFiles), { ok: true, message: 'No file tabs open' })
+  assert.equal(listFileTabs({ ...state, sessions: [] }, id, true, noFiles).ok, false)
+  assert.equal(listFileTabs({ ...state, workbenches: [] }, id, true, noFiles).ok, false)
 })
 
 test('applyCliRequest renames the session and its workbench', () => {
@@ -136,6 +187,15 @@ test('parseCliArgs reads session new, with each option once', () => {
   fails(['session', 'new', '--agent', 'claude', '--name', 'a', '--name', 'b'], 'once')
   fails(['session', 'new', '--agent', 'claude', '--message', 'x'.repeat(20001)], 'longer')
   fails(['session', 'new', '--agent', 'claude', '--permission', 'a b'], 'permission')
+  // The model and effort go on the agent's command line: a plain name each, never another flag.
+  assert.deepEqual(parseCliArgs(['session', 'new', '--agent', 'claude', '--model', 'opus[1m]', '--effort=high']), { kind: 'session-new', agent: 'claude', model: 'opus[1m]', effort: 'high' })
+  fails(['session', 'new', '--agent', 'claude', '--model', '--dangerously-skip-permissions'], '--model needs the name of a model')
+  fails(['session', 'new', '--agent', 'claude', '--model', 'opus --permission-mode bypassPermissions'], '--model needs the name of a model')
+  fails(['session', 'new', '--agent', 'codex', '--effort', 'high -s danger-full-access'], '--effort needs the name of an effort level')
+  fails(['session', 'new', '--agent', 'codex', '--model', ''], '--model needs the name of a model')
+  fails(['session', 'new', '--agent', 'claude', '--model', 'opus', '--model', 'sonnet'], 'once')
+  fails(['session', 'new', '--agent', 'shell', '--model', 'opus'], 'a shell takes no --model')
+  fails(['session', 'new', '--agent', 'copilot', '--effort', 'high'], 'copilot takes no --effort')
   fails(['session', 'new', '--agent', 'claude', '--view', 'other'], 'needs "chat" or "terminal"')
   fails(['session', 'new', '--agent', 'shell', '--view', 'chat'], 'only start in a terminal')
   assert.ok(CLI_HELP.includes('session new --agent'))
@@ -294,4 +354,12 @@ test('parseCliArgs reads debug profile, with how long to measure', () => {
     assert.equal('ok' in reply && reply.ok, false, bad.join(' '))
   }
   assert.match(CLI_HELP, /debug profile/)
+})
+
+test('session new links the new session to an item by its number', () => {
+  assert.deepEqual(parseCliArgs(['session', 'new', '--agent', 'claude', '--item', '3']), { kind: 'session-new', agent: 'claude', item: 3 })
+  for (const bad of ['0', '-1', '2.5', 'three', '']) {
+    const read = parseCliArgs(['session', 'new', '--agent', 'claude', '--item', bad])
+    assert.ok('ok' in read && read.ok === false && /--item needs the number of an item/.test(read.message), bad)
+  }
 })

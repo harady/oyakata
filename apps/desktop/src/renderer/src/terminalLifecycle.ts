@@ -8,6 +8,9 @@ import {
   windowsShellPreset,
   folderTrustedHere,
   FOLDER_NOT_TRUSTED,
+  SKIPPING_NOT_ALLOWED,
+  terminalHistoryEnd,
+  terminalHistoryRoom,
   windowsShellCommand,
   conversationIdFromHook,
   claudeStreamPlan,
@@ -38,6 +41,7 @@ import { TERMINAL_WINDOW_PREFIX } from '../../shared/api'
 import { t } from './i18n'
 import { noteSignIn, signInStateOf } from './signIn'
 import { forgetUsageLimit, noteUsageLimit } from './usageLimit'
+import { heldOf, noteQueueState, releaseHeld } from './heldMessages'
 import { noteCompacting } from './compacting'
 import { noteSetup, setupRunOf, setupSessionOf } from './worktreeSetupBar'
 
@@ -47,7 +51,7 @@ import { notStarted, setStatus, setStatusElsewhere, forgetDrawnElsewhere, drawnE
 import { wasInterrupted, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince, interruptedStill, noteInterrupted } from './terminalGoOn'
 import { FIRST_MESSAGE_TIMEOUT_MS, sendWhenReady } from './terminalFirstMessage'
 import { sendMessage, SUBMIT_CHECK_MS, unsentInBox, goOnWords } from './terminalSend'
-import { NO_CHILDREN, setChildren, childrenOf, infoOf, mergeInfo, clearInfo } from './terminalStores'
+import { NO_CHILDREN, setChildren, childrenOf, infoOf, mergeInfo, clearInfo, noteStoppedSkipping } from './terminalStores'
 import { clearHoveredFor } from './terminalLinks'
 import { replaying } from './terminalScreen'
 import { screenChanged, drawOutput, drawExit, followSize, safeFit, makeDrawing, openTerminal } from './terminalDrawing'
@@ -56,6 +60,13 @@ const vendorSessionListeners = new Set<VendorSessionListener>()
 const clearedListeners = new Set<(sessionId: string) => void>()
 
 let wired = false
+
+function queueTurnEnded(id: string, failed: boolean): void {
+  const changed = noteQueueState(id, failed ? 'failed' : undefined)
+  // Esc can report idle before the result or cancellation hook. A hidden chat will
+  // have no render or further status change to release its queue.
+  if (changed && !failed) releaseHeld(id, statusOf(id))
+}
 
 function wireIpc(): void {
   if (wired) return
@@ -88,7 +99,8 @@ function wireIpc(): void {
   })
   // Each session's status, as where its process runs keeps it: from its agent's hooks, its
   // output and the keys sent to it (see shared/statusTracker.ts). Nothing here decides it.
-  window.oyakata.onAgentStatus((id, status, source) => {
+  window.oyakata.onAgentStatus((id, status, source, awaitResult) => {
+    if (awaitResult) noteQueueState(id, 'pending')
     const e = entries.get(id)
     if (!e) return setStatusElsewhere(id, status)
     if (status !== 'exited') e.exit = undefined
@@ -97,6 +109,7 @@ function wireIpc(): void {
   })
   // A chat with no terminal says it as it prints.
   window.oyakata.onStreamEvent((id, event) => {
+    if (event.kind === 'turn-end') queueTurnEnded(id, event.isError && !event.interrupted)
     noteUsageLimit(id, event)
     if (event.kind === 'compacting' || event.kind === 'turn-end') noteCompacting(id, event.kind === 'compacting' && event.on)
     const news = event.kind === 'sign-in-failed' ? 'failed' : event.kind === 'turn-end' && !event.isError && !event.interrupted ? 'worked' : null
@@ -122,6 +135,10 @@ function wireIpc(): void {
     // (Grok Build's, which every Grok session runs) would say it twice.
     const session = sessionsSource().find((s) => s.id === id)
     if (!event.sessionId && session && usesAcp(session)) return
+    if (!event.agentId && !e.stream) {
+      if (event.name === 'StopFailure') queueTurnEnded(id, true)
+      if (event.name === 'Stop' || event.name === 'StopCancelled' || event.name === 'Interrupt') queueTurnEnded(id, false)
+    }
     // One that names no session reached no status yet: whose it is, is known here (and told by
     // the one window that looks after the terminal).
     if (!event.sessionId && looksAfter(id)) window.oyakata.statusHook(id, event)
@@ -215,11 +232,35 @@ export function ensure(session: Session): Entry {
   return entry
 }
 
+/**
+ * What a terminal printed before the app, the session host or the computer was restarted, drawn
+ * above its new start once in this run (see the main process's terminalHistory.ts). It is drawn at
+ * the size it was printed at, and what the terminal would answer in it goes nowhere. Then it is moved
+ * up into the scrollback: a new start draws on an empty screen (a shell under Windows draws its
+ * whole screen from the top), with it just above.
+ */
+async function restoreHistory(id: string, d: Drawing): Promise<void> {
+  const { cols, rows } = d.term
+  const history = await window.oyakata.terminalHistory(id, rows).catch(() => null)
+  if (!history) return
+  d.replaying = true
+  if (history.size && (d.term.cols !== history.size.cols || d.term.rows !== history.size.rows)) d.term.resize(history.size.cols, history.size.rows)
+  const label = t('Restored output, saved {time}', { time: new Date(history.savedAt).toLocaleString() })
+  await new Promise<void>((done) => d.term.write(history.text + terminalHistoryEnd(label), done))
+  // Back at the size it starts at, before the screen is moved up.
+  if (d.term.cols !== cols || d.term.rows !== rows) d.term.resize(cols, rows)
+  await new Promise<void>((done) => d.term.write(terminalHistoryRoom(rows), done))
+  d.replaying = false
+  safeFit(d)
+}
+
 export async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   e.starting = true
   e.stream = runsChatOnly(session)
   e.released = undefined
   e.exit = undefined
+  // A new process, its end not seen yet (an adopted one prints it again when it is drawn).
+  e.agentEnded = e.agentEndedTail = undefined
   d.awaitingReplay = false
   d.replayCompleted = undefined
   d.claudeDraftCancelAt = undefined
@@ -243,6 +284,8 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
       ...(e.stream ? { stream: {} } : {}),
     })
     if (res.ok) {
+      // The mark may be long gone from what is drawn again: ask the app, which has kept it.
+      if (session.vendor !== 'shell' && await window.oyakata.agentEnded(session.id).catch(() => false)) e.agentEnded = true
       e.statusSource = res.statusSource
       // The previous renderer could have put a draft in this box. Its unstyled text is ambiguous.
       if (e.vendor === 'claude') e.claudeDraftEdited = true
@@ -260,6 +303,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     await startStream(session, e)
     return
   }
+  await restoreHistory(session.id, d)
   const plan = planLaunch(session, crypto.randomUUID(), {
     sessions: sessionsSource(),
     command: vendorCommand(settingsSource(), session.vendor),
@@ -273,7 +317,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
   const cut = plan.resumed && !startedToSend.has(session.id) ? await wasInterrupted(session.id) : null
   if (cut) {
     goOnSince.set(session.id, Date.now())
-    sendWhenReady(session.id, goOnWords(cut), undefined, undefined, () => goOnNow(session.id))
+    sendWhenReady(session.id, goOnWords(cut), undefined, { vendor: session.vendor, attachments: [], source: 'restart' }, () => goOnNow(session.id))
   }
   const task = commandShells.get(session.id)
   commandShells.delete(session.id)
@@ -316,7 +360,9 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     if (res.previewUrl && e.status !== 'exited') preview?.onStarted(res.previewUrl)
   } else {
     if (res.error?.startsWith('The folder is not there')) refusedForFolder.add(session.id)
-    d.term.write(`\x1b[31m${t('Could not start: {error}', { error: res.error })}\x1b[0m\r\n`)
+    // Not started for the mode its command would start it in: its chip says so too.
+    if (res.error === SKIPPING_NOT_ALLOWED) noteStoppedSkipping(session.id)
+    d.term.write(`\x1b[31m${t('Could not start: {error}', { error: res.error === SKIPPING_NOT_ALLOWED ? t(SKIPPING_NOT_ALLOWED) : res.error })}\x1b[0m\r\n`)
     // What to do next. A folder that is not there has its own page, without Restart; a start that
     // was stopped or replaced needs nothing.
     if (!refusedForFolder.has(session.id) && !/^(Stopped before it started|Started again)/.test(res.error ?? '')) {
@@ -386,7 +432,7 @@ async function startStream(session: Session, e: Entry): Promise<void> {
         const now = entries.get(session.id)
         if (now === e && now.status !== 'exited') {
           if (!goOnNow(session.id)) return
-          sendMessage(session.id, goOnWords(cut), session.vendor)
+          sendMessage(session.id, goOnWords(cut), session.vendor, [], 'restart')
         }
         clearInterval(timer)
       }, GO_ON_LOOK_MS)
@@ -404,6 +450,7 @@ async function startStream(session: Session, e: Entry): Promise<void> {
     return
   }
   untrusted.delete(session.id)
+  if (res.error === SKIPPING_NOT_ALLOWED) noteStoppedSkipping(session.id)
   e.exitError = res.error
   notStarted(session.id)
 }
@@ -577,7 +624,8 @@ export function startHidden(session: Session): void {
   const e = ensure(session)
   const d = openHiddenDrawing(session, e)
   restoreDrawing(session.id, e, d)
-  if (e.status === 'not-started' && !e.starting && !held.has(session.id)) void start(session, e, d)
+  if (held.has(session.id)) heldStarts.set(session.id, session)
+  else if (e.status === 'not-started' && !e.starting) void start(session, e, d)
 }
 
 export function openHiddenDrawing(session: Session, e: Entry): Drawing {
@@ -591,21 +639,24 @@ export function openHiddenDrawing(session: Session, e: Entry): Drawing {
 const startedToSend = new Set<string>()
 
 /** Sends a phone's message once the agent it was started for is ready; one that does not go in time is not sent later, and the phone is told. */
-export function sendForPhone(sessionId: string, text: string, files: { vendor: string; attachments: readonly ChatAttachment[] }, onDone?: () => void): void {
+export function sendForPhone(sessionId: string, text: string, files: { vendor: string; attachments: readonly ChatAttachment[]; source: 'phone' | 'bot' }, onDone?: (sent: boolean) => void, stillWanted?: () => boolean): void {
   const done = (sent: boolean) => {
-    onDone?.()
+    onDone?.(sent)
     if (!sent) window.oyakata.phoneMessageNotSent(sessionId)
   }
-  sendWhenReady(sessionId, text, done, files, undefined, FIRST_MESSAGE_TIMEOUT_MS)
+  sendWhenReady(sessionId, text, done, files, stillWanted, FIRST_MESSAGE_TIMEOUT_MS)
 }
 
-/** Starts a session that is not running, unseen, and sends it `text` once its agent is ready. */
-export function startToSend(session: Session, text: string, attachments: readonly ChatAttachment[]): void {
+/** Starts a session that is not running, unseen, and sends it `text` once its agent is ready; `onSent` hears whether it went. */
+export function startToSend(session: Session, text: string, attachments: readonly ChatAttachment[], source: 'phone' | 'bot', onSent?: (sent: boolean) => void, stillWanted?: () => boolean): void {
   startedToSend.add(session.id)
   const e = ensure(session)
   if (e.status === 'exited' && !e.starting) restart(session)
   else startHidden(session)
-  sendForPhone(session.id, text, { vendor: session.vendor, attachments }, () => startedToSend.delete(session.id))
+  sendForPhone(session.id, text, { vendor: session.vendor, attachments, source }, (sent) => {
+    startedToSend.delete(session.id)
+    onSent?.(sent)
+  }, stillWanted)
 }
 
 /** The pause between two sessions started in turn, so a window opened on many is not slowed. */
@@ -723,10 +774,15 @@ export function onSetupDone(listener: (shellId: string) => void): () => void {
   return () => setupDoneListeners.delete(listener)
 }
 
+/** Sessions asked to start unseen while held. One made just now may not be listed yet when it is let go. */
+const heldStarts = new Map<string, Session>()
+
 function release(sessionId: string): void {
+  const asked = heldStarts.get(sessionId)
+  heldStarts.delete(sessionId)
   if (!held.delete(sessionId)) return
-  const session = sessionsSource().find((s) => s.id === sessionId)
-  if (session) startHidden(session)
+  const session = sessionsSource().find((s) => s.id === sessionId) ?? asked
+  if (session && !session.archived) startHidden(session)
 }
 
 /**
@@ -878,11 +934,12 @@ export function showSession(sessionId: string): void {
 export function restart(session: Session, options: { fresh?: boolean } = {}): void {
   // Started by hand: it waits for nothing.
   held.delete(session.id)
+  heldStarts.delete(session.id)
   restartsAfterTurn.delete(session.id)
   forgetResumeAgain(session.id)
   const e = ensure(session)
   const d = openHiddenDrawing(session, e)
-  window.oyakata.kill(session.id)
+  window.oyakata.kill(session.id, !options.fresh)
   d.term.reset()
   screenChanged(session.id)
   const { vendorSessionId: _forgotten, forkOf: _source, ...withoutId } = session
@@ -937,7 +994,7 @@ const turnEndLooks = new Map<string, ReturnType<typeof setTimeout>>()
  */
 export async function continueInChat(session: Session): Promise<void> {
   const e = ensure(session)
-  await window.oyakata.stopProcess(session.id)
+  await window.oyakata.stopProcess(session.id, true)
   const d = openHiddenDrawing(session, e)
   d.term.reset()
   screenChanged(session.id)
@@ -983,12 +1040,16 @@ function forgetTerminal(sessionId: string): void {
   forgetWorking(sessionId)
   // Gone (removed, archived): it does not start by itself when its folder comes back.
   refusedForFolder.delete(sessionId)
+  // Nor when the setup it waited for succeeds.
+  held.delete(sessionId)
+  heldStarts.delete(sessionId)
   startedIn.delete(sessionId)
   outputAt.delete(sessionId)
   inputFreeAt.delete(sessionId)
   forgetGoOn(sessionId)
   forgetResumeAgain(sessionId)
   forgetUsageLimit(sessionId)
+  if (!heldOf(sessionId).length) noteQueueState(sessionId, undefined)
   entered.delete(sessionId)
   setChildren(sessionId, NO_CHILDREN)
   if (e) {

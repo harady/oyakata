@@ -111,9 +111,13 @@ export function providePathLinks(term: Terminal, session: Session, host: HTMLEle
   if (!found.length) return done(undefined)
   // The folder it runs in now: a session moved to another folder keeps its terminal.
   const cwd = cwdNow()
-  void Promise.all(found.map((f) => fileExists(f.path, cwd))).then((there) => {
-    const links = found.flatMap((f, i): ILink[] => {
-      if (!there[i]) return []
+  // A text with more than one reading (see PathInLine.others): the first that is there on disk.
+  const readings = found.map((f) => [f, ...(f.others ?? [])])
+  void Promise.all(readings.map((r) => Promise.all(r.map((x) => fileExists(x.path, cwd))))).then((there) => {
+    const links = readings.flatMap((r, i): ILink[] => {
+      const at = there[i]!.indexOf(true)
+      if (at < 0) return []
+      const f = r[at]!
       const link: TerminalLink = { kind: 'file', target: f.path, sessionId: session.id, cwd, ...(f.line ? { position: { line: f.line, ...(f.column ? { column: f.column } : {}) } } : {}) }
       return [
         {

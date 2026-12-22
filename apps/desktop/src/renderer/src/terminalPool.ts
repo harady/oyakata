@@ -6,7 +6,7 @@
 
 import type { TerminalLink } from './chatTerminal'
 import {
-  type KeyStep,
+  type KeyStep, type ChatAttachment, type TurnSource,
   selectorOpen,
   codexModelSwitchMenu,
   type CodexModelSwitchMenu,
@@ -21,18 +21,21 @@ import { forgetUsageLimit } from './usageLimit'
 import { entries, inputFreeAt, lastInputAt, composing, firstMessages, held, looksAfter } from './terminalState'
 import { sendWhenReady } from './terminalFirstMessage'
 import { typeMail, mailNotTypedWhy, mailNotNow } from './terminalMail'
-import { pasteWithoutSending, sendMessage, SUBMIT_AFTER_MS } from './terminalSend'
+import { pasteWithoutSending, sendMessage as sendToAgent, SUBMIT_AFTER_MS } from './terminalSend'
 import { childrenOf, infoOf } from './terminalStores'
 import { applyAppearance, type Appearance } from './terminalAppearance'
-import { replaying, screenLines } from './terminalScreen'
+import { bottomLines, replaying, screenLines } from './terminalScreen'
 import { safeFit } from './terminalDrawing'
 
 // What other files use of these lives with their owners now; the pool stays the one place they import from.
-export { childrenOf, childrenVersion, onChildren, infoOf, onInfo } from './terminalStores'
+export { childrenOf, childrenVersion, onChildren, infoOf, onInfo, noteStoppedSkipping, stoppedForSkipping } from './terminalStores'
 export { LINK_MENU_EVENT, PREVIEW_HTML_LINK_EVENT, type TerminalLink, openWebLink, openTerminalLink } from './terminalLinks'
 export { clearSearch, onSearchResults, type FindOptions } from './terminalFind'
 export { screenLines } from './terminalScreen'
-export { typedPath, pasteWithoutSending, sendMessage } from './terminalSend'
+export { typedPath, pasteWithoutSending } from './terminalSend'
+export function sendMessage(id: string, text: string, vendor = '', attachments: readonly ChatAttachment[] = [], source: TurnSource = 'composer') {
+  return sendToAgent(id, text, vendor, attachments, source)
+}
 export { statusOf, onStatus } from './terminalStatus'
 export { noteShownSessions } from './terminalGoOn'
 export { onScreenChange, holdTerminalSizes, TERMINAL_MENU_EVENT } from './terminalDrawing'
@@ -57,6 +60,16 @@ export function fitSession(sessionId: string): void {
 
 export function focusSession(sessionId: string): void {
   entries.get(sessionId)?.drawing?.term.focus()
+}
+
+/** Whether `target` is in a shell's terminal that shows a full-screen program (vim, less), which takes the function keys itself. */
+export function shellRunsFullScreen(target: EventTarget | null): boolean {
+  if (!(target instanceof Element) || !target.closest('.xterm')) return false
+  for (const e of entries.values()) {
+    const term = e.drawing?.term
+    if (term?.element?.contains(target)) return e.vendor === 'shell' && term.buffer.active.type === 'alternate'
+  }
+  return false
 }
 
 export function selectTerminalOutput(sessionId: string): void {
@@ -85,7 +98,7 @@ export function copyRecentOutput(sessionId: string): void {
 export function typeAgentCommand(sessionId: string, command: string, vendor: string): boolean | Promise<boolean> {
   if (mailNotNow(sessionId, vendor)) return false
   // Enter is held back only if someone starts typing there meanwhile (the command is in the box by then).
-  return entries.get(sessionId)?.stream ? sendMessage(sessionId, command, vendor) : sendCommand(sessionId, command, () => true)
+  return entries.get(sessionId)?.stream ? sendMessage(sessionId, command, vendor, [], 'mail') : sendCommand(sessionId, command, () => true)
 }
 
 /** How long a sign-in is waited for, its screen looked at, before it is let be. */
@@ -285,6 +298,13 @@ export function composingIn(sessionId: string): boolean {
 /** Whether a message waits to be sent once the agent is ready (see sendWhenReady). */
 export function messagePending(sessionId: string): boolean {
   return firstMessages.has(sessionId)
+}
+
+/** Whether a session is on its way up here: being started, or its terminal running with nothing drawn yet. */
+export function comingUp(sessionId: string): boolean {
+  const e = entries.get(sessionId)
+  if (!e || e.starting) return !!e
+  return !e.stream && e.status !== 'not-started' && e.status !== 'exited' && !!e.drawing?.opened && !bottomLines(e.drawing, 1).length
 }
 
 /** Whether this window has a view ready to use, shown or in the hidden pool. */

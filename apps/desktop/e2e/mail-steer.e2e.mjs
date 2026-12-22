@@ -157,7 +157,9 @@ const box = () => {
   const rule = '\\u2500'.repeat(width)
   process.stdout.write('\\r\\n' + rule + '\\u276f ' + '\\x1b[2mTry "fix typecheck errors"\\x1b[22m' + '\\r\\n' + rule + '  [model]\\r\\n')
 }
-process.stdout.write('\\x1b[?2004hclaude stand-in ready\\r\\n')
+// Helper takes single-line notices as plain text. Lead still needs bracketed paste for bundles.
+const pasteMode = who === 's_helper' ? '\\x1b[?2004l' : '\\x1b[?2004h'
+process.stdout.write(pasteMode + 'claude stand-in ready\\r\\n')
 box()
 let buf = ''
 let working = false
@@ -173,11 +175,16 @@ process.stdin.on('data', (d) => {
     appendFileSync(out('paste'), pasted + '\\n====\\n')
     buf = buf.slice(end + 6)
   }
-  if (!buf.includes('\\r')) return
+  // After a restart a notice can arrive before bracketed paste is active.
+  const enter = buf.indexOf('\\r')
+  if (enter < 0) return
+  const plain = who !== 's_lead' && !pasted ? buf.slice(0, enter) : ''
+  const sent = pasted || plain
   buf = ''
-  if (!pasted) return
   pasted = ''
-  appendFileSync(out('enter'), 'enter\\n')
+  if (!sent.trim()) return
+  if (plain) appendFileSync(out('paste'), plain + '\\n====\\n')
+  appendFileSync(out('enter'), sent + '\\n====\\n')
   process.stdout.write('\\r\\n(got it)\\r\\n')
   void hook('UserPromptSubmit').then(() => {
     if (!working) setTimeout(() => void hook('Stop').then(box), 300)
@@ -562,10 +569,10 @@ try {
   const restartedNotice = /\[Oyakata: your message to the session "Codex chat" \(sent at \d\d:\d\d\) may not have gone in: Oyakata restarted before it said it took it\./
   check(
     'its sender is told it may not have gone in, as Oyakata restarted, though it was sent over an hour before',
-    await until(() => restartedNotice.test(read('s_helper', 'paste')), 60_000) && !read('s_helper', 'paste').includes('an hour passed before the session could take it'),
-    read('s_helper', 'paste').slice(-400),
+    await until(() => restartedNotice.test(read('s_helper', 'enter')), 60_000) && !read('s_helper', 'paste').includes('an hour passed before the session could take it'),
+    read('s_helper', 'enter').slice(-400),
   )
-  check('so is the sender of the one its answer had not come for', await until(() => restartedNotice.test(read('s_other', 'paste')), 30_000), read('s_other', 'paste').slice(-400))
+  check('so is the sender of the one its answer had not come for', await until(() => restartedNotice.test(read('s_other', 'enter')), 30_000), read('s_other', 'enter').slice(-400))
 
   // Started anew: its session stops with one unanswered past the while, and one given just before.
   // Its turn was cut off as the app went, so the window asks it to go on, some while after it

@@ -10,6 +10,16 @@ export type AskedVendor = 'antigravity' | 'claude' | 'codex' | 'grok'
 /** Why a vendor would be asked now: the bar reading on its own, a press of refresh, a turn just ended. */
 export type AskReason = 'onItsOwn' | 'onPress' | 'afterTurn'
 
+/** A missing command can mean the install check is still running. Only an explicit
+ * hide followed by a visible, usable command counts as showing an agent again. */
+export function usageRestores() {
+  const hidden = new Set<AskedVendor>()
+  return (vendor: AskedVendor, isHidden: boolean, command: string | undefined): boolean => {
+    if (isHidden) hidden.add(vendor)
+    return !isHidden && !!command && hidden.delete(vendor)
+  }
+}
+
 export interface UsageSource {
   vendor: AskedVendor
   /** How old the last one must be before the bar asks again on its own. */

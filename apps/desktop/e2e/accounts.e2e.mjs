@@ -118,7 +118,7 @@ try {
   check('a session with no account runs with the usual folder', await until(() => ranWith('claude', 'usage', claudeUsual), 40_000), JSON.stringify(ran()))
   check('and the usage it says is kept', await until(() => /"(?:used|usedPercent|percent)[^"]*":\s*21\b/.test(usage())), usage())
 
-  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
   const newPage = page.locator('.new-page')
   await newPage.waitFor()
   check('with no account added, the page offers no choice of one', (await newPage.locator('.account-chip').count()) === 0)
@@ -181,7 +181,7 @@ try {
   const history = await page.evaluate(() => window.oyakata.pastConversations(50, true, ['claude']))
   check("the other account's past conversations are listed, as its own", history.conversations.some((c) => c.id === past && c.accountFolder === claudeSecond), JSON.stringify(history))
 
-  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
   await newPage.waitFor()
   check('the next new session starts with the account last used', await until(async () => (await chip.innerText().catch(() => '')).trim() === 'Second'))
   await newPage.getByRole('radiogroup', { name: 'Agent' }).getByRole('radio', { name: /Codex/ }).click()

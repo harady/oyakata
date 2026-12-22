@@ -7,19 +7,30 @@ import { startsShellAfter } from './sessionHost'
 
 // How a session's program is started: in the user's shell, or with none waiting behind it.
 
+// The Windows terminal backend skips the last folder on PATH. Use the system program
+// for Windows PowerShell, including the terminal that offers to install an agent.
+function windowsPowerShell(): string {
+  const root = process.env.SystemRoot
+  const file = root && join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+  return file && existsSync(file) ? file : 'powershell.exe'
+}
+
 /**
  * Starts the vendor CLI inside the user's shell, so PATH and shims resolve as in a terminal.
  * A plain shell session starts the shell chosen in the settings, when there is one.
  */
 export function shellFor(command: string, chosen?: { file: string; args: string[] }): { file: string; args: string[] } {
-  if (!command && chosen?.file) return { file: chosen.file, args: chosen.args }
+  if (!command && chosen?.file) {
+    const file = process.platform === 'win32' && chosen.file.toLowerCase() === 'powershell.exe' ? windowsPowerShell() : chosen.file
+    return { file, args: chosen.args }
+  }
   // The shell stays open when the agent ends, and prints that it has (AGENT_ENDED_MARK), however
   // it ends (Ctrl+C included).
   const mark = AGENT_ENDED_MARK.slice(1, -1)
   if (process.platform === 'win32') {
     const args = ['-NoLogo']
     if (command) args.push('-NoExit', '-Command', `try { ${command} } finally { [Console]::Write([char]27 + '${mark}' + [char]7) }`)
-    return { file: 'powershell.exe', args }
+    return { file: windowsPowerShell(), args }
   }
   const sh = process.env.SHELL || '/bin/bash'
   return command ? { file: sh, args: ['-l', '-c', `${command}; printf '\\033${mark}\\007'; exec ${sh} -l`] } : { file: sh, args: ['-l'] }
@@ -59,7 +70,7 @@ export async function withoutShell(command: string, env: Record<string, string>)
     return null
   }
   if (!(await startsShellAfter())) return null
-  return { ...started, then: { file: 'powershell.exe', args: ['-NoLogo'] } }
+  return { ...started, then: { file: windowsPowerShell(), args: ['-NoLogo'] } }
 }
 
 /**

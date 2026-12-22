@@ -41,10 +41,14 @@ import {
   isWebTab,
   isScheduledTab,
   SCHEDULED_TAB,
+  isItemsTab,
+  ITEMS_TAB,
   openBrowserPage,
   browserAddressOrSearch,
   matchingWebAddress,
   setBrowserPage,
+  setBrowserPageView,
+  setBrowserPageMuted,
   setBrowserPageProfile,
   rememberLocalBrowserPage,
   webTabId,
@@ -67,6 +71,7 @@ import {
   markDiffNotesSent,
   removeDiffNotes,
   addWorkbench,
+  projectKey,
   listedWorkbenches,
   closePane,
   evenLayout,
@@ -118,6 +123,7 @@ import {
   editorWordWrap,
   updateSettings,
   vendorCommand,
+  findModel,
   agentShown,
   type LaunchOptions,
   panesOf,
@@ -130,6 +136,12 @@ import {
   resizeSplit,
   setActiveWorkbench,
   wakeWorkbench,
+  withBotWorkbench,
+  withBotSettings,
+  botWorkSessions,
+  showBotWork,
+  botConversationIds,
+  type Bot,
   setPaneCollapsed,
   setPaneSession,
   setVendorSessionId,
@@ -158,22 +170,27 @@ import {
   type SessionStatus,
   type VendorId,
   yourTurnItems,
+  botWorkShown,
   vendorAccounts,
   type VendorAccount,
 } from '@oyakata/core'
-import { insidePath, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
+import { formatChatQuote, formatFileQuote, insidePath, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
 import * as terminals from './terminalPool'
+import { moveFocusArea } from './focusAreas'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
-import { CodexWorktreeDialog } from './codexWorktree'
+import { WorkLocationDialog } from './workLocation'
+import { startProblem } from './missingAgent'
+import { BotDialog, botsPausedByFailures, useBots, useBotWakes } from './bots'
 import { OPEN_CHIP_EVENT, setSkippingAllowed } from './agents'
 import { askAside } from './sideQuestion'
-import { useAppShortcuts } from './appMenu'
+import { hasOverlay, useAppShortcuts } from './appMenu'
 import { setShortcutChoices } from './shortcutChoices'
 import { SessionResources } from './sessionResources'
 import { FileContentPalette, JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
 import { YourTurn } from './yourTurn'
-import { useItemAsks } from './items'
+import { SessionAnnouncements } from './sessionAnnouncements'
+import { itemsOf, useItemAsks, useItems, useItemsDone } from './items'
 import { ConversationVisits } from './conversationVisits'
 import { BrowserLayer, guestIdOf } from './browser'
 import { OPEN_IN_BROWSER_EVENT } from './browserOpen'
@@ -186,15 +203,18 @@ import { cycleTranscriptView, keptChatViews } from './chatViewState'
 import { addToChatDraft, insertChatReference } from './chatDraft'
 import { attachDroppedFiles } from './draftAttachments'
 import { UsageBar } from './usage'
+import { firstScreen } from './firstScreen'
 import { buildHandoff, waitForTurnEnd } from './handoff'
 import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
 import { MediaViewer } from './mediaViewer'
 import { RequestedChangeContext } from './requestedChange'
 import { RightSidebar, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
-import { hasFileEdits, setEditorFinalNewline } from './editorDocument'
+import { hasFileEdits, setEditorFinalNewline, setEditorFormatter } from './editorDocument'
+import { formattingChanges } from './editorFormat'
 import { EditorJumpContext, setEditorLook, type EditorJump } from './fileEditor'
 import type { DraftWorktreeAttempt } from './newSession'
+import { keepOnlyNewSessions } from './newSessionKept'
 import { useAppearance } from './appearance'
 import { setFollowUps } from './followUpsChoice'
 import { setSendWithModifierEnter } from './sendKeyChoice'
@@ -214,6 +234,7 @@ import { useCliRequests } from './appHooks/useCliRequests'
 import { useAgentNames } from './appHooks/useAgentNames'
 import { useStateSync } from './appHooks/useStateSync'
 import { useAutoFix } from './autoFix'
+import { useCiResultWatch } from './ciResults'
 import { createSessionRemoval } from './appHooks/sessionRemoval'
 import { createDraftStart } from './appHooks/draftStart'
 import { createRewind } from './appHooks/rewind'
@@ -293,16 +314,31 @@ export function App() {
     }
   }, [completeEditorJump, editorJump, state])
   const [showSettings, setShowSettings] = useState(false)
-  const [codexWorktreeSession, setCodexWorktreeSession] = useState<Session | null>(null)
+  const bots = useBots()
+  const botWakes = useBotWakes()
+  const items = useItems()
+  const [creatingBot, setCreatingBot] = useState(false)
+  /** The bot whose settings are open. */
+  const [editingBot, setEditingBot] = useState<Bot | null>(null)
+  // The bots' conversations: what they start goes in the pane beside them (see addStartedSession).
+  const botConversations = useRef<ReadonlySet<string>>(new Set())
+  botConversations.current = botConversationIds(bots)
+  const [workLocationSession, setWorkLocationSession] = useState<Session | null>(null)
   const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | 'files' | 'contents' | 'activity' | 'resources' | 'turn' | null>(null)
   const [paletteQuery, setPaletteQuery] = useState('')
   const closePalette = () => { setPaletteQuery(''); setOverlay(null) }
   // Answered from "Your turn" and not yet seen at work: left out of it, and of its count.
   const [answered, setAnswered] = useState<ReadonlyMap<string, number>>(new Map())
   const itemAsks = useItemAsks()
+  const itemsDone = useItemsDone()
   useEffect(() => {
     if (overlay === 'jump') window.oyakata.countFeature('jump')
     else if (overlay === 'files' || overlay === 'contents') window.oyakata.countFeature('search')
+  }, [overlay])
+  // The main process does not tell of an item's question while Your turn shows it.
+  useEffect(() => {
+    window.oyakata.turnShown(overlay === 'turn')
+    return () => window.oyakata.turnShown(false)
   }, [overlay])
   // A notification was clicked: show its session (set below, once the state is loaded).
   const showSessionRef = useRef<(id: string, highlight?: boolean) => void>(() => {})
@@ -406,7 +442,7 @@ export function App() {
     if (loaded) void window.oyakata.pendingNotificationClick().then((id) => id && setToShow({ id, highlight: false }))
   }, [loaded])
   useEffect(() => {
-    if (!toShow || !state?.sessions.some((s) => s.id === toShow.id)) return
+    if (!toShow || !state || (!toShow.id.startsWith('item:') && !state.sessions.some((s) => s.id === toShow.id))) return
     setToShow(null)
     showSessionRef.current(toShow.id, toShow.highlight)
   }, [toShow, state])
@@ -415,6 +451,10 @@ export function App() {
   // The tab of another window, made for it, is dragged: it can be dropped here as one of this window's.
   useEffect(() => window.oyakata.onTabDragged((tab) =>
     setDrag((now) => (tab ? { sessionId: tab.sessionId, fromPaneId: null, fromWorkbenchId: tab.workbenchId } : now?.fromWorkbenchId ? null : now))), [])
+  // As with the shortcut, not while a dialog or palette is open: it has the keyboard.
+  useEffect(() => window.oyakata.onOpenSettings(() => {
+    if (!hasOverlay()) setShowSettings(true)
+  }), [])
   // This window, made for a tab, closes: the tab goes back where it was.
   useEffect(() => window.oyakata.onPutBack(() => update((s) => moveTabBack(s, s.activeWorkbenchId))), [update])
   // Remember each session's vendor conversation so the next launch resumes it.
@@ -446,10 +486,12 @@ export function App() {
   const editorWrap = editorWordWrap(state?.settings)
   const editorMinimap = state?.settings?.editorMinimap === true
   const editorFinalNewline = state?.settings?.editorFinalNewline === true
+  const editorFormatOnSave = state?.settings?.editorFormatOnSave === true
   useEffect(() => {
     setEditorLook({ fontFamily: editorFont, wordWrap: editorWrap, minimap: editorMinimap }, () => update((s) => updateSettings(s, { editorWordWrap: !editorWordWrap(s.settings) })))
   }, [editorFont, editorWrap, editorMinimap, update])
   useEffect(() => { setEditorFinalNewline(editorFinalNewline) }, [editorFinalNewline])
+  useEffect(() => { setEditorFormatter(editorFormatOnSave ? formattingChanges : null) }, [editorFormatOnSave])
   useEffect(() => {
     document.documentElement.style.setProperty('--editor-font', editorFont)
   }, [editorFont])
@@ -483,6 +525,7 @@ export function App() {
     kept.pages = browserPagesNow
   }, [workbenchesNow, browserPagesNow])
   useEffect(() => {
+    if (state) keepOnlyNewSessions(new Set(state.sessions.filter((s) => s.draft).map((s) => s.id)))
     setWorktreeAttempts((current) => {
       if (!current.size) return current
       const drafts = new Set(state?.sessions.filter((s) => s.draft).map((s) => s.id))
@@ -583,6 +626,18 @@ export function App() {
       terminals.onInfo((id, info, before) => {
         if (!info) return
         const session = stateRef.current?.sessions.find((s) => s.id === id)
+        // Claude Code says it runs without asking (its answer to the hello, its screen) while the
+        // settings forbid that: the flags of the command it was started with, or settings Oyakata
+        // does not read, put it there. It is stopped, and the chip says why: a chat before its first
+        // turn (the answer to the hello comes first); a terminal once its screen is first read, which
+        // waits for its output to go quiet, so a first prompt may already be under way.
+        if (session?.vendor === 'claude' && info.permission === 'bypassPermissions' && !allowsSkippingPermissions(stateRef.current?.settings)) {
+          if (!terminals.stoppedForSkipping(id)) {
+            terminals.noteStoppedSkipping(id)
+            window.oyakata.kill(id)
+          }
+          return
+        }
         // With Default chosen, the agent saying its own default mode leaves it Default.
         // A Codex chat can already have a permission selected for its next turn. Its rollout
         // describes the earlier turn and must not overwrite that choice.
@@ -633,7 +688,7 @@ export function App() {
     }
   }, [])
   usePhoneActs(stateRef)
-  useCliRequests(stateRef, update, setCliChanges)
+  useCliRequests(stateRef, update, setCliChanges, botConversations)
   const { claudeNamesRef } = useAgentNames(state, update)
 
   // Esc in a chat stops that chat's agent while it works, whichever pane has the focus. It
@@ -675,28 +730,34 @@ export function App() {
   // The first time the app is opened (no work saved before), the new session page is opened, with
   // which agents are ready to use: a first session is one step away. Once; closing it puts it off.
   // (openNew is made below, once the state is there.)
-  const openNewRef = useRef<(() => void) | null>(null)
+  const openNewRef = useRef<((opts: { vendor?: VendorId }) => void) | null>(null)
   const firstRunAsked = useRef(false)
   const shown = !!state && !!activePane
+  useEffect(() => {
+    if (shown) firstScreen.shown(() => !!stateRef.current && panesOf(activeWorkbench(stateRef.current).layout).some((p) => !!p.sessionId && terminals.comingUp(p.sessionId)))
+  }, [shown])
   useEffect(() => {
     if (!shown || firstRunAsked.current) return
     firstRunAsked.current = true
     void window.oyakata.firstRun().then((first) => {
       if (!first || stateRef.current?.sessions.length || !openNewRef.current) return
-      openNewRef.current()
+      const vendor = stateRef.current?.settings?.defaultVendor ? undefined : first.agent
+      if (vendor) update((s) => updateSettings(s, { defaultVendor: vendor }))
+      openNewRef.current({ vendor })
       void window.oyakata.firstRunSeen()
     })
-  }, [shown])
+  }, [shown, update])
 
   const archiveFinishedRef = useRef<(sessions: Session[]) => void>(() => {})
   useArchiveFinishedPullRequests({ enabled: archivesFinishedPullRequests(state?.settings), sessions: state?.sessions, pullRequestOf, statusOf: terminals.statusOf, mayBeWorking: terminals.mayBeWorking, archive: (sessions) => archiveFinishedRef.current(sessions) })
   // Auto-fix: the sessions it is on for (kept until the app closes, not saved: a person turns it on again).
   const [autoFixIds, setAutoFixIds] = useState<ReadonlySet<string>>(new Set())
+  useCiResultWatch(state?.sessions, pullRequestOf, checksOf)
   useAutoFix({
     on: autoFixIds, sessions: state?.sessions, pullRequestOf, checksOf, statusOf: terminals.statusOf, mayBeWorking: terminals.mayBeWorking,
     send: async (s, text) => {
       const status = terminals.statusOf(s.id)
-      return terminals.drawsHere(s.id) && status !== 'not-started' && status !== 'exited' && !!(await terminals.sendMessage(s.id, text, s.vendor))
+      return terminals.drawsHere(s.id) && status !== 'not-started' && status !== 'exited' && !!(await terminals.sendMessage(s.id, text, s.vendor, [], 'background'))
     },
   })
   if (!state || !active || !activePane) return <div className="loading">{t('Loading…')}</div>
@@ -783,6 +844,7 @@ export function App() {
     if (isHtmlPreviewTab(id)) return 'preview'
     if (isWebTab(id)) return 'browser'
     if (isScheduledTab(id)) return 'scheduled'
+    if (isItemsTab(id)) return 'items'
     const session = sessionsById.get(id)
     if (!session || session.draft) return 'draft'
     return showsChat(session) ? 'chat' : 'terminal'
@@ -790,6 +852,25 @@ export function App() {
   const switchWorkbench = (id: string) => {
     if (elsewhere.has(id)) return window.oyakata.openWindow(id)
     update((s) => setActiveWorkbench(s, id))
+    setFocusedPaneId(null)
+  }
+  /**
+   * Opens a bot's workbench with its conversation in front, each made again where it was closed or
+   * removed; and `work`, one of its sessions, beside it.
+   */
+  const openBot = (id: string, given?: Bot, work?: string) => {
+    const bot = given ?? bots.find((b) => b.id === id)
+    if (!bot) return
+    // Its workbench is shown in another window: that window comes forward and puts it in order the
+    // same way (see showSessionRef and goTo).
+    if (elsewhere.has(bot.workbenchId)) {
+      const shown = work ?? bot.homeSessionId
+      return shown ? window.oyakata.showSessionInWindow(bot.workbenchId, shown) : window.oyakata.openWindow(bot.workbenchId)
+    }
+    update((s) => {
+      const opened = withBotWorkbench(s, bot)
+      return setActiveWorkbench(work ? showBotWork(opened, bot, work) : opened, bot.workbenchId)
+    })
     setFocusedPaneId(null)
   }
   const newWorkbench = () => {
@@ -825,12 +906,29 @@ export function App() {
     if (!linkedChat) return undefined
     const relative = pathsOf(path, sessionFolder(linkedChat)).relative
     if (!relative) return undefined
-    return (first: number, last: number) => {
-      const range = first === last ? `L${first}` : `L${first}-${last}`
-      insertChatReference(linkedChat.id, `@${relative.replaceAll('\\', '/')}#${range}`)
+    return (first: number, last: number, quote?: string) => {
+      const shown = relative.replaceAll('\\', '/')
+      if (quote !== undefined) {
+        // The selected text itself, to be read over and sent from the box (as a quote in a reply is).
+        const text = formatFileQuote(shown, first, last, quote)
+        if (!text) return
+        addToChatDraft(linkedChat.id, text)
+      } else {
+        const range = first === last ? `L${first}` : `L${first}-${last}`
+        insertChatReference(linkedChat.id, `@${shown}#${range}`)
+      }
       goTo(linkedChat.id, wb.id)
     }
   }
+  // Text selected in a terminal is quoted in the chat last used here, to be read over and sent.
+  const quoteTerminal = linkedChat
+    ? (selected: string) => {
+        const quote = formatChatQuote(selected)
+        if (!quote) return
+        addToChatDraft(linkedChat.id, quote)
+        goTo(linkedChat.id, wb.id)
+      }
+    : undefined
   // The right sidebar shows the folder of the pane in use: of a session started, and there.
   /** The session's folder a file is in (the innermost), to watch it while the file is open. */
   const folderOfFile = (path: string): string | null => {
@@ -869,7 +967,7 @@ export function App() {
       ? terminals.sendMessage(targetId, text, session.vendor, attachments)
       : await new Promise<boolean>((done) => {
           if (!terminals.drawsHere(targetId)) terminals.startHidden(session)
-          terminals.sendWhenReady(targetId, text, done, { vendor: session.vendor, attachments })
+          terminals.sendWhenReady(targetId, text, done, { vendor: session.vendor, attachments, source: 'composer' })
         })
   }
   // Notes on parts of web pages, kept with the state; they go to an agent: the one in use first,
@@ -1095,7 +1193,7 @@ export function App() {
       setOverlay(mode)
     },
     onNewShellDraft: (paneId: string) => openNew({ paneId, vendor: 'shell' }),
-    defaultSessionView: defaultSessionView(state.settings),
+    defaultSessionView: (vendor: VendorId) => defaultSessionView(state.settings, vendor),
     worktreeAttempts,
     worktreeDraft,
     defaultSessionAgent: defaultVendor(state.settings),
@@ -1131,6 +1229,7 @@ export function App() {
     onDraftWorktree: (session: Session, on: boolean) => update((s) => updateDraft(s, session.id, { useWorktree: on })),
     onDraftStart: createDraftStart({ stateRef, update, worktreeAttempts, keepWorktreeAttempt }),
     onDraftCancel: (session: Session) => update((s) => removeSession(s, session.id)),
+    onNewBot: () => setCreatingBot(true),
     // A step of setting the agent up, in a terminal tab beside the page: typed, never entered.
     onDraftSetup: async (session: Session, step: SetupStep) => {
       const line = setupLine(session.vendor, step, window.oyakata.platform, vendorCommand(stateRef.current?.settings, session.vendor))
@@ -1242,9 +1341,13 @@ export function App() {
       // first, so the new session is opened with everything it needs.
       await waitForTurnEnd(terminals.statusOf, session.id)
       const text = await buildHandoff(session)
+      if (text === null) {
+        window.alert(t('The conversation of "{title}" cannot be read now, so it was not handed off.', { title: session.title }))
+        return
+      }
       const id = newId('s')
       update((s) => handOffSession(s, session.id, vendor, id)?.state ?? s)
-      terminals.sendWhenReady(id, text)
+      terminals.sendWhenReady(id, text, undefined, { vendor, attachments: [], source: 'composer' })
       window.oyakata.countFeature('handoff')
     },
     // In its own terminal where it has one; else in a shell beside its chat.
@@ -1291,7 +1394,7 @@ export function App() {
     // Copies a chat-only conversation to a new tab, or continues a terminal session as a chat.
     onContinueIn: (session: Session, form: ContinueIn) => {
       if (form === 'change-worktree') {
-        setCodexWorktreeSession(session)
+        setWorkLocationSession(session)
         return
       }
       if (form === 'fork-chat') {
@@ -1324,6 +1427,8 @@ export function App() {
       return target && !target.archived ? setSessionPinned(s, id, !target.pinned) : s
     }),
     recentModels: state.settings?.recentModels,
+    botNameOf: (session: Session) => bots.find((b) => b.homeSessionId === session.id ||
+      projectKey(b.folder, window.oyakata.platform) === projectKey(session.cwd, window.oyakata.platform))?.name,
     onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => {
       update((s) => {
         const applied = setLaunchOptions(s, session.id, launch, permissionChosen)
@@ -1334,7 +1439,16 @@ export function App() {
       // A chat-only session takes a new model or permission mode as it runs; it is not started again.
       const live = restart && usesClaudeStream(session) ? claudeStreamLiveChange(session.launch, launch) : null
       if (live) {
-        void window.oyakata.streamSetOptions(session.id, live).then((ok) => !ok && terminals.restart(next))
+        void window.oyakata.streamSetOptions(session.id, live).then(async (reply) => {
+          if (!reply.ok) return terminals.restart(next)
+          // An alias is read by the Claude Code that runs. One started before an update reads it as
+          // an older model: when it runs another than the list says the alias is now, start it again
+          // once the turn is over, so the newer program reads it.
+          if (!live.model || !reply.model) return
+          const check = await window.oyakata.checkAgent(session.vendor, vendorCommand(stateRef.current?.settings, session.vendor), false, session.cwd, false, session.account?.folder).catch(() => null)
+          const wanted = check ? findModel(check.models, live.model)?.model : undefined
+          if (wanted && wanted !== reply.model) terminals.restartAfterTurn(next)
+        })
         return
       }
       // A Codex chat takes them with its next turn: starting it again would end the turn under way.
@@ -1364,20 +1478,39 @@ export function App() {
     jumpArrival,
     folderOfFile,
     referenceFile,
+    quoteTerminal,
     pagesById,
     recentLocalPages: wb.recentLocalPages,
     browserProfiles: state.settings?.browserProfiles,
+    onMutePage: (pageId: string, muted: boolean) => update((s) => setBrowserPageMuted(s, pageId, muted)),
     onBrowserProfile: (pageId: string, profile: string | undefined) => update((s) => setBrowserPageProfile(s, pageId, profile)),
     onVisitBrowserAddress: (address: string) => update((s) => rememberLocalBrowserPage(s, wb.id, address)),
     onNewBrowserTab: (paneId: string) => openPage('', false, paneId),
     pageNotes: pageNotesSending,
     onEvenPanes: () => changeLayout((l) => evenLayout(l)),
   }
-  const turns = yourTurnItems(state, paneProps.statusOf).filter((item) => answered.get(item.session.id) !== item.since)
-  // Items' questions wait for the person too, in the same box.
-  const turnCount = turns.length + itemAsks.length
+  // A bot's work conversation is the bot's: the person's turn only when it asks their permission.
+  const botWork = new Set(bots.flatMap((b) => (b.workSessionId ? [b.workSessionId] : [])))
+  const turns = yourTurnItems(state, paneProps.statusOf).filter((item) => answered.get(item.session.id) !== item.since && (!botWork.has(item.session.id) || botWorkShown(item.status)))
+  // Items' questions wait for the person too, in the same box, and the items done for them.
+  // And the bots paused as their wakes failed, until resumed or kept paused there.
+  const pausedBots = botsPausedByFailures(bots, botWakes)
+  const turnCount = turns.length + itemAsks.length + itemsDone.length + pausedBots.length
 
   showSessionRef.current = (id, highlight = false) => {
+    // A notification about an item's question names no session: it opens Your turn, where the question is.
+    if (id.startsWith('item:')) return setOverlay('turn')
+    // A bot's conversation opens as its row opens it, also one made only now (asked from another
+    // window, which may have told of it before this one has heard).
+    const home = bots.find((b) => b.homeSessionId === id)
+    if (home) return openBot(home.id, home)
+    if (!state.sessions.some((s) => s.id === id)) {
+      void window.oyakata.bots().then((list) => {
+        const bot = list.find((b) => b.homeSessionId === id)
+        if (bot) openBot(bot.id, bot)
+      }, () => {})
+      return
+    }
     // Archived since it was notified: brought back to the list first, as clicking it in the archive does.
     if (state.sessions.find((s) => s.id === id)?.archived) update((s) => unarchiveSession(s, id))
     const holding = state.workbenches.find((w) => w.id === state.activeWorkbenchId && paneHolding(w.layout, id)) ?? state.workbenches.find((w) => paneHolding(w.layout, id))
@@ -1509,11 +1642,27 @@ export function App() {
     changeLayout((l) => (holder ? activateTab(l, holder.id, SCHEDULED_TAB) : setPaneSession(l, focusedId, SCHEDULED_TAB)))
     setFocusedPaneId(holder ? holder.id : focusedId)
   }
+  /** Opens the items' page: where it already is in this workbench, else as a tab of the pane in use. */
+  const openItems = () => {
+    const holder = paneHolding(wb.layout, ITEMS_TAB)
+    changeLayout((l) => (holder ? activateTab(l, holder.id, ITEMS_TAB) : setPaneSession(l, focusedId, ITEMS_TAB)))
+    setFocusedPaneId(holder ? holder.id : focusedId)
+  }
   /** Shows a session in a workbench holding it (switching to it), else in the focused pane. */
   const goTo = (id: string, workbenchId: string | null, highlight = false) => {
     const target = state.workbenches.find((w) => w.id === workbenchId) ?? wb
     // Its workbench is in another window: that window comes to the front, and shows it.
     if (target.id !== wb.id && elsewhere.has(target.id)) return window.oyakata.showSessionInWindow(target.id, id, highlight)
+    // In a bot's workbench, as when its row is picked: its conversation in front, the rest of its
+    // work beside it (not over the conversation in the focused pane).
+    const bot = bots.find((b) => b.workbenchId === target.id)
+    if (bot && state.sessions.some((s) => s.id === id)) {
+      if (highlight) setJumpArrival((last) => ({ id, count: (last?.count ?? 0) + 1 }))
+      openBot(bot.id, bot, id === bot.homeSessionId ? undefined : id)
+      setFocusedPaneId(paneHolding(target.layout, id)?.id ?? null)
+      focusView(id)
+      return
+    }
     if (highlight) setJumpArrival((last) => ({ id, count: (last?.count ?? 0) + 1 }))
     const holder = paneHolding(target.layout, id)
     update((s) => updateLayout(target.id === s.activeWorkbenchId ? s : setActiveWorkbench(s, target.id), target.id, (l) => (holder ? activateTab(l, holder.id, id) : setPaneSession(l, focusedId, id))))
@@ -1551,6 +1700,57 @@ export function App() {
     if (!target || state.workbenches.length <= 1 ||
         !confirm(t('Remove the workbench "{name}"? Its sessions keep running.', { name: target.name }))) return
     closeFileTabs(() => stateRef.current, id, () => update((s) => removeWorkbench(s, id)))
+  }
+  const sessionStatus = (id: string) => statuses[id] ?? terminals.statusOf(id)
+  /** Starts a bot's conversation anew: the last one is put away, and its role and memory carry on. */
+  const newBotConversation = async (id: string) => {
+    const bot = bots.find((b) => b.id === id)
+    if (!bot) return
+    const problem = await startProblem(stateRef.current?.settings, bot.vendor)
+    if (problem) return window.alert(problem)
+    const last = stateRef.current?.sessions.find((s) => s.id === bot.homeSessionId && !s.archived)
+    if (last && ['working', 'needs-approval'].includes(sessionStatus(last.id)) &&
+        !confirm(t('{name} is in the middle of a turn. Start a new conversation anyway? This one stops and is put away.', { name: bot.name }))) return
+    const made = await window.oyakata.newBotConversation(id).catch(() => null)
+    if (!made?.ok) return
+    if (last) archiveSessions([last])
+    openBot(made.bot.id, made.bot)
+  }
+  /**
+   * Removes a bot once the person agrees, told first what becomes of its items, its work and its
+   * folder. Its conversations are put away and its workbench removed; the work it started goes on.
+   */
+  const removeBotAsked = async (id: string) => {
+    const bot = bots.find((b) => b.id === id)
+    const now = stateRef.current
+    if (!bot || !now) return
+    // Shown in another window, its files are that window's to ask about: it is removed from there.
+    if (elsewhere.has(bot.workbenchId)) {
+      window.alert(t('"{name}" is open in another window. Remove it from that window.', { name: bot.name }))
+      return window.oyakata.openWindow(bot.workbenchId)
+    }
+    const atWork = botWorkSessions(now, bot, window.oyakata.platform).filter((s) => ['working', 'background', 'needs-approval'].includes(sessionStatus(s.id))).length
+    const open = itemsOf(items, bot.id).open.length
+    const words = [
+      t('Remove the bot "{name}"?', { name: bot.name }),
+      ...(open ? [t('Its open items ({n}) are canceled.', { n: open })] : []),
+      ...(atWork ? [t('The sessions it started that are at work ({n}) go on.', { n: atWork })] : []),
+      t('Its conversation is put away. Its folder, with its role and memory, is kept:'),
+      bot.folder,
+    ]
+    if (!confirm(words.join('\n\n'))) return
+    const finish = async () => {
+      const removed = await window.oyakata.removeBot(id).catch(() => null)
+      if (!removed?.ok) return
+      const own = botConversationIds([bot])
+      const conversations = stateRef.current?.sessions.filter((s) => own.has(s.id) && !s.archived) ?? []
+      if (conversations.length) archiveSessions(conversations)
+      // There is always a workbench: where the bot's is the last, another is made first.
+      update((s) => removeWorkbench(s.workbenches.length > 1 ? s : addWorkbench(s, 'Main'), bot.workbenchId))
+    }
+    // Files with unsaved changes in its workbench are asked about first; kept, nothing of the bot is removed.
+    if (stateRef.current?.workbenches.some((w) => w.id === bot.workbenchId)) closeFileTabs(() => stateRef.current, bot.workbenchId, () => void finish())
+    else void finish()
   }
 
   const shownTerminal = shownHere && tabKind(shownHere) === 'terminal' ? shownHere : null
@@ -1596,6 +1796,7 @@ export function App() {
         if (isFileTab(tab.id)) return openFileTab(fileTabPath(tab.id), true)
         if (isHtmlPreviewTab(tab.id)) return previewHtmlBeside(htmlPreviewPath(tab.id))
         if (isScheduledTab(tab.id)) return openScheduled()
+        if (isItemsTab(tab.id)) return openItems()
         const session = state.sessions.find((s) => s.id === tab.id)
         if (session && !session.draft && !session.archived && !state.workbenches.some((w) => paneHolding(w.layout, tab.id))) return showSessionRef.current(tab.id)
       }
@@ -1626,6 +1827,8 @@ export function App() {
     removeHoveredWorkbench: (id?: string) => {
       if (id) removeWorkbenchWithConfirmation(id)
     },
+    nextArea: () => void moveFocusArea(1),
+    previousArea: () => void moveFocusArea(-1),
     shortcuts: () => setOverlay('shortcuts'),
     settings: () => setShowSettings(true),
     clearUnread: window.oyakata.clearUnread,
@@ -1690,6 +1893,7 @@ export function App() {
 
   const view = (
     <div className={`app ${drag ? 'dragging' : ''} own-title-bar ${window.oyakata.platform === 'darwin' ? 'mac' : window.oyakata.platform === 'linux' ? 'linux' : ''}`}>
+      <SessionAnnouncements />
       {wb.color && <div className="window-band" data-color={wb.color} aria-hidden="true" />}
       <TopBar
         state={state}
@@ -1723,6 +1927,7 @@ export function App() {
             }}
             onNew={(cwd) => openNew({ cwd })}
             onScheduled={openScheduled}
+            onItems={openItems}
             turns={turnCount}
             onYourTurn={() => setOverlay('turn')}
             shownSessionIds={new Set(panesOf(wb.layout).flatMap((p) => (p.sessionId ? [p.sessionId] : [])))}
@@ -1754,7 +1959,7 @@ export function App() {
             onRemoveMany={(ids) => void removeSelectedWithWorktrees(ids)}
             onRemoveWorkbench={removeWorkbenchWithConfirmation}
             onArchive={(ids) => void archiveWithWorktree(ids)}
-            onUnarchive={(id) => update((s) => unarchiveSession(s, id))}
+            onUnarchive={(ids) => update((s) => ids.reduce(unarchiveSession, s))}
             folderGone={folderGone}
             pullRequestOf={pullRequestOf}
             checksOf={checksOf}
@@ -1768,6 +1973,12 @@ export function App() {
             update={update}
             onNewWorkbench={newWorkbench}
             onSwitchWorkbench={switchWorkbench}
+            bots={bots}
+            onOpenBot={(id, work) => openBot(id, undefined, work)}
+            onNewBotConversation={(id) => void newBotConversation(id)}
+            onBotSettings={(id) => setEditingBot(bots.find((b) => b.id === id) ?? null)}
+            onRemoveBot={(id) => void removeBotAsked(id)}
+            onNewBot={() => setCreatingBot(true)}
             onSettings={() => setShowSettings(true)}
           />
         </ErrorBoundary>
@@ -1803,6 +2014,9 @@ export function App() {
           <RightSidebar
             folder={sideFolder}
             busy={sideBusy}
+            workingFolders={() => (stateRef.current?.sessions ?? [])
+              .filter((s) => s.vendor !== 'shell' && !s.archived && ['working', 'background', 'needs-approval'].includes(sessionStatus(s.id)))
+              .map((s) => s.cwd)}
             onOpenFile={openFileTab}
             onPreviewHtml={previewHtmlBeside}
             history={historyProps}
@@ -1812,16 +2026,37 @@ export function App() {
                 'Use git status to check the operation and inspect the base, current, and incoming versions before editing.',
                 'Preserve unrelated changes. Leave the merge or rebase in progress and explain the proposed resolutions.',
                 'Conflicting files:', ...paths.map((path) => JSON.stringify(path))].join('\n')) : undefined}
+            onAskAgent={sideFolder && shownSession && shownSession.vendor !== 'shell' ? (message) => draftForAgent(shownSession, message) : undefined}
             reviewSessionId={sideFolder && shownSession && usesCodexAppServer(shownSession) ? shownSession.id : undefined}
             draftSessionId={sideFolder && (shownSession?.vendor === 'claude' || shownSession?.vendor === 'codex') ? shownSession.id : undefined}
           />
         </ErrorBoundary>}
-        <BrowserLayer pages={shownPages} openPages={state.browserPages} profiles={state.settings?.browserProfiles} cleanUserAgent={state.settings?.cleanBrowserUserAgent === true} onChange={(id, change) => update((s) => setBrowserPage(s, id, change))} />
+        <BrowserLayer pages={shownPages} openPages={state.browserPages} idleHours={state.settings?.browserIdleHours} profiles={state.settings?.browserProfiles} defaultZoom={state.settings?.browserDefaultZoom} cleanUserAgent={state.settings?.cleanBrowserUserAgent === true} onChange={(id, { pdfView, ...change }) => update((s) => { const next = setBrowserPage(s, id, change); return pdfView ? setBrowserPageView(next, id, pdfView) : next })} />
       </div>
-      <UsageBar state={state} update={update} />
+      <UsageBar state={state} update={update} bots={bots} onOpenSession={(id) => showSessionRef.current(id)} />
       <ImageViewer />
       <MediaViewer />
-      {codexWorktreeSession && <CodexWorktreeDialog session={codexWorktreeSession} onClose={() => setCodexWorktreeSession(null)} />}
+      {workLocationSession && <WorkLocationDialog session={workLocationSession} onClose={() => setWorkLocationSession(null)} onRestart={async (cwd) => {
+        const now = stateRef.current?.sessions.find((s) => s.id === workLocationSession.id)
+        if (now && !now.archived) await terminals.continueInChat({ ...now, cwd })
+      }} />}
+      {(creatingBot || editingBot) && (
+        <BotDialog key={editingBot?.id ?? 'new'} bot={editingBot ?? undefined} vendor={defaultVendor(state.settings)} commandFor={(vendor) => vendorCommand(state.settings, vendor)}
+          onClose={() => {
+            setCreatingBot(false)
+            setEditingBot(null)
+          }}
+          onSaved={(bot) => {
+            if (editingBot) {
+              const before = editingBot
+              setEditingBot(null)
+              update((s) => withBotSettings(s, before, bot))
+              return
+            }
+            setCreatingBot(false)
+            openBot(bot.id, bot)
+          }} />
+      )}
       {overlay === 'shortcuts' && <ShortcutSheet choices={state.settings?.shortcutKeys} onChoose={(shortcutKeys) => update((s) => updateSettings(s, { shortcutKeys }))} onClearUnread={window.oyakata.clearUnread} onClose={() => setOverlay(null)} />}
       {overlay === 'resources' && (
         <SessionResources
@@ -1903,7 +2138,7 @@ export function App() {
           activityOnly={overlay === 'activity'}
           turns={turnCount}
           onYourTurn={() => setOverlay('turn')}
-          pullRequestNumberOf={(session) => pullRequestOf(session)?.number}
+          pullRequestOf={pullRequestOf}
           openTabs={panesOf(wb.layout).flatMap((pane) => tabsOf(pane).flatMap((id) => {
             const file = isFileTab(id) ? fileTabPath(id) : isHtmlPreviewTab(id) ? htmlPreviewPath(id) : null
             if (file) return [{ id, paneId: pane.id, title: file.split(/[\\/]/).pop() || file, detail: file }]
@@ -1919,7 +2154,7 @@ export function App() {
           onClose={closePalette}
         />
       )}
-      {overlay === 'turn' && <YourTurn items={turns} asks={itemAsks} sessions={state.sessions} onOpenSession={(id) => { setOverlay(null); showSessionRef.current(id) }} onSent={(item) => setAnswered((all) => new Map(all).set(item.session.id, item.since))} onOpen={(item) => { setOverlay(null); jumpTo(item) }} onClose={() => setOverlay(null)} />}
+      {overlay === 'turn' && <YourTurn items={turns} asks={itemAsks} done={itemsDone} paused={pausedBots} sessions={state.sessions} onOpenSession={(id) => { setOverlay(null); showSessionRef.current(id) }} onSent={(item) => setAnswered((all) => new Map(all).set(item.session.id, item.since))} onOpen={(item) => { setOverlay(null); jumpTo(item) }} onClose={() => setOverlay(null)} />}
       {overlay === 'files' && sideFolder && <QuickOpen folder={sideFolder} initialQuery={paletteQuery}
         onOpen={(path) => openFileTab(path, true)} onClose={closePalette} />}
       {overlay === 'contents' && sideFolder && <FileContentPalette key={sideFolder} folder={sideFolder} onClose={closePalette}
@@ -1935,10 +2170,10 @@ export function App() {
           <button type="button" className="mini" onClick={() => {
             const { sessions, at } = archiveUndo
             setArchiveUndo(null)
-            update((state) => sessions.reduce((s, { id, pinned, unread, unreadForAgent }) => {
+            update((state) => sessions.reduce((s, { id, pinned, unread, unreadForAgent, yourTurnAt }) => {
               if (!s.sessions.some((session) => session.id === id && session.archived && session.archivedAt === at)) return s
               const restored = unarchiveSession(s, id)
-              return setSessionUnread(setSessionPinned(restored, id, !!pinned), id, !!unread, !!unreadForAgent)
+              return setSessionUnread(setSessionPinned(restored, id, !!pinned), id, !!unread, !!unreadForAgent, yourTurnAt)
             }, state))
           }}>{t('Undo')}</button>
         </div>

@@ -3,7 +3,7 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react'
 import { summarizeToolRun, type AutoModeBlock, type ChangedFile, type ChatAsk, type ChatTool, type ChatToolRun } from '@oyakata/core'
 import { dragChatImage } from './attachments'
-import { ChatLocation, useWholeWhenOpen } from './chatContexts'
+import { ChatLocation, ToolsStopped, useWholeWhenOpen } from './chatContexts'
 import { DiffView } from './chatDiff'
 import { runSentence, SAFE_CHAT_IMAGE, shortPath } from './chatFormat'
 import { MessageText, showPathMenu } from './chatMarkdown'
@@ -157,7 +157,9 @@ export function ChatImage(props: { src: string; name: string }) {
 }
 
 /** A tool row's state and the mark it shows. */
-function toolState(tool: ChatTool): { state: 'running' | 'blocked' | 'error' | 'done'; icon: string; label: string } {
+function toolState(tool: ChatTool, stopped = false): { state: 'running' | 'blocked' | 'error' | 'done'; icon: string; label: string } {
+  // A call that never got a result, in a conversation whose agent is not running: it stopped, as an interrupted one does.
+  if (tool.result === undefined && (stopped || tool.stopped)) return { state: 'error', icon: '✕', label: t('Interrupted') }
   if (tool.result === undefined) return { state: 'running', icon: '◐', label: t('Running') }
   if (tool.autoMode) return { state: 'blocked', icon: '⊘', label: t('Not run') }
   return tool.isError ? { state: 'error', icon: '✕', label: t('Failed') } : { state: 'done', icon: '✓', label: t('Done') }
@@ -175,7 +177,7 @@ function autoModeWords({ kind, reason }: AutoModeBlock): string {
  */
 function AskRow(props: { tool: ChatTool; asks: readonly ChatAsk[] }) {
   const { tool, asks } = props
-  const { state, icon, label } = toolState(tool)
+  const { state, icon, label } = toolState(tool, useContext(ToolsStopped))
   const remembered = useRememberedOpen(`tool:${tool.id}`)
   const first = asks[0]!
   const unanswered = tool.result === undefined ? t('Waiting for an answer') : t('Not answered')
@@ -210,7 +212,7 @@ const PLAN_PREVIEW_LINES = 10
 /** The plan the agent asked to go ahead with, in view, and whether it was approved. */
 function PlanRow(props: { tool: ChatTool; plan: string }) {
   const { tool, plan } = props
-  const { state, icon, label } = toolState(tool)
+  const { state, icon, label } = toolState(tool, useContext(ToolsStopped))
   const lines = plan.split('\n')
   const long = plan.length > PLAN_LONG_CHARS || lines.length > PLAN_LONG_LINES
   const [open, setOpen] = useState(false)
@@ -299,7 +301,7 @@ function PlainToolRow(props: { tool: ChatTool }) {
   const { tool } = props
   const { folder } = useContext(ChatLocation)
   const file = toolFile(tool)
-  const { state, icon, label } = toolState(tool)
+  const { state, icon, label } = toolState(tool, useContext(ToolsStopped))
   const remembered = useRememberedOpen(`tool:${tool.id}`)
   const stopped = tool.autoMode && autoModeWords(tool.autoMode)
   useWholeWhenOpen(remembered.open, tool.cut ? [tool.id] : null)
@@ -412,14 +414,16 @@ export function ThinkingRow(props: { id: string; text: string }) {
 export function ToolRunRow(props: { run: ChatToolRun }) {
   const { tools } = props.run
   const { kinds, failed, blocked, running } = summarizeToolRun(tools)
-  const state = running ? 'running' : failed ? 'error' : blocked ? 'blocked' : 'done'
+  const agentStopped = useContext(ToolsStopped)
+  const stopped = !!running && (agentStopped || !!running.stopped)
+  const state = stopped ? 'error' : running ? 'running' : failed ? 'error' : blocked ? 'blocked' : 'done'
   const icon = { running: '◐', error: '✕', blocked: '⊘', done: '✓' }[state]
   const remembered = useRememberedOpen(`tool-run:${props.run.id}`)
   return (
     <>
       <details className={`chat-tool chat-tool-run ${state}`} {...remembered}>
         <summary>
-          <span className="tool-icon" aria-label={state === 'running' ? t('Running') : state === 'error' ? t('Failed') : state === 'blocked' ? t('Not run') : t('Done')}>
+          <span className="tool-icon" aria-label={state === 'running' ? t('Running') : stopped ? t('Interrupted') : state === 'error' ? t('Failed') : state === 'blocked' ? t('Not run') : t('Done')}>
             {icon}
           </span>
           {running ? (

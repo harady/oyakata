@@ -5,7 +5,7 @@ Oyakata runs the coding agents you already use side by side in one window. New h
 ## Start here
 
 - [Getting started](getting-started.md): from the installer to your first conversation with an agent.
-- [Features](features.md): everything Oyakata does today, by topic.
+- [Features](features.md) — Find what you can do, from starting a session to reviewing changes and scheduling work.
 - [Install and update](install-and-update.md): how updates arrive, and installing builds of your own.
 
 ## Everyday use
@@ -13,6 +13,7 @@ Oyakata runs the coding agents you already use side by side in one window. New h
 - [Workbenches](workbenches.md): named views of the sessions for one piece of work, and how to switch between them.
 - [Using the chat](chat.md): sending messages, attaching files, choosing the model and permission mode, and moving to the terminal.
 - [Keyboard shortcuts](keyboard-shortcuts.md): every shortcut of the app.
+- [Using Oyakata from your phone](phone.md): connect a phone, get notes, and answer an agent from its browser.
 - [The `oyakata` command](cli.md): list, message, read and start sessions from a session's terminal.
 
 ## Settings and agents
@@ -23,7 +24,7 @@ Oyakata runs the coding agents you already use side by side in one window. New h
 
 ## When something is wrong
 
-- [Troubleshooting on Windows](troubleshooting.md): the installer, a slow app, agents that are not found, signed out or cannot connect, updates, and preparing a problem report.
+- [Troubleshooting](troubleshooting.md): the Windows installer, a slow app, agents that are not found, signed out or cannot connect, updates, and preparing a problem report.
 - [Using Oyakata with WSL](wsl.md): what works with agents inside a WSL distribution, and what does not yet.
 
 ## The data it collects
@@ -34,7 +35,7 @@ Oyakata runs the coding agents you already use side by side in one window. New h
 ## About the project
 
 - [Requirements](requirements.md): what the app is meant to do, and the design notes behind it.
-- [Roadmap](roadmap.md): what is done, what comes next, and known issues.
+- [Roadmap](roadmap.md): what comes next, and known issues.
 - [Development](development.md): building, testing and releasing.
 - [Contributing](../CONTRIBUTING.md): reporting bugs, asking for features and opening pull requests.
 - [Security policy](../SECURITY.md): how to report a vulnerability privately, and what counts as one.

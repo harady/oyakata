@@ -16,7 +16,7 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
   const archiveWithWorktree = async (ids: readonly string[]) => {
     if (ids.length > 1) {
       const selected = new Set(ids)
-      const sessions = stateRef.current?.sessions.filter((s) => selected.has(s.id) && s.worktree && !s.archived && !s.draft)
+      const sessions = stateRef.current?.sessions.filter((s) => selected.has(s.id) && !s.archived && !s.draft)
       if (sessions?.length && confirm(t('Archive {count} selected sessions? Any running processes stop. Worktree files are kept.', { count: sessions.length }))) {
         archiveSessions(sessions)
       }

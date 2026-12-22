@@ -57,6 +57,8 @@ export interface ModelChoice {
   more?: boolean
   /** Speed tiers this model offers besides the standard speed, as the vendor lists them (Codex). */
   speeds?: SpeedChoice[]
+  /** Whether fast mode makes this model faster (Claude Code); unset when the agent's list does not say. */
+  fast?: boolean
 }
 
 export interface SpeedChoice {
@@ -332,6 +334,14 @@ export function hasFastMode(vendor: VendorId): boolean {
 }
 
 /**
+ * Whether a model is known to run at standard speed even with fast mode on, as Opus 5.6 does.
+ * False when the list does not say, or does not name the model.
+ */
+export function ignoresFastMode(model: ModelChoice | undefined): boolean {
+  return model?.fast === false
+}
+
+/**
  * Changes the model, effort and permission mode a session starts with. Takes effect at its next
  * start. The permission mode is kept as the one a person chose (`chosenPermission`) only when a
  * person picked it (`permissionChosen`): options applied for another reason (a new model, or
@@ -433,6 +443,33 @@ export function parseSignIn(vendor: VendorId, output: string): SignInState {
   return 'unknown'
 }
 
+/** How long before a sign-in ends the person is told: the last 3 days. */
+const LOGIN_ENDING_DAYS = 3
+const DAY_MS = 86_400_000
+
+/**
+ * When Claude Code's sign-in ends (its `auth status` names it as `loginExpiresAt`), in milliseconds;
+ * undefined when the answer has none or it cannot be read. Nothing else of the answer is read.
+ */
+export function parseLoginExpiry(vendor: VendorId, output: string): number | undefined {
+  if (vendor !== 'claude') return undefined
+  const start = output.indexOf('{')
+  if (start === -1) return undefined
+  try {
+    const json = JSON.parse(output.slice(start, output.lastIndexOf('}') + 1)) as { loggedIn?: unknown; loginExpiresAt?: unknown }
+    if (json.loggedIn !== true || typeof json.loginExpiresAt !== 'string') return undefined
+    const at = Date.parse(json.loginExpiresAt)
+    return Number.isFinite(at) ? at : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** Whether a sign-in that ends at `expiresAt` ends within the last 3 days from `now` (and has not ended yet). */
+export function loginEndsSoon(expiresAt: number | undefined, now: number): boolean {
+  return expiresAt !== undefined && expiresAt > now && expiresAt - now <= LOGIN_ENDING_DAYS * DAY_MS
+}
+
 // --- Model lists the vendors keep on disk ----------------------------------
 
 /** Codex's `$CODEX_HOME/models_cache.json`: the models its own `/model` picker lists. */
@@ -468,6 +505,12 @@ export function parseCodexModelsCache(text: string): ModelChoice[] {
 /** Grok Build's `$GROK_HOME/models_cache.json`. */
 const AGY_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 
+/** Antigravity names a model with its effort on the end (`gemini-4-neon-high`): the model, and the effort when it has one. */
+export function splitAgyModel(value: string): { id: string; effort?: string } {
+  const effort = AGY_EFFORTS.find((e) => value.endsWith(`-${e}`))
+  return effort ? { id: value.slice(0, -effort.length - 1), effort } : { id: value }
+}
+
 /**
  * The models `agy models` lists, one a line as "<id><tab><name>" (Antigravity CLI 1.5.20), after
  * a line saying it is fetching them. It lists a model once for each effort it takes
@@ -480,8 +523,7 @@ export function parseAgyModels(output: string): ModelChoice[] {
   for (const line of output.split(/\r?\n/)) {
     const m = /^([A-Za-z0-9][\w.:-]{0,120})\t+(\S.{0,160}?)\s*$/.exec(line)
     if (!m) continue
-    const effort = AGY_EFFORTS.find((e) => m[1]!.endsWith(`-${e}`))
-    const id = effort ? m[1]!.slice(0, -effort.length - 1) : m[1]!
+    const { id, effort } = splitAgyModel(m[1]!)
     const label = effort ? m[2]!.replace(/\s*\([^)]*\)\s*$/, '') : m[2]!
     const seen = out.find((x) => x.id === id)
     if (!seen) out.push({ id, label, ...(effort ? { efforts: [effort] } : {}) })
@@ -529,4 +571,33 @@ export function handOffPermission(fromVendor: VendorId, chosen: string | undefin
   if (levels.length === 0) return undefined
   const within = levels.filter((p) => p.level <= level).sort((a, b) => b.level - a.level)
   return (within[0] ?? levels.sort((a, b) => a.level - b.level)[0])?.id
+}
+
+/**
+ * Whether Claude Code, started with these words (its command, split as commandWords splits it),
+ * runs in Bypass permissions by them alone: the flag that skips asking, `--permission-mode
+ * bypassPermissions`, or, with no mode passed, a `--settings` whose default mode is that one
+ * (checked with 2.1.353: the flag wins over a mode, a mode over `--settings`, the last mode wins,
+ * and the last `--settings` wins whole: pass the words as it starts, with those Oyakata adds). `readSettings`
+ * gives what a `--settings` value holds: JSON written out, or a file's. Its own settings files are
+ * not looked at here (see pinPermissionAwayFromSkipping).
+ */
+export function claudeWordsSkipPermissions(words: readonly string[], readSettings: (value: string) => unknown): boolean {
+  let mode: string | undefined
+  let settings: string | undefined
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i]!
+    if (word === '--dangerously-skip-permissions') return true
+    const [flag, inline] = word.startsWith('--') && word.includes('=') ? [word.slice(0, word.indexOf('=')), word.slice(word.indexOf('=') + 1)] : [word, undefined]
+    if (flag !== '--permission-mode' && flag !== '--settings') continue
+    const value = inline ?? words[++i]
+    if (value === undefined) continue
+    if (flag === '--permission-mode') mode = value
+    else settings = value
+  }
+  if (mode !== undefined) return mode === 'bypassPermissions'
+  if (settings === undefined) return false
+  const read = readSettings(settings)
+  const permissions = typeof read === 'object' && read !== null ? (read as { permissions?: unknown }).permissions : undefined
+  return typeof permissions === 'object' && permissions !== null && (permissions as { defaultMode?: unknown }).defaultMode === 'bypassPermissions'
 }

@@ -19,7 +19,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statS
 import { access, copyFile, mkdir, readFile, realpath, rm } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
 import { cleanBranchPrefix, cleanCommitId, cleanStartingPoint, isNetworkPath, worktreeNameFrom, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
-import type { CodexWorktreeLocation, CodexWorktreePlan, CreateWorktreeResult, GitHead, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
+import type { WorkLocation, WorkLocationPlan, CreateWorktreeResult, GitHead, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
 import { renameSyncInTime } from './fileInPlace'
 import { LinkHeld, outsideLinks, putLinksBack, takeLinksAway, type OutsideLink } from './outsideLinks'
 import { isInRealDirectory } from './realDirectory'
@@ -75,6 +75,8 @@ export interface GitRun {
   base64Limit?: number
   /** Use the object store on disk without fetching missing objects. */
   localObjectsOnly?: boolean
+  /** More variables for this one command. */
+  env?: NodeJS.ProcessEnv
 }
 
 /** Runs git in a folder. Never asks for a password: a remote that wants one is skipped. */
@@ -97,7 +99,7 @@ export function git(cwd: string, args: string[], timeout = 20_000, input?: strin
         maxBuffer: run.base64Limit ?? 64 * 1024 * 1024,
         encoding: run.base64Limit ? 'base64' : 'utf8',
         env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never',
-          ...(run.localObjectsOnly ? { GIT_NO_LAZY_FETCH: '1' } : {}) },
+          ...(run.localObjectsOnly ? { GIT_NO_LAZY_FETCH: '1' } : {}), ...run.env },
       },
       (err, stdout, stderr) => done({ ok: !err, out: String(stdout), err: String(stderr || err?.message || '') }),
     )
@@ -203,7 +205,7 @@ export async function worktreeOf(folder: string): Promise<SessionWorktree | null
   return { root, path, branch: head.ok ? head.out.trim() : '', existing: true }
 }
 
-async function handoffLocation(path: string, cwd: string): Promise<CodexWorktreeLocation | null> {
+async function handoffLocation(path: string, cwd: string): Promise<WorkLocation | null> {
   if (!within(cwd, path)) return null
   const [top, status] = await Promise.all([
     git(cwd, ['rev-parse', '--show-toplevel'], 5000),
@@ -218,7 +220,7 @@ async function handoffLocation(path: string, cwd: string): Promise<CodexWorktree
 }
 
 /** A read-only check of the two registered work areas and the same relative folder in each. */
-export async function codexWorktreePlan(cwd: string, target: string): Promise<CodexWorktreePlan | null> {
+export async function workLocationPlan(cwd: string, target: string): Promise<WorkLocationPlan | null> {
   try {
     const sourceCwd = await realpath(cwd)
     const listed = await listWorktrees(sourceCwd)
@@ -630,6 +632,10 @@ export async function createWorktree(folder: string, options: WorktreeOptions = 
       ? 'Enter a commit ID that uniquely identifies a commit in this repository.'
       : `There is no branch ${options.from} to start from.`
     return { ok: false, error }
+  }
+  // A repository with no commit yet has nothing to start from (git's own message, "invalid reference: HEAD", does not say so).
+  if (!(await git(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${from.base}^{commit}`], 10_000)).ok) {
+    return { ok: false, error: 'This repository has no commits yet, so a worktree has nothing to start from. Make a first commit, then try again.' }
   }
   // Not tracking the remote's branch: a plain `git push` in the worktree pushes a branch of its own.
   // What follows the options is never read as one: the starting point may be the user's choice.

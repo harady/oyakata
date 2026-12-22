@@ -1,7 +1,7 @@
 {
   "renewal": 1,
-  "why": "A chat's stream is read for its status only: a question named again in the answer to a hello says again that the session needs you, as it did when asked. Nothing running must move.",
-  "script": "fe4c578ecc9a7fe9",
+  "why": "Ending a terminal also ends what its shell ran in the background. Sessions already running keep the old behaviour until their host restarts; replacing every host for it is not worth ending running sessions.",
+  "script": "9a5839f7ad3afcb0",
   "terminalLibrary": "1.1.0, patch 18151dfd08c5191c, Windows part npm:node-pty@1.2.0-beta.13",
   "electron": "45.6.1"
 }

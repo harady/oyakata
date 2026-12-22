@@ -33,16 +33,20 @@ import {
   claudeStreamAnswerMode,
   claudeStreamApproval,
   claudeStreamLiveChangeLines,
+  claudeAddDirectoriesLine,
+  claudeGetSettingsLine,
   claudeStreamStatusLine,
   claudeUserMessageLine,
   parseClaudeStreamLine,
   type ChatAttachment,
+  type ClaudeContextBreakdown,
   type ClaudeStreamEvent,
   type ClaudeStreamStatus,
   type CommandItem,
 } from '@oyakata/core'
 import type { StreamMcpOp, StreamMcpResult } from '../shared/api'
 import { dropApproval, holdStreamApproval, releaseApproval, releaseSession } from './approvals.ts'
+import { ClaudeInput } from './claudeInput.ts'
 import { ClaudeTasks } from './claudeTasks.ts'
 import type { Terminal } from './sessionHost'
 
@@ -54,6 +58,7 @@ interface StreamSession {
   /** The model it was last asked about its context for. */
   contextAskedFor?: string
   tasks: ClaudeTasks
+  input: ClaudeInput
   /** The skills and commands it said it takes (see claudeSessionCommands); until it answers, none. */
   commands: CommandItem[]
   /**
@@ -62,7 +67,7 @@ interface StreamSession {
    * with each message, not before the first), and each one an answer or the chip puts it in.
    */
   tellPermission: (permission: string) => void
-  /** Who waits for the answer to a request of the app's own (see streamMcp), by its id. */
+  /** Who waits for the answer to a request of the app's own, by its id. */
   waiting: Map<string, (event: Extract<ClaudeStreamEvent, { kind: 'control-response' }>) => void>
   /** The chat's approval for each thing it asked and still waits for, by its request. */
   asked: Map<string, { approvalId: string; agentId?: string }>
@@ -95,7 +100,7 @@ export function streamStarted(
   const tasks = new ClaudeTasks((line) => p.write(line), (list) => page('stream:tasks', sessionId, list))
   tasks.setVendorSession(vendorSessionId)
   const tellPermission = (permission: string) => page('agent:info', sessionId, { permission })
-  const s: StreamSession = { p, lines: new JsonLineSplitter(), status: {}, tasks, commands: [], tellPermission, waiting: new Map(), asked: new Map() }
+  const s: StreamSession = { p, lines: new JsonLineSplitter(), status: {}, tasks, input: new ClaudeInput(), commands: [], tellPermission, waiting: new Map(), asked: new Map() }
   sessions.set(sessionId, s)
   // Its answer names the skills and commands it takes, plugins' and MCP servers' among them, before
   // anything is sent. It answers each time it is asked, so one taken up is asked again.
@@ -127,11 +132,15 @@ export function streamStarted(
             break
         }
         if (tasksOnly) continue
+        s.input.saw(event)
         if (PAGE_EVENTS.has(event.kind)) page('stream:event', sessionId, event)
         if (event.kind === 'init') {
           const mode = claudePermissionFromHook(event.permissionMode)
           if (mode) tellPermission(mode)
         }
+        // Its answer to the hello names the mode it runs in before anything is sent: its own
+        // settings and the flags of the command it was started with may differ from what was chosen.
+        if (event.kind === 'control-response' && event.permissionMode) tellPermission(event.permissionMode)
         const told = claudeStreamStatusLine(s.status, event)
         s.status = told.status
         if (told.payload) statusLine(told.payload)
@@ -142,7 +151,7 @@ export function streamStarted(
           for (const { approvalId, agentId } of [...s.asked.values()]) if (!agentId) releaseApproval(approvalId)
           streamStillAsks(sessionId)
         }
-        // The window it compacts at goes with the model, so it is asked once for each.
+        // Ask for the full window and compaction threshold once per model, even if the ring stays closed.
         if (event.kind === 'turn-end' && s.status.repliedModel && s.contextAskedFor !== s.status.repliedModel) {
           s.contextAskedFor = s.status.repliedModel
           p.write(claudeContextUsageLine(`context-${randomBytes(6).toString('hex')}`) + '\n')
@@ -168,7 +177,7 @@ export function streamStarted(
             // "Yes, and auto-accept edits", or a plan approved in a mode: it runs in that one now.
             const mode = claudeStreamAnswerMode(event, request, answer)
             if (mode) tellPermission(mode)
-          })
+          }, event.agentId)
         }
       }
     }
@@ -238,17 +247,61 @@ export function streamSend(sessionId: string, text: string, attachments: readonl
   const shown = images.filter((x): x is string => x !== null)
   if (!body && !shown.length) return false
   s.p.write(claudeUserMessageLine(body, shown) + '\n')
+  s.input.wrote(body)
   return true
 }
 
-/** Changes its model or permission mode as it runs (see claudeStreamLiveChange). False when it does not run. */
-export function streamSetOptions(sessionId: string, change: { model?: string | null; permission?: string }): boolean {
+/** Whether a message written to it is still to be worked through, its turn not begun yet included. */
+export function streamInputUnderWay(sessionId: string): boolean {
+  return sessions.get(sessionId)?.input.underWay() ?? false
+}
+
+/**
+ * Changes its model or permission mode as it runs (see claudeStreamLiveChange). `ok` is false when it
+ * does not run. `model` is the model it says it runs now, when a model was set: an alias such as
+ * `opus` is read by the Claude Code that runs, which may be an older version than the one installed.
+ */
+export async function streamSetOptions(sessionId: string, change: { model?: string | null; permission?: string }): Promise<{ ok: boolean; model?: string }> {
   const s = sessions.get(sessionId)
-  if (!s) return false
-  for (const line of claudeStreamLiveChangeLines(change, () => `options-${randomBytes(6).toString('hex')}`)) s.p.write(line + '\n')
+  if (!s) return { ok: false }
+  const { model, ...rest } = change
+  // The model line is sent by askStream, with the ID it waits for, and its answer is read.
+  const asked = model !== undefined
+    ? askStream(s, 'options', (id) => claudeStreamLiveChangeLines({ model }, () => id)[0]!, 10_000) // a model change is always one line
+    : null
+  for (const line of claudeStreamLiveChangeLines(rest, () => `options-${randomBytes(6).toString('hex')}`)) s.p.write(line + '\n')
   const mode = claudePermissionFromHook(change.permission)
   if (mode) s.tellPermission(mode)
-  return true
+  const answer = await asked
+  return { ok: true, ...(answer?.ok && answer.model ? { model: answer.model } : {}) }
+}
+
+function askStream(s: StreamSession, prefix: string, line: (id: string) => string, timeout: number) {
+  return new Promise<Extract<ClaudeStreamEvent, { kind: 'control-response' }> | null>((resolve) => {
+    const id = `${prefix}-${randomBytes(6).toString('hex')}`
+    const timer = setTimeout(() => { s.waiting.delete(id); resolve(null) }, timeout)
+    s.waiting.set(id, (event) => { clearTimeout(timer); s.waiting.delete(id); resolve(event) })
+    s.p.write(line(id) + '\n')
+  })
+}
+
+/** The window is known per model, but what fills it can change every turn. Ask on opening the ring. */
+export async function streamContext(sessionId: string): Promise<ClaudeContextBreakdown | null> {
+  const s = sessions.get(sessionId)
+  if (!s) return null
+  const reply = await askStream(s, 'context', claudeContextUsageLine, 10_000)
+  return sessions.get(sessionId) === s ? reply?.breakdown ?? null : null
+}
+
+/** Lets it work in one more folder, as `/add-dir` does in a terminal. False when it did not take. */
+export async function streamAddDirectory(sessionId: string, folder: string): Promise<boolean> {
+  const s = sessions.get(sessionId)
+  if (!s) return false
+  const now = await askStream(s, 'folders', claudeGetSettingsLine, 10_000)
+  // Without its own list, naming this folder alone could drop those it already has.
+  if (!now?.flagDirectories || sessions.get(sessionId) !== s) return false
+  const all = [...new Set([...now.flagDirectories, folder])]
+  return (await askStream(s, 'folders', (id) => claudeAddDirectoriesLine(id, all), 10_000))?.ok === true
 }
 
 /** How long it may take to answer (asking how its servers stand connects to each one). */
@@ -262,12 +315,7 @@ export async function streamMcp(sessionId: string, op: StreamMcpOp): Promise<Str
   const s = sessions.get(sessionId)
   if (!s) return { ok: false, error: 'not-running' }
   if ((op.kind !== 'status') && !isLiveMcpName(op.name)) return { ok: false, error: 'invalid' }
-  const ask = (line: (id: string) => string) => new Promise<Extract<ClaudeStreamEvent, { kind: 'control-response' }> | null>((resolve) => {
-    const id = `mcp-${randomBytes(6).toString('hex')}`
-    const timer = setTimeout(() => { s.waiting.delete(id); resolve(null) }, MCP_ANSWER_MS)
-    s.waiting.set(id, (event) => { clearTimeout(timer); s.waiting.delete(id); resolve(event) })
-    s.p.write(line(id) + '\n')
-  })
+  const ask = (line: (id: string) => string) => askStream(s, 'mcp', line, MCP_ANSWER_MS)
   if (op.kind !== 'status') {
     const changed = await ask((id) => (op.kind === 'reconnect' ? claudeMcpReconnectLine(id, op.name) : claudeMcpToggleLine(id, op.name, op.enabled)))
     if (!changed) return { ok: false, error: 'timeout' }

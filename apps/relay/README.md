@@ -21,7 +21,7 @@ It runs on Cloudflare Workers, with one Durable Object for each computer. It use
 
 - A computer connects to `/v1/pc/<id>` with an invitation the relay was given (`Authorization: Bearer <invitation>`) and a secret of its own (`X-Oyakata-PC-Secret`). The first computer to use an id names its secret, and only that secret may use the id again. When the same computer connects again, the older connection is closed.
 - A phone connects to `/v1/phone/<id>`. It needs no invitation, but it reaches only that computer, and the computer turns away a phone that cannot meet it with the key from its QR code.
-- Limits per computer: 4 phones; 1 MiB a frame; 1,200 frames a minute from each phone; and a phone must send its first frame within 10 seconds.
+- Limits per computer: 4 phones; 1 MiB a frame; 1,200 frames a minute from each phone; and a phone must send its first frame within 10 seconds. When 4 are connected, a new phone takes the place of the oldest one the computer has not said is paired, or of one quiet for 45 seconds.
 - Why a connection was closed is in its close code: 4401 not invited, 4404 no computer, 4408 no hello in time, 4409 the id is another computer's, 4429 too much, 4000 replaced by a newer connection.
 
 ## Setting one up

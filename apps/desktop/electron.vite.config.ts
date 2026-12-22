@@ -75,6 +75,7 @@ export default defineConfig({
           host: resolve(__dirname, 'src/host/index.ts'),
           'history-worker': resolve(__dirname, 'src/main/historyWorker.ts'),
           'chat-worker': resolve(__dirname, 'src/main/chatWorker.ts'),
+          'usage-worker': resolve(__dirname, 'src/main/usageWorker.ts'),
         },
         // Native module: loaded from node_modules at runtime, never bundled.
         external: ['node-pty'],

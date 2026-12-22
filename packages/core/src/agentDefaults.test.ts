@@ -8,6 +8,7 @@ import {
   effortChoices,
   findModel,
   grokDefaults,
+  ignoresFastMode,
   parseClaudeAuth,
   parseClaudeModelCatalog,
 } from './index.ts'
@@ -26,6 +27,7 @@ const CATALOG = JSON.stringify({
         { id: 'claude-fable-5-2', name: 'Fable 5.2', short_name: 'Fable', section: 'main', runtime: { effort_levels: LEVELS, default_effort: 'medium' } },
         { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5', short_name: 'Sonnet', section: 'main', runtime: { effort_levels: LEVELS, default_effort: 'medium' } },
         { id: 'claude-haiku-5-5', name: 'Haiku 5.5', short_name: 'Haiku', section: 'main', runtime: { effort_levels: LEVELS, default_effort: 'medium' } },
+        { id: 'claude-sonnet-5-4', name: 'Sonnet 5.4', short_name: 'Sonnet', section: 'main', runtime: { effort_levels: LEVELS, default_effort: 'medium' } },
         { id: 'claude-opus-4-6', name: 'Opus 4.6', short_name: 'Opus', section: 'overflow', runtime: { effort_levels: ['low', 'medium', 'high', 'max'], default_effort: 'high' } },
         { id: 'bad id; rm -rf', name: 'Broken' },
       ],
@@ -50,6 +52,7 @@ test('Claude Code’s catalog names the model each alias points to, in its own o
       ['fable', 'Fable 5.2', 'claude-fable-5-2', 'Fable', undefined],
       ['sonnet', 'Sonnet 5.5', 'claude-sonnet-5-5', 'Sonnet', undefined],
       ['haiku', 'Haiku 5.5', 'claude-haiku-5-5', 'Haiku', undefined],
+      ['claude-sonnet-5-4', 'Sonnet 5.4', undefined, undefined, true],
       ['claude-opus-4-6', 'Opus 4.6', undefined, undefined, true],
     ],
   )
@@ -102,13 +105,26 @@ test('Claude Code’s defaults follow its settings files and environment, in its
   assert.equal(d.model, 'fable')
   assert.equal(d.permission, 'plan')
   assert.equal(d.efforts?.['claude-opus-5-5'], 'low', 'a model’s own setting wins over the top-level one')
-  assert.equal(d.efforts?.['claude-sonnet-5-5'], 'high', 'the top-level one covers models without their own')
+  assert.equal(d.efforts?.['claude-opus-4-6'], 'high', 'the top-level one covers older models without their own')
+  // In the user settings file, the top-level one does not count for Opus 5.5, Sonnet 5.5, Haiku 5.5,
+  // Fable 5.2 and newer models: they start at their own default.
+  for (const id of ['claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2']) assert.equal(d.efforts?.[id], undefined, id)
+  assert.deepEqual(defaultEffort(findModel(models, 'sonnet'), d), { effort: 'medium', from: 'model' })
+
+  // In project, local and managed settings, it counts for every model.
+  d = claudeDefaults({ env: {}, settings: [undefined, { effortLevel: 'high' }, {}], accountModel, models })
+  assert.equal(d.efforts?.['claude-opus-5-5'], 'high')
+  assert.equal(d.efforts?.['claude-fable-5-2'], 'high')
   assert.deepEqual(defaultEffort(findModel(models, 'sonnet'), d), { effort: 'high', from: 'settings' })
 
-  // A top-level effortLevel does not count for Opus 5.5.
-  d = claudeDefaults({ env: {}, settings: [{ effortLevel: 'high' }], accountModel, models })
-  assert.equal(d.efforts?.['claude-opus-5-5'], undefined)
-  assert.equal(d.efforts?.['claude-fable-5-2'], 'high')
+  // Each model's level comes from the first file that sets one for it: managed settings outrank a
+  // level saved in the user settings; within a file, the model's own entry wins.
+  const saved = { modelSettings: { 'claude-opus-5-5': { effortLevel: 'xhigh' } } }
+  d = claudeDefaults({ env: {}, settings: [{ effortLevel: 'low' }, undefined, saved], accountModel, models })
+  assert.equal(d.efforts?.['claude-opus-5-5'], 'low')
+  d = claudeDefaults({ env: {}, settings: [undefined, { effortLevel: 'low', modelSettings: { 'claude-opus-5-5': { effortLevel: 'high' } } }, saved], accountModel, models })
+  assert.equal(d.efforts?.['claude-opus-5-5'], 'high')
+  assert.equal(d.efforts?.['claude-sonnet-5-5'], 'low')
 
   // The environment wins over the settings; ANTHROPIC_DEFAULT_MODEL only fills in.
   d = claudeDefaults({ env: { ANTHROPIC_MODEL: 'haiku', CLAUDE_CODE_EFFORT_LEVEL: 'xhigh' }, settings: [user], accountModel, models })
@@ -126,6 +142,58 @@ test('Claude Code’s defaults follow its settings files and environment, in its
   assert.equal(claudeDefaults({ env: {}, settings: [{ effortLevel: 'max' }], accountModel, models }).efforts, undefined)
   // The older name of the asking mode.
   assert.equal(claudeDefaults({ env: {}, settings: [{ permissions: { defaultMode: 'default' } }], models }).permission, 'manual')
+})
+
+test('Claude Code 2.1.354: Opus 5.6 and Sonnet 5.6 by their aliases, starting at their own effort', () => {
+  // Claude Code's catalog once Opus 5.6 and Sonnet 5.6 came: the aliases point to them, and the 5.5 models stay listed.
+  const model = (id: string, name: string, short: string) => ({ id, name, short_name: short, section: 'main', runtime: { effort_levels: LEVELS, default_effort: 'medium' } })
+  const text = JSON.stringify({
+    version: 2,
+    catalog: {
+      surface: 'cc',
+      config: {
+        id: 'cc',
+        models: [model('claude-opus-5-6', 'Opus 5.6', 'Opus'), model('claude-opus-5-5', 'Opus 5.5', 'Opus'), model('claude-sonnet-5-6', 'Sonnet 5.6', 'Sonnet'), model('claude-sonnet-5-5', 'Sonnet 5.5', 'Sonnet')],
+        provider_alias_targets: { opus: { default: 'claude-opus-5-6' }, sonnet: { default: 'claude-sonnet-5-6' } },
+      },
+      state: { id: 'cc', model: 'claude-opus-5-6', selection_source: 'user_setting' },
+    },
+  })
+  const { models, accountModel } = parseClaudeModelCatalog(text, 'firstParty')!
+  assert.deepEqual(models.map((m) => [m.id, m.label]), [['opus', 'Opus 5.6'], ['sonnet', 'Sonnet 5.6'], ['claude-opus-5-5', 'Opus 5.5'], ['claude-sonnet-5-5', 'Sonnet 5.5']])
+  // The 5.5 models are under "Other model": the main list holds each family's newest only.
+  assert.deepEqual(models.filter((m) => !m.more).map((m) => m.id), ['opus', 'sonnet'])
+  // A level saved for Opus 5.5, and a top-level one in the user settings, do not carry over to 5.6.
+  const user = { effortLevel: 'xhigh', modelSettings: { 'claude-opus-5-5': { effortLevel: 'high' } } }
+  let d = claudeDefaults({ env: {}, settings: [undefined, user], accountModel, models })
+  assert.equal(findModel(models, d.model)?.label, 'Opus 5.6')
+  assert.deepEqual(defaultEffort(findModel(models, d.model), d), { effort: 'medium', from: 'model' })
+  assert.deepEqual(defaultEffort(findModel(models, 'claude-opus-5-5'), d), { effort: 'high', from: 'settings' })
+  assert.deepEqual(defaultEffort(findModel(models, 'sonnet'), d), { effort: 'medium', from: 'model' })
+  // A level saved for 5.6 is its own.
+  d = claudeDefaults({ env: {}, settings: [{ ...user, modelSettings: { 'claude-opus-5-6': { effortLevel: 'low' } } }], accountModel, models })
+  assert.deepEqual(defaultEffort(findModel(models, 'opus'), d), { effort: 'low', from: 'settings' })
+})
+
+test('which models fast mode works for comes from the catalog, when it says', () => {
+  const fast_mode = { type: 'toggle', name: 'Fast mode', options: [{ id: 'fast' }, { id: 'off' }] }
+  const catalog = (models: object[]) => JSON.stringify({ catalog: { config: { models, provider_alias_targets: { opus: { default: 'claude-opus-5-6' } } } } })
+  const text = catalog([{ id: 'claude-opus-5-6', name: 'Opus 5.6' }, { id: 'claude-opus-5-5', name: 'Opus 5.5', fast_mode }])
+  const ignored = (json: string, provider?: string) => {
+    const { models } = parseClaudeModelCatalog(json, provider)!
+    return ['opus', 'claude-opus-5-5', 'opus[1m]'].map((id) => ignoresFastMode(findModel(models, id)))
+  }
+  assert.deepEqual(ignored(text, 'firstParty'), [true, false, false])
+  // Another provider can run Opus 5.6 fast, and an older catalog has no such entry: nothing is claimed.
+  assert.deepEqual(ignored(text, 'vertex'), [false, false, false])
+  assert.deepEqual(ignored(text), [false, false, false])
+  assert.deepEqual(ignored(catalog([{ id: 'claude-opus-5-6' }, { id: 'claude-opus-5-5' }]), 'firstParty'), [false, false, false])
+})
+
+test('which models a top-level effortLevel in the user settings no longer counts for', () => {
+  const ids = ['claude-opus-5', 'claude-opus-5-5', 'claude-opus-5-10', 'claude-opus-6', 'claude-sonnet-5', 'claude-sonnet-5-6', 'claude-haiku-4-5-20251001', 'claude-haiku-5-5', 'claude-fable-5-1', 'claude-fable-5-2', 'claude-sage-1', 'custom-model']
+  const d = claudeDefaults({ env: {}, settings: [{ effortLevel: 'high' }], models: ids.map((id) => ({ id, label: id })) })
+  assert.deepEqual(Object.keys(d.efforts ?? {}), ['claude-opus-5', 'claude-sonnet-5', 'claude-haiku-4-5-20251001', 'claude-fable-5-1', 'custom-model'])
 })
 
 test('Codex’s defaults come from config.toml, or the active profile', () => {

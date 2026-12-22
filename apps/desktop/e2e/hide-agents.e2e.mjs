@@ -51,7 +51,7 @@ const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !==
 const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
 try {
   const page = await app.firstWindow()
-  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
   const draft = page.locator('.new-page')
   await draft.waitFor()
   const listed = () => draft.locator('[role=radiogroup][aria-label="Agent"] .pi-label').allInnerTexts()

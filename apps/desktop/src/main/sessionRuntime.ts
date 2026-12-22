@@ -1,17 +1,17 @@
 import { app } from 'electron'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
-import { acpAgentArgs, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, claudeTrustsFolder, FOLDER_NOT_TRUSTED, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, type ClaudeStreamEvent } from '@oyakata/core'
+import { allowsSkippingPermissions, claudeWordsSkipPermissions, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, claudeTrustsFolder, FOLDER_NOT_TRUSTED, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, type ClaudeStreamEvent } from '@oyakata/core'
 import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
-import { pendingApprovals, releaseSession } from './approvals'
+import { forgetApprovalAgent, pendingApprovals, releaseSession } from './approvals'
 import { releaseSecrets } from './secrets'
 import { releaseBrowser } from './agentBrowser'
 import { agentsWorkingChanged, appState, isWorkingStatus, noteWorking, savedSettings, sessionAccountFolder, sessionById } from './appState'
-import { delegated, noteStatus } from './attention'
-import { promptsTold } from './sessionKind'
+import { notePrompt, noteStatus } from './attention'
+import { botOfSession } from './bots'
 import { refreshChatFolders } from './chatWatch'
 import { streamEnded, streamStarted } from './claudeStreamSessions'
 import { claudeVersion } from './claudeVersion'
@@ -20,7 +20,7 @@ import { stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { cancelCodexSideQuestion } from './codexSideQuestion'
 import { stopWatchingGrok } from './grokWatch'
 import { sessionEndedForKeepAwake } from './keepAwake'
-import { claudeSessions, codexSessions, endedAgents, exitedSessions, lastAgentInfo, markTails, openWindows, ptys, send, sessionFolders, starting, statuses, statusSources, stops, terminalSizes, terminalWindows, unconfirmedCodex, viewers } from './mainContext'
+import { claudeSessions, codexSessions, endedAgents, ending, exitedSessions, lastAgentInfo, markTails, movingSessions, openWindows, ptys, send, sessionFolders, starting, statuses, statusSources, stops, terminalSizes, terminalWindows, unconfirmedCodex, viewers } from './mainContext'
 import { mobileChanged } from './mobile'
 import { previewProjectRoot } from './pathChecks'
 import { pipeCommand, wordsCommand } from './pipeCommand'
@@ -31,6 +31,7 @@ import { AGENT_VENDORS, codexGuidePointer, hookSetup, lastContext, lastStatusLin
 import { quitState } from './quit'
 import { shellFor, withoutShell } from './shellLaunch'
 import { recordCodexRateLimits } from './usage'
+import { noteTerminalOutput } from './terminalHistory'
 import { terminalOutput } from './viewers'
 import { sameFolder, worktreeForSetup } from './worktrees'
 
@@ -84,6 +85,23 @@ export function createSessionRuntime() {
     return { ok: true, statusSource }
   }
 
+  /**
+   * Claude Code whose command would start it in Bypass permissions, when Settings forbid that, is
+   * not started: its pane says why. The mode it reports once running is checked too (see App.tsx),
+   * for what its words cannot show (a script that adds the flag, say).
+   */
+  function startForbidden(req: SpawnRequest, words: readonly string[], cwd: string): boolean {
+    if (req.vendor !== 'claude' || allowsSkippingPermissions(savedSettings())) return false
+    const read = (value: string): unknown => {
+      try {
+        return JSON.parse(value.trim().startsWith('{') ? value : readFileSync(resolve(cwd, value), 'utf8'))
+      } catch {
+        return undefined
+      }
+    }
+    return claudeWordsSkipPermissions(words, read)
+  }
+
   /** Starts a session's terminal (see sessionHost.ts). */
   async function startTerminal(req: SpawnRequest): Promise<SpawnReply> {
     // A session runs in its folder or not at all: never in another one (the home folder), where
@@ -95,6 +113,12 @@ export function createSessionRuntime() {
     await hookSetup.oldSettingsCleared
     const { command: hooked, statusSource } = withStatusHooks(req)
     const command = withAgentGuide(hooked, req)
+    // Read with the settings file Oyakata adds: the last --settings is the one that holds.
+    if (startForbidden(req, commandWords(command), cwd)) {
+      removeHookSettings(req.sessionId)
+      claudeSessions.delete(req.sessionId)
+      return { ok: false, error: SKIPPING_NOT_ALLOWED }
+    }
     // The user's own variables for this agent, under the app's (its command, the terminal's).
     const env = { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)), ...terminalEnv(app.getVersion()) }
     const stopped = stops.get(req.sessionId) ?? 0
@@ -189,9 +213,17 @@ export function createSessionRuntime() {
       const showThinking = claudeShowsThinking(version)
       // The next message it predicts, unless turned off in Settings (an older one refuses the option).
       const promptSuggestions = suggestsPrompts(savedSettings()) && claudeOffersSuggestions(version)
+      const streamArgs = claudeStreamArgs({ ...req.stream, ...(settingsFile ? { settingsFile } : {}), ...(mcpConfigFile ? { mcpConfigFile } : {}), ...(hookSetup.guidePluginDir && hookSetup.cliBinDir ? { pluginDir: hookSetup.guidePluginDir } : {}), showThinking, promptSuggestions })
+      // Read as it would start: the command's words, then the mode chosen and its settings file
+      // (the last --settings and the last mode are the ones that hold).
+      if (startForbidden(req, [...commandWords(base), ...streamArgs], req.cwd)) {
+        removeHookSettings(req.sessionId)
+        claudeSessions.delete(req.sessionId)
+        return { ok: false, error: SKIPPING_NOT_ALLOWED }
+      }
       const p = await spawnPipe(req.sessionId, {
         file,
-        args: [...args, ...claudeStreamArgs({ ...req.stream, ...(settingsFile ? { settingsFile } : {}), ...(mcpConfigFile ? { mcpConfigFile } : {}), ...(hookSetup.guidePluginDir && hookSetup.cliBinDir ? { pluginDir: hookSetup.guidePluginDir } : {}), showThinking, promptSuggestions })],
+        args: [...args, ...streamArgs],
         cols: 0,
         rows: 0,
         cwd: req.cwd,
@@ -246,6 +278,8 @@ export function createSessionRuntime() {
       }
       if (!ready) unconfirmedCodex.delete(req.sessionId)
       const pointer = codexGuidePointer(req.cwd, userEnv(req.env).CODEX_HOME)
+      // A bot's conversation: the folders it works in, written in as its own folder is.
+      const roots = botOfSession(req.sessionId)?.projects ?? []
       runTerminal(req, p, 'hooks', {
         cwd: req.cwd,
         ...(req.stream?.options ? { options: req.stream.options } : {}),
@@ -255,6 +289,7 @@ export function createSessionRuntime() {
         ...(beforeTurn ? { beforeTurn } : {}),
         version: app.getVersion(),
         ...(pointer ? { developerInstructions: pointer } : {}),
+        ...(roots.length ? { writableRoots: roots } : {}),
       }, null, ready)
       return { ok: true, statusSource: 'hooks' }
     } catch (err) {
@@ -320,7 +355,15 @@ export function createSessionRuntime() {
         : acpStart
           ? acpStarted(req.sessionId, p, acpStart, {
               onSession: (id) => send('agent:vendor-session', req.sessionId, id),
-              onStatus: (event) => p.statusHook({ ...event, sessionId: '' }),
+              onStatus: (event) => {
+                // Tell the queue how the prompt ended before the host reports an idle session.
+                if (event.name === 'Stop' || event.name === 'StopFailure' || event.name === 'Interrupt') {
+                  send('stream:event', req.sessionId, {
+                    kind: 'turn-end', isError: event.name === 'StopFailure', interrupted: event.name === 'Interrupt', subtype: event.name,
+                  } satisfies ClaudeStreamEvent)
+                }
+                p.statusHook({ ...event, sessionId: '' })
+              },
               onInfo: (info) => send('agent:info', req.sessionId, info),
               onCommands: (commands) => send('stream:event', req.sessionId, { kind: 'commands', commands } satisfies ClaudeStreamEvent),
               onQueued: (pending) => send('stream:event', req.sessionId, { kind: 'send-queued', pending } satisfies ClaudeStreamEvent),
@@ -345,8 +388,7 @@ export function createSessionRuntime() {
                 if (codexReady) codexReady(message)
                 else p.kill()
               },
-              // The person's words, as what they send from the message box (see stream:send).
-              () => delegated.personPrompted(req.sessionId),
+              (source) => notePrompt(req.sessionId, source),
               retainedCodexThread(req),
             )
           : streamStarted(req.sessionId, p, send, (payload) => onStatusLine(payload, req.sessionId), req.stream.resume ?? req.stream.sessionId)
@@ -390,17 +432,22 @@ export function createSessionRuntime() {
             markTails.delete(req.sessionId)
           } else markTails.set(req.sessionId, read.tail)
         }
+        noteTerminalOutput(req.sessionId, data, again)
         terminalOutput(req.sessionId, data, again, size)
       })
       p.onStatus((status) => {
         if (ptys.get(req.sessionId) !== p) return
         const before = statuses.get(req.sessionId)?.status ?? 'not-started'
         statuses.set(req.sessionId, status)
-        send('agent:status', req.sessionId, status.status, status.source)
+        // The host reports idle before forwarding the stream result. Its flag covers both
+        // failure and interruption: wait for the result to distinguish them.
+        const awaitResult = !!(req.stream && req.vendor === 'claude' && status.turnFailed)
+        send('agent:status', req.sessionId, status.status, status.source, awaitResult)
         mobileChanged()
         noteWorking(req.sessionId, status.status)
-        noteStatus(req.sessionId, before, status.status, promptsTold(req.sessionId, status.source))
-        mailStatusChanged(req.sessionId, status.status, status.turnFailed)
+        noteStatus(req.sessionId, before, status.status)
+        // Told once its move is over (see workLocation.ts).
+        if (!unconfirmedCodex.has(req.sessionId)) mailStatusChanged(req.sessionId, status.status, status.turnFailed)
       })
       p.onExit(({ exitCode, error: printed, tail }) => {
         const error = stripVTControlCharacters(acpFailure ?? printed ?? codexFailures.get(req.sessionId) ?? '').trim() || undefined
@@ -419,7 +466,8 @@ export function createSessionRuntime() {
         ptys.delete(req.sessionId)
         releaseSecrets(req.sessionId)
         releaseBrowser(req.sessionId)
-        forgetSession(req.sessionId)
+        // A Codex chat's move opens it again itself (see workLocation.ts).
+        forgetSession(req.sessionId, unconfirmedCodex.has(req.sessionId) && movingSessions.has(req.sessionId))
         exitedSessions.add(req.sessionId)
         for (const { win, pageId } of openWindows()) {
           // An attached page may just have released its view while the terminal ended.
@@ -474,13 +522,16 @@ export function sleepHiddenWorktree(sessionId: string, path: string): string[] {
 /**
  * Forgets what was kept for a session whose process is gone, ended by itself or stopped: the one
  * clean-up for both (see runTerminal and killSession), so neither leaves something behind. What was
- * held for it is not delivered, and the senders are told so.
+ * held for it is not delivered, and the senders are told so; with `again`, the app stopped it only
+ * to start it again, and that waits for it, unless work was cut off, which nobody will finish.
  */
-function forgetSession(sessionId: string): void {
+function forgetSession(sessionId: string, again = false): void {
+  const status = statuses.get(sessionId)?.status
+  const cutOff = isWorkingStatus(status) || status === 'background'
   terminalSizes.delete(sessionId)
   statusSources.delete(sessionId)
   if (statuses.delete(sessionId)) agentsWorkingChanged()
-  mailSessionStopped(sessionId)
+  mailSessionStopped(sessionId, again && !cutOff)
   endedAgents.delete(sessionId)
   markTails.delete(sessionId)
   claudeSessions.delete(sessionId)
@@ -488,6 +539,7 @@ function forgetSession(sessionId: string): void {
   lastContext.delete(sessionId)
   lastStatusLine.delete(sessionId)
   codexSessions.delete(sessionId)
+  forgetApprovalAgent(sessionId)
   releaseSession(sessionId)
   removeHookSettings(sessionId)
   stopWatchingCodexSession(sessionId)
@@ -495,8 +547,8 @@ function forgetSession(sessionId: string): void {
   sessionEndedForKeepAwake()
 }
 
-/** Stops a session's process and forgets what was kept for it. */
-export function killSession(sessionId: string): void {
+/** Stops a session's process and forgets what was kept for it; `again` when it is to start again (see forgetSession). */
+export function killSession(sessionId: string, again = false): void {
   cancelCodexSideQuestion(sessionId)
   stops.set(sessionId, (stops.get(sessionId) ?? 0) + 1)
   ptys.get(sessionId)?.kill()
@@ -506,7 +558,32 @@ export function killSession(sessionId: string): void {
   releaseBrowser(sessionId)
   // One a host left running runs, that no window took up: ended there.
   endFound(sessionId)
-  forgetSession(sessionId)
+  forgetSession(sessionId, again)
   // Stopped from the app (closed, put to sleep, to be started again), not ended: not started.
   exitedSessions.delete(sessionId)
+}
+
+/**
+ * Stops a session's process and waits for it: true once it has ended (or there was none), false
+ * if it had not after 5 s. `again` as in killSession.
+ */
+export function stopSession(sessionId: string, again = false): Promise<boolean> {
+  const p = ptys.get(sessionId)
+  // Kept until it has really ended, though it leaves the list now: asked again meanwhile, it is
+  // still waited for, not taken as gone.
+  if (p && !ending.has(sessionId)) {
+    ending.set(
+      sessionId,
+      new Promise<void>((done) =>
+        p.onExit(() => {
+          ending.delete(sessionId)
+          done()
+        }),
+      ),
+    )
+  }
+  const exit = ending.get(sessionId)
+  killSession(sessionId, again)
+  if (!exit) return Promise.resolve(true)
+  return Promise.race([exit.then(() => true), new Promise<boolean>((done) => setTimeout(() => done(false), 5000))])
 }

@@ -11,6 +11,16 @@ import { phoneFetch } from './bridge'
 
 export type PushState = 'unsupported' | 'blocked' | 'off' | 'on'
 
+/** The installed page's icon, where the browser and the system allow a badge. */
+export async function showTurnBadge(count: number): Promise<void> {
+  try {
+    if (count) await navigator.setAppBadge?.(count)
+    else await navigator.clearAppBadge?.()
+  } catch {
+    // The browser can deny badges even when it offers the methods.
+  }
+}
+
 const supported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && window.isSecureContext
 
 let registered: Promise<ServiceWorkerRegistration> | null = null
@@ -133,12 +143,33 @@ export function tidyNotes(sessions: readonly MobileSession[], heardAt: number, a
   void closeNotes((id) => !stand.has(id), heardAt)
 }
 
+let standingItems: string | null = null
+/** Keeps the notes of items to those that still wait (asked, or done and not seen): answered or seen elsewhere, theirs go. */
+export function tidyItemNotes(items: readonly number[], heardAt: number, again = false): void {
+  const stand = new Set(items)
+  const now = [...stand].sort((a, b) => a - b).join(' ')
+  if (now === standingItems && !again) return
+  standingItems = now
+  if (!supported() || Notification.permission !== 'granted') return
+  void (async () => {
+    try {
+      for (const note of await (await worker()).getNotifications()) {
+        const { item, shownAt } = (note.data ?? {}) as { item?: unknown; shownAt?: number }
+        if (typeof item === 'number' && !((shownAt ?? 0) > heardAt) && !stand.has(item)) note.close()
+      }
+    } catch {
+      // They stay, to be swiped away.
+    }
+  })()
+}
+
 /** A tapped note asks to open a session (see mobile-sw.js): `open` is called with its id. */
-export function onNoteTapped(open: (sessionId: string) => void): () => void {
+export function onNoteTapped(open: (sessionId: string) => void, openItem: (n: number) => void): () => void {
   if (!supported()) return () => {}
   const listen = (e: MessageEvent) => {
-    const m = e.data as { kind?: unknown; session?: unknown } | null
+    const m = e.data as { kind?: unknown; session?: unknown; item?: unknown } | null
     if (m?.kind === 'open-session' && typeof m.session === 'string' && m.session) open(m.session)
+    if (m?.kind === 'open-item' && typeof m.item === 'number') openItem(m.item)
   }
   navigator.serviceWorker.addEventListener('message', listen)
   return () => navigator.serviceWorker.removeEventListener('message', listen)

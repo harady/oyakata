@@ -2,7 +2,8 @@
 // counted at the top of the sidebar, shown with its choices as buttons (the recommended one
 // marked), and answered with one of them or in the person's own words. The answer is kept on the
 // item and given to the session that asked as the person's words. A bot's conversation adds items
-// as the bot, and removing the bot cancels them.
+// as the bot, and removing the bot cancels them. One it adds in its conversation with the person is
+// shown in Your turn once done, until marked read.
 //
 //   pnpm build && node e2e/item-your-turn.e2e.mjs
 //
@@ -101,15 +102,23 @@ try {
   await oyakata('item', 'add', 'Release 1.2')
   const asked = await oyakata('item', 'ask', '1', 'Publish today?', '--choice', 'Yes', '--choice', 'After the review', '--recommend', '2', '--detail', 'The checks passed; one review is open.')
   check('the question is asked', asked.ok, asked.message)
+  // Out of sight, the computer says so as it does for a session that needs the person; clicked, it opens Your turn.
+  const told = () => app.evaluate(() => globalThis.oyakataTestNotifications ?? [])
+  check('the computer is told of the question, as for a session that needs the person', await until(async () => (await told()).some((n) => n.title === 'Release 1.2 - asks you' && n.body === 'Publish today?' && n.sessionId === 'item:1')), JSON.stringify(await told()))
   check('an item’s question is counted in Your turn', await until(async () => (await turn.count()) === 1 && (await turn.innerText()).includes('1')), await turn.innerText().catch(() => 'none'))
 
-  await turn.click()
+  // The notification, clicked, opens Your turn with the question.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('notify:clicked', 'item:1'))
   const box = page.getByRole('dialog', { name: 'Your turn' })
+  check('clicking the notification opens Your turn', await box.waitFor({ timeout: 5000 }).then(() => true, () => false))
+  await page.keyboard.press('Escape')
+  await turn.click()
   const row = box.locator('.turn-list > li').first()
   check('it shows as the item, with the session that asked', await until(async () => (await row.locator('.turn-title').innerText()) === 'Release 1.2' && (await row.locator('.turn-meta').innerText()).includes('Release lead')), await row.innerText().catch(() => ''))
   check('with its question and what was added', (await box.locator('.item-question').innerText()) === 'Publish today?' && (await box.locator('.item-detail').innerText()).includes('one review is open'))
   const choices = box.locator('.item-choices button')
-  check('its choices are buttons, the recommended one marked', (await choices.count()) === 2 && (await choices.nth(1).innerText()).includes('Recommended') && (await choices.nth(1).getAttribute('class')) === 'primary', (await choices.allInnerTexts()).join(' | '))
+  check('its choices are buttons of one size, the recommended one marked', (await choices.count()) === 2 && (await choices.nth(1).innerText()).includes('Recommended') && (await choices.nth(1).getAttribute('class')).includes('item-choice-recommended') &&
+    (await choices.nth(0).evaluate((b) => getComputedStyle(b).fontSize)) === (await choices.nth(1).evaluate((b) => getComputedStyle(b).fontSize)), (await choices.allInnerTexts()).join(' | '))
   await shot('item-your-turn.png')
 
   await choices.nth(1).click()
@@ -130,6 +139,15 @@ try {
   check('and is kept on the item', await until(() => items()[0]?.answer?.text === 'Neither: start with the breaking change'))
 
   // A question taken back by its session (the item moved on) is no longer offered.
+  // With Your turn open in front, the question is in sight: the computer says nothing more.
+  await page.keyboard.press('Control+Enter')
+  check('Your turn opens from the keyboard', await box.waitFor({ timeout: 5000 }).then(() => true, () => false))
+  const toldBefore = (await told()).length
+  await oyakata('item', 'ask', '1', 'Sign it first?', '--choice', 'Yes', '--choice', 'No')
+  check('the question is in sight', await box.locator('.item-question', { hasText: 'Sign it first?' }).waitFor({ timeout: 5000 }).then(() => true, () => false))
+  await new Promise((r) => setTimeout(r, 1000))
+  check('and the computer does not tell of it', (await told()).length === toldBefore, JSON.stringify((await told()).slice(toldBefore)))
+  await page.keyboard.press('Escape')
   await oyakata('item', 'ask', '1', 'Tag it now?', '--choice', 'Yes', '--choice', 'No')
   check('a new question shows again', await until(async () => (await turn.count()) === 1))
   await oyakata('item', 'set', '1', '--waiting', 'the tag to be signed')
@@ -143,10 +161,40 @@ try {
   check('its conversation adds an item', byBot.ok, byBot.message)
   const botItem = () => items().find((i) => i.title === 'Weekly notes')
   check('which the bot owns', botItem()?.owner?.bot === 'bot_releaser', JSON.stringify(botItem()?.owner))
+  // Asked for in its conversation with the person, an item it does is told to them once done.
+  const asked2 = await asBot('item', 'add', 'Changelog')
+  const changelogN = asked2.message.match(/item (\d+)/)?.[1]
+  check('nothing waits while it is at work on it', (await turn.count()) === 0)
+  await asBot('item', 'done', changelogN, '--result', 'Written in CHANGELOG.md')
+  check('done, it is counted in Your turn', await until(async () => (await turn.count()) === 1), await turn.innerText().catch(() => 'none'))
+  await page.keyboard.press('Escape')
+  await turn.click()
+  const doneRow = box.locator('.turn-list > li', { hasText: 'Changelog' })
+  check('it shows as done, with how it ended', await until(async () => (await doneRow.locator('.turn-meta').innerText().catch(() => '')).includes('Done') && (await doneRow.locator('.turn-done').innerText().catch(() => '')) === 'Written in CHANGELOG.md'), await doneRow.innerText().catch(() => 'no row'))
+  await shot('item-done-your-turn.png')
+  // Done again since it was shown, it is not marked read by the older showing.
+  const firstDone = items().find((i) => i.title === 'Changelog')?.closedAt
+  await asBot('item', 'set', changelogN, '--active')
+  await asBot('item', 'done', changelogN, '--result', 'Moved to the docs')
+  await until(() => items().find((i) => i.title === 'Changelog')?.closedAt !== firstDone)
+  await page.evaluate(([n, at]) => window.oyakata.itemSeen(n, at), [Number(changelogN), firstDone])
+  check('read from an older showing, its new ending stays to be read', await until(async () => (await doneRow.locator('.turn-done').innerText().catch(() => '')) === 'Moved to the docs') && items().find((i) => i.title === 'Changelog')?.doneUnseen === true, JSON.stringify(items().find((i) => i.title === 'Changelog')))
+  await doneRow.getByRole('button', { name: 'Mark as read' }).click()
+  check('marked read, it leaves Your turn', await until(async () => (await turn.count()) === 0))
+  check('and is seen, for good', await until(() => !items().find((i) => i.title === 'Changelog')?.doneUnseen))
+  // The items' page shows one bot's items when asked; once that bot is gone, all of them again.
+  await page.keyboard.press('Escape')
+  await page.locator('.sidebar .side-nav', { hasText: 'Items' }).click()
+  const filter = page.locator('.items-page select')
+  const titles = async () => (await page.locator('.items-page .items-title').allTextContents()).sort().join(',')
+  check('the items can be shown by their bot', await until(async () => (await filter.count()) === 1))
+  await filter.selectOption({ label: 'Releaser' })
+  check('showing only that bot’s', await until(async () => (await titles()) === 'Changelog,Weekly notes'), await titles())
   const removed = await page.evaluate(() => window.oyakata.removeBot('bot_releaser'))
   check('the bot is removed', removed.ok, removed.error)
   check('removing the bot cancels its open items, saying why', await until(() => botItem()?.state === 'canceled' && JSON.stringify(botItem()?.log).includes('the bot was removed')), JSON.stringify(botItem()?.log.slice(-1)))
   check('and leaves the others as they were', items().find((i) => i.title === 'Release 1.2')?.state === 'waiting')
+  check('the page shows them all again, with no filter left', await until(async () => (await filter.count()) === 0 && (await titles()) === 'Changelog,Release 1.2,Weekly notes'), await titles())
 
   // An answer that cannot be given to the session that asked (removed since) is kept on the item,
   // and its row stays to say so: the item's change must not take the row, and the word, with it.
@@ -165,6 +213,27 @@ try {
   check('and its row stays, saying it could not be given', await until(async () => (await gone.locator('[role="alert"]').innerText().catch(() => '')).includes('could not be reached')), await gone.innerText().catch(() => 'row gone'))
   check('its choices can no longer be pressed', await gone.locator('.item-choices button').first().isDisabled())
   check('and the item’s log says so', JSON.stringify(items().find((i) => i.title === 'Docs pass')?.log).includes('could not be sent'))
+
+  // The items' page: a tab, opened from the sidebar, with the items in groups by state.
+  await oyakata('item', 'ask', '1', 'Ship the notes?', '--choice', 'Yes', '--choice', 'Not yet', '--recommend', '1', '--detail', 'The changelog is written.')
+  await page.keyboard.press('Escape')
+  await page.locator('.sidebar .side-nav', { hasText: 'Items' }).click()
+  const itemsPage = page.locator('.items-page')
+  check('the items open as a tab', await until(async () => (await page.locator('.pane .tab.items-tab.on').count()) === 1 && (await itemsPage.count()) === 1))
+  const groups = async () => (await itemsPage.locator('.items-group summary').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim()).join(' | ')
+  check('in groups by state, with their counts', await until(async () => (await groups()) === 'Your turn 1 | In progress 1 | Closed items 2'), await groups())
+  check('the first groups open, the closed ones folded', await itemsPage.locator('.items-group').nth(0).evaluate((d) => d.open) && !(await itemsPage.locator('.items-group').nth(2).evaluate((d) => d.open)))
+  const release = itemsPage.locator('.items-row', { hasText: 'Release 1.2' })
+  check('a row says its question and its owner', (await release.locator('.items-said').innerText()) === 'Ship the notes?' && (await release.locator('.items-owner').innerText()) === 'Release lead')
+  await release.locator('.items-pick').click()
+  check('opened, it shows the question with its choices, the last answer and the log', await until(async () => (await release.locator('.item-question').innerText().catch(() => '')) === 'Ship the notes?' &&
+    (await release.locator('.item-choices button').count()) === 2 && (await release.locator('.items-detail').innerText()).includes('Neither: start with the breaking change') && (await release.locator('.items-log li').count()) > 3), await release.innerText())
+  const logText = await release.locator('.items-log').innerText()
+  check('an answer and its sending are one line of the log, today’s with the time only', /Answered: After the review \(sent to the session that asked\)/.test(logText) && !logText.includes('The answer was sent') && !logText.includes(String(new Date().getFullYear())), logText)
+  await shot('items-page.png')
+  await release.locator('.item-choices button', { hasText: 'Yes' }).click()
+  check('its question is answered there, and reaches the session that asked', await until(() => typedText().includes('Answer: Yes') && items()[0]?.answer?.text === 'Yes'), typedText().slice(-120))
+  check('the item moves on to In progress, still open', await until(async () => (await groups()).startsWith('In progress 2') && (await release.locator('.items-detail').count()) === 1), await groups())
 } finally {
   await closeApp(app)
 }

@@ -7,6 +7,21 @@ import { projectKey, type Session } from '@oyakata/core'
 import type { GitHead } from '../../shared/api'
 import { t } from './i18n'
 
+/** Explain an empty Git view only if the app cannot find Git itself. */
+export function useMissingGitHint(check: boolean): string | undefined {
+  const [missing, setMissing] = useState(false)
+  useEffect(() => {
+    if (!check) return
+    let live = true
+    void window.oyakata.gitMissing().then((absent) => { if (live) setMissing(absent) })
+    return () => { live = false }
+  }, [check])
+  return check && missing ? t('Git was not found. Install Git, then quit Oyakata completely and open it again.') : undefined
+}
+
+/** Said when the app itself changed what is checked out, so every place naming it reads again. */
+export const HEAD_CHANGED_EVENT = 'oyakata:git-head-changed'
+
 export function useGitHead(folder: string | undefined, busy: boolean) {
   const [current, setCurrent] = useState<{ folder: string; head: GitHead | null }>()
   const latestRead = useRef(0)
@@ -38,9 +53,13 @@ export function useGitHead(folder: string | undefined, busy: boolean) {
       lastBack = now
       if (!twice) void readHead()
     }
+    // Not for this folder alone: a pane in a subfolder shows the same checkout.
+    const changed = () => void readHead()
+    window.addEventListener(HEAD_CHANGED_EVENT, changed)
     window.addEventListener('focus', back)
     document.addEventListener('visibilitychange', back)
     return () => {
+      window.removeEventListener(HEAD_CHANGED_EVENT, changed)
       latestRead.current++
       window.removeEventListener('focus', back)
       document.removeEventListener('visibilitychange', back)

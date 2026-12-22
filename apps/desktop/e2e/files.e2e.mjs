@@ -9,7 +9,7 @@ import { _electron as electron } from 'playwright-core'
 import { questionsOf } from './dialogs.mjs'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -42,7 +42,9 @@ writeFileSync(join(repo, 'notes.md'), 'new\n')
 mkdirSync(join(repo, 'out'))
 writeFileSync(join(repo, 'out', 'built.js'), '1\n')
 const plain = join(userData, 'plain')
-mkdirSync(plain)
+const target = join(userData, 'linked folder')
+mkdirSync(target)
+symlinkSync(target, plain, process.platform === 'win32' ? 'junction' : 'dir')
 writeFileSync(join(plain, 'todo.txt'), 'x\n')
 
 writeFileSync(
@@ -233,6 +235,18 @@ try {
 
   // Only a session's own folders, and nothing out of them.
   const listed = (folder, sub) => page.evaluate(([f, s]) => window.oyakata.folderEntries(f, s), [folder, sub])
+  // A session opened through a link must still recognize the paths returned by file operations.
+  const linked = await page.evaluate(async (folder) => {
+    const created = await window.oyakata.createFolderEntry(folder, '', 'new.txt', false)
+    const renamed = await window.oyakata.renameFolderEntry(folder, 'new.txt', 'done.txt')
+    const found = await window.oyakata.searchFolderText(folder, '', 'x')
+    return { created, renamed, match: found?.matches[0]?.path }
+  }, plain)
+  check('create, rename and search keep the linked session folder',
+    linked.created.path === join(plain, 'new.txt') && linked.renamed.path === join(plain, 'done.txt') &&
+    existsSync(join(target, 'done.txt')) && linked.match === join(plain, 'todo.txt'))
+  check('the editor can read the search result through the session folder',
+    await page.evaluate(async (path) => (await window.oyakata.readTextFile(path))?.text === 'x\n', linked.match))
   check('a path out of the folder is refused', (await listed(repo, '../plain')) === null)
   check('a folder that is no session’s is not read', (await listed(userData, '')) === null)
 
@@ -364,16 +378,40 @@ try {
     })))
   const tools = () => page.getByRole('button', { name: 'File editor options', exact: true })
   await tools().click()
-  await page.getByText('Show changes on disk', { exact: true }).click()
-  const diff = page.getByRole('region', { name: 'Changes on disk' })
+  await page.getByText('Inline Git blame', { exact: true }).click()
+  await page.locator('.file-editor .view-line').first().click()
+  const blamed = page.locator('.file-editor .editor-blame')
+  check('the line the cursor is on says who changed it, when and in which commit',
+    await until(page, async () => /Test, .+ • first/.test((await blamed.allTextContents()).join('').replace(/\u00a0/g, ' '))), (await blamed.allTextContents()).join(''))
+  await shot('files-blame.png')
+  await page.locator('.file-editor .view-line').nth(1).click()
+  check('a line not committed yet says nothing', await until(page, async () => await blamed.count() === 0))
+  // Enter at the end of a committed line: the new one is nobody's, and the line keeps its author.
+  await page.locator('.file-editor .view-line').first().click()
+  await page.keyboard.press('End')
+  await page.keyboard.press('Enter')
+  check('a line just written says nothing', await until(page, async () => await blamed.count() === 0))
+  await page.keyboard.press('ArrowUp')
+  check('and the line above it keeps its author', await until(page, async () => await blamed.count() > 0))
+  await page.keyboard.press('Control+z')
+  await tools().click()
+  await page.getByText('Show changes from HEAD', { exact: true }).click()
+  const diff = page.getByRole('region', { name: 'Changes from HEAD' })
   check('the file tab compares the live file to HEAD', await until(page, async () => await diff.locator('.diff-line.add').getByText('Folder needle [test]').count() === 1))
   await shot('files-in-tab-diff.png')
   await tools().click()
-  await page.getByText('Show changes on disk', { exact: true }).click()
+  await page.getByText('Show changes from HEAD', { exact: true }).click()
   check('returning to the editor keeps the file open', !await diff.isVisible() && await page.locator('.file-editor .view-lines').isVisible())
   await page.reload()
   await page.waitForSelector('.pane .xterm')
   check('open or not is remembered', await side.waitFor({ timeout: 5000 }).then(() => true, () => false))
+  // Last: opening a file here leaves no terminal in view.
+  const plainPane = page.locator('.pane').filter({ hasText: 'Plain' })
+  await plainPane.click({ position: { x: 40, y: 80 } })
+  await row('todo.txt').click()
+  await plainPane.getByRole('button', { name: 'File editor options', exact: true }).click()
+  await page.getByText('Show changes from HEAD', { exact: true }).click()
+  check('outside git, it says the file cannot be compared', await until(page, async () => await plainPane.getByText('This file cannot be compared with HEAD.').count() === 1))
 } finally {
   await app.close().catch(() => {})
 }

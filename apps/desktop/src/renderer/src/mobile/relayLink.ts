@@ -10,26 +10,43 @@ import { loadItem, saveItem } from '../storage'
 
 const INVITE_KEY = 'oyakata-relay'
 
-/**
- * The relay to use: the one in the page's address (from the QR code), kept for next time, or the
- * one kept from before. The pairing code, when there is one, is given back once and not kept.
- */
-export function relayInviteFromPage(): { invite: RelayInvite; code?: string } | null {
-  const given = parseRelayInvite(location.href)
-  if (given) {
-    const { code, ...kept } = given
-    saveItem(INVITE_KEY, JSON.stringify(kept))
-    // The key and the code out of the address, so they are not kept in the history or shared with it.
-    history.replaceState(null, '', location.pathname)
-    return { invite: kept, ...(code ? { code } : {}) }
-  }
+/** A computer to reach, and the pairing code its link came with. */
+export interface RelayWay {
+  invite: RelayInvite
+  code?: string
+}
+
+function keptInvite(): RelayInvite | null {
   try {
     const kept = JSON.parse(loadItem(INVITE_KEY) ?? 'null') as RelayInvite | null
     // Only the relay that served this page: a kept one for another place is not used.
-    return kept && kept.relay === location.origin ? { invite: kept } : null
+    return kept && kept.relay === location.origin ? kept : null
   } catch {
     return null
   }
+}
+
+/**
+ * The computer to reach: the one in the page's address (from the QR code), or the one kept from
+ * before. For a phone that is `paired`, the address of another computer does not take its place: it
+ * is given back as `other`, to be asked about. The pairing code is given back once and not kept.
+ */
+export function relayInviteFromPage(paired: boolean): { way: RelayWay | null; other?: RelayWay } {
+  const kept = keptInvite()
+  const given = parseRelayInvite(location.href)
+  if (!given) return { way: kept && { invite: kept } }
+  // The key and the code out of the address, so they are not kept in the history or shared with it.
+  history.replaceState(null, '', location.pathname)
+  const { code, ...invite } = given
+  const way = { invite, ...(code ? { code } : {}) }
+  if (!paired || (kept?.pcId === invite.pcId && kept.key === invite.key)) return { way }
+  // With no code there is nothing to pair with, so nothing to ask.
+  return { way: kept && { invite: kept }, ...(code ? { other: way } : {}) }
+}
+
+/** Keeps the computer this phone was just paired with, for next time. */
+export function keepRelay(invite: RelayInvite): void {
+  saveItem(INVITE_KEY, JSON.stringify(invite))
 }
 
 /** Forgets the relay (the phone was removed on the computer). */
@@ -48,13 +65,15 @@ interface Pending {
 /** Waits this long for the relay and the computer to answer the hello. */
 const MEET_MS = 10_000
 
-/** The computer could not be reached: whether the relay was, and has no such computer connected. */
-export class RelayUnreached extends Error {
-  readonly noComputer: boolean
+/** Only the stage is shown. Never surface a socket URL, close reason or response body. */
+export type LinkFailure = 'relay' | 'computer' | 'handshake' | 'app' | 'busy' | 'pairing'
 
-  constructor(message: string, noComputer = false) {
-    super(message)
-    this.noComputer = noComputer
+export class RelayUnreached extends Error {
+  readonly stage: LinkFailure
+
+  constructor(stage: LinkFailure) {
+    super(stage)
+    this.stage = stage
   }
 }
 
@@ -81,24 +100,33 @@ export class RelayLink {
 
   private async meet(): Promise<void> {
     const hello = await relayPhoneHello(this.invite)
-    const url = new URL(relayPhonePath(this.invite.pcId), this.invite.relay)
-    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
-    const socket = new WebSocket(url)
+    let socket: WebSocket
+    try {
+      const url = new URL(relayPhonePath(this.invite.pcId), this.invite.relay)
+      url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+      socket = new WebSocket(url)
+    } catch {
+      throw new RelayUnreached('relay')
+    }
+    let opened = false
     socket.binaryType = 'arraybuffer'
     this.socket = socket
     await new Promise<void>((resolve, reject) => {
       this.giveUp = () => {
         clearTimeout(timer)
-        reject(new RelayUnreached('The computer did not answer'))
+        reject(new RelayUnreached(opened ? 'handshake' : 'relay'))
       }
       const timer = setTimeout(() => {
-        reject(new RelayUnreached('The computer did not answer'))
+        reject(new RelayUnreached(opened ? 'handshake' : 'relay'))
         socket.close()
       }, MEET_MS)
-      socket.onopen = () => socket.send(hello.hello)
+      socket.onopen = () => {
+        opened = true
+        socket.send(hello.hello)
+      }
       socket.onclose = (e) => {
         clearTimeout(timer)
-        reject(new RelayUnreached(closeReason(e.code), e.code === RELAY_CLOSE.noComputer))
+        reject(new RelayUnreached(closeStage(e.code) ?? (opened ? 'handshake' : 'relay')))
       }
       socket.onmessage = async (e) => {
         clearTimeout(timer)
@@ -106,14 +134,14 @@ export class RelayLink {
         const channel = e.data instanceof ArrayBuffer ? await hello.finish(new Uint8Array(e.data)) : null
         if (!channel) {
           socket.close()
-          return reject(new Error('This is not the computer the phone was paired with'))
+          return reject(new RelayUnreached('pairing'))
         }
         // Given up while the keys were made.
         if (this.socket !== socket) return
         this.giveUp = null
         this.channel = channel
         socket.onmessage = (m) => void this.receive(channel, m.data)
-        socket.onclose = () => this.drop(socket)
+        socket.onclose = (event) => this.drop(socket, closeStage(event.code))
         resolve()
       }
     })
@@ -135,11 +163,11 @@ export class RelayLink {
   }
 
   /** The connection is gone: whatever was in flight on it fails. */
-  private drop(socket: WebSocket): void {
+  private drop(socket: WebSocket, stage?: LinkFailure): void {
     if (this.socket !== socket) return
     this.socket = null
     this.channel = null
-    const gone = new Error('The connection to the computer was lost')
+    const gone = stage ? new RelayUnreached(stage) : new Error('The connection to the computer was lost')
     for (const p of this.pending.values()) {
       p.done()
       p.fail(gone)
@@ -230,10 +258,10 @@ export class RelayLink {
   }
 }
 
-/** What a close code from the relay means, for the page to show. */
-function closeReason(code: number): string {
-  if (code === RELAY_CLOSE.noComputer) return 'The computer is not connected to the relay'
-  if (code === RELAY_CLOSE.tooMuch) return 'Too many phones are connected to this computer'
-  if (code === RELAY_CLOSE.noHello) return 'The computer did not answer'
-  return 'Could not reach the relay'
+/** Older relays can close with no specific code. Only report what the connection established. */
+function closeStage(code: number): LinkFailure | undefined {
+  if (code === RELAY_CLOSE.noComputer) return 'computer'
+  if (code === RELAY_CLOSE.tooMuch) return 'busy'
+  if (code === RELAY_CLOSE.noHello) return 'handshake'
+  return undefined
 }

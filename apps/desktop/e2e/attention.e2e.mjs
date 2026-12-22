@@ -193,6 +193,7 @@ try {
 
   // A session the user is not looking at finishes: notified, unread, counted.
   const finishing = Date.now()
+  await page.evaluate(() => window.oyakata.notePrompt('s_other', 'composer'))
   cue('s_other', 'turn')
   check('an agent that finishes out of sight notifies', await until(page, async () => (await notifications()).length === 1))
   const noticeTook = Date.now() - finishing
@@ -233,6 +234,10 @@ try {
   await page.getByRole('dialog', { name: 'Keyboard shortcuts' }).getByRole('button', { name: 'Mark all sessions as read', exact: true }).click()
   check('the shortcut sheet can mark all sessions read too', await until(page, allRead))
   await page.keyboard.press('Escape')
+  await page.keyboard.press(command('Control+Slash'))
+  const squeezed = await page.locator('.shortcut-row dt').evaluateAll((els) => els.filter((el) => el.getBoundingClientRect().width < el.parentElement.getBoundingClientRect().width * 0.45).map((el) => el.textContent))
+  check('no shortcut label is squeezed into a column of single words', squeezed.length === 0, JSON.stringify(squeezed))
+  await page.keyboard.press('Escape')
 
   cue('s_main', 'turn')
   check('the current session has finished', await until(page, async () => (await row('Main work').innerText()).includes('Done')))
@@ -265,6 +270,7 @@ try {
 
   // The session in view finishing is neither notified nor unread.
   // Looked at once it has finished, and as long again as the notice out of sight took from the start of its turn.
+  await page.evaluate(() => window.oyakata.notePrompt('s_other', 'composer'))
   cue('s_other', 'turn')
   check('the session in view has finished', await until(page, async () => (await row('Other work').innerText()).includes('Done')), await row('Other work').innerText())
   await page.waitForTimeout(noticeTook)
@@ -281,6 +287,7 @@ try {
   await page.keyboard.press('Escape')
   // Past the cooldown, so the choice of Unread mark only is what prevents a notification.
   await advanceMainTime(app, 5_200)
+  await page.evaluate(() => window.oyakata.notePrompt('s_other', 'composer'))
   cue('s_other', 'turn')
   check('with its notification off, it is only made unread', (await until(page, async () => sessionOf('s_other')?.unread === true)) && (await notifications()).length === 2)
   check('Unread mark only plays no sound', (await sounds()) === 0)
@@ -291,13 +298,38 @@ try {
   await openSettings()
   await finishDelivery().selectOption('sound')
   check('completion and requests have separate delivery choices', (await needsDelivery().inputValue()) === 'system')
+  // A sound of the app's own is played when it is chosen, at the volume set. Test runs make no noise.
+  const played = () => app.evaluate(() => globalThis.oyakataTestPlayedSounds ?? [])
+  const soundChoice = page.getByRole('combobox', { name: 'Notification sound', exact: true })
+  await soundChoice.selectOption('ding')
+  check('a chosen notification sound is tried at once', await until(page, async () => (await played()).some((p) => p.sound === 'ding' && p.volume === 100)), JSON.stringify(await played()))
+  await page.getByRole('slider', { name: 'Sound volume', exact: true }).press('ArrowLeft')
+  check('and again at a changed volume, which is saved', await until(page, async () => saved().settings.notificationVolume === 95 && (await played()).some((p) => p.volume === 95)), JSON.stringify(await played()))
+  await soundChoice.selectOption('')
+  check('the computer’s own sound can be chosen back', await until(page, async () => !saved().settings.notificationSound && (await page.getByRole('slider', { name: 'Sound volume', exact: true }).count()) === 0))
   await page.locator('[data-setting="notifications"]').scrollIntoViewIfNeeded()
   await shot('attention-4-delivery.png')
   await page.keyboard.press('Escape')
   check('the Sound only choice is saved', await until(page, async () => saved().settings.notifyFinished === 'sound'))
+  await page.evaluate(() => window.oyakata.notePrompt('s_other', 'composer'))
   cue('s_other', 'turn')
   check('Sound only plays without showing a system notification', (await until(page, async () => (await sounds()) === 1)) && (await notifications()).length === 2)
   check('Sound only also marks the session unread', await until(page, async () => sessionOf('s_other')?.unread === true && (await badge()) === 1))
+
+  // A muted project: a finished turn there makes no sound and shows no notification.
+  const projectHead = page.locator('.sidebar section.project .project-head', { has: page.getByText(basename(repo), { exact: true }) })
+  await projectHead.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Mute notifications', exact: true }).click()
+  check('a project is muted from its heading, and marked so', await until(page, async () => saved().settings.repositoryPreferences?.[0]?.muted === true && (await projectHead.getByRole('img', { name: 'Notifications muted' }).count()) === 1))
+  await advanceMainTime(app, 5_200)
+  const answered = sessionOf('s_other').yourTurnAt ?? 0
+  await page.evaluate(() => window.oyakata.notePrompt('s_other', 'composer'))
+  cue('s_other', 'turn')
+  check('a session of it still counts as the person’s turn', await until(page, async () => (sessionOf('s_other').yourTurnAt ?? 0) > answered && sessionOf('s_other').unread === true))
+  check('with no sound and no notification', (await sounds()) === 1 && (await notifications()).length === 2, `${await sounds()} sounds, ${(await notifications()).length} notifications`)
+  await projectHead.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Unmute notifications', exact: true }).click()
+  check('and unmuted there', await until(page, async () => !saved().settings.repositoryPreferences && (await projectHead.getByRole('img', { name: 'Notifications muted' }).count()) === 0))
 
   // Clicking a notification shows its session.
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('notify:clicked', 's_other'))
@@ -574,6 +606,7 @@ try {
   const shownBefore = (await notifications()).length
   const completeTurn = async () => {
     const status = row('Main work').locator('.status')
+    await page.evaluate(() => window.oyakata.notePrompt('s_main', 'terminal'))
     cue('s_main', 'busy')
     await status.and(page.locator('[title="Working"]')).waitFor({ timeout: 10_000 })
     cue('s_main', 'done')

@@ -43,6 +43,7 @@ export function PhoneGroup(props: { settings: AppSettings | undefined; update: U
     const offDevices = window.oyakata.onMobileDevices(() => {
       setPairing(null)
       void window.oyakata.mobileDevices().then(setDevices)
+      void window.oyakata.mobileStatus().then(setStatus)
     })
     return () => {
       offRelay()
@@ -111,6 +112,7 @@ export function PhoneGroup(props: { settings: AppSettings | undefined; update: U
             </SettingRow>
           )}
           <SettingRow name={t('Paired phones')} note={devices.length === 0 ? t('None yet.') : undefined}
+            state={status.removalUnsaved && <p className="hint setting-note warn" role="alert">{t('A phone was removed, but that could not be saved yet. Oyakata keeps trying; until it is saved, leave the app open.')}</p>}
             below={devices.length > 0 ? (
               <ul className="mobile-devices">
                 {devices.map((d) => (

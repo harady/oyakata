@@ -10,6 +10,7 @@ import {
   scheduleAddPermission,
   scheduleListText,
   scheduleStartRefusal,
+  scheduleStopRefusal,
   sessionNewRefusal,
   type CliReply,
   type ScheduleAddRequest,
@@ -54,21 +55,21 @@ export async function scheduleCommand(sessionId: string, request: ScheduleReques
   if (request.action === 'add') return add(sessionId, request, ended, folder, prompt)
   const found = findScheduledTask(tasks, request.task)
   if ('error' in found) return { ok: false, message: found.error }
-  if (request.action === 'remove') {
-    removeScheduledTask(found.id)
-    return { ok: true, message: `Removed the scheduled task "${found.name}"` }
-  }
-  if (request.action === 'pause') {
-    saveScheduledTask({ ...found, enabled: false })
-    return { ok: true, message: `Paused "${found.name}"` }
-  }
   const caller = await callerFor(sessionId, ended, found.vendor, found.cwd)
   if (!caller) return GONE
   // As it is now: removed or changed while the settings were read.
   const task = scheduledTasks().tasks.find((t) => t.id === found.id)
   if (!task) return { ok: false, message: `oyakata: the scheduled task "${found.name}" has been removed` }
-  const refusal = scheduleStartRefusal(caller, task, request.action === 'resume')
+  const refusal = request.action === 'pause' || request.action === 'remove' ? scheduleStopRefusal(caller, task, request.action) : scheduleStartRefusal(caller, task, request.action === 'resume')
   if (refusal) return { ok: false, message: refusal }
+  if (request.action === 'remove') {
+    removeScheduledTask(task.id)
+    return { ok: true, message: `Removed the scheduled task "${task.name}"` }
+  }
+  if (request.action === 'pause') {
+    saveScheduledTask({ ...task, enabled: false })
+    return { ok: true, message: `Paused "${task.name}"` }
+  }
   if (request.action === 'resume') {
     saveScheduledTask({ ...task, enabled: true })
     return { ok: true, message: `Resumed "${task.name}"` }

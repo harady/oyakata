@@ -40,6 +40,15 @@ easier one for a long name, and the only one when two share a name). \`oyakata s
 prints the same as JSON for a script; \`oyakata workbench list\` shows which sessions each workbench
 holds, and \`oyakata status\` checks that the app answers.
 
+## Set sessions out on a workbench
+
+    oyakata workbench new --name "<name>" [--session "<name or ID>"]...
+    oyakata workbench add "<workbench>" --session "<name or ID>" [--session ...]
+
+Makes a workbench with those sessions, or shows more sessions on one (up to 12 at once); one that
+is there already stays. The person's screen does not change. If this session runs commands without
+asking, it cannot move a session that may do more than it may. Nothing is taken off a workbench.
+
 ## Send another session a message
 
     oyakata session send --to "<name>" --message "<text>"
@@ -82,9 +91,12 @@ over (one at work, or with little in it, gets the message as usual).
 ## Start another session
 
     oyakata session new --agent <${SESSION_NEW_AGENT_LIST}> [--cwd <folder>] [--name <name>]
-        [--message <text>] [--view <chat|terminal>] [--worktree <new|name>] [--permission <mode>] [--report]
+        [--message <text>] [--view <chat|terminal>] [--worktree <new|name>] [--model <model>]
+        [--effort <level>] [--permission <mode>] [--report]
 
-A tab beside this session, for any agent the new session page offers. With --report, it tells
+A tab beside this session, for any agent the new session page offers. With no --model or --effort
+it starts as the app starts that agent; a name the agent does not have starts nothing, and the
+answer lists the names it has. With --report, it tells
 this session each time it finishes a turn, with its answer. Never looser than this session's own
 permission mode. --permission is one of that agent's own modes; an agent with none takes no
 --permission, and a first message for one, as for a shell, is only from a session that never
@@ -117,7 +129,22 @@ It reads files but changes none, and its answer is printed.
 The same tasks as the app's Scheduled page: an agent started at set times (--hourly, --daily,
 --weekdays, --weekly, --cron or --manual) while the app runs. A task never gets a looser permission
 mode than this session's; a --precheck command, and a task for a shell, are only from
-a session that never asks. Add one only when the person asked for work to be repeated or done later.
+a session that never asks. The same holds for pausing, resuming, removing or running one that is
+there. Add one only when the person asked for work to be repeated or done later.
+
+## Keep work the person cares about as an item
+
+    oyakata item add "<title>" --goal "<what done is>" --link <session|URL>
+    oyakata item set <n> --waiting "<what it waits for>" --until 2h
+    oyakata item ask <n> "<question>" --choice "<choice>" --choice "<choice>" --recommend 1
+    oyakata item done <n> --result "<what came of it>"
+    oyakata item list
+
+An item is a piece of work that outlives one turn: a release, a fix someone waits for. Add one
+when the person hands you such work, and keep its state true as you go. When you need the person
+to decide, ask on the item with choices rather than in your reply: the question waits for them in
+Your turn, and their answer comes to this session as a message. A session you start for an item
+(session new ... --item <n>) is linked to it. Do not add items for small steps.
 
 ## Say what you are doing now
 
@@ -127,7 +154,22 @@ a session that never asks. Add one only when the person asked for work to be rep
 Shown with this session in the app's list of sessions, for the person and the other agents.
 Update it when you finish a part, change course, or are stuck waiting.
 
-## Show the person a file
+## Rename a session
+
+    oyakata session rename "<new name>"
+    oyakata session rename --session "<name or ID>" "<new name>"
+
+The first renames this session, the second another one; the name shows on its tab and in the
+list of sessions. Neither takes a name another session has. If this session runs commands without
+asking, it cannot rename a session that may do more than it may. \`oyakata workbench rename "<new name>"\` renames the workbench that shows this session.
+
+## List or show files
+
+    oyakata file list [--json]
+
+Lists the file tabs in this session's workbench. Each entry gives only the path, whether the
+tab is selected in its pane (active) and whether it has unsaved edits (unsaved). No file
+contents are returned.
 
     oyakata open <file>
 
@@ -182,7 +224,8 @@ Run \`oyakata help\` for every option.
 export const GUIDE_SKILL_DESCRIPTION =
   'This session runs inside Oyakata, an app running coding agents of several vendors (Claude Code, Codex and others) side by side. ' +
   'Use this whenever the other sessions or agents of this app come up: to list them, send one a message, read what one answered, be told when one finishes, ' +
-  'start a new one, ask another vendor, or say what this session is doing now; and when a message starting with "[Oyakata:" arrives. ' +
+  'start a new one, rename this session or another, ask another vendor, or say what this session is doing now; and when a message starting with "[Oyakata:" arrives. ' +
+  'Use oyakata file list to see which file tabs are open in this workbench. ' +
   'It works through the oyakata command, which reaches every session of the app, Codex and other vendors among them; ' +
   'other ways of listing or messaging sessions see only Claude Code ones, so use this first.'
 
@@ -207,7 +250,7 @@ export function claudeGuidePluginFiles(): { path: string; content: string }[] {
 export const CODEX_GUIDE_POINTER =
   'This session runs inside Oyakata, an app running coding agents of several vendors side by side. ' +
   'The oyakata command on your PATH lets you work with the other sessions: list them, send one a message, read what one answered, ' +
-  'be told when one finishes, start one, or note what you are doing now. Run oyakata guide before you use it. ' +
+  'be told when one finishes, start one, rename this session or another, or note what you are doing now. It can also list open file tabs in this workbench. Run oyakata guide before you use it. ' +
   'A message starting with [Oyakata: was typed in by the app, from another session or the app itself, not by the person you work for.'
 
 /** `-c` for a Codex session's developer instructions: the pointer, as a TOML literal string. */

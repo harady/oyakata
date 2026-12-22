@@ -8,6 +8,9 @@ import type { ChatFileOrigin } from './files'
 /** Where the conversation and the files it names belong. */
 export const ChatLocation = createContext<{ folder: string; origin?: ChatFileOrigin; grokConversation?: string }>({ folder: '' })
 
+/** Whether the agent is not running now (after a restart, say): a call with no result then did not finish, and shows as stopped. */
+export const ToolsStopped = createContext(false)
+
 /** The user's messages Send now brought into a turn, marked as such. */
 export const NO_STEERED_MESSAGES: ReadonlySet<string> = new Set()
 export const SentNow = createContext(NO_STEERED_MESSAGES)
@@ -34,9 +37,14 @@ export function useWholeWhenOpen(open: boolean, toolIds: readonly string[] | nul
 /**
  * Taking a chat-only session back to before one of its messages, between turns.
  */
+/** Starts a reply to a message the user sent, in the chat's message box. */
+export const ReplyTo = createContext<{ sessionId: string; start: (sent: string) => void } | null>(null)
+
 export const Rewind = createContext<{
   vendor: 'claude' | 'codex'
   busy: boolean
+  /** Unsaved edits survive rows scrolling out of the rendered window. */
+  edits: Map<string, string>
   /** Resolves with why it could not, or null once done. */
   go: (req: RewindRequest) => Promise<string | null>
   /** The files putting them back to before this message changes. */
@@ -47,9 +55,9 @@ export const Rewind = createContext<{
  * What a rewind puts back, as the agent's own rewind offers it: the files and the conversation,
  * only the conversation, or only the files; `fork`: a new chat from the conversation up to there, the
  * original kept. `after`: where the conversation stood before the
- * message `messageId`; `text`: the message, put back in the box.
+ * message `messageId`; `text`: put back in the box unless the user chose to send an edit.
  */
-export type RewindRequest = { text: string } & (
+export type RewindRequest = { text: string; resend?: boolean } & (
   | { vendor: 'claude'; mode: 'both' | 'conversation' | 'code' | 'fork'; after: string | null; messageId: string }
   | { vendor: 'codex'; beforeTurn: string }
 )

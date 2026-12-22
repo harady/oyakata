@@ -1,5 +1,6 @@
 import { shell, type IpcMain } from 'electron'
 import { execFileHidden } from '../../shared/hiddenChild'
+import { conversationGone } from '../conversationGone'
 import { removeConversation } from '../conversationRemoval'
 import { pipeCommand } from '../pipeCommand'
 import { subagentTurns } from '../subagentRecords'
@@ -22,6 +23,7 @@ export function registerHistoryIpc(ipcMain: IpcMain): void {
   ipcMain.handle('history:details', (_e, file: unknown, vendor: unknown) => pastConversationDetails(file, vendor))
   ipcMain.handle('history:delete', (_e, file: unknown, vendor: unknown) => deletePastConversation(file, vendor, (target) => removeConversation(target, { trash: (path) => shell.trashItem(path), codexDelete })))
   ipcMain.handle('history:launchParent', (_e, vendorSessionId: unknown) => launchParentOf(vendorSessionId))
+  ipcMain.handle('history:gone', (_e, vendor: unknown, id: unknown, command: unknown) => conversationGone(vendor, id, command))
   ipcMain.handle('history:transcript', (_e, file: unknown, vendor: unknown) => pastTranscript(file, vendor))
   // A subagent of a session, read where its hook said it keeps its conversation (never a path from a window).
   ipcMain.handle('agent:child-turns', (_e, sessionId: unknown, agentId: unknown) => subagentTurns(sessionId, agentId))

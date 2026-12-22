@@ -4,9 +4,28 @@
 
 Run `Oyakata-Setup-<version>.exe`, or on Windows on Arm `Oyakata-Setup-<version>-arm64.exe` (the x64 one runs there too, emulated and slower, and keeps updating as x64). It installs for your user only (no administrator rights) and adds Start menu and desktop shortcuts. The installer is not code-signed yet, so Windows SmartScreen asks the first time; choose **More info**, then **Run anyway**.
 
-The installed app checks for a new version at launch, after the computer wakes, and every four hours (every hour on the Latest channel), and downloads it in the background. A check that fails is tried again after ten minutes. When it is ready, **Update x.y.z ready · Restart** appears in the top bar. Nothing restarts on its own: the update is installed when you quit Oyakata completely (closing the window leaves it running by its icon), or right away if you press the button. Your sessions run on through the restart and are taken up by the new version (their terminals run in a process of their own, apart from the app's files). Now and then a version cannot go on with them, which its release notes say: each session then starts again and continues its conversation, but what it had running in the background stops, and a plain terminal ends. After quitting completely, they resume when Oyakata starts again.
+To remove it, uninstall **Oyakata** in Windows's list of installed apps. That ends the sessions that are running too. Your sessions, settings and logs stay in `%APPDATA%\Oyakata`; delete that folder to remove them too. Running a newer installer over the app keeps your data, but closes the app with its sessions first; an update from the app itself, below, leaves them running.
 
-Settings → General → **Updates** shows your version and has **Check for updates**. **Update channel** chooses which versions you get: **Stable** (the default, recommended) each version a day after it is out, if no serious problem was found; **Latest** each new version as soon as it is out, when it may still have problems. Each version is published first as a pre-release, which only Latest takes. A day later, if no serious problem was found, it becomes the stable release with the same files. Switching back to Stable keeps the version you have until a stable one is newer. **Update from** can point at a folder instead of GitHub Releases, for installers you build yourself with `pnpm dist` (the folder needs `latest.yml` next to the installer). Your installed copy then offers each new build the same way, and you choose when to restart into it. The folder is watched, so a new build put there is offered within seconds. A build can also carry its folder from the start (in `apps/desktop`, run `pnpm build`, then `pnpm exec electron-builder --win "-c.extraMetadata.updateFolder=<folder>"`), so the copy installed from it needs no setting. To install updates only from that button, turn off **When you quit: Install a downloaded update**.
+In **Settings → General → Updates → Automatic updates**, choose **Download automatically** (the default), **Notify only** to see a **Download** button in the top bar, or **Off** to stop automatic checks, including checks of a local update folder. **Check for updates** works in all three modes. In **Notify only** and **Off**, select **Download update** to start the download. Changing this setting leaves downloads already in progress and the **When you quit** setting alone.
+
+By default the installed app checks for a new version at launch, after the computer wakes, and every four hours (every hour on the Latest channel), and downloads it in the background. A check that fails is tried again after ten minutes. When it is ready, **Update x.y.z ready · Restart** appears in the top bar. Nothing restarts on its own: the update is installed when you quit Oyakata completely (closing the window leaves it running by its icon), or right away if you press the button. Your sessions run on through the restart and are taken up by the new version (their terminals run in a process of their own, apart from the app's files). Now and then a version cannot go on with them, which its release notes say: each session then starts again and continues its conversation, but what it had running in the background stops, and a plain terminal ends. After quitting completely, they resume when Oyakata starts again.
+
+Settings → General → **Updates** shows your version and has **Check for updates**. **Update channel** chooses which versions you get: **Stable** (the default, recommended) each version a day after it is out, if no serious problem was found; **Latest** each new version as soon as it is out, when it may still have problems. Each version is published first as a pre-release, which only Latest takes. A day later, if no serious problem was found, it becomes the stable release with the same files. Switching back to Stable keeps the version you have until a stable one is newer. **Update from** can point at a folder instead of GitHub Releases, for installers you build yourself with `pnpm dist` (the folder needs `latest.yml` next to the installer). Your installed copy then offers each new build the same way, and you choose when to restart into it. With automatic checks enabled the folder is watched, so a new build put there is offered within seconds. A build can also carry its folder from the start (in `apps/desktop`, run `pnpm build`, then `pnpm exec electron-builder --win "-c.extraMetadata.updateFolder=<folder>"`), so the copy installed from it needs no setting. To install updates only from that button, turn off **When you quit: Install a downloaded update**.
+
+## macOS
+
+The macOS build is tested much less than the Windows one. It needs macOS 13 or later. [Releases](https://github.com/harady/oyakata/releases/latest) has a disk image for each kind of Mac (**About This Mac** in the Apple menu names yours: a **Chip** is Apple silicon, a **Processor** is Intel):
+
+- **Apple silicon**: `Oyakata-<version>-arm64.dmg`
+- **Intel**: `Oyakata-<version>-x64.dmg`
+
+Open the disk image, drag **Oyakata** to **Applications**, and open it from there. The app is signed with a Developer ID certificate and notarized by Apple. The first time, macOS asks whether you want to open it, and says that Apple checked it for malicious software and found none: choose **Open**.
+
+It updates itself from GitHub Releases as on Windows: **Update x.y.z ready · Restart** appears in the top bar, and the update is installed when you press the button or when you quit Oyakata completely. Your sessions run on through the restart here too.
+
+Closing the window leaves Oyakata running by its icon in the menu bar. To stop it, with its sessions, choose **Quit completely** from that icon.
+
+To remove Oyakata, quit it completely and move it from **Applications** to the Trash. Your sessions, settings and logs stay in `~/Library/Application Support/Oyakata`; delete that folder to remove them too.
 
 ## Linux (experimental)
 
@@ -14,7 +33,7 @@ The Linux build is tested much less than the Windows one. [Releases](https://git
 
 - **.deb**, for Debian, Ubuntu and the systems built on them: `sudo apt install ./Oyakata-<version>-amd64.deb`
 - **.rpm**, for Fedora, openSUSE and their kin: `sudo dnf install ./Oyakata-<version>-x86_64.rpm` (on openSUSE, `sudo zypper install` it)
-- **AppImage**, which needs no installing: run `chmod +x` on `Oyakata-<version>-x86_64.AppImage` and start it. If it says that AppImages require FUSE, [install FUSE 2](https://docs.appimage.org/user-guide/troubleshooting/fuse.html) (on Ubuntu 24.04 the package is `libfuse2t64`).
+- **AppImage**: run `chmod +x` on `Oyakata-<version>-x86_64.AppImage` and start it. If it asks for FUSE, [install FUSE 2](https://docs.appimage.org/user-guide/troubleshooting/fuse.html) and try again. On Ubuntu 24.04 and 26.04, run `sudo apt install libfuse2t64`.
 
 The packages install Oyakata to `/opt/Oyakata`, with a menu entry and the `oyakata` command. Where you can, choose a package over the AppImage: it keeps [the sandbox](#the-sandbox) on.
 
@@ -28,6 +47,6 @@ Then neither is sandboxed. If that matters to you, install the .deb or .rpm inst
 
 ### What differs from Windows
 
-- Closing the window quits Oyakata; there is no icon that keeps it running.
+- Closing the last window quits Oyakata. A shell closes without a warning, and so do jobs it started with `&`. Finish your work before you close the window.
 - Agents stop when Oyakata quits, and their conversations resume when it starts again. Restarting to update leaves them running, as on Windows.
 - **Update from** a folder of your own builds works on Windows only.

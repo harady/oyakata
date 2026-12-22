@@ -279,6 +279,11 @@ export function sweepBrowserPictures(isRunning: (sessionId: string) => boolean):
 
 const opening = new Map<string, (guestId: number | null) => void>()
 
+/** While opening, the agent's new guest has no known id yet. */
+export function agentUsesGuest(id: number): boolean {
+  return opening.size > 0 || [...tabs.values()].includes(id)
+}
+
 /** Asks a window to open the tab (it shows the page, as a tab of the app's browser); the page's id, or null. */
 export function requestTab(window: WebContents, sessionId: string, url: string): Promise<number | null> {
   const id = randomBytes(8).toString('hex')

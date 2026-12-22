@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { mkdir, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { accountFolders, cleanAccount, parseSettings, parseState, setCustomAgents, validCustomAgents, withoutDrafts, type AppSettings, type Session, type SessionStatus } from '@oyakata/core'
+import { accountFolders, cleanAccount, draftIds, parseSettings, parseState, setCustomAgents, validCustomAgents, type AppSettings, type Session, type SessionStatus } from '@oyakata/core'
 import { attentionMarks, noteState, withAttention } from './attention'
 import { setSessionFolders } from './changes'
 import { readJsonKeepingUnreadable, renameInTime, renameSyncInTime, writeFileInPlaceSync } from './fileInPlace'
@@ -43,6 +43,13 @@ let stateNow: unknown = undefined
 /** How long a change waits before it is written, so a burst of changes is written once. */
 const STATE_WRITE_MS = 300
 let stateTimer: ReturnType<typeof setTimeout> | null = null
+let pagesFromBefore: string[] = []
+
+/** The New session pages an earlier run left: a window shows again those with a task typed (see useStateSync.ts). */
+export function newPagesFromBefore(): string[] {
+  appState()
+  return pagesFromBefore
+}
 
 /** The state, read from its file the first time. */
 export function appState(): unknown {
@@ -51,9 +58,9 @@ export function appState(): unknown {
     noteFirstRun(app.getPath('userData'), statePath())
     let read: unknown = null
     try {
-      // New session pages written before are not opened again: nothing was started on them.
       // A file that is not JSON is put aside (not written over by the next save).
-      read = withoutDrafts(readJsonKeepingUnreadable(statePath()))
+      read = readJsonKeepingUnreadable(statePath())
+      pagesFromBefore = draftIds(read)
     } catch {
       // Not readable: none (the page starts afresh, and does not end the host's sessions).
     }
@@ -116,12 +123,29 @@ export function keepState(state: unknown): void {
 
 export function writeStateSoon(): void {
   if (stateTimer) return
-  stateTimer = setTimeout(() => {
-    const writing = writeStateInTime().finally(() => {
-      if (stateWriting === writing) stateWriting = null
-    })
-    stateWriting = writing
-  }, STATE_WRITE_MS)
+  stateTimer = setTimeout(() => void startWrite(), STATE_WRITE_MS)
+}
+
+function startWrite(): Promise<StateWritten> {
+  const written = writeStateInTime()
+  const writing = written.then(() => {
+    if (stateWriting === writing) stateWriting = null
+  })
+  stateWriting = writing
+  return written
+}
+
+/** How many times saveState writes again when another write overtook its own. */
+const SAVE_TRIES = 5
+
+/** Writes the state now: true once its file holds it, for a change that is only then gone on with. */
+export async function saveState(): Promise<boolean> {
+  for (let tries = 0; tries < SAVE_TRIES; tries++) {
+    if (stateTimer) clearTimeout(stateTimer)
+    const written = await startWrite()
+    if (written !== 'overtaken') return written === 'written'
+  }
+  return false
 }
 
 /** A write of the state on its way (see writeStateInTime); quitting lets it finish first. */
@@ -130,10 +154,12 @@ let stateWriting: Promise<void> | null = null
 /** Each write's number: a write that a later one has overtaken does not put its file in place. */
 let stateWrites = 0
 
+type StateWritten = 'written' | 'overtaken' | 'failed'
+
 /** Writes the state as it is now, without holding up the main process. */
-export async function writeStateInTime(): Promise<void> {
+async function writeStateInTime(): Promise<StateWritten> {
   stateTimer = null
-  if (stateNow === undefined || stateNow === null) return
+  if (stateNow === undefined || stateNow === null) return 'failed'
   const n = ++stateWrites
   const file = statePath()
   const tmp = `${file}.${n}.tmp`
@@ -142,9 +168,11 @@ export async function writeStateInTime(): Promise<void> {
     await writeFile(tmp, JSON.stringify(stateNow, null, 2), 'utf8')
     if (n === stateWrites) await renameInTime(tmp, file, () => n === stateWrites)
     else await unlink(tmp)
+    return n === stateWrites ? 'written' : 'overtaken'
   } catch (err) {
     console.warn('Oyakata could not write its state:', err)
     await unlink(tmp).catch(() => {})
+    return 'failed'
   }
 }
 
@@ -184,12 +212,19 @@ export function isWorkingStatus(status: SessionStatus | undefined): boolean {
 // once on every change, so the list outlives a quit or a crash: each is asked to continue when it
 // is resumed. One whose agent exits as the app closes stays on it; one put away or removed goes.
 export const workingNow = new Set<string>()
+const workStartedListeners = new Set<(sessionId: string) => void>()
+/** Tells `listener` each time a session's agent starts a turn (it was not at work before). */
+export function onWorkStarted(listener: (sessionId: string) => void): void {
+  workStartedListeners.add(listener)
+}
 export function noteWorking(sessionId: string, status: SessionStatus): void {
+  const started = isWorkingStatus(status) && !workingNow.has(sessionId)
   if (isWorkingStatus(status)) workingNow.add(sessionId)
   else if (status !== 'exited') workingNow.delete(sessionId)
   else return agentsWorkingChanged()
   saveWorking()
   agentsWorkingChanged()
+  if (started) for (const listener of workStartedListeners) listener(sessionId)
 }
 export function noteWorkingState(state: unknown): void {
   const sessions = (state as { sessions?: unknown } | null)?.sessions

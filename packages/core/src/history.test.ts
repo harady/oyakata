@@ -396,3 +396,27 @@ test('the latest turns as of a time leave out what was written after it', () => 
   assert.deepEqual(latestTurnsOf('claude', text, true, 1, undefined, until), [{ who: 'agent', text: 'Yes, shipped.' }])
   assert.deepEqual(latestTurnsOf('claude', text, true, 1), [{ who: 'agent', text: 'Errand done.' }])
 })
+
+test('an answer dated a few ms after the end of its turn still counts, one of the next turn does not', () => {
+  const until = Date.parse('2026-12-01T10:01:00.000Z')
+  const text = lines(
+    { ...user('Ship it?'), timestamp: '2026-12-01T09:59:00.000Z' }, { ...reply('Earlier answer.'), timestamp: '2026-12-01T09:59:30.000Z' },
+    { ...user('Ship it now?'), timestamp: '2026-12-01T10:00:50.000Z' }, { ...reply('Yes, shipped.'), timestamp: '2026-12-01T10:01:00.005Z' },
+  )
+  assert.deepEqual(latestTurnsOf('claude', text, true, 1, undefined, until), [{ who: 'agent', text: 'Yes, shipped.' }])
+  // The next question came a moment later, and so did its answer.
+  const next = lines(
+    { ...user('Ship it?'), timestamp: '2026-12-01T09:59:00.000Z' }, { ...reply('Earlier answer.'), timestamp: '2026-12-01T09:59:30.000Z' },
+    { ...user('And now?'), timestamp: '2026-12-01T10:01:00.200Z' }, { ...reply('Next answer.'), timestamp: '2026-12-01T10:01:00.400Z' },
+  )
+  assert.deepEqual(latestTurnsOf('claude', next, true, 1, undefined, until), [{ who: 'agent', text: 'Earlier answer.' }])
+  // A line with no time of its own (a file-history snapshot) after the question changes nothing.
+  const snap = lines(
+    { ...user('Ship it?'), timestamp: '2026-12-01T09:59:00.000Z' }, { ...reply('Earlier answer.'), timestamp: '2026-12-01T09:59:30.000Z' },
+    { ...user('And now?'), timestamp: '2026-12-01T10:01:00.200Z' }, { type: 'file-history-snapshot' }, { ...reply('Next answer.'), timestamp: '2026-12-01T10:01:00.400Z' },
+  )
+  assert.deepEqual(latestTurnsOf('claude', snap, true, 1, undefined, until), [{ who: 'agent', text: 'Earlier answer.' }])
+  // Past the slack, nothing is let in.
+  const late = lines({ ...user('Q'), timestamp: '2026-12-01T10:00:00.000Z' }, { ...reply('Too late.'), timestamp: '2026-12-01T10:01:02.000Z' })
+  assert.deepEqual(latestTurnsOf('claude', late, true, 1, undefined, until), [{ who: 'user', text: 'Q' }])
+})

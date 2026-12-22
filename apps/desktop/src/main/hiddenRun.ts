@@ -62,41 +62,49 @@ export function isTestRun(): boolean {
  * which shows the empty "How do you want to open this file?" window instead of running it.
  */
 export function canStart(commandLine: string, platform: NodeJS.Platform = process.platform, path = process.env.PATH, pathExt = process.env.PATHEXT): boolean {
-  if (platform !== 'win32') return canStartElsewhere(commandLine, path)
-  const quoted = /^"([^"]+)"/.exec(commandLine.trim())
-  const name = quoted ? quoted[1]! : (commandLine.trim().split(/\s+/)[0] ?? '')
-  if (!name) return false
-  const endings = (pathExt || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)
-  const withEnding = (file: string) => (endings.some((e) => file.toLowerCase().endsWith(e.toLowerCase())) ? [file] : endings.map((e) => file + e))
-  const isFile = (path: string) => {
-    try {
-      return statSync(path).isFile()
-    } catch {
-      return false
-    }
-  }
-  if (/[\\/]/.test(name)) return withEnding(name).some(isFile)
-  const folders = (path || '').split(';').filter(Boolean)
-  return folders.some((folder) => withEnding(name).some((file) => isFile(join(folder.replace(/^"|"$/g, ''), file))))
+  return programOnPath(commandLine, platform, path, pathExt) === true
 }
 
-function canStartElsewhere(commandLine: string, path: string | undefined): boolean {
-  const quoted = /^(["'])(.+?)\1/.exec(commandLine.trim())
-  const name = quoted ? quoted[2]! : (commandLine.trim().split(/\s+/)[0] ?? '')
-  if (!name) return false
+/**
+ * A program that cannot be inspected may still start. In particular, stat can give EACCES for
+ * Windows app execution aliases. Keep looking in case a later folder has a regular executable.
+ */
+export function programOnPath(
+  commandLine: string, platform: NodeJS.Platform, path: string | undefined, pathExt: string | undefined,
+  isFile = (file: string) => statSync(file).isFile(),
+): boolean | null {
+  const windows = platform === 'win32'
+  const line = commandLine.trim()
+  const name = (windows ? /^"([^"]+)"/.exec(line)?.[1] : /^(["'])(.+?)\1/.exec(line)?.[2]) ?? line.split(/\s+/)[0]
+  if (!name) return null
+  let uncertain = false
   const runnable = (file: string) => {
     try {
-      if (!statSync(file).isFile()) return false
-      accessSync(file, constants.X_OK)
+      if (!isFile(file)) {
+        uncertain = true
+        return false
+      }
+      if (!windows) accessSync(file, constants.X_OK)
       return true
-    } catch {
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (code !== 'ENOENT' && code !== 'ENOTDIR') uncertain = true
       return false
     }
   }
-  if (name.includes('/')) return runnable(name.replace(/^~(?=\/)/, homedir()))
-  return (path || '').split(':').some((folder) => !!folder && runnable(join(folder, name)))
+  const endings = windows ? (pathExt || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean) : []
+  const suffixes = !windows || endings.some((e) => name.toLowerCase().endsWith(e.toLowerCase())) ? [''] : endings
+  const found = (file: string) => suffixes.some((suffix) => runnable(file + suffix))
+  if (windows ? /[\\/]/.test(name) : name.includes('/')) {
+    if (found(windows ? name : name.replace(/^~(?=\/)/, homedir()))) return true
+  } else {
+    if (!path) return null
+    for (const dir of path.split(windows ? ';' : ':')) {
+      if (dir && found(join(windows ? dir.replace(/^"|"$/g, '') : dir, name))) return true
+    }
+  }
+  return uncertain ? null : false
 }
-
 
 export interface HiddenRunOptions {
   cwd?: string
@@ -147,6 +155,38 @@ export function stopHiddenRuns(): void {
   // a killed process group is gone at once, with nothing to wait for.
   for (const child of children) killTree(child, { group: true })
   children.clear()
+}
+
+/** The pseudoconsoles the app was not told the end of yet (Windows). */
+const pseudoconsoles = new Set<{ kill(): void; told(): boolean }>()
+/** The app is quitting: no more are started. */
+let closing = false
+
+/**
+ * As the app quits, on Windows: stops the commands in pseudoconsoles, starts no more, and waits
+ * until the app was told the end of each, at most `ms`. An app that went on quitting right after
+ * stopping them ended in an abort now and then (0xc0000409): the word of an end seems to reach
+ * node-pty while the app's JavaScript is taken down (as in microsoft/node-pty#951). Null when there
+ * is none to wait for, as everywhere else.
+ */
+export function endPseudoconsoles(ms: number): Promise<void> | null {
+  closing = true
+  const left = () => {
+    for (const p of pseudoconsoles) if (p.told()) pseudoconsoles.delete(p)
+    return pseudoconsoles.size
+  }
+  if (!left()) return null
+  for (const p of pseudoconsoles) p.kill()
+  return new Promise((resolve) => {
+    // Not by the clock, which may be set back meanwhile.
+    const late = setTimeout(() => done(), ms)
+    const looks = setInterval(() => left() || done(), 10)
+    const done = () => {
+      clearTimeout(late)
+      clearInterval(looks)
+      resolve()
+    }
+  })
 }
 
 function runAsChild(commandLine: string, options: HiddenRunOptions): HiddenRun {
@@ -271,10 +311,26 @@ function runInPseudoconsole(commandLine: string, options: HiddenRunOptions): Hid
   const from = options.stdin !== undefined ? '"%OYAKATA_STDIN_FILE%"' : streamed ? `${name}-in` : 'NUL'
   const redirect = ` < ${from} > ${name}-out${errors}`
   let term: import('node-pty').IPty | null = null
+  // Once: its pseudoconsole is closed by it, and is there until the program's end is told.
+  let stopped = false
+  const stop = () => {
+    if (stopped || !term) return
+    stopped = true
+    try {
+      term.kill()
+    } catch {
+      // Gone already.
+    }
+  }
   // Loaded when first needed: the main process starts no pseudoconsole otherwise.
   void import('node-pty')
     .then((pty) => {
       if (ended) return
+      if (closing) {
+        processDone = true
+        outputDone = true
+        return finish()
+      }
       let env = options.env
       if (options.stdin !== undefined) {
         inputFolder = mkdtempSync(join(ownTempFolder(), 'oyakata-in-'))
@@ -291,6 +347,11 @@ function runInPseudoconsole(commandLine: string, options: HiddenRunOptions): Hid
         env: env as Record<string, string>,
       })
       if (options.background) lowerPriority(term.pid)
+      // Its own word of the end (onExit) comes a second after the program's, once all it drew is read.
+      const own = term as unknown as { _agent?: { exitCode?: number } }
+      const entry = { kill: stop, told: () => own._agent?.exitCode !== undefined }
+      pseudoconsoles.add(entry)
+      term.onExit(() => pseudoconsoles.delete(entry))
       // What it draws is not read: its output comes through the pipe.
       term.onData(() => {})
       term.onExit(({ exitCode: code }) => {
@@ -323,11 +384,7 @@ function runInPseudoconsole(commandLine: string, options: HiddenRunOptions): Hid
       else closeInput = true
     },
     kill: () => {
-      try {
-        term?.kill()
-      } catch {
-        // Gone already.
-      }
+      stop()
       processDone = true
       outputDone = true
       finish()

@@ -1,11 +1,13 @@
 import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react'
-import { newSessionView, newId, type OpenChangeRequest, folderName, type SessionWorktree, newSessionDefaults, worktreeOptions, allowsSkippingPermissions, addFileTab, workbenchForSession, applyCliRequest, addStartedSession, isFolderIn, permissionChoices, sessionNewPermission, sessionNewRefusal, type CliReply, type SessionNewRequest, vendorById, type AppState, type Session } from '@oyakata/core'
+import { newSessionView, newId, type OpenChangeRequest, folderName, type SessionWorktree, newSessionDefaults, worktreeOptions, allowsSkippingPermissions, addFileTab, listFileTabs, workbenchForSession, applyCliRequest, addStartedSession, isFolderIn, permissionChoices, sessionNewLaunch, sessionNewPermission, sessionNewRefusal, effortLabel, findModel, vendorCommand, type CliReply, type SessionNewRequest, vendorById, type AppState, type Session, projectMuted } from '@oyakata/core'
+import { EditorDocument } from '../editorDocument'
+import { startProblem } from '../missingAgent'
 import * as terminals from '../terminalPool'
 import { t } from '../i18n'
 import { noteOlderBase } from '../worktreeSetupBar'
 import { setUpWorktree } from './setUpWorktree'
 
-export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn: (s: AppState) => AppState) => void, setCliChanges: Dispatch<SetStateAction<ReadonlyMap<string, OpenChangeRequest>>>) {
+export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn: (s: AppState) => AppState) => void, setCliChanges: Dispatch<SetStateAction<ReadonlyMap<string, OpenChangeRequest>>>, botConversations: RefObject<ReadonlySet<string>>) {
   // `oyakata session rename` and `oyakata workbench rename`, run inside a session.
   useEffect(
     () =>
@@ -19,6 +21,10 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
         }
         const current = stateRef.current
         if (!current) return window.oyakata.answerCli(id, { ok: false, message: 'oyakata: the app is still loading' })
+        if (request.kind === 'file-list') {
+          const reply = listFileTabs(current, sessionId, request.json, (path) => EditorDocument.find(path)?.dirty ?? false)
+          return window.oyakata.answerCli(id, reply)
+        }
         if (request.kind === 'open') {
           const { reply } = addFileTab(current, sessionId, request.file)
           if (reply.ok) update((s) => addFileTab(s, sessionId, request.file).state)
@@ -90,6 +96,8 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     const vendor = request.agent
     // A report is typed into the caller: in a shell, it would run as a command.
     if (request.report && caller.vendor === 'shell') return { ok: false, message: 'oyakata: --report tells an agent; this session is a shell' }
+    const problem = await startProblem(current.settings, vendor)
+    if (problem) return { ok: false, message: 'oyakata: ' + problem }
     const defaults = newSessionDefaults(current.settings, vendor)
     // It stays with the account of a caller of the same agent (see addStartedSession).
     const account = vendor === caller.vendor ? caller.account?.folder : undefined
@@ -101,6 +109,19 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     ])
     const permission = sessionNewPermission(caller, request, defaults, { caller: callerDefault, started: startedDefault }, allowsSkippingPermissions(current.settings))
     if ('error' in permission) return { ok: false, message: permission.error }
+    // A model or effort asked for is one the New session page offers, read as that page reads them.
+    // The agent check may answer from a short saved list while the CLI's own is still being read
+    // (renewing); a model only the CLI knows would be refused, so it is asked again, a few times.
+    let list: Awaited<ReturnType<typeof window.oyakata.checkAgent>> | undefined
+    if (request.model !== undefined || request.effort !== undefined) {
+      for (let round = 0; round < 6; round++) {
+        list = await window.oyakata.checkAgent(vendor, vendorCommand(current.settings, vendor), false, request.cwd ?? caller.cwd, false, account)
+        if (!list.renewing) break
+        await new Promise((resolve) => setTimeout(resolve, 1000))
+      }
+    }
+    const options = sessionNewLaunch(request, defaults, list)
+    if ('error' in options) return { ok: false, message: options.error }
     let cwd = request.cwd ?? caller.cwd
     // One given with --cwd was found there already; the caller's own may have gone since.
     if ((await window.oyakata.missingFolders([cwd])).length) return { ok: false, message: `oyakata: the folder is not there: ${cwd}` }
@@ -133,35 +154,40 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     const latest = stateRef.current ?? current
     const latestDefaults = newSessionDefaults(latest.settings, vendor)
     const finalPermission = sessionNewPermission(caller, request, latestDefaults, { caller: callerDefault, started: ranIn }, allowsSkippingPermissions(latest.settings))
-    if ('error' in finalPermission) {
+    const finalOptions = sessionNewLaunch(request, latestDefaults, list)
+    if ('error' in finalPermission || 'error' in finalOptions) {
+      const refused = 'error' in finalPermission ? finalPermission.error : 'error' in finalOptions ? finalOptions.error : ''
       // A worktree made for this request is not left behind. Taken away without discarding anything: work
       // written in it since stays (and says so); the branch goes only if git finds it merged, so commits made on it stay.
       if (request.worktree === 'new' && worktree) {
         const removed = await window.oyakata.removeWorktree(worktree.root, worktree.path, worktree.branch)
-        if (!removed.ok) return { ok: false, message: `${finalPermission.error} (the worktree made for it is still there: ${worktree.path})` }
+        if (!removed.ok) return { ok: false, message: `${refused} (the worktree made for it is still there: ${worktree.path})` }
         // Only the branch stays: git did not find it merged, so it holds commits (or something else is on it).
-        if (removed.branch === 'kept-unmerged') return { ok: false, message: `${finalPermission.error} (its branch ${worktree.branch} was kept: it is not merged)` }
+        if (removed.branch === 'kept-unmerged') return { ok: false, message: `${refused} (its branch ${worktree.branch} was kept: it is not merged)` }
       }
-      return { ok: false, message: finalPermission.error }
+      return { ok: false, message: refused }
     }
-    const launch = vendor === 'shell' ? undefined : { ...latestDefaults, ...(finalPermission.permission ? { permission: finalPermission.permission } : {}) }
+    const launch = vendor === 'shell' ? undefined : { ...finalOptions.launch, ...(finalPermission.permission ? { permission: finalPermission.permission } : {}) }
     const view = newSessionView(latest.settings, vendor, request.view)
-    const input = { id: newId('s'), vendor, cwd, title: request.name, launch, worktree, now: Date.now(), view }
+    // A bot's work goes beside its conversation, in its workbench's other pane.
+    const input = { id: newId('s'), vendor, cwd, title: request.name, launch, worktree, now: Date.now(), view, apart: botConversations.current?.has(callerId) === true }
     const { session } = addStartedSession(stateRef.current ?? current, callerId, input)
     update((s) => addStartedSession(s, callerId, input).state)
     if (olderBase) noteOlderBase(session.id, olderBase)
-    // Unread until it is looked at: the main process keeps the mark.
-    window.oyakata.setUnread(session.id, true)
+    // Bold in the sidebar, but starting a session for an agent is not a reply to the person.
+    window.oyakata.setUnread(session.id, true, true)
     if (request.worktree === 'new' && worktree) setUpWorktree(stateRef, update, session.id, worktree, request.cwd ?? caller.cwd)
     terminals.startHidden(session)
-    if (request.message) terminals.sendWhenReady(session.id, request.message, undefined, { vendor, attachments: [] })
+    if (request.message) terminals.sendWhenReady(session.id, request.message, undefined, { vendor, attachments: [], source: 'session-new' })
     // Seen at once in the window (an unread tab and row); from elsewhere, said by the computer too.
-    if (!document.hasFocus()) {
+    if (!document.hasFocus() && !projectMuted(latest.settings, session, window.oyakata.platform)) {
       window.oyakata.notify({ sessionId: session.id, title: t('{caller} started {title}', { caller: caller.title, title: session.title }), body: t('In {folder}', { folder: folderName(cwd) }) })
     }
     const mode = launch?.permission ? permissionChoices(vendor).find((c) => c.id === launch.permission)?.label : undefined
     const where = worktree ? (worktree.existing ? `, in the worktree ${folderName(worktree.path)}` : `, in a new worktree ${folderName(worktree.path)} (branch ${worktree.branch})`) : ''
-    const how = [vendorById(vendor).label, mode].filter(Boolean).join(', ')
+    // What was asked for, by the name the app shows it by.
+    const model = request.model && (findModel(list?.models ?? [], request.model)?.label ?? request.model)
+    const how = [vendorById(vendor).label, model, request.effort && effortLabel(request.effort), mode].filter(Boolean).join(', ')
     const reports = request.report ? '; it tells this session each time it finishes a turn or waits for a person' : ''
     const older = olderBase ? `; ${olderBase} could not be fetched, so the worktree starts from the copy fetched earlier` : ''
     return { ok: true, message: `Started "${session.title}" (${how}) in ${cwd}${where}${older}${finalPermission.note ? `; ${finalPermission.note}` : ''}${reports}`, started: session.id }

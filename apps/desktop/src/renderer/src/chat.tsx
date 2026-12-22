@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import {
   beginCompaction,
+  usesAcp,
   usesCodexAppServer,
   shownConversation,
   type ShownCache,
@@ -22,37 +23,46 @@ import {
   type SessionStatus,
   streamingReplyText,
   runsChatOnly,
+  MOBILE_FILE_BYTES,
   MOBILE_MAX_PHOTOS,
+  mobileFileProblem,
 } from '@oyakata/core'
+import { useAddedFolders, withAddedFolders } from './addedFolders'
 import { useStreamMessagesQueued, useStreamingReply } from './streamingReplies'
 import { useFadeIn } from './streamingFade'
 import { chatTerminal, phoneCan } from './chatTerminal'
+import { isPhotoFile } from './mobile/phonePhoto'
 import { onFirstMessage, unsentFirstMessage, waitingFirstMessage } from './firstMessages'
 import { currentLanguage, t } from './i18n'
 import { useSteerTimes } from './steers'
+import { useCiResult } from './ciResults'
 import { nextNoted, useCompacting, useCompactionAskedSince } from './compacting'
 import { ATTACH_EVENT, useAttachments, useFileDrop, type DraggedChatImage } from './attachments'
 import { useSessionAttachments } from './draftAttachments'
 import { ChatTasks } from './chatTasks'
 import { ChatFind, type ChatFindMatch, type ChatFindOutside } from './chatFind'
-import { ChatFindTarget, ChatLocation, FollowLatest, NO_STEERED_MESSAGES, ReadWhole, Rewind, SentNow, UndoClear, type RewindRequest } from './chatContexts'
+import { ChatFindTarget, ChatLocation, FollowLatest, NO_STEERED_MESSAGES, ReadWhole, ReplyTo, Rewind, SentNow, ToolsStopped, UndoClear, type RewindRequest } from './chatContexts'
 import { MessageText } from './chatMarkdown'
 import { QuoteOffer } from './chatQuote'
 import { askAside, hasSideQuestion } from './sideQuestion'
 import { WorkingRow } from './chatWorking'
 import { Composer, RUNNING } from './chatComposer'
-import { dropHeld, holdMessage, releaseHeld, setReleaser, useHeld, type HeldMessage } from './heldMessages'
+import { dropHeld, holdMessage, releaseHeld, sendHeld, setReleaser, useHeld, type HeldMessage } from './heldMessages'
 import { conversationFor, readWhole, useConversation } from './chatConversation'
 import { NO_SENDER, SenderOpener } from './chatMessage'
 import { ShownBlock } from './chatBlocks'
 import { useTranscriptView } from './chatViewState'
+import { ChatPeek } from './chatPeek'
 import { blockKey, useChatWindow } from './chatWindow'
+import { keepSentCards, restoredSentCards } from './sentCards'
 
 // App imports the type from here.
 export type { RewindRequest }
 
 /** How long a sent message may stay unshown, the agent no longer busy, before it counts as not delivered. */
 const SENT_SETTLE_MS = 8000
+/** The same for the first message of a conversation: the agent may need this long just to start (a slow computer, a first run). */
+const FIRST_SENT_SETTLE_MS = 30_000
 /** Each session's messages not shown yet, kept while its chat is not on the page. */
 const sentCards = new Map<string, SentMessage[]>()
 
@@ -66,6 +76,8 @@ function StreamingText({ text }: { text: string }) {
 
 export function ChatView(props: {
   session: Session
+  agentMissing?: boolean
+  conversationGone?: boolean
   workbenchId?: string
   paneId?: string
   status: SessionStatus
@@ -95,12 +107,13 @@ export function ChatView(props: {
   const view = session.vendor === 'claude' ? transcriptView : undefined
   const itemsNow = useRef(items)
   itemsNow.current = items
+  const edits = useMemo(() => new Map<string, string>(), [session.id, session.vendorSessionId])
   const rewind = useMemo(
     () =>
       onRewind && session.chatOnly && session.vendorSessionId && (session.vendor === 'claude' || codexRewind)
-        ? { vendor: codexRewind ? 'codex' as const : 'claude' as const, busy: rewindBusy, go: onRewind, filesSince: (messageId: string) => codexRewind ? [] : filesChangedSince(itemsNow.current, messageId) }
+        ? { vendor: codexRewind ? 'codex' as const : 'claude' as const, edits, busy: rewindBusy, go: onRewind, filesSince: (messageId: string) => codexRewind ? [] : filesChangedSince(itemsNow.current, messageId) }
         : null,
-    [onRewind, session.vendor, session.chatOnly, session.vendorSessionId, codexRewind, rewindBusy],
+    [onRewind, session.vendor, session.chatOnly, session.vendorSessionId, codexRewind, rewindBusy, edits],
   )
   const readWholeHere = useCallback((toolIds: readonly string[]) => void readWhole(conversationFor(session), toolIds), [session])
   // A session in Claude Code's stream mode has no terminal to show, and writes its reply here as it goes.
@@ -108,7 +121,7 @@ export function ChatView(props: {
   const showTerminal = chatOnly || chatTerminal().remote ? undefined : props.onShowTerminal
   const streaming = useStreamingReply(session.id)
   // Kept past the turn's end only for this conversation: one cleared has none of it.
-  const streamingText = useMemo(() => (streaming.ended && !items.length ? [] : streamingReplyText(streaming, items)), [streaming, items])
+  const streamingText = useMemo(() => (streaming.ended && (!items.length || session.clearedAt) ? [] : streamingReplyText(streaming, items)), [streaming, items, session.clearedAt])
   // Interruptions the app caused with Send now are not shown; the messages they brought in
   // are marked as sent now. The user's own Esc still shows as an interruption.
   const steerTimes = useSteerTimes(session.id)
@@ -127,6 +140,8 @@ export function ChatView(props: {
   }, [session.id, session.vendor, vendorSessionId, before, after])
   // Text selected in a reply is offered to the message box as a quote (see QuoteOffer).
   const addQuote = useRef<((quote: string) => void) | null>(null)
+  const startReply = useRef<((sent: string) => void) | null>(null)
+  const replyTo = useMemo(() => ({ sessionId: session.id, start: (sent: string) => startReply.current?.(sent) }), [session.id])
   const quote = (text: string) => {
     window.getSelection()?.removeAllRanges()
     addQuote.current?.(formatChatQuote(text))
@@ -136,11 +151,14 @@ export function ChatView(props: {
   // Messages sent from the box that the conversation does not show yet.
   const [sent, setSent] = useState<SentMessage[]>(() => {
     const first = waitingFirstMessage(session.id)
-    return first ? [{ id: 1, text: first.text, files: first.files, before: [] }] : (sentCards.get(session.id) ?? [])
+    return first ? [{ id: 1, text: first.text, files: first.files, before: [] }] : (sentCards.get(session.id) ?? restoredSentCards(session.id))
   })
   useEffect(() => {
     if (sent.length) sentCards.set(session.id, sent)
     else sentCards.delete(session.id)
+    // Kept beyond a restart too: what the agent had not read goes with its process (see sentCards.ts).
+    // Of the messages it was sent after, only those of the same words matter: an earlier one of them must not be taken for it. One not loaded yet is kept: the conversation is not read when a page opens.
+    keepSentCards(session.id, sent.map((m) => ({ ...m, before: m.before.filter((id) => { const i = itemsNow.current.find((x) => x.id === id && x.kind === 'user'); return !i || (i.kind === 'user' && !undelivered({ ...m, before: [] }, [i])) }) })))
   }, [session.id, sent])
   const nextSent = useRef(Math.max(0, ...sent.map((m) => m.id)) + 1)
   // Messages typed while the agent works, kept back by the app (heldMessages.ts) until its turn ends.
@@ -176,17 +194,21 @@ export function ChatView(props: {
   // the box; the others (a command that records nothing) go. Not while the first message still
   // waits for the agent to start.
   const busy = status === 'working' || status === 'needs-approval'
+  // Claude and Codex report when they work: one that does not (after a restart, resumed and quiet), with a call that has no result, left it unfinished.
+  const toolsStopped = (session.vendor === 'claude' || session.vendor === 'codex') && !(busy || status === 'background' || status === 'quiet')
   // Counted from when it was sent or the agent stopped, not from the conversation's latest line:
   // lines that go on coming (background work) would keep it waiting.
   const latestItems = useRef(items)
   latestItems.current = items
   const waitingCount = sent.filter((m) => !m.lost).length
+  // A conversation with nothing in it yet is the agent's first start, which can take a while.
+  const settleMs = items.length === 0 ? FIRST_SENT_SETTLE_MS : SENT_SETTLE_MS
   const queuedByStream = useStreamMessagesQueued(session.id)
   useEffect(() => {
     if (busy || firstWaiting || queuedByStream || !loaded || !waitingCount) return
-    const timer = setTimeout(() => setSent((list) => list.flatMap((m) => (m.lost ? [m] : undelivered(m, latestItems.current) ? [{ ...m, lost: true }] : []))), SENT_SETTLE_MS)
+    const timer = setTimeout(() => setSent((list) => list.flatMap((m) => (m.lost ? [m] : undelivered(m, latestItems.current) ? [{ ...m, lost: true }] : []))), settleMs)
     return () => clearTimeout(timer)
-  }, [busy, firstWaiting, loaded, queuedByStream, waitingCount])
+  }, [busy, firstWaiting, loaded, queuedByStream, waitingCount, settleMs])
 
   // Files and images waiting in the message box, added by dropping them anywhere on the chat
   // or pasting them into the box.
@@ -198,15 +220,27 @@ export function ChatView(props: {
   // Only the agents that take a picture are sent one from a phone, at most MOBILE_MAX_PHOTOS in a message,
   // whether added with the button or pasted.
   const [photoLimit, setPhotoLimit] = useState(false)
-  const addPhotos = (files: readonly File[]) => {
+  // Files that are not pictures go the same way where the computer takes them (see MOBILE_FILE_BYTES); one it
+  // would refuse is said so here, before it is sent.
+  const [fileNote, setFileNote] = useState('')
+  const withFiles = phoneCan('files')
+  const addPhotos = (picked: readonly File[]) => {
     if ((session.vendor !== 'claude' && session.vendor !== 'codex') || !phoneCan('photos')) return
+    const files = picked.filter((file) => {
+      const why = withFiles && !isPhotoFile(file) ? mobileFileProblem(file.name, file.size) : null
+      if (why) setFileNote(why === 'big' ? t('{name} is over {size} KB, the most a phone sends.', { name: file.name, size: Math.floor(MOBILE_FILE_BYTES / 1024) }) : t('{name} is a kind of file a phone does not send.', { name: file.name }))
+      return !why
+    })
+    if (files.length === picked.length) setFileNote('')
     const room = Math.max(0, MOBILE_MAX_PHOTOS - onPhone.attachments.length - onPhone.reading)
     setPhotoLimit(files.length > room)
     if (room) onPhone.addFiles(files.slice(0, room))
   }
-  const photoNote = remote ? (photoLimit ? 'Up to 4 photos go in one message.' : onPhone.failed ? 'A photo could not be sent to the computer. Try again.' : undefined) : undefined
+  const photoNote = remote
+    ? fileNote || (photoLimit ? (withFiles ? 'Up to 4 photos or files go in one message.' : 'Up to 4 photos go in one message.') : onPhone.failed ? (withFiles ? 'A photo or file could not be sent to the computer. Try again.' : 'A photo could not be sent to the computer. Try again.') : undefined)
+    : undefined
   const { attachments, loading: attachmentsLoading, error: attachmentsError, tooLarge: attachmentsTooLarge, addFiles, addPaths, addNamedImages, remove, discard } = remote
-    ? { ...onComputer, attachments: onPhone.attachments, loading: onPhone.loading, addFiles: addPhotos, remove: onPhone.remove, discard: (files: readonly { id: number }[]) => { setPhotoLimit(false); onPhone.clearFailed(); files.forEach((f) => onPhone.remove(f.id)) } }
+    ? { ...onComputer, attachments: onPhone.attachments, loading: onPhone.loading, addFiles: addPhotos, remove: onPhone.remove, discard: (files: readonly { id: number }[]) => { setPhotoLimit(false); setFileNote(''); onPhone.clearFailed(); files.forEach((f) => onPhone.remove(f.id)) } }
     : onComputer
   // An image of a conversation (this one's or another's) dropped on the box goes as its path: the
   // picture is in that conversation already, and the agent opens the file only when it needs to.
@@ -238,7 +272,11 @@ export function ChatView(props: {
   }, [busy])
   // The turns before the last one are worked out once, not on every line added (see shownConversation).
   const shownCache = useRef<ShownCache>({ items: [], shown: [] })
-  const blocks = useMemo(() => shownConversation(shownItems, busy, shownCache.current, sawWorking, view), [shownItems, busy, sawWorking, view])
+  const addedFolders = useAddedFolders(session.id)
+  const blocks = useMemo(
+    () => withAddedFolders(shownConversation(shownItems, busy, shownCache.current, sawWorking, view), addedFolders, session.clearedAt),
+    [shownItems, busy, sawWorking, view, addedFolders, session.clearedAt],
+  )
   const todos = useMemo(() => latestTodos(items), [items])
   const goal = useMemo(() => (session.vendor === 'claude' ? claudeGoal(items) : null), [items, session.vendor])
   const plan = useMemo(() => {
@@ -249,18 +287,34 @@ export function ChatView(props: {
     }
   }, [items, session.vendor])
   const showEmpty = (items.length === 0 || !loaded) && !streamingText.length && !begun.length
+  // Only the agent itself has a chat run over ACP: one that ended before giving it has nothing on its way.
+  const willLoad = !(status === 'exited' && usesAcp(session))
   const showWorking = busy || compacting || streaming.compactingSince !== undefined
   const compactionError = streaming.compactionError
+  // What the CI of this session's pull request has just come to, until the conversation moves on.
+  const ciResult = useCiResult(session.id, session.vendorSessionId ?? '', loaded && after === null ? items : undefined)
   const allowed = !!streaming.allowed
-  const { listRef, beforeRef, afterRef, atEnd, followLatest, onScroll, onMouseDown, start, end, onPage, spaceAbove, spaceBelow, unreadAbove, unreadBelow } = useChatWindow({
+  const { listRef, beforeRef, afterRef, peekRef, atEnd, followLatest, onScroll, onMouseDown, start, end, onPage, spaceAbove, spaceBelow, unreadAbove, unreadBelow } = useChatWindow({
     session,
     blocks,
     conversation: { loaded, before, after, reading: readingFile, outline, landed },
     showEmpty,
-    below: [streamingText, begun, showWorking, compactionError, allowed],
+    below: [streamingText, begun, showWorking, compactionError, allowed, ciResult],
     searchMatch,
     matchShown,
   })
+  // The width its scrollbar takes now (none while it has nothing to scroll),
+  // told to the cards under the conversation so that they stand in the same column as its rows.
+  useEffect(() => {
+    const list = listRef.current
+    const chat = chatRef.current
+    if (!list || !chat) return
+    const measure = () => chat.style.setProperty('--chat-scrollbar', `${Math.max(0, list.offsetWidth - list.clientWidth)}px`)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(list)
+    return () => observer.disconnect()
+  }, [listRef])
   const onSent = (text: string, files: number) => {
     const before = items.filter((i) => i.kind === 'user').map((i) => i.id)
     // A message of the person's own brings the view back to the latest, wherever they were reading.
@@ -287,11 +341,48 @@ export function ChatView(props: {
   showReleasedRef.current = showReleased
   useEffect(() => setReleaser(session.id, (batch) => showReleasedRef.current(batch)), [session.id])
   // The turn ended (the app also watches this where no chat is on the page).
-  const running = RUNNING.includes(status)
   useEffect(() => {
-    if (!busy && running && held.length) void releaseHeld(session.id)
+    if (held.length) releaseHeld(session.id, status)
   })
   const spaceHeight = (px: number, unreadPx = 0) => `calc(${px + unreadPx}px - var(--chat-row-gap))`
+  // What the list shows below the conversation's rows.
+  const listEnd = (
+    <>
+      {begun.map((m) => (
+        <ShownBlock key={`sent:${m.id}`} block={{ kind: 'user', id: `sent:${m.id}`, text: m.text, images: [] }} language={currentLanguage()} />
+      ))}
+      {streamingText.map((text, i) => <StreamingText key={`streaming:${i}`} text={text} />)}
+      {/* Full access chosen as the turn ran: the app allowed what it asked from then on. */}
+      {allowed && <p className="chat-notice">{t('Allowed, as full access was turned on')}</p>}
+      {ciResult && (
+        // The result of a CI run, in the words of the pull request's checks; its name opens the pull request.
+        <p className={`chat-notice chat-ci${ciResult.passed ? '' : ' failed'}`} role="status">
+          <button type="button" className="chat-ci-link" title={ciResult.url} onClick={() => window.open(ciResult.url)}>
+            {t(ciResult.passed ? 'CI passed on PR #{n}' : 'CI failed on PR #{n}', { n: ciResult.number })}
+          </button>
+          {ciResult.failed.length > 0 && <span className="chat-ci-failed">{': ' + ciResult.failed.slice(0, 3).join(', ') + (ciResult.failed.length > 3 ? '…' : '')}</span>}
+        </p>
+      )}
+      {compactionError && (
+        <p className="chat-empty" role="alert">{t('Could not compact the conversation: {error}', { error: t(compactionError) })}</p>
+      )}
+      {/* The working line's room is kept when the turn ends, so the chat does not move as it goes. */}
+      {!showEmpty && (
+        <div className="chat-tail">
+          {showWorking && (
+            <WorkingRow
+              items={items}
+              asking={status === 'needs-approval'}
+              compacting={compacting}
+              compactingSince={streaming.compactingSince}
+              compactFromHistory={session.vendor !== 'codex' || !chatOnly}
+              resting={streaming.resting}
+            />
+          )}
+        </div>
+      )}
+    </>
+  )
 
   return (
     <ChatLocation.Provider value={location}>
@@ -300,7 +391,9 @@ export function ChatView(props: {
     <Rewind.Provider value={rewind}>
     <UndoClear.Provider value={session.clearedAt && !rewindBusy && props.onUndoClear ? props.onUndoClear : null}>
     <FollowLatest.Provider value={followLatest}>
+    <ToolsStopped.Provider value={toolsStopped}>
     <SenderOpener.Provider value={props.openSessionNamed ?? NO_SENDER}>
+    <ReplyTo.Provider value={replyTo}>
     <ChatFindTarget.Provider value={searchMatch?.itemId}>
     <div
       ref={chatRef}
@@ -317,6 +410,7 @@ export function ChatView(props: {
           chatRef.current?.querySelector<HTMLTextAreaElement>('.composer-box textarea')?.focus()
         }} />
       ) : null}
+      <ChatPeek ref={peekRef} end={listEnd} />
       {(readingFile === 'earlier' || readingFile === 'part') && (
         <div className="chat-earlier-dock">
           <p className="chat-earlier" role="status">
@@ -334,8 +428,8 @@ export function ChatView(props: {
       >
         {showEmpty ? (
           // The first message on its way: the agent is starting, not waiting to be written to.
-          <p className={`chat-empty${loaded || firstWaiting ? '' : ' loading'}`}>
-            {firstWaiting ? t('Starting {agent}…', { agent: label }) : sent.length ? '' : loaded ? t('No messages yet. Write to {agent} below.', { agent: label }) : t('Loading the conversation…')}
+          <p className={`chat-empty${loaded || firstWaiting || !willLoad ? '' : ' loading'}`}>
+            {firstWaiting ? t('Starting {agent}…', { agent: label }) : sent.length || props.conversationGone ? '' : loaded ? t('No messages yet. Write to {agent} below.', { agent: label }) : willLoad ? t('Loading the conversation…') : ''}
           </p>
         ) : (
           <>
@@ -344,30 +438,7 @@ export function ChatView(props: {
             {(end < blocks.length || unreadBelow > 0) && <div ref={afterRef} className="chat-history-space" aria-hidden="true" style={{ height: spaceHeight(spaceBelow, unreadBelow) }} />}
           </>
         )}
-        {begun.map((m) => (
-          <ShownBlock key={`sent:${m.id}`} block={{ kind: 'user', id: `sent:${m.id}`, text: m.text, images: [] }} language={currentLanguage()} />
-        ))}
-        {streamingText.map((text, i) => <StreamingText key={`streaming:${i}`} text={text} />)}
-        {/* Full access chosen as the turn ran: the app allowed what it asked from then on. */}
-        {allowed && <p className="chat-notice">— {t('Allowed, as full access was turned on')} —</p>}
-        {compactionError && (
-          <p className="chat-empty" role="alert">{t('Could not compact the conversation: {error}', { error: t(compactionError) })}</p>
-        )}
-        {/* The working line's room is kept when the turn ends, so the chat does not move as it goes. */}
-        {!showEmpty && (
-          <div className="chat-tail">
-            {showWorking && (
-              <WorkingRow
-                items={items}
-                asking={status === 'needs-approval'}
-                compacting={compacting}
-                compactingSince={streaming.compactingSince}
-                compactFromHistory={session.vendor !== 'codex' || !chatOnly}
-                resting={streaming.resting}
-              />
-            )}
-          </div>
-        )}
+        {listEnd}
       </div>
       {!atEnd && (
         <div className="chat-latest-dock">
@@ -391,6 +462,8 @@ export function ChatView(props: {
       {(session.vendor === 'claude' || usesCodexAppServer(session)) && chatOnly && !chatTerminal().remote && <ChatTasks key={session.id} sessionId={session.id} />}
       {props.commandPreviews}
       <Composer
+        agentMissing={props.agentMissing}
+        conversationGone={props.conversationGone}
         session={session}
         status={status}
         sent={waiting.filter((m) => !m.begun)}
@@ -400,7 +473,7 @@ export function ChatView(props: {
         held={held}
         onHold={(text, files) => holdMessage(session.id, text, session.vendor, files)}
         onDropHeld={(id) => dropHeld(session.id, id)}
-        onReleaseHeld={() => releaseHeld(session.id)}
+        onReleaseHeld={(count) => sendHeld(session.id, count)}
         attachments={attachments}
         onAddFiles={addFiles}
         onAddPaths={addPaths}
@@ -415,10 +488,13 @@ export function ChatView(props: {
         attachmentsTooLarge={attachmentsTooLarge}
         onShowTerminal={showTerminal}
         addQuote={addQuote}
+        startReply={startReply}
       />
     </div>
     </ChatFindTarget.Provider>
+    </ReplyTo.Provider>
     </SenderOpener.Provider>
+    </ToolsStopped.Provider>
     </FollowLatest.Provider>
     </UndoClear.Provider>
     </Rewind.Provider>

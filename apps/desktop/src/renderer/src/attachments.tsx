@@ -199,18 +199,36 @@ export function namedImage(a: PendingAttachment): boolean {
  * The files waiting in a message box: a small picture for an image, the name otherwise, and × to take
  * one out. `warning` gives why a file will not reach the agent as it is, shown on it.
  */
-export function AttachmentList(props: { attachments: readonly PendingAttachment[]; onRemove: (id: number) => void; warning?: (a: PendingAttachment) => string | undefined }) {
+export function AttachmentList(props: {
+  attachments: readonly PendingAttachment[]
+  onRemove: (id: number) => void
+  warning?: (a: PendingAttachment) => string | undefined
+  /** Shows a file of the box, resolving to why it could not, or ''; a press on it does nothing without. */
+  onOpen?: (a: PendingAttachment) => Promise<string>
+  /** Which of the files `onOpen` takes: all of them unless said. */
+  canOpen?: (a: PendingAttachment) => boolean
+}) {
+  // Why a file could not be opened, shown only while that file is still in the box.
+  const [problem, setProblem] = useState<{ id: number; text: string } | null>(null)
   if (!props.attachments.length) return null
+  const open = (a: PendingAttachment) => {
+    setProblem(null)
+    void props.onOpen!(a).then((why) => setProblem(why ? { id: a.id, text: `${a.name}: ${t(why)}` } : null))
+  }
   return (
+    <>
     <ul className="composer-attachments" aria-label={t('Attached files')}>
       {props.attachments.map((a) => {
         const warning = props.warning?.(a)
         const named = namedImage(a)
         const where = a.temporary ? t('This file will only be kept while the app is open.') : a.path
         const title = named ? `${t('Sent as its path, not as the picture')}\n${where}` : where
+        const face = a.preview ? <img src={a.preview} alt={a.name} /> : <span className="attachment-name">{a.name}</span>
         return (
           <li key={a.id} className={(a.preview ? 'attachment thumb' : 'attachment pill') + (named ? ' named' : '') + (warning ? ' warn' : '')} title={warning ? `${warning}\n${title}` : title}>
-            {a.preview ? <img src={a.preview} alt={a.name} /> : <span className="attachment-name">{a.name}</span>}
+            {props.onOpen && (props.canOpen?.(a) ?? true) ? (
+              <button type="button" className="attachment-open" aria-label={t('Open {name}', { name: a.name })} onClick={() => open(a)}>{face}</button>
+            ) : face}
             {named && <span className="attachment-named" aria-hidden="true">{t('Path')}</span>}
             <button type="button" className="attachment-remove" aria-label={t('Remove {name}', { name: a.name })} title={t('Remove {name}', { name: a.name })} onClick={() => props.onRemove(a.id)}>
               ×
@@ -219,5 +237,7 @@ export function AttachmentList(props: { attachments: readonly PendingAttachment[
         )
       })}
     </ul>
+    {problem && props.attachments.some((a) => a.id === problem.id) && <div className="composer-note ask" role="status">{problem.text}</div>}
+    </>
   )
 }

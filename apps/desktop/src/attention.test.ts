@@ -1,6 +1,101 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { attentionMarks, delegated, goalChanged, noteState, noteStatus, reviewAsked, seen, startAttention, turnEndedAt } from './main/attention.ts'
+import { attentionMarks, delegated, goalChanged, notePrompt, noteState, noteStatus, notifyItemAsk, seen, startAttention, turnEndedAt } from './main/attention.ts'
+
+test('session announcements batch changes once, even with notifications off, and repeat for a new turn', ({ mock }) => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const batches: unknown[] = []
+  startAttention({
+    looking: () => false, announce: changes => batches.push(changes),
+    notify: () => assert.fail('notifications are off'), sound: () => assert.fail('sound is off'),
+    changed: () => {}, language: () => 'en',
+  })
+  noteState({
+    sessions: [{ id: 'report', title: 'Report', vendor: 'claude' }, { id: 'question', title: 'Question', vendor: 'codex' }],
+    settings: { notifyFinished: false, notifyNeedsYou: false },
+  })
+  notePrompt('report', 'composer')
+  noteStatus('report', 'working', 'waiting')
+  mock.timers.tick(150)
+  noteStatus('question', 'working', 'needs-approval')
+  noteStatus('question', 'needs-approval', 'needs-approval')
+  assert.deepEqual(batches, [])
+  mock.timers.tick(300)
+  const finished = { sessionId: 'report', title: 'Report', reason: 'finished' }
+  const question = { sessionId: 'question', title: 'Question', reason: 'needs-you' }
+  assert.deepEqual(batches, [[finished, question]])
+
+  noteStatus('question', 'needs-approval', 'needs-approval')
+  noteStatus('report', 'waiting', 'working')
+  notePrompt('report', 'composer')
+  noteStatus('report', 'working', 'quiet')
+  mock.timers.tick(1000)
+  assert.deepEqual(batches, [[finished, question], [finished]])
+})
+
+test('a muted project is not notified of, in a worktree of it too', () => {
+  const told: string[] = []
+  startAttention({
+    looking: () => false, changed: () => {}, language: () => 'en',
+    notify: (note) => told.push(note.sessionId), sound: () => told.push('sound'), push: (note) => told.push(`phone ${note.sessionId}`),
+  })
+  const tree = { root: '/code/quiet', path: '/code/trees/quiet-a', branch: 'a' }
+  noteState({
+    sessions: [
+      { id: 'muted', vendor: 'claude', cwd: '/code/quiet' },
+      { id: 'muted-tree', vendor: 'claude', cwd: tree.path, existingWorktree: tree },
+      { id: 'heard', vendor: 'claude', cwd: '/code/loud' },
+    ],
+    settings: { repositoryPreferences: [{ folder: '/code/quiet', muted: true }] },
+  })
+  for (const id of ['muted', 'muted-tree', 'heard']) noteStatus(id, 'working', 'needs-approval')
+  assert.deepEqual(told, ['phone heard', 'heard'])
+  assert.deepEqual(['muted', 'muted-tree', 'heard'].filter((id) => !attentionMarks().unread.includes(id)), [])
+})
+
+test('incomplete saved entries neither stop notifications nor mute what the sidebar shows as heard', () => {
+  const told: string[] = []
+  startAttention({
+    looking: () => false, changed: () => {}, language: () => 'en',
+    notify: (note) => told.push(note.sessionId), sound: () => told.push('sound'),
+  })
+  noteState({
+    sessions: [
+      { id: 'empty-tree', vendor: 'claude', cwd: '/code/loud', existingWorktree: {} },
+      { id: 'no-branch', vendor: 'claude', cwd: '/code/trees/quiet-a', worktree: { root: '/code/quiet', path: '/code/trees/quiet-a' } },
+      { id: 'muted', vendor: 'claude', cwd: '/code/quiet' },
+    ],
+    settings: { repositoryPreferences: [{}, null, { folder: '/code/quiet', muted: true }] },
+  })
+  for (const id of ['empty-tree', 'no-branch', 'muted']) noteStatus(id, 'working', 'needs-approval')
+  assert.deepEqual(told, ['empty-tree', 'no-branch'])
+  assert.deepEqual(['empty-tree', 'no-branch', 'muted'].filter((id) => !attentionMarks().unread.includes(id)), [])
+})
+
+test('announcements skip restored, automatic, visible and superseded turns', ({ mock }) => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const batches: unknown[] = []
+  let visible = 'shown'
+  startAttention({
+    looking: id => id === visible, announce: changes => batches.push(changes),
+    notify: () => {}, sound: () => {}, changed: () => {}, language: () => 'en',
+  })
+  const ids = ['restored', 'auto', 'shown', 'opened', 'read', 'resumed', 'changed', 'archived', 'draft', 'shell']
+  noteState({ sessions: ids.map(id => ({
+    id, title: id, archived: id === 'archived', draft: id === 'draft', vendor: id === 'shell' ? 'shell' : 'claude',
+  })) })
+  noteStatus('restored', 'not-started', 'needs-approval')
+  noteStatus('auto', 'working', 'waiting')
+  for (const id of ids.slice(2)) noteStatus(id, 'working', 'needs-approval')
+  visible = 'opened'
+  seen(['read'])
+  noteStatus('resumed', 'needs-approval', 'working')
+  noteStatus('changed', 'needs-approval', 'working')
+  notePrompt('changed', 'composer')
+  noteStatus('changed', 'working', 'waiting')
+  mock.timers.tick(1000)
+  assert.deepEqual(batches, [[{ sessionId: 'changed', title: 'changed', reason: 'finished' }]])
+})
 
 test('completion and approval requests use their chosen delivery and keep unread marks', () => {
   const systemNotifications: string[] = []
@@ -20,20 +115,21 @@ test('completion and approval requests use their chosen delivery and keep unread
   }))
 
   noteState({ sessions, settings: { notifyFinished: 'sound', notifyNeedsYou: false } })
-  noteStatus('finished', 'working', 'waiting', true)
-  noteStatus('request', 'working', 'needs-approval', true)
-  noteStatus('visible', 'working', 'waiting', true)
+  notePrompt('finished', 'composer')
+  noteStatus('finished', 'working', 'waiting')
+  noteStatus('request', 'working', 'needs-approval')
+  noteStatus('visible', 'working', 'waiting')
   assert.equal(sounds, 1)
   assert.deepEqual(systemNotifications, [])
   assert.deepEqual(attentionMarks().unread, ['finished', 'request'])
 
   noteState({ sessions, settings: { notifyFinished: false, notifyNeedsYou: 'sound' } })
-  noteStatus('next-request', 'working', 'needs-approval', true)
+  noteStatus('next-request', 'working', 'needs-approval')
   assert.equal(sounds, 2)
   assert.deepEqual(systemNotifications, [])
 
   noteState({ sessions })
-  noteStatus('default-request', 'working', 'needs-approval', true)
+  noteStatus('default-request', 'working', 'needs-approval')
   assert.equal(sounds, 2)
   assert.deepEqual(systemNotifications, ['default-request'])
   assert.deepEqual(attentionMarks().unread, ['finished', 'request', 'next-request', 'default-request'])
@@ -45,15 +141,15 @@ test('a background command that ends tells the person only of what a person aske
   noteState({ sessions: ['for-agent', 'for-person'].map((id) => ({ id, title: id, vendor: 'claude', cwd: '/fixture' })) })
   /** A turn that leaves a command running, whose end starts another turn by itself. */
   const turnWithCommand = (id: string) => {
-    noteStatus(id, 'waiting', 'working', true)
-    noteStatus(id, 'working', 'waiting', true)
-    noteStatus(id, 'waiting', 'working', true)
-    noteStatus(id, 'working', 'waiting', true)
+    noteStatus(id, 'waiting', 'working')
+    noteStatus(id, 'working', 'waiting')
+    noteStatus(id, 'waiting', 'working')
+    noteStatus(id, 'working', 'waiting')
   }
   delegated.asked('for-agent')
   turnWithCommand('for-agent')
   delegated.asked('for-person')
-  delegated.personPrompted('for-person')
+  notePrompt('for-person', 'composer')
   turnWithCommand('for-person')
   assert.deepEqual(notes, ['for-person'])
   const marks = attentionMarks()
@@ -65,9 +161,9 @@ test('a background command that ends tells the person only of what a person aske
 /** Whether the end of a session's next turn is the person's to hear of, an agent having asked for the one before. */
 function nextTurnIsThePersons(id: string, act: () => void): boolean {
   delegated.asked(id)
-  noteStatus(id, 'working', 'waiting', true)
+  noteStatus(id, 'working', 'waiting')
   act()
-  return !attentionMarks().askedByAgent!.includes(id)
+  return attentionMarks().personPending!.includes(id)
 }
 
 test('a goal a person sets, rewords or resumes in a Codex chat puts it to work for them', () => {
@@ -78,20 +174,26 @@ test('a goal a person sets, rewords or resumes in a Codex chat puts it to work f
   assert.equal(nextTurnIsThePersons('goal', () => goalChanged('goal', { kind: 'clear' })), false)
 })
 
-test('a review a person starts in a Codex chat is theirs', () => {
-  assert.equal(nextTurnIsThePersons('review', () => reviewAsked('review', 'started')), true)
-  assert.equal(nextTurnIsThePersons('review', () => reviewAsked('review', 'failed')), true)
-  assert.equal(nextTurnIsThePersons('review', () => reviewAsked('review', 'busy')), false)
+test('a rejected start releases only its own claim, even after a timeout', () => {
+  const reject = notePrompt('review', 'composer')!
+  assert.ok(attentionMarks().personPending!.includes('review'))
+  reject()
+  assert.ok(!attentionMarks().personPending!.includes('review'))
+  const old = notePrompt('review', 'composer')!
+  noteStatus('review', 'working', 'waiting')
+  notePrompt('review', 'phone')
+  old()
+  assert.ok(attentionMarks().personPending!.includes('review'))
 })
 
 test('the end of the person\'s turn is kept while unread, whatever another agent asks for after', () => {
   startAttention({ looking: () => false, notify: () => {}, sound: () => {}, changed: () => {}, language: () => 'en' })
   noteState({ sessions: [{ id: 'desk', title: 'desk', vendor: 'claude', cwd: '/fixture' }, { id: 'untimed', title: 'untimed', vendor: 'grok', cwd: '/fixture' }] })
   const turn = (id: string) => {
-    noteStatus(id, 'waiting', 'working', true)
-    noteStatus(id, 'working', 'waiting', true)
+    noteStatus(id, 'waiting', 'working')
+    noteStatus(id, 'working', 'waiting')
   }
-  delegated.personPrompted('desk')
+  notePrompt('desk', 'composer')
   turn('desk')
   const ended = turnEndedAt('desk')
   assert.equal(typeof ended, 'number')
@@ -100,8 +202,33 @@ test('the end of the person\'s turn is kept while unread, whatever another agent
   assert.equal(turnEndedAt('desk'), ended)
   seen(['desk'])
   assert.equal(turnEndedAt('desk'), undefined)
-  delegated.personPrompted('untimed')
+  notePrompt('untimed', 'composer')
   turn('untimed')
   assert.equal(turnEndedAt('untimed'), undefined)
 })
 
+
+test('an item\'s question is told the way a session that needs the person is, and not while Your turn is in front', () => {
+  const told: string[] = []
+  let front = false
+  startAttention({
+    looking: () => false, changed: () => {}, language: () => 'en', turnShown: () => front,
+    notify: (note) => told.push(`${note.sessionId} ${note.title} | ${note.body}`), sound: () => told.push('sound'),
+  })
+  const sessions = [{ id: 'quiet', vendor: 'claude', cwd: '/code/quiet' }, { id: 'loud', vendor: 'claude', cwd: '/code/loud' }]
+  noteState({ sessions, settings: { repositoryPreferences: [{ folder: '/code/quiet', muted: true }] } })
+  notifyItemAsk({ n: 3, title: 'Release', question: 'Publish today?', askedBy: 'loud' })
+  assert.deepEqual(told.splice(0), ['item:3 Release - asks you | Publish today?'])
+  notifyItemAsk({ n: 4, title: 'Docs', question: 'Merge?', askedBy: 'quiet' })
+  assert.deepEqual(told.splice(0), [], 'a muted project is left alone')
+  front = true
+  notifyItemAsk({ n: 5, title: 'Docs', question: 'Merge?', askedBy: 'loud' })
+  assert.deepEqual(told.splice(0), [], 'Your turn in front shows it')
+  front = false
+  noteState({ sessions, settings: { notifyNeedsYou: 'sound' } })
+  notifyItemAsk({ n: 6, title: 'Docs', question: 'Merge?', askedBy: 'loud' })
+  assert.deepEqual(told.splice(0), ['sound'], 'the chosen sound, as for a session')
+  noteState({ sessions, settings: { notifyNeedsYou: false } })
+  notifyItemAsk({ n: 7, title: 'Docs', question: 'Merge?' })
+  assert.deepEqual(told.splice(0), [], 'switched off')
+})

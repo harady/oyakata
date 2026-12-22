@@ -1,4 +1,4 @@
-import { STATUS_LABEL, STATUS_SHORT_LABEL, type PullRequest, type Session, type SessionStatus } from '@oyakata/core'
+import { isEmojiText, STATUS_LABEL, STATUS_SHORT_LABEL, type PullRequest, type RepositoryPreference, type Session, type SessionStatus } from '@oyakata/core'
 import * as terminals from './terminalPool'
 import { STATUS_ICON } from './agentMark'
 import { t } from './i18n'
@@ -18,6 +18,25 @@ export function PinIcon() {
     <title>{t('Pinned')}</title>
     <path d="M10.5 1.5 14.5 5.5 12.6 6.2 9.8 9 10.3 12.6 9.3 13.6 6.4 10.7 2.5 14.6 1.4 14.6 1.4 13.5 5.3 9.6 2.4 6.7 3.4 5.7 7 6.2 9.8 3.4Z" fill="currentColor" />
   </svg>
+}
+
+/** A crossed-out bell, on a project whose notifications are muted. */
+export function MutedIcon() {
+  return <svg className="s-pin" width="11" height="11" viewBox="0 0 16 16" role="img" aria-label={t('Notifications muted')}>
+    <title>{t('Notifications muted')}</title>
+    <path d="M8 1.5a4 4 0 0 1 4 4v3l1.5 2.5h-11L4 8.5v-3a4 4 0 0 1 4-4ZM6.5 13a1.5 1.5 0 0 0 3 0M2 2l12 12" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+}
+
+/** A project's chosen mark, before its name: a shape of its color, or letters or an emoji. */
+export function ProjectMark({ badge }: { badge: NonNullable<RepositoryPreference['badge']> }) {
+  if (badge.shape !== 'text') return <span className={`project-badge ${badge.shape}`} style={{ backgroundColor: badge.color }} aria-hidden="true" />
+  const text = badge.text ?? ''
+  // An emoji keeps its own colors. Letters are on the chosen color, dark or light as it needs.
+  const emoji = isEmojiText(text)
+  const [red, green, blue] = [1, 3, 5].map((at) => parseInt(badge.color.slice(at, at + 2), 16))
+  const style = emoji ? undefined : { backgroundColor: badge.color, color: red! * 0.299 + green! * 0.587 + blue! * 0.114 > 140 ? '#000' : '#fff' }
+  return <span className={`project-badge text${emoji ? ' emoji' : ''}`} style={style} aria-hidden="true">{text}</span>
 }
 
 /** A window, for a workbench shown in another one. */
@@ -114,6 +133,36 @@ export function TabStatus(props: { status: SessionStatus }) {
     <span className={`tab-status ts-${status}`} title={t(STATUS_LABEL[status])} aria-label={t(STATUS_LABEL[status])} ref={mark}>
       {STATUS_ICON[status]}
     </span>
+  )
+}
+
+/** A short list: the items' mark, in the sidebar and on their page's tab. */
+export function ListIcon(props: { className?: string }) {
+  return (
+    <svg className={props.className} width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+      <path d="M2 3h8M2 6h8M2 9h5" fill="none" stroke="currentColor" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+/**
+ * The plus on the buttons that add something, as big as the letters beside it. Drawn, not typed:
+ * the full-width plus sign is only in East Asian fonts, and a computer without one shows a box.
+ */
+export function PlusIcon() {
+  return (
+    <svg className="plus-icon" width="1em" height="1em" viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M8 3.4v9.2M3.4 8h9.2" fill="none" stroke="currentColor" />
+    </svg>
+  )
+}
+
+/** A small arrow, down to show more and up to show less, drawn like the plus. */
+export function ArrowIcon(props: { up?: boolean }) {
+  return (
+    <svg className="more-arrow" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+      <path d={props.up ? 'M2 6.5 5 3.5l3 3' : 'M2 3.5l3 3 3-3'} fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   )
 }
 

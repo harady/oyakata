@@ -501,6 +501,22 @@ try {
   const benches = await command('workbench', 'list', '--json')
   const benchRows = benches.ok ? JSON.parse(benches.message) : []
   check('workbench list --json names the workbench on screen with its sessions', benchRows.some((w) => w.active === true && w.sessions.some((s) => s.name === 'Console')), JSON.stringify(benches).slice(0, 400))
+  // `oyakata workbench new` and `add`: sessions shown on a workbench made by a command, and the screen stays where it was.
+  const madeBench = await command('workbench', 'new', '--name', 'Release', '--session', 'Lead', '--session', 'Codex lane')
+  check('workbench new makes a workbench with the sessions', madeBench.ok && /^Made the workbench "Release" \(wb_\w+\) with 2 sessions$/.test(madeBench.message), JSON.stringify(madeBench))
+  const releaseRow = async () => JSON.parse((await command('workbench', 'list', '--json')).message).find((w) => w.name === 'Release')
+  check('the workbench is listed with those sessions and is not the one on screen', await until(async () => {
+    const w = await releaseRow()
+    return !!w && w.active === false && w.sessions.map((s) => s.name).sort().join() === 'Codex lane,Lead'
+  }), JSON.stringify(await releaseRow()))
+  check('the person still sees the workbench they were on', (await page.locator('.workbench-list li.on .wb-name').first().innerText()).trim() === 'Main')
+  const addedBench = await command('workbench', 'add', 'release', '--session', 'Not started', '--session', 'Lead')
+  check('workbench add shows another session and leaves one already there', addedBench.ok && /^Added "Not started" to the workbench "Release"; already there: "Lead"$/.test(addedBench.message), JSON.stringify(addedBench))
+  check('the added session is on it', await until(async () => ((await releaseRow())?.sessions ?? []).some((s) => s.name === 'Not started')))
+  const sameName = await command('workbench', 'new', '--name', 'RELEASE')
+  check('a workbench name already taken is refused', sameName.ok === false && /named "RELEASE" already/.test(sameName.message), JSON.stringify(sameName))
+  const noBench = await command('workbench', 'add', 'No such bench', '--session', 'Lead')
+  check('a workbench that is not there is refused', noBench.ok === false && /no workbench is named/.test(noBench.message), JSON.stringify(noBench))
   const status = await command('status')
   check('status says the app is running and counts the sessions', status.ok && /^Oyakata is running: \d+ sessions? /.test(status.message), JSON.stringify(status))
   check('a listing takes nothing but --json', (await command('status', 'now')).ok === false)
@@ -569,7 +585,7 @@ try {
   )
   const codexRuns = started('codex')
   const laneArgs = codexRuns.find((r) => !r.cwd.includes('own-settings'))?.args ?? []
-  check('Codex is given the pointer to the guide', laneArgs.includes("developer_instructions='This session runs inside Oyakata, an app running coding agents of several vendors side by side. The oyakata command on your PATH lets you work with the other sessions: list them, send one a message, read what one answered, be told when one finishes, start one, or note what you are doing now. Run oyakata guide before you use it. A message starting with [Oyakata: was typed in by the app, from another session or the app itself, not by the person you work for.'"), JSON.stringify(laneArgs))
+  check('Codex is given the pointer to the guide', laneArgs.includes("developer_instructions='This session runs inside Oyakata, an app running coding agents of several vendors side by side. The oyakata command on your PATH lets you work with the other sessions: list them, send one a message, read what one answered, be told when one finishes, start one, rename this session or another, or note what you are doing now. It can also list open file tabs in this workbench. Run oyakata guide before you use it. A message starting with [Oyakata: was typed in by the app, from another session or the app itself, not by the person you work for.'"), JSON.stringify(laneArgs))
   const ownArgs = codexRuns.find((r) => r.cwd.includes('own-settings'))?.args
   check('a Codex whose own settings set developer instructions keeps them (none given)', !!ownArgs && !ownArgs.some((a) => a.includes('developer_instructions')), JSON.stringify(ownArgs))
   const guide = await command('guide')
@@ -806,12 +822,18 @@ try {
     read('codex', 'paste').slice(-400),
   )
   check('nor does the first turn of a session an agent started with a message', (await finishedNotes('Worker')) === 0, String(await finishedNotes('Worker')))
-  // From the shell, a person's own: let the first turn age past the input and notification gaps.
+  const savedWorker = (matches) => until(() => {
+    const worker = JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.title === 'Worker')
+    return worker && matches(worker)
+  })
+  check('the new session stays unread for its caller alone', await savedWorker((s) => s.unread && s.unreadForAgent && s.askedByAgent && !s.yourTurnAt))
+  // Even from a shell this is session mail. Let the first turn age past the input and notification gaps.
   await advancePageTime(page, 6000)
   await advanceMainTime(app, 6000)
   const mine = await send('--to', 'Worker', '--wait', '--timeout', '60', 'my own question')
   check('a shell waits for the answer to its own message', mine.ok && mine.message === 'Answer to the follow-up.', JSON.stringify(mine))
-  check('the end of a turn a person asked for notifies', await until(async () => (await finishedNotes('Worker')) === 1, 30_000), String(await finishedNotes('Worker')))
+  check('a message from a shell is still session mail', await savedWorker((s) => s.unreadForAgent && !s.personReply && !s.yourTurnAt))
+  check('its reply does not notify', (await finishedNotes('Worker')) === 0)
   // That turn is reported to Codex too: told before the clock is moved on below, so nothing of it holds up what follows.
   await advancePageTime(page, MAIL_AFTER_INPUT_MS)
   check('and is reported to Codex', await until(() => read('codex', 'received').includes('Answer to the follow-up.'), 30_000), read('codex', 'paste').slice(-300))
@@ -872,6 +894,11 @@ try {
   check('a default set only in the folder’s settings starts nothing looser than asking', fromFolder.ok && /\(Codex, Read only\)/.test(fromFolder.message), JSON.stringify(fromFolder))
   const folderSends = await as('s_folder', folderWithSettings, 'session', 'send', '--to', 'Codex lane', '--message', 'hi')
   check('nor sends to one that may do more, as it runs commands unasked', !folderSends.ok && /may do more than this session/.test(folderSends.message), JSON.stringify(folderSends))
+  const folderBench = await as('s_folder', folderWithSettings, 'workbench', 'add', 'Release', '--session', 'Codex lane')
+  check('nor puts one that may do more on a workbench', !folderBench.ok && /may do more than this session/.test(folderBench.message) && /cannot move it/.test(folderBench.message), JSON.stringify(folderBench))
+  const folderBenchNew = await as('s_folder', folderWithSettings, 'workbench', 'new', '--name', 'Folder bench', '--session', 'Codex lane')
+  check('nor makes a workbench with one', !folderBenchNew.ok && /may do more than this session/.test(folderBenchNew.message), JSON.stringify(folderBenchNew))
+  check('and no workbench was made', !JSON.parse((await command('workbench', 'list', '--json')).message).some((w) => w.name === 'Folder bench'))
   // Set in the person's own settings never to ask: what it starts is not brought down.
   writeFileSync(join(userData, 'claude-home', 'settings.json'), JSON.stringify({ permissions: { defaultMode: 'bypassPermissions' } }))
   const fromOwn = await as('s_plain', userData, 'session', 'new', '--agent', 'codex', '--name', 'From my settings')

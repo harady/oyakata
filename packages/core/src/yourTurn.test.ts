@@ -23,7 +23,7 @@ test('a question waits whether read or not; a finished turn only until it is loo
 test('lists the longest waiting first, leaving out shells, drafts, archived sessions and those at work', () => {
   const statuses: Record<string, SessionStatus> = { late: 'waiting', early: 'needs-approval', busy: 'working', shell: 'waiting', draft: 'waiting', away: 'waiting', read: 'waiting' }
   const state = stateOf([
-    session('late', { unread: true, lastActiveAt: 30 }),
+    session('late', { unread: true, personReply: true, lastActiveAt: 30 }),
     session('early', { lastActiveAt: 10 }),
     session('busy', { unread: true, lastActiveAt: 5 }),
     session('shell', { vendor: 'shell', unread: true, lastActiveAt: 1 }),
@@ -36,7 +36,7 @@ test('lists the longest waiting first, leaving out shells, drafts, archived sess
 
 test('a phone lists the same ones, in the same order', () => {
   const statuses: Record<string, SessionStatus> = { late: 'waiting', early: 'needs-approval', shell: 'waiting', read: 'waiting' }
-  const state = stateOf([session('late', { unread: true, lastActiveAt: 30 }), session('early', { lastActiveAt: 10 }), session('shell', { vendor: 'shell', unread: true }), session('read')])
+  const state = stateOf([session('late', { unread: true, personReply: true, lastActiveAt: 30 }), session('early', { lastActiveAt: 10 }), session('shell', { vendor: 'shell', unread: true }), session('read')])
   const snapshot = mobileSnapshot(state, (id) => statuses[id] ?? 'not-started', 'en')
   assert.deepEqual(phoneTurns(snapshot.sessions).map((s) => [s.id, s.since]), [['early', 10], ['late', 30]])
 })
@@ -44,7 +44,7 @@ test('a phone lists the same ones, in the same order', () => {
 test('a turn another agent asked for is left out, here and on a phone', () => {
   const statuses: Record<string, SessionStatus> = { mine: 'waiting', theirs: 'waiting', asking: 'needs-approval' }
   const state = stateOf([
-    session('mine', { unread: true, lastActiveAt: 10 }),
+    session('mine', { unread: true, personReply: true, lastActiveAt: 10 }),
     session('theirs', { unread: true, unreadForAgent: true, lastActiveAt: 5 }),
     session('asking', { unread: true, unreadForAgent: true, lastActiveAt: 20 }),
   ])
@@ -62,7 +62,7 @@ test('a phone marks only the finished turn it was shown as read', () => {
 })
 
 test('"Your turn" goes by when the person\'s own turn ended, not by what came after; a question by when it was asked', () => {
-  const state = stateOf([session('desk', { unread: true, lastActiveAt: 30, yourTurnAt: 10 }), session('other', { unread: true, lastActiveAt: 20 }), session('asks', { unread: true, lastActiveAt: 40, yourTurnAt: 5 })])
+  const state = stateOf([session('desk', { unread: true, personReply: true, lastActiveAt: 30, yourTurnAt: 10 }), session('other', { unread: true, personReply: true, lastActiveAt: 20 }), session('asks', { unread: true, lastActiveAt: 40, yourTurnAt: 5 })])
   const statusOf = (id: string) => (id === 'asks' ? 'needs-approval' as const : 'waiting' as const)
   const expected = [['desk', 10], ['other', 20], ['asks', 40]]
   assert.deepEqual(yourTurnItems(state, statusOf).map((i) => [i.session.id, i.since]), expected)

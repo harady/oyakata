@@ -2,6 +2,7 @@ import { useEffect, type RefObject } from 'react'
 import type { AppState, MobileAct, SessionMailAct, SessionCommandAct } from '@oyakata/core'
 import * as terminals from '../terminalPool'
 import { waitingFirstMessage } from '../firstMessages'
+import { startProblem } from '../missingAgent'
 import { takeUp } from '../takeUp'
 
 export function usePhoneActs(stateRef: RefObject<AppState | null>) {
@@ -26,7 +27,8 @@ export function usePhoneActs(stateRef: RefObject<AppState | null>) {
             const doing = doPhoneAct(a.sessionId, a.act).catch(() => false as const)
             // One typed into Claude Code's turn under way is done once seen sent, which may take
             // minutes (a screen of its own over its input box): the acts after it go meanwhile.
-            if (a.act.kind === 'mail' && a.act.midTurn) void doing.then(report)
+            // So does one sent once the agent it starts is ready, told whether it went (an item's answer).
+            if ((a.act.kind === 'mail' && a.act.midTurn) || (a.act.kind === 'message' && a.act.untilSent)) void doing.then(report)
             else report(await doing)
           }
         }
@@ -44,9 +46,12 @@ export function usePhoneActs(stateRef: RefObject<AppState | null>) {
     if (!session) return false
     if (act.kind === 'message') {
       if (act.start && !waitingFirstMessage(sessionId)) {
+        if (await startProblem(stateRef.current?.settings, session.vendor)) return false
         if ((await window.oyakata.missingFolders([session.cwd])).length) return false
-        // Taken now and kept until the agent is ready, which may be longer than the phone waits.
-        terminals.startToSend(session, act.text, act.attachments ?? [])
+        // Taken now and kept until the agent is ready, which may be longer than the phone waits; an
+        // item's answer is told whether it went.
+        if (act.untilSent) return new Promise<boolean>((sent) => terminals.startToSend(session, act.text, act.attachments ?? [], 'phone', sent))
+        terminals.startToSend(session, act.text, act.attachments ?? [], 'phone')
         return true
       }
       // Another message while the agent starts for the one before (its process may run already): after it.
@@ -64,6 +69,6 @@ export function usePhoneActs(stateRef: RefObject<AppState | null>) {
     if (act.kind === 'mail') return terminals.typeMail(sessionId, act.text, session.vendor, act.midTurn === true, act.checkOnly === true)
     // Its /compact, asked from another session (`oyakata session compact`): only if the agent is at rest now.
     if (act.kind === 'command') return terminals.typeAgentCommand(sessionId, act.text, session.vendor)
-    return terminals.sendMessage(sessionId, act.text, session.vendor, act.attachments ?? [])
+    return terminals.sendMessage(sessionId, act.text, session.vendor, act.attachments ?? [], 'phone')
   }
 }

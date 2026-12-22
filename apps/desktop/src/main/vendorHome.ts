@@ -12,6 +12,9 @@ export const claudeHome = (): string => process.env.CLAUDE_CONFIG_DIR || join(ho
 /** Codex's folder (`CODEX_HOME`, else `~/.codex`). */
 export const codexHome = (): string => process.env.CODEX_HOME || join(homedir(), '.codex')
 
+/** Antigravity's folder (`OYAKATA_ANTIGRAVITY_HOME` in the checks, else `~/.gemini/antigravity-cli`). */
+export const antigravityHome = (): string => process.env.OYAKATA_ANTIGRAVITY_HOME || join(homedir(), '.gemini', 'antigravity-cli')
+
 /** Grok's folder (`GROK_HOME`, else `~/.grok`). */
 export const grokHome = (): string => process.env.GROK_HOME || join(homedir(), '.grok')
 

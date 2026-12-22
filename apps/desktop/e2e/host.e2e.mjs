@@ -282,14 +282,14 @@ const crashData = tempFolder()
 mkdirSync(join(crashData, 'work'))
 const agentPid = join(crashData, 'agent.pid')
 const standIn = join(crashData, 'stand-in.mjs')
-// Asked whether it is signed in (the app checks each agent), it answers and ends; started as a
+// Asked whether it is signed in or its version (the app checks each agent), it answers and ends; started as a
 // session's agent, it starts a child of its own (as an agent starts its servers) and waits.
 writeFileSync(
   standIn,
   `import { spawn } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
-if (process.argv.includes('auth')) {
-  console.log('{"loggedIn":true}')
+if (process.argv.includes('auth') || process.argv.includes('--version')) {
+  console.log(process.argv.includes('auth') ? '{"loggedIn":true}' : '2.1.333 (Claude Code)')
   process.exit(0)
 }
 const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1 << 30)'], { stdio: 'ignore' })

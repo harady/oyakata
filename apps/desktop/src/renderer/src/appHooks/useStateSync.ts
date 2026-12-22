@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
-import { activeWorkbench, createInitialState, findPane, parseState, savedState, StateFollower, type AppState } from '@oyakata/core'
+import { activeWorkbench, createInitialState, findPane, parseState, savedState, StateFollower, withoutDrafts, type AppState } from '@oyakata/core'
 import type { ConversationVisits } from '../conversationVisits'
 import { restoreChatViews } from '../chatViewState'
+import { newSessionText } from '../newSessionKept'
 import { STATE_SEND_MS } from '../appHelpers'
 
 export function useStateSync(state: AppState | null, setState: Dispatch<SetStateAction<AppState | null>>, visits: ConversationVisits, setFocusedPaneId: Dispatch<SetStateAction<string | null>>) {
@@ -18,8 +19,11 @@ export function useStateSync(state: AppState | null, setState: Dispatch<SetState
   }, [])
   useEffect(() => {
     const kept = window.oyakata.foldedView().catch(() => null)
-    void Promise.all([window.oyakata.loadState(), kept]).then(([raw, value]) => {
-      const read = parseState(raw, { drafts: true })
+    const before = window.oyakata.newPagesFromBefore().catch((): string[] => [])
+    void Promise.all([window.oyakata.loadState(), kept, before]).then(([raw, value, pages]) => {
+      // A New session page left when the app was quit is shown again only with a task typed on it.
+      // The follower has the state as it is, so the others are let go everywhere.
+      const read = parseState(withoutDrafts(raw, (id) => pages.includes(id) && !newSessionText(id)?.trim()), { drafts: true })
       const view = value as { chats?: unknown; visits?: unknown; focusedPaneId?: unknown } | null
       if (view) {
         restoreChatViews(view.chats)

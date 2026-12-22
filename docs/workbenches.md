@@ -22,7 +22,7 @@ The **Workbenches** section at the top of the sidebar lists them. The one on scr
 
 - a colored dot (its color);
 - its name;
-- how many sessions it holds. Click the arrow at the left to list them, and click a session there to bring it into view;
+- a session count when the workbench has sessions and its list is collapsed. Click the arrow at the left to list them, and click a session there to bring it into view;
 - a badge when a session in it needs your approval or is waiting for you, so you can tell from another workbench that something wants you.
 
 The name of the workbench on screen is also shown in the top bar.
@@ -63,16 +63,16 @@ Double-click a workbench to rename it, or right-click it and choose **Rename…*
 
 ## Open in its own window
 
-Right-click a workbench that is not on screen in this window and choose **Open in new window** to see two workbenches side by side on screen, for example on two monitors. A workbench shown in another window is marked in the list, and clicking it goes to that window. The windows you leave open when you quit open again at the next start, each with its workbench.
+Right-click a workbench that is not on screen in any window and choose **Open in new window** to see two workbenches side by side, for example on two monitors. If the workbench is already open in another window, the menu offers **Go to its window**. Clicking its name also goes to that window. The windows you leave open when you quit open again at the next start, each with its workbench.
 
 A single session can have a window too: right-click its tab and choose **Move to new window**, or drag the tab out of the window. The session runs on as it is, and the window shows it on a workbench made for it, named after the session. **Move back to main window** in the same menu, or closing the window, puts the tab back in the pane it came from (or another pane of that workbench, if that one is gone). You can also drag its tab onto the tabs or a pane of another window. If you split that window, or open a file or a browser tab in it, it becomes a workbench like any other: closing the window leaves it in the list. So does closing it while the workbench the tab came from sleeps, which the tab would wake.
 
 ## Sleep
 
-A workbench you are not looking at still runs its sessions. When you are done with one for a while, right-click it and choose **Sleep**. This stops its sessions to free memory and CPU. Their conversations are kept, and they do not start when the app opens.
+A workbench you are not looking at still runs its sessions. When you are done with one for a while, right-click it and choose **Sleep**. This stops its sessions to free memory and CPU. Their conversations are kept, and they do not start when the app opens. A command running in a plain terminal stops too, so save your work first.
 
 - A session that another awake workbench also shows keeps running.
-- A sleeping workbench leaves the list for **Show more** at its end. There it is marked **Sleeping**. Opening it wakes it, returns it to the list, and starts its sessions again where they left off.
+- A sleeping workbench leaves the list for **Show more** at its end. There it is marked **Sleeping**. Opening it wakes it, returns it to the list, and starts its stopped sessions again: an agent that can resume continues its conversation, and a plain terminal opens as a new shell.
 - A workbench on screen in a window can't be put to sleep: **Sleep** is shown dimmed in its menu, and says so.
 
 ## Remove
@@ -81,7 +81,7 @@ Click **×** on a workbench's row, or right-click it and choose **Remove…**, t
 
 ## From a session's terminal
 
-An agent can list and rename workbenches with the `oyakata` command: see [`oyakata workbench`](cli.md#workbenches).
+An agent can list, rename and make workbenches, and show more sessions on one, with the `oyakata` command: see [`oyakata workbench`](cli.md#workbenches).
 
 ## See also
 

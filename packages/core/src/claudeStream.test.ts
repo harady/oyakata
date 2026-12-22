@@ -10,6 +10,8 @@ import {
   claudePlanAnswerLine,
   claudeResumeAgainMs,
   claudeSideAnswer,
+  claudeAddDirectoriesLine,
+  claudeGetSettingsLine,
   claudeMcpReconnectLine,
   claudeMcpServers,
   claudeMcpStatusLine,
@@ -28,7 +30,9 @@ import {
   permissionReply,
   planLaunch,
   type AppState,
+  claudeContextPercent,
   claudeContextUsageLine,
+  compactsBeforeMail,
   claudeStreamLiveChange,
   claudeStreamLiveChangeLines,
   claudeStreamPlan,
@@ -203,6 +207,15 @@ test('reads the skills and commands it takes from its answer to the hello, leavi
   assert.match(claudeInitializeLine('hello-2'), /"subtype":"initialize"/)
 })
 
+test('the answer to the hello names the permission mode it runs in, whatever the app asked for', () => {
+  const hello = (mode: unknown) => parseClaudeStreamLine(JSON.stringify({ type: 'control_response',
+    response: { subtype: 'success', request_id: 'hello-3', response: { commands: [], current_permission_mode: mode } } }))[0]
+  assert.deepEqual(hello('bypassPermissions'), { kind: 'control-response', requestId: 'hello-3', ok: true, permissionMode: 'bypassPermissions' })
+  assert.equal((hello('default') as { permissionMode?: string }).permissionMode, 'manual')
+  assert.equal((hello('no such mode') as { permissionMode?: string }).permissionMode, undefined)
+  assert.equal((hello(undefined) as { permissionMode?: string }).permissionMode, undefined)
+})
+
 test('reads the end of a turn', () => {
   assert.deepEqual(one(RESULT_OK), {
     kind: 'turn-end',
@@ -269,15 +282,69 @@ test('what a terminal’s status line would say comes from the stream: the model
   assert.deepEqual(parseClaudeStatusLineUsage(payloads[3], 0)?.windows, [{ label: 'Week', usedPercent: 38, resetsAt: 1796436000000 }])
 })
 
-test('how full the context is counts against the window it compacts at, as the status line does', () => {
+test('the ring uses the reported full window even when the model names a larger one', () => {
   const answer = one('{"type":"control_response","response":{"subtype":"success","request_id":"context-1","response":{"totalTokens":24261,"maxTokens":400000,"rawMaxTokens":400000,"percentage":6}}}')
-  assert.deepEqual(answer, { kind: 'control-response', requestId: 'context-1', ok: true, autoCompactWindow: 400000 })
+  assert.deepEqual(answer, { kind: 'control-response', requestId: 'context-1', ok: true, fullWindow: 400000, autoCompactWindow: 400000 })
   const told = claudeStreamStatusLine({ model: 'm', usedTokens: 100000, contextWindow: 1000000 }, answer)
-  assert.deepEqual(parseClaudeStatusLineInfo(told.payload)?.context, { used: 100000, size: 1000000, percent: 25 })
+  assert.deepEqual(parseClaudeStatusLineInfo(told.payload)?.context, { used: 100000, size: 400000, percent: 25 })
+  const later = claudeStreamStatusLine(told.status, { kind: 'turn-end', contextWindow: 1000000, subtype: 'success', isError: false, interrupted: false })
+  assert.equal(parseClaudeStatusLineInfo(later.payload)?.context?.size, 400000)
+  const changed = claudeStreamStatusLine(later.status, { kind: 'context', model: 'other', usedTokens: 100000 })
+  assert.equal(parseClaudeStatusLineInfo(changed.payload)?.context?.size, 1000000)
   // A Claude Code that does not answer: counted against the model's window, as before.
   const refused = one('{"type":"control_response","response":{"subtype":"error","request_id":"context-2","error":"Unsupported"}}')
   assert.equal(claudeStreamStatusLine({ usedTokens: 100000, contextWindow: 1000000 }, refused).payload, null)
   assert.deepEqual(JSON.parse(claudeContextUsageLine('context-3')).request, { subtype: 'get_context_usage' })
+})
+
+for (const limit of ['maxTokens', 'rawMaxTokens']) {
+  test(`a lone ${limit} sizes the ring but leaves pre-send compaction on the model window`, () => {
+    const response = { totalTokens: 50000, [limit]: 200000, categories: [{ name: 'Messages', tokens: 50000 }] }
+    const answer = one(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'ctx', response } }))
+    const { payload, status } = claudeStreamStatusLine({ usedTokens: 50000, contextWindow: 1000000 }, answer)
+    const context = parseClaudeStatusLineInfo(payload)?.context
+    assert.ok(context)
+    assert.equal(claudeContextPercent(context), 25)
+    assert.equal(answer.kind === 'control-response' && answer.breakdown?.percent, 25)
+    assert.equal(context.percent, 5)
+    assert.equal(compactsBeforeMail('claude', context), false)
+    const later = claudeStreamStatusLine(status, { kind: 'context', usedTokens: 60000 })
+    assert.equal(parseClaudeStatusLineInfo(later.payload)?.context?.percent, 6)
+    const early = claudeStreamStatusLine({ usedTokens: 50000 }, answer)
+    assert.equal(compactsBeforeMail('claude', parseClaudeStatusLineInfo(early.payload)?.context), false)
+    const known = claudeStreamStatusLine({ ...status, autoCompactWindow: 180000 }, answer)
+    assert.equal(parseClaudeStatusLineInfo(known.payload)?.context?.percent, 28)
+  })
+}
+
+test('context categories use the full window, keep deferred counts separate and ignore empty rows', () => {
+  const reply = (response: unknown) => one(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'ctx', response } }))
+  const categories = [
+    { name: ' Messages ', tokens: 4000, details: 'private' },
+    null, { name: ' ', tokens: 100 }, { name: 'Bad', tokens: '9' }, { name: 'Empty', tokens: 0 }, { name: 'Bad', tokens: -2 },
+    { name: 'Tools', tokens: 5000, isDeferred: true }, { name: 'Free space', tokens: 16000 },
+  ]
+  const answer = reply({ totalTokens: 4000, rawMaxTokens: 20000, maxTokens: 18000, percentage: 22, categories })
+  assert.deepEqual(answer, {
+    kind: 'control-response', requestId: 'ctx', ok: true, fullWindow: 20000, autoCompactWindow: 18000,
+    breakdown: { used: 4000, size: 20000, percent: 20, categories: [
+      { name: 'Free space', tokens: 16000, deferred: false },
+      { name: 'Tools', tokens: 5000, deferred: true },
+      { name: 'Messages', tokens: 4000, deferred: false },
+    ] },
+  })
+  const status = claudeStreamStatusLine({ usedTokens: 4000, contextWindow: 1000000 }, answer)
+  const context = parseClaudeStatusLineInfo(status.payload)?.context
+  assert.ok(context)
+  assert.equal(claudeContextPercent(context), 20)
+  assert.equal(context.percent, 22) // The compaction decision for session send --compact is unchanged.
+  assert.equal(compactsBeforeMail('claude', context), true)
+  assert.equal(claudeContextPercent({ used: 129000, size: 400000 }), 32)
+  const fallback = reply({ totalTokens: 4000, maxTokens: 20000, categories })
+  assert.equal(fallback.kind === 'control-response' && fallback.breakdown?.percent, 20)
+  for (const response of [{ categories }, { totalTokens: 0, maxTokens: 0, categories }, { totalTokens: 1, maxTokens: 4, categories: [] }]) {
+    assert.deepEqual(reply(response), { kind: 'control-response', requestId: 'ctx', ok: true })
+  }
 })
 
 test('gives the status events the hooks leave out', () => {
@@ -390,6 +457,13 @@ test('sends a message with its images first', () => {
     parent_tool_use_id: null,
     session_id: '',
   })
+})
+
+test('tells that the tools of a turn are done, a subagent’s aside', () => {
+  const line = (more: object) => JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }] }, ...more })
+  assert.deepEqual(parseClaudeStreamLine(line({ parent_tool_use_id: null })), [{ kind: 'tools-done' }])
+  assert.deepEqual(parseClaudeStreamLine(line({ parent_tool_use_id: 'agent' })), [])
+  assert.deepEqual(parseClaudeStreamLine(JSON.stringify({ type: 'user', message: { role: 'user', content: 'words' } })), [])
 })
 
 test('sends an interrupt', () => {
@@ -526,6 +600,11 @@ test('what the stream asks becomes the chat’s approval, and its answer goes ba
   assert.equal(JSON.parse(claudeStreamAnswerLine(plan, p, { behavior: 'plan', approve: false, feedback: 'No' })).response.response.behavior, 'deny')
   const b = claudeStreamApproval('a3', 's_1', bash)!
   assert.equal(b.toolName, 'Bash')
+  assert.equal(b.canExplainDenial, true)
+  assert.equal(q.canExplainDenial, undefined)
+  assert.equal(p.canExplainDenial, undefined)
+  const declined = claudeStreamAnswerLine(bash, b, { behavior: 'deny', reason: '  Show a diff first.  ' })
+  assert.deepEqual(JSON.parse(declined).response.response, { behavior: 'deny', message: 'The user declined this in Oyakata and said: Show a diff first.' })
   assert.deepEqual(JSON.parse(claudeStreamAnswerLine(bash, b, { behavior: 'allow' })).response.response, { behavior: 'allow', updatedInput: bash.input })
   // No answer (the app went, the turn ended) declines, so the agent does not wait.
   // It says that nobody answered, never that the user declined: only the user's own No says so.
@@ -743,6 +822,20 @@ test('claudeStreamArgs adds the app\'s MCP servers file beside the user\'s own, 
   assert.ok(!claudeStreamArgs({}).includes('--mcp-config'))
 })
 
+test('a folder is added through the stream, and the folders it has are read first', () => {
+  assert.deepEqual(JSON.parse(claudeGetSettingsLine('f1')).request, { subtype: 'get_settings' })
+  assert.deepEqual(JSON.parse(claudeAddDirectoriesLine('f2', ['/a', '/b'])).request,
+    { subtype: 'apply_flag_settings', settings: { permissions: { additionalDirectories: ['/a', '/b'] } } })
+  const read = (sources: unknown) => {
+    const answer = parseClaudeStreamLine(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'f1', response: { sources } } }))[0]
+    return answer?.kind === 'control-response' ? answer.flagDirectories : null
+  }
+  assert.deepEqual(read([{ source: 'userSettings', settings: { permissions: { additionalDirectories: ['/user'] } } }, { source: 'flagSettings', settings: { permissions: { additionalDirectories: ['/a', 7] } } }]), ['/a'])
+  assert.deepEqual(read([]), [])
+  // An answer that lists no sources says nothing of the folders.
+  assert.equal(read(undefined), undefined)
+})
+
 test('MCP servers are asked about and changed through the stream, and its answer is read', () => {
   assert.deepEqual(JSON.parse(claudeMcpStatusLine('m1')), { type: 'control_request', request_id: 'm1', request: { subtype: 'mcp_status' } })
   assert.deepEqual(JSON.parse(claudeMcpReconnectLine('m2', 'docs')).request, { subtype: 'mcp_reconnect', serverName: 'docs' })
@@ -803,4 +896,12 @@ test('a Grok chat goes on in a terminal from a copy of its conversation', () => 
   const plan = planLaunch({ id: 's_term', vendor: 'grok', cwd: '/w', title: 'Work', createdAt: 0, forkOf: conv }, id)
   assert.equal(plan.command, `grok --resume ${conv} --fork-session --session-id ${id}`)
   assert.equal(plan.assignedId, id)
+})
+
+test('reads the model a set_model request now runs, which an older Claude Code reads an alias as', () => {
+  assert.deepEqual(
+    one('{"type":"control_response","response":{"subtype":"success","request_id":"options-1","response":{"model":"claude-opus-5-5"}}}'),
+    { kind: 'control-response', requestId: 'options-1', ok: true, model: 'claude-opus-5-5' },
+  )
+  assert.deepEqual(one(INTERRUPT_OK), { kind: 'control-response', requestId: 'int-1', ok: true })
 })

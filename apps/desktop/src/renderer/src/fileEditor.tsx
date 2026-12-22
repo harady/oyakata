@@ -3,6 +3,7 @@ import type { FileLinkPosition } from '@oyakata/core'
 import { createPortal } from 'react-dom'
 import { keysForPlatform, isProtectedFile, pressesShortcut } from '@oyakata/core'
 import { ChipMenu, MenuItem } from './agents'
+import { inlineBlame, setInlineBlame, showBlame } from './editorBlame'
 import { autoSave, EditorDocument, setAutoSave } from './editorDocument'
 import type * as Monaco from 'monaco-editor/editor/editor.api'
 import type { FileContentMatch } from '../../shared/api'
@@ -59,6 +60,12 @@ export function setEditorLook(next: EditorLook, onToggleWrap: () => void): void 
   for (const e of open) e.updateOptions(optionsOf(look))
 }
 
+/**
+ * Puts a place in a file into the chat: its lines as a reference, or with the text a quote of
+ * them (a rendered document has no lines: 0).
+ */
+export type FileReference = (firstLine: number, lastLine: number, quote?: string) => void
+
 export type EditorJump = {
   path: string
   workbenchId: string
@@ -80,6 +87,77 @@ export function requestMarkdownPreview(target: EventTarget | null, repeat: boole
   return true
 }
 
+/** The images of a drop or a paste, when there is nothing else in it. */
+function onlyImages(data: DataTransfer | null): File[] {
+  const files = Array.from(data?.files ?? [])
+  return files.length && files.every((file) => file.type.startsWith('image/')) ? files : []
+}
+
+/**
+ * Takes images dropped or pasted into a Markdown file: each is put beside the file and its link
+ * written where it was dropped, or at the selection. Everything else is left to the editor.
+ */
+function takeImages(api: MonacoApi, editor: Monaco.editor.IStandaloneCodeEditor, box: HTMLElement, path: string, failed: (failed: boolean) => void): () => void {
+  let live = true
+  const insert = async (files: File[], at: Monaco.IRange) => {
+    failed(false)
+    const model = editor.getModel()!
+    // The place follows what is typed while the images are saved.
+    const [mark] = model.deltaDecorations([], [{ range: at, options: { stickiness: api.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges } }])
+    const links: string[] = []
+    for (const file of files) {
+      const source = window.oyakata.pathForFile(file)
+      const link = await window.oyakata.addDocumentImage(path, source ? { path: source }
+        : { data: new Uint8Array(await file.arrayBuffer()), mime: file.type }).catch(() => null)
+      if (link === null) failed(true)
+      else links.push(`![](${link})`)
+    }
+    if (model.isDisposed()) return
+    const range = model.getDecorationRange(mark!)
+    model.deltaDecorations([mark!], [])
+    if (!live || !range || !links.length) return
+    editor.pushUndoStop()
+    editor.executeEdits('add-image', [{ range, text: links.join('\n'), forceMoveMarkers: true }])
+    editor.pushUndoStop()
+    editor.focus()
+  }
+  const over = (e: DragEvent) => {
+    const items = Array.from(e.dataTransfer?.items ?? [])
+    if (!items.length || !items.every((item) => item.kind === 'file' && item.type.startsWith('image/'))) return
+    e.preventDefault()
+    e.stopPropagation()
+    e.dataTransfer!.dropEffect = 'copy'
+  }
+  const drop = (e: DragEvent) => {
+    const files = onlyImages(e.dataTransfer)
+    if (!files.length) return
+    e.preventDefault()
+    e.stopPropagation()
+    const position = editor.getTargetAtClientPoint(e.clientX, e.clientY)?.position ?? editor.getPosition()
+    if (position) void insert(files, api.Range.fromPositions(position))
+  }
+  const paste = (e: ClipboardEvent) => {
+    // Text copied with a picture of it (from a document) is pasted as text.
+    if (e.clipboardData?.types.includes('text/plain')) return
+    const files = onlyImages(e.clipboardData)
+    const selection = editor.getSelection()
+    // Only into the text itself, not the editor's own find box.
+    if (!files.length || !selection || !editor.hasTextFocus()) return
+    e.preventDefault()
+    e.stopPropagation()
+    void insert(files, selection)
+  }
+  box.addEventListener('dragover', over, true)
+  box.addEventListener('drop', drop, true)
+  box.addEventListener('paste', paste, true)
+  return () => {
+    live = false
+    box.removeEventListener('dragover', over, true)
+    box.removeEventListener('drop', drop, true)
+    box.removeEventListener('paste', paste, true)
+  }
+}
+
 function EditorChanges({ path, folder }: { path: string; folder: string | null }) {
   const [patch, setPatch] = useState<ChangePatch | null>()
   useEffect(() => {
@@ -99,9 +177,9 @@ function EditorChanges({ path, folder }: { path: string; folder: string | null }
     const stop = folder ? watchFolder(folder, () => void read()) : undefined
     return () => { active = false; stop?.() }
   }, [path, folder])
-  return <section className="file-editor-diff" aria-label={t('Changes on disk')}>
+  return <section className="file-editor-diff" aria-label={t('Changes from HEAD')}>
     {patch?.lines.length ? <DiffView lines={patch.lines} /> : <p className="changes-note" role="status">
-      {t(patch === undefined ? 'Loading…' : 'No text changes to display.')}
+      {t(patch === undefined ? 'Loading…' : patch === null ? 'This file cannot be compared with HEAD.' : 'No text changes to display.')}
     </p>}
   </section>
 }
@@ -113,7 +191,7 @@ export function FileEditor(props: {
   paneId: string
   tools: HTMLElement | null
   onEdited: () => void
-  onReference?: (firstLine: number, lastLine: number) => void
+  onReference?: FileReference
 }) {
   const { path, folder } = props
   // Settings that change how an agent runs are shown to read, not to change.
@@ -129,10 +207,12 @@ export function FileEditor(props: {
   const [outline, setOutline] = useState(true)
   const [findRequest, setFindRequest] = useState<number | null>(null)
   const [showChanges, setShowChanges] = useState(false)
+  const [blame, setBlame] = useState(inlineBlame)
   const box = useRef<HTMLDivElement>(null)
-  const [state, setState] = useState<'loading' | 'ready' | 'binary' | 'large' | 'unreadable'>('loading')
+  const [state, setState] = useState<'loading' | 'ready' | 'binary' | 'encoding' | 'large' | 'unreadable'>('loading')
   const [doc, setDoc] = useState<EditorDocument | null>(null)
   const [staleResult, setStaleResult] = useState(false)
+  const [imageFailed, setImageFailed] = useState(false)
   useLayoutEffect(() => {
     const element = root.current
     if (!element || !markdown || !doc) return
@@ -188,6 +268,14 @@ export function FileEditor(props: {
     })()
     return () => { live = false; cancelAnimationFrame(frame) }
   }, [jump, complete, state, doc])
+  useEffect(() => {
+    const editor = activeEditor.current
+    if (!blame || !doc || !editor) return
+    let stop = () => {}
+    let live = true
+    void loadMonaco().then((api) => { if (live) stop = showBlame(api, editor, path) })
+    return () => { live = false; stop() }
+  }, [blame, doc, path])
   const [dirty, setDirty] = useState(false)
   // How the file's lines end (as it was read: the editor keeps them as they are, and saves them so).
   const [crlf, setCrlf] = useState(false)
@@ -230,6 +318,7 @@ export function FileEditor(props: {
         open.delete(editor)
         editor.dispose()
       })
+      if (markdown && !protectedFile) cleanups.push(takeImages(api, editor, box.current!, path, setImageFailed))
       const referenceKey = editor.createContextKey<boolean>('canReferenceSavedSelection', false)
       const enabled = () => !!onReference.current && !file.dirty && !file.saving && !file.problem
       syncReference.current = () => referenceKey.set(enabled())
@@ -252,6 +341,87 @@ export function FileEditor(props: {
         },
       })
       cleanups.push(() => referenceAction.dispose())
+      // The selected text quoted in the chat: from the menu, and from a small offer beside the
+      // selection once it is made (never one that stays in view).
+      const quoteSelection = (source: Monaco.editor.ICodeEditor) => {
+        const range = source.getSelection()
+        if (!range || range.isEmpty() || !onReference.current) return
+        // The lines the selection reaches; the quote drops its blank ends and the range with them.
+        // Lines of unsaved text are not the file's lines: it is then quoted by name only.
+        onReference.current(file.dirty ? 0 : range.startLineNumber, file.dirty ? 0 : range.endLineNumber, file.model.getValueInRange(range))
+      }
+      const quoteAction = editor.addAction({
+        id: 'quote-selection-in-chat',
+        label: t('Quote selection in chat'),
+        precondition: 'editorHasSelection && canQuoteSelection',
+        contextMenuGroupId: 'navigation',
+        run: quoteSelection,
+      })
+      cleanups.push(() => quoteAction.dispose())
+      const quoteKey = editor.createContextKey<boolean>('canQuoteSelection', !!onReference.current)
+      const prevSync = syncReference.current
+      syncReference.current = () => { prevSync?.(); quoteKey.set(!!onReference.current) }
+      const offer = document.createElement('div')
+      const offerButton = document.createElement('button')
+      offerButton.type = 'button'
+      offerButton.className = 'quote-selection'
+      offerButton.textContent = t('Add to chat')
+      // Pressing must not clear the selection before the click reads it.
+      offerButton.addEventListener('mousedown', (e) => e.preventDefault())
+      offerButton.addEventListener('click', () => {
+        quoteSelection(editor)
+        hideOffer()
+      })
+      offer.appendChild(offerButton)
+      let offerShown = false
+      let pressed = false
+      const offerWidget: Monaco.editor.IContentWidget = {
+        getId: () => 'oyakata.quote-offer',
+        getDomNode: () => offer,
+        getPosition: () => {
+          const end = editor.getSelection()?.getEndPosition()
+          return end ? { position: end, preference: [api.editor.ContentWidgetPositionPreference.BELOW, api.editor.ContentWidgetPositionPreference.ABOVE] } : null
+        },
+      }
+      function hideOffer() {
+        if (!offerShown) return
+        offerShown = false
+        editor.removeContentWidget(offerWidget)
+      }
+      const showOffer = () => {
+        const range = editor.getSelection()
+        if (pressed || !onReference.current || !range || range.isEmpty() || !file.model.getValueInRange(range).trim()) return hideOffer()
+        if (offerShown) editor.layoutContentWidget(offerWidget)
+        else {
+          offerShown = true
+          editor.addContentWidget(offerWidget)
+        }
+      }
+      // Offered for a selection made with the mouse or the keyboard, not one a search makes.
+      const selectionWatch = editor.onDidChangeCursorSelection((e) => { if (!pressed && e.source === 'keyboard') showOffer(); else hideOffer() })
+      // The mouse is read on the whole page: its release may fall outside the editor (or on a menu).
+      const down = (e: MouseEvent) => {
+        if (e.button !== 0 || !(e.target instanceof Node) || offer.contains(e.target) || !editor.getDomNode()?.contains(e.target)) return
+        pressed = true
+        hideOffer()
+      }
+      let settle: ReturnType<typeof setTimeout> | undefined
+      const up = () => {
+        if (!pressed) return
+        pressed = false
+        // The selection settles after the release.
+        clearTimeout(settle)
+        settle = setTimeout(showOffer, 0)
+      }
+      document.addEventListener('mousedown', down, true)
+      document.addEventListener('mouseup', up, true)
+      cleanups.push(() => {
+        clearTimeout(settle)
+        document.removeEventListener('mousedown', down, true)
+        document.removeEventListener('mouseup', up, true)
+        selectionWatch.dispose()
+        hideOffer()
+      })
       let wasDirty = false
       const sync = () => {
         setDirty(file.dirty)
@@ -269,7 +439,7 @@ export function FileEditor(props: {
       sync()
       setDoc(file)
       setState('ready')
-      editor.addCommand(api.KeyMod.CtrlCmd | api.KeyCode.KeyS, () => file.save())
+      editor.addCommand(api.KeyMod.CtrlCmd | api.KeyCode.KeyS, () => file.saveByHand())
       editor.addCommand(api.KeyMod.Alt | api.KeyCode.KeyZ, () => toggleWrap())
       // Go to line and Reference selection answer to the keys chosen in the shortcut sheet, so the
       // editor reads the key presses itself instead of binding fixed keys.
@@ -305,11 +475,17 @@ export function FileEditor(props: {
 
   const conflict = problem === 'changed'
   const message = conflict ? t('This file was changed on disk. Your edits are kept here until you choose.')
+    : problem === 'missing' ? t('This file was deleted on disk. Your edits are kept here.')
     : problem === 'failed' ? t('This file could not be saved.')
     : problem === 'unreadable' ? t('This file cannot be read.') : t('Unsaved changes')
 
   return (
-    <div className="file-editor" ref={root} tabIndex={-1} data-markdown-editor={markdown && doc ? '' : undefined}>
+    <div className="file-editor" ref={root} tabIndex={-1} data-markdown-editor={markdown && doc ? '' : undefined} onKeyDown={(e) => {
+      // A preview has no editor of its own to take Ctrl+S: a cell changed in a table is saved here.
+      if (!preview || !doc || protectedFile || e.altKey || e.shiftKey || e.ctrlKey === e.metaKey || e.key.toLowerCase() !== 's') return
+      e.preventDefault()
+      void doc.save()
+    }}>
       {doc && props.tools && createPortal(
         <>
           {!protectedFile && (
@@ -348,7 +524,12 @@ export function FileEditor(props: {
                 setAutoSave(!automatic)
                 close()
               }} />
-              <MenuItem toggle label={t('Show changes on disk')} checked={showChanges} onPick={() => {
+              <MenuItem toggle label={t('Inline Git blame')} checked={blame} onPick={() => {
+                setInlineBlame(!blame)
+                setBlame(!blame)
+                close()
+              }} />
+              <MenuItem toggle label={t('Show changes from HEAD')} checked={showChanges} onPick={() => {
                 setPreview(false)
                 setFindRequest(null)
                 setShowChanges(!showChanges)
@@ -363,6 +544,9 @@ export function FileEditor(props: {
       {staleResult && <div className="file-editor-bar" role="alert">
         <span>{t('The result no longer matches this file. Search again.')}</span>
       </div>}
+      {imageFailed && <div className="file-editor-bar" role="alert">
+        <span>{t('Failed to insert image.')}</span>
+      </div>}
       {doc && protectedFile && (
         <div className="file-editor-bar" role="status">
           <span>{t('This file changes how the agent runs, so it is shown to read only.')}</span>
@@ -371,20 +555,23 @@ export function FileEditor(props: {
       {doc && (problem || (!automatic && dirty)) && (
         <div className="file-editor-bar" role={problem ? 'alert' : 'status'}>
           <span>{message}</span>
-          <button className="mini" onClick={() => doc.save(conflict)}>
-            {conflict ? t('Keep my edits (overwrite)') : t('Save')}
+          <button className="mini" onClick={() => (problem === 'missing' ? doc.saveAgain() : doc.saveByHand(conflict))}>
+            {conflict ? t('Keep my edits (overwrite)') : problem === 'missing' ? t('Save it again') : t('Save')}
           </button>
-          <button className="mini" onClick={() => doc.refresh(true)}>
-            {conflict ? t('Use the file on disk') : t('Discard changes')}
-          </button>
+          {/* A file gone from disk has nothing to go back to. */}
+          {problem !== 'missing' && (
+            <button className="mini" onClick={() => doc.refresh(true)}>
+              {conflict ? t('Use the file on disk') : t('Discard changes')}
+            </button>
+          )}
         </div>
       )}
       {state !== 'ready' && state !== 'loading' && (
-        <p className="changes-none">{state === 'binary' ? t('This file is not text.') : state === 'large' ? t('This file is too large to open here.') : t('This file cannot be read.')}</p>
+        <p className="changes-none">{state === 'binary' ? t('This file is not text.') : state === 'encoding' ? t('This file is not UTF-8 text. It is not opened here, so that saving cannot damage it.') : state === 'large' ? t('This file is too large to open here.') : t('This file cannot be read.')}</p>
       )}
       {preview && doc && (
         <Suspense fallback={<p className="changes-none">{t('Loading…')}</p>}>
-          <DocumentPreview model={doc.model} path={path} showOutline={outline} findRequest={findRequest} onCloseFind={() => setFindRequest(null)} />
+          <DocumentPreview model={doc.model} path={path} editable={!protectedFile} showOutline={outline} findRequest={findRequest} onCloseFind={() => setFindRequest(null)} onQuote={props.onReference ? (text) => props.onReference?.(0, 0, text) : undefined} />
         </Suspense>
       )}
       {showChanges && <EditorChanges path={path} folder={folder} />}

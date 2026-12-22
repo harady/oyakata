@@ -58,6 +58,9 @@ setInterval(() => {
   if (!existsSync(cue)) return
   const what = readFileSync(cue, 'utf8').trim()
   rmSync(cue)
+  // Hold this prompt on screen through the next edit, until Enter reaches the terminal.
+  if (what === 'filled') draw('Filled', 'x')
+  if (what === 'empty') draw('Empty', '')
   if (what === 'turn') {
     void post('UserPromptSubmit')
     setTimeout(() => void post('Stop'), 300)
@@ -65,12 +68,20 @@ setInterval(() => {
   if (what === 'ask') {
     void post('UserPromptSubmit')
     setTimeout(async () => {
-      writeFileSync(cue + '.decision', await post('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'pnpm build' } }))
+      writeFileSync(cue + '.decision', await post('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'pnpm build' }, agent_id: 'build-helper', agent_type: 'Builder' }))
     }, 300)
   }
 }, 150)
 process.stdin.setRawMode?.(true)
-process.stdin.on('data', (d) => appendFileSync(cue + '.typed', d))
+const rule = '\\u2500'.repeat(32)
+const draw = (label, text) => process.stdout.write('\\x1b[2J\\x1b[H' + label + '\\r\\n' + rule + '\\r\\n\\u276f ' + text + '\\r\\n' + rule)
+process.stdin.on('data', (d) => {
+  appendFileSync(cue + '.typed', d)
+  const keys = d.toString()
+  if (keys.includes('\\x1b[3~')) draw('Cleared', '')
+  if (keys.includes('\\x1b[A')) draw('History', 'recalled')
+  if (keys.includes('\\r')) process.stdout.write('\\x1b[2J\\x1b[Hready\\r\\n')
+})
 `,
 )
 const cueDir = join(userData, 'cues')
@@ -127,25 +138,86 @@ try {
   const page = await app.firstWindow()
   await page.waitForSelector('.pane .xterm')
   const tab = (title) => page.locator('.pane .tab', { hasText: title })
+  const drawn = (word) => until(page, async () => (await page.locator('.pane .xterm-rows').allTextContents()).join('').includes(word))
   // Each starts when first shown; then back to the first, so the others are out of sight.
   for (const title of ['First to wait', 'Second to wait', 'Main work']) {
     await tab(title).click()
     await page.waitForTimeout(1500)
+    if (title === 'First to wait') {
+      const box = page.locator('.pane .xterm-helper-textarea').first()
+      await box.press('Enter')
+      await box.press('x')
+      cue('s_first', 'filled')
+      check('the typed character is visible before Backspace', await drawn('Filled'))
+      await box.press('Backspace')
+      await box.press('Enter')
+      await box.press('x')
+      await box.press('ArrowLeft')
+      await box.press('Delete')
+      check('Delete clears the visible prompt', await drawn('Cleared'))
+      await box.press('Enter')
+      check('empty submissions reached the terminal', await until(page, async () => read('s_first.typed').split('\r').length >= 4))
+    }
   }
   const turn = page.locator('.sidebar .side-turn')
   check('nothing waits, so there is no "Your turn"', (await turn.count()) === 0)
 
+  const region = page.locator('.session-announcements[role="status"][aria-live="polite"][aria-atomic="true"]')
+  check('one empty, visually hidden status region is ready before any announcement',
+    await region.count() === 1 && await region.evaluate(el => getComputedStyle(el).clipPath === 'inset(50%)' && !el.textContent))
+  await region.evaluate(el => {
+    window.sessionMessages = []
+    new MutationObserver(() => {
+      if (el.textContent) window.sessionMessages.push(el.textContent)
+    }).observe(el, { childList: true, subtree: true, characterData: true })
+  })
+  const announced = () => page.evaluate(() => window.sessionMessages.join('|'))
+  const windowTitle = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getTitle())
+  const initialTitle = await windowTitle()
+  await page.evaluate(() => window.oyakata.notePrompt('s_main', 'terminal'))
+  cue('s_main', 'turn')
+  // A hook alone is also sent for automatic work, including unprefixed prompts.
   cue('s_first', 'turn')
-  check('a finished turn out of sight is counted', await until(page, async () => (await turn.count()) === 1 && (await turn.innerText()).includes('1')))
+  await page.locator('.sidebar .session.unread', { hasText: 'First to wait' }).waitFor()
+  check('empty Enter, including before Backspace is echoed, leaves automatic work unclaimed', await turn.count() === 0)
+  check('the visible session finished', await until(page, async () => (await tab('Main work').getAttribute('title')).includes('Done')))
+  await page.waitForTimeout(500)
+  check('neither visible nor automatic work is announced', await announced() === '', await announced())
+  for (const edit of [false, true]) {
+    await tab('First to wait').click()
+    await turn.waitFor({ state: 'hidden' })
+    const history = page.locator('.pane .xterm-helper-textarea').first()
+    const start = read('s_first.typed').length
+    await history.press('ArrowUp')
+    check('Up recalls a prompt without typing any new text', await drawn('recalled'))
+    // The stand-in leaves the recalled text on screen until Enter, even after Backspace.
+    if (edit) await history.press('Backspace')
+    await history.press('Enter')
+    check('the history submission reaches the terminal', await until(page, async () => {
+      const keys = read('s_first.typed').slice(start)
+      return edit ? /[\x7f\x08]\r/.test(keys) : keys.includes('\r')
+    }))
+    await tab('Main work').click()
+    cue('s_first', 'turn')
+    check(edit ? 'editing history before the redraw still counts' : 'a reply to a prompt from history is counted',
+      await until(page, async () => (await turn.count()) === 1 && (await turn.innerText()).includes('1')))
+    const expected = edit ? 'First to wait finished.|First to wait finished.' : 'First to wait finished.'
+    check('each new completion is announced once, even with identical wording', await until(page, async () => await announced() === expected), await announced())
+  }
+  const beforeTurn = read('s_first.typed')
   cue('s_second', 'ask')
   check('and so is a request for approval', await until(page, async () => (await turn.innerText()).includes('2')), await turn.innerText())
 
+  const expectedMessages = 'First to wait finished.|First to wait finished.|Your turn in Second to wait.'
+  check('the request names its session once', await until(page, async () => await announced() === expectedMessages), await announced())
   await turn.click()
   const box = page.getByRole('dialog', { name: 'Your turn' })
   const titles = () => box.locator('.turn-title').allInnerTexts()
   check('the longest waiting comes first', await until(page, async () => (await titles()).join() === 'First to wait,Second to wait'), (await titles()).join())
   check('the first is open with the end of its last answer', await until(page, async () => (await box.locator('.turn-last').innerText()).includes('Which one should I use?')))
   await shot('your-turn-1-reply.png')
+  check('showing the reply adds no announcement or reply text and leaves the window title alone',
+    await announced() === expectedMessages && await windowTitle() === initialTitle, await announced())
 
   // Marked read without opening it: only a finished turn can be, and what was written stays.
   const reply = box.getByRole('textbox', { name: 'Reply to First to wait' })
@@ -154,7 +226,7 @@ try {
   await reply.fill('Use the first')
   await markRead.click()
   check('marked as read, it leaves and the next one opens', await until(page, async () => (await titles()).join() === 'Second to wait' && (await box.locator('.turn-list > li.open .approval').count()) === 1), (await titles()).join())
-  check('its tab was not opened, nor anything sent', (await tab('Main work').getAttribute('class')).includes('on') && read('s_first.typed') === '')
+  check('its tab was not opened, nor anything sent', (await tab('Main work').getAttribute('class')).includes('on') && read('s_first.typed') === beforeTurn)
   await page.keyboard.press('Escape')
   check('Escape closes the box', await until(page, async () => (await box.count()) === 0))
   await page.locator('.sidebar .project .session', { hasText: 'First to wait' }).click({ button: 'right' })
@@ -180,7 +252,9 @@ try {
   check('the reply is typed to that session', await until(page, async () => read('s_first.typed').includes('Use the first name')), JSON.stringify(read('s_first.typed')))
   check('and the next one opens', await until(page, async () => (await titles()).join() === 'Second to wait'), (await titles()).join())
   const allow = box.locator('.approval').getByRole('button', { name: 'Yes', exact: true })
+  check('Your turn names the agent asking to build', await until(page, async () => (await box.locator('.approval .prompt-source').allTextContents()).join() === 'Builder'))
   check('with its request and the buttons to answer it', await until(page, async () => (await allow.count()) === 1))
+  check('and, as it runs in a terminal, the way to it', (await box.getByText('Show terminal').count()) === 1)
   await shot('your-turn-2-approval.png')
   await allow.click()
   check('allowing it reaches the agent', await until(page, async () => read('s_second.decision').includes('"allow"')), read('s_second.decision'))
@@ -200,9 +274,15 @@ try {
   check('"Open" shows the session in its pane', await until(page, async () => (await box.count()) === 0 && (await tab('First to wait').getAttribute('class')).includes('on')))
 
   // What the session answers afterwards, to another session, is not what "Your turn" shows.
+  const terminal = page.locator('.pane .xterm-helper-textarea').first()
+  cue('s_first', 'empty')
+  check('the prompt is empty before typing', await drawn('Empty'))
+  await terminal.press('x')
+  await terminal.press('Enter')
+  check('the terminal received x and Enter', await until(page, async () => read('s_first.typed').endsWith('x\r')))
   await tab('Main work').click()
   cue('s_first', 'turn')
-  check('a turn of yours waits again', await until(page, async () => (await turn.count()) === 1))
+  check('the reply is counted even before the terminal echoes x', await until(page, async () => (await turn.count()) === 1))
   const later = new Date(Date.now() + 60_000).toISOString()
   appendFileSync(
     join(userData, 'claude-home', 'projects', 'stand-in', `${conversations.s_first}.jsonl`),

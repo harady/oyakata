@@ -6,6 +6,7 @@ import {
   scheduleAddPermission,
   scheduleListText,
   scheduleStartRefusal,
+  scheduleStopRefusal,
   type ScheduleCaller,
   type ScheduledTask,
 } from './index.ts'
@@ -110,4 +111,17 @@ test('a session starts or resumes only a task that may do no more than it', () =
   assert.ok(scheduleStartRefusal(asks, checked, true))
   assert.equal(scheduleStartRefusal(asks, checked, false), null)
   assert.ok(scheduleStartRefusal(asks, task({ vendor: 'shell' }), false))
+})
+
+test('a session pauses or removes only a task it could have added', () => {
+  const asks = caller('manual')
+  const never = caller('bypassPermissions')
+  const own = task({ launch: { permission: 'manual' } })
+  assert.equal(scheduleStopRefusal(asks, own, 'pause'), null)
+  assert.equal(scheduleStopRefusal(asks, own, 'remove'), null)
+  for (const more of [task({ launch: { permission: 'bypassPermissions' } }), task({ vendor: 'shell' }), task({ launch: { permission: 'manual' }, precheck: 'git fetch' })]) {
+    assert.match(scheduleStopRefusal(asks, more, 'pause')!, /so it cannot pause it; the person can, on the Scheduled page$/)
+    assert.match(scheduleStopRefusal(asks, more, 'remove')!, /so it cannot remove it; the person can, on the Scheduled page$/)
+    assert.equal(scheduleStopRefusal(never, more, 'remove'), null)
+  }
 })

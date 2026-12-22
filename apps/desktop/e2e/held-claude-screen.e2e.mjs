@@ -98,7 +98,8 @@ const app = await electron.launch({ executablePath: electronPath, args: [appDir]
 const until = async (fn, timeout = 15_000) => {
   const end = Date.now() + timeout
   do {
-    if (await fn()) return true
+    // A read that throws (its screen is not there yet, while the pane changes) is a not-yet, not the end.
+    if (await Promise.resolve().then(fn).catch(() => false)) return true
     await new Promise((done) => setTimeout(done, 100))
   } while (Date.now() < end)
   return false

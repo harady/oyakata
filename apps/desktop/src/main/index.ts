@@ -16,13 +16,26 @@ import {
   applyStatePatch,
   createInitialState,
   diffState,
+  hasChatView,
   paneHolding,
   resumePastConversation,
   savedState,
   sessionOfConversation,
   parseState,
   mobileSnapshot,
+  mobileItemAsks,
+  mobileItemsDone,
+  mobileItemDone,
+  doneGist,
+  itemAsks,
+  itemsDoneUnseen,
+  botWorkShown,
+  newId,
+  type Item,
   phoneMayMarkRead,
+  projectFolder,
+  quickCommandsFor,
+  vendorCommand,
   mobileStartFolder,
   PHONE_SAYS,
   PHONE_START_TASK_ID,
@@ -34,11 +47,14 @@ import {
   devDataFolderName,
   installsUpdatesOnQuit,
   updateChannelOf,
+  updateModeOf,
   compactsIdleClaude,
   isNetworkPath,
   keepAwakeMode,
   subagentDescription,
   subagentMetaPath,
+  isWorkbenchColor,
+  sessionsInLayout,
 } from '@oyakata/core'
 import { noteSubagentRecord } from './subagentRecords'
 import { logsFolder, startLog } from './appLog'
@@ -47,12 +63,12 @@ import type { AgentEvent, TailscaleState } from '../shared/api'
 import { SubagentEnds } from '../shared/subagentEnds'
 import { cleanAttachments } from './attachments'
 import { DraftAttachments } from './draftAttachments'
-import { actInWindow, INTO_TURN_ACT_MS, phoneAct, startScheduledRun } from './pageActs'
+import { actInWindow, ANSWER_START_MS, INTO_TURN_ACT_MS, phoneAct, startBotWork, startScheduledRun } from './pageActs'
 import { readOlderChat, readToolDetail, unwatchChat, watchChat } from './chatWatch'
-import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseSession, SETTLING_EVENTS } from './approvals'
+import { answerApproval, describeApprovalAgent, forgetApprovalAgent, holdApproval, noteApprovalAgent, onApprovals, pendingApprovals, releaseSession, SETTLING_EVENTS } from './approvals'
 import { holdSecret, secretFolderName, setupSecrets, sweepSecrets } from './secrets'
 import { browserCommand, requestTab, setupAgentBrowser, browserFolderName, sweepBrowserPictures } from './agentBrowser'
-import { startMadeWorktrees, worktreeOf } from './worktrees'
+import { repositoryRoot, startMadeWorktrees, worktreeOf } from './worktrees'
 import { agentEndedHere, runsHere } from './sessionRuntime'
 import { cliTokensDir, contextOf, forgetEndedCliTokens, hookSetup, hooksDir, onStatusLine, removeOldGrokHooks, removeQuietly, sessionHooksDir } from './sessionHooks'
 import { HTML_SCHEME } from './htmlPreview'
@@ -63,19 +79,22 @@ import { startHookServer } from '../host/hookServer'
 import { startTelemetry } from './telemetry'
 import { proxyFromEnv } from './proxyFromEnv'
 import { startKeepAwake } from './keepAwake'
-import { delegated, noteStatus, setUnread, startAttention, turnEndedAt } from './attention'
+import { delegated, noteStatus, notifyItemAsk, sendPhoneLine, setUnread, startAttention, turnEndedAt } from './attention'
 import { handleCli, installCli, installGuidePlugin } from './cli'
 import { inventoryCommand } from './cliInventory'
-import { terminalReadCommand } from './terminalRead'
-import { mailCompacting, mailNotTaken, mailStatusChanged, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
+import { shownLines, terminalReadCommand } from './terminalRead'
+import { mailCompacting, mailNotTaken, mailOnItsWay, mailStatusChanged, botWatchesRemoved, restoreBotWatches, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
 import { watchClaudeNames } from './claudeNames'
 import { watchCodexNames } from './codexNames'
-import { codexTurnEnded, startUsage } from './usage'
+import { codexTurnEnded, startUsage, usageOf } from './usage'
 import { startScheduledTasks } from './scheduledTasks'
-import { cancelBotItems, onItemsChanged, startItems } from './items'
-import { onBotRemoved, startBots } from './bots'
-import { initMobile, mobileApproval, mobilePush, mobileStatus, startMobile } from './mobile'
-import { initRelay, relayAfterSleep, relayStatus, setRelay } from './relay'
+import { allItems, answerKeptItem, cancelBotItems, itemAnswerSent, itemAnswerStarting, itemsSessionStartedWork, keptItemsGiven, onItemsChanged, seeKeptItem, startItems } from './items'
+import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBotLooking } from './bots'
+import { botWakesRemoved, startBotWakes } from './botWakes'
+import { lookAroundOnce, stopLookAround } from './lookAround'
+import { agentInstalled } from './agentPresence'
+import { initMobile, mobileApproval, mobileChanged, mobilePaired, mobilePush, mobilePushItem, mobileStatus, startMobile } from './mobile'
+import { initRelay, relayAfterSleep, relayPhonesChanged, relayStatus, setRelay } from './relay'
 import { keepWindowsAway, windowsToOpen } from './windowPlace'
 import { OPENED_AT_LOGIN_ARG, openedAtLogin } from './openAtLogin'
 import { phoneChanges } from './phoneChanges'
@@ -83,6 +102,7 @@ import { startTray } from './tray'
 import { startUpdater } from './updater'
 import {
   foundTerminalOutput,
+  writeFoundTerminal,
   hostHookKeys,
   hostReads,
   initSessionHost,
@@ -96,7 +116,7 @@ import {
 import { electronRuntime } from './hostFiles'
 import { takeLoginShellEnv } from './loginShellEnv'
 import { isStreamSession, streamSend, streamStillAsks } from './claudeStreamSessions'
-import { chatKind, promptsTold } from './sessionKind'
+import { chatKind } from './sessionKind'
 import {
   codexServerStartMail,
   codexServerSteer,
@@ -107,7 +127,7 @@ import {
   claudeSessions,
   codexSessions,
   leadWindow,
-  movingCodex,
+  movingSessions,
   exitedSessions,
   openWindows,
   ptys,
@@ -127,7 +147,8 @@ import {
   say,
   ui,
 } from './mainContext'
-import { inFront, workbenchShowsSession, chatsShownChanged, phoneChats } from './viewers'
+import { inFront, workbenchShowsSession, chatsShownChanged, phoneChats, turnInFront } from './viewers'
+import { playChosenSound } from './notificationSound'
 import { createWindow, showNotification, showSessionWhenUp, showWindow } from './windowManager'
 import { registerQuitCleanup } from './quit'
 import {
@@ -135,6 +156,7 @@ import {
   attentionChanged,
   keepState,
   noteWorking,
+  onWorkStarted,
   savedSettings,
   sessionById,
   workingNow,
@@ -231,13 +253,72 @@ function phoneChatOf(sessionId: string): { vendor: 'claude' | 'codex'; vendorSes
   return s && (s.vendor === 'claude' || s.vendor === 'codex') && s.vendorSessionId ? { vendor: s.vendor, vendorSessionId: s.vendorSessionId } : null
 }
 
+/**
+ * The computer's name, as a phone's page shows it. A check's screenshots can be seen by anyone (on
+ * the GitHub runner) and would show the name of the computer they were taken on: a check gets one made up.
+ */
+const computerName = () => (hiddenWindow ? 'Test PC' : hostname())
+
+/**
+ * Whether each folder a phone may start in is in a Git repository (so it can offer a new worktree), found
+ * once a folder, off the thread that builds what a phone is shown, and told to the phones when it is known.
+ */
+const gitFolders = new Map<string, boolean>()
+const gitFolderChecks = new Set<string>()
+function markGitFolders(folders: { path: string; git?: true }[]): void {
+  for (const folder of folders) {
+    const known = gitFolders.get(folder.path)
+    if (known) folder.git = true
+    else if (known === undefined && !gitFolderChecks.has(folder.path)) {
+      gitFolderChecks.add(folder.path)
+      void repositoryRoot(folder.path)
+        .then((root) => gitFolders.set(folder.path, root !== null))
+        .catch(() => gitFolders.set(folder.path, false))
+        .finally(() => {
+          gitFolderChecks.delete(folder.path)
+          if (gitFolders.get(folder.path)) mobileChanged()
+        })
+    }
+  }
+}
+
 /** What a phone is shown: the sessions as the state has them, with their status here. */
 function phoneSnapshot(): MobileSnapshot {
   const state = parseState(appState())
   if (!state) return { sessions: [], language: ui.language, start: { folders: [], agents: [] }, ...PHONE_SAYS }
   const shown = mobileSnapshot(state, (id) => statuses.get(id)?.status ?? 'not-started', ui.language)
+  markGitFolders(shown.start.folders)
+  // A bot's work conversation is listed only while it asks the person's permission: then it is their turn, and its note opens it.
+  const botWork = new Set(listBots().flatMap((b) => (b.workSessionId ? [b.workSessionId] : [])))
+  shown.sessions = shown.sessions.filter((s) => !botWork.has(s.id) || botWorkShown(s.status))
   for (const s of shown.sessions) if (phoneUnsentAt.has(s.id)) s.unsentAt = phoneUnsentAt.get(s.id)
-  return { ...shown, computer: { name: hostname(), version: app.getVersion() } }
+  const asks = mobileItemAsks(allItems(), (id) => state.sessions.find((s) => s.id === id)?.title)
+  const { done, rest } = mobileItemsDone(allItems())
+  return { ...shown, computer: { name: computerName(), version: app.getVersion() }, ...(asks.length ? { asks } : {}), ...(done.length ? { done } : {}), ...(rest.length ? { doneRest: rest } : {}) }
+}
+
+/** The items' questions, and the items done for the person, the phones were told of, so each new one is told once (see mobilePushItem). */
+const pushedAsks = new Set<string>()
+const doneKey = (item: Item) => `done ${item.n} ${item.closedAt}`
+function itemsChangedForPhones(items: readonly Item[]): void {
+  mobileChanged()
+  const now = new Set<string>()
+  for (const { n, title, ask } of itemAsks(items)) {
+    const key = `${n} ${ask.at}`
+    now.add(key)
+    if (!pushedAsks.has(key)) {
+      mobilePushItem({ n, title, body: ask.question })
+      notifyItemAsk({ n, title, question: ask.question, askedBy: ask.by })
+    }
+  }
+  for (const item of itemsDoneUnseen(items)) {
+    const key = doneKey(item)
+    now.add(key)
+    const ja = ui.language === 'ja'
+    if (!pushedAsks.has(key)) mobilePushItem({ n: item.n, title: ja ? `完了：${item.title}` : `Done: ${item.title}`, body: item.result ? doneGist(item.result).text : ja ? '完了しました' : 'It is done.' })
+  }
+  pushedAsks.clear()
+  for (const key of now) pushedAsks.add(key)
 }
 
 /**
@@ -262,6 +343,7 @@ function stopEndedSubagents(sessionId: string): void {
   if (!w?.running.size) return
   for (const agentId of w.ends.take()) {
     if (!w.running.delete(agentId)) continue
+    forgetApprovalAgent(sessionId, agentId)
     send('agent:event', { name: 'SubagentStop', sessionId, agentId } as AgentEvent)
   }
 }
@@ -279,7 +361,10 @@ async function describeSubagent(sessionId: string, agentId: string, transcriptPa
     try {
       if ((await stat(path)).size > 64 * 1024) return
       const description = subagentDescription(await readFile(path, 'utf8'))
-      if (description) return send('agent:child-described', sessionId, agentId, description)
+      if (description) {
+        describeApprovalAgent(sessionId, agentId, description)
+        return send('agent:child-described', sessionId, agentId, description)
+      }
     } catch {
       // Not written yet.
     }
@@ -327,6 +412,13 @@ function resumeProblem(en: string, ja: string): void {
   void dialog.showMessageBox({ type: 'info', message })
 }
 
+// A file tab can be in front of the session, so the visible sessions alone are not enough.
+function windowHoldingSession(state: AppState | null, sessionId: string) {
+  if (!state) return
+  const holders = new Set(state.workbenches.filter((w) => paneHolding(w.layout, sessionId)).map((w) => w.id))
+  return openWindows().find((w) => w.workbenchId !== null && holders.has(w.workbenchId))
+}
+
 async function resumeClaudeFromLaunch(id: string | null): Promise<void> {
   if (!id) {
     resumeProblem('Use --resume-claude with a Claude Code conversation ID.', '--resume-claude には Claude Code の会話 ID を指定してください。')
@@ -336,7 +428,7 @@ async function resumeClaudeFromLaunch(id: string | null): Promise<void> {
   const existing = known && (isStreamSession(known.id) || (runsHere(known.id) && !agentEndedHere(known.id)))
   const conversation = known ? { vendor: 'claude' as const, id, cwd: known.cwd, title: known.title } : await findPastClaudeConversation(id)
   if (!conversation || !isAbsolute(conversation.cwd) || isNetworkPath(conversation.cwd)) {
-    resumeProblem('That local Claude Code conversation could not be found.', 'その Claude Code の会話はこの PC 上に見つかりませんでした。')
+    resumeProblem('That local Claude Code conversation could not be found.', `その Claude Code の会話はこの ${process.platform === 'darwin' ? 'Mac' : 'PC'} 上に見つかりませんでした。`)
     return
   }
   const tree = known ? null : await worktreeOf(conversation.cwd).catch(() => null)
@@ -359,8 +451,7 @@ async function resumeClaudeFromLaunch(id: string | null): Promise<void> {
     sendStatePatch(patch)
   }
   // The window showing a workbench that holds it, else the leading one (made again when folded).
-  const holders = new Set(state.workbenches.filter((w) => paneHolding(w.layout, sessionId)).map((w) => w.id))
-  const holding = openWindows().find((w) => w.workbenchId !== null && holders.has(w.workbenchId))
+  const holding = windowHoldingSession(state, sessionId)
   showWindow(holding?.win)
   const destination = holding ?? openWindows()[0]
   if (destination) showSessionWhenUp(destination, sessionId)
@@ -415,6 +506,7 @@ app.whenReady().then(async () => {
   // behind (by a crash, say) point at a port that no longer exists; those of the sessions a host
   // left running are their own still.
   // Where a session runs, for the commands that list terminals or read one.
+  const recentOutput = (id: string) => ptys.get(id)?.recent() ?? foundTerminalOutput(id)
   const runningSession = (session: Session) => {
     const id = session.id
     if (!runsHere(id)) return undefined
@@ -422,6 +514,10 @@ app.whenReady().then(async () => {
       ? chatKind(id) === null
       : !session.chatOnly
     return { folder: sessionFolders.get(id) ?? session.cwd, terminal }
+  }
+  const phoneTerminal = (id: string) => {
+    const session = sessionById(id)
+    return session && !session.draft && !session.archived && !hasChatView(session.vendor) && runningSession(session)?.terminal
   }
   // What comes to the endpoint for the agents' hooks, the session host's or the app's own.
   const hookHandlers: HookHandlers = {
@@ -431,15 +527,22 @@ app.whenReady().then(async () => {
       // The session moved on, so a prompt still open in the chat was answered in the terminal.
       if (event.sessionId && SETTLING_EVENTS.has(event.name)) releaseSession(event.sessionId, { hooksOnly: true })
       if (event.name === 'Stop' && codexSessions.has(event.sessionId)) codexTurnEnded(sessionAccountFolder(event.sessionId))
-      // A prompt of the person's own: what the session does from here is theirs to hear of.
-      if (event.byPerson && event.sessionId) delegated.personPrompted(event.sessionId)
       send('agent:event', event)
       if (event.name === 'PreCompact' && event.sessionId && !event.agentId) mailCompacting(event.sessionId)
       if (event.sessionId) ptys.get(event.sessionId)?.statusHook(event)
       if (event.sessionId && (event.name === 'Stop' || event.name === 'StopFailure')) streamStillAsks(event.sessionId)
       if (event.sessionId && !event.agentId) stopEndedSubagents(event.sessionId)
-      if (event.name === 'SubagentStop' && event.sessionId && event.agentId) watchedSubagents.get(event.sessionId)?.running.delete(event.agentId)
-      if (event.sessionId && event.name === 'SessionEnd') watchedSubagents.delete(event.sessionId)
+      if (event.sessionId && event.agentId && (event.name === 'SubagentStart' || (event.name === 'PermissionRequest' && event.agentType))) {
+        noteApprovalAgent(event.sessionId, event.agentId, event.agentType ?? '')
+      }
+      if (event.name === 'SubagentStop' && event.sessionId && event.agentId) {
+        watchedSubagents.get(event.sessionId)?.running.delete(event.agentId)
+        forgetApprovalAgent(event.sessionId, event.agentId)
+      }
+      if (event.sessionId && event.name === 'SessionEnd') {
+        watchedSubagents.delete(event.sessionId)
+        forgetApprovalAgent(event.sessionId)
+      }
       if (event.name === 'SubagentStart' && event.sessionId && event.agentId && event.transcriptPath) {
         noteSubagentStarted(event.sessionId, event.agentId, event.transcriptPath)
         noteSubagentRecord(event.sessionId, event.agentId, event.transcriptPath)
@@ -461,7 +564,9 @@ app.whenReady().then(async () => {
         caller,
         runsHere,
         (id, sessionId, request) => {
-          const window = (request.kind === 'open-change' ? openWindows().find((w) => w.shown.has(sessionId))?.win : null) ?? leadWindow()
+          const target = request.kind === 'file-list' ? windowHoldingSession(parseState(appState()), sessionId)
+            : request.kind === 'open-change' ? openWindows().find((w) => w.shown.has(sessionId)) : undefined
+          const window = target?.win ?? leadWindow()
           if (!window) return false
           window.webContents.send('cli:request', id, sessionId, request)
           return true
@@ -474,7 +579,7 @@ app.whenReady().then(async () => {
         (request, home, from) => inventoryCommand(request, parseState(appState()), home, from, runningSession),
         holdSecret,
         browserCommand,
-        (request) => terminalReadCommand(request, parseState(appState()), runningSession, (id) => ptys.get(id)?.recent() ?? foundTerminalOutput(id), hostReads),
+        (request) => terminalReadCommand(request, parseState(appState()), runningSession, recentOutput, hostReads),
       ),
   }
   startSessionMail(
@@ -483,20 +588,22 @@ app.whenReady().then(async () => {
       // A terminal whose status is not told yet counts as idle: the window looks at its screen before
       // typing. One the session host left running, not taken up yet, runs as well: the window takes
       // it up to type in it.
-      status: (id) => (runsHere(id) ? (statuses.get(id)?.status ?? 'running') : undefined),
+      // A Codex chat its move has stopped does not run till that is over, whatever its process says.
+      status: (id) => (runsHere(id) && !unconfirmedCodex.has(id) ? (statuses.get(id)?.status ?? 'running') : undefined),
       agentEnded: agentEndedHere,
       exited: (id) => exitedSessions.has(id),
       type: (id, text) => actInWindow(id, { kind: 'mail', text }, PHONE_ACT_MS, (why) => mailNotTaken(id, why)),
       startCodex: async (id, text, beforeSend, later) => {
         const ready = await actInWindow(id, { kind: 'mail', text: '', checkOnly: true }, PHONE_ACT_MS, (why) => mailNotTaken(id, why))
-        if (ready !== true || movingCodex.has(id) || unconfirmedCodex.has(id)) return 'refused'
+        if (ready !== true || movingSessions.has(id) || unconfirmedCodex.has(id)) return 'refused'
         mailNotTaken(id, 'codex-not-ready')
         return codexServerStartMail(id, text, beforeSend, later)
       },
       command: (id, text) => phoneAct(id, { kind: 'command', text }),
       context: contextOf,
       compactsIdle: () => compactsIdleClaude(savedSettings()),
-      delegated: (id, plain) => delegated.asked(id, plain),
+      subagentsRunning: (id) => (watchedSubagents.get(id)?.running.size ?? 0) > 0,
+      delegated: (id) => delegated.asked(id),
       // A Codex chat takes a message into the turn under way, as its chat's send does: no window
       // needed. So does Claude Code, as it does one a person sends while it works: written to its
       // stream as a chat, typed into its input box (by the window) in a terminal.
@@ -528,7 +635,7 @@ app.whenReady().then(async () => {
     if (status.status === 'exited' && !runsHere(id)) exitedSessions.add(id)
     send('agent:status', id, status.status, status.source)
     noteWorking(id, status.status)
-    noteStatus(id, before, status.status, promptsTold(id, status.source))
+    noteStatus(id, before, status.status)
     mailStatusChanged(id, status.status, status.turnFailed)
   })
   hookSetup.grokHook = hookHandlers.event
@@ -546,14 +653,14 @@ app.whenReady().then(async () => {
       send('secret:request', request)
       const before = statuses.get(request.sessionId)?.status ?? 'working'
       send('agent:status', request.sessionId, 'needs-approval', 'hooks')
-      noteStatus(request.sessionId, before, 'needs-approval', promptsTold(request.sessionId, statuses.get(request.sessionId)?.source))
+      noteStatus(request.sessionId, before, 'needs-approval')
     },
     cleared: (id, sessionId) => {
       send('secret:cleared', id, sessionId)
       const now = statuses.get(sessionId)
       if (!now) return
       send('agent:status', sessionId, now.status, now.source)
-      noteStatus(sessionId, 'needs-approval', now.status, promptsTold(sessionId, now.source))
+      noteStatus(sessionId, 'needs-approval', now.status)
     },
   })
   setupAgentBrowser({
@@ -568,14 +675,14 @@ app.whenReady().then(async () => {
         send('browser-access:request', request)
         const before = statuses.get(request.sessionId)?.status ?? 'working'
         send('agent:status', request.sessionId, 'needs-approval', 'hooks')
-        noteStatus(request.sessionId, before, 'needs-approval', promptsTold(request.sessionId, statuses.get(request.sessionId)?.source))
+        noteStatus(request.sessionId, before, 'needs-approval')
       },
       cleared: (id, sessionId) => {
         send('browser-access:cleared', id, sessionId)
         const now = statuses.get(sessionId)
         if (!now) return
         send('agent:status', sessionId, now.status, now.source)
-        noteStatus(sessionId, 'needs-approval', now.status, promptsTold(sessionId, now.source))
+        noteStatus(sessionId, 'needs-approval', now.status)
       },
     },
   })
@@ -639,8 +746,19 @@ app.whenReady().then(async () => {
       return (terminal !== undefined && inFront(terminal.win)) || openWindows().some((w) => workbenchShowsSession(w, id) && inFront(w.win))
     },
     notify: showNotification,
-    push: mobilePush,
+    turnShown: turnInFront,
+    announce: (changes) => {
+      // Every workbench sees the same statuses. Only the foreground window should speak.
+      const front = openWindows().find(w => inFront(w.win))
+      if (!front) return
+      const visible = changes.filter(change => change.reason === 'needs-you' ||
+        !listBots().some(bot => bot.workSessionId === change.sessionId))
+      if (visible.length) front.win.webContents.send('attention:announce', visible)
+    },
+    // Take the phone's snapshot after noteStatus has applied the new unread mark.
+    push: (note) => queueMicrotask(() => mobilePush(note)),
     sound: () => {
+      if (playChosenSound()) return
       if (hiddenWindow) {
         const tested = globalThis as { oyakataTestNotificationSounds?: number }
         tested.oyakataTestNotificationSounds = (tested.oyakataTestNotificationSounds ?? 0) + 1
@@ -657,7 +775,10 @@ app.whenReady().then(async () => {
   initMobile({
     userData: app.getPath('userData'),
     pageDir: join(__dirname, '../renderer'),
-    onDevices: () => send('mobile:devices-changed'),
+    onDevices: () => {
+      relayPhonesChanged()
+      send('mobile:devices-changed')
+    },
     snapshot: phoneSnapshot,
     hooks: {
       watchChat: (key, sessionId, from, fromEnd, sendEntries) => {
@@ -678,30 +799,71 @@ app.whenReady().then(async () => {
         const status = statuses.get(sessionId)?.status ?? 'not-started'
         return phoneAct(sessionId, act.kind === 'message' && (status === 'not-started' || status === 'exited') ? { ...act, start: true } : act)
       },
+      itemSeen: (n, at) => seeKeptItem(n, at),
+      itemDone: (n, at) => mobileItemDone(allItems(), n, at),
       markRead: (sessionId, since) => {
         if (!phoneMayMarkRead(phoneSnapshot().sessions, sessionId, since)) return false
         setUnread(sessionId, false)
         return true
       },
+      agentMissing: async (vendor) => (await agentInstalled(vendor, vendorCommand(savedSettings(), vendor))) === false,
       // As a scheduled run starts: a window's page makes the session with the new-session defaults (see useScheduledStarts).
       startSession: async (start) => {
         const state = parseState(appState())
         const cwd = state ? mobileStartFolder(state, start) : null
         if (!cwd) return { ok: false, error: 'That agent or folder is not available.' }
-        return startScheduledRun({ id: PHONE_START_TASK_ID, name: '', enabled: true, schedule: { kind: 'manual' }, vendor: start.vendor, cwd, prompt: start.prompt, createdAt: Date.now() })
+        return startScheduledRun({ id: PHONE_START_TASK_ID, name: '', enabled: true, schedule: { kind: 'manual' }, vendor: start.vendor, cwd, prompt: start.prompt, createdAt: Date.now(), ...(start.worktree ? { worktree: true } : {}) })
       },
       pendingApprovals: () => pendingApprovals(),
       lastAnswer: async (sessionId) => {
         const session = sessionById(sessionId)
         return (session && (await lastAnswer(session, statuses.get(sessionId)?.status === 'needs-approval' ? undefined : turnEndedAt(sessionId)))) ?? ''
       },
+      terminalScreen: async (id) => {
+        if (!phoneTerminal(id)) return null
+        const recent = await recentOutput(id)
+        if (!recent) return null
+        // Draw overprinted lines and hide session keys before sending any text, as terminal read does.
+        const { lines, more } = await shownLines(recent, 120)
+        return (more ? '…\n' : '') + lines.join('\n')
+      },
+      sendTerminalLine: (id, text) => {
+        // The agent may have exited into a shell since the last screen. Never send its reply there.
+        if (!phoneTerminal(id) || agentEndedHere(id)) return false
+        // One write to the current terminal, with no chat queuing, start or Enter retry.
+        return sendPhoneLine(id, text, ptys.get(id), writeFoundTerminal)
+      },
       composerList: async (sessionId, kind) => {
         const session = sessionById(sessionId)
         if (!session) return []
         if (kind === 'files') return folderFiles(session.cwd)
+        if (kind === 'quick-commands') {
+          const folder = projectFolder(session)
+          if (session.draft || session.archived || !folder) return []
+          return quickCommandsFor(savedSettings(), folder, process.platform).map(([, { name, command }]) => ({ name, command }))
+        }
         return [...streamCommands(sessionId), ...acpCommands(sessionId), ...discoveredCommands(session.vendor, session.cwd, session.account?.folder)]
       },
-      changes: (sessionId, file) => phoneChanges(sessionById(sessionId)?.cwd, file),
+      changes: (sessionId, file) => {
+        const session = sessionById(sessionId)
+        return phoneChanges(session?.cwd, file, session?.worktree)
+      },
+      answerItem: async (n, answer, askedAt) => {
+        const kept = answerKeptItem(n, answer, askedAt)
+        if (!kept.ok) return kept
+        const status = statuses.get(kept.sessionId)?.status ?? 'not-started'
+        const there = !!sessionById(kept.sessionId)
+        // Not running, it is started, and the answer sent once its agent is ready: what is told (here
+        // and in the item's log) is whether it went then, not that it was taken to send.
+        const starts = there && (status === 'not-started' || status === 'exited')
+        if (starts) itemAnswerStarting(n)
+        const act = { kind: 'message' as const, text: kept.message }
+        const sent = there && (starts
+          ? (await actInWindow(kept.sessionId, { ...act, start: true, untilSent: true }, ANSWER_START_MS).catch(() => false)) === true
+          : await phoneAct(kept.sessionId, act).catch(() => false))
+        itemAnswerSent(n, sent)
+        return { ok: true, sent }
+      },
       answerApproval: (id, answer) => {
         const asked = pendingApprovals().find((r) => r.id === id)
         const ok = answerApproval(id, answer)
@@ -722,6 +884,7 @@ app.whenReady().then(async () => {
   initRelay({
     userData: app.getPath('userData'),
     mobilePort: () => (mobileStatus().open ? mobileStatus().port : 0),
+    isPaired: mobilePaired,
     onChange: () => send('relay:status', relayStatus()),
   })
   powerMonitor.on('resume', relayAfterSleep)
@@ -731,13 +894,53 @@ app.whenReady().then(async () => {
     })
   }
   // Read before any page asks for them; each page is told when they change.
-  startBots(app.getPath('userData'), () => send('bots:changed'))
+  startBots(app.getPath('userData'), () => send('bots:changed'), () => {
+    const workbenches = (appState() as { workbenches?: { color?: unknown }[] } | null)?.workbenches
+    return (Array.isArray(workbenches) ? workbenches : []).flatMap((w) => (isWorkbenchColor(w?.color) ? [w.color] : []))
+  })
   registerIpc(draftAttachments)
   startTelemetry(appState)
   // Each page is told when the items change.
   startItems(app.getPath('userData'), (sessionId) => workingNow.has(sessionId))
   onItemsChanged((items) => send('items:changed', items))
+  // The questions asked before the app started are not told again.
+  for (const { n, ask } of itemAsks(allItems())) pushedAsks.add(`${n} ${ask.at}`)
+  for (const item of itemsDoneUnseen(allItems())) pushedAsks.add(doneKey(item))
+  onItemsChanged(itemsChangedForPhones)
   onBotRemoved(cancelBotItems)
+  // Bots wake by themselves for what comes in for them (see botWakes.ts).
+  startBotWakes(app.getPath('userData'), {
+    bots: listBots,
+    status: (id) => statuses.get(id)?.status,
+    session: (id) => {
+      const s = (appState() as AppState | null)?.sessions.find((x) => x.id === id)
+      return s ? { title: s.title, ...(s.archived ? { archived: true } : {}), ...(s.lastActiveAt !== undefined ? { lastActiveAt: s.lastActiveAt } : {}) } : undefined
+    },
+    context: contextOf,
+    usage: (bot) => usageOf(bot.vendor),
+    items: allItems,
+    itemsGiven: keptItemsGiven,
+    newSessionId: () => newId('s'),
+    send: async (id, text) => (await actInWindow(id, { kind: 'mail', text }, PHONE_ACT_MS).catch(() => false)) === true,
+    // A bot's agent (Claude Code or Codex) tells a person's prompts from the app's, so its turns can be the bot's
+    // (see delegatedTurns.ts), its work conversation included before it is in the state.
+    delegate: (id) => delegated.asked(id),
+    start: async (bot, work, text) => {
+      const r = await startBotWork({ botId: bot.id, ...work, text })
+      return r.ok ? { ok: true, sent: r.sent === true } : r
+    },
+    inUse: (id) => mailOnItsWay(id) || !!(appState() as AppState | null)?.workbenches.some((w) => sessionsInLayout(w.layout).includes(id)),
+    setWorkSession: setBotWorkSession,
+    pause: pauseBot,
+    stopLooking: stopBotLooking,
+    look: lookAroundOnce,
+    changed: () => send('bots:changed'),
+  })
+  onBotRemoved(botWakesRemoved)
+  restoreBotWatches(join(app.getPath('userData'), 'bot-watches.json'))
+  onBotRemoved(botWatchesRemoved)
+  onBotRemoved(stopLookAround)
+  onWorkStarted(itemsSessionStartedWork)
   // Each page is told when the tasks or their runs change.
   startScheduledTasks(app.getPath('userData'), startScheduledRun, (sessionId) => workingNow.has(sessionId), () => {
     send('scheduled:changed')
@@ -752,7 +955,7 @@ app.whenReady().then(async () => {
     void startTray({ title: baseWindowTitle, open: showWindow, quit: () => app.quit() }, hiddenWindow)
   }
   const saved = savedSettings()
-  startUpdater((status) => send('update:status', status), saved.updateFolder, installsUpdatesOnQuit(saved), updateChannelOf(saved))
+  startUpdater((status) => send('update:status', status), saved.updateFolder, installsUpdatesOnQuit(saved), updateChannelOf(saved), updateModeOf(saved))
   startKeepAwake(keepAwakeMode(saved), (id) => ptys.has(id), (status) => send('awake:status', status))
   app.on('activate', () => showWindow())
   desktopStarted = true

@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { keepSentCards, restoredSentCards } from './renderer/src/sentCards.ts'
+
+function store() {
+  let value: unknown
+  return { read: () => value, write: (v: unknown) => { value = v } }
+}
+
+test('what a chat shows as waiting comes back after a restart, to be looked for in the conversation', () => {
+  const s = store()
+  keepSentCards('s_a', [{ id: 4, text: 'then add tests', before: ['u1'], files: 2 }, { id: 5, text: 'and docs', before: [], lost: true }], s.read, s.write)
+  assert.deepEqual(restoredSentCards('s_a', s.read), [
+    { id: 1, text: 'then add tests', files: 2, before: ['u1'] },
+    { id: 2, text: 'and docs', before: [], lost: true },
+  ])
+  assert.deepEqual(restoredSentCards('s_other', s.read), [])
+})
+
+test('one that is delivered, or a session with none left, is forgotten; other sessions keep theirs', () => {
+  const s = store()
+  keepSentCards('s_a', [{ id: 1, text: 'one', before: [] }], s.read, s.write)
+  keepSentCards('s_b', [{ id: 1, text: 'two', before: [] }], s.read, s.write)
+  keepSentCards('s_a', [], s.read, s.write)
+  assert.deepEqual(restoredSentCards('s_a', s.read), [])
+  assert.equal(restoredSentCards('s_b', s.read)[0]?.text, 'two')
+})
+
+test('a compaction under way and empty messages are not kept', () => {
+  const s = store()
+  keepSentCards('s_a', [{ id: 1, text: '/compact', before: [], begun: true }, { id: 2, text: '   ', before: [] }], s.read, s.write)
+  assert.deepEqual(restoredSentCards('s_a', s.read), [])
+})
+
+test('what cannot be read is no messages, and the oldest sessions are let go past forty', () => {
+  assert.deepEqual(restoredSentCards('s_a', () => 'not an object'), [])
+  assert.deepEqual(restoredSentCards('s_a', () => ({ s_a: [{ text: 5 }, null, { text: ' ' }] })), [])
+  const s = store()
+  for (let i = 0; i < 45; i++) keepSentCards(`s_${i}`, [{ id: 1, text: `m${i}`, before: [] }], s.read, s.write)
+  assert.deepEqual(restoredSentCards('s_0', s.read), [])
+  assert.equal(restoredSentCards('s_44', s.read)[0]?.text, 'm44')
+})
+
+test('a message keeps the conversation\'s messages it was sent after, so an earlier one of the same words is not taken for it', () => {
+  const s = store()
+  keepSentCards('s_a', [{ id: 1, text: 'continue', before: ['u1', 'u2', 'u3'] }], s.read, s.write)
+  assert.deepEqual(restoredSentCards('s_a', s.read)[0]?.before, ['u1', 'u2', 'u3'])
+  const many = Array.from({ length: 2500 }, (_, i) => `u${i}`)
+  keepSentCards('s_b', [{ id: 1, text: 'x', before: many }], s.read, s.write)
+  assert.deepEqual(restoredSentCards('s_b', s.read)[0]?.before, many.slice(-2000))
+})
+
+test('a message too long to keep is not kept, never cut', () => {
+  const s = store()
+  const long = 'a'.repeat(200_010)
+  keepSentCards('s_a', [{ id: 1, text: long, before: [] }, { id: 2, text: 'short', before: [] }], s.read, s.write)
+  assert.deepEqual(restoredSentCards('s_a', s.read).map((c) => c.text), ['short'])
+  assert.deepEqual(restoredSentCards('s_a', () => ({ s_a: [{ text: long }] })), [])
+})

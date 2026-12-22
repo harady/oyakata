@@ -355,6 +355,22 @@ try {
   check('a development build says it does not update', /Development builds do not update/.test(await modal.locator('.update-status').innerText()))
   check('updates come from GitHub Releases at first', (await modal.locator('.update-source').innerText()) === 'GitHub Releases')
   const channelSetting = modal.locator('[data-setting="update-channel"]')
+  const automatic = modal.getByRole('combobox', { name: 'Automatic updates' })
+  check('automatic downloads are the default', await automatic.inputValue() === 'download')
+  await automatic.selectOption('notify')
+  await page.waitForTimeout(600)
+  check('notify only is saved', JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).settings?.updateMode === 'notify')
+  const offer = async (kind) => app.evaluate(({ BrowserWindow }, kind) => {
+    BrowserWindow.getAllWindows()[0].webContents.send('update:status', { kind, version: '1.2.3' })
+  }, kind)
+  await offer('available')
+  await modal.getByRole('button', { name: 'Download update', exact: true }).waitFor()
+  check('the top bar offers the download too', await page.getByRole('button', { name: 'Update 1.2.3 available · Download' }).isVisible())
+  await offer('none')
+  await automatic.selectOption('off')
+  await page.waitForTimeout(600)
+  check('off is saved', JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).settings?.updateMode === 'off')
+  await automatic.selectOption('download')
   const channelWords = async () => [...await channelSetting.locator('option').allTextContents(), await channelSetting.locator('.hint').innerText()].join(' | ')
   check('the update channels say which one to pick and what it gives', await channelWords() === 'Stable (recommended) | Latest | Each version a day after it is out, if no serious problem was found.', await channelWords())
   await channelSetting.locator('select').selectOption('latest')
@@ -389,6 +405,22 @@ try {
   check('settings saved without appearance options keep the default accent and spacing',
     (await accent.inputValue()) === '' && (await density.inputValue()) === '' &&
     (await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim())) === '#ededed')
+  const diffColors = modal.getByLabel('Diff colors')
+  /** The colors a count of added and removed lines is drawn in. */
+  const countColors = (window) => window.evaluate(() => {
+    const counts = document.createElement('span')
+    counts.className = 'line-counts'
+    counts.innerHTML = '<span class="added">+1</span><span class="removed">-1</span>'
+    document.body.appendChild(counts)
+    const colors = [...counts.children].map((c) => getComputedStyle(c).color).join(' / ')
+    counts.remove()
+    return colors
+  })
+  check('added is green and removed is red by default', (await diffColors.inputValue()) === '' &&
+    (await countColors(page)) === 'rgb(114, 199, 154) / rgb(242, 137, 127)', await countColors(page))
+  await diffColors.selectOption('blue-orange')
+  check('blue and orange, in the dark theme, at once and saved', await waitUntil(async () =>
+    saved().settings?.diffColors === 'blue-orange' && (await countColors(page)) === 'rgb(96, 165, 250) / rgb(251, 146, 60)'), await countColors(page))
   await accent.selectOption('blue')
   await density.selectOption('compact')
   await page.waitForFunction(() => document.documentElement.dataset.accent === 'blue' &&
@@ -506,6 +538,16 @@ try {
   const startIn = modal.getByLabel('Start sessions in')
   check('new sessions start in chat by default', (await startIn.inputValue()) === 'chat')
   await startIn.selectOption('terminal')
+  // One agent apart from the rest.
+  await modal.locator('.settings-nav').getByRole('button', { name: 'Agents' }).click()
+  const claudeView = modal.locator('[data-setting="agent-claude"]').getByLabel('Start sessions in')
+  check('each agent goes by the global setting at first', (await claudeView.inputValue()) === '')
+  await claudeView.selectOption('chat')
+  check('one agent’s own choice is saved', await waitUntil(() => saved().settings?.sessionViews?.claude === 'chat'))
+  await claudeView.selectOption('')
+  check('going back to the global setting is not saved', await waitUntil(() => !('sessionViews' in saved().settings)))
+  await claudeView.selectOption('chat')
+  await modal.locator('.settings-nav').getByRole('button', { name: 'New sessions' }).click()
   await modal.getByLabel('Agent', { exact: true }).selectOption('codex')
   const codexBox = modal.locator('.defaults-row:not(.project-defaults)', { hasText: 'Codex' })
   await codexBox.getByLabel('Model').fill('gpt-test-model')
@@ -523,14 +565,17 @@ try {
   )
   await page.keyboard.press('Escape')
 
-  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
   const form = page.locator('.new-page')
   await form.waitFor()
   check('the page starts with the chosen agent', (await form.locator('[aria-label="Agent"] [aria-checked="true"] .pi-label').innerText()) === 'Codex')
   check('and with its default model', (await form.locator('.model-chip').innerText()) === 'gpt-test-model')
   check('and its default permissions', (await form.locator('.permission-chip').innerText()) === 'Read only')
   check('terminal becomes the primary start action', (await form.locator('button.start').innerText()).includes('Start in the terminal'))
-  check('chat is still available for this session', (await form.locator('.new-foot .link-button').innerText()).includes('Start chat'))
+  check('chat is still available for this session', (await form.locator('.new-foot .link-button:not(.new-bot)').innerText()).includes('Start chat'))
+  await form.getByRole('radio', { name: /^Claude/ }).click()
+  check('an agent with its own choice starts that way on the New session page', (await form.locator('button.start').innerText()).includes('Start chat'), await form.locator('button.start').innerText())
+  await form.getByRole('radio', { name: /^Codex/ }).click()
   await shot('settings-4-form-defaults.png')
   await form.getByRole('radio', { name: /^Claude/ }).click()
   check('another agent starts from its own defaults', (await form.locator('.model-chip').innerText()) === 'Default model')
@@ -565,6 +610,11 @@ try {
   check('so does the sidebar', (await page.locator('.side-new').innerText()).includes('新しいセッション'))
   check('the page says it is Japanese', (await page.evaluate(() => document.documentElement.lang)) === 'ja')
   check('the update channels are in Japanese', await channelWords() === '安定版（おすすめ） | 最新版 | 出てから 1 日たち、大きな問題が見つからなかった版を受け取ります。', await channelWords())
+  const updateModeRow = modal.locator('[data-setting="update-mode"]')
+  check('the Japanese update label and note match the choices',
+    await updateModeRow.locator('.setting-name').innerText() === '自動アップデート' &&
+    (await updateModeRow.locator('.setting-note').innerText()).includes('［アップデートの通知のみ］'))
+  check('the automatic update choices are in Japanese', (await modal.locator('#update-mode option').allTextContents()).join(',') === '自動的にダウンロード,アップデートの通知のみ,オフ')
   await shot('settings-5-japanese.png')
   await channelSetting.scrollIntoViewIfNeeded()
   await shot('settings-update-channel-ja.png')
@@ -615,6 +665,10 @@ try {
     await first.waitForFunction(() => document.documentElement.dataset.theme === 'light')
     check('the accent follows the light palette',
       (await first.getByRole('radio', { name: 'Light' }).evaluate((button) => getComputedStyle(button).backgroundColor)) === 'rgb(42, 93, 159)')
+    check('blue and orange survive a restart, darker in the light theme',
+      (await first.getByLabel('Diff colors').inputValue()) === 'blue-orange' && (await countColors(first)) === 'rgb(29, 78, 216) / rgb(166, 75, 6)', await countColors(first))
+    await first.getByLabel('Diff colors').selectOption({ label: 'Red & green' })
+    check('red and green again is not saved', await waitUntil(() => saved().settings && !('diffColors' in saved().settings), first))
     await first.getByLabel('Accent color').selectOption({ label: 'Default' })
     await first.getByLabel('Interface density').selectOption({ label: 'Standard' })
     check('restoring the appearance defaults clears both settings', await waitUntil(() =>
@@ -634,7 +688,7 @@ try {
     await first.waitForURL(/theme=dark/, { timeout: 10_000 }).catch(() => {})
     await first.waitForSelector('.sidebar')
     check('a change reloaded at once is kept', new URL(first.url()).searchParams.get('theme') === 'dark' && (await first.evaluate(() => document.documentElement.dataset.theme)) === 'dark', first.url())
-    await first.getByRole('button', { name: '＋ New session', exact: true }).click()
+    await first.getByRole('button', { name: 'New session', exact: true }).click()
     check('the agent chosen as default is selected after the app restarts',
       (await first.locator('.new-page').getByRole('radio', { name: /^Shell/ }).getAttribute('aria-checked')) === 'true')
   } finally {

@@ -65,9 +65,10 @@ try {
   const logFile = [join(userData, 'logs', 'main.log'), join(logPath, 'main.log')].find((file) => existsSync(file))
   assert.ok(logFile, 'the log is there to read')
   const unsettled = () => readFileSync(logFile, 'utf8').split('\n').filter((l) => l.includes('rows did not settle'))
+  // While it is held, the rows at its thumb's place are drawn over the list.
   const inView = () => list.evaluate((el) => {
     const box = el.getBoundingClientRect()
-    return [...el.children].filter((c) => !c.classList.contains('chat-history-space')).some((c) => {
+    return [...(el.closest('.chat').querySelector('.chat-peek-rows') ?? el).children].filter((c) => !c.classList.contains('chat-history-space')).some((c) => {
       const r = c.getBoundingClientRect()
       return r.bottom > box.top + 1 && r.top < box.bottom - 1
     })

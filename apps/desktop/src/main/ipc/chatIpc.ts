@@ -1,8 +1,9 @@
 import type { IpcMain } from 'electron'
 import { acpAgentArgs, type ChatEntry, type VendorId } from '@oyakata/core'
-import { acpUnwatch, acpWatch, isAcpSession } from '../acpSessions'
+import { acpChatItems, acpUnwatch, acpWatch, isAcpSession } from '../acpSessions'
 import { sessionById } from '../appState'
-import { findInChat, outlineChat, readChatPart, readConversation, readNewerChat, readOlderChat, readToolDetail, unwatchChat, watchChat } from '../chatWatch'
+import { handoffSource } from '../handoffSource'
+import { findInChat, glimpseChat, outlineChat, readChatPart, readConversation, readNewerChat, readOlderChat, readToolDetail, unwatchChat, watchChat } from '../chatWatch'
 import { sessionFolders } from '../mainContext'
 
 /** Who follows a session's chat: a window's page, by its id. */
@@ -49,6 +50,18 @@ export function registerChatIpc(ipcMain: IpcMain): void {
       return null
     }
   })
+  // What some turns of a long conversation the chat has not read show first and last, for its
+  // scrollbar's thumb to be dragged through them.
+  ipcMain.handle('chat:glimpse', async (_e, vendor: unknown, vendorSessionId: unknown, turns: unknown) => {
+    const line = (at: unknown): at is number => Number.isSafeInteger(at) && (at as number) >= -1
+    const turn = (t: unknown): t is [number, number] => Array.isArray(t) && t.length === 2 && line(t[0]) && line(t[1])
+    if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string' || !Array.isArray(turns) || turns.length > 100 || !turns.every(turn)) return null
+    try {
+      return await glimpseChat(vendor, vendorSessionId, turns)
+    } catch {
+      return null
+    }
+  })
   // The chat's find, in the parts of a long conversation the chat has not read.
   ipcMain.handle('chat:find', async (e, sessionId: unknown, vendor: unknown, vendorSessionId: unknown, query: unknown, ranges: unknown) => {
     const range = (r: unknown): r is [number, number | null] =>
@@ -74,6 +87,15 @@ export function registerChatIpc(ipcMain: IpcMain): void {
       return await readToolDetail(vendor, vendorSessionId, toolIds.filter((id): id is string => typeof id === 'string'))
     } catch {
       return []
+    }
+  })
+  ipcMain.handle('chat:handoff-source', async (_e, sessionId: unknown) => {
+    const session = typeof sessionId === 'string' ? sessionById(sessionId) : undefined
+    if (!session) return { items: [], path: null }
+    try {
+      return await handoffSource(session, acpChatItems(session.id))
+    } catch {
+      return { items: [], path: null }
     }
   })
   ipcMain.handle('chat:read', async (_e, vendor: unknown, vendorSessionId: unknown) => {

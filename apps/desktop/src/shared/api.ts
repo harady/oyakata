@@ -1,10 +1,42 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { Bot, BotChange, BotDraft, LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
-import type { BrowserAccessRequest, Item, MobileAct, SessionMailAct, SessionCommandAct, MailNotNow, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, SecretRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PastTurn, PullRequestCheck } from '@oyakata/core'
-import type { AgentGoal, CodexGoalChange, GitHubBudgetRow, MergeMethod, PullRequestActivity, PullRequestCommit, PullRequestFile, PullRequestToMerge, ProjectPullRequest, ShortcutKeyChoices, SystemRoom, UpdateChannel } from '@oyakata/core'
+import type { Bot, BotChange, BotLookAround, BotDraft, BotStop, LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
+import type { BrowserAccessRequest, Item, MobileAct, SessionMailAct, SessionCommandAct, MailNotNow, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, SecretRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, VendorUsage, ChatAttachment, ClaudeContextBreakdown, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PastTurn, PullRequestCheck, ChatItem } from '@oyakata/core'
+import type { UsageBreakdownAnswer } from '@oyakata/core'
+import type { TurnSource, AgentGoal, CodexGoalChange, GitHubBudgetRow, MergeMethod, PullRequestActivity, PullRequestCommit, PullRequestFile, PullRequestToMerge, ProjectPullRequest, ShortcutKeyChoices, SystemRoom, UpdateChannel, UpdateMode } from '@oyakata/core'
 import type { ChatFindHit } from './chatFindText'
+
+/** What a bot's row says of its waking by itself (see main/botWakes.ts). */
+export interface BotWakeInfo {
+  stop: BotStop | null
+  /** Why its last wake failed, when that paused it; when that was, and whether the person kept it paused in Your turn since. */
+  failed?: string
+  failedAt?: number
+  failedSeen?: boolean
+  /** Why its looks failed in a row, when that stopped it looking around; when that was, and whether the person has seen that in Your turn. */
+  lookFailed?: string
+  lookFailedAt?: number
+  lookFailedSeen?: boolean
+  /** What it looked at, hours and all, when it stopped: the settings open with these when it is turned on again. */
+  lookWas?: BotLookAround
+  /** When it looks around next (the start of that hour), when it does and is not due now. */
+  nextLookAt?: number
+  /** How much is kept for it. */
+  kept: number
+  /** Its wakes today, and how many it has. */
+  wakes: number
+  allowed: number
+}
+
+/** A bot's wake: the text given to its work conversation (made first when new, the last one then put away). */
+export interface BotWorkStart {
+  botId: string
+  sessionId: string
+  isNew: boolean
+  previous?: string
+  text: string
+}
 import type { ChatOutline } from './chatOutline'
 
 /** Part of a conversation, from where a line starts to the end of its last whole line. */
@@ -46,14 +78,17 @@ export interface BrowserDownload {
 }
 
 export type BrowserDownloadAction = 'cancel' | 'open' | 'reveal' | 'dismiss'
+export type BrowserStorageType = 'cookies' | 'cache' | 'siteData'
 export type BrowserSiteDataResult = 'cleared' | 'site-changed' | 'failed'
-export type BrowserShortcut = 'find' | 'address' | 'new-tab' | 'annotate'
+export type BrowserShortcut = 'find' | 'address' | 'new-tab' | 'annotate' | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'area-next' | 'area-previous'
 
 /** The phone's page: open or not, and on which port of this computer (see main/mobile.ts). */
 export interface MobileStatus {
   open: boolean
   port: number
   error?: string
+  /** A phone's removal could not be saved yet; it is tried again until it is. */
+  removalUnsaved?: true
 }
 
 /** What Tailscale has on this computer, for reaching the phone's page (see mobile.ts in main). */
@@ -106,6 +141,8 @@ export interface AgentCheck {
   /** null when it could not be told (no command, or the check timed out). */
   installed: boolean | null
   signIn: SignInState
+  /** When Claude Code's sign-in ends (ms), as its check names it: only the date, nothing of the account. */
+  loginExpiresAt?: number
   /** What these come to: whether it can be started now (see agentReadiness). */
   readiness: AgentReadiness
   /** Set when only whether its program is here was looked at and its own CLI was not run (see RUN_WHEN_CHOSEN): `readiness` then says nothing of sign-in. */
@@ -127,7 +164,7 @@ export interface WorktreeList {
   worktrees: { path: string; branch: string }[]
 }
 
-export interface CodexWorktreeLocation {
+export interface WorkLocation {
   path: string
   cwd: string
   branch: string | null
@@ -135,15 +172,16 @@ export interface CodexWorktreeLocation {
   dirty: boolean
 }
 
-export interface CodexWorktreePlan {
+export interface WorkLocationPlan {
   root: string
-  from: CodexWorktreeLocation
-  to: CodexWorktreeLocation
+  from: WorkLocation
+  to: WorkLocation
   blocked: 'changes' | 'different-commit' | null
   revision: string
 }
 
-export type CodexWorktreeResult = { ok: true } | { ok: false; error: string }
+/** `restart`: its agent was stopped for the move, and the page starts it again where the session is now. */
+export type WorkLocationResult = { ok: true; restart?: true } | { ok: false; error: string; restart?: true }
 
 /** A worktree made for a new session: where it is, its branch, and the folder the session runs in. */
 export type CreateWorktreeResult =
@@ -341,6 +379,7 @@ export type UpdateStatus =
   | { kind: 'none' }
   | { kind: 'checking' }
   | { kind: 'up-to-date'; checkedAt: number }
+  | { kind: 'available'; version: string }
   | { kind: 'downloading'; version: string; percent: number }
   | { kind: 'ready'; version: string }
   /** The only newer version is still being built: it has no files yet. */
@@ -470,20 +509,44 @@ export type ReviewCommentWrite = { id: number; login: string; url: string } & (
   { kind: 'reply'; body: string } | { kind: 'reaction'; reaction: typeof GITHUB_REACTIONS[number] }
 )
 
+/** Offered only inside the corresponding dialog. The revision binds the exact tips under review. */
+export type HistoryChange =
+  | { kind: 'amend'; revision: string; head: string; author: string; subject: string }
+  | { kind: 'lease'; revision: string; head: string; expected: string; replaced: number }
+
 export interface ChangesPublishState {
   branch: string
   revision: string
   staged: string[]
   commitRevision?: string
+  history?: HistoryChange
+  noRemotes: boolean
   origin?: string
   github?: string
+  /** Anything uncommitted, staged or not, untracked files included. */
+  dirty: boolean
+  /** Commits on this branch that origin does not have, and commits origin has that it does not. */
+  ahead: number
+  behind: number
+  /** The branch is the one origin takes new work on (its default branch). */
+  isDefault: boolean
 }
 export interface PullRequestDraft { login: string; base: string; title: string; body: string }
+export interface RepositoryDraft { login: string; name: string; private: boolean }
+export type RepositoryDraftResult = { ok: true; draft: RepositoryDraft } | { ok: false; error: string }
 /** A drafted commit message (`message`) or pull request text (`title`, `body`), for the person to edit. */
 export type ChangesTextDraftResult = { ok: true; message?: string; title?: string; body?: string } | { ok: false; error: string }
 export type PullRequestDraftResult = { ok: true; draft: PullRequestDraft } | { ok: false; error: string }
+/** A page to show (closed with closeHtmlPreview), null where the file does not exist, or 'unavailable'. */
+export type ChangePreviewSide = { token: string; url: string } | null | 'unavailable'
+export interface ChangePreviews { revision: string; before: ChangePreviewSide; after: ChangePreviewSide }
+/** `inUse`: held by another worktree of the repository. `remote`: only a remote has it yet. */
+export interface CheckoutBranches { current: string | undefined; local: string[]; remote: string[]; inUse: string[] }
+/** `detail` is what git said. The error `agents-at-work` asks for a confirmation. */
+export type SwitchBranchResult = { ok: true } | { ok: false; error: string; detail?: string }
+
 /** `detail` is Git's own lines about a failure, shown under the app's sentence. */
-export type PublishResult = { ok: true; url?: string } | { ok: false; error: string; detail?: string }
+export type PublishResult = { ok: true; url?: string } | { ok: false; error: string; detail?: string; repositoryCreated?: true | 'unknown' }
 
 export type OperationResult = 'ok' | 'failed' | 'filtered' | 'stale'
 export interface GitOperation { kind: 'merge' | 'rebase'; token: string; conflicts: string[] }
@@ -507,6 +570,12 @@ export interface MemorySnapshot {
   appWorkingSetBytes: number | null
 }
 
+export interface SessionAnnouncement {
+  sessionId: string
+  title: string
+  reason: import('@oyakata/core').Attention
+}
+
 export interface OyakataApi {
   projectTools(folder: string): Promise<ProjectTools | null>
   /** Claude Code's MCP servers in a folder, as its own `claude mcp list` reports them (it checks each one). */
@@ -517,6 +586,10 @@ export interface OyakataApi {
   mcpLogin(folder: string, name: string): Promise<McpResult>
   mcpLogout(folder: string, name: string): Promise<McpResult>
   mcpSwitch(folder: string, name: string, enabled: boolean): Promise<McpResult>
+  /** Ask a running chat what fills its context without sending a message. */
+  streamContext(sessionId: string): Promise<ClaudeContextBreakdown | null>
+  /** Lets a running Claude chat work in one more folder. False when it did not take. */
+  streamAddDirectory(sessionId: string, folder: string): Promise<boolean>
   /**
    * A running Claude chat's MCP servers as it has them now, after the change if one is asked for:
    * reconnect one, or turn one on or off. The answer is the chat's own.
@@ -549,6 +622,8 @@ export interface OyakataApi {
   answerQuit(answer: boolean): void
   /** Checks for an update now. The result arrives through onUpdateStatus. */
   checkForUpdates(): void
+  downloadUpdate(): void
+  setUpdateMode(mode: UpdateMode): void
   /** Where updates come from: a folder on this computer, or GitHub Releases when null. */
   setUpdateFolder(folder: string | null): void
   /** Whether a downloaded update is installed when Oyakata quits. */
@@ -564,9 +639,11 @@ export interface OyakataApi {
   /** Sets it; the answer is what the system has after. */
   setOpenAtLogin(on: boolean): Promise<boolean | null>
   loadState(): Promise<unknown>
+  /** The New session pages in the state that an earlier run of the app left. */
+  newPagesFromBefore(): Promise<string[]>
   rememberModel(vendor: VendorId, model: string): void
-  /** Whether the guide to a first session is shown: the first run with this data folder, until seen. */
-  firstRun(): Promise<boolean>
+  /** The first session guide and its suggested agent, or false once seen or on a later run. */
+  firstRun(): Promise<false | { agent?: VendorId }>
   /** The guide seen or put off: not shown again. */
   firstRunSeen(): Promise<void>
   /**
@@ -584,6 +661,8 @@ export interface OyakataApi {
   /** The tab of a window made for one is dragged (null: no more), so the other windows can take it. */
   tabDragged(tab: { sessionId: string; workbenchId: string } | null): void
   onTabDragged(listener: (tab: { sessionId: string; workbenchId: string } | null) => void): () => void
+  /** Settings… is picked in the menu at the top of the screen (macOS). */
+  onOpenSettings(listener: () => void): () => void
   /** This window closes: the tab it was made for goes back first (see core's tabWindow.ts). */
   onPutBack(listener: () => void): () => void
   /** The workbenches other windows show (each window shows one, and no two the same). */
@@ -615,20 +694,37 @@ export interface OyakataApi {
   phoneActDone(n: number, ok: boolean | 'unsure', why?: MailNotNow): void
   /** The message a phone started a session with did not go: its agent ended, or was not ready in time. */
   phoneMessageNotSent(sessionId: string): void
-  /** Scheduled tasks' runs this window is to start (see startScheduledRun in the main process), taken once. */
-  scheduledStarts(): Promise<{ n: number; task: ScheduledTask }[]>
-  /** One of them started (or why not). */
-  scheduledStarted(n: number, result: { ok: true; sessionId: string } | { ok: false; error: string }): void
+  /**
+   * Scheduled tasks' runs this window is to start (see startScheduledRun in the main process), and
+   * bots' wakes (what came in, for their work conversations: see startBotWork), taken once.
+   */
+  scheduledStarts(): Promise<({ n: number; task: ScheduledTask } | { n: number; bot: BotWorkStart })[]>
+  /**
+   * One of them started (or why not); for a bot's wake, whether what it was given went, or that the
+   * work conversation to be replaced is in use, so nothing was changed (`inUse`).
+   */
+  scheduledStarted(n: number, result: { ok: true; sessionId: string; sent?: boolean } | { ok: false; error: string; inUse?: true }): void
+  /** Whether a bot's work conversation is not to be replaced now: it is shown, or a message is on its way into it. */
+  botWorkInUse(sessionId: string): Promise<boolean>
   onScheduledWaiting(listener: () => void): () => void
+  /** One of them the main process stopped waiting for: it is not to be done now. */
+  onScheduledExpired(listener: (n: number) => void): () => void
   /** The scheduled tasks and their latest runs. */
   scheduledTasks(): Promise<{ tasks: ScheduledTask[]; runs: Record<string, ScheduledRun[]> }>
   /** The items (see main/items.ts), and each change to them. */
   items(): Promise<Item[]>
   onItemsChanged(listener: (items: Item[]) => void): () => void
   /** The person's answer to an item's question: kept on it, then for the window to give to `sessionId` as `message`. */
-  answerItem(n: number, answer: { choice: number } | { text: string }): Promise<{ ok: true; sessionId: string; message: string } | { ok: false; error: string }>
+  /** `askedAt`: the time of the question answered, so an answer meant for an earlier one is not taken. */
+  answerItem(n: number, answer: { choice: number } | { text: string }, askedAt: number): Promise<{ ok: true; sessionId: string; message: string } | { ok: false; error: string }>
   /** Whether the answer reached the session that asked (said in the item's log). */
   itemAnswerSent(n: number, sent: boolean): void
+  /** The person has seen that item n, done for them, is done: its ending done at `closedAt`. */
+  itemSeen(n: number, closedAt: number): void
+  /** Takes up a bot's suggestion: its bot is given it. */
+  takeItem(n: number): Promise<{ ok: true } | { ok: false; error: string }>
+  /** Dismisses a bot's suggestion. */
+  dismissItem(n: number): Promise<{ ok: true } | { ok: false; error: string }>
   /** Adds a task or replaces the one with its ID; null when it is not a valid task. */
   /** `editing`: the form of a task that exists is being saved, so whether it is paused stays as it is. */
   saveScheduledTask(task: ScheduledTask, editing?: boolean): Promise<ScheduledTask | null>
@@ -648,6 +744,16 @@ export interface OyakataApi {
   /** Removes a bot's record. Its folder is left, and its path given back. */
   removeBot(id: string): Promise<{ ok: true; folder: string } | { ok: false; error: string }>
   onBotsChanged(listener: () => void): () => void
+  /** What each bot's row says of its waking by itself, by bot id (told of changes with onBotsChanged). */
+  botWakes(): Promise<Record<string, BotWakeInfo>>
+  /** "Allow 10 more today". */
+  allowMoreWakes(botId: string): Promise<void>
+  /** "Keep paused" in Your turn, for the pause its failed wakes made at `at`. */
+  botFailureSeen(botId: string, at: number): void
+  /** "Mark as read" in Your turn, for the stop its failed looks made at `at`. */
+  lookFailureSeen(botId: string, at: number): void
+  /** "Resume" in Your turn, for the pause its failed wakes made at `at`: false when that is no longer the pause there. */
+  botFailureResume(botId: string, at: number): Promise<boolean>
   mobileStatus(): Promise<MobileStatus>
   tailscaleState(): Promise<TailscaleState>
   /** Serves the phone's page through Tailscale (in the tailnet only), or stops. */
@@ -681,6 +787,12 @@ export interface OyakataApi {
    */
   onOwnedTerminals(listener: (sessionIds: string[]) => void): () => void
   pickFolder(): Promise<string | null>
+  /** Clones a Git address (https or ssh) into a new folder in `parent`: the folder, or git's own words when it cannot. */
+  cloneRepository(address: string, parent: string): Promise<{ ok: true; folder: string } | { ok: false; error: string; cancelled?: boolean }>
+  /** Stops the clone this window is making, and takes away the folder it made. */
+  cancelClone(): Promise<void>
+  /** Where the clone is, as git says it. */
+  onCloneProgress(listener: (progress: { step: string; percent: number | null }) => void): () => void
   /** Makes a folder of its own for a session started without a project. */
   createScratchFolder(): Promise<string>
   /** Asks for files to attach; empty when none were chosen. */
@@ -710,6 +822,8 @@ export interface OyakataApi {
   grokImageNamed(conversation: string, name: string): Promise<string | null>
   /** An image the chat names, as a data URL to show in the app; null when it cannot be shown (missing, too large). */
   imageFile(path: string, cwd?: string): Promise<string | null>
+  /** A small picture and the size of a PNG or JPEG the chat names inside the session's folder, for a hover; null otherwise. */
+  imagePeek(path: string, cwd?: string): Promise<{ url: string; width: number; height: number; bytes: number } | null>
   /** The main folder of the git repository a folder is in, or null when it is in none. */
   repositoryRoot(folder: string): Promise<string | null>
   /** The setup command in the repository's oyakata.yaml, and whether it was allowed as it is; null when none. */
@@ -720,8 +834,9 @@ export interface OyakataApi {
   listWorktrees(folder: string): Promise<WorktreeList | null>
   /** The worktree a folder is in, when it is one of a repository's other worktrees; else null. */
   worktreeOf(folder: string): Promise<SessionWorktree | null>
-  codexWorktreePlan(sessionId: string, target: string): Promise<CodexWorktreePlan | null>
-  moveCodexWorktree(sessionId: string, target: string, revision: string): Promise<CodexWorktreeResult>
+  workLocationPlan(sessionId: string, target: string): Promise<WorkLocationPlan | null>
+  changeWorkLocation(sessionId: string, target: string, revision: string): Promise<WorkLocationResult>
+  gitMissing(): Promise<boolean>
   /** What a folder has checked out now (see GitHead), or null outside git. */
   gitHead(folder: string): Promise<GitHead | null>
   /** Of these folders, the ones that are not there. */
@@ -730,16 +845,25 @@ export interface OyakataApi {
   branchChanges(folder: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison): Promise<BranchChanges>
   /** Local branches of the session's repository available for comparison. */
   comparisonBranches(folder: string): Promise<string[]>
+  /** The branches the session's checkout can be switched to. */
+  checkoutBranches(folder: string): Promise<CheckoutBranches | null>
+  /** Switches the checkout to a branch, or creates it; `working` are the folders of agents at work. */
+  switchBranch(folder: string, name: string, create: boolean, working: readonly string[], confirmed: boolean): Promise<SwitchBranchResult>
   /** The recent commits reachable from the checked-out commit. */
   comparisonCommits(folder: string): Promise<ComparisonCommit[]>
   /** The branch, staged files and origin of a checkout, with the revisions its actions must match. */
-  changesPublishState(folder: string): Promise<ChangesPublishState | null>
+  changesPublishState(folder: string, dialog?: 'commit' | 'push'): Promise<ChangesPublishState | null>
+  confirmHistoryChange(folder: string, change: HistoryChange, message: string): Promise<PublishResult>
+  previewChangesRepository(folder: string, revision: string): Promise<RepositoryDraftResult>
+  publishChangesRepository(folder: string, revision: string, draft: RepositoryDraft): Promise<PublishResult>
   /** `owner/name` of the folder's origin when it is on GitHub, whatever is checked out. */
   githubRepositoryOf(folder: string): Promise<string | null>
   /** Commit only what is staged, if the checkout still matches the reviewed revision. */
   commitStagedChanges(folder: string, revision: string, message: string): Promise<PublishResult>
   /** Push the checked-out branch to origin, if the checkout still matches the confirmed revision. */
   pushChangesBranch(folder: string, revision: string): Promise<PublishResult>
+  /** Bring origin's new commits on the checked-out branch in by a fast-forward only, if the checkout still matches the confirmed revision. */
+  pullChangesBranch(folder: string, revision: string): Promise<PublishResult>
   /** The account, base and default title a new pull request would use. */
   previewChangesPullRequest(folder: string, revision: string): Promise<PullRequestDraftResult>
   /** Create the pull request shown in the draft, for the pushed branch. */
@@ -749,6 +873,7 @@ export interface OyakataApi {
   /** Discard a file's uncommitted changes. */
   discardChangeFile(folder: string, path: string, untracked: boolean): Promise<OperationResult>
   gitOperation(folder: string): Promise<GitOperation | null>
+  continueGitOperation(folder: string, kind: GitOperation['kind'], token: string): Promise<OperationResult>
   abortGitOperation(folder: string, kind: GitOperation['kind'], token: string): Promise<OperationResult>
   stageChangeFile(folder: string, stage: boolean, path: string, oldPath?: string): Promise<StageChangeResult>
   /** Stage one unstaged hunk, or unstage one staged hunk from the displayed revision. */
@@ -764,6 +889,9 @@ export interface OyakataApi {
   unwatchFolder(folder: string): void
   onFolderChanged(listener: (folder: string) => void): () => void
   documentImage(document: string, ref: string): Promise<string | null>
+  /** The pages before and after a changed HTML file, or 'unchanged' when they are still `known`. */
+  openChangePreviews(folder: string, group: ChangeGroup, path: string, oldPath: string | undefined, scope: import('@oyakata/core').UncommittedScope | undefined,
+    comparison: ChangesComparison | undefined, known: string | undefined): Promise<ChangePreviews | 'unchanged' | null>
   openHtmlPreview(path: string): Promise<{ token: string; url: string } | null>
   /** Keeps a figure's page where a preview tab can open it: the file's path, or null when it is too large. */
   saveHtmlFigure(document: string, title?: string): Promise<string | null>
@@ -771,25 +899,34 @@ export interface OyakataApi {
   /** Fires (after writes settle) when the file behind an open preview changed on disk. */
   onHtmlPreviewChanged(listener: (token: string) => void): () => void
   /** A file of a session's folder as text to edit (see TextFile). */
+  /** Puts a dropped or pasted image beside a Markdown file; the link to it from there, or null. */
+  addDocumentImage(document: string, source: { path: string } | { data: Uint8Array; mime: string }): Promise<string | null>
   readTextFile(path: string): Promise<TextFile>
   /** Resolve a diff path to a file that still exists in this session's working folder. */
   changeFilePath(folder: string, path: string): Promise<string | null>
   fileEditorDiff(path: string): Promise<ChangePatch | null>
+  /** Who last changed each line of a file; null where it is not said (outside Git, too large, filtered). */
+  fileEditorBlame(path: string): Promise<import('@oyakata/core').BlameRow[] | null>
   createFolderEntry(folder: string, sub: string, name: string, directory: boolean): Promise<CreateFolderEntryReply>
   /** Gives the entry at `path` (from the folder's top, with `/`) another name in its folder; never over one there. */
   renameFolderEntry(folder: string, path: string, name: string): Promise<RenameFolderEntryReply>
   /** Moves the entry at `path` to the trash; false when it could not. */
   trashFolderEntry(folder: string, path: string): Promise<boolean>
   searchFolderText(folder: string, sub: string, query: string): Promise<FolderTextSearch | null>
-  /** Saves it, only when its text is still `expected` (as last saved or read; null overwrites all the same). */
-  writeTextFile(path: string, text: string, expected: string | null, bom: boolean): Promise<SavedFile>
+  /**
+   * Saves it, only when its text is still `expected` (as last saved or read; null overwrites all the same).
+   * A file not there is written only `anew`, and then only while nothing is there.
+   */
+  writeTextFile(path: string, text: string, expected: string | null, bom: boolean, anew?: boolean): Promise<SavedFile>
   /** The two image versions for one file in this changes view. */
   changeImages(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison): Promise<ImageChange | null>
   changeConflict(folder: string, path: string): Promise<ChangeConflict | null>
   /** One file's change in one of those groups, as lines; null when it cannot be shown line by line. */
   changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison, context?: ChangeContextRequest): Promise<ChangePatch | null>
   /** The pull requests of these repositories (their main folders), by branch, as the GitHub CLI reports them; none without it. */
-  pullRequests(roots: string[]): Promise<Record<string, Record<string, PullRequest>>>
+  pullRequests(roots: string[], links?: { root: string; branch: string; number: number }[]): Promise<Record<string, Record<string, PullRequest>>>
+  /** A pull request a person typed to tie to a session's branch (a number or its page's address), as found in that repository. */
+  checkPullRequestToTie(root: string, text: string): Promise<{ ok: true; pullRequest: PullRequest } | { ok: false; error: string; number?: number }>
   /** The checks (CI) of some pull requests (each its repository and number), by `<root>\n<number>`. */
   pullRequestChecks(items: { root: string; number: number }[]): Promise<Record<string, PullRequestCheck[]>>
   listPullRequestReviewComments(root: string, number: number): Promise<{ ok: true; comments: PullRequestReviewComment[] } | { ok: false; error: string }>
@@ -828,15 +965,20 @@ export interface OyakataApi {
   /** A page of the app's browser asked to open a web page in a new window: it opens as a tab. */
   onBrowserOpen(cb: (url: string) => void): () => void
   onBrowserShortcut(cb: (guestId: number, action: BrowserShortcut) => void): () => void
+  /** A page of the app's browser began or stopped making sound. */
+  onBrowserAudible(cb: (guestId: number, audible: boolean) => void): () => void
   /** The keys chosen for shortcuts (settings.shortcutKeys), so a page of the browser answers to them too. */
   setBrowserShortcutKeys(choices: ShortcutKeyChoices | undefined): void
   /** Ctrl+Shift+T pressed inside a page: the app reopens the last closed page. */
   onBrowserReopen(cb: () => void): () => void
+  idleBrowserPosition(guestId: number, url: string): Promise<import('./browserMemory').BrowserPosition | null>
+  /** Where the PDF in a page of the browser is being read (page, zoom, offset), or null when it cannot say. */
+  pdfReadingPlace(guestId: number): Promise<import('@oyakata/core').PdfView | null>
   browserDownloads(guestId: number): Promise<BrowserDownload[]>
   onBrowserDownloads(cb: (guestId: number, rows: BrowserDownload[]) => void): () => void
   actOnBrowserDownload(guestId: number, id: string, action: BrowserDownloadAction): Promise<boolean>
-  /** Clears the cookies of the built-in browser session and of each of these profiles. */
-  clearBrowserCookies(profiles: string[]): Promise<BrowserSiteDataResult>
+  /** Electron can clear these data types only for all time, across browser profiles. */
+  clearBrowserStorage(range: 'all', types: BrowserStorageType[]): Promise<BrowserSiteDataResult>
   /** Removes all a browser profile kept (it was removed from the settings). */
   forgetBrowserProfile(profile: string): Promise<boolean>
   clearBrowserSiteData(guestId: number, origin: string, cookies: boolean): Promise<BrowserSiteDataResult>
@@ -888,6 +1030,10 @@ export interface OyakataApi {
   /** A folder's files, relative to it. */
   composerFiles(cwd: string, sessionId?: string): Promise<string[]>
   findFileContents(folder: string, query: string): Promise<FileContentSearch>
+  /** Fresh file lookup. Only a confirmed absence blocks a start. */
+  agentMissing(vendor: VendorId, command: string, refresh?: boolean): Promise<boolean>
+  /** Whether a conversation's record is in none of the folders its agent may keep it in. False also when that cannot be told. */
+  conversationGone(vendor: VendorId, conversationId: string, command: string): Promise<boolean>
   /**
    * Installed and signed in? Cached until `force`; the model lists and default
    * settings are read again each time. `cwd` adds that folder's own settings. `light`: for a list
@@ -911,7 +1057,12 @@ export interface OyakataApi {
    * commands; `force` asks again now instead of using a recent reading.
    * `accounts`: the folders of the agents' accounts beside the usual ones, asked too.
    */
-  readUsage(commands: Partial<Record<VendorId, string>>, force?: boolean, refreshAgy?: boolean, accounts?: Partial<Record<VendorId, string[]>>): Promise<VendorUsage[]>
+  readUsage(commands: Partial<Record<VendorId, string>>, force?: boolean, refreshAgy?: boolean, accounts?: Partial<Record<VendorId, string[]>>, hidden?: readonly VendorId[]): Promise<VendorUsage[]>
+  /** The usage breakdown by session opened or closed: the agents' records are read only while it is open. */
+  openUsageBreakdown(): void
+  closeUsageBreakdown(): void
+  /** What each conversation used from `from` on, as counted so far; null when the breakdown is not open. */
+  usageBreakdown(from: number): Promise<UsageBreakdownAnswer | null>
   /** New usage readings (a Claude Code session replied, or Codex was read). */
   onUsage(listener: (list: VendorUsage[]) => void): () => void
   /** Lets the window frame and native controls follow the Theme setting. */
@@ -927,6 +1078,8 @@ export interface OyakataApi {
    * is there, else why not, in words to show.
    */
   copyFile(path: string): Promise<string>
+  /** Asks where to save a copy of a file (a picture the chat names, say), then saves it; resolves to why it could not, or '' (also when the person cancels). */
+  saveCopy(path: string, cwd?: string): Promise<string>
   /** The sessions that were in the middle of a turn when the app last went away. */
   workingAtStart(): Promise<string[]>
   /**
@@ -943,13 +1096,19 @@ export interface OyakataApi {
   startTurn(sessionId: string, since: number): Promise<boolean>
   /** The sessions the window shows in its panes: those the person can see are read (see main/attention.ts). */
   setShownSessions(sessionIds: string[]): void
+  /** The page kept something in its storage: written to disk a moment later (see main/pageStorage.ts). */
+  pageStorageChanged(): void
   /** Unsaved file edits and writes still in progress in this window. */
   setFileEdits(dirty: boolean, saving: boolean): void
   /** Marks a session unread or read; the main process keeps the mark. */
-  setUnread(sessionId: string, on: boolean): void
+  notePrompt(sessionId: string, source: TurnSource): void
+  setUnread(sessionId: string, on: boolean, agentStart?: boolean): void
   clearUnread(): void
+  /** Whether this window shows Your turn, where an item's question is: the computer does not tell of one the person can see. */
+  turnShown(on: boolean): void
   /** The unread marks and each session's last activity, as the main process keeps them, on each change. */
   onAttention(listener: (marks: AttentionMarks) => void): () => void
+  onSessionAnnouncements(listener: (changes: SessionAnnouncement[]) => void): () => void
   /** Where a dropped or pasted file is on this computer; empty when it has no file (a pasted screenshot). */
   pathForFile(file: File): string
   /** Saves a pasted image that has no file, and returns where; null when it is not an image this accepts. */
@@ -988,8 +1147,15 @@ export interface OyakataApi {
   findInChat(sessionId: string, vendor: VendorId, vendorSessionId: string, query: string, ranges: [number, number | null][]): Promise<ChatFound | null>
   /** An outline of a conversation, turn by turn, to tell how long the parts a chat has not read would be. */
   outlineChat(vendor: VendorId, vendorSessionId: string): Promise<ChatOutline | null>
+  /**
+   * What some turns show first and last, without the rest: the question and the last reply at the
+   * lines given (where each starts in the file, as in the outline; -1: none), without pictures.
+   */
+  glimpseChat(vendor: VendorId, vendorSessionId: string, turns: [question: number, reply: number][]): Promise<ChatEntry[][] | null>
   /** A whole conversation, read once, and where its file is (for a handoff). */
   readConversation(vendor: VendorId, vendorSessionId: string): Promise<{ entries: ChatEntry[]; path: string | null }>
+  /** The conversation of a session whose agent the chat view does not read (Grok Build, Antigravity, an ACP chat), for a handoff. */
+  handoffSource(sessionId: string): Promise<{ items: ChatItem[]; path: string | null }>
   /** Some tool calls of a conversation read again in full, with their results (the page keeps old ones short). */
   readToolDetail(vendor: VendorId, vendorSessionId: string, toolIds: string[]): Promise<ChatEntry[]>
   /**
@@ -1030,18 +1196,29 @@ export interface OyakataApi {
   spawn(req: SpawnRequest): Promise<SpawnReply>
   /** Whether a session host left running when the app last went runs this session's terminal still. */
   adoptable(sessionId: string): Promise<boolean>
-  /** The sessions the app has: a terminal a session host left running for any other ends. */
+  /** Whether the agent of this session has ended, its shell left open (known to the app, however long ago it ended). */
+  agentEnded(sessionId: string): Promise<boolean>
+  /** The sessions the app has: a terminal a session host left running for any other ends, and what was kept of another's output goes. */
   keepOnlySessions(sessionIds: string[]): void
+  /**
+   * What a terminal session printed before the app, the session host or the computer was restarted,
+   * for its first new start in this run of the app (see terminalHistory.ts); null after that.
+   * `rows`: how many rows its terminal has.
+   */
+  terminalHistory(sessionId: string, rows: number): Promise<{ text: string; size?: TerminalSize; savedAt: number } | null>
   write(sessionId: string, data: string): void
   resize(sessionId: string, cols: number, rows: number): void
   /** Suspend this page's terminal output while keeping its session running. */
   releaseTerminalView(sessionId: string): void
   /** Replay the output kept by the session host, then resume live output on this page. */
   restoreTerminalView(sessionId: string): void
-  kill(sessionId: string): void
-  /** Stops a session's process, resolving once it has ended (or after a few seconds). */
-  /** Ends a session's program: true once it has ended, false if it had not after a few seconds. */
-  stopProcess(sessionId: string): Promise<boolean>
+  /**
+   * Ends a session's program. With `again`, only to start it again: what other sessions sent it, and
+   * what it and they watch, waits for that.
+   */
+  kill(sessionId: string, again?: boolean): void
+  /** As kill, waiting for it: true once it has ended, false if it had not after a few seconds. */
+  stopProcess(sessionId: string, again?: boolean): Promise<boolean>
   /**
    * Puts a Claude Code conversation's files back as they were before one of its messages (its
    * session stopped first), by Claude Code's own rewind of files. `output`: what it said.
@@ -1051,7 +1228,7 @@ export interface OyakataApi {
   /** `error`: why a stream-mode session's process failed, when it said. */
   onExit(listener: (sessionId: string, exitCode: number, error?: string, tail?: string) => void): () => void
   /** A message from the chat to a stream-mode session. False when it is not running. */
-  streamSend(sessionId: string, text: string, attachments: readonly ChatAttachment[]): Promise<boolean>
+  streamSend(sessionId: string, text: string, attachments: readonly ChatAttachment[], source: TurnSource): Promise<boolean>
   codexSideQuestion(req: CodexSideQuestion): Promise<CodexSideReply>
   cancelCodexSideQuestion(sessionId: string, id: string): void
   claudeSideQuestion(req: ClaudeSideQuestion): Promise<CodexSideReply>
@@ -1075,7 +1252,7 @@ export interface OyakataApi {
   streamTaskOutput(sessionId: string, taskId: string): Promise<string | null>
   streamStopTask(sessionId: string, taskId: string): Promise<boolean>
   /** Changes a running stream-mode session's model or permission mode, without starting it again. */
-  streamSetOptions(sessionId: string, change: { model?: string | null; permission?: string }): Promise<boolean>
+  streamSetOptions(sessionId: string, change: { model?: string | null; permission?: string }): Promise<{ ok: boolean; model?: string }>
   /** A model, effort or permission for a running Codex chat session's next turn (see codexTurnOverrides), without starting it again. */
   codexSetTurnOptions(sessionId: string, overrides: Record<string, unknown>): Promise<boolean>
   /** A new model, effort or mode for a running ACP chat (see acpLiveChange), without starting it again. False when it cannot take it so. */
@@ -1085,7 +1262,7 @@ export interface OyakataApi {
   /** What a stream-mode session's output says beyond its conversation file (see claudeStreamSessions.ts). */
   onStreamEvent(listener: (sessionId: string, event: ClaudeStreamEvent) => void): () => void
   /** A session's status, as where its process runs keeps it, on each change. */
-  onAgentStatus(listener: (sessionId: string, status: SessionStatus, source: StatusSource) => void): () => void
+  onAgentStatus(listener: (sessionId: string, status: SessionStatus, source: StatusSource, awaitResult?: boolean) => void): () => void
   onAgentEvent(listener: (event: AgentEvent) => void): () => void
   /** What a subagent that started is doing, read from its record (see core's subagents). */
   onAgentChildDescribed(listener: (sessionId: string, agentId: string, description: string) => void): () => void
@@ -1093,6 +1270,8 @@ export interface OyakataApi {
   onVendorSession(listener: (sessionId: string, vendorSessionId: string) => void): () => void
   /** Shows the computer's notification for a session (it finished, or needs the user). */
   notify(note: { sessionId: string; title: string; body: string }): void
+  /** Plays one of the app's notification sounds at a volume in percent, to try it. */
+  playNotificationSound(sound: string, volume: number): void
   /** Puts the number of unread sessions on the taskbar button (`overlay` is its picture, a PNG data URL, for Windows). 0 takes it off. */
   setBadge(count: number, overlay: string | null, description: string): void
   /** A notification was clicked: the window is in front; show its session. */

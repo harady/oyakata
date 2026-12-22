@@ -2,7 +2,7 @@ import type { IpcMain } from 'electron'
 import { cleanFolder } from '@oyakata/core'
 import { leaveSessionHost, sessionHostOutlivesUpdate, stopSessionHostAndWait } from '../sessionHost'
 import { keepMailForNextStart } from '../sessionMail'
-import { checkForUpdates, restartToUpdate, setInstallOnQuit, setUpdateChannel, setUpdateFolder, updateReady, updateStatus } from '../updater'
+import { checkForUpdates, downloadUpdate, restartToUpdate, setInstallOnQuit, setUpdateChannel, setUpdateFolder, setUpdateMode, updateReady, updateStatus } from '../updater'
 
 /**
  * Restarting to update leaves the session host running (see update:restart) for this long, for the
@@ -13,11 +13,12 @@ const UPDATE_HOST_WAIT_MS = 15 * 60_000
 /** What restarting to update needs of index.ts: waiting for files being saved, and telling it the session host stays. */
 export interface UpdateIpcDeps {
   quitAfterFileSaves: (quit: () => void) => void
+  restartOnceEnded: (ending: Promise<unknown>, restart: () => void) => void
   hostStays: () => void
   HOST_END_WAIT_MS: number
 }
 
-export function registerUpdateIpc(ipcMain: IpcMain, { quitAfterFileSaves, hostStays, HOST_END_WAIT_MS }: UpdateIpcDeps): void {
+export function registerUpdateIpc(ipcMain: IpcMain, { quitAfterFileSaves, restartOnceEnded, hostStays, HOST_END_WAIT_MS }: UpdateIpcDeps): void {
   ipcMain.handle('update:status', () => updateStatus())
   // Whether restarting to update cuts no session off: the session host runs apart from the app's files.
   ipcMain.handle('update:keepsSessions', () => sessionHostOutlivesUpdate())
@@ -31,13 +32,17 @@ export function registerUpdateIpc(ipcMain: IpcMain, { quitAfterFileSaves, hostSt
       // installer starts.
       if (sessionHostOutlivesUpdate()) {
         hostStays()
-        void leaveSessionHost(UPDATE_HOST_WAIT_MS).then(() => restartToUpdate())
+        restartOnceEnded(leaveSessionHost(UPDATE_HOST_WAIT_MS), restartToUpdate)
         return
       }
-      void stopSessionHostAndWait(HOST_END_WAIT_MS).then(() => restartToUpdate())
+      restartOnceEnded(stopSessionHostAndWait(HOST_END_WAIT_MS), restartToUpdate)
     })
   })
   ipcMain.on('update:check', () => void checkForUpdates())
+  ipcMain.on('update:download', () => void downloadUpdate())
+  ipcMain.on('update:mode', (_e, mode: unknown) => {
+    if (mode === 'download' || mode === 'notify' || mode === 'off') setUpdateMode(mode)
+  })
   ipcMain.on('update:folder', (_e, folder: unknown) => setUpdateFolder(cleanFolder(folder)))
   ipcMain.on('update:installOnQuit', (_e, on: unknown) => setInstallOnQuit(on !== false))
   ipcMain.on('update:channel', (_e, channel: unknown) => setUpdateChannel(channel === 'latest' ? 'latest' : 'stable'))

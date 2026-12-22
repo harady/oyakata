@@ -26,7 +26,26 @@ const repo = resolve(appDir, '../..')
 const shotsDir = join(repo, '.scratch', 'e2e')
 const userData = tempFolder()
 const claudeHome = join(userData, 'claude-home')
-mkdirSync(claudeHome, { recursive: true })
+mkdirSync(join(claudeHome, 'cache', 'model-catalog'), { recursive: true })
+// Claude Code's model catalog: the newest of each family by alias, and one older model (under Other model).
+const levels = ['low', 'medium', 'high']
+const entry = (id, name, short, section) => ({ id, name, short_name: short, section, runtime: { effort_levels: levels, default_effort: 'medium' } })
+writeFileSync(
+  join(claudeHome, 'cache', 'model-catalog', 'test-org-0000-cc.json'),
+  JSON.stringify({
+    version: 2,
+    catalog: {
+      surface: 'cc',
+      config: {
+        id: 'cc',
+        // Fast mode works for the models with an entry for it: here, Fable alone.
+        models: [{ ...entry('claude-fable-5-2', 'Fable 5.2', 'Fable', 'main'), fast_mode: { type: 'toggle', name: 'Fast mode' } }, entry('claude-opus-5-5', 'Opus 5.5', 'Opus', 'main'), entry('claude-sonnet-5-5', 'Sonnet 5.5', 'Sonnet', 'main'), entry('claude-haiku-5-5', 'Haiku 5.5', 'Haiku', 'main'), entry('claude-opus-4-6', 'Opus 4.6', 'Opus', 'overflow')],
+        provider_alias_targets: { fable: { default: 'claude-fable-5-2' }, opus: { default: 'claude-opus-5-5' }, sonnet: { default: 'claude-sonnet-5-5' }, haiku: { default: 'claude-haiku-5-5' } },
+      },
+      state: { id: 'cc', model: 'claude-opus-5-5' },
+    },
+  }),
+)
 mkdirSync(shotsDir, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 
@@ -37,7 +56,7 @@ writeFileSync(
 const args = process.argv.slice(2)
 // The sign-in and version checks get an answer at once.
 if (args[0] === 'auth' || args.includes('--version')) {
-  console.log(args[0] === 'auth' ? '{"loggedIn":true}' : '2.1.0 (Claude Code)')
+  console.log(args[0] === 'auth' ? '{"loggedIn":true,"apiProvider":"firstParty"}' : '2.1.0 (Claude Code)')
   process.exit(0)
 }
 const arg = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
@@ -58,7 +77,7 @@ const report = (model, name, effort, fast, used) =>
       context_window: { context_window_size: 200000, current_usage: { input_tokens: used, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }, used_percentage: Math.round(used / 2000) },
     }),
   }).catch(() => {})
-const MODES = { manual: '⏸ manual mode on', acceptEdits: '⏵⏵ accept edits on (shift+tab to cycle)', plan: '⏸ plan mode on (shift+tab to cycle)' }
+const MODES = { manual: '⏸ manual mode on', acceptEdits: '⏵⏵ accept edits on (shift+tab to cycle)', plan: '⏸ plan mode on (shift+tab to cycle)', unnamed: '? for shortcuts' }
 // As Claude Code draws it: the input box between two rules, then the status line, then the mode, last.
 const rule = '─'.repeat(40)
 const drawBox = (mode) => process.stdout.write([rule, '❯ ', rule, '  [Opus 5.5]', '  ' + MODES[mode]].join('\\r\\n') + '\\r\\n')
@@ -79,6 +98,7 @@ process.stdin.on('data', (d) => {
   if (!line.includes('\\r')) return
   const said = line.trim()
   line = ''
+  if (said === '/context') process.stdout.write('context-report\\r\\n')
   // 'compacted' stands for /compact: the record says what is left, and the status line counts nothing.
   if (said === 'compacted') {
     const dir = process.env.CLAUDE_CONFIG_DIR + '/projects/stand-in'
@@ -91,6 +111,8 @@ process.stdin.on('data', (d) => {
   if (said === 'switch') void report('claude-sonnet-5', 'Sonnet 5', 'high', true, 30000)
   // 'shift-tab' and 'plan-mode' stand for Shift+Tab: the next mode, drawn under the input box.
   if (said === 'shift-tab' || said === 'plan-mode') drawBox((mode = said === 'shift-tab' ? 'acceptEdits' : 'plan'))
+  // 'unnamed' stands for a version that names no mode in its default (Manual): only the hint.
+  if (said === 'unnamed') drawBox('unnamed')
   // A line of the conversation that holds a mode's words, above the box.
   if (said === 'quote') {
     process.stdout.write('+  ⏵⏵ bypass permissions on\\r\\n')
@@ -114,6 +136,21 @@ const script = join(userData, 'tool.py')
 writeFileSync(script, 'print("should never run")\n')
 const pathExtFile = join(userData, 'thing.oyktest')
 writeFileSync(pathExtFile, 'should never run\n')
+// A file in a folder named as web frameworks do, and one a `grep -n` context line names.
+const bracketed = join(userData, 'app', '[id]', 'page.tsx')
+mkdirSync(dirname(bracketed), { recursive: true })
+writeFileSync(bracketed, 'export default function Page() {}\n')
+const grepped = join(userData, 'found.txt')
+writeFileSync(grepped, Array.from({ length: 20 }, (_, i) => `line ${i + 1}\n`).join(''))
+// Names a context line could be read from two ways: a file called by the whole text is that file.
+const reportDir = join(userData, 'reports')
+mkdirSync(reportDir)
+writeFileSync(join(reportDir, 'report'), 'a file that is only the start of the other name\n'.repeat(5))
+writeFileSync(join(reportDir, 'report-2024-final.md'), 'the whole name\n')
+const numberedDir = join(userData, 'folder-1-test')
+mkdirSync(numberedDir)
+const numberedFile = join(numberedDir, 'notes.txt')
+writeFileSync(numberedFile, Array.from({ length: 20 }, (_, i) => `row ${i + 1}\n`).join(''))
 const shellCommand = process.platform === 'win32' ? 'cmd.exe /k echo custom-shell-ready' : `sh -c "echo custom-shell-ready; exec sh"`
 writeFileSync(
   join(userData, 'state.json'),
@@ -129,9 +166,10 @@ writeFileSync(
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_shell', tabs: ['s_shell', 's_claude', 's_capped'] } }],
     activeWorkbenchId: 'wb_main',
     settings: {
-      commands: { claude: `node '${agent}'` },
+      // Double quotes: on Windows its sign-in check runs in cmd.exe, which takes no others.
+      commands: { claude: `node "${agent}"` },
       shell: shellCommand,
-      recentModels: { claude: ['missing-model', 'sonnet', 'older-a', 'older-b', 'older-c'], codex: ['codex-model'] },
+      recentModels: { claude: ['missing-model', 'sonnet', 'claude-opus-4-6', 'older-b', 'older-c'], codex: ['codex-model'] },
     },
   }),
 )
@@ -331,6 +369,68 @@ try {
     check(`${name} is only shown in its folder too`, how?.how === 'shown in its folder' && how.path === file, JSON.stringify(how))
   }
 
+  // A name with brackets in it is a link to that file.
+  await page.locator('.pane .xterm').first().click()
+  await page.keyboard.type(`echo ${bracketed}\r`)
+  await until(page, async () => (await pointAt('page', bracketed)) !== null)
+  const bracketedOpened = await ctrlClick(await pointAt('page', bracketed))
+  check('a path with [brackets] in a folder name opens that file', bracketedOpened?.how === 'opened' && bracketedOpened.path === bracketed, JSON.stringify(bracketedOpened))
+  // A `grep -n` context line (file-12-text) opens the file at that line.
+  const contextLine = `${grepped}-12-line 12`
+  await page.locator('.pane .xterm').first().click()
+  await page.keyboard.type(`echo ${contextLine}\r`)
+  await until(page, async () => (await pointAt('found', contextLine)) !== null)
+  const contextPoint = await pointAt('found', contextLine)
+  await page.mouse.move(contextPoint.x, contextPoint.y - 40)
+  await page.mouse.move(contextPoint.x, contextPoint.y, { steps: 5 })
+  await until(page, async () => (await host.getAttribute('title')) === shownKeys('Ctrl+click to open'), 4000)
+  await page.mouse.click(contextPoint.x, contextPoint.y, { button: 'right' })
+  await linkMenu.waitFor({ timeout: 4000 }).catch(() => {})
+  await app.evaluate(() => { globalThis.oyakataTestOpened = undefined })
+  await linkMenu.getByText('Open in VS Code', { exact: true }).click()
+  const atLine = await until(page, async () => /^opened in VS Code at 12(:1)?$/.test((await app.evaluate(() => globalThis.oyakataTestOpened))?.how ?? ''), 4000)
+  check('a grep -n context line opens its file at that line', atLine, JSON.stringify(await app.evaluate(() => globalThis.oyakataTestOpened)))
+  await page.keyboard.press('Escape')
+  // A file called by the whole text is that file, though its start is a file too.
+  const wholeName = join(reportDir, 'report-2024-final.md')
+  await page.locator('.pane .xterm').first().click()
+  await page.keyboard.type(`echo ${wholeName}\r`)
+  await until(page, async () => (await pointAt('report', wholeName)) !== null)
+  const wholeOpened = await ctrlClick(await pointAt('report', wholeName))
+  check('a file named report-2024-final.md is opened as that, not as line 2024 of report', wholeOpened?.how === 'opened' && wholeOpened.path === wholeName, JSON.stringify(wholeOpened))
+  // The same two files, as `grep -nH -B1` prints the first one's context line.
+  const wholeContext = `${wholeName}-12-time:42`
+  await page.locator('.pane .xterm').first().click()
+  await page.keyboard.type(`echo ${wholeContext}\r`)
+  await until(page, async () => (await pointAt('report', wholeContext)) !== null)
+  const wholeContextPoint = await pointAt('report', wholeContext)
+  await page.mouse.move(wholeContextPoint.x, wholeContextPoint.y - 40)
+  await page.mouse.move(wholeContextPoint.x, wholeContextPoint.y, { steps: 5 })
+  await until(page, async () => (await host.getAttribute('title')) === shownKeys('Ctrl+click to open'), 4000)
+  await page.mouse.click(wholeContextPoint.x, wholeContextPoint.y, { button: 'right' })
+  await linkMenu.waitFor({ timeout: 4000 }).catch(() => {})
+  await app.evaluate(() => { globalThis.oyakataTestOpened = undefined })
+  await linkMenu.getByText('Open in VS Code', { exact: true }).click()
+  const wholeAt = await until(page, async () => /^opened in VS Code at 12(:1)?$/.test((await app.evaluate(() => globalThis.oyakataTestOpened))?.how ?? ''), 4000)
+  check('a context line of report-2024-final.md opens that file at its line, not report at line 2024', wholeAt && (await app.evaluate(() => globalThis.oyakataTestOpened))?.path === wholeName, JSON.stringify(await app.evaluate(() => globalThis.oyakataTestOpened)))
+  await page.keyboard.press('Escape')
+  // A number between dashes in a folder name, and a colon and a number in the text after the line marker.
+  const numberedLine = `${numberedFile}-12-time:42`
+  await page.locator('.pane .xterm').first().click()
+  await page.keyboard.type(`echo ${numberedLine}\r`)
+  await until(page, async () => (await pointAt('notes', numberedLine)) !== null)
+  const numberedPoint = await pointAt('notes', numberedLine)
+  await page.mouse.move(numberedPoint.x, numberedPoint.y - 40)
+  await page.mouse.move(numberedPoint.x, numberedPoint.y, { steps: 5 })
+  await until(page, async () => (await host.getAttribute('title')) === shownKeys('Ctrl+click to open'), 4000)
+  await page.mouse.click(numberedPoint.x, numberedPoint.y, { button: 'right' })
+  await linkMenu.waitFor({ timeout: 4000 }).catch(() => {})
+  await app.evaluate(() => { globalThis.oyakataTestOpened = undefined })
+  await linkMenu.getByText('Open in VS Code', { exact: true }).click()
+  const numberedAt = await until(page, async () => /^opened in VS Code at 12(:1)?$/.test((await app.evaluate(() => globalThis.oyakataTestOpened))?.how ?? ''), 4000)
+  check('a context line in a folder named with a number between dashes opens at its line', numberedAt, JSON.stringify(await app.evaluate(() => globalThis.oyakataTestOpened)))
+  await page.keyboard.press('Escape')
+
   await page.locator('.pane .xterm').first().click()
   const shellKeys = await page.locator('.xterm-helper-textarea:focus').evaluateHandle((input) => {
     const keys = []
@@ -353,9 +453,14 @@ try {
   const contextChip = page.locator('.context-chip')
   check('the context in use shows next to the chips', await until(page, async () => (await contextChip.count()) > 0 && (await contextChip.innerText()).trim() === '4%', 20_000))
   await contextChip.click()
+  await shot('terminal-context.png')
   const contextNote = await page.locator('.options-menu .menu-note').innerText()
   check('its menu says how many tokens, and offers to compact', contextNote === '8,000 of 200k tokens of context used' && (await page.locator('.options-menu .menu-item', { hasText: 'Compact the conversation' }).count()) === 1, contextNote)
-  await page.keyboard.press('Escape')
+  const details = page.locator('.options-menu .menu-item', { hasText: 'See what fills it' })
+  check('the terminal offers the context report', (await details.innerText()).includes('/context'))
+  await details.click()
+  check('the menu closes and the terminal receives /context', await until(page, async () =>
+    (await details.count()) === 0 && (await rows()).includes('context-report')))
   await page.locator('.pane .xterm').first().click()
   await page.keyboard.type('compacted\r')
   check('after compacting, the chip shows what is left before any reply', await until(page, async () => (await contextChip.innerText()).trim() === '1%'), await contextChip.innerText().catch(() => 'none'))
@@ -396,6 +501,11 @@ try {
   check('a stricter mode on the screen moves the chip at once', await until(page, async () => (await permissionChip.innerText()) === 'Plan mode'), await permissionChip.innerText())
   check('and starts so: nothing is noted', await until(page, async () => (await noted()) === ''), await noted())
   await shot('terminal-2-chips.png')
+  // A version that draws no mode line in its default shows only a hint there: that is Manual.
+  await page.keyboard.type('unnamed\r')
+  check('a footer naming no mode reads as Ask permissions, not Checking', await until(page, async () => (await permissionChip.innerText()) === 'Ask permissions'), await permissionChip.innerText())
+  await page.keyboard.type('plan-mode\r')
+  await until(page, async () => (await permissionChip.innerText()) === 'Plan mode' && (await noted()) === '')
 
   // Menus pick an item by its number, once the menu has the keyboard.
   const openByKey = async (key, label) => {
@@ -441,20 +551,35 @@ try {
   if (!ready) console.log(`NOTE the keyboard is not in the model menu: ${await page.evaluate(() => document.activeElement?.className ?? '')}`)
   await page.keyboard.press('2')
   check('2 in the model menu picks the second model', await until(page, async () => launchOf('s_claude').model === 'opus'), JSON.stringify(launchOf('s_claude')))
+  // Fast mode does nothing for this model: the switch stays on as set, and nothing says it is fast.
+  const switchFast = async (on) => {
+    const menu = await openByKey(command('Control+Shift+KeyI'), 'Model and effort')
+    const item = menu.locator('.menu-item', { hasText: 'Fast mode' })
+    const detail = await item.innerText()
+    await item.click()
+    await until(page, async () => launchOf('s_claude').fast === on)
+    return detail
+  }
+  const standard = await switchFast(true)
+  check('the fast mode switch says so for a model that runs at standard speed all the same', standard.includes('Opus 5.5 runs at standard speed, even with this on'), standard)
+  await settle(page, 600)
+  check('and the chip does not say Fast beside it', launchOf('s_claude').fast === true && (await modelChip.innerText()).startsWith('Opus 5.5') && !(await modelChip.innerText()).includes('Fast'), await modelChip.innerText())
+  await switchFast(false)
 
   check('the chosen model is saved first, up to five for its agent',
     await until(page, async () => JSON.stringify(saved().settings?.recentModels) ===
-      JSON.stringify({ claude: ['opus', 'missing-model', 'sonnet', 'older-a', 'older-b'], codex: ['codex-model'] })))
+      JSON.stringify({ claude: ['opus', 'missing-model', 'sonnet', 'claude-opus-4-6', 'older-b'], codex: ['codex-model'] })))
   const recentMenu = await openByKey('Alt+KeyM', 'Model and effort')
   const recent = recentMenu.getByRole('group', { name: 'Recent models' })
   await recent.getByRole('menuitemradio').first().waitFor({ timeout: 10_000 })
   const recentLabels = await recent.locator('.mi-label').allInnerTexts()
   await shot('terminal-recent-models.png')
-  check('Alt+M opens the model chip menu with available recent models first',
-    recentLabels.length === 2 && /Opus/.test(recentLabels[0]) && /Sonnet/.test(recentLabels[1]), recentLabels.join(', '))
-  await recent.getByRole('menuitemradio').nth(1).click()
+  // The newest of each family is in the list below already; Recent holds only what that list does not.
+  check('Alt+M opens the model chip menu with the available recent models the list does not show',
+    recentLabels.length === 1 && recentLabels[0] === 'Opus 4.6', recentLabels.join(', '))
+  await recent.getByRole('menuitemradio').first().click()
   check('picking a recent model applies it in the usual way and moves it to the top',
-    await until(page, async () => launchOf('s_claude').model === 'sonnet' && saved().settings?.recentModels?.claude?.[0] === 'sonnet'))
+    await until(page, async () => launchOf('s_claude').model === 'claude-opus-4-6' && saved().settings?.recentModels?.claude?.[0] === 'claude-opus-4-6'))
 
   // Saved in a mode looser than a person chose: it starts in the chosen one, and its chip says so.
   await page.locator('.pane .tab', { hasText: 'Capped' }).click()

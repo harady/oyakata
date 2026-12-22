@@ -203,6 +203,29 @@ export function claudeRewindFilesArgs(conversation: string, messageId: string): 
   return ['-p', '--resume', conversation, '--rewind-files', messageId]
 }
 
+/**
+ * Whether Claude Code left files as they are while it put the others back. It ends well all the same.
+ * It leaves the files of the folder a conversation was in before it went on in another one.
+ */
+export function claudeLeftFiles(output: string): boolean {
+  return /^Warning: \d+ tracked paths? /m.test(output)
+}
+
+/**
+ * What a line of a Claude Code conversation says of a worktree Claude entered by itself: true as
+ * it goes in, false as it comes out, null for any other line. Resumed from another folder, such a
+ * conversation goes back to that worktree.
+ */
+export function claudeWorktreeLine(line: string): boolean | null {
+  if (!line.includes('"worktree-state"')) return null
+  try {
+    const entry = JSON.parse(line) as { type?: unknown; worktreeSession?: unknown }
+    return entry.type === 'worktree-state' ? !!entry.worktreeSession : null
+  } catch {
+    return null
+  }
+}
+
 /** Compares folders the way the OS does: slashes and, on Windows, case do not matter. */
 export function sameFolder(a: string, b: string, platform: string): boolean {
   const norm = (p: string) => {

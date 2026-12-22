@@ -18,6 +18,8 @@ import {
   launchOptionArgv,
   parseGrokModelsCache,
   parseSignIn,
+  parseLoginExpiry,
+  loginEndsSoon,
   agentReadiness,
   readinessRank,
   parseState,
@@ -32,6 +34,8 @@ import {
   withinChosenPermission,
   vendorCommand,
   type Session,
+  claudeWordsSkipPermissions,
+  commandWords,
 } from './index.ts'
 
 const ID = '6f1e2d3c-4b5a-4987-8765-0123456789ab'
@@ -255,6 +259,22 @@ test('a session keeps its permission mode through a save and load', () => {
   assert.equal(sameLaunchOptions({ permission: 'plan' }, {}), false)
 })
 
+test('when a Claude sign-in ends is read from its status output, and told only in the last 3 days', () => {
+  const out = (at: string) => JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', loginExpiresAt: at, email: 'someone@example.com' })
+  const at = Date.parse('2026-12-28T20:29:44.071Z')
+  assert.equal(parseLoginExpiry('claude', out('2026-12-28T20:29:44.071Z')), at)
+  assert.equal(parseLoginExpiry('claude', '{ "loggedIn": true }'), undefined)
+  assert.equal(parseLoginExpiry('claude', '{ "loggedIn": false, "loginExpiresAt": "2026-12-28T00:00:00Z" }'), undefined)
+  assert.equal(parseLoginExpiry('claude', out('soon')), undefined)
+  assert.equal(parseLoginExpiry('claude', 'command not found'), undefined)
+  assert.equal(parseLoginExpiry('codex', out('2026-12-28T20:29:44.071Z')), undefined)
+  assert.equal(loginEndsSoon(at, at - 4 * 86_400_000), false)
+  assert.equal(loginEndsSoon(at, at - 3 * 86_400_000), true)
+  assert.equal(loginEndsSoon(at, at - 1000), true)
+  assert.equal(loginEndsSoon(at, at + 1000), false)
+  assert.equal(loginEndsSoon(undefined, at), false)
+})
+
 test('sign-in state is read from each vendor’s status output', () => {
   assert.equal(parseSignIn('claude', '{\n  "loggedIn": true,\n  "authMethod": "claude.ai"\n}'), 'signed-in')
   assert.equal(parseSignIn('claude', '{ "loggedIn": false }'), 'signed-out')
@@ -357,4 +377,32 @@ test('a Codex model lists the speed tiers it offers, and a chosen tier goes to C
   assert.deepEqual(launchOptionArgv('claude', { speed: 'priority' }), [])
   assert.equal(sameLaunchOptions({ speed: 'priority' }, {}), false)
   assert.equal(cleanLaunchOptions({ speed: 'a b' }), undefined)
+})
+
+test('a Claude Code command that starts it in Bypass permissions by its words is told apart', () => {
+  const bypass = { permissions: { defaultMode: 'bypassPermissions' } }
+  const files: Record<string, unknown> = { 'loose.json': bypass, 'strict.json': { permissions: { defaultMode: 'default' } } }
+  const read = (value: string): unknown => (value.startsWith('{') ? JSON.parse(value) : files[value])
+  const skips = (command: string) => claudeWordsSkipPermissions(commandWords(command), read)
+  assert.equal(skips('claude --dangerously-skip-permissions'), true)
+  // The flag wins over a mode passed beside it, in either order.
+  assert.equal(skips('claude --permission-mode default --dangerously-skip-permissions'), true)
+  assert.equal(skips('claude --permission-mode bypassPermissions'), true)
+  assert.equal(skips('claude --permission-mode=bypassPermissions'), true)
+  // The last mode wins: a mode chosen in Oyakata, passed after the command's own.
+  assert.equal(skips('claude --permission-mode bypassPermissions --permission-mode manual'), false)
+  assert.equal(skips('claude --permission-mode manual --permission-mode bypassPermissions'), true)
+  // A mode passed wins over --settings.
+  assert.equal(skips('claude --settings loose.json'), true)
+  assert.equal(skips(`claude --settings '${JSON.stringify(bypass)}'`), true)
+  assert.equal(skips('claude --settings loose.json --permission-mode default'), false)
+  assert.equal(skips('claude --settings strict.json'), false)
+  assert.equal(skips('claude --settings missing.json'), false)
+  // The last --settings wins whole: one before it, Oyakata's own say, is not merged in.
+  assert.equal(skips('claude --settings loose.json --settings strict.json'), false)
+  assert.equal(skips('claude --settings strict.json --settings loose.json'), true)
+  assert.equal(skips('claude --model opus --permission-mode acceptEdits'), false)
+  // The flag that only lets a person switch to it later does not start it there.
+  assert.equal(skips('claude --allow-dangerously-skip-permissions'), false)
+  assert.equal(skips('claude'), false)
 })

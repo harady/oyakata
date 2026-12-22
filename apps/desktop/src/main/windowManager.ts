@@ -10,12 +10,17 @@ import { logsFolder } from './appLog'
 import { appState, savedSettings } from './appState'
 import { type AttentionNote, seen } from './attention'
 import { guardWebviews } from './browser'
+import { acpUnwatchPage } from './acpSessions'
 import { unwatchChatsOf } from './chatWatch'
 import { agentVersionLines, saveDiagnosticBundle } from './diagnostics'
 import { appPage } from './ipcGuard'
 import { type AppWindow, appWindows, baseWindowTitle, closesToTray, hiddenWindow, leadWindow, openWindows, phoneActs, productName, ptys, say, send, statuses, terminalWindows, ui, viewers } from './mainContext'
+import { playChosenSound } from './notificationSound'
+import { macMenuBar } from './macMenuBar'
 import { openLocalPath, openUrl } from './outsideApp'
-import { askToQuit, confirmDiscardFileEdits, finishFileSaves, forgetQuitQuestion, quitNow, quitState } from './quit'
+import { writePageStorageNow } from './pageStorage'
+import { askToQuit, confirmDiscardFileEdits, finishFileSaves, forgetQuitQuestion, quitNow, quitState, writeAsSessionEnds } from './quit'
+import { quitHeld } from './quitHold'
 import { tellFromTray, type TrayWords } from './tray'
 import { chatsShownChanged, dropViewer, inFront, readWorkbench } from './viewers'
 import { withDot } from './windowMark'
@@ -115,15 +120,19 @@ function loadPage(win: BrowserWindow): void {
 export const badge: { overlay: { image: Electron.NativeImage | null; description: string } | null } = { overlay: null }
 
 /**
+ * No menu bar (the top bar's app menu has what the app does), but on macOS, where the menu is at
+ * the top of the screen, the usual minimum in the app's language and with the keys chosen for shortcuts. Made again when either changes.
+ */
+export function setMenuBar(choices = savedSettings().shortcutKeys): void {
+  Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate(macMenuBar(ui.language, productName, openSettings, choices)) : null)
+}
+
+/**
  * Makes a window of the app, showing a workbench. One opened again (at the start, or after it was
  * folded) is where it was; a new one opens a little below and to the right of the window in front.
  */
 export function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?: KeptEntry }, unseen = false): BrowserWindow {
-  // No menu bar (the top bar's app menu has what the app does). On macOS, where the menu is at the
-  // top of the screen, the usual minimum: the app's (About, Hide, Quit), Edit's (so copy, paste and
-  // undo work in text boxes) and Window's. Electron's own would also reload the page and open its
-  // developer tools.
-  Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]) : null)
+  setMenuBar()
   const first = !leadWindow()
   // Test runs keep their windows off screen.
   const place = hiddenWindow ? null : (again?.place ?? null)
@@ -219,6 +228,7 @@ export function createWindow(workbenchId?: string, again?: { place: WindowPlace;
     chatsShownChanged()
     dropViewer(me.pageId)
     unwatchChatsOf((key) => key.startsWith(`${me.pageId}\n`))
+    acpUnwatchPage(String(me.pageId))
   }
   const clearFileEdits = () => {
     me.hasFileEdits = false
@@ -306,7 +316,14 @@ export function createWindow(workbenchId?: string, again?: { place: WindowPlace;
   // one leaves the app running by its icon (see closesToTray); where it has none, closing quits,
   // and the page is asked first whether agents are working.
   w.on('close', (e) => {
-    if (quitState.agreed) return
+    if (quitState.agreed) {
+      // Closed while the app waits to quit, or as it quits: not before the files it saves are
+      // written. What quitting waits for includes them; else it is quit again, to wait for them.
+      if (!me.fileSaves || quitState.sessionEnds) return
+      e.preventDefault()
+      if (!quitHeld()) setImmediate(() => app.quit())
+      return
+    }
     if (openWindows().some((o) => o !== me)) {
       if (me.fileSaves) {
         e.preventDefault()
@@ -333,8 +350,13 @@ export function createWindow(workbenchId?: string, again?: { place: WindowPlace;
   })
   // Windows is shutting down or signing out: it is not held up with a question.
   // (Set when it is certain: a shutdown can still be called off after it is asked about.)
+  // The app is ended then without being told it quits (no before-quit): what is not written yet is written here.
   w.on('session-end', () => {
+    writePageStorageNow(page)
+    if (quitState.sessionEnds) return
     quitState.agreed = true
+    quitState.sessionEnds = true
+    writeAsSessionEnds()
   })
   page.on('render-process-gone', forgetQuitQuestion)
   pageLoadsAgain(forgetQuitQuestion)
@@ -354,6 +376,7 @@ export function createWindow(workbenchId?: string, again?: { place: WindowPlace;
     chatsShownChanged()
     dropViewer(me.pageId)
     unwatchChatsOf((key) => key.startsWith(`${me.pageId}\n`))
+    acpUnwatchPage(String(me.pageId))
     // What a phone asked it to do and it did not take counts as not done; what it took and never
     // answered, as unsure (see WindowActs).
     phoneActs.pageGone(me.pageId)
@@ -476,6 +499,8 @@ export function settleWindows(): void {
 
 /** The computer's notification for a session. Clicking it shows the window and the session. A test run keeps them in the app instead. */
 export function showNotification(note: AttentionNote): void {
+  // A chosen sound is made by the app, and the computer's notification says nothing then.
+  const silent = playChosenSound()
   const sessionId = note.sessionId
   const title = note.title.slice(0, 200)
   const body = note.body.slice(0, 400)
@@ -485,7 +510,7 @@ export function showNotification(note: AttentionNote): void {
     return
   }
   if (!Notification.isSupported()) return
-  const notification = new Notification({ title, body })
+  const notification = new Notification({ title, body, silent })
   // Kept, or it may be collected before it is clicked. A notification that left the screen is in
   // the notification center and can still be clicked there, so the last few are all kept.
   shownNotifications.add(notification)
@@ -668,6 +693,19 @@ export const pagesUp = new WeakSet<AppWindow>()
 
 /** For a window whose page is still loading: the session to show once it is up. */
 export const showOnLoad = new WeakMap<AppWindow, string>()
+
+/** Windows whose page is still loading, to open the settings once it is up. */
+export const settingsOnLoad = new WeakSet<AppWindow>()
+
+/** Opens the settings from the menu at the top of the screen on macOS, where no window may be open. */
+function openSettings(): void {
+  const focused = BrowserWindow.getFocusedWindow()
+  showWindow(openWindows().find((w) => w.win === focused)?.win)
+  const w = openWindows().find((o) => o.win === focused) ?? openWindows()[0]
+  if (!w) return
+  if (pagesUp.has(w)) w.win.webContents.send('settings:open')
+  else settingsOnLoad.add(w)
+}
 
 /** Has a window's page show a session: at once when it is up, else as soon as it is. */
 export function showSessionWhenUp(w: AppWindow, sessionId: string): void {

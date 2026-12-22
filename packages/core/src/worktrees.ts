@@ -25,6 +25,8 @@ export interface SessionWorktree {
   branch: string
   /** A GitHub issue or pull request explicitly linked when the checkout was created. */
   githubLink?: string
+  /** A pull request a person tied to this session by hand, when the one found by its branch is not the one meant. */
+  pullRequest?: number
   /** It was there already, not made for this session: the session never deletes it. */
   existing?: true
   /**
@@ -131,7 +133,7 @@ export function githubWorkItem(value: unknown): { url: string; kind: 'issues' | 
 /** A session's worktree as stored, or undefined when it is not a usable one. */
 export function cleanWorktree(raw: unknown): SessionWorktree | undefined {
   if (!raw || typeof raw !== 'object') return undefined
-  const { root, path, branch, existing, keepsBranch, githubLink } = raw as { root?: unknown; path?: unknown; branch?: unknown; existing?: unknown; keepsBranch?: unknown; githubLink?: unknown }
+  const { root, path, branch, existing, keepsBranch, githubLink, pullRequest } = raw as { root?: unknown; path?: unknown; branch?: unknown; existing?: unknown; keepsBranch?: unknown; githubLink?: unknown; pullRequest?: unknown }
   const folder = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 1024 && !/[\0\r\n]/.test(v)
   if (!folder(root) || !folder(path)) return undefined
   // A branch the app made (and may delete) has a plain name. An existing worktree's is only shown:
@@ -142,6 +144,7 @@ export function cleanWorktree(raw: unknown): SessionWorktree | undefined {
   const link = githubWorkItem(githubLink)
   const tree: SessionWorktree = { root, path, branch }
   if (link) tree.githubLink = link.url
+  if (typeof pullRequest === 'number' && Number.isInteger(pullRequest) && pullRequest > 0 && pullRequest < 10_000_000) tree.pullRequest = pullRequest
   if (existing === true) tree.existing = true
   else if (keepsBranch === true) tree.keepsBranch = true
   return tree

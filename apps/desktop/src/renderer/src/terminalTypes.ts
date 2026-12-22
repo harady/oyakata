@@ -58,6 +58,10 @@ export interface Entry {
   /** A plain example may look exactly like someone's draft. Keep evidence of input until it is sent. */
   claudeDraftEdited?: true
   claudeEnterPending?: true
+  /** The agent has ended and left its shell open in the pane (its terminal printed AGENT_ENDED_MARK). */
+  agentEnded?: true
+  /** The end of the output before, so a mark split across two pieces is still seen. */
+  agentEndedTail?: string
   /** The chat started now was cut short (by what), and is asked to go on. */
   goingOn?: GoOnCause
 }

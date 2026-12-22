@@ -8,10 +8,14 @@
 // This is what the page is sent, and the rules the app holds it to.
 
 import { turnSince } from './yourTurn.ts'
+import type { PullRequestCheck } from './pullRequestChecks.ts'
 import { folderName, hasChatView, recentFolders, vendorById, VENDORS, type AppState, type VendorId } from './index.ts'
 import type { SessionStatus } from './status.ts'
+import { isScratchFolder, NO_PROJECT_KEY, projectKey } from './projects.ts'
+import { projectFolder } from './worktrees.ts'
+import { itemAsks, itemsDoneUnseen, type Item } from './items.ts'
 import type { KeyStep } from './agentPrompts.ts'
-import type { ApprovalAnswer } from './approval.ts'
+import { DENIAL_REASON_MAX, type ApprovalAnswer } from './approval.ts'
 import type { ChatAttachment } from './chat.ts'
 
 /** The port the app serves the phone's page on, on this computer only (a build in development uses the next one). */
@@ -28,13 +32,17 @@ export interface MobileSession {
   /** The agent's name, as the app shows it. */
   agent: string
   folder: string
+  /** The project it belongs to (a worktree's repository), to list it with the others of the project. Missing from an older app. */
+  project?: string
+  /** The project's name; the same name as another project's is shown with its parent folder. */
+  projectName?: string
   status: SessionStatus
   unread: boolean
   /** With `unread`: what it finished was a turn another agent asked for. */
   forAgent?: true
   /** When it last changed to what it is doing now, as near as the app keeps it. */
   since: number
-  /** Whether it has a chat the phone can show (the others are only listed). */
+  /** Whether it has a chat the phone can show. Other sessions can have a terminal to read. */
   hasChat: boolean
   /** The agent's own conversation, once it has one (its chat is read from it). */
   vendorSessionId?: string
@@ -47,10 +55,12 @@ export interface MobileSession {
  * send a message, type keys (answering a question or a plan), or stop the turn (Esc).
  * A message may carry photos the phone sent before (see /api/photo), by the ids it was given; the app
  * turns them into `attachments`, files of its own, and never takes a path from a phone. `start`, which
- * only the app itself says: the session is not running, so it is started for the message.
+ * only the app itself says: the session is not running, so it is started for the message. `untilSent`,
+ * the app's too: the page says whether it went once it did or did not (an item's answer), not as
+ * soon as it takes it to send once the agent is ready.
  */
 export type MobileAct =
-  | { kind: 'message'; text: string; photos?: string[]; attachments?: ChatAttachment[]; start?: true }
+  | { kind: 'message'; text: string; photos?: string[]; attachments?: ChatAttachment[]; start?: true; untilSent?: true }
   | { kind: 'keys'; steps: KeyStep[] }
   | { kind: 'escape' }
 
@@ -58,8 +68,17 @@ export type MobileAct =
 export function parseMobileAnswer(raw: unknown): ApprovalAnswer | null {
   const a = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
   if (!a) return null
-  if (a.behavior === 'deny') return { behavior: 'deny' }
-  if (a.behavior === 'allow') return Number.isInteger(a.suggestion) && (a.suggestion as number) >= 0 && (a.suggestion as number) < 20 ? { behavior: 'allow', suggestion: a.suggestion as number } : { behavior: 'allow' }
+  if (a.behavior === 'deny') {
+    if (a.reason === undefined) return { behavior: 'deny' }
+    return typeof a.reason === 'string' && a.reason.length <= DENIAL_REASON_MAX ? { behavior: 'deny', reason: a.reason } : null
+  }
+  if (a.behavior === 'allow') {
+    const suggestion = a.suggestion
+    if (typeof suggestion === 'number' && Number.isInteger(suggestion) && suggestion >= 0 && suggestion < 20) {
+      return a.saveCodexRule === true ? { behavior: 'allow', suggestion, saveCodexRule: true } : { behavior: 'allow', suggestion }
+    }
+    return a.saveCodexRule === true ? null : { behavior: 'allow' }
+  }
   if (a.behavior === 'plan' && a.approve === true) return typeof a.mode === 'string' && /^[A-Za-z]{1,40}$/.test(a.mode) ? { behavior: 'plan', approve: true, mode: a.mode } : { behavior: 'plan', approve: true }
   if (a.behavior === 'plan' && a.approve === false && typeof a.feedback === 'string' && a.feedback.length <= 20_000) return { behavior: 'plan', approve: false, feedback: a.feedback }
   if (a.behavior === 'answer' && Array.isArray(a.selections) && a.selections.length <= 20) {
@@ -82,6 +101,29 @@ export const MOBILE_MAX_PHOTOS = 4
  * (1 MiB sealed; a request is one frame and its picture goes in base64), and the app refuses more.
  */
 export const MOBILE_PHOTO_BYTES = 640 * 1024
+
+/**
+ * A file from a phone is the same size at most (it goes in one frame too, and is not shrunk), and counts
+ * with the photos toward MOBILE_MAX_PHOTOS in a message. Types a double press runs are not taken.
+ */
+export const MOBILE_FILE_BYTES = MOBILE_PHOTO_BYTES
+const MOBILE_FILE_REFUSED = /\.(exe|msi|msix|appx|appxbundle|msixbundle|application|appref-ms|scr|com|pif|lnk|url|scf|bat|cmd|vbs|vbe|js|jse|wsf|wsh|hta|ps1|cpl|msc|reg|jar|settingcontent-ms)$/i
+
+/** A file's name from a phone, safe to keep on the computer: no folders, no control or reserved characters, not hidden, not long. */
+export function mobileFileName(name: unknown): string {
+  const last = (typeof name === 'string' ? name : '').split(/[\\/]/).pop() ?? ''
+  const cleaned = last.replace(/[\p{Cc}<>:"|?*]+/gu, '_').replace(/^[.\s]+|[.\s]+$/g, '')
+  const dot = cleaned.lastIndexOf('.')
+  const ext = dot > 0 && cleaned.length - dot <= 12 ? cleaned.slice(dot) : ''
+  const stem = (ext ? cleaned.slice(0, dot) : cleaned).slice(0, 80)
+  return stem ? stem + ext : 'file'
+}
+
+/** Why a file cannot be sent from a phone, or null when it can: too big, or a kind that runs when opened. */
+export function mobileFileProblem(name: unknown, size: number): 'big' | 'type' | null {
+  if (typeof name !== 'string' || MOBILE_FILE_REFUSED.test(mobileFileName(name))) return 'type'
+  return size > MOBILE_FILE_BYTES ? 'big' : null
+}
 
 /** A phone's act as it came, checked (a message of at most 100,000 characters, at most 200 keys); null when it is not one. */
 export function parseMobileAct(raw: unknown): MobileAct | null {
@@ -111,7 +153,8 @@ export function parseMobileAct(raw: unknown): MobileAct | null {
 /** What the phone is sent: the sessions to list, and the language to speak. */
 /** What a phone may start a session from: the folders last worked in, and the agents to run in one. */
 export interface MobileStartChoices {
-  folders: { path: string; name: string }[]
+  /** `git`: the folder is in a Git repository, so a session can start in a new worktree of it (said by an app that knows; see `new-worktree`). */
+  folders: { path: string; name: string; git?: true }[]
   agents: { id: VendorId; label: string }[]
 }
 
@@ -125,6 +168,83 @@ export interface MobileSnapshot {
   can?: string[]
   /** How this app and its phones talk (PHONE_WAY), and the oldest page it still talks with. */
   way?: { now: number; oldestPage: number }
+  /** The items' questions waiting for the person (see items.ts), the longest waiting first; absent from an app without items. */
+  asks?: MobileItemAsk[]
+  /** The items a bot did for the person, done and not yet seen (see items.ts), the first done first, up to MOBILE_DONE_LISTED, and the rest by number and when each was done (read one by one, /api/item-done); absent when there are none. */
+  done?: MobileItemDone[]
+  doneRest?: { n: number; at: number }[]
+}
+
+/** An item a bot did for the person, done and not yet seen: in Your turn until marked read. */
+export interface MobileItemDone {
+  n: number
+  title: string
+  /** How it ended, its first MOBILE_DONE_GIST characters; `cut` when there is more, read when it is opened (/api/item-done). */
+  result?: string
+  cut?: true
+  /** When it was done: marking it read names this ending, and no newer one. */
+  at: number
+}
+
+/** How many of the items done for the person a phone is sent: it lists ITEM_DONE_SHOWN, and the rest are there for a note tapped. */
+export const MOBILE_DONE_LISTED = 100
+/** How much of how an item ended a phone is sent with the list, and a note says. */
+export const MOBILE_DONE_GIST = 100
+
+/** The start of how an item ended, as a list or a note shows it. */
+export function doneGist(result: string): { text: string; cut: boolean } {
+  const chars = [...result]
+  return chars.length > MOBILE_DONE_GIST ? { text: chars.slice(0, MOBILE_DONE_GIST - 1).join('') + '…', cut: true } : { text: result, cut: false }
+}
+
+/** The items done for the person a phone is sent, and the rest by number and when each was done. */
+export function mobileItemsDone(items: readonly Item[]): { done: MobileItemDone[]; rest: { n: number; at: number }[] } {
+  const all = itemsDoneUnseen(items)
+  const done = all.slice(0, MOBILE_DONE_LISTED).map(({ n, title, result, closedAt, updatedAt }): MobileItemDone => {
+    const gist = result ? doneGist(result) : null
+    return { n, title, ...(gist ? { result: gist.text } : {}), ...(gist?.cut ? { cut: true as const } : {}), at: closedAt ?? updatedAt }
+  })
+  return { done, rest: all.slice(MOBILE_DONE_LISTED).map((i) => ({ n: i.n, at: i.closedAt ?? i.updatedAt })) }
+}
+
+/** Item n as a phone reads it on its own (one past those listed, or how it ended in full): only while it is done for the person and not seen, and, given `at`, still that ending. */
+export function mobileItemDone(items: readonly Item[], n: number, at?: number): MobileItemDone | null {
+  const item = itemsDoneUnseen(items).find((i) => i.n === n)
+  const closed = item ? (item.closedAt ?? item.updatedAt) : undefined
+  if (!item || (at !== undefined && at !== closed)) return null
+  return { n, title: item.title, ...(item.result ? { result: item.result } : {}), at: closed! }
+}
+
+/** An item's question as a phone shows it in Your turn: answered there, as on the computer. */
+export interface MobileItemAsk {
+  n: number
+  title: string
+  question: string
+  detail?: string
+  choices: string[]
+  recommended?: number
+  /** The session that asked, and its name while it is there. */
+  by: string
+  byTitle?: string
+  at: number
+}
+
+/** The questions a phone is shown, from the items. */
+export function mobileItemAsks(items: readonly Item[], titleOf: (sessionId: string) => string | undefined): MobileItemAsk[] {
+  return itemAsks(items).map(({ n, title, ask }) => {
+    const byTitle = titleOf(ask.by)
+    return {
+      n,
+      title,
+      question: ask.question,
+      ...(ask.detail ? { detail: ask.detail } : {}),
+      choices: ask.choices,
+      ...(ask.recommended !== undefined ? { recommended: ask.recommended } : {}),
+      by: ask.by,
+      ...(byTitle ? { byTitle } : {}),
+      at: ask.at,
+    }
+  })
 }
 
 /**
@@ -132,7 +252,18 @@ export interface MobileSnapshot {
  * of different versions as a rule when a relay serves the page: add a name here with each new thing
  * a page asks for, and have the page offer it only where phoneFeatures has it.
  */
-export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read'] as const
+export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands', 'terminal-screen', 'terminal-message', 'items-done', 'agent-presence', 'files', 'new-worktree'] as const
+
+/** Only the computer adds Enter. A paste must not carry another Enter or a terminal key. */
+export function isMobileTerminalLine(text: unknown): text is string {
+  return typeof text === 'string' && text.length <= 4096 && !!text.trim() && !/[\p{Cc}\u2028\u2029]/u.test(text)
+}
+
+/** Only what the picker shows and inserts. The project and any preview address stay on the computer. */
+export interface MobileQuickCommand {
+  name: string
+  command: string
+}
 export type PhoneFeature = (typeof PHONE_FEATURES)[number]
 
 /**
@@ -167,13 +298,15 @@ export interface MobileStart {
   vendor: VendorId
   folder: string
   prompt: string
+  /** In a new worktree of the folder's repository, named and branched as the app does for a new session. */
+  worktree?: true
 }
 
 export function parseMobileStart(raw: unknown): MobileStart | null {
   const a = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
   if (!a || typeof a.vendor !== 'string' || typeof a.folder !== 'string' || typeof a.prompt !== 'string') return null
   if (!a.vendor || a.folder.length > 1000 || !a.prompt.trim() || a.prompt.length > 100_000) return null
-  return { vendor: a.vendor as VendorId, folder: a.folder, prompt: a.prompt }
+  return { vendor: a.vendor as VendorId, folder: a.folder, prompt: a.prompt, ...(a.worktree === true ? { worktree: true as const } : {}) }
 }
 
 function startChoices(state: AppState): MobileStartChoices {
@@ -193,26 +326,74 @@ export function mobileStartFolder(state: AppState, start: MobileStart): string |
   return choices.folders.find((f) => f.path === start.folder)?.path ?? null
 }
 
+/** A folder's key for telling projects apart: the case folded when it is a Windows path. */
+function phoneProjectKey(folder: string): string {
+  return projectKey(folder, /^[A-Za-z]:|\\/.test(folder) ? 'win32' : 'linux')
+}
+
+/** The last `count` names of a folder's path. */
+function lastNames(folder: string, count: number): string {
+  return folder.split(/[\\/]/).filter(Boolean).slice(-count).join('/') || folder
+}
+
+/** Each project folder's key and name, as the sidebar names them (a name two projects share gets its parent folder too). */
+function projectNames(folders: readonly string[]): Map<string, { project: string; projectName: string }> {
+  const byKey = new Map<string, { folder: string; project: string; projectName: string }>()
+  for (const folder of folders) {
+    if (byKey.has(folder)) continue
+    const scratch = isScratchFolder(folder)
+    byKey.set(folder, { folder, project: scratch ? NO_PROJECT_KEY : phoneProjectKey(folder), projectName: scratch ? 'No project' : lastNames(folder, 1) })
+  }
+  const distinct = new Map<string, { folder: string; project: string; projectName: string }>()
+  for (const entry of byKey.values()) if (!distinct.has(entry.project)) distinct.set(entry.project, entry)
+  const count = new Map<string, number>()
+  for (const entry of distinct.values()) count.set(entry.projectName, (count.get(entry.projectName) ?? 0) + 1)
+  const out = new Map<string, { project: string; projectName: string }>()
+  for (const [folder, entry] of byKey) {
+    const named = entry.project !== NO_PROJECT_KEY && (count.get(entry.projectName) ?? 0) > 1 ? lastNames(distinct.get(entry.project)!.folder, 2) : entry.projectName
+    out.set(folder, { project: entry.project, projectName: named })
+  }
+  return out
+}
+
+/**
+ * The sessions a phone lists, a group for each project in the order the sessions come (the one last
+ * worked in first). Null, so the list stays flat, when there is one project or less, or the app is
+ * older and does not say the project.
+ */
+export function phoneProjectGroups(sessions: readonly MobileSession[]): { key: string; name: string; sessions: MobileSession[] }[] | null {
+  const groups = new Map<string, { key: string; name: string; sessions: MobileSession[] }>()
+  for (const s of sessions) {
+    if (!s.project || !s.projectName) return null
+    let group = groups.get(s.project)
+    if (!group) groups.set(s.project, (group = { key: s.project, name: s.projectName, sessions: [] }))
+    group.sessions.push(s)
+  }
+  return groups.size > 1 ? [...groups.values()] : null
+}
+
 /** The sessions a phone lists: those not put away, last active first. */
 export function mobileSnapshot(state: AppState, statusOf: (sessionId: string) => SessionStatus, language: 'en' | 'ja'): MobileSnapshot {
-  const sessions = state.sessions
+  const listed = state.sessions
     .filter((s) => !s.draft && !s.archived)
     .sort((a, b) => (b.lastActiveAt ?? b.createdAt) - (a.lastActiveAt ?? a.createdAt))
-    .map(
+  const projects = projectNames(listed.map((s) => projectFolder(s)))
+  const sessions = listed.map(
       (s): MobileSession => ({
         id: s.id,
         title: s.title,
         vendor: s.vendor,
         agent: vendorById(s.vendor).label,
         folder: folderName(s.cwd),
+        ...projects.get(projectFolder(s)),
         status: statusOf(s.id),
         unread: Boolean(s.unread),
-        ...(s.unread && s.unreadForAgent ? { forAgent: true as const } : {}),
+        ...(s.unread && !s.personReply ? { forAgent: true as const } : {}),
         since: turnSince(s, statusOf(s.id)),
         hasChat: hasChatView(s.vendor),
         ...(s.vendorSessionId ? { vendorSessionId: s.vendorSessionId } : {}),
       }),
-    )
+  )
   return { sessions, language, start: startChoices(state), ...PHONE_SAYS }
 }
 
@@ -244,4 +425,38 @@ export function renamedMobileDevice(device: { name: string; named?: boolean }, s
 export function tailscaleCallerAllowed(callerLogin: string | undefined, ownerLogin: string | null): boolean {
   if (callerLogin === undefined) return true
   return ownerLogin !== null && callerLogin.toLowerCase() === ownerLogin.toLowerCase()
+}
+
+/** Checks named to the phone, at most: the relay carries small pieces. */
+const MOBILE_CHECKS_LISTED = 10
+
+/** A pull request's checks as the computer last read them: how many stand how, and those not passed. */
+export interface MobileChecks {
+  number: number
+  url: string
+  /** When the computer read them: it does not while its window is hidden. */
+  at: number
+  failed: number
+  running: number
+  passed: number
+  skipped: number
+  /** Failed, cancelled and running ones, as GitHub's list is sorted (see parsePullRequestChecks). */
+  listed: { name: string; state: 'fail' | 'cancelled' | 'pending'; link?: string }[]
+}
+
+export function mobileChecks(held: { number: number; url: string; at: number; checks: readonly PullRequestCheck[] }): MobileChecks {
+  const { number, url, at, checks } = held
+  const count = (...states: PullRequestCheck['state'][]) => checks.filter((c) => states.includes(c.state)).length
+  return {
+    number,
+    url,
+    at,
+    failed: count('fail', 'cancelled'),
+    running: count('pending'),
+    passed: count('pass'),
+    skipped: count('skipped'),
+    listed: checks
+      .flatMap(({ name, state, link }) => (state === 'fail' || state === 'cancelled' || state === 'pending' ? [{ name, state, ...(link ? { link } : {}) }] : []))
+      .slice(0, MOBILE_CHECKS_LISTED),
+  }
 }

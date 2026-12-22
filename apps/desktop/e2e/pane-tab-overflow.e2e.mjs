@@ -114,6 +114,18 @@ try {
   await api.getByRole('button', { name: 'Close tab API' }).waitFor()
   assert.equal(await api.getByRole('img', { name: 'Pinned' }).count(), 0)
 
+  // The box a tab is renamed in is wider than its name. One press on the next tab keeps the name and shows that tab.
+  await api.dblclick()
+  const name = row.getByRole('textbox', { name: 'Session name' })
+  await name.fill('Docs')
+  const place = async (tab) => Math.round((await tab.boundingBox()).x)
+  const renaming = await place(ui)
+  await ui.click()
+  await name.waitFor({ state: 'detached' })
+  assert.equal(await ui.getAttribute('aria-selected'), 'true')
+  assert.deepEqual(await row.locator('.tab-title').allInnerTexts(), ['Docs', 'UI'])
+  // And the tabs close up once the press is over.
+  await page.waitForFunction((x) => document.querySelectorAll('.tab-row .tab')[1].getBoundingClientRect().x < x - 50, renaming)
 } finally {
   await app.close()
 }

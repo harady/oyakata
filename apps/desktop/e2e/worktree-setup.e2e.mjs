@@ -105,7 +105,7 @@ const startInWorktree = async () => {
   const before = new Set(saved().sessions.map((s) => s.id))
   const head = page.locator('.sidebar .project', { has: page.locator('.session', { hasText: 'In the repository' }) }).locator('.project-head')
   await head.hover()
-  await head.locator('.row-action', { hasText: '＋' }).click()
+  await head.getByRole('button', { name: 'New session in' }).click()
   await page.locator('.new-page').waitFor({ timeout: 5000 })
   const chip = page.locator('.new-page .worktree-chip')
   await until(() => chip.isEnabled())
@@ -141,6 +141,18 @@ try {
   check('the setup gets the main checkout, the new checkout and its name', setupEnvMatches(first))
   check('the setup’s terminal and its pane go', await until(async () => setupShells().length === 0 && (await page.locator('.pane').count()) === 1), `${setupShells().length} shells, ${await page.locator('.pane').count()} panes`)
   check('and the bar goes', (await bar.count()) === 0)
+
+  // Archived while it waits, its agent stays away when the setup succeeds.
+  writeFileSync(holdSetup, '')
+  const put = await startInWorktree()
+  await until(async () => setupShells().length === 1 && (await page.locator('.pane .xterm-rows', { hasText: 'setting up' }).count()) === 1, 10_000)
+  await page.locator(`.sidebar .session[data-session-id="${put.id}"]`).click({ button: 'right' })
+  await page.locator('.menu-item', { hasText: 'Archive' }).click()
+  check('a session waiting for its setup can be archived', await until(() => saved().sessions.find((s) => s.id === put.id)?.archived === true, 5000))
+  rmSync(holdSetup)
+  await until(() => ran(put, 'setup-done.txt') && setupShells().length === 0)
+  await new Promise((r) => setTimeout(r, 3000))
+  check('and its agent does not start when the setup succeeds', ran(put, 'setup-done.txt') && !ran(put, 'agent-started.txt'))
 
   // It fails: the agent still waits, the terminal stays, and it can be run again.
   writeFileSync(failing, '')

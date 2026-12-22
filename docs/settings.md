@@ -1,6 +1,6 @@
 # Settings
 
-Open the settings with **⚙ Settings** at the foot of the sidebar, **Ctrl+,** (Cmd+, on macOS) or **☰ → File → Settings…**. Every change is saved the moment you make it: there is no Save button, and nothing to edit by hand. The search box at the top finds a setting by its name, its group, or a word that belongs with it, and takes you to it.
+Open the settings with **⚙ Settings** at the foot of the sidebar, **Ctrl+,** (Cmd+, on macOS) or **☰ → File → Settings…**. Settings save automatically. For text fields such as **Branch prefix** and **Environment variables**, leave the field to save your changes. The search box at the top finds a setting by its name, its group, or a word that belongs with it, and takes you to it.
 
 Names are as the screen shows them in English; with Japanese chosen, the screen shows the Japanese names. "Default" is the value you get until you change it.
 
@@ -10,16 +10,21 @@ Names are as the screen shows them in English; with Japanese chosen, the screen 
 | --- | --- | --- |
 | **Theme** | The look of the app: Match the system, Light or Dark. | Match the system |
 | **Accent color** | The app's accent color: Default, Blue or Purple. | Default |
+| **Diff colors** | The colors of added and removed lines, their counts and the marks on added and deleted files: Red & green, or Blue & orange for those who do not tell red from green apart. | Red & green |
 | **Interface density** | The spacing of the app: Standard or Compact spacing. | Standard |
 | **Language** | The language of the app's own words: Match the system, English or 日本語. Agents, terminals and conversations are never translated. | Match the system |
 | **Interface font** | The font of the app's own text. Empty uses the system font. | System font |
 | **Editor font** | The font of the file editor. Empty follows the terminal font. | Follow terminal font |
 | **Editor minimap** | Shows the small overview along the side of the editor. | Off |
 | **Insert final newline on save** | Adds a line end at the end of a file when saving, if it has none. | Off |
-| **Subscription usage** | Which agents' subscription limits the bar along the bottom shows: Claude, Codex, Grok Build and Antigravity. | All shown |
+| **Format on save** | Formats JSON, CSS, SCSS, Less, HTML, JavaScript and TypeScript files with the editor’s own formatters when you press Ctrl+S or **Save**. Auto save leaves the text as it is. Formatters of the project, such as Prettier, are not run. | Off |
+| **Subscription usage** | Hiding an agent stops usage checks for its accounts, except for the usual account while an active bot needs it for its wake limit. Show the agent again to refresh. Click the bar and choose **Used** (% used) or **Left** (% left). | All shown, Used |
 | **Chat text size** | The size of the text in the chat view: Standard or Large. | Standard |
+| **Chat width** | How wide the chat's messages and message box grow in a large window: Standard, Wide, or Full. | Standard |
 | **Send messages with** | Turn on to send a message with Ctrl+Enter (Cmd+Enter on macOS) and use Enter for a new line. Applies to the message box, the new session page and side chats. While on, Ctrl+Alt+Enter does what Ctrl+Enter does otherwise (the other way to send while an agent works, or the other view on the new session page). | Off: Enter sends, Shift+Enter adds a new line |
 | **Notifications** | What happens **when an agent finishes** and **when an agent needs you**, each one: System notification, Sound only, or Unread mark only. Nothing is sent for the session you are viewing while Oyakata is in front. | System notification, for both |
+| **Notification sound** | The sound of a notification: your computer's own, Two tone, Ding, Blip or Bong. With one of the last four, the system notification is silent, so only that sound is heard. | System default |
+| **Sound volume** | How loud the chosen sound is. Your computer's own sound is not changed. At 0%, a notification makes no sound. | 100% |
 | **Open at login** | Windows and macOS. Oyakata starts as you sign in to the computer, by its icon (at the bottom right on Windows, in the menu bar on macOS) and without a window, so your phone and scheduled tasks reach it after a restart; click the icon to open the window. The system keeps this setting, in its list of startup apps (Task Manager's Startup apps on Windows, Login Items on macOS): turned off there, it shows off here too. Uninstalling the app on Windows removes it from the list. Development builds do not open at login. | Off |
 | **Keep computer awake** | Whether Oyakata keeps the computer from sleeping: On (while Oyakata is open), Agent (while an agent is working, not while it waits for your answer) or Off. On Windows the display stays on as well. | Off |
 | **Run agents at low priority** | Agents, and everything they start (builds, tests, installs), run below normal priority: they give way to what you are doing and still use the time you leave unused. A change applies at once to agents running and what they have started; on macOS and Linux, turning it off applies to agents started next (the system lets only an administrator raise a priority again). | On |
@@ -30,17 +35,20 @@ Names are as the screen shows them in English; with Japanese chosen, the screen 
 
 | Setting | What it changes | Default |
 | --- | --- | --- |
-| **Open web links in** | Where a link from a chat or a terminal opens: the System browser or the Built-in browser. Hold Shift to use the other one for one link. | System browser |
+| **Open web links in** | Where a link from a chat or a terminal opens: the System browser or the Built-in browser. To use the other one for one link, Shift+click it in a chat, or Ctrl+Shift+click it in a terminal (Command+Shift+click on macOS). | System browser |
 | **Terminal URL clicks** | What a click on a web address in a terminal does: Show link actions, Open directly, or Require Ctrl or Command. | Show link actions |
 | **Browser user agent** | How the built-in browser names itself to sites: Native, or Chromium. | Native |
+| **Default zoom** | The zoom pages open at, from 25% to 500%. A page you zoom keeps its own, and Ctrl and `0` brings it back to this. | 100% |
+| **Memory Saver** | Free memory after a tab has been out of view for 1, 2, 4, 8, 12 or 24 hours, or choose Off. Tabs stay loaded if they have edits, data in session storage (`sessionStorage`), audio or video playing or paused partway through, downloads, an agent, developer tools or back and forward history. | 4 hours |
 | **Browser profiles** | Extra profiles for the built-in browser, each with its own cookies and site data (to sign in to a site as two people). **Add profile** names one; **Remove** deletes it and what it kept. **Profile for new tabs** is the one new tabs, and the tabs agents open, use. A tab's profile can be changed from its **⋯** menu. With none added, the browser works as before. | No extra profiles |
-| **Cookies** | **Clear browser cookies…** removes the built-in browser's cookies and site data. | (A button; nothing is saved) |
+| **Browsing data** | **Clear browsing data…** lets you remove recent local page suggestions across workbenches by last visit (last hour, 24 hours, 7 days or all time). **All time** also includes undated suggestions and lets you select cookies, cached images and files, or site data across all built-in browser profiles. Clearing cookies or site data may sign you out. | All time, nothing selected |
 
 ### Updates
 
 | Setting | What it changes | Default |
 | --- | --- | --- |
 | **Version** | Shows the version you run, and **Check for updates** (or **Restart to update** once one is downloaded). A development build does not update. | (Shows the version) |
+| **Automatic updates** | **Download automatically** checks and downloads in the background. **Notify only** shows a **Download update** button when a version is available. **Off** stops automatic checks. You can still check manually in any mode. | Download automatically |
 | **Update from** | Where updates come from: GitHub Releases, or a folder holding an installer you built yourself with its `latest.yml`, so you can try a version before it is released. A build made on this computer may come with its own folder, used until you choose another source. | GitHub Releases |
 | **Update channel** | Which versions from GitHub Releases to take. **Stable (recommended)** takes each version a day after it is out, if no serious problem was found; **Latest** takes each new version as soon as it is out, when it may still have problems (published as a pre-release first; the same files become the stable release a day later if no serious problem was found). Shown only when updates come from GitHub Releases. | Stable |
 | **When you quit** | **Install a downloaded update** when Oyakata quits. Turned off, an update waits until you press **Restart to update**. | On |
@@ -57,8 +65,8 @@ How new sessions start. Agents that only support a terminal always use it.
 
 | Setting | What it changes | Default |
 | --- | --- | --- |
-| **Agent** | The agent the New session page offers first. | Claude |
-| **Start sessions in** | Whether a new session opens as a Chat or in a Terminal. | Chat |
+| **Agent** | The agent the New session page offers first. If Oyakata detects just one of Claude Code, Codex, Grok Build and Antigravity on first launch, it selects that agent. | Claude otherwise |
+| **Start sessions in** | Whether a new session opens as a Chat or in a Terminal. Under **Agents**, each agent with a chat view can have its own choice instead. | Chat |
 | **Each agent's Model, Effort and Permissions** | One block per agent (Claude, Codex, Grok Build, Antigravity): the model, the effort and the permission mode a new session starts with. Choose Default to leave each to the agent's own configuration. The choices are the ones the agent itself offers. The model, effort and permission mode you start a session with on the New session page are saved here for the agent's next new session (a change made in a running session is not); a permission mode remembered for the folder comes first, and turning the worktree on is remembered for the folder too. | Default |
 
 ### Worktrees
@@ -97,7 +105,7 @@ Shown for the projects that have a session. Pick the **Project**, then:
 | Setting | What it changes | Default |
 | --- | --- | --- |
 | **Create worktrees from** | The branch new worktrees of that repository start from. | Use the repository default |
-| **Sidebar badge** | A mark (Circle, Square or Diamond) and a color shown beside the project in the sidebar. | None |
+| **Sidebar badge** | A mark shown beside the project in the sidebar: a Circle, Square or Diamond of a color, or Letters (up to two letters on that color, or one emoji). | None |
 | **Default agent** | The agent a new session in that project starts with. | Use the general default |
 | **Model, Effort and Permissions** | For the project's default agent, what new sessions there start with. A field left at Default follows the general default. | General default |
 
@@ -126,9 +134,9 @@ For each agent (Claude Code, Codex, Grok Build, Antigravity) there is a row with
 
 **Shell** has a row of its own, with only the shell and arguments that Shell sessions run and, on Windows, **Shell preset** (System default, Windows PowerShell, Command Prompt, and WSL and Git Bash when found). Agents keep starting in the default shell. Shell is always shown on the New session page.
 
-**Other agents** (folded away) lists other well-known agent CLIs: the command each starts with, and whether it is found on this computer. They run in a terminal, their status is read from it, and once found they appear on the New session page. **Add your own** adds a program of your own, with a name and the command it starts with (up to 12); **Remove** takes it away again.
+**Other agents** (folded away) lists other well-known agent CLIs: the command each starts with, and whether it is found on this computer. Once found, they appear on the New session page. Most run only in a terminal. For OpenCode, **Start sessions in** also offers **Chat**. **Add your own** adds a program of your own, with a name and the command it starts with (up to 12); **Remove** takes it away again.
 
-**Project tools**: choose a **Session folder** and select **Show project tools** to see, read-only, what the folder declares: its MCP servers (`.mcp.json`), skills and plugins. The agent decides which entries it loads.
+Under **Project tools**, choose a **Session folder** and select **Show project tools** to see the MCP servers (`.mcp.json`), skills and plugins the folder declares. The agent decides which entries it loads. For Claude Code, **Check servers** starts the servers to check their status and shows actions such as **Sign in** and **Remove** where available. Use **Add a server** to set up another one.
 
 ## Phone
 
@@ -146,6 +154,7 @@ Where a relay is set up on this computer (a `relay.json` in the app's data folde
 | **Terminal line spacing** | The height of a terminal line as a multiple of its text, from 1.0 to 2.0 in steps of 0.1. | 1.0 |
 | **Terminal padding** | The space around a terminal's text, from 0 to 24 px in steps of 4. | 0 px |
 | **Terminal cursor** | The shape of the terminal cursor (Block, Bar or Underline), and whether it blinks (**Blink**). | Block, blinking |
+| **Bold text in bright colors** | Use brighter versions of the eight base ANSI colors for bold text. | On |
 | **Terminal scrollback** | How many lines each terminal keeps to scroll back to: 5,000, 10,000, 25,000 or 50,000. More lines use more memory. | 5,000 lines |
 | **Terminal clipboard** | Lets programs in a terminal copy to the clipboard (OSC 52). Editors, tmux and agents copy this way. They can never read the clipboard. | On |
 | **Japanese yen key** | macOS only. Sends a backslash when the yen key is pressed in a terminal. | Off |

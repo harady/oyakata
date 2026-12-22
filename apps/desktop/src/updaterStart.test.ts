@@ -19,13 +19,21 @@ const quitAsked: (() => void)[] = []
 const woken: (() => void)[] = []
 /** What GitHub answers, by address; anything else is not there. */
 const github = new Map<string, string>()
+const events = new Map<string, (info: { version: string }) => void>()
 const updater = {
   loads: 0,
   checks: 0,
   autoDownload: false,
   autoInstallOnAppQuit: false,
   httpExecutor: {} as { addTimeOutHandler?: unknown },
-  on: () => {},
+  on: (name: string, listener: (info: { version: string }) => void) => events.set(name, listener),
+  available: false,
+  beforeAnswer: () => {},
+  downloads: 0,
+  downloadUpdate: async () => {
+    updater.downloads++
+    events.get('update-downloaded')?.({ version: '0.1.8' })
+  },
   feed: {} as Record<string, unknown>,
   setFeedURL: (feed: Record<string, unknown>) => {
     updater.feed = feed
@@ -33,8 +41,13 @@ const updater = {
   failing: false,
   checkForUpdates: async () => {
     updater.checks++
+    updater.beforeAnswer()
     if (updater.failing) throw new Error('net::ERR_INTERNET_DISCONNECTED')
-    return { isUpdateAvailable: false }
+    if (updater.available) {
+      events.get('update-available')?.({ version: '0.1.8' })
+      if (updater.autoDownload) await updater.downloadUpdate()
+    }
+    return { isUpdateAvailable: updater.available }
   },
 }
 Object.assign(globalThis, {
@@ -72,7 +85,8 @@ async function withUpdater(name: string, check: (module: typeof import('./main/u
   quitAsked.length = 0
   woken.length = 0
   github.clear()
-  Object.assign(updater, { loads: 0, checks: 0, feed: {}, failing: false })
+  events.clear()
+  Object.assign(updater, { loads: 0, checks: 0, feed: {}, failing: false, downloads: 0, available: false, beforeAnswer: () => {} })
   Object.assign(globalThis, {
     setTimeout: (run: () => void, ms: number) => {
       const made = timer(run, ms)
@@ -183,6 +197,75 @@ test('Latest passes over a version whose files are not there yet', async () => {
     await elapse(module)
     assert.equal(module.updateStatus().kind, 'up-to-date')
     assert.equal(updater.checks, 1, 'and nothing older is ever asked for')
+  })
+})
+
+test('notify offers a download and only the first press starts it', async () => {
+  await withUpdater('notify', async (module) => {
+    module.startUpdater(() => {}, undefined, true, 'stable', 'notify')
+    updater.available = true
+    await elapse(module)
+    assert.deepEqual(module.updateStatus(), { kind: 'available', version: '0.1.8' })
+    await module.checkForUpdates()
+    assert.equal(updater.downloads, 0)
+    await Promise.all([module.downloadUpdate(), module.downloadUpdate()])
+    assert.equal(updater.downloads, 1)
+    assert.deepEqual(module.updateStatus(), { kind: 'ready', version: '0.1.8' })
+  })
+})
+
+test('off skips startup, wake, source changes and retries while manual checks still work', async () => {
+  await withUpdater('off', async (module) => {
+    module.startUpdater(() => {}, undefined, true, 'stable', 'off')
+    for (const listener of woken) listener()
+    module.setUpdateChannel('latest')
+    module.setUpdateChannel('stable')
+    assert.equal(waiting.size, 0)
+    assert.equal(updater.loads, 0)
+    updater.available = true
+    await module.checkForUpdates()
+    assert.equal(module.updateStatus().kind, 'available')
+    assert.equal(updater.downloads, 0)
+    assert.equal(waiting.size, 0)
+    await module.downloadUpdate()
+    assert.equal(updater.downloads, 1)
+    assert.equal(waiting.size, 0)
+  })
+})
+
+test('turning off automatic checks during a request discards the answer before it can download', async () => {
+  await withUpdater('in-flight', async (module) => {
+    module.startUpdater(() => {}, undefined, true)
+    updater.available = true
+    updater.beforeAnswer = () => module.setUpdateMode('off')
+    await module.checkForUpdates(true)
+    assert.equal(updater.downloads, 0)
+    assert.equal(module.updateStatus().kind, 'none')
+    assert.equal(waiting.size, 0)
+    await module.checkForUpdates()
+    assert.equal(module.updateStatus().kind, 'available')
+    module.setUpdateChannel('latest')
+    assert.equal(module.updateStatus().kind, 'none', 'a download from the previous source is no longer offered')
+    assert.equal(waiting.size, 0)
+  })
+})
+
+test('changing mode cancels pending checks and restores automatic downloads', async () => {
+  await withUpdater('change', async (module) => {
+    module.startUpdater(() => {}, undefined, true)
+    only()
+    module.setUpdateMode('off')
+    assert.equal(waiting.size, 0)
+    module.setUpdateMode('notify')
+    await elapse(module)
+    assert.equal(updater.autoDownload, false)
+    module.setUpdateMode('off')
+    assert.equal(waiting.size, 0)
+    module.setUpdateMode('download')
+    updater.available = true
+    await elapse(module)
+    assert.equal(updater.downloads, 1)
+    assert.equal(module.updateStatus().kind, 'ready')
   })
 })
 

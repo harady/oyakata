@@ -5,7 +5,7 @@
 
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { botAgentsFile, BOT_CLAUDE_FILE, botFolderName, BOT_MEMORY_FILE, botOfSessionIn, changeBot, cleanBotDraft, isBotId, newBot, newId, parseBot, type Bot } from '@oyakata/core'
+import { botAgentsFile, BOT_CLAUDE_FILE, botFolderName, BOT_MEMORY_FILE, botOfSessionIn, changeBot, cleanBotDraft, isBotId, newBot, newId, parseBot, type Bot, type WorkbenchColor } from '@oyakata/core'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace.ts'
 
 export type BotReply = { ok: true; bot: Bot } | { ok: false; error: string }
@@ -14,6 +14,7 @@ let file = ''
 let root = ''
 let bots: Bot[] = []
 let changed: () => void = () => {}
+let colorsInUse: () => WorkbenchColor[] = () => []
 const removedListeners = new Set<(botId: string) => void>()
 
 function load(): Bot[] {
@@ -40,12 +41,16 @@ function save(): void {
   changed()
 }
 
-/** Reads the bots kept in `dataDir`; `onChange` is told each time they change. */
-export function startBots(dataDir: string, onChange: () => void): void {
+/**
+ * Reads the bots kept in `dataDir`; `onChange` is told each time they change. `colors` says the
+ * colours the workbenches have: a new bot takes one none of them nor another bot has, while one is left.
+ */
+export function startBots(dataDir: string, onChange: () => void, colors: () => WorkbenchColor[] = () => []): void {
   file = join(dataDir, 'bots.json')
   root = join(dataDir, 'bots')
   bots = load()
   changed = onChange
+  colorsInUse = colors
 }
 
 export function listBots(): Bot[] {
@@ -97,7 +102,7 @@ export function createBot(raw: unknown): BotReply {
     // None made yet.
   }
   const folder = join(root, botFolderName(checked.draft.name, taken))
-  const bot = newBot(checked.draft, { id: newId('bot'), folder, workbenchId: newId('wb'), homeSessionId: newId('s'), now: Date.now() }, bots)
+  const bot = newBot(checked.draft, { id: newId('bot'), folder, workbenchId: newId('wb'), homeSessionId: newId('s'), now: Date.now() }, [...bots, ...colorsInUse().map((color) => ({ color }))])
   try {
     writeBotFiles(bot)
   } catch (err) {
@@ -137,6 +142,34 @@ export function newBotConversation(id: unknown): BotReply {
   bots = bots.map((b) => (b.id === bot.id ? next : b))
   save()
   return { ok: true, bot: next }
+}
+
+/** A bot's work conversation is now this session (a new one, the last put away by the page). */
+export function setBotWorkSession(id: string, sessionId: string): void {
+  if (!bots.some((b) => b.id === id)) return
+  bots = bots.map((b) => (b.id === id ? { ...b, workSessionId: sessionId } : b))
+  save()
+  changed()
+}
+
+/** A bot whose looks failed over and over stops looking around; its other wakes go on. */
+export function stopBotLooking(id: string): void {
+  if (!bots.some((b) => b.id === id && b.lookAround)) return
+  bots = bots.map((b) => {
+    if (b.id !== id) return b
+    const { lookAround: _off, ...rest } = b
+    return rest
+  })
+  save()
+  changed()
+}
+
+/** Pauses a bot that could not be woken, for the person to look at. */
+export function pauseBot(id: string): void {
+  if (!bots.some((b) => b.id === id && !b.paused)) return
+  bots = bots.map((b) => (b.id === id ? { ...b, paused: true as const } : b))
+  save()
+  changed()
 }
 
 /** Removes a bot's record. Its folder is left where it is (its path is given back), and so are its sessions. */

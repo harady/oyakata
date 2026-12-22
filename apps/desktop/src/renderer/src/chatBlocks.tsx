@@ -13,6 +13,8 @@ import { currentLanguage, t } from './i18n'
 // Older blocks keep the same object as the conversation grows. The language can change independently.
 export const ShownBlock = memo(function ShownBlock(props: { block: ChatShown; language: ReturnType<typeof currentLanguage> }) {
   const { block } = props
+  // Nothing in it: not read (see chatGlimpses.ts).
+  if (block.kind === 'turn-steps' && !block.blocks.length) return <div className="turn-steps unread" />
   if (block.kind === 'turn-steps') return <TurnStepsRow steps={block} />
   if (block.kind === 'turn-changes') return <TurnChangesCard id={block.id} files={block.files} toolIds={block.toolIds} cut={block.cut} />
   if (block.kind === 'tool-run') return <ToolRunRow run={block} />

@@ -29,10 +29,29 @@ test('a page of the browser answers to the chosen keys, and no longer to the fir
   assert.equal(browserKeyFor(press('l'), choices, 'win32'), 'address')
 })
 
+test('F6 and Shift+F6 take the keyboard out of a page, unless they were moved', () => {
+  const f6 = (mods: Partial<BrowserInput> = {}) => ({ ...press('F6', { control: false, ...mods }), code: 'F6' })
+  assert.equal(browserKeyFor(f6(), undefined, 'win32'), 'area-next')
+  assert.equal(browserKeyFor(f6({ shift: true }), undefined, 'win32'), 'area-previous')
+  assert.equal(browserKeyFor(f6({ control: true }), undefined, 'win32'), null)
+  assert.equal(browserKeyFor(f6(), { nextArea: 'Ctrl+Alt+J' }, 'win32'), null)
+  assert.equal(browserKeyFor(f6({ shift: true }), { nextArea: 'Ctrl+Alt+J' }, 'win32'), 'area-previous')
+})
+
 test('a page keeps a key that is not a shortcut, a key release and a composing key', () => {
   const choices = { newTerminalTab: 'F5' }
   assert.equal(browserKeyFor({ ...press('F5', { control: false }), code: 'F5' }, choices, 'win32'), 'new-tab')
   assert.equal(browserKeyFor(press('t'), choices, 'win32'), null)
   assert.equal(browserKeyFor({ ...press('f'), type: 'keyUp' }, undefined, 'win32'), null)
   assert.equal(browserKeyFor({ ...press('f'), isComposing: true }, undefined, 'win32'), null)
+})
+
+test('a page of the browser has its own zoom keys', () => {
+  assert.equal(browserKeyFor(press('='), undefined, 'win32'), 'zoom-in')
+  assert.equal(browserKeyFor(press('+', { shift: true }), undefined, 'win32'), 'zoom-in')
+  assert.equal(browserKeyFor(press('-'), undefined, 'win32'), 'zoom-out')
+  assert.equal(browserKeyFor(press('0'), undefined, 'win32'), 'zoom-reset')
+  assert.equal(browserKeyFor(press('=', { control: false, meta: true }), undefined, 'darwin'), 'zoom-in')
+  assert.equal(browserKeyFor(press('0', { alt: true }), undefined, 'win32'), null)
+  assert.equal(browserKeyFor(press('=', { control: false }), undefined, 'win32'), null)
 })

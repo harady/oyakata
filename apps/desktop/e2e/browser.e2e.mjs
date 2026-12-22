@@ -80,11 +80,12 @@ writeFileSync(
     sessions: [{ id: 's_1', vendor: 'claude', cwd: folder, title: 'Site work', createdAt: 1 }],
     workbenches: [
       { id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_1' } },
-      { id: 'wb_other', name: 'Other', layout: { kind: 'pane', id: 'p_2', sessionId: 'web:other_page' } },
+      { id: 'wb_other', name: 'Other', layout: { kind: 'pane', id: 'p_2', sessionId: 'web:other_page' },
+        recentLocalPages: [home + 'undated'] },
     ],
     browserPages: [{ id: 'other_page', url: '' }],
     activeWorkbenchId: 'wb_main',
-    settings: { commands: { claude: `node '${stand}'` } },
+    settings: { commands: { claude: `node '${stand}'` }, browserProfiles: [{ id: 'extra', name: 'Example' }] },
   }),
 )
 
@@ -382,6 +383,80 @@ try {
   check('turning it off shows the page at its own size again', await until(win, async () => (await inPage(cached, 'window.innerWidth')) === paneWidth))
   check('another tab of the same site is back at its own size too', await until(win, async () => (await inPage(home, 'window.innerWidth')) === otherWidth), String(await inPage(home, 'window.innerWidth')) + ' ' + otherWidth)
   await inPage(cached, "document.getElementById('wide-probe')?.remove(), true")
+
+  // Ctrl with = - 0 zooms the page that has the focus, and only that tab, even beside a tab of the same site.
+  const keyInPage = (url, keyCode) => app.evaluate(({ webContents }, [url, keyCode]) => {
+    const page = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL() === url)
+    page?.sendInputEvent({ type: 'keyDown', keyCode, modifiers: ['control'] })
+    page?.sendInputEvent({ type: 'keyUp', keyCode, modifiers: ['control'] })
+  }, [url, keyCode])
+  const appRatio = await win.evaluate(() => window.devicePixelRatio)
+  const zoomChip = (percent) => cachedPane.getByRole('button', { name: `Reset zoom (${percent}%)` })
+  check('a page starts at 100% with no zoom shown', !await zoomChip(110).isVisible() && !await cachedPane.getByRole('button', { name: /^Reset zoom/ }).isVisible())
+  await keyInPage(cached, '=')
+  check('Ctrl+= makes the page one step bigger and shows the zoom', await until(win, async () =>
+    await zoomChip(110).isVisible() && Math.abs((await inPage(cached, 'window.innerWidth')) - paneWidth / 1.1) < 3), String(await inPage(cached, 'window.innerWidth')))
+  const homeChip = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'Home page' }) }).getByRole('button', { name: 'Reset zoom (110%)' })
+  check('the app keeps its zoom, and the same site shown beside it shows the zoom it has', (await win.evaluate(() => window.devicePixelRatio)) === appRatio && await until(win, async () => await homeChip.isVisible() && Math.abs((await inPage(home, 'window.innerWidth')) - otherWidth / 1.1) < 3))
+  await inPage(home, 'location.reload(), true')
+  check('a same-site page that loads beside a zoomed one keeps both zoom and chip in step', await until(win, async () =>
+    await homeChip.isVisible() && await zoomChip(110).isVisible() && Math.abs((await inPage(home, 'window.innerWidth')) - otherWidth / 1.1) < 3 && Math.abs((await inPage(cached, 'window.innerWidth')) - paneWidth / 1.1) < 3))
+  await keyInPage(cached, '=')
+  check('a second step shows 125%', await until(win, async () => await zoomChip(125).isVisible() && Math.abs((await inPage(cached, 'window.innerWidth')) - paneWidth / 1.25) < 3))
+  await keyInPage(cached, '-')
+  check('Ctrl+- steps back down', await until(win, async () => await zoomChip(110).isVisible()))
+  // The shrink to the pane's width and the page's own zoom work together.
+  await inPage(cached, "document.body.appendChild(Object.assign(document.createElement('div'), { id: 'wide-probe', style: 'width:2000px;height:1px' })), true")
+  await widthButton.click()
+  await shrinkItem().click()
+  check('a shrunk wide page is still zoomed by its own step', await until(win, async () => {
+    const width = await inPage(cached, 'window.innerWidth')
+    return width >= 1700 && width <= 1900
+  }), String(await inPage(cached, 'window.innerWidth')))
+  await widthButton.click()
+  await shrinkItem().click()
+  await inPage(cached, "document.getElementById('wide-probe')?.remove(), true")
+  check('turning the shrink off keeps the page zoom', await until(win, async () => Math.abs((await inPage(cached, 'window.innerWidth')) - paneWidth / 1.1) < 3))
+  await zoomChip(110).click()
+  check('clicking the zoom in the address field returns to 100% and hides it', await until(win, async () =>
+    !await cachedPane.getByRole('button', { name: /^Reset zoom/ }).isVisible() && (await inPage(cached, 'window.innerWidth')) === paneWidth))
+  await keyInPage(cached, '=')
+  await until(win, async () => await zoomChip(110).isVisible())
+  await keyInPage(cached, '0')
+  check('Ctrl+0 returns to 100%', await until(win, async () => !await cachedPane.getByRole('button', { name: /^Reset zoom/ }).isVisible() && (await inPage(cached, 'window.innerWidth')) === paneWidth))
+  // The default zoom in Settings is where pages start; a page's own zoom still holds over it.
+  const chooseDefaultZoom = async (value) => {
+    await win.keyboard.press(command('Control+,'))
+    const dialog = win.getByRole('dialog', { name: 'Settings', exact: true })
+    await dialog.getByRole('searchbox', { name: 'Search settings' }).fill('default zoom')
+    await dialog.getByRole('button', { name: /Default zoom.*General/ }).click()
+    await dialog.getByRole('combobox', { name: 'Default zoom' }).selectOption(value)
+    await dialog.getByRole('button', { name: 'Close settings' }).click()
+  }
+  const noChip = async () => !await cachedPane.getByRole('button', { name: /^Reset zoom/ }).isVisible()
+  const atZoom = async (zoom) => Math.abs((await inPage(cached, 'window.innerWidth')) - paneWidth / zoom) < 3
+  await chooseDefaultZoom('1.25')
+  check('pages take the default zoom, with no zoom shown', await until(win, async () => await atZoom(1.25) && await noChip()), String(await inPage(cached, 'window.innerWidth')))
+  await keyInPage(cached, '=')
+  check('a step from the default is the page’s own zoom', await until(win, async () => await zoomChip(150).isVisible() && await atZoom(1.5)))
+  await keyInPage(cached, '0')
+  check('Ctrl+0 returns to the default zoom', await until(win, async () => await atZoom(1.25) && await noChip()))
+  await chooseDefaultZoom('1')
+  check('back at a 100% default the page is at its own size', await until(win, async () => await atZoom(1) && await noChip()))
+  // The engine keeps the zoom by host name, so pages of one host on different ports share it, and the address fields say so.
+  const otherServer = createServer((_req, res) => { res.setHeader('content-type', 'text/html'); res.end(page('Other port page', '<p>other</p>')) })
+  await new Promise((done) => otherServer.listen(0, '127.0.0.1', done))
+  const otherPort = otherServer.address().port
+  const otherPortUrl = `http://127.0.0.1:${otherPort}/`
+  await inPage(home, `location.href = ${JSON.stringify(otherPortUrl)}, true`)
+  check('a page of the same host on another port loads beside it', await until(win, async () => (await inPage(otherPortUrl, 'document.title')) === 'Other port page'))
+  await keyInPage(cached, '=')
+  check('the same host on another port follows the zoom, as the engine shares it', await until(win, async () =>
+    await zoomChip(110).isVisible() && await win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'Other port page' }) }).getByRole('button', { name: 'Reset zoom (110%)' }).isVisible() && Math.abs((await inPage(otherPortUrl, 'window.innerWidth')) - otherWidth / 1.1) < 3))
+  await keyInPage(cached, '0')
+  await inPage(otherPortUrl, `location.href = ${JSON.stringify(home)}, true`)
+  await until(win, async () => (await inPage(home, 'document.title')) === 'Home page')
+  otherServer.close()
 
   // A custom size changes both live dimensions, without reloading the tab.
   const paneHeight = await inPage(cached, 'window.innerHeight')
@@ -686,20 +761,71 @@ try {
     })
   }
 
-  const openCookies = settings.getByRole('button', { name: 'Clear browser cookies…' })
-  await app.evaluate(({ session }, url) => session.fromPartition('persist:oyakata-browser').cookies.set({ url, name: 'fixture', value: 'here-again' }), home)
-  const cookiesDialog = restored.getByRole('dialog', { name: 'Clear browser cookies', exact: true })
-  await openCookies.click()
-  await cookiesDialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  // Only the selected types and dates should be removed, even across browser profiles.
+  const openData = settings.getByRole('button', { name: 'Clear browsing data…' })
+  const dataDialog = restored.getByRole('dialog', { name: 'Clear browsing data', exact: true })
+  const confirmData = dataDialog.getByRole('button', { name: 'Clear browsing data', exact: true })
+  const choose = (name) => dataDialog.getByRole('checkbox', { name, exact: true })
+  const finishClear = async () => {
+    await confirmData.click()
+    await dataDialog.getByRole('status').getByText('Browsing data cleared.').waitFor()
+    await dataDialog.getByRole('button', { name: 'Close', exact: true }).click()
+  }
+  await app.evaluate(async ({ session }, url) => {
+    for (const partition of ['persist:oyakata-browser', 'persist:oyakata-browser-extra']) {
+      await session.fromPartition(partition).cookies.set({ url, name: 'fixture', value: 'here-again' })
+    }
+  }, home)
+  await openData.click()
+  check('clearing needs an explicit selection', await confirmData.isDisabled())
+  await choose('Cookies').check()
+  await shot('browser-clear-data.png')
+  await dataDialog.getByRole('button', { name: 'Cancel', exact: true }).click()
   check('cancelling the profile confirmation keeps the cookies', (await inPage(otherSite, 'document.cookie'))?.includes('fixture=there'))
-  await openCookies.click()
-  await cookiesDialog.getByRole('button', { name: 'Clear browser cookies', exact: true }).click()
-  await cookiesDialog.getByRole('status').getByText('Browser cookies cleared.').waitFor()
+  await openData.click()
+  await choose('Cookies').check()
+  await dataDialog.getByRole('combobox', { name: 'Time range' }).selectOption('hour')
+  check('a shorter range drops all-time selections and disables storage types', await confirmData.isDisabled() &&
+    !(await choose('Cookies').isChecked()) && await choose('Cookies').isDisabled() &&
+    await choose('Cached images and files').isDisabled() && await choose('Site data').isDisabled())
+  check('the main process refuses a time-limited cookie request', await restored.evaluate(() =>
+    window.oyakata.clearBrowserStorage('hour', ['cookies'])) === 'failed')
+  await choose('Browsing history').check()
+  await finishClear()
+  check('the last hour removes dated suggestions but keeps undated pages and cookies', await until(restored, () => {
+    const workbenches = saved().workbenches
+    return !workbenches.find((w) => w.id === 'wb_main').recentLocalPages &&
+      workbenches.find((w) => w.id === 'wb_other').recentLocalPages?.[0] === home + 'undated'
+  }) && (await inPage(otherSite, 'document.cookie'))?.includes('fixture=there'))
+
+  const fetchStyle = () => app.evaluate(async ({ session }, url) =>
+    (await session.fromPartition('persist:oyakata-browser-extra').fetch(url)).text(), home + 'cache.css')
+  await fetchStyle()
+  const beforeClear = stylesheetRequests.length
+  await fetchStyle()
+  check('the extra profile reuses its cached response', stylesheetRequests.length === beforeClear)
+  await openData.click()
+  await choose('Cached images and files').check()
+  await finishClear()
+  await fetchStyle()
+  check('clearing the HTTP cache refetches the resource and keeps cookies', stylesheetRequests.length > beforeClear &&
+    (await inPage(otherSite, 'document.cookie'))?.includes('fixture=there'))
+  await openData.click()
+  await choose('Cookies').check()
+  await finishClear()
   check('profile-wide clearing removes only the built-in browser cookies', await app.evaluate(async ({ session }, url) =>
     (await session.fromPartition('persist:oyakata-browser').cookies.get({})).length === 0 &&
+    (await session.fromPartition('persist:oyakata-browser-extra').cookies.get({})).length === 0 &&
     (await session.defaultSession.cookies.get({ url })).some((cookie) => cookie.value === 'separate-partition'), home) &&
     (await inPage(otherSite, "localStorage.getItem('fixture')")) === 'there')
-  await cookiesDialog.getByRole('button', { name: 'Close', exact: true }).click()
+  await inPage(otherSite, "document.cookie = 'keep=yes; path=/'")
+  await openData.click()
+  await choose('Site data').check()
+  await choose('Browsing history').check()
+  await finishClear()
+  check('all time clears undated history and selected storage while keeping cookies', await until(restored, async () =>
+    saved().workbenches.every((w) => !w.recentLocalPages) &&
+    await inPage(otherSite, "localStorage.getItem('fixture') === null && document.cookie.includes('keep=yes')")))
   await settings.getByRole('button', { name: 'Close settings' }).click()
   await restored.locator('.tab', { hasText: 'Site work' }).click()
   await restored.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('Docs at'))
@@ -770,6 +896,15 @@ try {
   await new Promise((r) => late.listen(Number(new URL(lateAddress).port), '127.0.0.1', r))
   await message.getByRole('button', { name: 'Try again' }).click()
   check('trying again loads it once it is there', await until(restored, async () =>
+    (await message.count()) === 0 && (await inPage(lateAddress, 'document.title')) === 'Late page'))
+  // A page whose own process ends (a crash, out of memory) would otherwise stay a blank area.
+  await app.evaluate(({ webContents }, address) => {
+    webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL() === address)?.forcefullyCrashRenderer()
+  }, lateAddress)
+  check('a page whose process ended says so', await until(restored, async () =>
+    (await message.count()) === 1 && (await message.textContent()).includes('This page stopped working.')))
+  await message.getByRole('button', { name: 'Reload' }).click()
+  check('reloading brings the page back', await until(restored, async () =>
     (await message.count()) === 0 && (await inPage(lateAddress, 'document.title')) === 'Late page'))
   late.close()
   late.closeAllConnections()

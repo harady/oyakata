@@ -96,8 +96,12 @@ test('the MCP server lists its one tool and passes a call to the app as words', 
   assert.equal(seen.length, 3, 'showing a figure does not reach the app')
   assert.equal(call.result.isError, false)
   assert.match(call.result.content[0].text, /\/tmp\/f/)
-  assert.deepEqual((seen[0] as { args: string[] }).args, ['secret', 'request', '--label=Token', '--reason=To push'])
-  // The browser tools pass their words on as one command each.
-  assert.deepEqual((seen[1] as { args: string[] }).args, ['browser', 'type', '3', 'hello world'])
-  assert.deepEqual((seen[2] as { args: string[] }).args, ['browser', 'open', 'https://example.com'])
+  // The calls reach the app side by side, so in no set order.
+  const asked = seen.map((s) => (s as { args: string[] }).args).sort((a, b) => a.join(' ').localeCompare(b.join(' ')))
+  assert.deepEqual(asked, [
+    // The browser tools pass their words on as one command each.
+    ['browser', 'open', 'https://example.com'],
+    ['browser', 'type', '3', 'hello world'],
+    ['secret', 'request', '--label=Token', '--reason=To push'],
+  ])
 })

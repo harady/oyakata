@@ -170,6 +170,15 @@ try {
   const rangeIsStable = (height) => Math.abs(height - fullHeight) <= fullHeight * 0.08
   check('the initial scrollbar already accounts for the history above', fullHeight > drawnHeight * 8, `${fullHeight}px for ${drawnHeight}px drawn`)
   check('and no button to the latest while at it', (await button.count()) === 0)
+  // A layer of its own, as tall as all it holds: scrolled, it is moved. Without one, all of what is in
+  // view is drawn again at every step of a glide (the list's background, see styles.css, makes it one).
+  const cdp = await page.context().newCDPSession(page)
+  let layers = []
+  cdp.on('LayerTree.layerTreeDidChange', (tree) => { layers = tree.layers ?? layers })
+  await cdp.send('LayerTree.enable')
+  const moved = async () => { const height = await scrollHeight(); return layers.some((l) => l.drawsContent && Math.abs(l.height - height) <= 1) }
+  check('the conversation is moved as it scrolls, not drawn again', await until(page, moved), `${await scrollHeight()}px; layers ${layers.map((l) => Math.round(l.height)).join(' ')}`)
+  await cdp.detach()
   const box = page.locator('.chat').getByRole('textbox')
   await box.click()
   await box.pressSequentially('half a thought')

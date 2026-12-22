@@ -123,6 +123,8 @@ const CLAUDE_MODES: readonly [RegExp, string][] = [
   [/^\s*⏵⏵ accept edits on\b/, 'acceptEdits'],
   [/^\s*⏸ plan mode on\b/, 'plan'],
   [/^\s*⏸ manual mode on\b/, 'manual'],
+  // Versions that name no mode in their default (Manual) draw only this hint there.
+  [/^\s*\? for shortcuts\b/, 'manual'],
 ]
 
 /** The rule Claude Code draws above and below its input box. */

@@ -84,6 +84,17 @@ test('the session sent to is found by its name, its ID, or its name in any case;
   assert.equal(found('s_c'), 's_c')
   assert.match(found('Old'), /archived/)
   assert.match(found('Draft'), /no session is named/)
+  // One put away by the same name is not in the way, whatever the case, but its ID is still its own.
+  const bot = state([session('s_1', 'News', { archived: true }), session('s_2', 'News', { archived: true }), session('s_3', 'News')])
+  const inBot = (to: string) => {
+    const r = findSession(bot, to)
+    return 'session' in r ? r.session.id : r.error
+  }
+  assert.equal(inBot('News'), 's_3')
+  assert.equal(inBot('news'), 's_3')
+  assert.match(inBot('s_1'), /"News" is archived; bring it back first/)
+  const away = findSession(state([session('s_1', 'News', { archived: true }), session('s_2', 'News', { archived: true })]), 'News')
+  assert.match('error' in away ? away.error : '', /"News" is archived/)
   assert.match(found('Nobody'), /no session is named "Nobody" \(see/)
   // A part of a name, one cut short, or one with something else in its brackets: those close to it are named, never taken.
   assert.match(found('Do'), /no session is named "Do"; close to it: "Docs" \(s_a\) \(see/)
@@ -298,6 +309,14 @@ test('session watch names a session to be told about once, with limits', () => {
   assert.match(sessionWatchRefusal(lead, lane, 'waiting', true, none)!, /not running/)
   assert.match(sessionWatchRefusal(lead, lane, 'working', false, new Map([['s_lead', 5]]))!, /watches 5 sessions already/)
   assert.match(sessionWatchRefusal(lead, lane, 'working', false, new Map([['a', 5], ['b', 5], ['c', 5], ['d', 5]]))!, /20 sessions are watched already/)
+  // Asked in a bot's conversation, it is the bot's watches that count, whichever of its conversations asked.
+  assert.equal(sessionWatchRefusal(lead, lane, 'working', false, new Map([['s_lead', 5]]), 'bot_a'), null)
+  assert.equal(sessionWatchRefusal(lead, lane, 'working', false, new Map([['bot_a', 19]]), 'bot_a'), null)
+  assert.match(sessionWatchRefusal(lead, lane, 'working', false, new Map([['bot_a', 20]]), 'bot_a')!, /this bot watches 20 sessions already/)
+  // The bots' are counted apart: they take no place of the sessions', nor the sessions theirs.
+  assert.equal(sessionWatchRefusal(lead, lane, 'working', false, new Map([['bot_a', 20], ['bot_b', 20], ['s_lead', 4]])), null)
+  assert.equal(sessionWatchRefusal(lead, lane, 'working', false, new Map([['a', 5], ['b', 5], ['c', 5], ['d', 5]]), 'bot_a'), null)
+  assert.match(sessionWatchRefusal(lead, lane, 'working', false, none, 'bot_a', true)!, /its own conversations/)
   assert.equal(sessionReportText({ title: 'Lane', vendor: 'codex' }, 'finished', 'ok', 'watched'), '[Oyakata: the session "Lane" (Codex) you watch finished its turn. Its answer:]\n\nok')
   assert.equal(sessionWatchStoppedText({ title: 'Lane', vendor: 'codex' }), '[Oyakata: the session "Lane" (Codex) you watch stopped before it finished a turn.]')
 })

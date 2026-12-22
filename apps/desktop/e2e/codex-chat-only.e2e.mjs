@@ -47,6 +47,7 @@ const activeOnRead = join(userData, 'thread-active')
 const releaseFollowUps = join(userData, 'release-follow-ups')
 const finishFirstCompaction = join(userData, 'finish-first-compaction')
 const finishFailedCompaction = join(userData, 'finish-failed-compaction')
+const finishLimit = join(userData, 'finish-limit')
 const finishHello = join(userData, 'finish-hello')
 const finishOrdinaryCompactPrompt = join(userData, 'finish-ordinary-compact-prompt')
 const finishRecordedChanges = join(userData, 'finish-recorded-changes')
@@ -59,6 +60,7 @@ const usageReset = Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60
 const THREAD = '0a0b0c0d-1111-7222-8333-944455566677'
 const FORK = '0a0b0c0d-1111-7222-8333-944455566678'
 const REWOUND = '0a0b0c0d-1111-7222-8333-944455566679'
+const EDITED = '0a0b0c0d-1111-7222-8333-944455566681'
 const SIDE = '0a0b0c0d-1111-7222-8333-944455566680'
 const rejectEphemeral = join(userData, 'reject-ephemeral')
 // While this is there, the conversation reads back as Codex leaves one whose turn failed (a usage
@@ -174,7 +176,7 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
           out({ id: m.id, error: { code: -32602, message: 'Unknown rewind turn.' } })
           continue
         }
-        threadId = '${REWOUND}'
+        threadId = existsSync(rollout('${REWOUND}')) ? '${EDITED}' : '${REWOUND}'
         file = rollout(threadId)
         writeFileSync(file, lines.slice(0, at).map((line) => line + '\\n').join(''))
       } else {
@@ -268,6 +270,7 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         out({ method: 'turn/diff/updated', params: { threadId, turnId: previousDiffTurn, diff: 'A stale snapshot.' } })
         await reply('No edits in this turn.')
       } else if (text === 'hit limit') {
+        await waitForSignal(${JSON.stringify(finishLimit)})
         // As codex-cli 0.177.3 ends a turn its usage limit stops: it says its limits first, here
         // the five-hour one used up and resetting a few seconds from now, and the turn fails.
         const resetsAt = Math.ceil(Date.now() / 1000) + 3
@@ -296,19 +299,34 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         item('started', { ...agent, id: 'done-1', kind: 'completed' })
         await reply('Started them.')
       } else if (text === 'review two changes') {
+        out({ method: 'item/started', params: { threadId, turnId: turn, item: { type: 'subAgentActivity', id: 'edit-child', kind: 'started', agentThreadId: 'edit-thread', agentPath: '/root/editor' } } })
         asked.set('first-command', 'first')
         asked.set('second-change', 'second')
         out({ method: 'item/commandExecution/requestApproval', id: 'first-command', params: { threadId, turnId: turn, itemId: 'cmd', command: 'echo first', reason: 'Check the first command' } })
-        out({ method: 'item/fileChange/requestApproval', id: 'second-change', params: { threadId, turnId: turn, itemId: 'patch', reason: 'Check the second change' } })
+        out({ method: 'item/fileChange/requestApproval', id: 'second-change', params: { threadId: 'edit-thread', turnId: turn, itemId: 'patch', reason: 'Check the second change' } })
         await waitForSignal(${JSON.stringify(sendThirdApproval)})
         asked.set('later-command', 'last')
         out({ method: 'item/commandExecution/requestApproval', id: 'later-command', params: { threadId, turnId: turn, itemId: 'later', command: 'echo later', reason: 'Check the later command' } })
         await waitForSignal(${JSON.stringify(sendFourthApproval)})
         asked.set('fourth-change', 'fourth')
         out({ method: 'item/fileChange/requestApproval', id: 'fourth-change', params: { threadId, turnId: turn, itemId: 'patch-2', reason: 'Check the fourth change' } })
-      } else if (text === 'run') {
+      } else if (text === 'run' || text === 'skip command') {
         asked.set(100 + n, 'run')
-        out({ method: 'item/commandExecution/requestApproval', id: 100 + n, params: { kind: 'command', threadId, turnId: turn, itemId: 'exec-1', startedAtMs: 1, command: 'echo hi > c.txt', cwd: m.params.cwd ?? '', reason: null } })
+        out({ method: 'item/commandExecution/requestApproval', id: 100 + n, params: { kind: 'command', threadId, turnId: turn, itemId: 'exec-' + turn, startedAtMs: 1, command: 'echo hi > c.txt', cwd: m.params.cwd ?? '', reason: null, availableDecisions: ['accept', 'cancel'] } })
+      } else if (text === 'save rule') {
+        const prefix = ['git', 'status']
+        asked.set('save-rule', 'save-rule')
+        out({ method: 'item/commandExecution/requestApproval', id: 'save-rule', params: {
+          kind: 'command', threadId, turnId: turn, itemId: 'status', startedAtMs: 1, command: 'git status --short',
+          cwd: process.cwd(), proposedExecpolicyAmendment: prefix,
+          availableDecisions: ['accept', { acceptWithExecpolicyAmendment: { execpolicy_amendment: prefix } }, 'cancel'],
+        } })
+      } else if (text === 'retry once' || text === 'stop retry') {
+        const params = { kind: 'command', threadId, turnId: turn, itemId: 'cmd-' + turn, startedAtMs: 1,
+          command: 'echo sample', cwd: process.cwd(), environmentId: null, availableDecisions: ['accept', 'cancel'] }
+        const id = 'initial-' + turn
+        asked.set(id, { params })
+        out({ method: 'item/commandExecution/requestApproval', id, params })
       } else if (text === 'ask') {
         asked.set('q' + n, 'ask')
         out({ method: 'item/tool/requestUserInput', id: 'q' + n, params: { threadId, turnId: turn, itemId: 'ask-1', isBlocking: true, questions: [{ id: 'color', header: 'Color', question: 'Which color?', isOther: true, isSecret: false, options: [{ label: 'Red', description: 'r' }, { label: 'Blue', description: 'b' }] }] } })
@@ -343,7 +361,19 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
     } else if (m.id !== undefined && asked.has(m.id)) {
       const was = asked.get(m.id)
       asked.delete(m.id)
-      if (was === 'run') await reply('Ran it: ' + m.result?.decision + '.')
+      if (was.params) {
+        // Codex 0.179 retries outside the sandbox with another request for the same command item.
+        if (m.result?.decision !== 'accept') throw new Error('Expected approval for the sandboxed command')
+        const id = 'retry-' + turn
+        asked.set(id, 'retry')
+        out({ method: 'item/commandExecution/requestApproval', id, params: { ...was.params,
+          startedAtMs: 2, approvalId: randomUUID(), reason: 'command failed; retry without sandbox?' } })
+        out({ method: 'serverRequest/resolved', params: { threadId, requestId: m.id } })
+        continue
+      }
+      if (was === 'retry') await reply('Retry decision: ' + m.result?.decision + '.')
+      if (was === 'run') await reply('Command decision: ' + m.result?.decision + '.')
+      if (was === 'save-rule') await reply('Received the rule decision.')
       if (was === 'last') await reply('Reviewed the requests.')
       if (was === 'ask') await reply('You chose ' + (m.result?.answers?.color?.answers ?? []).join(', ') + '.')
       if (was.endsWith(' access')) await reply('Received the decision.')
@@ -357,7 +387,8 @@ const initialState = {
   version: 2,
   chosenPermissions: true,
   sessions: [{ id: 's_codex', vendor: 'codex', cwd: work, title: 'Codex chat only', createdAt: 1, view: 'chat', chatOnly: true }],
-  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_codex' } }],
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_codex' } },
+    { id: 'wb_away', name: 'Away', layout: { kind: 'pane', id: 'p_away', sessionId: null } }],
   activeWorkbenchId: 'wb_main',
   settings: { commands: { codex: codexCommand } },
 }
@@ -426,6 +457,8 @@ async function checkBackgroundApprovals(app, page) {
   check('both decisions wait for a person in the background chat', !hasDecision('first-command') && !hasDecision('second-change') && await chip.innerText() === 'Workspace')
   await approvalCard.getByRole('button', { name: 'Review pending requests' }).click()
   const reviewed = approvalCard.getByRole('listitem')
+  check('only the child edit names its author in the batch', await reviewed.first().locator('.prompt-source').count() === 0 &&
+    (await reviewed.last().locator('.prompt-source').allTextContents()).join() === 'editor')
   check('the batch shows each command or change before asking for consent', await reviewed.count() === 2 &&
     (await reviewed.first().innerText()).includes('echo first') && (await reviewed.last().innerText()).includes('Check the second change'))
   await captureWindow(app, join(shotsDir, 'codex-pending-approval.png'))
@@ -453,6 +486,7 @@ async function checkBackgroundApprovals(app, page) {
     !await approvalCard.filter({ hasText: 'Check the fourth change' }).count())
   check('the chat says why it was allowed', await until(() =>
     page.locator('.chat-notice', { hasText: 'Allowed, as full access was turned on' }).isVisible()))
+  check('a decision without a message field offers no denial reason', !(await approvalCard.getByRole('button', { name: 'Decline with reason' }).count()))
   await approvalCard.getByRole('button', { name: 'No', exact: true }).click()
   check('the remaining request receives its own decision', await until(() => hasDecision('later-command')?.result.decision === 'decline'))
 }
@@ -546,7 +580,7 @@ async function checkAdoptedHandoff() {
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CODEX_HOME: codexHome, OYAKATA_KEEP_SESSIONS: '0' },
+  env: { ...process.env, OYAKATA_MOBILE_PORT: '0', OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CODEX_HOME: codexHome, OYAKATA_KEEP_SESSIONS: '0' },
 })
 const capture = (name) => captureWindow(app, join(shotsDir, name))
 try {
@@ -713,15 +747,79 @@ try {
   writeFileSync(finishOrdinaryCompactPrompt, '')
   await settled(page)
 
-  await box.fill('run')
-  await box.press('Enter')
   const allow = page.locator('.composer .approval').filter({ hasText: 'wants to use' })
-  check('a command to allow shows as an approval', await until(async () => (await allow.count()) === 1))
-  check('with Codex’s own choice to stop asking', (await allow.getByRole('button', { name: /don.t ask again this session/ }).count()) === 1)
-  check('and no terminal to show', (await allow.getByText('Show terminal').count()) === 0)
-  await allow.getByRole('button', { name: 'Yes', exact: true }).click()
-  check('allowing it goes back by its ID', await until(async () => (await page.locator('.chat-list').innerText()).includes('Ran it: accept.')))
-  await settled(page)
+  for (const [prompt, button, decision] of [['run', 'Yes', 'accept'], ['skip command', 'No', 'decline']]) {
+    await box.fill(prompt)
+    await box.press('Enter')
+    await allow.waitFor()
+    check('an ordinary command offers only Yes and No', (await allow.getByRole('button').allInnerTexts()).join('|') === 'Yes|No')
+    await allow.getByRole('button', { name: button, exact: true }).click()
+    check('an ordinary command receives ' + decision, await until(async () =>
+      (await page.locator('.chat-list').innerText()).includes('Command decision: ' + decision + '.')))
+    await settled(page)
+  }
+
+  // A paired phone answers the same card. Only the stand-in receives the proposed rule.
+  const address = await page.evaluate(async () => {
+    const { port } = await window.oyakata.mobileOpen(true)
+    const { code } = await window.oyakata.mobilePair()
+    return 'http://127.0.0.1:' + port + '/#pair=' + code
+  })
+  const opening = app.waitForEvent('window')
+  await app.evaluate(({ BrowserWindow }, url) => {
+    const w = new BrowserWindow({ width: 375, height: 812, x: -32000, y: -32000, show: false, skipTaskbar: true, focusable: false, webPreferences: { backgroundThrottling: false } })
+    w.once('ready-to-show', () => w.showInactive())
+    void w.loadURL(url)
+  }, address)
+  const phone = await opening
+  try {
+    await phone.locator('.phone-session', { hasText: 'Codex chat only' }).click()
+    await box.fill('save rule')
+    await box.press('Enter')
+    const label = /don't ask again for commands that start with “git status” \(saved in Codex settings across chats and folders\)/
+    const save = phone.locator('.phone-chat .approval').getByRole('button', { name: label })
+    await save.waitFor()
+    check('both cards name the exact prefix and say where it will be saved',
+      await allow.getByRole('button', { name: label }).isVisible() &&
+      await save.evaluate((b) => b.scrollWidth <= b.clientWidth && b.getBoundingClientRect().right <= innerWidth))
+    for (const [target, name] of [[page, 'codex-command-prefix.png'], [phone, 'codex-command-prefix-phone.png']]) {
+      const window = await app.browserWindow(target)
+      const png = await window.evaluate(async (w) => {
+        w.webContents.invalidate()
+        await new Promise((done) => setTimeout(done, 300))
+        return (await w.webContents.capturePage()).toPNG().toString('base64')
+      })
+      await window.dispose()
+      writeFileSync(join(shotsDir, name), Buffer.from(png, 'base64'))
+    }
+    await save.click()
+    check('the phone returns the offered rule to the waiting command', await until(() =>
+      JSON.stringify(sent().find((m) => m.id === 'save-rule')?.result?.decision) ===
+        JSON.stringify({ acceptWithExecpolicyAmendment: { execpolicy_amendment: ['git', 'status'] } })))
+    await settled(page)
+  } finally {
+    await phone.close()
+    await page.evaluate(() => window.oyakata.mobileOpen(false))
+  }
+
+  for (const [prompt, button, decision] of [['retry once', 'Yes', 'accept'], ['stop retry', 'No', 'decline']]) {
+    await box.fill(prompt)
+    await box.press('Enter')
+    const command = allow.filter({ hasText: 'echo sample' })
+    await command.waitFor()
+    const original = await page.evaluate(async () => (await window.oyakata.pendingApprovals()).find((r) => r.detail.includes('echo sample')).id)
+    if (button === 'Yes') await capture('codex-command-initial.png')
+    await command.getByRole('button', { name: 'Yes', exact: true }).click()
+    const retry = command.filter({ hasText: 'retry without sandbox?' })
+    await retry.waitFor()
+    check('the retry waits for its own decision and offers no session grant', (await retry.getByRole('button').count()) === 2 &&
+      !(await page.evaluate((id) => window.oyakata.answerApproval(id, { behavior: 'allow' }), original)) && await retry.isVisible())
+    if (button === 'Yes') await capture('codex-command-retry.png')
+    await retry.getByRole('button', { name: button, exact: true }).click()
+    check('the retry receives ' + decision + ' by its own request ID', await until(async () =>
+      (await page.locator('.chat-list').innerText()).includes('Retry decision: ' + decision + '.')))
+    await settled(page)
+  }
 
   await box.fill('background')
   await box.press('Enter')
@@ -759,17 +857,38 @@ try {
   // The page's clock is moved on from here, for the app's own wait of several seconds.
   await page.clock.install()
   const pageTime = () => page.evaluate(() => Date.now())
-  const limitedAt = await pageTime()
   await box.fill('hit limit')
   await box.press('Enter')
+  await page.locator('.composer .stop').waitFor()
+  await box.fill('wait behind the limit')
+  await box.press(command('Control+Enter'))
+  const pausedRow = page.locator('.codex-follow-ups li').filter({ hasText: 'wait behind the limit' })
+  await pausedRow.waitFor()
+  const limitedAt = await pageTime()
+  writeFileSync(finishLimit, '')
   const limitBar = page.locator('.usage-limit')
   check('a usage limit reached shows which one and when it resets', await until(async () => /Codex hit its 5-hour limit\. It resets at /.test(await limitBar.innerText().catch(() => ''))))
+  const resumeQueue = page.locator('.composer-note').getByRole('button', { name: 'Resume', exact: true })
+  await resumeQueue.waitFor()
+  check('the failed turn explains why the follow-up is still queued', await pausedRow.isVisible() &&
+    !sent().some((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === 'wait behind the limit')))
+  await pausedRow.getByRole('button', { name: 'Delete' }).click()
+  await resumeQueue.waitFor({ state: 'hidden' })
   await limitBar.getByRole('button', { name: 'Continue when it resets' }).click()
   const goneOn = () => sent().filter((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === 'Continue where you left off.'))
   // It resets three seconds after it was reached, and the app sends five seconds after that.
   await page.clock.fastForward(Math.max(0, limitedAt + 6_000 - (await pageTime())))
   check('nothing is sent before the reset', (await limitBar.count()) === 1 && goneOn().length === 0)
+  const limitNotes = () => app.evaluate(() => (globalThis.oyakataTestNotifications ?? []).filter((n) => n.sessionId === 's_codex').length)
+  const beforeContinue = await limitNotes()
+  const waitingTurn = page.locator('.sidebar .side-turn')
+  check('the interrupted turn has been seen', (await waitingTurn.count()) === 0)
+  await page.locator('.workbench', { hasText: 'Away' }).first().click()
+  await page.locator('.chat').waitFor({ state: 'hidden' })
   await page.clock.fastForward(6_000)
+  check('the chosen continuation calls for the person out of sight', await until(async () => (await waitingTurn.count()) === 1 && (await limitNotes()) > beforeContinue, 20_000))
+  await page.locator('.workbench', { hasText: 'Main' }).first().click()
+  await page.locator('.composer textarea').waitFor()
   check('at the reset the app sends the one message, and the bar goes', await until(async () => goneOn().length === 1 && (await limitBar.count()) === 0, 20_000))
   await settled(page)
   check('and sends it only once', goneOn().length === 1)
@@ -816,6 +935,9 @@ try {
   check('a long reply shows as it comes', await until(async () => (await page.locator('.chat-streaming').innerText()).includes('Thinking for a long while')))
   const rewindButton = (prompt) => page.locator('.chat-user').filter({ has: page.getByText(prompt, { exact: true }) }).getByRole('button', { name: 'Rewind to here' })
   check('rewind is unavailable while Codex is working', await until(() => rewindButton('slow').isDisabled({ timeout: 1500 })))
+  const workingMessage = page.locator('.chat-user').filter({ has: page.getByText('slow', { exact: true }) })
+  check('edit and fork wait for Codex to finish too', await workingMessage.getByRole('button', { name: 'Edit message' }).isDisabled() &&
+    await workingMessage.getByRole('button', { name: 'Fork from here' }).isDisabled())
   // A permission mode chosen in the middle of the turn: the turn goes on (the session is not
   // started again, which would end it with nothing to say so); the next turn takes it.
   const serversBefore = appServers()
@@ -881,9 +1003,9 @@ try {
   writeFileSync(badResume, '')
   const rejected = await page.evaluate(async (path) => {
     const id = 's_codex'
-    const plan = await window.oyakata.codexWorktreePlan(id, path)
-    const started = window.oyakata.moveCodexWorktree(id, path, plan.revision)
-    const duplicate = await window.oyakata.moveCodexWorktree(id, path, plan.revision)
+    const plan = await window.oyakata.workLocationPlan(id, path)
+    const started = window.oyakata.changeWorkLocation(id, path, plan.revision)
+    const duplicate = await window.oyakata.changeWorkLocation(id, path, plan.revision)
     const sent = await window.oyakata.streamSend(id, 'do not send during the move', [])
     const queued = await window.oyakata.editCodexFollowUp(id, { kind: 'add', text: 'do not queue during the move', attachments: [] })
     return { first: await started, duplicate, sent, queued }
@@ -904,8 +1026,8 @@ try {
   const queuedMove = await page.evaluate(async (path) => {
     const id = 's_codex'
     const queued = await window.oyakata.editCodexFollowUp(id, { kind: 'add', text: 'pending follow-up', attachments: [] })
-    const plan = await window.oyakata.codexWorktreePlan(id, path)
-    const move = await window.oyakata.moveCodexWorktree(id, path, plan.revision)
+    const plan = await window.oyakata.workLocationPlan(id, path)
+    const move = await window.oyakata.changeWorkLocation(id, path, plan.revision)
     const [followUp] = await window.oyakata.codexFollowUps(id)
     if (followUp) await window.oyakata.editCodexFollowUp(id, { kind: 'delete', id: followUp.id })
     return { queued, move, followUp }
@@ -978,6 +1100,29 @@ try {
     page.locator('.chat-list').getByText(immediate, { exact: true }).isVisible()))
   check('Enter neither queues a follow-up nor interrupts the turn', (await pending.count()) === 0 && !turnFor(immediate) && interrupts() === beforeShortcut)
   const queueButton = page.getByRole('button', { name: 'Queue', exact: true })
+  // A reply queued as a follow-up: what it answers is not changed until the queue has taken it,
+  // and goes with it although the box was written in meanwhile.
+  const sentOwn = page.locator('.chat-user', { hasText: immediate })
+  await sentOwn.hover()
+  await sentOwn.getByRole('button', { name: 'Reply', exact: true }).click()
+  await box.fill('queued as a reply')
+  await queueButton.evaluate((button, own) => {
+    const box = button.closest('.composer-box').querySelector('textarea')
+    button.click()
+    // Another message's Reply, pressed before the queue answers.
+    const other = [...document.querySelectorAll('.chat-user')].find((el) => !el.textContent.includes(own))
+    other?.querySelector('.chat-reply-button')?.click()
+    const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set
+    setValue.call(box, 'typed meanwhile')
+    box.dispatchEvent(new Event('input', { bubbles: true }))
+  }, immediate)
+  await pending.getByText('queued as a reply').waitFor()
+  check('a queued reply carries the quote of the message it answers', (await pending.innerText()).includes(`> ${immediate}`), await pending.innerText())
+  check('and the reply is done with, while what was typed meanwhile stays', await until(async () =>
+    (await page.getByRole('group', { name: 'Replying to your message' }).count()) === 0) && await box.inputValue() === 'typed meanwhile')
+  await pending.getByRole('button', { name: 'Delete' }).click()
+  await until(async () => (await pending.count()) === 0)
+  await box.fill('')
   const nextDraft = 'a draft written while queuing'
   await box.fill('first follow-up')
   // The queue reply cannot run in the renderer until this evaluation yields.
@@ -1009,6 +1154,22 @@ try {
   await pending.getByRole('button', { name: 'Save', exact: true }).click()
   await records.filter({ hasText: 'removed follow-up' }).getByRole('button', { name: 'Delete', exact: true }).click()
   check('follow-ups can be reordered, edited and removed', await until(async () => (await records.count()) === 2 && (await records.first().innerText()).includes('edited follow-up')))
+  // Ctrl+Enter in an empty box sends the first follow-up as its Steer button does, and only that one.
+  await box.fill('key follow-up')
+  await box.press(command('Control+Enter'))
+  await records.filter({ hasText: 'key follow-up' }).waitFor()
+  await records.filter({ hasText: 'key follow-up' }).getByRole('button', { name: 'Move queued message up' }).click()
+  await records.filter({ hasText: 'key follow-up' }).getByRole('button', { name: 'Move queued message up' }).click()
+  check('the follow-up to send by key is first', await until(async () => (await records.first().innerText()).includes('key follow-up')))
+  // A key held down repeats: it sends nothing more.
+  await box.evaluate((el, onMac) => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: !onMac, metaKey: onMac, repeat: true, bubbles: true, cancelable: true })), mac)
+  await page.waitForTimeout(500)
+  check('a repeated Ctrl+Enter sends nothing', (await records.count()) === 3 && !sent().some((m) => m.method === 'turn/steer' && m.params.input.some((x) => x.text === 'key follow-up')))
+  await box.focus()
+  await box.press(command('Control+Enter'))
+  check('Ctrl+Enter in an empty box steers the first follow-up into the running turn', await until(() => sent().some((m) =>
+    m.method === 'turn/steer' && m.params.input.some((x) => x.text === 'key follow-up'))))
+  check('and the others stay queued', await until(async () => (await records.count()) === 2 && (await records.first().innerText()).includes('edited follow-up')))
   writeFileSync(releaseFollowUps, '')
   check('the next two turns start in queue order after completion', await until(() => {
     const turns = sent().filter((m) => m.method === 'turn/start')
@@ -1113,6 +1274,26 @@ try {
   writeFileSync(currentFile, initialContents)
   await rewindSourceTab.click()
   check('rewind keeps the original history and its draft', await until(async () =>
+    (await history.innerText()).includes('Later prompt to leave behind') && (await box.inputValue()) === 'the original draft'))
+  // Edit a past message without using the draft or sending to the original thread.
+  const editable = history.locator('.chat-user').filter({ has: page.getByText('Edit this prompt', { exact: true }) })
+  const pencil = editable.getByRole('button', { name: 'Edit message' })
+  await editable.hover()
+  await pencil.click()
+  const editor = history.locator('.chat-user').getByRole('region', { name: 'Editing message' })
+  const editedPrompt = 'Summarize the changes in two sentences.'
+  check('the editor starts with the selected text', await editor.getByRole('textbox').inputValue() === 'Edit this prompt')
+  await editor.getByRole('textbox').fill('   ')
+  check('an empty edit cannot be sent', await editor.getByRole('button', { name: 'Send', exact: true }).isDisabled())
+  await editor.getByRole('textbox').fill(editedPrompt)
+  await editor.getByRole('button', { name: 'Send', exact: true }).click()
+  check('the edited chat answers the new message', await until(async () => (await history.innerText()).includes('Got it: ' + editedPrompt)))
+  const editedTurns = sent().filter((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === editedPrompt))
+  check('the edit was sent once, to the new thread only', editedTurns.length === 1 && editedTurns[0].params.threadId === EDITED)
+  check('the new chat omits the replaced message and later turns', !(await history.innerText()).includes('Edit this prompt') &&
+    !(await history.innerText()).includes('Later prompt to leave behind'))
+  await rewindSourceTab.click()
+  check('editing kept the original messages and the original draft', await until(async () =>
     (await history.innerText()).includes('Later prompt to leave behind') && (await box.inputValue()) === 'the original draft'))
   await page.keyboard.press(command('Control+Shift+D'))
   const right = page.locator('.right-side')

@@ -129,6 +129,8 @@ sessionHostReady:
       ${If} $0 = 0x10
         Push "$LOCALAPPDATA\${PRODUCT_NAME}\host"
         Call un.RemoveOwnDirectory
+        # The folder it was in, only if nothing else is there.
+        RMDir "$LOCALAPPDATA\${PRODUCT_NAME}"
       ${EndIf}
       # The updater's cache: the installer keeps a copy of itself there (over 100 MB), and
       # downloaded updates wait there. electron-builder names it after the package.

@@ -44,7 +44,8 @@ function set(sessionId: string, next: Limit | undefined): void {
 function goOn(sessionId: string): void {
   timers.delete(sessionId)
   if (!all.get(sessionId)?.auto) return
-  if (looksAfter(sessionId)) void sendMessage(sessionId, USAGE_LIMIT_CONTINUE)
+  // The person explicitly chose this continuation after reading the interrupted turn.
+  if (looksAfter(sessionId)) void sendMessage(sessionId, USAGE_LIMIT_CONTINUE, '', [], 'composer')
   set(sessionId, undefined)
 }
 
@@ -61,6 +62,12 @@ export function noteUsageLimit(sessionId: string, event: ClaudeStreamEvent): voi
 
 export function forgetUsageLimit(sessionId: string): void {
   if (all.has(sessionId)) set(sessionId, undefined)
+}
+
+/** Resuming the queue by hand replaces a continuation scheduled for this limit. */
+export function cancelLimitContinuation(sessionId: string): void {
+  const limit = all.get(sessionId)
+  if (limit?.auto) set(sessionId, { ...limit, auto: false })
 }
 
 export function limitWindowLabel(window: string | undefined): string {

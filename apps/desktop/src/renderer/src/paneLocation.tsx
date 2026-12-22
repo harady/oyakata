@@ -39,6 +39,8 @@ const grouped = (groups: Action[][]): Entry[] =>
 export function PaneLocation(props: {
   sessionId: string
   folder: string
+  /** What the folder is shown as when not by its own name: a bot's folder, by the bot's name. */
+  label?: string
   busy: boolean
   focused: boolean
   onOpenShell?: () => void
@@ -143,7 +145,7 @@ export function PaneLocation(props: {
   return (
     <>
       <div className="pane-location">
-        {chip('folder', 'loc-folder', folder, folderName(tree ? tree.root : folder))}
+        {chip('folder', 'loc-folder', folder, props.label ?? folderName(tree ? tree.root : folder))}
         {tree !== undefined && (tree
           ? chip('worktree', 'loc-tree', tree.path, `${t('Worktree')} ${folderName(tree.path)}`)
           : chip('local', 'loc-kind', undefined, t('Local')))}

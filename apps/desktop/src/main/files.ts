@@ -11,7 +11,9 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 import { pathToFileURL } from 'node:url'
 import { shell, type IpcMain, type WebContents } from 'electron'
 import { copyName, insidePath, isNetworkPath, isPdfFile, isProtectedFile, runsWhenOpened, sortEntries, type CopiedIn, type FolderEntry, type FolderListing, type SavedFile, type TextFile } from '@oyakata/core'
+import { fileBlame } from './blame'
 import { changeDiff, folderOk, gitIn, repoOf, sessionFolderHolding, staysInsideFolder } from './changes'
+import { pastedImageExtension } from './attachments'
 import { isFullPath } from './pathChecks'
 import { readBoundedFile } from './readBoundedFile'
 import { isSameEntry } from './sameFile'
@@ -155,6 +157,9 @@ const TEXT_MAX = 5 * 1024 * 1024
 /** The largest relative image sent to a Markdown preview. */
 const DOCUMENT_IMAGE_MAX = 4 * 1024 * 1024
 const BOM = '﻿'
+/** The largest image put beside a Markdown file from a drop or a paste. */
+const ADDED_IMAGE_MAX = 20 * 1024 * 1024
+const ADDED_IMAGE_TYPES = /\.(?:png|jpe?g|gif|webp|svg)$/i
 
 /**
  * The real path of a file in a session's folder, the file itself a plain file there (through a
@@ -169,6 +174,30 @@ async function fileInSession(path: unknown, fromFolder?: string): Promise<string
     const inside = relative(root, real)
     if (!inside || !staysInsideFolder(inside)) return null
     return (await stat(real)).isFile() ? real : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * A file of a session's folder that is not there now, in a folder that is: where it is written anew
+ * (through the folder's real path, which must be inside the session's). Null for anything else.
+ */
+async function goneFileInSession(path: unknown): Promise<string | null> {
+  if (typeof path !== 'string' || !isAbsolute(path)) return null
+  const folder = sessionFolderHolding(path)
+  if (!folder) return null
+  try {
+    await lstat(path)
+    return null
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') return null
+  }
+  try {
+    const [root, parent] = await Promise.all([realpath(folder), realpath(dirname(path))])
+    const inside = relative(root, parent)
+    if (inside && !staysInsideFolder(inside)) return null
+    return (await stat(parent)).isDirectory() ? join(parent, basename(path)) : null
   } catch {
     return null
   }
@@ -191,14 +220,28 @@ async function fileEditorDiff(path: unknown) {
   return repo ? changeDiff(folder, 'uncommitted', relative(repo.top, path).split(sep).join('/')) : null
 }
 
-/** The real location must stay inside the session, including all directory links on the way. */
-async function sessionSubfolder(folder: unknown, sub: unknown): Promise<string | null> {
+async function fileEditorBlame(path: unknown) {
+  if (typeof path !== 'string') return null
+  const folder = sessionFolderHolding(path)
+  if (!folder || !await fileInSession(path, folder)) return null
+  const repo = await repoOf(folder)
+  return repo ? fileBlame(folder, relative(repo.top, path).split(sep).join('/')) : null
+}
+
+/** Use the checked real folder on disk, but keep the session's path for tabs and the file tree. */
+interface SessionSubfolder {
+  real: string
+  path: string
+}
+
+async function sessionSubfolder(folder: unknown, sub: unknown): Promise<SessionSubfolder | null> {
   if (!folderOk(folder) || typeof sub !== 'string' || (sub !== '' && !insidePath(sub)) ||
     sub.split(/[\\/]/).some((part) => part.toLowerCase() === '.git')) return null
-  const [root, real] = await Promise.all([realpath(folder), realpath(join(folder, sub))])
+  const path = join(folder, sub)
+  const [root, real] = await Promise.all([realpath(folder), realpath(path)])
   const under = relative(root, real)
   return !staysInsideFolder(under) ||
-    under.split(sep).some((part) => part.toLowerCase() === '.git') ? null : real
+    under.split(sep).some((part) => part.toLowerCase() === '.git') ? null : { real, path }
 }
 
 /** A name one entry can be given: one path part, nothing a file system or Windows refuses, never `.git`. */
@@ -212,14 +255,14 @@ function validEntryName(name: unknown): name is string {
  * An entry the tree shows (`path` from the session's top, with `/`): its folder and its place, as
  * for creating one, and only when it is there. A link is the entry itself, never what it points to.
  */
-async function existingEntry(folder: unknown, path: unknown): Promise<{ parent: string; name: string; full: string } | null> {
+async function existingEntry(folder: unknown, path: unknown): Promise<{ parent: SessionSubfolder; name: string; full: string } | null> {
   if (typeof path !== 'string' || !path || !insidePath(path)) return null
   const parts = path.split('/')
   const name = parts.pop()!
   if (!name || name.toLowerCase() === '.git') return null
   const parent = await sessionSubfolder(folder, parts.join('/'))
   if (!parent) return null
-  const full = join(parent, name)
+  const full = join(parent.real, name)
   return await lstat(full).then(() => true, () => false) ? { parent, name, full } : null
 }
 
@@ -229,16 +272,17 @@ async function renameFolderEntry(folder: unknown, path: unknown, name: unknown):
   try {
     const entry = await existingEntry(folder, path)
     if (!entry) return { error: 'unavailable' }
-    const to = join(entry.parent, name)
+    const to = join(entry.parent.real, name)
+    const renamed = join(entry.parent.path, name)
     if (isProtectedFile(to)) return { error: 'protected' }
     // Only the case of the letters differing: the same entry on a file system that ignores case.
     const sameEntry = name !== entry.name && name.toLowerCase() === entry.name.toLowerCase()
-    if (name === entry.name) return { path: entry.full }
+    if (name === entry.name) return { path: renamed }
     const there = await lstat(to, { bigint: true }).catch(() => null)
     // Another entry on that name (a file system that tells the letters' case apart can hold both) is never replaced.
     if (there && !(sameEntry && isSameEntry(there, await lstat(entry.full, { bigint: true })))) return { error: 'exists' }
     await rename(entry.full, to)
-    return { path: to }
+    return { path: renamed }
   } catch {
     return { error: 'unavailable' }
   }
@@ -262,11 +306,11 @@ async function createFolderEntry(folder: unknown, sub: unknown, name: unknown, d
   try {
     const parent = await sessionSubfolder(folder, sub)
     if (!parent) return { error: 'unavailable' }
-    const path = join(parent, name)
+    const path = join(parent.real, name)
     if (!directory && isProtectedFile(path)) return { error: 'protected' }
     if (directory) await mkdir(path)
     else await writeFile(path, '', { flag: 'wx' })
-    return { path }
+    return { path: join(parent.path, name) }
   } catch (error) {
     return { error: (error as NodeJS.ErrnoException).code === 'EEXIST' ? 'exists' : 'unavailable' }
   }
@@ -282,8 +326,9 @@ const SEARCH_TIME_MS = 5000
 async function searchFolderText(folder: unknown, sub: unknown, query: unknown): Promise<FolderTextSearch | null> {
   if (typeof query !== 'string' || !query.trim() || query.length > 200 || /[\r\n\0]/.test(query)) return null
   try {
-    const root = await sessionSubfolder(folder, sub)
-    if (!root) return null
+    const base = await sessionSubfolder(folder, sub)
+    if (!base) return null
+    const root = base.real
     const term = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu')
     const deadline = performance.now() + SEARCH_TIME_MS
     const matches: FolderTextSearch['matches'] = []
@@ -319,7 +364,7 @@ async function searchFolderText(folder: unknown, sub: unknown, query: unknown): 
           const hit = term.exec(line)
           if (!hit) continue
           const start = Math.max(0, hit.index - 48)
-          matches.push({ path, relative: name, line: index + 1, column: hit.index + 1,
+          matches.push({ path: join(base.path, name), relative: name, line: index + 1, column: hit.index + 1,
             preview: (start ? '…' : '') + line.slice(start, start + 160) + (start + 160 < line.length ? '…' : '') })
           if (matches.length >= SEARCH_MATCH_MAX) return { matches, limited: true }
         }
@@ -346,6 +391,46 @@ async function documentImage(document: unknown, ref: unknown): Promise<string | 
 
   const data = await readBoundedFile(real, DOCUMENT_IMAGE_MAX)
   return data === null ? null : 'data:image/' + type + ';base64,' + data.toString('base64')
+}
+
+/** A path as a Markdown link destination: spaces and brackets would end it. */
+const markdownDestination = (path: string) => path.split(sep)
+  .map((part) => encodeURIComponent(part).replace(/[()]/g, (c) => (c === '(' ? '%28' : '%29'))).join('/')
+
+/**
+ * Puts an image dropped or pasted into a Markdown file beside that file, and returns the link to it
+ * from there (null when it could not be). Nothing is written over: a name taken gets the name file
+ * managers give a copy. An image already under the file's folder is linked where it is.
+ */
+export async function addDocumentImage(document: unknown, source: unknown): Promise<string | null> {
+  const real = await fileInSession(document)
+  if (!real || !/\.(?:md|markdown|mdown|mkd)$/i.test(real) || !source || typeof source !== 'object') return null
+  const dir = dirname(real)
+  const { path, data, mime } = source as Record<string, unknown>
+  let name: string
+  if (isFullPath(path)) {
+    const found = await stat(path)
+    if (!found.isFile() || found.size > ADDED_IMAGE_MAX || !ADDED_IMAGE_TYPES.test(path)) return null
+    const inside = relative(dir, await realpath(path))
+    if (staysInsideFolder(inside)) return markdownDestination(inside)
+    name = basename(path)
+  } else {
+    const extension = pastedImageExtension(mime)
+    if (!extension || !(data instanceof Uint8Array) || !data.byteLength || data.byteLength > ADDED_IMAGE_MAX) return null
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '').replace('T', '-')
+    name = `pasted-${stamp}.${extension}`
+  }
+  for (let n = 0; n < 1000; n++) {
+    const target = join(dir, copyName(name, n))
+    try {
+      if (isFullPath(path)) await copyFile(path, target, constants.COPYFILE_EXCL)
+      else await writeFile(target, data as Uint8Array, { flag: 'wx' })
+      return markdownDestination(copyName(name, n))
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') return null
+    }
+  }
+  return null
 }
 
 /** A local PDF in a session's folder, to open in the sandboxed browser. */
@@ -380,7 +465,13 @@ export async function readTextFile(path: unknown, fromFolder?: string): Promise<
     if (found.size > TEXT_MAX) return { error: 'large' }
     const data = await readFile(real)
     if (data.includes(0)) return { error: 'binary' }
-    const text = data.toString('utf8')
+    // Text in another encoding (Shift-JIS, say) would be opened with replacement characters and saved back damaged.
+    let text: string
+    try {
+      text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data)
+    } catch {
+      return { error: 'encoding' }
+    }
     return text.startsWith(BOM) ? { text: text.slice(1), mtimeMs: found.mtimeMs, bom: true } : { text, mtimeMs: found.mtimeMs }
   } catch {
     return { error: 'unreadable' }
@@ -400,10 +491,26 @@ export async function chatEditorPath(path: string | null, folder: unknown): Prom
  * text, not its time on disk: a time read just as an agent wrote is the agent's. `expected` null
  * writes it all the same (the person chose to overwrite).
  */
-export async function writeTextFile(path: unknown, text: unknown, expected: unknown, bom: unknown): Promise<SavedFile> {
+export async function writeTextFile(path: unknown, text: unknown, expected: unknown, bom: unknown, anew: unknown = false): Promise<SavedFile> {
   if (typeof text !== 'string' || (expected !== null && typeof expected !== 'string')) return { error: 'failed' }
   const real = await fileInSession(path)
-  if (!real) return { error: 'failed' }
+  // Written anew (a file gone from disk, saved again): only where nothing is now. A file there
+  // again, written by someone else meanwhile, is a change on disk, never written over.
+  if (anew === true) {
+    if (real) return { error: 'changed', mtimeMs: (await stat(real)).mtimeMs }
+    const gone = await goneFileInSession(path)
+    if (!gone) return { error: 'failed' }
+    try {
+      await writeFile(gone, bom === true ? BOM + text : text, { encoding: 'utf8', flag: 'wx' })
+      return { mtimeMs: (await stat(gone)).mtimeMs }
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'EEXIST') return { error: 'changed', mtimeMs: (await stat(gone)).mtimeMs }
+      return { error: 'failed' }
+    }
+  }
+  // Gone from disk (removed by an agent, say): the edits are not lost for it, and no save writes
+  // it back, not even one asked to write over; only a save asked to write it anew does.
+  if (!real) return (await goneFileInSession(path)) ? { error: 'missing' } : { error: 'failed' }
   try {
     // Read and compared here, right before writing, with no step back to the page in between: an
     // agent writing the file while the page waited on the disk is never written over.
@@ -491,14 +598,16 @@ export async function copyIntoFolder(folder: unknown, sub: unknown, sources: unk
 export function registerFileIpc(ipcMain: IpcMain): void {
   ipcMain.handle('files:copyIn', (_e, folder: unknown, sub: unknown, sources: unknown) => copyIntoFolder(folder, sub, sources))
   ipcMain.handle('files:document-image', (_e, document: unknown, ref: unknown) => documentImage(document, ref).catch(() => null))
+  ipcMain.handle('files:add-image', (_e, document: unknown, source: unknown) => addDocumentImage(document, source).catch(() => null))
   ipcMain.handle('files:read', (_e, path: unknown) => readTextFile(path))
   ipcMain.handle('files:change-path', (_e, folder: unknown, path: unknown) => changeFilePath(folder, path))
   ipcMain.handle('files:editor-diff', (_e, path) => fileEditorDiff(path))
+  ipcMain.handle('files:editor-blame', (_e, path) => fileEditorBlame(path))
   ipcMain.handle('files:create-entry', (_e, folder, sub, name, directory) => createFolderEntry(folder, sub, name, directory))
   ipcMain.handle('files:rename-entry', (_e, folder, path, name) => renameFolderEntry(folder, path, name))
   ipcMain.handle('files:trash-entry', (_e, folder, path) => trashFolderEntry(folder, path))
   ipcMain.handle('files:find-text', (_e, folder, sub, query) => searchFolderText(folder, sub, query))
-  ipcMain.handle('files:write', (_e, path: unknown, text: unknown, expected: unknown, bom: unknown) => writeTextFile(path, text, expected, bom))
+  ipcMain.handle('files:write', (_e, path: unknown, text: unknown, expected: unknown, bom: unknown, anew: unknown) => writeTextFile(path, text, expected, bom, anew))
   ipcMain.handle('files:list', (_e, folder: unknown, sub: unknown) => folderEntries(folder, sub))
   ipcMain.handle('files:status', (_e, folder: unknown) => folderStatus(folder))
   ipcMain.handle('files:watch', (e, folder: unknown) => watchFolder(folder, e.sender))

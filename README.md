@@ -8,11 +8,11 @@ Run Claude Code, Codex, Grok Build, Antigravity and other agent CLIs in one wind
 
 *Oyakata* (親方) is Japanese for the master of a workshop: the person who leads a crew of skilled craftsmen and keeps the work moving. In this app, the agents are the craftsmen. You are the oyakata.
 
-> **Status:** early preview (v0.1.11). Windows, with an experimental Linux build. macOS is coming in a later version.
+> **Status:** early preview (v0.1.23). Windows, macOS and an experimental Linux build.
 
-[Download for Windows or Linux](https://github.com/harady/oyakata/releases/latest) · [Features](docs/features.md) · [Troubleshooting](docs/troubleshooting.md)
+[Download for Windows or Linux](https://github.com/harady/oyakata/releases/latest) · [macOS](#macos) · [Features](docs/features.md) · [Troubleshooting](docs/troubleshooting.md)
 
-![The Oyakata window: a workbench for one job, with sessions from three projects and three vendors side by side; one is working, one waits for approval and one is done.](docs/images/workbench.png)
+[![Oyakata in use: four agents work side by side, and the one waiting for approval shows up in Your turn. Answered, the next one opens, and that one is answered from a phone.](docs/images/your-turn.gif)](https://oyakata.pages.dev/)
 
 ## Why
 
@@ -20,15 +20,18 @@ A single job can span agents, projects and worktrees. In Oyakata, put the sessio
 
 ## What you get
 
-- **Your agents, your subscriptions.** Oyakata runs the official CLIs you installed and signed in to, as they are. It never asks for an API key.
-- **The session is the unit.** Each session runs in its own folder; a git worktree is just one property of it. Split the window freely and put any session in any pane.
-- **Workbenches.** Keep a named set of tabs and their layout for each kind of work, and switch between them in one click. Sessions keep running in the background, and one session can be in several workbenches.
-- **Status at a glance.** Working, needs your approval, and done and waiting for you are shown on each tab, in words as well as color. When an agent finishes while you look elsewhere, you get a notification and an unread count.
-- **Terminal or chat.** Claude Code and Codex run in a terminal or as a chat, and either can continue in the other. Grok Build, Antigravity, OpenCode and GitHub Copilot CLI can be started as a chat too. In the chat, answer permission prompts, attach images and files, and read each turn's diffs.
-- **Git and GitHub.** Start a session in a new git worktree, see what it changed in a panel beside it, and see whether its pull request is open, merged or closed.
-- **Hand off.** Continue a Claude Code or Codex conversation with another vendor's agent, in the same folder.
-- **Usage in one place.** How much of each subscription's limits is used, and when each resets.
-- **Sessions outlive the window.** On Windows, agents keep running while the app updates. Conversations resume after a restart.
+- **Your agents, your subscriptions.** Oyakata runs the official CLIs you've installed and signed in to. It never asks for an API key.
+- **Workbenches.** Save the tabs and pane layout for each job. Switch jobs while your agents keep working.
+
+  ![The Oyakata window: a workbench for one job, with sessions from three projects and three vendors side by side; one is working, one waits for approval and one is done.](docs/images/workbench.png)
+
+- **Chat or terminal.** Start a conversation with Claude Code or Codex in either view and continue in the other.
+- **Your turn.** Review approval requests, answer questions and catch up on replies in one place.
+- **Bots.** Give a Claude Code or Codex bot a role and choose the folders it works in. It carries what it learns into the next conversation.
+- **Hand off.** Continue a Claude Code or Codex conversation with another vendor's agent, in the same folder. That agent is sent your first request and the recent conversation as text, with long messages shortened.
+- **On your phone.** Read chats, reply and answer approval requests in your phone's browser, over your own Tailscale network.
+- **Git and GitHub.** Start a session in a Git worktree, review its changes and check the status of its pull request.
+- **Usage.** See how much of each subscription's limit you've used and when it resets.
 
 The full list is in [docs/features.md](docs/features.md).
 
@@ -49,13 +52,21 @@ The agent CLIs are not bundled. Install and sign in to the ones you want: for Cl
 
 ## Install
 
+A release built to send [usage counts](docs/telemetry.md) reports its first launch before you can turn them off in Settings. To send none at all, set the environment variable `DO_NOT_TRACK=1` before you first open Oyakata.
+
 ### Windows
 
 1. Download `Oyakata-Setup-<version>.exe` (on Windows on Arm, `Oyakata-Setup-<version>-arm64.exe`) from [Releases](https://github.com/harady/oyakata/releases/latest) and run it. It installs for your user only, with no administrator rights. The installer is not code-signed yet, so Windows SmartScreen asks the first time: choose **More info**, then **Run anyway**.
 2. Install and sign in to at least one agent CLI: for example [Claude Code](https://code.claude.com/docs/en/setup) or [Codex](https://learn.chatgpt.com/docs/codex/cli).
-3. Open Oyakata. Its first screen shows which agent CLIs it found and whether each is signed in.
+3. Open Oyakata and select your agent. If it says **Not installed** or **Not signed in**, follow the instructions below the agent list before starting a session.
 
 Oyakata updates itself. When a new version is ready, **Update x.y.z ready · Restart** appears in the top bar, and nothing restarts until you choose. See [Install and update](docs/install-and-update.md).
+
+### macOS
+
+1. Open [Releases](https://github.com/harady/oyakata/releases) and choose v0.1.16 or later. The app is signed and notarized.
+2. Download `Oyakata-<version>-arm64.dmg` for Apple silicon or `Oyakata-<version>-x64.dmg` for Intel.
+3. Open the disk image and drag **Oyakata** to **Applications**. Install and sign in to an [agent CLI](docs/agents.md), then open Oyakata.
 
 ### Linux (experimental)
 
@@ -68,16 +79,21 @@ The Linux build is tested much less than the Windows one, so expect rough edges.
 ```bash
 sudo apt install ./Oyakata-*-amd64.deb        # Debian, Ubuntu
 sudo dnf install ./Oyakata-*-x86_64.rpm       # Fedora
-chmod +x Oyakata-*-x86_64.AppImage && ./Oyakata-*-x86_64.AppImage   # anywhere, nothing installed
+chmod +x Oyakata-*-x86_64.AppImage && ./Oyakata-*-x86_64.AppImage   # requires FUSE 2
 ```
 
-If the AppImage says that AppImages require FUSE, [install FUSE 2](https://docs.appimage.org/user-guide/troubleshooting/fuse.html) (on Ubuntu 24.04 the package is `libfuse2t64`). Install and sign in to an agent CLI as above. On Linux, closing the window quits Oyakata and stops its agents; see [what differs](docs/install-and-update.md#linux-experimental).
+If the AppImage asks for FUSE, [install FUSE 2](https://docs.appimage.org/user-guide/troubleshooting/fuse.html) (`sudo apt install libfuse2t64` on Ubuntu 24.04 and 26.04). If Japanese text appears as boxes, [install a Japanese font](docs/troubleshooting.md#on-linux-the-app-does-not-start-or-shows-boxes-for-japanese).
+
+Install and sign in to an agent CLI as above. On Linux, **closing the last window quits Oyakata** and stops its agents and shells. See [what differs on Linux](docs/install-and-update.md#what-differs-from-windows).
 
 ## Getting started
 
-1. Click **＋ New session**. Pick an agent and a folder, optionally a new git worktree, and start it in a terminal or as a chat.
-2. Start a few more, and drag a tab to the edge of a pane to split the window.
-3. Watch the tabs. **Ctrl+J** jumps to any session, those waiting for you first, and **Ctrl+/** lists every shortcut.
+1. In **New session** on the left, pick an agent and click **Choose a folder…** or **No project**. A check mark beside **No project** confirms the session has its own folder.
+2. With Claude Code or Codex, type a request and check the permission button at the bottom right: it shows the current mode, or **Default permissions**. Click **Start chat**, and read any approval request before you answer.
+3. Click **＋ New session here** in the empty pane on the right to start a second session alongside the first.
+4. Right-click **Main** under **Workbenches**, choose **Rename…**, type a name and press **Enter**. Your tabs return to the same places when you reopen Oyakata.
+
+**Ctrl+J** jumps to any session, those waiting for you first, and **Ctrl+/** lists every shortcut. On a Mac, use **Command** instead of **Ctrl** for both.
 
 ## How it runs your agents
 
@@ -91,9 +107,10 @@ A release built to send usage counts shares a few daily counts by default, such 
 
 - [All documentation](docs/README.md): getting started, workbenches, the chat, settings and the `oyakata` command
 - [Features](docs/features.md): everything Oyakata does today
+- [Using Oyakata from your phone](docs/phone.md): connect a phone and answer agents from its browser
 - [How agents are run](docs/how-agents-run.md): status hooks and resuming conversations
 - [Install and update](docs/install-and-update.md): updates, and installing builds of your own
-- [Troubleshooting on Windows](docs/troubleshooting.md): memory, logs and problem reports
+- [Troubleshooting](docs/troubleshooting.md): memory, logs and problem reports
 - [Using Oyakata with WSL](docs/wsl.md): what works with agents inside a WSL distribution
 - [Privacy](docs/privacy.md): everything the app sends over the network, and what stays on your computer
 - [Usage counts](docs/telemetry.md): what the app counts, and how to turn it off

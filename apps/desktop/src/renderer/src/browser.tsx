@@ -4,12 +4,13 @@
 // that is made once and never moved in the page: a pane showing a page's tab holds only its place
 // (BrowserSlot), and the page is laid over that place. So switching tabs, splitting a pane or
 // moving a tab never loads a page again, and the app's menus and dialogs still show above it. A
-// page not shown is hidden, kept as it was. A page is let go when its tab is closed. What a page
+// hidden page stays live until closed or released by Memory Saver. What a page
 // may do is kept apart from the app by the main process (main/browser.ts).
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
-import { browserAddressOrSearch, isPdfFile, matchLocalBrowserPages, type BrowserPage, type BrowserProfile } from '@oyakata/core'
+import { BROWSER_ZOOM_STEPS, browserAddressOrSearch, DEFAULT_BROWSER_IDLE_HOURS, isLocalPdfAddress, isPdfFile, matchLocalBrowserPages, pdfViewAddress, type BrowserPage, type BrowserProfile, type PdfView } from '@oyakata/core'
 import { browserOrigin } from '../../shared/browserOrigin'
+import { browserIdleDelay, type BrowserPosition } from '../../shared/browserMemory'
 import { ChipMenu, MenuItem, MenuList, menuKeys } from './agents'
 import { BrowserDownloads } from './browserDownloads'
 import { BrowserSiteDataDialog } from './browserSiteData'
@@ -18,6 +19,7 @@ import { t } from './i18n'
 import { CANCEL_PICK_SCRIPT, PICK_SCRIPT, type PickResult } from './pagePick'
 import { createListeners } from './listeners'
 import { loadJson, saveJson } from './storage'
+import { moveFocusArea } from './focusAreas'
 
 /** What the app needs of a <webview> element. */
 interface WebviewElement extends HTMLElement {
@@ -40,6 +42,7 @@ interface WebviewElement extends HTMLElement {
   findInPage(text: string, options: { forward: boolean; findNext: boolean }): number
   stopFindInPage(action: 'clearSelection'): void
   setZoomFactor(factor: number): void
+  setAudioMuted(muted: boolean): void
 }
 
 /**
@@ -67,6 +70,19 @@ export function shownPageView(pageId: string): { rect: DOMRect; url: string; web
   return { rect, url: view.getURL(), webContentsId: view.getWebContentsId() }
 }
 
+/** Runs a script in a page shown and loaded; what it gives, or undefined when there is no such page (or it failed). */
+export async function runInPage(pageId: string, code: string): Promise<unknown> {
+  const view = views.get(pageId)
+  if (!view || !ready.has(pageId)) return undefined
+  return view.executeJavaScript(code).catch(() => undefined)
+}
+
+const documentListeners = new Set<(pageId: string) => void>()
+/** Told when a page loads another document (an address, a reload): what was done in the old one is gone. */
+export function onPageDocumentChange(fn: (pageId: string) => void): void {
+  documentListeners.add(fn)
+}
+
 /** Stops a pick under way on a page. */
 export function cancelPickOnPage(pageId: string): void {
   void views.get(pageId)?.executeJavaScript(CANCEL_PICK_SCRIPT).catch(() => {})
@@ -90,6 +106,10 @@ const navs = new Map<string, PageNav>()
 const listeners = createListeners()
 const changed = listeners.tell
 const NO_NAV: PageNav = { url: '', title: '', loading: false, canBack: false, canForward: false }
+/** Each page's guest from its first document on: a page can make sound, and be muted, long before it is ready. */
+const attached = new Map<string, number>()
+/** The guests making sound now. The main process tells of each that stops, or goes. */
+const audibleGuests = new Set<number>()
 type ViewportSize = { width: number; height?: number }
 const viewportSizes = new Map<string, ViewportSize>()
 const viewportListeners = createListeners()
@@ -137,13 +157,86 @@ function setShrinks(origin: string, on: boolean): void {
   shrinkListeners.tell()
 }
 
+// Pages step through BROWSER_ZOOM_STEPS (Ctrl with =, - and 0, and Ctrl with the wheel). Each keeps its own zoom
+// once it differs from the one pages start at (a setting).
+let defaultZoom = 1
+const userZooms = new Map<string, number>()
+// What a page was shrunk to by "Shrink wide pages to fit" (the zoom it has is this times its own zoom).
+const fitFactors = new Map<string, number>()
+const zoomListeners = createListeners()
+
+function ownZoom(pageId: string): number {
+  return userZooms.get(pageId) ?? defaultZoom
+}
+
+function keepZoom(pageId: string, zoom: number): void {
+  if (zoom === defaultZoom) userZooms.delete(pageId)
+  else userZooms.set(pageId, zoom)
+}
+
+function useUserZoom(pageId: string): number {
+  return useSyncExternalStore(zoomListeners.subscribe, () => ownZoom(pageId))
+}
+
+function useDefaultZoom(): number {
+  return useSyncExternalStore(zoomListeners.subscribe, () => defaultZoom)
+}
+
+function zoomOf(pageId: string): number {
+  return (fitFactors.get(pageId) ?? 1) * ownZoom(pageId)
+}
+
+/**
+ * The engine shares one zoom per host name and profile, so a page of the same host shown beside this one is zoomed with
+ * it: its own zoom follows, so that the zoom it shows is the zoom it has. (Pages of another profile do not share it.)
+ */
+function zoomHost(pageId: string): string | null {
+  try {
+    return new URL(navs.get(pageId)?.url ?? '').hostname || null
+  } catch {
+    return null
+  }
+}
+
+function followZoom(pageId: string, zoom: number): void {
+  // The engine keeps the zoom by host name, so the port does not tell two pages apart.
+  const host = zoomHost(pageId)
+  const partition = views.get(pageId)?.getAttribute('partition')
+  if (host === null) return
+  for (const [id, view] of views) {
+    if (id === pageId || !ready.has(id) || zoomHost(id) !== host || view.getAttribute('partition') !== partition || !shownPageView(id)) continue
+    keepZoom(id, zoom)
+    fitFactors.delete(id)
+  }
+  zoomListeners.tell()
+}
+
+/** Steps this page's own zoom (null: back to the zoom pages start at). */
+function stepPageZoom(pageId: string, step: 1 | -1 | null): void {
+  const view = views.get(pageId)
+  if (!view || !ready.has(pageId)) return
+  const now = ownZoom(pageId)
+  let next = defaultZoom
+  if (step === 1) next = BROWSER_ZOOM_STEPS.find((z) => z > now + 0.004) ?? 5
+  else if (step === -1) next = [...BROWSER_ZOOM_STEPS].reverse().find((z) => z < now - 0.004) ?? 0.25
+  keepZoom(pageId, next)
+  const origin = browserOrigin(navs.get(pageId)?.url ?? '')
+  followZoom(pageId, next)
+  zoomListeners.tell()
+  if (origin !== null && shrinkSites.has(origin)) void fitPageWidth(view, true, pageId)
+  else {
+    fitFactors.delete(pageId)
+    view.setZoomFactor(next)
+  }
+}
+
 /** The smallest a page is shrunk to: below this the text is too small to read anyway. */
 const MIN_SHRINK = 0.25
 
 const fitRuns = new WeakMap<WebviewElement, number>()
 
 /** Shrinks the page in `view` to the width of its pane when it is wider (1 when it fits or `on` is off). */
-async function fitPageWidth(view: WebviewElement, on: boolean): Promise<void> {
+async function fitPageWidth(view: WebviewElement, on: boolean, pageId: string): Promise<void> {
   const run = (fitRuns.get(view) ?? 0) + 1
   fitRuns.set(view, run)
   const stale = () => fitRuns.get(view) !== run
@@ -153,7 +246,11 @@ async function fitPageWidth(view: WebviewElement, on: boolean): Promise<void> {
     const pane = view.clientWidth
     if (on && !(pane > 0)) return
     view.setZoomFactor(1)
-    if (!on) return
+    if (!on) {
+      fitFactors.delete(pageId)
+      view.setZoomFactor(ownZoom(pageId))
+      return
+    }
     // Measured once the page is at its own size again, so that it lays itself out as it does unshrunk.
     let width = 0
     for (let tries = 0; tries < 20; tries++) {
@@ -165,7 +262,9 @@ async function fitPageWidth(view: WebviewElement, on: boolean): Promise<void> {
     }
     if (stale()) return
     const factor = Number.isFinite(width) && width > pane && pane > 0 ? Math.max(MIN_SHRINK, pane / width) : 1
-    view.setZoomFactor(factor)
+    if (factor === 1) fitFactors.delete(pageId)
+    else fitFactors.set(pageId, factor)
+    view.setZoomFactor(zoomOf(pageId))
     view.dataset.shrink = `${width}/${pane}=${factor.toFixed(3)}`
   } catch {
     // The page went, or is not loaded yet: it is fitted again when it stops loading.
@@ -227,6 +326,14 @@ function useNav(pageId: string): PageNav {
   return useSyncExternalStore(listeners.subscribe, () => navs.get(pageId) ?? NO_NAV)
 }
 
+/** Whether a page is making sound now. */
+export function usePageAudible(pageId: string): boolean {
+  return useSyncExternalStore(listeners.subscribe, () => {
+    const guest = attached.get(pageId)
+    return guest !== undefined && audibleGuests.has(guest)
+  })
+}
+
 // ---- Places: where in the window each shown page goes ------------------------------------
 
 const slots = new Map<string, HTMLElement>()
@@ -268,7 +375,7 @@ export function profileOf(page: BrowserPage, profiles: readonly BrowserProfile[]
  * Every page of the window, each laid over its place when its tab is shown, hidden (and kept)
  * when not. `onChange` is told where a page went and its title, to keep with the state.
  */
-export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?: readonly BrowserPage[]; profiles?: readonly BrowserProfile[]; cleanUserAgent: boolean; onChange: (pageId: string, change: { url?: string; title?: string }) => void }) {
+export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?: readonly BrowserPage[]; idleHours?: number; profiles?: readonly BrowserProfile[]; defaultZoom?: number; cleanUserAgent: boolean; onChange: (pageId: string, change: PageChange) => void }) {
   const [rects, setRects] = useState<Map<string, Rect>>(new Map())
   const measure = useCallback(() => {
     const next = new Map<string, Rect>()
@@ -278,6 +385,12 @@ export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?:
     }
     setRects((was) => (same(was, next) ? was : next))
   }, [])
+  // Set before the pages' own effects run, which put each page to its zoom.
+  const startZoom = props.defaultZoom ?? 1
+  useLayoutEffect(() => {
+    defaultZoom = startZoom
+    zoomListeners.tell()
+  }, [startZoom])
   useLayoutEffect(() => {
     measure()
     const stop = slotListeners.subscribe(measure)
@@ -287,6 +400,11 @@ export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?:
       window.removeEventListener('resize', measure)
     }
   }, [measure])
+  useEffect(() => window.oyakata.onBrowserAudible((guestId, audible) => {
+    if (audible) audibleGuests.add(guestId)
+    else audibleGuests.delete(guestId)
+    changed()
+  }), [])
   // A page let go of (its tab closed) is forgotten.
   const ids = props.pages.map((p) => p.id).join('\n')
   useEffect(() => {
@@ -302,7 +420,7 @@ export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?:
   return (
     <div className="web-layer">
       {props.pages.map((p) => (
-        <PageFrame key={p.id} page={p} partition={browserPartition(profileOf(p, props.profiles))} rect={rects.get(p.id) ?? null} cleanUserAgent={props.cleanUserAgent} onChange={props.onChange} />
+        <PageFrame key={p.id} page={p} idleHours={props.idleHours ?? DEFAULT_BROWSER_IDLE_HOURS} partition={browserPartition(profileOf(p, props.profiles))} rect={rects.get(p.id) ?? null} defaultZoom={startZoom} cleanUserAgent={props.cleanUserAgent} onChange={props.onChange} />
       ))}
     </div>
   )
@@ -317,8 +435,61 @@ function same(a: Map<string, Rect>, b: Map<string, Rect>): boolean {
   return true
 }
 
-/** One page: its <webview>, made once, loading the page's address at first and never again by itself. */
-function PageFrame(props: { page: BrowserPage; partition: string; rect: Rect | null; cleanUserAgent: boolean; onChange: (pageId: string, change: { url?: string; title?: string }) => void }) {
+/** What a page tells the state: where it went, its title, and where a local PDF in it is being read. */
+export type PageChange = { url?: string; title?: string; pdfView?: PdfView }
+
+type FrameProps = { page: BrowserPage; partition: string; rect: Rect | null; defaultZoom: number; cleanUserAgent: boolean; onChange: (pageId: string, change: PageChange) => void }
+
+/** Keep the tab, its title and its own zoom when letting go of just the guest. */
+function PageFrame(props: FrameProps & { idleHours: number }) {
+  const { page: { id, url }, idleHours, partition } = props
+  const shown = props.rect !== null
+  const [released, setReleased] = useState<BrowserPosition | null>(null)
+  const hiddenSince = useRef<number | null>(null)
+  useLayoutEffect(() => () => { userZooms.delete(id) }, [id, partition])
+  useLayoutEffect(() => {
+    if (shown) {
+      hiddenSince.current = null
+      if (released) setReleased(null)
+      return
+    }
+    if (released) return
+    if (!idleHours) {
+      hiddenSince.current = null
+      return
+    }
+    hiddenSince.current ??= Date.now()
+    const delay = browserIdleDelay(idleHours, hiddenSince.current, Date.now())
+    if (delay === null || !/^https?:\/\//i.test(url)) return
+    let cancelled = false
+    const view = views.get(id)
+    const stillIdle = () => !cancelled && view && views.get(id) === view && ready.has(id) &&
+      !slots.has(id) && !pendingAddressLoads.has(id) && !view.isLoading() && view.getURL() === url
+    const check = async () => {
+      try {
+        if (view && stillIdle()) {
+          const position = await window.oyakata.idleBrowserPosition(view.getWebContentsId(), url)
+          if (position && stillIdle()) {
+            setReleased(position)
+            return
+          }
+        }
+      } catch {
+        // A busy or unreachable page stays loaded.
+      }
+      if (!cancelled) timer = setTimeout(check, 5 * 60_000)
+    }
+    let timer = setTimeout(check, delay)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [id, url, partition, shown, idleHours, released])
+  if (released && !shown) return null
+  return <LivePageFrame {...props} restore={released} />
+}
+
+function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) {
   const { page } = props
   const viewport = useViewportSize(page.id)
   const nav = useNav(page.id)
@@ -327,9 +498,12 @@ function PageFrame(props: { page: BrowserPage; partition: string; rect: Rect | n
   onChange.current = props.onChange
   const cleanUserAgent = useRef(props.cleanUserAgent)
   cleanUserAgent.current = props.cleanUserAgent
+  const muted = useRef(page.muted === true)
+  muted.current = page.muted === true
   const holder = useRef<HTMLDivElement>(null)
   // A page that did not load shows nothing by itself (offline, a server that is not there).
-  const [failed, setFailed] = useState<{ url: string; reason: string } | null>(null)
+  /** A page that could not be loaded, or (`gone`) whose page process ended, crashed or killed. */
+  const [failed, setFailed] = useState<{ url: string; reason: string; gone?: true } | null>(null)
   useLayoutEffect(() => {
     const box = holder.current
     if (!box) return
@@ -352,6 +526,23 @@ function PageFrame(props: { page: BrowserPage; partition: string; rect: Rect | n
       update()
       if (url) onChange.current(id, { url })
     }
+    // Its first document is there, with nothing of it run yet: a muted page is silent from its start.
+    // (At did-attach the view does not always know its guest yet, and throws. Should it not here
+    // either, it is asked again when the page is ready.)
+    const meetGuest = () => {
+      if (attached.has(id) || views.get(id) !== view) return
+      let guest: number
+      try {
+        guest = view.getWebContentsId()
+      } catch {
+        return
+      }
+      attached.set(id, guest)
+      view.setAudioMuted(muted.current)
+      changed()
+    }
+    view.addEventListener('load-commit', meetGuest)
+    view.addEventListener('dom-ready', meetGuest)
     view.addEventListener('dom-ready', () => {
       if (!ready.has(id) && cleanAtAttach !== cleanUserAgent.current) {
         view.setUserAgent(browserUserAgent(cleanUserAgent.current))
@@ -371,7 +562,10 @@ function PageFrame(props: { page: BrowserPage; partition: string; rect: Rect | n
     view.addEventListener('did-start-loading', update)
     view.addEventListener('did-start-navigation', (e) => {
       const { isMainFrame, isInPlace } = e as Event & { isMainFrame?: boolean; isInPlace?: boolean }
-      if (isMainFrame && !isInPlace) setFailed(null)
+      if (isMainFrame && !isInPlace) {
+        setFailed(null)
+        for (const fn of documentListeners) fn(id)
+      }
     })
     view.addEventListener('did-fail-load', (e) => {
       const { errorCode, errorDescription, validatedURL, isMainFrame } = e as Event & { errorCode: number; errorDescription: string; validatedURL: string; isMainFrame: boolean }
@@ -380,13 +574,29 @@ function PageFrame(props: { page: BrowserPage; partition: string; rect: Rect | n
       if (isMainFrame && errorCode !== -3 && /^(https?|file):/i.test(validatedURL)) setFailed({ url: validatedURL, reason: errorDescription })
     })
     view.addEventListener('did-stop-loading', update)
-    view.src = page.url || 'about:blank'
+    // The page's own process ended (a crash, out of memory, killed): it would stay a blank area.
+    view.addEventListener('render-process-gone', (e) => {
+      const reason = (e as Event & { details?: { reason?: string } }).details?.reason ?? ''
+      if (reason === 'clean-exit') return
+      setFailed({ url: view.getURL() || page.url, reason, gone: true })
+      update()
+    })
+    const position = props.restore
+    if (position) view.addEventListener('did-finish-load', () => {
+      if (views.get(id) !== view || view.getURL() !== page.url || pendingAddressLoads.has(id)) return
+      void view.executeJavaScript(`window.scrollTo({left:${position.x},top:${position.y},behavior:'instant'})`).catch(() => {})
+    }, { once: true })
+    // A local PDF opens where it was read (its zoom and place), as the reader's open parameters say.
+    view.src = pdfViewAddress(page.url, page.pdfView) || 'about:blank'
     navs.set(id, { ...NO_NAV, url: page.url, title: page.title ?? '' })
     box.appendChild(view)
     views.set(id, view)
     changed()
     return () => {
+      attached.delete(id)
       views.delete(id)
+      navs.delete(id)
+      fitFactors.delete(id)
       ready.delete(id)
       view.remove()
     }
@@ -398,6 +608,9 @@ function PageFrame(props: { page: BrowserPage; partition: string; rect: Rect | n
     const view = views.get(page.id)
     if (view && ready.has(page.id)) view.setUserAgent(browserUserAgent(props.cleanUserAgent))
   }, [page.id, props.cleanUserAgent])
+  useLayoutEffect(() => {
+    if (attached.has(page.id)) views.get(page.id)?.setAudioMuted(page.muted === true)
+  }, [page.id, page.muted])
   // A wide page is shrunk again as the pane is resized and as the page finishes loading.
   const shrinkRef = useRef(shrink)
   shrinkRef.current = shrink
@@ -411,7 +624,7 @@ function PageFrame(props: { page: BrowserPage; partition: string; rect: Rect | n
     const run = () => {
       if (!ready.has(page.id)) return
       shrunk.current = shrinkRef.current
-      void fitPageWidth(view, shrinkRef.current)
+      void fitPageWidth(view, shrinkRef.current, page.id)
     }
     run()
     if (!shrink) return
@@ -424,7 +637,42 @@ function PageFrame(props: { page: BrowserPage; partition: string; rect: Rect | n
       clearTimeout(timer)
       watch.disconnect()
     }
-  }, [page.id, shrink, nav.url, nav.loading])
+  }, [page.id, shrink, nav.url, nav.loading, props.defaultZoom])
+  // The browser keeps one zoom per site, shared by its pages: a page is put back to its own zoom when it is
+  // shown and as it loads, so that zooming another page of the site does not leave it zoomed.
+  const shown = props.rect !== null
+  useEffect(() => {
+    const view = views.get(page.id)
+    if (!shown || !view || !ready.has(page.id) || nav.loading || shrinkRef.current || shrunk.current) return
+    const own = ownZoom(page.id)
+    view.setZoomFactor(own)
+    // Another page of the site already shown has the engine's zoom changed under it: it follows this page's.
+    followZoom(page.id, own)
+  }, [page.id, shown, nav.url, nav.loading, props.defaultZoom])
+  // The reader of a local PDF shows no place in the page's address: ask it while the page is shown, and as it is
+  // hidden, and keep the answer with the page, so that the PDF opens again where it was (after a restart too).
+  const pdfAddress = isLocalPdfAddress(page.url) ? page.url.split('#', 1)[0] : null
+  useEffect(() => {
+    if (!pdfAddress || !shown) return
+    const read = async () => {
+      const view = views.get(page.id)
+      if (!view || !ready.has(page.id)) return
+      try {
+        const place = await window.oyakata.pdfReadingPlace(view.getWebContentsId())
+        // The page may have gone on to another document while the reader answered: that place is not the new one's.
+        if (place && views.get(page.id) === view && view.getURL().split('#', 1)[0] === pdfAddress) {
+          onChange.current(page.id, { pdfView: place })
+        }
+      } catch {
+        // A reader that is not there (yet) says nothing.
+      }
+    }
+    const timer = setInterval(() => void read(), 2000)
+    return () => {
+      clearInterval(timer)
+      void read()
+    }
+  }, [page.id, pdfAddress, shown])
   const r = props.rect
   const lastRect = useRef<Rect | null>(null)
   if (r) lastRect.current = r
@@ -438,9 +686,14 @@ function PageFrame(props: { page: BrowserPage; partition: string; rect: Rect | n
     <div ref={holder} className={`web-frame${r ? '' : ' hidden'}${viewport ? ' sized' : ''}`} data-page={page.id} style={style}>
       {failed && (
         <div className="web-failed" role="alert">
-          <p>{t('This page could not be loaded.')}</p>
+          <p>{failed.gone ? t('This page stopped working.') : t('This page could not be loaded.')}</p>
           {failed.reason && <p className="web-failed-reason">{failed.reason}</p>}
-          <button type="button" onClick={() => void views.get(page.id)?.loadURL(failed.url).catch(() => {})}>{t('Try again')}</button>
+          <button type="button" onClick={() => {
+            const view = views.get(page.id)
+            // A page whose process ended is loaded anew in a new one.
+            if (failed.gone) setFailed(null)
+            void view?.loadURL(failed.url).catch(() => {})
+          }}>{failed.gone ? t('Reload') : t('Try again')}</button>
         </div>
       )}
     </div>
@@ -650,6 +903,8 @@ export function BrowserBar(props: {
   const origin = browserOrigin(nav.url)
   const viewport = useViewportSize(props.pageId)
   const shrinks = useShrinks(origin)
+  const pageZoom = useUserZoom(props.pageId)
+  const startZoom = useDefaultZoom()
   const url = nav.url && nav.url !== 'about:blank' ? nav.url : ''
   const [typed, setTyped] = useState<string | null>(null)
   const [refused, setRefused] = useState(false)
@@ -681,6 +936,10 @@ export function BrowserBar(props: {
       if (action === 'find') openFind()
       else if (action === 'new-tab') newTab.current()
       else if (action === 'annotate') annotate.current()
+      else if (action === 'zoom-in') stepPageZoom(props.pageId, 1)
+      else if (action === 'zoom-out') stepPageZoom(props.pageId, -1)
+      else if (action === 'zoom-reset') stepPageZoom(props.pageId, null)
+      else if (action === 'area-next' || action === 'area-previous') moveFocusArea(action === 'area-next' ? 1 : -1)
       else {
         input.current?.focus()
         input.current?.select()
@@ -690,7 +949,7 @@ export function BrowserBar(props: {
       el?.removeEventListener(FIND_EVENT, openFind)
       off()
     }
-  }, [nav.guestId, openFind])
+  }, [nav.guestId, openFind, props.pageId])
   const addressField = useRef<HTMLDivElement>(null)
   const results = useRef<HTMLDivElement>(null)
   const historyId = useId()
@@ -815,6 +1074,17 @@ export function BrowserBar(props: {
               {viewport.height === undefined
                 ? t('{width} px', { width: viewport.width })
                 : t('{width} × {height} px', { width: viewport.width, height: viewport.height })}
+            </button>
+          )}
+          {pageZoom !== startZoom && (
+            <button
+              type="button"
+              className="web-viewport-chip"
+              title={t('Reset zoom')}
+              aria-label={t('Reset zoom ({percent}%)', { percent: Math.round(pageZoom * 100) })}
+              onClick={() => { stepPageZoom(props.pageId, null); input.current?.focus() }}
+            >
+              {t('{percent}%', { percent: Math.round(pageZoom * 100) })}
             </button>
           )}
           {expanded && (

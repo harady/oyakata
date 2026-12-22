@@ -8,7 +8,7 @@
 //                to, and the account's default model. Then, in the order
 //                Claude Code applies them: ANTHROPIC_MODEL, the `model` of the
 //                settings files, ANTHROPIC_DEFAULT_MODEL; CLAUDE_CODE_EFFORT_LEVEL,
-//                `modelSettings.<model>.effortLevel`, `effortLevel`;
+//                `modelSettings.<model>.effortLevel` or `effortLevel`, file by file;
 //                `permissions.defaultMode`. (Checked with 2.1.332: started
 //                with nothing, it said "Opus 5.5 with medium effort", as
 //                worked out here.)
@@ -101,6 +101,10 @@ export function parseClaudeModelCatalog(text: string, provider?: string): Claude
     if (isValidOptionValue(alias) && isValidOptionValue(id) && !aliasOf.has(id)) aliasOf.set(id, alias)
   }
 
+  // The models fast mode works for have an entry for it. Said only for a claude.ai or Console login
+  // (another provider can run other models fast), and not by a catalog from before the entry.
+  const saysFast = provider === 'firstParty' && list.some((m) => obj(obj(m)?.fast_mode))
+
   const main: ModelChoice[] = []
   const more: ModelChoice[] = []
   const seen = new Set<string>()
@@ -116,7 +120,10 @@ export function parseClaudeModelCatalog(text: string, provider?: string): Claude
     const choice: ModelChoice = alias ? { id: alias, label, model: id, latest: str(m.short_name) ?? label } : { id, label }
     if (efforts.length) choice.efforts = efforts
     if (isValidOptionValue(runtime?.default_effort)) choice.defaultEffort = runtime.default_effort
-    if (alias || m.section === 'main') main.push(choice)
+    if (saysFast) choice.fast = Boolean(obj(m.fast_mode))
+    // Like Claude Code's own picker, the main list holds each family's newest (the aliases) only; an older
+    // model of the main section goes under "Other model". A catalog with no aliases keeps its main section.
+    if (alias || (m.section === 'main' && aliasOf.size === 0)) main.push(choice)
     else more.push({ ...choice, more: true })
   }
   // An alias whose model the catalog does not list still works; name it by its model ID.
@@ -150,8 +157,24 @@ export function parseClaudeAuth(output: string): { orgId?: string; apiProvider?:
 
 /** Values of ANTHROPIC_DEFAULT_MODEL that Claude Code ignores. */
 const IGNORED_DEFAULT_MODELS = new Set(['default', 'inherit', 'opusplan', 'haiku'])
-/** Models for which a top-level `effortLevel` in the settings does not count (Claude Code's model configuration docs). */
-const TOP_LEVEL_EFFORT_IGNORED = new Set(['claude-opus-5-5'])
+/**
+ * The first version of each model family for which a top-level `effortLevel` in the user settings
+ * file does not count: "Opus 5.5, Sonnet 5.5, Haiku 5.5, Fable 5.2, and newer models" (Claude Code's
+ * model configuration docs). Project, local and managed settings still set it for them.
+ */
+const USER_TOP_LEVEL_EFFORT_IGNORED_FROM: Record<string, [number, number]> = { opus: [5, 5], sonnet: [5, 5], haiku: [5, 5], fable: [5, 2] }
+
+/** Whether a model is one of those, by its ID (`claude-<family>-<major>[-<minor>][-<date>]`); a family named later is newer. */
+function ignoresUserTopLevelEffort(id: string): boolean {
+  const name = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(id)
+  if (!name) return false
+  const from = USER_TOP_LEVEL_EFFORT_IGNORED_FROM[name[1]!]
+  if (!from) return true
+  const major = Number(name[2])
+  const minor = Number(name[3] ?? 0)
+  return major > from[0] || (major === from[0] && minor >= from[1])
+}
+
 const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh', 'max']
 
 /**
@@ -171,7 +194,8 @@ const PERMISSION_ALIASES: Record<string, string> = { default: 'manual' }
 /**
  * What Claude Code starts with when no model, effort or permission mode is
  * passed. `settings` are the settings files' contents from the one that wins
- * (managed) to the one that loses (user); `env` is what the session's shell gets.
+ * (managed) to the one that loses, the user settings file, always the last;
+ * `env` is what the session's shell gets.
  */
 export function claudeDefaults(input: {
   env: Record<string, string | undefined>
@@ -180,6 +204,7 @@ export function claudeDefaults(input: {
   models: readonly ModelChoice[]
 }): AgentDefaults {
   const settings = input.settings.map(obj).filter((s): s is Json => Boolean(s))
+  const userSettings = obj(input.settings[input.settings.length - 1])
   const first = <T>(pick: (s: Json) => T | undefined): T | undefined => {
     for (const s of settings) {
       const v = pick(s)
@@ -198,19 +223,20 @@ export function claudeDefaults(input: {
     input.accountModel
   if (model) out.model = model
 
-  // Effort, per model: the environment, then that model's own setting, then the top-level one.
+  // Effort, per model: the environment, then the first settings file, in Claude Code's order, that
+  // sets one for it: the model's own entry in `modelSettings`, or else a top-level `effortLevel`
+  // that counts for it (in the user settings file, it does not for newer models).
   const envEffort = isValidOptionValue(input.env.CLAUDE_CODE_EFFORT_LEVEL) ? input.env.CLAUDE_CODE_EFFORT_LEVEL : undefined
   // "auto" and "unset" make Claude Code send no level at all, so the settings below do not apply.
   const noLevel = envEffort === 'auto' || envEffort === 'unset'
   const level = (v: unknown): string | undefined => (isValidOptionValue(v) && v !== 'max' ? v : undefined)
-  const topLevel = first((s) => level(s.effortLevel))
   const efforts: Record<string, string> = {}
   for (const m of noLevel ? [] : input.models) {
     const id = m.model ?? m.id
     const effort =
       envEffort ??
-      first((s) => level(obj(obj(s.modelSettings)?.[id])?.effortLevel)) ??
-      (TOP_LEVEL_EFFORT_IGNORED.has(id) ? undefined : topLevel)
+      first((s) => level(obj(obj(s.modelSettings)?.[id])?.effortLevel) ??
+        (s === userSettings && ignoresUserTopLevelEffort(id) ? undefined : level(s.effortLevel)))
     const runs = effort && runsAs(effort, m.efforts)
     if (runs) efforts[id] = runs
   }

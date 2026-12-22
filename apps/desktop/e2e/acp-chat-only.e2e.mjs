@@ -12,12 +12,13 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 import { captureWindow } from './captureWindow.mjs'
+import { command, mac } from './commandKey.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
@@ -29,6 +30,8 @@ mkdirSync(work, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const argsLog = join(userData, 'args.log')
 const sentLog = join(userData, 'sent.log')
+const finishRefusal = join(userData, 'finish-refusal')
+const askAgain = join(userData, 'ask-again')
 const historyFile = join(userData, 'history.json')
 const COPILOT_SESSION = '0a0b0c0d-4444-4444-8444-055566677788'
 const OPEN_COPY = 'ses_sampleCopy123'
@@ -45,6 +48,8 @@ const madeImage = join(madeFolder, '1.jpg')
 writeFileSync(madeImage, Buffer.from(PIXEL, 'base64'))
 
 const oldVersion = join(userData, 'old-version')
+// While this is there, the agent asks for a sign-in before it opens or loads anything.
+const signedOut = join(userData, 'signed-out')
 const fake = join(userData, 'fake-agy.mjs')
 writeFileSync(
   fake,
@@ -88,6 +93,7 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
     rest = rest.slice(i + 1)
     appendFileSync(${JSON.stringify(sentLog)}, JSON.stringify(m) + '\\n')
     if (m.method === 'initialize') out({ id: m.id, result: { protocolVersion: 1, agentInfo, agentCapabilities: { loadSession: true } } })
+    else if ((m.method === 'session/new' || m.method === 'session/load') && existsSync(${JSON.stringify(signedOut)})) out({ id: m.id, error: { code: -32000, message: 'Authentication required' } })
     else if (m.method === 'session/new') {
       out({ id: m.id, result: { sessionId, ...(openCode ? { configOptions } : {}) } })
       update({ sessionUpdate: 'available_commands_update', availableCommands: copilot ? [{ name: 'usage', description: 'Show usage' }] : [{ name: 'compact', description: 'Summarize the conversation so far' }, { name: 'context', description: 'Show the context used' }, { name: '/review', description: 'Review the changes' }] })
@@ -116,10 +122,14 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
         out({ id: m.id, error: { code: -32000, message: 'Authentication required' } })
       } else if (copilot && text === '/usage') {
         await reply(m.id, 'Usage from Copilot')
-      } else if (text === 'run') {
-        update({ sessionUpdate: 'tool_call', toolCallId: 'call_1', status: 'pending', kind: 'execute', title: 'echo hi > c.txt' })
-        asked.set(50, m.id)
-        out({ id: 50, method: 'session/request_permission', params: { sessionId, toolCall: { toolCallId: 'call_1', kind: 'execute', title: 'echo hi > c.txt', rawInput: { CommandLine: 'echo hi > c.txt' } }, options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }] } })
+      } else if (text === 'run' || text === 'run again') {
+        const id = text === 'run' ? 50 : 51
+        if (id === 51) while (!existsSync(${JSON.stringify(askAgain)})) await new Promise((r) => setTimeout(r, 50))
+        const toolCallId = 'call_' + id
+        const title = id === 50 ? 'echo hi > c.txt' : 'echo bye > d.txt'
+        update({ sessionUpdate: 'tool_call', toolCallId, status: 'pending', kind: 'execute', title })
+        asked.set(id, m.id)
+        out({ id, method: 'session/request_permission', params: { sessionId, toolCall: { toolCallId, kind: 'execute', title, rawInput: { CommandLine: title } }, options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }] } })
       } else if (text === 'draw') {
         // An image file read (its data comes back), and an image made (the file it was saved to).
         update({ sessionUpdate: 'tool_call', toolCallId: 'call_read', status: 'pending', kind: 'read', title: 'read_file' })
@@ -130,7 +140,11 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
       } else if (text === '/compact' || text === '/context') {
         // Both are done without a word, as Grok and Antigravity do.
         out({ id: m.id, result: { stopReason: 'end_turn' } })
+      } else if (text === 'too long') {
+        update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'The first half, and' } })
+        out({ id: m.id, result: { stopReason: 'max_tokens' } })
       } else if (text === 'refuse') {
+        while (!existsSync(${JSON.stringify(finishRefusal)})) await new Promise((r) => setTimeout(r, 50))
         out({ id: m.id, error: { code: -32603, message: 'Internal error', data: 'API error (status 403 Forbidden): permission-denied' } })
       } else if (m.params.prompt[0]?.text?.startsWith('Answer only the following side question')) {
         update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Aside: ' + text } })
@@ -145,7 +159,7 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
       const promptId = asked.get(m.id)
       asked.delete(m.id)
       const chose = m.result?.outcome?.optionId ?? 'cancelled'
-      update({ sessionUpdate: 'tool_call_update', toolCallId: 'call_1', status: chose === 'allow' ? 'completed' : 'failed', content: [{ type: 'content', content: { type: 'text', text: chose === 'allow' ? 'hi written' : 'Denied' } }] })
+      update({ sessionUpdate: 'tool_call_update', toolCallId: 'call_' + m.id, status: chose === 'allow' ? 'completed' : 'failed', content: [{ type: 'content', content: { type: 'text', text: chose === 'allow' ? 'hi written' : 'Denied' } }] })
       await reply(promptId, 'Ran it: ' + chose + '.')
     }
   }
@@ -293,10 +307,29 @@ try {
   await box.press('Enter')
   const allow = page.locator('.composer .approval').filter({ hasText: 'wants to use' })
   check('a permission request shows as an approval', await until(async () => (await allow.count()) === 1))
+  check('a choice of permission options offers no denial reason', !(await allow.getByRole('button', { name: 'Decline with reason' }).count()))
   check('with no terminal to show', (await allow.getByText('Show terminal').count()) === 0)
+  await page.locator('.sidebar .side-turn').click()
+  const turnBox = page.getByRole('dialog', { name: 'Your turn' })
+  check('"Your turn" asks for it too, with no terminal to show', await until(async () => (await turnBox.getByRole('button', { name: 'Yes', exact: true }).count()) === 1) && (await turnBox.getByText('Show terminal').count()) === 0)
+  await turnBox.getByRole('button', { name: 'Close', exact: true }).click()
   await allow.getByRole('button', { name: 'Yes', exact: true }).click()
   check('allowing it answers with the agent’s own option', await until(() => sent().some((m) => m.id === 50 && m.result?.outcome?.optionId === 'allow')))
   check('the tool call shows, and the reply', await until(async () => (await list.innerText()).includes('Ran it: allow.')))
+  await idle(page)
+
+  await box.fill('run again')
+  await box.press('Enter')
+  await page.locator('.composer .stop').waitFor()
+  await box.fill('after declining a tool')
+  await box.press('Enter')
+  await page.locator('.chat-sent-card', { hasText: 'after declining a tool' }).waitFor()
+  writeFileSync(askAgain, '')
+  await allow.getByRole('button', { name: 'No', exact: true }).click()
+  check('declining a tool does not pause the queue after a successful turn', await until(async () => {
+    const log = await list.innerText()
+    return log.includes('Ran it: deny.') && log.includes('Got it: after declining a tool.')
+  }))
   await idle(page)
 
   // The images a tool gave show in the chat: the one it read from the app's own copy, the one it made from the file it was saved to.
@@ -318,10 +351,19 @@ try {
   await idle(page)
   await box.fill('refuse')
   await box.press('Enter')
-  check('a refused turn shows the reason, not only "Internal error"', await until(async () => (await list.innerText()).includes('permission-denied')), await list.innerText())
-  await idle(page)
+  await page.locator('.composer .stop').waitFor()
   await box.fill('after refusal')
   await box.press('Enter')
+  const afterRefusal = page.locator('.chat-sent-card').filter({ hasText: 'after refusal' })
+  await afterRefusal.waitFor()
+  writeFileSync(finishRefusal, '')
+  check('a refused turn shows the reason, not only "Internal error"', await until(async () => (await list.innerText()).includes('permission-denied')), await list.innerText())
+  await idle(page)
+  const resume = page.locator('.composer-note').getByRole('button', { name: 'Resume', exact: true })
+  await resume.waitFor()
+  check('a failed prompt leaves its follow-up editable until resumed', await afterRefusal.getByRole('button', { name: 'Edit' }).isVisible() &&
+    !sent().some((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === 'after refusal')))
+  await resume.click()
   check('a message sent after it is answered', await until(async () => (await list.innerText()).includes('Got it: after refusal.')))
   await idle(page)
   await page.waitForTimeout(9000)
@@ -339,6 +381,12 @@ try {
   check('which shows as interrupted', await until(async () => (await list.innerText()).includes('Interrupted')))
   check('and its status is done again', await idle(page))
   await page.screenshot({ path: join(shotsDir, 'acp-chat-only.png') })
+
+  // A reply the agent's limit cut off does not pass for a whole one.
+  await box.fill('too long')
+  await box.press('Enter')
+  check('a reply cut off by a limit says so', await until(async () => (await list.locator('.chat-notice', { hasText: 'was cut off' }).count()) === 1))
+  await idle(page)
 
   // The agent said in its hello that it takes no images: pasting one says so before it is sent, and
   // the message carries the picture's path in place of a picture.
@@ -422,6 +470,31 @@ try {
     q1At >= 0 && q1At < r1At && r1At < q2At && q2At < r2At, orderText.slice(-300))
   await idle(page)
 
+  // Ctrl+Enter in an empty box interrupts and sends the first queued message only: the next one
+  // waits for the turn that message starts, as it would have.
+  await startLongTurn('keyed')
+  await box.fill('slow keyed first')
+  await box.press('Enter')
+  await box.fill('keyed second')
+  await box.press('Enter')
+  await queuedCards.filter({ hasText: 'keyed second' }).waitFor()
+  const heldCancelsBefore = sent().filter((m) => m.method === 'session/cancel').length
+  const keyPromptSent = (text) => sent().some((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === text))
+  await box.evaluate((el, onMac) => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: !onMac, metaKey: onMac, repeat: true, bubbles: true, cancelable: true })), mac)
+  await page.waitForTimeout(500)
+  check('a repeated Ctrl+Enter interrupts nothing', sent().filter((m) => m.method === 'session/cancel').length === heldCancelsBefore && (await queuedCards.count()) === 2)
+  await box.focus()
+  await box.press(command('Control+Enter'))
+  check('Ctrl+Enter in an empty box interrupts and sends the first queued message', await until(() => sent().filter((m) => m.method === 'session/cancel').length > heldCancelsBefore && keyPromptSent('slow keyed first')))
+  await page.waitForTimeout(1500)
+  check('and the second stays queued while the first one runs', !keyPromptSent('keyed second') && (await queuedCards.filter({ hasText: 'keyed second' }).count()) === 1 &&
+    // Still kept by the app (it can be cancelled), not handed to the agent to wait there.
+    (await queuedCards.filter({ hasText: 'keyed second' }).locator('button[aria-label="Cancel queued message"]').count()) === 1,
+    JSON.stringify([keyPromptSent('keyed second'), await queuedCards.allInnerTexts(), await queuedCards.filter({ hasText: 'keyed second' }).locator('button').evaluateAll((b) => b.map((x) => x.getAttribute('aria-label') ?? x.textContent))]))
+  await page.locator('.composer .stop').click()
+  check('it goes when that turn ends', await until(() => keyPromptSent('keyed second')))
+  await idle(page)
+
   // A message with an image attached mid-turn queues behind the running turn instead of splitting it.
   await startLongTurn('attachment')
   await page.evaluate((b64) => {
@@ -470,7 +543,7 @@ try {
   check('its status is done again', await idle(page))
 
   // From the New session page, Antigravity starts as a chat with no terminal too.
-  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
   const draft = page.locator('.new-page')
   await draft.waitFor()
   // Grok Build's chat carries plan (a mode) and never asking (a flag): the page offers no other.
@@ -512,7 +585,7 @@ try {
   check('reopening preserves the exact order of mid-turn queued and attached messages',
     rq1 >= 0 && rq1 < rr1 && rr1 < rq2 && rq2 < rr2 && rr2 < ra && ra < rra)
 
-  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
   const openDraft = page.locator('.new-page')
   await openDraft.getByRole('radio', { name: /OpenCode/ }).click()
   await openDraft.locator('[aria-label="Folder"] .pick-item').first().click()
@@ -546,7 +619,19 @@ try {
     sent().some((m) => m.method === 'session/fork' && m.params.sessionId === OPEN_SESSION) &&
     runs().some((args) => args.join(' ') === '--opencode --session ' + OPEN_COPY)))
 
+  // Not signed in: the agent refuses to open its session, and ends.
   await app.close()
+  writeFileSync(signedOut, '')
+  writeState()
+  app = await launch()
+  page = await app.firstWindow()
+  check('an agent not signed in says which command signs in', await until(async () =>
+    /Antigravity is not signed in\. Run agy in a terminal/.test(await page.locator('.composer-error').innerText({ timeout: 1000 })), 40000))
+  check('and its chat does not say it is still loading', !(await page.locator('.chat').innerText()).includes('Loading the conversation'))
+  await captureWindow(app, join(shotsDir, 'acp-signed-out.png'))
+
+  await app.close()
+  rmSync(signedOut)
   writeFileSync(oldVersion, '')
   writeState({ vendor: 'opencode', title: 'OpenCode chat' })
   app = await launch()
@@ -555,7 +640,7 @@ try {
     /OpenCode 1\.19\.6.*2\.6\.1.*terminal/.test(await page.locator('.composer-error').innerText({ timeout: 1000 })), 40000))
   await captureWindow(app, join(shotsDir, 'opencode-upgrade.png'))
 
-  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
   const copilotDraft = page.locator('.new-page')
   await copilotDraft.getByRole('radio', { name: /GitHub Copilot/ }).click()
   await copilotDraft.locator('[aria-label="Folder"] .pick-item').first().click()

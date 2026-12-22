@@ -6,11 +6,11 @@
 // runtime, which posts the arguments to the app; the app parses them here and
 // answers with the text to print.
 
-import { defaultTitle, renameSession, renameWorkbench, setSessionNote, updateLayout, type AppState, type Session, type SessionView, type VendorId, type Workbench } from './index.ts'
+import { addWorkbenchApart, defaultTitle, renameSession, renameWorkbench, setSessionNote, updateLayout, type AppState, type Session, type SessionView, type VendorId, type Workbench } from './index.ts'
 import { VENDORS } from './vendors.ts'
 import { cleanName, cleanNote, NAME_MAX, NOTE_MAX } from './names.ts'
-import { activateTab, fileTabId, paneHolding, sessionsInLayout, setPaneSession, tabsOf } from './layout.ts'
-import { PERMISSION_LEVELS, permissionChoices, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
+import { activateTab, fileTabId, fileTabPath, isFileTab, paneHolding, panesOf, placeSession, sessionsInLayout, setPaneSession, splitPane, tabsOf } from './layout.ts'
+import { hasLaunchOptions, isValidOptionValue, PERMISSION_LEVELS, permissionChoices, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
 import { chatInput } from './chat.ts'
 import type { SessionWorktree } from './worktrees.ts'
 import type { BranchFile } from './branchChanges.ts'
@@ -104,8 +104,13 @@ export interface SessionNewRequest {
   worktree?: string
   /** One of the agent's permission choices, never looser than the caller's (see sessionNewPermission). */
   permission?: string
+  /** One of the agent's models, and an effort it takes, as the New session page lists them (see sessionNewLaunch). */
+  model?: string
+  effort?: string
   /** Tell the caller each time the new session finishes a turn or waits for a person (see sessionReportText). */
   report?: true
+  /** An item (see items.ts) to link the new session to, as the caller; checked before it starts. */
+  item?: number
   /**
    * Run where the caller's agent has ended (its shell, left open; or the session read as exited).
    * Set by the app (see AGENT_ENDED_MARK), never from the request; it only lowers what the caller may.
@@ -119,6 +124,8 @@ export interface OpenFileRequest {
   /** As typed; the app makes it a full path, and finds it to be a file, before it reaches the window. */
   file: string
 }
+
+type FileListRequest = { kind: 'file-list'; json: boolean }
 
 export type CliFileRequest = { kind: 'file-command'; json: boolean } & (
   | { action: 'diff'; file: string; scope: 'staged' | 'unstaged' }
@@ -158,6 +165,8 @@ export type CliRequest =
   | { kind: 'session-rename'; name: string; session?: string }
   | SessionRenameOtherRequest
   | { kind: 'workbench-rename'; name: string }
+  | WorkbenchWriteRequest
+  | WorkbenchPlaceRequest
   /** `oyakata session note`: what this session is doing now; empty takes it away. */
   | { kind: 'session-note'; note: string }
   | SessionNewRequest
@@ -172,6 +181,7 @@ export type CliRequest =
   | SessionCompactRequest
   | DebugProfileRequest
   | OpenFileRequest
+  | FileListRequest
   | CliWorktreeRequest
   | CliInventoryRequest
   | CliFileRequest
@@ -191,7 +201,7 @@ export const DEBUG_PROFILE_SECONDS = 60
 export const DEBUG_PROFILE_MAX_SECONDS = 300
 
 /** The requests the app's main process answers itself; the others go to the window. */
-export type MainCliRequest = AskRequest | SecretCommand | BrowserCommand | SessionRenameOtherRequest | SessionListRequest | SessionSendRequest | SessionReadRequest | TerminalReadRequest | SessionWatchRequest | SessionCompactRequest | DebugProfileRequest | CliWorktreeRequest | CliInventoryRequest | CliFileRequest | ScheduleRequest | ItemRequest
+export type MainCliRequest = AskRequest | SecretCommand | BrowserCommand | SessionRenameOtherRequest | WorkbenchWriteRequest | SessionListRequest | SessionSendRequest | SessionReadRequest | TerminalReadRequest | SessionWatchRequest | SessionCompactRequest | DebugProfileRequest | CliWorktreeRequest | CliInventoryRequest | CliFileRequest | ScheduleRequest | ItemRequest
 /** The requests the window answers, as it holds the state they change. */
 export type WindowCliRequest = Exclude<CliRequest, MainCliRequest>
 
@@ -208,6 +218,8 @@ export interface CliReply {
   started?: string
   /** The session a command named, once the app has checked it may be acted on (not printed). */
   target?: string
+  /** What `workbench new` and `workbench add` ask the window to do, once the app has checked it may (not printed). */
+  place?: WorkbenchPlaceRequest
 }
 
 export const CLI_HELP = [
@@ -215,13 +227,19 @@ export const CLI_HELP = [
   '',
   'Commands:',
   '  session rename <name>     Rename the session this command runs in; with --session <name or ID>,',
-  '                            another one (not one that may do more than this session, and not to a',
-  '                            name another session has)',
+  '                            another one (not to a name another session has; if this session runs',
+  '                            commands without asking, not one that may do more than it may)',
   '  session note <text>       Say what this session is doing now, shown with it in the',
   `                            list of sessions (a few lines, up to ${NOTE_MAX} characters;`,
   '                            --clear takes it away)',
   '  workbench rename <name>   Rename the workbench that shows this session',
   '                            (the one on screen, if it shows the session)',
+  '  workbench new --name <name> [--session <name or ID>]...',
+  '                            Make a workbench with those sessions; the screen does not change',
+  '  workbench add <workbench> --session <name or ID> [--session ...]',
+  '                            Show more sessions on a workbench (one already there stays; if this',
+  '                            session runs commands without asking, not one that may do more than',
+  '                            it may)',
   `  session new --agent <${SESSION_NEW_AGENTS.join('|')}> [options]`,
   '                            Start another session, as a tab beside this one',
   '      --cwd <folder>        Its folder (default: this session\'s); it must be there',
@@ -231,9 +249,13 @@ export const CLI_HELP = [
   '                            a session that never asks, as a shell does',
   '      --view <chat|terminal> How to start it (default: the app setting; a shell and terminal-only agents: terminal)',
   '      --worktree <new|name> A new worktree of the folder\'s repository, or one there already',
+  '      --model <model>       Its model, and its effort level, as the new session page offers',
+  '      --effort <level>      them for the agent (a name it does not have is refused, with the',
+  '                            names it has)',
   '      --permission <mode>   Its permission mode; never looser than this session\'s',
   '      --report              Tell this session each time it finishes a turn (with its',
   '                            answer) or waits for a person',
+  '      --item <n>            Link it to item n, as oyakata item link does',
   ...SESSION_SEND_HELP,
   ...ASK_HELP,
   ...SCHEDULE_HELP,
@@ -257,6 +279,7 @@ export const CLI_HELP = [
   '  agent installed [--json]   List installed agents available to session new',
   '  reference list [--worktree <current|active|path:PATH|branch:NAME>] [--json]',
   '                            List saved GitHub links for a checkout in this repository',
+  '  file list [--json]         List file tabs in this session’s workbench',
   '  file diff <file> [--staged] [--json]',
   '                            Open the file’s unstaged or staged diff in Changes',
   '  file open-changed [--json] Open changed files as tabs beside this session',
@@ -303,6 +326,7 @@ export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
   if (target === 'secret') return parseSecretCommand(action, rest)
   if (target === 'browser') return parseBrowserCommand(action, rest)
   if (target === 'debug' && action === 'profile') return parseDebugProfile(rest)
+  if (target === 'workbench' && (action === 'new' || action === 'add')) return parseWorkbenchWrite(action, rest)
   if ((target !== 'session' && target !== 'workbench') || action !== 'rename') {
     return { ok: false, message: `oyakata: unknown command "${words.join(' ')}"\n\n${CLI_HELP}` }
   }
@@ -317,6 +341,63 @@ export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
   if (!name) return { ok: false, message: `oyakata: give the new name, as in: oyakata ${target} rename "New name"` }
   if (sessionFlag) return { kind: 'session-rename-other', to: sessionFlag.to, name }
   return { kind: target === 'session' ? 'session-rename' : 'workbench-rename', name }
+}
+
+/** The most sessions one `workbench new` or `workbench add` takes. */
+export const WORKBENCH_WRITE_SESSIONS_MAX = 12
+
+/** `oyakata workbench new` and `oyakata workbench add`, as typed (the app checks them, then the window makes the change). */
+export type WorkbenchWriteRequest =
+  | { kind: 'workbench-write'; action: 'new'; name: string; sessions: string[] }
+  | { kind: 'workbench-write'; action: 'add'; to: string; sessions: string[] }
+
+/** What the window does for one of those, once the app has checked it: sessions as IDs, the workbench as made or found. */
+export interface WorkbenchPlaceRequest {
+  kind: 'workbench-place'
+  /** The workbench, by its ID: to be made with `name` when `name` is given, else there already. */
+  workbench: string
+  name?: string
+  sessions: string[]
+}
+
+function parseWorkbenchWrite(action: 'new' | 'add', rest: readonly string[]): WorkbenchWriteRequest | CliReply {
+  const usage = action === 'new' ? 'as in: oyakata workbench new --name "Release" --session "Docs"' : 'as in: oyakata workbench add "Release" --session "Docs"'
+  const sessions: string[] = []
+  const names: string[] = []
+  const words: string[] = []
+  for (let i = 0; i < rest.length; i++) {
+    const word = rest[i]!
+    const flag = /^--(session|name)(=|$)/.exec(word)
+    if (!flag) {
+      if (word.startsWith('--')) return { ok: false, message: `oyakata: unknown option "${word}" for workbench ${action}, ${usage}` }
+      words.push(word)
+      continue
+    }
+    const value = (flag[2] ? word.slice(flag[0].length) : rest[++i] ?? '').trim()
+    if (!value) return { ok: false, message: `oyakata: --${flag[1]} needs a value, ${usage}` }
+    ;(flag[1] === 'session' ? sessions : names).push(value)
+  }
+  if (sessions.length > WORKBENCH_WRITE_SESSIONS_MAX) return { ok: false, message: `oyakata: give up to ${WORKBENCH_WRITE_SESSIONS_MAX} sessions at once` }
+  if (action === 'add') {
+    if (names.length) return { ok: false, message: `oyakata: name the workbench as a word, not --name, ${usage}` }
+    const to = cleanName(words.join(' '))
+    if (!to || !sessions.length) return { ok: false, message: `oyakata: give the workbench and at least one --session, ${usage}` }
+    return { kind: 'workbench-write', action, to, sessions }
+  }
+  if (names.length > 1 || (names.length && words.length)) return { ok: false, message: `oyakata: give the name once, ${usage}` }
+  const name = cleanName(names[0] ?? words.join(' '))
+  if (!name) return { ok: false, message: `oyakata: give the new workbench a name, ${usage}` }
+  return { kind: 'workbench-write', action, name, sessions }
+}
+
+/** The workbench named (by name, in any case, or by ID), or why none is. */
+export function findWorkbench(state: AppState, to: string): { workbench: Workbench } | { error: string } {
+  const want = to.trim().toLowerCase()
+  const found = state.workbenches.filter((w) => w.id === to.trim()).concat(state.workbenches.filter((w) => w.id !== to.trim() && w.name.trim().toLowerCase() === want))
+  const exact = found.filter((w) => w.id === to.trim() || w.name === to.trim())
+  const pick = exact.length ? exact : found
+  if (pick.length > 1) return { error: `oyakata: ${pick.length} workbenches are named "${to}"; give one by its ID: ${pick.map((w) => w.id).join(' or ')}` }
+  return pick[0] ? { workbench: pick[0] } : { error: `oyakata: no workbench is named "${to}" (see oyakata workbench list)` }
 }
 
 /** `oyakata session rename --session <to>` (or `--session=<to>`): the session named, and the words left. */
@@ -401,20 +482,21 @@ function parseWorktree(action: string | undefined, rest: readonly string[]): Cli
   return { ok: false, message: 'oyakata: use worktree list, worktree ps, worktree current, or worktree show --worktree <current|active|path:PATH|branch:NAME>, with optional --json' }
 }
 
-function parseFileCommand(action: string | undefined, rest: readonly string[]): CliFileRequest | CliReply {
+function parseFileCommand(action: string | undefined, rest: readonly string[]): FileListRequest | CliFileRequest | CliReply {
   const separator = rest.indexOf('--')
   const options = separator < 0 ? rest : rest.slice(0, separator)
   const paths = [...options.filter((word) => !word.startsWith('--')), ...(separator < 0 ? [] : rest.slice(separator + 1))]
   const flags = options.filter((word) => word.startsWith('--'))
   const json = flags.includes('--json')
   if (new Set(flags).size !== flags.length) return { ok: false, message: 'oyakata: each option can be given once' }
-  if (action === 'open-changed' && separator < 0 && paths.length === 0 && flags.every((flag) => flag === '--json')) {
-    return { kind: 'file-command', action, json }
+  if (separator < 0 && paths.length === 0 && flags.every((flag) => flag === '--json')) {
+    if (action === 'list') return { kind: 'file-list', json }
+    if (action === 'open-changed') return { kind: 'file-command', action, json }
   }
   if (action === 'diff' && paths.length === 1 && paths[0] && !paths[0].includes('\0') && flags.every((flag) => flag === '--json' || flag === '--staged')) {
     return { kind: 'file-command', action, file: paths[0], scope: flags.includes('--staged') ? 'staged' : 'unstaged', json }
   }
-  return { ok: false, message: 'oyakata: use file diff <file> [--staged] [--json] or file open-changed [--json]' }
+  return { ok: false, message: 'oyakata: use file list [--json], file diff <file> [--staged] [--json] or file open-changed [--json]' }
 }
 
 /** `oyakata debug profile [--seconds <n>]`. */
@@ -436,6 +518,24 @@ function parseOpen(rest: readonly string[]): OpenFileRequest | CliReply {
   if (words.length !== 1 || !words[0]) return { ok: false, message: `oyakata: give one file, ${usage}` }
   if (words[0].includes('\0')) return { ok: false, message: 'oyakata: the file name is not valid' }
   return { kind: 'open', file: words[0] }
+}
+
+/** Inspect only the caller's file tabs. The editor in the window knows which have unsaved edits. */
+export function listFileTabs(state: AppState, callerId: string, json: boolean, isUnsaved: (path: string) => boolean): CliReply {
+  if (!state.sessions.some((s) => s.id === callerId)) return { ok: false, message: 'oyakata: this session is no longer in the app' }
+  const wb = workbenchForSession(state, callerId)
+  if (!wb) return { ok: false, message: 'oyakata: no workbench shows this session' }
+  const files = panesOf(wb.layout).flatMap((pane) =>
+    tabsOf(pane).filter(isFileTab).map((tab) => {
+      const path = fileTabPath(tab)
+      return { path, active: pane.sessionId === tab, unsaved: isUnsaved(path) }
+    }),
+  )
+  if (json) return { ok: true, message: JSON.stringify(files) }
+  const rows = files.map(({ path, active, unsaved }) =>
+    [active ? 'active' : 'background', unsaved ? 'unsaved' : 'saved', path.replace(/[\p{Cc}\u2028\u2029]/gu, ' ')].join('\t'),
+  )
+  return { ok: true, message: rows.join('\n') || 'No file tabs open' }
 }
 
 /**
@@ -468,7 +568,7 @@ function parseSessionNote(rest: readonly string[]): CliRequest | CliReply {
   return { kind: 'session-note', note }
 }
 
-const SESSION_NEW_FLAGS = ['agent', 'cwd', 'name', 'message', 'view', 'worktree', 'permission'] as const
+const SESSION_NEW_FLAGS = ['agent', 'cwd', 'name', 'message', 'view', 'worktree', 'model', 'effort', 'permission', 'item'] as const
 
 /** Reads the options for starting a session from the command line. */
 function parseSessionNew(rest: readonly string[]): SessionNewRequest | CliReply {
@@ -521,9 +621,21 @@ function parseSessionNew(rest: readonly string[]): SessionNewRequest | CliReply 
     if (!given.worktree.trim() || /[\0\r\n]/.test(given.worktree)) return { ok: false, message: 'oyakata: --worktree needs "new" or the name of a worktree' }
     request.worktree = given.worktree.trim()
   }
+  for (const flag of ['model', 'effort'] as const) {
+    const value = given[flag]?.trim()
+    if (value === undefined) continue
+    if (!hasLaunchOptions(agent)) return { ok: false, message: `oyakata: ${agent === 'shell' ? 'a shell' : agent} takes no --${flag}` }
+    // Only a plain name: it goes on the agent's command line, where another flag must not come with it.
+    if (!isValidOptionValue(value)) return { ok: false, message: `oyakata: --${flag} needs the name of ${flag === 'model' ? 'a model' : 'an effort level'}` }
+    request[flag] = value
+  }
   if (given.permission !== undefined) {
     if (!/^[\w-]{1,40}$/.test(given.permission)) return { ok: false, message: 'oyakata: --permission needs a permission mode' }
     request.permission = given.permission
+  }
+  if (given.item !== undefined) {
+    if (!/^[1-9]\d{0,8}$/.test(given.item)) return { ok: false, message: 'oyakata: --item needs the number of an item, as in --item 3' }
+    request.item = Number(given.item)
   }
   return request
 }
@@ -674,11 +786,13 @@ export function sessionNewRefusal(recent: readonly { at: number; by: string }[],
  * Adds a session started from another one (`oyakata session new`): unread, so it stands out,
  * named after who started it, and placed as a tab beside the caller in the workbench showing
  * it, without changing what is shown there. Not shown anywhere when no workbench shows the caller.
+ * `apart`: in another pane of that workbench than the caller's, one split off to its right where there is none
+ * (a bot's work, beside its conversation).
  */
 export function addStartedSession(
   state: AppState,
   callerId: string,
-  input: { id: string; vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions; worktree?: SessionWorktree; now: number; view?: SessionView },
+  input: { id: string; vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions; worktree?: SessionWorktree; now: number; view?: SessionView; apart?: boolean },
 ): { state: AppState; session: Session } {
   const caller = state.sessions.find((s) => s.id === callerId)
   const launch = input.vendor !== 'shell' ? withoutForbiddenPermission(state.settings, input.launch) : undefined
@@ -702,7 +816,15 @@ export function addStartedSession(
   let next: AppState = { ...state, sessions: [...state.sessions, session] }
   const wb = workbenchForSession(state, callerId)
   const holder = wb ? paneHolding(wb.layout, callerId) : null
-  if (wb && holder) {
+  const other = wb && holder && input.apart ? panesOf(wb.layout).find((p) => p.id !== holder.id) : undefined
+  if (wb && other) {
+    next = updateLayout(next, wb.id, (l) => {
+      const placed = setPaneSession(l, other.id, session.id, tabsOf(other).length)
+      return other.sessionId ? activateTab(placed, other.id, other.sessionId) : placed
+    })
+  } else if (wb && holder && input.apart) {
+    next = updateLayout(next, wb.id, (l) => splitPane(l, holder.id, 'right', session.id).layout)
+  } else if (wb && holder) {
     next = updateLayout(next, wb.id, (l) => {
       const placed = setPaneSession(l, holder.id, session.id, tabsOf(holder).indexOf(callerId) + 1)
       return holder.sessionId ? activateTab(placed, holder.id, holder.sessionId) : placed
@@ -733,8 +855,29 @@ export function workbenchForSession(state: AppState, sessionId: string): Workben
   return state.workbenches.find((w) => sessionsInLayout(w.layout).includes(sessionId)) ?? null
 }
 
+/** `workbench new` / `workbench add`: the sessions shown on a workbench, made if need be; what is on screen is left as it is. */
+function placeOnWorkbench(state: AppState, request: WorkbenchPlaceRequest): { state: AppState; reply: CliReply } {
+  let next = request.name === undefined ? state : addWorkbenchApart(state, request.name, request.workbench)
+  const wb = next.workbenches.find((w) => w.id === request.workbench)
+  if (!wb) return { state, reply: { ok: false, message: 'oyakata: that workbench is no longer in the app' } }
+  const here = new Set(sessionsInLayout(wb.layout))
+  const put: string[] = []
+  const stayed: string[] = []
+  for (const id of request.sessions) {
+    const s = next.sessions.find((x) => x.id === id && !x.archived)
+    if (!s) return { state, reply: { ok: false, message: 'oyakata: a session named is no longer in the app' } }
+    if (here.has(id) || put.includes(s.title)) stayed.push(s.title)
+    else put.push(s.title)
+    next = updateLayout(next, wb.id, (l) => placeSession(l, id))
+  }
+  const quoted = (titles: string[]) => titles.map((t) => JSON.stringify(t)).join(', ')
+  const parts = [request.name === undefined ? `Added ${put.length ? quoted(put) : 'nothing'} to the workbench "${wb.name}"` : `Made the workbench "${wb.name}" (${wb.id}) with ${put.length} session${put.length === 1 ? '' : 's'}`]
+  if (stayed.length) parts.push(`already there: ${quoted(stayed)}`)
+  return { state: next, reply: { ok: true, message: parts.join('; ') } }
+}
+
 /** Applies a request from a session to the app state. */
-export function applyCliRequest(state: AppState, sessionId: string, request: Exclude<WindowCliRequest, SessionNewRequest | OpenFileRequest | OpenChangeRequest | OpenChangedFilesRequest>, now: number): { state: AppState; reply: CliReply } {
+export function applyCliRequest(state: AppState, sessionId: string, request: Exclude<WindowCliRequest, SessionNewRequest | FileListRequest | OpenFileRequest | OpenChangeRequest | OpenChangedFilesRequest>, now: number): { state: AppState; reply: CliReply } {
   const session = state.sessions.find((s) => s.id === sessionId)
   if (!session) return { state, reply: { ok: false, message: 'oyakata: this session is no longer in the app' } }
   if (request.kind === 'session-rename') {
@@ -752,6 +895,7 @@ export function applyCliRequest(state: AppState, sessionId: string, request: Exc
   if (request.kind === 'session-note') {
     return { state: setSessionNote(state, sessionId, request.note), reply: { ok: true, message: request.note ? `Noted on "${session.title}": ${request.note}` : `Took the note away from "${session.title}"` } }
   }
+  if (request.kind === 'workbench-place') return placeOnWorkbench(state, request)
   const wb = workbenchForSession(state, sessionId)
   if (!wb) return { state, reply: { ok: false, message: 'oyakata: no workbench shows this session' } }
   return { state: renameWorkbench(state, wb.id, request.name), reply: { ok: true, message: `Renamed the workbench "${wb.name}" to "${request.name}"` } }

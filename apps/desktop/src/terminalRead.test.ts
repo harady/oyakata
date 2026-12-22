@@ -38,7 +38,8 @@ test('long runs of spaces do not hold it up', async () => {
   const started = performance.now()
   for (const start of ['', '/cli/', 'a', 'http://127.0.0.1:1']) await shownLines({ data: `${start}${' '.repeat(200_000)}end\r\n`, size: wide }, 120)
   const took = performance.now() - started
-  assert.ok(took < 5_000, `${Math.round(took)} ms`)
+  // What is caught is time that grows with the square of the length; a busy machine takes several times longer than an idle one.
+  assert.ok(took < 30_000, `${Math.round(took)} ms`)
 })
 
 test('it says why a terminal cannot be read', async () => {

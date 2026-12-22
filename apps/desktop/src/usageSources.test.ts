@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { VendorUsage } from '@oyakata/core'
-import { usageAsker, type AskedVendor } from './main/usageSources.ts'
+import { usageAsker, usageRestores, type AskedVendor } from './main/usageSources.ts'
 
 const MINUTE = 60_000
 
@@ -52,6 +52,31 @@ test('each vendor is asked again when its last one is old enough for the reason'
   await b.answer(b.ask('codex', 'codex', 'onItsOwn', front))
   assert.equal(b.asked.length, 4)
   assert.equal(b.ask('grok', 'grok', 'afterTurn', front), undefined)
+})
+
+test('another window finishing installation checks is not a manual refresh', async (t) => {
+  const b = bench(t)
+  const restored = usageRestores()
+  const read = async (vendor: 'grok' | 'antigravity', command?: string, hidden = false) => {
+    const pressed = restored(vendor, hidden, command)
+    if (command) await b.answer(b.ask(vendor, command, pressed ? 'onPress' : 'onItsOwn', front))
+  }
+  b.signOut()
+  await read('grok', 'grok')
+  await read('antigravity', 'agy')
+  b.later(MINUTE)
+  await read('grok')
+  await read('antigravity')
+  await read('grok', 'grok')
+  await read('antigravity', 'agy')
+  assert.deepEqual(b.asked, ['grok'])
+  for (const vendor of ['grok', 'antigravity'] as const) {
+    await read(vendor, undefined, true)
+    await read(vendor)
+    await read(vendor, vendor)
+    assert.equal(restored(vendor, false, vendor), false)
+  }
+  assert.deepEqual(b.asked, ['grok', 'grok', 'antigravity'])
 })
 
 test('one reading is under way at a time, and later askers share it', async (t) => {

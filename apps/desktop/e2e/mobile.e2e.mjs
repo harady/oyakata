@@ -12,9 +12,10 @@
 // with no bridge to the app, which opens the page over HTTP, as a phone's browser does.
 
 import { _electron as electron } from 'playwright-core'
+import { execFileSync } from 'node:child_process'
 import { createServer, get } from 'node:http'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -30,6 +31,11 @@ const shotsDir = join(repo, '.scratch', 'e2e')
 mkdirSync(shotsDir, { recursive: true })
 const work = join(userData, 'web')
 mkdirSync(work)
+// Docs is in a project of its own, so the phone's list has a heading for each.
+const docsSite = join(userData, 'docs-site')
+mkdirSync(docsSite)
+// A Git repository (with a first commit), so a new session can start in a new worktree of it.
+for (const args of [['init', '-q', '-b', 'main'], ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-q', '--allow-empty', '-m', 'first']]) execFileSync('git', args, { cwd: docsSite })
 const port = 20000 + Math.floor(Math.random() * 20000)
 const claudeHome = join(userData, 'claude-home')
 mkdirSync(join(claudeHome, 'projects', 'e2e-project'), { recursive: true })
@@ -48,6 +54,8 @@ if (args[0] === 'auth' || args.includes('--version')) {
   process.exit(0)
 }
 const arg = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
+// Told to by the check (a file of this name), it fails to start, as an agent may.
+if (existsSync(join(process.env.CLAUDE_CONFIG_DIR, 'fail-to-start'))) process.exit(1)
 const id = arg('--resume') ?? arg('--session-id') ?? 'none'
 const hooks = arg('--settings') ? JSON.parse(readFileSync(arg('--settings'), 'utf8')).hooks ?? {} : {}
 const post = (name, body = {}) => {
@@ -62,6 +70,8 @@ if (!existsSync(file)) {
   writeFileSync(file, '')
   say('Hello from the agent')
 }
+// Where the app's command answers, for the check to ask as this session (oyakata item).
+if (process.env.OYAKATA_CLI_URL) writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'where-' + process.env.OYAKATA_SESSION_ID + '.json'), JSON.stringify({ url: process.env.OYAKATA_CLI_URL, session: process.env.OYAKATA_SESSION_ID }))
 process.stdout.write('\\x1b[?2004h' + 'stand-in agent ready\\r\\n')
 void post('SessionStart')
 process.stdin.setRawMode?.(true)
@@ -73,16 +83,24 @@ process.stdin.on('data', (d) => {
     const text = buf.slice(0, at).replace(/\\x1b\\[20[01]~/g, '').trim()
     buf = buf.slice(at + 1)
     if (!text) continue
+    if (text === 'quit') process.exit(0)
     void (async () => {
       await post('UserPromptSubmit', { prompt: text })
       line({ type: 'user', message: { role: 'user', content: text } })
       const write = /^write (\\S+)$/.exec(text)
       if (write) {
-        const res = await post('PermissionRequest', { tool_name: 'Write', tool_input: { file_path: write[1], content: 'hello' } })
+        const child = { agent_id: 'notes-helper', agent_type: 'Notes helper' }
+        const res = await post('PermissionRequest', { tool_name: 'Write', tool_input: { file_path: write[1], content: 'hello' }, ...child })
         const reply = res ? await res.text() : ''
         const d = reply ? JSON.parse(reply).hookSpecificOutput?.decision : undefined
-        say('Decision for ' + write[1] + ': ' + (d ? d.behavior : 'none'))
-      } else say('Echo: ' + text)
+        say('Decision for ' + write[1] + ': ' + (d ? d.behavior : 'none') + (d?.message ? ' — ' + d.message : ''))
+      } else {
+        // A real agent answers after the person's line, not in the same instant.
+        await new Promise((done) => setTimeout(done, 300))
+        say('Echo: ' + text)
+      }
+      // When the turn ended, for the check to put beside what the app shows if they disagree.
+      appendFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'stops.log'), Date.now() + ' Stop\\n')
       await post('Stop')
     })()
   }
@@ -98,12 +116,12 @@ writeFileSync(
     chosenPermissions: true,
     sessions: [
       { id: 's_build', vendor: 'claude', cwd: work, title: 'Build', createdAt: 1, lastActiveAt: RECENT + 30, unread: true, vendorSessionId: conversation },
-      { id: 's_docs', vendor: 'shell', cwd: work, title: 'Docs', createdAt: 2, lastActiveAt: RECENT + 20 },
+      { id: 's_docs', vendor: 'shell', cwd: docsSite, title: 'Docs', createdAt: 2, lastActiveAt: RECENT + 20 },
       { id: 's_old', vendor: 'shell', cwd: work, title: 'Old', createdAt: 3, archived: true },
     ],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } }],
     activeWorkbenchId: 'wb_main',
-    settings: { commands: { claude: `node '${agent}'` } },
+    settings: { commands: { codex: 'oyakata-test-missing-codex', claude: `node '${agent}'` } },
   }),
 )
 const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
@@ -235,6 +253,7 @@ try {
   check('the phone pairs, and lists the sessions not put away', await until(async () => (await phone.locator('.phone-session').count()) === 2), String(await phone.locator('.phone-session').count()))
   const rows = async () => (await phone.locator('.phone-session .ps-title').allInnerTexts()).join(',')
   check('last active first', (await rows()) === 'Build,Docs', await rows())
+  check('listed by project, a heading for each', (await phone.locator('.phone-project h3').allInnerTexts()).join(',') === 'web,docs-site', (await phone.locator('.phone-project h3').allInnerTexts()).join(','))
   check('with what is unread', (await phone.locator('.phone-session.unread .ps-title').allInnerTexts()).join(',') === 'Build')
   check('the code is taken out of the address', !(await phone.evaluate(() => location.hash)).includes('pair'))
   check('the code works once', (await ask('/api/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'Again' }) })).status === 403)
@@ -248,6 +267,26 @@ try {
     check('a phone can unpair itself', (await ask('/api/unpair', { method: 'POST', ...its })).status === 200)
     check('and its token is refused from then on', (await ask('/api/sessions', its)).status === 401)
     check('the computer lists the other phone only', await until(async () => (await modal.locator('.mobile-devices li').count()) === 1))
+  }
+  {
+    // A phone removed on the computer, which cannot save that at first: said, until it is saved.
+    const third = await modal.evaluate(() => window.oyakata.mobilePair())
+    const paired = JSON.parse((await ask('/api/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: third.code, name: 'Third' }) })).body)
+    const inTheWay = join(userData, 'mobile-devices.json.tmp')
+    mkdirSync(inTheWay)
+    await modal.locator('.mobile-devices li', { hasText: 'Third' }).getByRole('button', { name: 'Remove' }).click()
+    const unsaved = modal.getByRole('alert').filter({ hasText: 'could not be saved yet' })
+    check('a phone’s removal that is not saved is said', await until(async () => (await unsaved.count()) === 1))
+    check('the phone is out already', (await ask('/api/sessions', { headers: { authorization: `Bearer ${paired.token}` } })).status === 401)
+    writeFileSync(join(shotsDir, 'mobile-removal-unsaved.png'), Buffer.from(await app.evaluate(async ({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] >= 500)
+      w.webContents.invalidate()
+      await new Promise((r) => setTimeout(r, 300))
+      return (await w.webContents.capturePage()).toPNG().toString('base64')
+    }), 'base64'))
+    rmdirSync(inTheWay)
+    check('and no longer once it is saved', await until(async () => (await unsaved.count()) === 0, 20_000))
+    check('the file has the other phone only', JSON.parse(readFileSync(join(userData, 'mobile-devices.json'), 'utf8')).length === 1)
   }
   {
     // A phone is named on either side, and the computer says which is connected.
@@ -280,7 +319,7 @@ try {
     })
     writeFileSync(join(shotsDir, 'mobile-phone-settings.png'), Buffer.from(png, 'base64'))
     await phone.goBack().catch(() => {})
-    await until(async () => (await phone.locator('.phone-sessions').count()) === 1)
+    await until(async () => (await phone.locator('.phone-sessions').count()) > 0)
   }
   {
     const png = await app.evaluate(async ({ BrowserWindow }) => {
@@ -365,6 +404,14 @@ try {
     check('what is not a picture is refused', (await photo({ mime: 'text/html', data: png.toString('base64') })).status === 400)
     check('a picture too big for one frame is refused', (await photo({ mime: 'image/png', data: Buffer.alloc(700 * 1024, 1).toString('base64') })).status === 413)
     check('a photo needs the phone’s token', (await ask('/api/photo', { method: 'POST', body: '{}' })).status === 401)
+    // A file that is not a picture goes the same way: an id, a name made safe, nothing run or opened.
+    const file = (body) => ask('/api/file', asPhone(body))
+    const sentFile = JSON.parse((await file({ name: '../../notes.txt', data: Buffer.from('hello').toString('base64') })).body)
+    check('a file is given an id to name it by, not a path', sentFile.ok === true && /^[A-Za-z0-9_-]{16}$/.test(sentFile.id), JSON.stringify(sentFile))
+    check('and is kept under a safe name beside the pasted images', readdirSync(join(userData, 'attachments')).some((n) => /^phone-.*-notes\.txt$/.test(n)), readdirSync(join(userData, 'attachments')).join(','))
+    check('a file that runs when opened is refused', (await file({ name: 'setup.exe', data: Buffer.from('MZ').toString('base64') })).status === 400)
+    check('a file too big for one frame is refused', (await file({ name: 'big.bin', data: Buffer.alloc(700 * 1024, 1).toString('base64') })).status === 413)
+    check('a file needs the phone’s token', (await ask('/api/file', { method: 'POST', body: '{}' })).status === 401)
     const buildId = JSON.parse((await ask('/api/sessions', { headers: { authorization: `Bearer ${phoneToken}` } })).body).sessions.find((x) => x.title === 'Build').id
     const act = (body) => ask('/api/act', asPhone({ session: buildId, act: body }))
     check('a path from a phone is not taken for a photo', (await act({ kind: 'message', text: 'x', photos: ['/etc/passwd'] })).status === 400)
@@ -381,6 +428,14 @@ try {
     await phone.locator('.phone-chat input[type=file]').setInputFiles(Array.from({ length: 5 }, (_, i) => ({ name: `small${i}.png`, mimeType: 'image/png', buffer: Buffer.concat([png, Buffer.from([i])]) })))
     check('at most four go in a message, and it says so', await until(async () => (await phone.locator('.phone-chat .composer-attachments .attachment').count()) === 4 && (await phone.locator('.phone-chat .composer-note').allInnerTexts()).some((t) => t.includes('Up to 4')), 20_000), String(await phone.locator('.phone-chat .composer-attachments .attachment').count()))
     for (let i = 0; i < 4; i++) await phone.locator('.phone-chat .attachment-remove').first().click()
+    // A file that is not a picture goes in the box by the same button; one the computer would refuse says so before it is sent.
+    await phone.locator('.phone-chat input[type=file]').setInputFiles({ name: 'plan.txt', mimeType: 'text/plain', buffer: Buffer.from('a plan') })
+    check('a file that is not a picture goes in the box', await until(async () => (await phone.locator('.phone-chat .composer-attachments .attachment').count()) === 1, 20_000))
+    await phone.locator('.phone-chat .attachment-remove').first().click()
+    await phone.locator('.phone-chat input[type=file]').setInputFiles({ name: 'setup.exe', mimeType: 'application/octet-stream', buffer: Buffer.from('MZ') })
+    check('a kind of file that runs when opened says it is not sent', await until(async () => (await phone.locator('.phone-chat .composer-note').allInnerTexts()).some((t) => t.includes('does not send')), 20_000))
+    await phone.locator('.phone-chat input[type=file]').setInputFiles({ name: 'big.bin', mimeType: 'application/octet-stream', buffer: Buffer.alloc(700 * 1024, 1) })
+    check('one too big says how much a phone sends', await until(async () => (await phone.locator('.phone-chat .composer-note').allInnerTexts()).some((t) => t.includes('is over 640 KB')), 20_000))
   }
   {
     // "@" lists the session's folder's files, "/" its commands; the computer supplies them, the page filters.
@@ -415,6 +470,7 @@ try {
   await phoneBox.press('Enter')
   const card = phone.locator('.phone-chat .approval')
   check('a permission prompt shows on the phone', await card.waitFor({ timeout: 20_000 }).then(() => true, () => false))
+  check('the phone names the agent asking', await until(async () => (await card.locator('.prompt-source').allTextContents()).join() === 'Notes helper'))
   {
     const png = await app.evaluate(async ({ BrowserWindow }) => {
       const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
@@ -427,8 +483,16 @@ try {
   await card.getByRole('button', { name: 'Yes', exact: true }).click()
   check('answered on the phone, it reaches the agent', await until(async () => (await chat.innerText()).includes('Decision for notes.txt: allow'), 20_000), (await chat.innerText()).slice(-200))
   check('and the prompt goes', await until(async () => (await card.count()) === 0))
+  await phoneBox.fill('write review.txt')
+  await phoneBox.press('Enter')
+  const explainDenial = card.getByRole('button', { name: 'Decline with reason' })
+  await explainDenial.click()
+  await card.getByRole('textbox', { name: 'What should change?' }).fill('Read the file first.')
+  await explainDenial.click()
+  check('a denial on the phone includes its reason', await until(async () =>
+    (await chat.innerText()).includes('Decision for review.txt: deny — The user declined this in Oyakata and said: Read the file first.'), 20_000))
   await phone.goBack().catch(() => {})
-  check('back goes to the list', await until(async () => (await phone.locator('.phone-sessions').count()) === 1))
+  check('back goes to the list', await until(async () => (await phone.locator('.phone-sessions').count()) > 0))
 
   {
     // Back on the list: the offer of notes comes first and is answered, then, where the browser can
@@ -461,7 +525,21 @@ try {
   check('started, the app has a new session in that folder', await until(async () => saved().sessions.length === before + 1 && saved().sessions.at(-1)?.cwd === work && saved().sessions.at(-1)?.vendor === 'claude', 30_000), JSON.stringify(saved().sessions.at(-1)))
   check('and the phone shows it, as its chat', await until(async () => (await phone.locator('.phone-chat').count()) === 1))
   await phone.goBack().catch(() => {})
-  check('back goes to the list again', await until(async () => (await phone.locator('.phone-sessions').count()) === 1))
+  check('back goes to the list again', await until(async () => (await phone.locator('.phone-sessions').count()) > 0))
+
+  // In a folder that is in a Git repository, the same page offers a new worktree (off at first); not in another.
+  await phone.getByRole('button', { name: 'New session' }).click()
+  const folderPick = phone.locator('.phone-new-form select').nth(1)
+  check('a folder that is not in a repository offers no worktree', (await phone.locator('.phone-worktree').count()) === 0)
+  await folderPick.selectOption({ label: 'docs-site' })
+  check('one in a repository offers it, off at first', await until(async () => (await phone.locator('.phone-worktree input').count()) === 1 && !(await phone.locator('.phone-worktree input').isChecked()), 20_000))
+  await phone.locator('.phone-worktree input').check()
+  await phone.locator('.phone-new-form textarea').fill('hello in a new worktree')
+  const beforeTree = saved().sessions.length
+  await phone.getByRole('button', { name: 'Start', exact: true }).click()
+  check('started, the session is in a new worktree of that folder', await until(async () => saved().sessions.length === beforeTree + 1 && !!saved().sessions.at(-1)?.worktree && saved().sessions.at(-1)?.cwd !== docsSite, 40_000), JSON.stringify(saved().sessions.at(-1)))
+  await phone.goBack().catch(() => {})
+  await until(async () => (await phone.locator('.phone-sessions').count()) > 0)
 
   // The computer's window closed and folded, a message from the phone still reaches the agent: a
   // window is made again, unseen, to send it. (On Linux closing the window quits the app.)
@@ -478,7 +556,7 @@ try {
     await page.waitForSelector('.sidebar')
     modal = page.locator('.modal.settings')
     await phone.goBack().catch(() => {})
-    await until(async () => (await phone.locator('.phone-sessions').count()) === 1)
+    await until(async () => (await phone.locator('.phone-sessions').count()) > 0)
   }
 
   // Its token, and who may use it through Tailscale.
@@ -487,6 +565,13 @@ try {
   check('with the phone’s token, the sessions are given', (await ask('/api/sessions', withToken())).status === 200)
   check('through Tailscale, from the computer’s owner, too', (await ask('/api/sessions', withToken({ 'tailscale-user-login': 'Owner@Example.com' }))).status === 200)
   check('but not from anyone else in the tailnet, token or not', (await ask('/api/sessions', withToken({ 'tailscale-user-login': 'guest@example.com' }))).status === 403)
+  check('a phone cannot query an arbitrary program', (await ask('/api/agent?vendor=unlisted', withToken())).status === 400)
+  const absent = await ask('/api/agent?vendor=codex', withToken())
+  check('only the presence result is shared', absent.status === 200 && absent.body === JSON.stringify({ missing: true }))
+  const previousCount = saved().sessions.length
+  const unavailable = await ask('/api/new', { method: 'POST', ...withToken({ 'content-type': 'application/json' }), body: JSON.stringify({ vendor: 'codex', folder: work, prompt: 'hello' }) })
+  check('a phone without the presence check still cannot start a missing agent', unavailable.status === 200
+    && JSON.parse(unavailable.body).error === 'Codex is not installed here.' && saved().sessions.length === previousCount)
   const refused = await ask('/api/new', { method: 'POST', ...withToken({ 'content-type': 'application/json' }), body: JSON.stringify({ vendor: 'claude', folder: '/somewhere/else', prompt: 'x' }) })
   check('a new session in a folder the app does not list is refused', refused.status === 200 && refused.body.includes('not available'), refused.body)
 
@@ -525,6 +610,7 @@ try {
     check('named with the computer’s key', String(note.headers.authorization).startsWith('vapid t=') && String(note.headers.authorization).endsWith(`, k=${pushKey}`))
     const opened = await browserOpens(note.body).catch((e) => ({ error: String(e) }))
     check('the browser opens it, and it says which session', opened.session === build.id && /Build/.test(opened.title ?? ''), JSON.stringify(opened))
+    check('the push includes the waiting session in the badge', opened.badge === 1, String(opened.badge))
   }
 
   // A subscription its push service says is gone is forgotten.
@@ -552,7 +638,12 @@ try {
   check('the settings offer to notify this phone', await until(async () => (await phone.locator('.phone-push input[type=checkbox]').count()) === 1))
   // As in a browser with notes on (Electron has no Web Push), with three notes shown.
   const notesShown = () => phone.evaluate(() => window.notesShown.map((n) => n.data.session).join())
+  const badge = () => phone.evaluate(() => window.turnBadge)
   await phone.evaluate(() => {
+    Object.defineProperties(navigator, {
+      setAppBadge: { value: async (n) => { window.turnBadge = n } },
+      clearAppBadge: { value: async () => { window.turnBadge = 'clear' } },
+    })
     window.PushManager ??= class {}
     Object.defineProperty(Notification, 'permission', { get: () => 'granted', configurable: true })
     Object.defineProperty(ServiceWorkerRegistration.prototype, 'pushManager', { get: () => ({ getSubscription: async () => ({}) }), configurable: true })
@@ -580,22 +671,24 @@ try {
   check('and none once told to again', await until(async () => (await words()) === undefined && await about.isChecked()))
   check('and say which computer this is', (await phone.locator('.phone-computer').innerText()).includes('Oyakata'))
   await phone.goBack().catch(() => {})
-  await until(async () => (await phone.locator('.phone-sessions').count()) === 1)
+  await until(async () => (await phone.locator('.phone-sessions').count()) > 0)
   // A session that does not wait for the person (the shell) opens as itself.
   await phone.evaluate(() => (location.hash = 'session=s_docs'))
   check('opened at a session (a tapped note), the page shows it', await until(async () => (await phone.locator('.phone-chat-title').innerText().catch(() => '')) === 'Docs renamed'))
   check('and takes it out of the address', !(await phone.evaluate(() => location.hash)).includes('session'))
   await phone.goBack().catch(() => {})
-  await until(async () => (await phone.locator('.phone-sessions').count()) === 1)
+  await until(async () => (await phone.locator('.phone-sessions').count()) > 0)
 
   // "Your turn": the computer shows another session, so one asking for permission waits.
   await ask('/api/act', asJson({ session: build.id, act: { kind: 'message', text: 'write queue.txt' } }))
   const turns = phone.locator('.phone-turns')
   check('a session waiting for the person is in "Your turn" on the phone', await until(async () => (await turns.locator('.turn-title').allInnerTexts()).join() === 'Build', 20_000))
+  check('the icon counts the waiting session', await until(async () => (await badge()) === 1))
   check('a note of a session that waits stays, one of a session that does not goes, and one newer than what the page knows stays', await until(async () => (await notesShown()) === 's_docs,s_build'), await notesShown())
   await phone.evaluate(() => (location.hash = 'session=s_build'))
   const asked = turns.locator('.approval')
   check('a note tapped for it stays on the list, open with its request', await until(async () => (await asked.count()) === 1) && (await phone.locator('.phone-chat').count()) === 0)
+  check('Your turn on the phone names the same agent', await until(async () => (await asked.locator('.prompt-source').allTextContents()).join() === 'Notes helper'))
   {
     const png = await app.evaluate(async ({ BrowserWindow }) => {
       const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
@@ -608,10 +701,31 @@ try {
   const readButton = turns.getByRole('button', { name: 'Mark as read' })
   check('a request cannot be marked as read', (await readButton.count()) === 0)
   check('nor does the computer take it from a phone', JSON.parse((await ask('/api/read', asJson({ session: build.id, since: JSON.parse((await ask('/api/sessions', withToken())).body).sessions.find((s) => s.id === build.id).since }))).body).ok === false)
+  // The prompt goes before the list says the session works again: whatever the page says in between is written down.
+  await turns.evaluate((list) => {
+    window.saidWhileAnswering = []
+    const note = () => {
+      const said = list.querySelector('.turn-note')?.textContent
+      if (said && window.saidWhileAnswering.at(-1) !== said) window.saidWhileAnswering.push(said)
+    }
+    new MutationObserver(note).observe(list, { childList: true, subtree: true, characterData: true })
+  })
   await asked.getByRole('button', { name: 'Yes', exact: true }).click()
   // Allowed, the agent finishes its turn, unseen: it waits again, with the way to reply.
   const box = turns.getByRole('textbox', { name: 'Reply to Build' })
-  check('then, its turn ended, with the end of its answer and a box to reply in', await until(async () => (await box.count()) === 1 && (await turns.locator('.turn-last').innerText().catch(() => '')).includes('Decision for queue.txt: allow'), 20_000), await turns.innerText().catch(() => 'no list'))
+  const endShown = await until(async () => (await box.count()) === 1 && (await turns.locator('.turn-last').innerText().catch(() => '')).includes('Decision for queue.txt: allow'), 20_000)
+  // When it fails, say what the page shows, what the computer answers for it, and what the agent wrote and when.
+  const yourTurnFacts = async () => {
+    const asked = await ask(`/api/last?session=${build.id}`, withToken()).then((r) => r.body.slice(-120), (e) => String(e))
+    const row = JSON.parse((await ask('/api/sessions', withToken())).body).sessions.find((s) => s.id === build.id)
+    const lines = readFileSync(join(claudeHome, 'projects', 'e2e-project', `${conversation}.jsonl`), 'utf8').trim().split('\n').slice(-6)
+      .map((l) => { try { const o = JSON.parse(l); return `${o.timestamp ?? 'no time'} ${o.type} ${JSON.stringify(o.message?.content).slice(0, 60)}` } catch { return 'unreadable' } })
+    const stops = readFileSync(join(claudeHome, 'stops.log'), 'utf8').trim().split('\n').slice(-3).map((l) => `${new Date(Number(l.split(' ')[0])).toISOString()} Stop`)
+    return JSON.stringify({ shown: await turns.innerText().catch(() => 'no list'), asked, status: row?.status, since: row?.since && new Date(row.since).toISOString(), lines, stops })
+  }
+  check('then, its turn ended, with the end of its answer and a box to reply in', endShown, endShown ? '' : await yourTurnFacts().catch((e) => `facts failed: ${e}`))
+  const saidMeanwhile = await phone.evaluate(() => window.saidWhileAnswering.join(' | '))
+  check('answered on the phone, it is not told to answer on the computer', !saidMeanwhile.includes('on the computer'), saidMeanwhile)
   await box.fill('thank you')
   await phone.locator('.phone-turns .turn-write button').click()
   check('a reply written there reaches the agent', await until(async () => {
@@ -626,6 +740,7 @@ try {
   await phone.waitForTimeout(600)
   await readButton.click()
   check('marked as read, it leaves the list, and no chat opens', await until(async () => (await turns.count()) === 0) && (await phone.locator('.phone-chat').count()) === 0)
+  check('marking the last turn as read clears the icon', await until(async () => (await badge()) === 'clear'))
   check('it is read on the computer too', unreadBefore === 1 && await until(async () => (await computerUnread.count()) === 0), String(unreadBefore))
   await page.evaluate((id) => window.oyakata.setUnread(id, true), build.id)
   check('marked as unread on the computer, it is back with the reply begun', await until(async () => (await box.inputValue({ timeout: 500 })) === 'for later') && await readButton.isEnabled())
@@ -633,6 +748,199 @@ try {
   await phone.evaluate(() => window.notesShown.push({ data: { session: 's_build', shownAt: 1 }, close() { window.notesShown = window.notesShown.filter((n) => n !== this) } }))
   await page.locator('.sidebar .session', { hasText: 'Build' }).first().click()
   check('looked at on the computer, its note goes from the phone', await until(async () => !(await notesShown()).includes('s_build')), await notesShown())
+
+  // An item's question, asked by a session, waits in "Your turn" on the phone too, and is answered there.
+  const whereFile = join(userData, 'claude-home', `where-${build.id}.json`)
+  check('the session can use the app’s command', await until(async () => existsSync(whereFile), 20_000))
+  const where = JSON.parse(readFileSync(whereFile, 'utf8'))
+  const asBuild = async (...args) => (await fetch(where.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: where.session, args }) })).json()
+  await asBuild('item', 'add', 'Release 2.0')
+  const askedItem = await asBuild('item', 'ask', '1', 'Ship it tonight?', '--choice', 'Tonight', '--choice', 'Tomorrow', '--recommend', '2', '--detail', 'All checks passed.')
+  check('an item asks the person', askedItem.ok, askedItem.message)
+  const itemRow = turns.locator('li', { hasText: 'Release 2.0' })
+  check('its question is in "Your turn" on the phone, with its choices', await until(async () => (await itemRow.locator('.item-question').innerText().catch(() => '')) === 'Ship it tonight?' &&
+    (await itemRow.locator('.item-choices button').allInnerTexts()).join('|') === 'Tonight|Tomorrow · Recommended', 20_000), await turns.innerText().catch(() => 'no list'))
+  check('the icon includes item questions', await until(async () => (await badge()) === Number(await turns.locator('.turn-count').innerText())))
+  {
+    const png = await app.evaluate(async ({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
+      w.webContents.invalidate()
+      await new Promise((r) => setTimeout(r, 300))
+      return (await w.webContents.capturePage()).toPNG().toString('base64')
+    })
+    writeFileSync(join(shotsDir, 'mobile-6-phone-item-question.png'), Buffer.from(png, 'base64'))
+  }
+  // Its note tapped while another chat is open: the chat closes, and the question is shown in "Your turn".
+  await phone.evaluate(() => (location.hash = 'session=s_docs'))
+  check('(another chat open)', await until(async () => (await phone.locator('.phone-chat-title').innerText().catch(() => '')) === 'Docs renamed'))
+  await phone.evaluate(() => (location.hash = 'item=1'))
+  check('a note of the question tapped then shows it in "Your turn", the chat closed', await until(async () => (await phone.locator('.phone-chat').count()) === 0 &&
+    (await turns.locator('li.open', { hasText: 'Release 2.0' }).count()) === 1) && !(await phone.evaluate(() => location.hash)).includes('item'))
+  const itemsFile = () => JSON.parse(readFileSync(join(userData, 'items.json'), 'utf8')).items
+  const firstAskAt = itemsFile()[0]?.ask?.at
+  await itemRow.locator('.item-choices button', { hasText: 'Tomorrow' }).click()
+  check('a choice tapped there reaches the session that asked', await until(async () => (await ask(`/api/last?session=${build.id}`, withToken())).body.includes('Tomorrow'), 20_000))
+  const itemsKept = () => JSON.parse(readFileSync(join(userData, 'items.json'), 'utf8')).items
+  check('and is kept on the item, which is in progress again', await until(async () => itemsKept()[0]?.answer?.text === 'Tomorrow' && itemsKept()[0]?.state === 'active' && JSON.stringify(itemsKept()[0]?.log).includes('The answer was sent')))
+  check('and the question leaves "Your turn" on the phone', await until(async () => (await turns.locator('li', { hasText: 'Release 2.0' }).count()) === 0))
+  const again = JSON.parse((await ask('/api/item-answer', asJson({ n: 1, answer: { choice: 0 } }))).body)
+  check('a second answer to it is refused, saying so', again.ok === false && /answered or taken back already/.test(again.error), JSON.stringify(again))
+  // Asked again: an answer chosen on the page as it showed the earlier question does not go to the new one.
+  await new Promise((r) => setTimeout(r, 20))
+  check('the item asks again', (await asBuild('item', 'ask', '1', 'Which branch?', '--choice', 'main', '--choice', 'next')).ok)
+  const stale = JSON.parse((await ask('/api/item-answer', asJson({ n: 1, answer: { choice: 0 }, at: firstAskAt }))).body)
+  check('an answer to the earlier question is refused for the new one', typeof firstAskAt === 'number' && stale.ok === false && itemsFile()[0]?.ask?.question === 'Which branch?' && !itemsFile()[0]?.answer?.text?.includes('main'), JSON.stringify(stale))
+  // The session that asked has ended since: it is started to take the answer, and what is told is whether it went.
+  const statusOf = async () => JSON.parse((await ask('/api/sessions', withToken())).body).sessions.find((s) => s.id === build.id)?.status
+  const endBuild = async () => {
+    await ask('/api/act', asJson({ session: build.id, act: { kind: 'message', text: 'quit' } }))
+    return until(async () => (await statusOf()) === 'exited', 20_000)
+  }
+  check('(the session that asked ends)', await endBuild(), String(await statusOf()))
+  const branchRow = turns.locator('li', { hasText: 'Release 2.0' })
+  await until(async () => (await branchRow.locator('.item-question').innerText().catch(() => '')) === 'Which branch?', 20_000)
+  if (!(await branchRow.locator('.item-choices').count())) await branchRow.locator('.turn-pick').click()
+  await branchRow.locator('.item-choices button', { hasText: 'next' }).click()
+  const logOf = () => JSON.stringify(itemsFile()[0]?.log ?? [])
+  check('answered while it was not running, it is started and the answer reaches it', await until(async () => (await ask(`/api/last?session=${build.id}`, withToken())).body.includes('next'), 60_000))
+  check('the item says it was started to take it, then that it was sent', await until(async () => /started to take the answer.*The answer was sent/.test(logOf()), 20_000), logOf())
+  check('and the question leaves "Your turn" on the phone once it went', await until(async () => (await branchRow.count()) === 0, 20_000))
+  // Once more, the session failing to start: the phone keeps the question, saying the answer did not go.
+  check('the item asks once more', (await asBuild('item', 'ask', '1', 'Which tag?', '--choice', 'v2', '--choice', 'v2.0')).ok)
+  writeFileSync(join(claudeHome, 'fail-to-start'), '')
+  check('(the session that asked ends again)', await endBuild(), String(await statusOf()))
+  const tagRow = turns.locator('li', { hasText: 'Release 2.0' })
+  await until(async () => (await tagRow.locator('.item-question').innerText().catch(() => '')) === 'Which tag?', 20_000)
+  if (!(await tagRow.locator('.item-choices').count())) await tagRow.locator('.turn-pick').click()
+  await tagRow.locator('.item-choices button', { hasText: 'v2.0' }).click()
+  check('when the started session cannot take it, the phone keeps the question and says the answer did not go', await until(async () => /could not be reached/.test(await tagRow.locator('.item-note.error').innerText().catch(() => '')), 120_000), await turns.innerText().catch(() => 'no list'))
+  const lastTwo = () => (itemsFile()[0]?.log ?? []).slice(-2).map((e) => e.what).join(' | ')
+  check('and the item says it was started to take it, then that it could not be sent', /started to take the answer \| The answer could not be sent/.test(lastTwo()), lastTwo())
+  rmSync(join(claudeHome, 'fail-to-start'))
+
+  // An item a bot did for the person shows in "Your turn" on the phone once done, and is marked read there.
+  const helper = (await page.evaluate(() => window.oyakata.createBot({ name: 'Helper', role: '', projects: [], vendor: 'claude' }))).bot
+  const helperRow = page.locator('.side-section.bots button.workbench.bot', { hasText: 'Helper' })
+  await until(async () => (await helperRow.count()) === 1)
+  await helperRow.click()
+  const helperWhere = join(claudeHome, `where-${helper.homeSessionId}.json`)
+  check('a bot’s conversation with the person can use the app’s command', await until(async () => existsSync(helperWhere), 30_000))
+  const hw = JSON.parse(readFileSync(helperWhere, 'utf8'))
+  const asHelper = async (...args) => (await fetch(hw.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: hw.session, args }) })).json()
+  const summaryN = Number((await asHelper('item', 'add', 'Weekly summary')).message?.match(/item (\d+)/)?.[1])
+  const summary = () => itemsFile().find((i) => i.n === summaryN)
+  // A note of it tapped before the list has it: it is put in front once the list does.
+  await phone.evaluate((n) => (location.hash = `item=${n}`), summaryN)
+  await new Promise((r) => setTimeout(r, 500))
+  const longResult = 'Sent to the team, with the numbers for each project and what changed since last week. ' + 'The rest is in the shared notes.'
+  check('it adds an item asked for there, and marks it done', (await asHelper('item', 'done', String(summaryN), '--result', longResult)).ok && summary()?.doneUnseen === true, JSON.stringify(summary()))
+  const doneRow = turns.locator('li', { hasText: 'Weekly summary' })
+  check('done, it is in "Your turn" on the phone, in front as its note was tapped', await until(async () => (await doneRow.locator('.turn-meta').innerText().catch(() => '')).includes('Done') && (await doneRow.getAttribute('class')) === 'open', 20_000), await turns.innerText().catch(() => 'no list'))
+  check('the icon counts it', await until(async () => (await badge()) === Number(await turns.locator('.turn-count').innerText())))
+  const listed = JSON.parse((await ask('/api/sessions', withToken())).body)
+  check('the list carries the start of how it ended only', listed.done?.[0]?.cut === true && [...listed.done[0].result].length === 100 && listed.done[0].result.endsWith('…'), JSON.stringify(listed.done))
+  check('opened, it shows how it ended in full', await until(async () => (await doneRow.locator('.turn-done').innerText().catch(() => '')) === longResult), await doneRow.innerText().catch(() => 'no row'))
+  {
+    const png = await app.evaluate(async ({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
+      w.webContents.invalidate()
+      await new Promise((r) => setTimeout(r, 300))
+      return (await w.webContents.capturePage()).toPNG().toString('base64')
+    })
+    writeFileSync(join(shotsDir, 'mobile-7-phone-item-done.png'), Buffer.from(png, 'base64'))
+  }
+  // Done again while its row is open: the newer ending is the one open, and the older one is not read for it.
+  const firstEnding = summary().closedAt
+  await asHelper('item', 'set', String(summaryN), '--active')
+  await asHelper('item', 'done', String(summaryN), '--result', 'Sent again, with the late numbers.')
+  check('done again while open, its newer ending is the one open', await until(async () => (await doneRow.getAttribute('class')) === 'open' && (await doneRow.locator('.turn-done').innerText().catch(() => '')) === 'Sent again, with the late numbers.', 20_000), await doneRow.innerText().catch(() => 'no row'))
+  const olderRead = JSON.parse((await ask('/api/item-done', asJson({ n: summaryN, at: firstEnding }))).body)
+  check('its older ending is not read for it', olderRead.ok === false, JSON.stringify(olderRead))
+  await new Promise((r) => setTimeout(r, 600))
+  const olderEnding = JSON.parse((await ask('/api/item-seen', asJson({ n: summaryN, at: summary().closedAt - 1 }))).body)
+  check('marked read for an ending other than the one shown, it stays unseen', olderEnding.ok === false && summary()?.doneUnseen === true, JSON.stringify(olderEnding))
+  // Marked read right after the screenshot and while other rows may move: it goes.
+  await doneRow.getByRole('button', { name: 'Mark as read' }).click()
+  check('marked read on the phone, it leaves "Your turn" and is seen on the computer', await until(async () => (await doneRow.count()) === 0 && !summary()?.doneUnseen), (await doneRow.innerText().catch(() => 'no row')) + ' ' + JSON.stringify(summary()?.log.slice(-2)))
+  // Another, its note shown on the phone, marked read on the computer: its note goes.
+  const notesN = Number((await asHelper('item', 'add', 'Tidy the notes')).message?.match(/item (\d+)/)?.[1])
+  await asHelper('item', 'done', String(notesN), '--result', 'Tidied')
+  await until(async () => (await turns.locator('li', { hasText: 'Tidy the notes' }).count()) === 1, 20_000)
+  await phone.evaluate((n) => window.notesShown.push({ data: { item: n, shownAt: 1 }, close() { window.notesShown = window.notesShown.filter((x) => x !== this) } }), notesN)
+  const tidy = itemsFile().find((i) => i.n === notesN)
+  await page.evaluate(([n, at]) => window.oyakata.itemSeen(n, at), [notesN, tidy.closedAt])
+  // Past the items a phone is sent in full: its note opens it, and is not taken away.
+  const past = []
+  for (let i = 0; i <= 100; i++) {
+    const n = Number((await asHelper('item', 'add', `Batch ${i}`)).message?.match(/item (\d+)/)?.[1])
+    await asHelper('item', 'done', String(n), '--result', `Batch ${i} is done`)
+    past.push(n)
+  }
+  const lastN = past.at(-1)
+  await until(async () => JSON.parse((await ask('/api/sessions', withToken())).body).doneRest?.some((r) => r.n === lastN), 20_000)
+  await phone.evaluate((n) => window.notesShown.push({ data: { item: n, shownAt: 1 }, close() { window.notesShown = window.notesShown.filter((x) => x !== this) } }), lastN)
+  await phone.evaluate((n) => (location.hash = `item=${n}`), lastN)
+  const lastRow = turns.locator('li', { hasText: 'Batch 100' })
+  check('one past those sent in full opens from its note, saying how it ended', await until(async () => (await lastRow.getAttribute('class').catch(() => '')) === 'open' && (await lastRow.locator('.turn-done').innerText().catch(() => '')) === 'Batch 100 is done', 20_000), await turns.innerText().catch(() => 'no list'))
+  check('and its note stays', await phone.evaluate((n) => window.notesShown.some((x) => x.data.item === n), lastN))
+  // Marked read, then done again with another ending, its new note opens the new ending, marked read in turn.
+  await new Promise((r) => setTimeout(r, 600))
+  await lastRow.getByRole('button', { name: 'Mark as read' }).click()
+  await until(async () => !itemsFile().find((i) => i.n === lastN)?.doneUnseen)
+  await asHelper('item', 'set', String(lastN), '--active')
+  await asHelper('item', 'done', String(lastN), '--result', 'Batch 100 is done again')
+  await until(async () => JSON.parse((await ask('/api/sessions', withToken())).body).doneRest?.some((r) => r.n === lastN), 20_000)
+  await phone.evaluate((n) => (location.hash = `item=${n}`), lastN)
+  check('done again, its new note opens its new ending', await until(async () => (await lastRow.getAttribute('class').catch(() => '')) === 'open' && (await lastRow.locator('.turn-done').innerText().catch(() => '')) === 'Batch 100 is done again', 20_000), await lastRow.innerText().catch(() => 'no row'))
+  await new Promise((r) => setTimeout(r, 600))
+  await lastRow.getByRole('button', { name: 'Mark as read' }).click()
+  check('and is marked read', await until(async () => !itemsFile().find((i) => i.n === lastN)?.doneUnseen), JSON.stringify(itemsFile().find((i) => i.n === lastN)?.log.slice(-2)))
+  // The same with the computer's answer to "Mark as read" late: what was opened meanwhile stays open.
+  const lastIs = async (result) => (await lastRow.getAttribute('class').catch(() => '')) === 'open' && (await lastRow.locator('.turn-done').innerText().catch(() => '')) === result
+  const lastDone = async (result) => {
+    await asHelper('item', 'set', String(lastN), '--active')
+    await asHelper('item', 'done', String(lastN), '--result', result)
+  }
+  await phone.evaluate(() => {
+    const real = window.fetch
+    const gate = () => { let open; const p = new Promise((r) => (open = r)); return { p, open } }
+    window.seenGates = { send: null, answer: null, gate }
+    window.fetch = async (url, init) => {
+      if (!String(url).includes('/api/item-seen')) return real(url, init)
+      const { send, answer } = window.seenGates
+      await send?.p
+      const res = await real(url, init)
+      await answer?.p
+      window.seenAnswered = (window.seenAnswered ?? 0) + 1
+      return res
+    }
+    window.seenGates.answer = gate()
+  })
+  await lastDone('Batch 100, third time')
+  await phone.evaluate((n) => (location.hash = `item=${n}`), lastN)
+  await until(() => lastIs('Batch 100, third time'), 20_000)
+  await new Promise((r) => setTimeout(r, 600))
+  await lastRow.getByRole('button', { name: 'Mark as read' }).click()
+  await until(async () => !itemsFile().find((i) => i.n === lastN)?.doneUnseen)
+  await lastDone('Batch 100, fourth time')
+  await phone.evaluate((n) => (location.hash = `item=${n}`), lastN)
+  check('with the answer to "Mark as read" late, the note of a newer ending opens it', await until(() => lastIs('Batch 100, fourth time'), 20_000), await lastRow.innerText().catch(() => 'no row'))
+  await phone.evaluate(() => window.seenGates.answer.open())
+  await until(() => phone.evaluate(() => window.seenAnswered === 1))
+  await new Promise((r) => setTimeout(r, 700))
+  check('and the answer does not close it', await lastIs('Batch 100, fourth time'), await lastRow.innerText().catch(() => 'no row'))
+  // The note tapped while the list still has the ending just read: the newer one opens once the list has it.
+  await phone.evaluate(() => Object.assign(window.seenGates, { send: window.seenGates.gate(), answer: null }))
+  await lastRow.getByRole('button', { name: 'Mark as read' }).click()
+  await phone.evaluate((n) => (location.hash = `item=${n}`), lastN)
+  await until(() => phone.evaluate(() => location.hash === ''))
+  await new Promise((r) => setTimeout(r, 300))
+  await phone.evaluate(() => window.seenGates.send.open())
+  await until(() => phone.evaluate(() => window.seenAnswered === 2))
+  check('marked read, its row goes though its note was tapped', await until(async () => (await lastRow.count()) === 0), await lastRow.innerText().catch(() => 'no row'))
+  await lastDone('Batch 100, fifth time')
+  check('a note tapped before the list has its newer ending opens that once it comes', await until(() => lastIs('Batch 100, fifth time'), 20_000), await lastRow.innerText().catch(() => 'no row'))
+  check('marked read on the computer, its note on the phone goes', await until(async () => !(await phone.evaluate((n) => window.notesShown.some((x) => x.data.item === n), notesN)), 20_000))
 
   // Removed on the computer, the phone is let in no more.
   await page.getByRole('button', { name: 'Settings' }).click()

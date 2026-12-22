@@ -100,6 +100,9 @@ try {
 const local = join(userData, 'local')
 mkdirSync(local)
 git(local, 'init', '-q', '-b', 'main')
+// The app's own commits (continuing a merge) need an identity where the machine has none.
+git(local, 'config', 'user.name', 'Test')
+git(local, 'config', 'user.email', 'test@example.com')
 writeFileSync(join(local, 'a.txt'), 'a\n')
 git(local, 'add', 'a.txt')
 git(local, 'commit', '-q', '-m', 'first')
@@ -242,6 +245,43 @@ try {
   // feature.ts +3 (committed), README.md +1 −1 and notes.md +2 (not committed).
   check('in lines added and removed over both groups, with how many files', (await chip.textContent()).replace(/\s+/g, ' ').trim() === `${linked ? 4 : 3} files +6 −1`, await chip.textContent())
   check('and how many files, for the pointer and a screen reader', (await chip.getAttribute('aria-label')) === `${linked ? 4 : 3} files changed: 6 lines added, 1 removed`, await chip.getAttribute('aria-label'))
+  // The branch at the top of the panel switches the checkout, and makes a branch by name.
+  const branchName = frame.locator('.changes-branch button')
+  const branchMenu = page.getByRole('menu', { name: 'Switch branch' })
+  const search = branchMenu.getByRole('textbox')
+  const onBranch = () => git(tree, 'symbolic-ref', '--short', 'HEAD')
+  check('the Changes panel names the branch', (await branchName.textContent()).includes('feature/changes'))
+  await branchName.click()
+  const heldElsewhere = branchMenu.locator('.menu-item', { hasText: 'outside/topic' })
+  await heldElsewhere.waitFor()
+  check('a branch checked out in another worktree cannot be picked', (await heldElsewhere.getAttribute('aria-disabled')) === 'true')
+  await shot('changes-branch-menu.png')
+  await search.fill('panel-topic')
+  await branchMenu.getByRole('menuitemradio', { name: 'Create and switch to "panel-topic"' }).click()
+  check('a typed name makes the branch and switches to it, keeping the uncommitted changes',
+    await until(page, async () => (await branchName.textContent()).includes('panel-topic')) && onBranch() === 'panel-topic' &&
+    git(tree, 'status', '--porcelain').includes('README.md'))
+  // review-base differs in feature.ts, so an edit of it makes git refuse.
+  const feature = readFileSync(join(tree, 'feature.ts'), 'utf8')
+  appendFileSync(join(tree, 'feature.ts'), 'export const d = 4\n')
+  await branchName.click()
+  await search.fill('review-base')
+  await branchMenu.getByRole('menuitemradio', { name: 'review-base', exact: true }).waitFor()
+  await search.press('Enter')
+  const refused = frame.locator('.changes-publish-error pre')
+  check('what git refuses is shown in its words, and nothing changes',
+    await until(page, async () => (await refused.count()) === 1 && (await refused.textContent()).includes('feature.ts')) && onBranch() === 'panel-topic' &&
+    readFileSync(join(tree, 'feature.ts'), 'utf8').includes('export const d') && !git(tree, 'stash', 'list'))
+  writeFileSync(join(tree, 'feature.ts'), feature)
+  await branchName.click()
+  await search.fill('feature/changes')
+  await branchMenu.getByRole('menuitemradio', { name: 'feature/changes', exact: true }).waitFor()
+  await search.press('Enter')
+  check('picking a branch switches back', await until(page, async () => (await branchName.textContent()).includes('feature/changes')) && onBranch() === 'feature/changes')
+  git(tree, 'branch', '-q', '-D', 'panel-topic')
+  // The list is read again after the switch: the checks below count what it says without the edit above.
+  await until(page, async () => (await chip.textContent()).replace(/\s+/g, ' ').includes('+6 −1'))
+
   check('the line explains its counts without adding another control', (await chip.getAttribute('title')).includes('Source and other files: +6 −1'))
 
   check('Ctrl+Shift+D opened the changes in the right sidebar', await frame.waitFor({ timeout: 5000 }).then(() => true, () => false))
@@ -514,8 +554,10 @@ try {
     (await latestQuestion()).includes('"README.md"') && readFileSync(join(tree, 'README.md'), 'utf8').includes('Working copy line.'))
   await page.evaluate(() => { globalThis.oyakataTestSayNoTo = null })
   await discard('README.md').click()
+  // Git can briefly remove the file while restoring it. Wait for the refreshed unstaged list.
+  await unstaged.getByText('README.md', { exact: true }).waitFor({ state: 'detached' })
   check('discard restores the index version without touching the staged text',
-    await until(page, () => readFileSync(join(tree, 'README.md'), 'utf8').includes('Staged line.')) &&
+    readFileSync(join(tree, 'README.md'), 'utf8').includes('Staged line.') &&
     git(tree, 'show', ':README.md').includes('Staged line.'))
   writeFileSync(join(tree, 'discard[1].txt'), 'Confirmed deletion.\n')
   writeFileSync(join(tree, 'discard1.txt'), 'Keep this neighbor.\n')
@@ -643,13 +685,14 @@ try {
   const secondHunk = hunkDiff.getByRole('button', { name: 'Stage hunk from line 27' })
   check('the second hunk control still belongs to its original row', await secondHunk.evaluate((button) =>
     button.closest('.diff-line').textContent.includes('original line 27')))
-  const otherFile = join(tree, 'unrelated-context-refresh.txt')
-  await advancePageTime(page, 5_500)
+  const otherName = 'unrelated-context-refresh.txt'
+  const otherFile = join(tree, otherName)
   writeFileSync(otherFile, 'An unrelated edit.\n')
-  check('the changes list updates while unchanged lines are revealed', await until(page, async () => {
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-    return unstaged.getByText('unrelated-context-refresh.txt', { exact: true }).isVisible()
-  }))
+  // One focus refresh reads all changes first, then the unstaged list. Let both reads finish.
+  await advancePageTime(page, 5_500)
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  check('the changes list updates while unchanged lines are revealed',
+    await unstaged.getByText(otherName, { exact: true }).waitFor({ state: 'visible', timeout: 30_000 }).then(() => true, () => false))
   // Hunk actions appear only once this patch has finished reloading.
   await stageFirst.waitFor()
   check('rereading the same diff after an unrelated edit keeps the revealed lines',
@@ -807,6 +850,29 @@ try {
     await until(page, async () => !await abortMerge.count()) &&
     git(localTree, 'ls-files', '--unmerged') === '' &&
     readFileSync(join(localTree, 'a.txt'), 'utf8').replace(/\r\n/g, '\n') === 'current text\n' && existsSync(join(localTree, nested)))
+  // Resolved and staged, a merge goes on from the panel with Git's own message.
+  try { git(localTree, 'merge', '--no-edit', 'main') } catch (error) {
+    if (error.status !== 1) throw error
+  }
+  const look = async () => {
+    await advancePageTime(page, 5_500)
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  }
+  await look()
+  await abortMerge.waitFor()
+  const continueMerge = frame.getByRole('button', { name: 'Continue merge' })
+  check('a merge with conflicts offers no continue', !await continueMerge.count())
+  const held = await page.evaluate((folder) => window.oyakata.gitOperation(folder), localTree)
+  check('a merge with conflicts cannot be continued', await page.evaluate(([folder, token]) =>
+    window.oyakata.continueGitOperation(folder, 'merge', token), [localTree, held.token]) === 'stale')
+  writeFileSync(join(localTree, 'a.txt'), 'resolved text\n')
+  git(localTree, 'add', 'a.txt')
+  await look()
+  await continueMerge.click()
+  check('continue merge commits the resolution',
+    await until(page, async () => !await abortMerge.count()) &&
+    git(localTree, 'log', '-1', '--format=%s').startsWith('Merge ') && git(localTree, 'rev-list', '--parents', '-1', 'HEAD').split(' ').length === 3)
+  git(localTree, 'reset', '-q', '--hard', 'HEAD^1')
   try { git(localTree, 'rebase', 'main') } catch (error) {
     if (error.status !== 1) throw error
   }
@@ -912,6 +978,62 @@ try {
     await page.getByRole('tab', { name: 'In the worktree' }).isVisible()))
   await page.getByRole('button', { name: 'Close tab Preview of preview.html' }).click()
   await page.getByRole('tab', { name: 'In the worktree' }).click()
+  // The same change drawn as pages, before and after side by side.
+  git(tree, 'add', 'preview.html')
+  git(tree, 'commit', '-q', '-m', 'page', '--', 'preview.html')
+  writeFileSync(join(tree, 'preview.html'), '<title>Page before</title><h1>Before</h1>\n')
+  git(tree, 'commit', '-q', '-m', 'titled page', '--', 'preview.html')
+  writeFileSync(join(tree, 'preview.html'), '<title>Page after</title><h1>After</h1>\n')
+  const titles = () => app.evaluate(({ webContents }) =>
+    webContents.getAllWebContents().filter((w) => w.getURL().startsWith('oyakata-preview:')).map((w) => w.getTitle()).sort().join(','))
+  check('the list picks up the changed page', await until(page, async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    return (await previewRow.locator('.changes-nums').textContent()).includes('−1')
+  }))
+  if (await previewRow.locator('.changes-file-row').getAttribute('aria-expanded') !== 'true') await previewRow.locator('.changes-file-row').click()
+  await previewRow.getByRole('button', { name: 'Preview', exact: true }).click()
+  check('a changed HTML file is drawn before and after side by side',
+    await until(page, async () => (await titles()) === 'Page after,Page before'), await titles())
+  await shot('changes-html-comparison.png', frame)
+  await previewRow.getByRole('button', { name: 'Diff', exact: true }).click()
+  check('and the lines come back', await until(page, async () => (await previewRow.locator('.diff-line').count()) > 0 && (await titles()) === ''))
+  // A moved page is drawn, before the move, with what lay beside it where it was.
+  for (const [folder, color] of [['old', 'rgb(1, 2, 3)'], ['new', 'rgb(4, 5, 6)']]) {
+    mkdirSync(join(tree, folder))
+    writeFileSync(join(tree, folder, 'style.css'), 'body { color: ' + color + ' }\n')
+  }
+  writeFileSync(join(tree, 'old', 'page.html'), '<title>Moved</title><link rel="stylesheet" href="style.css"><p>Same text, line one.</p>\n<p>Line two.</p>\n')
+  git(tree, 'add', 'old', 'new')
+  git(tree, 'commit', '-q', '-m', 'styled page', '--', 'old', 'new')
+  git(tree, 'mv', 'old/page.html', 'new/page.html')
+  // The pages run no script, so what each draws on is asked for as the page would ask for it.
+  const colors = () => app.evaluate(async ({ webContents, session }) => {
+    const viewer = session.fromPartition('oyakata-html-preview')
+    const pages = webContents.getAllWebContents().map((w) => w.getURL()).filter((url) => url.startsWith('oyakata-preview:'))
+    const found = await Promise.all(pages.map(async (url) =>
+      new URL(url).pathname + ' ' + (await (await viewer.fetch(new URL('style.css', url).href)).text()).trim()))
+    return found.sort().join('; ')
+  })
+  const moved = uncommitted.locator('.changes-file', { has: page.getByText('page.html', { exact: true }) })
+  check('the list picks up the moved page', await until(page, async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    return (await moved.count()) === 1 && (await moved.textContent()).includes('Moved')
+  }))
+  await moved.locator('.changes-file-row').click()
+  await moved.getByRole('button', { name: 'Preview', exact: true }).click()
+  check('each side of a moved page uses the styles of its own folder',
+    await until(page, async () => (await colors()) === '/new/page.html body { color: rgb(4, 5, 6) }; /old/page.html body { color: rgb(1, 2, 3) }'), await colors())
+  await shot('changes-html-moved.png', frame)
+  await moved.getByRole('button', { name: 'Diff', exact: true }).click()
+  // Before the first commit there is no page before, which is not one that could not be read.
+  git(nestedRepo, 'checkout', '-q', '--orphan', 'unborn')
+  writeFileSync(join(nestedRepo, 'first.html'), '<title>First</title>\n')
+  git(nestedRepo, 'add', 'first.html')
+  for (const scope of ['all', 'staged']) {
+    const sides = await page.evaluate(([folder, scope]) =>
+      window.oyakata.openChangePreviews(folder, 'uncommitted', 'first.html', undefined, scope, undefined, undefined), [nestedRepo, scope])
+    check('with no commit yet, the page before is absent (' + scope + ')', sides?.before === null && !!sides.after?.url, JSON.stringify(sides))
+  }
   const changedFile = uncommitted.locator('.changes-file', { has: page.getByText('feature.ts', { exact: true }) })
   await changedFile.locator('.changes-file-row').click()
   await changedFile.getByRole('button', { name: 'Open file', exact: true }).click()

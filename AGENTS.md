@@ -14,7 +14,7 @@ Everything committed here is public. Never commit:
 - internal URLs, private repository names or links to private dashboards;
 - absolute local paths, such as `C:\Users\<name>\...`;
 - API keys, tokens, `.env` files or credentials of any kind;
-- screenshots or logs that show real account data, real usage numbers or private project names;
+- screenshots or logs that show real account data, real usage numbers, private project names or the name of the computer they were taken on (a check names it Test PC; take screenshots in a check, never of an everyday app);
 - names of unrelated private projects used as examples. Use neutral examples such as "frontend", "api" or "docs".
 
 If a task needs context that is private, keep it out of the repository and describe it in generic terms.
@@ -23,6 +23,7 @@ If a task needs context that is private, keep it out of the repository and descr
 
 - Usage telemetry sends only documented, allowlisted daily counts, an hourly sign of use and a random installation ID; the receiver derives an approximate location (country, region, city and the like) from the connection. Never collect free text, credentials, account or machine identifiers, paths, or diagnostic content. Update [the event list](docs/telemetry.md) alongside any schema change.
 - Write code, comments, documentation and commit messages in English.
+- In [docs/features.md](docs/features.md), cover one feature per bullet in at most two sentences and link to a guide for details.
 - Keep commits small and explain *why* in the message.
 - Stage specific paths. Never use `git add -A`.
 - Run official vendor CLIs, unmodified, as the user installed and signed in to them. Never handle their sign-in, resell tokens, or proxy vendor APIs. To show usage, Oyakata may read the token a CLI already saved and send it only to that vendor's own usage endpoint, never anywhere else; it never stores or logs it. Claude Code is the exception: Oyakata never reads its token, and asks the `claude` CLI itself for usage instead. See "Claude and the Agent SDK" in [docs/requirements.md](docs/requirements.md).

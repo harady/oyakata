@@ -39,6 +39,65 @@ test('commands, web addresses and words with a slash are not paths', () => {
   assert.deepEqual(paths('x=abc/def.ts'), [])
 })
 
+test('names with $, ! and brackets are paths, as used by shells, Go and web frameworks', () => {
+  assert.deepEqual(paths('see app/[id]/page.tsx now'), [['app/[id]/page.tsx', 'app/[id]/page.tsx', undefined, undefined]])
+  assert.deepEqual(paths('at src/routes/[...slug]/+page.svelte:4'), [['src/routes/[...slug]/+page.svelte:4', 'src/routes/[...slug]/+page.svelte', 4, undefined]])
+  assert.deepEqual(paths('cat /tmp/$cache/a.txt'), [['/tmp/$cache/a.txt', '/tmp/$cache/a.txt', undefined, undefined]])
+  assert.deepEqual(paths('C:\\work\\$Recycle\\a.txt:3'), [['C:\\work\\$Recycle\\a.txt:3', 'C:\\work\\$Recycle\\a.txt', 3, undefined]])
+  assert.deepEqual(paths('/go/pkg/mod/github.com/!burnt!sushi/toml@v1.2.0/decode.go:9'), [
+    ['/go/pkg/mod/github.com/!burnt!sushi/toml@v1.2.0/decode.go:9', '/go/pkg/mod/github.com/!burnt!sushi/toml@v1.2.0/decode.go', 9, undefined],
+  ])
+})
+
+test('a ! or a bracket in a sentence is not taken for part of a path', () => {
+  // The path is as before: a mark around it, or after it, is not in it.
+  assert.deepEqual(paths('Done! Edited src/app.ts!'), [['src/app.ts', 'src/app.ts', undefined, undefined]])
+  assert.deepEqual(paths('(see [src/app.ts:12]) and [docs/a.md].'), [
+    ['src/app.ts:12', 'src/app.ts', 12, undefined],
+    ['docs/a.md', 'docs/a.md', undefined, undefined],
+  ])
+  assert.deepEqual(paths('a[0] and b[i]/c are not files'), [])
+  assert.deepEqual(paths('Run /compact! then /help]'), [])
+})
+
+test('a grep -n context line names its file and the line it shows', () => {
+  // Each reading of a text as [text, path, line], the first being the one to try first.
+  const readings = (text: string) =>
+    findPathsInLine(text).map((p) => [p, ...(p.others ?? [])].map((r) => [text.slice(r.start, r.end), r.path, r.line]))
+  assert.deepEqual(readings('src/app.ts-12-const x = 1'), [[['src/app.ts-12', 'src/app.ts', 12]]])
+  assert.deepEqual(readings('./Makefile-7-all: build'), [[['./Makefile-7', './Makefile', 7]]])
+  // The match line of the same grep keeps its colon form.
+  assert.deepEqual(readings('src/app.ts:12:const x = 1'), [[['src/app.ts:12', 'src/app.ts', 12]]])
+  // A name with a number between dashes may be a file by that name: it comes first, then the cut.
+  assert.deepEqual(readings('/data/report-2024-final.md'), [
+    [['/data/report-2024-final.md', '/data/report-2024-final.md', undefined], ['/data/report-2024', '/data/report', 2024]],
+  ])
+  // A number between dashes in a folder or a file name, then a real line marker: every cut is given.
+  assert.deepEqual(readings('/w/folder-1-test/app.ts-12-text'), [
+    [
+      ['/w/folder-1-test/app.ts-12-text', '/w/folder-1-test/app.ts-12-text', undefined],
+      ['/w/folder-1-test/app.ts-12', '/w/folder-1-test/app.ts', 12],
+      ['/w/folder-1', '/w/folder', 1],
+    ],
+  ])
+  assert.deepEqual(readings('/w/app-3-b.ts-12-x')[0]!.map((r) => r[2]), [undefined, 12, 3])
+  // What is printed after the line marker, a colon and a number among it, does not take the link away.
+  assert.deepEqual(readings('/w/app.ts-12-time:42'), [
+    [['/w/app.ts-12-time:42', '/w/app.ts-12-time', 42], ['/w/app.ts-12', '/w/app.ts', 12]],
+  ])
+  // A longer name that is cut first: the file whose name is the start of another is tried last.
+  assert.deepEqual(readings('/d/report-2024-final.md-12-time:42')[0]!.map((r) => [r[1], r[2]]), [
+    ['/d/report-2024-final.md-12-time', 42],
+    ['/d/report-2024-final.md', 12],
+    ['/d/report', 2024],
+  ])
+  // An explicit position in a name is kept as it is.
+  assert.deepEqual(readings('/w/app.ts:7:3 and more'), [[['/w/app.ts:7:3', '/w/app.ts', 7]]])
+  // Only at the start of a line, where grep prints it.
+  assert.deepEqual(readings('see src/app.ts-12-const x'), [[['src/app.ts', 'src/app.ts', undefined]]])
+  assert.deepEqual(readings('-12-text'), [])
+})
+
 test('a link in a message points to a file only when it names one on this computer', () => {
   assert.equal(fileLinkTarget('src/app.ts'), 'src/app.ts')
   assert.equal(fileLinkTarget('src/app.ts#L12C5'), 'src/app.ts')

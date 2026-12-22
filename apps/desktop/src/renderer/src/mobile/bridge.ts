@@ -2,11 +2,12 @@
 // a session's terminal (see chatTerminal.ts) goes to the app over HTTP, with the phone's token.
 // Only what the chat needs is here; anything else does nothing and gives nothing.
 
-import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type CommandItem, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileSnapshot, type MobileStart, phoneFeatures, type PhoneFeature, type SessionStatus } from '@oyakata/core'
+import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type CommandItem, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileItemDone, type MobileQuickCommand, type MobileSnapshot, type MobileStart, phoneFeatures, type PhoneFeature, type SessionStatus } from '@oyakata/core'
 import { setChatTerminal } from '../chatTerminal'
+import type { ItemAnswerDone, ItemAnswerGiven } from '../itemAnswer'
 import { addToChatDraft } from '../chatDraft'
 import { firstMessageDone, firstMessageNotSent, firstMessageWaiting, forgetUnsent } from '../firstMessages'
-import { phonePhoto } from './phonePhoto'
+import { isPhotoFile, phoneFile, phonePhoto } from './phonePhoto'
 import { ANSWER_NOW_MS, LinkWatch, pause, tryNow } from './linkWatch'
 import { shrinkPhoto, toBase64 } from './photo'
 import { RelayUnreached, type RelayLink } from './relayLink'
@@ -23,13 +24,16 @@ export function setPhoneRelay(next: RelayLink | null): void {
 /** Straight to the computer, every request ends when the connection is found gone; then a new one of these. */
 let direct = new AbortController()
 
-async function send(path: string, init: RequestInit = {}): Promise<Response> {
-  if (relay) return relay.fetch(path, init)
+function sendDirect(path: string, init: RequestInit): Promise<Response> {
   // A browser too old to join two signals keeps the caller's own.
   const signal = !init.signal ? direct.signal : typeof AbortSignal.any === 'function' ? AbortSignal.any([init.signal, direct.signal]) : init.signal
-  const res = await fetch(path, { ...init, signal })
-  // Tailscale's own answer when nothing answers behind it: the app is closed, not heard from.
-  if (res.status >= 502 && res.status <= 504) throw new RelayUnreached('The app does not answer on the computer', true)
+  return fetch(path, { ...init, signal })
+}
+
+async function send(path: string, init: RequestInit = {}): Promise<Response> {
+  const res = await (relay ? relay.fetch(path, init) : sendDirect(path, init))
+  // Both the local proxy and the computer's relay client can answer for an unavailable app.
+  if (res.status >= 502 && res.status <= 504) throw new RelayUnreached('app')
   return res
 }
 
@@ -93,14 +97,37 @@ async function post(path: string, body: unknown): Promise<{ ok?: boolean } | nul
   }
 }
 
+/** The person's answer to an item's question: kept on the item by the computer, and typed to the session that asked. */
+export async function answerPhoneItem(n: number, askedAt: number, given: ItemAnswerGiven): Promise<ItemAnswerDone> {
+  const r = (await post('/api/item-answer', { n, answer: given, at: askedAt })) as { ok?: boolean; sent?: boolean; error?: unknown } | null
+  if (!r) return { ok: false, error: 'The answer could not be sent. Try again.' }
+  return r.ok === true ? { ok: true, sent: r.sent === true } : { ok: false, error: typeof r.error === 'string' ? r.error : 'The answer could not be sent. Try again.' }
+}
+
 /** Sends a reply to a session's agent; whether the computer could. */
 export async function sendPhoneMessage(sessionId: string, text: string): Promise<boolean> {
   return (await post('/api/act', { session: sessionId, act: { kind: 'message', text } }))?.ok === true
 }
 
+export async function sendTerminalLine(sessionId: string, text: string): Promise<boolean> {
+  return phoneHas('terminal-message') && (await post(`/api/terminal?session=${encodeURIComponent(sessionId)}`, { text }))?.ok === true
+}
+
 /** Takes a finished turn off "Your turn"; false when the computer could not be told, or the session has answered anew since. */
 export async function markTurnRead(session: { id: string; since: number }): Promise<boolean> {
   return (await post('/api/read', { session: session.id, since: session.since }))?.ok === true
+}
+
+/** Item n, done for the person and not yet seen, with how it ended in full; given `at`, only while that is still its ending. Null when it is not (or the computer did not say). */
+export async function readItemDone(n: number, at?: number): Promise<MobileItemDone | null> {
+  const r = (await post('/api/item-done', { n, ...(at !== undefined ? { at } : {}) })) as { ok?: boolean; item?: MobileItemDone } | null
+  const item = r?.ok === true ? r.item : undefined
+  return item && item.n === n && typeof item.title === 'string' && typeof item.at === 'number' && (at === undefined || item.at === at) ? item : null
+}
+
+/** Marks as read an item done for the person: the ending shown, done `at`. Whether the computer took it. */
+export async function markItemSeen(n: number, at: number): Promise<boolean> {
+  return (await post('/api/item-seen', { n, at }))?.ok === true
 }
 
 /**
@@ -121,6 +148,17 @@ export async function sendPhoto(data: Uint8Array, mime: string): Promise<{ id: s
   }
 }
 
+/** Sends a file that is not a picture, as it is (see MOBILE_FILE_BYTES): the id the app gives it, or null when it was refused. */
+export async function sendFile(data: Uint8Array, name: string): Promise<string | null> {
+  try {
+    const res = await phoneFetch('/api/file', { method: 'POST', headers: headers(true), body: JSON.stringify({ name, data: toBase64(data) }) })
+    const body = res.ok ? ((await res.json()) as { ok?: boolean; id?: string }) : null
+    return body?.ok && typeof body.id === 'string' ? body.id : null
+  } catch {
+    return null
+  }
+}
+
 /** Asks the app to start a session (see MobileStart): its id, or why it could not. */
 export async function startPhoneSession(start: MobileStart): Promise<{ ok: true; sessionId: string } | { ok: false; error: string }> {
   try {
@@ -135,9 +173,9 @@ export async function startPhoneSession(start: MobileStart): Promise<{ ok: true;
 }
 
 /** What the computer answers to a request that only reads; undefined when it did not answer. */
-export async function readFromComputer(path: string): Promise<unknown> {
+export async function readFromComputer(path: string, signal?: AbortSignal): Promise<unknown> {
   try {
-    const res = await phoneFetch(path, { headers: headers() })
+    const res = await phoneFetch(path, { headers: headers(), signal })
     return res.ok ? await res.json() : undefined
   } catch {
     return undefined
@@ -346,7 +384,7 @@ async function moreOfChat(conversation: string, ask: (sessionId: string) => Prom
 
 // --- What a session's terminal is asked, done by the app -------------------------------------------------
 
-async function composerList(sessionId: string, kind: 'commands' | 'files'): Promise<unknown[]> {
+async function composerList(sessionId: string, kind: 'commands' | 'files' | 'quick-commands'): Promise<unknown[]> {
   try {
     const res = await phoneFetch(`/api/composer?session=${encodeURIComponent(sessionId)}&kind=${kind}`, { headers: headers() })
     if (res.ok) return ((await res.json()) as { items?: unknown[] }).items ?? []
@@ -364,10 +402,11 @@ async function act(sessionId: string, what: MobileAct): Promise<boolean> {
 setChatTerminal({
   remote: true,
   can: phoneHas,
-  addPhoto: (file) => phonePhoto(file, sendPhoto),
-  // A photo's "path" here is the id sendPhoto gave it.
+  quickCommands: (id) => composerList(id, 'quick-commands') as Promise<MobileQuickCommand[]>,
+  addPhoto: (file) => (isPhotoFile(file) ? phonePhoto(file, sendPhoto) : phoneFile(file, sendFile)),
+  // A photo's or file's "path" here is the id sendPhoto or sendFile gave it.
   sendMessage: async (sessionId, text, _vendor, attachments = []) => {
-    const photos = attachments.filter((a) => a.image).map((a) => a.path)
+    const photos = attachments.map((a) => a.path)
     if (!text.trim() && !photos.length) return false
     const status = statuses.get(sessionId) ?? 'not-started'
     const starts = phoneHas('start-stopped') && !starting.has(sessionId) && (status === 'not-started' || status === 'exited')

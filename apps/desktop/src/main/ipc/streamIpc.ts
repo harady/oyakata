@@ -1,16 +1,16 @@
 import { app, type IpcMain } from 'electron'
-import { acpAgentArgs, acpCopiesForTerminal, acpForksChat, acpLiveConfigIds, acpLiveModes, type ChatAttachment, cleanCodexGoalChange, cleanCodexTurnOverrides, cleanStartingPoint, isPersonsPrompt, isValidOptionValue, parseState, vendorCommand, vendorEnv } from '@oyakata/core'
+import { acpAgentArgs, acpCopiesForTerminal, acpForksChat, acpLiveConfigIds, acpLiveModes, type ChatAttachment, cleanCodexGoalChange, cleanCodexTurnOverrides, cleanStartingPoint, isValidOptionValue, parseState, vendorCommand, vendorEnv } from '@oyakata/core'
 import type { AcpSideQuestion, ClaudeSideQuestion, CodexSideQuestion } from '../../shared/api'
 import { copyAcpConversation } from '../acpCopy'
 import { acpCancel, acpSend, acpSetOptions } from '../acpSessions'
 import { appState } from '../appState'
-import { delegated, goalChanged, reviewAsked } from '../attention'
-import { streamInterrupt, streamMcp, streamSend, streamSetOptions, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
+import { notePrompt, goalChanged } from '../attention'
+import { streamAddDirectory, streamContext, streamInterrupt, streamMcp, streamSend, streamSetOptions, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
 import { changeCodexGoal, codexFollowUps, codexGoalOf, codexPlanMode, codexServerInterrupt, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStopTask, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
 import { askClaudeSideQuestion, cancelClaudeSideQuestion } from '../claudeSideQuestion'
 import { askAcpSideQuestion, cancelAcpSideQuestion } from '../acpSideQuestion'
 import { askCodexSideQuestion, cancelCodexSideQuestion } from '../codexSideQuestion'
-import { movingCodex, unconfirmedCodex } from '../mainContext'
+import { movingSessions, ptys, unconfirmedCodex } from '../mainContext'
 import { isFullPath } from '../pathChecks'
 import { chatKind } from '../sessionKind'
 
@@ -21,16 +21,17 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
       : []
     return files.map((a) => ({ path: a.path, image: a.image === true }))
   }
-  ipcMain.handle('stream:send', (_e, sessionId: unknown, text: unknown, attachments: unknown) => {
-    if (typeof sessionId !== 'string' || typeof text !== 'string' || movingCodex.has(sessionId) || unconfirmedCodex.has(sessionId)) return false
+  ipcMain.handle('stream:send', (_e, sessionId: unknown, text: unknown, attachments: unknown, source: unknown) => {
+    if (typeof sessionId !== 'string' || typeof text !== 'string' || movingSessions.has(sessionId) || unconfirmedCodex.has(sessionId)) return false
+    // Told to stop, it may still take what is written to it for as long as it takes to end, and never read it.
+    if (!ptys.has(sessionId)) return false
     const clean = cleanChatAttachments(attachments)
     const kind = chatKind(sessionId)
     const acp = kind === 'acp'
     const codex = kind === 'codex'
-    const sent = acp ? acpSend(sessionId, text, clean) : codex ? codexServerSend(sessionId, text, clean) : streamSend(sessionId, text, clean)
-    // Files with no words are the person's (another agent sends words). Words say whose they are
-    // where no hook does (Claude Code's does).
-    if (sent && (text.trim() ? (acp || codex) && isPersonsPrompt(text) : clean.length > 0)) delegated.personPrompted(sessionId)
+    if (codex) return codexServerSend(sessionId, text, clean, source)
+    const sent = acp ? acpSend(sessionId, text, clean) : streamSend(sessionId, text, clean)
+    if (sent && (text.trim() || clean.length)) notePrompt(sessionId, source)
     return sent
   })
   ipcMain.handle('stream:interrupt', (_e, sessionId: unknown) => {
@@ -47,7 +48,7 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     typeof sessionId === 'string' && typeof taskId === 'string' &&
     (chatKind(sessionId) === 'codex' ? codexStopTask(sessionId, taskId) : streamStopTask(sessionId, taskId)))
   ipcMain.handle('stream:set-options', (_e, sessionId: unknown, change: unknown) => {
-    if (typeof sessionId !== 'string' || !change || typeof change !== 'object') return false
+    if (typeof sessionId !== 'string' || !change || typeof change !== 'object') return { ok: false }
     const c = change as { model?: unknown; permission?: unknown }
     const model = c.model === null ? null : isValidOptionValue(c.model) ? c.model : undefined
     const permission = typeof c.permission === 'string' && /^[A-Za-z]{1,40}$/.test(c.permission) ? c.permission : undefined
@@ -90,6 +91,10 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
       event.sender.removeListener('destroyed', cancel)
     }
   })
+  ipcMain.handle('stream:add-directory', (_e, sessionId: unknown, folder: unknown) =>
+    typeof sessionId === 'string' && chatKind(sessionId) === 'stream' && typeof folder === 'string' && isFullPath(folder) ? streamAddDirectory(sessionId, folder) : false)
+  ipcMain.handle('stream:context', (_e, sessionId: unknown) => typeof sessionId === 'string' ? streamContext(sessionId) : null)
+
   // A running Claude chat's MCP servers, and reconnecting or turning one on or off (see streamMcp).
   ipcMain.handle('stream:mcp', (_e, sessionId: unknown, op: unknown) => {
     const o = op && typeof op === 'object' ? (op as Record<string, unknown>) : null
@@ -154,13 +159,13 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
   ipcMain.handle('codex:goal-change', (_e, sessionId: unknown, change: unknown) => {
     const clean = cleanCodexGoalChange(change)
     if (typeof sessionId !== 'string' || !clean) return 'Could not change the goal.'
-    if (movingCodex.has(sessionId) || unconfirmedCodex.has(sessionId)) return 'Wait for Codex to open the conversation, then try again.'
+    if (movingSessions.has(sessionId) || unconfirmedCodex.has(sessionId)) return 'Wait for Codex to open the conversation, then try again.'
     goalChanged(sessionId, clean)
     return changeCodexGoal(sessionId, clean)
   })
   ipcMain.handle('codex:follow-up-edit', (_e, sessionId: unknown, edit: unknown) => {
     if (typeof sessionId !== 'string' || !edit || typeof edit !== 'object') return false
-    if (movingCodex.has(sessionId) || unconfirmedCodex.has(sessionId)) return false
+    if (movingSessions.has(sessionId) || unconfirmedCodex.has(sessionId)) return false
     const { kind, text, attachments, id, by } = edit as Record<string, unknown>
     if (kind === 'add' && typeof text === 'string') return editCodexFollowUp(sessionId, { kind, text, attachments: cleanChatAttachments(attachments) })
     if (typeof id !== 'number' || !Number.isSafeInteger(id)) return false
@@ -171,10 +176,7 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
   })
   ipcMain.handle('codex:review', (_e, sessionId: unknown, branch: unknown) => {
     const base = branch === null ? null : cleanStartingPoint(branch)
-    if (typeof sessionId !== 'string' || base === undefined) return 'failed'
-    return codexServerReview(sessionId, base).then((result) => {
-      reviewAsked(sessionId, result)
-      return result
-    })
+    if (typeof sessionId !== 'string' || base === undefined || movingSessions.has(sessionId) || unconfirmedCodex.has(sessionId)) return 'failed'
+    return codexServerReview(sessionId, base)
   })
 }

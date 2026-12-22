@@ -171,7 +171,7 @@ try {
   const picture = join(userData, 'picture.png')
   writeFileSync(picture, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg==', 'base64'))
   // As the message box sends it.
-  const added = await page.evaluate((path) => window.oyakata.streamSend('s_chat', '', [{ path, image: true }]), picture)
+  const added = await page.evaluate((path) => window.oyakata.streamSend('s_chat', '', [{ path, image: true }], 'composer'), picture)
   check('the person’s picture joins the turn', added === true && (await until(() => sent().includes('localImage'))), String(added))
   check('its end then notifies too', await until(async () => (await notes()) === 2), `${await notes()} ${await chatStatus()}`)
 

@@ -18,9 +18,10 @@ export function whileChecking(status: UpdateStatus): UpdateStatus {
   return status.kind === 'ready' ? status : { kind: 'checking' }
 }
 
-/** A newer version than the app's was found, and starts downloading. One ready stays offered meanwhile. */
-export function onAvailable(status: UpdateStatus, version: string): UpdateStatus {
-  return status.kind === 'ready' ? status : { kind: 'downloading', version, percent: 0 }
+/** A newer version is offered for download or starts downloading. One ready stays offered. */
+export function onAvailable(status: UpdateStatus, version: string, download = true): UpdateStatus {
+  if (status.kind === 'ready') return status
+  return download ? { kind: 'downloading', version, percent: 0 } : { kind: 'available', version }
 }
 
 /** How far the download is (shown only while nothing is ready). */

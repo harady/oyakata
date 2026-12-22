@@ -1,12 +1,14 @@
 // The chat's message box: what is typed, sent, queued or steered in, with the files attached, the
 // command picker and the cards for what the agent asks.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent, type MutableRefObject } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent, type MutableRefObject } from 'react'
 import {
   acpForksChat,
   keysForPlatform,
   appendChatQuote,
   codexGoalCommand,
   formatChatQuote,
+  replyExcerpt,
+  withReply,
   isCodexCompactCommand,
   isCodexPlanCommand,
   isNetworkPath,
@@ -36,8 +38,10 @@ import { useSecretRequest } from './secrets'
 import { BrowserAccessCard } from './browserAccessCard'
 import { useBrowserAccess } from './browserAccess'
 import { AttachmentList, type PendingAttachment } from './attachments'
+import { ChatLocation } from './chatContexts'
+import { openFile } from './files'
 import { ApprovalCard, PlanCard, QuestionCard, TaskPanel, TerminalModelChoice, useTerminalSelector } from './chatCards'
-import { CHAT_DRAFT_EVENT, draftCaret, draftText, isDraftQueueing, saveDraftText, setDraftCaret, setDraftQueueing, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
+import { CHAT_DRAFT_EVENT, draftCaret, draftReply, draftText, isDraftQueueing, isReplyLocked, saveDraftReply, saveDraftText, setDraftCaret, setDraftQueueing, setDraftSending, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
 import { CopyTextButton, MessageText } from './chatMarkdown'
 import { chatTerminal, FORK_CHAT_EVENT, OPEN_CHIP_EVENT, phoneCan } from './chatTerminal'
 import { CodexFollowUpList, useCodexFollowUps } from './codexFollowUps'
@@ -47,16 +51,18 @@ import { PhotoButton, PickerList, PlusMenu, usePicker } from './composerPicker'
 import { draftFiles, sendWithAttachments } from './draftAttachments'
 import { useHalfPane } from './halfPane'
 import { t } from './i18n'
+import { noteAddedFolder } from './addedFolders'
 import { ADD_FOLDER_EVENT, type AddFolderRequest } from './paneLocation'
 import { dropPromptSuggestion, usePromptSuggestion } from './promptSuggestions'
 import { useAgentInfo } from './agents'
 import { McpPanel } from './mcpPanel'
 import { SIDE_HISTORY_MAX, SIDE_QUESTION_EVENT, type SideQuestionRequest } from './sideQuestion'
-import { changeHeld, heldOf, type HeldMessage } from './heldMessages'
+import { changeHeld, heldOf, releaseFirstOnly, useQueuePaused, type HeldMessage } from './heldMessages'
+import { cancelLimitContinuation } from './usageLimit'
 import { QueuedMessageRows } from './queuedMessageRows'
 import { recordSteer } from './steers'
 import { useFollowUps } from './followUpsChoice'
-import { onFirstMessage, unsentFirstMessage, waitingFirstMessage } from './firstMessages'
+import { forgetUnsent, onFirstMessage, unsentFirstMessage, waitingFirstMessage } from './firstMessages'
 import { useSendWithModifierEnter } from './sendKeyChoice'
 
 export const RUNNING: readonly SessionStatus[] = ['running', 'working', 'needs-approval', 'waiting', 'background', 'quiet']
@@ -111,6 +117,9 @@ function onFirstLine(box: HTMLTextAreaElement): boolean {
 
 /** The message box. Enter sends, Shift+Enter starts a new line. */
 export function Composer(props: {
+  agentMissing?: boolean
+  /** The pane says that the conversation has no record and starts a new one: Restart would not help. */
+  conversationGone?: boolean
   session: Session
   status: SessionStatus
   sent: readonly SentMessage[]
@@ -122,8 +131,8 @@ export function Composer(props: {
   held: readonly HeldMessage[]
   onHold: (text: string, attachments: readonly ChatAttachment[]) => void
   onDropHeld: (id: number) => void
-  /** Hands the held messages to the agent now. */
-  onReleaseHeld: () => Promise<void>
+  /** Hands the held messages to the agent now: all of them, or the first `count`. */
+  onReleaseHeld: (count?: number) => Promise<void>
   attachments: readonly PendingAttachment[]
   onAddFiles: (files: readonly File[]) => void
   onAddPaths: (paths: readonly string[]) => void
@@ -145,6 +154,8 @@ export function Composer(props: {
   onShowTerminal?: () => void
   /** Set by the box: adds a quote at the end of the draft and puts the cursor there, without sending. */
   addQuote: MutableRefObject<((quote: string) => void) | null>
+  /** Set by the box: the next message replies to this sent one. */
+  startReply: MutableRefObject<((sent: string) => void) | null>
 }) {
   const { session, status } = props
   const [text, setTextState] = useState(() => draftText(session.id))
@@ -152,12 +163,16 @@ export function Composer(props: {
     setTextState(value)
     saveDraftText(session.id, value)
   }
+  /** The words quoted by the reply being written, or ''. */
+  const reply = useSyncExternalStore(subscribeQueueing, () => draftReply(session.id))
+  const setReply = (excerpt: string) => saveDraftReply(session.id, excerpt)
+  const replyLocked = useSyncExternalStore(subscribeQueueing, () => isReplyLocked(session.id))
   const [failed, setFailed] = useState(false)
   const ref = useRef<HTMLTextAreaElement>(null)
   useHalfPane(ref)
   const keepPasteInline = useRef(false)
   // From a phone there is no Restart to press: a message starts a session that is not running.
-  const startsIt = chatTerminal().remote === true && phoneCan('start-stopped') && (status === 'not-started' || status === 'exited')
+  const startsIt = !props.agentMissing && chatTerminal().remote === true && phoneCan('start-stopped') && (status === 'not-started' || status === 'exited')
   const running = RUNNING.includes(status) || startsIt
   const firstUnsent = useSyncExternalStore(onFirstMessage, () => unsentFirstMessage(session.id) !== null)
   const label = vendorById(session.vendor).label
@@ -177,6 +192,7 @@ export function Composer(props: {
   }, [session.id])
   const stoppedError = running ? undefined : chatTerminal().exitError(session.id)
   const approval = approvals.useApproval(session.id, status === 'needs-approval')
+  const justAnswered = approvals.useJustAnswered(session.id)
   const secretRequest = useSecretRequest(session.id)
   const browserAccess = useBrowserAccess(session.id)
   const plan = approval?.plan === undefined ? props.plan : undefined
@@ -302,6 +318,7 @@ export function Composer(props: {
     setSideBack(to === sideHistory.length - 1 && sideReply?.ok ? null : to)
   }
   const followUps = useCodexFollowUps(session.id, codex)
+  const queuePaused = useQueuePaused(session.id)
   const [followUpError, setFollowUpError] = useState(false)
   const codexGoal = useCodexGoal(session.id, codex)
   const goal = codex ? codexGoal : session.vendor === 'claude' ? props.goal : null
@@ -396,6 +413,11 @@ export function Composer(props: {
   }, [session.id, pickerCaretAt])
   // Kept current after each render, so a quote is added to the draft as it is now.
   useEffect(() => {
+    props.startReply.current = (sent: string) => {
+      if (isReplyLocked(session.id)) return
+      setReply(replyExcerpt(sent))
+      ref.current?.focus()
+    }
     props.addQuote.current = (quote: string) => {
       const value = appendChatQuote(text, quote)
       setText(value)
@@ -416,15 +438,24 @@ export function Composer(props: {
   const choosing = selector !== false
 
   const attachments = props.attachments
+  const chatAt = useContext(ChatLocation)
   // What Claude Code predicts is sent next: shown faintly in the empty box, taken with Tab or →.
   const predicted = usePromptSuggestion(session.id)
   const suggestion = predicted && !text && running && status !== 'working' && !attachments.length ? predicted : ''
   const hasMessage = Boolean(text.trim()) || attachments.length > 0 || props.attachmentsLoading
-  const chooseWorkingFolder = running && session.vendor === 'claude' && !runsChatOnly(session) && !hasMessage
+  // A chat with no terminal takes the folder as it runs; a terminal is given the command, in an empty box.
+  const chatOnly = runsChatOnly(session)
+  const chooseWorkingFolder = running && session.vendor === 'claude' && (chatOnly ? !chatTerminal().remote : !hasMessage)
     ? async () => {
       const before = draftText(session.id)
       const folder = await window.oyakata.pickFolder().catch(() => null)
-      if (!folder || !ref.current || ref.current.disabled || draftText(session.id) !== before) return
+      if (!folder) return
+      if (chatOnly) {
+        if (await window.oyakata.streamAddDirectory(session.id, folder).catch(() => false)) noteAddedFolder(session.id, folder)
+        else window.alert(t('The folder could not be added.'))
+        return
+      }
+      if (!ref.current || ref.current.disabled || draftText(session.id) !== before) return
       if (isNetworkPath(folder) || folder !== folder.trimEnd() || /[\x00-\x1f\x7f]/.test(folder)) {
         window.alert(t('Choose a local folder with a path the command can read.'))
         return
@@ -460,6 +491,7 @@ export function Composer(props: {
   const canQueue = codex && (status === 'working' || status === 'needs-approval') && canSend && !props.attachmentsLoading &&
     !showStatus && !isCodexPlanCommand(text, attachments.length) && !isCodexCompactCommand(text, attachments.length) && !codexGoalCommand(text, attachments.length)
   const editFollowUp = async (edit: CodexFollowUpEdit) => {
+    if (queuePaused && edit.kind === 'send') cancelLimitContinuation(session.id)
     const ok = await window.oyakata.editCodexFollowUp(session.id, edit).catch(() => false)
     setFollowUpError(!ok)
     return ok
@@ -473,11 +505,12 @@ export function Composer(props: {
     setSendQueued(false)
     try {
       const added = await sendWithAttachments(session.id, attachments, (prepared) =>
-        editFollowUp({ kind: 'add', text, attachments: prepared }))
+        editFollowUp({ kind: 'add', text: withReply(reply, text), attachments: prepared }))
       if (!added) {
         setFollowUpError(true)
         return
       }
+      if (withReply(reply, text) !== text) saveDraftReply(session.id, '')
       const currentText = ref.current?.value ?? draftText(session.id)
       const current = draftFiles(session.id)
       props.onDiscardAttachments(attachments)
@@ -609,7 +642,11 @@ export function Composer(props: {
       })
       return false
     }
-    const words = attachments.length ? '' : text.trim()
+    // What goes to the agent: the box, under the quote of the message it replies to. A command goes
+    // as typed, and the reply waits for the next message.
+    const outgoing = withReply(reply, text)
+    const replying = outgoing !== text
+    const words = attachments.length ? '' : outgoing.trim()
     const last = lastWordsSent.get(session.id)
     if (words && last?.words === words && !last.typed && Date.now() - last.at < SAME_WORDS_AGAIN_MS) {
       setText('')
@@ -625,27 +662,31 @@ export function Composer(props: {
     const giveBack = () => {
       const typed = draftText(session.id)
       setText(typed.trim() ? `${text}\n${typed}` : text)
+      if (replying) setReply(reply)
     }
     // The agent takes a message into its own queue and cannot give one back, so while it works the
     // app keeps the message itself: it can be cancelled, and goes when the turn ends or on Steer (Interrupt & send for an agent that takes one turn at a time).
     // One with files waits in the same line: going at once, it went before those typed first.
     if (hold(into) && !claudeSideDraft) {
       setText('')
-      if (!attachments.length) props.onHold(text.trim(), [])
+      if (replying) setReply('')
+      if (!attachments.length) props.onHold(outgoing.trim(), [])
       else {
         // Its files are copied now, as for one sent now, so the box can be cleared and the copies
         // read when it is handed over.
         sending.current = true
+        setDraftSending(session.id, true)
         let kept = false
         try {
           kept = await sendWithAttachments(session.id, attachments, (prepared) => {
-            props.onHold(text.trim(), prepared)
+            props.onHold(outgoing.trim(), prepared)
             return true
           })
         } catch {
           // A copy could not be made.
         } finally {
           sending.current = false
+          setDraftSending(session.id, false)
         }
         if (!kept) {
           giveBack()
@@ -660,24 +701,28 @@ export function Composer(props: {
       return true
     }
     sending.current = true
+    setDraftSending(session.id, true)
     setText('')
+    if (replying) setReply('')
     let accepted = false
     try {
       accepted = await sendWithAttachments(session.id, attachments, (prepared) =>
-        chatTerminal().sendMessage(session.id, text, session.vendor, prepared))
+        chatTerminal().sendMessage(session.id, outgoing, session.vendor, prepared))
     } catch {
       // A copy could not be opened or the session ended before the send arrived.
     } finally {
       sending.current = false
+      setDraftSending(session.id, false)
     }
     if (accepted) {
+      forgetUnsent(session.id)
       noteSent()
       setPlanError(undefined)
       lastSentAt.current = Date.now()
       dropPromptSuggestion(session.id)
       // Codex's compaction is an operation on the conversation, not a message it will record.
       if (!claudeSideDraft && (session.vendor !== 'codex' || !runsChatOnly(session) || !isCodexCompactCommand(text, attachments.length))) {
-        props.onSent(text.trim(), attachments.length)
+        props.onSent(outgoing.trim(), attachments.length)
       }
       // A command that opens the agent's own screen (a picker, a dialog) is answered in the terminal.
       if (picker.opensInTerminal(text)) props.onShowTerminal?.()
@@ -759,6 +804,34 @@ export function Composer(props: {
     }
     if (!intoTurn) steer()
   }
+  // Ctrl+Enter in an empty box: only the first queued message goes now (Ctrl+Shift+Enter sends them all).
+  // Whether there was one to send.
+  const sendFirstQueued = (): boolean => {
+    if (!working || compacting) return false
+    // Codex's follow-ups are kept by its app server: the first goes as its row's button sends it.
+    if (codex && followUps.length) {
+      if (!running) return false
+      void editFollowUp({ kind: 'send', id: followUps[0]!.id })
+      return true
+    }
+    if (heldOf(session.id).length) {
+      if (intoTurn) {
+        void props.onReleaseHeld(1)
+        lastSentAt.current = Date.now()
+      } else {
+        // The interruption ends the turn, and the messages are handed over then: only the first.
+        releaseFirstOnly(session.id)
+        steer()
+      }
+      return true
+    }
+    // Already handed over: only an agent that takes one turn at a time can still be asked to read it now.
+    if (!intoTurn && props.sent.some((m) => !m.lost)) {
+      steer()
+      return true
+    }
+    return false
+  }
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if ((e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229) && !BARE_MODIFIERS.has(e.key)) typedInBox(session.id)
     if (picker.onKeyDown(e)) return
@@ -798,6 +871,17 @@ export function Composer(props: {
       e.preventDefault()
       if (working && (heldOf(session.id).length || props.sent.some((m) => !m.lost))) steerNow()
       return
+    }
+    if (chord && !e.altKey && !e.shiftKey && !hasMessage) {
+      // A key held down repeats: one press sends one message, whatever is left in the queue.
+      if (e.repeat) {
+        e.preventDefault()
+        return
+      }
+      if (sendFirstQueued()) {
+        e.preventDefault()
+        return
+      }
     }
     if (e.shiftKey) return
     if (modifierSends) {
@@ -839,6 +923,7 @@ export function Composer(props: {
           key={approval.id}
           sessionId={session.id}
           questions={approval.questions}
+          subagent={approval.subagent}
           label={label}
           streamApproval={approval.viaStream ? approval : undefined}
           onShowTerminal={props.onShowTerminal}
@@ -848,6 +933,7 @@ export function Composer(props: {
           key={approval.id}
           sessionId={session.id}
           plan={approval.plan}
+          subagent={approval.subagent}
           label={label}
           streamApproval={approval.viaStream ? approval : undefined}
           onShowTerminal={props.onShowTerminal}
@@ -855,7 +941,7 @@ export function Composer(props: {
       ) : approval && !approval.answerInTerminal ? (
         <ApprovalCard key={approval.id} request={approval} label={label} onShowTerminal={props.onShowTerminal} />
       ) : (
-        status === 'needs-approval' && (
+        status === 'needs-approval' && !justAnswered && (
           <div className="composer-note ask" role="status">
             <span>
               !{' '}
@@ -905,7 +991,7 @@ export function Composer(props: {
           <button type="button" className="primary" onClick={() => chatTerminal().trustFolderAndStart?.(session)}>{t('Trust this folder')}</button>
         </div>
       )}
-      {!running && status !== 'not-started' && !chatTerminal().needsFolderTrust?.(session.id) && (
+      {!props.agentMissing && !props.conversationGone && !running && status !== 'not-started' && !chatTerminal().needsFolderTrust?.(session.id) && (
         <div className="composer-note composer-stopped" role="status">
           <span>
             <span aria-hidden="true">■ </span>
@@ -921,6 +1007,19 @@ export function Composer(props: {
       {goal && <GoalRow goal={goal} actions={goalActions} editing={editingGoal} onEditing={setEditingGoal} disabled={!running} />}
       {goalError && <div className="composer-note ask" role="alert">{t(goalError)}</div>}
       {(plan || showChecklist) && <TaskPanel plan={plan} todos={showChecklist ? checklist : []} latest={!!plan || session.vendor === 'codex'} />}
+      {queuePaused && (props.held.length > 0 || followUps.length > 0) && (
+        <div className="composer-note ask" role="status">
+          <span>{t('Queue paused because the last turn failed.')}</span>
+          <button type="button" className="mini" disabled={!running || working || compacting || status === 'needs-approval'}
+            onClick={() => {
+              if (codex && followUps[0]) void editFollowUp({ kind: 'send', id: followUps[0].id })
+              else {
+                cancelLimitContinuation(session.id)
+                void props.onReleaseHeld()
+              }
+            }}>{t('Resume')}</button>
+        </div>
+      )}
       {(props.sent.length > 0 || props.held.length > 0) && (
         <ul className="chat-sent" aria-label={t('Sent messages')}>
           <QueuedMessageRows entries={props.held} held onChange={(change) => changeHeld(session.id, change)} actions={(m, index) => (
@@ -1051,7 +1150,16 @@ export function Composer(props: {
       )}
       <div className="composer-box">
         <PickerList picker={picker} />
-        <AttachmentList attachments={attachments} onRemove={props.onRemoveAttachment} warning={pictureWarning} />
+        {reply && (
+          <div className="composer-note composer-reply" role="group" aria-label={t('Replying to your message')}>
+            <span className="composer-reply-words" title={reply}>
+              <b>{t('Replying to your message')}</b> <span dir="auto">{reply.split('\n').find((line) => line.trim())}</span>
+            </span>
+            <button type="button" disabled={replyLocked} aria-label={t('Cancel reply')} title={t('Cancel reply')} onClick={() => { setReply(''); ref.current?.focus() }}>×</button>
+          </div>
+        )}
+        <AttachmentList attachments={attachments} onRemove={props.onRemoveAttachment} warning={pictureWarning}
+          onOpen={chatTerminal().remote ? undefined : (a) => openFile(a.path, chatAt.folder, chatAt.origin)} />
         {noImages && attachments.some((a) => a.image) && (
           <div className="composer-note ask" role="status">{t('{agent} does not take images. It gets their file paths instead.', { agent: label })}</div>
         )}
@@ -1069,6 +1177,7 @@ export function Composer(props: {
           // The agents that take a picture (the others are not offered one from a phone).
           <PhotoButton
             disabled={!running || attachments.length >= MOBILE_MAX_PHOTOS}
+            files={phoneCan('files')}
             onPick={props.onAddFiles}
           />
         )}

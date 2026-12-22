@@ -77,6 +77,9 @@ writeFileSync(
 import { basename } from 'node:path'
 import { createInterface } from 'node:readline'
 const args = process.argv.slice(2)
+// Asked whether it is signed in, as the app does to read its models: no answer, at once.
+if (args[0] === 'auth') process.exit(1)
+if (args.includes('--model')) appendFileSync('started.txt', JSON.stringify(args))
 if (args.includes('-p')) {
   const session_id = args[args.indexOf('--session-id') + 1]
   const out = (value) => console.log(JSON.stringify({ ...value, session_id }))
@@ -412,10 +415,20 @@ try {
   check('a shell gives no shell a command to run', await waitForText(/only a session that never asks can start one with --message/), (await terminalText()).slice(-300))
   await run(`oyakata session new --agent claude --cwd "${helperDir}" --permission bypassPermissions`)
   check('nor starts an agent that never asks', await waitForText(/cannot start a looser session/), (await terminalText()).slice(-300))
+  // A model or an effort Claude Code does not have: nothing starts, and the answer has the names it has.
+  const helperNew = (...options) => post(cliUrl, { args: ['session', 'new', '--agent', 'claude', '--cwd', helperDir, '--name', 'Refused', ...options], cwd: repo }).then((r) => r.json())
+  const noModel = await helperNew('--model', 'gemini-4')
+  check('a model the agent does not have is refused, with the ones it has', noModel.ok === false && /has no model "gemini-4"; --model is one of: fable, opus, sonnet, haiku/.test(noModel.message), JSON.stringify(noModel))
+  const noEffort = await helperNew('--model', 'sonnet', '--effort', 'huge')
+  check('and so is an effort', noEffort.ok === false && /has no effort "huge"; --effort is one of: low, medium, high/.test(noEffort.message), JSON.stringify(noEffort))
+  const withFlag = await helperNew('--model', 'opus --dangerously-skip-permissions')
+  check('no other flag comes in with a model', withFlag.ok === false && /--model needs the name of a model/.test(withFlag.message), JSON.stringify(withFlag))
+  await longerThanSaving()
+  check('nothing was started by those', !saved().sessions.some((s) => s.title === 'Refused') && !existsSync(join(helperDir, 'started.txt')))
   // Another session started from this one: a tab beside it, unread, started at once (its first
   // message reaches it), while this one stays shown.
-  await run(`oyakata session new --agent claude --cwd "${helperDir}" --name Helper --message "Read the notes"`)
-  check('session new says it started the session', await waitForText(/Started "Helper" \(Claude, Ask permissions\) in /), (await terminalText()).slice(-300))
+  await run(`oyakata session new --agent claude --cwd "${helperDir}" --name Helper --model sonnet --effort low --message "Read the notes"`)
+  check('session new says it started the session, with the model and effort asked for', await waitForText(/Started "Helper" \(Claude, Sonnet \(latest\), low, Ask permissions\) in /), (await terminalText()).slice(-300))
   const helperTab = page.locator('.pane .tab', { hasText: 'Helper' })
   check('it opens as a tab beside this one, which stays shown', (await helperTab.count()) === 1 && (await page.locator('.pane .tab.on .tab-title').innerText()) === 'Clicked away', await page.locator('.pane header').first().innerText())
   check('it stands out as unread', (await page.locator('.sidebar .session.unread', { hasText: 'Helper' }).count()) === 1)
@@ -447,6 +460,8 @@ try {
     await page.locator('.pane .tab', { hasText: 'Clicked away' }).click()
   }
   check('it was started at once, unseen, and its first message reached it', got().includes('Read the notes'), `${JSON.stringify(got().slice(0, 120))} ${helperScreen}`)
+  const startedWith = existsSync(join(helperDir, 'started.txt')) ? readFileSync(join(helperDir, 'started.txt'), 'utf8') : ''
+  check('it runs on the model and effort asked for', /"--model","sonnet","--effort","low"/.test(startedWith) && helper?.launch?.model === 'sonnet' && helper.launch.effort === 'low', `${startedWith} ${JSON.stringify(helper?.launch)}`)
   // Install the clock before these sessions register their first-message polls.
   await page.clock.install()
   // A first message never goes into a selector the agent shows (Enter would answer it): it waits.
@@ -591,6 +606,8 @@ try {
   await waitForText(/URL=http\S+?=END/)
   const filesUrl = /URL=(http\S+?)=END/.exec(await terminalText())?.[1] ?? ''
   const fileCommand = (...args) => post(filesUrl, { args: ['file', ...args], cwd: filesRepo }).then((r) => r.json())
+  const empty = await fileCommand('list', '--json')
+  check('file list starts empty', empty.ok && empty.message === '[]', empty.message)
   const staged = await fileCommand('diff', 'edit.txt', '--staged', '--json')
   check('file diff prepares the staged scope without showing the sidebar', staged.ok && JSON.parse(staged.message).scope === 'staged' && !(await page.locator('.right-side').count()), staged.message)
   await page.getByRole('button', { name: 'Files, changes and history', exact: true }).click()
@@ -611,6 +628,10 @@ try {
   const visible = await tabs.filter({ hasText: 'new.txt' }).waitFor({ timeout: 8000 }).then(() => true, () => false)
   await fileCommand('open-changed')
   check('the new tabs keep the selected session and are not duplicated', visible && (await tabs.count()) === 2)
+  const listed = await fileCommand('list', '--json')
+  const rows = listed.ok ? JSON.parse(listed.message) : []
+  check('file list reports the saved background tabs', rows.length === 2 &&
+    changed.every((path) => rows.some((row) => row.path === path && row.active === false && row.unsaved === false)), listed.message)
 
   const overflow = join(filesRepo, 'overflow')
   mkdirSync(overflow)
@@ -651,6 +672,35 @@ try {
     const s = agySession()
     return s?.vendor === 'antigravity' && s.launch?.permission === 'plan' && s.chosenPermission === 'plan' && s.chatOnly !== true && s.cwd === helperDir
   }), JSON.stringify(agySession()))
+
+  // Keep the caller behind an editor in a second window. Only that editor knows about the draft.
+  await page.locator('.sidebar .session').filter({ has: page.getByText('Files shell', { exact: true }) }).click()
+  await tabs.filter({ hasText: 'new.txt' }).waitFor()
+  const current = saved().activeWorkbenchId
+  const other = saved().workbenches.find((w) => w.id !== current)
+  await page.locator('.workbench', { hasText: other.name }).click()
+  check('the first window switches away', await waitForSaved(() => saved().activeWorkbenchId === other.id))
+  const openedWindow = app.waitForEvent('window')
+  await page.evaluate((id) => window.oyakata.openWindow(id), current)
+  const second = await openedWindow
+  await second.locator('.file-tab', { hasText: 'new.txt' }).click()
+  await second.getByRole('button', { name: 'File editor options' }).click()
+  await second.getByRole('menuitemcheckbox', { name: 'Auto save' }).click()
+  await second.locator('.pane .file-editor .view-lines').click()
+  await second.keyboard.type('Private draft')
+  const draft = await fileCommand('list', '--json')
+  const selected = draft.ok ? JSON.parse(draft.message).filter((row) => row.active) : []
+  check('only the selected file is active and its unsaved edits stay private', selected.length === 1 &&
+    selected[0].path === join(filesRepo, 'new.txt') && selected[0].unsaved === true &&
+    !draft.message.includes('Private draft') && !draft.message.includes('untracked'), draft.message)
+  await second.getByRole('tab', { name: 'Files shell', exact: true }).click()
+  const background = await fileCommand('list')
+  check('the tab keeps its unsaved flag in the background', background.ok &&
+    background.message.includes('background\tunsaved\t' + join(filesRepo, 'new.txt')), background.message)
+  await second.locator('.file-tab', { hasText: 'new.txt' }).click()
+  await second.locator('.pane .file-editor .view-lines').click()
+  await second.keyboard.press('ControlOrMeta+s')
+  check('the draft is saved before closing', await waitForSaved(() => readFileSync(join(filesRepo, 'new.txt'), 'utf8').includes('Private draft')))
 } finally {
   await app.close().catch(() => {})
 }

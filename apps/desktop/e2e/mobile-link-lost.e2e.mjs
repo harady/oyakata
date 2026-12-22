@@ -2,8 +2,8 @@
 // through a relay, the network is lost without a word, as when a phone changes from Wi-Fi to the
 // mobile network or its screen was off. A message sent then is given back, not lost; the page
 // notices, connects again and shows what is new; shown again after a break, it does so at once. With
-// the computer gone it says why and keeps the list it had, also when opened like that; and it comes
-// back by itself when the app is started again. Drives a build of the app with Playwright.
+// the computer gone it says why and keeps the list it had, also when opened like that, and when
+// nothing serves the page; and it comes back by itself when the app is started again. Drives a build of the app with Playwright.
 //
 //   pnpm build && node e2e/mobile-link-lost.e2e.mjs
 //
@@ -14,12 +14,13 @@ import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, extname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { standInRelay } from './standInRelay.mjs'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
+const { fromBase64Url, newRelayKeyPair, relayInviteUrl, relayPcAccept, relayRandomId, toBase64Url } = await import(pathToFileURL(join(repo, 'packages/core/src/relay.ts')).href)
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const shotsDir = join(repo, '.scratch', 'e2e')
 mkdirSync(shotsDir, { recursive: true })
@@ -52,12 +53,15 @@ process.stdin.resume()
 `,
 )
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' }
+/** The relay cannot be reached: not even the page is served. */
+let unreachable = false
 const relay = await standInRelay((req, res) => {
+  if (unreachable) return req.socket.destroy()
   const path = new URL(req.url, 'http://relay').pathname
   const file = join(appDir, 'out/renderer', path === '/' ? 'mobile.html' : path)
   if (!existsSync(file)) return res.writeHead(404).end()
   res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file))
-})
+}, () => !unreachable)
 
 let failed = 0
 const check = (name, ok, detail = '') => {
@@ -117,6 +121,36 @@ app.whenReady().then(() => {
 })
 `,
 )
+/** Another computer at the same relay, as far as a phone can tell: what it is asked, and its link. */
+async function otherComputer() {
+  const pcId = relayRandomId()
+  const keys = await newRelayKeyPair()
+  const asked = []
+  const channels = new Map()
+  const socket = new WebSocket(`${relay.url.replace('http', 'ws')}/v1/pc/${pcId}`)
+  await new Promise((done) => (socket.onopen = done))
+  let queue = Promise.resolve()
+  const take = async ({ t, c, d }) => {
+    if (t !== 'data') return
+    const say = (bytes) => socket.send(JSON.stringify({ t: 'data', c, d: toBase64Url(bytes) }))
+    const channel = channels.get(c)
+    if (!channel) {
+      const met = await relayPcAccept(keys.privateKey, pcId, fromBase64Url(d))
+      channels.set(c, met.channel)
+      return say(met.reply)
+    }
+    const message = await channel.openJson(fromBase64Url(d))
+    if (!message?.m) return
+    asked.push(message)
+    const answer = message.p === '/api/pair' ? { token: 'token-of-the-other-computer' } : {}
+    say(await channel.sealJson({ id: message.id, s: 200, h: { 'content-type': 'application/json' } }))
+    say(await channel.sealJson({ id: message.id, b: JSON.stringify(answer) }))
+    say(await channel.sealJson({ id: message.id, end: true }))
+  }
+  socket.onmessage = (e) => (queue = queue.then(() => take(JSON.parse(e.data))))
+  return { asked, close: () => socket.close(), link: relayInviteUrl({ relay: relay.url, pcId, key: keys.publicKey, code: 'code-of-the-other' }) }
+}
+
 let app = await launch()
 const phoneApp = await electron.launch({ executablePath: electronPath, args: [phoneMain] })
 const shot = async (name) => {
@@ -197,18 +231,33 @@ try {
   const awake = await shows('Docs 3', 20_000)
   check('shown again, it connects anew at once', awake < 6_000, took(awake))
 
+  const advice = (reason, action) => until(async () => {
+    const text = await lost.innerText()
+    return text.includes(reason) && text.includes(action)
+  }, 20_000)
+
   // The app closed: why, and the list as it was, also when the page is opened like that.
   await app.close()
   // The relay keeps the old socket open. Let the quiet link miss its reply.
   await phone.clock.fastForward(15_000)
   await phone.clock.fastForward(4_000)
-  const why = 'The computer is not connected'
-  check('with the computer gone, it says so', (await until(async () => (await lost.innerText()).includes(why), 20_000)) < Infinity)
+  const why = 'The computer is not connected to the relay.'
+  check('with the computer gone, it says how to reconnect', (await advice(why, 'Wake the computer and open Oyakata.')) < Infinity)
   check('and keeps the list', (await rows.count()) === 2)
   await phone.reload()
   check('opened then, it shows the list as last seen', (await until(async () => (await rows.allInnerTexts()).includes('Docs 3'))) < Infinity)
   check('and why nothing new comes', (await until(async () => (await lost.innerText()).includes(why), 20_000)) < Infinity)
   await shot('mobile-link-lost-2-opened-without.png')
+  check('since when, and nothing to start', (await lost.innerText()).includes('Last seen at') && (await phone.getByRole('button', { name: 'New session' }).isDisabled()))
+  // Nothing serves the page either: the one kept on the phone opens.
+  await phone.evaluate(() => navigator.serviceWorker.ready.then(() => {}))
+  unreachable = true
+  await phone.reload()
+  check('with nothing to serve the page, it opens all the same, with the list', (await until(async () => (await rows.allInnerTexts()).includes('Docs 3'), 20_000)) < Infinity)
+  check('and says since when', (await until(async () => (await lost.innerText()).includes('Last seen at'), 20_000)) < Infinity)
+  check('the phone cannot reach the relay', (await advice('The relay could not be reached.', 'Check your internet connection and the relay address.')) < Infinity)
+  await shot('mobile-link-lost-3-no-page.png')
+  unreachable = false
   const wide = await phone.evaluate(() => document.documentElement.scrollWidth - innerWidth)
   check('nothing is wider than the phone', wide <= 0, String(wide))
   app = await launch()
@@ -216,6 +265,72 @@ try {
   await page.waitForSelector('.sidebar')
   const again = await until(async () => (await phone.locator('.phone-link.on').count()) === 1 && (await lost.count()) === 0, 30_000)
   check('the app started again, the phone comes back by itself', again < 15_000, took(again))
+
+  // The link of another computer: asked about, with nothing sent there, and left alone.
+  const other = await otherComputer()
+  const openLink = async () => {
+    await phone.goto('about:blank')
+    await phone.goto(other.link)
+  }
+  const ownToken = await phone.evaluate(() => localStorage.getItem('oyakata-phone-token'))
+  const question = phone.getByRole('alertdialog')
+  await openLink()
+  await question.waitFor()
+  check('the link of another computer is asked about', (await question.innerText()).includes('This link is for another computer.'))
+  await shot('mobile-link-lost-5-other.png')
+  await question.getByRole('button', { name: 'Stay with the current computer' }).click()
+  check('staying, the phone goes on with its own computer', (await shows('Docs 3', 15_000)) < Infinity && (await until(async () => (await phone.locator('.phone-link.on').count()) === 1)) < Infinity)
+  check('and nothing was sent to the other one', other.asked.length === 0, other.asked.map((m) => m.p).join(' '))
+  await openLink()
+  await question.waitFor()
+  await phone.reload()
+  check('a question left unanswered changes nothing', (await until(async () => (await phone.locator('.phone-link.on').count()) === 1, 15_000)) < Infinity && (await question.count()) === 0 && other.asked.length === 0)
+
+  // Keep the computer on the relay, but have its local HTTP server return a gateway error.
+  // Only this process is affected and it is closed below.
+  await app.evaluate(() => {
+    const { Server } = process.getBuiltinModule('node:http')
+    const emit = Server.prototype.emit
+    Server.prototype.emit = function (event, ...args) {
+      if (event === 'request' && args[0].url === '/api/pair') {
+        args[1].writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'private pairing details' }))
+        return true
+      }
+      if (event === 'request' && args[0].url === '/api/events') {
+        args[1].writeHead(503).end('private response details')
+        return true
+      }
+      return emit.call(this, event, ...args)
+    }
+  })
+  await phone.reload()
+  check('the computer answers but the app is unavailable', (await advice('Oyakata on the computer is not responding.', 'Check Settings → Phone on the computer and try again.')) < Infinity)
+  check('no server details or relay address appear', !(await lost.innerText()).includes('private response details') && !(await lost.innerText()).includes(relay.url))
+  await shot('mobile-link-lost-4-app.png')
+
+  // A relay that accepts the connection but gives no close code or answer.
+  relay.silence(true)
+  await phone.reload()
+  // The page gives the relay ten seconds to meet it (MEET_MS in relayLink.ts): its clock is moved past them.
+  const unmet = until(async () => {
+    await phone.clock.fastForward(10_000)
+    const text = await lost.innerText()
+    return text.includes('Connected to the relay, but the computer did not answer.') && text.includes('Check the computer’s internet connection and open Oyakata.')
+  }, 20_000)
+  check('a silent handshake does not claim the computer is disconnected', (await unmet) < Infinity)
+  relay.silence()
+  await phone.goto('about:blank')
+  await phone.goto(address)
+  check('a rejected code gets a safe pairing hint', (await advice('Could not pair this phone.', 'Scan a new pairing code on the computer.')) < Infinity)
+  check('pairing details stay off the page and out of the address', !(await phone.locator('body').innerText()).includes('private pairing details') && !new URL(phone.url()).hash)
+
+  await openLink()
+  await question.getByRole('button', { name: 'Pair with the other computer' }).click()
+  check('agreed to, the phone pairs with the other computer', (await until(async () => (await phone.evaluate(() => localStorage.getItem('oyakata-phone-token'))) === 'token-of-the-other-computer')) < Infinity)
+  check('its first request is to pair, with the code in the link', other.asked[0]?.p === '/api/pair' && other.asked[0].b.includes('code-of-the-other'), other.asked[0]?.p)
+  check('what it held for its own computer is never sent there', (await until(async () => other.asked.length > 1)) < Infinity && !!ownToken && !JSON.stringify(other.asked).includes(ownToken))
+  other.close()
+
   check('nothing on the page failed', errors.length === 0, errors.join(' / '))
 } finally {
   await phoneApp.close().catch(() => {})

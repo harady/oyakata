@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { changeItem, itemListText, parseItem, type Item, type ItemActor, type ItemChange } from './items.ts'
+import { changeItem, ITEM_LIMITS, itemListText, itemsDoneUnseen, itemsToMoveAside, itemsWorkStarted, parseItem, type Item, type ItemActor, type ItemChange } from './items.ts'
 import { parseItemCommand, parseItemUntil } from './itemCommand.ts'
 import { parseCliArgs } from './cli.ts'
 
@@ -184,4 +184,88 @@ test('--until is a date and time, or a span from now', () => {
   assert.equal(parseItemUntil('2026-12-20', now), new Date(2026, 11, 20).getTime())
   assert.equal(parseItemUntil('2026-02-30', now), null)
   assert.equal(parseItemUntil('tomorrow', now), null)
+})
+
+test('a linked session that starts work puts its planned and waiting items in progress, and no others', () => {
+  let items = run([], 1, { kind: 'add', title: 'Planned', links: { sessions: ['s-work'], urls: [] } })
+  items = run(items, 2, { kind: 'add', title: 'Waiting', links: { sessions: ['s-work'], urls: [] } })
+  items = run(items, 2, { kind: 'set', to: 'waiting', text: 'the review' })
+  items = run(items, 3, { kind: 'add', title: 'Asks', links: { sessions: ['s-work'], urls: [] } })
+  items = run(items, 3, { kind: 'ask', question: 'Now?', choices: ['Yes', 'No'] })
+  items = run(items, 4, { kind: 'add', title: 'Done', links: { sessions: ['s-work'], urls: [] } })
+  items = run(items, 4, { kind: 'done' })
+  items = run(items, 5, { kind: 'add', title: 'Not linked' })
+  const moved = itemsWorkStarted(items, 's-work', 2_000)
+  assert.deepEqual(moved.changed, [1, 2])
+  assert.deepEqual(moved.items.map((i) => i.state), ['active', 'active', 'needs-you', 'done', 'planned'])
+  assert.equal(moved.items[1]!.waitingFor, undefined)
+  assert.deepEqual(moved.items[0]!.log.at(-1), { at: 2_000, by: 's-work', what: 'In progress: a session it links to started work' })
+  assert.deepEqual(itemsWorkStarted(items, 's-else', 2_000).changed, [])
+})
+
+test('an item a bot adds in its conversation with the person is told to them once, when done', () => {
+  const home: ItemActor = { session: 's-home', bot: 'bot_a', home: true }
+  const work: ItemActor = { session: 's-work', bot: 'bot_a' }
+  let items = run([], 1, { kind: 'add', title: 'Sum up the release' }, home)
+  items = run(items, 2, { kind: 'add', title: 'Tidy the notes' }, work)
+  assert.equal(items[0]!.fromPerson, true)
+  assert.equal(items[1]!.fromPerson, undefined)
+  items = run(items, 1, { kind: 'done', result: 'Posted' }, work, world([], 2_000))
+  items = run(items, 2, { kind: 'done' }, work, world([], 3_000))
+  assert.deepEqual(itemsDoneUnseen(items).map((i) => i.n), [1])
+  assert.deepEqual(parseItem(JSON.parse(JSON.stringify(items[0]))), items[0])
+  assert.match(refusal(items, 1, { kind: 'seen' }, work), /only the person/)
+  const seen = run(items, 1, { kind: 'seen' }, 'person')
+  assert.deepEqual(itemsDoneUnseen(seen), [])
+  assert.equal(seen[0]!.log.length, items[0]!.log.length)
+  // Opened again, it is told again only when done again; done by the person, it is no news.
+  const again = run(run(items, 1, { kind: 'set', to: 'active' }, work), 1, { kind: 'done' }, 'person')
+  assert.deepEqual(itemsDoneUnseen(again), [])
+})
+
+test('a done item seen from an older showing leaves its newer ending unseen', () => {
+  const home: ItemActor = { session: 's-home', bot: 'bot_a', home: true }
+  let items = run([], 1, { kind: 'add', title: 'Sum up the release' }, home)
+  items = run(items, 1, { kind: 'done', result: 'First' }, home, world([], 2_000))
+  items = run(run(items, 1, { kind: 'set', to: 'active' }, home, world([], 3_000)), 1, { kind: 'done', result: 'Second' }, home, world([], 4_000))
+  assert.match(refusal(items, 1, { kind: 'seen', closedAt: 2_000 }, 'person'), /done again since/)
+  assert.deepEqual(itemsDoneUnseen(run(items, 1, { kind: 'seen', closedAt: 4_000 }, 'person')), [])
+})
+
+test('closed items past those kept are moved aside, never one done for the person and unseen', () => {
+  const home: ItemActor = { session: 's-home', bot: 'bot_a', home: true }
+  let items = run([], 1, { kind: 'add', title: 'Asked for' }, home)
+  items = run(items, 1, { kind: 'done' }, home, world([], 1_000))
+  for (let n = 2; n <= 4; n++) items = run(run(items, n, { kind: 'add', title: 'Other ' + n }), n, { kind: 'cancel', reason: 'no' }, me, world([], 1_000 + n))
+  assert.deepEqual(itemsToMoveAside(items, 2).map((i) => i.n), [2])
+  const seen = run(items, 1, { kind: 'seen' }, 'person')
+  assert.deepEqual(itemsToMoveAside(seen, 2).map((i) => i.n), [2, 1])
+})
+
+test('a bot looking around only suggests; a suggestion is left alone until the person takes it up', () => {
+  const look: ItemActor = { lookAround: 'bot_a' }
+  const bot: ItemActor = { session: 's-work', bot: 'bot_a' }
+  let items = run([], 1, { kind: 'suggest', title: 'Update notes', why: 'Old.', ask: 'Rewrite them.' }, look)
+  assert.deepEqual(items[0]!.owner, { bot: 'bot_a' })
+  assert.equal(items[0]!.state, 'planned')
+  assert.deepEqual(items[0]!.suggested, { why: 'Old.', ask: 'Rewrite them.' })
+  assert.deepEqual(parseItem(JSON.parse(JSON.stringify(items[0]))), items[0])
+  assert.match(refusal([], 1, { kind: 'suggest', title: 'x', why: 'y', ask: 'z' }, bot), /only a bot looking around/)
+  assert.match(refusal(items, 1, { kind: 'set', to: 'active' }, look), /only suggests/)
+  assert.match(refusal([], 2, { kind: 'add', title: 'x' }, look), /only suggests/)
+  assert.match(refusal(items, 1, { kind: 'set', to: 'active' }, bot), /not taken up/)
+  assert.match(refusal(items, 1, { kind: 'take' }, bot), /not taken up/)
+  assert.match(itemListText(items, { all: false, json: false }, () => 'bot'), /suggested, not taken up/)
+  const taken = run(items, 1, { kind: 'take' }, 'person')
+  assert.equal(taken[0]!.suggested, undefined)
+  assert.equal(taken[0]!.goal, 'Rewrite them.')
+  assert.equal(run(taken, 1, { kind: 'set', to: 'active' }, bot)[0]!.state, 'active')
+  assert.match(refusal(taken, 1, { kind: 'take' }, 'person'), /not a suggestion/)
+  const dropped = run(items, 1, { kind: 'cancel', reason: 'Not now' }, 'person')
+  // A request as long as a goal may be is taken up whole, after a save and a load too; a longer one is refused.
+  const long = 'w'.repeat(ITEM_LIMITS.goal)
+  const kept = run([], 1, { kind: 'suggest', title: 'Long', why: 'Why.', ask: long }, look).map((i) => parseItem(JSON.parse(JSON.stringify(i)))!)
+  assert.equal(run(kept, 1, { kind: 'take' }, 'person')[0]!.goal, long)
+  assert.match(refusal([], 1, { kind: 'suggest', title: 'Long', why: 'Why.', ask: long + 'w' }, look), /longer than/)
+  assert.equal(dropped[0]!.suggested, undefined)
 })

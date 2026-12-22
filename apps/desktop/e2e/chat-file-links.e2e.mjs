@@ -1,6 +1,6 @@
 // A chat link opens the requested editor location only in the tab that received it.
 import assert from 'node:assert/strict'
-import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -70,7 +70,7 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
 const app = await electron.launch({
   executablePath: createRequire(join(appDir, 'package.json'))('electron'),
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: config },
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: config, OYAKATA_SAVE_COPY_TO: join(userData, 'saved-white.png') },
 })
 try {
   const page = await app.firstWindow()
@@ -138,6 +138,31 @@ try {
     await page.waitForFunction(() => Math.abs(outerWidth / innerWidth - 1) < 0.05)
   }
 
+  // Resting the mouse on a picture's path shows it small, with its size, and nothing stays when the mouse leaves.
+  const pictureLink = page.locator('.md .file-link', { hasText: 'Large picture' })
+  await pictureLink.hover()
+  const peek = page.locator('.image-peek')
+  await peek.waitFor({ timeout: 10_000 })
+  await peek.getByText(/^3200 × 2400 · /).waitFor()
+  const peeked = await peek.locator('img').evaluate((el) => ({ width: el.getBoundingClientRect().width, height: el.getBoundingClientRect().height, natural: el.naturalWidth, src: el.src.slice(0, 22) }))
+  assert.ok(peeked.width <= 192 && peeked.height <= 192 && peeked.natural <= 192 && peeked.src.startsWith('data:image/png'), `the hover picture is small: ${JSON.stringify(peeked)}`)
+  await page.mouse.move(2, 2)
+  await peek.waitFor({ state: 'detached' })
+  // A picture outside the session's folder is not shown, even by its full path.
+  const outside = join(userData, 'outside.png')
+  copyFileSync(join(cwd, 'white.png'), outside)
+  assert.equal(await page.evaluate(([path, folder]) => window.oyakata.imagePeek(path, folder), [outside, cwd]), null, 'a picture outside the folder gives nothing')
+  // A tiny file that declares a huge picture is not decoded; asking again for one that is shown reads nothing new.
+  const huge = Buffer.from(readFileSync(join(cwd, 'white.png')))
+  huge.writeUInt32BE(60_000, 16)
+  huge.writeUInt32BE(50_000, 20)
+  writeFileSync(join(cwd, 'huge.png'), huge)
+  assert.equal(await page.evaluate(([path, folder]) => window.oyakata.imagePeek(path, folder), ['huge.png', cwd]), null, 'a picture declaring billions of pixels gives nothing')
+  const first = await page.evaluate(([path, folder]) => window.oyakata.imagePeek(path, folder), ['white.png', cwd])
+  const again = await page.evaluate(([path, folder]) => window.oyakata.imagePeek(path, folder), ['white.png', cwd])
+  assert.deepEqual(again, first, 'asking again gives the same picture')
+  console.log('PASS the path of a picture shows it small with its size while the mouse rests on it, and nothing outside the folder')
+
   const picture = page.getByRole('dialog', { name: 'white.png' })
   const openPicture = async () => {
     await page.locator('.md .file-link', { hasText: 'Large picture' }).click()
@@ -156,6 +181,23 @@ try {
     return { left: image.left - body.left, right: body.right - image.right, top: image.top - body.top, bottom: body.bottom - image.bottom, x: body.left, y: body.top }
   })
   assert.ok(Math.min(around.left, around.right, around.top, around.bottom) >= 16, `dark to press is left all around the picture: ${JSON.stringify(around)}`)
+  // Right-clicking the picture offers its file's menu, with saving a copy of it.
+  await picture.locator('.image-viewer-canvas img').click({ button: 'right' })
+  const pictureMenu = page.locator('.link-menu')
+  await pictureMenu.getByRole('menuitemradio', { name: 'Copy path' }).waitFor()
+  await pictureMenu.getByRole('menuitemradio', { name: 'Save as…' }).click()
+  const savedCopy = join(userData, 'saved-white.png')
+  for (let i = 0; i < 100 && !existsSync(savedCopy); i++) await new Promise((r) => setTimeout(r, 100))
+  assert.ok(readFileSync(savedCopy).equals(readFileSync(join(cwd, 'white.png'))), 'the saved copy is the picture’s file')
+  await pictureMenu.waitFor({ state: 'detached' })
+  await picture.waitFor({ state: 'visible' })
+  // Esc closes the menu and leaves the picture open.
+  await picture.locator('.image-viewer-canvas img').click({ button: 'right' })
+  await pictureMenu.waitFor()
+  await page.keyboard.press('Escape')
+  await pictureMenu.waitFor({ state: 'detached' })
+  assert.ok(await picture.isVisible(), 'Esc on the picture’s menu leaves the picture open')
+  console.log('PASS a right-click on the picture offers its file’s menu with Save as…, and the copy saved is the file')
   await page.mouse.click(around.x + around.left / 2, around.y + around.top / 2)
   await picture.waitFor({ state: 'detached' })
   console.log('PASS a picture larger than the window opens clear of the title bar, and its close button and the dark around it close it')

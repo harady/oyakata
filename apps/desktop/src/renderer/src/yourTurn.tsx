@@ -1,25 +1,32 @@
 // "Your turn": the sessions waiting for the person (see core's yourTurn.ts), answered one after
 // another in one box. The first is open with its answer's last lines and the way to answer it; once
 // answered it leaves the list and the next one opens. The answers are those of the chat. Items'
-// questions (see items.ts) are among them, by how long each has waited, answered with their choices.
+// questions (see items.ts) are among them, by how long each has waited, answered with their choices,
+// and the items a bot did for the person, shown once done until they mark them read. A bot its
+// failed wakes paused is there too, to be resumed or kept paused.
 
 import { useState } from 'react'
-import { vendorById, type Item, type ItemAsk, type Session, type TurnItem } from '@oyakata/core'
+import { ITEM_DONE_SHOWN, runsChatOnly, vendorById, type Item, type ItemAsk, type Session, type TurnItem } from '@oyakata/core'
 import { AgentMark } from './agentMark'
+import { BotFace, type BotPausedByFailures } from './bots'
 import { t } from './i18n'
 import { Overlay } from './palettes'
 import { takeUp } from './takeUp'
 import * as terminals from './terminalPool'
 import { TurnAnswer } from './turnAnswer'
 import { agoText } from './usage'
-import { ItemAnswer } from './itemAnswer'
+import { ItemAnswer, type ItemAnswerDone, type ItemAnswerGiven } from './itemAnswer'
 
-type Row = { key: string; since: number } & ({ turn: TurnItem } | { item: Item & { ask: ItemAsk } })
+type Row = { key: string; since: number } & ({ turn: TurnItem } | { item: Item & { ask: ItemAsk } } | { done: Item } | { paused: BotPausedByFailures })
 
 export function YourTurn(props: {
   items: readonly TurnItem[]
   /** Items whose question waits for the person. */
   asks: readonly (Item & { ask: ItemAsk })[]
+  /** Items a bot did for the person, done and not yet seen. */
+  done: readonly Item[]
+  /** Bots their failed wakes paused. */
+  paused: readonly BotPausedByFailures[]
   sessions: readonly Session[]
   onSent: (item: TurnItem) => void
   onOpen: (item: TurnItem) => void
@@ -41,6 +48,9 @@ export function YourTurn(props: {
   const rows: Row[] = [
     ...props.items.map((turn) => ({ key: turn.session.id, since: turn.since, turn })),
     ...asks.map((item) => ({ key: `item:${item.n}:${item.ask.at}`, since: item.ask.at, item })),
+    // Only the first of many, so the box stays short: the rest follow as these are read.
+    ...props.done.slice(0, ITEM_DONE_SHOWN).map((done) => ({ key: `done:${done.n}:${done.closedAt}`, since: done.closedAt ?? done.updatedAt, done })),
+    ...props.paused.map((paused) => ({ key: `${paused.look ? 'look' : 'paused'}:${paused.bot.id}:${paused.at}`, since: paused.at, paused })),
   ].sort((a, b) => a.since - b.since)
   const open = rows.find((row) => row.key === picked) ?? rows[0]
   const now = Date.now()
@@ -54,6 +64,64 @@ export function YourTurn(props: {
         <ol className="turn-list">
           {rows.map((row) => {
             const expanded = row === open
+            if ('paused' in row) {
+              const { bot, at, failed } = row.paused
+              // The button goes with its row: the keyboard stays in the box.
+              const settle = (e: { currentTarget: HTMLElement }) => {
+                e.currentTarget.closest<HTMLElement>('[role="dialog"]')?.focus()
+                if (expanded) setPicked(null)
+              }
+              return (
+                <li key={row.key} className={expanded ? 'open' : ''}>
+                  <div className="turn-row">
+                    <button type="button" className="turn-pick" aria-expanded={expanded} onClick={() => setPicked(row.key)}>
+                      <BotFace bot={bot} />
+                      <span className="turn-title">{bot.name}</span>
+                      <span className="turn-meta">{[t('Bot'), row.paused.look ? t('Not looking around') : t('Paused'), agoText(at, now)].join(' · ')}</span>
+                    </button>
+                    {row.paused.look ? (
+                      // Looking around is turned on again in the bot's settings, as it was turned on.
+                      <button type="button" className="mini" onClick={(e) => {
+                        settle(e)
+                        window.oyakata.lookFailureSeen(bot.id, at)
+                      }}>{t('Mark as read')}</button>
+                    ) : (
+                      <>
+                        <button type="button" className="mini" onClick={(e) => {
+                          settle(e)
+                          window.oyakata.botFailureSeen(bot.id, at)
+                        }}>{t('Keep paused')}</button>
+                        <button type="button" className="mini" onClick={(e) => {
+                          settle(e)
+                          void window.oyakata.botFailureResume(bot.id, at)
+                        }}>{t('Resume')}</button>
+                      </>
+                    )}
+                  </div>
+                  {expanded && <p className="turn-done">{row.paused.look ? t('Its looks failed ten times in a row, so it stopped looking around: {reason} Turn it on again in its settings.', { reason: failed }) : t('It could not wake by itself three times in a row: {reason}', { reason: failed })}</p>}
+                </li>
+              )
+            }
+            if ('done' in row) {
+              const { done } = row
+              return (
+                <li key={row.key} className={expanded ? 'open' : ''}>
+                  <div className="turn-row">
+                    <button type="button" className="turn-pick" aria-expanded={expanded} onClick={() => setPicked(row.key)}>
+                      <span className="item-mark" aria-hidden>#{done.n}</span>
+                      <span className="turn-title">{done.title}</span>
+                      <span className="turn-meta">{[t('Item'), t('Done'), agoText(row.since, now)].join(' · ')}</span>
+                    </button>
+                    <button type="button" className="mini" onClick={(e) => {
+                      e.currentTarget.closest<HTMLElement>('[role="dialog"]')?.focus()
+                      window.oyakata.itemSeen(done.n, done.closedAt ?? 0)
+                      if (expanded) setPicked(null)
+                    }}>{t('Mark as read')}</button>
+                  </div>
+                  {expanded && <p className="turn-done">{done.result ?? t('Done')}</p>}
+                </li>
+              )
+            }
             if ('item' in row) {
               const { item } = row
               const asker = props.sessions.find((s) => s.id === item.ask.by)
@@ -71,9 +139,9 @@ export function YourTurn(props: {
                     <ItemAnswer
                       key={row.key}
                       item={item}
-                      asker={asker}
+                      askerGone={!asker}
                       autoFocus
-                      send={async (session, text) => (await takeUp(session)) && (await terminals.sendMessage(session.id, text, session.vendor))}
+                      answer={(given) => answerOnComputer(item.n, item.ask.at, asker, given)}
                       onAnswering={() => {
                         hold(item)
                         setPicked(row.key)
@@ -116,9 +184,10 @@ export function YourTurn(props: {
                     status={item.status}
                     since={item.since}
                     autoFocus
-                    send={async (text) => (await takeUp(session)) && (await terminals.sendMessage(session.id, text, session.vendor))}
+                    send={async (text) => (await takeUp(session)) && (await terminals.sendMessage(session.id, text, session.vendor, [], 'answer'))}
                     ready={() => void takeUp(session)}
-                    onShowTerminal={() => props.onOpen(item)}
+                    // A chat with no terminal has none to show; its row's Open goes to it.
+                    onShowTerminal={runsChatOnly(session) ? undefined : () => props.onOpen(item)}
                     onSent={() => {
                       props.onSent(item)
                       setPicked(null)
@@ -130,6 +199,19 @@ export function YourTurn(props: {
           })}
         </ol>
       )}
+      {props.done.length > ITEM_DONE_SHOWN && <p className="turn-more">{t('{n} more items done; they show here as these are read.', { n: props.done.length - ITEM_DONE_SHOWN })}</p>}
     </Overlay>
   )
+}
+
+/**
+ * The person's answer to item n's question, given on the computer: kept on the item, then typed to
+ * the session that asked (`asker`, while it is there), and whether that went noted on the item.
+ */
+export async function answerOnComputer(n: number, askedAt: number, asker: Session | undefined, given: ItemAnswerGiven): Promise<ItemAnswerDone> {
+  const kept = await window.oyakata.answerItem(n, given, askedAt)
+  if (!kept.ok) return kept
+  const sent = asker ? await (async () => (await takeUp(asker)) && (await terminals.sendMessage(asker.id, kept.message, asker.vendor, [], 'answer')))().catch(() => false) : false
+  window.oyakata.itemAnswerSent(n, sent)
+  return { ok: true, sent }
 }

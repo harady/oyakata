@@ -23,6 +23,7 @@ import {
   type ScheduleAddRequest,
   type SessionListRequest,
   type SessionRenameOtherRequest,
+  type WorkbenchWriteRequest,
   type SessionReadRequest, type TerminalReadRequest,
   type SessionWatchRequest,
   type SessionCompactRequest,
@@ -37,7 +38,7 @@ import { runAsk } from './ask'
 import { inspectWorktrees } from './cliWorktrees'
 import { prepareFileCommand } from './cliFiles'
 import { scheduleCommand } from './cliSchedule'
-import { itemCommand } from './cliItems'
+import { itemCommand, itemLinkDropped, itemLinkRefusal, linkStartedToItem } from './cliItems'
 import { isFullPath } from './pathChecks'
 
 /** Writes the launchers and the script. Returns the folder to put on PATH, or null if it cannot be written. */
@@ -100,7 +101,7 @@ export function handleCli(
   /** The folder the session was started in (see `oyakata ask`). */
   folderOf: (sessionId: string) => string | undefined = () => undefined,
   /** `oyakata session list` and `send`, answered by the main process (see sessionMail.ts). */
-  sessions: (sessionId: string, request: SessionListRequest | SessionRenameOtherRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest | (SessionSendRequest & { message: string })) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
+  sessions: (sessionId: string, request: SessionListRequest | SessionRenameOtherRequest | WorkbenchWriteRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest | (SessionSendRequest & { message: string })) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
   /** A session `oyakata session new` started, with what was asked of it (see sessionMail.ts). */
   started: (startedId: string, callerId: string, request: SessionNewRequest) => void = () => {},
   /** `oyakata debug profile`: starts measuring, answering at once (see debugProfile.ts). */
@@ -181,14 +182,36 @@ export function handleCli(
       checked.ok && checked.target ? askWindow({ kind: 'session-rename', name: read.name, session: checked.target }, sessionId, ask).then((r) => ({ ok: r.ok, message: r.message })) : checked,
     )
   }
+  // Sessions put on a workbench: checked by the main process, then placed by the window.
+  if (read.kind === 'workbench-write') {
+    return sessions(sessionId, read).then((checked) =>
+      checked.ok && checked.place ? askWindow(checked.place, sessionId, ask).then((r) => ({ ok: r.ok, message: r.message })) : checked,
+    )
+  }
   // Run in the shell an agent left (see AGENT_ENDED_MARK): only ever lowers what it may.
   const parsed: WindowCliRequest = read.kind === 'session-new' && agentEnded(sessionId) ? { ...read, callerEnded: true } : read
   // The window's answer; a session it started is then told of (its report, its first message).
-  const fromWindow = (request: WindowCliRequest): Promise<CliReply> =>
-    askWindow(request, sessionId, ask).then((reply) => {
-      if (request.kind === 'session-new' && reply.ok && reply.started) started(reply.started, sessionId, request)
+  const fromWindow = (request: WindowCliRequest): Promise<CliReply> => {
+    // Checked as it is asked for: a session is not started for an item it could not be linked to.
+    if (request.kind === 'session-new' && request.item !== undefined) {
+      const refused = itemLinkRefusal(sessionId, request.item)
+      if (refused) return Promise.resolve(refused)
+    }
+    // The place held for its link is let go once, however the asking ends, unless it is linked.
+    let linked = false
+    return askWindow(request, sessionId, ask).then((reply) => {
+      if (request.kind === 'session-new' && reply.ok && reply.started) {
+        started(reply.started, sessionId, request)
+        if (request.item !== undefined) {
+          linked = true
+          return { ok: true, message: `${reply.message}\n${linkStartedToItem(sessionId, reply.started, request.item)}` }
+        }
+      }
       return { ok: reply.ok, message: reply.message }
+    }).finally(() => {
+      if (request.kind === 'session-new' && request.item !== undefined && !linked) itemLinkDropped(request.item)
     })
+  }
   if (parsed.kind === 'open') {
     // A file named as it is typed in a shell: from where the command runs. It must be a file that is there.
     const from = isFullPath(body.cwd) ? body.cwd : undefined

@@ -29,7 +29,7 @@ export function typeMail(sessionId: string, text: string, vendor: string, midTur
   if (e) e.noInputBoxSince = e.noInputBoxTold = e.draftSince = e.draftTold = undefined
   if (checkOnly) return true
   if (midTurn) return typeIntoTurn(sessionId, text, vendor)
-  if (vendor !== 'claude' || entries.get(sessionId)?.stream) return sendMessage(sessionId, text, vendor)
+  if (vendor !== 'claude' || entries.get(sessionId)?.stream) return sendMessage(sessionId, text, vendor, [], 'mail')
   return typeMailAtRest(sessionId, text, vendor)
 }
 
@@ -48,7 +48,7 @@ export function typeMailAtRest(sessionId: string, text: string, vendor: string):
   const paste = chatPastes(vendor, text, [])[0]
   return new Promise<boolean | 'unsure'>((resolve) => {
     const hold: MailHold = { paste: paste ?? text, pasted: false, pastedAt: 0, entered: false, cancelled: false }
-    const started = sendMessage(sessionId, text, vendor, [], (outcome) => {
+    const started = sendMessage(sessionId, text, vendor, [], 'mail', (outcome) => {
       if (mailHolds.get(sessionId) === hold) mailHolds.delete(sessionId)
       if (hold.cancelled) return resolve(false)
       if (outcome === 'sent') return resolve(true)

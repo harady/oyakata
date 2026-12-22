@@ -78,7 +78,7 @@ const hostOf = (data) => {
     return 0
   }
 }
-const selfLine = process.platform === 'win32' ? (tag, word) => `${word}; Write-Output ("${tag}=" + $PID + "=" + $mine + "=END")` : (tag, word) => `${word}; echo "${tag}=$$=$mine=END"`
+const selfLine = process.platform === 'win32' ? (tag, word) => `${word}; Write-Output ("${tag}=" + $PID + "=" + $mine + "=END")` : (tag, word) => `${word ? `${word}; ` : ''}echo "${tag}=$$=$mine=END"`
 const setMine = process.platform === 'win32' ? '$mine = "kept"' : 'mine=kept'
 const shellText = (page) => page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent ?? '')
 const shellRun = async (page, line) => {

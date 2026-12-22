@@ -43,6 +43,7 @@ const history = [
   // Several calls between two replies, one of them failed.
   { type: 'assistant', uuid: 'h4r', message: { content: [{ type: 'tool_use', id: 'toolu_r1', name: 'Read', input: { file_path: 'docs/roadmap.md' } }, { type: 'tool_use', id: 'toolu_r2', name: 'Grep', input: { pattern: 'TODO' } }, { type: 'tool_use', id: 'toolu_r3', name: 'Bash', input: { command: 'pnpm test', description: 'Run the tests' } }] } },
   { type: 'user', uuid: 'h4s', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_r1', content: [{ type: 'text', text: '# Roadmap' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } }] }, { type: 'tool_result', tool_use_id: 'toolu_r2', content: 'no matches' }, { type: 'tool_result', tool_use_id: 'toolu_r3', content: 'exit 1', is_error: true }] } },
+  { type: 'assistant', uuid: 'h4l', message: { content: [{ type: 'text', text: 'Lines written:\n\nalpha\nbeta\ngamma\n\ntwo  \nspaces  \nhere\n\nback\\\nslash\\\nhere' }] } },
   { type: 'assistant', uuid: 'h4c', message: { content: [{ type: 'text', text: 'To check it:\n\n```ts\nconst a = 1\nconst b = 2\n```\n\nThen run:\n\n```\npnpm test\n```\n\nIt reads:\n\n```\ndocs/requirements.md\n```' }] } },
   // The agent's task list, one item done and one under way.
   { type: 'assistant', uuid: 'h4t', message: { content: [{ type: 'tool_use', id: 'toolu_todo', name: 'TodoWrite', input: { todos: [{ content: 'Read the roadmap', status: 'completed', activeForm: 'Reading the roadmap' }, { content: 'Draft the summary', status: 'in_progress', activeForm: 'Drafting the summary' }, { content: 'Check the links', status: 'pending', activeForm: 'Checking the links' }] } }] } },
@@ -130,7 +131,7 @@ async function ask(name) {
   asking = false
   const d = text ? JSON.parse(text).hookSpecificOutput?.decision : undefined
   const how = d ? d.behavior + (d.updatedPermissions ? ' with ' + d.updatedPermissions[0].mode : '') : 'none'
-  say('Decision for ' + name + ': ' + how)
+  say('Decision for ' + name + ': ' + how + (d?.message ? ' — ' + d.message : ''))
   process.stdout.write('decision: ' + how + '\\r\\n')
   // The turn ends once it is answered, as a real one does: what is typed next goes to an idle agent.
   void post('Stop', {})
@@ -152,7 +153,8 @@ function endBusy(how) {
   say(how + ': ' + held.join(', '))
   held = []
   busy = false
-  void post('Stop', {})
+  // On Esc the terminal input itself ends the turn. There is no Stop hook.
+  if (how !== 'Steered in') void post('Stop', {})
 }
 // After the step it is on, Claude Code takes what was sent meanwhile into the turn, recorded the
 // same way, and goes on with the turn (not while it compacts: that is one step to its end).
@@ -384,6 +386,12 @@ process.stdin.on('data', (d) => {
       appendFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'folder-command'), text + '\\n')
       selector = 'menu'
       process.stdout.write('\\r\\n Add this directory to the session?\\r\\n\\r\\n ❯ 1. Yes\\r\\n   2. No\\r\\n\\r\\n Enter to confirm · Esc to cancel\\r\\n')
+      continue
+    }
+    if (text === 'fail before retry') {
+      appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text } }) + '\\n')
+      void post('UserPromptSubmit', { prompt: text }).then(() => post('StopFailure', { error: 'api_error' }))
+        .then(() => say('The request failed.'))
       continue
     }
     // The sign-in no longer works: the turn fails, and the hook says why.
@@ -641,6 +649,13 @@ try {
   check('and that it finished', (await tool.getAttribute('class')).includes('done'))
   check('the answer’s table is a real table', (await chat.locator('.md table td').count()) === 4)
   check('bold text is rendered', (await chat.locator('.md strong').innerText()) === 'roadmap.md')
+  // Lines an agent writes one under the other, with no list marks, stay as lines: three lines written with a single line break,
+  // with two trailing spaces and with a backslash take three lines each (not five).
+  const lined = await chat.locator('.md p').evaluateAll((ps) => {
+    const height = (text) => ps.find((p) => p.textContent.startsWith(text))?.getBoundingClientRect().height ?? 0
+    return { one: height('Lines written'), single: height('alpha'), spaces: height('two'), slash: height('back') }
+  })
+  check('lines written one under the other stay lines, however the break is written', lined.one > 0 && [lined.single, lined.spaces, lined.slash].every((h) => Math.abs(h - lined.one * 3) < lined.one * 0.5), JSON.stringify(lined))
   const replyWithTable = chat.locator('.md[data-quotable]', { has: page.locator('table') })
   await replyWithTable.hover()
   await replyWithTable.getByRole('button', { name: 'Copy message' }).click()
@@ -658,6 +673,7 @@ try {
   const sentAt = sentQuestion.locator('.chat-sent-at')
   check('a sent message hides when it was sent until the pointer is on it', (await sentAt.evaluate((el) => getComputedStyle(el).opacity)) === '0')
   await sentQuestion.hover()
+  check('a terminal conversation has no edit or fork action', await sentQuestion.getByRole('button', { name: /Edit message|Fork from here/ }).count() === 0)
   check('and then says how long ago, first among its actions', await soon(async () =>
     (await sentAt.evaluate((el) => getComputedStyle(el).opacity)) === '1' && (await sentAt.innerText()) === '3 d ago'
       && (await sentQuestion.locator('.chat-user-actions > *').first().getAttribute('class')) === 'chat-sent-at'))
@@ -668,6 +684,15 @@ try {
   }, 250)
   await sentQuestion.getByRole('button', { name: 'Copy message' }).click()
   check('copying a sent message copies its text', await soon(async () => (await copiedText()) === 'Which files are in the docs folder?'))
+  // Reply to a message of one's own: named over the box until it is sent or taken off.
+  await sentQuestion.hover()
+  await sentQuestion.getByRole('button', { name: 'Reply', exact: true }).click()
+  const replying = chat.getByRole('group', { name: 'Replying to your message' })
+  check('Reply names the message over the box', await soon(async () => (await replying.innerText()).includes('Which files are in the docs folder?')))
+  check('and puts the keyboard in the box, which keeps what it had', await chat.locator('.composer textarea').evaluate((el) => el === document.activeElement && !el.value.startsWith('>')))
+  await shot('chat-reply.png')
+  await replying.getByRole('button', { name: 'Cancel reply' }).click()
+  check('the reply can be taken off', await soon(async () => (await replying.count()) === 0))
   check('subagent lines are left out', !(await chat.innerText()).includes('a subagent prompt'))
   // The agent's task list sits above the message box while some of it is left.
   const tasks = chat.locator('.task-panel')
@@ -890,6 +915,21 @@ try {
   const tookIn = (text) => chat.getByText(`Took in mid-turn: ${text}`).waitFor({ timeout: 6_000 }).then(() => true, () => false)
   check('Steer hands the message into the running turn, and the agent takes it in', await tookIn('Change of plan'))
   check('which shows in the conversation, with nothing left waiting above the box', await soon(async () => (await chat.locator('.chat-user-text', { hasText: 'Change of plan' }).count()) === 1 && (await chat.locator('.chat-sent-card').count()) === 0))
+  // Ctrl+Enter in an empty box sends the first queued message only; the one after it stays queued.
+  await box.fill('Queued first')
+  await box.press('Enter')
+  await queuedCard('Queued first').waitFor({ timeout: 5_000 })
+  await box.fill('Queued second')
+  await box.press('Enter')
+  await queuedCard('Queued second').waitFor({ timeout: 5_000 })
+  await box.press(command('Control+Enter'))
+  check('Ctrl+Enter in an empty box sends the first queued message into the running turn', await tookIn('Queued first'))
+  check('and the second stays queued', await soon(async () => (await queuedCard('Queued first').count()) === 0 && (await queuedCard('Queued second').count()) === 1) && (await chat.getByText('Took in mid-turn: Queued second').count()) === 0)
+  await queuedCard('Queued second').getByRole('button', { name: 'Cancel queued message' }).click()
+  await queuedCard('Queued second').waitFor({ state: 'detached', timeout: 3_000 })
+  await box.press(command('Control+Enter'))
+  await page.waitForTimeout(500)
+  check('with nothing queued it does nothing', await soon(async () => (await box.inputValue()) === '' && (await chat.locator('.chat-notice', { hasText: 'Interrupted' }).count()) === 0 && (await chat.locator('.chat-sent-card', { hasText: 'Queued second' }).count()) === 0))
   // Ctrl+Enter does the same with the message in the box: not kept above it, nor stopping the turn.
   await box.fill('One more thing')
   await box.press(command('Control+Enter'))
@@ -951,6 +991,11 @@ try {
   }
   check('and goes once the conversation shows it', await soon(async () => (await cards.count()) === 0), await compactShown())
 
+  // A previous failure must not hold a message queued during the retry, even if Esc is
+  // the only indication that the retry ended.
+  await box.fill('fail before retry')
+  await box.press('Enter')
+  await chat.getByText('The request failed.', { exact: true }).waitFor()
   // Esc in the chat stops the agent while it works (its turn goes on until stopped).
   await box.fill('busy')
   await box.press('Enter')
@@ -962,12 +1007,20 @@ try {
     throw new Error(`The busy turn did not show: messages ${JSON.stringify(await chat.locator('.chat-user-text').allInnerTexts())}; waiting ${JSON.stringify(await chat.locator('.chat-sent-card').allInnerTexts())}; box ${JSON.stringify(await box.inputValue())}; ${status}`)
   }
   await page.locator('.pane .tab-status.ts-working').waitFor({ timeout: 10_000 })
+  await box.fill('after stopping the retry')
+  await box.press('Enter')
+  const afterRetry = sentCard.filter({ hasText: 'after stopping the retry' })
+  await afterRetry.getByRole('button', { name: 'Cancel queued message' }).waitFor()
+  check('a new turn does not show the previous failure above its queue',
+    !await chat.locator('.composer-note').getByRole('button', { name: 'Resume', exact: true }).isVisible())
   await box.press('Escape')
   const stopped = await page
     .waitForFunction(() => [...document.querySelectorAll('.chat .md')].some((el) => el.textContent.trim() === 'Steered in:'), null, { timeout: 2_500 })
     .then(() => true, () => false)
   check('Esc in the chat stops the agent while it works', stopped)
   check('the user’s own Esc still shows as an interruption', await chat.locator('.chat-notice', { hasText: 'Interrupted' }).waitFor({ timeout: 5_000 }).then(() => true, () => false))
+  check('Esc after a failed turn releases the queued message once without a Stop hook',
+    await soon(async () => (await chat.getByText('Echo: after stopping the retry', { exact: true }).count()) === 1 && !await afterRetry.count(), 10_000))
 
   // While it works: at the end of the conversation, how long and what it is doing; in the box,
   // ■ stops it (nothing typed), and nothing sits above the box.
@@ -1025,11 +1078,65 @@ try {
   check('■ stops it', await chat.locator('.chat-notice', { hasText: 'Interrupted' }).nth(1).waitFor({ timeout: 5_000 }).then(() => true, () => false))
   check('and the working row goes', await soon(async () => (await workingRow.count()) === 0, 10_000))
 
+  // On a wide window every row of the conversation (the notes between its messages included) and the
+  // input box stand in one column: their left edges are the same, scrollbar or none.
+  const sizeBefore = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize())
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(2100, 900))
+  const edges = () =>
+    chat.evaluate((root) => {
+      const left = (el) => Math.round(el.getBoundingClientRect().left)
+      const rows = [...root.querySelectorAll('.chat-list > *')].filter((el) => el.getBoundingClientRect().height > 0 && !el.matches('.chat-history-space, .chat-latest-dock, .chat-earlier-dock'))
+      return { rows: rows.map((el) => `${el.className}:${left(el)}`), composer: left(root.querySelector('.composer-box')), notes: root.querySelectorAll('.chat-list > .chat-notice').length }
+    })
+  check('on a wide window, the notes, the rows and the input box start at one edge', await soon(async () => {
+    const e = await edges()
+    const column = e.composer
+    return e.notes > 0 && e.rows.length > 2 && e.rows.every((r) => Math.abs(Number(r.split(':').pop()) - column) <= 1)
+  }, 5_000), JSON.stringify(await edges()))
+  await shot('chat-wide-column.png')
+  // The Chat width setting widens that column, rows and input box together.
+  const chooseWidth = async (name) => {
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await page.getByRole('radiogroup', { name: 'Chat width' }).getByRole('radio', { name, exact: true }).click()
+    await page.keyboard.press('Escape')
+  }
+  const boxWidth = () => chat.locator('.composer-box').evaluate((el) => Math.round(el.getBoundingClientRect().width))
+  const oneColumn = async (wanted) => soon(async () => {
+    const e = await edges()
+    return wanted(await boxWidth()) && e.rows.length > 2 && e.rows.every((r) => Math.abs(Number(r.split(':').pop()) - e.composer) <= 1)
+  }, 5_000)
+  check('the column is 760px wide by default', await oneColumn((w) => w === 760), String(await boxWidth()))
+  await chooseWidth('Wide')
+  check('Wide widens the rows and the input box together', await oneColumn((w) => w === 960), `${await boxWidth()} ${JSON.stringify(await edges())}`)
+  await chooseWidth('Full')
+  check('Full gives them the whole pane', await oneColumn((w) => w > 960), `${await boxWidth()} ${JSON.stringify(await edges())}`)
+  await shot('chat-full-width.png')
+  await chooseWidth('Standard')
+  // In a narrow pane too.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(720, 900))
+  check('and in a narrow window', await soon(async () => {
+    const e = await edges()
+    return e.rows.length > 2 && e.rows.every((r) => Math.abs(Number(r.split(':').pop()) - e.composer) <= 1)
+  }, 5_000), JSON.stringify(await edges()))
+  await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(size[0], size[1]), sizeBefore)
+
   // A draft stays with its session when the view changes.
   await box.fill('a half-written thought')
   await showAs('Terminal')
   await showAs('Chat')
   check('an unsent draft stays when the view changes', (await chat.getByRole('textbox').inputValue()) === 'a half-written thought')
+  // A reply kept with the draft is read from storage each time the box is shown: a tab moved to
+  // another window and back finds what was chosen or taken off there.
+  const replyLine = chat.getByRole('group', { name: 'Replying to your message' })
+  const keptElsewhere = async (excerpt) => {
+    await showAs('Terminal')
+    await page.evaluate(([id, words]) => localStorage.setItem('oyakata.chatDraftReplies', JSON.stringify(words ? { [id]: words } : {})), [saved().sessions[0].id, excerpt])
+    await showAs('Chat')
+  }
+  await keptElsewhere('chosen elsewhere')
+  check('a reply chosen in another window is there', await soon(async () => (await replyLine.innerText()).includes('chosen elsewhere')))
+  await keptElsewhere('')
+  check('and one taken off there is gone', await soon(async () => (await chat.getByRole('textbox').count()) === 1 && (await replyLine.count()) === 0))
 
   // Text selected in a reply can be added to the message box as a quote, after the draft.
   const addToChat = chat.locator('.quote-selection')
@@ -1139,14 +1246,17 @@ try {
   check('what /rename printed is not', (await chat.locator('.chat-command-output', { hasText: 'Session renamed' }).count()) === 0)
   await shot('chat-21-command-output.png')
 
-  // What fills the context, asked from its chip: answered in the chat, which stays.
+  // A terminal-backed chat has no structured breakdown. A typed /context still works.
   const contextChip = page.locator('.pane .context-chip')
   check('the context chip shows under the chat', await contextChip.waitFor({ timeout: 10_000 }).then(() => true, () => false))
   await contextChip.click()
-  const fills = page.locator('.options-menu .menu-item', { hasText: 'See what fills it' })
-  const fillsText = (await fills.innerText()).replace(/\s+/g, ' ')
-  check('its menu offers to see what fills it, saying nothing of a terminal', fillsText.includes('/context') && !/terminal/i.test(fillsText), fillsText)
-  await fills.click()
+  const contextMenu = page.locator('.options-menu')
+  check('the menu keeps the count and only offers compaction', (await contextMenu.locator('.menu-note').count()) === 1 &&
+    (await contextMenu.locator('.menu-item').count()) === 1 && (await contextMenu.innerText()).includes('/compact'))
+  check('the terminal context action stays out of chat view', !(await contextMenu.innerText()).includes('/context'))
+  await page.keyboard.press('Escape')
+  await box.fill('/context ')
+  await box.press('Enter')
   const report = chat.locator('.chat-command-output.report')
   check('what /context reports is shown in the chat, with its table', await report.locator('table').waitFor({ timeout: 10_000 }).then(() => true, () => false))
   check('in place of what it printed for a terminal', (await chat.locator('.chat-command-output:not(.report)', { hasText: '12k/200k tokens' }).count()) === 0)
@@ -1713,7 +1823,7 @@ try {
   await box.press('Enter')
   await card.waitFor({ timeout: 15_000 })
   check('a permission prompt shows in the chat with the tool, the file and what goes in it', (await card.innerText()).includes('Write — notes.md') && (await card.locator('.approval-detail').innerText()) === 'hello')
-  check('Claude Code’s own suggestion is offered', (await card.getByRole('button').allInnerTexts()).join('|') === 'Yes|Yes, and auto-accept edits|No|Show terminal')
+  check('Claude Code’s own suggestion is offered alongside both ways to decline', (await card.getByRole('button').allInnerTexts()).join('|') === 'Yes|Yes, and auto-accept edits|No|▾|Show terminal')
   await shot('chat-4-approval.png')
   const approvalLook = await forcedLook('chat-4-approval-forced.png', ['.approval', '.approval-actions button', '.approval-detail', '.approval-mark'])
   // Under High Contrast the card is told apart by its border, and its text reads against its ground.
@@ -1730,6 +1840,14 @@ try {
   await card.getByRole('button', { name: 'No', exact: true }).click()
   await chat.getByText('Decision for draft.md: deny').waitFor({ timeout: 10_000 })
   check('No declines it', (await card.count()) === 0)
+
+  await box.fill('write review.md')
+  await box.press('Enter')
+  await card.getByRole('button', { name: 'Decline with reason' }).click()
+  await card.getByRole('textbox', { name: 'What should change?' }).fill('Use an existing file.')
+  await card.getByRole('button', { name: 'Decline with reason' }).click()
+  await chat.getByText('Decision for review.md: deny — The user declined this in Oyakata and said: Use an existing file.').waitFor({ timeout: 10_000 })
+  check('the permission hook receives the reason in the denial', (await card.count()) === 0)
 
   // Answered in the terminal instead: the chat lets go of the question.
   await box.fill('write later.md')
@@ -1837,6 +1955,8 @@ try {
   check('and on again', await soon(async () => (await changes.locator('.diff .diff-no').count()) === 58))
   await bar.getByRole('button', { name: 'Wrap long lines' }).click()
   check('wrapping turns off', await changes.locator('.diff').evaluate((el) => el.classList.contains('nowrap')))
+  // The stand-in never writes the messages it was sent into its conversation, so the ones the chat still holds as waiting would be brought back by a reload as if a restart had cut them off.
+  await page.evaluate(() => localStorage.removeItem('oyakata.sentCards'))
   await page.reload()
   await page.locator('.chat .turn-changes').last().waitFor({ timeout: 15_000 })
   const kept = await page.evaluate(() => localStorage.getItem('oyakata.diffView'))
@@ -1918,7 +2038,7 @@ try {
   await dropImage('second.png')
   await page.waitForFunction(() => document.querySelectorAll('.composer-attachments .attachment').length === 2)
   await shot('chat-8-attachments.png')
-  await thumbs.nth(1).getByRole('button').click()
+  await thumbs.nth(1).getByRole('button', { name: /^Remove / }).click()
   check('× removes an attachment', await soon(async () => (await thumbs.count()) === 1))
   await box.fill('What is in this picture?')
   await box.press('Enter')
@@ -1957,7 +2077,7 @@ try {
   await takeBack.getByRole('button', { name: 'Cancel queued message' }).click()
   check('a queued message with a picture taken back puts its words and picture back in the box',
     await soon(async () => (await box.inputValue()) === 'Take me back' && (await thumbs.count()) === 1 && (await takeBack.count()) === 0))
-  await thumbs.first().getByRole('button').click()
+  await thumbs.first().getByRole('button', { name: /^Remove / }).click()
   await box.fill('')
   await page.waitForTimeout(1_000)
   check('nothing queued is handed over while the turn goes on', (await chat.getByText(/^Took in mid-turn:/).count()) === tookInBefore)
@@ -2002,14 +2122,14 @@ try {
   const proseSize = () => chat.locator('.md p').last().evaluate((el) => getComputedStyle(el).fontSize)
   check('chat text is 13px by default', (await proseSize()) === '13px', await proseSize())
   await page.getByRole('button', { name: 'Settings' }).click()
-  await page.getByRole('radio', { name: 'Large' }).click()
+  await page.getByRole('radiogroup', { name: 'Chat text size' }).getByRole('radio', { name: 'Large' }).click()
   await page.keyboard.press('Escape')
   check('Large makes the chat text larger', (await proseSize()) === '14px', await proseSize())
   check('and spaces its lines more widely', (await chat.locator('.md').last().evaluate((el) => getComputedStyle(el).lineHeight)) === '23.8px')
   check('the message box grows with the larger text instead of scrolling', await box.evaluate((el) => el.scrollHeight <= el.clientHeight + 1))
   await shot('chat-9-large.png')
   await page.getByRole('button', { name: 'Settings' }).click()
-  await page.getByRole('radio', { name: 'Standard' }).click()
+  await page.getByRole('radiogroup', { name: 'Chat text size' }).getByRole('radio', { name: 'Standard' }).click()
   await page.keyboard.press('Escape')
 
   // A diagram in a reply is drawn; one that cannot be drawn shows as its code.
@@ -2195,7 +2315,7 @@ try {
   // as in the chat, and given to the agent with the first message.
   const draft = page.locator('.new-page')
   const openDraft = async () => {
-    await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+    await page.getByRole('button', { name: 'New session', exact: true }).click()
     await draft.waitFor()
     await draft.locator('[aria-label="Folder"] .pick-item').first().click()
   }
@@ -2251,7 +2371,7 @@ try {
     .then(() => true, () => false)
   check('on the New session page, a dropped and a pasted image show as small pictures', bothShown)
   await shot('chat-23-new-session-attachments.png')
-  await draftThumbs.nth(1).getByRole('button').click()
+  await draftThumbs.nth(1).getByRole('button', { name: /^Remove / }).click()
   check('× takes one out', await soon(async () => (await draftThumbs.count()) === 1))
   await draft.getByRole('textbox').fill('Look at this')
   const startedAt = Date.now()

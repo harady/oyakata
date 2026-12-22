@@ -6,12 +6,13 @@
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 
-export async function standInRelay(serve) {
+export async function standInRelay(serve, allowPhone = () => true) {
   const computers = []
   const phones = []
   const now = { silent: false }
   const relay = createServer((req, res) => (serve ? serve(req, res) : res.writeHead(404).end()))
   relay.on('upgrade', (req, socket) => {
+    if (req.url.startsWith('/v1/phone/') && !allowPhone()) return socket.destroy()
     const accept = createHash('sha1').update(`${req.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64')
     socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`)
     // `texts` are those not yet read; `all`, everything the computer sent.
@@ -62,7 +63,7 @@ export async function standInRelay(serve) {
     if (serve && req.url.startsWith('/v1/phone/')) {
       // A phone: its number, the computer it reaches, and whether its network went without a word.
       const c = phones.length
-      const to = computers.findLast((x) => !x.closed)
+      const to = computers.findLast((x) => !x.closed && x.path === req.url.replace('/phone/', '/pc/'))
       const phone = { dead: now.silent, take: (d) => phone.dead || frame(2, Buffer.from(d, 'base64url')) }
       phones.push(phone)
       if (!to) {

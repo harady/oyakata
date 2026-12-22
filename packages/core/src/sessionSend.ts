@@ -6,6 +6,7 @@
 
 import { allVendors, vendorById, type AppState, type Session, type VendorId } from './index.ts'
 import { vendorsWith } from './vendorAbilities.ts'
+import { isBotId } from './bots.ts'
 import { STATUS_LABEL, type SessionStatus } from './status.ts'
 import type { PastTurn } from './history.ts'
 import { sessionsInLayout } from './layout.ts'
@@ -97,8 +98,8 @@ export interface SessionWatchRequest {
   name: string
 }
 
-/** How many sessions one session may watch at once, and all together. */
-export const SESSION_WATCH_LIMITS = { perSession: 5, overall: 20 } as const
+/** How many sessions one session may watch at once, and all sessions together; and one bot, which may look after many, its watches counted apart from the sessions'. */
+export const SESSION_WATCH_LIMITS = { perSession: 5, overall: 20, perBot: 20 } as const
 
 export const SESSION_SEND_HELP = [
   '  session list [--json]     List the sessions, with their names, statuses and IDs',
@@ -170,14 +171,16 @@ export function parseSessionWatch(rest: readonly string[]): SessionWatchRequest 
   return 'ok' in read ? read : { kind: 'session-watch', name: read.name }
 }
 
-/** Why `watcher` may not watch `target` now, or null when it may. `watching` is how many each session watches now. */
-export function sessionWatchRefusal(watcher: Session, target: Session, status: SessionStatus | undefined, agentEnded: boolean, watching: ReadonlyMap<string, number>): string | null {
+/** Why `watcher` may not watch `target` now, or null when it may. `watching` is how many each session (or bot) watches now; `by`: the one counted, when it is the watcher's bot; `ownBot`: the target is a conversation of that bot too. */
+export function sessionWatchRefusal(watcher: Session, target: Session, status: SessionStatus | undefined, agentEnded: boolean, watching: ReadonlyMap<string, number>, by = watcher.id, ownBot = false): string | null {
   if (watcher.vendor === 'shell') return 'oyakata: a shell cannot watch: what it is told would run as a command'
   if (target.id === watcher.id) return 'oyakata: a session cannot watch itself'
+  if (ownBot) return 'oyakata: a bot cannot watch its own conversations'
   if (target.vendor === 'shell') return `oyakata: "${target.title}" is a shell, which has no turns to watch`
   if (status === undefined || status === 'not-started' || status === 'exited' || agentEnded) return `oyakata: "${target.title}" is not running; start it first`
-  if ((watching.get(watcher.id) ?? 0) >= SESSION_WATCH_LIMITS.perSession) return `oyakata: this session watches ${SESSION_WATCH_LIMITS.perSession} sessions already; wait for one to report`
-  if ([...watching.values()].reduce((a, b) => a + b, 0) >= SESSION_WATCH_LIMITS.overall) return `oyakata: ${SESSION_WATCH_LIMITS.overall} sessions are watched already; wait for one to report`
+  if (isBotId(by)) return (watching.get(by) ?? 0) >= SESSION_WATCH_LIMITS.perBot ? `oyakata: this bot watches ${SESSION_WATCH_LIMITS.perBot} sessions already; wait for one to report` : null
+  if ((watching.get(by) ?? 0) >= SESSION_WATCH_LIMITS.perSession) return `oyakata: this session watches ${SESSION_WATCH_LIMITS.perSession} sessions already; wait for one to report`
+  if ([...watching].reduce((sum, [who, n]) => (isBotId(who) ? sum : sum + n), 0) >= SESSION_WATCH_LIMITS.overall) return `oyakata: ${SESSION_WATCH_LIMITS.overall} sessions are watched already; wait for one to report`
   return null
 }
 
@@ -311,13 +314,17 @@ function listed(state: AppState): Session[] {
 
 /**
  * The session `--to` names: by its name as shown, else by its ID, else by its name in any case.
- * Two by the same name are told apart by their IDs, which the answer gives.
+ * Two by the same name are told apart by their IDs, which the answer gives. One put away (archived)
+ * does not stand in the way of one there now by the same name (a bot's conversation and its earlier
+ * ones): it is found only when nothing else is, to say that it is put away.
  */
 export function findSession(state: AppState, to: string): { session: Session } | { error: string } {
   const want = to.trim()
   const candidates = state.sessions.filter((s) => !s.draft)
-  const byName = candidates.filter((s) => s.title === want)
-  const found = byName.length ? byName : candidates.filter((s) => s.id === want).length ? candidates.filter((s) => s.id === want) : candidates.filter((s) => s.title.toLowerCase() === want.toLowerCase())
+  const there = candidates.filter((s) => !s.archived)
+  const inAnyCase = (s: Session) => s.title.toLowerCase() === want.toLowerCase()
+  const tries = [there.filter((s) => s.title === want), candidates.filter((s) => s.id === want), there.filter(inAnyCase), candidates.filter(inAnyCase).slice(0, 1)]
+  const found = tries.find((t) => t.length) ?? []
   if (found.length > 1) {
     return { error: `oyakata: ${found.length} sessions are named "${want}"; give one by its ID: ${found.map((s) => `--to ${s.id}`).join(' or ')}` }
   }

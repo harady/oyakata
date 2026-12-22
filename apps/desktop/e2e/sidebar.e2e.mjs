@@ -14,7 +14,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { questionsOf } from './dialogs.mjs'
 import { tempFolder } from './testData.mjs'
-import { command } from './commandKey.mjs'
+import { command, COMMAND } from './commandKey.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
@@ -131,6 +131,31 @@ try {
   const defaultView = await groupView()
   check('sessions are grouped by project, last updated first', defaultView === 'desktop:Zulu | oyakata:Beta,Alpha', defaultView)
   await shot('sidebar-1-default.png')
+
+  // Beta has no tab in Main. Zulu has one behind Alpha. Neither should come to the front.
+  const selectedNames = async () => (await sessionsSection.locator('.session[aria-pressed="true"] .s-title').allTextContents()).join(',')
+  const sameTabs = async () => await page.locator('.pane .tab').count() === 2 &&
+    await page.locator('.pane .tab.on .tab-title').innerText() === 'Alpha'
+  await listedRow('Beta').click({ modifiers: [COMMAND] })
+  await listedRow('Zulu').click({ modifiers: [COMMAND] })
+  check('Ctrl-click on ordinary sessions leaves the tabs and active session alone',
+    await selectedNames() === 'Zulu,Beta' && await sameTabs())
+  await listedRow('Zulu').click({ modifiers: [COMMAND] })
+  check('Ctrl-click again removes just that row from the selection', await selectedNames() === 'Beta')
+  await listedRow('Alpha').click({ modifiers: ['Shift'] })
+  check('Shift-click selects the visible range across projects without changing tabs',
+    await selectedNames() === 'Zulu,Beta,Alpha' && await sameTabs())
+  await listedRow('Zulu').click({ modifiers: [COMMAND] })
+  await listedRow('Beta').click({ button: 'right' })
+  const removeSelected = page.getByRole('menuitem', { name: 'Remove 2 selected sessions…' })
+  await removeSelected.waitFor()
+  await shot('sidebar-1-selection.png')
+  await questions.sayNoTo('Remove 2 selected sessions')
+  await removeSelected.click()
+  await questions.sayNoTo(null)
+  check('canceling removal leaves the sessions and tabs as they were',
+    (await questions.asked()).some((q) => q.startsWith('Remove 2 selected sessions?')) &&
+    await groupView() === defaultView && await sameTabs())
 
   // Switch, rename, add and remove workbenches.
   // Switching to a workbench opens the projects it works in, and folds nothing; both are folded first here.
@@ -319,6 +344,49 @@ try {
     check('closing the keyboard menu returns focus', await keyboardRenamed.evaluate((el) => document.activeElement === el))
   }
   await shot('sidebar-7-split.png')
+
+  // Put two sessions away, then select them in the archive without opening either conversation.
+  const putAway = async () => {
+    await keyboardRenamed.click({ modifiers: [COMMAND] })
+    await sessionRow('Renamed Beta').click({ modifiers: [COMMAND] })
+    await keyboardRenamed.click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Archive 2 selected sessions' }).click()
+  }
+  await putAway()
+  const archivedRows = sessionsSection.locator('.archived .session')
+  await sessionsSection.locator('.archived .project-toggle').click()
+  await archivedRows.last().waitFor()
+  const beforeArchiveSelection = await shownTabs()
+  const tabCount = await page.locator('.pane .tab').count()
+  await shot('sidebar-archive.png')
+  await archivedRows.first().click({ modifiers: [COMMAND] })
+  await archivedRows.first().click({ modifiers: [COMMAND] })
+  check('Ctrl-click toggles an archived row off again', await selectedNames() === '')
+  await archivedRows.first().click({ modifiers: [COMMAND] })
+  await archivedRows.last().click({ modifiers: ['Shift'] })
+  check('Shift selects the archived range without opening a conversation or changing tabs',
+    await sessionsSection.locator('.archived [aria-pressed="true"]').count() === 2 &&
+    await page.locator('dialog[open]').count() === 0 && await page.locator('.pane .tab').count() === tabCount &&
+    (await shownTabs()).join() === beforeArchiveSelection.join())
+  await archivedRows.last().click({ button: 'right' })
+  const archiveMenu = page.getByRole('menu', { name: 'Sessions', exact: true })
+  await archiveMenu.waitFor()
+  check('archived rows offer Unarchive and Remove together',
+    (await archiveMenu.getByRole('menuitem').allTextContents()).join() === 'Unarchive,Remove 2 selected sessions…')
+  await shot('sidebar-archive-selection.png')
+  await archiveMenu.getByRole('menuitem', { name: 'Unarchive' }).click()
+  check('both rows return without opening tabs or keeping the selection',
+    await waitForSave((state) => state.sessions.length === 3 && state.sessions.every((s) => !s.archived && !s.archivedAt)) &&
+    await keyboardRenamed.isVisible() && await sessionRow('Renamed Beta').isVisible() &&
+    await selectedNames() === '' && await page.locator('.pane .tab').count() === tabCount)
+
+  await putAway()
+  await archivedRows.first().click({ modifiers: [COMMAND] })
+  await archivedRows.last().click({ modifiers: [COMMAND] })
+  await archivedRows.first().click({ button: 'right' })
+  await archiveMenu.getByRole('menuitem', { name: 'Remove 2 selected sessions…' }).click()
+  check('removing archived rows leaves the active session alone',
+    await waitForSave((state) => state.sessions.length === 1 && state.sessions[0].id === 's_alpha'))
 
   // The way into the settings stays at the sidebar's foot, under lists too long for the window.
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(800, 500))

@@ -84,11 +84,18 @@ try {
   await shot('sidebar-quiet-1-closed.png')
 
   await button('Show more (12)').click()
+  check('the button stays where the keyboard was', await until(async () => (await page.evaluate(() => document.activeElement?.getAttribute('aria-expanded'))) === 'true'))
   check('opened, it lists ten of them after the others', await until(async () => (await section.locator('.s-title').count()) === inList.length + 10), await titles())
   check('and offers the rest', (await button('Show 2 more').count()) === 1)
+  // The buttons sit together under the sessions they show: "Show less" is not a row between two groups of sessions.
+  const footer = section.locator('li.more-sessions')
+  check('one row holds both buttons, after every session', (await footer.count()) === 1 && (await footer.locator('button').count()) === 2 && (await footer.evaluate((li) => li.nextElementSibling === null)))
+  check('and no button comes between the sessions', (await section.locator('li:has(button.session) + li.more-sessions').count()) === 1 && (await section.locator('li.more-sessions + li').count()) === 0)
+  check('Show less is the last button, with an arrow', (await footer.locator('button').last().textContent()) === 'Show less' && (await footer.locator('button svg').count()) === 2)
   await shot('sidebar-quiet-2-open.png')
   await button('Show 2 more').click()
   check('then all of them', await until(async () => (await section.locator('.s-title').count()) === inList.length + 12 && (await button('Show 2 more').count()) === 0))
+  check('with nothing left to show, the keyboard moves to Show less', await until(async () => (await page.evaluate(() => document.activeElement?.textContent)) === 'Show less'))
 
   await page.reload()
   await page.waitForSelector('.pane .xterm-rows')

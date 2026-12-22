@@ -56,10 +56,10 @@ export type CodexServerEvent =
   /** A whole message an agent wrote, in any conversation. */
   | { kind: 'agent-message'; threadId: string; text: string }
   /** A command or a file change to allow. */
-  | { kind: 'approval'; rpcId: RpcId; method: string; itemId: string; toolName: 'Shell' | 'Edit'; summary: string; detail: string }
+  | { kind: 'approval'; rpcId: RpcId; threadId?: string; method: string; itemId: string; toolName: 'Shell' | 'Edit'; summary: string; detail: string; choices?: CommandChoice[] }
   | { kind: 'permissions'; rpcId: RpcId; threadId: string; turnId: string; reason: string; permissions: CodexPermissionGrant; preview: TurnPermissions }
   /** Questions to answer (request_user_input). */
-  | { kind: 'question'; rpcId: RpcId; itemId: string; questions: CodexQuestion[] }
+  | { kind: 'question'; rpcId: RpcId; threadId?: string; itemId: string; questions: CodexQuestion[] }
   /** Anything else Codex asks that the app does not answer: declined, so Codex never waits. */
   | { kind: 'unsupported-request'; rpcId: RpcId; method: string }
   /** It began or finished compacting the conversation. */
@@ -123,7 +123,7 @@ export function parseCodexServerLine(line: string): CodexServerEvent[] {
     }
     if (method === 'item/tool/requestUserInput') {
       const questions = codexQuestions(p.questions)
-      if (questions.length) return [{ kind: 'question', rpcId: id, itemId: str(p.itemId) ?? '', questions }]
+      if (questions.length) return [{ kind: 'question', rpcId: id, threadId: str(p.threadId), itemId: str(p.itemId) ?? '', questions }]
     }
     return [{ kind: 'unsupported-request', rpcId: id, method }]
   }
@@ -302,19 +302,45 @@ function itemEvents(ended: boolean, p: Record<string, unknown>): CodexServerEven
 }
 
 function approval(id: RpcId, method: string, p: Record<string, unknown>): CodexServerEvent[] {
+  const threadId = str(p.threadId)
   const itemId = str(p.itemId) ?? str(p.callId) ?? ''
   const edit = method === 'item/fileChange/requestApproval' || method === 'applyPatchApproval'
   if (edit) {
     const reason = str(p.reason)
     const root = str(p.grantRoot)
     const detail = [reason, root ? `Write access to ${root}` : undefined].filter(Boolean).join('\n') || 'Apply the changes it made'
-    return [{ kind: 'approval', rpcId: id, method, itemId, toolName: 'Edit', summary: root ?? 'File changes', detail: clip(detail) }]
+    return [{ kind: 'approval', rpcId: id, threadId, method, itemId, toolName: 'Edit', summary: root ?? 'File changes', detail: clip(detail) }]
   }
   const raw = p.command
   const command = typeof raw === 'string' ? raw : Array.isArray(raw) ? raw.filter((c): c is string => typeof c === 'string').join(' ') : ''
   const shown = command ? codexToolSummary('shell', JSON.stringify({ command })).summary || command : 'A command'
   const reason = str(p.reason)
-  return [{ kind: 'approval', rpcId: id, method, itemId, toolName: 'Shell', summary: shown, detail: clip([command, reason].filter(Boolean).join('\n\n') || shown) }]
+  // A sandbox retry can share the command item. Keep its reason visible even for a long command.
+  const parts = str(p.approvalId) ? [reason, command] : [command, reason]
+  const detail = clip(parts.filter(Boolean).join('\n\n') || shown)
+  // Only the server's choices authorize a lasting rule. Do not infer one from the command.
+  if (p.availableDecisions != null && (!Array.isArray(p.availableDecisions) || !p.availableDecisions.includes('accept'))) {
+    return [{ kind: 'unsupported-request', rpcId: id, method }]
+  }
+  const choices = Array.isArray(p.availableDecisions) ? commandChoices(p.availableDecisions, p.proposedExecpolicyAmendment) : undefined
+  return [{ kind: 'approval', rpcId: id, threadId, method, itemId, toolName: 'Shell', summary: shown, detail, choices }]
+}
+
+type CommandChoice = 'acceptForSession' | { acceptWithExecpolicyAmendment: { execpolicy_amendment: string[] } }
+
+/** Keep the exact arguments for the reply. Skip empty, multiline or invisible control arguments. */
+function commandChoices(decisions: unknown[], proposed: unknown): CommandChoice[] {
+  const choices: CommandChoice[] = []
+  for (const decision of decisions) {
+    if (decision === 'acceptForSession') choices.push(decision)
+    if (!isRecord(decision) || !isRecord(decision.acceptWithExecpolicyAmendment)) continue
+    const prefix = decision.acceptWithExecpolicyAmendment.execpolicy_amendment
+    if (!Array.isArray(prefix) || !prefix.length || !prefix.every((arg): arg is string =>
+      typeof arg === 'string' && arg.trim() !== '' && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(arg))) continue
+    if (proposed != null && (!Array.isArray(proposed) || proposed.length !== prefix.length || prefix.some((arg, i) => arg !== proposed[i]))) continue
+    choices.push({ acceptWithExecpolicyAmendment: { execpolicy_amendment: prefix } })
+  }
+  return choices
 }
 
 const clip = (text: string) => (text.length > DETAIL_LIMIT ? `${text.slice(0, DETAIL_LIMIT)}\n… (${text.length - DETAIL_LIMIT} more characters)` : text)
@@ -405,6 +431,19 @@ const ALLOW_FOR_SESSION: PermissionSuggestion = { label: "Yes, and don't ask aga
 
 export type CodexServerAsk = Extract<CodexServerEvent, { kind: 'approval' | 'permissions' | 'question' }>
 
+// A server without a decision list keeps the older session option.
+function choicesFor(ask: Extract<CodexServerAsk, { kind: 'approval' }>): CommandChoice[] {
+  return ask.choices ?? ['acceptForSession']
+}
+
+function commandSuggestion(choice: CommandChoice): PermissionSuggestion {
+  if (choice === 'acceptForSession') return ALLOW_FOR_SESSION
+  const args = choice.acceptWithExecpolicyAmendment.execpolicy_amendment
+  const prefix = args.map((arg) => /[\s"'“”]/u.test(arg) ? JSON.stringify(arg) : arg).join(' ')
+  const label = `Yes, and don't ask again for commands that start with “${prefix}” (saved in Codex settings across chats and folders)`
+  return { label, update: { codexPrefix: prefix } }
+}
+
 /** The chat's approval for what Codex asks (see claudeStreamApproval). */
 export function codexServerApproval(id: string, sessionId: string, ask: CodexServerAsk): ApprovalRequest {
   if (ask.kind === 'permissions') {
@@ -419,7 +458,8 @@ export function codexServerApproval(id: string, sessionId: string, ask: CodexSer
     }))
     return { id, sessionId, toolName: 'request_user_input', summary: questions[0]?.question ?? '', detail: '', suggestions: [], answerInTerminal: false, viaStream: true, questions }
   }
-  return { id, sessionId, toolName: ask.toolName, summary: ask.summary, detail: ask.detail, suggestions: [ALLOW_FOR_SESSION], answerInTerminal: false, viaStream: true }
+  const suggestions = choicesFor(ask).map(commandSuggestion)
+  return { id, sessionId, toolName: ask.toolName, summary: ask.summary, detail: ask.detail, suggestions, answerInTerminal: false, viaStream: true }
 }
 
 /** The line that answers what Codex asked. No answer declines it, so Codex never waits on the app. */
@@ -442,9 +482,18 @@ export function codexServerAnswerLine(ask: CodexServerAsk, answer: ApprovalAnswe
     return JSON.stringify({ id: ask.rpcId, result: { answers } })
   }
   const legacy = ask.method === 'execCommandApproval' || ask.method === 'applyPatchApproval'
-  const decision = answer?.behavior === 'allow' ? (answer.suggestion === 0 ? 'acceptForSession' : 'accept') : 'decline'
-  // The older requests take the older words.
-  const legacyDecision = { accept: 'approved', acceptForSession: 'approved_for_session', decline: 'denied' }[decision]
+  // "No" declines this command. "cancel" would also interrupt the turn.
+  let decision: CommandChoice | 'accept' | 'decline' = 'decline'
+  if (answer?.behavior === 'allow') {
+    if (answer.suggestion === undefined && !answer.saveCodexRule) decision = 'accept'
+    else if (answer.suggestion !== undefined && Number.isInteger(answer.suggestion)) {
+      // An older card can return an index alone. Never turn that into a persistent grant.
+      const choice = choicesFor(ask)[answer.suggestion]
+      if (choice === 'acceptForSession' && !answer.saveCodexRule) decision = choice
+      if (typeof choice === 'object' && answer.saveCodexRule === true) decision = choice
+    }
+  }
+  const legacyDecision = decision === 'accept' ? 'approved' : decision === 'acceptForSession' ? 'approved_for_session' : 'denied'
   return JSON.stringify({ id: ask.rpcId, result: { decision: legacy ? legacyDecision : decision } })
 }
 
@@ -491,13 +540,18 @@ const PRESETS: Record<string, { sandbox: string; approvalPolicy: string }> = {
   'full-access': { sandbox: 'danger-full-access', approvalPolicy: 'never' },
 }
 
-/** What a thread starts with, from the session's options; unset parts are Codex's own defaults. */
-export function codexThreadOptions(cwd: string, options: LaunchOptions | undefined): Record<string, unknown> {
+/**
+ * What a thread starts with, from the session's options; unset parts are Codex's own defaults.
+ * `writableRoots`: folders it may write in besides its own, as it may in its own folder (a bot's
+ * folders, given to the thread alone, never to Codex's own settings).
+ */
+export function codexThreadOptions(cwd: string, options: LaunchOptions | undefined, writableRoots: readonly string[] = []): Record<string, unknown> {
   const params: Record<string, unknown> = { cwd }
   if (options?.model) params.model = options.model
-  const config: Record<string, string> = {}
+  const config: Record<string, unknown> = {}
   if (options?.effort) config.model_reasoning_effort = options.effort
   if (options?.speed) config.service_tier = options.speed
+  if (writableRoots.length) config['sandbox_workspace_write.writable_roots'] = [...writableRoots]
   if (Object.keys(config).length) params.config = config
   const preset = options?.permission ? PRESETS[options.permission] : undefined
   if (preset) Object.assign(params, preset)
@@ -538,6 +592,16 @@ export function codexTurnOverrides(before: LaunchOptions | undefined, after: Lau
     out.sandboxPolicy = sandbox
   }
   return out
+}
+
+/**
+ * A change of permission that a turn takes keeps the folders the thread was given to write in
+ * (see codexThreadOptions): a turn's sandbox replaces the thread's whole, its folders with it.
+ */
+export function withCodexWritableRoots(overrides: Record<string, unknown>, writableRoots: readonly string[]): Record<string, unknown> {
+  const sandbox = overrides.sandboxPolicy as { type?: unknown } | undefined
+  if (sandbox?.type !== 'workspaceWrite' || writableRoots.length === 0) return overrides
+  return { ...overrides, sandboxPolicy: { ...sandbox, writableRoots: [...writableRoots] } }
 }
 
 /** Keeps only what `turn/start` takes of what a change asks for (see codexTurnOverrides). */

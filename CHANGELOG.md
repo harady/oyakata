@@ -4,6 +4,268 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.27] - 2026-12-23
+
+### Added
+- The phone's changes screen shows the open pull request's checks, as the computer last read them, with how long ago.
+- **Hand off to** works from Grok Build, Antigravity and OpenCode chats too.
+- In the browser, **Adjust** on a note tries a part's text size, weight, colors and padding on the page, and the note says what was tried. **Reset** puts the page back.
+- A guide to using Oyakata from a phone (`docs/phone.md`).
+
+### Changed
+- A New session page keeps what was typed on it while another tab is shown, and one with a task typed on it is shown again after a restart.
+- Half-written messages are written to disk a second after a change, and at once when Windows shuts down.
+- Messages waiting to be read are kept through a restart: one the agent had not read shows as **Not delivered?**. The first message of a conversation waits thirty seconds instead of eight before it can be called not delivered.
+- The list of agents no longer waits for Codex's model list, so its sign-in check answers sooner.
+- On Linux and macOS, ending a terminal also ends what its shell ran in the background.
+- The Linux install steps name the FUSE 2 and Japanese font packages, and say that closing the last window quits Oyakata.
+- Five guides now match the app's controls, and the README no longer links to the X account while it is not available.
+
+### Fixed
+- A session started in a new worktree that no window shows (from the phone, a scheduled task or `oyakata session new`) now starts its agent.
+- The chat keeps the line breaks an agent writes in a paragraph.
+- After a restart, a tool call that never got a result shows as stopped instead of running.
+- A file that is not UTF-8 text is not opened for editing, so saving cannot damage it.
+- A file deleted on disk while open can be saved again with **Save it again**, and is never written back by itself.
+- A worktree asked of a repository with no commits says so instead of showing Git's error.
+- A browser page that stops working says so and offers **Reload**.
+- A scheduled task whose folder was removed records "The folder is not there".
+- The phone says an unavailable terminal can be used by opening it on the computer.
+- Codex's terminal hooks are kept when the data folder's path has a space.
+
+## [0.1.26] - 2026-12-22
+
+### Added
+- Send files from the phone: where the computer takes them, the photo button chooses a photo or a file (up to 640 KB, four to a message). Kinds that run when opened are refused, and the phone says so before sending.
+- When the phone starts a session in a folder of a Git repository, a **New worktree** switch starts it in a new worktree, as the computer does.
+- The phone lists its sessions under a heading for each project once there are two or more.
+- A question an item asks the person now reaches the computer as a notification or sound, as a session that needs the person does. Clicking it opens **Your turn**.
+- `oyakata session new` takes `--model` and `--effort`, checked against what the New session page offers for that agent.
+- With the app in Japanese, **Setup guide** opens Claude Code's and Codex's own Japanese setup pages.
+- In the file tree, a folder that holds only one folder is shown with it on one row, such as `src/main/java`.
+
+### Changed
+- On the New session page, the prompt to choose a folder sits under the folder choices, and the sign-in sentence names the command the **Sign in** button types.
+- The Japanese screens use one word each for folder, schedule and worktree, and the first heading is shorter.
+- The getting started guide's picture of New session is new, and it mentions **Clone from URL…**.
+
+### Fixed
+- In the keyboard shortcut sheet, a long label no longer wraps one word a line.
+
+## [0.1.25] - 2026-12-22
+
+### Added
+- **Usage by session ›** at the end of the usage panel opens a breakdown of what each session, project folder or model used over the past 24 hours, 7 days or 30 days, counted from the records Claude Code, Codex and Antigravity keep on this computer. Claude Code and Codex are shown as an estimated API cost, biggest first, with tokens and share; Antigravity in tokens, as its prices are not published. Grok Build keeps no per-request counts, and the breakdown says it is not counted.
+- The model menu names the model and effort Antigravity runs by default, read from the last chat it opened.
+
+### Changed
+- The sidebar's **Show less** sits under the sessions it shows, beside **Show N more**, with arrows that show which way the list goes. In Japanese it no longer reads "Close".
+- The README links to the project's account on X.
+
+### Fixed
+- The model button no longer says Fast beside a Claude model that runs at standard speed even with fast mode on; the Fast mode switch says so instead.
+- After answering an approval from the phone's **Your turn**, it says the answer was sent instead of briefly asking for an answer on the computer, and the chat no longer briefly asks for one either.
+
+## [0.1.24] - 2026-12-22
+
+### Added
+- **New session → Clone from URL…** clones an https or ssh address into a folder you choose and starts the session there. Git never stops to ask a question, a password in the address is not kept, and Cancel removes only the folder it made.
+- Changes can publish a repository with no remote to GitHub (private by default), switch or create a branch, continue a merge or rebase, amend an unpublished commit on a branch that is not the default, and force push with lease after a recognized rewrite.
+- After a restart, a terminal shows what it printed before above its new start.
+- Reply to one of your own messages in a chat, quoting it.
+- A running Claude Code chat can be given more working folders.
+- Open an attached file from the message box.
+- The chat says what a run of CI checks on its pull request came to.
+- Format a file when you save it by hand, if turned on in Settings.
+- The editor shows who last changed a line (inline Git blame).
+- The preview of a CSV or TSV table can change a cell, and the keyboard moves between cells.
+- A changed HTML file can be seen as its pages before and after.
+- An image dropped or pasted into a Markdown file is saved beside it and linked.
+- A local PDF opens again at the page, zoom and place where it was read.
+- Settings for the notification sound and its volume, muting one project's notifications, a project's sidebar mark as letters or an emoji, each agent's start view, blue and orange for added and removed lines, the zoom browser pages open at, how wide the chat grows, bold terminal text in bright colors, and which browser data to clear and how far back.
+- Tie a pull request to a session by hand; **Ctrl+J** finds sessions by pull request title or number.
+- Browser tab and secret requests can be answered from **Your turn**.
+- Screen readers announce session requests and finished turns.
+
+### Changed
+- The model menu lists only the newest model of each family, stays inside the window, and its search results scroll. Claude Code's effort settings are read as it reads them for newer models.
+- The permission button of a Claude Code chat shows the mode Claude Code reports. A command that would start it in Bypass permissions when Settings do not allow that is not started, and a session that reports a mode Settings do not allow is stopped.
+- The settings a Claude Code command passes with `--settings`, including a path starting with `~/`, are kept alongside the app's own, and the session's settings file is readable only by you.
+- A reason given when you decline a request reaches the agent.
+- The shortcut sheet shows one set of keys for each shortcut.
+- The file tab's diff is named for what it compares with.
+- The README walks through the first two sessions and covers macOS; the docs describe installing, updating and removing the macOS app, and Windows memory that shrinks with some AMD graphics drivers.
+
+### Fixed
+- The model button of a running session shows the model its agent reports, also after `/model` inside the agent, instead of the model chosen for the next start.
+- A chat switched to a model alias such as `opus`, whose running Claude Code read it as an older model, starts again once its turn ends, so it runs the model the menu names.
+- When an agent has no record of a conversation, Oyakata says so and starts a new one in the same place.
+- A resting session whose timer wakes before the rest is over is looked at again.
+- Chat rows not drawn yet are estimated at the chosen width, so the list does not jump.
+- Searching sessions for the word "undefined" no longer finds every session without a pull request.
+
+## [0.1.23] - 2026-12-20
+
+### Added
+- A Claude Code chat can go on in another folder, as a Codex chat could: right-click its tab and choose **Change working location…** to move it to a worktree that is there already, or back. The conversation stays the same. Both folders must be on the same commit with no uncommitted changes.
+- **Settings → General → Built-in browser → Memory Saver** frees the memory of a browser tab that has been out of view for 4 hours, or the time you choose, or never. Selecting the tab loads its page again, at the same zoom. Tabs with something a reload would lose, such as edits or a video paused partway, stay loaded.
+- Each tab of the built-in browser has its own zoom: Ctrl (Command on macOS) with `=`, `-` or `0`, or Ctrl with the mouse wheel. The address field shows it while it is not 100%. Pages of one site shown side by side zoom together.
+- F6 and Shift+F6 move the keyboard round the sidebar, the conversation, its message box and the side panel. The keys can be changed in the shortcut sheet.
+- When a subagent asks for permission or an answer, its name, if known, is at the top of the card: in the chat, in **Your turn** and on the phone.
+- `oyakata workbench new` and `oyakata workbench add` let an agent make a workbench and show sessions on it. The workbench on screen does not change.
+
+### Changed
+- [Features](docs/features.md) starts with an overview and follows a first session; the [roadmap](docs/roadmap.md) is one page of what comes next and the known issues; [Troubleshooting](docs/troubleshooting.md) covers Linux too.
+
+### Fixed
+- Moving, restarting or rewinding a chat keeps the sessions it watches and the messages held for it. The sessions that watch it are no longer told that it stopped.
+- A message sent to a chat whose agent is being stopped is refused, instead of being accepted and never read.
+- While a tab is being renamed, one press on another tab opens it.
+
+## [0.1.22] - 2026-12-20
+
+### Added
+- The Changes panel has one main button for the next Git step: Commit, Pull, Push or Create pull request. **Pull** only fast-forwards: it never merges or rebases, and says why when it cannot.
+- When a Git hook stops a commit or a push, the end of its output is shown. In an agent's session, **Ask the agent to fix this** puts it in the message box, unsent.
+- In a permission card, the arrow beside **No** opens a field to say why; **Decline with reason** sends it with the answer. This works with Claude Code, and with Codex sessions that run in a terminal.
+- The keys 1 to 9 pick an option of a question card, while no text box is in use and no message is being written.
+- Text selected in a terminal can be quoted into the chat's message box with **Add to chat**.
+- A project in the sidebar can be pinned to the top or archived, from the right-click menu of its heading. Archiving deletes nothing.
+- A tab of the built-in browser that makes sound shows a speaker; press it to mute that tab only.
+- **Settings → General → Updates → Automatic updates** chooses between downloading automatically (as before), being told only, and off.
+- A Claude session shows a bar in the last 3 days before the sign-in of its account ends, once a day. It says the date, and **Sign in** starts the usual sign-in. A Claude Code that does not name the date shows nothing.
+
+### Changed
+- In an agent's terminal, Shift+Enter is sent as Alt+Enter instead of Enter. Where the agent takes Alt+Enter as a new line, it no longer sends a half-written message. A plain shell is as before.
+- On a computer with only one of Claude Code, Codex, Grok Build and Antigravity installed, the first New session page has that one chosen, and keeps it as the default for new sessions.
+- An agent hidden from the usage bar is no longer asked for its usage, unless an active bot needs it for its limit.
+- On macOS, shortcuts are shown with the Mac's signs (⇧⌘L), the menu bar is in the app's language and has **Settings…** and **Full Screen**, and the texts say "this Mac". By default, switching to the terminal takes Control with the backtick key, and Command with it is left to macOS.
+- The notes on pull requests from a fork, on opening links in the other browser and on hidden usage say what the app does.
+
+### Fixed
+- On Linux, the .deb and the .rpm name the sound and graphics libraries the app needs, so a system that lacks them gets them at install. The AppImage is as before.
+- The plus of **New session** and other buttons is drawn, so it shows on Linux systems without an East Asian font.
+- When Codex cannot be reached for its usage, the last reading stays, marked as old, with the time it was read.
+- In a narrow pane, the name of an agent on the New session page is no longer cut by the note beside it.
+- Uninstalling on Windows no longer leaves an empty folder.
+
+## [0.1.21] - 2026-12-20
+
+### Added
+- `oyakata file list` shows an agent which files are open in its workbench, which tab is selected and which have unsaved edits. No contents are given.
+
+### Changed
+- When a turn fails, the messages queued behind it wait: they can still be edited or taken back, and **Resume** sends them. They go by themselves once a later turn ends well or is stopped.
+- A phone that is paired asks once before it pairs with the computer of another link, and stays with its own until that is done.
+- A phone connected through a relay shows within 15 seconds that it is paired, or the computer lets it go. With a relay updated to this version too, a new phone gets the place of the oldest one that has not when all the places for a computer are taken.
+- The packages leave out the source and the checks: about 9 MB less once installed, and 2 MB less to download.
+
+### Fixed
+- On Linux, the app starts on Ubuntu 22.04 and 24.04, where 0.1.20 did not: its terminal library asked for glibc 2.42, and no longer does.
+- Without Git on the computer, the Changes panel and the Worktree button say that Git was not found and what to do, instead of "No changes".
+- On Windows, **Install** for an agent opens its terminal also where Windows PowerShell comes last on PATH.
+
+## [0.1.20] - 2026-12-20
+
+### Changed
+- `oyakata schedule pause` and `remove` follow the same permission limits as `add`, `run` and `resume`. You can pause or remove any task on the Scheduled page.
+- A session's message to a bot is held to the permission modes of the bot's conversations and of its settings, as one to any other session is held to that session's.
+- A paired phone's removal that could not be saved is tried again until it is, and **Settings → Phone** says so meanwhile. A request a removed phone was still sending is refused.
+- Choosing **No project** for a new session keeps that row, checked, instead of adding a second one. A session started there with no message is named after its agent (Codex, Codex 2).
+
+## [0.1.19] - 2026-12-20
+
+### Added
+- The right-click menu of a picture opened large has **Save as…**, with the copy and reveal actions a file link has.
+
+### Changed
+- When the agent's program is not installed, a new session, a terminal, a scheduled task, a bot and the phone's page do not start it and say so. What was typed is kept. Where you start it, and in a session that ended for that reason, there is **Check again**, with the setup guide for the agents Oyakata has one for.
+- The first start after installing shows the window's contents sooner: the copy of the program the session host runs on no longer holds them up.
+- The conversation, its notes and cards, and the message box stand in one column on a wide window. A note between messages is one grey line at the left.
+
+### Fixed
+- **Your turn** shows an answer whose last line the agent dated a few milliseconds after the end of its turn, instead of the answer before it.
+- On the phone, an item or a session opened from a note just after **Mark as read** stays open.
+- An approval, a question or a plan in **Your turn** offers **Show terminal** only when the session runs in a terminal.
+
+## [0.1.18] - 2026-12-19
+
+### Added
+- A Claude Code bot can look around for work nobody asked for, at the hours set in its settings; it is off at first. What it finds is listed under **Suggested** in Items, with why and what it would do: **Do it** gives it to the bot, **Not this one** closes it. Ten failed looks in a row stop its looking around, and Your turn says so once.
+- A bot's row in the sidebar says when it looks around next, or how many wakes are left today once five or fewer are.
+- The model menu has a search box when an agent lists more than 12 models.
+- Resting the mouse on the path of a PNG or JPEG in a chat reply shows a small picture of it, for images of up to 8 MB in the session's folder.
+- Text selected in a file can be quoted into the chat's message box, with the file and its lines: **Add to chat** beside the selection, or **Quote selection in chat** in the editor's menu.
+- Ctrl+Enter (Cmd+Enter) in an empty message box sends the first queued message now; the others stay queued.
+- The phone's page says how far its connection last got, and one thing to check.
+
+### Changed
+- The chat glides down to each new line of a reply instead of jumping to it, except when the system asks for less motion. A long chat takes less of the processor while a reply is written.
+- While the scrollbar of a chat is dragged, the conversation at the thumb's place is shown and the thumb stays under the pointer. In parts not read yet, each turn's question and last reply are shown.
+- What a bot watches, and the sessions it started that report to it, are kept past a new conversation and a restart. A bot may watch 20 sessions at once, counting only those that run.
+- As the app opens, the agents' programs are asked for sign-in and usage, and pull requests are looked up, once the first screen is there.
+- A large Claude Code conversation that only waits for a command in the background is compacted after a long rest too, unless one of its subagents is at work.
+- Codex command approvals offer only the choices Codex gives, with the reason for a second request first. A prefix rule is shown before it is saved.
+
+### Fixed
+- On Windows, quitting no longer ends in a crash now and then while a command runs out of sight, such as a usage reading or a question to another agent. Quitting waits for such commands, 2 seconds at most. A scheduled task whose check is cut short by it comes due again at the next start.
+- In a session shown as a terminal, the context ring's menu offers **See what fills it** for Claude Code again.
+- A bot's last work conversation is stopped when a new one takes its place, and messages to its name reach the new one.
+- The last reply no longer shows under "Context cleared" after `/clear`.
+- In a terminal, paths with `$`, `!` or brackets in a name open, and so do the context lines of `grep -n`.
+
+## [0.1.17] - 2026-12-19
+
+### Added
+- Bots wake by themselves. Reports and messages other sessions send a bot are kept, and given together to a separate work conversation about ten minutes after the first (thirty once half of the day's wakes are used). A bot wakes at most 30 times a day and not while its agent's plan is used past 80%; its settings change both limits and pause it. Items that go quiet are given to it once. Three failed wakes in a row pause the bot, which shows in Your turn with **Resume** and **Keep paused**.
+- An item a bot adds in its conversation with the person shows in Your turn once it is done, with how it ended, until it is marked read. The phone's page lists it too, and a phone with notes on is told.
+- In a Claude Code chat without a terminal, the context ring's menu shows what fills the context, the largest shares first, with the tools loaded on demand counted apart.
+- Ctrl+click and Shift+click select several sessions in the sidebar, with or without worktrees, to archive, unarchive or remove together.
+
+### Changed
+- In a session shown as a terminal, the context ring's menu no longer offers to show what fills the context; type `/context` there.
+
+### Fixed
+- A finished turn is listed in Your turn only when it answers the person's own message. Messages from other sessions, schedules, bots and restarts no longer add one; the session stays bold as unread. Unread replies from before this update leave Your turn once and stay bold.
+
+## [0.1.16] - 2026-12-18
+
+### Added
+- Where the browser supports app badges, the phone page kept as an app shows the Your turn count on its icon. It is updated when a notification arrives or the list changes, and cleared when nothing waits. Chrome on Android shows a dot instead of a number.
+
+## [0.1.15] - 2026-12-18
+
+### Fixed
+- An earlier unread mark no longer puts a reply to another session in Your turn, and a session started by an agent is no longer taken as one the person marked unread; it stays bold in the sidebar. A restart keeps the time each session last did something. Older unread rows that carry neither clue are still listed.
+
+## [0.1.14] - 2026-12-18
+
+### Added
+- **Edit message** beside a sent chat message, on hover or keyboard focus, edits it in place; **Send** opens the conversation at that point and sends only the edited text. **Fork from here** opens a new conversation from that point with the text unsent, and the rewind menu uses the same label. Claude Code edits stay in the same tab; Codex edits open a new tab. Files and images are not restored.
+- The phone's page lists items' questions in its Your turn, answered with a choice or the person's own words. The answer is kept on the item and typed to the session that asked, which is started if it is not running. A phone with notes on is told of each new question.
+- The phone's page shows up to 120 recent lines of the terminal of a session without a chat, read again while the page is visible, and a box that sends one line and Enter to it. An older app on the computer keeps the previous note.
+- On the phone's page, `/` at the start of a message lists the project and global quick commands saved on the computer; tapping one puts it in the draft.
+
+### Changed
+- A bot's conversations get the bot's folders: added directories for Claude Code, writable roots for Codex. A Claude Code bot's conversation runs `oyakata item`, `oyakata session list` and `oyakata session read` without asking.
+
+## [0.1.13] - 2026-12-18
+
+### Added
+- Bots: a session that keeps a role, and what it learns, from one conversation to the next. **Create a bot** on the New session page, or the **＋** of the Bots group, asks for its name, role, folders, and agent (Claude Code or Codex) with a model, effort and permission mode. Each bot has a folder in the data folder where Oyakata writes its role (`AGENTS.md`, `CLAUDE.md`) and it keeps its memory (`MEMORY.md`). Bots are kept in `bots.json`.
+- The **Bots** group in the sidebar, once there is a bot: its colour, name, open items and what it is doing, with the sessions it started listed under it. Its menu (right-click, or Shift+F10) starts a new conversation, opens its settings, or removes it; a removed bot's folder is kept.
+- Items: work kept by the app with a title, a goal, one of six states, links, a log and at most one open question with choices. Agents use `oyakata item`, and `oyakata session new --item <n>` links the session it starts. Items are kept in `items.json`; closed items beyond the newest 200 move to `items-closed.jsonl`.
+- An item's open question is listed in **Your turn** and counted in the sidebar; the answer goes to the session that asked.
+- **Items** in the sidebar opens a tab with every item grouped by state, with a filter by bot. An open question can be answered there too.
+- A session linked to an item moves the item to in progress when it starts a turn.
+- OpenCode can be started as a chat over ACP, reopens its conversation after a restart, and opens a copy of it for **Continue in terminal**. Sign-in instructions show when authentication fails. OpenCode 1.19.6 is told to update or to use the terminal.
+- The model menu's first line is **Update <agent>** while a newer release of Claude Code, Codex or Antigravity is out.
+- The phone's page opens with no network. When it is out of reach, the list is faint, a band says when it was last seen, and sending and answering wait.
+- The phone's page shows the name of the computer it is connected to.
+
+### Changed
+- `oyakata guide` says when to keep an item and to ask on it with choices.
+
 ## [0.1.12] - 2026-12-18
 
 ### Added

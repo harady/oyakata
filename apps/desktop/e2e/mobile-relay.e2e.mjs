@@ -85,8 +85,11 @@ async function phoneThroughRelay(computer, invite, c) {
   const mine = (text) => JSON.parse(text).c === c
   const next = async () => {
     let i = -1
-    await until(async () => (i = computer.texts.findIndex(mine)) >= 0, 10_000)
-    return i < 0 ? null : JSON.parse(computer.texts.splice(i, 1)[0])
+    await until(async () => (i = computer.texts.findIndex(mine)) >= 0, 20_000)
+    if (i < 0) return null
+    const envelope = JSON.parse(computer.texts.splice(i, 1)[0])
+    // For the relay: the computer knows this phone.
+    return envelope.t === 'known' ? next() : envelope
   }
   const hello = await relayPhoneHello(invite)
   computer.send(JSON.stringify({ t: 'open', c }))
@@ -96,6 +99,7 @@ async function phoneThroughRelay(computer, invite, c) {
   let id = 0
   return {
     channel,
+    next,
     /** One request, and its whole answer. */
     async ask(m, p, h, b) {
       const n = ++id
@@ -161,6 +165,14 @@ try {
   check('the computer lists the phone paired', await until(async () => (await modal.locator('.mobile-devices li').count()) === 1))
   check('and how many phones are through the relay', await until(async () => (await modal.locator('[data-relay-state="connected"]').innerText()).includes('Phones through it now: 1')))
   await shot(app, 'mobile-relay-2-paired.png')
+
+  check('the relay is told it is a paired phone', computer.all.includes(JSON.stringify({ t: 'known', c: 1 })))
+  // Removed on the computer, it is let go a moment later, and so is one that never shows it is paired.
+  const stranger = await phoneThroughRelay(computer, invite, 2)
+  await modal.locator('.mobile-devices li').getByRole('button', { name: 'Remove' }).click()
+  check('a phone that does not show it is paired is let go', (await stranger.next())?.t === 'close')
+  check('a phone removed here is let go too', (await phone.next())?.t === 'close')
+  check('and no phone is counted', await until(async () => !(await modal.locator('[data-relay-state="connected"]').innerText()).includes('Phones through it now: 1')))
 
   await relayBox.uncheck()
   check('turned off, it lets the relay go', await until(async () => connected().length === 0))

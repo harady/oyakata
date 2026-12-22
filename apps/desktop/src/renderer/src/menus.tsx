@@ -7,6 +7,7 @@ import {
   type WindowsShellPreset,
   acpForksChat,
   canContinueInTerminal,
+  usesClaudeStream,
   usesCodexAppServer,
   runsChatOnly,
   folderName,
@@ -219,6 +220,9 @@ export function SessionRowMenu(props: {
   onGitHubIssues: () => void
   /** Opens the list of the open pull requests of the session's project. */
   onProjectPullRequests: () => void
+  /** Opens the dialog to tie a pull request to the session by hand, and (when one is tied) takes it away again. */
+  onLinkPullRequest?: () => void
+  onUnlinkPullRequest?: () => void
   onSplit: () => void
   onRename: () => void
   onToggleRead: () => void
@@ -260,7 +264,7 @@ export function SessionRowMenu(props: {
         {!session.archived && <MenuItem label={session.pinned ? t('Unpin') : t('Pin to the top')} onPick={pick(props.onTogglePin)} />}
         {props.more && <MenuItem label={props.more.behind ? t('Return to the list') : t('Move to “Show more”')} onPick={pick(props.more.toggle)} />}
         {props.onTakeOut && <MenuItem label={t('Make top-level')} onPick={pick(props.onTakeOut)} />}
-        {!session.archived && <MenuItem label={t('Open in split view')} hint={t(window.oyakata.platform === 'darwin' ? 'Option+click' : 'Alt+click')} onPick={pick(props.onSplit)} />}
+        {!session.archived && <MenuItem label={t('Open in split view')} hint={keysForPlatform(t('Alt+click'))} onPick={pick(props.onSplit)} />}
         {!session.archived && <OpenInItems folder={session.cwd} pick={pick} />}
         {props.onSleepWorktree && <MenuItem label={t('Sleep worktree')} onPick={pick(props.onSleepWorktree)} />}
         {pullRequest && worktree && (
@@ -285,6 +289,12 @@ export function SessionRowMenu(props: {
             />}
           </>
         )}
+        {props.onLinkPullRequest && <MenuItem label={t('Link a pull request…')} onPick={pick(props.onLinkPullRequest)} />}
+        {props.onUnlinkPullRequest && <MenuItem
+          label={t('Use the pull request of its branch')}
+          detail={t('Now #{number}, linked by hand', { number: String(worktree?.pullRequest ?? '') })}
+          onPick={pick(props.onUnlinkPullRequest)}
+        />}
         {!session.archived && <MenuItem label={t('Pull requests…')} onPick={pick(props.onProjectPullRequests)} />}
         {!session.archived && <MenuItem label={t('GitHub issues…')} onPick={pick(props.onGitHubIssues)} />}
         <MenuItem
@@ -644,14 +654,14 @@ export function TabMenu(props: {
               />
             )}
             {usesCodexAppServer(props.session) && (
-              <>
-                <MenuItem
-                  label={t('Fork conversation')}
-                  detail={t('Copy the conversation to a new chat tab. Both chats use the same files.')}
-                  onPick={pick(() => props.onContinueIn('fork-chat'))}
-                />
-                <MenuItem label={t('Change working location…')} onPick={pick(() => props.onContinueIn('change-worktree'))} />
-              </>
+              <MenuItem
+                label={t('Fork conversation')}
+                detail={t('Copy the conversation to a new chat tab. Both chats use the same files.')}
+                onPick={pick(() => props.onContinueIn('fork-chat'))}
+              />
+            )}
+            {(usesCodexAppServer(props.session) || usesClaudeStream(props.session)) && (
+              <MenuItem label={t('Change working location…')} onPick={pick(() => props.onContinueIn('change-worktree'))} />
             )}
             <MenuItem
               label={t('Continue in terminal')}

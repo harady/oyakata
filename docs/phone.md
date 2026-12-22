@@ -1,0 +1,52 @@
+# Using Oyakata from your phone
+
+Read an agent's chat, answer its permission prompts and send a message from your phone's browser, and get a note when an agent finishes or needs you. Setting it up takes a few minutes, once. Names in bold are the ones the app shows.
+
+Your phone does not connect to a server of ours. Oyakata keeps running on your computer and serves its page to your phone through [Tailscale](https://tailscale.com), a private network between your own devices. Only devices signed in to your Tailscale account reach it, and it is never on the internet. (An optional relay can replace Tailscale where one is set up; see [Settings → Phone](settings.md#phone).)
+
+## What you need
+
+- Oyakata running on the computer. It is the computer that does the work; the phone only shows it.
+- Tailscale on the computer and on the phone (Google Play or the App Store), both signed in with the same account.
+- **HTTPS Certificates** turned on, once, in Tailscale's admin console (under **DNS**). The phone's browser needs HTTPS to open the page. This makes the computer's name appear in public certificate logs, as [Privacy](privacy.md#the-phone-page) says.
+
+## Connect
+
+1. On the computer, open **Settings → Phone** and turn on **Open Oyakata on the phone**. While it is off, nothing is served.
+2. Choose **Serve over Tailscale**. The page shows the address Oyakata serves in your tailnet. If Tailscale is not installed, not running or missing HTTPS certificates, the page says so here.
+3. Choose **Show a pairing code**. A QR code appears. It works once, and for 10 minutes; five wrong tries end it.
+4. On the phone, scan it with the camera and open the page. The phone gets a token of its own and the code is taken out of the address. Your sessions are listed, the one active most recently first.
+
+To use the page like an app, add it to the phone's home screen from the browser's menu (**Settings → App** in the page says how for your browser).
+
+## Get a note when an agent needs you
+
+In the page, open **Settings** (the gear), and turn on **Notify this phone when an agent finishes or needs you**. Allow notifications when the browser asks. A note is sent only for what the computer would notify you about while nobody is looking at it there, and tapping it opens that session. Turn off **Show what it is about** to keep the details off the lock screen.
+
+On an iPhone, notes arrive only once the page is on the Home Screen; open it from there, then turn the switch on. If you refused notifications for the page, it says they are blocked: allow them in the browser's settings for this site.
+
+Notes pass through the push service of the phone's browser, as [Privacy](privacy.md#the-phone-page) describes.
+
+## Read, answer and start
+
+- **Read.** Tap a session to open its chat. A project heading groups sessions once there are two or more.
+- **Answer.** When an agent asks for permission, asks a question or shows a plan, the same card as on the computer appears in the chat: allow or deny, choose an option or write your own words. **Your turn** at the top lists what waits for you, and **Mark as read** clears a reply you have seen. A question from an item is answered there too.
+- **Check changes.** A line above a chat says how many files the session's folder has changed. Open it to read the list and each file's diff before you answer. When the session's branch has an open pull request, the same list shows the checks the computer has read for it: how many passed or failed, when they were read, and up to ten failed or running ones by name, linked when GitHub gives a page.
+- **Send.** The box at the bottom sends a message. Type `/` for commands, skills and saved quick commands, or `@` for files. For Claude Code and Codex, the camera button (**Add a photo or file**) beside the box attaches photos and files (up to 640 KB each, four to a message).
+- **Start.** **New session** starts one: choose an agent, a folder you used lately and a first message. In a folder that is in a Git repository, **New worktree** starts it in a worktree of its own.
+- **Terminal.** A session with no chat, such as a shell, shows its recent terminal output. Where the computer's Oyakata supports it, **Send** enters one line in the running terminal. A prompt an agent asks only in its terminal is best answered on the computer.
+
+If the connection drops, the page says when it last heard from the computer and tries again; a message that could not be delivered returns to the box.
+
+## Remove a phone, or use another computer
+
+- To end a phone's access, open **Settings → Phone** on the computer and choose **Remove** beside it under **Paired phones**; it can no longer get in at once. You can **Rename** a phone there too. On the phone, **Settings → Unpair this phone** does the same from its side.
+- To use the phone with another computer, set that computer up as above and scan its pairing code. The page asks first, because a link for another computer is not the one this phone is paired with: **Pair with the other computer** switches, **Stay with the current computer** keeps things as they were. Only switch for a computer you know. To come back, scan a new code on the first one.
+
+## What it cannot do
+
+- The computer must be on and Oyakata running. If the computer sleeps or Oyakata is quit, the phone cannot reach it. On Windows and macOS, **Open at login** (**Settings → General**) starts Oyakata in the background after a restart, and **Keep computer awake** keeps the computer from sleeping.
+- It is for you alone: through Tailscale, only the person the computer belongs to is let in, so others in your tailnet are refused.
+- It does not run agents itself, and it does not install or sign in to them; those are on the computer.
+
+If the page says the phone is not paired, the code was used up or timed out: show a new pairing code on the computer and scan it. See also [Settings → Phone](settings.md#phone) and [Features](features.md#pair-a-phone).

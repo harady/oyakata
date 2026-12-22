@@ -55,7 +55,7 @@ const post = async (name, extra = {}) => {
   else hear(name, 'has no address')
 }
 const out = (o) => stream && process.stdout.write(JSON.stringify({ session_id: id, ...o }) + '\\n')
-const record = (type, content) => appendFileSync(join(dir, id + '.jsonl'), JSON.stringify({ type, uuid: randomUUID(), message: { role: type, content } }) + '\\n')
+const record = (type, content, mid) => appendFileSync(join(dir, id + '.jsonl'), JSON.stringify({ type, uuid: randomUUID(), message: { role: type, ...(mid ? { id: mid } : {}), content } }) + '\\n')
 const box = () => stream || process.stdout.write('\\r\\n' + '\\u2500'.repeat(process.stdout.columns || 80) + '\\u276f \\x1b[2mTry "fix typecheck errors"\\x1b[22m\\r\\n' + '\\u2500'.repeat(process.stdout.columns || 80) + '\\r\\n')
 const take = async (text) => {
   if (text === '/clear') {
@@ -66,7 +66,13 @@ const take = async (text) => {
   }
   await post('UserPromptSubmit', { prompt: text })
   record('user', text)
-  record('assistant', [{ type: 'text', text: 'Got it: ' + text }])
+  // Its reply streams as Claude Code's does, then the file has it: the chat keeps what streamed after the turn ends.
+  const mid = 'msg_' + randomUUID()
+  if (stream) {
+    out({ type: 'stream_event', event: { type: 'message_start', message: { id: mid } } })
+    out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Got it: ' + text } } })
+  }
+  record('assistant', [{ type: 'text', text: 'Got it: ' + text }], mid)
   out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
   await post('Stop')
   box()
@@ -164,8 +170,15 @@ for (const chatOnly of [true, false]) {
     await undo().click()
     check(`${name}: undone after the restart too`, await until(async () => (await reply('Three steps to the release').count()) === 1) && await ready(beforeUndo + 1) && resumes(starts().at(-1)), JSON.stringify(starts()))
 
+    // What the agent had just written is not left under the line saying the context was cleared.
+    await send('Streamed words')
+    await reply('Got it: Streamed words').waitFor({ timeout: 20_000 })
     await send('/clear')
     await undo().waitFor({ timeout: 20_000 })
+    check(`${name}: the reply streamed before /clear is not shown after it`, await until(async () => (await reply('Got it: Streamed words').count()) === 0 && (await chat().locator('.chat-streaming').count()) === 0), await chat().innerText())
+    // Longer than the streamed text is kept after a turn: it stays gone.
+    await page.waitForTimeout(6000)
+    check(`${name}: and stays gone`, (await reply('Got it: Streamed words').count()) === 0 && (await chat().locator('.chat-streaming').count()) === 0, await chat().innerText())
     await send('A fresh start')
     check(`${name}: the next message begins a new conversation`, await until(async () => (await reply('Got it: A fresh start').count()) === 1), await chat().innerText())
     check(`${name}: with nothing left to undo`, (await undo().count()) === 0 && await until(() => !saved().clearedAt && saved().vendorSessionId !== OLD), JSON.stringify(saved()))

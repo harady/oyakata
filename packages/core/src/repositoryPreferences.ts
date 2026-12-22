@@ -1,8 +1,8 @@
-import type { AppState } from './index.ts'
+import type { AppState, Session } from './index.ts'
 import { mergeMethodOf, type MergeMethod } from './pullRequests.ts'
 import { projectKey } from './projects.ts'
 import type { AppSettings } from './settings.ts'
-import { cleanStartingPoint } from './worktrees.ts'
+import { cleanStartingPoint, projectFolder } from './worktrees.ts'
 import { cleanLaunchOptions, type LaunchOptions } from './launch.ts'
 import type { VendorId } from './vendors.ts'
 
@@ -10,17 +10,35 @@ export const PROJECT_BADGES = [
   { id: 'circle', label: 'Circle' },
   { id: 'square', label: 'Square' },
   { id: 'diamond', label: 'Diamond' },
+  { id: 'text', label: 'Letters' },
 ] as const
 
 export interface RepositoryPreference {
   folder: string
   base?: string
   mergeMethod?: MergeMethod
-  badge?: { shape: (typeof PROJECT_BADGES)[number]['id']; color: string }
+  /** `text` is only with the shape `text`: up to two letters, or one emoji. */
+  badge?: { shape: (typeof PROJECT_BADGES)[number]['id']; color: string; text?: string }
   /** The agent a new session here starts with; missing means the general default. */
   agent?: VendorId
   /** Model, effort and permission mode for new sessions here, by agent; a missing one follows the general default. */
   launch?: Partial<Record<VendorId, LaunchOptions>>
+  /** Its sessions send no notification, sound or phone alert; their unread marks stay. */
+  muted?: true
+}
+
+/** What a mark written in letters shows: the first two characters, or the emoji it starts with. */
+export function cleanBadgeText(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined
+  const typed = raw.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, '').trim().slice(0, 64)
+  const [first, second] = [...new Intl.Segmenter().segment(typed)].map((part) => part.segment)
+  if (!first) return undefined
+  return isEmojiText(first) || !second || isEmojiText(second) ? first : (first + second).trim()
+}
+
+/** Whether a mark's text is an emoji, which has its own colors. */
+export function isEmojiText(text: string): boolean {
+  return /[\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3]/u.test(text)
 }
 
 function cleanProjectLaunch(raw: unknown): RepositoryPreference['launch'] {
@@ -38,14 +56,16 @@ function cleanPreference(raw: unknown): RepositoryPreference | undefined {
   const r = raw as Record<string, unknown>
   if (typeof r.folder !== 'string' || !r.folder || r.folder.length > 1024 || /[\0\r\n]/.test(r.folder)) return undefined
   const base = cleanStartingPoint(r.base)
-  const appearance = r.badge as { shape?: unknown; color?: unknown } | undefined
+  const appearance = r.badge as { shape?: unknown; color?: unknown; text?: unknown } | undefined
   const shape = PROJECT_BADGES.find(({ id }) => id === appearance?.shape)?.id
   const color = typeof appearance?.color === 'string' && /^#[0-9a-f]{6}$/i.test(appearance.color) ? appearance.color : undefined
-  const badge = shape && color ? { shape, color } : undefined
+  const text = shape === 'text' ? cleanBadgeText(appearance?.text) : undefined
+  const badge = shape && color && (shape !== 'text' || text) ? { shape, color, ...(text ? { text } : {}) } : undefined
   const mergeMethod = mergeMethodOf(r.mergeMethod)
   const agent = typeof r.agent === 'string' && /^[\w.-]{1,64}$/.test(r.agent) ? (r.agent as VendorId) : undefined
   const launch = cleanProjectLaunch(r.launch)
-  if (!base && !badge && !mergeMethod && !agent && !launch) return undefined
+  const muted = r.muted === true
+  if (!base && !badge && !mergeMethod && !agent && !launch && !muted) return undefined
   return {
     folder: r.folder,
     ...(base ? { base } : {}),
@@ -53,6 +73,7 @@ function cleanPreference(raw: unknown): RepositoryPreference | undefined {
     ...(mergeMethod ? { mergeMethod } : {}),
     ...(agent ? { agent } : {}),
     ...(launch ? { launch } : {}),
+    ...(muted ? { muted } : {}),
   }
 }
 
@@ -65,6 +86,11 @@ export function parseRepositoryPreferences(raw: unknown): RepositoryPreference[]
 export function repositoryPreference(settings: AppSettings | undefined, folder: string, platform: string): RepositoryPreference | undefined {
   const key = projectKey(folder, platform)
   return settings?.repositoryPreferences?.find((entry) => projectKey(entry.folder, platform) === key)
+}
+
+/** Whether the project a session belongs to is muted. */
+export function projectMuted(settings: AppSettings | undefined, session: Pick<Session, 'cwd' | 'worktree'>, platform: string): boolean {
+  return repositoryPreference(settings, projectFolder(session), platform)?.muted === true
 }
 
 export function setRepositoryPreference(

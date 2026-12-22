@@ -1,7 +1,5 @@
 // "Your turn": the sessions waiting for the person, to answer one after another. One is waiting
-// while its agent asks for approval or asks a question, and when its turn has ended and nobody has
-// looked at it since (the unread mark), unless the turn was one another agent asked for (its end is
-// news for the agents; see delegatedTurns.ts). The one that has waited longest comes first.
+// while its agent asks for approval or asks a question, or has an unread reply to the person. The one that has waited longest comes first.
 
 import { jumpItems, type JumpItem } from './jumpPalette.ts'
 import type { AppState, Session } from './index.ts'
@@ -59,7 +57,7 @@ export function phoneMayMarkRead(sessions: readonly MobileSession[], sessionId: 
 /** The sessions waiting for the person, the longest waiting first. Plain shells are never listed. */
 export function yourTurnItems(state: AppState, statusOf: (sessionId: string) => SessionStatus): TurnItem[] {
   return jumpItems(state, statusOf, '', null)
-    .filter((item) => item.session.vendor !== 'shell' && isPersonsTurn(item.status, !!item.session.unread, !!item.session.unreadForAgent))
+    .filter((item) => item.session.vendor !== 'shell' && isPersonsTurn(item.status, !!item.session.unread, !item.session.personReply))
     .map((item) => ({ ...item, since: turnSince(item.session, item.status) }))
     .sort((a, b) => a.since - b.since)
 }

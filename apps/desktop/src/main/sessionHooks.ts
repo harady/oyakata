@@ -4,11 +4,12 @@ import { app } from 'electron'
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { delimiter, dirname, join } from 'node:path'
-import { ACCOUNT_ENV_NAMES, type AgentHookEvent, claudeSecretServer, CLAUDE_HTML_TOOL, CLAUDE_SECRET_TOOL, codexGuideConfig, claudeHookSettings, type ClaudePeer, claudeStatusLineRelay, CLI_PORT_FILE, CLI_PORT_FILE_VAR, CLI_RUNTIME_VAR, CLI_SCRIPT_NAME, CLI_SESSION_VAR, CLI_TOKENS_DIR, CLI_URL_VAR, cliTokensFileName, CODEX_GUIDE_POINTER, codexHookArgs, codexHookRelay, codexPermissionRelay, codexSetsDeveloperInstructions, type AgentInfo, claudeStatusLineUncounted, compactedContextUsage, type ContextUsage, isOwnGrokHookFile, parseClaudePeer, parseClaudeStatusLineInfo, parseEnvLines, peerNameFor, pickClaudeStatusLine, parseState, quoteShellArg, sessionEnv, allVendors, withCliEnv, withCliTokenHash } from '@oyakata/core'
+import { delimiter, dirname, join, resolve } from 'node:path'
+import { claudeSettingsArg, commandWords, withUserClaudeSettings, ACCOUNT_ENV_NAMES, type AgentHookEvent, botClaudePermissions, claudeSecretServer, CLAUDE_HTML_TOOL, CLAUDE_SECRET_TOOL, codexGuideConfig, claudeHookSettings, type ClaudePeer, claudeStatusLineRelay, CLI_PORT_FILE, CLI_PORT_FILE_VAR, CLI_RUNTIME_VAR, CLI_SCRIPT_NAME, CLI_SESSION_VAR, CLI_TOKENS_DIR, CLI_URL_VAR, cliTokensFileName, CODEX_GUIDE_POINTER, codexHookArgs, codexHookRelay, codexPermissionRelay, codexSetsDeveloperInstructions, type AgentInfo, claudeStatusLineUncounted, compactedContextUsage, type ContextUsage, isOwnGrokHookFile, parseClaudePeer, parseClaudeStatusLineInfo, parseEnvLines, peerNameFor, pickClaudeStatusLine, parseState, quoteShellArg, sessionEnv, allVendors, withCliEnv, withCliTokenHash } from '@oyakata/core'
 import { cliTokenHash, hookEndpoints, type HookServer } from '../host/hookServer'
 import type { AgentEvent, SpawnRequest, StatusSource } from '../shared/api'
 import { appState, sessionAccountFolder, savedSettings, sessionById } from './appState'
+import { botOfSession } from './bots'
 import { readClaudeCompacted, readCodexInfo } from './chatWatch'
 import { claudeSessions, codexSessions, hiddenWindow, lastAgentInfo, ptys, send } from './mainContext'
 import { removeFolderSync } from './removeFolder'
@@ -155,13 +156,14 @@ export function claudeMessageName(vendorSessionId: string): string | null {
  * `claudeStatusLineRelay`). It runs the user's own status line, read from the
  * same settings files Claude Code reads, so the terminal shows what it did.
  */
-function addUsageStatusLine(settings: Record<string, unknown>, dir: string, cwd: string, sessionId: string, home = claudeHome()): void {
+function addUsageStatusLine(settings: Record<string, unknown>, dir: string, cwd: string, sessionId: string, home = claudeHome(), commandSettings: string | null = null): void {
   const hookServer = hooks()
   if (!hookServer || !hasPosixShellForClaude()) return
   const user = pickClaudeStatusLine([
     readText(join(home, 'settings.json')),
     readText(join(cwd, '.claude', 'settings.json')),
     readText(join(cwd, '.claude', 'settings.local.json')),
+    commandSettings,
   ])
   const files = { script: join(dir, 'statusline.sh'), userScript: join(dir, 'user-statusline.sh') }
   const relay = claudeStatusLineRelay(hookServer.usageEndpoint(sessionId), user, files)
@@ -204,6 +206,36 @@ export function withAgentGuide(command: string, req: SpawnRequest): string {
 export const AGENT_VENDORS = { has: (id: string) => allVendors().some((v) => v.id === id && v.id !== 'shell') }
 
 /**
+ * Writes a session's settings file, readable by the user alone: it may hold what the user's own
+ * `--settings` gave (an `env` with a key, say).
+ */
+function writeSettingsFile(file: string, settings: Record<string, unknown>): void {
+  writeFileSync(file, JSON.stringify(settings, null, 2), { encoding: 'utf8', mode: 0o600 })
+  // A file left by an earlier start keeps its mode: set again.
+  if (process.platform !== 'win32') chmodSync(file, 0o600)
+}
+
+/**
+ * What a `--settings` in the user's Claude Code command gives: its text and value, or null. Claude
+ * Code takes only the last `--settings`, the app's, so the app's file holds these too.
+ */
+function commandClaudeSettings(req: SpawnRequest): { text: string; value: unknown } | null {
+  if (req.vendor !== 'claude') return null
+  const arg = claudeSettingsArg(commandWords(req.command))
+  if (arg === undefined) return null
+  // A path from the home folder, as the shell would give it in a terminal (~/x.json, $HOME/x.json).
+  const home = /^(~|\$HOME|\$\{HOME\}|%USERPROFILE%)(?=[\\/])/
+  const path = home.test(arg) ? homedir() + arg.replace(home, '') : resolve(req.cwd, arg)
+  const text = arg.trim().startsWith('{') ? arg : readText(path)
+  if (!text) return null
+  try {
+    return { text, value: JSON.parse(text) }
+  } catch {
+    return null
+  }
+}
+
+/**
  * Adds status hooks to a vendor command and says where the status will come
  * from. Nothing is written to Claude Code's or Codex's config files:
  * - Claude Code: a settings file for this session, passed with `--settings`.
@@ -216,12 +248,16 @@ export function withStatusHooks(req: SpawnRequest): { command: string; statusSou
   if (!req.command || !AGENT_VENDORS.has(req.vendor)) return { command: req.command, statusSource: 'none' }
   const fallback = { command: req.command, statusSource: 'activity' as const }
   const hookServer = hooks()
+  // A bot's conversation: the folders it works in, and its own `oyakata` commands allowed.
+  const bot = req.vendor === 'claude' ? botOfSession(req.sessionId) : null
+  const botPermissions = bot ? botClaudePermissions(bot) : null
   if (!hookServer || process.env.OYAKATA_STATUS_SOURCE === 'activity') {
-    // Without hooks, Claude Code still gets a settings file when fast mode is chosen.
-    if (req.vendor === 'claude' && req.fastMode !== undefined) {
+    // Without hooks, Claude Code still gets a settings file when fast mode is chosen, or for a bot.
+    if (req.vendor === 'claude' && (req.fastMode !== undefined || botPermissions)) {
       const file = join(sessionHooksDir(req.sessionId), 'claude-settings.json')
       mkdirSync(dirname(file), { recursive: true })
-      writeFileSync(file, JSON.stringify({ fastMode: req.fastMode }, null, 2), 'utf8')
+      const own = { ...(req.fastMode !== undefined ? { fastMode: req.fastMode } : {}), ...(botPermissions ? { permissions: botPermissions } : {}) }
+      writeSettingsFile(file, withUserClaudeSettings(commandClaudeSettings(req)?.value, own))
       return { command: `${req.command} --settings ${quoteShellArg(file, process.platform)}`, statusSource: 'activity', settingsFile: file }
     }
     return fallback
@@ -234,14 +270,18 @@ export function withStatusHooks(req: SpawnRequest): { command: string; statusSou
     const file = join(dir, 'claude-settings.json')
     mkdirSync(dir, { recursive: true })
     const settings: Record<string, unknown> = claudeHookSettings(endpoint, statusHooks)
-    addUsageStatusLine(settings, dir, existsSync(req.cwd) ? req.cwd : homedir(), req.sessionId, userEnv(req.env).CLAUDE_CONFIG_DIR)
+    const own = commandClaudeSettings(req)
+    addUsageStatusLine(settings, dir, existsSync(req.cwd) ? req.cwd : homedir(), req.sessionId, userEnv(req.env).CLAUDE_CONFIG_DIR, own?.text ?? null)
     // Settings passed with --settings hold for this session only; the user's own file is not touched.
     if (req.fastMode !== undefined) settings.fastMode = req.fastMode
     // The tools that ask the person for a secret and that show a figure: allowed, as all they do is show a card or a frame.
     // Only for a session shown as a chat: the card is drawn in the chat's input area, so one in a terminal would wait for nothing.
     const secretServer = hookSetup.cliBinDir && req.stream ? claudeSecretServer(process.execPath, join(hookSetup.cliBinDir, CLI_SCRIPT_NAME)) : null
-    if (secretServer) settings.permissions = { allow: [CLAUDE_SECRET_TOOL, CLAUDE_HTML_TOOL] }
-    writeFileSync(file, JSON.stringify(settings, null, 2), 'utf8')
+    const allow = [...(secretServer ? [CLAUDE_SECRET_TOOL, CLAUDE_HTML_TOOL] : []), ...(botPermissions?.allow ?? [])]
+    if (allow.length || botPermissions?.additionalDirectories.length) {
+      settings.permissions = { allow, ...(botPermissions?.additionalDirectories.length ? { additionalDirectories: botPermissions.additionalDirectories } : {}) }
+    }
+    writeSettingsFile(file, withUserClaudeSettings(own?.value, settings))
     claudeSessions.add(req.sessionId)
     let command = `${req.command} --settings ${quoteShellArg(file, process.platform)}`
     let mcpConfigFile: string | undefined

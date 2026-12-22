@@ -45,6 +45,16 @@ A file opened in a pane's tab is shown in [Monaco](https://github.com/microsoft/
 
 Monaco includes code under other licenses, all permissive: MIT, BSD-style and the W3C license (the Marked library and the colors of some languages, listed in its `ThirdPartyNotices.txt` in `node_modules/monaco-editor`), and DOMPurify, which is offered under MPL-2.0 or Apache-2.0 and is used here under Apache-2.0.
 
+## Tables in the file editor
+
+A CSV or TSV file's preview reads the table with [d3-dsv](https://github.com/d3/d3-dsv) 3.0.2, bundled into the app. To change one cell in place, `apps/desktop/src/renderer/src/tableCells.ts` reads the file again following the steps of d3-dsv's `parseRows`, and notes where each cell's text starts and ends. d3-dsv is ISC licensed:
+
+> Copyright 2013-2026 Mike Bostock
+>
+> Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies.
+>
+> THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
 ## The pairing code for a phone
 
 The QR code that pairs a phone (Settings → Phone) is made with [QR Code Generator for JavaScript](https://github.com/kazuhikoarase/qrcode-generator) 2.0.4, bundled into the app. It is MIT licensed:
