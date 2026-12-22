@@ -247,7 +247,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 ## Bots
 
-- A bot keeps a role and memory across conversations. Choose **New bot** in the Bots group of the sidebar and give it a name, a role and folders to work in.
+- A bot keeps a role and memory across conversations. Choose **New bot** in the Bots group of the sidebar and give it a name, a role and folders to work in, or start from a template (such as one that keeps the docs true or one that takes requests) and change what it filled in.
 - Choose Claude Code or Codex and set its model, effort and permissions. The bot has access to the folders you assign.
 - Each bot works in `bots/<name>` under Oyakata's data folder. A Claude Code chat asks once whether you trust that folder.
 - At each conversation start, Oyakata restores the role you set in `AGENTS.md` so the bot cannot change it permanently. It rewrites `CLAUDE.md` to load that file and the bot's notes in `MEMORY.md`.
