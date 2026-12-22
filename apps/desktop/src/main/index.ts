@@ -147,7 +147,7 @@ import {
   say,
   ui,
 } from './mainContext'
-import { inFront, workbenchShowsSession, chatsShownChanged, phoneChats } from './viewers'
+import { inFront, workbenchShowsSession, chatsShownChanged, phoneChats, turnInFront } from './viewers'
 import { playChosenSound } from './notificationSound'
 import { createWindow, showNotification, showSessionWhenUp, showWindow } from './windowManager'
 import { registerQuitCleanup } from './quit'
@@ -722,7 +722,7 @@ app.whenReady().then(async () => {
       return (terminal !== undefined && inFront(terminal.win)) || openWindows().some((w) => workbenchShowsSession(w, id) && inFront(w.win))
     },
     notify: showNotification,
-    windowInFront: () => openWindows().some((w) => inFront(w.win)),
+    turnShown: turnInFront,
     announce: (changes) => {
       // Every workbench sees the same statuses. Only the foreground window should speak.
       const front = openWindows().find(w => inFront(w.win))

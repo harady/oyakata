@@ -64,7 +64,7 @@ import { setTrayWords } from '../tray'
 import { builtInUpdateFolder } from '../updater'
 import { readUsage } from '../usage'
 import { startUsageReading, stopUsageReading, usageBreakdownNow } from '../usageBreakdown'
-import { addViewer, chatsShownChanged, inFront, readWorkbench } from '../viewers'
+import { addViewer, chatsShownChanged, inFront, readWorkbench, setTurnShown } from '../viewers'
 import { badge, copyToClipboard, foldLater, foldState, openWantedWindows, openWorkbenchWindow, pagesUp, pointerOutside, runMenuAction, setMenuBar, settingsOnLoad, settleWindows, shownElsewhere, showNotification, showOnLoad, showWindow, showWorkbenchIn, stateFor, tellTabDragged, trayWords } from '../windowManager'
 import { playSound } from '../notificationSound'
 import { gitHead, missingFolders } from '../worktrees'
@@ -378,6 +378,10 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   })
   ipcMain.on('attention:set-unread', (_e, sessionId: unknown, on: unknown, agentStart: unknown) => {
     if (typeof sessionId === 'string') setUnread(sessionId, on === true, agentStart === true)
+  })
+  ipcMain.on('attention:turn-shown', (e, on: unknown) => {
+    const w = windowOf(e.sender)
+    if (w) setTurnShown(w.win, on === true)
   })
   ipcMain.on('attention:clear-unread', (e) => {
     if (windowOf(e.sender)) clearUnread()

@@ -244,6 +244,7 @@ const api: OyakataApi = {
   notePrompt: (id, source) => ipcRenderer.send('attention:prompt', id, source),
   setUnread: (sessionId, on, agentStart) => ipcRenderer.send('attention:set-unread', sessionId, on, agentStart),
   clearUnread: () => ipcRenderer.send('attention:clear-unread'),
+  turnShown: (on) => ipcRenderer.send('attention:turn-shown', on),
   onAttention: (listener) => {
     const handler = (_e: IpcRendererEvent, marks: AttentionMarks) => listener(marks)
     ipcRenderer.on('attention:changed', handler)

@@ -58,8 +58,8 @@ let hooks: {
   /** Whether the person can see the session now (shown, with the window in front). */
   looking: (sessionId: string) => boolean
   notify: (note: AttentionNote) => void
-  /** Whether the person has a window of the app in front: they see Your turn's count change. */
-  windowInFront?: () => boolean
+  /** Whether the person has Your turn open in a window in front: an item's question is in sight there. */
+  turnShown?: () => boolean
   announce?: (changes: SessionAnnouncement[]) => void
   /** The phones that asked are told too (see mobilePush in mobile.ts). */
   push?: (note: AttentionNote) => void
@@ -253,12 +253,12 @@ export const itemNoteId = (n: number): string => `item:${n}`
 
 /**
  * An item asks the person something: the computer says so the way it does for a session that needs
- * them (the same setting, sound and muted projects), unless a window of the app is in front. The
+ * them (the same setting, sound and muted projects), unless Your turn is in front, showing it. The
  * phones are told by mobilePushItem. Clicked, it opens Your turn.
  */
 export function notifyItemAsk(note: { n: number; title: string; question: string; askedBy?: string }): void {
   const delivery = notificationDelivery(settings, 'needs-you')
-  if (!hooks || delivery === 'unread' || hooks.windowInFront?.()) return
+  if (!hooks || delivery === 'unread' || hooks.turnShown?.()) return
   const asking = note.askedBy ? sessions.get(note.askedBy) : undefined
   if (asking && projectMuted(settings, asking, process.platform)) return
   const ja = hooks.language() === 'ja'

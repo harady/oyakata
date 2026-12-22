@@ -139,6 +139,15 @@ try {
   check('and is kept on the item', await until(() => items()[0]?.answer?.text === 'Neither: start with the breaking change'))
 
   // A question taken back by its session (the item moved on) is no longer offered.
+  // With Your turn open in front, the question is in sight: the computer says nothing more.
+  await page.keyboard.press('Control+Enter')
+  check('Your turn opens from the keyboard', await box.waitFor({ timeout: 5000 }).then(() => true, () => false))
+  const toldBefore = (await told()).length
+  await oyakata('item', 'ask', '1', 'Sign it first?', '--choice', 'Yes', '--choice', 'No')
+  check('the question is in sight', await box.locator('.item-question', { hasText: 'Sign it first?' }).waitFor({ timeout: 5000 }).then(() => true, () => false))
+  await new Promise((r) => setTimeout(r, 1000))
+  check('and the computer does not tell of it', (await told()).length === toldBefore, JSON.stringify((await told()).slice(toldBefore)))
+  await page.keyboard.press('Escape')
   await oyakata('item', 'ask', '1', 'Tag it now?', '--choice', 'Yes', '--choice', 'No')
   check('a new question shows again', await until(async () => (await turn.count()) === 1))
   await oyakata('item', 'set', '1', '--waiting', 'the tag to be signed')

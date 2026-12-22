@@ -208,11 +208,11 @@ test('the end of the person\'s turn is kept while unread, whatever another agent
 })
 
 
-test('an item\'s question is told the way a session that needs the person is, and not while a window is in front', () => {
+test('an item\'s question is told the way a session that needs the person is, and not while Your turn is in front', () => {
   const told: string[] = []
   let front = false
   startAttention({
-    looking: () => false, changed: () => {}, language: () => 'en', windowInFront: () => front,
+    looking: () => false, changed: () => {}, language: () => 'en', turnShown: () => front,
     notify: (note) => told.push(`${note.sessionId} ${note.title} | ${note.body}`), sound: () => told.push('sound'),
   })
   const sessions = [{ id: 'quiet', vendor: 'claude', cwd: '/code/quiet' }, { id: 'loud', vendor: 'claude', cwd: '/code/loud' }]
@@ -223,7 +223,7 @@ test('an item\'s question is told the way a session that needs the person is, an
   assert.deepEqual(told.splice(0), [], 'a muted project is left alone')
   front = true
   notifyItemAsk({ n: 5, title: 'Docs', question: 'Merge?', askedBy: 'loud' })
-  assert.deepEqual(told.splice(0), [], 'a window in front shows the count')
+  assert.deepEqual(told.splice(0), [], 'Your turn in front shows it')
   front = false
   noteState({ sessions, settings: { notifyNeedsYou: 'sound' } })
   notifyItemAsk({ n: 6, title: 'Docs', question: 'Merge?', askedBy: 'loud' })

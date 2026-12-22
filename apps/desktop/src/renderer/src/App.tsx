@@ -334,6 +334,11 @@ export function App() {
     if (overlay === 'jump') window.oyakata.countFeature('jump')
     else if (overlay === 'files' || overlay === 'contents') window.oyakata.countFeature('search')
   }, [overlay])
+  // The main process does not tell of an item's question while Your turn shows it.
+  useEffect(() => {
+    window.oyakata.turnShown(overlay === 'turn')
+    return () => window.oyakata.turnShown(false)
+  }, [overlay])
   // A notification was clicked: show its session (set below, once the state is loaded).
   const showSessionRef = useRef<(id: string, highlight?: boolean) => void>(() => {})
   // A session to show (a notification clicked, a conversation opened from the command line), until
