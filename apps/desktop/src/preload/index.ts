@@ -76,6 +76,7 @@ const api: OyakataApi = {
   openAtLogin: () => ipcRenderer.invoke('login:open'),
   setOpenAtLogin: (on) => ipcRenderer.invoke('login:set-open', on),
   loadState: () => ipcRenderer.invoke('state:load'),
+  savedFileProblems: () => ipcRenderer.invoke('state:saved-file-problems'),
   newPagesFromBefore: () => ipcRenderer.invoke('state:new-pages-before'),
   rememberModel: (vendor, model) => ipcRenderer.send('settings:remember-model', vendor, model),
   firstRun: () => ipcRenderer.invoke('first-run:get'),

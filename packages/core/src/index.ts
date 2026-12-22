@@ -1175,3 +1175,10 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   return forgetClosedPages(state)
 }
 export * from './cloneAddress.ts'
+
+/** A file the app keeps that was found damaged or could not be read as it started. */
+export interface SavedFileProblem {
+  name: string
+  /** restored: the copy before it is used; lost: there is none; held: not read, and not written over. */
+  what: 'restored' | 'lost' | 'held'
+}

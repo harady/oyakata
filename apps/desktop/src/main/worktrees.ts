@@ -20,7 +20,7 @@ import { access, copyFile, mkdir, opendir, readFile, realpath, rm, rmdir } from 
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
 import { cleanBranchPrefix, cleanCommitId, cleanStartingPoint, isFolderIn, isNetworkPath, sameFolderIn, worktreeNameFrom, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
 import type { WorkLocation, WorkLocationPlan, CreateWorktreeResult, GitHead, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
-import { renameSyncInTime } from './fileInPlace'
+import { renameSyncInTime, writeWholeSync } from './fileInPlace'
 import { LinkHeld, outsideLinks, putLinksBack, takeLinksAway, type OutsideLink } from './outsideLinks'
 import { isInRealDirectory } from './realDirectory'
 
@@ -519,7 +519,7 @@ function saveMade(): void {
   if (!madeFile) return
   try {
     const tmp = `${madeFile}.tmp`
-    writeFileSync(tmp, JSON.stringify(made, null, 2), 'utf8')
+    writeWholeSync(tmp, JSON.stringify(made, null, 2))
     renameSyncInTime(tmp, madeFile)
   } catch {
     // Kept in memory; written with the next change.

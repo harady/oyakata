@@ -36,12 +36,17 @@ const broken = {
   'window.json': '{"windows":[{"x":10,',
 }
 for (const [name, text] of Object.entries(broken)) writeFileSync(join(data, name), text)
+// The scheduled tasks have a copy saved before them, which is to be used.
+writeFileSync(join(data, 'scheduled-tasks.json.bak'), '{"tasks":[]}')
 
 const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
 try {
   const page = await app.firstWindow()
   const shown = await page.waitForSelector('.sidebar', { timeout: 30000 }).then(() => true, () => false)
   check('the app opens on a data folder whose saved files are cut off', shown)
+  const lines = await page.locator('.saved-files-bar span').allInnerTexts()
+  check('a line says which file has no earlier copy', lines.some((l) => l.includes('state.json') && l.includes('no earlier copy')), lines.join(' | '))
+  check('a line says which file was taken from its copy', lines.some((l) => l.includes('scheduled-tasks.json') && l.includes('copy saved just before')), lines.join(' | '))
   // Make the app write its state again, as it does after any change.
   await page.evaluate(() => window.oyakata.listScheduledTasks?.()).catch(() => {})
   await page.waitForTimeout(500)

@@ -58,7 +58,7 @@ import {
   type PushSubscriptionInfo,
 } from '@oyakata/core'
 import type { MobileDevice, MobilePairing, MobileStatus, TailscaleState } from '../shared/api'
-import { readJsonKeepingUnreadable, renameSyncInTime } from './fileInPlace.ts'
+import { isUnread, readJsonKeepingUnreadable, renameSyncInTime, writeWholeSync } from './fileInPlace.ts'
 import { pastedImageExtension, saveAttachment, saveFileAttachment } from './attachments.ts'
 
 type Device = StoredMobileDevice
@@ -197,7 +197,8 @@ let removalUnsaved: ReturnType<typeof setTimeout> | null = null
 function saveDevices(rename: (from: string, to: string) => void = renameSyncInTime): boolean {
   try {
     mkdirSync(dirname(devicesFile), { recursive: true })
-    writeFileSync(`${devicesFile}.tmp`, JSON.stringify(devices, null, 2), 'utf8')
+    if (isUnread(devicesFile)) return false
+    writeWholeSync(`${devicesFile}.tmp`, JSON.stringify(devices, null, 2))
     rename(`${devicesFile}.tmp`, devicesFile)
   } catch {
     // The phones stay as they are for this run.
@@ -247,7 +248,8 @@ async function pushKeysNow(): Promise<{ publicKey: string; privateKey: string }>
   pushKeys ??= made
   try {
     mkdirSync(dirname(pushKeysFile), { recursive: true })
-    writeFileSync(`${pushKeysFile}.tmp`, JSON.stringify(pushKeys, null, 2), { encoding: 'utf8', mode: 0o600 })
+    if (isUnread(pushKeysFile)) return
+    writeWholeSync(`${pushKeysFile}.tmp`, JSON.stringify(pushKeys, null, 2), 0o600)
     renameSyncInTime(`${pushKeysFile}.tmp`, pushKeysFile)
   } catch {
     // Kept for this run; the phones subscribe again with the next one.

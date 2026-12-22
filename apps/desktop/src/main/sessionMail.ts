@@ -82,7 +82,7 @@ import {
 } from '@oyakata/core'
 import { defaultPermission } from './agentCheck'
 import { countUsage } from './telemetry'
-import { renameInTime, renameSyncInTime } from './fileInPlace'
+import { renameInTime, renameSyncInTime, writeWhole, writeWholeSync } from './fileInPlace'
 import { SendWaits } from './sendWait'
 import { botKeepingFor, botTakenReply, botTakes, botWakesStatusChanged, tellBot, toldFor } from './botWakes'
 import { SessionWatches } from './botWatches'
@@ -1144,7 +1144,7 @@ async function writeKept(file: string): Promise<void> {
       const to = main ? file : sideFileOf(file)
       const part = `${to}.part`
       try {
-        await writeFile(part, keptMailFile(keptNow(), Date.now()), 'utf8')
+        await writeWhole(part, keptMailFile(keptNow(), Date.now()))
         // The one written as the app goes is the last (see keepMailForNextStart).
         if (going) return void (await unlink(part).catch(() => {}))
         await renameInTime(part, to, () => !going)
@@ -1187,7 +1187,7 @@ function removeSidesNow(file: string): void {
 /** Writes messages to a file at once (as the app goes): under another name, then put in its place. */
 function writeNow(file: string, messages: readonly KeptMail[]): void {
   const part = `${file}.last`
-  writeFileSync(part, keptMailFile(messages, Date.now()), 'utf8')
+  writeWholeSync(part, keptMailFile(messages, Date.now()))
   renameSyncInTime(part, file)
 }
 
