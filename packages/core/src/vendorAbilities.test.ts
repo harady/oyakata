@@ -11,7 +11,7 @@ import { hasChatView } from './index.ts'
 
 test('the lists read from the table keep the answers the app already gave', () => {
   assert.deepEqual([...SESSION_COMPACT_VENDORS], ['claude', 'codex'])
-  assert.deepEqual([...HISTORY_VENDORS], ['claude', 'codex', 'grok', 'antigravity'])
+  assert.deepEqual([...HISTORY_VENDORS], ['claude', 'codex', 'grok', 'antigravity', 'opencode'])
   assert.deepEqual([...SESSION_READ_VENDORS], ['claude', 'codex', 'grok', 'antigravity'])
   assert.deepEqual([...ASK_AGENTS], ['codex', 'grok', 'antigravity'])
   assert.deepEqual([...vendorsWith('usage')], ['claude', 'codex', 'grok', 'antigravity'])

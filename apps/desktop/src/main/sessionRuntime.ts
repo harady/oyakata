@@ -5,6 +5,7 @@ import { basename, join, resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
 import { allowsSkippingPermissions, CLAUDE_FOLDERS_MEMORY_ENV, claudeWordsSkipPermissions, folderArgs, quoteShellArg, terminalTakesFolders, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, claudeTrustsFolder, FOLDER_NOT_TRUSTED, folderTrustedHere, isHere, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, worktreeLabel, type ClaudeStreamEvent } from '@oyakata/core'
 import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
+import { noteAgentStarted } from './agentsStarted'
 import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
 import { forgetApprovalAgent, pendingApprovals, releaseSession } from './approvals'
 import { releaseSecrets } from './secrets'
@@ -111,6 +112,7 @@ export function createSessionRuntime() {
     // its agent would work on other files. Its pane says why, and offers to choose the folder.
     if (!req.cwd || !isHere(req.cwd) || !existsSync(req.cwd)) return { ok: false, error: `The folder is not there: ${req.cwd}` }
     const cwd = req.cwd
+    noteAgentStarted(req.vendor)
     // Its settings files are written once the old ones have been cleared away, with the addresses
     // of the hooks' endpoint (the session host's, or the app's own).
     await hookSetup.oldSettingsCleared
@@ -192,6 +194,7 @@ export function createSessionRuntime() {
   async function startStream(req: SpawnRequest): Promise<SpawnReply> {
     if (!req.cwd || !isHere(req.cwd) || !existsSync(req.cwd)) return { ok: false, error: `The folder is not there: ${req.cwd}` }
     if (!req.stream) return { ok: false, error: 'Not started as a chat' }
+    noteAgentStarted(req.vendor)
     // Its settings files (the address of its `oyakata` command among them) are written once the old
     // ones have been cleared away, so the clearing never takes away a new one.
     await hookSetup.oldSettingsCleared

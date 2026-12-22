@@ -113,6 +113,7 @@ export const files: Readonly<Record<string, string>> = {
   'Copy resume command': '再開コマンドをコピー',
   'Copy transcript path': '会話ログのパスをコピー',
   'Resume in terminal': 'ターミナルで再開',
+  '{agent} keeps this conversation. Resume it to read it.': 'この会話は {agent} が保管しています。再開すると中身を読めます。',
   'Open transcript': '会話ログを開く',
   'Reveal transcript': '会話ログの場所を表示',
   'Move conversation to Trash…': '会話をごみ箱に移動…',

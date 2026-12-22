@@ -304,6 +304,41 @@ export function acpTakesFolders(result: unknown): boolean {
   return isRecord(caps) && isRecord(caps.additionalDirectories)
 }
 
+/**
+ * Whether the agent says, in its answer to the hello, that it lists the sessions it keeps (`session/list`).
+ * OpenCode 1 says so but lists only those of the folder it was started in, so it is not asked.
+ */
+export function acpListsSessions(result: unknown): boolean {
+  const agent = isRecord(result) && isRecord(result.agentInfo) ? result.agentInfo : undefined
+  if (agent?.name === 'OpenCode' && String(agent.version).startsWith('1.')) return false
+  const caps = isRecord(result) && isRecord(result.agentCapabilities) ? result.agentCapabilities.sessionCapabilities : undefined
+  return isRecord(caps) && isRecord(caps.list)
+}
+
+/** Asks for the sessions the agent keeps, of every folder, a page at a time. */
+export function acpListSessionsLine(id: RpcId, cursor?: string): string {
+  return request(id, 'session/list', cursor ? { cursor } : {})
+}
+
+export interface AcpListedSession {
+  id: string
+  cwd: string
+  title: string
+  updatedAt: number
+}
+
+/** A page of `session/list`: the sessions with a folder, without those another session started for its own work. */
+export function acpListedSessions(result: unknown): { sessions: AcpListedSession[]; next?: string } {
+  if (!isRecord(result) || !Array.isArray(result.sessions)) return { sessions: [] }
+  const sessions = result.sessions.flatMap((s): AcpListedSession[] => {
+    if (!isRecord(s) || typeof s.sessionId !== 'string' || typeof s.cwd !== 'string' || !s.cwd) return []
+    if (isRecord(s._meta) && Object.values(s._meta).some((m) => isRecord(m) && typeof m.parentID === 'string')) return []
+    const at = typeof s.updatedAt === 'string' ? Date.parse(s.updatedAt) : NaN
+    return [{ id: s.sessionId, cwd: s.cwd, title: typeof s.title === 'string' ? s.title.trim().slice(0, 200) : '', updatedAt: Number.isFinite(at) ? at : 0 }]
+  })
+  return { sessions, ...(typeof result.nextCursor === 'string' && result.nextCursor ? { next: result.nextCursor } : {}) }
+}
+
 /** Opens a new session in a folder, with `folders` beside it (only for an agent that takes them, see acpTakesFolders). */
 export function acpNewSessionLine(id: RpcId, cwd: string, folders: readonly string[] = []): string {
   return request(id, 'session/new', { cwd, ...(folders.length ? { additionalDirectories: folders } : {}), mcpServers: [] })
