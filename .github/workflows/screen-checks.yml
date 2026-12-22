@@ -300,8 +300,10 @@ jobs:
         run: *merge
       - name: Set up Ubuntu in WSL
         shell: pwsh
+        # Fetched from the Store, it once stalled for half an hour: from its own release, and not for long.
+        timeout-minutes: 15
         run: |
-          wsl --install -d Ubuntu-24.04 --no-launch
+          wsl --install -d Ubuntu-24.04 --no-launch --web-download
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           wsl -d Ubuntu-24.04 -u root -- useradd -m -s /bin/bash me
           wsl -d Ubuntu-24.04 -u root -- sh -c "printf '[user]\ndefault=me\n[boot]\nsystemd=true\n' > /etc/wsl.conf"
