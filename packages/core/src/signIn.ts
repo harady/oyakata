@@ -60,6 +60,7 @@ export function signInCommand(vendor: VendorId, command: string): string | null 
   if (vendor === 'kiro') return 'kiro-cli login'
   if (vendor === 'claude' || vendor === 'opencode' || vendor === 'auggie' || vendor === 'kilo') return `${command} auth login`
   if (vendor === 'codex' || vendor === 'copilot' || vendor === 'kimi') return `${command} login`
+  if (vendor === 'cline') return `${command} auth`
   return null
 }
 

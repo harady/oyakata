@@ -26,7 +26,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - **Install** and **Sign in** open a terminal with the agent's own command ready for you to run. [Supported agents](agents.md) lists the options for each agent. An agent not installed yet, under **Other agents**, can be chosen to get **Check again** and, for agents with a known setup page or installer, the same guide and **Install** button.
 - If Oyakata finds just one of Claude Code, Codex, Grok Build and Antigravity on first launch, it selects that agent. Change the default in **Settings → New sessions**.
 - Choose whether sessions start as a chat or in a terminal, for all agents in **Settings → New sessions** or for each one in **Settings → Agents**.
-- Start a chat with Claude Code, Codex, Grok Build, Antigravity, OpenCode or GitHub Copilot CLI, or, experimentally, Kimi Code, Qwen Code, Auggie, Droid, Kiro, Muse Code or Kilo Code. You can also run these and other installed agents in a terminal.
+- Start a chat with Claude Code, Codex, Grok Build, Antigravity, OpenCode or GitHub Copilot CLI, or, experimentally, Kimi Code, Qwen Code, Auggie, Droid, Kiro, Muse Code, Kilo Code or Cline. You can also run these and other installed agents in a terminal.
 - With OpenCode 1.19.6, use the terminal or update to 2.6.1 or later for chat.
 - Run an agent of your own that speaks ACP as a chat (experimental) by giving it a [chat command](agents.md#an-agent-that-is-not-listed). The chat offers only the models, modes and commands the agent names.
 - Type a first message, optionally with images or files attached, or start with an empty conversation.
@@ -280,6 +280,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - The phone lists sessions under a heading for each project once there are two or more.
 - Send a message or start a session in a recently used folder; in a folder that is in a Git repository, choose **New worktree** to start in a worktree of its own. Claude Code and Codex also accept photos and files (up to 640 KB each, four to a message) from the phone.
 - On the phone, a session's changes also show its open pull request's checks, as the computer last read them.
+- On the phone, the changes screen can commit all that is not committed as one commit, with words you write. It commits only the files it was shown, as they were then: a list or a file that changed since it was read, more files than a phone lists, or a file that looks like a secret is left for the computer. Pushing and pull requests stay on the computer.
 - On the phone, **Files** above a session's chat opens the session's folder to read only: folders, text files (the start of a long one) and pictures. Links, secrets such as `.env` files and keys, and anything outside the folder are not shown.
 - Type `/` for commands, skills and saved quick commands, or `@` for files.
 - For a session without chat, read recent terminal output. On supported versions, tap **Send** to enter a line in the running terminal.

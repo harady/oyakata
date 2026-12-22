@@ -31,6 +31,10 @@ test('Copilot signs in through its own terminal command', () => {
   assert.equal(setupLine('copilot', 'sign-in', 'win32', 'copilot'), 'copilot login')
 })
 
+test('Cline signs in through its own terminal command', () => {
+  assert.equal(setupLine('cline', 'sign-in', 'win32', 'cline'), 'cline auth')
+})
+
 test('Kilo Code signs in through its own terminal command', () => {
   assert.equal(setupLine('kilo', 'sign-in', 'win32', 'kilo'), 'kilo auth login')
 })
