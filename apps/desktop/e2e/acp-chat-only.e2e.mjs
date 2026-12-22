@@ -58,7 +58,7 @@ writeFileSync(
   fake,
   `import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 const args = process.argv.slice(2)
-const copilot = args.includes('--acp') && !args.includes('--qwen')
+const copilot = args.includes('--acp') && !args.includes('--qwen') && !args.includes('--cline')
 const kimi = args.includes('--kimi')
 const cline = args.includes('--cline')
 const qwen = args.includes('--qwen')
