@@ -91,9 +91,12 @@ over (one at work, or with little in it, gets the message as usual).
 ## Start another session
 
     oyakata session new --agent <${SESSION_NEW_AGENT_LIST}> [--cwd <folder>] [--name <name>]
-        [--message <text>] [--view <chat|terminal>] [--worktree <new|name>] [--permission <mode>] [--report]
+        [--message <text>] [--view <chat|terminal>] [--worktree <new|name>] [--model <model>]
+        [--effort <level>] [--permission <mode>] [--report]
 
-A tab beside this session, for any agent the new session page offers. With --report, it tells
+A tab beside this session, for any agent the new session page offers. With no --model or --effort
+it starts as the app starts that agent; a name the agent does not have starts nothing, and the
+answer lists the names it has. With --report, it tells
 this session each time it finishes a turn, with its answer. Never looser than this session's own
 permission mode. --permission is one of that agent's own modes; an agent with none takes no
 --permission, and a first message for one, as for a shell, is only from a session that never

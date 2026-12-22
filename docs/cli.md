@@ -25,17 +25,21 @@ Starts another session as a tab beside this one. `<agent>` is the id of a built-
 | `--message <text>` | Its first message. For a shell, a command it runs. |
 | `--view <chat\|terminal>` | How to start it. Default: the app's setting. A shell and the terminal-only agents start only in a terminal. |
 | `--worktree <new\|name>` | A new worktree of the folder's repository, or one there already (by its folder name or path). |
+| `--model <model>` | Its model: one the New session page lists for that agent, by its ID or alias, such as `opus`. Default: what the app starts that agent with. |
+| `--effort <level>` | Its effort level: one that model takes, such as `high`. |
 | `--permission <mode>` | Its permission mode, one of that agent's own. Claude: `manual`, `acceptEdits`, `plan`, `auto`, `bypassPermissions`. Codex: `read-only`, `workspace-write`, `full-access`. Grok Build: `default`, `acceptEdits`, `plan`, `auto`, `bypassPermissions`. Antigravity: `acceptEdits`, `auto`, `plan`, `bypassPermissions`. |
 | `--report` | Tell this session each time the new one finishes a turn (with its answer) or waits for a person. |
 
 Rules:
 
 - The new session never gets a looser permission mode than the session that started it.
+- A model or effort the agent does not have starts nothing; the answer lists the ones it has. A shell and the terminal-only agents take neither.
 - An agent with no permission mode takes no `--permission`. A first message for such an agent, as for a shell, is accepted only from a session that never asks, because the app does not know what mode it would run in.
 
 ```
 oyakata session new --agent claude --cwd ../docs --name "Docs"
 oyakata session new --agent codex --worktree new --name "Login fix" --message "Fix the login redirect" --report
+oyakata session new --agent claude --model opus --effort high --name "Plan" --permission plan
 ```
 
 To try one task on several agents, start each in a worktree of its own with the same message and `--report`, then compare what they changed.

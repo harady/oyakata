@@ -77,6 +77,9 @@ writeFileSync(
 import { basename } from 'node:path'
 import { createInterface } from 'node:readline'
 const args = process.argv.slice(2)
+// Asked whether it is signed in, as the app does to read its models: no answer, at once.
+if (args[0] === 'auth') process.exit(1)
+if (args.includes('--model')) appendFileSync('started.txt', JSON.stringify(args))
 if (args.includes('-p')) {
   const session_id = args[args.indexOf('--session-id') + 1]
   const out = (value) => console.log(JSON.stringify({ ...value, session_id }))
@@ -412,10 +415,20 @@ try {
   check('a shell gives no shell a command to run', await waitForText(/only a session that never asks can start one with --message/), (await terminalText()).slice(-300))
   await run(`oyakata session new --agent claude --cwd "${helperDir}" --permission bypassPermissions`)
   check('nor starts an agent that never asks', await waitForText(/cannot start a looser session/), (await terminalText()).slice(-300))
+  // A model or an effort Claude Code does not have: nothing starts, and the answer has the names it has.
+  const helperNew = (...options) => post(cliUrl, { args: ['session', 'new', '--agent', 'claude', '--cwd', helperDir, '--name', 'Refused', ...options], cwd: repo }).then((r) => r.json())
+  const noModel = await helperNew('--model', 'gemini-4')
+  check('a model the agent does not have is refused, with the ones it has', noModel.ok === false && /has no model "gemini-4"; --model is one of: fable, opus, sonnet, haiku/.test(noModel.message), JSON.stringify(noModel))
+  const noEffort = await helperNew('--model', 'sonnet', '--effort', 'huge')
+  check('and so is an effort', noEffort.ok === false && /has no effort "huge"; --effort is one of: low, medium, high/.test(noEffort.message), JSON.stringify(noEffort))
+  const withFlag = await helperNew('--model', 'opus --dangerously-skip-permissions')
+  check('no other flag comes in with a model', withFlag.ok === false && /--model needs the name of a model/.test(withFlag.message), JSON.stringify(withFlag))
+  await longerThanSaving()
+  check('nothing was started by those', !saved().sessions.some((s) => s.title === 'Refused') && !existsSync(join(helperDir, 'started.txt')))
   // Another session started from this one: a tab beside it, unread, started at once (its first
   // message reaches it), while this one stays shown.
-  await run(`oyakata session new --agent claude --cwd "${helperDir}" --name Helper --message "Read the notes"`)
-  check('session new says it started the session', await waitForText(/Started "Helper" \(Claude, Ask permissions\) in /), (await terminalText()).slice(-300))
+  await run(`oyakata session new --agent claude --cwd "${helperDir}" --name Helper --model sonnet --effort low --message "Read the notes"`)
+  check('session new says it started the session, with the model and effort asked for', await waitForText(/Started "Helper" \(Claude, Sonnet \(latest\), low, Ask permissions\) in /), (await terminalText()).slice(-300))
   const helperTab = page.locator('.pane .tab', { hasText: 'Helper' })
   check('it opens as a tab beside this one, which stays shown', (await helperTab.count()) === 1 && (await page.locator('.pane .tab.on .tab-title').innerText()) === 'Clicked away', await page.locator('.pane header').first().innerText())
   check('it stands out as unread', (await page.locator('.sidebar .session.unread', { hasText: 'Helper' }).count()) === 1)
@@ -447,6 +460,8 @@ try {
     await page.locator('.pane .tab', { hasText: 'Clicked away' }).click()
   }
   check('it was started at once, unseen, and its first message reached it', got().includes('Read the notes'), `${JSON.stringify(got().slice(0, 120))} ${helperScreen}`)
+  const startedWith = existsSync(join(helperDir, 'started.txt')) ? readFileSync(join(helperDir, 'started.txt'), 'utf8') : ''
+  check('it runs on the model and effort asked for', /"--model","sonnet","--effort","low"/.test(startedWith) && helper?.launch?.model === 'sonnet' && helper.launch.effort === 'low', `${startedWith} ${JSON.stringify(helper?.launch)}`)
   // Install the clock before these sessions register their first-message polls.
   await page.clock.install()
   // A first message never goes into a selector the agent shows (Enter would answer it): it waits.

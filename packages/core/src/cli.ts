@@ -10,7 +10,7 @@ import { addWorkbenchApart, defaultTitle, renameSession, renameWorkbench, setSes
 import { VENDORS } from './vendors.ts'
 import { cleanName, cleanNote, NAME_MAX, NOTE_MAX } from './names.ts'
 import { activateTab, fileTabId, fileTabPath, isFileTab, paneHolding, panesOf, placeSession, sessionsInLayout, setPaneSession, splitPane, tabsOf } from './layout.ts'
-import { PERMISSION_LEVELS, permissionChoices, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
+import { hasLaunchOptions, isValidOptionValue, PERMISSION_LEVELS, permissionChoices, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
 import { chatInput } from './chat.ts'
 import type { SessionWorktree } from './worktrees.ts'
 import type { BranchFile } from './branchChanges.ts'
@@ -104,6 +104,9 @@ export interface SessionNewRequest {
   worktree?: string
   /** One of the agent's permission choices, never looser than the caller's (see sessionNewPermission). */
   permission?: string
+  /** One of the agent's models, and an effort it takes, as the New session page lists them (see sessionNewLaunch). */
+  model?: string
+  effort?: string
   /** Tell the caller each time the new session finishes a turn or waits for a person (see sessionReportText). */
   report?: true
   /** An item (see items.ts) to link the new session to, as the caller; checked before it starts. */
@@ -246,6 +249,9 @@ export const CLI_HELP = [
   '                            a session that never asks, as a shell does',
   '      --view <chat|terminal> How to start it (default: the app setting; a shell and terminal-only agents: terminal)',
   '      --worktree <new|name> A new worktree of the folder\'s repository, or one there already',
+  '      --model <model>       Its model, and its effort level, as the new session page offers',
+  '      --effort <level>      them for the agent (a name it does not have is refused, with the',
+  '                            names it has)',
   '      --permission <mode>   Its permission mode; never looser than this session\'s',
   '      --report              Tell this session each time it finishes a turn (with its',
   '                            answer) or waits for a person',
@@ -562,7 +568,7 @@ function parseSessionNote(rest: readonly string[]): CliRequest | CliReply {
   return { kind: 'session-note', note }
 }
 
-const SESSION_NEW_FLAGS = ['agent', 'cwd', 'name', 'message', 'view', 'worktree', 'permission', 'item'] as const
+const SESSION_NEW_FLAGS = ['agent', 'cwd', 'name', 'message', 'view', 'worktree', 'model', 'effort', 'permission', 'item'] as const
 
 /** Reads the options for starting a session from the command line. */
 function parseSessionNew(rest: readonly string[]): SessionNewRequest | CliReply {
@@ -614,6 +620,14 @@ function parseSessionNew(rest: readonly string[]): SessionNewRequest | CliReply 
   if (given.worktree !== undefined) {
     if (!given.worktree.trim() || /[\0\r\n]/.test(given.worktree)) return { ok: false, message: 'oyakata: --worktree needs "new" or the name of a worktree' }
     request.worktree = given.worktree.trim()
+  }
+  for (const flag of ['model', 'effort'] as const) {
+    const value = given[flag]?.trim()
+    if (value === undefined) continue
+    if (!hasLaunchOptions(agent)) return { ok: false, message: `oyakata: ${agent === 'shell' ? 'a shell' : agent} takes no --${flag}` }
+    // Only a plain name: it goes on the agent's command line, where another flag must not come with it.
+    if (!isValidOptionValue(value)) return { ok: false, message: `oyakata: --${flag} needs the name of ${flag === 'model' ? 'a model' : 'an effort level'}` }
+    request[flag] = value
   }
   if (given.permission !== undefined) {
     if (!/^[\w-]{1,40}$/.test(given.permission)) return { ok: false, message: 'oyakata: --permission needs a permission mode' }
