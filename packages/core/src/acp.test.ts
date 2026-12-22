@@ -373,5 +373,8 @@ test('a listed page keeps the sessions with a folder, without child sessions', (
   assert.deepEqual(acpListedSessions(null), { sessions: [] })
   assert.equal(acpListsSessions({ agentCapabilities: { sessionCapabilities: { list: {} } } }), true)
   assert.equal(acpListsSessions({ agentCapabilities: { loadSession: true } }), false)
+  const openCode = (version: string) => ({ agentInfo: { name: 'OpenCode', version }, agentCapabilities: { sessionCapabilities: { list: {} } } })
+  assert.equal(acpListsSessions(openCode('1.19.6')), false)
+  assert.equal(acpListsSessions(openCode('2.6.7')), true)
   assert.equal(JSON.parse(acpListSessionsLine(2, 'more')).params.cursor, 'more')
 })

@@ -304,8 +304,13 @@ export function acpTakesFolders(result: unknown): boolean {
   return isRecord(caps) && isRecord(caps.additionalDirectories)
 }
 
-/** Whether the agent says, in its answer to the hello, that it lists the sessions it keeps (`session/list`). */
+/**
+ * Whether the agent says, in its answer to the hello, that it lists the sessions it keeps (`session/list`).
+ * OpenCode 1 says so but lists only those of the folder it was started in, so it is not asked.
+ */
 export function acpListsSessions(result: unknown): boolean {
+  const agent = isRecord(result) && isRecord(result.agentInfo) ? result.agentInfo : undefined
+  if (agent?.name === 'OpenCode' && String(agent.version).startsWith('1.')) return false
   const caps = isRecord(result) && isRecord(result.agentCapabilities) ? result.agentCapabilities.sessionCapabilities : undefined
   return isRecord(caps) && isRecord(caps.list)
 }
