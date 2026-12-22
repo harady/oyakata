@@ -1763,8 +1763,9 @@ button.p-branch:hover { text-decoration: underline; }
 .shortcut-groups h2 { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 12px 0 4px; }
 .shortcut-groups dl { margin: 0; }
 .shortcut-row { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; border-bottom: 1px solid var(--off-soft); }
-.shortcut-row dt { min-width: 0; }
-.shortcut-row dd { margin: 0; flex-shrink: 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+/* The label keeps at least half the row; the keys and the hidden Change button wrap under each other instead of squeezing it to one word a line. */
+.shortcut-row dt { flex: 1 1 auto; min-width: 50%; }
+.shortcut-row dd { margin: 0; flex: 0 1 auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .shortcut-change { opacity: 0; }
 .shortcut-row:hover .shortcut-change, .shortcut-row:focus-within .shortcut-change { opacity: 1; }
 .shortcut-capture { width: 140px; }
