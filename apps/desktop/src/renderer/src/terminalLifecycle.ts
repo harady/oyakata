@@ -7,6 +7,7 @@ import {
   shellLaunch,
   windowsShellPreset,
   folderTrustedHere,
+  isNewSessionFolder,
   FOLDER_NOT_TRUSTED,
   otherProjectFolders,
   SKIPPING_NOT_ALLOWED,
@@ -1112,9 +1113,12 @@ export function folderTrusted(folder: string): boolean {
 }
 
 /** Adds a folder the user picked to a session. Its agent gets it once that is saved (see giveChangedFolders). */
-export function addFolder(session: Session, folder: string): void {
+export function addFolder(session: Session, folder: string): boolean {
+  // One of the project's that was not trusted yet is not given so far: trusting it here changes that.
+  if (folderTrusted(folder) && !isNewSessionFolder(settingsSource(), session, folder)) return false
   saveFolderTrust(folder)
   keepAddedFolder(session.id, folder, true)
+  return true
 }
 
 export function removeFolder(session: Session, folder: string): void {

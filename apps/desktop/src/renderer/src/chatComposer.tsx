@@ -458,8 +458,7 @@ export function Composer(props: {
   const [askFolder, setAskFolder] = useState<string>()
   const addFolder = (folder: string) => {
     setAskFolder(undefined)
-    chatTerminal().addFolder?.(session, folder)
-    noteAddedFolder(session.id, folder)
+    if (chatTerminal().addFolder?.(session, folder)) noteAddedFolder(session.id, folder)
   }
   const chooseWorkingFolder = running && (claudeTerminal ? !hasMessage : takesFolder && !chatTerminal().remote)
     ? async () => {

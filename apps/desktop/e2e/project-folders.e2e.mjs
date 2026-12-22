@@ -200,6 +200,13 @@ try {
   check('Codex resumes its conversation able to write in the folder added', await until(() => same(roots(), ['/data', api, extra])), JSON.stringify(roots()))
   const ofCodex = () => saved().sessions.find((s) => s.id === 's_codex')
   check('which is kept with that session, not with the project', await until(() => same(ofCodex().addedFolders, [extra]) && same(saved().settings.repositoryPreferences.find((p) => p.folder === web).folders, [api, docs])), JSON.stringify(ofCodex()))
+  const resumed = () => lines().filter((l) => l.as === 'codex' && l.method === 'thread/resume').length
+  const before = resumed()
+  await app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] }) }, api)
+  await codex.locator('.plus-button').click()
+  await codex.getByRole('menuitem', { name: 'Add working folder…' }).click()
+  await page.waitForTimeout(2500)
+  check('one it works in already changes nothing', resumed() === before && same(ofCodex().addedFolders, [extra]), JSON.stringify(ofCodex()))
   await codex.locator('.pane-location .loc-kind', { hasText: '+2' }).click()
   await page.locator('.loc-menu').getByRole('menuitemradio', { name: 'Remove extra' }).click()
   check('and can be taken away again', await until(() => !ofCodex().addedFolders && same(roots(), ['/data', api])), JSON.stringify(roots()))
