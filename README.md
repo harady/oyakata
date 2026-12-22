@@ -75,10 +75,12 @@ The Linux build is tested much less than the Windows one, so expect rough edges.
 ```bash
 sudo apt install ./Oyakata-*-amd64.deb        # Debian, Ubuntu
 sudo dnf install ./Oyakata-*-x86_64.rpm       # Fedora
-chmod +x Oyakata-*-x86_64.AppImage && ./Oyakata-*-x86_64.AppImage   # anywhere, nothing installed
+chmod +x Oyakata-*-x86_64.AppImage && ./Oyakata-*-x86_64.AppImage   # requires FUSE 2
 ```
 
-If the AppImage says that AppImages require FUSE, [install FUSE 2](https://docs.appimage.org/user-guide/troubleshooting/fuse.html) (on Ubuntu 24.04 the package is `libfuse2t64`). Install and sign in to an agent CLI as above. On Linux, closing the window quits Oyakata and stops its agents; see [what differs](docs/install-and-update.md#linux-experimental).
+If the AppImage asks for FUSE, [install FUSE 2](https://docs.appimage.org/user-guide/troubleshooting/fuse.html) (`sudo apt install libfuse2t64` on Ubuntu 24.04 and 26.04). If Japanese text appears as boxes, [install a Japanese font](docs/troubleshooting.md#on-linux-the-app-does-not-start-or-shows-boxes-for-japanese).
+
+Install and sign in to an agent CLI as above. On Linux, **closing the last window quits Oyakata** and stops its agents and shells. See [what differs on Linux](docs/install-and-update.md#what-differs-from-windows).
 
 ## Getting started
 
