@@ -1,6 +1,6 @@
 # Settings
 
-Open the settings with **⚙ Settings** at the foot of the sidebar, **Ctrl+,** (Cmd+, on macOS) or **☰ → File → Settings…**. Every change is saved the moment you make it: there is no Save button, and nothing to edit by hand. The search box at the top finds a setting by its name, its group, or a word that belongs with it, and takes you to it.
+Open the settings with **⚙ Settings** at the foot of the sidebar, **Ctrl+,** (Cmd+, on macOS) or **☰ → File → Settings…**. Settings save automatically. For text fields such as **Branch prefix** and **Environment variables**, leave the field to save your changes. The search box at the top finds a setting by its name, its group, or a word that belongs with it, and takes you to it.
 
 Names are as the screen shows them in English; with Japanese chosen, the screen shows the Japanese names. "Default" is the value you get until you change it.
 
@@ -48,7 +48,7 @@ Names are as the screen shows them in English; with Japanese chosen, the screen 
 | Setting | What it changes | Default |
 | --- | --- | --- |
 | **Version** | Shows the version you run, and **Check for updates** (or **Restart to update** once one is downloaded). A development build does not update. | (Shows the version) |
-| **Automatic updates** | **Download automatically** checks and downloads in the background. **Notify only** shows a Download button when a version is available. **Off** stops automatic checks. You can still check manually in any mode. | Download automatically |
+| **Automatic updates** | **Download automatically** checks and downloads in the background. **Notify only** shows a **Download update** button when a version is available. **Off** stops automatic checks. You can still check manually in any mode. | Download automatically |
 | **Update from** | Where updates come from: GitHub Releases, or a folder holding an installer you built yourself with its `latest.yml`, so you can try a version before it is released. A build made on this computer may come with its own folder, used until you choose another source. | GitHub Releases |
 | **Update channel** | Which versions from GitHub Releases to take. **Stable (recommended)** takes each version a day after it is out, if no serious problem was found; **Latest** takes each new version as soon as it is out, when it may still have problems (published as a pre-release first; the same files become the stable release a day later if no serious problem was found). Shown only when updates come from GitHub Releases. | Stable |
 | **When you quit** | **Install a downloaded update** when Oyakata quits. Turned off, an update waits until you press **Restart to update**. | On |
@@ -65,7 +65,7 @@ How new sessions start. Agents that only support a terminal always use it.
 
 | Setting | What it changes | Default |
 | --- | --- | --- |
-| **Agent** | The agent the New session page offers first. | Claude |
+| **Agent** | The agent the New session page offers first. If Oyakata detects just one of Claude Code, Codex, Grok Build and Antigravity on first launch, it selects that agent. | Claude otherwise |
 | **Start sessions in** | Whether a new session opens as a Chat or in a Terminal. Under **Agents**, each agent with a chat view can have its own choice instead. | Chat |
 | **Each agent's Model, Effort and Permissions** | One block per agent (Claude, Codex, Grok Build, Antigravity): the model, the effort and the permission mode a new session starts with. Choose Default to leave each to the agent's own configuration. The choices are the ones the agent itself offers. The model, effort and permission mode you start a session with on the New session page are saved here for the agent's next new session (a change made in a running session is not); a permission mode remembered for the folder comes first, and turning the worktree on is remembered for the folder too. | Default |
 
@@ -134,9 +134,9 @@ For each agent (Claude Code, Codex, Grok Build, Antigravity) there is a row with
 
 **Shell** has a row of its own, with only the shell and arguments that Shell sessions run and, on Windows, **Shell preset** (System default, Windows PowerShell, Command Prompt, and WSL and Git Bash when found). Agents keep starting in the default shell. Shell is always shown on the New session page.
 
-**Other agents** (folded away) lists other well-known agent CLIs: the command each starts with, and whether it is found on this computer. They run in a terminal, their status is read from it, and once found they appear on the New session page. **Add your own** adds a program of your own, with a name and the command it starts with (up to 12); **Remove** takes it away again.
+**Other agents** (folded away) lists other well-known agent CLIs: the command each starts with, and whether it is found on this computer. Once found, they appear on the New session page. Most run only in a terminal. For OpenCode, **Start sessions in** also offers **Chat**. **Add your own** adds a program of your own, with a name and the command it starts with (up to 12); **Remove** takes it away again.
 
-**Project tools**: choose a **Session folder** and select **Show project tools** to see, read-only, what the folder declares: its MCP servers (`.mcp.json`), skills and plugins. The agent decides which entries it loads.
+Under **Project tools**, choose a **Session folder** and select **Show project tools** to see the MCP servers (`.mcp.json`), skills and plugins the folder declares. The agent decides which entries it loads. For Claude Code, **Check servers** starts the servers to check their status and shows actions such as **Sign in** and **Remove** where available. Use **Add a server** to set up another one.
 
 ## Phone
 

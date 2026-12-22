@@ -67,7 +67,7 @@ With the keyboard on a tab, the Menu key or Shift+F10 opens the tab's menu (the 
 | Keys | What happens |
 | --- | --- |
 | Ctrl+Shift+F11 | Show a session started in a terminal as a chat or as its terminal |
-| Ctrl+; | Open side chat (in a Claude or Codex chat) |
+| Ctrl+; | Open side chat in a Codex chat, a Claude Code chat started without a terminal, or an Antigravity chat once it has a conversation ID |
 | Ctrl+O | Cycle the conversation view (in a Claude chat) |
 | Ctrl+Shift+C | Copy the working folder (in a Codex chat) |
 | Ctrl+Alt+P | Pin or unpin the focused chat |
@@ -105,4 +105,4 @@ With the keyboard on a tab, the Menu key or Shift+F10 opens the tab's menu (the 
 
 ## Where the list lives
 
-The list is `SHORTCUTS` in `packages/core/src/keyboardShortcuts.ts`. A shortcut with an ID is handled for the whole window. A row with no ID (Enter, Up, Esc, `/`, `@`, the notes keys, the editor's keys, the browser's keys) is listed there but handled by the box, editor or page that has the keyboard. Editors, viewers and lists also have keys of their own that neither the sheet nor this page lists. When you add or move a shortcut, change it there and here: a unit test (`packages/core/src/keyboardShortcutsDoc.test.ts`) fails when this page and the list name different keys.
+The list is `SHORTCUTS` in `packages/core/src/keyboardShortcuts.ts`. Most shortcuts with an ID work across the window. The editor's **Ctrl+L** and **Alt+K** and the browser's **Ctrl+Shift+C** have IDs so you can change them, but apply only in their own view. Rows without an ID, such as Enter, Up, Esc, `/`, `@` and the diff note keys, are fixed. Editors, viewers and lists also have keys of their own that neither the sheet nor this page lists. When you add or move a shortcut, change it there and here: a unit test (`packages/core/src/keyboardShortcutsDoc.test.ts`) fails when this page and the list name different keys.
