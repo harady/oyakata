@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { mkdir, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { accountFolders, cleanAccount, draftIds, parseSettings, parseState, setCustomAgents, trustedProjectFolders, validCustomAgents, type AppSettings, type Session, type SessionStatus } from '@oyakata/core'
+import { accountFolders, cleanAccount, draftIds, parseSettings, parseState, savedWorktree, setCustomAgents, validCustomAgents, viewableFolders, type AppSettings, type Session, type SessionStatus } from '@oyakata/core'
 import { attentionMarks, noteState, withAttention } from './attention'
 import { setSessionFolders } from './changes'
 import { readJsonKeepingUnreadable, renameInTime, renameSyncInTime, writeFileInPlaceSync } from './fileInPlace'
@@ -33,7 +33,8 @@ export function savedSettings(): AppSettings {
 export function noteSessionFolders(state: unknown): void {
   const { sessions, settings } = (state ?? {}) as { sessions?: unknown; settings?: unknown }
   if (!Array.isArray(sessions)) return
-  setSessionFolders([...sessions.flatMap((s) => (s && typeof s.cwd === 'string' ? [s.cwd] : [])), ...trustedProjectFolders(parseSettings(settings))])
+  const known = parseSettings(settings)
+  setSessionFolders([...new Set(sessions.flatMap((s) => (s && typeof s.cwd === 'string' ? viewableFolders(known, { cwd: s.cwd, worktree: savedWorktree(s) }) : [])))])
 }
 
 /**

@@ -186,7 +186,7 @@ export type WorkLocationResult = { ok: true; restart?: true } | { ok: false; err
 /** A worktree made for a new session: where it is, its branch, and the folder the session runs in. */
 export type CreateWorktreeResult =
   /** `olderBase`: that remote branch could not be fetched, and the copy fetched earlier was used. */
-  | { ok: true; root: string; path: string; branch: string; cwd: string; copied: string[]; keepsBranch?: true; olderBase?: string }
+  | { ok: true; root: string; path: string; branch: string; cwd: string; copied: string[]; keepsBranch?: true; olderBase?: string; others?: { root: string; path: string; branch: string }[] }
   | { ok: false; error: string }
 
 /**
@@ -961,7 +961,8 @@ export interface OyakataApi {
   openPullRequest(root: string, branch: string): Promise<boolean>
   /** Makes a worktree for a new session started in a folder of a repository. */
   /** `options`: where it goes and what its branch starts with (the settings). */
-  createWorktree(folder: string, options?: { folder?: string; branchPrefix?: string; name?: string; from?: string; commit?: string; branch?: string; pullRequest?: string }): Promise<CreateWorktreeResult>
+  /** Makes a worktree of the folder's repository; `others`: folders whose repositories get one of the same name too (all of them, or none). */
+  createWorktree(folder: string, options?: { folder?: string; branchPrefix?: string; name?: string; from?: string; commit?: string; branch?: string; pullRequest?: string; others?: string[] }): Promise<CreateWorktreeResult>
   /** The branches a new worktree of the folder's repository may start from (newest first), and the default one; null outside a repository. */
   /** The branches a new worktree may start from (and be on), and those checked out in a worktree already. */
   /** A page of the app's browser asked to open a web page in a new window: it opens as a tab. */

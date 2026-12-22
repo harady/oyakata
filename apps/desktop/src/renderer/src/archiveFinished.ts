@@ -56,8 +56,8 @@ export function useArchiveFinishedPullRequests(input: {
         for (const session of found) {
           const tree = session.worktree
           if (!tree) continue
-          const dirty = await window.oyakata.worktreeHasChanges(tree.root, tree.path).catch(() => true)
-          if (!dirty) clean.push(session)
+          const dirty = await Promise.all([tree, ...(tree.others ?? [])].map((o) => window.oyakata.worktreeHasChanges(o.root, o.path).catch(() => true)))
+          if (!dirty.includes(true)) clean.push(session)
         }
         const still = new Set(pick().map((s) => s.id))
         const away = clean.filter((s) => still.has(s.id))

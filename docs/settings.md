@@ -118,7 +118,8 @@ For work that spans repositories, such as a website and its server, add the othe
 
 - Oyakata asks once whether you trust a folder before adding it. A folder that is not trusted, or not there, is not given to an agent; the lower left of the pane shows how many were given and how many were not.
 - To see an added folder's files and changes, and to commit, push or open a pull request there, choose it at the top of the sidebar at the right.
-- The other folders are changed where they are. A new worktree is made for the project's own folder only.
+- A session started in a new worktree on a new branch gets one in each other repository too, with the same name and branch; if one cannot be made, none is. They are removed with the session, after the same questions about changes. A setup command runs only in the session's own.
+- Folders that are in no repository, or whose repository has no commit yet, are changed where they are. So are all the others when the worktree is on an existing branch or a pull request's.
 - Claude Code also reads the `CLAUDE.md` of these folders. Codex can write in them in the Workspace permission mode. This list then replaces `writable_roots` in your Codex settings for chats in the project.
 - Grok Build can be given them in a terminal, not in a chat. OpenCode and other agents get them in a chat if they say they support it.
 

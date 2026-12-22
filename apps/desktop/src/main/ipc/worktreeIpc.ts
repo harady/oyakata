@@ -1,7 +1,8 @@
 import type { IpcMain } from 'electron'
+import { existsSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
-import { archivedWorktreesToRemove, cleanupDays, parseState, repositoryPreference, worktreeToDelete } from '@oyakata/core'
-import { appState } from '../appState'
+import { archivedWorktreesToRemove, cleanProjectFolders, cleanupDays, folderTrustedHere, isFolderIn, parseState, repositoryPreference, worktreesToDelete, worktreeToDelete, type OtherWorktree } from '@oyakata/core'
+import { appState, savedSettings } from '../appState'
 import { programOnPath } from '../hiddenRun'
 import { takeLoginShellEnv } from '../loginShellEnv'
 import { allowRepoSetup, readRepoSetup } from '../repoSetup'
@@ -10,7 +11,7 @@ import { mergedPullRequestHeads, viewPullRequest } from '../pullRequests'
 import { isFullPath, isLocalPath } from '../pathChecks'
 import { foundTerminal } from '../sessionHost'
 import { addCleanupRecord, readCleanupRecords } from '../worktreeCleanupLog'
-import { checkArchivedWorktree, cleanArchivedWorktree, createWorktree, createWorktreeForPullRequest, listWorktrees, madeWorktree, makeWorktreeAgain, matchesCheckoutLocation, removeWorktree, repositoryRoot, startingPoints, worktreeHasChanges, worktreeLinks, worktreeOf, worktreeOptionsFrom, worktreeState } from '../worktrees'
+import { checkArchivedWorktree, cleanArchivedWorktree, createWorktreeForPullRequest, createWorktrees, listWorktrees, madeWorktree, makeWorktreeAgain, matchesCheckoutLocation, removeWorktree, repositoryRoot, startingPoints, worktreeHasChanges, worktreeLinks, worktreeOf, worktreeOptionsFrom, worktreeState } from '../worktrees'
 
 export function registerWorktreeIpc(ipcMain: IpcMain): void {
   // Only a definite miss can explain an empty result. No extra Git process.
@@ -22,7 +23,11 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
   ipcMain.handle('worktree:create', async (_e, folder: unknown, options: unknown) => {
     if (!isFullPath(folder)) return { ok: false, error: 'No folder' }
     const chosen = worktreeOptionsFrom(options)
-    if (chosen.pullRequest === undefined) return createWorktree(folder, chosen, preferredWorktreeBase)
+    if (chosen.pullRequest === undefined) {
+      const asked = (options as { others?: unknown } | undefined)?.others
+      const others = (Array.isArray(asked) ? cleanProjectFolders(asked) ?? [] : []).filter((other) => folderTrustedHere(savedSettings(), other))
+      return createWorktrees(folder, others, chosen, preferredWorktreeBase)
+    }
     // On a pull request's branch: looked up here again, as GitHub has it now (the page's copy is not trusted).
     const found = await viewPullRequest(folder, chosen.pullRequest)
     return found.ok ? createWorktreeForPullRequest(folder, found.pullRequest, chosen) : found
@@ -69,15 +74,44 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
       if (!realRoot || !realPath || !isLocalPath(realRoot) || !isLocalPath(realPath) || !session || !eligible.has(sessionId) ||
           ptys.has(sessionId) || starting.has(sessionId) || ending.has(sessionId) || foundTerminal(sessionId) || !worktreeToDelete(sessions, session)) return []
       if (!matchesCheckoutLocation(root, path, realRoot, realPath)) return []
-      return [{ id: sessionId, title: session.title, root: realRoot, path: realPath, savedPath: path, branch }]
+      const others = worktreesToDelete(sessions, session).slice(0, -1).filter((other) => sessionWorktree(other.root, other.path, other.branch))
+      return [{ id: sessionId, title: session.title, root: realRoot, path: realPath, savedPath: path, branch, others, elsewhere: sessions.filter((s) => s.id !== sessionId).map((s) => s.cwd) }]
     })
+  }
+  /** The worktrees made with one, in its project's other repositories, as they are on the disk; null when one cannot be told. */
+  const othersOnDisk = async ({ others, elsewhere }: { others: readonly OtherWorktree[]; elsewhere: readonly string[] }) => {
+    const found: (OtherWorktree & { savedPath: string })[] = []
+    for (const { root, path, branch } of others) {
+      if (!isLocalPath(root) || !isLocalPath(path)) return null
+      if (!existsSync(path)) continue
+      const [realRoot, realPath] = await Promise.all([root, path].map((p) => realpath(p).catch(() => null)))
+      if (!realRoot || !realPath || !isLocalPath(realRoot) || !isLocalPath(realPath) || !matchesCheckoutLocation(root, path, realRoot, realPath)) return null
+      // Another session works in it, by another name of the folder.
+      if (elsewhere.some((cwd) => isFolderIn(cwd, realPath))) return null
+      found.push({ root: realRoot, path: realPath, savedPath: path, branch })
+    }
+    return found
+  }
+  /** Whether a worktree can go, with those made with it: what is in any of them keeps them all. */
+  const checkWithOthers = async (tree: Awaited<ReturnType<typeof cleanupCandidates>>[number]) => {
+    const found = await checkArchivedWorktree(tree)
+    if (!('head' in found)) return found
+    const others = await othersOnDisk(tree)
+    if (!others) return { reason: 'other' as const }
+    const heads: string[] = []
+    for (const other of others) {
+      const its = await checkArchivedWorktree(other)
+      if (!('head' in its)) return its
+      heads.push(its.head)
+    }
+    return { head: found.head, others: others.map((other, i) => ({ ...other, head: heads[i]! })) }
   }
   // Old enough to clean up: those safe to remove, and those kept because of what is in them.
   const cleanupReport = async (days: number) => {
     const ready = []
     const kept = []
     for (const tree of await cleanupCandidates(days)) {
-      const found = await checkArchivedWorktree(tree)
+      const found = await checkWithOthers(tree)
       const shown = { id: tree.id, title: tree.title, branch: tree.branch, path: tree.path }
       if ('head' in found) {
         const dropsBranch = (await mergedPullRequestHeads(tree.root, tree.branch).catch((): string[] => [])).includes(found.head)
@@ -93,9 +127,19 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
     const days = cleanupDays(daysAsked)
     const tree = (await cleanupCandidates(days)).find((candidate) => candidate.id === id)
     if (!tree) return false
-    const removed = await cleanArchivedWorktree(tree, head, async () => (await cleanupCandidates(days, true)).some((candidate) =>
+    const stillEligible = async () => (await cleanupCandidates(days, true)).some((candidate) =>
       candidate.id === id && candidate.root === tree.root && candidate.path === tree.path && candidate.savedPath === tree.savedPath && candidate.branch === tree.branch,
-    ), (candidate) => mergedPullRequestHeads(candidate.root, candidate.branch))
+    )
+    // Those made with it first: while its own is there, the session is still offered.
+    if (tree.others.length) {
+      const found = await checkWithOthers(tree)
+      if (!('others' in found) || found.head !== head) return false
+      for (const other of found.others) {
+        const gone = await cleanArchivedWorktree(other, other.head, stillEligible, (candidate) => mergedPullRequestHeads(candidate.root, candidate.branch))
+        if (!gone.removed) return false
+      }
+    }
+    const removed = await cleanArchivedWorktree(tree, head, stillEligible, (candidate) => mergedPullRequestHeads(candidate.root, candidate.branch))
     await addCleanupRecord({ at: Date.now(), title: tree.title || tree.branch, branch: tree.branch, removed: removed.removed, ...(removed.branchDeleted ? { branchDeleted: true } : {}) })
     return removed.removed
   })
@@ -112,9 +156,13 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
     return tree ? worktreeLinks(tree.path) : []
   })
   // A session's worktree taken away outside the app, made again where it was: only one a session has.
-  ipcMain.handle('worktree:again', (_e, root: unknown, path: unknown, branch: unknown) => {
+  ipcMain.handle('worktree:again', async (_e, root: unknown, path: unknown, branch: unknown) => {
     const tree = parseState(appState())?.sessions.find((s) => s.worktree && s.worktree.root === root && s.worktree.path === path && s.worktree.branch === branch)?.worktree
-    return tree ? makeWorktreeAgain(tree.root, tree.path, tree.branch) : { ok: false, error: 'Not a worktree of a session.' }
+    if (!tree) return { ok: false, error: 'Not a worktree of a session.' }
+    const again = await makeWorktreeAgain(tree.root, tree.path, tree.branch)
+    // Those made with it too; the pane says which folder is still not there.
+    if (again.ok) for (const other of tree.others ?? []) if (!existsSync(other.path)) await makeWorktreeAgain(other.root, other.path, other.branch)
+    return again
   })
   ipcMain.handle('worktree:remove', (_e, root: unknown, path: unknown, branch: unknown, options: unknown) => {
     const tree = sessionWorktree(root, path, branch)
