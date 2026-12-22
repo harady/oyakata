@@ -36,6 +36,7 @@ import {
   acpOwnDefaults,
   acpPromptImages,
   acpPromptLine,
+  AGENT_GUIDE_POINTER,
   acpSelectOptions,
   acpSetConfigLine,
   acpSetModeLine,
@@ -71,6 +72,8 @@ interface AcpSession {
    * the settings that does not load one): nothing of a turn cut short is there to go on with.
    */
   fresh?: true
+  /** Told it runs inside Oyakata (with its first message). */
+  guided?: true
   p: Terminal
   lines: JsonLineSplitter
   nextId: number
@@ -359,10 +362,14 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
     s.chat = acpChatUserMessage(s.chat, text, images, Date.now())
     tell(s)
     s.turn = true
+    // A new conversation is told once, with its first message, that it runs inside Oyakata (the
+    // other agents are given it when they start). Not with a slash command, and not when resumed.
+    const note = !s.guided && !start.resume && !start.fork && !text.trimStart().startsWith('/') ? AGENT_GUIDE_POINTER : ''
+    if (note) s.guided = true
     on.onStatus({ name: 'UserPromptSubmit' })
     const acpSessionId = s.acpSessionId
     request(
-      (id) => acpPromptLine(id, acpSessionId, text, images),
+      (id) => acpPromptLine(id, acpSessionId, text, images, note),
       (result, error) => {
         s.turn = false
         const end = acpTurnEndStatus(result, error)
