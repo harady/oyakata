@@ -324,6 +324,14 @@ export function acpForkSessionLine(id: RpcId, sessionId: string, cwd: string): s
   return request(id, 'session/fork', { sessionId, cwd, mcpServers: [] })
 }
 
+// A note for the agent sits between these marks, so a replayed message can drop it whatever it said
+// when it was sent (the wording of a note changes from one version to the next).
+const NOTE_OPEN = '<oyakata-note>'
+const NOTE_CLOSE = '</oyakata-note>'
+
+/** What the person typed, without the notes sent to the agent along with it. */
+export const withoutAcpNote = (text: string): string => text.replace(/<oyakata-note>[\s\S]*?<\/oyakata-note>/g, '')
+
 /** A message from the user, with images (data URLs) before the text. */
 export function acpPromptLine(id: RpcId, sessionId: string, text: string, images: readonly string[] = [], note = ''): string {
   const prompt: Record<string, unknown>[] = []
@@ -334,7 +342,7 @@ export function acpPromptLine(id: RpcId, sessionId: string, text: string, images
   if (text) prompt.push({ type: 'text', text })
   // A note for the agent only (the chat shows what the person typed). After the text, so a message
   // that starts with a slash command still starts with it.
-  if (note && text) prompt.push({ type: 'text', text: note })
+  if (note && text) prompt.push({ type: 'text', text: `${NOTE_OPEN}\n${note}\n${NOTE_CLOSE}` })
   return request(id, 'session/prompt', { sessionId, prompt })
 }
 

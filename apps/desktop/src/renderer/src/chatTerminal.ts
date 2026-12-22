@@ -44,6 +44,12 @@ export interface ChatTerminal {
   needsFolderTrust?(sessionId: string): boolean
   /** The user trusts the chat's folder: it is kept, and the chat starts. */
   trustFolderAndStart?(session: Session): void
+  /** The app's own window only: whether a folder was trusted here. */
+  folderTrusted?(folder: string): boolean
+  /** Adds a folder the user picked (and trusted) to a session, or takes one added to it away again. */
+  /** False when the session works in the folder already, and nothing was changed. */
+  addFolder?(session: Session, folder: string): boolean
+  removeFolder?(session: Session, folder: string): void
 }
 
 let current: ChatTerminal | null = null

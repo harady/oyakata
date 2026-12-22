@@ -1,7 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { NEW_ACP_CHAT, acpChatChanges, acpChatCutOff, acpChatTurnEnded, acpChatUserMessage, latestTodos, parseAcpLine, reduceAcpChat, reduceChat, type AcpChat } from './index.ts'
-import { CODEX_GUIDE_POINTER } from './agentGuide.ts'
+import { NEW_ACP_CHAT, acpChatChanges, acpChatCutOff, acpChatTurnEnded, acpChatUserMessage, latestTodos, parseAcpLine, reduceAcpChat, reduceChat, acpPromptLine, type AcpChat } from './index.ts'
 
 // Lines as Antigravity CLI 1.5.20's `agy acp` wrote them for one turn, cut down.
 const TURN = [
@@ -175,11 +174,16 @@ test('no line says it was compacted or measured when the agent does not list the
   assert.ok(!acpChatTurnEnded(said, 'Stop', undefined, { text: '/context', listed: true, context }).items.some((i) => i.kind === 'notice'))
 })
 
-test('a replayed first message drops the note sent with it, whole or split over chunks', () => {
+test('a replayed first message drops the note sent with it, whole or split over chunks, and whatever it said then', () => {
   const user = (text: string) => '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":' + JSON.stringify(text) + '}}}}'
-  const half = Math.floor(CODEX_GUIDE_POINTER.length / 2)
-  for (const chunks of [['Fix the typo' + CODEX_GUIDE_POINTER], ['Fix the typo', CODEX_GUIDE_POINTER], ['Fix the typo', CODEX_GUIDE_POINTER.slice(0, half), CODEX_GUIDE_POINTER.slice(half)]]) {
-    const chat = follow(NEW_ACP_CHAT, chunks.map(user))
-    assert.deepEqual(chat.items.map((i) => [i.kind, 'text' in i ? i.text : '']), [['user', 'Fix the typo']])
+  const sent = (words: string) => acpPromptLine(1, 's-1', 'Fix the typo', [], words)
+  const note = (words: string) => (JSON.parse(sent(words)).params.prompt[1].text as string)
+  for (const words of ['This session runs inside Oyakata.', 'An older wording of the note,\nover two lines.']) {
+    const n = note(words)
+    const half = Math.floor(n.length / 2)
+    for (const chunks of [['Fix the typo' + n], ['Fix the typo', n], ['Fix the typo', n.slice(0, half), n.slice(half)]]) {
+      const chat = follow(NEW_ACP_CHAT, chunks.map(user))
+      assert.deepEqual(chat.items.map((i) => [i.kind, 'text' in i ? i.text : '']), [['user', 'Fix the typo']])
+    }
   }
 })

@@ -17,6 +17,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { isImageFile, type ChatEntry } from '@oyakata/core'
 import { codexHomes, grokHome } from './vendorHome.ts'
+import { APP_ORIGIN } from './ipcSender.ts'
 
 export const CHAT_IMAGE_SCHEME = 'oyakata-image'
 
@@ -224,17 +225,12 @@ function grokFileOf(pathname: string): string | null {
   return file
 }
 
-/** What the app answers for an address: the image, from the folder only. */
-/**
- * Whether a request comes from the app's own page: loaded from its files (whose origin is
- * "null"), or, in a development build, from the address it is served at.
- */
+/** Whether the request comes from the app's page or its development server. */
 function fromOwnPage(origin: string | null): boolean {
-  if (origin === 'null' || origin === 'file://') return true
   const dev = process.env.ELECTRON_RENDERER_URL
-  if (!origin || !dev) return false
+  if (!dev) return origin === APP_ORIGIN
   try {
-    return new URL(dev).origin === origin
+    return origin !== 'null' && new URL(dev).origin === origin
   } catch {
     return false
   }

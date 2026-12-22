@@ -51,7 +51,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     const id = '0a0b0c0d-2222-7222-8333-944455566677'
     const result = m.method === 'initialize' ? { protocolVersion: 1, agentCapabilities: { loadSession: true, sessionCapabilities: as === 'agy' ? { additionalDirectories: {} } : {} } }
       : m.method === 'config/read' ? { config: { sandbox_workspace_write: { writable_roots: ['/data'] } } }
-      : m.method === 'thread/start' ? { thread: { id, cwd: m.params.cwd } } : m.method === 'session/new' ? { sessionId: id } : {}
+      : m.method === 'thread/start' || m.method === 'thread/resume' ? { thread: { id, cwd: m.params.cwd } } : m.method === 'session/new' ? { sessionId: id } : {}
     out({ jsonrpc: '2.0', id: m.id, result })
   }
 })
@@ -188,6 +188,28 @@ try {
   const menu = page.locator('.loc-menu')
   check('and why', await until(async () => /docs is not there/.test(await menu.innerText()) && /my api: this agent cannot/.test(await menu.innerText())), await menu.innerText().catch(() => 'no menu'))
   await captureWindow(app, join(shotsDir, 'project-folders-panes.png'))
+  // One more folder, added to a session that has started: it is started again and given it.
+  const extra = join(userData, 'extra')
+  mkdirSync(extra)
+  await app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] }) }, extra)
+  const codex = page.locator('.pane', { has: page.locator('.tab, .pane-title', { hasText: 's_codex' }) })
+  await codex.locator('.plus-button').click()
+  await codex.getByRole('menuitem', { name: 'Add working folder…' }).click()
+  await codex.getByRole('alertdialog', { name: 'Trust this folder?' }).getByRole('button', { name: 'Trust and add' }).click()
+  const roots = () => lines().filter((l) => l.as === 'codex' && l.method === 'thread/resume').at(-1)?.params.config?.['sandbox_workspace_write.writable_roots']
+  check('Codex resumes its conversation able to write in the folder added', await until(() => same(roots(), ['/data', api, extra])), JSON.stringify(roots()))
+  const ofCodex = () => saved().sessions.find((s) => s.id === 's_codex')
+  check('which is kept with that session, not with the project', await until(() => same(ofCodex().addedFolders, [extra]) && same(saved().settings.repositoryPreferences.find((p) => p.folder === web).folders, [api, docs])), JSON.stringify(ofCodex()))
+  const resumed = () => lines().filter((l) => l.as === 'codex' && l.method === 'thread/resume').length
+  const before = resumed()
+  await app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] }) }, api)
+  await codex.locator('.plus-button').click()
+  await codex.getByRole('menuitem', { name: 'Add working folder…' }).click()
+  await page.waitForTimeout(2500)
+  check('one it works in already changes nothing', resumed() === before && same(ofCodex().addedFolders, [extra]), JSON.stringify(ofCodex()))
+  await codex.locator('.pane-location .loc-kind', { hasText: '+2' }).click()
+  await page.locator('.loc-menu').getByRole('menuitemradio', { name: 'Remove extra' }).click()
+  check('and can be taken away again', await until(() => !ofCodex().addedFolders && same(roots(), ['/data', api])), JSON.stringify(roots()))
 } finally {
   check('the app closes by itself again', await closeApp(app, 'second run'))
 }

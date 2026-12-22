@@ -49,6 +49,9 @@ export function PaneLocation(props: {
   label?: string
   /** What another folder of its project is shown as. */
   nameOf: (folder: string) => string
+  /** The folders added to this session after it started, which can be taken away again. */
+  addedFolders?: string[]
+  onRemoveFolder?: (folder: string) => void
   busy: boolean
   focused: boolean
   onOpenShell?: () => void
@@ -111,9 +114,11 @@ export function PaneLocation(props: {
         props.onOpenShell ? [{ label: t('Open in terminal pane'), run: props.onOpenShell }] : [],
       ])
     } else if (chip === 'folders' && others) {
+      const removable = (props.addedFolders ?? []).map((path) => ({ label: t('Remove {folder}', { folder: props.nameOf(path) }), run: () => props.onRemoveFolder?.(path) }))
       entries = [
         ...others.given.map((path) => ({ label: props.nameOf(path), run: folderActions(path)[0]!.run })),
         ...others.leftOut.map(({ path, why }) => ({ note: t(LEFT_OUT[why], { folder: props.nameOf(path) }) })),
+        ...(removable.length ? ['sep' as const, ...removable] : []),
       ]
     } else if (chip === 'worktree' && tree) {
       entries = folderActions(tree.path)

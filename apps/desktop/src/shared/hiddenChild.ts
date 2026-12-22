@@ -42,18 +42,30 @@ function ownStreams(stdio: unknown): Stdio {
   throw new Error('A program the app starts may not inherit its standard streams (a console window would show)')
 }
 
+/**
+ * A working folder on this computer: one on another machine (`wsl://…`, `ssh://…`: see place.ts in
+ * core) is refused, as it is no folder here (on Linux and macOS it would be taken as one relative
+ * to where the app runs). Such a session's programs start on that machine, never from here.
+ */
+function hereFolder<T extends { cwd?: unknown }>(options: T): T {
+  if (typeof options.cwd === 'string' && /^[a-z][a-z0-9+.-]+:\/\//i.test(options.cwd.trim())) {
+    throw new Error('A program the app starts here may not work in a folder of another machine')
+  }
+  return options
+}
+
 export type HiddenSpawnOptions = Omit<SpawnOptions, 'stdio' | 'windowsHide' | 'shell'> & { stdio?: Stdio }
 
 /** spawn, hidden, its standard streams piped (or ignored). */
 export function spawnHidden(file: string, args: readonly string[], options: HiddenSpawnOptions = {}): ChildProcess {
-  return quietInput(spawn(file, args, { ...options, stdio: ownStreams(options.stdio), windowsHide: true }))
+  return quietInput(spawn(file, args, { ...hereFolder(options), stdio: ownStreams(options.stdio), windowsHide: true }))
 }
 
 export type HiddenSpawnSyncOptions = Omit<SpawnSyncOptions, 'stdio' | 'windowsHide' | 'shell'> & { stdio?: Stdio }
 
 /** spawnSync, hidden, its standard streams piped (or ignored). */
 export function spawnSyncHidden(file: string, args: readonly string[], options: HiddenSpawnSyncOptions = {}): SpawnSyncReturns<Buffer | string> {
-  return spawnSync(file, args, { ...options, stdio: ownStreams(options.stdio), windowsHide: true })
+  return spawnSync(file, args, { ...hereFolder(options), stdio: ownStreams(options.stdio), windowsHide: true })
 }
 
 export type HiddenExecFileOptions = Omit<ExecFileOptions, 'windowsHide' | 'shell'> & { encoding?: 'utf8' | 'base64' }
@@ -65,5 +77,5 @@ export function execFileHidden(
   options: HiddenExecFileOptions,
   done: (error: (Error & { code?: number | string }) | null, stdout: string, stderr: string) => void,
 ): ChildProcess {
-  return quietInput(execFile(file, args, { ...options, encoding: options.encoding ?? 'utf8', windowsHide: true }, (error, stdout, stderr) => done(error, String(stdout), String(stderr))))
+  return quietInput(execFile(file, args, { ...hereFolder(options), encoding: options.encoding ?? 'utf8', windowsHide: true }, (error, stdout, stderr) => done(error, String(stdout), String(stderr))))
 }

@@ -7,6 +7,7 @@ import {
   shellLaunch,
   windowsShellPreset,
   folderTrustedHere,
+  isNewSessionFolder,
   FOLDER_NOT_TRUSTED,
   otherProjectFolders,
   SKIPPING_NOT_ALLOWED,
@@ -1098,6 +1099,44 @@ let saveFolderTrust: (folder: string) => void = () => {}
 /** Tells the pool how to keep a folder the user trusted. */
 export function setFolderTrustSaver(save: (folder: string) => void): void {
   saveFolderTrust = save
+}
+
+let keepAddedFolder: (sessionId: string, folder: string, add: boolean) => void = () => {}
+
+/** Tells the pool how to keep a folder added to a session, or one taken away. */
+export function setAddedFolderSaver(save: (sessionId: string, folder: string, add: boolean) => void): void {
+  keepAddedFolder = save
+}
+
+export function folderTrusted(folder: string): boolean {
+  return folderTrustedHere(settingsSource(), folder)
+}
+
+/** Adds a folder the user picked to a session. Its agent gets it once that is saved (see giveChangedFolders). */
+export function addFolder(session: Session, folder: string): boolean {
+  // One of the project's that was not trusted yet is not given so far: trusting it here changes that.
+  if (folderTrusted(folder) && !isNewSessionFolder(settingsSource(), session, folder)) return false
+  saveFolderTrust(folder)
+  keepAddedFolder(session.id, folder, true)
+  return true
+}
+
+export function removeFolder(session: Session, folder: string): void {
+  keepAddedFolder(session.id, folder, false)
+}
+
+/**
+ * The folders added to a running session changed, and the app has them: its agent is given them,
+ * at once where it can be (`added` for a Claude Code chat with no terminal), else by starting it
+ * again once its turn has ended.
+ */
+export function giveChangedFolders(session: Session, added?: string): void {
+  const status = statusOf(session.id)
+  const stream = entries.get(session.id)?.stream
+  // One not running has them when it next starts; so does a terminal whose conversation could not be resumed.
+  if (status === 'exited' || status === 'not-started' || (!runsChatOnly(session) && !session.vendorSessionId)) return
+  if (added && stream) void window.oyakata.streamAddDirectory(session.id, added).then((ok) => ok || restartAfterTurn(session), () => restartAfterTurn(session))
+  else restartAfterTurn(session)
 }
 
 /** Whether a chat waits for the user to say its folder may be trusted. */

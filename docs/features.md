@@ -69,7 +69,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Use the controls at the bottom of the pane to change the model, effort or permission mode. For Codex models with speed options, choose one under **Speed**.
 - The model menu lists the newest model of each family and keeps older ones under **Other model**. It scrolls inside a short window. For Antigravity, whose default model changes on its side, **Default** shows the model its last new chat opened with.
 - Codex's **∞ persistent** effort can keep it working for hours and use a large share of your allowance.
-- In a Claude Code chat without a terminal, choose **＋ → Add working folder…** to let it work in another folder. The folder stays added until the session's agent is restarted.
+- To let a session that has started work in one more folder, choose **＋ → Add working folder…** in its chat. You are asked to trust the folder, and it stays with that session alone; take it away from the list of folders at the lower left of the pane. A Claude Code chat without a terminal gets it at once; Codex, and agents that say they take more folders, are started again once the turn has ended and resume the conversation. A Claude Code terminal is given `/add-dir` instead, and Grok Build's chat cannot take one.
 - The context ring shows how much of the context window is in use. In Claude Code and Codex you can also compact the conversation from its menu.
 - Open the ring in a Claude Code chat without a terminal to see what takes up space. In a Claude Code terminal, **See what fills it** runs `/context`.
 - In a Grok Build chat, choose Plan mode to have the agent propose changes without making them.

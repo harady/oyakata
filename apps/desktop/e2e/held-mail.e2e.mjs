@@ -193,7 +193,7 @@ const launch = async (keep) => {
     return !!browser
   }, 30_000)
   let page = null
-  await until(() => (page = browser?.contexts()[0]?.pages()[0] ?? null), 20_000)
+  await until(() => (page = browser?.contexts()[0]?.pages().find((p) => !p.url().endsWith('previous.html')) ?? null), 20_000)
   // Quitting while Lead works asks first: yes.
   page.on('dialog', (d) => void d.accept().catch(() => {}))
   await page.locator('.sidebar').waitFor({ timeout: 20_000 })
