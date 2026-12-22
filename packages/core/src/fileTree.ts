@@ -20,7 +20,8 @@ export interface FolderEntry {
 export type TextFile = { text: string; mtimeMs: number; bom?: true } | { error: 'binary' | 'encoding' | 'large' | 'unreadable' }
 
 /** A file saved (its new time on disk), or not: changed on disk since it was read, or it failed. */
-export type SavedFile = { mtimeMs: number } | { error: 'changed'; mtimeMs: number } | { error: 'failed' }
+/** `missing`: the file is no longer on disk, and is written anew only when asked to (with no text expected there). */
+export type SavedFile = { mtimeMs: number } | { error: 'changed'; mtimeMs: number } | { error: 'missing' } | { error: 'failed' }
 
 /** One folder's rows; `more` when it has more than the list shows. */
 export interface FolderListing {

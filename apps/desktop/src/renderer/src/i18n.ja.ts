@@ -998,6 +998,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Discard changes': '変更を破棄',
   'Discard unsaved changes to {files}?': '{files} の未保存の変更を破棄しますか？',
   'This file could not be saved.': 'このファイルを保存できませんでした。',
+  'This file was deleted on disk. Your edits are kept here.': 'このファイルはディスクから削除されました。ここでの編集はそのまま保持しています。',
+  'Save it again': 'もう一度保存',
   'Failed to insert image.': '画像の挿入に失敗しました。',
   'Use the file on disk': 'ディスクのほうを取る',
   'Keep my edits (overwrite)': 'ここでの変更を残す（上書き）',
