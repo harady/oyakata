@@ -57,9 +57,11 @@ export function reduceAcpChat(chat: AcpChat, update: AcpUpdate): AcpChat {
       const was = at >= 0 ? (chat.items[at] as ChatTool) : null
       const name = update.kind ? (TOOL_NAMES[update.kind] ?? 'Tool') : (was?.name ?? 'Tool')
       const summary = update.title ?? update.paths?.[0] ?? was?.summary ?? ''
-      const tool: ChatTool = { ...(was ?? { kind: 'tool', id: update.toolCallId }), kind: 'tool', id: update.toolCallId, name, summary }
+      const tool: ChatTool = { ...was, kind: 'tool', id: update.toolCallId, name, summary }
       if (update.status === 'completed' || update.status === 'failed') {
         tool.result = clip(update.text ?? was?.result ?? '')
+        // It ended after all. Anything less said of a stopped call (a new title) leaves it stopped.
+        delete tool.stopped
         if (update.status === 'failed') tool.isError = true
         // By now the app has given each image as an address (see acpSessions.ts in the app).
         if (update.images?.length) tool.images = update.images
@@ -69,7 +71,7 @@ export function reduceAcpChat(chat: AcpChat, update: AcpUpdate): AcpChat {
     }
     case 'plan': {
       const todos: ChatTodo[] = update.entries.map((e) => ({ text: e.content, status: e.status }))
-      const plan: ChatTool = { kind: 'tool', id: 'acp-plan', name: 'Plan', summary: todoSummary(todos), todos }
+      const plan: ChatTool = { kind: 'tool', id: 'acp-plan', name: 'Plan', summary: todoSummary(todos), todos, result: '' }
       const at = chat.items.findIndex((i) => i.id === 'acp-plan')
       // One plan, kept up to date where it was first given.
       if (at >= 0) return { ...chat, items: chat.items.map((i, n) => (n === at ? plan : i)) }
@@ -86,7 +88,6 @@ export function acpChatUserMessage(chat: AcpChat, text: string, images: readonly
   return { items: [...chat.items, { kind: 'user', id, text, images: [...images], at }], open: null, n: chat.n + 1 }
 }
 
-/** The turn ended: a stopped one says so, a failed one says why. */
 /**
  * What changed since the items were last sent (`sent`, as they were then): the items added, and
  * those written again (a reply that grew, a tool call that ended) as revisions. Null when the
@@ -134,6 +135,16 @@ export interface AcpTurnAsk {
   context?: { used: number; size: number; percent: number }
 }
 
+/**
+ * No turn is under way: the calls with no result were stopped. The protocol leaves this to the app
+ * when it cancels a turn, and an agent that ended says nothing more.
+ */
+export function acpChatStopped(chat: AcpChat): AcpChat {
+  if (!chat.items.some((i) => i.kind === 'tool' && i.result === undefined && !i.stopped)) return chat
+  return { ...chat, items: chat.items.map((i) => (i.kind === 'tool' && i.result === undefined ? { ...i, stopped: true as const } : i)) }
+}
+
+/** The turn ended: a stopped one says so, a failed one says why; what they left unfinished was stopped. */
 export function acpChatTurnEnded(chat: AcpChat, end: 'Stop' | 'Interrupt' | 'StopFailure', error?: string, asked?: AcpTurnAsk): AcpChat {
   const n = chat.n + 1
   // After the user's last message: did the agent answer in words of its own?
@@ -143,7 +154,8 @@ export function acpChatTurnEnded(chat: AcpChat, end: 'Stop' | 'Interrupt' | 'Sto
   if (end === 'Stop' && asked?.listed && !spoke && asked.context && isContextCommand(asked.text)) {
     return { items: [...chat.items, { kind: 'notice', id: `acp-context-${n}`, text: 'Context used', contextUsed: asked.context }], open: null, n }
   }
-  if (end === 'Interrupt') return { items: [...chat.items, { kind: 'notice', id: `acp-notice-${n}`, text: 'Interrupted', at: Date.now() }], open: null, n }
-  if (end === 'StopFailure') return { items: [...chat.items, { kind: 'command-output', id: `acp-error-${n}`, text: error ?? 'The turn failed', isError: true }], open: null, n }
+  const { items } = end === 'Stop' ? chat : acpChatStopped(chat)
+  if (end === 'Interrupt') return { items: [...items, { kind: 'notice', id: `acp-notice-${n}`, text: 'Interrupted', at: Date.now() }], open: null, n }
+  if (end === 'StopFailure') return { items: [...items, { kind: 'command-output', id: `acp-error-${n}`, text: error ?? 'The turn failed', isError: true }], open: null, n }
   return { ...chat, open: null }
 }

@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ChatAttachment, ChatEntry } from '@oyakata/core'
-import { acpAskAside, acpCancel, acpCommandNames, acpEnded, acpSend, acpSetOptions, acpStarted, acpWatch } from './main/acpSessions.ts'
+import { acpAskAside, acpCancel, acpChatItems, acpCommandNames, acpEnded, acpSend, acpSetOptions, acpStarted, acpUnwatchPage, acpWatch } from './main/acpSessions.ts'
 import { onApprovals, pendingApprovals } from './main/approvals.ts'
 import type { Terminal } from './main/sessionHost.ts'
 
@@ -447,4 +447,133 @@ test('a permission waits for the person past nine minutes, and stopping the turn
   assert.deepEqual(answers().map((m) => m.result), [{ outcome: { outcome: 'cancelled' } }])
   assert.deepEqual(pendingApprovals().filter((r) => r.sessionId === 's_ask'), [])
   acpEnded('s_ask', terminal)
+})
+
+/** A session whose agent runs, ends and is started again, and pages that show its chat. */
+function chatOf(id: string) {
+  const update = (role: string, text: string) => rpc({ method: 'session/update', params: { sessionId: 'acp-1', update: { sessionUpdate: `${role}_message_chunk`, content: { type: 'text', text } } } })
+  const start = (resume?: string) => {
+    const { terminal, sent } = fakeTerminal()
+    const failures: string[] = []
+    const feed = acpStarted(id, terminal, { vendor: 'antigravity', cwd: '/repo', version: '0.1.0', resume }, {
+      onSession: () => {}, onStatus: () => {}, onInfo: () => {}, onCommands: () => {}, onFailed: (m) => failures.push(m),
+    })
+    const answer = (o: object) => feed(rpc({ id: sent().at(-1)!.id, ...o }))
+    answer({ result: { protocolVersion: 1 } })
+    return { answer, failures, says: (role: string, text: string) => feed(update(role, text)), end: () => acpEnded(id, terminal) }
+  }
+  const page = (key: string) => {
+    const got = { items: [] as ChatEntry[], times: 0 }
+    acpWatch(id, key, (entries, reset) => {
+      got.times++
+      got.items = reset ? [...entries] : [...got.items, ...entries]
+    })
+    return { texts: () => got.items.map((i) => ('text' in i ? i.text : i.kind)), times: () => got.times }
+  }
+  /** Its agent opens a session, says one thing and ends. */
+  const ran = (text: string) => {
+    const agent = start()
+    agent.answer({ result: { sessionId: 'acp-1' } })
+    agent.says('agent', text)
+    agent.end()
+  }
+  return { start, page, ran }
+}
+
+test('a restart that fails to load the conversation leaves the one shown, until one that loads it', () => {
+  const chat = chatOf('s_refused')
+  const first = chat.page('win-1')
+  chat.ran('Last words.')
+  assert.deepEqual(first.texts(), ['Last words.'])
+
+  const refused = chat.start('acp-1')
+  const second = chat.page('win-2')
+  refused.says('agent', 'Half')
+  refused.answer({ error: { code: -32000, message: 'Authentication required' } })
+  refused.end()
+  assert.equal(refused.failures.length, 1)
+  for (const page of [first, second, chat.page('win-3')]) assert.deepEqual(page.texts(), ['Last words.'])
+  assert.deepEqual(acpChatItems('s_refused')?.map((i) => i.kind), ['text'])
+
+  const loaded = chat.start('acp-1')
+  loaded.says('user', 'do it')
+  loaded.says('agent', 'Last words, as kept.')
+  // Not half of it, while it loads.
+  assert.deepEqual(acpChatItems('s_refused')?.length, 1)
+  loaded.answer({ result: null })
+  assert.deepEqual(acpChatItems('s_refused')?.length, 2)
+  loaded.end()
+  for (const page of [first, second]) assert.deepEqual(page.texts(), ['do it', 'Last words, as kept.'])
+})
+
+test('a page that has gone follows no chat, and one whose chat was let go of gets the loaded one whole', () => {
+  const chat = chatOf('s_let_go')
+  const stays = chat.page('win-1')
+  const goes = chat.page('win-2')
+  chat.ran('Old words.')
+  acpUnwatchPage('win-2')
+  // More chats end than are kept.
+  for (let i = 0; i < 20; i++) chatOf(`s_other_${i}`).ran('Other.')
+  assert.equal(acpChatItems('s_let_go'), null)
+  const [shown, before] = [stays.texts(), goes.times()]
+  assert.deepEqual(shown, ['Old words.'])
+
+  // Refused partway, it has nothing whole to give: the page keeps what it shows.
+  const refused = chat.start('acp-1')
+  refused.says('agent', 'Half')
+  assert.equal(acpChatItems('s_let_go'), null)
+  refused.answer({ error: { code: -32000, message: 'Authentication required' } })
+  refused.end()
+  assert.deepEqual(stays.texts(), ['Old words.'])
+  assert.equal(acpChatItems('s_let_go'), null)
+
+  const loaded = chat.start('acp-1')
+  const live = chat.page('win-3')
+  acpUnwatchPage('win-3')
+  const told = live.times()
+  loaded.says('agent', 'Old words, as kept.')
+  loaded.answer({ result: null })
+  loaded.end()
+  assert.deepEqual(stays.texts(), ['Old words, as kept.'])
+  assert.deepEqual([goes.times(), live.times()], [before, told])
+})
+
+test('an agent that ends in the middle of a turn leaves its last words, for the pages that show the chat and those that come later', () => {
+  const id = 's_ended'
+  const start = { vendor: 'antigravity' as const, cwd: '/repo', version: '0.1.0' }
+  const callbacks = { onSession: () => {}, onStatus: () => {}, onInfo: () => {}, onCommands: () => {}, onFailed: (m: string) => assert.fail(m) }
+  const update = (u: Record<string, unknown>) => rpc({ method: 'session/update', params: { sessionId: 'acp-1', update: u } })
+  const page = () => {
+    let items: ChatEntry[] = []
+    const send = (entries: ChatEntry[], reset: boolean) => {
+      items = reset ? [...entries] : [...items, ...entries]
+    }
+    return { send, texts: () => items.map((i) => ('text' in i ? i.text : i.kind === 'tool' ? `${i.summary}${i.stopped ? ' (stopped)' : ''}` : i.kind)) }
+  }
+  const first = fakeTerminal()
+  const open = page()
+  const feed = acpStarted(id, first.terminal, start, callbacks)
+  acpWatch(id, 'win-1', open.send)
+  feed(rpc({ id: first.sent().at(-1)!.id, result: { protocolVersion: 1 } }))
+  feed(rpc({ id: first.sent().at(-1)!.id, result: { sessionId: 'acp-1' } }))
+  assert.equal(acpSend(id, 'do it', []), true)
+  feed(update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'On it.' } }))
+  feed(update({ sessionUpdate: 'tool_call', toolCallId: 'c1', status: 'in_progress', kind: 'execute', title: 'sleep 600' }))
+  // It ends before the pages were told of any of it.
+  acpEnded(id, first.terminal)
+  const left = ['do it', 'On it.', 'sleep 600 (stopped)']
+  assert.deepEqual(open.texts(), left)
+  const later = page()
+  acpWatch(id, 'win-2', later.send)
+  assert.deepEqual(later.texts(), left)
+
+  // Started again, it loads the conversation, and both pages go on with what it says.
+  const second = fakeTerminal()
+  const again = acpStarted(id, second.terminal, { ...start, resume: 'acp-1' }, callbacks)
+  again(rpc({ id: second.sent().at(-1)!.id, result: { protocolVersion: 1 } }))
+  again(update({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'do it' } }))
+  again(rpc({ id: second.sent().at(-1)!.id, result: null }))
+  acpEnded(id, second.terminal)
+  assert.deepEqual(open.texts(), ['do it'])
+  assert.deepEqual(later.texts(), ['do it'])
 })
