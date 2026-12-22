@@ -30,6 +30,21 @@ const userData = tempFolder()
 const claudeConfig = join(userData, 'claude-config')
 const work = join(userData, 'work')
 mkdirSync(work, { recursive: true })
+// Claude Code's model catalog: what the aliases are now (opus is Opus 5.5, sonnet Sonnet 5.5).
+mkdirSync(join(claudeConfig, 'cache', 'model-catalog'), { recursive: true })
+const catalogModel = (id, name, short) => ({ id, name, short_name: short, section: 'main', runtime: { effort_levels: ['low', 'medium', 'high'], default_effort: 'medium' } })
+writeFileSync(join(claudeConfig, 'cache', 'model-catalog', 'test-org-0000-cc.json'), JSON.stringify({
+  version: 2,
+  catalog: {
+    surface: 'cc',
+    config: {
+      id: 'cc',
+      models: [catalogModel('claude-opus-5-5', 'Opus 5.5', 'Opus'), catalogModel('claude-sonnet-5-5', 'Sonnet 5.5', 'Sonnet')],
+      provider_alias_targets: { opus: { default: 'claude-opus-5-5' }, sonnet: { default: 'claude-sonnet-5-5' } },
+    },
+    state: { id: 'cc', model: 'claude-opus-5-5' },
+  },
+}))
 execFileSync('git', ['init', '--quiet'], { cwd: work, windowsHide: true })
 mkdirSync(join(work, 'guide', 'chapter'), { recursive: true })
 writeFileSync(join(work, 'guide', 'chapter', 'intro.md'), '# Introduction\n')
@@ -183,7 +198,9 @@ if (args.includes('--no-session-persistence')) {
       rest = rest.slice(i + 1)
       if (m.type === 'control_request' && (m.request.subtype === 'set_model' || m.request.subtype === 'set_permission_mode')) {
         appendFileSync(${JSON.stringify(join(userData, 'controls.log'))}, JSON.stringify(m.request) + '\\n')
-        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } })
+        // Like Claude Code, a set_model answer names the model it now runs. An older one reads opus as 5.4.
+        const runs = m.request.subtype === 'set_model' ? { model: m.request.model === 'opus' ? 'claude-opus-5-4' : 'claude-sonnet-5-5' } : {}
+        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: runs } })
         continue
       }
       if (m.type === 'control_request' && m.request.subtype === 'get_context_usage') {
@@ -695,6 +712,17 @@ try {
     await until(() => JSON.stringify(folders()) === JSON.stringify([join(userData, 'from-the-start'), added])), JSON.stringify(controls()))
   check('the chat says which folder was added', await until(async () => (await page.locator('.pane .chat-notice', { hasText: added }).count()) === 1))
   check('nothing is written in the message box, and it is not started again', (await box.inputValue()) === '' && launches().length === started)
+
+  // An alias the running Claude Code reads as an older model (it answers claude-opus-5-4 for opus, which
+  // the list says is Opus 5.5): the chat is started again so the installed one reads it, once idle.
+  await page.locator('.pane .model-chip').click()
+  await page.locator('.options-menu').first().locator('.mi-label', { hasText: /^Opus 5\.5$/ }).first().click()
+  check('an alias answered as another model starts the chat again', await until(() => launches().length > started, 15_000), JSON.stringify(launches().length - started))
+  await page.locator('.pane .model-chip').click()
+  await page.locator('.options-menu').first().locator('.mi-label', { hasText: /^Sonnet 5\.5$/ }).first().click()
+  const startedAgain = launches().length
+  await page.waitForTimeout(1500)
+  check('an alias answered as the model the list names does not', launches().length === startedAgain)
 
   // A reply from another model than the one asked for (Claude Code moves a request its safety checks
   // hold back): the chip names the model that answered, and the next reply from the first one names it again.

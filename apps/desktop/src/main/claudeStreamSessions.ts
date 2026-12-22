@@ -264,11 +264,12 @@ export function streamInputUnderWay(sessionId: string): boolean {
 export async function streamSetOptions(sessionId: string, change: { model?: string | null; permission?: string }): Promise<{ ok: boolean; model?: string }> {
   const s = sessions.get(sessionId)
   if (!s) return { ok: false }
-  const lines = claudeStreamLiveChangeLines(change, () => `options-${randomBytes(6).toString('hex')}`)
-  // The model line is first, and is the one whose answer is read.
-  const asked = change.model !== undefined && lines.length ? askStream(s, 'options', () => lines[0], 10_000) : null
-  if (asked) lines.shift()
-  for (const line of lines) s.p.write(line + '\n')
+  const { model, ...rest } = change
+  // The model line is sent by askStream, with the ID it waits for, and its answer is read.
+  const asked = model !== undefined
+    ? askStream(s, 'options', (id) => claudeStreamLiveChangeLines({ model }, () => id)[0], 10_000)
+    : null
+  for (const line of claudeStreamLiveChangeLines(rest, () => `options-${randomBytes(6).toString('hex')}`)) s.p.write(line + '\n')
   const mode = claudePermissionFromHook(change.permission)
   if (mode) s.tellPermission(mode)
   const answer = await asked
