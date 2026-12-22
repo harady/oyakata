@@ -82,12 +82,14 @@ try {
   await step('Other agents folded: open and Add your own', async () => {
     await page.locator('summary', { hasText: 'Other agents' }).first().click()
     await page.waitForTimeout(500)
-    await page.getByRole('button', { name: /Add your own/ }).click({ timeout: 4000 })
+    await page.getByText('Add your own', { exact: true }).first().click({ timeout: 4000 })
     await page.waitForTimeout(500)
     await shot('walk-03b-add-your-own.png')
   })
   await dump('settings other agents open', 'details:has(summary:has-text("Other agents"))', 5000)
-  await dump('after Add your own', 'body', 3500)
+  await dump('after Add your own', 'details:has(summary:has-text("Other agents"))', 4000)
+  await page.waitForTimeout(300)
+  console.log('inputs after add:', await page.locator('details:has(summary:has-text("Other agents")) input').evaluateAll((els) => els.map((e) => (e.placeholder || e.getAttribute('aria-label') || e.name || e.type))))
 
   // 2. New session page
   await step('New session', async () => { await page.keyboard.press('Escape'); await page.keyboard.press('Control+n'); await page.locator('.new-page').waitFor({ timeout: 8000 }) })
@@ -108,7 +110,7 @@ try {
   // 4. History: a past conversation to search
   await step('right sidebar with Ctrl+Shift+L', async () => { await page.keyboard.press('Escape'); await page.keyboard.press('Control+Shift+L'); await page.waitForTimeout(800) })
   await step('History tab and a search', async () => {
-    await page.getByText('History', { exact: true }).first().click({ timeout: 4000 })
+    await page.getByRole('tab', { name: /History/ }).click({ timeout: 4000 })
     await page.getByPlaceholder('Search conversations').fill('onboarding')
     await page.waitForTimeout(2500)
     await dump('history search, Workbench scope', 'body', 1800)
