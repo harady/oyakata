@@ -8,10 +8,12 @@
 #                                                                               a break made on purpose (see below)
 #
 # `expect=fail` is for a run that breaks something on purpose, to see that the checks notice. The run is
-# green when a named check fails (a `FAIL` line, with the run ending in failure) and red when they all
-# pass. A run that ends some other way (the build, a name that is not a check, the machine) stays red:
-# it did not show the checks noticing anything. Name only the checks that are broken: each one is judged alone,
-# in its own group. It needs `checks`, and does not run Linux.
+# green when a check says `FAIL` about itself and the run ends in failure, and red when they all pass.
+# A run that ends some other way stays red, as it showed nothing about the checks: the build, a name that
+# is not a check, the machine, and a check that crashed, hung or left a console window or an uncaught
+# error behind (the lines run-all.mjs and appEnd.mjs add). Name only the checks that are broken, one to
+# twelve of them: each gets a group of its own and is judged alone, so a check named by mistake that
+# passes turns the run red. It needs `checks`, and does not run Linux.
 #
 # The smallest set (the app starting, one round of a chat with a stand-in agent, one terminal) also runs
 # on GitHub's Linux machines, under a virtual screen, whenever every check is run and when the label is
@@ -44,7 +46,7 @@ on:
         description: 'Also run the smallest set on Linux, when only some checks are asked for (true)'
         default: ''
       expect:
-        description: 'fail: the checks are expected to fail (a break made on purpose). The run is green when one does, red when none does. Needs checks'
+        description: 'fail: each named check is expected to fail (a break made on purpose); green when every one does, red otherwise. Needs 1 to 12 checks'
         default: ''
   pull_request:
     types: [labeled]
@@ -111,7 +113,9 @@ jobs:
         run: |
           case "$EXPECT" in
             '') ;;
-            fail) [ -n "$CHECKS" ] || { echo "expect=fail needs checks: say which ones are broken"; exit 1; } ;;
+            fail)
+              read -ra named <<< "$CHECKS"
+              [ "${#named[@]}" -ge 1 ] && [ "${#named[@]}" -le 12 ] || { echo "expect=fail needs one to twelve checks, each in a group of its own"; exit 1; } ;;
             *) echo "expect is empty or fail"; exit 1 ;;
           esac
           echo "commit=${MAIN:-$(git rev-parse HEAD)}" >> "$GITHUB_OUTPUT"
@@ -177,13 +181,15 @@ jobs:
             node e2e/run-all.mjs "${names[@]}"
             exit
           fi
-          # A break made on purpose: green only if a check said FAIL and the run ended in failure
-          # (exit 1). Any other end (a name that is no check: 2; a crash) says nothing about the checks.
+          # A break made on purpose: green only if the check said FAIL about itself and the run ended in
+          # failure (exit 1). A timeout, a crashed app or page, a console window and an uncaught error
+          # also print FAIL or `Failed:`, but they say nothing about what the check looks for.
           mkdir -p "$RUNNER_TEMP/expect"
           log="$RUNNER_TEMP/expect/checks.log"
           code=0
           node e2e/run-all.mjs "${names[@]}" 2>&1 | tee "$log" || code=${PIPESTATUS[0]}
-          if [ "$code" = 1 ] && grep -qE '^FAIL|^Failed:' "$log"; then
+          if [ "$code" = 1 ] && grep -qE '^FAIL' "$log" \
+            && ! grep -qE '^FAIL (.* was still running after |a console window showed|the app had an error nothing caught)|The app crashed|A page of the app crashed' "$log"; then
             echo "Expected: the checks failed ($CHECKS)" | tee -a "$GITHUB_STEP_SUMMARY"
           else
             echo "Expected a check to fail, and it did not (exit $code): $CHECKS" | tee -a "$GITHUB_STEP_SUMMARY"
