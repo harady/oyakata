@@ -157,6 +157,19 @@ test('parseState replaces a broken layout with an empty one', () => {
   assert.deepEqual(panes(parseState(dup)!), [null, null])
 })
 
+test('parseState leaves out a hole in the lists of sessions or workbenches instead of throwing', () => {
+  const { state } = openDraft(createInitialState(), { vendor: 'claude', cwd: '/w/api' }, 's_one')
+  const raw = JSON.parse(JSON.stringify(state))
+  const sessions = raw.sessions.length
+  raw.sessions.push(null, 'x', { vendor: 'claude' })
+  raw.workbenches.push(null)
+  const read = parseState(raw, { drafts: true })!
+  assert.equal(read.sessions.length, sessions)
+  assert.equal(read.workbenches.length, state.workbenches.length)
+  // Only holes: nothing usable, as for any state with no workbench.
+  assert.equal(parseState({ version: 2, sessions: [], workbenches: [null] }), null)
+})
+
 test('the New session page opens as a draft in an empty pane, and again in the same place', () => {
   const s0 = createInitialState()
   const [left, right] = panesOf(s0.workbenches[0]!.layout)
