@@ -168,7 +168,7 @@ await visit(async (page) => {
     await until(async () => (await page.getByText(answer, { exact: true }).count()) === 2, 'No second answer', 120)
   })
   await check('the shell takes a command', async () => {
-    await page.locator('.sidebar').getByText('Kept shell', { exact: true }).first().click()
+    await page.locator('.sidebar').getByText('Second bench', { exact: true }).first().click()
     const rows = page.locator('.pane .xterm-rows').first()
     await rows.waitFor()
     await until(async () => />\s*$/.test(await rows.innerText()), 'The shell shows no prompt', 60)
