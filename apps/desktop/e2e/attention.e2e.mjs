@@ -234,6 +234,10 @@ try {
   await page.getByRole('dialog', { name: 'Keyboard shortcuts' }).getByRole('button', { name: 'Mark all sessions as read', exact: true }).click()
   check('the shortcut sheet can mark all sessions read too', await until(page, allRead))
   await page.keyboard.press('Escape')
+  await page.keyboard.press(command('Control+Slash'))
+  const squeezed = await page.locator('.shortcut-row dt').evaluateAll((els) => els.filter((el) => el.getBoundingClientRect().width < el.parentElement.getBoundingClientRect().width * 0.45).map((el) => el.textContent))
+  check('no shortcut label is squeezed into a column of single words', squeezed.length === 0, JSON.stringify(squeezed))
+  await page.keyboard.press('Escape')
 
   cue('s_main', 'turn')
   check('the current session has finished', await until(page, async () => (await row('Main work').innerText()).includes('Done')))
