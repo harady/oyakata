@@ -89,9 +89,9 @@ Oyakata does not read paths that start with `\\`, which includes network shares 
 
 ## On Linux, the app does not start or shows boxes for Japanese
 
-- **The AppImage says that AppImages require FUSE.** Install FUSE 2 as [Install and update](install-and-update.md#linux-experimental) says (on Ubuntu 24.04 the package is `libfuse2t64`). Without it the AppImage stops with `dlopen(): error loading libfuse.so.2`.
+- **The AppImage says that AppImages require FUSE** or prints `dlopen(): error loading libfuse.so.2`. On Ubuntu 24.04 and 26.04, run `sudo apt install libfuse2t64` and launch the AppImage again. For other systems, see [Install and update](install-and-update.md#linux-experimental).
 - **Starting from a terminal prints `error while loading shared libraries: lib…`.** A library the system lacks is named: install it with your package manager. The .deb and .rpm name what they need, so a package installed with `apt` or `dnf` brings them in; a bare system or container may lack more than a desktop does.
-- **Japanese text appears as empty boxes.** The system has no font with Japanese letters. Install one, for example `fonts-noto-cjk` on Debian and Ubuntu or `google-noto-sans-cjk-fonts` on Fedora, then start Oyakata again. A Fedora system without one showed every Japanese label as a box.
+- **Japanese text appears as empty boxes.** Install a font with Japanese characters, then restart Oyakata. On Debian and Ubuntu, run `sudo apt install fonts-noto-cjk`. On Fedora, install `google-noto-sans-cjk-fonts`.
 
 ## An update does not arrive
 

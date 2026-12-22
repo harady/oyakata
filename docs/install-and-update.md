@@ -33,7 +33,7 @@ The Linux build is tested much less than the Windows one. [Releases](https://git
 
 - **.deb**, for Debian, Ubuntu and the systems built on them: `sudo apt install ./Oyakata-<version>-amd64.deb`
 - **.rpm**, for Fedora, openSUSE and their kin: `sudo dnf install ./Oyakata-<version>-x86_64.rpm` (on openSUSE, `sudo zypper install` it)
-- **AppImage**, which needs no installing: run `chmod +x` on `Oyakata-<version>-x86_64.AppImage` and start it. If it says that AppImages require FUSE, [install FUSE 2](https://docs.appimage.org/user-guide/troubleshooting/fuse.html) (on Ubuntu 24.04 the package is `libfuse2t64`).
+- **AppImage**: run `chmod +x` on `Oyakata-<version>-x86_64.AppImage` and start it. If it asks for FUSE, [install FUSE 2](https://docs.appimage.org/user-guide/troubleshooting/fuse.html) and try again. On Ubuntu 24.04 and 26.04, run `sudo apt install libfuse2t64`.
 
 The packages install Oyakata to `/opt/Oyakata`, with a menu entry and the `oyakata` command. Where you can, choose a package over the AppImage: it keeps [the sandbox](#the-sandbox) on.
 
@@ -47,6 +47,6 @@ Then neither is sandboxed. If that matters to you, install the .deb or .rpm inst
 
 ### What differs from Windows
 
-- Closing the window quits Oyakata; there is no icon that keeps it running.
+- Closing the last window quits Oyakata. A shell can close without a warning, and jobs started with `&` can keep running after it closes. Finish your work and stop any background jobs you no longer need before you close the window.
 - Agents stop when Oyakata quits, and their conversations resume when it starts again. Restarting to update leaves them running, as on Windows.
 - **Update from** a folder of your own builds works on Windows only.

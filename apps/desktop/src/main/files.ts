@@ -433,7 +433,13 @@ export async function readTextFile(path: unknown, fromFolder?: string): Promise<
     if (found.size > TEXT_MAX) return { error: 'large' }
     const data = await readFile(real)
     if (data.includes(0)) return { error: 'binary' }
-    const text = data.toString('utf8')
+    // Text in another encoding (Shift-JIS, say) would be opened with replacement characters and saved back damaged.
+    let text: string
+    try {
+      text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data)
+    } catch {
+      return { error: 'encoding' }
+    }
     return text.startsWith(BOM) ? { text: text.slice(1), mtimeMs: found.mtimeMs, bom: true } : { text, mtimeMs: found.mtimeMs }
   } catch {
     return { error: 'unreadable' }

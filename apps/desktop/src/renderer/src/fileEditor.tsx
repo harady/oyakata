@@ -209,7 +209,7 @@ export function FileEditor(props: {
   const [showChanges, setShowChanges] = useState(false)
   const [blame, setBlame] = useState(inlineBlame)
   const box = useRef<HTMLDivElement>(null)
-  const [state, setState] = useState<'loading' | 'ready' | 'binary' | 'large' | 'unreadable'>('loading')
+  const [state, setState] = useState<'loading' | 'ready' | 'binary' | 'encoding' | 'large' | 'unreadable'>('loading')
   const [doc, setDoc] = useState<EditorDocument | null>(null)
   const [staleResult, setStaleResult] = useState(false)
   const [imageFailed, setImageFailed] = useState(false)
@@ -563,7 +563,7 @@ export function FileEditor(props: {
         </div>
       )}
       {state !== 'ready' && state !== 'loading' && (
-        <p className="changes-none">{state === 'binary' ? t('This file is not text.') : state === 'large' ? t('This file is too large to open here.') : t('This file cannot be read.')}</p>
+        <p className="changes-none">{state === 'binary' ? t('This file is not text.') : state === 'encoding' ? t('This file is not UTF-8 text. It is not opened here, so that saving cannot damage it.') : state === 'large' ? t('This file is too large to open here.') : t('This file cannot be read.')}</p>
       )}
       {preview && doc && (
         <Suspense fallback={<p className="changes-none">{t('Loading…')}</p>}>

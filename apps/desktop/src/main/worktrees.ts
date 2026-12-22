@@ -633,6 +633,10 @@ export async function createWorktree(folder: string, options: WorktreeOptions = 
       : `There is no branch ${options.from} to start from.`
     return { ok: false, error }
   }
+  // A repository with no commit yet has nothing to start from (git's own message, "invalid reference: HEAD", does not say so).
+  if (!(await git(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${from.base}^{commit}`], 10_000)).ok) {
+    return { ok: false, error: 'This repository has no commits yet, so a worktree has nothing to start from. Make a first commit, then try again.' }
+  }
   // Not tracking the remote's branch: a plain `git push` in the worktree pushes a branch of its own.
   // What follows the options is never read as one: the starting point may be the user's choice.
   const made = await git(root, ['worktree', 'add', '--no-track', '-b', branch, '--end-of-options', path, from.base], 120_000)

@@ -1002,6 +1002,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Try again': '再試行',
   'This page could not be loaded.': 'このページを読み込めませんでした。',
   'This file is not text.': 'このファイルは文字のファイルではありません。',
+  'This file is not UTF-8 text. It is not opened here, so that saving cannot damage it.': 'このファイルは UTF-8 の文字ではありません。保存で壊さないよう、ここでは開きません。',
   'This file is too large to open here.': 'このファイルは大きすぎて、ここでは開けません。',
   'This file cannot be read.': 'このファイルは読めません。',
   'Preview only: the next file you open replaces it. Double-click to keep it open.': '見ているだけのファイル：次に開いたファイルと入れ替わります。ダブルクリックで開いたままにします。',
