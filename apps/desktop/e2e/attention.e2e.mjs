@@ -236,7 +236,7 @@ try {
   await page.keyboard.press('Escape')
   await page.keyboard.press(command('Control+Slash'))
   const squeezed = await page.locator('.shortcut-row dt').evaluateAll((els) => els.filter((el) => el.getBoundingClientRect().height > parseFloat(getComputedStyle(el).fontSize) * 3.6).map((el) => el.textContent))
-  check('no shortcut label is squeezed into a column of single words', squeezed.length === 0)
+  check('no shortcut label is squeezed into a column of single words', squeezed.length === 0, JSON.stringify(squeezed))
   await page.keyboard.press('Escape')
 
   cue('s_main', 'turn')
