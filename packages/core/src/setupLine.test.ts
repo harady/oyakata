@@ -82,3 +82,8 @@ test('the agents with an update command offer it, on a single unsubmitted line',
 test('Goose is set up with its own configure command', () => {
   assert.equal(setupLine('goose', 'sign-in', 'win32', 'goose'), 'goose configure')
 })
+
+test('Kiro signs in with the program the agent is set to run, not the one on the path', () => {
+  assert.equal(setupLine('kiro', 'sign-in', 'win32', 'C:\\tools\\kiro-cli.exe'), 'C:\\tools\\kiro-cli.exe login')
+  assert.equal(setupLine('kiro', 'sign-in', 'win32', ''), 'kiro-cli login')
+})
