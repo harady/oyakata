@@ -1,5 +1,6 @@
 import type { IpcMain } from 'electron'
 import { openUrl } from '../outsideApp'
+import { pullRequestWatches } from '../pullRequestWatching'
 import { autoMergePullRequest, changePullRequestState, fixChecksText, githubBudget, githubIssues, githubReferences, listPullRequestReviewComments, mergePullRequest, pullRequestActivity, pullRequestCheckLog, pullRequestChecks, pullRequestMergeView, pullRequestPage, pullRequestParts, pullRequestReviewActor, pullRequestReviewers, projectPullRequests, pullRequestsOf, pullRequestToTie, requestPullRequestReviewers, writePullRequestReviewComment } from '../pullRequests'
 
 export function registerPullRequestsIpc(ipcMain: IpcMain): void {
@@ -26,6 +27,14 @@ export function registerPullRequestsIpc(ipcMain: IpcMain): void {
   ipcMain.handle('github:budget', () => githubBudget())
   ipcMain.handle('pr:check-log', (_e, root, number, link) => pullRequestCheckLog(root, number, link))
   ipcMain.handle('pr:fix-checks', (_e, root: unknown, number: unknown) => fixChecksText(root, number))
+  // Auto-fix for sessions: kept in the watches of pull requests (see pullRequestWatches.ts).
+  ipcMain.handle('auto-fix:on', (_e, sessionId: unknown, root: unknown, number: unknown) => {
+    if (typeof sessionId === 'string' && typeof root === 'string' && typeof number === 'number') pullRequestWatches()?.watchSession(sessionId, root, number)
+  })
+  ipcMain.handle('auto-fix:off', (_e, sessionId: unknown) => {
+    if (typeof sessionId === 'string') pullRequestWatches()?.unwatchSession(sessionId)
+  })
+  ipcMain.handle('auto-fix:sessions', () => pullRequestWatches()?.sessionIds() ?? [])
   ipcMain.handle('pr:open', (_e, root: unknown, branch: unknown) => {
     const page = pullRequestPage(root, branch)
     if (!page) return false

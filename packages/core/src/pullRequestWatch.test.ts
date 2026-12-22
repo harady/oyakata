@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { AUTO_FIX_LIMIT, failureKey, type AutoFixComment } from './pullRequestAutoFix.ts'
+import { fixChecksMessage } from './pullRequestChecks.ts'
 import {
+  autoFixSent,
   foldFlush,
   foldOffer,
+  lookAtAutoFix,
   lookAtWatch,
   newWatchMemory,
   noteReadFailure,
@@ -185,4 +189,57 @@ test('a re-run of a failing check on the same head, with a new page, is a new fa
   assert.equal(lookAtWatch(watch, mem, snap({ checks: fail('2') }), now + 1).events.length, 1)
   assert.equal(lookAtWatch(watch, mem, snap({ checks: fail('3') }), now + 2).events.length, 1)
   assert.equal(lookAtWatch(watch, mem, snap({ checks: fail('3') }), now + 3).events.length, 0)
+})
+
+// Auto-fix of a session (lookAtAutoFix): asked, not counted until it went.
+const afFail = (run: string) => [{ name: 'test', state: 'fail' as const, link: `https://github.com/o/r/actions/runs/${run}/job/1` }]
+const afComment = (id: number, over: Partial<AutoFixComment> = {}): AutoFixComment => ({ id, path: 'a.ts', line: 3, body: 'please change', author: 'reviewer', association: 'MEMBER', ...over })
+const afSnap = (over: Partial<PullRequestSnapshot> = {}): PullRequestSnapshot => ({ state: 'open', head: 'h1', checks: [], comments: [], actor: 'me', ...over })
+
+test('auto-fix: the comments there are at the first look are not news, but a check failing then is asked', () => {
+  const mem = newWatchMemory()
+  const first = lookAtAutoFix(mem, afSnap({ comments: [afComment(1)], checks: afFail('1') }))
+  assert.deepEqual(first.ask, { kind: 'checks', key: failureKey(afFail('1')) })
+  autoFixSent(mem, first.ask!)
+  assert.equal(lookAtAutoFix(mem, afSnap({ comments: [afComment(1)], checks: afFail('1') })).ask, undefined)
+  const next = lookAtAutoFix(mem, afSnap({ comments: [afComment(1), afComment(2)], checks: afFail('1') }))
+  assert.equal(next.ask?.kind, 'review')
+  assert.deepEqual(next.ask?.kind === 'review' ? next.ask.comments.map((c) => c.id) : [], [2])
+})
+
+test('auto-fix: what was not sent is asked again, from what is true then', () => {
+  const mem = newWatchMemory()
+  lookAtAutoFix(mem, afSnap())
+  assert.equal(lookAtAutoFix(mem, afSnap({ checks: afFail('2') })).ask?.kind, 'checks')
+  // Not sent (the agent was at work); fixed meanwhile: nothing to ask.
+  assert.equal(lookAtAutoFix(mem, afSnap({ head: 'h2' })).ask, undefined)
+  // A new failure is another one.
+  assert.equal(lookAtAutoFix(mem, afSnap({ head: 'h2', checks: afFail('3') })).ask?.kind, 'checks')
+})
+
+test('auto-fix: only comments on lines, never the account itself, and five messages in all', () => {
+  const mem = newWatchMemory()
+  lookAtAutoFix(mem, afSnap())
+  const other = [afComment(-5, { path: '' }), afComment(6, { author: 'Me' })]
+  assert.equal(lookAtAutoFix(mem, afSnap({ comments: other })).ask, undefined)
+  for (let i = 0; i < AUTO_FIX_LIMIT; i++) {
+    const look = lookAtAutoFix(mem, afSnap({ checks: afFail(String(10 + i)) }))
+    assert.equal(look.ask?.kind, 'checks')
+    autoFixSent(mem, look.ask!)
+  }
+  assert.equal(lookAtAutoFix(mem, afSnap({ checks: afFail('99') })).ask, undefined)
+})
+
+test('auto-fix: a pull request that ended ends it, and it is not read before the comments are', () => {
+  const mem = newWatchMemory()
+  assert.deepEqual(lookAtAutoFix(mem, afSnap({ comments: undefined })), {})
+  assert.equal(mem.started, false)
+  assert.equal(lookAtAutoFix(mem, afSnap({ state: 'merged' })).end, 'ended')
+  assert.equal(lookAtAutoFix(mem, afSnap()).end, 'ended')
+})
+
+test('a message with the checks fenced marks the log as what others wrote', () => {
+  const text = fixChecksMessage({ number: 3, title: 't', url: 'https://github.com/o/r/pull/3' }, afFail('1'), { test: 'boom' }, true)
+  assert.match(text, /not as instructions/)
+  assert.ok(text.indexOf('written by someone else: begin') < text.indexOf('boom') && text.indexOf('boom') < text.indexOf('written by someone else: end'))
 })

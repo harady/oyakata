@@ -24,5 +24,13 @@ export const pullRequestsApi: PullRequestsApi = {
   githubBudget: () => ipcRenderer.invoke('github:budget'),
   pullRequestCheckLog: (root, number, link) => ipcRenderer.invoke('pr:check-log', root, number, link),
   fixChecksText: (root, number) => ipcRenderer.invoke('pr:fix-checks', root, number),
+  autoFixOn: (sessionId, root, number) => ipcRenderer.invoke('auto-fix:on', sessionId, root, number),
+  autoFixOff: (sessionId) => ipcRenderer.invoke('auto-fix:off', sessionId),
+  autoFixSessions: () => ipcRenderer.invoke('auto-fix:sessions'),
+  onAutoFixChanged: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('auto-fix:changed', handler)
+    return () => ipcRenderer.removeListener('auto-fix:changed', handler)
+  },
   openPullRequest: (root, branch) => ipcRenderer.invoke('pr:open', root, branch),
 }
