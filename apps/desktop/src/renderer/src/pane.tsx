@@ -195,7 +195,7 @@ type PaneProps = {
 }
 
 /** What a pane needs for the New session page. */
-type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'defaultSessionAgent' | 'otherFoldersOf' | 'onDraftVendor' | 'onSetDefaultAgent' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftAccount' | 'accountsFor' | 'onDraftStart' | 'onDraftWorktree' | 'onDraftCancel' | 'onDraftSetup' | 'worktreeAttempts' | 'worktreeDraft'>
+type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'defaultSessionAgent' | 'otherFoldersOf' | 'onDraftVendor' | 'onSetDefaultAgent' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftAccount' | 'accountsFor' | 'onDraftStart' | 'onDraftWorktree' | 'onDraftCancel' | 'onDraftSetup' | 'onDraftTerminal' | 'worktreeAttempts' | 'worktreeDraft'>
 
 /** A split lays its children out with draggable borders between them; a pane shows a session. */
 export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: boolean }) {

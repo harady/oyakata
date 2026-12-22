@@ -72,7 +72,7 @@ export function FarFolder(props: {
         setShown(answer)
         setPath(answer.path)
       } else {
-        setFolderProblem(answer.problem === 'missing' ? t('There is no such folder.') : answer.problem === 'denied' ? t('That folder cannot be opened.') : answer.message)
+        setFolderProblem('message' in answer ? answer.message : answer.problem === 'missing' ? t('There is no such folder.') : t('That folder cannot be opened.'))
       }
     })
   }
