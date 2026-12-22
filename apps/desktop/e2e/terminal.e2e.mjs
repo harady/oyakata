@@ -319,7 +319,7 @@ try {
   await until(page, async () => (await pointAt('Click', 'Click here')) !== null, 8000)
   const markedPoint = await pointAt('Click', 'Click here')
   check('a marked link is drawn', markedPoint !== null,
-    await page.evaluate(() => [...document.querySelectorAll('.pane .pane-body:not(.hidden) .xterm-rows > div')].map((d) => d.textContent.trimEnd()).filter(Boolean).slice(-6).join(' / ')))
+    await page.evaluate(() => [...document.querySelectorAll('.pane .pane-body:not(.hidden) .xterm-rows > div')].map((d) => d.textContent.trimEnd()).filter(Boolean).slice(-6).join(' / ') + ' // ' + (document.evaluate("//div[starts-with(normalize-space(.),'Click here')]", document, null, 9, null).singleNodeValue?.outerHTML ?? 'none').slice(0, 400)))
   if (markedPoint) {
     await page.mouse.move(markedPoint.x, markedPoint.y)
     check('a link marked with other words says where it goes',
