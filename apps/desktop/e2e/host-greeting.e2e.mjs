@@ -44,6 +44,7 @@ writeFileSync(
 import { writeFileSync } from 'node:fs'
 const line = (m) => JSON.stringify(m) + '\\n'
 const session = { id: 's_behind', pid: process.pid }
+const cut = { id: 's_cut_😀', pid: process.pid }
 createServer((socket) => {
   let rest = ''
   socket.on('error', () => {})
@@ -52,7 +53,14 @@ createServer((socket) => {
     for (let i = rest.indexOf('\\n'); i >= 0; i = rest.indexOf('\\n')) {
       const m = JSON.parse(rest.slice(0, i))
       rest = rest.slice(i + 1)
-      if (m.t === 'hello') socket.write(line({ t: 'hello', protocol: 1, pid: process.pid, terminals: [{ ...session, status: 'waiting', source: 'hooks' }], keepsStatus: true, shellAfter: true, reads: true }) + line({ t: 'status', ...session, status: 'working', source: 'hooks' }))
+      if (m.t === 'hello') {
+        const terminals = [session, cut].map((s) => ({ ...s, status: 'waiting', source: 'hooks' }))
+        const said = Buffer.from(line({ t: 'hello', protocol: 1, pid: process.pid, terminals, keepsStatus: true, shellAfter: true, reads: true }) + [session, cut].map((s) => line({ t: 'status', ...s, status: 'working', source: 'hooks' })).join(''))
+        // The piece ends inside the last character of the other session's ID; the rest comes later.
+        const at = said.lastIndexOf(Buffer.from('😀')) + 2
+        socket.write(said.subarray(0, at))
+        setTimeout(() => socket.write(said.subarray(at)), 500)
+      }
       if (m.t === 'stop') process.exit(0)
     }
   })
@@ -70,11 +78,12 @@ writeFileSync(
     activeWorkbenchId: 'wb_front',
     workbenches: [
       { id: 'wb_front', name: 'Front', layout: { kind: 'pane', id: 'p_1', sessionId: 's_front' } },
-      { id: 'wb_behind', name: 'Behind', layout: { kind: 'pane', id: 'p_2', sessionId: 's_behind' } },
+      { id: 'wb_behind', name: 'Behind', layout: { kind: 'pane', id: 'p_2', sessionId: 's_behind', tabs: ['s_behind', 's_cut_😀'] } },
     ],
     sessions: [
       { id: 's_front', vendor: 'shell', cwd: work, title: 'In front', createdAt: 1 },
       { id: 's_behind', vendor: 'claude', cwd: work, title: 'Not shown yet', createdAt: 2, view: 'terminal' },
+      { id: 's_cut_😀', vendor: 'claude', cwd: work, title: 'Cut in two', createdAt: 3, view: 'terminal' },
     ],
   }),
 )
@@ -87,10 +96,11 @@ const app = await electron.launch({
 try {
   const page = await app.firstWindow()
   await page.locator('.sidebar').waitFor({ timeout: 40_000 })
-  const status = () => page.locator('.sidebar .session', { hasText: 'Not shown yet' }).first().locator('.status').getAttribute('title')
+  const status = (title = 'Not shown yet') => page.locator('.sidebar .session', { hasText: title }).first().locator('.status').getAttribute('title')
   check('a status said right after the greeting is shown', await until(async () => (await status()) === 'Working'), String(await status()))
   host.kill()
   check('once the host has gone by itself, the session shows as ended', await until(async () => (await status()) === 'Exited'), String(await status()))
+  check('and one whose line was cut inside a character by the end of that piece', await until(async () => (await status('Cut in two')) === 'Working'), String(await status('Cut in two')))
 } finally {
   await closeApp(app)
   host.kill()
