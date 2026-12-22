@@ -37,6 +37,8 @@ export interface Session {
    * next message gives the session its new one. Started again meanwhile, it does not resume it.
    */
   clearedAt?: number
+  /** Folders added to the session after it started; its agent works in them too (see projectFolders.ts). */
+  addedFolders?: string[]
   /** The account of the agent it runs with (see accounts.ts); its conversation is kept in that account's folder. Unset: the usual one. */
   account?: VendorAccount
   /** Model and effort the agent starts with. Unset means the vendor's own default. */
@@ -258,6 +260,7 @@ import { isSessionConversationId, isValidVendorSessionId } from './resume.ts'
 import { acpAgentArgs, acpCopiesForTerminal, acpForksChat, acpStartLaunch, usesAcp } from './acpAgents.ts'
 import { cleanLaunchOptions, handOffPermission, type LaunchOptions } from './launch.ts'
 import { newSessionViewFields, parseSettings, permissionAfterFolderPick, permissionFolderKey, windowsShellPreset, withoutForbiddenPermission, type AppSettings, type WindowsShellPreset } from './settings.ts'
+import { cleanProjectFolders } from './repositoryPreferences.ts'
 import {
   gridLayout,
   keepKnownSessions,
@@ -1065,7 +1068,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
   const sessions = savedSessions.filter((x) => options.drafts || !x.draft).map((x) => {
-    const { vendorSessionId, clearedAt, account, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, foldedAt, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, yourTurnAt, askedByAgent, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, chosenPermission, ...rest } = x as Session & {
+    const { vendorSessionId, clearedAt, addedFolders, account, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, foldedAt, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, yourTurnAt, askedByAgent, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, chosenPermission, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
@@ -1113,6 +1116,8 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     if (typeof note === 'string' && cleanNote(note)) out.note = cleanNote(note)
     if (typeof chosenPermission === 'string' && /^[\w-]{1,40}$/.test(chosenPermission)) out.chosenPermission = chosenPermission
     if (isSessionConversationId(out.vendor, vendorSessionId)) out.vendorSessionId = vendorSessionId
+    const folders = Array.isArray(addedFolders) ? cleanProjectFolders(addedFolders, out.cwd) : undefined
+    if (folders) out.addedFolders = folders
     if (out.vendor === 'claude' && out.vendorSessionId && typeof clearedAt === 'number' && Number.isFinite(clearedAt) && clearedAt > 0) out.clearedAt = clearedAt
     const cleanedAccount = hasAccounts(out.vendor) ? cleanAccount(account) : undefined
     if (cleanedAccount) out.account = cleanedAccount

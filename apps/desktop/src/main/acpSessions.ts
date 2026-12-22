@@ -310,6 +310,8 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
       // Told to the page, which says so when an image is attached for an agent that does not take them.
       if (s.images !== undefined) on.onInfo({ images: s.images })
       const folders = acpTakesFolders(hello) ? start.folders : undefined
+      const reloads = (!isCustomAgentId(start.vendor) && start.vendor !== 'kiro') || acpLoadsSessions(hello)
+      on.onInfo({ takesFolders: acpTakesFolders(hello) && reloads })
       if (start.folders?.length && !folders) on.onFoldersRefused?.()
       if (start.fork) {
         const source = start.fork

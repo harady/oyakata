@@ -708,6 +708,7 @@ try {
   }, added)
   await page.locator('.pane .plus-button').click()
   await page.getByRole('menuitem', { name: 'Add working folder…' }).click()
+  await page.locator('.pane .folder-trust').getByRole('button', { name: 'Trust and add' }).click()
   const folders = () => controls().find((c) => c.subtype === 'apply_flag_settings')?.settings.permissions.additionalDirectories
   check('a folder picked from ＋ is added as it runs, keeping those it had',
     await until(() => JSON.stringify(folders()) === JSON.stringify([join(userData, 'from-the-start'), added])), JSON.stringify(controls()))
