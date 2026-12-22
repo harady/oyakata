@@ -234,13 +234,8 @@ function showLinkMenu(e: React.MouseEvent, link: TerminalLink): void {
 
 /** Keeps a link to a Windows drive (`C:\…`), which the default check takes for a scheme. */
 function chatUrl(url: string): string {
-  // A video the agent made, named as a file address: kept as its path, to play in place (see ChatVideo).
-  const file = /^file:\/\/\/?(.*)$/i.exec(url)
-  if (file && mediaType(url)?.startsWith('video/')) {
-    let path = file[1]!
-    try { path = decodeURI(path) } catch { /* left as written */ }
-    return /^[a-z]:/i.test(path) ? path : `/${path}`
-  }
+  // A video the agent made, named as a file address: kept as written and read once, where it is drawn (see videoPath).
+  if (/^file:\/\//i.test(url) && mediaType(url)?.startsWith('video/')) return url
   return isDrivePath(url) ? url : defaultUrlTransform(url)
 }
 
@@ -254,7 +249,8 @@ function ChatVideo({ path, alt }: { path: string; alt: string }) {
   const box = useRef<HTMLSpanElement>(null)
   const [near, setNear] = useState(typeof IntersectionObserver === 'undefined')
   const [url, setUrl] = useState('')
-  const [failed, setFailed] = useState(isNetworkPath(path))
+  // The phone has no player for a file on the computer: it shows the description alone.
+  const [failed, setFailed] = useState(isNetworkPath(path) || typeof window.oyakata.openMedia !== 'function')
   const name = path.split(/[\\/]/).pop() || path
   useEffect(() => {
     const element = box.current
@@ -281,7 +277,7 @@ function ChatVideo({ path, alt }: { path: string; alt: string }) {
   }, [near, failed, path, folder])
   return (
     <span ref={box} className="chat-video" onContextMenu={(e) => showPathMenu(e, path, folder)}>
-      {failed ? <span className="chat-video-failed">{alt || name} · {t('This file could not be played.')}</span>
+      {failed ? <span className="chat-video-failed">{alt || name}{typeof window.oyakata.openMedia === 'function' && <> · {t('This file could not be played.')}</>}</span>
         : url ? <video controls preload="metadata" src={url} aria-label={alt || name} onError={() => setFailed(true)}
           // The first frame stands in for the picture before it is played.
           onLoadedMetadata={(e) => { if (e.currentTarget.currentTime === 0) e.currentTarget.currentTime = 0.001 }} />
@@ -339,8 +335,8 @@ const MARKDOWN: Components = {
   img: ({ src, alt }) => {
     if (typeof src !== 'string') return null
     if (SAFE_IMAGE.test(src)) return <img src={src} alt={alt ?? ''} />
-    const path = fileLinkTarget(src)
-    return path && mediaType(path)?.startsWith('video/') ? <ChatVideo path={path} alt={alt ?? ''} /> : null
+    const path = videoPath(src)
+    return path ? <ChatVideo path={path} alt={alt ?? ''} /> : null
   },
   table: ({ children }) => <MessageTable>{children}</MessageTable>,
 }
