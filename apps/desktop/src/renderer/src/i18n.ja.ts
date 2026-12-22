@@ -353,6 +353,7 @@ export const ja: Readonly<Record<string, string>> = {
   Bots: 'ボット',
   'New bot': '新しいボット',
   'Create a bot': 'ボットを作る',
+  'The bot is given this when it is due, and wakes as for anything that comes in for it. Its own limits apply.': '時刻になると、ボットにこの内容が渡され、ほかの便りと同じように起きます。ボット自身の回数や使用量の歯止めはそのまま効きます。',
   'A bot keeps its role and what it learns from one conversation to the next.': 'ボットは、会話を新しくしても、役目と覚えたことを持ち続けます。',
   'A session that keeps its role and what it learns from one conversation to the next.': '会話を新しくしても、役目と覚えたことを持ち続けるセッションです。',
   'News desk': 'ニュース係',

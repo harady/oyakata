@@ -25,6 +25,7 @@ import { LaunchOptionFields, useAgentCheck } from './agents'
 import { t } from './i18n'
 import { runDetail } from './ownWords'
 import { PlusIcon } from './badges'
+import { useBots } from './bots'
 
 type Kind = Schedule['kind']
 const KINDS: Kind[] = ['hourly', 'daily', 'weekdays', 'weekly', 'cron', 'manual']
@@ -139,6 +140,7 @@ export function ScheduledPage(props: {
   commandFor: (vendor: VendorId) => string
 }) {
   const list = useScheduledList() ?? EMPTY_TASKS
+  const bots = useBots()
   const [draft, setDraft] = useState<ScheduledTask | null>(null)
   const [problem, setProblem] = useState('')
   const [search, setSearch] = useState('')
@@ -329,18 +331,31 @@ export function ScheduledPage(props: {
           <div className="scheduled-row">
             <label>
               {t('Agent')}
-              <select value={draft.vendor} onChange={(e) => change({ vendor: e.target.value as VendorId, launch: undefined })}>
+              <select value={draft.botId ? `bot:${draft.botId}` : draft.vendor} onChange={(e) => {
+                const bot = e.target.value.startsWith('bot:') ? bots.find((b) => `bot:${b.id}` === e.target.value) : undefined
+                // A bot runs on its own agent and in its own folder, as a conversation it already has.
+                if (bot) change({ botId: bot.id, vendor: bot.vendor, cwd: bot.folder, launch: undefined, worktree: undefined, reuseSession: undefined })
+                else change({ botId: undefined, vendor: e.target.value as VendorId, launch: undefined })
+              }}>
                 {AGENTS.map((v) => (
                   <option key={v.id} value={v.id}>
                     {v.label}
                   </option>
                 ))}
+                {(!!bots.length || !!draft.botId) && (
+                  <optgroup label={t('Bots')}>
+                    {bots.map((b) => <option key={b.id} value={`bot:${b.id}`}>{b.name}</option>)}
+                  </optgroup>
+                )}
               </select>
             </label>
           </div>
-          {hasLaunchOptions(draft.vendor) && (
+          {hasLaunchOptions(draft.vendor) && !draft.botId && (
             <TaskLaunchFields vendor={draft.vendor} command={props.commandFor(draft.vendor)} cwd={draft.cwd} value={draft.launch ?? {}} onChange={(launch) => change({ launch })} />
           )}
+          {draft.botId ? (
+            <p className="scheduled-empty">{t('The bot is given this when it is due, and wakes as for anything that comes in for it. Its own limits apply.')}</p>
+          ) : (
           <div className="scheduled-row">
             <label className="grow">
               {t('Folder')}
@@ -363,19 +378,20 @@ export function ScheduledPage(props: {
             </label>
             <button onClick={() => void window.oyakata.pickFolder().then((f) => f && change({ cwd: f }))}>{t('Other folder…')}</button>
           </div>
+          )}
           {draft.vendor === 'shell' && (
           <label className="check">
             <input type="checkbox" checked={draft.background === true} onChange={(e) => change({ background: e.target.checked || undefined, ...(e.target.checked ? { worktree: undefined } : {}) })} />
             {t('Run in the background, without a tab')}
           </label>
           )}
-          {draft.vendor !== 'shell' && draft.worktree !== true && (
+          {draft.vendor !== 'shell' && draft.worktree !== true && !draft.botId && (
           <label className="check">
             <input type="checkbox" checked={draft.reuseSession === true} onChange={(e) => change({ reuseSession: e.target.checked || undefined })} />
             {t('Go on in the previous run\'s session')}
           </label>
           )}
-          {draft.background !== true && draft.reuseSession !== true && (checkoutList !== null || draft.worktree === true) && (
+          {draft.background !== true && draft.reuseSession !== true && !draft.botId && (checkoutList !== null || draft.worktree === true) && (
           <label className="check">
             <input type="checkbox" checked={draft.worktree === true} onChange={(e) => change({ worktree: e.target.checked || undefined })} />
             {t('Each run in a new worktree')}
