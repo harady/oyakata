@@ -30,6 +30,15 @@ while ($null -ne ($line = [Console]::ReadLine())) {
                 sandbox = @{ type = 'workspaceWrite' }
             }
         }
+        'thread/resume' {
+            $thread = $request.params.threadId
+            $result = @{
+                thread = @{ id = $thread; cwd = $PWD.Path; turns = @() }
+                model = 'sample'
+                approvalPolicy = 'on-request'
+                sandbox = @{ type = 'workspaceWrite' }
+            }
+        }
         'thread/read' { $result = @{ thread = @{ id = $thread; cwd = $PWD.Path; turns = @(); status = @{ type = 'idle' } } } }
         'turn/start' {
             if ($request.params.input[0].text -ne 'Say hello') { throw 'Expected the first message' }
