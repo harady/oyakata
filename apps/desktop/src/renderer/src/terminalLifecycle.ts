@@ -782,7 +782,7 @@ function release(sessionId: string): void {
   heldStarts.delete(sessionId)
   if (!held.delete(sessionId)) return
   const session = sessionsSource().find((s) => s.id === sessionId) ?? asked
-  if (session) startHidden(session)
+  if (session && !session.archived) startHidden(session)
 }
 
 /**
@@ -1040,6 +1040,8 @@ function forgetTerminal(sessionId: string): void {
   forgetWorking(sessionId)
   // Gone (removed, archived): it does not start by itself when its folder comes back.
   refusedForFolder.delete(sessionId)
+  // Nor when the setup it waited for succeeds.
+  held.delete(sessionId)
   heldStarts.delete(sessionId)
   startedIn.delete(sessionId)
   outputAt.delete(sessionId)
