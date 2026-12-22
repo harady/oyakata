@@ -76,6 +76,7 @@ try {
   }, `${base}/#pair=${code}`)
   const phone = await opened
   await phone.waitForLoadState('domcontentloaded')
+  phone.on('pageerror', (e) => console.log('PAGE ERROR', String(e).slice(0, 300)))
   await phone.locator('.phone-session', { hasText: 'Repo work' }).click()
   await phone.locator('.phone-changes').waitFor()
   const screen = phone.getByRole('dialog', { name: 'Changes' })
@@ -83,7 +84,7 @@ try {
     if (await screen.count()) return true
     await phone.locator('.phone-changes').click({ timeout: 2000 }).catch(() => {})
     return (await screen.count()) > 0
-  }, 30_000))
+  }, 30_000), (await phone.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 300))
   check('the screen lists the two changed files', await until(async () => (await screen.locator('.phone-file').count()) === 2))
 
   // A commit with a stamp of another list is refused, and nothing is committed.
