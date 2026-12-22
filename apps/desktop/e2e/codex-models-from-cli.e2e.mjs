@@ -1,7 +1,8 @@
 // End-to-end check that Codex's model menu lists what the Codex CLI the person set up says
 // (`debug models`), not the models_cache.json that every Codex on the computer shares and an older
 // one writes its own list back over. A stand-in command answers `debug models`; the file holds a
-// shorter list, as an older Codex leaves it. Runs hidden.
+// shorter list, as an older Codex leaves it. The CLI is slow to list its models, and what a check says of
+// sign-in does not wait for that. Runs hidden.
 //
 //   pnpm build && node e2e/codex-models-from-cli.e2e.mjs
 
@@ -30,6 +31,7 @@ import { appendFileSync } from 'node:fs'
 const args = process.argv.slice(2).join(' ')
 if (args === 'debug models') {
   appendFileSync(${JSON.stringify(calls)}, 'models\\n')
+  await new Promise((r) => setTimeout(r, 4000))
   console.log(JSON.stringify({ models: [${JSON.stringify(model('newer-model', 'Newer Model', 0, ['low', 'medium', 'persistent']))},${JSON.stringify(model('older-model', 'Older Model', 1))}] }))
 } else console.log('stand-in 1.2.3')
 `)
@@ -58,6 +60,17 @@ const app = await electron.launch({
 const page = await app.firstWindow()
 try {
   await page.waitForSelector('.pane')
+  // The CLI takes four seconds to list its models: the check answers before that, with the file's list and
+  // a word that the CLI's is coming (so a menu asks again), and a row of a list does not ask for the list at all.
+  {
+    const command = `node "${stand}"`
+    const asked = Date.now()
+    const first = await page.evaluate((c) => window.oyakata.checkAgent('codex', c, true), command)
+    const took = Date.now() - asked
+    check('what a check says of sign-in does not wait for the CLI\'s model list', took < 3000 && first.renewing === true && first.models.some((m) => m.id === 'older-model'), `${took} ms, renewing ${first.renewing}`)
+    const row = await page.evaluate((c) => window.oyakata.checkAgent('codex', c, false, undefined, true), command)
+    check('and a row of a list is answered with no list asked for', row.renewing !== true)
+  }
   await app.evaluate(({ dialog }, folder) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] })
   }, repo)
