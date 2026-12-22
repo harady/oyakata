@@ -25,6 +25,11 @@ test('those of WSL 2 a session can run in, the default one marked, Docker Deskto
 test('read as UTF-16 by a wsl.exe that does not write UTF-8, and with its words in another language', () => {
   const listed = '  名前   状態   バージョン\r\n* Ubuntu   実行中   2\r\n'
   assert.deepEqual(parseWslList(listed.split('').join('\0')), [{ name: 'Ubuntu', running: false, isDefault: true }])
+  // A state of more than one word.
+  assert.deepEqual(parseWslList('  NAME   STATE   VERSION\r\n  Debian    Wird ausgeführt    2\r\n* Ubuntu   En cours d’exécution   2\r\n'), [
+    { name: 'Debian', running: false, isDefault: false },
+    { name: 'Ubuntu', running: false, isDefault: true },
+  ])
   assert.deepEqual(parseWslList(''), [])
   assert.deepEqual(parseWslList('Windows Subsystem for Linux has no installed distributions.\r\n'), [])
 })

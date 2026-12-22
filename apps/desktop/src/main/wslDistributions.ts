@@ -25,7 +25,8 @@ const NOT_FOR_WORK = /^docker-desktop(-data)?$/i
 export function parseWslList(text: string): WslDistribution[] {
   const out: WslDistribution[] = []
   for (const line of text.replace(/\0/g, '').split(/\r?\n/).slice(1)) {
-    const match = /^\s*(\*)?\s*(\S+)\s+(\S+)\s+(\d+)\s*$/.exec(line)
+    // A state may be more than one word ("Wird ausgeführt"); a name never is.
+    const match = /^\s*(\*)?\s*(\S+)\s+(\S.*?)\s+(\d+)\s*$/.exec(line)
     if (!match) continue
     const [, star, name, state, version] = match
     if (version !== '2' || NOT_FOR_WORK.test(name!) || !usableMachineName(name!)) continue
