@@ -40,6 +40,7 @@ import {
   acpSetConfigLine,
   acpSetModeLine,
   acpSignInWords,
+  acpTakesFolders,
   isCustomAgentId,
   isSessionConversationId,
   acpAnnouncesOptions,
@@ -186,6 +187,8 @@ export interface AcpStart {
   modeOptional?: boolean
   /** Set with `session/set_config_option` once the session is open, before any prompt: the model and effort. */
   config?: AcpConfigChange[]
+  /** The other folders of its project, for an agent that says it takes them. */
+  folders?: readonly string[]
   version: string
 }
 
@@ -195,6 +198,8 @@ export interface AcpCallbacks {
   /** A status event, as a hook's (see acpTurnEndStatus). */
   onStatus: (event: { name: string; notificationType?: string }) => void
   onInfo: (info: AgentInfo) => void
+  /** It was to be given more folders, and says it takes none. */
+  onFoldersRefused?: () => void
   /** The agent said which slash commands it takes (the whole list). */
   onCommands: (commands: CommandItem[]) => void
   /** Whether any messages wait in the main-process queue (keeps the composer card from timing out). */
@@ -300,6 +305,8 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
       s.images = acpPromptImages(hello)
       // Told to the page, which says so when an image is attached for an agent that does not take them.
       if (s.images !== undefined) on.onInfo({ images: s.images })
+      const folders = acpTakesFolders(hello) ? start.folders : undefined
+      if (start.folders?.length && !folders) on.onFoldersRefused?.()
       if (start.fork) {
         const source = start.fork
         // The copy has an ID of its own; loading it brings its history back into the chat.
@@ -310,7 +317,7 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
             if (typeof copy !== 'string') return on.onFailed(err ?? 'The agent did not copy the conversation')
             if (!keepsId(start.vendor, copy)) return on.onFailed(UNKEPT_ID)
             request(
-              (id) => acpLoadSessionLine(id, copy, start.cwd),
+              (id) => acpLoadSessionLine(id, copy, start.cwd, folders),
               (loaded, loadErr) => (loadErr ? on.onFailed(loadErr) : opened(copy, loaded)),
             )
           },
@@ -321,13 +328,13 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
         const resume = start.resume
         // Loading replays the history as updates, which fill the chat; then the answer comes.
         request(
-          (id) => acpLoadSessionLine(id, resume, start.cwd),
+          (id) => acpLoadSessionLine(id, resume, start.cwd, folders),
           (result, err) => (err ? on.onFailed(err) : opened(resume, result)),
         )
       } else {
         if (start.resume) s.fresh = true
         request(
-          (id) => acpNewSessionLine(id, start.cwd),
+          (id) => acpNewSessionLine(id, start.cwd, folders),
           (result, err) => {
             const id = (result as { sessionId?: unknown } | undefined)?.sessionId
             // An ID the app cannot keep would leave the chat not following what the agent says:

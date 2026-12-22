@@ -108,11 +108,10 @@ try {
   const page = await app.firstWindow()
   await page.waitForSelector('.sidebar-list', { timeout: 40_000 })
   const bots = page.locator('.side-section.bots')
-  check('with no bot, there is no Bots group', (await bots.count()) === 0)
+  check('with no bot, the Bots group is there with a way to make one', (await bots.count()) === 1 && await bots.locator('.bots-new', { hasText: 'New bot' }).isVisible())
 
-  // Made from the New session page.
-  await page.locator('.side-new').click()
-  await page.locator('.new-page button.new-bot', { hasText: 'Create a bot' }).click()
+  // Made from the group's own line.
+  await bots.locator('.bots-new').click()
   const dialog = page.locator('dialog.create-bot')
   await dialog.waitFor()
   // A template fills in the name and the role, and picking none takes back what it wrote.
@@ -364,7 +363,7 @@ try {
   check('with Main removed, only the bot\'s workbench is left', await until(async () => (await workbenchNames()).length === 0), JSON.stringify(await workbenchNames()))
   await bots.locator('button.workbench.bot', { hasText: 'Tester' }).click({ button: 'right' })
   await menu.getByRole('menuitem', { name: 'Remove bot…' }).click()
-  check('removing that bot leaves a workbench of the usual kind', await until(async () => (await bots.count()) === 0 && JSON.stringify(await workbenchNames()) === '["Main"]'), JSON.stringify(await workbenchNames()))
+  check('removing that bot leaves a workbench of the usual kind', await until(async () => (await bots.locator('ul.bot-list').count()) === 0 && JSON.stringify(await workbenchNames()) === '["Main"]'), JSON.stringify(await workbenchNames()))
 } finally {
   await app.close().catch(() => {})
 }

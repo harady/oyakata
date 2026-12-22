@@ -281,6 +281,8 @@ export interface SpawnRequest {
   cwd: string
   /** A Claude chat: the user already trusted this folder here (Claude Code's own record is read in the main process). */
   folderTrusted?: boolean
+  /** The other folders of its project, for its agent to work in too. Those not there, or not trusted, are left out. */
+  folders?: string[]
   /** Command to start inside the user's shell. Empty starts a plain shell. */
   command: string
   cols: number

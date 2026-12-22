@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
-import { allowsSkippingPermissions, claudeWordsSkipPermissions, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, claudeTrustsFolder, FOLDER_NOT_TRUSTED, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, type ClaudeStreamEvent } from '@oyakata/core'
+import { allowsSkippingPermissions, CLAUDE_FOLDERS_MEMORY_ENV, claudeWordsSkipPermissions, folderArgs, quoteShellArg, terminalTakesFolders, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, claudeTrustsFolder, FOLDER_NOT_TRUSTED, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, type ClaudeStreamEvent } from '@oyakata/core'
 import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
 import { forgetApprovalAgent, pendingApprovals, releaseSession } from './approvals'
@@ -18,6 +18,7 @@ import { claudeVersion } from './claudeVersion'
 import { codexServerEnded, type CodexServerStart, codexServerStarted } from './codexAppServerSessions'
 import { stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { cancelCodexSideQuestion } from './codexSideQuestion'
+import { foldersRefused, giveFolders } from './givenFolders'
 import { stopWatchingGrok } from './grokWatch'
 import { sessionEndedForKeepAwake } from './keepAwake'
 import { claudeSessions, codexSessions, endedAgents, ending, exitedSessions, lastAgentInfo, markTails, movingSessions, openWindows, ptys, send, sessionFolders, starting, statuses, statusSources, stops, terminalSizes, terminalWindows, unconfirmedCodex, viewers } from './mainContext'
@@ -78,6 +79,8 @@ export function createSessionRuntime() {
       })
       return { ok: false, error: 'Started again' }
     }
+    // Told to the page again; what the agent was started with stays.
+    giveFolders(req, !!req.stream || terminalTakesFolders(req.vendor))
     if (viaHost && req.vendor === 'claude') claudeSessions.add(req.sessionId)
     if (viaHost && req.vendor === 'codex') codexSessions.add(req.sessionId)
     runTerminal(req, got.terminal, statusSource)
@@ -112,7 +115,8 @@ export function createSessionRuntime() {
     // of the hooks' endpoint (the session host's, or the app's own).
     await hookSetup.oldSettingsCleared
     const { command: hooked, statusSource } = withStatusHooks(req)
-    const command = withAgentGuide(hooked, req)
+    const folders = req.command ? giveFolders(req, terminalTakesFolders(req.vendor)) : []
+    const command = [withAgentGuide(hooked, req), ...folderArgs(req.vendor, folders).map((word) => quoteShellArg(word, process.platform))].join(' ')
     // Read with the settings file Oyakata adds: the last --settings is the one that holds.
     if (startForbidden(req, commandWords(command), cwd)) {
       removeHookSettings(req.sessionId)
@@ -120,7 +124,7 @@ export function createSessionRuntime() {
       return { ok: false, error: SKIPPING_NOT_ALLOWED }
     }
     // The user's own variables for this agent, under the app's (its command, the terminal's).
-    const env = { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)), ...terminalEnv(app.getVersion()) }
+    const env: Record<string, string> = { ...(req.vendor === 'claude' && folders.length ? CLAUDE_FOLDERS_MEMORY_ENV : {}), ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)), ...terminalEnv(app.getVersion()) }
     const stopped = stops.get(req.sessionId) ?? 0
     if (req.vendor === 'shell' && req.worktreeSetup) {
       const made = await worktreeForSetup(cwd, req.worktreeSetup)
@@ -202,6 +206,7 @@ export function createSessionRuntime() {
       return { ok: false, error: FOLDER_NOT_TRUSTED }
     }
     const base = req.command.trim() || 'claude'
+    const folders = giveFolders(req, true)
     const { statusSource, settingsFile, mcpConfigFile } = withStatusHooks({ ...req, command: base })
     const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)) }
     const stopped = stops.get(req.sessionId) ?? 0
@@ -213,7 +218,7 @@ export function createSessionRuntime() {
       const showThinking = claudeShowsThinking(version)
       // The next message it predicts, unless turned off in Settings (an older one refuses the option).
       const promptSuggestions = suggestsPrompts(savedSettings()) && claudeOffersSuggestions(version)
-      const streamArgs = claudeStreamArgs({ ...req.stream, ...(settingsFile ? { settingsFile } : {}), ...(mcpConfigFile ? { mcpConfigFile } : {}), ...(hookSetup.guidePluginDir && hookSetup.cliBinDir ? { pluginDir: hookSetup.guidePluginDir } : {}), showThinking, promptSuggestions })
+      const streamArgs = [...claudeStreamArgs({ ...req.stream, ...(settingsFile ? { settingsFile } : {}), ...(mcpConfigFile ? { mcpConfigFile } : {}), ...(hookSetup.guidePluginDir && hookSetup.cliBinDir ? { pluginDir: hookSetup.guidePluginDir } : {}), showThinking, promptSuggestions }), ...folderArgs('claude', folders)]
       // Read as it would start: the command's words, then the mode chosen and its settings file
       // (the last --settings and the last mode are the ones that hold).
       if (startForbidden(req, [...commandWords(base), ...streamArgs], req.cwd)) {
@@ -228,7 +233,7 @@ export function createSessionRuntime() {
         rows: 0,
         cwd: req.cwd,
         // Its edits kept to be put back (Rewind to here), for this session only.
-        env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)), ...CLAUDE_FILE_CHECKPOINTS_ENV },
+        env: { ...(folders.length ? CLAUDE_FOLDERS_MEMORY_ENV : {}), ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)), ...CLAUDE_FILE_CHECKPOINTS_ENV },
         statusSource,
       })
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {
@@ -278,8 +283,8 @@ export function createSessionRuntime() {
       }
       if (!ready) unconfirmedCodex.delete(req.sessionId)
       const pointer = codexGuidePointer(req.cwd, userEnv(req.env).CODEX_HOME)
-      // A bot's conversation: the folders it works in, written in as its own folder is.
-      const roots = botOfSession(req.sessionId)?.projects ?? []
+      // A bot's conversation: the folders it works in, written in as its own folder is. A project's others too.
+      const roots = [...(botOfSession(req.sessionId)?.projects ?? []), ...giveFolders(req, true)]
       runTerminal(req, p, 'hooks', {
         cwd: req.cwd,
         ...(req.stream?.options ? { options: req.stream.options } : {}),
@@ -328,7 +333,7 @@ export function createSessionRuntime() {
       const chosen = req.stream?.resume ? acpLoadMode(req.vendor, req.stream?.options?.permission) : null
       const mode = chosen?.mode ?? acpSessionMode(req.vendor, req.stream?.options?.permission)
       const config = acpSessionConfig(req.vendor, req.stream?.options)
-      runTerminal(req, p, 'hooks', null, { vendor: req.vendor, cwd: req.cwd, ...(req.stream?.resume ? { resume: req.stream.resume } : {}), ...(fork ? { fork } : {}), ...(mode ? { mode } : {}), ...(chosen && !chosen.required ? { modeOptional: true } : {}), ...(config.length ? { config } : {}), version: app.getVersion() })
+      runTerminal(req, p, 'hooks', null, { vendor: req.vendor, cwd: req.cwd, folders: giveFolders(req, true), ...(req.stream?.resume ? { resume: req.stream.resume } : {}), ...(fork ? { fork } : {}), ...(mode ? { mode } : {}), ...(chosen && !chosen.required ? { modeOptional: true } : {}), ...(config.length ? { config } : {}), version: app.getVersion() })
       return { ok: true, statusSource: 'hooks' }
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
@@ -367,6 +372,7 @@ export function createSessionRuntime() {
                 p.statusHook({ ...event, sessionId: '' })
               },
               onInfo: (info) => send('agent:info', req.sessionId, info),
+              onFoldersRefused: () => foldersRefused(req.sessionId),
               onCommands: (commands) => send('stream:event', req.sessionId, { kind: 'commands', commands } satisfies ClaudeStreamEvent),
               onQueued: (pending) => send('stream:event', req.sessionId, { kind: 'send-queued', pending } satisfies ClaudeStreamEvent),
               onFailed: (message) => {

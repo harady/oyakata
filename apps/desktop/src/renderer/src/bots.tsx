@@ -260,7 +260,7 @@ export function BotDialog(props: { bot?: Bot; vendor: VendorId; commandFor: (ven
       </label>
       <label>
         {t('Role')}
-        <textarea rows={4} value={role} maxLength={BOT_ROLE_MAX} placeholder={t('Each morning, look for updates to the tools we use and sum up the ones that matter to us.')} onChange={(e) => setRole(e.target.value)} />
+        <textarea rows={4} value={role} maxLength={BOT_ROLE_MAX} placeholder={t('Follow the sessions I start for the frontend and tell me which are stuck or waiting for me.')} onChange={(e) => setRole(e.target.value)} />
       </label>
       <div className="create-bot-folders" role="group" aria-label={t('Folders it works in')}>
         <span className="field-name">{t('Folders it works in')}</span>

@@ -16,6 +16,7 @@ import {
   folderName,
   isScratchFolder,
   canStartAsChat,
+  chatTakesFolders,
   cleanCommitId,
   newSessionView,
   hasLaunchOptions,
@@ -72,6 +73,8 @@ export function NewSessionPage(props: {
   defaultAgent: VendorId
   /** Folders of earlier sessions, most recent first. */
   folders: string[]
+  /** The other folders of the project a folder is, which its agent is given too. */
+  otherFoldersOf: (folder: string) => string[]
   commandFor: (vendor: VendorId) => string
   /** Whether an agent is in the list (one found here and not used can be left out in the settings). */
   shownFor: (vendor: VendorId) => boolean
@@ -86,8 +89,6 @@ export function NewSessionPage(props: {
   onStart: (message: string, view: SessionView, attachments: readonly PendingAttachment[], useWorktree: boolean, choice?: WorktreeChoiceValue) => Promise<string | null>
   onToggleWorktree: (on: boolean) => void
   onSetup: (step: SetupStep) => void
-  /** Opens the dialog that makes a bot (see bots.tsx). */
-  onNewBot: () => void
 }) {
   const { session, attempt } = props
   const [defaultMenu, setDefaultMenu] = useState<{ vendor: VendorId; anchor: HTMLButtonElement } | null>(null)
@@ -453,6 +454,7 @@ export function NewSessionPage(props: {
               )}
             </div>
             {/* Beside the choice it is about; an agent that is not here has its own guidance above, so the two do not compete. */}
+            {!shell && shownFolder && <OtherFolders folders={props.otherFoldersOf(shownFolder)} agent={label} givable={primaryView !== 'chat' || chatTakesFolders(session.vendor)} worktree={worktree} />}
             {!folderReady && !missing && <p className="new-note" role="note">{t('Choose a folder to start in.')}</p>}
           </section>
         </div>
@@ -516,11 +518,6 @@ export function NewSessionPage(props: {
           ) : (
             <span />
           )}
-          {/* A session that keeps its role and memory: made from here, as there is no list of them until the first.
-              In this row, it takes no room from the choices, and the keyboard goes from the box back to them as before. */}
-          <button className="link-button new-bot" title={t('A session that keeps its role and what it learns from one conversation to the next.')} onClick={props.onNewBot}>
-            {t('Create a bot')}
-          </button>
           <span className="new-chips">
             {/* With which of the agent's accounts: shown only once one was added in the settings. */}
             {(props.accounts.length > 0 || session.account) && (
@@ -619,6 +616,18 @@ export function NewSessionPage(props: {
         </div>
       </div>
     </div>
+  )
+}
+
+/** The project's other folders, under the one the session starts in. */
+function OtherFolders(props: { folders: string[]; agent: string; givable: boolean; worktree: boolean }) {
+  if (!props.folders.length) return null
+  const folders = props.folders.map(folderName).join(', ')
+  return (
+    <p className="hint new-other-folders" role="note" title={props.folders.join('\n')}>
+      {props.givable ? t('Also works in: {folders}', { folders }) : t('A chat with {agent} cannot be given the project’s other folders: {folders}', { agent: props.agent, folders })}
+      {props.givable && props.worktree && <><br />{t('These are changed where they are: only the folder above gets a worktree.')}</>}
+    </p>
   )
 }
 
