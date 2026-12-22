@@ -1,10 +1,11 @@
 // The message box's pickers and ＋ menu. Typing `/` lists the agent's
-// commands and skills, `@` the files of the session's folder; arrows move,
+// commands and skills, `@` the files of the session's folder, `#` its repository's pull
+// requests and issues (on the computer); arrows move,
 // Enter or Tab picks, Esc closes. The ＋ menu attaches files or starts either
 // picker. The lists come from the main process and are kept while the box is shown.
 
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
-import { applyPick, builtInCommands, enterPicksCommand, messageOpensOwnScreen, pickerTrigger, groupCommands, rankFiles, runsChatOnly, sessionMentions, vendorById, withFolderMentions, type CommandItem, type MobileQuickCommand, type PickerTrigger, type Session } from '@oyakata/core'
+import { applyPick, builtInCommands, enterPicksCommand, messageOpensOwnScreen, pickerTrigger, groupCommands, rankFiles, rankReferences, referenceToken, runsChatOnly, sessionMentions, vendorById, withFolderMentions, type CommandItem, type GithubReference, type MobileQuickCommand, type PickerTrigger, type Session } from '@oyakata/core'
 import { t } from './i18n'
 import { chatTerminal } from './chatTerminal'
 import { sessionsSource } from './terminalState'
@@ -14,7 +15,7 @@ const FILES_FRESH_MS = 30_000
 /** The same on a phone, where the whole list comes over the network (about 1 MB for a large folder). */
 const PHONE_FILES_FRESH_MS = 5 * 60_000
 
-type Item = { key: string; token: string; label: string; detail?: string; kind: 'command' | 'skill' | 'session' | 'file' | 'quick'; opensInTerminal?: boolean }
+type Item = { key: string; token: string; label: string; detail?: string; kind: 'command' | 'skill' | 'session' | 'file' | 'quick' | 'reference'; opensInTerminal?: boolean }
 
 export interface Picker {
   includeFolders: boolean
@@ -43,6 +44,8 @@ export function usePicker(session: Session, text: string, setText: (value: strin
   const [commands, setCommands] = useState<CommandItem[] | null>(null)
   const [quick, setQuick] = useState<MobileQuickCommand[]>([])
   const [files, setFiles] = useState<string[] | null>(null)
+  // The folder's pull requests and issues, for the folder they were read for.
+  const [references, setReferences] = useState<{ cwd: string; list: GithubReference[] } | null>(null)
   const includeFolders = session.vendor === 'claude'
   const paths = useMemo(() => files && includeFolders ? withFolderMentions(files) : files, [files, includeFolders])
   const filesAt = useRef(0)
@@ -73,6 +76,19 @@ export function usePicker(session: Session, text: string, setText: (value: strin
       void window.oyakata.composerFiles(session.cwd, session.id).then(setFiles, () => setFiles(null)) // Asked again at the next "@".
     }
   }, [trigger?.kind, commands, files, session.vendor, session.cwd, session.id])
+  // The main process reads GitHub at most once a minute for a repository, whatever is typed; a
+  // folder not on GitHub (or without gh) has none, and the picker then never opens. Not on a phone.
+  const wantsReferences = trigger?.kind === 'reference' && !chatTerminal().remote
+  useEffect(() => {
+    if (!wantsReferences) return
+    let current = true
+    void window.oyakata.githubReferences(session.cwd).then((reply) => {
+      if (current) setReferences({ cwd: session.cwd, list: reply.ok ? reply.references : [] })
+    }, () => {})
+    return () => {
+      current = false
+    }
+  }, [wantsReferences, session.cwd])
   // A chat with no terminal says which skills and commands it takes once it has started: the list
   // is read again, at once if it is open.
   useEffect(
@@ -143,6 +159,15 @@ export function usePicker(session: Session, text: string, setText: (value: strin
     const q = trigger.query.toLowerCase()
     const namesSession = q !== '' && sessions[0]?.label.toLowerCase().startsWith(q) && !found[0]?.label.toLowerCase().split('/').filter(Boolean).pop()?.startsWith(q)
     preferred = found.length && !namesSession ? sessions.length : 0
+  }
+  else if (trigger?.kind === 'reference' && wantsReferences && references?.cwd === session.cwd) {
+    items = rankReferences(references.list, trigger.query).map((r): Item => ({
+      key: `${r.kind}:${r.number}`,
+      token: referenceToken(r),
+      label: `#${r.number} ${r.title}`,
+      detail: `${r.kind === 'pull' ? t('Pull request') : t('Issue')} · ${t(r.state === 'open' ? 'open' : r.state === 'merged' ? 'merged' : 'closed')}`,
+      kind: 'reference',
+    }))
   }
   const open = trigger !== null && items.length > 0
   const at = Math.min(index ?? preferred, Math.max(0, items.length - 1))
@@ -224,13 +249,13 @@ export function PickerList(props: { picker: Picker }) {
   }, [picker.index])
   if (!picker.trigger) return null
   return (
-    <ul className="picker" role="listbox" ref={list} aria-label={picker.trigger.kind === 'file' ? t(picker.includeFolders ? 'Files and folders' : 'Files') : t('Commands and skills')}>
+    <ul className="picker" role="listbox" ref={list} aria-label={picker.trigger.kind === 'file' ? t(picker.includeFolders ? 'Files and folders' : 'Files') : picker.trigger.kind === 'reference' ? t('Pull requests and issues') : t('Commands and skills')}>
       {picker.items.map((item, i) => (
         <Fragment key={item.key}>
           {item.kind !== picker.items[i - 1]?.kind && (item.kind !== 'file' || i > 0) && (
             <li className="picker-heading" role="presentation">
               {item.kind === 'quick' ? t('Quick commands') : item.kind === 'skill' ? t('Skills') : item.kind === 'command' ? t('Commands')
-                : item.kind === 'session' ? t('Sessions') : t(picker.includeFolders ? 'Files and folders' : 'Files')}
+                : item.kind === 'session' ? t('Sessions') : item.kind === 'reference' ? t('Pull requests and issues') : t(picker.includeFolders ? 'Files and folders' : 'Files')}
             </li>
           )}
           <li

@@ -1,0 +1,127 @@
+// Looks for a word inside the text of past conversations, for the History search. A record can be
+// hundreds of MB, so a file is read in blocks and never whole, a line is parsed only when the
+// word is in it, and the search can be stopped between blocks (a newer search, or a time limit).
+
+import { open } from 'node:fs/promises'
+import { StringDecoder } from 'node:string_decoder'
+
+const BLOCK = 4 * 1024 * 1024
+/** A line longer than this (an image, a huge tool result) is passed over. */
+const LINE_MAX = 1024 * 1024
+const SNIPPET_SIDE = 40
+
+/** The longest stretch of the word that JSON writes as it is (a quote or a backslash is escaped there). */
+function plainPart(needle: string): string {
+  return needle.split(/["\\]/).reduce((a, b) => (b.length > a.length ? b : a), '')
+}
+
+/** The text values of a parsed line (never its keys), as one flat list. */
+function leaves(value: unknown, into: string[], depth = 0): void {
+  if (typeof value === 'string') into.push(value)
+  else if (depth < 12 && Array.isArray(value)) for (const v of value) leaves(v, into, depth + 1)
+  else if (depth < 12 && value && typeof value === 'object') for (const v of Object.values(value)) leaves(v, into, depth + 1)
+}
+
+/** A short stretch of `text` around the first place `lower` (the word, lower case) is in it, or null. */
+export function snippetOf(text: string, lower: string): string | null {
+  const at = text.toLowerCase().indexOf(lower)
+  if (at < 0) return null
+  const from = Math.max(0, at - SNIPPET_SIDE)
+  const to = Math.min(text.length, at + lower.length + SNIPPET_SIDE)
+  return (from > 0 ? '…' : '') + text.slice(from, to).replace(/\s+/g, ' ').trim() + (to < text.length ? '…' : '')
+}
+
+function snippetInLine(line: string, lower: string): string | null {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(line)
+  } catch {
+    return null
+  }
+  const texts: string[] = []
+  leaves(parsed, texts)
+  for (const text of texts) {
+    const found = snippetOf(text, lower)
+    if (found) return found
+  }
+  return null
+}
+
+/**
+ * A snippet around the first place `word` is in the text of a conversation's file (not in its
+ * field names), or null: not there, `stop()` said so, or the file could not be read.
+ */
+export async function searchConversationFile(file: string, word: string, stop: () => boolean): Promise<string | null> {
+  const lower = word.trim().toLowerCase()
+  const plain = plainPart(lower)
+  if (!lower || !plain) return null
+  const handle = await open(file, 'r').catch(() => null)
+  if (!handle) return null
+  try {
+    const size = (await handle.stat()).size
+    const decoder = new StringDecoder('utf8')
+    const block = Buffer.alloc(BLOCK)
+    let carry = ''
+    for (let at = 0; at < size; ) {
+      if (stop()) return null
+      const { bytesRead } = await handle.read(block, 0, BLOCK, at)
+      if (bytesRead <= 0) break
+      at += bytesRead
+      const text = carry + decoder.write(block.subarray(0, bytesRead))
+      // Lines are whole up to the last newline; the rest waits for the next block (or the end).
+      const end = at >= size ? text.length : text.lastIndexOf('\n') + 1
+      carry = text.slice(end)
+      if (carry.length > LINE_MAX) carry = ''
+      const whole = text.slice(0, end)
+      const lowered = whole.toLowerCase()
+      for (let from = 0; ; ) {
+        const hit = lowered.indexOf(plain, from)
+        if (hit < 0) break
+        const start = whole.lastIndexOf('\n', hit) + 1
+        const stopAt = whole.indexOf('\n', hit)
+        const lineEnd = stopAt < 0 ? whole.length : stopAt
+        if (lineEnd - start <= LINE_MAX) {
+          const found = snippetInLine(whole.slice(start, lineEnd), lower)
+          if (found) return found
+        }
+        from = lineEnd + 1
+      }
+    }
+    return null
+  } finally {
+    await handle.close()
+  }
+}
+
+export interface BodyMatch {
+  file: string
+  snippet: string
+}
+
+/** How much one search may read (a time, and a count of conversations found). */
+const TIME_MS = 15_000
+const MATCH_MAX = 40
+
+let current = 0
+
+/** Stops the search under way, if any (a new one starts, or the window asks). */
+export function cancelBodySearch(): void {
+  current++
+}
+
+/**
+ * Searches `files` (newest first) one by one, nothing in parallel. Stops at a newer search, at the
+ * time limit, or after enough matches; `complete` is false when it stopped before the last file.
+ */
+export async function searchBodies(files: readonly string[], word: string): Promise<{ matches: BodyMatch[]; complete: boolean }> {
+  const mine = ++current
+  const until = Date.now() + TIME_MS
+  const stop = () => mine !== current || Date.now() > until
+  const matches: BodyMatch[] = []
+  for (const file of files) {
+    if (stop() || matches.length >= MATCH_MAX) return { matches, complete: false }
+    const snippet = await searchConversationFile(file, word, stop)
+    if (snippet) matches.push({ file, snippet })
+  }
+  return { matches, complete: !stop() }
+}

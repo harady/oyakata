@@ -40,7 +40,7 @@ on:
         description: 'The number of a pull request from this repository, to check it merged into main. Empty: the branch'
         default: ''
       host:
-        description: 'The version of an earlier session host to run the checks with (0.1.11; see apps/desktop/e2e/hosts). Empty: its own'
+        description: 'The version of an earlier session host to run the checks with (0.1.28; see apps/desktop/e2e/hosts). Empty: its own'
         default: ''
       linux:
         description: 'Also run the smallest set on Linux, when only some checks are asked for (true)'

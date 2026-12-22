@@ -24,7 +24,8 @@ test('a host an earlier version left running goes on with its sessions, unless i
 test('a host that says no number is replaced, but for those of the version before the numbers', () => {
   assert.match(whyReplaced({ fingerprint: other, terminals }, own) ?? '', /cannot go on/)
   assert.match(whyReplaced({ fingerprint: other, renewal: '1', terminals }, own) ?? '', /cannot go on/)
-  for (const fingerprint of FIRST_KEPT_HOSTS) assert.equal(whyReplaced({ fingerprint, terminals }, own) === null, HOST_RENEWAL === 1)
+  // They count as number 1, too low since 0.1.28.
+  for (const fingerprint of FIRST_KEPT_HOSTS) assert.match(whyReplaced({ fingerprint, terminals }, own) ?? '', /\(1 < /)
 })
 
 test('a host that runs nothing is replaced by the new one: no session is started again for it', () => {

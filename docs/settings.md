@@ -106,11 +106,25 @@ Shown for the projects that have a session. Pick the **Project**, then:
 | Setting | What it changes | Default |
 | --- | --- | --- |
 | **Create worktrees from** | The branch new worktrees of that repository start from. | Use the repository default |
+| **Other folders** | Folders beside the project's own that its agents can read and change too. | None |
 | **Sidebar badge** | A mark shown beside the project in the sidebar: a Circle, Square or Diamond of a color, or Letters (up to two letters on that color, or one emoji). | None |
 | **Default agent** | The agent a new session in that project starts with. | Use the general default |
 | **Model, Effort and Permissions** | For the project's default agent, what new sessions there start with. A field left at Default follows the general default. | General default |
 
 The order is: the permission mode last used in that folder, then the project's own, then the general default in **New sessions**. In a project with its own model or effort, the model and effort you start a session with are saved to that project, so they are offered there next time.
+
+#### Other folders of a project
+
+For work that spans repositories, such as a website and its server, add the other folders to the project you start from. A session still starts in the project's own folder; each agent is given the others by its own option when it starts, so a change here applies the next time a session starts or restarts.
+
+- Oyakata asks once whether you trust a folder before adding it. A folder that is not trusted, or not there, is not given to an agent; the lower left of the pane shows how many were given and how many were not.
+- To see an added folder's files and changes, and to commit, push or open a pull request there, choose it at the top of the sidebar at the right. **All folders** shows the changes of all of them together.
+- A folder that holds repositories and is in none itself, such as `shop` with `web` and `api` in it, needs nothing added: the Changes tab shows those of each repository in it (up to 20, at most two folders down), and each can be chosen there. A new worktree is made only when you start in one of those repositories.
+- In the sidebar, a session with a worktree in several repositories shows how many of them have a pull request for its branch, such as 1/2. Auto-fix and the notices about checks follow the pull request of the project's own repository.
+- A session started in a new worktree on a new branch gets one in each other repository too, with the same name and branch; if one cannot be made, none is. They are removed with the session, after the same questions about changes. A setup command runs only in the session's own.
+- Folders that are in no repository, or whose repository has no commit yet, are changed where they are. So are all the others when the worktree is on an existing branch or a pull request's.
+- Claude Code also reads the `CLAUDE.md` of these folders. Codex can write in them in the Workspace permission mode, besides the `writable_roots` in your own Codex settings.
+- Grok Build can be given them in a terminal, not in a chat. OpenCode and other agents get them in a chat if they say they support it.
 
 ## Agents
 

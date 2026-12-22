@@ -1,6 +1,6 @@
 /* A session's changes on the phone (see phoneChanges.tsx): the line above its chat, and the list of
    files and one file's diff, each a screen of its own over the chat, sized for a finger. */
-.phone-changes { flex: none; display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 6px 16px; border: 0; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--ink); font: inherit; font-size: 13px; text-align: left; }
+.phone-changes, .phone-files-line { flex: none; display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 6px 16px; border: 0; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--ink); font: inherit; font-size: 13px; text-align: left; }
 .phone-changes-open { margin-left: auto; color: var(--muted); font-size: 18px; line-height: 1; }
 .phone-counts { flex: none; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
 .phone-counts .add { color: var(--done); }
@@ -16,6 +16,8 @@
 .phone-files .phone-note { margin: 0; padding: 12px 16px; font-size: 13px; }
 .phone-file { width: 100%; min-height: 48px; display: flex; align-items: center; gap: 10px; padding: 8px 16px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: inherit; font: inherit; text-align: left; }
 .phone-file-path { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; overflow-wrap: anywhere; }
+.phone-text { margin: 0; padding: 12px 16px; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.phone-image { display: block; max-width: 100%; height: auto; margin: 12px auto; }
 .phone-file-path small { color: var(--muted); font-size: 12px; }
 
 /* The diff takes the rest of the screen and scrolls on its own, so its arrows find each change.

@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { Bot, BotChange, BotLookAround, BotDraft, BotStop, LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
+import type { GithubReference, Bot, BotChange, BotLookAround, BotDraft, BotStop, LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
 import type { BrowserAccessRequest, Item, MobileAct, SessionMailAct, SessionCommandAct, MailNotNow, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, SecretRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, VendorUsage, ChatAttachment, ClaudeContextBreakdown, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PastTurn, PullRequestCheck, ChatItem } from '@oyakata/core'
 import type { UsageBreakdownAnswer } from '@oyakata/core'
 import type { TurnSource, AgentGoal, CodexGoalChange, GitHubBudgetRow, MergeMethod, PullRequestActivity, PullRequestCommit, PullRequestFile, PullRequestToMerge, ProjectPullRequest, ShortcutKeyChoices, SystemRoom, UpdateChannel, UpdateMode } from '@oyakata/core'
@@ -186,7 +186,7 @@ export type WorkLocationResult = { ok: true; restart?: true } | { ok: false; err
 /** A worktree made for a new session: where it is, its branch, and the folder the session runs in. */
 export type CreateWorktreeResult =
   /** `olderBase`: that remote branch could not be fetched, and the copy fetched earlier was used. */
-  | { ok: true; root: string; path: string; branch: string; cwd: string; copied: string[]; keepsBranch?: true; olderBase?: string }
+  | { ok: true; root: string; path: string; branch: string; cwd: string; copied: string[]; keepsBranch?: true; olderBase?: string; others?: { root: string; path: string; branch: string }[] }
   | { ok: false; error: string }
 
 /**
@@ -281,6 +281,8 @@ export interface SpawnRequest {
   cwd: string
   /** A Claude chat: the user already trusted this folder here (Claude Code's own record is read in the main process). */
   folderTrusted?: boolean
+  /** The other folders of its project, for its agent to work in too. Those not there, or not trusted, are left out. */
+  folders?: string[]
   /** Command to start inside the user's shell. Empty starts a plain shell. */
   command: string
   cols: number
@@ -437,6 +439,9 @@ export type PullRequestMergeView = { ok: true; merge: PullRequestToMerge; login:
 export type PullRequestReviewers = { ok: true; requested: string[]; candidates: string[]; login: string } | { ok: false; error: string }
 /** A project's open pull requests, as read for its list. */
 export type ProjectPullRequestsReply = { ok: true; root: string; pulls: ProjectPullRequest[] } | { ok: false; error: string }
+/** What the `#` in a message box lists: the repository's latest pull requests and issues. */
+export type GithubReferencesReply = { ok: true; references: GithubReference[] } | { ok: false; error: string }
+
 export interface GitHubIssue {
   number: number
   title: string
@@ -723,6 +728,8 @@ export interface OyakataApi {
   itemSeen(n: number, closedAt: number): void
   /** Takes up a bot's suggestion: its bot is given it. */
   takeItem(n: number): Promise<{ ok: true } | { ok: false; error: string }>
+  /** Moves an item to a bot (its ID) or to the person ('person'). While its owner is at work it is not moved unless `anyway`: `busy` names them. */
+  assignItem(n: number, to: string, anyway?: boolean): Promise<{ ok: true } | { ok: false; error: string; busy?: string }>
   /** Dismisses a bot's suggestion. */
   dismissItem(n: number): Promise<{ ok: true } | { ok: false; error: string }>
   /** Adds a task or replaces the one with its ID; null when it is not a valid task. */
@@ -841,6 +848,8 @@ export interface OyakataApi {
   gitHead(folder: string): Promise<GitHead | null>
   /** Of these folders, the ones that are not there. */
   missingFolders(folders: string[]): Promise<string[]>
+  /** The repositories in each of these folders that is in none itself, by the folder. */
+  repositoriesInside(folders: string[]): Promise<Record<string, string[]>>
   /** Working changes and commits since the usual base, or just the chosen committed comparison. */
   branchChanges(folder: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison): Promise<BranchChanges>
   /** Local branches of the session's repository available for comparison. */
@@ -949,6 +958,8 @@ export interface OyakataApi {
   /** Asks these people to review the branch's pull request; who is asked now, or why not. */
   requestPullRequestReviewers(root: string, branch: string, confirmedUrl: string, logins: string[]): Promise<{ ok: true; requested: string[] } | { ok: false; error: string }>
   githubIssues(folder: string): Promise<{ ok: true; issues: GitHubIssue[] } | { ok: false; error: string }>
+  /** The latest pull requests and issues of the folder's repository, for the `#` in a message box. */
+  githubReferences(folder: string): Promise<GithubReferencesReply>
   /** The open pull requests of the folder's repository: as read in the last half minute, or read now when `again`. */
   projectPullRequests(folder: string, again?: boolean): Promise<ProjectPullRequestsReply>
   githubBudget(): Promise<{ ok: true; rows: GitHubBudgetRow[] } | { ok: false; error: string }>
@@ -959,7 +970,8 @@ export interface OyakataApi {
   openPullRequest(root: string, branch: string): Promise<boolean>
   /** Makes a worktree for a new session started in a folder of a repository. */
   /** `options`: where it goes and what its branch starts with (the settings). */
-  createWorktree(folder: string, options?: { folder?: string; branchPrefix?: string; name?: string; from?: string; commit?: string; branch?: string; pullRequest?: string }): Promise<CreateWorktreeResult>
+  /** Makes a worktree of the folder's repository; `others`: folders whose repositories get one of the same name too (all of them, or none). */
+  createWorktree(folder: string, options?: { folder?: string; branchPrefix?: string; name?: string; from?: string; commit?: string; branch?: string; pullRequest?: string; others?: string[] }): Promise<CreateWorktreeResult>
   /** The branches a new worktree of the folder's repository may start from (newest first), and the default one; null outside a repository. */
   /** The branches a new worktree may start from (and be on), and those checked out in a worktree already. */
   /** A page of the app's browser asked to open a web page in a new window: it opens as a tab. */
@@ -992,6 +1004,11 @@ export interface OyakataApi {
   pastConversations(limit: number, fresh?: boolean, vendors?: readonly HistoryVendor[]): Promise<{ conversations: PastConversation[]; more: boolean }>
   /** The folders the agents' recent conversations began in that are still there, newest first (up to 8; read only). */
   recentAgentFolders(): Promise<string[]>
+  /**
+   * The listed conversations whose text has a word (what was said, not only the title), newest first, each with
+   * a snippet. Reads the files in the background; a newer search stops the one before. `complete` is false when it stopped early.
+   */
+  searchPastConversations(word: string, vendors?: readonly HistoryVendor[]): Promise<{ matches: { file: string; snippet: string }[]; complete: boolean }>
   /** A listed conversation's first prompt in full and its latest turns, and whether its folder is there (null: not listed, or unreadable). */
   pastConversationDetails(file: string, vendor: HistoryVendor): Promise<PastConversationDetails | null>
   /** Deletes a listed conversation's file for good (Claude Code and Codex only); false when it was not deleted. */

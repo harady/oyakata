@@ -23,3 +23,10 @@ test('only an idle session whose pull request is merged or closed is picked', ()
   )
   assert.deepEqual(found.map((s) => s.id), ['merged', 'closed'])
 })
+
+test('a session that works in several repositories stays while a pull request of one is open', () => {
+  const pr = (state: PullRequest['state']): PullRequest => ({ number: 1, state, url: 'u' })
+  const others: Record<string, (PullRequest | undefined)[]> = { done: [pr('merged'), pr('merged')], none: [pr('merged'), undefined], open: [pr('merged'), pr('open')], draft: [pr('merged'), pr('draft')] }
+  const found = finishedPullRequestSessions(Object.keys(others).map((id) => session(id)), () => pr('merged'), () => 'waiting', () => false, (s) => others[s.id]!.map((o) => ({ pr: o })))
+  assert.deepEqual(found.map((s) => s.id), ['done', 'none'])
+})

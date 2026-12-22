@@ -594,6 +594,12 @@ export function codexTurnOverrides(before: LaunchOptions | undefined, after: Lau
   return out
 }
 
+/** The folders the user's own Codex settings let it write in, of its answer to `config/read`: a list given to a thread replaces theirs. */
+export function codexOwnWritableRoots(answer: unknown): string[] {
+  const roots = (answer as { config?: { sandbox_workspace_write?: { writable_roots?: unknown } | null } } | null | undefined)?.config?.sandbox_workspace_write?.writable_roots
+  return Array.isArray(roots) ? roots.filter((root) => typeof root === 'string' && root !== '') : []
+}
+
 /**
  * A change of permission that a turn takes keeps the folders the thread was given to write in
  * (see codexThreadOptions): a turn's sandbox replaces the thread's whole, its folders with it.
