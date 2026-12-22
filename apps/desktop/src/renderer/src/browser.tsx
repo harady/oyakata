@@ -489,7 +489,8 @@ function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) 
   muted.current = page.muted === true
   const holder = useRef<HTMLDivElement>(null)
   // A page that did not load shows nothing by itself (offline, a server that is not there).
-  const [failed, setFailed] = useState<{ url: string; reason: string } | null>(null)
+  /** A page that could not be loaded, or (`gone`) whose page process ended, crashed or killed. */
+  const [failed, setFailed] = useState<{ url: string; reason: string; gone?: true } | null>(null)
   useLayoutEffect(() => {
     const box = holder.current
     if (!box) return
@@ -557,6 +558,13 @@ function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) 
       if (isMainFrame && errorCode !== -3 && /^(https?|file):/i.test(validatedURL)) setFailed({ url: validatedURL, reason: errorDescription })
     })
     view.addEventListener('did-stop-loading', update)
+    // The page's own process ended (a crash, out of memory, killed): it would stay a blank area.
+    view.addEventListener('render-process-gone', (e) => {
+      const reason = (e as Event & { details?: { reason?: string } }).details?.reason ?? ''
+      if (reason === 'clean-exit') return
+      setFailed({ url: view.getURL() || page.url, reason, gone: true })
+      update()
+    })
     const position = props.restore
     if (position) view.addEventListener('did-finish-load', () => {
       if (views.get(id) !== view || view.getURL() !== page.url || pendingAddressLoads.has(id)) return
@@ -662,9 +670,14 @@ function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) 
     <div ref={holder} className={`web-frame${r ? '' : ' hidden'}${viewport ? ' sized' : ''}`} data-page={page.id} style={style}>
       {failed && (
         <div className="web-failed" role="alert">
-          <p>{t('This page could not be loaded.')}</p>
+          <p>{failed.gone ? t('This page stopped working.') : t('This page could not be loaded.')}</p>
           {failed.reason && <p className="web-failed-reason">{failed.reason}</p>}
-          <button type="button" onClick={() => void views.get(page.id)?.loadURL(failed.url).catch(() => {})}>{t('Try again')}</button>
+          <button type="button" onClick={() => {
+            const view = views.get(page.id)
+            // A page whose process ended is loaded anew in a new one.
+            if (failed.gone) setFailed(null)
+            void view?.loadURL(failed.url).catch(() => {})
+          }}>{failed.gone ? t('Reload') : t('Try again')}</button>
         </div>
       )}
     </div>
