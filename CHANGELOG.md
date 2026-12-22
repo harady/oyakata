@@ -4,6 +4,20 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.25] - 2026-12-22
+
+### Added
+- **Usage by session ›** at the end of the usage panel opens a breakdown of what each session, project folder or model used over the past 24 hours, 7 days or 30 days, counted from the records Claude Code, Codex and Antigravity keep on this computer. Claude Code and Codex are shown as an estimated API cost, biggest first, with tokens and share; Antigravity in tokens, as its prices are not published. Grok Build keeps no per-request counts, and the breakdown says it is not counted.
+- The model menu names the model and effort Antigravity runs by default, read from the last chat it opened.
+
+### Changed
+- The sidebar's **Show less** sits under the sessions it shows, beside **Show N more**, with arrows that show which way the list goes. In Japanese it no longer reads "Close".
+- The README links to the project's account on X.
+
+### Fixed
+- The model button no longer says Fast beside a Claude model that runs at standard speed even with fast mode on; the Fast mode switch says so instead.
+- After answering an approval from the phone's **Your turn**, it says the answer was sent instead of briefly asking for an answer on the computer, and the chat no longer briefly asks for one either.
+
 ## [0.1.24] - 2026-12-22
 
 ### Added
