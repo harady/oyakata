@@ -73,6 +73,14 @@ test('Copilot keeps the chat ID across restarts without sharing it with a termin
   assert.deepEqual(planLaunch(session('copilot'), NEW), { command: 'copilot', resumed: false })
 })
 
+test('Cline keeps the chat ID across restarts without sharing it with a terminal', () => {
+  const chat = { ...session('cline', ID), chatOnly: true as const }
+  const saved = parseState({ ...createInitialState(), sessions: [chat] })!
+  assert.equal(saved.sessions[0]?.vendorSessionId, ID)
+  assert.equal(continueInTerminal(saved, chat.id), null)
+  assert.deepEqual(planLaunch(session('cline'), NEW), { command: 'cline', resumed: false })
+})
+
 test('Kilo Code keeps the chat ID across restarts without sharing it with a terminal', () => {
   const chat = { ...session('kilo', ID), chatOnly: true as const }
   const saved = parseState({ ...createInitialState(), sessions: [chat] })!

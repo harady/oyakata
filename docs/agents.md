@@ -33,7 +33,7 @@ The list is in the order the app shows it (`packages/core/src/vendors.ts`).
 | Amp | `amp` | Terminal only | [CLI docs](https://ampcode.com/docs/cli) |
 | Aider | `aider` | Terminal only | [Install](https://aider.chat/docs/install.html) |
 | Crush | `crush` | Terminal only | [Repository](https://github.com/charmbracelet/crush) |
-| Cline | `cline` | Terminal only | [CLI overview](https://docs.cline.bot/usage/cli-overview) |
+| Cline | `cline` | Chat (Experimental) or terminal | [CLI overview](https://docs.cline.bot/usage/cli-overview) · `cline auth` |
 | Droid | `droid` | Chat (Experimental) or terminal | [Quickstart](https://docs.factory.com/droid-cli/quickstart) · sign in with `droid` |
 | Kiro | `kiro-cli chat --tui` | Chat (Experimental) or terminal | [Setup](https://kiro.dev/docs/cli/setup/) · `kiro-cli login` |
 | Auggie | `auggie` | Chat (Experimental) or terminal | [Install](https://docs.augmentcode.com/cli/setup-auggie/install-auggie-cli) · `auggie auth login` |
@@ -55,6 +55,7 @@ Notes:
 - **Gemini CLI.** Its free sign-in moved to Antigravity, so Antigravity is listed first. Gemini CLI keeps working with an API key.
 - **Cursor CLI** has become Grok Build. For a new install, use Grok Build; this row is for a `cursor-agent` already on this computer.
 - **Kimi Code** replaces the earlier `kimi-cli`; both start with `kimi`. Its chat is experimental. Sign in from a terminal first (`kimi login`); a chat runs [`kimi acp`](https://moonshotai.github.io/kimi-code/en/reference/kimi-acp.html), shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
+- **Cline.** Its chat is experimental. Set it up from a terminal first: run `cline auth` and choose your own provider and API key (new Cline accounts can no longer be created, and the CLI works with any provider you connect); a chat runs [`cline --acp`](https://docs.cline.bot/usage/acp), shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
 - **Kilo Code.** Its chat is experimental. Add a provider from a terminal first (run `kilo auth login`, or `kilo` then `/connect`); a chat runs [`kilo acp`](https://kilo.ai/docs/code-with-ai/platforms/cli-reference), shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
 - **Kiro.** Its chat is experimental. Sign in from a terminal first (`kiro-cli login`); a chat runs [`kiro-cli acp`](https://kiro.dev/docs/cli/acp/), shows its approval requests and loads the conversation on restart where the installed release can (else it starts a new one). Start a separate terminal session to use interactive commands.
 - **Auggie**: its chat is experimental. Sign in from a terminal first (`auggie auth login`); a chat runs [`auggie --acp`](https://docs.augmentcode.com/cli/acp/agent) with its own updates off, shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.

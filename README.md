@@ -46,6 +46,7 @@ The full list is in [docs/features.md](docs/features.md).
 | OpenCode | ✓ | ✓ | reported in a chat, estimated in a terminal |
 | GitHub Copilot CLI | ✓ | ✓ | reported in a chat, estimated in a terminal |
 | Kimi Code (experimental chat) | ✓ | ✓ | reported in a chat, estimated in a terminal |
+| Cline (experimental chat) | ✓ | ✓ | reported in a chat, estimated in a terminal |
 | Kilo Code (experimental chat) | ✓ | ✓ | reported in a chat, estimated in a terminal |
 | Muse Code (experimental chat) | ✓ | ✓ | reported in a chat, estimated in a terminal |
 | Kiro (experimental chat) | ✓ | ✓ | reported in a chat, estimated in a terminal |
