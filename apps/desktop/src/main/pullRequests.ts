@@ -7,6 +7,7 @@
 
 import { execFileHidden } from '../shared/hiddenChild'
 import { appendFileSync, existsSync, readFileSync } from 'node:fs'
+import { basename } from 'node:path'
 import {
   actionsJobOf,
   failingChecks,
