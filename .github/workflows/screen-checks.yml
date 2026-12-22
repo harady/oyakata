@@ -114,8 +114,9 @@ jobs:
           case "$EXPECT" in
             '') ;;
             fail)
-              read -ra named <<< "$CHECKS"
-              [ "${#named[@]}" -ge 1 ] && [ "${#named[@]}" -le 12 ] || { echo "expect=fail needs one to twelve checks, each in a group of its own"; exit 1; } ;;
+              # Counted as groups.mjs splits them: on any white space (a line break, a lone CR).
+              count="$(node -e 'console.log((process.env.CHECKS ?? "").split(/\s+/).filter(Boolean).length)')"
+              [ "$count" -ge 1 ] && [ "$count" -le 12 ] || { echo "expect=fail needs one to twelve checks, each in a group of its own"; exit 1; } ;;
             *) echo "expect is empty or fail"; exit 1 ;;
           esac
           echo "commit=${MAIN:-$(git rev-parse HEAD)}" >> "$GITHUB_OUTPUT"
@@ -167,7 +168,9 @@ jobs:
           # The machine runs nothing else: no waiting for a turn (e2e/turn.mjs).
           OYAKATA_E2E_TURN: '0'
           OYAKATA_E2E_CHECK_MINUTES: '6'
-          OYAKATA_E2E_AGAIN: '3'
+          # A break made on purpose is judged on its one run: a second try could end in another way
+          # and leave the first FAIL to decide.
+          OYAKATA_E2E_AGAIN: ${{ inputs.expect == 'fail' && '0' || '3' }}
         run: |
           # These machines name their temporary folder in the short way (C:\Users\RUNNER~1\...), while
           # Git and the system answer with the long one: a check would see two folders where one is.
