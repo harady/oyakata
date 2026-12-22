@@ -141,6 +141,14 @@ try {
   const bar = phone.locator('.phone-changes')
   check('above the chat, how many files changed, with the lines added and removed', await until(async () => /^4 changed files\s+\+1004 −1/.test((await bar.innerText()).replace(/\s+/g, ' '))), await bar.innerText().catch(() => 'none'))
   await shot('mobile-changes-1-chat.png')
+  // The line stays one line when the phone loses its connection and gets it back.
+  const link = await phone.context().newCDPSession(phone)
+  await link.send('Network.enable')
+  await link.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+  await phone.waitForTimeout(3000)
+  await link.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+  await phone.waitForTimeout(4000)
+  check('and is still one line after the phone was offline and came back', (await bar.count()) === 1, String(await bar.count()))
   // Where the conversation is read, to be found again after.
   await chat.evaluate((el) => {
     el.dataset.same = 'yes'
