@@ -1,49 +1,36 @@
 import assert from 'node:assert/strict'
-import { resolve } from 'node:path'
 import test from 'node:test'
-import { pathToFileURL } from 'node:url'
-import { isAppPageUrl, refusalOf, type SenderFrame } from './main/ipcSender.ts'
+import { APP_PAGE, isAppPageUrl, refusalOf, type SenderFrame } from './main/ipcSender.ts'
 
-// A folder with a space and letters outside ASCII, as a user's may be.
-const file = resolve('Program Files', 'オヤカタ', 'out', 'renderer', 'index.html')
-const built = { file }
-const page = pathToFileURL(file)
-
-test('the built page is the app’s, whatever its query and fragment', () => {
-  assert.equal(isAppPageUrl(page.href, built), true)
-  assert.equal(isAppPageUrl(`${page.href}?theme=dark&test=1#top`, built), true)
+test('the built page is recognized with its theme, test flag and fragment', () => {
+  assert.equal(isAppPageUrl('oyakata-app://desktop/index.html', APP_PAGE), true)
+  assert.equal(isAppPageUrl(`${APP_PAGE}?theme=dark&test=1#top`, APP_PAGE), true)
 })
 
-test('another file, another scheme or no address at all is not the app’s page', () => {
-  assert.equal(isAppPageUrl(pathToFileURL(resolve('Program Files', 'オヤカタ', 'out', 'renderer', 'other.html')).href, built), false)
-  assert.equal(isAppPageUrl(pathToFileURL(resolve('elsewhere', 'index.html')).href, built), false)
-  assert.equal(isAppPageUrl('about:blank', built), false)
-  assert.equal(isAppPageUrl('https://example.com/index.html', built), false)
-  assert.equal(isAppPageUrl('data:text/html,<p>hi</p>', built), false)
-  assert.equal(isAppPageUrl('', built), false)
-  assert.equal(isAppPageUrl('not an address', built), false)
+test('only the desktop entry point is the app page', () => {
+  for (const address of [
+    'oyakata-app://other/index.html', 'oyakata-app://desktop:123/index.html',
+    'oyakata-app://name@desktop/index.html', 'oyakata-app://desktop/mobile.html',
+    'oyakata-app://desktop/previous.html', 'oyakata-app://desktop/index.html/other',
+    'file:///apps/oyakata/out/renderer/index.html', 'https://desktop/index.html',
+    'about:blank', 'data:text/html,<p>hi</p>', '', 'not an address',
+  ]) assert.equal(isAppPageUrl(address, APP_PAGE), false, address)
 })
 
-test('on Windows, a path’s letters may come in either case; elsewhere they are told apart', () => {
-  if (process.platform === 'win32') assert.equal(isAppPageUrl('file:///c:/apps/oyakata/out/renderer/index.html?theme=light', { file: 'C:\\Apps\\Oyakata\\out\\renderer\\index.html' }), true)
-  else assert.equal(isAppPageUrl('file:///apps/oyakata/out/renderer/index.html', { file: '/apps/Oyakata/out/renderer/index.html' }), false)
-})
-
-test('under development, the development server’s page is the app’s, and no other origin is', () => {
-  const dev = { devServer: 'http://localhost:5173', file }
+test('under development only the development server page is accepted', () => {
+  const dev = 'http://localhost:5173'
   assert.equal(isAppPageUrl('http://localhost:5173/?theme=dark', dev), true)
   assert.equal(isAppPageUrl('http://localhost:5174/?theme=dark', dev), false)
   assert.equal(isAppPageUrl('http://127.0.0.1:5173/', dev), false)
   assert.equal(isAppPageUrl('http://localhost:5173/other.html', dev), false)
-  // The built file is not what a development window shows.
-  assert.equal(isAppPageUrl(page.href, dev), false)
+  assert.equal(isAppPageUrl(APP_PAGE, dev), false)
 })
 
 test('a message is heard only from the top frame of one of the app’s windows, showing its page', () => {
-  const top: SenderFrame = { url: `${page.href}?theme=dark` }
+  const top: SenderFrame = { url: `${APP_PAGE}?theme=dark` }
   const window = { isDestroyed: () => false, mainFrame: top }
   const isAppWindow = (p: typeof window) => p === window
-  const isAppPage = (url: string) => isAppPageUrl(url, built)
+  const isAppPage = (url: string) => isAppPageUrl(url, APP_PAGE)
   assert.equal(refusalOf({ sender: window, senderFrame: top }, isAppWindow, isAppPage), null)
 
   // A frame inside the page, even one showing the same address.

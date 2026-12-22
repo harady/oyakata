@@ -28,9 +28,7 @@ export function keptFromPages(url: string, appFolder: string): boolean {
 }
 
 /**
- * The app's pages never fetch a file from another computer by themselves. A page of the app is a
- * file, so an address in it that starts with `//` (an image in a diagram a reply draws, say) is
- * one, and the page's content security policy lets it through: its `'self'` covers every file.
+ * The app's pages never fetch a file from another computer by themselves.
  * The app's browser, where a person opens what they choose, has a session of its own and is left as it is.
  *
  * Electron keeps one such listener for a session: one set later for the app's session replaces

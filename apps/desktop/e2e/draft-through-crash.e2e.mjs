@@ -70,7 +70,7 @@ const launch = async () => {
   let browser = null
   let page = null
   await until(async () => !!(browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => null)))
-  await until(() => (page = browser?.contexts()[0]?.pages()[0] ?? null))
+  await until(() => (page = browser?.contexts()[0]?.pages().find((p) => !p.url().endsWith('previous.html')) ?? null))
   const box = page.locator('.chat[data-session-id="s-chat"] .composer textarea')
   await box.waitFor({ timeout: 30_000 })
   return { main, browser, page, box }
