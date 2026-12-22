@@ -254,6 +254,7 @@ try {
     await page.evaluate((folder) => window.oyakata.projectTools(folder), userData) === null)
   // Instruction files and memory, listed beside the tools.
   const instructions = tools.locator('.instruction-files')
+  await instructions.getByRole('button', { name: 'Open AGENTS.md' }).waitFor()
   check('the project instruction files are listed, to open when there and to create when not',
     await instructions.getByRole('button', { name: 'Open AGENTS.md' }).isVisible() && await instructions.getByRole('button', { name: 'Create CLAUDE.md' }).isVisible() &&
     !await instructions.getByText('CLAUDE.local.md', { exact: true }).isVisible())
