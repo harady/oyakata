@@ -26,7 +26,10 @@ import { mobileChanged } from './mobile'
 import { previewProjectRoot } from './pathChecks'
 import { pipeCommand, wordsCommand } from './pipeCommand'
 import { projectPreviewLaunch, reservePreviewPort } from './projectPreviews'
-import { adoptTerminal, endFound, foundTerminal, hostHookKeys, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
+import { adoptOnMachine, adoptTerminal, endFound, foundTerminal, hostHookKeys, spawnOnMachine, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
+import { machinePlace, machineTerminal } from './machineSessions'
+import { readyMachine } from './machineReady'
+import type { Machine } from './machineStart'
 import { mailSessionStopped, mailStatusChanged } from './sessionMail'
 import { AGENT_VENDORS, codexGuidePointer, hookSetup, lastContext, lastStatusLine, onStatusLine, readText, removeHookSettings, sessionEnvWithCli, userEnv, withAgentGuide, withStatusHooks } from './sessionHooks'
 import { quitState } from './quit'
@@ -105,8 +108,40 @@ export function createSessionRuntime() {
     return claudeWordsSkipPermissions(words, read)
   }
 
+  /**
+   * Starts a session's terminal on another machine, in its session host there (see machineSessions.ts):
+   * the one its host runs for it still, if any; else a new one, in the user's login shell there.
+   * Hooks are not set up there yet: its status is read from what it prints.
+   */
+  async function startOnMachine(req: SpawnRequest, far: { machine: Machine; path: string }): Promise<SpawnReply> {
+    const stopped = stops.get(req.sessionId) ?? 0
+    const reached = await readyMachine(far.machine)
+    if (!reached.ok) {
+      const error = reached.replacing
+        ? `The session host on ${far.machine.name} must be replaced first, which ends its ${reached.replacing.sessions} sessions: ${reached.replacing.why}`
+        : `${far.machine.name}: ${reached.error}`
+      return { ok: false, error }
+    }
+    if ((stops.get(req.sessionId) ?? 0) !== stopped) return { ok: false, error: 'Stopped before it started' }
+    try {
+      const spawn = machineTerminal(far.path, req.vendor === 'shell' ? '' : req.command, req, app.getVersion())
+      const found = adoptOnMachine(far.machine, req.sessionId, spawn.statusSource ?? 'none')
+      const p = found ?? (await spawnOnMachine(far.machine, req.sessionId, spawn))
+      if ((stops.get(req.sessionId) ?? 0) !== stopped) {
+        p.kill()
+        return { ok: false, error: 'Stopped before it started' }
+      }
+      runTerminal(found ? { ...req, adopt: true } : req, p, spawn.statusSource ?? 'none')
+      return { ok: true, statusSource: spawn.statusSource ?? 'none' }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  }
+
   /** Starts a session's terminal (see sessionHost.ts). */
   async function startTerminal(req: SpawnRequest): Promise<SpawnReply> {
+    const far = req.cwd ? machinePlace(req.cwd) : null
+    if (far) return startOnMachine(req, far)
     // A session runs in its folder or not at all: never in another one (the home folder), where
     // its agent would work on other files. Its pane says why, and offers to choose the folder.
     if (!req.cwd || !isHere(req.cwd) || !existsSync(req.cwd)) return { ok: false, error: `The folder is not there: ${req.cwd}` }
@@ -190,6 +225,7 @@ export function createSessionRuntime() {
    * a pipe in the session host, with the same hooks as in a terminal, and no shell in between.
    */
   async function startStream(req: SpawnRequest): Promise<SpawnReply> {
+    if (req.cwd && machinePlace(req.cwd)) return { ok: false, error: 'A chat cannot run on another machine yet. Start it in a terminal there instead.' }
     if (!req.cwd || !isHere(req.cwd) || !existsSync(req.cwd)) return { ok: false, error: `The folder is not there: ${req.cwd}` }
     if (!req.stream) return { ok: false, error: 'Not started as a chat' }
     // Its settings files (the address of its `oyakata` command among them) are written once the old

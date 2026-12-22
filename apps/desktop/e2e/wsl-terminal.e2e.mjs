@@ -1,0 +1,106 @@
+// End-to-end check of a session in WSL: a shell session whose folder is in a distribution of WSL
+// (wsl://<name>/<path>) starts in the session host there, which the app sends and starts, in the
+// user's login shell, in that folder; what is typed reaches it, and what it prints comes back. Then
+// the app closes leaving its sessions running, and opened again, takes up the same shell where it ran on. Hidden like layout.e2e.mjs.
+//
+//   pnpm build && pnpm e2e wsl-terminal
+//
+// Needs WSL with a distribution of WSL 2 set up, named by OYAKATA_E2E_WSL. Never one found by itself:
+// starting a distribution that was never set up asks for a user, and what is typed would become it.
+// Without the name it says so and passes: the screen checks run it on a Windows machine that sets
+// Ubuntu up first (see .github/workflows/screen-checks.yml).
+
+import { _electron as electron } from 'playwright-core'
+import { execFileSync } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { closeApp, tempFolder } from './testData.mjs'
+
+const distribution = process.platform === 'win32' ? process.env.OYAKATA_E2E_WSL || null : null
+if (!distribution) {
+  console.log('skipped: no distribution of WSL named (OYAKATA_E2E_WSL)')
+  process.exit(0)
+}
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const userData = tempFolder()
+const inWsl = (...args) => execFileSync('wsl.exe', ['-d', distribution, '--', ...args], { encoding: 'utf8', env: { ...process.env, WSL_UTF8: '1' }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+// A folder of the user's own there, made for the check.
+const home = inWsl('sh', '-c', 'printf %s "$HOME"')
+const folder = inWsl('mktemp', '-d', `${home}/oyakata-check-XXXXXX`)
+const place = `wsl://${distribution}${folder}`
+writeFileSync(join(userData, 'state.json'), JSON.stringify({
+  version: 2,
+  chosenPermissions: true,
+  sessions: [{ id: 's_wsl', vendor: 'shell', cwd: place, title: 'In WSL', createdAt: 1 }],
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_wsl' } }],
+  activeWorkbenchId: 'wb_main',
+  settings: {},
+}))
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : `  ${detail}`}`)
+  if (!ok) failed++
+}
+const until = async (fn, ms = 20_000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 200))) {
+    try {
+      if (await fn()) return true
+    } catch {
+      // Not there yet.
+    }
+  }
+  return false
+}
+const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'CLAUDECODE' && !k.startsWith('CLAUDE_CODE_')))
+const launch = () => electron.launch({ executablePath: electronPath, args: [appDir], env: { ...env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '1' } })
+
+let app = await launch()
+try {
+  let page = await app.firstWindow({ timeout: 30_000 })
+  const text = () => page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent ?? '')
+  const type = async (line) => {
+    await page.locator('.pane .xterm').first().click()
+    await page.keyboard.type(line)
+    await page.keyboard.press('Enter')
+  }
+  // The first time, Node and the host are sent there: some minutes on a slow network.
+  check('a terminal shows in the pane', await until(() => page.locator('.pane .xterm').count().then((n) => n > 0), 60_000))
+  await page.waitForTimeout(3000)
+  await type('echo "AT=$(pwd)|$(uname -s)|$(id -un)|$((6*7))=END"')
+  const said = async () => /AT=([^|]*)\|([^|]*)\|([^|]*)\|42=END/.exec(await text())
+  check('it is a shell in WSL, in the folder, as the user, that answers', await until(async () => {
+    const m = await said()
+    return !!m && m[1] === folder && m[2] === 'Linux' && m[3] !== 'root'
+  }, 240_000), (await text()).slice(-400))
+  await type('echo "SELF=$$=END"')
+  check('its process says who it is', await until(async () => /SELF=\d+=END/.test(await text())))
+  const self = /SELF=(\d+)=END/.exec(await text())?.[1]
+
+  // Closed leaving its sessions running (as an update does), and opened again: the same shell,
+  // run on in the host there.
+  check('the app closes by itself', await closeApp(app, 'first'))
+  app = await launch()
+  page = await app.firstWindow({ timeout: 30_000 })
+  check('opened again, the terminal shows', await until(() => page.locator('.pane .xterm').count().then((n) => n > 0), 60_000))
+  await page.waitForTimeout(2000)
+  await type('echo "AGAIN=$$=END"')
+  check('it is the same shell, taken up where it ran on', await until(async () => new RegExp(`AGAIN=${self}=END`).test(await text()), 60_000), `SELF=${self} ${(await text()).slice(-400)}`)
+} finally {
+  check('the app closes by itself', await closeApp(app, 'second'))
+  try {
+    inWsl('rm', '-rf', '--', folder)
+  } catch {
+    // Left in a machine thrown away after the run.
+  }
+}
+
+if (failed) {
+  console.log(`${failed} check(s) failed`)
+  process.exit(1)
+}
+console.log('all checks passed')
