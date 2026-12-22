@@ -933,7 +933,7 @@ export function Pane(props: {
           <span className="tab-title">{label}</span>
         )}
         <TabStatus status={st} />
-        <TabEnd pinned={props.pinnedTabs.includes(tab.id)} title={tab.title} onClose={() => props.onCloseTab(tab.id)} hint={t('Close this tab (the session keeps running)')} />
+        <TabEnd pinned={props.pinnedTabs.includes(tab.id)} title={tab.draft ? t('New session') : tab.title} onClose={() => props.onCloseTab(tab.id)} hint={t('Close this tab (the session keeps running)')} />
       </div>
     )
   }

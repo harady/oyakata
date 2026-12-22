@@ -262,6 +262,8 @@ for (const language of ['en', 'ja']) {
       // The New session page.
       await page.locator('.sidebar').getByRole('button', { name: language === 'ja' ? /新しいセッション/ : /^New session$/ }).first().click()
       await page.locator('.new-page').waitFor()
+      // The page's tab says it in the app's language, to a screen reader too.
+      if (language === 'ja') check('the New session tab closes by its Japanese name', (await page.locator('.tab-x').evaluateAll((xs) => xs.map((x) => x.getAttribute('aria-label')))).every((label) => !/New session/.test(label ?? '')))
       await look('the New session page')
       // The dialog that makes a bot, with its role filled in at length.
       await page.locator('.new-page button.new-bot').click()
