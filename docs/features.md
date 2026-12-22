@@ -23,10 +23,11 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 - On the **New session** page, choose an agent and a folder. To start another session, click **＋** on a pane's tab bar or press Ctrl+N.
 - A New session page with a task typed on it is there again after Oyakata restarts. Files attached to it are not kept.
-- **Install** and **Sign in** open a terminal with the agent's own command ready for you to run. [Supported agents](agents.md) lists the options for each agent. An agent not installed yet, under **Other agents**, can be chosen to get **Check again** and, for agents with a known setup page or installer, the same guide and **Install** button.
+- **Install** and **Sign in** open a terminal with the agent's own command ready for you to run. [Supported agents](agents.md) lists the options for each agent.
+- Choose an agent that is not installed yet, under **Other agents**, to get **Check again** and, where its maker's are known, a setup guide and an **Install** button.
 - If Oyakata finds just one of Claude Code, Codex, Grok Build and Antigravity on first launch, it selects that agent. Change the default in **Settings → New sessions**.
 - Choose whether sessions start as a chat or in a terminal, for all agents in **Settings → New sessions** or for each one in **Settings → Agents**.
-- Start a chat with Claude Code, Codex, Grok Build, Antigravity, OpenCode or GitHub Copilot CLI, or, experimentally, Kimi Code, Qwen Code, Auggie, Droid, Kiro, Muse Code, Kilo Code, Cline or Goose. You can also run these and other installed agents in a terminal.
+- Start a chat or a terminal session with any of the [supported agents](agents.md#the-agents), where a table says which of the two each one offers. A chat marked **Experimental** there is still being tried out.
 - With OpenCode 1.19.6, use the terminal or update to 2.6.1 or later for chat.
 - Run an agent of your own that speaks ACP as a chat (experimental) by giving it a [chat command](agents.md#an-agent-that-is-not-listed). The chat offers only the models, modes and commands the agent names.
 - Type a first message, optionally with images or files attached, or start with an empty conversation.
@@ -35,7 +36,8 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 - Choose a project folder or a separate Git worktree to keep changes on different branches apart. See [Git and GitHub](#git-and-github) for setup options.
 - For a question unrelated to a project, choose **No project**. The session gets a folder under `~/Oyakata/scratch` that stays when you remove the session.
-- To start from a repository that is not on this computer yet, choose **Clone from URL…**, enter an https or ssh address and the folder to put it in, and Oyakata clones it and chooses the new folder. Git never asks a question here (its own message is shown instead), a password in the address is hidden and not kept in the clone, and Cancel removes only the folder it made.
+- To start from a repository that is not on this computer yet, choose **Clone from URL…** and enter an https or ssh address and the folder to put it in. Oyakata clones it and chooses the new folder.
+- While cloning, Git never asks a question (its own message is shown instead), and a password in the address is hidden and not kept in the clone. **Cancel** removes only the folder it made.
 - If a folder goes missing, the session waits until it comes back. If you moved it, point the session to its new location.
 
 ### Accounts and defaults
@@ -54,7 +56,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 - Type `/` for commands and skills, `@` to find a file or another session (its name goes in with the command that reads it, so the agent reads the conversation only when it needs to), or `#` to pick a pull request or issue of the repository (on the computer; its address and title go in). You can also attach files and images directly in the [message box](chat.md#attach-files-and-images).
 - If the agent cannot accept an image, Oyakata tells you when it will send the file path instead.
-- A video an agent writes into its reply as an image of a local file plays in place, with its controls and never by itself. Pause it and choose **Annotate** to mark a frame for the agent. See [videos in a reply](chat.md#videos-in-a-reply).
+- A video an agent writes into its reply as an image of a local file plays in place, with its controls and never by itself. Pause it and choose **Annotate** to mark a frame for the agent ([videos in a reply](chat.md#videos-in-a-reply)).
 - Select part of a reply to quote it in your next message. Click a file path in the reply to open the file.
 - With Claude Code or Codex, press `Ctrl+;` or type `/btw` to ask a side question outside the main conversation. Antigravity also supports `/btw` in chat.
 
@@ -67,7 +69,8 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - If a turn fails, unsent messages stay in the queue. Choose **Resume** to send them or let the next successful turn release them.
 - Use `/goal` in a Claude Code or Codex chat to keep the agent working toward a goal across turns. Edit or clear the goal above the message box, or pause and resume it in Codex.
 - Use the controls at the bottom of the pane to change the model, effort or permission mode. For Codex models with speed options, choose one under **Speed**.
-- The model menu lists the newest model of each family and keeps older ones under **Other model**. It scrolls inside a short window. For Antigravity, whose default model changes on its side, **Default** shows the model its last new chat opened with.
+- The model menu lists the newest model of each family and keeps older ones under **Other model**.
+- In the model menu, for Antigravity, whose default model changes on its side, **Default** shows the model its last new chat opened with.
 - Codex's **∞ persistent** effort can keep it working for hours and use a large share of your allowance.
 - To let a session that has started work in one more folder, choose **＋ → Add working folder…** in its chat. You are asked to trust the folder, and it stays with that session alone; take it away from the list of folders at the lower left of the pane. A Claude Code chat without a terminal gets it at once; Codex, and agents that say they take more folders, are started again once the turn has ended and resume the conversation. A Claude Code terminal is given `/add-dir` instead, and Grok Build's chat cannot take one.
 - The context ring shows how much of the context window is in use. In Claude Code and Codex you can also compact the conversation from its menu.
@@ -101,7 +104,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - In Antigravity, `/fork` copies the conversation into a new tab. Grok Build cannot copy a conversation.
 - In a Claude Code chat, **Undo** after `/clear` restores the conversation until you start the next one.
 - Under **Project tools** in the settings, a folder's instruction files (`AGENTS.md`, `CLAUDE.md` and the like), those for every project and Claude Code's memory for the folder open from one list. [Settings](settings.md#agents) has the details.
-- **Hand off** sends the conversation so far from Claude Code, Codex, Grok Build, or any chat run over ACP (Antigravity, OpenCode, Copilot, Kimi, Qwen and the like) to another vendor's agent in the same folder. The new session gets the same permissions or fewer.
+- **Hand off** sends the conversation so far from Claude Code, Codex, Grok Build, or any chat run over the Agent Client Protocol (ACP) to another vendor's agent in the same folder. The new session gets the same permissions or fewer.
 
 ## Terminal
 
@@ -176,7 +179,8 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 ### Browser tabs
 
 - Choose **View → New browser tab** or **Open in Oyakata** on a link to view a page beside your agent.
-- To run a dev server from `.claude/launch.json`, right-click a chat tab, choose **Terminal → Quick commands…** and select a preview. Return to that chat to see each running preview and its port. Choose **Open in browser**, **Stop** or, for multiple previews, **Stop all previews**. Stopping a preview closes its terminal and leaves other programs on the requested port alone.
+- To run a dev server from `.claude/launch.json`, right-click a chat tab, choose **Terminal → Quick commands…** and select a preview. Return to that chat to see each running preview and its port.
+- For a running preview, choose **Open in browser**, **Stop** or, with several, **Stop all previews**. Stopping one closes its terminal and leaves other programs on the requested port alone.
 - Pick elements on a page and send notes to an agent. **Include page details** adds each element's size, styles and HTML.
 - Press **Adjust** on a note to try an element's text size, weight, colors and padding on the page. The values you tried go with the note, and the page is put back when it is sent or deleted.
 - Use **Draw on the page** to annotate a screenshot with a pen, arrows or rectangles.
@@ -246,8 +250,10 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 ### Track work
 
 - An agent can use `oyakata item` to record a goal and track its progress. Open **Items** in the sidebar to see questions, linked sessions and a log for each item.
-- Answer an item's question in **Items** or **Your turn**. Choose an option or write your own answer to send it to the session that asked. A new question also sends the computer's notification, sound or phone alert a session that needs you does, unless **Your turn** is open in front or the project is muted; clicking it opens **Your turn**.
-- Choose an open item's **Owner** to move it to another bot or take it yourself. Its links, question and log stay; a bot it moves to is woken for it within its limits, and an answer to its open question goes to that bot. Taking an item yourself drops its open question.
+- Answer an item's question in **Items** or **Your turn**: choose an option or write your own answer to send it to the session that asked.
+- A new question from an item notifies you as a session that needs you does, unless **Your turn** is open in front or the project is muted. Clicking the notification opens **Your turn**.
+- Choose an open item's **Owner** to move it to another bot or take it yourself. Its links and log stay.
+- A bot an item moves to is woken for it within its limits, and an answer to the open question goes to that bot. Taking an item yourself drops its open question.
 - `oyakata session new --item <n>` links a new session to the item. Closed items remain available for reference.
 
 ## Bots
@@ -256,11 +262,15 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Choose Claude Code or Codex and set its model, effort and permissions. The bot has access to the folders you assign.
 - Each bot works in `bots/<name>` under Oyakata's data folder. A Claude Code chat asks once whether you trust that folder.
 - At each conversation start, Oyakata restores the role you set in `AGENTS.md` so the bot cannot change it permanently. It rewrites `CLAUDE.md` to load that file and the bot's notes in `MEMORY.md`.
-- Between 3:00 and 8:00, once a day, a Claude Code bot whose `MEMORY.md` has 40 or more entries has its memory tidied: its agent, with no tools, says which entries to merge, retire or move into `memory/<topic>.md`. Oyakata only removes or moves whole entries (a quarter at most per run) and never rewrites them. The memory as it was is kept in `memory/.history` (the latest ten); copy one back to undo. A tidy counts as one of the bot's wakes toward its daily and usage limits.
+- Between 3:00 and 8:00, once a day, a Claude Code bot whose `MEMORY.md` has 40 or more entries has its memory tidied: its agent, with no tools, says which entries to merge, retire or move into `memory/<topic>.md`. A tidy counts as one of the bot's wakes toward its daily and usage limits.
+- In a tidy, Oyakata only removes or moves whole entries (a quarter at most) and never rewrites them. The memory as it was is kept in `memory/.history` (the latest ten); copy one back to undo.
 - A Claude Code bot can run `oyakata item`, `oyakata session list` and `oyakata session read` without a prompt when it runs each command separately.
-- The **Bots** group is in the sidebar before you make a bot, with a **New bot** line; hide it with **Hide this group** if you have no use for bots. Open a bot from it to see its workbench. Sessions it starts appear beside your conversation. To have the conversation in another workbench too, drag the bot's row onto a pane there, or choose **Show in this workbench** from its menu. A new conversation takes its place there.
+- The **Bots** group is in the sidebar before you make a bot, with a **New bot** line. Hide it with **Hide this group** if you have no use for bots.
+- Open a bot from the **Bots** group to see its workbench, where the sessions it starts appear beside your conversation.
+- To have a bot's conversation in another workbench too, drag the bot's row onto a pane there, or choose **Show in this workbench** from its menu. A new conversation takes its place there.
 - A bot knows the other bots (what each is for and its folders) and hands work to one by sending it to the bot's name, so the one that does it keeps what it learns.
-- A bot handles messages and reports from other sessions in a separate work conversation. What comes in is gathered for about three minutes (fifteen once half of the day's wakes are used) first, and a suggestion you took up waits only thirty seconds. If repeated failures pause it, **Your turn** tells you why and lets you resume it.
+- A bot handles messages and reports from other sessions in a separate work conversation. What comes in is gathered first for about three minutes (fifteen once half of the day's wakes are used), and a suggestion you took up for only thirty seconds.
+- If repeated failures pause a bot, **Your turn** tells you why and lets you resume it.
 - A bot can follow sessions it starts and check on stalled items. It keeps watching across conversations and app restarts.
 - Turn on **Looking around** for a Claude Code bot to have it look for work on a schedule using read-only tools. Review its suggestions in **Items** and choose **Do it** or **Not this one**.
 - Right-click a bot for **Bot settings…** or **New conversation**. A new conversation keeps the bot's role and memory.
@@ -278,14 +288,15 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 ### Pair a phone
 
-- In [Settings → Phone](settings.md#phone), enable access and scan the pairing code. Use your Tailscale network or enable the optional relay if configured. The [phone guide](phone.md) goes through it step by step.
+- In [Settings → Phone](settings.md#phone), enable access and scan the pairing code; the [phone guide](phone.md) goes through it step by step. Use your Tailscale network or enable the optional relay if configured.
 - Read conversations in the phone's browser or add the page to your home screen. Rename or unpair phones in Settings.
 - Open **Your turn** to answer a prompt, respond to an item or mark a reply as read. Check the session's file changes and read diffs before answering.
 - The phone lists sessions under a heading for each project once there are two or more.
-- Press and hold a session in the phone's list to pick it, tap others to add them, then **Archive** or **Mark as read** the picked ones. Archiving asks first, as on the computer, and **Undo** brings them back for a few seconds. Removing sessions stays on the computer.
+- Press and hold a session in the phone's list to pick it, tap others to add them, then **Archive** or **Mark as read** the picked ones. Archiving asks first, as on the computer, and **Undo** brings them back for a few seconds; removing sessions stays on the computer.
 - Send a message or start a session in a recently used folder; in a folder that is in a Git repository, choose **New worktree** to start in a worktree of its own. Claude Code and Codex also accept photos and files (up to 640 KB each, four to a message) from the phone.
 - On the phone, a session's changes also show its open pull request's checks, as the computer last read them.
-- On the phone, the changes screen can commit all that is not committed as one commit, with words you write. It commits only the files it was shown, as they were then: a list or a file that changed since it was read, more files than a phone lists, or a file that looks like a secret is left for the computer. Pushing and pull requests stay on the computer.
+- On the phone, the changes screen can commit all that is not committed as one commit, with words you write. Pushing and pull requests stay on the computer.
+- A commit from the phone takes only the files it was shown, as they were then. A list or a file that changed since it was read, more files than a phone lists, or a file that looks like a secret is left for the computer.
 - On the phone, **Files** above a session's chat opens the session's folder to read only: folders, text files (the start of a long one) and pictures. Links, secrets such as `.env` files and keys, and anything outside the folder are not shown.
 - Type `/` for commands, skills and saved quick commands, or `@` for files.
 - For a session without chat, read recent terminal output. On supported versions, tap **Send** to enter a line in the running terminal.
@@ -310,7 +321,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 ### Subscription limits
 
-- The bottom bar shows usage and reset times for Claude Code, Codex, Grok Build and Antigravity when available. Accounts have separate readings. For Antigravity it leads with the Gemini limits, and adds the Claude/GPT ones once they run high.
+- The bottom bar shows usage and reset times for Claude Code, Codex, Grok Build and Antigravity when available, for each account. For Antigravity it leads with the Gemini limits, and adds the Claude/GPT ones once they run high.
 - **Usage by session**, at the foot of the usage panel, shows what each session, project folder or model of Claude Code, Codex and Antigravity used over the last day, week or month, as what it would cost on the API (Antigravity in tokens only, as its prices are not published; Grok Build keeps no count to read). It is counted from the agents' records on this computer while it is open, so it can be lower than the vendors' own figures; see [Privacy](privacy.md#what-stays-on-your-computer).
 - If Claude Code or Codex hits a usage limit in chat, choose **Continue when it resets** to resume work automatically. Resuming the queue yourself cancels that scheduled continuation.
 - Use the bottom bar to keep the computer awake while agents work.

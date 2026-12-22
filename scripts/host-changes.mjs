@@ -20,6 +20,10 @@
 // What counts is everything the host runs: its script with all it loads (bundled here by itself, so
 // that code only the app uses does not count), the terminal library with its patch and its built
 // part for Windows, and Electron.
+//
+// Sources in another folder (--since, --keep) are bundled without a node_modules of their own. That
+// works as the host loads no package but node-pty, which is left out; if it ever loads another, they
+// need theirs installed.
 
 import { createHash } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'

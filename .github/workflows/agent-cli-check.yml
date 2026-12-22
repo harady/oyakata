@@ -8,17 +8,18 @@
 #
 #   gh workflow run agent-cli-check.yml -f agent=opencode -f talk=true    one message, with its free models
 #
-# The answers are in the run's summary, and as a JSON file among its artifacts. To check a new agent,
-# add how it installs and its ACP command to scripts/acp-cli-check.mjs and to the list below.
+# The answers are in the run's summary, and as a JSON file among its artifacts. An agent with a file in
+# packages/core/src/agents/ can be checked as it is; for one the app does not run in a chat yet, add how it
+# installs and its ACP command to scripts/acp-cli-check.mjs.
 name: Agent CLI check
 
 on:
   workflow_dispatch:
     inputs:
       agent:
-        description: 'The agent to check'
-        type: choice
-        options: [opencode, copilot, gemini, cursor, kimi, qwen, goose, kiro, auggie, droid, muse, kilo, cline]
+        description: 'The agent to check, by its ID (opencode, copilot, kimi and so on)'
+        type: string
+        required: true
       os:
         description: 'The runner'
         type: choice
