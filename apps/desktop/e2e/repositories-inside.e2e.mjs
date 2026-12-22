@@ -76,7 +76,7 @@ try {
   check('one alone, to commit there', await until(async () => (await choice.inputValue()) === api && (await side.getByRole('button', { name: 'Commit', exact: true }).count()) === 1), await side.innerText())
   await side.locator('.changes-name', { hasText: 'server.js' }).click()
   await side.getByRole('button', { name: 'Open file', exact: true }).click()
-  check('a file opened from it leaves its changes shown', await until(async () => (await page.locator('.cm-editor').count()) > 0 && (await side.locator('.right-side-folder').innerText()).trim() === 'api' && (await side.locator('.changes-name', { hasText: 'server.js' }).count()) === 1), await side.innerText())
+  check('a file opened from it leaves its changes shown', await until(async () => (await page.locator('.pane .file-editor').count()) > 0 && (await side.locator('.right-side-folder').innerText()).trim() === 'api' && (await side.locator('.changes-name', { hasText: 'server.js' }).count()) === 1), await side.innerText())
   await side.getByRole('tab', { name: 'Files' }).click()
   check('and its files those of the whole folder', await until(async () => (await side.getByText('notes.txt').count()) === 1), await side.innerText())
 
