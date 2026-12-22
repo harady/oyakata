@@ -116,7 +116,7 @@ export const isDevBuild = !app.isPackaged
 export const productName = isDevBuild ? 'Oyakata Dev' : 'Oyakata'
 export const baseWindowTitle = isDevBuild ? `${productName} (development build)` : productName
 
-/** A test run (OYAKATA_HIDDEN=1): its windows stay off screen and never take focus, and it asks its questions in the app. */
+/** A test run (OYAKATA_HIDDEN=1): its windows stay invisible and never take focus, and it asks its questions in the app. */
 export const hiddenWindow = process.env.OYAKATA_HIDDEN === '1'
 
 /**

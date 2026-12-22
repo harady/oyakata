@@ -134,7 +134,7 @@ export function setMenuBar(choices = savedSettings().shortcutKeys): void {
 export function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?: KeptEntry }, unseen = false): BrowserWindow {
   setMenuBar()
   const first = !leadWindow()
-  // Test runs keep their windows off screen.
+  // Test runs ignore saved window positions.
   const place = hiddenWindow ? null : (again?.place ?? null)
   const beside = first || again ? null : (BrowserWindow.getFocusedWindow() ?? leadWindow())?.getNormalBounds()
   // The saved theme, before the window is made: its background and the page's first paint
@@ -153,8 +153,8 @@ export function createWindow(workbenchId?: string, again?: { place: WindowPlace;
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 12, y: (TITLE_BAR_HEIGHT - 12) / 2 } } : {}),
     // Linux: no frame (it has no title bar to hide); the page draws the window buttons.
     ...(process.platform === 'linux' ? { frame: false } : {}),
-    // Automated tests: the window is placed far off screen, kept out of the
-    // taskbar and never takes focus, so nothing appears on the user's screen.
+    // Automated tests: ask for a position far off screen, skip the taskbar and never
+    // take focus. On macOS, index.ts also makes the window invisible before it is shown.
     // It is still shown (inactive), because a window that is never shown stops painting.
     ...(hiddenWindow ? { x: -32000, y: -32000, skipTaskbar: true, focusable: false, show: false } : unseen ? { show: false } : {}),
     webPreferences: {
