@@ -56,6 +56,8 @@ export interface Bot {
   limits: BotLimits
   /** Unset: it does not look around. */
   lookAround?: BotLookAround
+  /** What it was made to look at (from a template), offered when looking around is turned on. */
+  lookFocus?: string
   createdAt: number
 }
 
@@ -66,6 +68,7 @@ export interface BotDraft {
   projects: string[]
   vendor: VendorId
   launch?: LaunchOptions
+  lookFocus?: string
 }
 
 /** What may be changed of a bot once it is made. Its folder never is. */
@@ -132,13 +135,17 @@ export function cleanBotLimits(raw: unknown): BotLimits {
   }
 }
 
+function cleanBotFocus(raw: unknown): string {
+  return typeof raw === 'string' ? [...raw.trim()].slice(0, 1000).join('') : ''
+}
+
 /** Undefined when it is not one. */
 export function cleanBotLookAround(raw: unknown): BotLookAround | undefined {
   if (!raw || typeof raw !== 'object') return undefined
   const r = raw as Record<string, unknown>
   const hours = Array.isArray(r.hours) ? [...new Set(r.hours.filter((h): h is number => Number.isInteger(h) && h >= 0 && h <= 23))].sort((a, b) => a - b) : []
   if (hours.length === 0) return undefined
-  return { hours, weekdaysOnly: r.weekdaysOnly === true, focus: typeof r.focus === 'string' ? [...r.focus.trim()].slice(0, 1000).join('') : '' }
+  return { hours, weekdaysOnly: r.weekdaysOnly === true, focus: cleanBotFocus(r.focus) }
 }
 
 /** Whether another bot already has this name (letter case aside). */
@@ -168,7 +175,8 @@ export function cleanBotDraft(raw: unknown, others: readonly Pick<Bot, 'id' | 'n
   if (botNameTaken(name, others)) return { ok: false, error: 'Another bot has this name.' }
   if (typeof r.vendor !== 'string' || !BOT_VENDORS.includes(r.vendor as VendorId)) return { ok: false, error: 'This agent cannot be a bot yet.' }
   const launch = cleanLaunchOptions(r.launch)
-  return { ok: true, draft: { name, role: cleanBotRole(r.role), projects: cleanBotProjects(r.projects), vendor: r.vendor as VendorId, ...(launch ? { launch } : {}) } }
+  const lookFocus = cleanBotFocus(r.lookFocus)
+  return { ok: true, draft: { name, role: cleanBotRole(r.role), projects: cleanBotProjects(r.projects), vendor: r.vendor as VendorId, ...(launch ? { launch } : {}), ...(lookFocus ? { lookFocus } : {}) } }
 }
 
 /** A new bot's record, from its checked draft, the folder made for it and the ids it is given. */
@@ -182,6 +190,7 @@ export function newBot(draft: BotDraft, at: { id: string; folder: string; workbe
     projects: draft.projects,
     vendor: draft.vendor,
     ...(draft.launch ? { launch: draft.launch } : {}),
+    ...(draft.lookFocus ? { lookFocus: draft.lookFocus } : {}),
     workbenchId: at.workbenchId,
     homeSessionId: at.homeSessionId,
     limits: { ...BOT_LIMITS },
@@ -229,6 +238,7 @@ export function parseBot(value: unknown): Bot | null {
   if (typeof b.workbenchId !== 'string' || !b.workbenchId) return null
   const launch = cleanLaunchOptions(b.launch)
   const lookAround = cleanBotLookAround(b.lookAround)
+  const lookFocus = cleanBotFocus(b.lookFocus)
   return {
     id: b.id,
     name,
@@ -244,6 +254,7 @@ export function parseBot(value: unknown): Bot | null {
     ...(b.paused === true ? { paused: true as const } : {}),
     limits: cleanBotLimits(b.limits),
     ...(lookAround ? { lookAround } : {}),
+    ...(lookFocus ? { lookFocus } : {}),
     createdAt: typeof b.createdAt === 'number' ? b.createdAt : 0,
   }
 }
