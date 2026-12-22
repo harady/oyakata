@@ -15,7 +15,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { appendFileSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { acpCommandLine, acpSignInWords } from '../packages/core/src/acpAgents.ts'
+import { acpCommandLine, acpSetupWords, acpSignInWords } from '../packages/core/src/acpAgents.ts'
 import { VENDORS } from '../packages/core/src/vendors.ts'
 
 const windows = process.platform === 'win32'
@@ -163,8 +163,8 @@ if (!hello.timeout && !hello.gone && !hello.error) {
     models: r.models ? { current: r.models.currentModelId, available: (r.models.availableModels ?? []).map((m) => m.modelId).slice(0, 30) } : undefined,
     configOptions: (r.configOptions ?? []).map((o) => ({ id: o.id, type: o.type, current: o.currentValue, values: (o.options ?? []).map((v) => v.value).slice(0, 30) })),
   }))
-  // A sign-in asked for: what the app would say to the user.
-  if (opened.error) report.appSays = acpSignInWords(agent) ?? null
+  // A sign-in or a set-up asked for: what the app would say to the user.
+  if (opened.error) report.appSays = acpSignInWords(agent) ?? acpSetupWords(agent, `${opened.error.message}: ${JSON.stringify(opened.error.data ?? '')}`) ?? null
   // One turn of a conversation, where the session opened with no sign-in.
   if (rest.includes('--talk') && opened.result?.sessionId) {
     const asked = 'Reply with exactly one word: pong'
@@ -179,8 +179,9 @@ finish()
 /** The PATH a terminal opened now would have. */
 function newTerminalPath() {
   if (windows) return run("[Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + $env:Path").stdout?.trim()
-  // The marks keep out whatever else the shell's own files print.
-  const said = spawnSync(process.env.SHELL || 'bash', ['-lic', 'printf "<PATH>%s</PATH>" "$PATH"'], { encoding: 'utf8', env, timeout: 30_000 })
+  // A terminal opens a login shell on macOS and not on Linux; each reads files of its own. The marks
+  // keep out whatever else those print.
+  const said = spawnSync(process.env.SHELL || 'bash', [process.platform === 'darwin' ? '-lic' : '-ic', 'printf "<PATH>%s</PATH>" "$PATH"'], { encoding: 'utf8', env, timeout: 30_000 })
   return said.stdout?.match(/<PATH>([^]*)<\/PATH>/)?.[1]
 }
 
