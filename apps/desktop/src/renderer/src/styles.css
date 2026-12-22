@@ -1508,6 +1508,7 @@ button.p-branch:hover { text-decoration: underline; }
 .new-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
 .new-chips { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px 4px; min-width: 0; }
 .new-note { font-size: 12px; color: var(--ask); }
+.new-card .new-note { margin: 8px 4px 0; }
 .link-button { border: 0; background: none; color: var(--muted); padding: 2px 4px; font-size: 12px; border-radius: 6px; white-space: nowrap; }
 .link-button:hover:not(:disabled) { color: var(--ink); background: var(--off-soft); }
 .link-button:disabled { opacity: .5; cursor: default; }

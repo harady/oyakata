@@ -199,8 +199,15 @@ try {
   check('a signed-out agent offers a sign-in action', await next.getByRole('button', { name: 'Sign in', exact: true }).waitFor({ timeout: 5000 }).then(() => true, () => false))
   check('one signed out says how to sign in, in a terminal', (await next.innerText()).includes('Run codex login in a terminal to sign in.'), await next.innerText())
   check('with the vendor\'s own page', (await next.getByRole('link', { name: 'Setup guide' }).getAttribute('href')) === 'https://learn.chatgpt.com/docs/codex/cli')
+  // With no folder yet, what is missing is said in the Folder card, right under its choices, not in the row of buttons at the foot.
+  const folderNote = page.locator('.new-page .new-card[aria-label="Folder"] .new-note')
+  const lastChoice = page.locator('.new-page .new-card[aria-label="Folder"] .pick-item.more').last()
+  const [noteBox, choiceBox] = [await folderNote.boundingBox(), await lastChoice.boundingBox()]
+  check('with no folder, the prompt sits right under the folder choices', (await folderNote.innerText()) === 'Choose a folder to start in.' && !!noteBox && !!choiceBox && noteBox.y >= choiceBox.y + choiceBox.height && noteBox.y - (choiceBox.y + choiceBox.height) < 30, JSON.stringify({ noteBox, choiceBox }))
+  check('and no longer among the buttons at the foot', (await page.locator('.new-page .new-foot .new-note').count()) === 0)
   await agents.getByRole('radio', { name: /Antigravity/ }).click()
   check('one not here says so, with its page', (await next.innerText()).includes('Antigravity is not installed here.') && (await next.getByRole('link').getAttribute('href')) === 'https://antigravity.google/docs/getting-started?tab=cli')
+  check('an agent that is not here shows its own guidance, not a second prompt beside it', (await folderNote.count()) === 0)
   const startChat = page.locator('.new-page .start')
   const terminal = page.locator('.new-page .new-foot').getByRole('button', { name: /Start in the terminal/ })
   await page.locator('.new-page .pick-item.more', { hasText: 'No project' }).click()

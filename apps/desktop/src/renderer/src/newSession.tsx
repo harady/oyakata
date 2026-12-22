@@ -34,6 +34,7 @@ import {
   type VendorId,
   sameAccountFolder,
   type VendorAccount,
+  setupLine,
 } from '@oyakata/core'
 import { ChipMenu, MenuItem, MenuList, SessionOptionsChips, useAgentCheck, useAgentUpdate } from './agents'
 import { AgentMark, BranchIcon } from './agentMark'
@@ -403,6 +404,8 @@ export function NewSessionPage(props: {
                 />
               )}
             </div>
+            {/* Beside the choice it is about; an agent that is not here has its own guidance above, so the two do not compete. */}
+            {!folderReady && !missing && <p className="new-note" role="note">{t('Choose a folder to start in.')}</p>}
           </section>
         </div>
       </div>
@@ -460,7 +463,6 @@ export function NewSessionPage(props: {
           <button className="link-button new-bot" title={t('A session that keeps its role and what it learns from one conversation to the next.')} onClick={props.onNewBot}>
             {t('Create a bot')}
           </button>
-          {!folderReady && <span className="new-note">{t('Choose a folder to start in.')}</span>}
           <span className="new-chips">
             {/* With which of the agent's accounts: shown only once one was added in the settings. */}
             {(props.accounts.length > 0 || session.account) && (
@@ -895,10 +897,12 @@ function AgentNextStep(props: { vendor: VendorId; command: string; account?: str
     </a>
   ) : null
   if (readiness === 'needs-sign-in') {
+    // What the Sign in button types, by the agent's usual name (not a path set in the settings), so the sentence says the same as the terminal.
+    const signInLine = setupLine(props.vendor, 'sign-in', window.oyakata.platform, v.command)
     return (
       <p className="agent-next" role="note">
-        {v.signIn ? t('Run {command} in a terminal to sign in.', { command: v.signIn }) : t('Sign in to {program} in a terminal.', { program: vendorProgram(props.vendor) })}{' '}
-        {v.signIn && (
+        {signInLine ? t('Run {command} in a terminal to sign in.', { command: signInLine }) : t('Sign in to {program} in a terminal.', { program: vendorProgram(props.vendor) })}{' '}
+        {signInLine && (
           <button type="button" className="mini" title={t('Opens a terminal with the command typed. You press Enter.')} onClick={() => setUp('sign-in')}>
             {t('Sign in')}
           </button>
