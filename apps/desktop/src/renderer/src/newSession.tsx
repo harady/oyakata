@@ -677,7 +677,7 @@ function OtherFolders(props: { folder: string; folders: string[]; agent: string;
     <p className="hint new-other-folders" role="note" title={props.folders.join('\n')}>
       {props.givable ? t('Also works in: {folders}', { folders }) : t('A chat with {agent} cannot be given the project’s other folders: {folders}', { agent: props.agent, folders })}
       {props.givable && props.worktree && <><br />{trees}</>}
-      {withTrees && apart && <><br />{t('From inside the worktrees, ../ does not reach {folders}: only repositories in one folder with this one are put side by side.', { folders: apart })}</>}
+      {withTrees && apart && <><br />{t('From inside the worktrees, ../ does not reach {folders}: their worktrees cannot be put beside this one’s.', { folders: apart })}</>}
       {withTrees && noTree && <><br />{t('From inside the worktrees, ../ does not reach {folders}: they get no worktree.', { folders: noTree })}</>}
     </p>
   )

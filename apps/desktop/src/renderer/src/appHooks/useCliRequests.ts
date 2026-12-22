@@ -143,7 +143,7 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
         const there = list?.worktrees.map((w) => worktreeLabel(w)).join(', ')
         return { ok: false, message: `oyakata: no worktree "${want}" in the repository of ${cwd}${there ? ` (there are: ${there})` : ''}` }
       }
-      worktree = { root: list.root, path: found.path, branch: found.branch, existing: true }
+      worktree = { root: list.root, path: found.path, branch: found.branch, existing: true, ...(found.name ? { name: found.name } : {}) }
       cwd = found.path
     } else {
       // A folder in a worktree there already: kept as such, never deleted with the session.

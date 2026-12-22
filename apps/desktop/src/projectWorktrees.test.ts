@@ -90,6 +90,22 @@ test('side by side, a name of anything in .worktrees is not used, and nothing th
   assert.equal(readFileSync(join(trees, 'theirs', 'keep.txt'), 'utf8'), 'kept\n')
 })
 
+test('a file where .worktrees would be: each goes where it would alone, under the name asked for', async () => {
+  const [web, api] = ['web', 'api'].map((n) => repository(join(base, 'file', n))) as [string, string]
+  writeFileSync(join(base, 'file', '.worktrees'), '')
+  assert.equal((await worktreesTogether(web, [api], null)).base, null)
+  const made = await createWorktrees(web, [api], { name: 'login' })
+  assert.ok(made.ok, JSON.stringify(made))
+  assert.equal(made.path, join(web, '.claude', 'worktrees', 'login'))
+  assert.equal(readFileSync(join(base, 'file', '.worktrees'), 'utf8'), '')
+})
+
+test('a folder in a repository is no place for .worktrees: each goes where it would alone', async () => {
+  const outer = repository(join(base, 'inner-of'))
+  const [web, api] = ['web', 'api'].map((n) => repository(join(outer, 'sub', n))) as [string, string]
+  assert.equal((await worktreesTogether(web, [api], null)).base, null)
+})
+
 test('one side by side, cleaned up and made again, is taken away again with its folder', async () => {
   const [web, api] = ['web', 'api'].map((n) => repository(join(base, 'tidy', n))) as [string, string]
   for (const root of [web, api]) git(root, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
@@ -144,7 +160,7 @@ test('when one cannot be made, those made before it go again, and it is named', 
 test('side by side, when one cannot be made, nothing is left of any', async () => {
   const [web, docs, api] = ['web', 'docs', 'api'].map((n) => repository(join(base, 'three-beside', n))) as [string, string, string]
   // Its checkout fails: git's hook says so.
-  writeFileSync(join(api, '.git', 'hooks', 'post-checkout'), '#!/bin/sh\nexit 1\n')
+  writeFileSync(join(api, '.git', 'hooks', 'post-checkout'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
   const made = await createWorktrees(web, [docs, api])
   assert.ok(!made.ok && made.error.startsWith('api: '), JSON.stringify(made))
   for (const root of [web, docs, api]) assert.deepEqual(branches(root), ['main'])

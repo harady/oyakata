@@ -710,9 +710,16 @@ export async function besidePlace(root: string, roots: readonly string[], chosen
   const all = [root, ...roots]
   if (roots.some((r) => !isFolderIn(r, parent) || sameFolder(r, parent))) return null
   if (all.some((a, i) => all.some((b, j) => i !== j && isFolderIn(a, b)))) return null
-  if (chosen) return { parent, base: join(chosen, basename(root)) }
-  if (sameFolder(dirname(parent), parent) || (await repositoryRoot(parent)) !== null) return null
-  return { parent, base: join(parent, '.worktrees') }
+  // A file of its name there: not a place for them.
+  const usable = (base: string) => !existsSync(base) || statSync(base).isDirectory()
+  if (chosen) {
+    const base = join(chosen, basename(root))
+    return usable(base) ? { parent, base } : null
+  }
+  // In any repository, its submodules' and a bare one's too.
+  if (sameFolder(dirname(parent), parent) || (await commonGitDir(parent)) !== null) return null
+  const base = join(parent, '.worktrees')
+  return usable(base) ? { parent, base } : null
 }
 
 /**
@@ -805,9 +812,14 @@ async function createTogether(
   const taken = each.flatMap((p) => p.taken)
   let name = options.name ?? worktreeName(taken)
   let container = join(place.base, name)
+  try {
+    await mkdir(place.base, { recursive: true })
+  } catch {
+    // Not a folder that can be made (or a file of its name there): they go where they would alone.
+    return null
+  }
   for (let tries = 1; ; tries++) {
     try {
-      await mkdir(place.base, { recursive: true })
       await mkdir(container)
       break
     } catch (e) {
