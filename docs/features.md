@@ -230,7 +230,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Where GitHub allows it, enable auto-merge while you wait for required reviews or checks. A clock shows that the merge is pending.
 - When a run of checks finishes, the chat shows one line with its result (passed, or failed with the checks that did); choosing it opens the pull request. It goes when you write your next message or a new run starts.
 - **Fix failing checks** puts the failures in your message box for review.
-- **Auto-fix** sends failing checks and new review comments to an idle chat agent. It turns off when you restart Oyakata.
+- **Auto-fix** sends failing checks and new review comments to an idle agent, up to five messages per pull request. Oyakata does it itself, even with no window open, and keeps it on across a restart until the pull request ends or you turn it off.
 - Auto-fix accepts comments from owners, members, collaborators and bots, excluding your account.
 - A bot's conversation can run `oyakata pr watch <number>` to be woken when the pull request's checks fail, someone reviews or comments, or it is merged or closed. A watch lasts 2 hours unless `--for` says otherwise (up to 7 days), and ends if someone else pushes to the branch.
 - An agent can add `--on-pr <number>` to `oyakata schedule add` (with `--manual` to run only then) so a task also runs when that pull request's checks fail, someone reviews or comments, or it is merged or closed; what came is added to its prompt as written by others, and the wait ends with the pull request (or after 7 days).

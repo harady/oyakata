@@ -36,7 +36,7 @@ import { delegated, noteStatus, startAttention } from './attention'
 import { handleCli, installCli, installGuidePlugin } from './cli'
 import { inventoryCommand } from './cliInventory'
 import { terminalReadCommand } from './terminalRead'
-import { mailCompacting, mailNotTaken, mailOnItsWay, mailStatusChanged, botWatchesRemoved, restoreBotWatches, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
+import { agentWaits, sendAppWord, mailCompacting, mailNotTaken, mailOnItsWay, mailStatusChanged, botWatchesRemoved, restoreBotWatches, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
 import { watchClaudeNames } from './claudeNames'
 import { watchCodexNames } from './codexNames'
 import { codexTurnEnded, startUsage, usageOf } from './usage'
@@ -589,7 +589,13 @@ app.whenReady().then(async () => {
   // The pull requests bots asked to be woken for are looked at while there are any (see pullRequestWatches.ts).
   startPullRequestWatches(join(app.getPath('userData'), 'pull-request-watches.json'), (id) => listBots().some((b) => b.id === id),
     (botId, text) => tellBot(botId, { kind: 'pull-request', fromTitle: 'Pull request', text }),
-    { exists: scheduledTaskExists, wake: wakeTaskForPullRequest, ended: endPullRequestWait })
+    { exists: scheduledTaskExists, wake: wakeTaskForPullRequest, ended: endPullRequestWait },
+    {
+      alive: (id) => { const state = appState() as AppState | null; return state ? state.sessions.some((s) => s.id === id && !s.archived && !s.draft) : undefined },
+      waits: agentWaits,
+      send: sendAppWord,
+      changed: () => send('auto-fix:changed'),
+    })
   onBotRemoved(pullRequestWatchesRemoved)
   onBotRemoved(stopLookAround)
   onBotRemoved(stopMemoryTidy)
