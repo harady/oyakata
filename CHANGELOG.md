@@ -4,6 +4,37 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.28] - 2026-12-23
+
+### Added
+- Chats with GitHub Copilot CLI, Kimi Code and Qwen Code over ACP, marked **Experimental** on the New session page. Each runs the CLI as you installed and signed in to it, and a signed-out CLI says which command signs it in.
+- An agent of your own that speaks ACP can start as a chat too: set its **Chat command (ACP, experimental)** in Settings → Agents.
+- A project can have **Other folders** for its agents to work in (Settings → New sessions → Repository preferences). Each agent is given them by its own option, once you trust each folder. The side panel can show the files and changes of each one, and a session started in a new worktree gets a worktree in each repository of the project, with the same name and branch.
+- A video an agent made plays in its reply. Pause it and choose **Annotate** to mark the frame and add it to the message.
+- **History** also searches the text of past conversations, and shows a snippet around the match.
+- `@` in the message box offers other sessions, so the agent can read their conversation.
+- Removing a session can be undone for a few seconds, unless its worktree was deleted.
+- Rows under **Other agents** offer **Check again**, and where known the maker's guide and **Install**. A program installed since is found without a restart.
+- The hint for a web link in a terminal shows its address.
+
+### Changed
+- Updating to this version starts every session again, once: agents continue their conversations, and plain terminals start anew.
+- The **Bots** group is always in the sidebar, with **New bot**. Hide it from there or in Settings → General.
+- A bot gathers what it is told for three minutes before it wakes, and thirty seconds for an item taken up from its suggestion.
+- Antigravity's bottom bar leads with its Gemini limits.
+- A Codex chat keeps the writable folders set in Codex's own settings.
+- The README opens with a short clip of Oyakata in use.
+
+### Fixed
+- An ACP agent that ends keeps its last words shown, a tool call it left unfinished shows as stopped, and output that arrives after a call's final status is kept.
+- An ACP chat says when a limit cut the reply off, and one whose agent ended early no longer says it is loading.
+- The session host is more robust: it keeps a session's first output until the app listens, takes a long message in pieces, starts a session again as one process, and tells the app about every session when it goes. A rare case where it could stop by itself is fixed.
+- A file changed on disk only in its UTF-8 byte order mark is noticed, and saving keeps the mark.
+- Removing a session whose former worktree still holds files asks first, and two sessions started with the same worktree name keep the one that was made.
+- The Files pane stays connected through a linked folder, and file lists stop being watched once no view shows them.
+- Sessions' statuses update in a window that shows no session.
+- On Linux, the search hint in the new tab menu is shown whole. With the app in Japanese, the New session tab's close button is named in Japanese.
+
 ## [0.1.27] - 2026-12-23
 
 ### Added
