@@ -119,6 +119,8 @@ export interface Session {
   launchChecked?: true
   /** What it is doing now, in a line or few, as its agent set it with `oyakata session note` (see cleanNote). */
   note?: string
+  /** The addresses of the pull requests it made outside its own branch, newest last (see pullRequestLinks.ts). */
+  pullRequestLinks?: string[]
   /**
    * The permission mode a person last chose for it: on the New session page, from its chip,
    * as the settings' default, or as `oyakata session new` gave it. Unlike `launch.permission`,
@@ -170,6 +172,7 @@ export * from './branchChanges.ts'
 export * from './pullRequests.ts'
 export * from './pullRequestChecks.ts'
 export * from './pullRequestList.ts'
+export * from './pullRequestLinks.ts'
 export * from './ciResult.ts'
 export * from './projectPullRequests.ts'
 export * from './pullRequestAutoFix.ts'
@@ -183,6 +186,7 @@ export * from './worktreeSetup.ts'
 export * from './repositoryPreferences.ts'
 export * from './place.ts'
 import { isHere } from './place.ts'
+import { cleanPullRequestLinks } from './pullRequestLinks.ts'
 export * from './quickCommands.ts'
 export * from './toolRuns.ts'
 export * from './agentPrompts.ts'
@@ -1111,7 +1115,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
   const sessions = savedSessions.filter((x) => options.drafts || !x.draft).map((x) => {
-    const { vendorSessionId, clearedAt, addedFolders, account, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, foldedAt, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, yourTurnAt, askedByAgent, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, chosenPermission, ...rest } = x as Session & {
+    const { vendorSessionId, clearedAt, addedFolders, account, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, foldedAt, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, yourTurnAt, askedByAgent, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, pullRequestLinks, chosenPermission, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
@@ -1157,6 +1161,8 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     if (typeof nestedUnder === 'string' && (nestedUnder === '' || /^[\w-]{1,100}$/.test(nestedUnder))) out.nestedUnder = nestedUnder
     if (launchChecked === true || out.launchedFrom) out.launchChecked = true
     if (typeof note === 'string' && cleanNote(note)) out.note = cleanNote(note)
+    const links = cleanPullRequestLinks(pullRequestLinks)
+    if (links) out.pullRequestLinks = links
     if (typeof chosenPermission === 'string' && /^[\w-]{1,40}$/.test(chosenPermission)) out.chosenPermission = chosenPermission
     if (isSessionConversationId(out.vendor, vendorSessionId)) out.vendorSessionId = vendorSessionId
     const folders = Array.isArray(addedFolders) ? cleanProjectFolders(addedFolders, out.cwd) : undefined

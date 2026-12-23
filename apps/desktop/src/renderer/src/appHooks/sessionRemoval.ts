@@ -67,6 +67,7 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
    * a no to the changes leaves the session as it was; a no to the commits keeps the branch. Once it
    * has stopped, all is looked at again as it is then (a session handed off from it meanwhile, a
    * commit made while the question was open), and when in doubt the worktree or branch is kept.
+   * A worktree whose repository is not there does not hold the session: what is left of it is kept.
    */
   /** Removes the selected sessions one after another; each still asks about its own worktree and changes. */
   const removeSelectedWithWorktrees = async (ids: readonly string[]) => {
@@ -107,7 +108,7 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
     // What each would lose; with more than one, a file says which repository it is in.
     const look = async (trees: readonly SessionWorktree[]) => Promise.all(trees.map(async (tree) => {
       const found = await window.oyakata.worktreeState(tree.root, tree.path, tree.branch)
-      return { tree, files: [...found.changes, ...found.ignored].map((file) => (first.length > 1 ? `${folderName(tree.root)}/${file}` : file)), unmerged: found.unmerged, unread: found.unread }
+      return { tree, files: [...found.changes, ...found.ignored].map((file) => (first.length > 1 ? `${folderName(tree.root)}/${file}` : file)), unmerged: found.unmerged, unread: found.unread, repositoryGone: found.repositoryGone }
     }))
     // What would be lost cannot be told: nothing is deleted.
     const unread = (found: Awaited<ReturnType<typeof look>>) => {
@@ -116,6 +117,12 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
       return true
     }
     const filesOf = (found: Awaited<ReturnType<typeof look>>) => found.flatMap((o) => o.files)
+    // What git can still delete; and what stays of the others, said once the session is gone.
+    const deletable = (found: Awaited<ReturnType<typeof look>>) => found.filter((o) => !o.repositoryGone)
+    const sayLeft = (found: Awaited<ReturnType<typeof look>>) => {
+      const left = found.filter((o) => o.repositoryGone?.folderLeft).map((o) => o.tree.path)
+      if (left.length) alert(t('The session was removed. Its repository is not there, so these files were kept: {path}', { path: left.join(', ') }))
+    }
     // Branches the user let go with their commits. One that was there before its worktree stays: nothing is asked about it.
     const agreed = new Set<string>()
     const askedAbout = new Set<string>()
@@ -128,7 +135,7 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
         : confirm(t('The branch {branch} has commits that are in no other branch in {folders}. Delete it anyway?', { branch: asked[0]!.branch, folders: asked.map((tree) => folderName(tree.root)).join(', ') }))
       if (yes) for (const tree of asked) agreed.add(tree.path)
     }
-    const before = await look(first)
+    const before = deletable(await look(first))
     if (unread(before)) return null
     const changed = filesOf(before)
     if (changed.length && !(await askChanges(changed))) return null
@@ -139,7 +146,8 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
     const now = stateRef.current
     const trees = now ? worktreesToDelete(now.sessions, now.sessions.find((s) => s.id === id) ?? session) : []
     if (!trees.length) return removeFromState(now?.sessions.find((s) => s.id === id) ?? session)
-    const lost = await look(trees)
+    const found = await look(trees)
+    const lost = deletable(found)
     if (unread(lost)) return null
     const changedNow = filesOf(lost)
     // Changed since it was asked (the agent wrote as it stopped): asked again; a no keeps it, stopped.
@@ -171,8 +179,15 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
       }
       gone.push(tree.path)
     }
+    // Nothing was deleted: it can be put back.
+    if (!gone.length) {
+      const was = removeFromState(stateRef.current?.sessions.find((s) => s.id === id) ?? session)
+      sayLeft(found)
+      return was
+    }
     // Its worktree's files went with it: that is not undone.
     update((s) => removeSession(s, id))
+    sayLeft(found)
     return null
   }
   return { archiveSessions, archiveWithWorktree, removeSelectedWithWorktrees, removeWithWorktree }

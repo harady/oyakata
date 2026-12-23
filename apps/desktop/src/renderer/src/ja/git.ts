@@ -2,6 +2,7 @@
 // How it is written: see i18n.ja.ts.
 
 export const git: Readonly<Record<string, string>> = {
+  'The session was removed. Its repository is not there, so these files were kept: {path}': 'セッションを削除しました。リポジトリが見つからないため、次のファイルは残しました：{path}',
   'Change working location': '作業場所を変更',
   'Looking for worktrees…': 'ワークツリーを確認中…',
   'No existing worktree is available for this conversation.': 'この会話で使える既存のワークツリーがありません。',
