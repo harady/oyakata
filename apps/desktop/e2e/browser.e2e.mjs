@@ -279,7 +279,7 @@ try {
   }, [home, key, code, modifiers])
   const mainKey = process.platform === 'darwin' ? 'meta' : 'control'
   await win.evaluate(() => window.oyakata.setBrowserShortcutKeys({ reopenClosedPage: 'Ctrl+Alt+K' }))
-  check('the moved keys are taken inside a page', await until(win, () => pressInPage('k', 'KeyK', ['control', 'alt'])))
+  check('the moved keys are taken inside a page', await until(win, () => pressInPage('k', 'KeyK', [mainKey, 'alt'])))
   check('and the closed page tab is open again with them', await until(win, async () => (await openedTab.count()) === 1))
   check('the first keys are left to the page', !(await pressInPage('T', 'KeyT', [mainKey, 'shift'])))
   await win.evaluate(() => window.oyakata.setBrowserShortcutKeys(undefined))

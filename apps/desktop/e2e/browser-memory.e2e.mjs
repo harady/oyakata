@@ -63,7 +63,7 @@ try {
   console.log('PASS four hours by default, switched Off')
   await app.evaluate(({ webContents }, url) => {
     const guest = webContents.getAllWebContents().find(w => w.getURL() === url)
-    for (const type of ['keyDown', 'keyUp']) guest.sendInputEvent({ type, keyCode: '=', modifiers: ['control'] })
+    for (const type of ['keyDown', 'keyUp']) guest.sendInputEvent({ type, keyCode: '=', modifiers: [process.platform === 'darwin' ? 'meta' : 'control'] })
   }, base + 'one')
   const zoom = win.getByRole('button', { name: 'Reset zoom (110%)' })
   await zoom.waitFor()

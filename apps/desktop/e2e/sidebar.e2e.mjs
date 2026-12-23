@@ -14,7 +14,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { questionsOf } from './dialogs.mjs'
 import { tempFolder } from './testData.mjs'
-import { command, COMMAND } from './commandKey.mjs'
+import { command, COMMAND, shownKeys } from './commandKey.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
@@ -405,7 +405,7 @@ try {
     const lists = document.querySelector('.sidebar-list').getBoundingClientRect()
     return side.bottom - r.bottom >= 0 && side.bottom - r.bottom <= 8 && lists.bottom <= r.top && r.bottom <= innerHeight
   }))
-  check('its tooltip names the shortcut', /^Settings \((Ctrl|Cmd)\+,\)$/.test((await settingsRow.getAttribute('title')) ?? ''), await settingsRow.getAttribute('title'))
+  check('its tooltip names the shortcut', (await settingsRow.getAttribute('title')) === shownKeys('Settings (Ctrl+,)'), await settingsRow.getAttribute('title'))
   check('it is the only Settings button', (await page.getByRole('button', { name: 'Settings', exact: true }).count()) === 1)
   await shot('sidebar-8-foot.png')
   await settingsRow.click()
