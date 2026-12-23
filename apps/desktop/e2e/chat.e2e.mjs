@@ -521,12 +521,22 @@ const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'
 // Copying in a test run stays inside the app; this reads it (the computer's clipboard is never touched).
 const copiedText = () => app.evaluate(() => globalThis.oyakataTestClipboard ?? '')
 
-const launch = (extra = {}) =>
-  electron.launch({
+const launch = async (extra = {}) => {
+  const app = await electron.launch({
     executablePath: electronPath,
     args: [appDir],
     env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeConfig, OYAKATA_E2E_HISTORY: template, ...extra },
   })
+  await app.firstWindow()
+  // Only the rows near the view are drawn, and a window is no higher than its screen: on a low one (a
+  // Mac test machine's) the page is drawn smaller, so what is looked for is near too.
+  await app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows()[0]
+    const height = window.getContentSize()[1]
+    if (height < 800) window.webContents.setZoomFactor(height / 860)
+  })
+  return app
+}
 // The app is started again near the end, to check what happens to a turn cut off by a restart.
 let app = await launch()
 let page = await app.firstWindow()
@@ -614,13 +624,6 @@ try {
   check('and copies it', (await copiedText()) === 'oyakata-e2e-f4')
   check('the pane header has no Terminal | Chat switch', (await page.locator('.view-switch').count()) === 0)
 
-  // Only the rows near the view are drawn, and a window is no higher than its screen: on a low one (a
-  // Mac test machine's) the page is drawn smaller, so the first of them is near too.
-  await app.evaluate(({ BrowserWindow }) => {
-    const window = BrowserWindow.getAllWindows()[0]
-    const height = window.getContentSize()[1]
-    if (height < 800) window.webContents.setZoomFactor(height / 860)
-  })
   await showAs('Chat')
   const chat = page.locator('.chat')
   // Only the rows near the view are drawn: the chat scrolled up a step at a time until one that
