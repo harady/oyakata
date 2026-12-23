@@ -78,7 +78,25 @@ test('an agent whose chat is experimental keeps the chat ID across restarts with
   }
 })
 
-test('only OpenCode keeps its ACP ID through a restart', () => {
+test('an agent spoken to only over ACP keeps an ID of its own form through a restart', () => {
+  // The ones the app resumes or reads by ID on their own terms have tests of their own.
+  const ownForm = new Set<string>(['claude', 'codex', 'grok', 'antigravity', 'opencode', 'shell'])
+  const vendors = [...VENDORS.map((v) => v.id).filter((id) => !ownForm.has(id)), 'custom-my-agent' as const]
+  for (const known of ['copilot', 'kimi', 'qwen', 'goose']) assert.ok(vendors.some((v) => v === known), known)
+  const ids = [ID, `session_${ID}`, `ses_${ID}`, '20260101_1', 'thread:42.a-b', '7']
+  for (const vendor of vendors) {
+    for (const id of ids) {
+      const { state, session: s } = addSession(createInitialState(), { vendor, cwd: '/w' })
+      const saved = setVendorSessionId(state, s.id, id)
+      assert.equal(parseState(saved)?.sessions[0]?.vendorSessionId, id, `${vendor} ${id}`)
+      for (const invalid of ['', '-flag', 'one two', 'a/b', 'x'.repeat(129)]) {
+        assert.equal(setVendorSessionId(saved, s.id, invalid), saved, `${vendor} ${invalid}`)
+      }
+    }
+  }
+})
+
+test('only OpenCode takes an OpenCode ID among the agents it resumes by command', () => {
   const { state, session: s } = addSession(createInitialState(), { vendor: 'opencode', cwd: '/w' })
   const id = 'ses_123abcABC'
   const saved = setVendorSessionId(state, s.id, id)

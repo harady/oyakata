@@ -18,7 +18,7 @@ export const bots: Readonly<Record<string, string>> = {
   'Session watcher': '見守り係',
   'When I ask, look over the other sessions and tell me which are waiting for me, which are stuck, and which are working on the same thing.': '頼まれたら、ほかのセッションを見て回り、私を待っているもの、行き詰まっているもの、同じことをしているものを教えてください。',
   'Create a bot': 'ボットを作る',
-  'The bot is given this when it is due, and wakes as for anything that comes in for it. Its own limits apply.': '時刻になると、ボットにこの内容が渡され、ほかの便りと同じように起きます。ボット自身の回数や使用量の歯止めはそのまま効きます。',
+  'The bot is given this when it is due, and wakes as for anything that comes in for it. Its own limits apply.': '時刻になると、ボットにこの内容が渡され、ほかの便りと同じように起きます。ボット自身の回数や使用量の上限はそのまま効きます。',
   'A bot keeps its role and what it learns from one conversation to the next.': 'ボットは、会話を新しくしても、役目と覚えたことを持ち続けます。',
   'News desk': 'ニュース係',
   Role: '役目',
