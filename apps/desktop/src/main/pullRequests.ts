@@ -22,6 +22,11 @@ import {
   parseGitHubBudget,
   parsePullRequestActivity,
   parsePullRequestChecks,
+  parseChecksAnswer,
+  checksQuestion,
+  CHECKS_MOST,
+  CHECKS_PER_QUESTION,
+  pullRequestRepository,
   checksStillShown,
   parsePullRequestCommits,
   parsePullRequestFiles,
@@ -1050,6 +1055,43 @@ function readChecks(root: string, n: number): Promise<PullRequestCheck[] | null>
 
 const checksKey = (root: string, n: number) => `${root}\n${n}`
 
+/** Pull requests asked of gh one by one at a time, at most: each takes a gh of its own. */
+const CHECKS_ONE_BY_ONE = 20
+
+/**
+ * The checks of several pull requests, by checksKey, null for one that cannot be read. Those on github.com
+ * are asked for together; one by one only those elsewhere, those with very many checks, and all of them
+ * when GitHub could not answer that much at once.
+ */
+async function readChecksTogether(wanted: readonly { root: string; number: number }[]): Promise<Map<string, PullRequestCheck[] | null>> {
+  const read = new Map<string, PullRequestCheck[] | null>(wanted.map((w) => [checksKey(w.root, w.number), null]))
+  const alone: { root: string; number: number }[] = []
+  const together: { root: string; number: number; owner: string; name: string }[] = []
+  for (const w of wanted) {
+    const url = Object.values(found.get(w.root) ?? {}).find((pr) => pr.number === w.number)?.url
+    const repo = url && !process.env.OYAKATA_E2E_PULL_REQUEST_CHECKS ? pullRequestRepository(url) : null
+    if (repo) together.push({ ...w, ...repo })
+    else alone.push(w)
+  }
+  const parts = Array.from({ length: Math.ceil(together.length / CHECKS_PER_QUESTION) }, (_, i) => together.slice(i * CHECKS_PER_QUESTION, (i + 1) * CHECKS_PER_QUESTION))
+  await Promise.all(parts.map(async (part) => {
+    const r = await gh(part[0]!.root, ['api', '--hostname', 'github.com', 'graphql', '-f', `query=${checksQuestion(part)}`], 16 * 1024 * 1024)
+    // gh ends with an error code when one of them is gone; the others are answered all the same.
+    const answers = parseChecksAnswer(r.out, part)
+    if (!answers) {
+      if (r.failed && r.kind === 'failed') alone.push(...part)
+      return
+    }
+    part.forEach((w, i) => {
+      const answer = answers[i]!
+      if (answer === 'more') alone.push(w)
+      else read.set(checksKey(w.root, w.number), answer)
+    })
+  }))
+  await Promise.all(alone.slice(0, CHECKS_ONE_BY_ONE).map(async (w) => read.set(checksKey(w.root, w.number), await readChecks(w.root, w.number))))
+  return read
+}
+
 /** The checks last read for a branch's open pull request: what is held, nothing asked of GitHub. */
 export function heldChecks(root: string, branch: string): { number: number; url: string; at: number; checks: PullRequestCheck[] } | undefined {
   const pr = found.get(root)?.[branch]
@@ -1068,20 +1110,25 @@ export async function pullRequestChecks(items: unknown): Promise<Record<string, 
       const o = (i ?? {}) as { root?: unknown; number?: unknown }
       return isFullPath(o.root) && typeof o.number === 'number' && Number.isInteger(o.number) && o.number > 0 ? [{ root: o.root, number: o.number }] : []
     })
-    .slice(0, 20)
+    .slice(0, CHECKS_MOST)
   const out: Record<string, PullRequestCheck[]> = {}
+  const fresh = (key: string) => Date.now() - (checksRead.get(key)?.at ?? 0) < CHECKS_FRESH_MS
+  const ask = wanted.filter(({ root, number }) => !fresh(checksKey(root, number)) && !checksReading.has(checksKey(root, number)))
+  if (ask.length) {
+    const together = readChecksTogether(ask)
+    for (const { root, number } of ask) {
+      const key = checksKey(root, number)
+      checksReading.set(key, together.then((read) => read.get(key) ?? null).finally(() => checksReading.delete(key)))
+    }
+  }
   await Promise.all(
     wanted.map(async ({ root, number }) => {
       const key = checksKey(root, number)
       const had = checksRead.get(key)
-      if (had && Date.now() - had.at < CHECKS_FRESH_MS) {
-        out[key] = had.checks
-        return
-      }
-      let reading = checksReading.get(key)
+      const reading = checksReading.get(key)
       if (!reading) {
-        reading = readChecks(root, number).finally(() => checksReading.delete(key))
-        checksReading.set(key, reading)
+        if (had) out[key] = had.checks
+        return
       }
       const checks = await reading
       if (checks) {

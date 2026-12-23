@@ -466,6 +466,8 @@ export async function branchChanges(folder: unknown, scope?: unknown, comparison
   if (!repo) return NONE
   if (comparison !== undefined) return { uncommitted: [], ...await committedChanges(repo, comparison) }
   const head = await gitIn(repo, ['rev-parse', '--verify', '--quiet', 'HEAD'], 10_000)
+  // Status 1 is "no commit yet"; any other failure says nothing, and comparing with nothing would list every file as new.
+  if (!head.ok && head.code !== 1) return { ...NONE, unread: true }
   const compare = !head.ok && scope !== 'staged' && scope !== 'unstaged'
     ? await emptyComparison(repo) : uncommittedArgs(scope)
   const [tracked, untracked, committed] = await Promise.all([
