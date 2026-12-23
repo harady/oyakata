@@ -90,12 +90,18 @@ export function mergePath(shell: string, current: string | undefined, delimiter 
 }
 
 /**
- * `path` with ~/.local/bin after the rest, when it is not in it. Most agents' own installers put the
- * program there (Claude Code's, Codex's), and on macOS no shell looks there until a line is added to
- * its startup file: Claude Code's installer only says so, and the agent just installed would not be found.
+ * Where agents' own installers put the program, in the home folder: most in ~/.local/bin (Claude
+ * Code's, Codex's), Kilo Code's and MiMo Code's in one of their own. Some leave the shell's startup
+ * file as it was, and only print the line to add to it (Claude Code's, Kilo Code's).
  */
-export function withInstallersFolder(path: string | undefined, home = homedir()): string {
-  return mergePath(path ?? '', join(home, '.local', 'bin'))
+const INSTALLERS_FOLDERS = [['.local', 'bin'], ['.kilo', 'bin'], ['.mimocode', 'bin']]
+
+/**
+ * `path` with the installers' folders after the rest, those it does not have. On macOS no shell
+ * looks in them by itself, and the agent just installed would not be found.
+ */
+export function withInstallersFolders(path: string | undefined, home = homedir()): string {
+  return mergePath(path ?? '', INSTALLERS_FOLDERS.map((folder) => join(home, ...folder)).join(':'))
 }
 
 /**
@@ -137,7 +143,7 @@ export function takeLoginShellEnv(): Promise<boolean> {
   taken ??= (async () => {
     if (process.platform === 'win32') return true
     if (process.env.OYAKATA_SHELL_ENV === '0') return false
-    process.env.PATH = withInstallersFolder(process.env.PATH)
+    process.env.PATH = withInstallersFolders(process.env.PATH)
     // Started from a terminal: its environment is the shell's already.
     if (process.env.TERM && process.env.TERM !== 'dumb' && process.stdout.isTTY) return true
     const shell = process.env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : '/bin/bash')
