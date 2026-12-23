@@ -2,6 +2,8 @@
 // may send, how it is shown there, and how one whose answer was lost is found again before it is
 // ever sent twice.
 
+import { phonePathHidden } from './mobileFiles.ts'
+
 /** Longest words of one comment. */
 export const COMMENT_MAX = 8000
 
@@ -50,19 +52,30 @@ export interface MobileThread {
   id: number
   path: string
   line?: number
-  rows: { author: string; body: string }[]
+  /** The lines of the diff up to the one it is about, each with its mark. */
+  under?: string[]
+  rows: { author: string; body: string; at?: string }[]
 }
 
-const MOBILE_THREADS = 10
+const LINES_UNDER = 4
+const LINE_CUT = 300
+
+/** The last lines of a piece of a diff, as a comment on its last line is read with. */
+export function linesUnder(hunk: string): string[] | undefined {
+  const lines = hunk.split(/\r?\n/).filter((l) => /^[ +-]/.test(l)).slice(-LINES_UNDER)
+  return lines.length ? lines.map((l) => (l.length > LINE_CUT ? `${l.slice(0, LINE_CUT)}…` : l)) : undefined
+}
 
 /** The comments on lines (newest first, as GitHub lists them) by thread, the one last written in first. */
-export function mobileThreads(comments: readonly { id: number; replyTo?: number; path: string; line?: number; author: string; body: string }[], cut: (text: string) => string): MobileThread[] {
+export function mobileThreads(comments: readonly { id: number; replyTo?: number; path: string; line?: number; author: string; body: string; at?: string; under?: string[] }[], cut: (text: string) => string): MobileThread[] {
   const threads = new Map<number, MobileThread>()
   for (const c of comments) {
     const id = c.replyTo ?? c.id
     let thread = threads.get(id)
     if (!thread) threads.set(id, thread = { id, path: c.path, ...(c.line ? { line: c.line } : {}), rows: [] })
-    thread.rows.unshift({ author: c.author, body: cut(c.body) })
+    // The oldest read says it best, as the thread was begun there. Not of a file a phone does not get (see phonePathHidden).
+    if (c.under && !phonePathHidden(c.path)) thread.under = c.under
+    thread.rows.unshift({ author: c.author, body: cut(c.body), ...(c.at ? { at: c.at } : {}) })
   }
-  return [...threads.values()].slice(0, MOBILE_THREADS)
+  return [...threads.values()]
 }

@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { commentArrived, mobileThreads, parseMobileComment } from './pullRequestComments.ts'
+import { mobileActivity } from './mobile.ts'
+import { commentArrived, linesUnder, mobileThreads, parseMobileComment } from './pullRequestComments.ts'
 
 test('words sent are found again only when they are newer than all that was shown', () => {
   const sent = { login: 'me', body: 'Thanks!\nDone.', above: 10 }
@@ -33,5 +34,28 @@ test('comments on lines are shown by thread, each read from its start', () => {
   ])
   // The first comment may be older than those read: the replies still name it.
   assert.equal(mobileThreads([row(9, { replyTo: 1 })], (s) => s)[0]?.id, 1)
-  assert.equal(mobileThreads(Array.from({ length: 12 }, (_, i) => row(i + 1)), (s) => s).length, 10)
+})
+
+test('a comment on a line comes with the lines it is about', () => {
+  const under = linesUnder('@@ -1,2 +1,6 @@ function\n one\n-two\n+three\r\n+four\n five\n\\ No newline at end of file')
+  assert.deepEqual(under, ['-two', '+three', '+four', ' five'])
+  assert.equal(linesUnder('@@ -1 +1 @@'), undefined)
+  assert.equal(linesUnder('+' + 'x'.repeat(400))?.[0]?.length, 301)
+  const row = (id: number, path: string, o: object = {}) => ({ id, path, author: 'bea', body: 'c', at: '2026-01-01T00:00:00Z', under: ['+b'], ...o })
+  const [thread, secret] = mobileThreads([row(2, 'a.ts', { replyTo: 1, under: ['+later'] }), row(1, 'a.ts'), row(3, '.env')], (s) => s)
+  assert.deepEqual([thread?.under, thread?.rows[0]?.at], [['+b'], '2026-01-01T00:00:00Z'])
+  assert.equal(secret?.under, undefined, 'not of a file a phone does not get')
+})
+
+test('the phone is told when it does not get everything', () => {
+  const at = '2026-01-01T00:00:00Z'
+  const read = (n: number, body = 'c') => ({ comments: Array.from({ length: n }, () => ({ author: 'bea', body, at, state: '' })), reviews: [], lastComment: 0 })
+  const lines = (n: number, more = false) => ({ ok: true as const, more, comments: Array.from({ length: n }, (_, i) => ({ id: i + 1, path: 'a.ts', author: 'bea', body: 'c' })) })
+  const held = { number: 7, url: 'https://github.com/example/web/pull/7' }
+  assert.equal(mobileActivity(held, read(10), lines(10)).more, undefined)
+  for (const [activity, there] of [[read(11), lines(1)], [read(1), lines(11)], [read(1), lines(1, true)], [read(1, 'x'.repeat(1501)), lines(1)]] as const) {
+    const got = mobileActivity(held, activity, there)
+    assert.equal(got.more, true)
+    assert.ok(got.comments.length <= 10 && got.threads!.length <= 10)
+  }
 })

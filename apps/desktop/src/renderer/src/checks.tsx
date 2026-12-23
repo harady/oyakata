@@ -9,14 +9,10 @@ import { t } from './i18n'
 import { useInWindow, useMenuDismiss } from './popup'
 import { PullRequestCommits, PullRequestFiles, useParts } from './pullRequestParts'
 import { ReviewForm, useReviewDraft } from './pullRequestReview'
+import { reviewStateText } from './reviewState'
 
 const STATE_LABEL: Record<CheckState, string> = { pass: 'Passed', fail: 'Failed', pending: 'Running', skipped: 'Skipped', cancelled: 'Cancelled' }
 const STATE_ICON: Record<CheckState, string> = { pass: '✓', fail: '✕', pending: '●', skipped: '–', cancelled: '✕' }
-
-const REVIEW_STATE = new Map([
-  ['APPROVED', 'Approved'], ['CHANGES_REQUESTED', 'Changes requested'], ['COMMENTED', 'Commented'],
-  ['DISMISSED', 'Dismissed'], ['PENDING', 'Pending'],
-])
 
 function ActivityRows(props: { title: string; empty: string; rows: readonly PullRequestActivityRow[] }) {
   return <section className="pr-activity-section" aria-label={props.title}>
@@ -24,7 +20,7 @@ function ActivityRows(props: { title: string; empty: string; rows: readonly Pull
     {props.rows.length === 0 ? <p className="hint">{props.empty}</p> : <ul>
       {props.rows.map((row, i) => <li key={i}>
         <header><b>{row.author || t('Unknown author')}</b>
-          {REVIEW_STATE.has(row.state) && <span>{t(REVIEW_STATE.get(row.state)!)}</span>}
+          {reviewStateText(row.state) && <span>{reviewStateText(row.state)}</span>}
           {row.at && <time dateTime={row.at}>{new Date(row.at).toLocaleString()}</time>}
         </header>
         {row.body && <p>{row.body}</p>}
