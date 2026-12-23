@@ -13,6 +13,7 @@ export const browser: Readonly<Record<string, string>> = {
   'Connect only if it is your own computer and you copied the link there yourself.': '自分のコンピューターで、自分でコピーしたリンクのときだけ接続してください。',
   'This is not a link from Settings → Phone. It starts with https:// and has a pairing code at its end.': '「設定」→「スマートフォン」でコピーしたリンクではありません。https:// で始まり、末尾にペアリングコードが付いています。',
   Forget: '削除',
+  'What {name} kept on this computer, its key included, could not be removed. Try again. If it still fails, choose Remove in Settings → Phone on {name}.': '{name} がこのコンピューターに残した情報（接続の鍵を含む）を削除できませんでした。もう一度お試しください。それでもできないときは、{name} の「設定」→「スマートフォン」で「削除」を選んでください。',
   'Forget {name}': '{name} を削除',
   'Forget {name}? Its tab closes, and opening it again needs a new link. To end this computer’s access for good, choose Remove in Settings → Phone on {name} too.': '{name} を削除しますか？ タブが閉じ、もう一度開くには新しいリンクが必要です。このコンピューターから接続できないようにするには、{name} の「設定」→「スマートフォン」でも「削除」を選んでください。',
   'Reload ignoring cache': 'キャッシュを無視して再読み込み',

@@ -13,13 +13,19 @@ export function OtherComputerDialog(props: {
   computers: readonly OtherComputer[]
   /** `link` pairs with it first; without one, it was paired before. */
   onOpen: (id: string, link?: string) => void
-  onForget: (id: string) => void
+  /** Whether what it kept here is gone; if not, it stays in the list. */
+  onForget: (id: string) => Promise<boolean>
   onClose: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const title = useId()
   const [text, setText] = useState('')
+  const [kept, setKept] = useState<string | null>(null)
   const found = readComputerLink(text)
+  const forget = async (c: OtherComputer) => {
+    setKept(null)
+    if (!(await props.onForget(c.id))) setKept(c.name)
+  }
   useEffect(() => { dialog.current?.showModal() }, [])
   return (
     <dialog ref={dialog} className="modal other-computer" aria-labelledby={title} onCancel={(event) => {
@@ -37,12 +43,13 @@ export function OtherComputerDialog(props: {
                 <small>{otherComputerOrigin(c.id)}</small>
               </button>
               <button type="button" className="mini" aria-label={t('Forget {name}', { name: c.name })} onClick={() => {
-                if (confirm(t('Forget {name}? Its tab closes, and opening it again needs a new link. To end this computer’s access for good, choose Remove in Settings → Phone on {name} too.', { name: c.name }))) props.onForget(c.id)
+                if (confirm(t('Forget {name}? Its tab closes, and opening it again needs a new link. To end this computer’s access for good, choose Remove in Settings → Phone on {name} too.', { name: c.name }))) void forget(c)
               }}>{t('Forget')}</button>
             </li>
           ))}
         </ul>
       )}
+      {kept !== null && <p className="other-computer-wrong" role="alert">{t('What {name} kept on this computer, its key included, could not be removed. Try again. If it still fails, choose Remove in Settings → Phone on {name}.', { name: kept })}</p>}
       <form onSubmit={(event) => {
         event.preventDefault()
         if (found) props.onOpen(found.id, found.link)
