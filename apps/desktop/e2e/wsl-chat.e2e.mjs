@@ -8,14 +8,14 @@
 //
 // No real agent is started: `claude` there is a small stand-in (written below, run by the Node the
 // app sends there) that speaks stream-json and writes its conversation file as Claude Code does.
-// Here, `claude` is a stand-in too, that only answers the app's checks. Needs WSL as
+// There is no `claude` on this computer: nothing of it is asked here. Needs WSL as
 // wsl-terminal.e2e.mjs does (OYAKATA_E2E_WSL), and passes without it.
 
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdirSync, writeFileSync } from 'node:fs'
-import { delimiter, dirname, join, resolve } from 'node:path'
+import { writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { closeApp, tempFolder } from './testData.mjs'
 
@@ -79,6 +79,8 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     if (m.type !== 'user') continue
     const content = m.message.content
     const said = typeof content === 'string' ? content : content.filter((c) => c.type === 'text').map((c) => c.text).join('')
+    // Told to, it ends, as a chat that stopped.
+    if (said === 'bye') process.exit(0)
     record({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: said }] } })
     const text = 'Got it: ' + said + ' | ' + process.cwd() + ' | ' + process.platform + ' | ' + (process.env.USER ?? '-')
     const mid = 'msg_' + n
@@ -90,12 +92,6 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
   }
 })
 `)
-
-// Here, what the app asks Claude Code before a chat: whether it is there and signed in.
-const bin = join(userData, 'bin')
-mkdirSync(bin, { recursive: true })
-writeFileSync(join(bin, 'claude.cmd'), '@ECHO off\r\nECHO {"loggedIn": true}\r\n')
-const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
 
 writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2,
@@ -125,7 +121,7 @@ const until = async (fn, ms = 20_000) => {
 const launch = () => electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, [pathKey]: bin + delimiter + (process.env[pathKey] ?? ''), OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' },
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' },
 })
 
 const answer = `Got it: hello there | ${folder} | linux | `
@@ -146,6 +142,14 @@ try {
   app = await launch()
   page = await app.firstWindow({ timeout: 30_000 })
   check('opened again, the conversation read there shows', await until(async () => (await page.locator('.pane .chat').first().innerText()).includes(answer), 120_000), (await page.locator('.pane .chat').first().innerText().catch(() => '')).slice(-600))
+  // It ends there: its pane offers to start it again, and, Claude Code being only there, says
+  // nothing of it missing here.
+  const box2 = page.locator('.composer textarea')
+  await until(() => box2.isEnabled(), 60_000)
+  await box2.fill('bye')
+  await box2.press('Enter')
+  check('ended, it can be started again', await until(() => page.getByRole('button', { name: 'Restart' }).isVisible(), 60_000), (await page.locator('body').innerText().catch(() => '')).slice(-600))
+  check('nothing says Claude Code is not installed', !(await page.locator('body').innerText()).includes('is not installed'))
 } finally {
   check('the app closes by itself', await closeApp(app, 'second'))
   try {

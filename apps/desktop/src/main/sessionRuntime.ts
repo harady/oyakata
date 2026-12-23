@@ -109,11 +109,6 @@ export function createSessionRuntime() {
     return claudeWordsSkipPermissions(words, read)
   }
 
-  /**
-   * Starts a session's terminal on another machine, in its session host there (see machineSessions.ts):
-   * the one its host runs for it still, if any; else a new one, in the user's login shell there.
-   * Hooks are not set up there yet: its status is read from what it prints.
-   */
   /** The host on `machine` made ready and reached; or why not, as a session's pane says it. */
   async function reachFor(machine: Machine): Promise<string | null> {
     const reached = await readyMachine(machine)
@@ -123,7 +118,14 @@ export function createSessionRuntime() {
       : `${machine.name}: ${reached.error}`
   }
 
+  /**
+   * Starts a session's terminal on another machine, in its session host there (see machineSessions.ts):
+   * the one its host runs for it still, if any; else a new one, in the user's login shell there.
+   * Hooks are not set up there yet: its status is read from what it prints.
+   */
   async function startOnMachine(req: SpawnRequest, far: { machine: Machine; path: string }): Promise<SpawnReply> {
+    // Read as it would start there, as a chat's is.
+    if (req.vendor !== 'shell' && req.command.trim() && startForbidden(req, commandWords(req.command), req.cwd)) return { ok: false, error: SKIPPING_NOT_ALLOWED }
     const stopped = stops.get(req.sessionId) ?? 0
     const unreached = await reachFor(far.machine)
     if (unreached) return { ok: false, error: unreached }

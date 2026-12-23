@@ -33,6 +33,7 @@ try {
   await page.evaluate((text) => {
     localStorage.setItem('oyakata.chatDrafts', JSON.stringify({ 's-chat': text }))
     localStorage.setItem('oyakata.sidebarWidth', '316')
+    localStorage.setItem('oyakata:started-shell:s-shell', 'bash.exe')
     localStorage.setItem('unrelated', 'leave here')
   }, draft)
 } finally {
@@ -58,6 +59,7 @@ for (const first of [true, false]) {
     assert.equal(await page.evaluate(() => localStorage.getItem('unrelated')), null)
     assert.equal(await box.inputValue(), first ? draft : '')
     assert.equal(await page.evaluate(() => localStorage.getItem('oyakata.sidebarWidth')), first ? '316' : '280')
+    assert.equal(await page.evaluate(() => localStorage.getItem('oyakata:started-shell:s-shell')), 'bash.exe')
     if (first) {
       const printed = await app.evaluate(async ({ BrowserWindow }) => {
         const pdf = await BrowserWindow.getAllWindows()[0].webContents.printToPDF({})
