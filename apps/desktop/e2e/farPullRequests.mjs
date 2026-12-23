@@ -80,7 +80,10 @@ export async function checkPullRequestsThere(page, check, until, { bin, place, u
  * A session starts there from pull request #9, from a fork. GitHub says that it is of another repository than was
  * agreed to (this one moved), so that is asked again. `pick`: chooses the repository's folder on the New session page.
  */
-export async function checkPullRequestStartsThere(page, check, until, { bin, git, repository, place, userData, pick, shot }) {
+export async function checkPullRequestStartsThere(page, check, until, { app, bin, git, repository, place, userData, pick, shot }) {
+  // The checks trust everything they make (testData.mjs), what comes from a fork too: here it is to be asked about.
+  const trustAll = (value) => app.evaluate((_electron, to) => { process.env.OYAKATA_TRUST_ALL_FOLDERS = to }, value)
+  await trustAll('')
   const head = git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'theirs').trim()
   git('push', '-q', 'origin', `${head}:refs/pull/9/head`)
   writeFileSync(join(bin, 'view.json'), JSON.stringify({ number: 9, title: 'Their fix', state: 'OPEN', isDraft: false, url: 'https://github.com/example/moved/pull/9', headRefName: 'main', headRefOid: head, isCrossRepository: true, author: { login: 'bea' } }))
@@ -110,12 +113,15 @@ export async function checkPullRequestStartsThere(page, check, until, { bin, git
   check('and that machine is told of it only after a yes for its repository', (await until(async () => (await questions.asked()).some((q) => q.includes('example/moved') && q.includes('Until now it was example/app')))) && !existsSync(`${repository}/.claude/worktrees/pr-9`) && !saved(),
     (await questions.asked()).join(' | '))
   await questions.sayNoTo(null)
-  await until(() => trust.isVisible().then(async (asksAgain) => asksAgain || (await draft.locator('button.start').isEnabled())))
-  await (await trust.isVisible() ? trust : draft.locator('button.start')).click()
-  await until(() => trust.isVisible(), 5000)
-  if (await trust.isVisible()) await trust.click()
+  await until(async () => {
+    if (saved()) return true
+    // Closed or busy once it starts: then there is nothing left to press.
+    await (await trust.isVisible() ? trust : draft.locator('button.start')).click({ timeout: 1000 }).catch(() => {})
+    return false
+  }, 60_000)
   check('a yes starts it there at the commit that was seen', (await until(() => saved()?.cwd === `${place}/.claude/worktrees/pr-9`, 90_000)) && git('rev-parse', 'refs/heads/pr-9').trim() === head, JSON.stringify(saved()))
   check('tied to its pull request', saved()?.worktree.pullRequest === 9, JSON.stringify(saved()?.worktree))
+  await trustAll('1')
 }
 
 /** A pull request is made of the branch `fix` there, by the gh of this computer, in the repository that was shown and in no other. */

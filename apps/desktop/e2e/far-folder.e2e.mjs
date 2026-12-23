@@ -231,7 +231,7 @@ try {
       },
     })
     await checkPullRequestsThere(page, check, until, { bin, place: `ssh://dev-box${tree}`, userData, shot })
-    await checkPullRequestStartsThere(page, check, until, { bin, git: gitIn(work), repository: work, place: `ssh://dev-box${work}`, userData, shot, pick: (page) => page.getByRole('radio', { name: /^my app/ }).click() })
+    await checkPullRequestStartsThere(page, check, until, { app, bin, git: gitIn(work), repository: work, place: `ssh://dev-box${work}`, userData, shot, pick: (page) => page.getByRole('radio', { name: /^my app/ }).click() })
     await checkPullRequestMadeFromThere(page, check, until, { bin, git: gitIn(work), place: `ssh://dev-box${tree}`, userData, shot })
   } else if (windowsHost) {
     await panel.getByRole('radio', { name: new RegExp(`^${windowsHost}`) }).click()
