@@ -1,0 +1,162 @@
+// End-to-end check of a chat in WSL: a Claude Code chat whose folder is in a distribution of WSL
+// (wsl://<name>/<path>) runs there, in its stream mode, in that folder, with the environment of the
+// user's programs there; what is sent reaches it and its answer shows. Then the app closes (its
+// sessions end) and, opened again, shows the conversation read from its file there. Hidden like
+// layout.e2e.mjs.
+//
+//   pnpm build && pnpm e2e wsl-chat
+//
+// No real agent is started: `claude` there is a small stand-in (written below, run by the Node the
+// app sends there) that speaks stream-json and writes its conversation file as Claude Code does.
+// Here, `claude` is a stand-in too, that only answers the app's checks. Needs WSL as
+// wsl-terminal.e2e.mjs does (OYAKATA_E2E_WSL), and passes without it.
+
+import { _electron as electron } from 'playwright-core'
+import { execFileSync } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { delimiter, dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { closeApp, tempFolder } from './testData.mjs'
+
+const distribution = process.platform === 'win32' ? process.env.OYAKATA_E2E_WSL || null : null
+if (!distribution) {
+  console.log('skipped: no distribution of WSL named (OYAKATA_E2E_WSL)')
+  process.exit(0)
+}
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const userData = tempFolder()
+const wslEnv = { ...process.env, WSL_UTF8: '1' }
+const inWsl = (...args) => execFileSync('wsl.exe', ['-d', distribution, '--', ...args], { encoding: 'utf8', env: wslEnv, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+// --exec: not through the shell there, which would read $1 itself.
+const writeInWsl = (path, text) => execFileSync('wsl.exe', ['-d', distribution, '--exec', 'sh', '-c', 'cat > "$1" && chmod +x "$1"', 'sh', path], { input: text, env: wslEnv, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+const home = inWsl('sh', '-c', 'printf %s "$HOME"')
+const folder = inWsl('mktemp', '-d', `${home}/oyakata-check-XXXXXX`)
+const place = `wsl://${distribution}${folder}`
+
+// The stand-in there, found on the PATH of a login shell (Ubuntu's profile adds ~/.local/bin).
+// It runs on the Node the app sends with its host, as there is none of its own.
+inWsl('mkdir', '-p', `${home}/.local/bin`)
+writeInWsl(`${home}/.local/bin/claude`, `#!/bin/sh
+for node in "$HOME"/.oyakata/host/*/node; do
+  [ -x "$node" ] && exec "$node" "$HOME/.local/bin/fake-claude.mjs" "$@"
+done
+echo 'no Node there' >&2
+exit 1
+`)
+writeInWsl(`${home}/.local/bin/fake-claude.mjs`, `import { appendFileSync, mkdirSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+const args = process.argv.slice(2)
+const value = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined)
+const id = value('--session-id') ?? value('--resume') ?? 'none'
+const dir = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects', 'e2e-project')
+mkdirSync(dir, { recursive: true })
+const file = join(dir, id + '.jsonl')
+let n = 0
+let last = null
+const record = (o) => {
+  const uuid = process.pid.toString(16).padStart(8, '0') + '-0000-4000-8000-' + String(++n).padStart(12, '0')
+  appendFileSync(file, JSON.stringify({ sessionId: id, timestamp: new Date().toISOString(), uuid, parentUuid: last, ...o }) + '\\n')
+  last = uuid
+}
+const out = (o) => process.stdout.write(JSON.stringify({ session_id: id, ...o }) + '\\n')
+out({ type: 'system', subtype: 'init', model: 'stand-in', permissionMode: 'default', slash_commands: [] })
+let rest = ''
+process.stdin.setEncoding('utf8').on('data', (d) => {
+  rest += d
+  let i
+  while ((i = rest.indexOf('\\n')) >= 0) {
+    const m = JSON.parse(rest.slice(0, i))
+    rest = rest.slice(i + 1)
+    if (m.type === 'control_request') {
+      const response = m.request.subtype === 'initialize' ? { commands: [], models: [] } : {}
+      out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response } })
+      continue
+    }
+    if (m.type !== 'user') continue
+    const content = m.message.content
+    const said = typeof content === 'string' ? content : content.filter((c) => c.type === 'text').map((c) => c.text).join('')
+    record({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: said }] } })
+    const text = 'Got it: ' + said + ' | ' + process.cwd() + ' | ' + process.platform + ' | ' + (process.env.USER ?? '-')
+    const mid = 'msg_' + n
+    out({ type: 'stream_event', event: { type: 'message_start', message: { id: mid } } })
+    out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } } })
+    record({ type: 'assistant', message: { id: mid, role: 'assistant', content: [{ type: 'text', text }] } })
+    out({ type: 'assistant', parent_tool_use_id: null, message: { id: mid, model: 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, output_tokens: 9 } } })
+    out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
+  }
+})
+`)
+
+// Here, what the app asks Claude Code before a chat: whether it is there and signed in.
+const bin = join(userData, 'bin')
+mkdirSync(bin, { recursive: true })
+writeFileSync(join(bin, 'claude.cmd'), '@ECHO off\r\nECHO {"loggedIn": true}\r\n')
+const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
+
+writeFileSync(join(userData, 'state.json'), JSON.stringify({
+  version: 2,
+  chosenPermissions: true,
+  sessions: [{ id: 's_chat', vendor: 'claude', cwd: place, title: 'Chat in WSL', createdAt: 1, view: 'chat', chatOnly: true }],
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_chat' } }],
+  activeWorkbenchId: 'wb_main',
+  settings: { commands: { claude: 'claude' } },
+}))
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : `  ${detail}`}`)
+  if (!ok) failed++
+}
+const until = async (fn, ms = 20_000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 200))) {
+    try {
+      if (await fn()) return true
+    } catch {
+      // Not there yet.
+    }
+  }
+  return false
+}
+
+const launch = () => electron.launch({
+  executablePath: electronPath,
+  args: [appDir],
+  env: { ...process.env, [pathKey]: bin + delimiter + (process.env[pathKey] ?? ''), OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' },
+})
+
+const answer = `Got it: hello there | ${folder} | linux | `
+let app = await launch()
+try {
+  let page = await app.firstWindow({ timeout: 30_000 })
+  const said = () => page.locator('.pane .chat').first().innerText()
+  check('it shows as a chat', await until(() => page.locator('.pane .chat').count().then((n) => n > 0), 60_000))
+  const box = page.locator('.composer textarea')
+  // The first time, Node and the host are sent there: some minutes on a slow network.
+  check('it can be written to', await until(() => box.isEnabled(), 240_000))
+  await box.fill('hello there')
+  await box.press('Enter')
+  check('it runs there, in the folder, as the user, and answers', await until(async () => (await said()).includes(answer) && !(await said()).includes(`${answer}root`), 120_000), (await said().catch(() => '')).slice(-600))
+
+  // Closed (its session ends), and opened again: the conversation, read from its file there.
+  check('the app closes by itself', await closeApp(app, 'first'))
+  app = await launch()
+  page = await app.firstWindow({ timeout: 30_000 })
+  check('opened again, the conversation read there shows', await until(async () => (await page.locator('.pane .chat').first().innerText()).includes(answer), 120_000), (await page.locator('.pane .chat').first().innerText().catch(() => '')).slice(-600))
+} finally {
+  check('the app closes by itself', await closeApp(app, 'second'))
+  try {
+    inWsl('rm', '-rf', '--', folder)
+  } catch {
+    // Left in a machine thrown away after the run.
+  }
+}
+
+if (failed) {
+  console.log(`${failed} check(s) failed`)
+  process.exit(1)
+}
+console.log('all checks passed')

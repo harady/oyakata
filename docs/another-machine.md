@@ -18,7 +18,14 @@ A session can run in a folder on a computer you reach over SSH, or in a WSL dist
 
 The folder is in the list of recent ones the next time, with the machine's name.
 
+Claude Code runs there as a chat or in a terminal. The other agents start in a terminal there.
+
 If the agent is not installed or not signed in there, the page says so and offers a terminal on that machine with the command typed. You press Enter.
+
+## What does not work there yet
+
+- A session there cannot use the `oyakata` command, and hooks do not report its status: the status comes from what the session does and prints.
+- The Files and Changes panels, worktrees and pull requests are for folders on this computer.
 
 ## When it cannot connect
 

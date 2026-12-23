@@ -129,8 +129,11 @@ export function NewSessionPage(props: {
       findExtrasAgain()
     }
   }
-  const chat = canStartAsChat(session.vendor)
-  const primaryView = newSessionView(undefined, session.vendor, props.defaultView(session.vendor))
+  const place = session.cwd ? parsePlace(session.cwd) : null
+  const there = place?.machine ?? null
+  // On another machine only Claude Code runs as a chat yet; the others start in a terminal there.
+  const chat = canStartAsChat(session.vendor) && (!there || session.vendor === 'claude')
+  const primaryView = chat ? newSessionView(undefined, session.vendor, props.defaultView(session.vendor)) : 'terminal'
   const alternateView = primaryView === 'chat' ? 'terminal' : 'chat'
   // A chat may start another program than the terminal (an agent of one's own with a chat command):
   // each button looks for the one it starts.
@@ -139,8 +142,6 @@ export function NewSessionPage(props: {
   const chatProgram = useMissingAgent(session.vendor, chatCommand ?? command, ownChat ? undefined : noLookup)
   const programFor = (view: SessionView) => (view === 'chat' && ownChat ? chatProgram : program)
   // Only a fresh program lookup can block a start. The sign-in answer may predate installation.
-  const place = session.cwd ? parsePlace(session.cwd) : null
-  const there = place?.machine ?? null
   // On another machine, whether the program is here says nothing.
   const missing = !there && programFor(primaryView).missing
   // Either way's program, when only the other way's is missing (see the Check again beside it).
