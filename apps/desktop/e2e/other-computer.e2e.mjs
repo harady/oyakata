@@ -198,9 +198,7 @@ try {
     const guest = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.session !== session.fromPartition('persist:oyakata-browser'))
     if (!guest) throw new Error('no page of another computer')
     // A page still loading answers only once it has: said, rather than waited for without end.
-    let late
-    return Promise.race([guest.executeJavaScript(js, true), new Promise((_, no) => { late = setTimeout(() => no(new Error(guest.isDestroyed() ? 'the page is gone' : `no answer from ${guest.getURL()} (loading: ${guest.isLoading()})`)), 5_000) })])
-      .finally(() => clearTimeout(late))
+    return Promise.race([guest.executeJavaScript(js, true), new Promise((_, no) => setTimeout(() => no(new Error(`no answer from ${guest.getURL()} (loading: ${guest.isLoading()})`)), 5_000))])
   }, js)
   const text = () => inTab('document.body.innerText').catch((e) => `no text: ${e.message}`)
   const picture = async (name) => writeFileSync(join(shotsDir, name), Buffer.from(await book.evaluate(async ({ BrowserWindow }) => {
