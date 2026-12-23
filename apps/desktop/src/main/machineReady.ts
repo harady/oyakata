@@ -1,6 +1,7 @@
 // Another machine made ready for sessions: what its host needs sent there (see farParts.ts), then
 // the host there reached (see connectToMachine in sessionHost.ts). Once for each machine while the
 // app runs: what was sent stays there, and a connection lost is made again with the same command.
+// When that fails, the next try looks at what is there first: the machine may have been made anew.
 // A machine reached can also read its conversations there (see chatWatch.ts): its chat worker is
 // started with the environment of the person's programs there, asked for once a connection.
 
@@ -17,7 +18,7 @@ import { farEnv, farProgram, farProgramProblem, keepFarFilesOf, putFarFiles, tid
 import type { FarFile } from '../shared/farJobs'
 import { noteMachineIdentity } from './machineIdentity'
 import { startOn, type Machine } from './machineStart'
-import { connectToMachine, machineReachedNow, type MachineReached } from './sessionHost'
+import { connectToMachine, keepOnlyOnMachine, machineReachedNow, type MachineReached } from './sessionHost'
 
 const ready = new Map<string, Promise<FarReady>>()
 /** What earlier versions left there is looked at once what the person waits for is done. */
@@ -184,12 +185,18 @@ export function putMachineFiles(machine: Machine, sessionId: string, files: Reco
  */
 export async function readyMachine(machine: Machine, replace = false): Promise<MachineReached> {
   let far: FarReady
+  const parts = machineParts(machine)
   try {
-    far = await machineParts(machine)
+    far = await parts
   } catch (e) {
     return { ok: false, error: e instanceof FarError || e instanceof Error ? e.message : String(e) }
   }
   const answer = await connectToMachine(machine, far.connect, { fingerprint: far.fingerprint, replace })
-  if (answer.ok) noteReached(machine, far)
+  if (answer.ok) {
+    noteReached(machine, far)
+    // Its state not read names no session: none is ended then.
+    const state = stateNamingSessions()
+    if (state) keepOnlyOnMachine(machine, state.sessions.map((s) => s.id))
+  } else if (!answer.replacing && ready.get(machineName(machine)) === parts) ready.delete(machineName(machine))
   return answer
 }

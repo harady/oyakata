@@ -1,5 +1,5 @@
 // End-to-end check of a chat run over the Agent Client Protocol (ACP) on another machine: a chat
-// whose folder is there (ssh://<host>/...) runs `agy acp` there, in that folder; what is sent
+// whose folder is there (ssh://<host>/..., wsl://<name>/...) runs `agy acp` there, in that folder; what is sent
 // reaches it and its answer shows, a permission it asks for is answered, a turn is stopped, files
 // are sent there and named by their paths there, and nothing it is told holds a path of this
 // computer. Then the app closes and, opened again, goes on with the same conversation. Hidden like
@@ -8,7 +8,8 @@
 // The machine is this one, so what the stand-in for the agent writes there is read here. On Linux it
 // has another home folder, behind a stand-in for `ssh` that runs what it is given in a shell here
 // (as for far-folder.e2e.mjs). On Windows it is one with an SSH server, whose name is given (as for
-// ssh-windows-codex-chat.e2e.mjs). Without either, it passes.
+// ssh-windows-codex-chat.e2e.mjs), or a distribution of WSL (OYAKATA_E2E_WSL, as for
+// wsl-terminal.e2e.mjs), whose files are read through `wsl.exe`. Without any of them, it passes.
 //
 //   pnpm build && pnpm e2e far-acp-chat
 //   node e2e/far-acp-chat.e2e.mjs <host>     on Windows
@@ -23,9 +24,10 @@ import { captureWindow } from './captureWindow.mjs'
 import { closeApp, rootArgs, tempFolder } from './testData.mjs'
 
 const windows = process.platform === 'win32'
-const host = process.platform === 'linux' ? 'dev-box' : windows ? process.argv[2] || null : null
+const distribution = windows && !process.argv[2] ? process.env.OYAKATA_E2E_WSL || null : null
+const host = process.platform === 'linux' ? 'dev-box' : windows ? process.argv[2] || distribution : null
 if (!host) {
-  console.log('skipped: it needs Linux, or a Windows machine with an SSH server')
+  console.log('skipped: it needs Linux, a Windows machine with an SSH server, or WSL')
   process.exit(0)
 }
 
@@ -99,7 +101,32 @@ let folder
 let homeThere
 let restore = () => {}
 let env = {}
-if (windows) {
+let readThere = (path) => readFileSync(path, 'utf8')
+let isThere = existsSync
+let writeThere = (path, text) => writeFileSync(path, text)
+if (distribution) {
+  // --exec: not through the shell there, which would read a quote or $1 itself.
+  const inWsl = (args, input) => execFileSync('wsl.exe', ['-d', distribution, '--exec', ...args], { encoding: 'utf8', input: input ?? '', env: { ...process.env, WSL_UTF8: '1' }, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+  const write = (path, text) => inWsl(['sh', '-c', 'cat > "$1" && chmod +x "$1"', 'sh', path], text)
+  const home = inWsl(['sh', '-c', 'printf %s "$HOME"'])
+  folder = `${home}/oyakata it's ${Date.now().toString(36)}`
+  // On the PATH of a login shell there (Ubuntu's profile adds ~/.local/bin). There is no Node of its
+  // own there: the stand-in runs on the one the app sends.
+  inWsl(['mkdir', '-p', folder, `${home}/.local/bin`])
+  write(`${home}/.local/bin/agy`, '#!/bin/sh\nfor node in "$HOME"/.oyakata/host/*/node; do\n  [ -x "$node" ] && exec "$node" "$HOME/.local/bin/stand-in-agy.cjs" "$@"\ndone\necho "no Node there" >&2\nexit 1\n')
+  write(`${home}/.local/bin/stand-in-agy.cjs`, agent)
+  homeThere = home
+  readThere = (path) => inWsl(['cat', path])
+  writeThere = (path, text) => void inWsl(['sh', '-c', 'cat > "$1"', 'sh', path], text)
+  isThere = (path) => {
+    try {
+      inWsl(['test', '-e', path])
+      return true
+    } catch {
+      return false
+    }
+  }
+} else if (windows) {
   // Packed in letters, as the app sends its scripts: the shell of that server may be cmd or PowerShell.
   const there = (script) => execFileSync('ssh', ['-o', 'BatchMode=yes', host, 'powershell', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
   const home = there('$env:USERPROFILE')
@@ -142,7 +169,7 @@ const picture = join(userData, 'dot.png')
 writeFileSync(picture, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'))
 
 // The command set for the agent here is not the one run there.
-const place = `ssh://${host}${windows ? '/' : ''}${slashed(folder)}`
+const place = distribution ? `wsl://${distribution}${folder}` : `ssh://${host}${windows ? '/' : ''}${slashed(folder)}`
 writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2,
   chosenPermissions: true,
@@ -169,14 +196,14 @@ const until = async (fn, ms = 20_000) => {
 }
 const read = (name) => {
   try {
-    return readFileSync(join(folder, name), 'utf8')
+    return readThere(distribution ? `${folder}/${name}` : join(folder, name))
   } catch {
     return ''
   }
 }
 const sent = () => read('sent.log').split('\n').filter(Boolean).map((l) => JSON.parse(l))
 const launch = (more = {}) => electron.launch({ executablePath: electronPath, args: [appDir, ...rootArgs], env: { ...process.env, ...env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', ...more } })
-const answer = (said) => `Got it: ${said} | ${folder} | ${process.platform}`.toLowerCase()
+const answer = (said) => `Got it: ${said} | ${folder} | ${distribution ? 'linux' : process.platform}`.toLowerCase()
 
 let app = await launch()
 try {
@@ -200,6 +227,8 @@ try {
   const approval = page.locator('.composer .approval').filter({ hasText: 'wants to use' })
   check('a permission it asks for shows', await until(async () => (await approval.count()) === 1), await shown())
   await captureWindow(app, join(shotsDir, 'far-acp-chat-approval.png')).catch(() => {})
+  await page.waitForTimeout(1500)
+  check('and nothing is run while it waits', !sent().some((m) => m.id === 50) && !(await said()).includes('ran it:') && (await approval.count()) === 1, await shown())
   await approval.getByRole('button', { name: 'Yes', exact: true }).click()
   check('and the answer goes back to it', await until(async () => sent().some((m) => m.id === 50 && m.result?.outcome?.optionId === 'allow') && (await said()).includes('ran it: allow.')), await shown())
   await idle()
@@ -217,7 +246,7 @@ try {
   check('files are sent there with the message', await until(async () => (await said()).includes(answer('read these')), 60_000), await shown())
   const words = sent().filter((m) => m.method === 'session/prompt').at(-1)?.params.prompt.map((p) => p.text ?? `(${p.type})`).join('\n') ?? ''
   const named = words.split('\n').map((line) => line.trim().replace(/^["'@]+|["']+$/g, '')).filter((line) => /\.(txt|png)$/.test(line))
-  check('and named by the paths they have there', named.length === 2 && named.every((path) => slashed(path).includes('/.oyakata/') && existsSync(path)), words)
+  check('and named by the paths they have there', named.length === 2 && named.every((path) => slashed(path).includes('/.oyakata/') && isThere(path)), words)
   await idle()
 
   await say('/btw what is this?')
@@ -225,7 +254,9 @@ try {
   await box.fill('')
 
   const all = read('sent.log')
-  check('nothing it is told holds a path of this computer', !all.includes(slashed(userData)) && !all.includes(JSON.stringify(userData).slice(1, -1)) && !all.includes('ssh://'), all.slice(0, 900))
+  // As WSL names it: /mnt/c/...
+  const mounted = slashed(userData).replace(/^([A-Za-z]):/, (_, drive) => `/mnt/${drive.toLowerCase()}`)
+  check('nothing it is told holds a path of this computer', ![slashed(userData), mounted, JSON.stringify(userData).slice(1, -1), 'ssh://', 'wsl://'].some((path) => all.includes(path)), all.slice(0, 900))
   check('nothing says the agent is not installed', !(await page.locator('body').innerText()).includes('is not installed'))
   await captureWindow(app, join(shotsDir, 'far-acp-chat.png')).catch(() => {})
 
@@ -266,7 +297,7 @@ try {
   }
   let before = await openAgain('second')
   check('on the same machine, a folder trusted is not asked about again', await until(() => loads() > before, 120_000) && (await trust().count()) === 0, await shown())
-  writeFileSync(join(homeThere, '.oyakata', 'data', readFileSync(join(userData, 'far-id'), 'utf8').trim(), 'machine-word'), '00000000-0000-4000-8000-000000000000\n')
+  writeThere(`${homeThere}/.oyakata/data/${readFileSync(join(userData, 'far-id'), 'utf8').trim()}/machine-word`, '00000000-0000-4000-8000-000000000000\n')
   before = await openAgain('third')
   check('on another by the same name it is, before anything runs there', (await until(async () => (await trust().count()) === 1, 120_000)) && loads() === before, await shown())
   await captureWindow(app, join(shotsDir, 'far-acp-chat-trust.png')).catch(() => {})
