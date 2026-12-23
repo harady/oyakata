@@ -244,6 +244,66 @@ for (const agent of agents) {
   })
 }
 
+// ---- Other programs run the same agents through a pipe, and their conversations are kept in the same
+// place, marked with where they began. One is had that way here, and left open.
+
+function otherProgram(agent) {
+  const args = agent === 'claude' ? ['claude', '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'] : ['codex', 'app-server']
+  const p = spawnHidden('cmd.exe', ['/d', '/c', ...args], { cwd: project, env: { ...env, ...(agent === 'claude' ? { CLAUDE_CODE_ENTRYPOINT: 'claude-desktop' } : {}) }, stdio: ['pipe', 'pipe', 'pipe'] })
+  const said = []
+  let rest = ''
+  p.stdout.setEncoding('utf8').on('data', (d) => {
+    const parts = (rest + d).split('\n')
+    rest = parts.pop()
+    for (const line of parts) try { said.push(JSON.parse(line)) } catch {}
+  })
+  let errors = ''
+  p.stderr.on('data', (d) => (errors += d))
+  let count = 0
+  const write = (message) => p.stdin.write(JSON.stringify(message) + '\n')
+  const ask = async (method, params) => {
+    const id = ++count
+    write({ id, method, params })
+    const answer = await until(() => said.find((one) => one.id === id && !one.method), () => `${method} was not answered: ${errors.slice(-400)}`, 40)
+    if (answer.error) throw Error(`${method}: ${JSON.stringify(answer.error)}`)
+    return answer.result
+  }
+  let thread = null
+  return {
+    async say(text) {
+      if (agent === 'claude') write({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } })
+      else {
+        if (!thread) {
+          await ask('initialize', { clientInfo: { name: 'other_program', title: 'Other program', version: '1.0.0' } })
+          write({ method: 'initialized' })
+          thread = (await ask('thread/start', { cwd: project })).thread.id
+        }
+        await ask('turn/start', { threadId: thread, input: [{ type: 'text', text }] })
+      }
+      await until(() => sent(agent, text).length, () => `"${text}" was not sent: ${errors.slice(-400)} ${JSON.stringify(said.slice(-3)).slice(0, 800)}`, 40)
+      await wait(2500)
+    },
+    name: async (name) => { if (agent === 'codex') await ask('thread/name/set', { threadId: thread, name }) },
+    id: () => thread ?? said.find((one) => one.session_id)?.session_id,
+    end: async () => { p.stdin.end(); await wait(2500); if (p.exitCode === null) p.kill() },
+  }
+}
+const recordOf = (agent, id) => {
+  const found = []
+  const walk = (path) => { for (const one of readdirSync(path, { withFileTypes: true })) one.isDirectory() ? walk(join(path, one.name)) : one.name.includes(id) && one.name.endsWith('.jsonl') && found.push(join(path, one.name)) }
+  walk(agent === 'claude' ? join(claude, 'projects') : join(codex, 'sessions'))
+  return found
+}
+const others = {}
+for (const agent of agents) {
+  await step(`Before, ${agent} in another program`, async () => {
+    others[agent] = otherProgram(agent)
+    await others[agent].say(`Moor the ${agent} ferry`)
+    await others[agent].name('Ferry plans')
+    note(`${agent}: the other program's conversation has one record`, recordOf(agent, others[agent].id()).length === 1)
+  })
+}
+
 /** Every file of the two agents' own, by what it holds. */
 function files() {
   const found = new Map()
@@ -297,6 +357,69 @@ async function trustIfAsked() {
   return true
 }
 const made = {}
+for (const agent of agents) {
+  await step(`Oyakata, ${agent}'s conversation that another program has open`, async () => {
+    const original = others[agent].id()
+    const first = `Moor the ${agent} ferry`
+    const resume = async () => {
+      if (!await side.isVisible()) await page.keyboard.press('Control+Shift+L')
+      await side.getByRole('tab', { name: 'History' }).click()
+      await side.getByRole('radio', { name: 'All' }).click()
+      const row = rows.filter({ hasText: agent === 'claude' ? first : 'Ferry plans', hasNotText: '(fork)' }).first()
+      note(`Oyakata: the other program's ${agent} conversation is in History, by its name`, await visible(row, 30000))
+      const head = row.locator('.history-head')
+      if (await head.getAttribute('aria-expanded') !== 'true') await head.click()
+      await row.getByRole('button', { name: 'Resume' }).click()
+    }
+    const body = async (message) => {
+      await until(() => sent(agent, message).length, `"${message}" did not reach the model`, 40)
+      await wait(2500)
+      return JSON.stringify(sent(agent, message).at(-1).body)
+    }
+    const question = page.locator('dialog.open-elsewhere')
+    const inCopy = (agent === 'claude' ? question : pane).getByRole('button', { name: 'Continue in a copy' })
+
+    await resume()
+    note(`Oyakata: says that ${agent}'s conversation is open somewhere else`, await visible(inCopy, 40000))
+    await shot(`elsewhere-${agent}`)
+    await inCopy.click()
+    const inOyakata = `Paint the ${agent} ferry green`
+    await say(inOyakata)
+    await reached(`Oyakata, a copy of the ${agent} conversation`, agent, inOyakata, [first])
+    note(`Oyakata: the copy of the ${agent} conversation shows what was said before`, await visible(pane.getByText(`Heard: ${first}`, { exact: true }).first()))
+    await shot(`copy-${agent}`)
+    const copy = await until(() => state().sessions.filter((s) => s.vendor === agent && s.vendorSessionId && s.vendorSessionId !== original).sort((a, b) => b.createdAt - a.createdAt)[0]?.vendorSessionId, 'The copy has no ID', 30)
+    Object.assign(made, { [`${agent} original`]: original, [`${agent} copy`]: copy })
+
+    const there = `Load the ${agent} ferry`
+    await others[agent].say(there)
+    const known = JSON.stringify(sent(agent, there).at(-1).body)
+    note(`${agent}: the other program goes on with the original, without what the copy was told`, known.includes(first) && !known.includes(inOyakata))
+    const again = `Count the ${agent} ferry seats`
+    await say(again)
+    const knownInCopy = await body(again)
+    note(`${agent}: the copy goes on, without what the original was told`, knownInCopy.includes(inOyakata) && !knownInCopy.includes(there))
+
+    // Closed there, as the guide says, the original goes on here with nothing asked.
+    await others[agent].end()
+    await resume()
+    note(`Oyakata: ${agent}'s conversation closed there is gone on with, nothing asked`, !await visible(inCopy, 8000))
+    const last = `Sail the ${agent} ferry`
+    await say(last)
+    const knownAtLast = await body(last)
+    note(`Oyakata: the ${agent} original knows what was said in the other program`, knownAtLast.includes(first) && knownAtLast.includes(there) && !knownAtLast.includes(inOyakata))
+    await shot(`original-${agent}`)
+    // Codex's copy names the original, and where in it the copy goes on from, instead of what was said before.
+    for (const [name, id, holds, lacks] of [['original', original, [first, there, last], [inOyakata, again]], ['copy', copy, [...(agent === 'claude' ? [first] : [original]), inOyakata, again], [there, last]]]) {
+      const files = recordOf(agent, id)
+      note(`${agent}: the ${name} has one record`, files.length === 1, `${files.length}`)
+      const text = files.map((file) => readFileSync(file, 'utf8')).join('\n')
+      const broken = text.split('\n').filter((line) => { try { return line.trim() && !JSON.parse(line) } catch { return true } })
+      note(`${agent}: the record of the ${name} is whole, and holds what was said there only`, !broken.length && holds.every((one) => text.includes(one)) && !lacks.some((one) => text.includes(one)),
+        [...holds.filter((one) => !text.includes(one)).map((one) => `lacks "${one}"`), ...lacks.filter((one) => text.includes(one)).map((one) => `holds "${one}"`), ...(broken.length ? [`${broken.length} broken lines`] : [])].join(', '))
+    }
+  })
+}
 for (const agent of agents) {
   await step(`Oyakata, ${agent} found in History`, async () => {
     if (!await side.isVisible()) await page.keyboard.press('Control+Shift+L')
@@ -386,7 +509,7 @@ for (const agent of agents) {
     const t = terminal(agent === 'claude' ? 'claude --resume' : 'codex resume')
     try {
       await t.shows(agent === 'claude' ? /Resume session/ : /Resume a previous/, 40)
-    await wait(2000)
+      await wait(2000)
       const text = t.text()
       console.log(text)
       note(`After: ${agent}'s own list of conversations shows the one resumed in Oyakata`, new RegExp(`(paint the ${agent})`, 'i').test(text))

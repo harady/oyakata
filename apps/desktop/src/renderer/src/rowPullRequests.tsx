@@ -2,7 +2,8 @@
 // the width one takes, since a row has little of it and the session's name comes first.
 
 import { pullRequestName, worstChecked, type PullRequest, type PullRequestCheck } from '@oyakata/core'
-import { PULL_REQUEST_STATE_LABEL, PullRequestBadge, PullRequestIcon, togetherState } from './badges'
+import { PullRequestBadge, PullRequestIcon, togetherState } from './badges'
+import { PULL_REQUEST_STATE_LABEL } from './reviewState'
 import { ChecksMark, checksSummary } from './checks'
 import { t } from './i18n'
 

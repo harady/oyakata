@@ -102,7 +102,7 @@ try {
   await draft.getByRole('radio', { name: /^Claude/ }).click()
   const entry = draft.getByRole('button', { name: /^Folder over SSH/ })
   check('the panel is not there until asked for', (await draft.locator('.far-folder').count()) === 0)
-  check('the entry says it is experimental', (await entry.innerText()).includes('Experimental'))
+  check('the entry says it is in beta', (await entry.innerText()).includes('Beta'))
   await entry.click()
   const panel = draft.locator('.far-folder')
   const address = panel.getByLabel('SSH address')
@@ -207,6 +207,18 @@ try {
   } else {
     console.log('The rest is checked on Linux, or with a Windows machine that has an SSH server.')
   }
+
+  // Which distributions of WSL there are is made up here: no machine of the checks has any.
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('machines:list')
+    ipcMain.handle('machines:list', () => ({ wsl: [{ name: 'Ubuntu', running: true }, { name: 'Debian', running: false }, { name: 'Fedora', running: null }], ssh: ['build-box'] }))
+  })
+  if (await panel.isVisible()) await panel.getByRole('button', { name: 'Cancel' }).click()
+  else await page.getByRole('button', { name: 'New session', exact: true }).click()
+  await entry.click()
+  const rows = async () => (await panel.getByRole('radio').allInnerTexts()).map((row) => row.split(/\s*\n\s*/).join(' '))
+  check('a distribution of WSL says whether it runs, and nothing when that is not known', await until(async () => (await rows()).join() === 'Ubuntu WSL Running,Debian WSL Stopped,Fedora WSL,build-box SSH'), (await rows()).join())
+  await shot('wsl')
 } finally {
   check('the app closes by itself', await closeApp(app))
 }

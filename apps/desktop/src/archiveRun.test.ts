@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { archiveLaunch, runArchive } from './main/archiveRun.ts'
+import { archiveLaunch, archiveOutput, runArchive } from './main/archiveRun.ts'
 
 const cwd = mkdtempSync(join(tmpdir(), 'oyakata-archive-'))
 writeFileSync(join(cwd, 'ok.mjs'), "import { writeFileSync } from 'node:fs'\nwriteFileSync('ran.txt', process.env.OYAKATA_WORKTREE_NAME)\n")
@@ -38,4 +38,20 @@ test('cmd.exe gets the line as written', { skip: process.platform !== 'win32' },
   const shell = { file: 'cmd.exe', args: [] }
   assert.deepEqual(archiveLaunch('echo "a b"', 'win32', shell), { file: 'cmd.exe', args: ['/d', '/s', '/c', '"echo "a b""'], verbatim: true })
   assert.deepEqual(await runArchive('node "ok.mjs" && node -e "process.exit(0)"', { cwd, env, shell }).ended, { ok: true })
+})
+
+test('what is not UTF-8 is read as the console of the computer writes, line by line', async () => {
+  const japanese = Buffer.from([0x90, 0xda, 0x91, 0xb1, 0x0d, 0x0a]) // 接続, in code page 932
+  const both = Buffer.concat([Buffer.from('接続 1\n'), japanese, Buffer.from('done\n')])
+  const console932 = () => Promise.resolve(new TextDecoder('shift_jis'))
+  assert.equal(await archiveOutput(both, 'win32', console932), '接続 1\n接続\r\ndone')
+  const unasked = () => assert.fail('the console is asked only when it has to be')
+  assert.equal(await archiveOutput(Buffer.from(' 接続\n'), 'win32', unasked), '接続')
+  assert.equal(await archiveOutput(japanese, 'linux', unasked), japanese.toString('utf8').trim())
+  assert.match(await archiveOutput(both, 'win32', () => Promise.resolve(null)), /^接続 1\n[^]*done$/)
+})
+
+test("cmd.exe's own words are read right, whatever the computer's language", { skip: process.platform !== 'win32' }, async () => {
+  const end = await runArchive('no-such-program-here', { cwd, env, shell: { file: 'cmd.exe', args: [] } }).ended
+  assert.ok(!end.ok && end.output.includes('no-such-program-here') && !end.output.includes('\ufffd'), JSON.stringify(end))
 })

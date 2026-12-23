@@ -99,14 +99,14 @@ const CHECKS_FRAGMENT = `fragment Checks on PullRequest { number title url state
 } } } }`
 
 /** The most a search gives of each kind. */
-const SEARCHED_MOST = 50
+export const SEARCHED_MOST = 50
 
 /**
  * One GraphQL question for the open pull requests of these repositories (`owner/name`) that the person
  * signed in opened, and for those that ask for their review. Answered by parsePersonalAnswer.
  */
 export function personalQuestion(repositories: readonly string[]): string {
-  const search = (who: string) => `search(type: ISSUE, first: ${SEARCHED_MOST}, query: ${JSON.stringify(['is:pr', 'is:open', who, 'sort:updated-desc', ...repositories.map((r) => `repo:${r}`)].join(' '))}) { nodes { ...Checks } }`
+  const search = (who: string) => `search(type: ISSUE, first: ${SEARCHED_MOST}, query: ${JSON.stringify(['is:pr', 'is:open', who, 'sort:updated-desc', ...repositories.map((r) => `repo:${r}`)].join(' '))}) { issueCount nodes { ...Checks } }`
   return `query { mine: ${search('author:@me')} asked: ${search('user-review-requested:@me')} }\n${CHECKS_FRAGMENT}`
 }
 
@@ -132,6 +132,16 @@ export function parsePersonalAnswer(json: string): (ChecksAnswer & { pullRequest
     seen.add(answer.pullRequest.url)
     return [{ ...answer, pullRequest: answer.pullRequest, reviewRequested }]
   })
+}
+
+/** Whether GitHub has more of either kind than the answer to personalQuestion holds. */
+export function personalAnswerCut(json: string): boolean {
+  try {
+    const data = record(record(JSON.parse(json))?.data)
+    return ['mine', 'asked'].some((key) => Number(record(data?.[key])?.issueCount) > SEARCHED_MOST)
+  } catch {
+    return false
+  }
 }
 
 /**

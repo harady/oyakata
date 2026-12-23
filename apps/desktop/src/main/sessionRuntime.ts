@@ -19,6 +19,7 @@ import { codexServerEnded, type CodexServerStart, codexServerStarted } from './c
 import { stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { cancelCodexSideQuestion } from './codexSideQuestion'
 import { folderTrusted, previewTrusted, TRUST_FIRST } from './folderTrust'
+import { startsInMadeFolder } from './madeFolders'
 import { foldersRefused, giveFolders } from './givenFolders'
 import { stopWatchingGrok } from './grokWatch'
 import { sessionEndedForKeepAwake } from './keepAwake'
@@ -29,7 +30,7 @@ import { pipeCommand, wordsCommand } from './pipeCommand'
 import { projectPreviewLaunch, reservePreviewPort } from './projectPreviews'
 import { adoptOnMachine, adoptTerminal, endFound, foundTerminal, hostHookKeys, machineHookKeys, spawnOnMachine, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
 import { farClaudeSettings, machinePlace, machineTerminal, machineWindowsTerminal } from './machineSessions'
-import { machineEnv, machineProgram, machineSystem, putMachineFiles, readyMachine } from './machineReady'
+import { machineEnv, machineHelper, machineProgram, machineSystem, putMachineFiles, readyMachine } from './machineReady'
 import { hookEndpoints } from '../host/hookServer'
 import type { Machine } from './machineStart'
 import { mailSessionStopped, mailStatusChanged } from './sessionMail'
@@ -159,7 +160,7 @@ export function createSessionRuntime() {
       const command = req.vendor === 'shell' ? '' : req.command
       // Known once it is reached: a Windows machine runs it in PowerShell, with its own variables.
       const spawn = machineSystem(far.machine) === 'win32'
-        ? machineWindowsTerminal(far.path, command, req, app.getVersion(), await machineEnv(far.machine))
+        ? machineWindowsTerminal(far.path, command, req, app.getVersion(), await machineEnv(far.machine), machineHelper(far.machine))
         : machineTerminal(far.path, command, req, app.getVersion())
       const found = adoptOnMachine(far.machine, req.sessionId, spawn.statusSource ?? 'none')
       const p = found ?? (await spawnOnMachine(far.machine, req.sessionId, spawn))
@@ -399,7 +400,7 @@ export function createSessionRuntime() {
     // the user here says it is trusted.
     // Read before anything is waited for, so a stop asked meanwhile counts.
     const stopped = stops.get(req.sessionId) ?? 0
-    if (!req.folderTrusted && !(await folderTrusted(savedSettings(), 'claude', req.cwd, userEnv(req.env)))) return { ok: false, error: FOLDER_NOT_TRUSTED }
+    if (!req.folderTrusted && !startsInMadeFolder(req.cwd) && !(await folderTrusted(savedSettings(), 'claude', req.cwd, userEnv(req.env)))) return { ok: false, error: FOLDER_NOT_TRUSTED }
     const base = req.command.trim() || 'claude'
     const folders = giveFolders(req, true)
     const { statusSource, settingsFile, mcpConfigFile } = withStatusHooks({ ...req, command: base })
@@ -457,7 +458,7 @@ export function createSessionRuntime() {
     const stopped = stops.get(req.sessionId) ?? 0
     // `codex app-server` does not ask about a folder as Codex's terminal does, so the folder is asked
     // about first: it starts once Codex's own record (only read) or the user here knows it.
-    if (!req.folderTrusted && !(await folderTrusted(savedSettings(), 'codex', req.cwd, userEnv(req.env)))) return { ok: false, error: FOLDER_NOT_TRUSTED }
+    if (!req.folderTrusted && !startsInMadeFolder(req.cwd) && !(await folderTrusted(savedSettings(), 'codex', req.cwd, userEnv(req.env)))) return { ok: false, error: FOLDER_NOT_TRUSTED }
     try {
       const p = await spawnPipe(req.sessionId, {
         ...pipeCommand(base, env, { args: ['app-server'], cwd: req.cwd }),
@@ -505,7 +506,7 @@ export function createSessionRuntime() {
     // Read before anything is waited for, so a stop asked meanwhile counts.
     const stopped = stops.get(req.sessionId) ?? 0
     // Asked about in the same way for every agent, whatever its own ACP server does.
-    if (!req.folderTrusted && !(await folderTrusted(savedSettings(), req.vendor, req.cwd))) return { ok: false, error: FOLDER_NOT_TRUSTED }
+    if (!req.folderTrusted && !startsInMadeFolder(req.cwd) && !(await folderTrusted(savedSettings(), req.vendor, req.cwd))) return { ok: false, error: FOLDER_NOT_TRUSTED }
     try {
       const p = await spawnPipe(req.sessionId, {
         ...pipeCommand(line.command, env, { args: line.args, cwd: req.cwd }),

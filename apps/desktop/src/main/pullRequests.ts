@@ -28,11 +28,14 @@ import {
   COMMENT_MAX,
   commentArrived,
   linesUnder,
+  parseResolvedThreads,
+  RESOLVED_THREADS_QUERY,
   type CommentThere,
   parsePullRequestActivity,
   parsePullRequestChecks,
   parseChecksAnswer,
   parsePersonalAnswer,
+  personalAnswerCut,
   personalQuestion,
   checksQuestion,
   CHECKS_MOST,
@@ -379,7 +382,7 @@ function reviewRow(raw: unknown, pull: string): PullRequestReviewComment | null 
 }
 
 /** Fixtures serve the same REST records as gh. Never send a request while the review fixture is active. */
-interface ReviewFixture { login: string; comments: unknown[]; fail?: boolean; /** The answer to the next write is lost, after it arrived or before. */ lose?: 'after' | 'before' }
+interface ReviewFixture { login: string; comments: unknown[]; fail?: boolean; /** The first comments of the resolved threads; 'fail' when that cannot be read. */ resolved?: number[] | 'fail'; /** The answer to the next write is lost, after it arrived or before. */ lose?: 'after' | 'before' }
 function reviewFixture(): ReviewFixture | undefined {
   const stand = process.env.OYAKATA_E2E_REVIEW_COMMENTS
   if (stand) return JSON.parse(readFileSync(stand, 'utf8'))
@@ -423,6 +426,25 @@ async function commentsThere(target: NonNullable<ReturnType<typeof reviewResourc
     const id = c?.databaseId ?? c?.id
     return typeof id === 'number' && typeof c?.body === 'string' ? [{ id, body: c.body, login: (c.author ?? c.user)?.login ?? '', ...(c.in_reply_to_id ? { replyTo: c.in_reply_to_id } : {}) }] : []
   }) }
+}
+
+/** Whether each thread on the lines of a pull request is resolved, by its first comment; undefined when that cannot be read. */
+export async function resolvedThreads(root: unknown, number: unknown): Promise<ReadonlyMap<number, boolean> | undefined> {
+  const target = reviewResource(root, number)
+  if (!target) return undefined
+  try {
+    const stand = reviewFixture()
+    if (stand) {
+      const done = stand.resolved ?? []
+      return done === 'fail' ? undefined : new Map(stand.comments.map((c) => (c as { id: number }).id).map((id) => [id, done.includes(id)]))
+    }
+    const [, owner, repo] = target.repository.split('/')
+    const read = await gh(target.root, ['api', 'graphql', '--hostname', 'github.com', '-f', `query=${RESOLVED_THREADS_QUERY}`, '-f', `owner=${owner}`, '-f', `repo=${repo}`,
+      '-F', `number=${target.pull.split('/').pop()!}`, '--jq', '.data.repository.pullRequest.reviewThreads.nodes'])
+    return read.failed ? undefined : parseResolvedThreads(JSON.parse(read.out)) ?? undefined
+  } catch {
+    return undefined
+  }
 }
 
 const LOOK_AGAIN_MS = 1500
@@ -1174,12 +1196,12 @@ async function readChecksTogether(wanted: readonly { root: string; number: numbe
   return read
 }
 
-/** The checks last read for a branch's open pull request: what is held, nothing asked of GitHub. */
-export function heldChecks(root: string, branch: string): { number: number; url: string; at: number; checks: PullRequestCheck[] } | undefined {
+/** A branch's pull request, with its checks as last read if it is open and has any: what is held, nothing asked of GitHub. */
+export function heldPullRequest(root: string, branch: string): { number: number; url: string; title?: string; state: PullRequest['state']; read?: { at: number; checks: PullRequestCheck[] } } | undefined {
   const pr = found.get(root)?.[branch]
-  if (!pr || (pr.state !== 'open' && pr.state !== 'draft')) return undefined
-  const had = checksRead.get(checksKey(root, pr.number))
-  return had?.checks.length ? { number: pr.number, url: pr.url, ...had } : undefined
+  if (!pr) return undefined
+  const had = pr.state === 'open' || pr.state === 'draft' ? checksRead.get(checksKey(root, pr.number)) : undefined
+  return { number: pr.number, url: pr.url, title: pr.title, state: pr.state, ...(had?.checks.length ? { read: had } : {}) }
 }
 
 /**
@@ -1270,22 +1292,24 @@ export type PersonalPullRequest = Omit<ChecksAnswer, 'checks' | 'pullRequest'> &
 
 /**
  * The open pull requests of these repositories on github.com (`owner/name`) that the person signed in
- * opened, or is asked to review; why not all of them could be read, when so.
+ * opened, or is asked to review; why not all of them could be read, when so. `cut`: there are more, not changed as lately.
  */
-export async function personalPullRequests(repositories: readonly string[]): Promise<{ list: PersonalPullRequest[]; error?: string }> {
+export async function personalPullRequests(repositories: readonly string[]): Promise<{ list: PersonalPullRequest[]; cut: boolean; error?: string }> {
   const parts = Array.from({ length: Math.ceil(repositories.length / REPOSITORIES_PER_QUESTION) }, (_, i) => repositories.slice(i * REPOSITORIES_PER_QUESTION, (i + 1) * REPOSITORIES_PER_QUESTION))
   let error: string | undefined
+  let cut = false
   const read = await Promise.all(parts.map(async (part) => {
     // The checks drive a stand-in: a file of GitHub's answer, read anew each time.
     const stand = process.env.OYAKATA_E2E_PERSONAL_PULL_REQUESTS
     const r = stand ? { out: readFileSync(stand, 'utf8'), failed: false } as const
       : await gh(undefined, ['api', '--hostname', 'github.com', 'graphql', '-f', `query=${personalQuestion(part)}`], 16 * 1024 * 1024)
     const answers = parsePersonalAnswer(r.out)
+    cut ||= personalAnswerCut(r.out)
     if (!answers) error ??= GITHUB_READ_MESSAGES[r.failed ? r.kind : 'failed']
     return Promise.all((answers ?? []).map(async (a): Promise<PersonalPullRequest> =>
       ({ ...a, checks: a.checks === 'more' ? ((await readChecks(undefined, a.pullRequest.url)) ?? undefined) : a.checks })))
   }))
-  return { list: read.flat(), ...(error ? { error } : {}) }
+  return { list: read.flat(), cut, ...(error ? { error } : {}) }
 }
 
 /** The list of a repository's pull requests is asked for again no sooner than this for `oyakata pr list`. */

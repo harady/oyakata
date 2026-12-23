@@ -60,7 +60,8 @@ import { MissingAgentNote, useMissingAgent, missingMessage } from './missingAgen
 
 /** No lookup: a chat that starts the same program as the terminal is looked for once, as the terminal. */
 const noLookup = async (): Promise<boolean> => false
-import { keepNewSession, keptNewSession, newSessionScratch, newSessionText, saveNewSessionScratch, saveNewSessionText } from './newSessionKept'
+import { keepNewSession, keptNewSession, newSessionItem, newSessionScratch, newSessionText, saveNewSessionItem, saveNewSessionScratch, saveNewSessionText } from './newSessionKept'
+import { useItems } from './items'
 import { untrustedNote } from './worktreeSetupBar'
 import type { WorktreeList } from '../../shared/api'
 
@@ -175,6 +176,9 @@ export function NewSessionPage(props: {
     setTextShown(value)
     saveNewSessionText(session.id, value)
   }
+  // Opened from an item: the session is linked to it when it starts (see draftStart.ts).
+  const [itemNumber, setItemNumber] = useState(() => newSessionItem(session.id))
+  const item = useItems().find((i) => i.n === itemNumber)
   const ref = useRef<HTMLTextAreaElement>(null)
   const label = vendorById(session.vendor).label
   const viewLabel = (view: SessionView) => view === 'chat' ? t('Start chat') : t('Start in the terminal')
@@ -484,7 +488,7 @@ export function NewSessionPage(props: {
                 <span className="pi-text">
                   <span className="pi-label">{farFolderLabel()}</span>
                 </span>
-                <span className="pi-hint">{t('Experimental')}</span>
+                <span className="pi-hint">{t('Beta')}</span>
               </button>
               {picksFar && (
                 <FarFolder
@@ -530,6 +534,16 @@ export function NewSessionPage(props: {
             {attempt?.error && worktree && (
               <button className="mini" disabled={starting} onClick={() => start(attempt.view)}>{t('Retry')}</button>
             )}
+          </div>
+        )}
+        {item && (
+          <div className="composer-note" role="note">
+            <span>{t('Will be linked to item #{n}: {title}', { n: item.n, title: item.title })}</span>
+            <button type="button" className="mini" onClick={() => {
+              saveNewSessionItem(session.id, null)
+              setItemNumber(undefined)
+              ref.current?.focus()
+            }}>{t('Do not link')}</button>
           </div>
         )}
         <ApiKeyNote text={text} onChange={(value) => { setText(value); ref.current?.focus() }} />
@@ -1197,7 +1211,7 @@ function AgentOption(props: { vendor: VendorId; command: string; account?: strin
       <AgentMark vendor={props.vendor} size={16} />
       <span className="pi-text">
         <span className="pi-label">{props.vendor === 'shell' ? t('Shell') : v.label}</span>
-        {(v.experimentalChat || v.acp) && <span className="pi-hint">{t('Experimental')}</span>}
+        {(v.experimentalChat || v.acp) && <span className="pi-hint">{t('Chat in beta')}</span>}
         {note && <span className="pi-hint">{note}</span>}
       </span>
       {props.isDefault && <span className="pi-hint">{t('Default')}</span>}

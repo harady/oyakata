@@ -282,3 +282,14 @@ test('a phone may ask for a new worktree, and nothing else of the kind', () => {
   assert.deepEqual(parseMobileStart({ vendor: 'claude', folder: '/work/app', prompt: 'hi', worktree: 'yes' }), { vendor: 'claude', folder: '/work/app', prompt: 'hi' })
   assert.deepEqual(parseMobileStart({ vendor: 'claude', folder: '/work/app', prompt: 'hi', branch: 'x', path: '/etc' }), { vendor: 'claude', folder: '/work/app', prompt: 'hi' })
 })
+
+test('a phone may choose the model, effort, permission mode and the branch of its worktree, and is refused what is not one', () => {
+  const asked = { vendor: 'claude', folder: '/work/app', prompt: 'hi' }
+  const launch = { model: 'opus[1m]', effort: 'high', permission: 'plan' }
+  assert.deepEqual(parseMobileStart({ ...asked, worktree: true, from: 'origin/next', launch }), { ...asked, worktree: true, from: 'origin/next', launch })
+  assert.deepEqual(parseMobileStart({ ...asked, launch: { model: 'opus', speed: 'priority', args: ['--x'] } }), { ...asked, launch: { model: 'opus' } })
+  assert.deepEqual(parseMobileStart({ ...asked, from: 'next', launch: {} }), asked, 'a branch only with a worktree')
+  // Never started with less than was asked: a mode dropped in silence could be a looser one.
+  for (const bad of [{ permission: '--x' }, { permission: 1 }, { model: 'a b' }, { effort: '' }, null, 'plan']) assert.equal(parseMobileStart({ ...asked, launch: bad }), null)
+  for (const from of ['--upload-pack=x', '../x', 'a b', '', 3]) assert.equal(parseMobileStart({ ...asked, worktree: true, from }), null)
+})

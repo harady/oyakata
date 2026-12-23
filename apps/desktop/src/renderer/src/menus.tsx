@@ -33,7 +33,7 @@ import { editorsKnownYet, fileManagerName, openFileWith, useEditors } from './fi
 import { t } from './i18n'
 import { useTranscriptViewOptions } from './chatViewState'
 import { handOffTargets } from './handoff'
-import { PULL_REQUEST_STATE_LABEL } from './badges'
+import { PULL_REQUEST_STATE_LABEL } from './reviewState'
 import { removeDetail } from './appHelpers'
 import { useInWindow, useMenuDismiss } from './popup'
 import type { ContinueIn, NewTabSearch, PaneMenuTarget } from './appTypes'

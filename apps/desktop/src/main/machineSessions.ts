@@ -4,6 +4,7 @@
 import { claudeSettingsArg, parsePlace, terminalEnv, withUserClaudeSettings } from '@oyakata/core'
 import type { HostSpawn } from '../shared/hostProtocol'
 import type { StatusSource } from '../shared/api'
+import { FAR_ANSWER } from '../shared/farJobs'
 import type { Machine } from './machineStart'
 import { psString } from './farWindows'
 
@@ -61,9 +62,9 @@ export function machineTerminal(path: string, command: string, size: { cols: num
  * PowerShell, with its profile, as a terminal opened there would be, or PowerShell alone when it is
  * empty; a shell is left after an agent ends by itself, as on Linux. The host gives a terminal only
  * the variables it is sent: `env` is that machine's own (see machineEnv). The folder is gone to by
- * PowerShell, which says so when it is not there.
+ * PowerShell, which says so when it is not there. `helper`: the app's own program there (see asProgram).
  */
-export function machineWindowsTerminal(path: string, command: string, size: { cols: number; rows: number }, appVersion: string, env: Record<string, string>): HostSpawn {
+export function machineWindowsTerminal(path: string, command: string, size: { cols: number; rows: number }, appVersion: string, env: Record<string, string>, helper?: readonly string[] | null): HostSpawn {
   // By its full path, where Windows keeps it, whatever PATH says.
   const powershellExe = env.SystemRoot ? `${env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe` : 'powershell.exe'
   const go = `try { Set-Location -LiteralPath ${psString(path)} -ErrorAction Stop } catch { 'The folder is not there: ' + ${psString(path)}; exit 1 }`
@@ -72,7 +73,7 @@ export function machineWindowsTerminal(path: string, command: string, size: { co
   const shell = { file: powershellExe, args: ['-NoLogo', '-NoExit', '-EncodedCommand', encoded(go)] }
   const statusSource: StatusSource = run ? 'activity' : 'none'
   return {
-    ...(run ? { file: powershellExe, args: ['-NoLogo', '-EncodedCommand', encoded(`${go}\n${asProgram(run)}`)] } : shell),
+    ...(run ? { file: powershellExe, args: ['-NoLogo', '-EncodedCommand', encoded(`${go}\n${asProgram(run, helper)}`)] } : shell),
     // Where the host there starts it, before PowerShell goes to the folder, which may be gone.
     cwd: env.USERPROFILE || env.SystemRoot || 'C:\\',
     env: { ...env, ...terminalEnv(appVersion) },
@@ -87,13 +88,24 @@ export function machineWindowsTerminal(path: string, command: string, size: { co
  * A command whose first word is a program's name, run as that program: npm puts a `.ps1` beside its
  * `.cmd`, and PowerShell, which takes the `.ps1` first, does not run scripts under Windows' own
  * execution policy. That is left as it is, and the program (the `.cmd`, an `.exe`) run instead.
- * Without such a program there, the command runs as it was written.
+ * Without such a program there, the command runs as it was written. With `helper` (its words are
+ * paths in the home folder, see ourPath), what npm's `.cmd` starts is run, as for a chat there:
+ * asked for here, in PowerShell, so it is what the person's profile has on PATH.
  */
-export function asProgram(command: string): string {
+export function asProgram(command: string, helper?: readonly string[] | null): string {
   const named = /^([\w.-]+)(?=\s|$)/.exec(command)
   if (!named) return command
   const rest = command.slice(named[1]!.length)
-  return `$program = Get-Command ${psString(named[1]!)} -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1\nif ($program) { & $program.Source${rest} } else { ${command} }`
+  const plain = `$program = Get-Command ${psString(named[1]!)} -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1\nif ($program) { & $program.Source${rest} } else { ${command} }`
+  if (!helper) return plain
+  const ours = helper.map((word) => `(Join-Path $env:USERPROFILE ${psString(word)})`).join(' ')
+  const answered = `Where-Object { "$_".StartsWith(${psString(FAR_ANSWER)}) } | Select-Object -Last 1`
+  // Read inside the try: in strict mode, which a profile may set, what an answer does not have is an error.
+  return [
+    '$startedFile = $null',
+    `try { $started = & ${ours} named ${psString(named[1]!)} 2>$null | ${answered} | ForEach-Object { $_.Substring(${FAR_ANSWER.length}) | ConvertFrom-Json }; $startedArgs = @($started.args); $startedFile = $started.file } catch { }`,
+    `if ($startedFile) { & $startedFile @startedArgs${rest} } else {\n${plain}\n}`,
+  ].join('\n')
 }
 
 /**

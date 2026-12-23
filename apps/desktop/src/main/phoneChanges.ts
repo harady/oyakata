@@ -4,24 +4,25 @@
 // Files keeps from it (see mobileFiles.ts there). Nothing in the folder is changed here; words the
 // person writes on the pull request go the way the computer's own go (see pullRequests.ts).
 
-import { mobileActivity, mobileChanges, mobileChecks, mobileFileDiff, phonePathHidden, type MobileActivity, type MobileChanges, type MobileChecks, type MobileComment, type MobileFileAsk, type MobileFileDiff } from '@oyakata/core'
+import { mobileActivity, mobileChanges, mobileChecks, mobileFileDiff, phonePathHidden, type MobileActivity, type MobileChanges, type MobileChecks, type MobileComment, type MobileFileAsk, type MobileFileDiff, type MobilePull } from '@oyakata/core'
 import { branchChanges, changeDiff, checkedOutBranch, repoOf } from './changes'
 import { commitStamp } from './phoneStamp'
-import { heldChecks, listPullRequestReviewComments, pullRequestActivity, pullRequestReviewActor, reviewResource, writePullRequestReviewComment } from './pullRequests'
+import { heldPullRequest, listPullRequestReviewComments, pullRequestActivity, pullRequestReviewActor, resolvedThreads, reviewResource, writePullRequestReviewComment } from './pullRequests'
 
-export type PhoneChangesAnswer = { changes: MobileChanges; checks?: MobileChecks } | { diff: MobileFileDiff | null }
+export type PhoneChangesAnswer = { changes: MobileChanges; pull?: MobilePull; checks?: MobileChecks } | { diff: MobileFileDiff | null }
 
 /** The description, comments and reviews of the pull request of the branch checked out in a session's folder; null when there is none or it cannot be read. */
 export async function phoneActivity(folder: string | undefined, worktree?: { root: string }): Promise<MobileActivity | null> {
   const branch = worktree && (await checkedOutBranch(folder))
-  const held = worktree && branch ? heldChecks(worktree.root, branch) : undefined
+  const held = worktree && branch ? heldPullRequest(worktree.root, branch) : undefined
   if (!worktree || !held) return null
   const { root } = worktree
   // Comments on lines, and writing, are for github.com only, as on the computer.
   const more = reviewResource(root, held.number)
   const [read, lines, actor] = await Promise.all([
     pullRequestActivity(root, held.number),
-    more ? listPullRequestReviewComments(root, held.number) : undefined,
+    more ? listPullRequestReviewComments(root, held.number).then(async (read) =>
+      read.ok && read.comments.length ? { ...read, resolved: await resolvedThreads(root, held.number) } : read) : undefined,
     more ? pullRequestReviewActor(root, held.number) : undefined,
   ])
   return read.ok ? mobileActivity(held, read.activity, lines, actor) : null
@@ -32,7 +33,7 @@ export type PhoneCommentResult = { ok: true } | { ok: false; error: string }
 /** Posts what the person wrote on their phone, while the folder's pull request is still the one they were shown. */
 export async function phoneComment(folder: string | undefined, worktree: { root: string } | undefined, asked: MobileComment): Promise<PhoneCommentResult> {
   const branch = worktree && (await checkedOutBranch(folder))
-  const held = worktree && branch ? heldChecks(worktree.root, branch) : undefined
+  const held = worktree && branch ? heldPullRequest(worktree.root, branch) : undefined
   const target = held?.number === asked.number ? reviewResource(worktree!.root, asked.number) : null
   if (!target) return { ok: false, error: 'The pull request of this session is not the one shown any more. Refresh and look again.' }
   const { login, body, above, replyTo } = asked
@@ -47,8 +48,10 @@ export async function phoneChanges(folder: string | undefined, file?: MobileFile
     if (repo) changes.stamp = await commitStamp(repo.top, changes.uncommitted, !!changes.more)
     // Of the branch checked out now, which may no longer be the one the worktree was made with.
     const branch = worktree && (await checkedOutBranch(folder))
-    const held = worktree && branch ? heldChecks(worktree.root, branch) : undefined
-    return { changes, ...(held ? { checks: mobileChecks(held) } : {}) }
+    const held = worktree && branch ? heldPullRequest(worktree.root, branch) : undefined
+    if (!held) return { changes }
+    const { number, url, title, state, read } = held
+    return { changes, pull: { number, url, ...(title ? { title: title.slice(0, 300) } : {}), state }, ...(read ? { checks: mobileChecks({ number, url, ...read }) } : {}) }
   }
   if (phonePathHidden(file.path) || (file.oldPath && phonePathHidden(file.oldPath))) return { diff: null }
   const patch = await changeDiff(folder, file.group, file.path, file.oldPath)

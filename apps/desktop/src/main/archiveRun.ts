@@ -1,6 +1,7 @@
 // Runs a project's archive command in a worktree that is about to be deleted, with no window, and
 // says how it ended. The worktree is deleted only once it has succeeded (see archiveCommand.ts).
 
+import { isUtf8 } from 'node:buffer'
 import { setupLaunch } from '../../../../packages/core/src/worktreeSetup.ts'
 import { killTree } from '../shared/childEnd.ts'
 import { spawnHidden } from '../shared/hiddenChild.ts'
@@ -32,6 +33,45 @@ export function archiveLaunch(command: string, platform: string, shell?: { file:
   return { file, args }
 }
 
+/** What Node calls the code pages that are not `windows-<number>` there. */
+const CODE_PAGES: Record<string, string> = { 932: 'shift_jis', 936: 'gbk', 949: 'euc-kr', 950: 'big5', 866: 'ibm866', 874: 'windows-874' }
+
+/** How this computer's console writes, asked of it: `chcp` ends with the code page's number in every language. */
+function consoleDecoder(): Promise<TextDecoder | null> {
+  return new Promise((resolve) => {
+    let said = ''
+    const child = spawnHidden('cmd.exe', ['/d', '/c', 'chcp'], { stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 })
+    child.stdout?.on('data', (chunk: Buffer) => { said += chunk.toString('latin1') })
+    child.on('error', () => resolve(null))
+    child.on('close', () => {
+      const page = /(\d+)\D*$/.exec(said)?.[1] ?? ''
+      try {
+        resolve(new TextDecoder(CODE_PAGES[page] ?? `windows-${page}`))
+      } catch {
+        resolve(null)
+      }
+    })
+  })
+}
+
+/**
+ * What a command wrote. On Windows some of it can be in the console's code page (cmd.exe's own words,
+ * older programs) and some in UTF-8, so it is told apart line by line. The console is left as it is:
+ * cmd.exe reads a batch file in the console's code page too.
+ */
+export async function archiveOutput(written: Buffer, platform: string, ofConsole = consoleDecoder): Promise<string> {
+  if (platform !== 'win32' || isUtf8(written)) return written.toString('utf8').trim()
+  const other = await ofConsole()
+  const lines: string[] = []
+  for (let from = 0; from < written.length; ) {
+    const end = written.indexOf(10, from) + 1 || written.length
+    const line = written.subarray(from, end)
+    lines.push(other && !isUtf8(line) ? other.decode(line) : line.toString('utf8'))
+    from = end
+  }
+  return lines.join('').trim()
+}
+
 export function runArchive(command: string, options: { cwd: string; env: NodeJS.ProcessEnv; shell?: { file: string; args: string[] }; timeoutMs?: number }): ArchiveRunning {
   const launch = archiveLaunch(command, process.platform, options.shell)
   let why: 'failed' | 'timeout' | 'stopped' = 'failed'
@@ -44,9 +84,14 @@ export function runArchive(command: string, options: { cwd: string; env: NodeJS.
     detached: process.platform !== 'win32',
     ...(launch.verbatim ? { windowsVerbatimArguments: true } : {}),
   })
+  let cut = false
   const keep = (chunk: Buffer) => {
-    output = Buffer.concat([output, chunk]).subarray(-OUTPUT_KEPT)
+    output = Buffer.concat([output, chunk])
+    cut ||= output.length > OUTPUT_KEPT
+    output = output.subarray(-OUTPUT_KEPT)
   }
+  // From a whole line on: one begun in the middle of a letter cannot be read.
+  const kept = () => output.subarray(cut ? output.indexOf(10) + 1 : 0)
   child.stdout?.on('data', keep)
   child.stderr?.on('data', keep)
   const end = (as: 'timeout' | 'stopped') => {
@@ -56,18 +101,19 @@ export function runArchive(command: string, options: { cwd: string; env: NodeJS.
   }
   const ended = new Promise<ArchiveEnd>((resolve) => {
     let done = false
-    const finish = (code: number | null, error?: string) => {
+    const finish = async (code: number | null, error?: string) => {
       if (done) return
       done = true
       clearTimeout(late)
       if (code === 0 && why === 'failed') return resolve({ ok: true })
-      resolve({ ok: false, why, ...(code !== null && why === 'failed' ? { code } : {}), output: error ?? output.toString('utf8').trim() })
+      const text = error === undefined ? await archiveOutput(kept(), process.platform) : ''
+      resolve({ ok: false, why, ...(code !== null && why === 'failed' ? { code } : {}), output: error ?? text })
     }
     const late = setTimeout(() => end('timeout'), options.timeoutMs ?? ARCHIVE_TIMEOUT_MS)
-    child.on('error', (e) => finish(null, e.message))
-    child.on('close', (code) => finish(code))
+    child.on('error', (e) => void finish(null, e.message))
+    child.on('close', (code) => void finish(code))
     // Something it left running (a server) may hold its output open: not waited for long.
-    child.on('exit', (code) => setTimeout(() => finish(code), 500))
+    child.on('exit', (code) => setTimeout(() => void finish(code), 500))
   })
   return { ended, stop: () => end('stopped') }
 }

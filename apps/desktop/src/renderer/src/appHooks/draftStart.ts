@@ -6,7 +6,8 @@ import type { WorktreeChoiceValue, DraftWorktreeAttempt } from '../newSession'
 import { t } from '../i18n'
 import { makeWorktree, worktreeMade } from './newWorktree'
 import { setUpWorktree } from './setUpWorktree'
-import { noteEmptySubmodules, noteOlderBase } from '../worktreeSetupBar'
+import { newSessionItem } from '../newSessionKept'
+import { noteEmptySubmodules, noteOlderBase, noteUnlinkedItem } from '../worktreeSetupBar'
 
 /**
  * Starting a session with Enter removes the page's box, and with it the keyboard: it is nowhere
@@ -82,6 +83,15 @@ export function createDraftStart(ctx: { stateRef: RefObject<AppState | null>; up
     )
     if (pinned !== stateRef.current?.sessions.find((s) => s.id === session.id)?.launch) update((s) => updateDraft(s, session.id, { launch: pinned }))
     const chosenPermission = stateRef.current?.sessions.find((s) => s.id === session.id)?.launch?.permission
+    // Linked before it starts, so its first work already counts for the item. When it could not be linked it starts all the same, and its pane says so.
+    const item = newSessionItem(session.id)
+    if (item !== undefined) {
+      const linked = await window.oyakata.linkItemSession(item, session.id).catch(() => ({ ok: false as const, error: 'It could not be saved.' }))
+      if (!linked.ok) {
+        console.warn(`Oyakata could not link the new session to item ${item}:`, linked.error)
+        noteUnlinkedItem(session.id, item)
+      }
+    }
     // What was picked here is what the next new session offers: the model, effort and permission mode for the agent (a folder's own remembered mode comes first), its account, and the worktree for the folder.
     update((s) => rememberAccount(rememberWorktree(rememberStart(startDraft(s, session.id, { message, view, worktree }), session.vendor, session.cwd, { ...pinned, permission: chosenPermission }), session.cwd, useWorktree), session.vendor, session.account))
     if (session.launch?.model) window.oyakata.rememberModel(session.vendor, session.launch.model)

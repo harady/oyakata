@@ -56,7 +56,12 @@ export function FarFolder(props: {
   }, [])
   useEffect(() => window.oyakata.onMachineProgress(setProgress), [])
 
-  const all: Machine[] = machines ? [...machines.wsl.map((name): Machine => ({ kind: 'wsl', name })), ...machines.ssh.map((name): Machine => ({ kind: 'ssh', name }))] : []
+  const all: Machine[] = machines ? [...machines.wsl.map(({ name }): Machine => ({ kind: 'wsl', name })), ...machines.ssh.map((name): Machine => ({ kind: 'ssh', name }))] : []
+  /** One that is stopped takes some seconds to start when connected to; nothing is said when it is not known. */
+  const stateOf = (m: Machine): string | null => {
+    const running = m.kind === 'wsl' ? machines?.wsl.find((d) => d.name === m.name)?.running : null
+    return running === true ? t('Running') : running === false ? t('Stopped') : null
+  }
   const machine = typed.trim() ? typedMachine(typed) : picked
 
   const open = (at: Machine, folder: string) => {
@@ -115,6 +120,7 @@ export function FarFolder(props: {
                     <span className="pi-label">{m.name}</span>
                     <span className="pi-detail">{m.kind === 'wsl' ? 'WSL' : 'SSH'}</span>
                   </span>
+                  {stateOf(m) && <span className="pi-hint">{stateOf(m)}</span>}
                   {m.kind === machine?.kind && m.name === machine.name && <span className="pi-check" aria-hidden="true">✓</span>}
                 </button>
               ))}
