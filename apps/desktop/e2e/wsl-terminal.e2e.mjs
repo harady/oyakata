@@ -86,6 +86,18 @@ try {
   check('its process says who it is', await until(async () => /SELF=\d+=END/.test(await text())))
   const self = /SELF=(\d+)=END/.exec(await text())?.[1]
 
+  // A picture pasted is sent there, and its path there typed.
+  await page.locator('.pane .xterm').first().click()
+  await page.keyboard.type('wc -c ')
+  await page.locator('.pane .xterm-helper-textarea').first().evaluate((el) => {
+    const clipboardData = new DataTransfer()
+    clipboardData.items.add(new File([new Uint8Array(1234)], 'shot.png', { type: 'image/png' }))
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+  })
+  check('a picture pasted is typed as a path there', await until(async () => /\/attached-[0-9a-f]+\/pasted-/.test(await text()), 60_000), (await text()).slice(-400))
+  await page.keyboard.press('Enter')
+  check('and is there', await until(async () => /1234 \S*\/attached-/.test(await text())), (await text()).slice(-400))
+
   // Closed leaving its sessions running (as an update does), and opened again: the same shell,
   // run on in the host there.
   check('the app closes by itself', await closeApp(app, 'first', 30_000, { leaves: true }))

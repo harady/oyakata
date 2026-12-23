@@ -46,7 +46,7 @@ done
 echo 'no Node there' >&2
 exit 1
 `)
-writeInWsl(`${home}/.local/bin/fake-claude.mjs`, `import { appendFileSync, mkdirSync, readFileSync } from 'node:fs'
+writeInWsl(`${home}/.local/bin/fake-claude.mjs`, `import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
@@ -101,6 +101,8 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     hook('UserPromptSubmit')
     record({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: said }] } })
     const text = 'Got it: ' + said + ' | ' + process.cwd() + ' | ' + process.platform + ' | ' + (process.env.USER ?? '-')
+      // A file it was given comes first, by its path.
+      + (existsSync(said.split('\\n')[0]) ? ' | read ' + readFileSync(said.split('\\n')[0]).length : '')
     const mid = 'msg_' + n
     out({ type: 'stream_event', event: { type: 'message_start', message: { id: mid } } })
     out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } } })
@@ -165,6 +167,19 @@ try {
 
   // Its hooks post to the host there, which takes them.
   check('its hooks reach the host there', await until(() => /^UserPromptSubmit 20\d$/m.test(called()) && /^Stop 20\d$/m.test(called()), 30_000), called())
+
+  // A file attached is sent there, and the agent reads it by the path it has there.
+  const pasted = 'First line\n' + 'Another line\n'.repeat(3000)
+  await box.evaluate((el, text) => {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', text)
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+  }, pasted)
+  check('a long paste is attached as a file', await until(() => page.locator('.composer .attachment').count().then((n) => n === 1)))
+  await box.fill('with a file')
+  await box.press('Enter')
+  check('the agent there reads the file attached', await until(async () => (await said()).includes(`read ${pasted.length}`), 60_000), (await said().catch(() => '')).slice(-600))
+  check('by the path it has there', /\.oyakata\/data\/[0-9a-f]+\/sessions\/s_chat\/attached-[0-9a-f]+\/pasted-/.test(await said()), (await said()).slice(-600))
 
   // Closed (its session ends), and opened again: the conversation, read from its file there.
   check('the app closes by itself', await closeApp(app, 'first'))

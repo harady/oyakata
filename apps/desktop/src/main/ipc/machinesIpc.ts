@@ -2,13 +2,17 @@
 // folders, and whether an agent is there and signed in.
 
 import type { IpcMain } from 'electron'
-import { hasLaunchOptions, MACHINE_KINDS, usableMachineName, type AgentReadiness, type Machine, type VendorId } from '@oyakata/core'
-import type { MachineConnected, MachineList, MachineProgress } from '../../shared/api'
+import { hasLaunchOptions, MACHINE_KINDS, parsePlace, parseState, usableMachineName, type AgentReadiness, type ChatAttachment, type Machine, type VendorId } from '@oyakata/core'
+import type { FilesThere, MachineConnected, MachineList, MachineProgress } from '../../shared/api'
+import { appState } from '../appState'
+import { sentAsPicture } from '../claudeStreamSessions'
+import { filesThere } from '../farAttachments'
 import { machineName } from '../farConversations'
 import { FarError } from '../farParts'
-import { farAgents, farEnv, farFolders } from '../farSession'
+import { farAgents, farEnv, farFolders, putFarFile } from '../farSession'
 import { machineParts, partsReady, readyMachine } from '../machineReady'
 import { startOn } from '../machineStart'
+import { isFullPath } from '../pathChecks'
 import { sshHosts } from '../sshHosts'
 import { wslDistributions } from '../wslDistributions'
 
@@ -66,6 +70,14 @@ export function registerMachinesIpc(ipcMain: IpcMain): void {
     } catch (err) {
       return { problem: 'failed', message: wordsOf(err) }
     }
+  })
+  ipcMain.handle('machines:send-files', async (_e, sessionId: unknown, given: unknown, chat: unknown): Promise<FilesThere> => {
+    const cwd = parseState(appState())?.sessions.find((s) => s.id === sessionId)?.cwd
+    const machine = cwd ? parsePlace(cwd)?.machine : null
+    const attachments = (Array.isArray(given) ? given : []).filter((a): a is ChatAttachment => !!a && typeof a === 'object' && isFullPath(a.path)).slice(0, 32)
+    if (!machine || typeof sessionId !== 'string') return { ok: false, problem: 'send', name: '' }
+    return filesThere(attachments.map((a) => ({ path: a.path, image: a.image === true })), (path, bytes) => chat === true && sentAsPicture(path, bytes), async (path, name, bytes) =>
+      putFarFile((command) => startOn(machine, command), await machineParts(machine), sessionId, { path, name, bytes }))
   })
   ipcMain.handle('machines:agent', async (_e, value: unknown, vendor: unknown, force: unknown) => {
     const machine = machineIn(value)

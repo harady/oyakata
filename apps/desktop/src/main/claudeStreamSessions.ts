@@ -223,6 +223,9 @@ export function streamStopTask(sessionId: string, id: string) {
   return sessions.get(sessionId)?.tasks.stop(id) ?? false
 }
 
+/** Whether an image of this size goes in a message itself, rather than by its path. */
+export const sentAsPicture = (path: string, bytes: number): boolean => extname(path).toLowerCase() in IMAGE_TYPES && bytes <= CHAT_IMAGE_MAX_BYTES
+
 /** An image attached to a message, as a data URL; null when it cannot be read or is too large. */
 function imageData(path: string): string | null {
   const type = IMAGE_TYPES[extname(path).toLowerCase()]

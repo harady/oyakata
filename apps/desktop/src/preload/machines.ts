@@ -12,5 +12,6 @@ export const machinesApi: MachinesApi = {
     return () => ipcRenderer.removeListener('machines:progress', handler)
   },
   machineFolders: (machine, path) => ipcRenderer.invoke('machines:folders', machine, path),
+  sendFilesThere: (sessionId, attachments, chat) => ipcRenderer.invoke('machines:send-files', sessionId, attachments, chat),
   machineAgent: (machine, vendor, force) => ipcRenderer.invoke('machines:agent', machine, vendor, force),
 }

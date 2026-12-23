@@ -12,7 +12,7 @@ import { loadAsBuilt } from './mainImports.ts'
 import { FAR_FOLDERS_MAX } from './shared/farJobs.ts'
 
 loadAsBuilt()
-const { farAgents, farEnv, farFolders, keepFarFilesOf, putFarFiles, sessionEnvOf, tidyFar } = await import('./main/farSession.ts')
+const { farAgents, farEnv, farFolders, keepFarFilesOf, putFarFile, putFarFiles, sessionEnvOf, tidyFar } = await import('./main/farSession.ts')
 type StartFar = import('./main/farParts.ts').StartFar
 
 /** The helper as it is written, started by the Node the tests run on. */
@@ -128,6 +128,29 @@ test("sessions' files are written for their user only, and go with the sessions"
     // What went wrong there is what is told.
     writeFileSync(join(data, 'taken'), '')
     await assert.rejects(putFarFiles(start, { helper, data: `${data}/taken` }, 'one', {}), /oyakata: E/)
+  } finally {
+    rmSync(data, { recursive: true, force: true })
+  }
+})
+
+test('a file given to an agent there is sent whole, under a name of its own', { timeout: 30_000 }, async () => {
+  const data = mkdtempSync(join(tmpdir(), 'oyakata-far-file-'))
+  try {
+    const far = { helper, data }
+    const bytes = Buffer.from([...Array(70_000).keys()].map((n) => n % 256))
+    const path = join(data, 'given.bin')
+    writeFileSync(path, bytes)
+    const first = await putFarFile(here(), far, 'one', { path, name: '報告-1.bin', bytes: bytes.length })
+    assert.match(first.replaceAll('\\', '/'), /\/sessions\/one\/attached-[0-9a-f]{8}\/報告-1\.bin$/)
+    assert.deepEqual(readFileSync(first), bytes)
+    // Sent again, the one before stays as it is.
+    assert.notEqual(await putFarFile(here(), far, 'one', { path, name: '報告-1.bin', bytes: bytes.length }), first)
+    // Cut off on the way: nothing is left that looks whole.
+    await assert.rejects(putFarFile(here(), far, 'two', { path, name: 'cut.bin', bytes: bytes.length + 1 }), /did not come whole/)
+    for (const folder of readdirSync(join(data, 'sessions', 'two'))) assert.deepEqual(readdirSync(join(data, 'sessions', 'two', folder)), [])
+    await assert.rejects(putFarFile(here(), far, '../out', { path, name: 'a', bytes: 1 }), /Not a file's name/)
+    await keepFarFilesOf(here(), far, ['two'])
+    assert.equal(existsSync(first), false)
   } finally {
     rmSync(data, { recursive: true, force: true })
   }

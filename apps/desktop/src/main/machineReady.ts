@@ -6,11 +6,13 @@
 
 import { app, net } from 'electron'
 import { join } from 'node:path'
+import { parsePlace, parseState } from '@oyakata/core'
+import { appState } from './appState'
 import { setStartFarWorker, chatMachineReached } from './chatWatch'
 import { startFarChat } from './farChat'
 import { machineName } from './farConversations'
 import { FarError, farId, prepareFar, type FarProgress, type FarReady, type StartFar } from './farParts'
-import { farEnv, putFarFiles, tidyFar } from './farSession'
+import { farEnv, keepFarFilesOf, putFarFiles, tidyFar } from './farSession'
 import type { FarFile } from '../shared/farJobs'
 import { startOn, type Machine } from './machineStart'
 import { connectToMachine, machineReachedNow, type MachineReached } from './sessionHost'
@@ -45,12 +47,25 @@ export function machineParts(machine: Machine, o: { agreed?: boolean; progress?:
   asked.then(
     (far) => {
       have.add(key)
-      const tidy = (): Promise<unknown> => tidyFar((command) => startOn(machine, command), far).catch((e: unknown) => console.warn(`Old copies on another machine (${machine.kind}) were not looked at: ${e instanceof Error ? e.message : String(e)}`))
+      const start: StartFar = (command) => startOn(machine, command)
+      const tidy = (): Promise<unknown> => tidyFar(start, far).then(() => keepSessionFiles(machine, start, far)).catch((e: unknown) => console.warn(`Old copies on another machine (${machine.kind}) were not looked at: ${e instanceof Error ? e.message : String(e)}`))
       setTimeout(tidy, TIDY_AFTER_MS).unref()
     },
     () => ready.get(key) === asked && ready.delete(key),
   )
   return asked
+}
+
+/** Removes the files there (settings, attached files) of the sessions removed in the app. Not when its state could not be read: that names none. */
+async function keepSessionFiles(machine: Machine, start: StartFar, far: FarReady): Promise<void> {
+  const state = parseState(appState())
+  if (!state) return
+  const key = machineName(machine)
+  const there = state.sessions.filter((s) => {
+    const on = parsePlace(s.cwd)?.machine
+    return on && machineName(on) === key
+  })
+  await keepFarFilesOf(start, far, there.map((s) => s.id))
 }
 
 /** What a machine reached gives its sessions besides its host: how to start there, and the environment there. */
