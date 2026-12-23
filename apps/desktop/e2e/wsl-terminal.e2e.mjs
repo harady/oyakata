@@ -93,7 +93,12 @@ try {
   page = await app.firstWindow({ timeout: 30_000 })
   check('opened again, the terminal shows', await until(() => page.locator('.pane .xterm').count().then((n) => n > 0), 60_000))
   check('the shell there is ready again', await ready(), (await text()).slice(-400))
-  await type('echo "AGAIN=$$=END"')
+  // What it printed shows before the app is joined to it again: a line typed meanwhile is lost,
+  // and typed again till the shell answers.
+  for (let tries = 0; tries < 4; tries++) {
+    await type('echo "AGAIN=$$=END"')
+    if (await until(async () => /AGAIN=\d+=END/.test(await text()), 15_000)) break
+  }
   check('it is the same shell, taken up where it ran on', await until(async () => new RegExp(`AGAIN=${self}=END`).test(await text()), 60_000), `SELF=${self} ${(await text()).slice(-400)}`)
 } finally {
   check('the app closes by itself', await closeApp(app, 'second'))
