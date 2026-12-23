@@ -1,0 +1,195 @@
+// End-to-end check of a Codex chat in WSL: a Codex chat whose folder is in a distribution of WSL
+// (wsl://<name>/<path>) runs `codex app-server` there, in that folder, as the user there. It is
+// asked about first, as a folder nobody trusted yet; trusted, what is sent reaches it and its
+// answer shows, and nothing it is told holds a path of this computer. Then the app closes and,
+// opened again, shows the conversation and goes on with it. Hidden like layout.e2e.mjs.
+//
+//   pnpm build && pnpm e2e wsl-codex-chat
+//
+// No real agent is started: `codex` there is a small stand-in (written below, run by the Node the
+// app sends there) that answers the app-server's requests the way Codex does and writes its
+// conversation file. There is no `codex` on this computer. Needs WSL as wsl-terminal.e2e.mjs does
+// (OYAKATA_E2E_WSL), and passes without it.
+
+import { _electron as electron } from 'playwright-core'
+import { execFileSync } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { closeApp, tempFolder } from './testData.mjs'
+
+const distribution = process.platform === 'win32' ? process.env.OYAKATA_E2E_WSL || null : null
+if (!distribution) {
+  console.log('skipped: no distribution of WSL named (OYAKATA_E2E_WSL)')
+  process.exit(0)
+}
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const userData = tempFolder()
+const wslEnv = { ...process.env, WSL_UTF8: '1' }
+const inWsl = (...args) => execFileSync('wsl.exe', ['-d', distribution, '--', ...args], { encoding: 'utf8', env: wslEnv, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+// --exec: not through the shell there, which would read $1 itself.
+const writeInWsl = (path, text) => execFileSync('wsl.exe', ['-d', distribution, '--exec', 'sh', '-c', 'cat > "$1" && chmod +x "$1"', 'sh', path], { input: text, env: wslEnv, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+const home = inWsl('sh', '-c', 'printf %s "$HOME"')
+const folder = inWsl('mktemp', '-d', `${home}/oyakata-check-XXXXXX`)
+const place = `wsl://${distribution}${folder}`
+const THREAD = '0a0b0c0d-1111-7222-8333-944455566677'
+
+// The stand-in there, found on the PATH of a login shell (Ubuntu's profile adds ~/.local/bin).
+// It runs on the Node the app sends with its host, as there is none of its own.
+inWsl('mkdir', '-p', `${home}/.local/bin`)
+writeInWsl(`${home}/.local/bin/codex`, `#!/bin/sh
+for node in "$HOME"/.oyakata/host/*/node; do
+  [ -x "$node" ] && exec "$node" "$HOME/.local/bin/fake-codex.mjs" "$@"
+done
+echo 'no Node there' >&2
+exit 1
+`)
+// What it is sent goes to sent.log in its folder, and how it was started to started.log.
+writeInWsl(`${home}/.local/bin/fake-codex.mjs`, `import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+const args = process.argv.slice(2)
+appendFileSync('started.log', JSON.stringify(args) + '\\n')
+if (!args.includes('app-server')) process.exit(2)
+const threadId = '${THREAD}'
+const dir = join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'sessions', '2026', '11', '30')
+mkdirSync(dir, { recursive: true })
+const file = join(dir, 'rollout-2026-11-30T09-00-00-' + threadId + '.jsonl')
+const line = (type, payload) => appendFileSync(file, JSON.stringify({ timestamp: new Date().toISOString(), type, payload }) + '\\n')
+if (!existsSync(file)) line('session_meta', { id: threadId, cwd: process.cwd(), timestamp: new Date().toISOString() })
+const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
+let n = 0
+let turn = null
+let rest = ''
+process.stdin.setEncoding('utf8').on('data', (d) => {
+  rest += d
+  let i
+  while ((i = rest.indexOf('\\n')) >= 0) {
+    const m = JSON.parse(rest.slice(0, i))
+    rest = rest.slice(i + 1)
+    appendFileSync('sent.log', JSON.stringify(m) + '\\n')
+    if (m.id === undefined || !m.method) continue
+    if (m.method === 'initialize') out({ id: m.id, result: { userAgent: 'stand-in/0.172.0 (fixtures)' } })
+    else if (m.method === 'account/read') out({ id: m.id, result: { account: { type: 'chatgpt' } } })
+    else if (m.method === 'thread/start' || m.method === 'thread/resume') {
+      out({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd }, model: 'stand-in', sandbox: { type: 'workspaceWrite' }, approvalPolicy: m.params.approvalPolicy ?? 'on-request' } })
+    } else if (m.method === 'thread/read') {
+      out({ id: m.id, result: { thread: { id: m.params.threadId, cwd: process.cwd(), modelProvider: 'stand-in', status: { type: turn ? 'active' : m.params.threadId === threadId ? 'idle' : 'notLoaded' } } } })
+    } else if (m.method === 'turn/start') {
+      turn = 'turn-' + process.pid + '-' + ++n
+      const said = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
+      out({ id: m.id, result: { turn: { id: turn, status: 'inProgress' } } })
+      out({ method: 'turn/started', params: { threadId, turn: { id: turn, status: 'inProgress' } } })
+      line('event_msg', { type: 'task_started', turn_id: turn })
+      line('response_item', { type: 'message', role: 'user', id: 'u-' + turn, content: [{ type: 'input_text', text: said }] })
+      const text = 'Got it: ' + said + ' | ' + process.cwd() + ' | ' + process.platform + ' | ' + (process.env.USER ?? '-')
+      const item = 'msg_' + process.pid + '_' + n
+      out({ method: 'item/agentMessage/delta', params: { threadId, turnId: turn, itemId: item, delta: text } })
+      line('response_item', { type: 'message', role: 'assistant', id: item, content: [{ type: 'output_text', text }] })
+      line('event_msg', { type: 'task_complete', turn_id: turn })
+      out({ method: 'turn/completed', params: { threadId, turn: { id: turn, status: 'completed', error: null } } })
+      turn = null
+    } else out({ id: m.id, result: {} })
+  }
+})
+`)
+
+const seed = (trustedFolders) => writeFileSync(join(userData, 'state.json'), JSON.stringify({
+  version: 2,
+  chosenPermissions: true,
+  sessions: [{ id: 's_codex', vendor: 'codex', cwd: place, title: 'Codex in WSL', createdAt: 1, view: 'chat', chatOnly: true }],
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_codex' } }],
+  activeWorkbenchId: 'wb_main',
+  settings: { commands: { codex: 'codex' }, ...(trustedFolders ? { trustedFolders } : {}) },
+}))
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : `  ${detail}`}`)
+  if (!ok) failed++
+}
+const until = async (fn, ms = 20_000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 200))) {
+    try {
+      if (await fn()) return true
+    } catch {
+      // Not there yet.
+    }
+  }
+  return false
+}
+const readThere = (name) => {
+  try {
+    return inWsl('cat', `${folder}/${name}`)
+  } catch {
+    return ''
+  }
+}
+const sent = () => readThere('sent.log').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+
+const launch = () => {
+  // This check asks about the folder itself: the blanket answer other checks give is taken away.
+  const env = { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' }
+  delete env.OYAKATA_TRUST_ALL_FOLDERS
+  return electron.launch({ executablePath: electronPath, args: [appDir], env })
+}
+
+const answer = (said) => `Got it: ${said} | ${folder} | linux | `
+seed()
+let app = await launch()
+try {
+  let page = await app.firstWindow({ timeout: 30_000 })
+  const said = () => page.locator('.pane .chat').first().innerText()
+  check('it shows as a chat', await until(() => page.locator('.pane .chat').count().then((n) => n > 0), 60_000))
+
+  // A folder there nobody trusted: asked about here, and nothing started there meanwhile.
+  const card = page.getByRole('alertdialog', { name: 'Trust this folder?' })
+  check('the folder there is asked about first', await until(() => card.isVisible(), 60_000), (await page.locator('.pane').first().innerText().catch(() => '')).slice(0, 400))
+  check('the question names it', (await card.innerText()).includes(folder), await card.innerText())
+  await page.waitForTimeout(1500)
+  check('nothing is started there while it waits', readThere('started.log') === '', readThere('started.log'))
+  await card.getByRole('button', { name: 'Trust this folder' }).click()
+
+  const box = page.locator('.composer textarea')
+  // The first time, Node and the host are sent there: some minutes on a slow network.
+  check('trusted, it can be written to', await until(() => box.isEnabled(), 240_000))
+  check('it runs app-server there', readThere('started.log').split('\n').some((l) => l.includes('"app-server"')), readThere('started.log'))
+  await box.fill('hello there')
+  await box.press('Enter')
+  check('it runs there, in the folder, as the user, and answers', await until(async () => (await said()).includes(answer('hello there')) && !(await said()).includes(`${answer('hello there')}root`), 120_000), (await said().catch(() => '')).slice(-600))
+  const opened = sent().find((m) => m.method === 'thread/start')
+  check('its conversation is opened in the folder there', opened?.params?.cwd === folder, JSON.stringify(opened))
+  const all = readThere('sent.log')
+  check('nothing it is told holds a path of this computer', !/(^|[^A-Za-z])[A-Z]:(\\\\|\/)/.test(all) && !all.includes('wsl://'), all.slice(0, 600))
+
+  check('the app closes by itself', await closeApp(app, 'first'))
+  app = await launch()
+  page = await app.firstWindow({ timeout: 30_000 })
+  const said2 = () => page.locator('.pane .chat').first().innerText()
+  check('opened again, the conversation shows', await until(async () => (await said2()).includes(answer('hello there')), 120_000), (await said2().catch(() => '')).slice(-600))
+  check('the folder trusted is not asked about again', !(await page.getByRole('alertdialog', { name: 'Trust this folder?' }).isVisible()))
+  const box2 = page.locator('.composer textarea')
+  check('it can be written to again', await until(() => box2.isEnabled(), 120_000))
+  await box2.fill('once more')
+  await box2.press('Enter')
+  check('it goes on with the same conversation there', await until(async () => (await said2()).includes(answer('once more')), 120_000), (await said2().catch(() => '')).slice(-600))
+  const later = sent().filter((m) => m.method === 'turn/start').at(-1)
+  check('in the same thread', later?.params?.threadId === THREAD, JSON.stringify(later))
+  check('nothing says Codex is not installed', !(await page.locator('body').innerText()).includes('is not installed'))
+} finally {
+  check('the app closes by itself', await closeApp(app, 'second'))
+  try {
+    inWsl('rm', '-rf', '--', folder)
+  } catch {
+    // Left in a machine thrown away after the run.
+  }
+}
+
+if (failed) {
+  console.log(`${failed} check(s) failed`)
+  process.exit(1)
+}
+console.log('all checks passed')
