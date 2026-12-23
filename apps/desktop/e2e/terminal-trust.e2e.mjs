@@ -23,7 +23,7 @@ const folder = (name) => {
   mkdirSync(path)
   return path
 }
-const [paged, before, typed, another, tasked, home, treed, told] = ['paged', 'before', 'typed', 'another', 'tasked', 'home', 'treed', 'told'].map(folder)
+const [paged, before, typed, another, tasked, home, treed, told, added] = ['paged', 'before', 'typed', 'another', 'tasked', 'home', 'treed', 'told', 'added'].map(folder)
 const git = (...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd: treed, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
 git('init', '-q', '-b', 'main')
 git('commit', '-q', '--allow-empty', '-m', 'First')
@@ -61,6 +61,7 @@ writeFileSync(stateFile, JSON.stringify({
     { id: 's_paged', vendor: 'shell', cwd: paged, title: 'Paged', createdAt: 2 },
     { id: 's_another', vendor: 'shell', cwd: another, title: 'Another', createdAt: 3 },
     { id: 's_told', vendor: 'shell', cwd: told, title: 'Told', createdAt: 7 },
+    { id: 's_added', vendor: 'shell', cwd: added, title: 'Added', createdAt: 8 },
     { id: 's_treed', vendor: 'shell', cwd: treed, title: 'Treed', createdAt: 5 },
     { id: 's_never', vendor: 'claude', cwd: home, title: 'Never asks', createdAt: 6, launch: { permission: 'bypassPermissions' }, chosenPermission: 'bypassPermissions' },
     { id: 's_before', vendor: 'goose', cwd: before, title: 'Before', createdAt: 4 },
@@ -68,6 +69,7 @@ writeFileSync(stateFile, JSON.stringify({
   workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_shell' } }],
   activeWorkbenchId: 'wb',
   settings: {
+    customAgents: [{ id: 'custom-mine', label: 'Mine', command: `node "${standIn}" mine` }],
     commands: Object.fromEntries(['opencode', 'goose', 'gemini', 'claude', 'junie'].map((v) => [v, `node "${standIn}" ${v}`])),
     sessionViews: { opencode: 'terminal', goose: 'terminal', gemini: 'terminal', claude: 'terminal', junie: 'terminal' },
   },
@@ -153,6 +155,13 @@ try {
   check('and asks in its pane too', await until(async () => (await card.innerText()).includes(typed)) && starts(typed) === 0, await page.locator('.pane').first().innerText())
   await trust.click()
   check('then starts', await until(() => starts(typed) === 1, 40_000), JSON.stringify(heard()))
+
+  // One the person added: asked about as well.
+  await open('added', /Mine/)
+  await page.locator('.new-page .start').click()
+  check('an agent the person added is asked about', await until(async () => (await card.innerText()).includes(added)) && starts(added) === 0, await page.locator('.new-page').innerText().catch(() => 'no page'))
+  await trust.click()
+  check('and starts once the folder is trusted', await until(() => starts(added) === 1, 40_000), JSON.stringify(heard()))
 
   // Junie asks about the folder itself: answered here, it is told so, and nothing else is.
   await open('told', /Junie/)

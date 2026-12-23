@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  asksTrustForTerminal,
   archivesFinishedPullRequests,
   hidesBotsSection,
   hidesDetachedWorktrees,
@@ -903,4 +904,9 @@ test('an agent since removed from the settings is no default any more', () => {
   setCustomAgents([])
   assert.equal(defaultVendor(settings), 'claude')
   assert.equal(defaultVendor({ ...settings, defaultVendor: 'codex' }, '/w'), 'codex')
+})
+
+test('the folder is asked about for agents that do not ask, and for those the user added', () => {
+  for (const id of ['qwen', 'opencode', 'kilo', 'goose', 'crush', 'aider', 'junie', 'auggie', 'amp', 'minimax', 'custom-mine'] as const) assert.equal(asksTrustForTerminal(id), true, id)
+  for (const id of ['claude', 'codex', 'cursor', 'gemini', 'shell'] as const) assert.equal(asksTrustForTerminal(id), false, id)
 })

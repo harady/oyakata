@@ -1733,8 +1733,9 @@ function insideTrusted(folder: string, trusted: string): boolean {
 }
 
 /** Agents whose folder Oyakata asks about before a terminal starts, as before a chat. */
-const TRUST_ASKED_HERE: readonly VendorId[] = ['qwen', 'opencode', 'kilo', 'goose', 'crush', 'aider', 'junie']
-export const asksTrustForTerminal = (vendor: VendorId): boolean => TRUST_ASKED_HERE.includes(vendor)
+const TRUST_ASKED_HERE: readonly VendorId[] = ['qwen', 'opencode', 'kilo', 'goose', 'crush', 'aider', 'junie', 'auggie', 'amp', 'minimax']
+/** One the user added is asked about too: whether it asks by itself is not known. */
+export const asksTrustForTerminal = (vendor: VendorId): boolean => TRUST_ASKED_HERE.includes(vendor) || isCustomAgentId(vendor)
 
 /** Whether the user trusted this folder, or a folder it is in, here. */
 export function folderTrustedHere(settings: AppSettings | undefined, folder: string): boolean {
