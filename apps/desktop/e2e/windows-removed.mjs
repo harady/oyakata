@@ -58,7 +58,9 @@ writeFileSync(join(data, 'state.json'), JSON.stringify({
 spawnHidden(exe, ['--remote-debugging-port=9222', '--remote-debugging-address=127.0.0.1'], { env, stdio: 'ignore', detached: true }).unref()
 let browser = null
 await until(async () => !!(browser = await chromium.connectOverCDP('http://127.0.0.1:9222').catch(() => null)), 'The installed app did not open')
-const page = browser.contexts()[0].pages()[0] ?? await browser.contexts()[0].waitForEvent('page')
+// A first start can open a hidden page (previous.html) that closes again on its own. Wait for the window's own page.
+let page
+await until(() => (page = browser.contexts()[0].pages().find((one) => !/^$|^about:blank$|\/previous\.html$/.test(one.url()))), 'The window did not open')
 await page.locator('.pane .xterm').first().waitFor()
 await until(async () => />\s*$/.test(await page.locator('.pane .xterm-rows').first().innerText()), 'The shell shows no prompt')
 await page.locator('.pane .xterm').first().click()
