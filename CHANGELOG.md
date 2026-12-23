@@ -6,8 +6,10 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [0.2.4] - 2026-12-24
 
+If you go back to an earlier version, an open tab of another computer becomes an ordinary browser tab.
+
 ### Added
-- **On another machine over SSH**, a session's **Changes** panel shows what changed in its folder and lets you stage, commit, push, pull and switch branches there. The **Files** panel opens its files to read.
+- **On another machine**, over SSH or in WSL, a session's **Changes** panel shows what changed in its folder and lets you stage, commit, push, pull and switch branches there. The **Files** panel opens its files to read.
 - Start a session in a worktree on another machine: one that is there, or a new one. The project's setup and archive commands run there too, and a worktree Oyakata made is deleted with its session.
 - The agents that speak ACP run as chats on another machine too, as Claude Code and Codex do.
 - **Open another computer…** (right-click a pane's **+**, or **View**) opens the Oyakata of another computer in a tab, with the link from **Copy link** in its phone settings.
@@ -15,7 +17,6 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - **Settings → General → Settings file** takes your settings and workbenches to another computer as a file. Commands and anything that may hold a secret stay out.
 - Move a Claude Code or Codex chat to another project and go on with the same conversation.
 - Images open in a tab: PNG, JPEG, GIF, WebP and SVG. One outside the session's folder is shown when you choose **Show here**.
-- **Start session** on a pull request no session works on opens the New session page for it.
 
 ### Changed
 - Linux: closing the last window leaves the sessions running, and they are there when Oyakata starts again. **⋯ → File → Quit completely** stops them.
@@ -43,6 +44,9 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ### Changed
 - Starting from a fork's pull request asks whether you trust its files.
+
+### Added
+- **Start session** on a pull request no session works on opens the New session page for it.
 
 ## [0.2.1] - 2026-12-23
 
