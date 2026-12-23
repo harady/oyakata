@@ -1250,7 +1250,10 @@ export function keepOnlyOnMachine(machine: Machine, ids: readonly string[]): voi
     const last = sessionsThere.get(id)
     return last ? last === 'removed' : ids.length > 0 && !ids.includes(id)
   }
-  if (c) for (const id of [...c.found.keys()]) if (removed(id)) endFoundOn(c, id)
+  if (!c || c.closed) return
+  const gone = [...c.found.keys()].filter(removed)
+  for (const id of gone) endFoundOn(c, id)
+  if (gone.length) console.warn(`Ended ${gone.length} terminal(s) on ${machine.kind}:${machine.name} whose sessions were removed`)
 }
 
 function endFoundOn(c: HostConnection, id: string): void {
