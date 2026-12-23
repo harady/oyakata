@@ -4,6 +4,28 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-24
+
+### Added
+- **Settings → Agents → Continue chats when the usage limit resets**: every Claude Code or Codex chat that a usage limit stops from then on goes on by itself. It is off unless you turn it on, and **Do not continue automatically** takes it back for one chat.
+- A folder in WSL can be chosen by its Windows path (`\\wsl.localhost\…`) on the New session page. It opens in its distribution, with the same questions as **Folder over SSH or in WSL…**.
+- Side questions work on another machine, for Claude Code, Codex and Antigravity (beta).
+- A Codex terminal on another machine shows its status, and a Codex chat there can use the `oyakata` command (beta).
+- An agent added in Settings with a **Chat command** can be a chat on another machine (beta). The environment variables set for it in Settings are not sent there.
+
+### Changed
+- A chat chosen to continue after a usage limit goes on as soon as the usage read shows room, not only at the reset time. Chats go on one at a time. After a day, the chat offers **Continue** instead.
+- The model and effort of a Codex chat on another machine are shown.
+- A command of an added agent in which an API key is recognized is not sent to another machine; the session says what to do.
+- Turning off the phone page ends the connections of the phones at once.
+- When the commits a move to another machine would send have changed, the move is shown again before anything is sent.
+- In Japanese, the reasons why a worktree, a session or a bot failed are shown in Japanese.
+
+### Fixed
+- Claude Code's usage that arrives while its plan is being asked for is kept.
+- An agent's `oyakata` command given right as its session starts is answered.
+- A small picture attached to a Codex chat on another machine is sent there.
+
 ## [0.2.6] - 2026-12-24
 
 ### Added
