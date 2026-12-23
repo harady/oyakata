@@ -7,7 +7,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 ## [0.2.3] - 2026-12-24
 
 ### Fixed
-- On a Mac, Claude Code installed with its own installer is found. It was shown as **Not installed**, and a chat with it could not be started.
+- On a Mac, Claude Code, Antigravity, GitHub Copilot, Goose and Droid are found when installed with their own installers. They were shown as **Not installed**, and a session with them could not be started.
 
 ## [0.2.2] - 2026-12-23
 
