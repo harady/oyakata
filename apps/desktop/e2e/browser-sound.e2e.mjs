@@ -37,7 +37,10 @@ tone.write('data', 36)
 tone.writeUInt32LE(RATE * 2, 40)
 for (let i = 0; i < RATE; i++) tone.writeInt16LE(Math.round(Math.sin((i * 440 * 2 * Math.PI) / RATE) * 65), 44 + i * 2)
 
+const wanted = []
 const server = createServer((req, res) => {
+  wanted.push(`${Date.now() % 1e6} ${req.url} ${req.headers.range ?? ''}`)
+  res.on('close', () => wanted.push(`${Date.now() % 1e6} closed ${req.url} ${res.writableFinished}`))
   if (req.url === '/tone.wav') return res.writeHead(200, { 'content-type': 'audio/wav', 'content-length': tone.length }).end(tone)
   // Never finished, so its page plays without ever being ready.
   if (req.url === '/slow') {
@@ -102,11 +105,12 @@ const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'
 const play = async (url) => {
   let first
   const playing = await until(async () => {
-    const said = await inPage(url, "(async () => document.querySelector('audio').play())().then(() => true, (error) => String(error))")
+    const said = await inPage(url, "(async () => document.querySelector('audio').play())().then(() => true, (error) => { const a = document.querySelector('audio'); return `${error} / ${a?.error?.code} ${a?.error?.message} network ${a?.networkState} ready ${a?.readyState}` })")
     if (said !== true) first ??= String(said)
     return said === true
   })
   if (first) console.log(`The page could not play at first: ${first}`)
+  if (first) console.log(`Requests: ${wanted.slice(-24).join('; ')}`)
   if (!playing) throw new Error(`The page never played its sound: ${first}`)
 }
 const pause = (url) => inPage(url, "document.querySelector('audio').pause()")

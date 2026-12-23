@@ -11,5 +11,6 @@ for (const end = Date.now() + 280_000; Date.now() < end; ) {
   const said = (ran.stdout + ran.stderr).split('\n').filter((line) => /^FAIL|could not play|never played|Error/.test(line))
   if (ran.status) bad++
   console.log(`run ${runs}: ${ran.status} ${said.join(' | ')}`)
+  if (ran.status || said.length) console.log((ran.stdout + ran.stderr).split('\n').map((line) => `  | ${line}`).join('\n'))
 }
 console.log(`LOOP ${bad} of ${runs} failed`)
