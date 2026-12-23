@@ -8,14 +8,14 @@ import { sessionsSource } from './terminalState'
 
 const cwdOf = (sessionId: string): string => sessionsSource().find((s) => s.id === sessionId)?.cwd ?? ''
 
-/** Those being made: a second click waits for the first one's. */
+/** The links being opened: clicked twice, one opens once. Another page by the same port waits for that port. */
 const asked = new Set<string>()
 
 /** Opens a session's web link with `open`, by the address it has here. */
 export function openFromSession(address: string, sessionId: string, open: (address: string) => void): void {
   const far = farPortOf(address, cwdOf(sessionId))
   if (!far) return open(address)
-  const key = `${far.machine} ${far.port}`
+  const key = `${far.machine} ${address}`
   if (asked.has(key)) return
   asked.add(key)
   void window.oyakata.machinePort(sessionId, address)
