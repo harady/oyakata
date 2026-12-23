@@ -310,7 +310,9 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
   }
   await restoreHistory(session.id, d)
   const how = vendorStart(settingsSource(), session)
-  const plan = planLaunch(session, crypto.randomUUID(), {
+  const kept = await withoutUnsaidConversation(session, how.command)
+  if (entries.get(session.id) !== e) return
+  const plan = planLaunch(kept, crypto.randomUUID(), {
     sessions: sessionsSource(),
     command: how.command,
     // The shell that reads the line: another machine's is a Unix one.
@@ -396,21 +398,35 @@ export function cancelCodexSideQuestion(sessionId: string, id: string): void {
 }
 
 /**
+ * The session to plan a start for. Neither Claude Code nor Codex writes a record before the first
+ * message, so a conversation no turn ran in, and with no record, is not one to resume: the agent
+ * would only end saying it found none. One that was worked in keeps its ID (see ConversationGoneBar).
+ */
+async function withoutUnsaidConversation(session: Session, command: unknown): Promise<Session> {
+  const { vendorSessionId, ...unsaid } = session
+  if (!vendorSessionId || session.lastActiveAt || session.clearedAt || !isHere(session.cwd)) return session
+  const none = await window.oyakata.conversationGone(session.vendor, vendorSessionId, command).catch(() => false)
+  return none ? unsaid : session
+}
+
+/**
  * Starts a chat-only session: Claude Code in its stream mode, its conversation continued or given
  * an ID now; or Codex through its app-server, its conversation continued or one it names.
  */
 async function startStream(session: Session, e: Entry): Promise<void> {
   const toSend = startedToSend.has(session.id)
+  const kept = await withoutUnsaidConversation(session, vendorStart(settingsSource(), session).command)
+  if (entries.get(session.id) !== e) return
   // Codex and agents over ACP name their conversation; it is continued once they have.
   const codex = usesCodexAppServer(session)
   const named = codex || usesAcp(session)
-  const conversation = isSessionConversationId(session.vendor, session.vendorSessionId) ? session.vendorSessionId : undefined
+  const conversation = isSessionConversationId(kept.vendor, kept.vendorSessionId) ? kept.vendorSessionId : undefined
   const fork = named && !conversation && isValidVendorSessionId(session.forkOf) ? session.forkOf : undefined
   const beforeTurn = fork ? session.forkAt : undefined
   const options = startLaunchOptions(session)
   const plan = named
     ? { start: { resume: conversation, fork, beforeTurn, options }, resumed: !!conversation }
-    : claudeStreamPlan(session, crypto.randomUUID())
+    : claudeStreamPlan(kept, session.vendorSessionId && !kept.vendorSessionId ? session.vendorSessionId : crypto.randomUUID())
   const res = await window.oyakata.spawn({
     sessionId: session.id,
     vendor: session.vendor,
