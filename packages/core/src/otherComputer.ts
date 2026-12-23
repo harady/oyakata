@@ -10,7 +10,10 @@ export interface OtherComputer {
   name: string
 }
 
+/** The most kept; one more, and the one opened longest ago is forgotten (see computerTooMany). */
 export const OTHER_COMPUTERS_MAX = 20
+/** The most read back: more than are kept, since one whose key could not be removed yet stays in the list. */
+const READ_MAX = 100
 const NAME_MAX = 60
 
 // The scheme, the host and the port, then the computer's own ID where a relay stands between
@@ -73,7 +76,7 @@ export function validOtherComputers(raw: unknown): OtherComputer[] | undefined {
     const { id, name } = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>
     if (typeof id !== 'string' || !otherComputerOrigin(id) || out.some((c) => c.id === id)) continue
     out.push({ id, name: otherComputerName(name) || otherComputerHost(id) })
-    if (out.length === OTHER_COMPUTERS_MAX) break
+    if (out.length === READ_MAX) break
   }
   return out.length ? out : undefined
 }

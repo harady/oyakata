@@ -173,6 +173,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Press Ctrl+Shift+L to open the right sidebar for files, changes and conversation history. Ctrl+P finds a file and Ctrl+Shift+F searches project text.
 - A folder whose only content is another folder shows on one row, such as `src/main/java`, and splits again when something else comes into it.
 - Open files in editor tabs and preview Markdown, HTML, tables and notebooks. HTML previews refresh when the file changes.
+- An image opened as a tab (with `oyakata open`, for example) shows its picture, and a GIF plays. Press it to zoom. An SVG has **Show source** too. A file outside the session's folder is not shown in a tab by itself: choose **Open in another app**, or **Show here** for an image on this computer.
 - Choose **Reply** under a message you sent to go on from it; your next message goes with it quoted. See [chat](chat.md).
 - Change a cell in a CSV or TSV table preview: double-click it or press Enter or F2, then Enter keeps the change and Esc drops it. The arrow keys and Tab move between cells, and only the changed cell's text in the file changes, saved like any other edit.
 - Drop or paste an image into a Markdown file in the editor to save it beside the file and link it.
@@ -222,7 +223,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Expand a file to read its diff and mark it viewed to collapse it. A new change to that file clears the mark.
 - Added and removed lines are red and green, or blue and orange for those who do not tell red from green apart (**Diff colors** in Settings).
 - Leave notes on diff lines and send them together to the agent. You can also ask it to resolve a merge conflict.
-- Resolve a conflict yourself with **Compare and resolve** in Changes. The file opens in the editor at the first conflict, with both sides colored and named by their branches. Choose **Use current**, **Use incoming**, or **Use both** at each, or edit the text. Each choice can be undone. Then **Mark as resolved** stages the file. In a rebase, "current" is the branch your commits are put on, and "incoming" is your own. A file deleted on one side has no such choices yet.
+- Resolve a conflict yourself with **Compare and resolve** in Changes: choose a side, or both, at each place in the editor. See [Resolve a merge conflict](chat.md#resolve-a-merge-conflict).
 - When the conflicts of a merge or rebase are resolved and staged, **Continue** in Changes carries it on with Git's own commit message. A file that still has conflict markers is asked about before it is staged or committed.
 - Stage, unstage or discard edits, then commit, push and open a pull request from Changes. The main button suggests the next step.
 - With no remotes, **Publish to GitHub** creates a repository under your signed-in GitHub CLI account and pushes the current branch. It defaults to private and keeps `origin` if you need to retry the push.
@@ -298,6 +299,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 ### Schedule a task
 
 - In **Scheduled**, choose an agent, a folder, a prompt and times on the computer's clock. Oyakata needs to be running.
+- On Windows, saving a task that runs a command in the background, or has a check before each run, asks whether you trust its folder if you have not yet. Tasks you already have keep running.
 - Choose a bot instead of an agent to give it the prompt at each run: it wakes as for anything else that comes in for it (after thirty seconds, within its wake and usage limits) rather than a session starting.
 - Add a check command to skip a run when there is nothing to do.
 - If quitting interrupts that check, the run is due again the next time Oyakata starts, provided the task is still within its catch-up window.
@@ -312,6 +314,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - The phone lists sessions under a heading for each project once there are two or more.
 - Press and hold a session in the phone's list to pick it, tap others to add them, then **Archive** or **Mark as read** the picked ones. Archiving asks first, as on the computer, and **Undo** brings them back for a few seconds; removing sessions stays on the computer.
 - Send a message or start a session in a recently used folder; in a folder that is in a Git repository, choose **New worktree** to start in a worktree of its own. Claude Code and Codex also accept photos and files (up to 640 KB each, four to a message) from the phone.
+- A message written on the phone while its computer is out of reach waits in a card and is sent once reconnected, or stays for you to check if the session has moved on. See [the phone guide](phone.md#read-answer-and-start).
 - When you start a session on the phone, **Options** lets you choose its model, effort and permissions, and the branch a new worktree starts from. Left alone, they are the computer's defaults.
 - On the phone, a session's changes also show its pull request: its title, whether it is open, a draft, merged or closed, and its checks as the computer last read them if it has any; the line above the chat names an open one when no file has changed. **Read the description, comments and reviews** there shows the newest ones with their Markdown, with the comments on lines by thread, each under the lines it is about and marked when it is resolved. Pictures are not loaded but linked, and a link says where it leads. **Add a comment** and **Reply…** post what you write to GitHub, signed in as the computer's `gh`; the name is shown before you send. What you wrote stays on the phone until it is known to be sent, and sending it again looks for it on GitHub first, so it is not posted twice. Approving and merging stay on the computer.
 - On the phone, the changes screen can commit all that is not committed as one commit, with words you write. Pushing and pull requests stay on the computer.
@@ -326,7 +329,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 ## Running in the background
 
 - On Windows and macOS, closing the window leaves Oyakata and its sessions running in the background. Choose **Quit completely** to stop them.
-- On Linux, closing the window quits the app. See [Install and update](install-and-update.md) for platform differences.
+- On Linux, closing the last window ends the app and leaves its sessions running; **Quit completely** in the **⋯** menu stops them. See [Install and update](install-and-update.md) for platform differences.
 - On Windows and macOS, **Open at login** starts Oyakata in the background so scheduled tasks and phone access can work after a restart.
 - Sessions keep running through updates unless the session host needs replacing. The release notes tell you when that will happen.
 - After the computer or the session host restarts, a terminal shows what it printed before above its new start, up to its scrollback. It is saved now and then and as Oyakata quits, and removed with the session.

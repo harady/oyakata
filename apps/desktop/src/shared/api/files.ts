@@ -1,6 +1,6 @@
 // The part of the bridge (see ../api.ts) that is about files and folders, and their previews.
 
-import type { CopiedIn, FolderApart, FolderListing, RecordedPatch, SavedFile, TextFile } from '@oyakata/core'
+import type { CopiedIn, FolderApart, FolderListing, ImageFile, RecordedPatch, SavedFile, TextFile } from '@oyakata/core'
 import type { FileConflict } from './git'
 
 export interface FileContentMatch {
@@ -85,6 +85,10 @@ export interface FilesApi {
   /** Puts a dropped or pasted image beside a Markdown file; the link to it from there, or null. */
   addDocumentImage(document: string, source: { path: string } | { data: Uint8Array; mime: string }): Promise<string | null>
   readTextFile(path: string): Promise<TextFile>
+  /** An image file of a session's folder, to show in a tab; without its picture when its time on disk is still `known`. */
+  readImageFile(path: string, known?: number): Promise<ImageFile>
+  /** One image outside the sessions' folders, once the person asked to see it. */
+  readOutsideImage(path: string): Promise<ImageFile>
   /** What the two sides are of a file Git still calls unmerged; null for any other file. */
   fileConflict(path: string): Promise<FileConflict | null>
   fileEditorDiff(path: string): Promise<ChangePatch | null>

@@ -382,7 +382,7 @@ function SidebarLists(props: {
   const listed = props.bots.length ? allListed.filter((s) => !isBotSession(s)) : allListed
   const hideDetached = hidesDetachedWorktrees(props.state.settings)
   const detachedWorktrees = useDetachedWorktreePaths(listed, hideDetached)
-  const worktreeDrafts = props.state.sessions.filter((s) => s.draft && props.worktreeAttempts.has(s.id))
+  const worktreeDrafts = props.state.sessions.filter((s) => s.draft && props.worktreeAttempts.has(s.id) && !props.worktreeAttempts.get(s.id)?.trust?.terminal)
   // The archived session being read: it stays archived until Unarchive is pressed.
   const [reading, setReading] = useState<string | null>(null)
   const readingSession = reading ? props.state.sessions.find((x) => x.id === reading && x.archived) : undefined

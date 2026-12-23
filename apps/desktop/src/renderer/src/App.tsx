@@ -57,6 +57,7 @@ import {
   openBrowserPage,
   openComputerPage,
   closeComputerTabs,
+  computerTooMany,
   forgetOtherComputer,
   browserAddressOrSearch,
   matchingWebAddress,
@@ -233,6 +234,7 @@ import { UsageBar } from './usage'
 import { firstScreen } from './firstScreen'
 import { buildHandoff, waitForTurnEnd } from './handoff'
 import { startAgentRenames } from './agentRename'
+import { forgetClosedImages } from './imageFile'
 import { ImageViewer } from './imageViewer'
 import { MediaViewer } from './mediaViewer'
 import { RequestedChangeContext } from './requestedChange'
@@ -569,6 +571,7 @@ export function App() {
     if (!workbenchesNow) return
     const kept = closedPages.current
     const tabs = [...new Set(workbenchesNow.flatMap((w) => panesOf(w.layout).flatMap(tabsOf)))]
+    forgetClosedImages(tabs)
     const closed = closedTabs(kept.seen, tabs, kept.pages)
     if (closed.length) kept.list = rememberClosedTabs(kept.list, closed)
     kept.seen = tabs
@@ -753,6 +756,19 @@ export function App() {
       offReopen()
     }
   }, [])
+  /** Forgets another computer; whether all it kept here is gone. It leaves the list only then. */
+  const forgetComputer = useCallback(async (id: string) => {
+    update((s) => closeComputerTabs(s, id))
+    const gone = await window.oyakata.forgetComputer(id).catch(() => false)
+    // Opened again meanwhile, it stays.
+    if (gone) update((s) => (s.browserPages?.some((p) => p.computer === id) ? s : forgetOtherComputer(s, id)))
+    return gone
+  }, [update])
+  // One more than are kept: the one opened longest ago is forgotten as the person would. Not removed, it stays in the list.
+  const tooMany = state ? computerTooMany(state) : undefined
+  useEffect(() => {
+    if (tooMany) void forgetComputer(tooMany)
+  }, [tooMany, forgetComputer])
   const archiveFinishedRef = useRef<(sessions: Session[]) => void>(() => {})
   usePhoneActs(stateRef, { archive: archiveFinishedRef, update })
   // The folder each session's side panel shows, when it is not the session's own: another of its project's.
@@ -1199,7 +1215,7 @@ export function App() {
       cwd: itsPages?.size ? undefined : opts.cwd ?? (paneCwd || undefined),
       fallbackCwd,
       // Its own page is shown again also while it asks something or could not make its worktree.
-      preservedDrafts: new Set(itsPages ? state.sessions.filter((s) => s.draft && !itsPages.has(s.id)).map((s) => s.id) : worktreeAttempts.keys()),
+      preservedDrafts: new Set(itsPages ? state.sessions.filter((s) => s.draft && !itsPages.has(s.id)).map((s) => s.id) : [...worktreeAttempts].filter(([, a]) => !a.trust?.terminal).map(([id]) => id)),
       paneId: opts.paneId,
       focusedPaneId: focusedId,
     }
@@ -2246,13 +2262,7 @@ export function App() {
             setComputerFor(null)
             openComputer(id, link, computerFor)
           }}
-          onForget={async (id) => {
-            update((s) => closeComputerTabs(s, id))
-            // Off the list only once its key is gone from here.
-            const gone = await window.oyakata.forgetComputer(id).catch(() => false)
-            if (gone) update((s) => forgetOtherComputer(s, id))
-            return gone
-          }} />
+          onForget={forgetComputer} />
       )}
       {overlay === 'shortcuts' && <ShortcutSheet choices={state.settings?.shortcutKeys} onChoose={(shortcutKeys) => update((s) => updateSettings(s, { shortcutKeys }))} onClearUnread={window.oyakata.clearUnread} onClose={() => setOverlay(null)} />}
       {overlay === 'resources' && (

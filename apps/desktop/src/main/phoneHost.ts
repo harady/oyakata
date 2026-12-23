@@ -181,6 +181,7 @@ export function startPhone({ phoneTerminal, recentOutput }: {
         const status = statuses.get(sessionId)?.status ?? 'not-started'
         return actInWindow(sessionId, act.kind === 'message' && (status === 'not-started' || status === 'exited') ? { ...act, start: true } : act, PHONE_ACT_MS)
       },
+      asksPerson: (sessionId) => statuses.get(sessionId)?.status === 'needs-approval' || waitingForTrust.has(sessionId),
       itemSeen: (n, at) => seeKeptItem(n, at),
       itemDone: (n, at) => mobileItemDone(allItems(), n, at),
       markRead: (sessionId, since) => {

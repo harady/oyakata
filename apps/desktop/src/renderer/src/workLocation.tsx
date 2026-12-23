@@ -100,7 +100,7 @@ export function WorkLocationDialog({ session, projects, onTrust, onRestart, onCl
 
   return (
     <dialog ref={dialog} className="modal work-location" aria-labelledby="work-location-title" onCancel={(e) => { e.preventDefault(); if (!moving) onClose() }}>
-      <header className="modal-head"><h2 id="work-location-title">{t('Change working location')}</h2></header>
+      <header className="modal-head"><h1 id="work-location-title">{t('Change working location')}</h1></header>
       {destinations === null ? (
         <p>{t('Looking for worktrees…')}</p>
       ) : destinations.length === 0 && !projects ? (

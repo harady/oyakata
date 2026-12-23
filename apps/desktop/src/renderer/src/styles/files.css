@@ -5,6 +5,12 @@
 .html-preview { flex-direction: column; }
 .html-preview-tools { display: flex; padding: 4px 8px; border-bottom: 1px solid var(--line); }
 .file-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.file-not-shown > .mini { margin: 0 10px; }
+/* An image in a tab: never larger than it is. */
+.image-file { flex: 1; min-height: 0; display: flex; padding: 12px; }
+.image-file > button { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.image-file img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.image-file-size { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .file-editor-box { flex: 1; min-height: 0; }
 .file-editor-box.hidden { display: none; }
 .file-editor-diff { flex: 1; overflow: auto; padding: 6px; }
