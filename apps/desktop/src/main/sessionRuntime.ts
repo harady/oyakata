@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
-import { allowsSkippingPermissions, asksTrustForTerminal, CLI_BIN_VAR, isPlaceIn, CLAUDE_FOLDERS_MEMORY_ENV, claudeWordsSkipPermissions, folderArgs, quoteShellArg, terminalTakesFolders, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeHookSettings, HOOK_TOKEN_VAR, claudeOffersSuggestions, claudeShowsThinking, claudeCarriedStart, claudeStreamArgs, FOLDER_NOT_TRUSTED, folderTrustedHere, isHere, isClaudeProgram, isCustomAgentId, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, worktreeLabel, type ClaudeStreamEvent, type ClaudeStreamStart } from '@oyakata/core'
+import { allowsSkippingPermissions, asksTrustForTerminal, CLI_BIN_VAR, isPlaceIn, CLAUDE_FOLDERS_MEMORY_ENV, claudeWordsSkipPermissions, folderArgs, quoteShellArg, terminalTakesFolders, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeHookSettings, HOOK_TOKEN_VAR, claudeOffersSuggestions, claudeShowsThinking, claudeCarriedStart, claudeStreamArgs, FOLDER_NOT_TRUSTED, folderTrustedHere, isHere, isClaudeProgram, isCustomAgentId, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, worktreeLabel, type ClaudeStreamEvent, type ClaudeStreamStart, codexFarRelays, type FarRelays } from '@oyakata/core'
 import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { noteAgentStarted } from './agentsStarted'
 import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
@@ -38,7 +38,7 @@ import { machineEnv, machineHelper, machineProgram, machineSystem, putMachineFil
 import { hookEndpoints } from '../host/hookServer'
 import type { Machine } from './machineStart'
 import { mailSessionStopped, mailStatusChanged } from './sessionMail'
-import { AGENT_VENDORS, codexGuidePointer, hookSetup, lastContext, lastStatusLine, onStatusLine, removeHookSettings, sessionEnvWithCli, sessionHooksDir, userEnv, withAgentGuide, withStatusHooks } from './sessionHooks'
+import { AGENT_VENDORS, codexGuidePointer, hookSetup, lastContext, lastStatusLine, onStatusLine, removeHookSettings, sessionEnvWithCli, sessionHooksDir, userEnv, withAgentGuide, withFarCodexHooks, withStatusHooks } from './sessionHooks'
 import { quitState } from './quit'
 import { shellFor, withoutShell } from './shellLaunch'
 import { recordCodexRateLimits } from './usage'
@@ -185,6 +185,21 @@ export function createSessionRuntime() {
   }
 
   /**
+   * The relays of a Codex session on another machine (see codexFarRelays), run by the Node the host
+   * runs on there, and the token they send, given in a variable; null without a host that takes it
+   * in a header, and the terminal then tells its status from what it prints.
+   */
+  function farCodexRelays(machine: Machine, sessionId: string, windows: boolean, home: string | undefined): { relays: FarRelays; env: Record<string, string> } | null {
+    const keys = machineHookKeys(machine)
+    const helper = machineHelper(machine)?.[0]
+    if (!keys?.byHeader || !helper || (windows && !home)) return null
+    const endpoints = hookEndpoints(keys)
+    const node = windows ? `${home!.replace(/\\+$/, '')}\\${helper}` : helper
+    const relays = codexFarRelays(endpoints.headerEndpointFor(sessionId), windows ? 'win32' : 'linux', node, HOOK_TOKEN_VAR)
+    return relays && { relays, env: { ...relays.env, [HOOK_TOKEN_VAR]: endpoints.headerTokenFor(sessionId) } }
+  }
+
+  /**
    * Starts a session's terminal on another machine, in its session host there (see machineSessions.ts):
    * the one its host runs for it still, if any; else a new one, in the user's login shell there.
    * Claude Code is given its hooks there, by a host that takes them (see farHooks); else, and for
@@ -217,11 +232,15 @@ export function createSessionRuntime() {
       // nor a shell alone on Linux, which has it only once its profile is read (see withFarCliCommand).
       const cliKeys = run || (!windows && !command.trim()) ? null : machineHookKeys(far.machine)
       const helper = machineHelper(far.machine)
-      const files = { ...(settings ? { 'claude-settings.json': { text: JSON.stringify(settings, null, 2) } } : {}), ...(cliKeys && helper ? farCliFiles() : {}) }
+      // Codex's hooks there post through relays put beside its session's files.
+      const codex = req.vendor === 'codex' && command.trim() ? farCodexRelays(far.machine, req.sessionId, windows, env.USERPROFILE) : null
+      const files = { ...(settings ? { 'claude-settings.json': { text: JSON.stringify(settings, null, 2) } } : {}), ...(cliKeys && helper ? farCliFiles() : {}), ...(codex?.relays.files ?? {}) }
       // Where they cannot be written there (a full disk), it starts without them: no command, and its status from what it prints.
       const folder = Object.keys(files).length ? await putMachineFiles(far.machine, req.sessionId, files).catch(() => null) : null
-      const hooked = !!settings && !!folder
-      if (hooked) command = `${command} --settings ${quoteShellArg(`${folder}/claude-settings.json`, windows ? 'win32' : 'linux')}`
+      const claudeHooked = !!settings && !!folder
+      if (claudeHooked) command = `${command} --settings ${quoteShellArg(`${folder}/claude-settings.json`, windows ? 'win32' : 'linux')}`
+      const codexHooked = codex && folder ? withFarCodexHooks(command, folder, codex.relays, windows ? 'win32' : 'linux') : null
+      if (codexHooked) command = codexHooked.command
       const farEnv = windows ? env : null
       const cli = cliKeys && helper && folder ? farCliEnv({ sessionId: req.sessionId, url: hookEndpoints(cliKeys).cliEndpoint(req.sessionId), folder, helper, windows, home: farEnv?.USERPROFILE }) : null
       // Known once it is reached: a Windows machine runs it in PowerShell, with its own variables.
@@ -229,13 +248,16 @@ export function createSessionRuntime() {
         ? machineWindowsTerminal(far.path, command, req, app.getVersion(), cli ? withFarCliPath({ ...farEnv, ...cli }, cli[CLI_BIN_VAR]!) : farEnv, helper, run)
         : machineTerminal(far.path, cli ? withFarCliCommand(command) : command, req, app.getVersion(), run)
       if (cli && !farEnv) made.env = { ...made.env, ...cli }
-      const spawn = hooked && hooks ? { ...made, env: { ...made.env, ...hooks.env }, statusSource: 'hooks' as const } : made
+      const hooked = claudeHooked && hooks ? { env: hooks.env, statusSource: 'hooks' as const } : codex && codexHooked ? { env: codex.env, statusSource: codexHooked.statusSource } : null
+      const spawn = hooked ? { ...made, env: { ...made.env, ...hooked.env }, statusSource: hooked.statusSource } : made
       const found = adoptOnMachine(far.machine, req.sessionId, spawn.statusSource ?? 'none')
       if (!found && onTrust && !stillTrusted()) return { ok: false, error: run ? `${far.machine.name}: another machine answers to this name now, so the setup command was not run.` : FOLDER_NOT_TRUSTED }
       if (!found && !req.folderTrusted && !(await terminalTrusted(savedSettings(), req.vendor, req.cwd))) return { ok: false, error: FOLDER_NOT_TRUSTED }
       const gone = found ? null : await worktreeGoneThere(req, far.machine)
       if (gone) return gone
       const replacedBefore = timesReplaced(machineName(far.machine))
+      // Its hooks' permission questions are held as a Codex session's are, once it is known to start.
+      if (codexHooked) codexSessions.add(req.sessionId)
       const p = found ?? (await spawnOnMachine(far.machine, req.sessionId, spawn))
       if (!found) noteStartedThere(req.sessionId, replacedBefore)
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {
@@ -368,13 +390,22 @@ export function createSessionRuntime() {
       if (gone) return gone
       // Started without a shell: on Windows, what npm's `.cmd` starts is found there.
       const program = await machineProgram(far.machine, words)
+      // With the `oyakata` command, for the commands it runs there (see farCli.ts in @oyakata/core).
+      const keys = machineHookKeys(far.machine)
+      const helper = machineHelper(far.machine)
+      const windows = machineSystem(far.machine) === 'win32'
+      // Where the command cannot be put there (a full disk, say), the chat starts without it.
+      const folder = keys && helper ? await putMachineFiles(far.machine, req.sessionId, farCliFiles()).catch(() => null) : null
+      const cli = keys && helper && folder ? farCliEnv({ sessionId: req.sessionId, url: hookEndpoints(keys).cliEndpoint(req.sessionId), folder, helper, windows, home: env.USERPROFILE }) : null
       if ((stops.get(req.sessionId) ?? 0) !== stopped) return { ok: false, error: 'Stopped before it started' }
+      const replacedBefore = timesReplaced(machineName(far.machine))
       const p = await spawnOnMachine(
         far.machine,
         req.sessionId,
-        { file: program.file, args: [...program.args, 'app-server'], cols: 0, rows: 0, cwd: far.path, env: { ...env, ...userEnv(req.env) }, statusSource: 'hooks', protocol: 'codex-app-server' },
+        { file: program.file, args: [...program.args, 'app-server'], cols: 0, rows: 0, cwd: far.path, env: { ...(cli ? withFarCliPath({ ...env, ...cli }, cli[CLI_BIN_VAR]!, windows ? ';' : ':') : env), ...userEnv(req.env) }, statusSource: 'hooks', protocol: 'codex-app-server' },
         'pipe',
       )
+      noteStartedThere(req.sessionId, replacedBefore)
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {
         p.kill()
         return { ok: false, error: 'Stopped before it started' }

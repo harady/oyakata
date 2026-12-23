@@ -8,6 +8,7 @@ import { delimiter, dirname, join, resolve } from 'node:path'
 import { claudeSettingsArg, commandWords, withUserClaudeSettings, ACCOUNT_ENV_NAMES, type AgentHookEvent, botClaudePermissions, claudeSecretServer, CLAUDE_HTML_TOOL, CLAUDE_SECRET_TOOL, codexGuideConfig, claudeHookSettings, type ClaudePeer, claudeStatusLineRelay, CLI_PORT_FILE, CLI_PORT_FILE_VAR, CLI_RUNTIME_VAR, CLI_SCRIPT_NAME, CLI_SESSION_VAR, CLI_TOKENS_DIR, CLI_URL_VAR, cliTokensFileName, CODEX_GUIDE_POINTER, codexHookArgs, codexHookRelay, codexPermissionRelay, codexSetsDeveloperInstructions, type AgentInfo, claudeStatusLineUncounted, compactedContextUsage, type ContextUsage, isOwnGrokHookFile, parseClaudePeer, parseClaudeStatusLineInfo, parseEnvLines, peerNameFor, pickClaudeStatusLine, quoteShellArg, sessionEnv, allVendors, withCliEnv, withCliTokenHash } from '@oyakata/core'
 import { cliTokenHash, hookEndpoints, type HookServer } from '../host/hookServer'
 import type { AgentEvent, SpawnRequest, StatusSource } from '../shared/api'
+import type { FarRelays } from '@oyakata/core'
 import { runsElsewhere, sessionAccountFolder, savedSettings, sessionById, stateNamingSessions } from './appState'
 import { botOfSession } from './bots'
 import { writeFileInPlaceSync } from './fileInPlace'
@@ -319,6 +320,19 @@ export function withStatusHooks(req: SpawnRequest): { command: string; statusSou
   }
   // Grok Build: the activity estimate until its record says more (see grokWatch.ts).
   return fallback
+}
+
+/**
+ * A Codex command on another machine with its hooks, through the relays put in `folder` there
+ * (see codexFarRelays), as withStatusHooks gives them here; null when they cannot be given.
+ */
+export function withFarCodexHooks(command: string, folder: string, relays: FarRelays, platform: 'win32' | 'linux'): { command: string; statusSource: StatusSource } | null {
+  const dir = platform === 'win32' ? folder.replace(/\//g, '\\') : folder
+  const sep = platform === 'win32' ? '\\' : '/'
+  const statusHooks = savedSettings().agentStatusHooks !== false
+  const args = codexHookArgs(`${dir}${sep}${relays.status}`, platform, sha256Hex, `${dir}${sep}${relays.permission}`, statusHooks)
+  if (!args) return null
+  return { command: [command, ...args.map((a) => (a === '-c' ? a : quoteShellArg(a, platform)))].join(' '), statusSource: statusHooks ? 'hooks' : 'activity' }
 }
 
 /**
