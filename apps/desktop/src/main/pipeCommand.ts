@@ -22,9 +22,12 @@ function findProgram(name: string, env: NodeJS.ProcessEnv, platform: NodeJS.Plat
   const endings = !windows ? [''] : /\.[^\\/.]+$/.test(name) ? [''] : pathExt
   if (isAbsolute(name) || /[\\/]/.test(name)) return endings.map((e) => name + e).find(isFile) ?? null
   const folders = (env.PATH ?? env.Path ?? '').split(delimiter).filter(Boolean)
-  for (const folder of folders) {
+  for (const entry of folders) {
+    const folder = entry.replace(/^"|"$/g, '')
+    // One such as `.` would be the folder the program works in.
+    if (windows && !isAbsolute(folder)) continue
     for (const e of endings) {
-      const path = join(folder.replace(/^"|"$/g, ''), name + e)
+      const path = join(folder, name + e)
       if (isFile(path)) return path
     }
   }
