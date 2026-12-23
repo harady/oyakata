@@ -49,6 +49,7 @@ const SHAPES = {
 }
 if (Object.values(SHAPES.many).some((n) => !Number.isInteger(n) || n < 0) || SHAPES.many.workbenches < 5 || SHAPES.many.sessions < RUNNING + SHAPES.many.workbenches) throw new Error('Whole numbers: at least 5 workbenches, and sessions for each of them.')
 const HISTORY = SHAPES.many.history > 0
+if (HISTORY && SHAPES.few.history < 2) throw new Error('--history: at least 15, a tenth of which the few have')
 /** Said in one past conversation, not in its title: near the newest, and the oldest of all. */
 const SAID = 'the heron stood in the shallows'
 const SAID_LONG_AGO = 'the lighthouse keeper counted ships'
@@ -75,7 +76,7 @@ function seedHistory(userData, shape, folderOf) {
     const cwd = folderOf(i % shape.workbenches)
     const at = new Date(RECENT - i * 600_000)
     const timestamp = at.toISOString()
-    const answer = i === 20 ? SAID : i === shape.history - 1 ? SAID_LONG_AGO : 'Finished.'
+    const answer = i === Math.min(20, shape.history - 2) ? SAID : i === shape.history - 1 ? SAID_LONG_AGO : 'Finished.'
     let file
     let lines
     if (i % 2 === 0) {
@@ -185,33 +186,58 @@ async function measureLists(page, metrics) {
   const historyOpenMs = await since(from)
   await side.getByRole('radio', { name: 'All' }).click()
   await side.locator('.history-row').first().waitFor({ timeout: 30_000 })
+  // From here on the page itself presses and looks: Playwright finds a control by its name by going
+  // through every row, which with thousands of them takes longer than what is measured.
   // The box waits 0.4 s after the last key before it searches what was said: that is in both.
-  const search = side.getByRole('searchbox', { name: 'Search conversations' })
-  const find = async (words) => {
+  const find = (words) => page.evaluate(async (words) => {
+    const box = document.querySelector('.right-side .history-search')
     const from = performance.now()
-    await search.fill(words)
-    await side.locator('.history-snippet').filter({ hasText: words }).waitFor({ timeout: 60_000 })
-    return since(from)
-  }
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(box, words)
+    box.dispatchEvent(new Event('input', { bubbles: true }))
+    const frame = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
+    while (![...document.querySelectorAll('.right-side .history-snippet')].some((s) => s.textContent.includes(words))) {
+      if (performance.now() - from > 60_000) throw new Error(`not found in a minute: ${words}`)
+      await frame()
+    }
+    await frame()
+    return performance.now() - from
+  }, words)
+  const clearSearch = (rows) => page.evaluate(async (rows) => {
+    const box = document.querySelector('.right-side .history-search')
+    const from = performance.now()
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(box, '')
+    box.dispatchEvent(new Event('input', { bubbles: true }))
+    const frame = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
+    while (document.querySelectorAll('.right-side .history-row').length < rows) {
+      if (performance.now() - from > 60_000) throw new Error('the rows did not come back in a minute')
+      await frame()
+    }
+    await frame()
+    return performance.now() - from
+  }, rows)
   const searchMs = await find(SAID)
-  await search.fill('')
-  const more = side.getByRole('button', { name: 'Show more' })
-  from = performance.now()
-  let historyStepMs = 0
-  for (let i = 0; i < 40 && (await more.count()); i++) {
-    const rows = await side.locator('.history-row').count()
-    const step = performance.now()
-    await more.click({ force: true })
-    await page.waitForFunction((n) => document.querySelectorAll('.right-side .history-row').length > n || ![...document.querySelectorAll('.right-side .history-more')].length, rows, { timeout: 60_000 })
-    historyStepMs = await since(step)
-  }
-  const historyAllMs = await since(from)
-  const historyRows = await side.locator('.history-row').count()
+  await clearSearch(2)
+  const { historyAllMs, historyStepMs, historyRows } = await page.evaluate(async () => {
+    const side = document.querySelector('.right-side')
+    const count = () => side.querySelectorAll('.history-row').length
+    const frame = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
+    const from = performance.now()
+    let historyStepMs = 0
+    for (let more; (more = side.querySelector('.history-more')); ) {
+      const rows = count()
+      const step = performance.now()
+      more.click()
+      while (count() <= rows && side.querySelector('.history-more')) {
+        if (performance.now() - step > 60_000) throw new Error('Show more showed no more in a minute')
+        await frame()
+      }
+      await frame()
+      historyStepMs = performance.now() - step
+    }
+    return { historyAllMs: performance.now() - from, historyStepMs, historyRows: count() }
+  })
   const searchAllMs = await find(SAID_LONG_AGO)
-  from = performance.now()
-  await search.fill('')
-  await page.waitForFunction((n) => document.querySelectorAll('.right-side .history-row').length >= n, historyRows, { timeout: 60_000 })
-  const clearSearchMs = await since(from)
+  const clearSearchMs = await clearSearch(historyRows)
   const memoryAfterMb = (await metrics()).reduce((n, m) => n + m.memoryKb, 0) / 1024
   return { filterMs, clearFilterMs, historyOpenMs, searchMs, historyAllMs, historyStepMs, historyRows, searchAllMs, clearSearchMs, memoryAfterMb }
 }

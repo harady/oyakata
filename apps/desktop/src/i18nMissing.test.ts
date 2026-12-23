@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { FOLDER_NOT_TRUSTED, FOLLOW_UP_CHOICES, GOAL_NOTICES, GOAL_STATUS_LABEL, builtInCommands, permissionChoices, STATUS_LABEL, STATUS_SHORT_LABEL, VENDORS, windowLabel } from '@oyakata/core'
 import { ja } from './renderer/src/i18n.ja.ts'
-import { STAND_INS } from './renderer/src/ownWords.ts'
+import { HISTORY_TEXTS, STAND_INS } from './renderer/src/ownWords.ts'
 
 // Every text the screens pass to t('…') needs a Japanese translation: a text with none shows in
 // English in the middle of a Japanese screen, and nothing else notices.
@@ -71,8 +71,10 @@ test('the words core and the main process hand to a screen have a Japanese trans
     ...Object.values(GOAL_STATUS_LABEL),
     ...['claude', 'codex'].flatMap((vendor) => builtInCommands(vendor).flatMap((c) => (c.name === 'goal' && c.description ? [c.description] : []))),
     ...STAND_INS,
+    ...HISTORY_TEXTS,
     ...said('./main/usage.ts', /(?:stale\('\w+', |unavailable\()'([^'\n]+)'/g),
     ...said('./main/agentCheck.ts', /detail: '([^'\n]+)'/g),
+    ...said('./main/mobile.ts', /error: (?:r\.err\.trim\(\) \|\| )?'((?:The phone page|Tailscale|tailscale) [^'\n]+)'/g),
     ...said('./main/hostRestart.ts', /error: '([^'\n]+)'/g),
   ]
   assert.deepEqual([...new Set(texts.filter((text) => !(text in ja)))].sort(), [])
