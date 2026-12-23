@@ -687,7 +687,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   /** A notification was clicked: the window is in front; show its session. */
   /** The window, closed to its icon a while, is about to be folded: the page says what it keeps of its view (`folded`). */
   onFoldAsked(listener: () => void): () => void
-  folded(view: unknown): void
+  /** `stay`: it holds a message no agent has taken yet, so it is not to be let go now. */
+  folded(view: unknown, stay: boolean): void
   /** What the page folded last kept of its view, once, for the page loaded after it. */
   foldedView(): Promise<unknown>
   /** A notification clicked while the window was folded: its session, once. */
