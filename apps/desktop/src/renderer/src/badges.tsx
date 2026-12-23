@@ -112,7 +112,7 @@ export function PullRequestsBadge(props: { of: readonly { root: string; pr: Pull
 }
 
 /** Two branches: one coming back to the other (a pull request), or joined into it (merged). */
-function PullRequestIcon({ merged }: { merged: boolean }) {
+export function PullRequestIcon({ merged }: { merged: boolean }) {
   return (
     <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <circle cx="4" cy="3.5" r="1.75" />

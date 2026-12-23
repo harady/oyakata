@@ -51,6 +51,8 @@ const standIn = join(userData, 'stand-in.mjs')
 writeFileSync(
   standIn,
   `import { writeFileSync } from 'node:fs'
+// Asked whether it is signed in, as the app does to read its models: no answer, at once.
+if (process.argv[2] === 'auth') process.exit(1)
 if (process.env.OYAKATA_CLI_URL) writeFileSync(process.env.OYAKATA_SESSION_ID === 's_manual' ? ${JSON.stringify(`${where}.manual`)} : ${JSON.stringify(where)}, JSON.stringify({ url: process.env.OYAKATA_CLI_URL, session: process.env.OYAKATA_SESSION_ID }))
 process.stdout.write('stand-in ready\\r\\n> ')
 setInterval(() => {}, 1000)
@@ -100,6 +102,10 @@ try {
   const gate = await oyakata('schedule', 'add', '--name', 'Gated by command', '--agent', 'shell', '--hourly', '0', '--prompt', writes('gated.txt'), '--precheck', 'node -e "process.exit(3)"')
   check('and takes a check', gate.ok && taskNamed('Gated by command')?.precheck === 'node -e "process.exit(3)"', gate.message)
   check('saved in the form the page saves', taskNamed('By command')?.cwd === work && taskNamed('By command')?.vendor === 'shell' && taskNamed('By command')?.enabled === true, JSON.stringify(taskNamed('By command')))
+  const noModel = await oyakata('schedule', 'add', '--name', 'Wrong model', '--agent', 'claude', '--manual', '--prompt', 'x', '--model', 'gemini-4')
+  check('a model the agent does not have is refused, with the ones it has', !noModel.ok && /has no model "gemini-4"; --model is one of: /.test(noModel.message) && !taskNamed('Wrong model'), noModel.message)
+  const noEffort = await oyakata('schedule', 'add', '--name', 'Wrong effort', '--agent', 'claude', '--manual', '--prompt', 'x', '--model', 'sonnet', '--effort', 'huge')
+  check('and so is an effort', !noEffort.ok && /has no effort "huge"/.test(noEffort.message) && !taskNamed('Wrong effort'), noEffort.message)
   const again = await oyakata('schedule', 'add', '--name', 'by command', '--agent', 'shell', '--manual', '--prompt', 'x')
   check('a name already taken is refused', !again.ok, again.message)
 
@@ -124,8 +130,8 @@ try {
     const refused = await asksFirst('schedule', doing, 'By command')
     check(`a session that asks first may not ${doing} it, and is told where the person can`, !refused.ok && /on the Scheduled page$/.test(refused.message) && taskNamed('By command')?.enabled === true, refused.message)
   }
-  const itsOwn = await asksFirst('schedule', 'add', '--name', 'Its own', '--agent', 'claude', '--cwd', planned, '--manual', '--prompt', 'Look')
-  check('it may add one of its own', itsOwn.ok && taskNamed('Its own')?.enabled === true, itsOwn.message)
+  const itsOwn = await asksFirst('schedule', 'add', '--name', 'Its own', '--agent', 'claude', '--cwd', planned, '--model', 'sonnet', '--manual', '--prompt', 'Look')
+  check('it may add one of its own, with a model the agent has', itsOwn.ok && taskNamed('Its own')?.enabled === true && taskNamed('Its own').launch?.model === 'sonnet', itsOwn.message)
   check('in the permission mode of the project of its folder', taskNamed('Its own')?.launch?.permission === 'plan', JSON.stringify(taskNamed('Its own')?.launch))
   const startedThere = await asksFirst('schedule', 'run', 'Its own')
   const itsSession = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.title === 'Its own')

@@ -155,6 +155,15 @@ Your turn, and their answer comes to this session as a message. A session you st
 Shown with this session in the app's list of sessions, for the person and the other agents.
 Update it when you finish a part, change course, or are stuck waiting.
 
+## Show a pull request with this session
+
+    oyakata pr link <address>
+
+The pull request of this session's own branch is found by itself. Link one you open anywhere else
+(another repository, another branch), so that the person sees it, and how its checks stand, with
+this session. \`oyakata pr unlink <address>\` takes it off again; \`oyakata pr list\` lists the open
+pull requests of all sessions by what each waits for.
+
 ## Rename a session
 
     oyakata session rename "<new name>"

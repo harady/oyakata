@@ -11,6 +11,8 @@ import {
   scheduleListText,
   scheduleStartRefusal,
   scheduleStopRefusal,
+  sessionNewLaunch,
+  vendorCommand,
   sessionNewRefusal,
   unattendedDefaults,
   type CliReply,
@@ -21,8 +23,8 @@ import {
   type VendorId,
   WATCH_LONGEST_MS,
 } from '@oyakata/core'
-import { appState, sessionById } from './appState'
-import { defaultPermission } from './agentCheck'
+import { appState, savedSettings, sessionById } from './appState'
+import { checkAgent, defaultPermission } from './agentCheck'
 import { readWatchedPullRequests } from './pullRequests'
 import { pullRequestWatches } from './pullRequestWatching'
 import { taskWatcher } from './pullRequestWatches'
@@ -93,6 +95,23 @@ export async function scheduleCommand(sessionId: string, request: ScheduleReques
   return { ok: false, message: `oyakata: "${task.name}" could not be started${run?.detail ? `: ${run.detail}` : ''}` }
 }
 
+/**
+ * Why a task may not have the model or effort asked for, or null: they are those `session new` takes.
+ * A task runs later with nobody there, so a wrong name is said now. While the CLI's own list is still
+ * being read, a model only it knows would be refused, so it is asked again, a few times.
+ */
+async function launchRefusal(request: ScheduleAddRequest, folder: string, defaults: ScheduleCaller['defaults']): Promise<string | null> {
+  if (request.model === undefined && request.effort === undefined) return null
+  const command = vendorCommand(savedSettings(), request.agent)
+  let list = await checkAgent(request.agent, command, false, folder)
+  for (let round = 0; list.renewing && round < 5; round++) {
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+    list = await checkAgent(request.agent, command, false, folder)
+  }
+  const options = sessionNewLaunch({ agent: request.agent, model: request.model, effort: request.effort }, defaults, list)
+  return 'error' in options ? options.error : null
+}
+
 async function add(sessionId: string, request: ScheduleAddRequest, ended: boolean, folder: string, prompt: string): Promise<CliReply> {
   const caller = await callerFor(sessionId, ended, request.agent, folder)
   if (!caller) return GONE
@@ -101,6 +120,8 @@ async function add(sessionId: string, request: ScheduleAddRequest, ended: boolea
   }
   const permission = scheduleAddPermission(caller, { agent: request.agent, prompt, permission: request.permission, precheck: request.precheck })
   if ('error' in permission) return { ok: false, message: permission.error }
+  const wrong = await launchRefusal(request, folder, caller.defaults)
+  if (wrong) return { ok: false, message: wrong }
   const limit = counted(sessionId)
   if (limit) return { ok: false, message: limit }
   // The pull request is looked at once now: it must be there (in the task's repository), and not over.
