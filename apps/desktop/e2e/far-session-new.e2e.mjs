@@ -168,8 +168,9 @@ try {
     writeFileSync(down, '')
     await refused('one out of reach says so', /could not connect to dev-box, so nothing was started: .*Network is unreachable/s, place(api))
     rmSync(down)
+    // The checks before this one have put the app's parts on that Windows machine.
+    await refused('nothing is put on one that has nothing of the app’s yet', /has nothing of the app's yet/, place(api))
   }
-  await refused('nothing is put on one that has nothing of the app’s yet', /has nothing of the app's yet/, place(api))
   const connected = await page.evaluate((machine) => window.oyakata.connectMachine(machine, true), { kind: 'ssh', name })
   check('the person connects to it', connected.ok, JSON.stringify(connected))
   await refused('a folder that is not there is said', /the folder is not there on /, place(`${homeThere}/no such`))
