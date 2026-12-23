@@ -1,9 +1,9 @@
 import type { IpcMain } from 'electron'
 import { existsSync } from 'node:fs'
-import { realpath } from 'node:fs/promises'
 import { dirname, isAbsolute, normalize } from 'node:path'
 import { archivedWorktreesToRemove, cleanProjectFolders, cleanupDays, folderTrustedHere, isFolderIn, parseState, repositoryPreference, worktreeOptions, worktreesToDelete, worktreeToDelete, type OtherWorktree } from '@oyakata/core'
 import { appState, savedSettings } from '../appState'
+import { realPlace } from '../drivePath'
 import { programOnPath } from '../hiddenRun'
 import { takeLoginShellEnv } from '../loginShellEnv'
 import { allowRepoSetup, readRepoSetup } from '../repoSetup'
@@ -66,7 +66,7 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
     const folders = new Set(state.sessions.flatMap((s) => s.worktree ? [s.cwd, s.worktree.path] : [s.cwd]))
     for (const tree of due) folders.add(tree.root)
     const physical = new Map(await Promise.all([...folders].filter(isLocalPath).map(async (path) =>
-      [path, await realpath(path).catch(() => null)] as const)))
+      [path, await realPlace(path).catch(() => null)] as const)))
     const sessions = state.sessions.map((s) => ({
       ...s, cwd: physical.get(s.cwd) ?? s.cwd,
       worktree: s.worktree && { ...s.worktree, path: physical.get(s.worktree.path) ?? s.worktree.path },
@@ -91,7 +91,7 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
     for (const { root, path, branch } of others) {
       if (!isLocalPath(root) || !isLocalPath(path)) return null
       if (!existsSync(path)) continue
-      const [realRoot, realPath] = await Promise.all([root, path].map((p) => realpath(p).catch(() => null)))
+      const [realRoot, realPath] = await Promise.all([root, path].map((p) => realPlace(p).catch(() => null)))
       if (!realRoot || !realPath || !isLocalPath(realRoot) || !isLocalPath(realPath) || !matchesCheckoutLocation(root, path, realRoot, realPath)) return null
       // Another session works in it, by another name of the folder.
       if (elsewhere.some((cwd) => isFolderIn(cwd, realPath))) return null
