@@ -270,6 +270,19 @@ async function checkWay(way, home, start) {
   third.say({ t: 'stop' })
   await until(() => third.ended)
 
+  // One told to stop still takes a connection while what it ran ends, and goes without a word.
+  const pipe = join(data, 'oyakata-host-1111111111111111.sock')
+  let came = 0
+  const ending = createServer((socket) => (came++, socket.on('error', () => {}), setTimeout(() => socket.destroy(), 500)))
+  await new Promise((done) => ending.listen(pipe, done))
+  writeFileSync(join(data, 'session-host.json'), JSON.stringify({ pid: hello.pid, pipe, protocol: 1, token }))
+  const next = connection(start, ready.connect)
+  const other = await next.hello()
+  check(`${way}: one that is ending is not waited on, and another is started`, came === 1 && other?.t === 'hello' && other.pid !== hello.pid, `${came} ${JSON.stringify(other)}`)
+  ending.close()
+  next.say({ t: 'stop' })
+  await until(() => next.ended)
+
   // A system the terminal library does not load on.
   const broken = join(dirname(ready.connect[1]), 'node_modules', 'node-pty', 'prebuilds', `linux-${process.arch}`, 'pty.node')
   writeFileSync(broken, 'not a library')
