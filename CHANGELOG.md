@@ -4,6 +4,11 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-23
+
+### Changed
+- Starting from a fork's pull request asks whether you trust its files.
+
 ## [0.2.1] - 2026-12-23
 
 If you go back to an earlier version, archive commands set in the settings are lost.

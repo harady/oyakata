@@ -77,7 +77,7 @@ The page shows what `ssh` answered. **Try it in a terminal** opens a terminal wi
 
 ## When the connection is lost
 
-The session's pane says that the connection to that machine was lost. **Restart** connects again. A terminal that still runs there is taken up where it is, and a chat goes on with its conversation.
+The session's pane says that the connection to that machine was lost. **Restart** connects again. A terminal that still runs there is taken up where it is, and a chat goes on with its conversation. A session you remove meanwhile ends there the next time Oyakata connects to that machine.
 
 ## When sessions there end with the connection
 
