@@ -23,22 +23,24 @@ jobs:
       - name: The host there
         if: always()
         working-directory: apps/desktop
-        run: mkdir -p /private/tmp/f && TMPDIR=/private/tmp/f node e2e/far-host.e2e.mjs
+        run: TMPDIR=/private/tmp node e2e/far-host.e2e.mjs
+      - name: The host there, with zsh, a Mac's own shell
+        if: always()
+        working-directory: apps/desktop
+        run: sudo chsh -s /bin/zsh "$USER" && FAR_SHELL=/bin/zsh TMPDIR=/private/tmp node e2e/far-host.e2e.mjs
+      - name: Back to bash
+        if: always()
+        run: sudo chsh -s /bin/bash "$USER"
       - name: A folder there
         if: always()
         working-directory: apps/desktop
         env: { OYAKATA_E2E_TURN: '0' }
-        run: TMPDIR=/private/tmp/f node e2e/far-folder.e2e.mjs
+        run: TMPDIR=/private/tmp node e2e/far-folder.e2e.mjs
       - name: A chat there
         if: always()
         working-directory: apps/desktop
         env: { OYAKATA_E2E_TURN: '0' }
-        run: TMPDIR=/private/tmp/f node e2e/far-acp-chat.e2e.mjs
-      - name: What was put there
-        if: always()
-        run: |
-          d=$(ls -d /private/tmp/f/far-*/home*/.oyakata/host /private/tmp/f/far-*/there/.oyakata/host 2>/dev/null | head -1); echo "$d"; ls -la "$d"/* | head -40
-          xattr -lr "$d" | head; codesign -dv "$d"/node-*/node 2>&1 | head -8; spctl -a -vv -t exec "$d"/node-*/node 2>&1 || true
+        run: TMPDIR=/private/tmp node e2e/far-acp-chat.e2e.mjs
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with: { name: mac, path: .scratch/e2e/, include-hidden-files: true, retention-days: 7, if-no-files-found: ignore }

@@ -157,6 +157,7 @@ if (distribution) {
   for (const path of [join(home, '.ssh'), folder, join(there, 'bin'), bin]) mkdirSync(path, { recursive: true })
   writeFileSync(join(home, '.ssh', 'config'), `Host ${host}\n  User me\n`)
   // Only the startup files there put the agent on the PATH.
+  writeFileSync(join(home, '.bash_profile'), `PATH='${bin}':$PATH\n`)
   writeFileSync(join(there, '.bashrc'), 'PATH=$HOME/bin:$PATH\n')
   writeFileSync(join(there, '.bash_profile'), '. ~/.bashrc\n')
   writeFileSync(join(there, 'bin', 'agy'), `#!/usr/bin/env node\n${agent}`, { mode: 0o755 })

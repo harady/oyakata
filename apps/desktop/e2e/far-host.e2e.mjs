@@ -76,7 +76,7 @@ function program(file, args, env) {
   }
 }
 
-const plain = { PATH: process.env.PATH, LANG: 'C.UTF-8' }
+const plain = { ...(process.env.FAR_SHELL ? { SHELL: process.env.FAR_SHELL } : {}), PATH: process.env.PATH, LANG: 'C.UTF-8' }
 function throughShell(home) {
   return (command) => program('/bin/sh', ['-c', `exec ${quoted(command)}`], { ...plain, HOME: home })
 }
@@ -201,6 +201,10 @@ async function checkWay(way, home, start) {
   const ready = await prepareFar(o)
   check(`${way}: a machine with nothing gets all of it`, commands.length === 3 && steps.has('send'), `${commands.length} commands, ${[...steps]}`)
   console.log(`  in ${Date.now() - began} ms`)
+  if (process.platform === 'darwin') {
+    const at = dirname(ready.connect[1])
+    for (const [file, args] of [['xattr', ['-lr', at]], ['codesign', ['-dv', '--verbose=2', ready.connect[0]]], ['spctl', ['-a', '-vv', '-t', 'exec', ready.connect[0]]], ['spctl', ['-a', '-vv', '-t', 'exec', join(at, 'node_modules/node-pty/prebuilds', `darwin-${process.arch}`, 'spawn-helper')]], ['ls', ['-l', join(at, 'node_modules/node-pty/prebuilds', `darwin-${process.arch}`)]]]) { const r = spawnSync(file, args, { encoding: 'utf8' }); console.log(`GATE ${file} ${r.status}: ${(r.stdout + r.stderr).trim().slice(0, 900)}`) }
+  }
   commands.length = 0
   await prepareFar(o)
   check(`${way}: one that has it gets nothing again`, commands.length === 1, `${commands.length} commands`)
