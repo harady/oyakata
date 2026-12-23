@@ -116,7 +116,8 @@ const play = async (url) => {
 const pause = (url) => inPage(url, "document.querySelector('audio').pause()")
 const tab = (title) => win.locator('.pane .tab.web-tab', { hasText: title })
 const mark = (title) => tab(title).locator('.tab-sound')
-const label = async (title) => (await mark(title).count()) ? mark(title).getAttribute('aria-label') : null
+// Read at once: one that goes in between would be waited for.
+const label = (title) => mark(title).evaluateAll(([button]) => button?.getAttribute('aria-label') ?? null)
 const fromMenu = async (title, item) => {
   await win.evaluate(() => {
     if (globalThis.seen) return
