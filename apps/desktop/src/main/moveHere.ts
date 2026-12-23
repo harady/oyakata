@@ -79,7 +79,8 @@ export async function planHere(session: Moving, target: string): Promise<PlanHer
  */
 export async function moveHere(session: Moving, plan: PlanHere, here: Here, keep: (set: Record<string, unknown>, unset: string[]) => Promise<boolean>): Promise<WorkLocationResult> {
   const { source, known, branch } = here
-  const left = session.movedFrom?.cwd
+  // Looked for before the worktree is made: when it is gone, the new one can take its place by name.
+  const left = session.movedFrom && existsSync(session.movedFrom.cwd) ? session.movedFrom.cwd : undefined
   const id = randomUUID()
   let done = false
   try {
@@ -103,7 +104,7 @@ export async function moveHere(session: Moving, plan: PlanHere, here: Here, keep
     done = kept.ok
     if (!kept.ok && !kept.left) return { ok: false, error: 'The new location could not be saved, so the conversation stays where it was.' }
     return kept.ok
-      ? { ok: true, cwd: made.cwd, goesOn: { vendorSessionId: id, carried: got.record }, stays: plan.from.path, ...(left && existsSync(left) ? { left } : {}) }
+      ? { ok: true, cwd: made.cwd, goesOn: { vendorSessionId: id, carried: got.record }, stays: plan.from.path, ...(left ? { left } : {}) }
       : { ok: false, error: 'The new location could not be saved, so the conversation stays where it was. A worktree made for it is still there:', left: kept.left }
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) }
