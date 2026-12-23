@@ -241,9 +241,10 @@ export async function readUsage(
   }
   await Promise.all(waits)
   // Claude Code's plan, as its sign-in check says it, beside the usage its sessions report.
-  const claude = readings.get('claude')
   const claudeCommand = own('claude', commands.claude?.trim()) ? undefined : commands.claude?.trim()
   const { plan } = claudeCommand && selected('claude') ? await claudeSignIn(() => signInAnswer('claude', claudeCommand), claudeCommand) : { plan: undefined }
+  // Looked up after the wait above: usage may have been read during it.
+  const claude = readings.get('claude')
   // Before any session replied, the plan shows with "after a reply".
   if (plan && claude?.plan !== plan) store(claude ? { ...claude, plan } : { vendor: 'claude', state: 'waiting', windows: [], readAt: Date.now(), plan })
   return list()
