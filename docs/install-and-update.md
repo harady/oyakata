@@ -32,10 +32,12 @@ To remove Oyakata, quit it completely and move it from **Applications** to the T
 The Linux build is tested much less than the Windows one. [Releases](https://github.com/harady/oyakata/releases/latest) has it for x86_64 in three forms:
 
 - **.deb**, for Debian, Ubuntu and the systems built on them: `sudo apt install ./Oyakata-<version>-amd64.deb`
-- **.rpm**, for Fedora, openSUSE and their kin: `sudo dnf install ./Oyakata-<version>-x86_64.rpm` (on openSUSE, `sudo zypper install` it)
+- **.rpm**, for Fedora, openSUSE and their kin: `sudo dnf install ./Oyakata-<version>-x86_64.rpm` (on openSUSE, `sudo zypper install --allow-unsigned-rpm ./Oyakata-<version>-x86_64.rpm`: the file is not signed, and zypper refuses it otherwise)
 - **AppImage**: run `chmod +x` on `Oyakata-<version>-x86_64.AppImage` and start it. If it asks for FUSE, [install FUSE 2](https://docs.appimage.org/user-guide/troubleshooting/fuse.html) and try again. On Ubuntu 24.04 and 26.04, run `sudo apt install libfuse2t64`.
 
 On an Arm computer (aarch64), the .deb and .rpm are `Oyakata-<version>-arm64.deb` and `Oyakata-<version>-aarch64.rpm`, and update from their own file. There is no AppImage for Arm yet.
+
+Version 0.1.28 was installed, started and given a command in its terminal on a fresh Ubuntu 22.04 and 24.04 and Debian 12 (the .deb), Fedora, openSUSE Leap 15.6 and Tumbleweed (the .rpm), and Ubuntu 24.04 and Arch Linux (the AppImage), each in a container under a virtual screen. Other systems may work and have not been tried.
 
 The packages install Oyakata to `/opt/Oyakata`, with a menu entry and the `oyakata` command. Where you can, choose a package over the AppImage: it keeps [the sandbox](#the-sandbox) on.
 

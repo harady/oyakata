@@ -52,14 +52,8 @@ case $form in
     file=$(ls /pkg/*.rpm)
     package=$(rpm -qp --qf '%{NAME}' "$file")
     if [ $family = zypper ]; then
-      # An unsigned file is refused by a plain install, which asks a person to choose; try what the page may say instead.
-      zypper -n install --no-recommends "$file" >/tmp/install.log 2>&1 && echo "zypper install: works" || {
-        echo "zypper install alone: refused ($(grep -m1 -i -E 'unsigned|signature' /tmp/install.log))"
-        for flag in --allow-unsigned-rpm --no-gpg-checks; do
-          if zypper -n $flag install --no-recommends "$file" >/tmp/install.log 2>&1 || zypper -n install $flag --no-recommends "$file" >/tmp/install.log 2>&1; then echo "zypper with $flag: works"; break; else echo "zypper with $flag: refused"; fi
-        done
-        rpm -q "$package" >/dev/null || fail "the .rpm did not install with zypper"
-      }
+      # As the install page says. zypper refuses an unsigned file unless told, and the .rpm is not signed.
+      zypper -n install --allow-unsigned-rpm --no-recommends "$file" >/tmp/install.log 2>&1 || { tail -20 /tmp/install.log; fail "the .rpm did not install with zypper"; }
     else
       dnf install -y --setopt=install_weak_deps=False "$file" >/tmp/install.log 2>&1 || { tail -20 /tmp/install.log; fail "the .rpm did not install"; }
     fi

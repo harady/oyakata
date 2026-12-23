@@ -5,8 +5,6 @@ name: Linux install on several systems
 # of it, removes it, and lists what stays. Run by hand; it is not part of any other run.
 
 on:
-  push:
-    branches: [test/linux-install]
   workflow_dispatch:
     inputs:
       version:
