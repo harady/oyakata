@@ -22,6 +22,7 @@ import {
   parseGitHubBudget,
   parsePullRequestActivity,
   parsePullRequestChecks,
+  checksStillShown,
   parsePullRequestCommits,
   parsePullRequestFiles,
   parsePullRequestNumbers,
@@ -1086,7 +1087,7 @@ export async function pullRequestChecks(items: unknown): Promise<Record<string, 
       if (checks) {
         checksRead.set(key, { at: Date.now(), checks })
         out[key] = checks
-      } else if (had) out[key] = had.checks
+      } else if (had && checksStillShown(had.at, Date.now())) out[key] = had.checks
     }),
   )
   return out

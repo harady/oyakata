@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { actionsJobOf, checksMark, ciResultAfter, failingChecks, fixChecksMessage, logTail, parsePullRequestChecks, parsePullRequests } from './index.ts'
+import { actionsJobOf, checksMark, checksStillShown, CHECKS_KEPT_MS, ciResultAfter, failingChecks, fixChecksMessage, logTail, parsePullRequestChecks, parsePullRequests } from './index.ts'
 
 test('a pull request’s checks are read from gh, failing and running ones first', () => {
   const json = JSON.stringify([
@@ -86,4 +86,11 @@ test('a CI result is told when the checks that were running have all finished, a
   assert.equal(ciResultAfter(undefined, [c('pass')]), null)
   assert.equal(ciResultAfter([c('pass')], [c('fail')]), null)
   assert.equal(ciResultAfter([c('pending')], []), null)
+})
+
+test('checks that cannot be read again are shown for a while, then not, instead of a pending mark for ever', () => {
+  const at = 1_000_000
+  assert.equal(checksStillShown(at, at + 60_000), true)
+  assert.equal(checksStillShown(at, at + CHECKS_KEPT_MS), false)
+  assert.equal(checksStillShown(at, at + 8 * 3_600_000), false)
 })
