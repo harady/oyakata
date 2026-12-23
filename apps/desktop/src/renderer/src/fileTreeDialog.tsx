@@ -7,6 +7,8 @@ export type FileTreeAction = 'file' | 'folder' | 'search' | 'rename' | 'delete'
 const TITLES = { file: 'New file', folder: 'New folder', search: 'Find in folder', rename: 'Rename', delete: 'Move to trash' } as const
 /** Whether it was done there is not known: it may have been, just before. */
 const CUT_OFF = 'That machine is not connected, or was cut off before it answered. Look at the files again before you repeat this.'
+/** The machine there finishes what it was given for a moment longer, so how much is gone is not known. */
+const CUT_OFF_DELETING = 'That machine is not connected, or was cut off before it answered. Some or all of it may be deleted already: look at the files again first.'
 const RENAME_ERRORS = {
   name: 'Enter a valid file or folder name.',
   exists: 'An entry with this name already exists.',
@@ -84,7 +86,7 @@ export function FileTreeDialog(props: {
           if (done === 'deleted') {
             close()
             props.onTrashed(target.path)
-          } else setError(t(done === 'apart' ? CUT_OFF : deleteFailed))
+          } else setError(t(done === 'apart' ? CUT_OFF_DELETING : deleteFailed))
         } else {
           const renamed = await window.oyakata.renameFolderEntry(props.folder, target.path, input)
           if ('error' in renamed) setError(t(RENAME_ERRORS[renamed.error]))
