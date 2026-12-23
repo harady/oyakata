@@ -34,7 +34,7 @@ export async function worktreeNeedsTrust(folder: string, trusted?: string): Prom
 export function pullRequestNeedsTrust(pr: PullRequestToWorkOn, trusted: unknown): Extract<CreateWorktreeResult, { ok: false }> | null {
   // Checks that ask nothing of folders ask nothing here either (testData.mjs).
   if (!pr.fork || trusted === pr.url || process.env.OYAKATA_TRUST_ALL_FOLDERS === '1') return null
-  return { ok: false, error: 'This pull request comes from a fork and is not trusted yet.', trustPullRequest: { number: pr.number, title: pr.title, url: pr.url } }
+  return { ok: false, error: 'This pull request comes from a fork and is not trusted yet.', trustPullRequest: { number: pr.number, title: pr.title, url: pr.url, ...(pr.author ? { author: pr.author } : {}) } }
 }
 
 /**

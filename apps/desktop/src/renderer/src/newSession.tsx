@@ -27,6 +27,7 @@ import {
   setupUrlIn,
   vendorById,
   vendorProgram,
+  seenText,
   worktreeNameFrom,
   type AgentReadiness,
   type LaunchOptions,
@@ -72,7 +73,7 @@ export interface DraftWorktreeAttempt {
   /** The repository to be trusted before the worktree is made, for a session in `folder`. */
   trust?: { root: string; folder: string }
   /** The pull request from a fork to be trusted before that, for a session in `folder`; `root`: the repository just trusted. */
-  trustPullRequest?: { number: number; title: string; url: string; folder: string; root?: string }
+  trustPullRequest?: { number: number; title: string; url: string; author?: string; folder: string; root?: string }
   message: string
   view: SessionView
   attachments: readonly PendingAttachment[]
@@ -544,7 +545,8 @@ export function NewSessionPage(props: {
         {attempt?.trustPullRequest && attempt.trustPullRequest.folder === session.cwd && worktree && choice.mode === 'pullRequest' && (
           <div className="composer-note folder-trust" role="alertdialog" aria-label={t('Trust this pull request?')}>
             <strong>{t('Do you trust the files in this pull request?')}</strong>
-            <span>#{attempt.trustPullRequest.number} {attempt.trustPullRequest.title}</span>
+            {/* Anyone can write a title: what would not be seen in it is spelled out. */}
+            <span>#{attempt.trustPullRequest.number} {seenText(attempt.trustPullRequest.title)}{attempt.trustPullRequest.author && ` · @${attempt.trustPullRequest.author}`}</span>
             <code className="folder-trust-path">{attempt.trustPullRequest.url}</code>
             <span>{t('It comes from a fork. Agents read the instructions on its branch and can run what is in it. Trust it only if you have looked at it or know who wrote it.')}</span>
             <button type="button" className="primary" disabled={starting} onClick={() => start(attempt.view, { root: attempt.trustPullRequest?.root, pullRequest: attempt.trustPullRequest?.url })}>{t('Trust this pull request')}</button>
@@ -570,7 +572,7 @@ export function NewSessionPage(props: {
         )}
         {onPullRequest && (
           <div className="composer-note" role="note">
-            <span>{t('Starts in a new worktree on the branch of pull request #{n}: {title}', { n: onPullRequest.number, title: onPullRequest.title })}</span>
+            <span>{t('Starts in a new worktree on the branch of pull request #{n}: {title}', { n: onPullRequest.number, title: seenText(onPullRequest.title) })}</span>
           </div>
         )}
         <ApiKeyNote text={text} onChange={(value) => { setText(value); ref.current?.focus() }} />
@@ -932,7 +934,7 @@ function PullRequestChoice(props: { folder: string | undefined; text: string; on
         ) : result.ok ? (
           <>
             <p className="wc-pr-title">
-              #{result.pullRequest.number} {result.pullRequest.title}
+              #{result.pullRequest.number} {seenText(result.pullRequest.title)}
             </p>
             <p className="wc-hint">
               {t(PULL_REQUEST_STATES[result.pullRequest.state])} ·{' '}

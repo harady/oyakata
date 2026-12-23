@@ -50,7 +50,7 @@ export type CreateWorktreeResult =
   | { ok: true; root: string; path: string; branch: string; cwd: string; copied: string[]; keepsBranch?: true; olderBase?: string; emptySubmodules?: EmptySubmodule[]; others?: { root: string; path: string; branch: string }[]; name?: string; untrusted?: string[] }
   /** `trust`: the repository the person has to say they trust before one is made in it. */
   /** `trustPullRequest`: the same of a pull request from a fork: trust in the repository says nothing of what is on its branch. */
-  | { ok: false; error: string; trust?: string; trustPullRequest?: { number: number; title: string; url: string } }
+  | { ok: false; error: string; trust?: string; trustPullRequest?: { number: number; title: string; url: string; author?: string } }
 
 /**
  * What removing a session's worktree would lose, to ask about first: files with changes not

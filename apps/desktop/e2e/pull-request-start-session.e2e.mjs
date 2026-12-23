@@ -49,16 +49,19 @@ for (const [branch, name, ref] of [['review-me', 'REVIEW.md', 'refs/heads/featur
 const mine = join(data, 'app-mine')
 git(app, 'worktree', 'add', '-q', '-b', 'mine', mine)
 
+// A title anyone can write, with marks nobody sees (one turns the text after it round), and how it is to be shown.
+const STRANGE = 'From a \u202estranger\u200b'
+const SEEN = 'From a \\u{202e}stranger\\u{200b}'
 const url = (n) => `https://github.com/example/app/pull/${n}`
 const listed = (number, headRefName, title, isCrossRepository = false) => ({ headRefName, number, state: 'OPEN', isDraft: false, url: url(number), updatedAt: '2026-11-30T00:00:00Z', title, isCrossRepository })
-const pulls = file('pulls.json', { app: [listed(5, 'mine', 'My own'), listed(7, 'feature/review-me', 'Review me'), listed(8, 'main', 'From a stranger', true)] })
+const pulls = file('pulls.json', { app: [listed(5, 'mine', 'My own'), listed(7, 'feature/review-me', 'Review me'), listed(8, 'main', STRANGE, true)] })
 const view = file('view.json', {
   7: { number: 7, title: 'Review me', state: 'OPEN', isDraft: false, url: url(7), headRefName: 'feature/review-me', isCrossRepository: false },
-  8: { number: 8, title: 'From a stranger', state: 'OPEN', isDraft: false, url: url(8), headRefName: 'main', isCrossRepository: true },
+  8: { number: 8, title: STRANGE, state: 'OPEN', isDraft: false, url: url(8), headRefName: 'main', isCrossRepository: true, author: { login: 'cal' } },
 })
 const node = (number, title, login) => ({ number, title, url: url(number), state: 'OPEN', isDraft: false, updatedAt: new Date(Date.now() - number * 60_000).toISOString(), author: { login }, mergeable: 'MERGEABLE', reviewDecision: null,
   statusCheckRollup: { contexts: { pageInfo: { hasNextPage: false }, nodes: [{ name: 'test', status: 'COMPLETED', conclusion: 'SUCCESS' }] } } })
-const personal = file('personal.json', { data: { mine: { nodes: [node(5, 'My own', 'me')] }, asked: { nodes: [node(7, 'Review me', 'bea'), node(8, 'From a stranger', 'cal')] } } })
+const personal = file('personal.json', { data: { mine: { nodes: [node(5, 'My own', 'me')] }, asked: { nodes: [node(7, 'Review me', 'bea'), node(8, STRANGE, 'cal')] } } })
 
 const typed = join(data, 'typed.txt')
 const agent = file('stand-in-claude.mjs', `import { appendFileSync } from 'node:fs'
@@ -166,8 +169,10 @@ try {
   await start(await openRow(8)).click()
   await says(url(8))
   await inTerminal()
+  const said = await draft().locator('.composer-note[role="note"]').innerText()
+  check('marks in a title that would not be seen are spelled out', said.includes(SEEN), said)
   const fork = question('Trust this pull request?')
-  check('one from a fork is asked about by itself, though the repository is trusted', await fork.waitFor({ timeout: 15_000 }).then(() => true, () => false) && (await fork.innerText()).includes('From a stranger'), await draft().innerText().catch(() => 'no page'))
+  check('one from a fork is asked about by itself, though the repository is trusted', await fork.waitFor({ timeout: 15_000 }).then(() => true, () => false) && (await fork.innerText()).includes(`${SEEN} · @cal`), await draft().innerText().catch(() => 'no page'))
   check('before anything of it is here', !branches().includes('pr-8') && !on('pr-8'), branches())
   const sidebar = await page.locator('.sidebar').innerText()
   check('the sidebar says that it is asked, not that it failed', sidebar.includes('Trust this pull request?') && !sidebar.includes('failed'), sidebar)
