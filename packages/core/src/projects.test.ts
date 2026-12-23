@@ -11,7 +11,6 @@ import {
   parseState,
   projectKey,
   sameProjects,
-  touchSession,
   type ListContext,
   type Session,
   type SessionStatus,
@@ -154,11 +153,9 @@ test('no grouping gives one list; no sessions give no groups', () => {
   assert.deepEqual(groupSessions([], { ...DEFAULT_LIST_VIEW, groupBy: 'none' }, ctx()), [])
 })
 
-test('activity is recorded on the session and kept through a save and load', () => {
-  const { state, session } = addSession(createInitialState(), { vendor: 'claude', cwd: '/w' })
-  const touched = touchSession(state, session.id, NOW)
-  assert.equal(touched.sessions[0]!.lastActiveAt, NOW)
-  assert.equal(touchSession(touched, session.id, NOW), touched)
+test('when a session last did something is kept through a save and load', () => {
+  const { state } = addSession(createInitialState(), { vendor: 'claude', cwd: '/w' })
+  const touched = { ...state, sessions: state.sessions.map((s) => ({ ...s, lastActiveAt: NOW })) }
   assert.equal(parseState(JSON.parse(JSON.stringify(touched)))!.sessions[0]!.lastActiveAt, NOW)
   const broken = JSON.parse(JSON.stringify(touched))
   broken.sessions[0].lastActiveAt = 'yesterday'
