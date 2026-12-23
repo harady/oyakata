@@ -344,7 +344,7 @@ app.whenReady().then(async () => {
       if (conversationIdFromHook(event)) stopWatchingCodexSession(event.sessionId)
       // The session moved on, so a prompt still open in the chat was answered in the terminal.
       if (event.sessionId && SETTLING_EVENTS.has(event.name)) releaseSession(event.sessionId, { hooksOnly: true })
-      if (event.name === 'Stop' && codexSessions.has(event.sessionId)) codexTurnEnded(sessionAccountFolder(event.sessionId))
+      if (event.name === 'Stop' && !machine && codexSessions.has(event.sessionId)) codexTurnEnded(sessionAccountFolder(event.sessionId))
       send('agent:event', event)
       if (event.name === 'PreCompact' && event.sessionId && !event.agentId) mailCompacting(event.sessionId)
       if (event.sessionId) ptys.get(event.sessionId)?.statusHook(event)

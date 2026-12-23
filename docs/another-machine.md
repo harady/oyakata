@@ -100,8 +100,8 @@ On Linux and in WSL, the agent a terminal runs has the command, and the commands
 - A side chat, with any agent, and **Continue in terminal** for Antigravity and OpenCode. They use a copy of the conversation made on this computer.
 - A chat with an agent you added in Settings. It starts in a terminal there.
 - A session there cannot read a conversation: `oyakata session read` and `oyakata session send --wait` are refused there.
-- Of the chats there, only Claude Code has the `oyakata` command. On Linux and in WSL, a shell started on its own there does not have it, and on Windows, a program a PowerShell starts (as Codex runs its commands) does not find it.
-- Only Claude Code reports its status through hooks there, in a chat or a terminal. For other agents in a terminal there, the status comes from what they do and print.
+- Of the chats there, Claude Code has the `oyakata` command, and Codex has it on Linux and in WSL. On Linux and in WSL, a shell started on its own there does not have it, and on Windows, a program a PowerShell starts (as Codex runs its commands) does not find it. Where the profile sets `PATH` anew (as Debian's does), a login shell there finds it as `"$OYAKATA_CLI_BIN/oyakata"`.
+- Only Claude Code and Codex report their status through hooks there: Claude Code in a chat or a terminal, Codex in a terminal. For other agents in a terminal there, the status comes from what they do and print.
 - `oyakata session new` starts a session there when a session on this computer runs it (see [cli.md](cli.md)). Schedules, bots and the phone start sessions on this computer only.
 - The Files panel shows and saves the files there, but does not make, rename or delete one.
 - A new worktree there goes in the repository's `.claude/worktrees` folder, whatever folder the settings name. **Clean up archived worktrees** lists those on this computer only.

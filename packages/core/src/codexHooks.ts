@@ -77,6 +77,62 @@ export function codexPermissionRelay(endpoint: string, platform: string): RelayS
 }
 
 /**
+ * The Node script of the relays of a Codex session on another machine: it posts what Codex hands it
+ * to the session host there, with the session's token in a header, taken from the variable named,
+ * so no file there holds it. Given `answer`, it hands Codex what the host answered.
+ */
+function farRelayScript(tokenVar: string): string {
+  return [
+    '// What Codex hands a hook, posted to the session host here with this session\'s token.',
+    'const [url, seconds, answer] = process.argv.slice(2)',
+    "let body = ''",
+    "process.stdin.setEncoding('utf8')",
+    "process.stdin.on('data', (d) => { body += d })",
+    "process.stdin.on('end', () => {",
+    `  fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + (process.env.${tokenVar} || '') }, body, signal: AbortSignal.timeout(Number(seconds) * 1000) })`,
+    '    .then((r) => r.text())',
+    '    .then((text) => { if (answer) process.stdout.write(text) }, () => {})',
+    '})',
+    '',
+  ].join('\n')
+}
+
+/** The files of the relays of a Codex session on another machine (see codexFarRelays), by name. */
+export interface FarRelays {
+  files: Record<string, { text: string; run?: boolean }>
+  /** The names, in the folder they are put in, of the status relay and the one that waits for an answer. */
+  status: string
+  permission: string
+}
+
+/**
+ * The relays of a Codex session on another machine, for codexHookArgs: run by the Node there
+ * (`node`, its path there), posting to the session host's endpoint that takes the token in a
+ * header (`endpoint`, which holds none). Each finds the script beside it, so they are made before
+ * the folder they go to is known. Null when a path holds a character they would have to escape.
+ */
+export function codexFarRelays(endpoint: string, platform: string, node: string, tokenVar: string): FarRelays | null {
+  if (!/^http:\/\/127\.0\.0\.1:\d+\/[\w/?=&.-]*$/.test(endpoint) || !/^[A-Z_][A-Z0-9_]*$/.test(tokenVar)) return null
+  if (!node || /["'%\r\n`$!^]/.test(node)) return null
+  const wait = CODEX_PERMISSION_TIMEOUT_SEC - 10
+  const script = { text: farRelayScript(tokenVar) }
+  if (platform === 'win32') {
+    const line = (args: string) => `@"${node}" "%~dp0codex-relay.js" "${endpoint}" ${args}\r\n`
+    return {
+      files: { 'codex-relay.js': script, 'codex-hook.cmd': { text: line(String(TIMEOUT_SEC)) }, 'codex-permission.cmd': { text: line(`${wait} answer`) } },
+      status: 'codex-hook.cmd',
+      permission: 'codex-permission.cmd',
+    }
+  }
+  const line = (args: string) => `#!/bin/sh\nexec '${node}' "$(dirname "$0")/codex-relay.js" '${endpoint}' ${args}\n`
+  return {
+    files: { 'codex-relay.js': script, 'codex-hook.sh': { text: line(String(TIMEOUT_SEC)), run: true }, 'codex-permission.sh': { text: line(`${wait} answer`), run: true } },
+    status: 'codex-hook.sh',
+    permission: 'codex-permission.sh',
+  }
+}
+
+/**
  * What Codex hashes to decide whether a hook is trusted: the event label and
  * the hook group, with the handler in its normalized form, as JSON with
  * sorted keys. Codex prefixes the SHA-256 hex digest with `sha256:`.

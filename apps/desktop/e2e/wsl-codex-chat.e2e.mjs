@@ -50,7 +50,8 @@ echo 'no Node there' >&2
 exit 1
 `)
 // What it is sent goes to sent.log in its folder, and how it was started to started.log.
-writeInWsl(`${home}/.local/bin/fake-codex.mjs`, `import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
+writeInWsl(`${home}/.local/bin/fake-codex.mjs`, `import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
@@ -83,6 +84,13 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     } else if (m.method === 'turn/start') {
       turn = 'turn-' + process.pid + '-' + ++n
       const said = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
+      // Told to, it runs the \`oyakata\` command there as Codex runs a command: by a shell, a login one too.
+      if (said === 'run oyakata') {
+        const run = (shell, flags, line) => { const r = spawnSync(shell, [flags, line], { encoding: 'utf8' }); return (r.stdout || '') + (r.stderr || '') + ' [' + r.status + ']' }
+        writeFileSync('cli-plain.txt', run('sh', '-c', 'oyakata session status'))
+        writeFileSync('cli-login.txt', run('bash', '-lc', 'oyakata session status'))
+        writeFileSync('cli-login-var.txt', run('bash', '-lc', '"$OYAKATA_CLI_BIN/oyakata" session status'))
+      }
       out({ id: m.id, result: { turn: { id: turn, status: 'inProgress' } } })
       out({ method: 'turn/started', params: { threadId, turn: { id: turn, status: 'inProgress' } } })
       line('event_msg', { type: 'task_started', turn_id: turn })
@@ -168,6 +176,13 @@ try {
   check('as a new one, not a resume of one nobody made', !sent().some((m) => m.method === 'thread/resume'))
   check('its conversation is opened in the folder there', opened?.params?.cwd === folder, JSON.stringify(opened))
   const all = readThere('sent.log')
+  // The `oyakata` command there, as Codex runs a command.
+  await box.fill('run oyakata')
+  await box.press('Enter')
+  check('a command it runs there has the oyakata command', await until(() => readThere('cli-plain.txt') !== '', 60_000) && readThere('cli-plain.txt').includes('Codex in WSL') && readThere('cli-plain.txt').endsWith('[0]'), readThere('cli-plain.txt'))
+  check('a login shell there finds it by its variable', readThere('cli-login-var.txt').includes('Codex in WSL') && readThere('cli-login-var.txt').endsWith('[0]'), readThere('cli-login-var.txt'))
+  // Ubuntu's profile keeps what is first on PATH (some others set PATH anew, and only the variable's way finds it).
+  check('and by its name in a login shell there', readThere('cli-login.txt').includes('Codex in WSL') && readThere('cli-login.txt').endsWith('[0]'), readThere('cli-login.txt'))
   check('nothing it is told holds a path of this computer', !/(^|[^A-Za-z])[A-Z]:(\\\\|\/)/.test(all) && !all.includes('wsl://'), all.slice(0, 600))
 
   check('the app closes by itself', await closeApp(app, 'first'))
