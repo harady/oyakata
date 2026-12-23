@@ -117,6 +117,7 @@ try {
 } catch (error) {
   await shoot(first.page, 'failed')
   console.log('Program said:', first.log().slice(-4000))
+  console.log('Running:', spawnSyncHidden('ps', ['-eo', 'pid,ppid,stat,lstart,args'], { encoding: 'utf8' }).stdout.split('\n').filter((line) => !/\]$/.test(line)).map((line) => line.slice(0, 260)).join('\n'))
   throw error
 } finally {
   await first.browser.close().catch(() => {})
