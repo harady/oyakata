@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { cleanWorktree, createInitialState, parseState, savedState, withoutOtherWorktrees, worktreesToDelete, type AppState, type Session } from './index.ts'
+import { cleanWorktree, createInitialState, parseState, savedState, withoutOtherWorktrees, withWorktreesMadeWith, worktreesToDelete, type AppState, type Session } from './index.ts'
 import { otherProjectFolders, placeName, viewableFolders } from './projectFolders.ts'
 import { setRepositoryPreference } from './repositoryPreferences.ts'
 import { trustFolder } from './settings.ts'
@@ -15,14 +15,32 @@ test('a session keeps the worktrees made with its own, and only what is usable o
   assert.deepEqual(parseState(JSON.parse(JSON.stringify(savedState(state))))!.sessions[0]!.worktree, web)
   assert.deepEqual(cleanWorktree({ ...web, others: [{ root: '/x' }, null, { ...at('/work/api'), others: [at('/y')] }] }), web)
   assert.equal(cleanWorktree({ ...at('/work/web'), others: 'api' })!.others, undefined)
-  // One that was there already has none: nothing is deleted with it.
-  assert.equal(cleanWorktree({ ...web, existing: true })!.others, undefined)
+  // One that was there already keeps them too, but nothing is deleted with it.
+  const there = { ...web, existing: true as const }
+  assert.deepEqual(cleanWorktree(there), there)
+  const joined = withSessions(session('b', web.path, there))
+  assert.deepEqual(parseState(JSON.parse(JSON.stringify(savedState(joined))))!.sessions[0]!.worktree, there)
+  assert.deepEqual(worktreesToDelete(joined.sessions, joined.sessions[0]!), [])
 })
 
 test('an agent is given the worktree of a repository in place of its main folder', () => {
   const { settings } = setRepositoryPreference(createInitialState(), '/work/web', { folders: ['/work/api', '/work/api/docs', '/notes'] }, 'linux')
   assert.deepEqual(otherProjectFolders(settings, { cwd: web.path, worktree: web }), [web.others[0]!.path, `${web.others[0]!.path}/docs`, '/notes'])
   assert.deepEqual(otherProjectFolders(settings, { cwd: '/work/web' }), ['/work/api', '/work/api/docs', '/notes'])
+})
+
+test('a second session in one of the worktrees works in the others too', () => {
+  const { settings } = setRepositoryPreference(createInitialState(), '/work/web', { folders: ['/work/api', '/notes'] }, 'linux')
+  const found = { ...at('/work/web'), existing: true as const }
+  const first = session('a', web.path, web)
+  const worktree = withWorktreesMadeWith(found, [session('x', '/work/web'), first])
+  assert.deepEqual(worktree, { ...found, others: web.others })
+  assert.deepEqual(otherProjectFolders(settings, { cwd: web.path, worktree }), [web.others[0]!.path, '/notes'])
+  // One nothing was made with, or on another branch since, is as it was found.
+  assert.equal(withWorktreesMadeWith(found, [session('a', web.path, at('/work/web'))]), found)
+  const moved = { ...found, branch: 'elsewhere' }
+  assert.equal(withWorktreesMadeWith(moved, [first]), moved)
+  assert.deepEqual(otherProjectFolders(settings, { cwd: web.path, worktree: found }), ['/work/api', '/notes'])
 })
 
 test('folders in worktrees of one name are told apart by their repositories', () => {
