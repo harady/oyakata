@@ -815,7 +815,7 @@ export function killSession(sessionId: string, again = false): void {
   releaseSecrets(sessionId)
   releaseBrowser(sessionId)
   // One a host left running runs, that no window took up: ended there.
-  endFound(sessionId)
+  endFound(sessionId, again)
   forgetSession(sessionId, again)
   // Stopped from the app (closed, put to sleep, to be started again), not ended: not started.
   waitingForTrust.delete(sessionId)
