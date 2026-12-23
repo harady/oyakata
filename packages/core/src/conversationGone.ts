@@ -1,6 +1,6 @@
-// When an agent ends because it has no record of the conversation it was to resume. Claude Code
-// deletes old ones (after 30 days, unless its `cleanupPeriodDays` says otherwise), and neither it
-// nor Codex writes one before the first message.
+// Why an agent would not resume a conversation, in its own words: it has no record of it, or another
+// program has it open. Claude Code deletes old records (after 30 days, unless its `cleanupPeriodDays`
+// says otherwise), and neither it nor Codex writes one before the first message.
 
 import type { VendorId } from './index.ts'
 import { isValidVendorSessionId } from './resume.ts'
@@ -22,4 +22,12 @@ export function saysNoConversation(vendor: VendorId, words: string, id: string):
     // Its lists still name the file of one deleted since.
     new RegExp(`failedtoresolverolloutpath\`[^\`]*${id}[^\`]*\`:filedoesnotexist`).test(said)
   )
+}
+
+/**
+ * Whether Codex refused to resume a conversation because another program has it open (checked with
+ * Codex 0.180.0): only one may write to it at a time. Its app and its CLI keep theirs until they close it.
+ */
+export function saysOpenElsewhere(vendor: VendorId, words: string): boolean {
+  return vendor === 'codex' && /thread-store conflict: thread \S+ already has an active writer/.test(words)
 }
