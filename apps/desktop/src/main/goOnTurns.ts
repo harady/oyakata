@@ -6,7 +6,7 @@
 import { appendFileSync, readFileSync } from 'node:fs'
 import { cpus, totalmem } from 'node:os'
 import { cpuBusy, GO_ON_GAP_MS, mayGoOn, mayStart, type SystemRoom } from '@oyakata/core'
-import { freeMemory } from './freeMemory'
+import { freeMemory } from './freeMemory.ts'
 
 /** The sessions ready and waiting for their turn, in every window: whether a window shows it, when last asked about. */
 const waiting = new Map<string, { shown: boolean; askedAt: number; since: number; toldAt: number }>()
