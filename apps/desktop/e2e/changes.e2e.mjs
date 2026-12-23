@@ -870,7 +870,7 @@ try {
   // A file with conflict markers left in it is staged, or committed by a continue, only when that is meant.
   const shownScope = frame.getByLabel('Show uncommitted changes')
   await shownScope.selectOption('unstaged')
-  const stageConflict = frame.getByRole('button', { name: 'Stage a.txt', exact: true })
+  const stageConflict = frame.getByRole('button', { name: 'Stage a.txt', exact: true }).last()
   const questions = () => page.evaluate(() => globalThis.oyakataTestDialogs.filter((text) => text.includes('conflict markers')).length)
   await page.evaluate(() => { globalThis.oyakataTestSayNoTo = 'conflict markers' })
   await stageConflict.click()
