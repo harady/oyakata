@@ -28,7 +28,7 @@ import { askClaude } from './claudeUsage'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
 import { isTestRun, runHidden } from './hiddenRun'
 import { USAGE_SOURCES, usageAsker, usageRestores, type AskedVendor } from './usageSources'
-import { accountEnv, accountKey, claudePlanName, claudeReadingIsNew, keepClaudeWindows, parseClaudeStatusLineUsage, parseCodexRateLimits, parseGrokBilling, parseVendorUsage, sessionEnv, staleUsage, usageKey, vendorById, type UsageWindow, type VendorId, type VendorUsage } from '@oyakata/core'
+import { accountEnv, accountKey, claudePlanName, claudeReadingIsNew, claudeReadingLost, keepClaudeWindows, parseClaudeStatusLineUsage, parseCodexRateLimits, parseGrokBilling, parseVendorUsage, sessionEnv, staleUsage, usageKey, vendorById, type UsageWindow, type VendorId, type VendorUsage } from '@oyakata/core'
 import { accountHomes, grokHome, onAccountHomes } from './vendorHome.ts'
 
 const CODEX_TIMEOUT_MS = 20_000
@@ -156,8 +156,18 @@ async function readClaudeAccount(command: string, inFront: () => boolean, accoun
   const old = readings.get(usageKey('claude', account))
   const plan = signIn.plan ?? old?.plan
   if (reading) return { ...reading, windows: keepClaudeWindows(reading.windows, old, reading.readAt), ...(plan ? { plan } : {}) }
+  const lost = lostClaude(inFront, account)
+  if (lost) return lost
   // Signed in, with nothing said yet: no longer "not signed in".
   return old?.windows.length ? null : { vendor: 'claude', state: 'waiting', windows: [], readAt: Date.now(), ...(plan ? { plan } : {}) }
+}
+
+/** Claude Code's last reading marked as not current, when `/usage` gave none and its sessions have said none lately; else null. */
+function lostClaude(inFront: () => boolean, account?: string): VendorUsage | null {
+  const key = usageKey('claude', account)
+  // Not asked while no window is in front (see askClaude): nothing was found out.
+  if (!inFront() || !claudeReadingLost(readings.get(key), Date.now(), claudeSpokeAt.get(key) ?? 0)) return null
+  return stale('claude', 'The last reading could not be taken.', account)
 }
 
 const ask = usageAsker(
@@ -173,7 +183,7 @@ const ask = usageAsker(
         const reading = await askClaude(command, dataFolder || process.cwd(), inFront)
         const plan = readings.get('claude')?.plan
         const old = readings.get('claude')
-        return reading ? { ...reading, windows: keepClaudeWindows(reading.windows, old, reading.readAt), ...(plan ? { plan } : {}) } : null
+        return reading ? { ...reading, windows: keepClaudeWindows(reading.windows, old, reading.readAt), ...(plan ? { plan } : {}) } : lostClaude(inFront)
       },
     },
     antigravity: {

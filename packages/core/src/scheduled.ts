@@ -286,7 +286,9 @@ export function decideDue(task: Pick<ScheduledTask, 'id' | 'enabled' | 'schedule
   if (!task.enabled || now <= since) return { run: null, skipped: [] }
   // Past a week back, nothing is run; only that week is looked at, so a long sleep stays cheap.
   const from = Math.max(since, now - SCHEDULED_CATCH_UP_MS)
-  const due = dueBetween(task.schedule, from, now)
+  // Every time of that week, also of a task due every minute (with an hour to spare for a clock change):
+  // cut short, the latest would not be the latest.
+  const due = dueBetween(task.schedule, from, now, SCHEDULED_CATCH_UP_MAX_MINUTES + 60)
   if (!due.length) return { run: null, skipped: [] }
   const latest = due[due.length - 1]!
   const grace = (task.catchUpMinutes ?? SCHEDULED_CATCH_UP_MAX_MINUTES) * 60_000

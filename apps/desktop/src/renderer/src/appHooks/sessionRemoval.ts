@@ -107,8 +107,14 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
     // What each would lose; with more than one, a file says which repository it is in.
     const look = async (trees: readonly SessionWorktree[]) => Promise.all(trees.map(async (tree) => {
       const found = await window.oyakata.worktreeState(tree.root, tree.path, tree.branch)
-      return { tree, files: [...found.changes, ...found.ignored].map((file) => (first.length > 1 ? `${folderName(tree.root)}/${file}` : file)), unmerged: found.unmerged }
+      return { tree, files: [...found.changes, ...found.ignored].map((file) => (first.length > 1 ? `${folderName(tree.root)}/${file}` : file)), unmerged: found.unmerged, unread: found.unread }
     }))
+    // What would be lost cannot be told: nothing is deleted.
+    const unread = (found: Awaited<ReturnType<typeof look>>) => {
+      if (!found.some((o) => o.unread)) return false
+      alert(t('The worktree could not be deleted: {error}', { error: t('The changes could not be read from the computer.') }))
+      return true
+    }
     const filesOf = (found: Awaited<ReturnType<typeof look>>) => found.flatMap((o) => o.files)
     // Branches the user let go with their commits. One that was there before its worktree stays: nothing is asked about it.
     const agreed = new Set<string>()
@@ -123,6 +129,7 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
       if (yes) for (const tree of asked) agreed.add(tree.path)
     }
     const before = await look(first)
+    if (unread(before)) return null
     const changed = filesOf(before)
     if (changed.length && !(await askChanges(changed))) return null
     askBranches(before)
@@ -133,6 +140,7 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
     const trees = now ? worktreesToDelete(now.sessions, now.sessions.find((s) => s.id === id) ?? session) : []
     if (!trees.length) return removeFromState(now?.sessions.find((s) => s.id === id) ?? session)
     const lost = await look(trees)
+    if (unread(lost)) return null
     const changedNow = filesOf(lost)
     // Changed since it was asked (the agent wrote as it stopped): asked again; a no keeps it, stopped.
     if (changedNow.some((f) => !changed.includes(f)) && !(await askChanges(changedNow))) return null

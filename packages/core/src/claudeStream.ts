@@ -48,6 +48,8 @@ export type ClaudeStreamEvent =
   | { kind: 'resting'; on: boolean; durationMs?: number }
   /** A request of the turn failed (the network, the service) and the agent tries again. */
   | { kind: 'retrying'; attempt: number; max?: number }
+  /** The request that was tried again went through: the agent goes on. */
+  | { kind: 'retried' }
   /** The turn failed because the agent's sign-in no longer works. */
   | { kind: 'sign-in-failed' }
   /** An explicit Codex compaction requested by the user. */
@@ -716,6 +718,11 @@ export function reduceStreamingReply(prev: StreamingReply, event: ClaudeStreamEv
     case 'turn-end':
       if (!event.interrupted && !event.isError && prev.messageId && prev.blocks.some((b) => b.text.trim())) return { messageId: prev.messageId, blocks: prev.blocks, ended: true, ...lasting(prev) }
       return prev.allowed ? { blocks: [], allowed: true } : NO_STREAMING_REPLY
+    case 'retried': {
+      if (!prev.retrying) return prev
+      const { retrying: _done, ...rest } = prev
+      return !rest.blocks.length && Object.keys(rest).length === 1 ? NO_STREAMING_REPLY : rest
+    }
     case 'retrying':
       return { ...prev, retrying: { attempt: event.attempt, ...(event.max !== undefined ? { max: event.max } : {}) } }
     case 'resting': {

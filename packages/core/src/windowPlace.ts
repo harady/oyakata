@@ -57,6 +57,21 @@ export function restoreWindowPlace(raw: unknown, screens: ScreenArea[]): WindowP
   return place
 }
 
+/**
+ * Where an open window goes when the screens changed under it (one was unplugged while the app ran):
+ * null while it can still be grabbed, else centered on the first screen listed (the main one), cut
+ * to fit it. A window cannot be moved when it is not on any screen, so it must not be left there.
+ */
+export function reachablePlace(bounds: { x: number; y: number; width: number; height: number }, screens: ScreenArea[]): WindowPlace | null {
+  const place = restoreWindowPlace(bounds, screens)
+  if (place.x !== undefined) return null
+  const on = screens[0]
+  if (!on) return null
+  const width = Math.min(place.width, on.width)
+  const height = Math.min(place.height, on.height)
+  return { x: on.x + Math.round((on.width - width) / 2), y: on.y + Math.round((on.height - height) / 2), width, height }
+}
+
 /** How far past a window's edge a tab must be let go to be out of it: less is a slip. */
 const OUTSIDE_BY = 16
 

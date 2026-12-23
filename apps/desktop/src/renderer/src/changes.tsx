@@ -91,7 +91,7 @@ export function refreshChanges(folder: string, unlessWithin = 0, scope: Uncommit
     done()
   }, () => {
     // A first look that failed is over too: it must not read as still loading.
-    if (!found.has(key)) keep({ ...NONE })
+    if (!found.has(key)) keep({ ...NONE, unread: true })
     done()
   })
 }
@@ -432,7 +432,8 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
           </select>
         </label>
         {reading && <ReadingChanges key={folder + ':' + scope} />}
-        {empty && <p className="changes-none" role="status">{gitHint ?? t('No changes')}</p>}
+        {empty && (gitHint || !changes.unread) && <p className="changes-none" role="status">{gitHint ?? t('No changes')}</p>}
+        {changes.unread && !gitHint && <p className="changes-note" role="alert">{t('The changes could not be read from the computer.')}</p>}
         {indexError?.folder === folder && indexError.scope === scope && <p className="changes-note" role="alert">{indexError.message}</p>}
         <ChangeGroupList key={scope} folder={props.folder} group="uncommitted" scope={scope} title={title} files={uncommitted} more={changes.more}
           notes={scope === 'all' ? props.notes : undefined}
@@ -461,7 +462,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
           onOpenFile={props.onOpenFile}
         />}
         {/* No remote's default branch nor a local main to count from, or a shallow clone without it. */}
-        {!reading && !gitHint && !comparison && !changes.base && <p className="changes-note">{t('What the branch committed cannot be told: no base branch to compare with was found')}</p>}
+        {!reading && !gitHint && !comparison && !changes.base && !changes.unread && <p className="changes-note">{t('What the branch committed cannot be told: no base branch to compare with was found')}</p>}
       </>}
     </ChangesFindScope>
   )
@@ -484,7 +485,8 @@ function FolderChanges(props: { folder: string; name: string; busy: boolean; onF
     <section className="changes-place" aria-label={props.name}>
       <h2><button type="button" title={t('Show only {folder}', { folder })} onClick={() => props.onFolder(folder)}>{props.name}</button></h2>
       <ChangesTotal folder={folder} />
-      {changes === NONE ? <ReadingChanges /> : !changes.uncommitted.length && !changes.committed.length && <p className="changes-none" role="status">{t('No changes')}</p>}
+      {changes === NONE ? <ReadingChanges /> : changes.unread ? <p className="changes-note" role="alert">{t('The changes could not be read from the computer.')}</p>
+        : !changes.uncommitted.length && !changes.committed.length && <p className="changes-none" role="status">{t('No changes')}</p>}
       <ChangeGroupList folder={folder} group="uncommitted" title={t('Not committed')} files={changes.uncommitted} more={changes.more} onOpenFile={props.onOpenFile} />
       <ChangeGroupList folder={folder} group="committed" title={changes.base ? t('Committed on this branch (since {base})', { base: changes.base }) : t('Committed on this branch')} files={changes.committed} onOpenFile={props.onOpenFile} />
     </section>

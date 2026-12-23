@@ -17,6 +17,7 @@ import {
   watchUntil,
   PULL_REQUEST_SIGNALS,
   type AutoFixAsk,
+  type AutoFixComment,
   type PullRequestEvent,
   type PullRequestSignal,
   type PullRequestSnapshot,
@@ -51,6 +52,8 @@ export interface StoredWatch {
   draft?: boolean
   createdAt: number
   memory: PullRequestWatchMemory
+  /** News not sent yet (no one could be woken, or a wake was just made): the memory counts it as seen. */
+  held?: PullRequestEvent[]
 }
 
 /** What a read of one pull request gave: the snapshot with its title and page, or nothing when it could not be read. */
@@ -80,6 +83,16 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 const ints = (v: unknown): number[] => (Array.isArray(v) ? v.filter((n): n is number => Number.isSafeInteger(n)) : [])
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string') : [])
 
+/** One piece of held news as kept, checked. */
+function parseEvent(value: unknown): PullRequestEvent[] {
+  if (!isRecord(value)) return []
+  if (value.kind === 'merged' || value.kind === 'closed') return [{ kind: value.kind }]
+  if (value.kind === 'checks') return [{ kind: 'checks', names: strings(value.names), links: strings(value.links) }]
+  if (value.kind !== 'review' || !Array.isArray(value.comments)) return []
+  const comments = value.comments.filter((c): c is AutoFixComment => isRecord(c) && Number.isSafeInteger(c.id) && typeof c.path === 'string' && typeof c.body === 'string' && typeof c.author === 'string')
+  return comments.length ? [{ kind: 'review', comments }] : []
+}
+
 /** One watch as kept, checked; null when it is not one. */
 export function parseWatch(value: unknown): StoredWatch | null {
   if (!isRecord(value)) return null
@@ -98,6 +111,7 @@ export function parseWatch(value: unknown): StoredWatch | null {
     readFailures: Number.isSafeInteger(m.readFailures) ? (m.readFailures as number) : 0,
     ...(m.ended === true ? { ended: true } : {}),
   }
+  const held = Array.isArray(value.held) ? value.held.flatMap(parseEvent) : []
   return {
     id,
     root,
@@ -108,6 +122,7 @@ export function parseWatch(value: unknown): StoredWatch | null {
     ...(value.draft === true ? { draft: true } : {}),
     createdAt: typeof createdAt === 'number' ? createdAt : 0,
     memory,
+    ...(held.length ? { held } : {}),
   }
 }
 
@@ -138,6 +153,7 @@ export class PullRequestWatches {
       const watch = parseWatch(w)
       return watch && exists(watch.by) ? [watch] : []
     })
+    for (const w of this.list) if (w.held) this.folds.set(w.id, { lastWakeAt: 0, held: [...w.held] })
     this.arm()
   }
 
@@ -293,6 +309,9 @@ export class PullRequestWatches {
         if (end) end = undefined
       }
     }
+    // Kept with the watch: what was held is not lost with the app.
+    if (fold.held.length) w.held = [...fold.held]
+    else delete w.held
     if (end) {
       if (end !== 'ended') await Promise.resolve(this.deps.wake(w.by, watchEndMessage(pr, end))).catch(() => false)
       this.list = this.list.filter((x) => x !== w)

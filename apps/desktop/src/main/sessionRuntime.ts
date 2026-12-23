@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
-import { allowsSkippingPermissions, CLAUDE_FOLDERS_MEMORY_ENV, claudeWordsSkipPermissions, folderArgs, quoteShellArg, terminalTakesFolders, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, claudeTrustsFolder, FOLDER_NOT_TRUSTED, folderTrustedHere, isHere, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, worktreeLabel, type ClaudeStreamEvent } from '@oyakata/core'
+import { allowsSkippingPermissions, CLAUDE_FOLDERS_MEMORY_ENV, claudeWordsSkipPermissions, folderArgs, quoteShellArg, terminalTakesFolders, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeHookSettings, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, claudeTrustsFolder, FOLDER_NOT_TRUSTED, folderTrustedHere, isHere, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, worktreeLabel, type ClaudeStreamEvent } from '@oyakata/core'
 import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { noteAgentStarted } from './agentsStarted'
 import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
@@ -27,9 +27,10 @@ import { mobileChanged } from './mobile'
 import { previewProjectRoot } from './pathChecks'
 import { pipeCommand, wordsCommand } from './pipeCommand'
 import { projectPreviewLaunch, reservePreviewPort } from './projectPreviews'
-import { adoptOnMachine, adoptTerminal, endFound, foundTerminal, hostHookKeys, spawnOnMachine, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
-import { machinePlace, machineTerminal } from './machineSessions'
-import { readyMachine } from './machineReady'
+import { adoptOnMachine, adoptTerminal, endFound, foundTerminal, hostHookKeys, machineHookKeys, spawnOnMachine, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
+import { farClaudeSettings, machinePlace, machineTerminal } from './machineSessions'
+import { machineEnv, putMachineFiles, readyMachine } from './machineReady'
+import { hookEndpoints } from '../host/hookServer'
 import type { Machine } from './machineStart'
 import { mailSessionStopped, mailStatusChanged } from './sessionMail'
 import { AGENT_VENDORS, codexGuidePointer, hookSetup, lastContext, lastStatusLine, onStatusLine, readText, removeHookSettings, sessionEnvWithCli, sessionHooksDir, userEnv, withAgentGuide, withStatusHooks } from './sessionHooks'
@@ -127,19 +128,32 @@ export function createSessionRuntime() {
   }
 
   /**
+   * The host on `machine` made ready and reached (one of an earlier version replaced when
+   * `replace`); or why not, as a session's pane says it, and when replacing it would end the
+   * sessions it runs, how many, for the pane to ask.
+   */
+  async function reachFor(machine: Machine, replace = false): Promise<Extract<SpawnReply, { ok: false }> | null> {
+    const reached = await readyMachine(machine, replace)
+    if (reached.ok) return null
+    if (!reached.replacing) return { ok: false, error: `${machine.name}: ${reached.error}` }
+    return {
+      ok: false,
+      error: `The session host on ${machine.name} must be replaced first, which ends its ${reached.replacing.sessions} sessions: ${reached.replacing.why}`,
+      replacing: { machine: machine.name, sessions: reached.replacing.sessions },
+    }
+  }
+
+  /**
    * Starts a session's terminal on another machine, in its session host there (see machineSessions.ts):
    * the one its host runs for it still, if any; else a new one, in the user's login shell there.
    * Hooks are not set up there yet: its status is read from what it prints.
    */
   async function startOnMachine(req: SpawnRequest, far: { machine: Machine; path: string }): Promise<SpawnReply> {
+    // Read as it would start there, as a chat's is.
+    if (req.vendor !== 'shell' && req.command.trim() && startForbidden(req, commandWords(req.command), req.cwd)) return { ok: false, error: SKIPPING_NOT_ALLOWED }
     const stopped = stops.get(req.sessionId) ?? 0
-    const reached = await readyMachine(far.machine)
-    if (!reached.ok) {
-      const error = reached.replacing
-        ? `The session host on ${far.machine.name} must be replaced first, which ends its ${reached.replacing.sessions} sessions: ${reached.replacing.why}`
-        : `${far.machine.name}: ${reached.error}`
-      return { ok: false, error }
-    }
+    const unreached = await reachFor(far.machine, req.replaceHost === true)
+    if (unreached) return unreached
     if ((stops.get(req.sessionId) ?? 0) !== stopped) return { ok: false, error: 'Stopped before it started' }
     try {
       const spawn = machineTerminal(far.path, req.vendor === 'shell' ? '' : req.command, req, app.getVersion())
@@ -151,6 +165,55 @@ export function createSessionRuntime() {
       }
       runTerminal(found ? { ...req, adopt: true } : req, p, spawn.statusSource ?? 'none')
       return { ok: true, statusSource: spawn.statusSource ?? 'none' }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  }
+
+  /**
+   * A chat on another machine: Claude Code, run there in its stream mode, with the environment the
+   * person's programs have there. Its hooks post to the host there, which passes them on: its
+   * settings file with their addresses is written there. Its conversation is read there (see chatWatch.ts).
+   */
+  async function startStreamOnMachine(req: SpawnRequest, far: { machine: Machine; path: string }): Promise<SpawnReply> {
+    if (!req.stream) return { ok: false, error: 'Not started as a chat' }
+    if (req.vendor !== 'claude') return { ok: false, error: 'Only Claude Code runs as a chat on another machine yet. Start this agent in a terminal there instead.' }
+    // Claude Code's own record of the folders trusted is there, and not read: the folder is asked about here.
+    if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !req.folderTrusted && !folderTrustedHere(savedSettings(), req.cwd)) return { ok: false, error: FOLDER_NOT_TRUSTED }
+    const words = commandWords(req.command.trim() || 'claude')
+    // Nothing that holds a path of this computer (settings, MCP, the guide), nor what only some
+    // versions take: its version there is not asked.
+    const plainArgs = claudeStreamArgs({ ...req.stream, showThinking: false, promptSuggestions: false })
+    if (startForbidden(req, [...words, ...plainArgs], req.cwd)) return { ok: false, error: SKIPPING_NOT_ALLOWED }
+    const stopped = stops.get(req.sessionId) ?? 0
+    const unreached = await reachFor(far.machine, req.replaceHost === true)
+    if (unreached) return unreached
+    try {
+      const env = await machineEnv(far.machine)
+      // Without the host's hooks there (an older host), its status is told by what it does.
+      const keys = machineHookKeys(far.machine)
+      let settingsFile: string | undefined
+      if (keys) {
+        const ours: Record<string, unknown> = claudeHookSettings(hookEndpoints(keys).endpointFor(req.sessionId))
+        if (req.fastMode !== undefined) ours.fastMode = req.fastMode
+        const settings = farClaudeSettings(words, ours)
+        if (settings) settingsFile = `${await putMachineFiles(far.machine, req.sessionId, { 'claude-settings.json': { text: JSON.stringify(settings, null, 2) } })}/claude-settings.json`
+      }
+      const statusSource: StatusSource = settingsFile ? 'hooks' : 'activity'
+      const streamArgs = settingsFile ? claudeStreamArgs({ ...req.stream, settingsFile, showThinking: false, promptSuggestions: false }) : plainArgs
+      if ((stops.get(req.sessionId) ?? 0) !== stopped) return { ok: false, error: 'Stopped before it started' }
+      const p = await spawnOnMachine(
+        far.machine,
+        req.sessionId,
+        { file: words[0]!, args: [...words.slice(1), ...streamArgs], cols: 0, rows: 0, cwd: far.path, env: { ...env, ...userEnv(req.env), ...CLAUDE_FILE_CHECKPOINTS_ENV }, statusSource },
+        'pipe',
+      )
+      if ((stops.get(req.sessionId) ?? 0) !== stopped) {
+        p.kill()
+        return { ok: false, error: 'Stopped before it started' }
+      }
+      runTerminal(req, p, statusSource)
+      return { ok: true, statusSource }
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
@@ -244,7 +307,8 @@ export function createSessionRuntime() {
    * a pipe in the session host, with the same hooks as in a terminal, and no shell in between.
    */
   async function startStream(req: SpawnRequest): Promise<SpawnReply> {
-    if (req.cwd && machinePlace(req.cwd)) return { ok: false, error: 'A chat cannot run on another machine yet. Start it in a terminal there instead.' }
+    const far = req.cwd ? machinePlace(req.cwd) : null
+    if (far) return startStreamOnMachine(req, far)
     if (!req.cwd || !isHere(req.cwd) || !existsSync(req.cwd)) return { ok: false, error: `The folder is not there: ${req.cwd}` }
     if (!req.stream) return { ok: false, error: 'Not started as a chat' }
     noteAgentStarted(req.vendor)
