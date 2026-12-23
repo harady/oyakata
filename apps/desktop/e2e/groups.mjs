@@ -5,7 +5,8 @@
 //
 // Prints the groups as JSON, [{"group": 1, "checks": "chat files"}, ...], and with GITHUB_OUTPUT
 // set also hands them to the workflow as `groups`. How long a check takes comes from timings.json
-// (seconds, from a run of all of them; timings-update.mjs writes it); one not in it yet counts as a middling one.
+// (seconds, from a run of all of them; timings-update.mjs writes it); one not in it yet counts as a middling one,
+// and is named, on the page of the run too: with many, the groups come out uneven.
 
 import { appendFileSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -42,7 +43,14 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     process.exit(2)
   }
   const names = asked.length ? all.filter((n) => asked.includes(n)) : all
-  const groups = splitChecks(names, most, JSON.parse(readFileSync(join(here, 'timings.json'), 'utf8')))
+  const seconds = JSON.parse(readFileSync(join(here, 'timings.json'), 'utf8'))
+  const groups = splitChecks(names, most, seconds)
+  const unknownLength = names.filter((n) => !(n in seconds))
+  if (unknownLength.length) {
+    const said = `${unknownLength.length} of ${names.length} checks have no seconds in timings.json (see timings-update.mjs): ${unknownLength.join(', ')}`
+    console.error(said)
+    if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, said + '\n')
+  }
   const text = JSON.stringify(groups.map((checks, i) => ({ group: i + 1, checks: checks.join(' ') })))
   console.log(text)
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `groups=${text}\n`)

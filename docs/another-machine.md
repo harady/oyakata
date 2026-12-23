@@ -135,8 +135,8 @@ On Linux and in WSL, the agent a terminal runs has the command, and the commands
 
 - **Continue in terminal** for Antigravity and OpenCode. It uses a copy of the conversation made on this computer.
 - A session there cannot read a conversation: `oyakata session read` and `oyakata session send --wait` are refused there.
-- Of the chats there, only Claude Code has the `oyakata` command. On Linux and in WSL, a shell started on its own there does not have it, and on Windows, a program a PowerShell starts (as Codex runs its commands) does not find it.
-- Only Claude Code reports its status through hooks there, in a chat or a terminal. For other agents in a terminal there, the status comes from what they do and print.
+- Of the chats there, Claude Code has the `oyakata` command, and Codex has it on Linux and in WSL. On Linux and in WSL, a shell started on its own there does not have it, and on Windows, a program a PowerShell starts (as Codex runs its commands) does not find it. Where the profile sets `PATH` anew (as Debian's does), a login shell there finds it as `"$OYAKATA_CLI_BIN/oyakata"`.
+- Only Claude Code and Codex report their status through hooks there: Claude Code in a chat or a terminal, Codex in a terminal. For other agents in a terminal there, the status comes from what they do and print.
 - `oyakata session new` starts a session there when a session on this computer runs it (see [cli.md](cli.md)). Schedules and bots start sessions on this computer only.
 - A phone starts a session only in a folder there that you trusted and used before, and not in a new worktree. If the computer cannot be reached then, nothing is started and the phone says so.
 - Files dragged from this computer cannot be dropped into the Files panel there.

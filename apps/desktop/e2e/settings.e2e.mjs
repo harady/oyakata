@@ -222,7 +222,7 @@ try {
     })
     const fits = [Math.min(1000, Math.max(at.window[0] * 0.9, Math.min(760, at.window[0] - 32))), Math.min(860, at.window[1] * 0.85)]
     check(`at ${width} × ${height} the settings take their share of the window, in the middle`,
-      Math.abs(at.width - fits[0]) < 1 && Math.abs(at.height - fits[1]) < 1 && Math.abs(fits[0] - expected[0]) < 20 && Math.abs(fits[1] - expected[1]) < 20 &&
+      Math.abs(at.width - fits[0]) < 1 && Math.abs(at.height - fits[1]) < 1 && Math.abs(fits[0] - expected[0]) < 20 && (Math.abs(fits[1] - expected[1]) < 20 || (process.platform === 'darwin' && at.window[1] < height)) && // a Mac keeps the window within its screen
       Math.abs(at.left - at.right) < 1 && Math.abs(at.top - at.bottom) < 1, JSON.stringify(at))
     for (const group of groups) {
       await modal.locator('.settings-nav').getByRole('button', { name: group, exact: true }).click()
