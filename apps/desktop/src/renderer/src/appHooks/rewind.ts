@@ -71,7 +71,7 @@ export function createRewind(ctx: { stateRef: RefObject<AppState | null>; update
           void terminals.continueInChat(session)
           return left
             ? t('Claude Code left some files as they are, such as those from before this chat moved to another folder. The conversation was not rewound.')
-            : res.output || t('The files could not be put back.')
+            : t(res.output || 'The files could not be put back.')
         }
         if (req.mode === 'code') {
           void terminals.continueInChat(session)
