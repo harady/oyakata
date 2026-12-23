@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { cleanCommandPreviewUrl, cleanQuickCommand, QUICK_COMMAND_MAX, QUICK_COMMAND_NAME_MAX, type QuickCommand } from '@oyakata/core'
-import type { ProjectPreview, ProjectPreviews } from '../../shared/api'
+import type { ProjectPreview, ProjectPreviews, StartedPreview } from '../../shared/api'
 import { FolderTrustPath } from './folderTrustPath'
 import { t } from './i18n'
 import { useInWindow, useMenuDismiss } from './popup'
@@ -36,7 +36,7 @@ export function QuickCommandsMenu(props: {
   const [failed, setFailed] = useState(false)
   const [previews, setPreviews] = useState<ProjectPreviews>({ entries: [] })
   /** The preview picked in a folder not trusted yet: asked about before it starts. */
-  const [asking, setAsking] = useState<ProjectPreview>()
+  const [asking, setAsking] = useState<StartedPreview>()
   const command = draft && cleanQuickCommand({ ...draft, folder: draft.global ? undefined : props.folder })
   const invalidPreview = !!draft?.previewUrl?.trim() && !cleanCommandPreviewUrl(draft.previewUrl)
   const editing = !!draft
@@ -48,6 +48,7 @@ export function QuickCommandsMenu(props: {
     }
   }
   const count = props.commands.length + previews.entries.length
+  const problems = previews.problems ?? []
   const previewFolder = props.previewFolder
   useEffect(() => {
     if (!previewFolder) return
@@ -157,16 +158,21 @@ export function QuickCommandsMenu(props: {
           ))}
           {previews.entries.map((preview) => (
             <button key={preview.id} className="menu-item"
-              aria-label={t('Start project preview {name}', { name: preview.name })}
+              aria-label={t('url' in preview ? 'Open project preview {name}' : 'Start project preview {name}', { name: preview.name })}
               onClick={() => {
-                if (previews.trust) setAsking(preview)
+                if (previews.trust && !('url' in preview)) setAsking(preview)
                 else startPreview(preview)
               }}>
               <span className="mi-text">
                 <span className="mi-label">{preview.name}</span>
-                <span className="mi-detail">{t('Project preview · {command}', { command: preview.executable })}</span>
+                <span className="mi-detail">{t('Project preview · {command}', { command: 'url' in preview ? preview.url : preview.executable })}</span>
               </span>
             </button>
+          ))}
+          {problems.map((problem) => (
+            <p className="menu-note" role="alert" key={problem.place}>
+              {t('Project preview {name} is left out.', { name: problem.name ?? `#${problem.place}` })} {t(problem.why, problem.values)}
+            </p>
           ))}
           {previews.invalid && <p className="menu-note" role="alert">{t('Could not read the project preview configuration.')}</p>}
           {failed && <p className="menu-note" role="alert">{t('This terminal is unavailable.')}</p>}

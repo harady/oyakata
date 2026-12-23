@@ -85,7 +85,8 @@ export interface TerminalSize {
   rows: number
 }
 
-export interface ProjectPreview {
+/** A preview the project's configuration gives a command for: it is started, then opened. */
+export interface StartedPreview {
   id: string
   name: string
   executable: string
@@ -95,9 +96,35 @@ export interface ProjectPreview {
   folder?: string
 }
 
-/** A folder's previews. `trust`: the project's folder, which the person has not trusted yet: asked before one starts. */
+/** A preview, or only the address of a server the person runs themselves: that one is opened, and nothing is started. */
+export type ProjectPreview = StartedPreview | { id: string; name: string; url: string }
+
+/** One configuration that cannot be used, by its name or else its place in the file (from 1), and why. */
+export interface PreviewProblem {
+  name?: string
+  place: number
+  why: PreviewProblemWhy
+  /** What `why` speaks of. */
+  values?: Record<string, string>
+}
+
+export type PreviewProblemWhy =
+  | 'It needs a name of up to 120 characters.'
+  | 'It needs a command (runtimeExecutable or program) or a url.'
+  | 'Its {field} could not be read.'
+  | 'Its port must be a number from 1 to 65535.'
+  | 'Its url must be an http or https address without a user name or password.'
+  | 'Its url must be {url} only, without a path or query.'
+  | 'Its url must have the same port as its port setting, {port}.'
+  | 'Without a command, its url must be on this computer.'
+
+/**
+ * A folder's previews. `trust`: the project's folder, which the person has not trusted yet: asked before one starts.
+ * `invalid`: the file itself could not be read. `problems`: those left out, each of itself.
+ */
 export interface ProjectPreviews {
   entries: ProjectPreview[]
+  problems?: PreviewProblem[]
   invalid?: true
   trust?: string
 }
