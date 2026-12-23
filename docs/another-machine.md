@@ -7,7 +7,7 @@ A session can run in a folder on a computer you reach over SSH, or in a WSL dist
 - Linux on the other machine (x64 or arm64). macOS and Windows are not supported there yet.
 - For SSH: a connection that works in a terminal of yours, as `ssh name`. Oyakata uses your own `ssh` and its settings, and never asks for, keeps or sees a password or a key.
 - For WSL: a WSL 2 distribution whose first setup is done.
-- Your agent (`claude`, `codex` and so on) installed and signed in on that machine. Its account and settings there are used, not those of this computer.
+- Your agent (`claude`, `codex` and so on) installed and signed in on that machine. Its account and settings there are used. The command, variables and account set for it in Oyakata's settings are for this computer, and are not sent there.
 
 ## Choose a folder there
 
