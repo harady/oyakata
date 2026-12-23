@@ -4,7 +4,7 @@ import { app, powerMonitor } from 'electron'
 import { mobilePort, ptys, send, sessionFolders, statuses, hiddenWindow, phoneUnsentAt, ui, waitingForTrust } from './mainContext'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
-import { parseState, mobileSnapshot, mobileItemAsks, mobileItemsDone, mobileItemDone, doneGist, itemAsks, itemsDoneUnseen, botWorkShown, type Item, phoneMayMarkRead, projectFolder, quickCommandsFor, vendorCommand, mobileStartFolder, mobileStartOptions, phonePermissions, launchToStart, unattendedDefaults, repositoryPreference, PHONE_SAYS, PHONE_START_TASK_ID, type MobileSnapshot, type MobileStartOptions, type VendorId } from '@oyakata/core'
+import { parseState, mobileSnapshot, mobileItemAsks, mobileItemsDone, mobileItemDone, doneGist, itemAsks, itemsDoneUnseen, botWorkShown, type Item, phoneMayMarkRead, projectFolder, quickCommandsFor, vendorCommand, mobileStartFolder, mobileStartOptions, phonePermissions, launchToStart, unattendedDefaults, repositoryPreference, cleanStartingPoint, PHONE_SAYS, PHONE_START_TASK_ID, type MobileSnapshot, type MobileStartOptions, type VendorId } from '@oyakata/core'
 import type { TailscaleState } from '../shared/api'
 import { actInWindow, ANSWER_START_MS, phoneAct, startScheduledRun } from './pageActs'
 import { readOlderChat, readToolDetail, unwatchChat, watchChat } from './chatWatch'
@@ -95,7 +95,8 @@ async function phoneStartOptions(asked: string, folder: string): Promise<MobileS
   const starts = launchToStart(settings, vendor, unattendedDefaults(settings, vendor, project), own)
   return {
     ...mobileStartOptions(settings, vendor, agent, starts),
-    ...(branches ? { branches: { standard: branches.default, list: branches.branches } } : {}),
+    // Not one whose name a start would refuse (see cleanStartingPoint).
+    ...(branches ? { branches: { standard: branches.default, list: branches.branches.filter((b) => cleanStartingPoint(b)) } } : {}),
     ...(agent.renewing ? { renewing: true as const } : {}),
   }
 }
