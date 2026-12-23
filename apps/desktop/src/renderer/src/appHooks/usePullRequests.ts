@@ -65,7 +65,13 @@ export function usePullRequests(state: AppState | null, stateRef: RefObject<AppS
   // pane here, every minute too. Never while the window is hidden.
   const [checks, setChecks] = useState<Record<string, PullRequestCheck[]>>({})
   const readChecks = useCallback((items: { root: string; number: number }[]) => {
-    if (items.length) void window.oyakata.pullRequestChecks(items).then((found) => setChecks((before) => ({ ...before, ...found })))
+    if (items.length) void window.oyakata.pullRequestChecks(items).then((found) =>
+      setChecks((before) => {
+        // One asked for and left out cannot be read now and is no longer kept: what was shown is not current.
+        const next = { ...before, ...found }
+        for (const { root, number } of items.slice(0, 20)) if (!(`${root}\n${number}` in found)) delete next[`${root}\n${number}`]
+        return next
+      }))
   }, [])
   const checksOf = useCallback((s: Session) => {
     const pr = pullRequestOf(s)
