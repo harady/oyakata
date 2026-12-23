@@ -73,6 +73,11 @@ writeFileSync(
     8: [{ bucket: 'fail', name: 'spelling', state: 'FAILURE', link: job(4), workflow: 'Docs' }],
   }),
 )
+// A pull request in another repository, as GitHub says it is, that a session is linked to by address.
+const linkedFile = join(userData, 'linked.json')
+const linkedPage = 'https://github.com/example/api/pull/30'
+writeFileSync(linkedFile, JSON.stringify({ [linkedPage]: { number: 30, title: 'Keys', url: linkedPage, state: 'OPEN', isDraft: false, mergeable: 'MERGEABLE', reviewDecision: null,
+  statusCheckRollup: { contexts: { pageInfo: { hasNextPage: false }, nodes: [{ name: 'unit', status: 'COMPLETED', conclusion: 'FAILURE' }] } } } }))
 const reviewView = join(userData, 'pr-view.json')
 writeFileSync(reviewView, JSON.stringify({ 7: { comments: [], reviews: [] } }))
 // The commits and files of pull request #7, as GitHub lists them.
@@ -149,7 +154,7 @@ writeFileSync(
   JSON.stringify({
     version: 2,
     sessions: [
-      { id: 's_loader', vendor: 'codex', cwd: loader, title: 'Loader work', createdAt: 2, existingWorktree: { root: repo, path: loader, branch: 'feature/loader' } },
+      { id: 's_loader', vendor: 'codex', cwd: loader, title: 'Loader work', createdAt: 2, pullRequestLinks: [linkedPage], existingWorktree: { root: repo, path: loader, branch: 'feature/loader' } },
       { id: 's_docs', vendor: 'claude', cwd: docs, title: 'Docs work', createdAt: 1, view: 'chat', existingWorktree: { root: repo, path: docs, branch: 'feature/docs' } },
     ],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_loader' } }],
@@ -179,6 +184,7 @@ const app = await electron.launch({
     CODEX_HOME: join(userData, 'codex-home'),
     OYAKATA_E2E_OUT: userData,
     OYAKATA_E2E_PULL_REQUESTS: pullRequests,
+    OYAKATA_E2E_LINKED_PULL_REQUESTS: linkedFile,
     OYAKATA_E2E_GITHUB_ISSUES: issues,
     OYAKATA_E2E_PROJECT_PULL_REQUESTS: projectPulls,
     OYAKATA_E2E_PULL_REQUEST_CHECKS: checksFile,
@@ -203,6 +209,19 @@ const shot = async (name) => {
 try {
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('codex stand-in ready'), null, { timeout: 30_000 })
   const row = page.locator('.sidebar .session', { hasText: 'Loader work' })
+  // The one linked by address, after its branch's own; taken off here, so that the rest is of its own.
+  const linkedMark = row.getByRole('button', { name: 'Checks of pull request #30: 1 failed' })
+  check('a pull request linked from another repository is in its row too, with how its checks stand', await until(page, async () => (await linkedMark.count()) === 1 && (await row.innerText()).includes('#30')), await row.innerText())
+  await shot('pr-linked.png')
+  await linkedMark.click()
+  const linkedChecks = page.getByRole('dialog', { name: 'Checks of pull request #30' })
+  check('its checks are listed, with no fix offered: it is not of this folder', (await linkedChecks.innerText()).includes('unit') && (await linkedChecks.getByRole('button', { name: 'Fix failing checks' }).count()) === 0, await linkedChecks.innerText())
+  await page.keyboard.press('Escape')
+  await row.click({ button: 'right' })
+  const rowMenu = page.getByRole('menu', { name: 'Session' })
+  check('its menu opens it', (await rowMenu.getByText('Open example/api#30', { exact: true }).count()) === 1)
+  await rowMenu.getByText('Unlink example/api#30', { exact: true }).click()
+  check('and takes it off', await until(page, async () => !(await row.innerText()).includes('#30')), await row.innerText())
   const mark = row.locator('.s-checks')
   check('a session’s open pull request shows how its checks stand, beside its number', await until(page, async () => (await mark.count()) === 1 && (await mark.innerText()) === '✕'), await row.innerText())
   check('in words for the pointer and a screen reader', (await mark.getAttribute('aria-label')) === 'Checks of pull request #7: 1 failed, 1 running, 1 passed', await mark.getAttribute('aria-label'))

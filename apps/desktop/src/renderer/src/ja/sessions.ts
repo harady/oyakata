@@ -381,6 +381,8 @@ export const sessions: Readonly<Record<string, string>> = {
   History: '履歴',
   'All folders': 'すべてのフォルダー',
   'No pull request': 'プルリクエストなし',
+  '{count} linked pull requests': 'リンクしたプルリクエスト {count} 件',
+  'Unlink {name}': '{name} のリンクを解除',
   'Pull requests in {count} of {total} repositories': '{total} 件のリポジトリのうち {count} 件にプルリクエスト',
   'Also works in: {folders}': 'ほかに使うフォルダー：{folders}',
   'Those in a repository of their own get a worktree of the same name.': '別のリポジトリのフォルダーには、同じ名前のワークツリーを作ります。',

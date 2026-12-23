@@ -47,6 +47,7 @@ export function pullRequestStands(pr: PullRequestStanding, statuses: readonly (S
   const held = [
     ...running,
     ...(pr.review === 'required' ? ['waits for a review'] : []),
+    ...(pr.checks && !pr.mergeable ? ['whether it can be merged could not be read'] : []),
     ...(pr.mergeable === 'checking' ? ['GitHub is working out whether it can be merged'] : []),
   ]
   const why = (parts: string[], otherwise: string) => parts.join('; ') || otherwise

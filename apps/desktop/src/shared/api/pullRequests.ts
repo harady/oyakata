@@ -1,6 +1,6 @@
 // The part of the bridge (see ../api.ts) that is about pull requests and issues on GitHub.
 
-import type { GitHubBudgetRow, GithubReference, MergeMethod, ProjectPullRequest, PullRequest, PullRequestActivity, PullRequestCheck, PullRequestCommit, PullRequestFile, PullRequestToMerge } from '@oyakata/core'
+import type { GitHubBudgetRow, GithubReference, LinkedPullRequest, MergeMethod, ProjectPullRequest, PullRequest, PullRequestActivity, PullRequestCheck, PullRequestCommit, PullRequestFile, PullRequestToMerge } from '@oyakata/core'
 import type { GITHUB_REACTIONS } from '../api'
 
 export type PullRequestStateReply = { ok: true; pullRequest: PullRequest } | { ok: false; error: string }
@@ -54,6 +54,8 @@ export interface PullRequestsApi {
   pullRequests(roots: string[], links?: { root: string; branch: string; number: number }[]): Promise<Record<string, Record<string, PullRequest>>>
   /** A pull request a person typed to tie to a session's branch (a number or its page's address), as found in that repository. */
   checkPullRequestToTie(root: string, text: string): Promise<{ ok: true; pullRequest: PullRequest } | { ok: false; error: string; number?: number }>
+  /** The pull requests at these addresses on github.com with their checks, by address in small letters; one never read is left out. */
+  linkedPullRequests(urls: string[]): Promise<Record<string, LinkedPullRequest>>
   /** The checks (CI) of some pull requests (each its repository and number), by `<root>\n<number>`. */
   pullRequestChecks(items: { root: string; number: number }[]): Promise<Record<string, PullRequestCheck[]>>
   listPullRequestReviewComments(root: string, number: number): Promise<{ ok: true; comments: PullRequestReviewComment[] } | { ok: false; error: string }>

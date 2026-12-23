@@ -15,6 +15,7 @@ import {
   listedSessions,
   setSessionPinned,
   setSessionPullRequest,
+  unlinkPullRequest,
   setSessionFolded,
   sessionsBehindMore,
   putBehindMore,
@@ -59,6 +60,7 @@ import {
   botWorkSessions,
   type AppState,
   type Bot,
+  type LinkedPullRequest,
   type PullRequest,
   type PullRequestCheck,
   type Session,
@@ -85,7 +87,7 @@ import { BotFace, botStopText, useBotWakes } from './bots'
 import { resetTimeText } from './usageLimit'
 import { SubagentDialog } from './subagentDialog'
 import type { RepositoryPullRequest } from './appHooks/usePullRequests'
-import { ArrowIcon, AttentionBadge, AttentionDot, ClockIcon, ListIcon, MutedIcon, PinIcon, ProjectMark, PlusIcon, PullRequestBadge, PullRequestsBadge, StatusBadge, WindowIcon } from './badges'
+import { ArrowIcon, AttentionBadge, AttentionDot, ClockIcon, LinkedPullRequestsBadge, ListIcon, MutedIcon, PinIcon, ProjectMark, PlusIcon, PullRequestBadge, PullRequestsBadge, StatusBadge, WindowIcon } from './badges'
 import type { DraftWorktreeAttempt } from './newSession'
 import { askToRemove, showsChat } from './appHelpers'
 import { DRAG_TYPE } from './appTypes'
@@ -156,6 +158,8 @@ function SidebarLists(props: {
   /** Puts a message asking its agent to fix the failing checks in its box: why it could not be, or null. */
   /** For a session that works in several repositories: the pull request in each (see usePullRequests). */
   pullRequestsOf: (session: Session) => RepositoryPullRequest[]
+  /** The pull requests linked to it by address that are to be shown with it. */
+  linkedPullRequestsOf: (session: Session) => LinkedPullRequest[]
   checksAt: (root: string, number: number) => readonly PullRequestCheck[] | undefined
   /** `of`: the one of another repository than the session's own. */
   onFixChecks: (session: Session, of?: RepositoryPullRequest) => Promise<string | null>
@@ -1374,6 +1378,8 @@ function SidebarLists(props: {
                                   {props.pullRequestOf(s) && <ChecksMark root={s.worktree?.root} pr={props.pullRequestOf(s)!} checks={props.checksOf(s)} onFix={() => props.onFixChecks(s)} />}
                                 </>
                               )}
+                              <LinkedPullRequestsBadge of={props.linkedPullRequestsOf(s).map((o) => o.pullRequest)} />
+                              {props.linkedPullRequestsOf(s).map((o) => <ChecksMark key={o.pullRequest.url} pr={o.pullRequest} checks={o.checks} />)}
                               {s.pinned && <PinIcon />}
                               {shownInWorkbenches.length > 0 && (
                                 <span className="wb-dots">
@@ -1629,6 +1635,8 @@ function SidebarLists(props: {
           onSplit={() => props.onShow(menuSession.id, true)}
           pullRequest={props.pullRequestOf(menuSession)}
           otherPullRequests={props.pullRequestsOf(menuSession).slice(1)}
+          linkedPullRequests={props.linkedPullRequestsOf(menuSession).map((o) => o.pullRequest)}
+          onUnlinkAddress={(url) => props.update((st) => unlinkPullRequest(st, menuSession.id, url))}
           onPullRequestActivity={(root, pr) => setPrActivity({ root, pr, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           onPullRequestState={props.onPullRequestState}
           onPullRequestLand={(kind, root, branch, pr) => setPrLand({ kind, root, branch, pr, from: rowMenu.keyboardFrom ?? rowMenu.from })}
