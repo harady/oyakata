@@ -167,7 +167,7 @@ export interface HostHooks {
   port: number
   secret: string
   sharedKey: string
-  /** Its endpoint takes a session's token in a header; a host that does not say so takes it only in the URL. */
+  /** Its endpoint takes a session's token in a header. */
   byHeader?: boolean
 }
 

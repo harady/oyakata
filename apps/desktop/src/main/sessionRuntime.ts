@@ -156,8 +156,7 @@ export function createSessionRuntime() {
   /**
    * The hooks of a Claude Code session on another machine, by a host that takes their token in a
    * header: the settings there name only the variable it is in (HOOK_TOKEN_VAR), whose value the
-   * session is given; null without such a host. A host of an earlier version takes the token only in
-   * the URL, which a terminal's settings are not given: it tells no status then.
+   * session is given; null without such a host, and a terminal there then tells no status.
    */
   function farHooks(machine: Machine, sessionId: string): { settings: Record<string, unknown>; env: Record<string, string> } | null {
     const keys = machineHookKeys(machine)

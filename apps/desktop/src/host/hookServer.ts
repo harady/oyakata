@@ -26,7 +26,7 @@ export interface HookKeys {
   port: number
   secret: string
   sharedKey: string
-  /** It takes a session's token in a header too (see readHookPath); hosts before that do not say so. */
+  /** It takes a session's token in a header (see readHookPath). */
   byHeader?: boolean
 }
 
@@ -39,7 +39,7 @@ export interface HookServer {
   usageEndpoint(sessionId: string): string
   /** The URL a session's `oyakata` command posts to. */
   cliEndpoint(sessionId: string): string
-  /** The URL a session's hooks post to with their token in a header (see headerTokenFor), not in the URL. */
+  /** The URL a session's hooks post to with their token in a header (see headerTokenFor). */
   headerEndpointFor(sessionId: string): string
   /** The token a session's hooks send in that header. */
   headerTokenFor(sessionId: string): string
