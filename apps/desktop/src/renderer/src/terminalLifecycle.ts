@@ -21,6 +21,7 @@ import {
   planLaunch,
   isSessionConversationId,
   isHere,
+  placePlatform,
   isValidVendorSessionId,
   runsChatOnly,
   usesAcp,
@@ -348,8 +349,8 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
   const plan = planLaunch(kept, crypto.randomUUID(), {
     sessions: sessionsSource(),
     command: how.command,
-    // The shell that reads the line: another machine's is a Unix one.
-    platform: isHere(session.cwd) ? window.oyakata.platform : 'linux',
+    // Whose shell reads the line: PowerShell on Windows, here and there.
+    platform: placePlatform(session.cwd, window.oyakata.platform),
   })
   if (plan.assignedId) emitVendorSession(session.id, plan.assignedId)
   if (plan.resumed) d.term.write(`\x1b[90m[${t('resuming the previous conversation')}]\x1b[0m\r\n`)

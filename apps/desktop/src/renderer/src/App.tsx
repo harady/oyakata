@@ -20,6 +20,7 @@ import {
   aboutFolder,
   isFolderIn,
   isHere,
+  placePlatform,
   viewableFolders,
   type WindowsShellPreset,
   quickCommandsFor,
@@ -1294,7 +1295,7 @@ export function App() {
     onDraftSetup: async (session: Session, step: SetupStep) => {
       // On another machine the terminal is there, by the agent's usual name: a command set in the settings is of this computer.
       const there = session.cwd !== '' && !isHere(session.cwd)
-      const line = setupLine(session.vendor, step, there ? 'linux' : window.oyakata.platform, there ? vendorById(session.vendor).command : vendorCommand(stateRef.current?.settings, session.vendor))
+      const line = setupLine(session.vendor, step, placePlatform(session.cwd, window.oyakata.platform), there ? vendorById(session.vendor).command : vendorCommand(stateRef.current?.settings, session.vendor))
       if (!line) return
       const cwd = session.cwd || (await window.oyakata.homeFolder())
       const id = newId('s')
