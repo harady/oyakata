@@ -2,31 +2,70 @@
 // it opens the viewer over the app, to zoom. It is only ever drawn in an <img>, where the scripts of
 // an SVG do not run and nothing it names is loaded.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { isHere, parsePlace, type ImageFile, type TextFile } from '@oyakata/core'
+import { fileTabId, isHere, parsePlace, type ImageFile, type TextFile } from '@oyakata/core'
 import type * as Monaco from 'monaco-editor/editor/editor.api'
 import { SHOW_IMAGE_EVENT, watchFolder, type ShownImage } from './files'
 import { t } from './i18n'
 
 /** Images only shown, never edited. An SVG is text too: the editor shows its picture as a preview. */
+const OUTSIDE_PICTURE = /\.(?:png|jpe?g|gif|webp|svg)$/i
 const PICTURE = /\.(?:png|jpe?g|gif|webp)$/i
 export const isPictureFile = (path: string): boolean => PICTURE.test(path)
 
 export type WhyNotShown = Extract<TextFile, { error: string }>['error'] | 'picture'
 
-/** Why a file is not shown in its tab, with the way to open it elsewhere when there is one. */
-export function FileNotShown({ path, why }: { path: string; why: WhyNotShown }) {
+/** The images outside the sessions' folders shown in this window because the person asked, while their tabs are open. */
+const askedFor = new Set<string>()
+/** A tab closed takes its answer with it: opened again, the image is asked for again. */
+export function forgetClosedImages(openTabs: readonly string[]): void {
+  for (const path of askedFor) if (!openTabs.includes(fileTabId(path))) askedFor.delete(path)
+}
+
+/**
+ * Why a file is not shown in its tab, with the way to open it elsewhere when there is one. An image
+ * outside the session's folder is shown here once the person asks for it: an agent can have its tab
+ * opened, not the picture shown. That lasts while the tab is open, and is never saved.
+ */
+export function FileNotShown({ path, why: first }: { path: string; why: WhyNotShown }) {
+  const [asked, setAsked] = useState<{ url: string } | { why: WhyNotShown } | null>(null)
+  const shown = useRef(true)
+  const showHere = async () => {
+    const got: ImageFile = await window.oyakata.readOutsideImage(path).catch(() => ({ error: 'unreadable' }))
+    if (!shown.current) return
+    if ('error' in got) return setAsked({ why: got.error === 'unreadable' ? 'picture' : got.error })
+    askedFor.add(path)
+    setAsked({ url: got.url ?? '' })
+  }
+  const again = first === 'outside' && askedFor.has(path)
+  useEffect(() => {
+    shown.current = true
+    if (again) void showHere()
+    return () => { shown.current = false }
+    // Once, as the tab is shown again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  const why = asked && 'why' in asked ? asked.why : first
+  const offered = why === 'outside' && isHere(path) && OUTSIDE_PICTURE.test(path)
   const machine = parsePlace(path)?.machine?.name ?? ''
+  if (asked && 'url' in asked) return <Picture path={path} url={asked.url} />
+  if (again && !asked) return <p className="changes-none">{t('Loading…')}</p>
   return (
     <div className="file-not-shown">
       <p className="changes-none">{why === 'binary' ? t('This file is not text.')
         : why === 'encoding' ? t('This file is not UTF-8 text. It is not opened here, so that saving cannot damage it.')
         : why === 'apart' ? t('Not connected to {machine}. Open or restart a session there to connect.', { machine })
         : why === 'large' ? t('This file is too large to open here.')
+        : offered ? t('This file is outside the session’s folder.')
         : why === 'outside' ? t('This file is outside the session’s folder, so it cannot be opened here.')
         : why === 'picture' ? t('This image cannot be shown.')
         : t('This file cannot be read.')}</p>
+      {offered && (
+        <button className="mini" onClick={() => void showHere()}>
+          {t('Show here')}
+        </button>
+      )}
       {why !== 'unreadable' && isHere(path) && (
         <button className="mini" onClick={() => void window.oyakata.openFile(path).then((failed) => { if (failed) alert(t(failed)) })}>
           {t('Open in another app')}

@@ -20,7 +20,7 @@ import { changeDiff, folderOk, repoOf, sessionFolderHolding, staysInsideFolder }
 import { pastedImageExtension } from './attachments'
 import { onItsDrive } from './drivePath'
 import { isFullPath } from './pathChecks'
-import { BOM, documentImage, fileInSession, folderEntries, folderStatus, readImageFile, readTextFile, searchFolderText, sessionSubfolder, type SessionSubfolder } from './readFiles'
+import { BOM, documentImage, fileInSession, folderEntries, folderStatus, readImageFile, readOutsideImage, readTextFile, searchFolderText, sessionSubfolder, type SessionSubfolder } from './readFiles'
 import { isSameEntry } from './sameFile'
 import { keepWatching } from './folderWatch'
 import { changeShows, GAP_MS, SETTLE_MS } from './shownFolders'
@@ -467,6 +467,7 @@ export function registerFileIpc(ipcMain: IpcMain): void {
   ipcMain.handle('files:add-image', (_e, document: unknown, source: unknown) => addDocumentImage(document, source).catch(() => null))
   ipcMain.handle('files:read', (_e, path: unknown) => (isFar(path) ? farText(path) : readTextFile(path)))
   ipcMain.handle('files:read-image', (_e, path: unknown, known: unknown) => (isFar(path) ? farImageFile(path) : readImageFile(path, known)))
+  ipcMain.handle('files:read-outside-image', (_e, path: unknown) => readOutsideImage(path))
   ipcMain.handle('files:change-path', (_e, folder: unknown, path: unknown) => changeFilePath(folder, path))
   ipcMain.handle('files:editor-diff', (_e, path) => fileEditorDiff(path))
   ipcMain.handle('files:conflict', (_e, path) => fileConflict(path))
