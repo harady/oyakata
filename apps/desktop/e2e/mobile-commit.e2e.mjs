@@ -136,6 +136,8 @@ try {
     await route.fetch()
     await route.abort()
   })
+  // The box that refused is still open: closed, and opened again.
+  await screen.getByRole('button', { name: 'Cancel' }).click()
   await screen.getByRole('button', { name: 'Commit all changes' }).click()
   await screen.getByRole('textbox', { name: 'Commit message' }).fill('Add more')
   await screen.getByRole('button', { name: 'Commit', exact: true }).click()
