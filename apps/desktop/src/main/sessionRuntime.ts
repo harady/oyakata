@@ -53,7 +53,6 @@ export function stopCodexProcess(p: Terminal): Promise<boolean> {
   })
 }
 
-/** Starts sessions, or takes them up from the session host, and follows them to their end. */
 /** Ends an agent that was left running, and waits for it to end, up to a limit. */
 function endLeft(p: Terminal): Promise<void> {
   return new Promise((done) => {
@@ -66,6 +65,7 @@ function endLeft(p: Terminal): Promise<void> {
   })
 }
 
+/** Starts sessions, or takes them up from the session host, and follows them to their end. */
 export function createSessionRuntime() {
   /**
    * An earlier version of the app cleared away the settings files of sessions it left running:
