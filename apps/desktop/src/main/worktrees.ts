@@ -16,7 +16,7 @@
 
 import { execFileHidden } from '../shared/hiddenChild'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { access, copyFile, mkdir, opendir, readFile, realpath, rm, rmdir } from 'node:fs/promises'
+import { access, copyFile, lstat, mkdir, opendir, readdir, readFile, realpath, rm, rmdir } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
 import { cleanBranchPrefix, cleanCommitId, cleanStartingPoint, isFolderIn, isHere, isNetworkPath, isWorktreeName, sameFolderIn, worktreeNameFrom, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
 import type { WorkLocation, WorkLocationPlan, CreateWorktreeResult, GitHead, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
@@ -1283,10 +1283,48 @@ async function removeByGit(root: string, path: string, discardChanges: boolean):
   }
 }
 
+/**
+ * Whether all that is left of a worktree git was deleting is files it had there before, unchanged
+ * since (or folders with none): what another program held for a moment. Anything new is not.
+ */
+async function onlyLeftovers(path: string, had: ReadonlySet<string>, since: number, folder = ''): Promise<boolean> {
+  for (const entry of await readdir(join(path, folder), { withFileTypes: true })) {
+    const name = folder ? `${folder}/${entry.name}` : entry.name
+    if (entry.isDirectory()) {
+      if (!(await onlyLeftovers(path, had, since, name))) return false
+    } else if (name !== '.git' && (!entry.isFile() || !had.has(name) || (await lstat(join(path, name))).mtimeMs >= since)) return false
+  }
+  return true
+}
+
+/** How long files another program holds (one that syncs, indexes or scans them) are waited for. */
+const HELD_MS = 8000
+
+/**
+ * Deletes what git left of a worktree it found clean, once the programs holding it let go. Looked at
+ * again before every try, so that a file that comes meanwhile stops it: false, and the rest stays.
+ */
+async function deleteLeftovers(path: string, had: ReadonlySet<string>, since: number): Promise<boolean> {
+  for (const end = Date.now() + HELD_MS; ; await sleep(500)) {
+    if (!(await onlyLeftovers(path, had, since))) return false
+    try {
+      await deleteFolder(path, 0, 0)
+      return true
+    } catch (e) {
+      if (e instanceof LinkHeld || Date.now() >= end) throw e
+    }
+  }
+}
+
 async function removeWorktreeNow(root: string, path: string, branch: string, options: { discardChanges?: boolean; dropBranch?: boolean; keepBranch?: boolean }): Promise<RemoveWorktreeResult> {
   if (!existsSync(root)) return { ok: false, reason: 'error', error: 'The repository is not there.' }
   // A folder deleted by hand is still on git's list: forgetting it (below) is all there is to do.
+  let had: Set<string> | null = null
+  const since = Date.now()
   if (existsSync(path) && (await registered(root, path)) !== false) {
+    // Every file there, for telling those git could not delete from ones that come later.
+    const files = options.discardChanges ? null : await git(path, ['ls-files', '-z', '--cached', '--others'], 60_000)
+    if (files?.ok) had = new Set(files.out.split('\0').filter(Boolean))
     const removed = await removeByGit(root, path, options.discardChanges === true)
     if (!removed.ok) return removed
   }
@@ -1295,7 +1333,7 @@ async function removeWorktreeNow(root: string, path: string, branch: string, opt
   if (existsSync(path) && (await registered(root, path)) === false) {
     try {
       if (options.discardChanges === true) await deleteFolder(path, 5, 500)
-      else await rmdir(path)
+      else if (!had || !(await deleteLeftovers(path, had, since))) await rmdir(path)
     } catch (e) {
       if (!options.discardChanges && (e as NodeJS.ErrnoException).code === 'ENOTEMPTY') return { ok: false, reason: 'changes' }
       if (e instanceof LinkHeld) return { ok: false, reason: 'link', error: e.path }
