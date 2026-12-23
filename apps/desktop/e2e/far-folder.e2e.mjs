@@ -29,6 +29,7 @@ const linux = process.platform === 'linux'
 const windowsHost = process.platform === 'win32' ? process.argv[2] : undefined
 if (windowsHost) {
   // A stand-in for Claude Code, as npm installs one, and a folder to work in, both the person's there.
+  // No script of PowerShell's may run for them, as Windows is set at first (its servers are not).
   // Packed in letters, as the app sends its scripts: that server's shell may be cmd or PowerShell.
   const script = `
     $ProgressPreference = 'SilentlyContinue'
@@ -36,7 +37,10 @@ if (windowsHost) {
     $null = New-Item -ItemType Directory -Force $tools, (Join-Path $env:USERPROFILE "it's an app\\.git")
     Set-Content -Encoding ascii (Join-Path $tools 'claude.cmd') '@ECHO off', 'SETLOCAL', 'SET dp0=%~dp0', 'SET "_prog=node"', '"%_prog%"  "%dp0%\\cli.js" %*'
     Set-Content -Encoding ascii (Join-Path $tools 'cli.js') 'if (process.argv[2] === "auth") console.log(JSON.stringify({ loggedIn: false }))', 'else { console.log("AT=" + process.cwd() + "=END"); process.stdin.resume() }'
-    [Environment]::SetEnvironmentVariable('Path', $tools, 'User')`
+    Set-Content -Encoding ascii (Join-Path $tools 'claude.ps1') '"The script ran"'
+    Set-Content -Encoding ascii (Join-Path $tools 'claude') '#!/bin/sh'
+    [Environment]::SetEnvironmentVariable('Path', $tools, 'User')
+    Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy Restricted -Force`
   execFileSync('ssh', ['-o', 'BatchMode=yes', windowsHost, 'powershell', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { windowsHide: true, stdio: ['ignore', 'inherit', 'inherit'] })
 }
 const root = tempFolder('far-folder-')
