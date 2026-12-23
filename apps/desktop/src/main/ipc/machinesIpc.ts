@@ -2,14 +2,15 @@
 // folders, and whether an agent is there and signed in.
 
 import type { IpcMain } from 'electron'
-import { hasLaunchOptions, MACHINE_KINDS, parsePlace, parseState, usableMachineName, type AgentReadiness, type ChatAttachment, type Machine, type VendorId } from '@oyakata/core'
-import type { FilesThere, MachineConnected, MachineList, MachineProgress } from '../../shared/api'
+import { farPortOf, hasLaunchOptions, MACHINE_KINDS, parsePlace, parseState, usableMachineName, type AgentReadiness, type ChatAttachment, type Machine, type VendorId } from '@oyakata/core'
+import type { FilesThere, MachineConnected, MachineList, MachineProgress, PortHere } from '../../shared/api'
 import { appState } from '../appState'
 import { sentAsPicture } from '../claudeStreamSessions'
 import { filesThere } from '../farAttachments'
 import { machineName } from '../farConversations'
 import { FarError } from '../farParts'
-import { farAgents, farEnv, farFolders, putFarFile } from '../farSession'
+import { portHere } from '../farPorts'
+import { farAgents, farEnv, farFolders, farPort, putFarFile } from '../farSession'
 import { machineParts, partsReady, readyMachine } from '../machineReady'
 import { startOn } from '../machineStart'
 import { isFullPath } from '../pathChecks'
@@ -78,6 +79,21 @@ export function registerMachinesIpc(ipcMain: IpcMain): void {
     if (!machine || typeof sessionId !== 'string') return { ok: false, problem: 'send', name: '' }
     return filesThere(attachments.map((a) => ({ path: a.path, image: a.image === true })), (path, bytes) => chat === true && sentAsPicture(path, bytes), async (path, name, bytes) =>
       putFarFile((command) => startOn(machine, command), await machineParts(machine), sessionId, { path, name, bytes }))
+  })
+  ipcMain.handle('machines:port', async (e, sessionId: unknown, address: unknown): Promise<PortHere> => {
+    // The machine is the session's own, whatever the page says.
+    const cwd = parseState(appState())?.sessions.find((s) => s.id === sessionId)?.cwd ?? ''
+    const far = typeof address === 'string' && address.length <= 8192 ? farPortOf(address, cwd) : null
+    const machine = parsePlace(cwd)?.machine
+    if (!far || !machine) return { ok: false, message: 'Not an address on another machine' }
+    return portHere(
+      machine, far.port,
+      {
+        find: async (port) => farPort((command) => startOn(machine, command), await machineParts(machine), port),
+        lead: async (forward) => startOn(machine, [...(await machineParts(machine)).helper, 'wait', String(forward.there), forward.at], undefined, forward),
+      },
+      () => e.sender.isDestroyed() || e.sender.send('machines:port-refused', { machine: far.machine, port: far.port }),
+    )
   })
   ipcMain.handle('machines:agent', async (_e, value: unknown, vendor: unknown, force: unknown) => {
     const machine = machineIn(value)
