@@ -216,6 +216,9 @@ test('a pull request to work on is read from gh pr view: its branch, and whether
   assert.deepEqual(parsePullRequestView(JSON.stringify(view)), { number: 42, title: 'Fix the login', state: 'open', url: view.url, branch: 'feature/login', fork: false, repo: 'owner/app' })
   assert.equal(parsePullRequestView(JSON.stringify({ ...view, isCrossRepository: true, isDraft: true }))?.fork, true)
   assert.equal(parsePullRequestView(JSON.stringify({ ...view, isDraft: true }))?.state, 'draft')
+  assert.equal(parsePullRequestView(JSON.stringify({ ...view, author: { login: 'octo-cat' } }))?.author, 'octo-cat')
+  assert.equal(parsePullRequestView(JSON.stringify({ ...view, author: { login: 'app/some-bot' } }))?.author, 'app/some-bot')
+  assert.equal(parsePullRequestView(JSON.stringify({ ...view, author: { login: 'not a\u202elogin' } }))?.author, undefined)
   // What cannot be used is not read.
   assert.equal(parsePullRequestView('nope'), null)
   assert.equal(parsePullRequestView(JSON.stringify({ ...view, headRefName: '../../x' })), null)

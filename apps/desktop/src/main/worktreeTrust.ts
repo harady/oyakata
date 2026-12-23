@@ -3,7 +3,7 @@
 
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { cleanProjectFolders, codexKnowsFolder, folderTrustedHere, parseState } from '@oyakata/core'
+import { cleanProjectFolders, codexKnowsFolder, folderTrustedHere, parseState, type PullRequestToWorkOn } from '@oyakata/core'
 import type { CreateWorktreeResult } from '../shared/api'
 import { appState } from './appState'
 import { folderTrusted, recordAt, TRUST_FIRST } from './folderTrust'
@@ -24,6 +24,17 @@ export async function worktreeNeedsTrust(folder: string, trusted?: string): Prom
   // Codex starts in a folder it was told not to trust, so only a folder it trusts counts here.
   if (codexKnowsFolder(recordAt(join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'config.toml')), [root], 'trusted')) return null
   return { ok: false, error: TRUST_FIRST, trust: root }
+}
+
+/**
+ * Why no worktree is made on a pull request yet; null when one may be. A worktree is trusted as its
+ * repository is, and who may push there wrote what is on its branches; what comes from a fork,
+ * anyone wrote. `trusted`: the address of the one the person just said they trust.
+ */
+export function pullRequestNeedsTrust(pr: PullRequestToWorkOn, trusted: unknown): Extract<CreateWorktreeResult, { ok: false }> | null {
+  // Checks that ask nothing of folders ask nothing here either (testData.mjs).
+  if (!pr.fork || trusted === pr.url || process.env.OYAKATA_TRUST_ALL_FOLDERS === '1') return null
+  return { ok: false, error: 'This pull request comes from a fork and is not trusted yet.', trustPullRequest: { number: pr.number, title: pr.title, url: pr.url, ...(pr.author ? { author: pr.author } : {}) } }
 }
 
 /**
