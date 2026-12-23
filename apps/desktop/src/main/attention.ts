@@ -13,7 +13,7 @@ import { attentionFrom, type CodexGoalChange, DelegatedTurns, folderToTrust, not
 import { basename } from 'node:path'
 import type { SessionAnnouncement } from '../shared/api'
 import { messagesFrom } from './messagesFrom.ts'
-import { knownPlace } from './realPlaces'
+import { knownPlace } from './realPlaces.ts'
 
 /** What is known of a session, from the app's state. */
 interface SessionFacts {
