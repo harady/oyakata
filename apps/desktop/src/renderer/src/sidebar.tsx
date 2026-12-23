@@ -25,6 +25,7 @@ import {
   groupSessions,
   DEFAULT_LIST_VIEW,
   parseListView,
+  listedProjectKey,
   projectKey,
   NO_PROJECT_KEY,
   type ListView,
@@ -83,6 +84,7 @@ import { GitHubIssuesDialog } from './githubIssues'
 import { ProjectPullRequestsDialog } from './projectPullRequests'
 import { LinkPullRequestDialog } from './linkPullRequest'
 import { useDetachedWorktreePaths } from './gitHead'
+import { useSameProjects } from './sameProjects'
 import { ScheduledTaskLinks } from './scheduled'
 import { BotFace, botStopText, useBotWakes } from './bots'
 import { resetTimeText } from './usageLimit'
@@ -298,6 +300,7 @@ function SidebarLists(props: {
   // How many sessions each project has in this window's workbench, taken only when the window opens and when
   // another workbench is switched to: the projects it works in come first, and adding a tab later moves nothing.
   const [inWorkbench, setInWorkbench] = useState<ReadonlyMap<string, number>>(() => new Map())
+  const same = useSameProjects(props.state.sessions)
   const loaded = props.state.workbenches.length > 0 && props.state.sessions.length > 0
   // The workbench the counts were last taken for; null until the first time, so opening the window is not a switch.
   const countedFor = useRef<string | null>(null)
@@ -311,7 +314,7 @@ function SidebarLists(props: {
     const counts = new Map<string, number>()
     for (const s of sessions) {
       if (!shown.has(s.id)) continue
-      const key = projectKey(projectFolder(s), window.oyakata.platform)
+      const key = listedProjectKey(projectFolder(s), window.oyakata.platform, same)
       counts.set(key, (counts.get(key) ?? 0) + 1)
     }
     setInWorkbench(counts)
@@ -327,7 +330,7 @@ function SidebarLists(props: {
         return next
       })
     }
-  }, [props.state.activeWorkbenchId, loaded])
+  }, [props.state.activeWorkbenchId, loaded, JSON.stringify([...same])])
   // While the pointer is over the list or pressed on it, the order stays as it was shown (a row
   // does not move away as it is about to be pressed); it follows the new order once the pointer leaves.
   const [sessionsPointerOver, setSessionsPointerOver] = useState(false)
@@ -478,7 +481,7 @@ function SidebarLists(props: {
   const worktreeCanSleep = sleepTargets.length > 0 && sleepGroup.every((s) =>
     !openWindowTabs?.has(s.id) && !detachedTerminals.has(s.id) &&
     !['working', 'background', 'needs-approval'].includes(statusOf(s.id)))
-  const listContext = { platform: window.oyakata.platform, statusOf, detachedWorktrees, hideDetached, startOfToday: new Date().setHours(0, 0, 0, 0) }
+  const listContext = { platform: window.oyakata.platform, statusOf, detachedWorktrees, hideDetached, sameProjects: same, startOfToday: new Date().setHours(0, 0, 0, 0) }
   const groups = groupSessions(listed, listView, listContext)
   const workbenchSort = props.state.settings?.workbenchSort
   const botWorkbenches = botWorkbenchIds(props.bots)
@@ -535,7 +538,9 @@ function SidebarLists(props: {
   // started since it was archived comes back, and is taken off the shelf below.
   const shelvable = (g: { key: string; label: string; detail?: string }) => g.label !== '' && !!g.detail && g.key !== NO_PROJECT_KEY
   const muted = (g: { detail?: string }) => !!g.detail && repositoryPreference(props.state.settings, g.detail, window.oyakata.platform)?.muted === true
-  const toggleMuted = (g: { detail?: string }) => props.update((s) => setRepositoryPreference(s, g.detail!, { muted: muted(g) ? undefined : true }, window.oyakata.platform))
+  // Under each path its sessions have it by: that is what their notices are looked up by.
+  const toggleMuted = (g: { detail?: string; sessions: Session[] }) => props.update((s) => [...new Set([g.detail!, ...g.sessions.map(projectFolder)])]
+    .reduce((next, folder) => setRepositoryPreference(next, folder, { muted: muted(g) ? undefined : true }, window.oyakata.platform), s))
   // Whether a project comes back is judged on the whole project, whatever a filter hides: a session of it
   // that runs again (resumed under its old id) brings it back too.
   const comingBack = listView.groupBy === 'folder' && Object.keys(shelf.archived).length
@@ -659,7 +664,7 @@ function SidebarLists(props: {
     if (!ids || target.draft || target.archived) return false
     return ids.every((id) => {
       const one = props.state.sessions.find((s) => s.id === id)
-      return !!one && id !== target.id && projectKey(projectFolder(one), window.oyakata.platform) === projectKey(projectFolder(target), window.oyakata.platform) && !underOf(target.id, id)
+      return !!one && id !== target.id && listedProjectKey(projectFolder(one), window.oyakata.platform, same) === listedProjectKey(projectFolder(target), window.oyakata.platform, same) && !underOf(target.id, id)
     })
   }
   const endNestDrag = () => {
