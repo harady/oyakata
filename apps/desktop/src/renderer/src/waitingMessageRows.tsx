@@ -34,7 +34,7 @@ export function WaitingMessageRows(props: {
   const says = (m: WaitingMessage, index: number): string => {
     if (m.state === 'stopped') return t(WHY[m.why ?? 'failed'])
     if (m.state === 'sending') return t('Sending…')
-    if (index > 0 && list[0]?.state === 'stopped') return t('Waiting: the message before it needs your attention')
+    if (index > 0 && list[0]?.state === 'stopped') return t('Its turn comes once the message before it is sent or removed')
     if (m.state === 'asking') return t('Checks whether it was sent when reconnected')
     if (connected) return t('Sending…')
     const computer = waiting.computer()

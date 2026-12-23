@@ -166,7 +166,7 @@ export const phone: Readonly<Record<string, string>> = {
   'Sends when reconnected to {computer}': '{computer} に再接続すると送信されます',
   'Sends when reconnected': '再接続すると送信されます',
   'Checks whether it was sent when reconnected': '再接続すると、送信できたかを確認します',
-  'Waiting: the message before it needs your attention': '待機中 — 前のメッセージに対応が必要です',
+  'Its turn comes once the message before it is sent or removed': '前のメッセージを送信するか削除すると、このメッセージの番になります',
   'Written over 30 minutes ago. Tap Send to send it.': '書いてから 30 分以上たっています。送るには「送信」をタップしてください。',
   'Another message was sent to this session since. Check the chat, then tap Send.': 'このセッションに、ほかのメッセージが送信されています。チャットを確認してから「送信」をタップしてください。',
   'The agent is waiting for your answer. Answer it first, then tap Send.': 'エージェントが返事を待っています。先に答えてから「送信」をタップしてください。',
