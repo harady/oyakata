@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { actionsJobOf, checksMark, checksStillShown, CHECKS_KEPT_MS, ciResultAfter, failingChecks, fixChecksMessage, logTail, parsePullRequestChecks, parsePullRequests } from './index.ts'
+import { actionsJobOf, checksMark, checksQuestion, checksStillShown, CHECKS_KEPT_MS, ciResultAfter, failingChecks, fixChecksMessage, logTail, parseChecksAnswer, parsePullRequestChecks, parsePullRequests, pullRequestRepository } from './index.ts'
 
 test('a pull request’s checks are read from gh, failing and running ones first', () => {
   const json = JSON.stringify([
@@ -93,4 +93,44 @@ test('checks that cannot be read again are shown for a while, then not, instead 
   assert.equal(checksStillShown(at, at + 60_000), true)
   assert.equal(checksStillShown(at, at + CHECKS_KEPT_MS), false)
   assert.equal(checksStillShown(at, at + 8 * 3_600_000), false)
+})
+
+test('the checks of pull requests in several repositories are asked for in one question', () => {
+  const targets = [{ owner: 'o', name: 'web', number: 7 }, { owner: 'o', name: 'api', number: 8 }, { owner: 'o', name: 'gone', number: 9 }, { owner: 'o', name: 'none', number: 10 }, { owner: 'o', name: 'many', number: 11 }]
+  const question = checksQuestion(targets)
+  assert.match(question, /p0: repository\(owner: "o", name: "web"\) \{ pullRequest\(number: 7\)/)
+  assert.match(question, /p4: repository\(owner: "o", name: "many"\) \{ pullRequest\(number: 11\)/)
+  const run = (name: string, status: string, conclusion: string | null, startedAt: string, job: number, event = 'pull_request') =>
+    ({ name, status, conclusion, startedAt, detailsUrl: `https://github.com/o/web/actions/runs/1/job/${job}`, checkSuite: { workflowRun: { event, workflow: { name: 'CI' } } } })
+  const rollup = (nodes: unknown[], hasNextPage = false) => ({ pullRequest: { statusCheckRollup: { contexts: { pageInfo: { hasNextPage }, nodes } } } })
+  const answers = parseChecksAnswer(JSON.stringify({
+    data: {
+      // The same check ran twice: the newer run counts, wherever it is in the list. For another event it is a check of its own.
+      p0: rollup([run('test', 'COMPLETED', 'FAILURE', '2026-01-01T00:00:00Z', 1), run('test', 'IN_PROGRESS', null, '2026-01-01T01:00:00Z', 2), run('test', 'COMPLETED', 'SUCCESS', '2026-01-01T00:00:00Z', 3, 'push'), run('note', 'COMPLETED', 'NEUTRAL', '2026-01-01T00:00:00Z', 4)]),
+      p1: rollup([{ context: 'ci/outside', state: 'ERROR', targetUrl: 'https://ci.example.com/1' }, { ...run('apart', 'COMPLETED', 'SUCCESS', '', 5), checkSuite: { workflowRun: null } }]),
+      p2: null,
+      p3: { pullRequest: { statusCheckRollup: null } },
+      p4: rollup([], true),
+    },
+    errors: [{ message: 'Could not resolve to a Repository' }],
+  }), targets)
+  assert.deepEqual(answers, [
+    [
+      { name: 'test', state: 'pending', link: 'https://github.com/o/web/actions/runs/1/job/2', workflow: 'CI' },
+      { name: 'test', state: 'pass', link: 'https://github.com/o/web/actions/runs/1/job/3', workflow: 'CI' },
+      { name: 'note', state: 'skipped', link: 'https://github.com/o/web/actions/runs/1/job/4', workflow: 'CI' },
+    ],
+    [{ name: 'ci/outside', state: 'fail', link: 'https://ci.example.com/1' }, { name: 'apart', state: 'pass', link: 'https://github.com/o/web/actions/runs/1/job/5' }],
+    // One GitHub does not show is not one without checks.
+    null,
+    [],
+    'more',
+  ])
+  assert.equal(parseChecksAnswer('<html>502</html>', targets), null)
+  assert.equal(parseChecksAnswer('{"errors":[{"message":"no"}]}', targets), null)
+})
+
+test('only a pull request on github.com goes into the question', () => {
+  assert.deepEqual(pullRequestRepository('https://github.com/an-owner/a.repo_1/pull/3'), { owner: 'an-owner', name: 'a.repo_1' })
+  for (const url of ['https://github.example.com/o/r/pull/3', 'https://github.com/o/r/issues/3', 'https://github.com/o/../pull/3', 'https://github.com/o"/r/pull/3', '']) assert.equal(pullRequestRepository(url), null, url)
 })
