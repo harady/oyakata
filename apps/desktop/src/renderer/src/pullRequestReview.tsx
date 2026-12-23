@@ -126,7 +126,7 @@ export function ReviewForm({ root, pr, draft, files, onClose, onReadAgain, onSen
   const seen = read?.head ?? (view?.ok ? view.head : undefined)
   const newer = view?.ok && read?.head !== undefined && read.head !== view.head
   const lines = useMemo(() => read && new Map(read.files.map((f) => [f.path,
-    new Map(f.patch ? parseUnifiedDiff(f.patch).lines.flatMap((l) => l.newNo === undefined ? [] : [[l.newNo, l.text] as const]) : [])])), [read])
+    new Map(f.patch ? (parseUnifiedDiff(f.patch)?.lines ?? []).flatMap((l) => l.newNo === undefined ? [] : [[l.newNo, l.text] as const]) : [])])), [read])
   const movedIds = new Set(lines ? draft.comments.filter((c) => lines.get(c.path)?.get(c.line) !== c.text).map((c) => c.id) : [])
   const own = view?.ok && view.own
   const verdict = own ? 'comment' : draft.verdict
