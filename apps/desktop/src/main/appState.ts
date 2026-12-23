@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { mkdirSync } from 'node:fs'
 import { mkdir, unlink } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { accountFolders, cleanAccount, draftIds, parseSettings, parseState, savedWorktree, stateVerdict, setCustomAgents, validCustomAgents, cleanProjectFolders, viewableFolders, type AppSettings, type Session, type SessionStatus } from '@oyakata/core'
+import { accountFolders, cleanAccount, draftIds, parseSettings, parseState, savedWorktree, stateVerdict, setCustomAgents, validCustomAgents, cleanProjectFolders, viewableFolders, type AppSettings, type AppState, type Session, type SessionStatus } from '@oyakata/core'
 import { attentionMarks, noteState, withAttention } from './attention'
 import { setSessionFolders } from './changes'
 import { isDiskFull, isUnread, keepBackup, readJsonKeepingUnreadable, renameInTime, renameSyncInTime, writeDone, writeFileInPlaceSync, writeWaits, writeWhole, writeWholeSync } from './fileInPlace'
@@ -78,6 +78,17 @@ export function appState(): unknown {
     stateNow = withAttention(read)
   }
   return stateNow
+}
+
+/**
+ * The state, for what goes with the sessions no longer in it (their files here and on other
+ * machines). Null while its file is not read in this run (held, or a newer version's: see
+ * readJsonKeepingUnreadable): the window's state then names none of the sessions saved, which are
+ * not gone, and a version gone back to would take away what the newer one keeps for them.
+ */
+export function stateNamingSessions(): AppState | null {
+  const raw = appState()
+  return isUnread(statePath()) ? null : parseState(raw)
 }
 
 /** A session as the state keeps it; undefined when there is none with this ID. */

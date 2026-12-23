@@ -9,7 +9,11 @@ import { execFileHidden } from '../shared/hiddenChild'
 import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import {
+  type ChecksAnswer,
   type GithubReference,
+  type ListedPullRequest,
+  type Session,
+  type SessionStatus,
   actionsJobOf,
   failingChecks,
   FIX_LOG_CHECKS,
@@ -22,6 +26,11 @@ import {
   parseGitHubBudget,
   parsePullRequestActivity,
   parsePullRequestChecks,
+  parseChecksAnswer,
+  checksQuestion,
+  CHECKS_MOST,
+  CHECKS_PER_QUESTION,
+  pullRequestRepository,
   checksStillShown,
   parsePullRequestCommits,
   parsePullRequestFiles,
@@ -65,6 +74,7 @@ const tied = new Map<string, Map<string, number>>()
 /** What each repository's lookup last used of `tied`: a change of it is looked up again at once. */
 const tiedSeen = new Map<string, string>()
 const failedAt = new Map<string, number>()
+const lookedAt = new Map<string, number>()
 const looking = new Map<string, Promise<void>>()
 const changing = new Set<string>()
 
@@ -96,6 +106,7 @@ function look(root: string): Promise<void> {
   if (running) return running
   const wanted = tied.get(root)
   tiedSeen.set(root, tiedKey(root))
+  lookedAt.set(root, Date.now())
   const p = listOf(root)
     .then(async (json) => {
       const byBranch = parsePullRequests(json)
@@ -1050,6 +1061,48 @@ function readChecks(root: string, n: number): Promise<PullRequestCheck[] | null>
 
 const checksKey = (root: string, n: number) => `${root}\n${n}`
 
+/** What else GitHub said of a pull request as its checks were last read. */
+const mergeRead = new Map<string, Pick<ChecksAnswer, 'mergeable' | 'review'>>()
+
+/** Pull requests asked of gh one by one at a time, at most: each takes a gh of its own. */
+const CHECKS_ONE_BY_ONE = 20
+
+/**
+ * The checks of several pull requests, by checksKey, null for one that cannot be read. Those on github.com
+ * are asked for together; one by one only those elsewhere, those with very many checks, and all of them
+ * when GitHub could not answer that much at once.
+ */
+async function readChecksTogether(wanted: readonly { root: string; number: number }[]): Promise<Map<string, PullRequestCheck[] | null>> {
+  const read = new Map<string, PullRequestCheck[] | null>(wanted.map((w) => [checksKey(w.root, w.number), null]))
+  const alone: { root: string; number: number }[] = []
+  const together: { root: string; number: number; owner: string; name: string }[] = []
+  for (const w of wanted) {
+    const url = Object.values(found.get(w.root) ?? {}).find((pr) => pr.number === w.number)?.url
+    const repo = url && !process.env.OYAKATA_E2E_PULL_REQUEST_CHECKS ? pullRequestRepository(url) : null
+    if (repo) together.push({ ...w, ...repo })
+    else alone.push(w)
+  }
+  const parts = Array.from({ length: Math.ceil(together.length / CHECKS_PER_QUESTION) }, (_, i) => together.slice(i * CHECKS_PER_QUESTION, (i + 1) * CHECKS_PER_QUESTION))
+  await Promise.all(parts.map(async (part) => {
+    const r = await gh(part[0]!.root, ['api', '--hostname', 'github.com', 'graphql', '-f', `query=${checksQuestion(part)}`], 16 * 1024 * 1024)
+    // gh ends with an error code when one of them is gone; the others are answered all the same.
+    const answers = parseChecksAnswer(r.out, part)
+    if (!answers) {
+      if (r.failed && r.kind === 'failed') alone.push(...part)
+      return
+    }
+    part.forEach((w, i) => {
+      const answer = answers[i]!
+      const key = checksKey(w.root, w.number)
+      if (answer) mergeRead.set(key, { mergeable: answer.mergeable, review: answer.review })
+      if (answer?.checks === 'more') alone.push(w)
+      else read.set(key, answer?.checks ?? null)
+    })
+  }))
+  await Promise.all(alone.slice(0, CHECKS_ONE_BY_ONE).map(async (w) => read.set(checksKey(w.root, w.number), await readChecks(w.root, w.number))))
+  return read
+}
+
 /** The checks last read for a branch's open pull request: what is held, nothing asked of GitHub. */
 export function heldChecks(root: string, branch: string): { number: number; url: string; at: number; checks: PullRequestCheck[] } | undefined {
   const pr = found.get(root)?.[branch]
@@ -1068,20 +1121,25 @@ export async function pullRequestChecks(items: unknown): Promise<Record<string, 
       const o = (i ?? {}) as { root?: unknown; number?: unknown }
       return isFullPath(o.root) && typeof o.number === 'number' && Number.isInteger(o.number) && o.number > 0 ? [{ root: o.root, number: o.number }] : []
     })
-    .slice(0, 20)
+    .slice(0, CHECKS_MOST)
   const out: Record<string, PullRequestCheck[]> = {}
+  const fresh = (key: string) => Date.now() - (checksRead.get(key)?.at ?? 0) < CHECKS_FRESH_MS
+  const ask = wanted.filter(({ root, number }) => !fresh(checksKey(root, number)) && !checksReading.has(checksKey(root, number)))
+  if (ask.length) {
+    const together = readChecksTogether(ask)
+    for (const { root, number } of ask) {
+      const key = checksKey(root, number)
+      checksReading.set(key, together.then((read) => read.get(key) ?? null).finally(() => checksReading.delete(key)))
+    }
+  }
   await Promise.all(
     wanted.map(async ({ root, number }) => {
       const key = checksKey(root, number)
       const had = checksRead.get(key)
-      if (had && Date.now() - had.at < CHECKS_FRESH_MS) {
-        out[key] = had.checks
-        return
-      }
-      let reading = checksReading.get(key)
+      const reading = checksReading.get(key)
       if (!reading) {
-        reading = readChecks(root, number).finally(() => checksReading.delete(key))
-        checksReading.set(key, reading)
+        if (had) out[key] = had.checks
+        return
       }
       const checks = await reading
       if (checks) {
@@ -1091,6 +1149,40 @@ export async function pullRequestChecks(items: unknown): Promise<Record<string, 
     }),
   )
   return out
+}
+
+/** The list of a repository's pull requests is asked for again no sooner than this for `oyakata pr list`. */
+const LISTED_FRESH_MS = 60_000
+
+/**
+ * The open pull requests of these sessions' branches with what each stands at, one for each however many
+ * sessions work on it; and the repositories GitHub told nothing of.
+ */
+export async function pullRequestsOfSessions(sessions: readonly Session[], statusOf: (sessionId: string) => SessionStatus | undefined): Promise<{ list: ListedPullRequest[]; unread: string[] }> {
+  const trees = sessions.flatMap((session) => {
+    const own = session.draft || session.archived ? undefined : session.worktree
+    return own?.branch ? [own, ...(own.others ?? [])].map(({ root, branch }) => ({ root, branch, session })) : []
+  }).filter((t) => isFullPath(t.root) && t.branch)
+  const roots = [...new Set(trees.map((t) => t.root))]
+  const old = roots.filter((root) => Date.now() - (lookedAt.get(root) ?? 0) >= LISTED_FRESH_MS)
+  const links = trees.flatMap(({ root, branch, session }) => (session.worktree?.pullRequest && root === session.worktree.root ? [{ root, branch, number: session.worktree.pullRequest }] : []))
+  if (old.length) await pullRequestsOf(old, links)
+  await Promise.all(roots.map((root) => looking.get(root)))
+  const byKey = new Map<string, ListedPullRequest & { root: string }>()
+  for (const { root, branch, session } of trees) {
+    const pr = found.get(root)?.[branch]
+    if (!pr || (pr.state !== 'open' && pr.state !== 'draft')) continue
+    const listed = byKey.get(pr.url) ?? { root, number: pr.number, url: pr.url, title: pr.title, draft: pr.state === 'draft', review: pr.review, sessions: [] }
+    byKey.set(pr.url, listed)
+    listed.sessions.push({ id: session.id, name: session.title, status: statusOf(session.id) })
+  }
+  const checks = await pullRequestChecks([...byKey.values()].map(({ root, number }) => ({ root, number })))
+  const list = [...byKey.values()].map(({ root, ...pr }) => {
+    const key = checksKey(root, pr.number)
+    const more = mergeRead.get(key)
+    return { ...pr, checks: checks[key], mergeable: more?.mergeable, review: more?.review ?? pr.review }
+  })
+  return { list, unread: roots.filter((root) => failedAt.has(root) || !found.has(root)).map((root) => basename(root)) }
 }
 
 /** How a failing GitHub Actions job's log ends; '' when it cannot be read. */

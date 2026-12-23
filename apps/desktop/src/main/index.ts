@@ -35,6 +35,7 @@ import { startKeepAwake } from './keepAwake'
 import { delegated, noteStatus, startAttention } from './attention'
 import { handleCli, installCli, installGuidePlugin } from './cli'
 import { inventoryCommand } from './cliInventory'
+import { pullRequestListCommand } from './cliPullRequest'
 import { terminalReadCommand } from './terminalRead'
 import { agentWaits, sendAppWord, mailCompacting, mailNotTaken, mailOnItsWay, mailStatusChanged, botWatchesRemoved, restoreBotWatches, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
 import { watchClaudeNames } from './claudeNames'
@@ -79,6 +80,7 @@ import {
   sessionById,
   workingNow,
   sessionAccountFolder,
+  stateNamingSessions,
 } from './appState'
 import { hostHome, setUpSessionHost } from './hostStart'
 import { itemsChangedForPhones, noteItemsToldBefore, startPhone } from './phoneHost'
@@ -359,6 +361,7 @@ app.whenReady().then(async () => {
         holdSecret,
         browserCommand,
         (request) => terminalReadCommand(request, parseState(appState()), runningSession, recentOutput, hostReads),
+        (json) => pullRequestListCommand(parseState(appState()), (id) => (runsHere(id) ? (statuses.get(id)?.status ?? 'running') : undefined), json),
       ),
   }
   startSessionMail(
@@ -495,7 +498,7 @@ app.whenReady().then(async () => {
     sweepBrowserPictures((name) => running.has(name))
     // The files of secrets an agent asked for stay a day at most, and go with their session.
     const sweepSecretFiles = () => {
-      const state = parseState(appState())
+      const state = stateNamingSessions()
       if (!state) return
       const known = new Set(state.sessions.map((s) => secretFolderName(s.id)))
       sweepSecrets((name) => known.has(name))

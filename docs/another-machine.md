@@ -42,11 +42,11 @@ Sessions run on when the connection is cut, except on a machine set to end all a
 busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager KillUserProcesses
 ```
 
-`b true` means that it is. Only an administrator of that machine can change it, with `KillUserProcesses=no` in `/etc/systemd/logind.conf`.
+`b true` means that it is. Only an administrator of that machine can change it, with `KillUserProcesses=no` in `/etc/systemd/logind.conf` and a restart of the machine.
 
 ## What Oyakata puts there
 
-It makes one folder, `~/.oyakata`, of about 130 MB. It holds Node.js, the program that runs the sessions, and what belongs to those sessions, such as the files you attached. What belongs to a session goes some time after you remove the session in Oyakata. It installs no service and needs no administrator rights. Node.js is downloaded to this computer from nodejs.org, checked, and sent over the same connection. An update of Oyakata sends its new parts, and those nothing has used for a month are removed.
+It makes one folder, `~/.oyakata`, of about 130 MB. It holds Node.js, the program that runs the sessions, and what belongs to those sessions, such as the files you attached. What belongs to a session goes some time after you remove the session in Oyakata. It installs no service and needs no administrator rights. Node.js is downloaded to this computer from nodejs.org, checked, and sent over the same connection: about 60 MB the first time, which takes some four minutes on a line of 2 Mbit/s. An update of Oyakata sends its new parts, and those nothing has used for a month are removed.
 
 To remove it:
 

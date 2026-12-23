@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
-import { activeWorkbench, panesOf, type AppState, type PullRequest, type PullRequestCheck, type Session } from '@oyakata/core'
+import { activeWorkbench, CHECKS_MOST, panesOf, type AppState, type PullRequest, type PullRequestCheck, type Session } from '@oyakata/core'
 import { CHECKS_RUNNING_LOOK_MS, openPullRequests, PULL_REQUEST_LOOK_MS } from '../appHelpers'
 import { firstScreen } from '../firstScreen'
 
@@ -69,7 +69,7 @@ export function usePullRequests(state: AppState | null, stateRef: RefObject<AppS
       setChecks((before) => {
         // One asked for and left out cannot be read now and is no longer kept: what was shown is not current.
         const next = { ...before, ...found }
-        for (const { root, number } of items.slice(0, 20)) if (!(`${root}\n${number}` in found)) delete next[`${root}\n${number}`]
+        for (const { root, number } of items.slice(0, CHECKS_MOST)) if (!(`${root}\n${number}` in found)) delete next[`${root}\n${number}`]
         return next
       }))
   }, [])

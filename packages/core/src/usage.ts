@@ -155,7 +155,8 @@ export function parseClaudeResetTime(text: string, now: number): number | null {
     return at > now ? at : zoneTime(zone, today.getUTCFullYear() + 1, month, day, hour, minute)
   }
   const at = zoneTime(zone, today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate(), hour, minute)
-  return at > now ? at : at + 24 * 3600_000
+  // Tomorrow at the same time of day, which is not 24 hours later when the clocks change between.
+  return at > now ? at : zoneTime(zone, today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + 1, hour, minute)
 }
 
 /**
