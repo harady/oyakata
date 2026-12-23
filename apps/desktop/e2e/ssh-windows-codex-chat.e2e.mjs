@@ -160,7 +160,7 @@ try {
   await box.fill('hello there')
   await box.press('Enter')
   check('it runs there, in the folder, as the user, and answers', await until(async () => (await said()).includes(answer('hello there')), 60_000), (await said().catch(() => '')).slice(-600))
-  check('the model it says it runs with is shown', await until(async () => /stand-in/i.test(await page.locator('.composer').innerText()), 30_000), await page.locator('.composer').innerText())
+  check('the model it says it runs with is shown', await until(async () => /^stand-in$/m.test(await page.locator('.pane').first().innerText()), 30_000), (await page.locator('.pane').first().innerText()).slice(-300))
   // Asked beside the conversation: a copy there answers, which is kept nowhere.
   await box.fill('/side which file was it?')
   await box.press('Enter')
