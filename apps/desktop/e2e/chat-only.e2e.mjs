@@ -220,6 +220,7 @@ if (args.includes('--no-session-persistence')) {
       }
       // Its hello is answered with what it takes: its built-in commands, and a plugin's skill.
       if (m.type === 'control_request' && m.request.subtype === 'initialize') {
+        appendFileSync(${JSON.stringify(join(userData, 'controls.log'))}, JSON.stringify(m.request) + '\\n')
         const commands = [
           { name: 'compact', description: 'Free up context', argumentHint: '', builtin: true },
           { name: 'model', description: 'Set the AI model', argumentHint: '<model>', builtin: true },
@@ -246,6 +247,17 @@ if (args.includes('--no-session-persistence')) {
         if (m.request.subtype === 'mcp_toggle' && named) named.status = m.request.enabled ? 'connected' : 'disabled'
         if (m.request.subtype === 'mcp_reconnect' && named && named.status === 'failed') named.status = 'connected'
         out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: m.request.subtype === 'mcp_status' ? { mcpServers } : {} } })
+        continue
+      }
+      // A command the turn waits for, moved to the background by the tool call that started it, as Ctrl+B does.
+      if (m.type === 'control_request' && m.request.subtype === 'background_tasks') {
+        appendFileSync(${JSON.stringify(join(userData, 'controls.log'))}, JSON.stringify(m.request) + '\\n')
+        const moved = m.request.tool_use_id === 'toolu_build'
+        if (moved) {
+          out({ type: 'system', subtype: 'task_started', task_id: 'build-proof', task_type: 'local_bash', description: 'Long build', tool_use_id: 'toolu_build', is_backgrounded: true })
+          record({ type: 'user', uuid: 'lbr' + ++n, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_build', content: 'Command running in background with ID: build-proof.' }] } })
+        }
+        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { backgrounded: moved } } })
         continue
       }
       if (m.type === 'control_request' && m.request.subtype === 'stop_task') {
@@ -313,6 +325,12 @@ if (args.includes('--no-session-persistence')) {
       if (text.endsWith('Read the moved file')) appendFileSync(${JSON.stringify(movedPrompt)}, text)
       record({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: m.message.content } })
       await hook('UserPromptSubmit', { prompt: text })
+      if (text === 'long build') {
+        record({ type: 'assistant', uuid: 'lb' + ++n, message: { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_build', name: 'Bash', input: { command: 'npm run build', description: 'Long build' } }] } })
+        out({ type: 'system', subtype: 'task_started', task_id: 'build-proof', task_type: 'local_bash', description: 'Long build', tool_use_id: 'toolu_build', is_backgrounded: false })
+        held = setTimeout(() => {}, 600_000)
+        continue
+      }
       if (text === 'background work') {
         mkdirSync(taskDir, { recursive: true })
         appendFileSync(shellFile, 'Shell output, still running')
@@ -880,6 +898,36 @@ try {
   }))
   check('and with nothing running, the chip goes', await until(async () => (await tasks.count()) === 0))
   await turnEnded()
+
+  // A command the turn waits for can be moved to the background from its row, as Ctrl+B does in the terminal.
+  check('the chat asks Claude Code to leave tasks moved to the background running when it is stopped',
+    controls().some((c) => c.subtype === 'initialize' && c.perTaskStopAffordance === true), JSON.stringify(controls().filter((c) => c.subtype === 'initialize')))
+  await box.fill('long build')
+  await box.press('Enter')
+  const buildRow = page.locator('.chat-tool', { hasText: 'npm run build' }).last()
+  const toBackground = buildRow.getByRole('button', { name: 'Run in background', exact: true })
+  await until(async () => (await buildRow.count()) === 1)
+  const rowPlace = () => buildRow.evaluate((el) => {
+    const row = el.querySelector('summary').getBoundingClientRect()
+    const name = el.querySelector('summary').firstElementChild.getBoundingClientRect()
+    return { top: Math.round(row.top), height: Math.round(row.height), nameLeft: Math.round(name.left), nameTop: Math.round(name.top) }
+  })
+  const placeBefore = await rowPlace()
+  check('a command that has just started shows no button yet', (await toBackground.count()) === 0)
+  check('after a moment it shows one, at the end of its row', await until(async () => (await toBackground.count()) === 1))
+  const placeAfter = await rowPlace()
+  check('and nothing on the row or above it moves as it shows', JSON.stringify(placeBefore) === JSON.stringify(placeAfter), JSON.stringify({ placeBefore, placeAfter }))
+  await toBackground.click()
+  check('pressed, it asks Claude Code to move the very call that runs', await until(() => controls().some((c) => c.subtype === 'background_tasks' && c.tool_use_id === 'toolu_build')))
+  const movedChip = tasks.getByRole('button', { name: 'Background tasks (1 running)', exact: true })
+  check('the command is listed under the background tasks, and its button goes', await until(async () => (await movedChip.count()) === 1 && (await toBackground.count()) === 0))
+  check('the turn goes on meanwhile', (await page.locator('.composer .stop').count()) === 1)
+  await page.locator('.composer .stop').click()
+  await turnEnded()
+  check('stopping the turn leaves the command running in the background, where it can be stopped', await until(async () => (await movedChip.count()) === 1))
+  if ((await movedChip.getAttribute('aria-expanded')) !== 'true') await movedChip.click()
+  await tasks.getByRole('button', { name: 'Stop task Long build', exact: true }).click()
+  check('and stopped there, it goes', await until(async () => (await tasks.count()) === 0))
 
   // A figure the agent showed is drawn in the chat, in a frame that runs nothing; messages after it still show.
   // The same call with nothing to draw: a plain row, and the next message still goes.
