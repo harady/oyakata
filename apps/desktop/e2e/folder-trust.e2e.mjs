@@ -36,6 +36,8 @@ writeFileSync(
   fake,
   `import { appendFileSync } from 'node:fs'
 const args = process.argv.slice(2)
+// Asked who is signed in: answered with nothing, so no stand-in is left waiting.
+if (args[0] === 'auth') process.exit(0)
 if (args.length === 1 && args[0] === '--version') {
   console.log('2.1.333 (Claude Code)')
   process.exit(0)
@@ -232,7 +234,8 @@ if (process.argv.includes('--version')) {
   console.log('codex-cli 0.177.3')
   process.exit(0)
 }
-if (process.argv.includes('app-server')) appendFileSync(${JSON.stringify(codexLog)}, process.cwd() + '\\n')
+if (!process.argv.includes('app-server')) process.exit(0)
+appendFileSync(${JSON.stringify(codexLog)}, process.cwd() + '\\n')
 setInterval(() => {}, 1000)
 `,
 )
@@ -253,7 +256,8 @@ try {
   const card = page.getByRole('alertdialog', { name: 'Trust this folder?' })
   check('a Codex chat in an unknown folder asks before it starts', await until(() => card.isVisible()))
   await page.waitForTimeout(1500)
-  check('no Codex is started while it waits', codexStarts().length === 0, JSON.stringify(codexStarts()))
+  // The app's own lookups (the models it offers) may run Codex from its own folder.
+  check('no Codex is started in the folder while it waits', !startsIn('codex-new'), JSON.stringify(codexStarts()))
   await card.getByRole('button', { name: 'Trust this folder' }).click()
   check('trusting starts Codex in that folder', await until(() => startsIn('codex-new')), JSON.stringify(codexStarts()))
 } finally {
