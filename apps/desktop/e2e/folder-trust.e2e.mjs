@@ -12,7 +12,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { closeApp, tempFolder } from './testData.mjs'
@@ -21,9 +21,11 @@ const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
 const shotsDir = join(repo, '.scratch', 'e2e')
 mkdirSync(shotsDir, { recursive: true })
-const userData = tempFolder()
+const userData = realpathSync(tempFolder())
 const claudeConfig = join(userData, 'claude-config')
-const strange = join(userData, 'strange')
+// Its name holds a mark that turns the text around: the question spells it out.
+const strange = join(userData, 'str\u202eange')
+const strangeSeen = join(userData, 'str') + '\\u{202e}ange'
 const known = join(userData, 'known')
 for (const dir of [claudeConfig, strange, known, join(userData, 'tmp')]) mkdirSync(dir, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
@@ -117,7 +119,7 @@ let { app, page } = await launch()
 try {
   const card = page.getByRole('alertdialog', { name: 'Trust this folder?' })
   check('an untrusted folder asks before the chat starts', await until(() => card.isVisible()))
-  check('the card names the folder', (await card.innerText()).includes(strange))
+  check('the card names the folder', (await card.innerText()).includes(strangeSeen), await card.innerText())
   await shot(app, 'chat-folder-trust.png')
   await page.waitForTimeout(1500)
   check('nothing is started while it waits', launches().length === 0, JSON.stringify(launches()))

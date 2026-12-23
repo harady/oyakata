@@ -12,6 +12,7 @@ import {
   usableProjectFolder,
   type AppState,
 } from '@oyakata/core'
+import { FolderTrustPath } from './folderTrustPath'
 import { t } from './i18n'
 import { SettingRow } from './settingRow'
 
@@ -61,7 +62,7 @@ export function ProjectFoldersSetting(props: { state: AppState; folder: string; 
           {asked && (
             <div ref={card} className="composer-note folder-trust" role="alertdialog" aria-label={t('Trust this folder?')}>
               <strong>{t('Do you trust the files in this folder?')}</strong>
-              <code className="folder-trust-path">{asked}</code>
+              <FolderTrustPath folder={asked} />
               <span>{t('Agents read the instructions in this folder and can run what is in it. Trust it only if you know where it came from.')}</span>
               <span className="folder-trust-answers">
                 <button type="button" onClick={() => setAsking(undefined)}>{t('Cancel')}</button>
