@@ -112,6 +112,8 @@ interface CodexSession {
   followUps: CodexFollowUp[]
   nextFollowUp: number
   advanceFollowUps: boolean
+  /** One of them is being edited: none goes by itself until that is done. */
+  followUpsHeld?: boolean
   reportFollowUps: () => void
   /** Claim the turn at dispatch. The returned function rolls back a rejected request. */
   submitted: (source: unknown) => (() => void) | undefined
@@ -674,6 +676,11 @@ export function editCodexFollowUp(sessionId: string, edit: CodexFollowUpEdit): b
     advanceFollowUps(sessionId, s)
     return true
   }
+  if (edit.kind === 'hold') {
+    s.followUpsHeld = edit.on
+    advanceFollowUps(sessionId, s)
+    return true
+  }
   const at = s.followUps.findIndex(({ id }) => id === edit.id)
   const item = s.followUps[at]
   if (!item) return false
@@ -693,7 +700,7 @@ export function editCodexFollowUp(sessionId: string, edit: CodexFollowUpEdit): b
 }
 
 function advanceFollowUps(sessionId: string, s: CodexSession): void {
-  if (s.advanceFollowUps && !s.turnId && s.followUps.length) sendFollowUp(sessionId, s, 0)
+  if (s.advanceFollowUps && !s.followUpsHeld && !s.turnId && s.followUps.length) sendFollowUp(sessionId, s, 0)
 }
 
 function sendFollowUp(sessionId: string, s: CodexSession, at: number): boolean {
