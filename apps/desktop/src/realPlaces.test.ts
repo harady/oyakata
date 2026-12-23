@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { knownPlace, realPlaces } from './main/realPlaces.ts'
+import { askPlaces, knownPlace, realPlaces } from './main/realPlaces.ts'
 
 const at = (name: string) => (process.platform === 'win32' ? `C:\\${name}` : `/${name}`)
 
@@ -38,4 +38,17 @@ test('two windows that ask at the same time both get the places, each folder bei
 test('a folder that is gone has no place, and the next one is asked for', async () => {
   const real = (folder: string) => (folder === at('gone') ? Promise.reject(new Error('ENOENT')) : Promise.resolve(folder))
   assert.deepEqual(await realPlaces([at('gone'), at('here')], real, 20), [null, at('here')])
+})
+
+test('the list made without a window asks for each folder once, and is told when a place came', async () => {
+  const asked: string[] = []
+  const real = async (folder: string) => { asked.push(folder); return at('real') }
+  let told = 0
+  const list = () => askPlaces([at('phone-link'), at('phone-link')], () => { told += 1; list() }, real)
+  list()
+  list()
+  await new Promise((done) => setTimeout(done, 20))
+  assert.deepEqual(asked, [at('phone-link')])
+  assert.equal(told, 1)
+  assert.equal(knownPlace(at('phone-link')), at('real'))
 })

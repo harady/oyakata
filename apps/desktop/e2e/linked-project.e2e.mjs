@@ -28,6 +28,7 @@ const saved = {
   trustedFolders: [real],
   repositoryPreferences: [{ folder: real, badge: { shape: 'text', color: '#1f6feb', text: 'SH' }, muted: true }],
 }
+const port = 20000 + Math.floor(Math.random() * 20000)
 const launch = (data, shown) => {
   writeFileSync(join(data, 'state.json'), JSON.stringify({
     version: 2,
@@ -38,12 +39,12 @@ const launch = (data, shown) => {
     ],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: shown } }],
     activeWorkbenchId: 'wb_main',
-    settings: { ...saved, defaultVendor: 'shell', shell: '"' + process.execPath + '" "' + standIn + '"' },
+    settings: { ...saved, mobile: true, defaultVendor: 'shell', shell: '"' + process.execPath + '" "' + standIn + '"' },
   }))
   return electron.launch({
     executablePath: createRequire(join(appDir, 'package.json'))('electron'),
     args: [appDir],
-    env: { ...process.env, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' },
+    env: { ...process.env, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_MOBILE_PORT: String(port) },
   })
 }
 let app = await launch(userData, 's_linked')
@@ -74,6 +75,21 @@ try {
   const one = await until(async () => (await heads.count()) === 2, 5)
   assert(one, `The worktree of the linked project is a project of its own: ${await names()}`)
   console.log('PASS A worktree of a project opened through a link is listed with it:', await names())
+
+  let code = ''
+  await until(async () => !!(code = (await page.evaluate(() => window.oyakata.mobilePair()))?.code ?? ''))
+  const opened = app.waitForEvent('window')
+  await app.evaluate(({ BrowserWindow }, url) => {
+    const w = new BrowserWindow({ width: 390, height: 844, x: -32000, y: -32000, show: false, skipTaskbar: true, focusable: false, webPreferences: { backgroundThrottling: false } })
+    w.once('ready-to-show', () => w.showInactive())
+    void w.loadURL(url)
+  }, `http://127.0.0.1:${port}/#pair=${code}`)
+  const phone = await opened
+  const onPhone = async () => (await phone.locator('.phone-project h3').allInnerTexts()).sort().join(',')
+  assert(await until(async () => (await onPhone()) === 'link/shop,other/shop'), `The phone does not list the two projects: ${await onPhone()}`)
+  const its = phone.locator('.phone-project', { hasText: 'link/shop' }).locator('li')
+  assert(await until(async () => (await its.count()) === 3), `The project on the phone does not have its three sessions: ${await its.allInnerTexts()}`)
+  console.log('PASS The phone lists it once too, with all its sessions:', await onPhone())
 
   await heads.filter({ hasText: 'link/shop' }).hover()
   await page.getByRole('button', { name: 'New session in link/shop', exact: true }).click()
