@@ -55,9 +55,10 @@ export function startOfLocalDay(now: number): number {
 
 /** The next midnight after `now`, on this computer's clock. */
 export function nextLocalMidnight(now: number): number {
-  const d = new Date(startOfLocalDay(now))
-  d.setDate(d.getDate() + 1)
-  return d.getTime()
+  // By the date of `now`: where the clocks skip midnight (Santiago, Havana), the start of that day is 01:00,
+  // and a day added to it would give 01:00 of the next day too.
+  const d = new Date(now)
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime()
 }
 
 /** The day `now` is in, as kept with the extra wakes given for it ("2026-12-18"). */
