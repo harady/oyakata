@@ -137,7 +137,7 @@ export function PhoneChanges(props: { session: MobileSession }) {
           <div className="phone-files">
             {(failed || changes?.unread) && <p className="phone-note" role="status">{t('The changes could not be read from the computer.')}</p>}
             {changes && !changes.total.files && !changes.unread && <p className="phone-note">{t('No changes')}</p>}
-            {checks && <Checks checks={checks} sessionId={id} asked={asked} />}
+            {checks && <Checks key={checks.number} checks={checks} sessionId={id} asked={asked} />}
             {changes && (['uncommitted', 'committed'] as const).map((group) => (
               <FileGroup key={group} group={group} changes={changes} onOpen={(chosen) => {
                 history.pushState({ changes: id, file: chosen.path }, '')
@@ -204,7 +204,11 @@ function CommitBox(props: { sessionId: string; stamp: string; count: number; onD
 function Checks({ checks, sessionId, asked }: { checks: MobileChecks; sessionId: string; asked: number }) {
   // Read only when asked: the computer asks GitHub for it.
   const [activity, setActivity] = useState<'idle' | 'reading' | 'failed' | MobileActivity>('idle')
-  const answer = async () => ((await readFromComputer(mobileActivityPath(sessionId)).catch(() => undefined)) as { activity?: MobileActivity | null } | undefined)?.activity
+  const answer = async () => {
+    const read = ((await readFromComputer(mobileActivityPath(sessionId)).catch(() => undefined)) as { activity?: MobileActivity | null } | undefined)?.activity
+    // The folder may be on another pull request by now: its words are not shown under this one's heading, nor answered there.
+    return read?.number === checks.number ? read : undefined
+  }
   const read = async () => {
     setActivity('reading')
     setActivity((await answer()) ?? 'failed')
