@@ -1,10 +1,10 @@
 import { mock, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setCustomAgents, type ChatAttachment, type ChatEntry } from '@oyakata/core'
-import { acpAskAside, acpCancel, acpChatItems, acpCommandNames, acpEnded, acpSend, acpSetOptions, acpStarted, acpUnwatchPage, acpWatch } from './main/acpSessions.ts'
+import { acpAskAside, acpCancel, acpChatItems, acpCommandNames, acpEnded, acpSend, acpSetOptions, acpStarted, acpTakesPictures, acpUnwatchPage, acpWatch } from './main/acpSessions.ts'
 import { onApprovals, pendingApprovals } from './main/approvals.ts'
 import type { Terminal } from './main/sessionHost.ts'
 
@@ -753,4 +753,37 @@ test('a resumed conversation is not told again', () => {
   acpSend('s_note4', 'back again', [])
   finish()
   assert.deepEqual(promptTexts(sent)[0], ['back again'])
+})
+
+test('an agent on another machine is not told of the command here, and a file it names there is not looked for here', () => {
+  const home = mkdtempSync(join(tmpdir(), 'oyakata-far-image-'))
+  const folder = join(home, 'sessions', 'repo', '0a0b0c0d-2222-7222-8333-944455566677', 'images')
+  mkdirSync(folder, { recursive: true })
+  const made = join(folder, '1.png')
+  writeFileSync(made, 'a file of this computer')
+  const before = process.env.GROK_HOME
+  process.env.GROK_HOME = home
+  for (const far of [undefined, true as const]) {
+    const { terminal, sent } = fakeTerminal()
+    const id = `s_far_${far}`
+    const feed = acpStarted(id, terminal, { vendor: 'grok', cwd: '/repo', version: '0.1.0', ...(far ? { far } : {}) }, {
+      onSession: () => {}, onStatus: () => {}, onCommands: () => {}, onInfo: () => {}, onFailed: (m) => assert.fail(m),
+    })
+    try {
+      feed(rpc({ id: sent().at(-1)!.id, result: { protocolVersion: 1 } }))
+      assert.equal(acpTakesPictures(id), false, 'not known before it opens')
+      feed(rpc({ id: sent().at(-1)!.id, result: { sessionId: '0a0b0c0d-2222-7222-8333-944455566677' } }))
+      assert.equal(acpTakesPictures(id), true)
+      acpSend(id, 'hello', [])
+      const words = JSON.stringify(sent().at(-1))
+      assert.equal(words.includes('oyakata'), !far, words)
+      feed(rpc({ method: 'session/update', params: { sessionId: '0a0b0c0d-2222-7222-8333-944455566677', update: { sessionUpdate: 'tool_call', toolCallId: 'c1', status: 'completed', kind: 'other', title: 'image_gen', rawOutput: { type: 'ImageGen', path: made, filename: '1.png' } } } }))
+      const tool = acpChatItems(id)?.find((item) => item.kind === 'tool')
+      assert.equal(JSON.stringify(tool).includes('oyakata-image:'), !far, JSON.stringify(tool))
+    } finally {
+      acpEnded(id, terminal)
+    }
+  }
+  if (before === undefined) delete process.env.GROK_HOME
+  else process.env.GROK_HOME = before
 })

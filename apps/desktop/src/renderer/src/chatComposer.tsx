@@ -3,6 +3,7 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent, type MutableRefObject } from 'react'
 import {
   acpForksChat,
+  isHere,
   keysForPlatform,
   appendChatQuote,
   codexGoalCommand,
@@ -239,7 +240,8 @@ export function Composer(props: {
   // Claude Code answers a side question in a copy of the conversation when it runs as a chat; with a
   // terminal it answers on its own screen.
   const claudeChatSide = session.vendor === 'claude' && runsChatOnly(session) && !!askCodexSideQuestion
-  const acpSide = usesAcp(session) && acpForksChat(session.vendor) && !!askCodexSideQuestion && !!session.vendorSessionId
+  // Its copy of the conversation is run on this computer.
+  const acpSide = usesAcp(session) && isHere(session.cwd) && acpForksChat(session.vendor) && !!askCodexSideQuestion && !!session.vendorSessionId
   const localSide = (session.vendor === 'codex' && !!askCodexSideQuestion) || claudeChatSide || acpSide
   const codexSideDraft = localSide && (claudeChatSide || acpSide ? /^\/btw(?:\s+([\s\S]*))?$/ : /^\/(?:side|btw)(?:\s+([\s\S]*))?$/).exec(text.trim())
   const claudeSideDraft = session.vendor === 'claude' && !claudeChatSide && /^\/btw(?:\s|$)/.test(text.trim())

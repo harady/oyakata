@@ -21,7 +21,7 @@ A session can run in a folder on a computer you reach over SSH, or in a WSL dist
 
 The folder is in the list of recent ones the next time, with the machine's name.
 
-Claude Code and Codex run there as a chat or in a terminal. The other agents start in a terminal there. On a Windows machine, a chat runs an agent installed with npm, with pnpm or with its own installer; one started by a command file that does more than start it (written by hand, say) starts in a terminal there. Before a chat starts in a folder there for the first time, Oyakata asks whether you trust it.
+The agents that run as a chat on this computer run there as a chat too, or in a terminal; the others, and an agent you added in Settings, start in a terminal there. A side chat, and **Continue in terminal** for Antigravity and OpenCode, are not offered there yet: they use a copy of the conversation made on this computer. On a Windows machine, a chat runs an agent installed with npm, with pnpm or with its own installer; one started by a command file that does more than start it (written by hand, say) starts in a terminal there. Before a chat starts in a folder there for the first time, Oyakata asks whether you trust it.
 
 Files and pictures you attach to a message, or drop on the terminal, are sent to that machine first, and the agent is given the path they have there. A file can be up to 100 MB; a folder cannot be sent.
 

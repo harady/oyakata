@@ -145,10 +145,10 @@ const IMAGE_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'imag
  * A tool's images as addresses of the app (see chatImages.ts), so the chat never holds their data:
  * the files an image-making tool saved them to, or else the data an image file read returned.
  */
-function withImageAddresses(update: AcpUpdate): AcpUpdate {
+function withImageAddresses(update: AcpUpdate, far?: true): AcpUpdate {
   if (update.type !== 'tool-call' || (!update.images && !update.imageFiles)) return update
   const { images, imageFiles, ...rest } = update
-  const addresses = acpImageAddresses(imageFiles, images)
+  const addresses = acpImageAddresses(far ? undefined : imageFiles, images)
   return addresses.length ? { ...rest, images: addresses } : rest
 }
 
@@ -167,6 +167,12 @@ const acpLoadsSessions = (hello: unknown): boolean =>
 
 export function isAcpSession(sessionId: string): boolean {
   return sessions.has(sessionId)
+}
+
+/** Whether a picture can go in a message to this session now: it is open, and its agent did not say that it takes none. */
+export function acpTakesPictures(sessionId: string): boolean {
+  const s = sessions.get(sessionId)
+  return !!s?.acpSessionId && s.images !== false
 }
 
 /** The names of the commands an ACP session said it takes; null until it has said (or when it is not running). */
@@ -201,6 +207,11 @@ export interface AcpStart {
   config?: AcpConfigChange[]
   /** The other folders of its project, for an agent that says it takes them. */
   folders?: readonly string[]
+  /**
+   * It runs on another machine: it cannot use the `oyakata` command it would be told of, what it
+   * runs by default is not what the one here does, and a file it names is not one of this computer.
+   */
+  far?: true
   version: string
 }
 
@@ -286,7 +297,7 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
     s.reportOptions?.(listed)
     // What the agent runs when told nothing (Antigravity's own default, which moves on its side):
     // from a new session only, as a resumed or copied one runs what its conversation had.
-    if (!start.resume && !start.fork) rememberAgentDefaults(start.vendor, acpOwnDefaults(start.vendor, listed, start.config))
+    if (!start.resume && !start.fork && !start.far) rememberAgentDefaults(start.vendor, acpOwnDefaults(start.vendor, listed, start.config))
     const go = () => {
       clearTimeout(s.openTimer)
       s.acpSessionId = acpSessionId
@@ -379,7 +390,7 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
     s.turn = true
     // A new conversation is told once, with its first message, that it runs inside Oyakata (the
     // other agents are given it when they start). Not with a slash command, and not when resumed.
-    const note = text && !s.guided && !start.resume && !start.fork && !text.trimStart().startsWith('/') ? CODEX_GUIDE_POINTER : ''
+    const note = text && !start.far && !s.guided && !start.resume && !start.fork && !text.trimStart().startsWith('/') ? CODEX_GUIDE_POINTER : ''
     if (note) s.guided = true
     on.onStatus({ name: 'UserPromptSubmit' })
     const acpSessionId = s.acpSessionId
@@ -448,7 +459,7 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
               // The answer to the app's own command: not the conversation's.
               if (event.update.role === 'agent') s.aside.said += event.update.text ?? ''
             } else {
-              s.chat = reduceAcpChat(s.chat, withImageAddresses(event.update))
+              s.chat = reduceAcpChat(s.chat, withImageAddresses(event.update, start.far))
               tell(s)
             }
             break
