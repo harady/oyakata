@@ -189,22 +189,17 @@ export async function commitsToSend(source: MoveSource, known: readonly string[]
 /** Git reads a list of folders there, so one with the list's own separator in its name is quoted. */
 const asAlternate = (path: string): string => (path.includes(delimiter) || path.startsWith('"') ? JSON.stringify(path) : path)
 
-/**
- * Writes what is to go in one file in `folder` (empty, and the app's own): the commits that are not
- * there, and the changes not committed as one more commit after them (`changes`), which is taken apart
- * again there. `file` is null when it has everything already.
- */
-export async function packSource(source: MoveSource, known: readonly string[], id: string, folder: string): Promise<{ file: string | null; changes: string | null }> {
-  const { top, commit } = source
-  const [index, objects, format] = await Promise.all([
+/** How git runs with an index and an object store of its own in `folder`, over those of the repository, which it only reads. */
+async function apartIn(top: string, folder: string): Promise<GitRun & { index: string }> {
+  const [index, objects] = await Promise.all([
     read(top, ['rev-parse', '--path-format=absolute', '--git-path', 'index']),
     read(top, ['rev-parse', '--path-format=absolute', '--git-path', 'objects']),
-    read(top, ['rev-parse', '--show-object-format']),
   ])
   const own = join(folder, 'objects')
   await mkdir(own, { recursive: true })
   const before = process.env.GIT_ALTERNATE_OBJECT_DIRECTORIES
-  const apart: GitRun = {
+  return {
+    index: normalize(index.trim()),
     env: {
       GIT_INDEX_FILE: join(folder, 'index'),
       GIT_OBJECT_DIRECTORY: own,
@@ -212,20 +207,38 @@ export async function packSource(source: MoveSource, known: readonly string[], i
       GIT_AUTHOR_NAME: 'Oyakata', GIT_AUTHOR_EMAIL: 'oyakata@localhost', GIT_COMMITTER_NAME: 'Oyakata', GIT_COMMITTER_EMAIL: 'oyakata@localhost',
     },
   }
-  let changes: string | null = null
-  if (source.changed.length) {
-    await copyFile(normalize(index.trim()), join(folder, 'index'))
-    // By name, so that nothing goes that was not shown. Line endings are made git's, as a commit makes them.
-    const gone = new Set(source.gone)
-    const update = async (how: string[], names: string[]): Promise<void> => {
-      if (names.length) await read(top, ['-c', 'core.safecrlf=false', 'update-index', ...how, '-z', '--stdin'], `${names.join('\0')}\0`, apart, 120_000)
-    }
-    await update(['--force-remove'], source.gone)
-    await update(['--add', '--remove', '--replace'], [...source.renamed, ...source.changed].filter((name) => !gone.has(name)))
-    const tree = (await read(top, ['write-tree'], undefined, apart)).trim()
-    changes = (await read(top, ['commit-tree', '--no-gpg-sign', tree, '-p', commit, '-m', 'Changes not committed'], undefined, apart)).trim()
+}
+
+/** The files of `source` as they are now, changes not committed among them, as a tree of git's; null when nothing is changed. */
+async function changedTree(source: MoveSource, folder: string, { index, ...apart }: GitRun & { index: string }): Promise<string | null> {
+  if (!source.changed.length) return null
+  await copyFile(index, join(folder, 'index'))
+  // By name, so that nothing goes that was not shown. Line endings are made git's, as a commit makes them.
+  const gone = new Set(source.gone)
+  const update = async (how: string[], names: string[]): Promise<void> => {
+    if (names.length) await read(source.top, ['-c', 'core.safecrlf=false', 'update-index', ...how, '-z', '--stdin'], `${names.join('\0')}\0`, apart, 120_000)
   }
-  if (!changes && known.includes(commit)) return { file: null, changes }
+  await update(['--force-remove'], source.gone)
+  await update(['--add', '--remove', '--replace'], [...source.renamed, ...source.changed].filter((name) => !gone.has(name)))
+  return (await read(source.top, ['write-tree'], undefined, apart)).trim()
+}
+
+/** What changedTree says, for a look later at whether the files are still as they were. `folder`: empty, and the app's own. */
+export async function treeNow(source: MoveSource, folder: string): Promise<string | null> {
+  return changedTree(source, folder, await apartIn(source.top, folder))
+}
+
+/**
+ * Writes what is to go in one file in `folder` (empty, and the app's own): the commits that are not
+ * there, and the changes not committed as one more commit after them (`changes`), which is taken apart
+ * again there. `file` is null when it has everything already; `tree`: see treeNow.
+ */
+export async function packSource(source: MoveSource, known: readonly string[], id: string, folder: string): Promise<{ file: string | null; changes: string | null; tree: string | null }> {
+  const { top, commit } = source
+  const [{ index, ...apart }, format] = await Promise.all([apartIn(top, folder), read(top, ['rev-parse', '--show-object-format'])])
+  const tree = await changedTree(source, folder, { index, ...apart })
+  const changes = tree && (await read(top, ['commit-tree', '--no-gpg-sign', tree, '-p', commit, '-m', 'Changes not committed'], undefined, apart)).trim()
+  if (!changes && known.includes(commit)) return { file: null, changes, tree }
   const wanted = `${[commit, ...(changes ? [changes] : []), ...known.map((one) => `^${one}`)].join('\n')}\n`
   // What must be there already, as git's own bundles say it.
   const needed = lines(await read(top, ['rev-list', '--boundary', '--stdin'], wanted, apart)).filter((line) => line.startsWith('-'))
@@ -243,5 +256,5 @@ export async function packSource(source: MoveSource, known: readonly string[], i
     '', '',
   ].join('\n'))
   await pipeline(createReadStream(join(folder, pack)), out)
-  return { file, changes }
+  return { file, changes, tree }
 }
