@@ -127,7 +127,7 @@ const gone = new Set<string>()
 
 /** Of these folders on other machines, those that are not there. */
 export async function missingFarFolders(folders: readonly string[]): Promise<string[]> {
-  const byMachine = new Map<string, string[]>()
+  const byMachine = new Map<string | null, string[]>()
   for (const place of folders) byMachine.set(machineKey(place), [...(byMachine.get(machineKey(place)) ?? []), place])
   await Promise.all([...byMachine.values()].map(async (places) => {
     const answer = await askMachine<string[]>(places[0]!, 'worktrees:missing', () => places.map(pathOf))
