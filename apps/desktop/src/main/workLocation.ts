@@ -1,5 +1,5 @@
 import type { IpcMain } from 'electron'
-import { applyStatePatch, botSessionTest, isValidVendorSessionId, sameLaunchOptions, type Session, startLaunchOptions, type StatePatch, usesClaudeStream, usesCodexAppServer, vendorCommand, vendorEnv } from '@oyakata/core'
+import { applyStatePatch, botSessionTest, folderTrustedHere, isHere, parsePlace, isValidVendorSessionId, sameLaunchOptions, type Session, startLaunchOptions, type StatePatch, usesClaudeStream, usesCodexAppServer, vendorCommand, vendorEnv } from '@oyakata/core'
 import type { SpawnReply, WorkLocationPlan, WorkLocationResult } from '../shared/api'
 import { pendingApprovals } from './approvals'
 import { appState, keepState, savedSettings, saveState, sessionById } from './appState'
@@ -9,23 +9,31 @@ import { streamInputUnderWay, streamTasks } from './claudeStreamSessions'
 import { codexServerIdle } from './codexAppServerSessions'
 import { folderTrusted, TRUST_FIRST } from './folderTrust'
 import { movingSessions, ptys, sendStatePatch, sessionFolders, starting, statuses, stops, unconfirmedCodex } from './mainContext'
+import { moveThere, planThere, type PlanThere } from './moveToMachine'
 import { isLocalPath } from './pathChecks'
 import { mailNotStartedAgain, mailSessionStopped, mailStatusChanged } from './sessionMail'
 import { runsHere, type SessionRuntime, stopCodexProcess, stopSession } from './sessionRuntime'
 import { workLocationPlan, sameFolder } from './worktrees'
 
+const onMachine = (target: unknown): target is string => typeof target === 'string' && !isHere(target) && !!parsePlace(target)?.machine
+
 const CLAUDE_BUSY = 'Wait for Claude to finish and try again.'
 
 /** Moves a Claude Code or Codex conversation to another work area: stopped where it was, reopened in the other. */
 export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: { startCodexServer: SessionRuntime['startCodexServer'] }): void {
-  ipcMain.handle('work-location:plan', (_e, id: unknown, target: unknown) => {
-    if (typeof id !== 'string' || !isLocalPath(target)) return null
+  ipcMain.handle('work-location:plan', async (_e, id: unknown, target: unknown) => {
+    if (typeof id !== 'string' || !(isLocalPath(target) || onMachine(target))) return null
     const session = movableSession(id)
-    return session ? planFor(session, target) : null
+    if (!session) return null
+    const plan = await planFor(session, target)
+    if (!plan) return null
+    // What only the move itself needs stays here.
+    const { there: _there, ...shown } = plan
+    return shown
   })
 
   ipcMain.handle('work-location:change', (_e, id: unknown, target: unknown, revision: unknown, trusted: unknown): WorkLocationResult | Promise<WorkLocationResult> => {
-    if (typeof id !== 'string' || !isLocalPath(target) || typeof revision !== 'string') {
+    if (typeof id !== 'string' || !(isLocalPath(target) || onMachine(target)) || typeof revision !== 'string') {
       return { ok: false, error: 'The worktree could not be verified.' }
     }
     if (movingSessions.has(id)) return { ok: false, error: 'This conversation is already moving.' }
@@ -53,8 +61,14 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
   }
 
   /** How the move would go, and whether the session's agent waits there for the person to trust the folder. */
-  async function planFor(session: Session, target: string): Promise<WorkLocationPlan | null> {
+  async function planFor(session: Session & { vendorSessionId: string }, target: string): Promise<PlanThere | null> {
     if (!isLocalPath(session.cwd)) return null
+    if (onMachine(target)) {
+      // A bot's folder is its own, and is here; and only Claude Code goes on from a file of its conversation.
+      if (!usesClaudeStream(session) || botSessionTest(listBots(), process.platform)(session)) return null
+      const plan = await planThere(session, target)
+      return !plan || plan.blocked || folderTrustedHere(savedSettings(), plan.root) ? plan : { ...plan, trust: plan.root }
+    }
     const plan = await workLocationPlan(session.cwd, target)
     if (!plan) return null
     // A bot works in the folder that is its own, and what is in that folder is listed as the bot's.
@@ -69,14 +83,19 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
    * it there. Left as it was otherwise. A worktree made for it is not its own to remove any more.
    */
   async function keepMoved(id: string, plan: WorkLocationPlan): Promise<boolean> {
-    const saved = (appState() as { sessions?: Record<string, unknown>[] } | null)?.sessions?.find((s) => s.id === id)
-    const before = ['cwd', 'existingWorktree', 'worktree', 'worktreeOnBranch'].map((name) => ({ name, value: saved?.[name] }))
     const toLocal = sameFolder(plan.root, plan.to.path)
-    const patch: StatePatch = { sessions: { change: [{
+    return keep(
       id,
-      set: { cwd: plan.to.cwd, ...(!toLocal ? { existingWorktree: { root: plan.root, path: plan.to.path, branch: plan.to.branch ?? '' } } : {}) },
-      unset: ['worktree', 'worktreeOnBranch', ...(toLocal ? ['existingWorktree'] : [])],
-    }] } }
+      { cwd: plan.to.cwd, ...(!toLocal ? { existingWorktree: { root: plan.root, path: plan.to.path, branch: plan.to.branch ?? '' } } : {}) },
+      ['worktree', 'worktreeOnBranch', ...(toLocal ? ['existingWorktree'] : [])],
+    )
+  }
+
+  /** Changes a session as it is kept: true once that is saved, and left as it was otherwise. */
+  async function keep(id: string, set: Record<string, unknown>, unset: string[]): Promise<boolean> {
+    const saved = (appState() as { sessions?: Record<string, unknown>[] } | null)?.sessions?.find((s) => s.id === id)
+    const before = [...Object.keys(set), ...unset].map((name) => ({ name, value: saved?.[name] }))
+    const patch: StatePatch = { sessions: { change: [{ id, set, unset }] } }
     keepState(applyStatePatch(appState(), patch))
     if (!(await saveState())) {
       keepState(applyStatePatch(appState(), { sessions: { change: [{
@@ -125,9 +144,14 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
     }
     // Looked at again with nothing running there: a last change stays with the folder it was made in.
     const plan = await changed()
-    const moved = !!plan && await keepMoved(id, plan)
     const restart = running ? { restart: true as const } : {}
-    if (moved) return { ok: true, ...restart }
+    if (plan?.there) {
+      const moved = await moveThere(original, plan, plan.there, (set, unset) => keep(id, set, unset))
+      // It starts there at once: that it can is best seen now.
+      return moved.ok ? { ...moved, restart: true } : { ...moved, ...restart }
+    }
+    const moved = !!plan && await keepMoved(id, plan)
+    if (moved) return { ok: true, cwd: plan.to.cwd, ...restart }
     return { ok: false, error: plan ? 'The new location could not be saved, so the conversation stays where it was.' : 'The worktrees changed. Review them again before moving.', ...restart }
   }
 
@@ -165,7 +189,7 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
     if (resumed.ok && checked?.revision === revision && current && ptys.has(id) &&
         sameLaunchOptions(startLaunchOptions(current), startLaunchOptions(session)) && await keepMoved(id, plan)) {
       unconfirmedCodex.delete(id)
-      return { ok: true }
+      return { ok: true, cwd: plan.to.cwd }
     }
 
     const failedProcess = ptys.get(id)

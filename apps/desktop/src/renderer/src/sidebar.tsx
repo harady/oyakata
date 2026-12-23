@@ -101,6 +101,7 @@ import { ArrowIcon, AttentionBadge, AttentionDot, ClockIcon, ListIcon, MutedIcon
 import type { DraftWorktreeAttempt } from './newSession'
 import { askToRemove, showsChat } from './appHelpers'
 import { DRAG_TYPE } from './appTypes'
+import { machineOf, placeName } from './moveSends'
 import { ListViewMenu, PaneActionsMenu, SessionRowMenu, WorkbenchGroupMenu, WorkbenchRowMenu, WorkbenchSortMenu } from './menus'
 import { loadItem, loadJson, saveJson } from './storage'
 
@@ -1335,6 +1336,7 @@ function SidebarLists(props: {
                           </li>
                         )
                         const workItem = githubWorkItem(s.worktree?.githubLink)
+                        const machine = machineOf(s.cwd)
                         if (renaming === s.id) {
                           return (
                             <li key={s.id} className={startedDepth ? "started-here" : undefined} style={startedDepth ? ({ "--depth": startedDepth } as CSSProperties) : undefined}>
@@ -1382,7 +1384,7 @@ function SidebarLists(props: {
                                 e.preventDefault()
                                 setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY, from: e.currentTarget })
                               }}
-                              title={`${s.title}${s.note ? `\n${t('Note: {note}', { note: s.note })}` : ''}\n${vendorById(s.vendor).label} · ${folderName(s.cwd)} · ${shownIn.length ? t('In: {names}', { names: shownIn.join(', ') }) : t('Not in any workbench')}${s.startedBy ? `\n${t('Started by {name}', { name: s.startedBy })}` : ''}\n${t('Click to show in the focused pane, or drag onto a pane (edges open a new pane)')}\n${t('Double-click to rename')}`}
+                              title={`${s.title}${s.note ? `\n${t('Note: {note}', { note: s.note })}` : ''}\n${vendorById(s.vendor).label} · ${machine ? placeName(s.cwd) : folderName(s.cwd)} · ${shownIn.length ? t('In: {names}', { names: shownIn.join(', ') }) : t('Not in any workbench')}${s.startedBy ? `\n${t('Started by {name}', { name: s.startedBy })}` : ''}\n${t('Click to show in the focused pane, or drag onto a pane (edges open a new pane)')}\n${t('Double-click to rename')}`}
                               draggable
                               onDragStart={(e) => {
                                 e.dataTransfer.setData(DRAG_TYPE, s.id)
@@ -1398,6 +1400,7 @@ function SidebarLists(props: {
                             >
                               <AgentMark vendor={s.vendor} size={14} />
                               <span className="s-title">{s.title}</span>
+                              {machine && <span className="s-machine" title={machine.label}>{machine.name}</span>}
                               {props.linkedPullRequestsOf(s).length ? (
                                 <RowPullRequests of={[
                                   ...(s.worktree?.others?.length

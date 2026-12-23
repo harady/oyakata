@@ -82,6 +82,8 @@ When a Claude Code or Codex chat was started in the wrong project, the same menu
 - The permission mode stays the same.
 - To go back, move the chat again and pick the folder it was in.
 
+To go on on another computer, see [Move a chat to another machine](another-machine.md#move-a-chat-to-another-machine).
+
 A bot's conversations, a chat on another machine and a session shown in a terminal cannot be moved.
 
 ## Resolve a merge conflict
