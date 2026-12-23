@@ -1,5 +1,5 @@
 import { isHere, type BranchChanges } from '@oyakata/core'
-import type { IpcMain, WebContents } from 'electron'
+import type { IpcMain, IpcMainInvokeEvent, WebContents } from 'electron'
 import { repositoriesInside } from '../repositoriesInside'
 import { abortGitOperation, continueGitOperation, discardChangeFile, stageChangeFile, stageDiffHunk } from '../changes'
 import { changeCalls } from '../farCalls/changes'
@@ -21,23 +21,21 @@ export function registerChangesIpc(ipcMain: IpcMain): void {
     for (const page of pages) page.send('changes:look-again')
   })
   /** What a session's folder has changed, read where the folder is. `apart`: said while its machine is not connected. */
-  const read = (call: Exclude<keyof typeof changeCalls, 'changes:repositories'>, apart: unknown): void => {
-    ipcMain.handle(call, async (e, folder: unknown, ...args: unknown[]) => {
-      if (!elsewhere(folder)) return (changeCalls[call] as (...given: unknown[]) => Promise<unknown>)(folder, ...args.map((arg) => arg ?? undefined))
-      note(e.sender)
-      const answer = await askFar(folder, call, (path) => [path, ...args])
-      if (answer.ok) return answer.value
-      if (answer.why === 'apart') return apart
-      throw new Error(answer.message)
-    })
+  const read = (call: Exclude<keyof typeof changeCalls, 'changes:repositories'>, apart: unknown) => async (e: IpcMainInvokeEvent, folder: unknown, ...args: unknown[]): Promise<unknown> => {
+    if (!elsewhere(folder)) return (changeCalls[call] as (...given: unknown[]) => Promise<unknown>)(folder, ...args.map((arg) => arg ?? undefined))
+    note(e.sender)
+    const answer = await askFar(folder, call, (path) => [path, ...args])
+    if (answer.ok) return answer.value
+    if (answer.why === 'apart') return apart
+    throw new Error(answer.message)
   }
-  read('changes:list', APART)
-  read('changes:branches', [])
-  read('changes:commits', [])
-  read('changes:operation', null)
-  read('changes:diff', null)
-  read('changes:images', null)
-  read('changes:conflict', null)
+  ipcMain.handle('changes:list', read('changes:list', APART))
+  ipcMain.handle('changes:branches', read('changes:branches', []))
+  ipcMain.handle('changes:commits', read('changes:commits', []))
+  ipcMain.handle('changes:operation', read('changes:operation', null))
+  ipcMain.handle('changes:diff', read('changes:diff', null))
+  ipcMain.handle('changes:images', read('changes:images', null))
+  ipcMain.handle('changes:conflict', read('changes:conflict', null))
   ipcMain.handle('changes:repositories', async (e, folders: unknown) => {
     const asked = Array.isArray(folders) ? folders.slice(0, 50) : []
     const far = asked.filter(elsewhere)
