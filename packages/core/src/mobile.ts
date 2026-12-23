@@ -175,6 +175,8 @@ export interface MobileStartChoices {
 export interface MobileSnapshot {
   sessions: MobileSession[]
   language: 'en' | 'ja'
+  /** The colors of added and removed lines, as the computer's settings have them; absent for red and green, and from an app too old to say. */
+  diffColors?: 'blue-orange'
   start: MobileStartChoices
   /** The computer the sessions are on; absent from an app too old to say. */
   computer?: { name: string; version: string }
@@ -463,7 +465,8 @@ export function mobileSnapshot(state: AppState, statusSaid: (sessionId: string) 
         ...(s.vendorSessionId ? { vendorSessionId: s.vendorSessionId } : {}),
       }),
   )
-  return { sessions, language, start: startChoices(state), ...PHONE_SAYS }
+  const diffColors = state.settings?.diffColors
+  return { sessions, language, ...(diffColors ? { diffColors } : {}), start: startChoices(state), ...PHONE_SAYS }
 }
 
 /** A paired phone's name, from what it says it is: short, one line. */

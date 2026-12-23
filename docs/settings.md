@@ -10,7 +10,7 @@ Names are as the screen shows them in English; with Japanese chosen, the screen 
 | --- | --- | --- |
 | **Theme** | The look of the app: Match the system, Light or Dark. | Match the system |
 | **Accent color** | The app's accent color: Default, Blue or Purple. | Default |
-| **Diff colors** | The colors of added and removed lines, their counts and the marks on added and deleted files: Red & green, or Blue & orange for those who do not tell red from green apart. | Red & green |
+| **Diff colors** | The colors of added and removed lines, their counts and the marks on added and deleted files: Red & green, or Blue & orange for those who do not tell red from green apart. A paired phone shows the same ones. | Red & green |
 | **Interface density** | The spacing of the app: Standard or Compact spacing. | Standard |
 | **Language** | The language of the app's own words: Match the system, English or 日本語. Agents, terminals and conversations are never translated. | Match the system |
 | **Interface font** | The font of the app's own text. Empty uses the system font. | System font |
