@@ -18,6 +18,8 @@ import { allItems, answerKeptItem, itemAnswerSent, itemAnswerStarting, seeKeptIt
 import { listBots } from './bots'
 import { agentInstalled } from './agentPresence'
 import { initMobile, mobileChanged, mobilePaired, mobilePushItem, mobileStatus, startMobile } from './mobile'
+import { askPlaces, knownPlace } from './realPlaces'
+import { isLocalPath } from './pathChecks'
 import { initRelay, relayAfterSleep, relayPhonesChanged, relayStatus, setRelay } from './relay'
 import { phoneActivity, phoneChanges, phoneComment } from './phoneChanges'
 import { phoneCommit } from './phoneCommit'
@@ -105,7 +107,9 @@ async function phoneStartOptions(asked: string, folder: string): Promise<MobileS
 function phoneSnapshot(): MobileSnapshot {
   const state = parseState(appState())
   if (!state) return { sessions: [], language: ui.language, start: { folders: [], agents: [] }, ...PHONE_SAYS }
-  const shown = mobileSnapshot(state, (id) => statuses.get(id)?.status ?? 'not-started', ui.language, (id) => waitingForTrust.has(id))
+  // With no window open since the start, nobody else has asked for them.
+  askPlaces(state.sessions.filter((s) => !s.draft).map(projectFolder).filter(isLocalPath), mobileChanged)
+  const shown = mobileSnapshot(state, (id) => statuses.get(id)?.status ?? 'not-started', ui.language, (id) => waitingForTrust.has(id), { of: knownPlace, platform: process.platform })
   markGitFolders(shown.start.folders)
   // A bot's work conversation is listed only while it asks the person's permission: then it is their turn, and its note opens it.
   const botWork = new Set(listBots().flatMap((b) => (b.workSessionId ? [b.workSessionId] : [])))

@@ -1,6 +1,7 @@
-import { realpath, stat } from 'node:fs/promises'
+import { stat } from 'node:fs/promises'
 import { basename, isAbsolute, relative } from 'node:path'
 import { nativeImage } from 'electron'
+import { realInside } from './drivePath'
 import { readBoundedFile } from './readBoundedFile'
 import { declaredSize } from './imageHeader'
 
@@ -47,7 +48,7 @@ export async function imagePeek(full: string | null, folder: unknown): Promise<I
   if (!full || typeof folder !== 'string' || !folder) return null
   if (!/\.(png|jpe?g)$/i.test(basename(full))) return null
   try {
-    const [real, root] = await Promise.all([realpath(full), realpath(folder)])
+    const [root, real] = await realInside(folder, full)
     const inside = relative(root, real)
     if (!inside || inside.startsWith('..') || isAbsolute(inside)) return null
     const info = await stat(real)

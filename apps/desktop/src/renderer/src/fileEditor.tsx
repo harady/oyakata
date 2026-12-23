@@ -7,6 +7,7 @@ import { refreshChanges } from './changes'
 import { showConflicts, type ConflictsLeft, type EditorConflicts } from './editorConflicts'
 import { inlineBlame, setInlineBlame, showBlame } from './editorBlame'
 import { autoSave, EditorDocument, setAutoSave } from './editorDocument'
+import { addLineKeys } from './editorLineKeys'
 import type * as Monaco from 'monaco-editor/editor/editor.api'
 import type { FileContentMatch } from '../../shared/api'
 import { watchFolder } from './files'
@@ -32,6 +33,8 @@ function loadMonaco(): Promise<MonacoApi> {
     await import('monaco-editor/basic-languages/monaco.contribution')
     await import('monaco-editor/editor/standalone/browser/quickAccess/standaloneGotoLineQuickAccess')
     await import('monaco-editor/editor/contrib/contextmenu/browser/contextmenu')
+    // Ctrl+Left and Right, and the other keys that move and delete by word (Option on a Mac).
+    await import('monaco-editor/editor/contrib/wordOperations/browser/wordOperations')
     return api
   })()
   return monaco
@@ -493,8 +496,16 @@ export function FileEditor(props: {
       sync()
       setDoc(file)
       setState('ready')
-      editor.addCommand(api.KeyMod.CtrlCmd | api.KeyCode.KeyS, () => file.saveByHand())
+      // An action, not a command: a command's key answers in every editor, for the one made last.
+      const saveAction = editor.addAction({
+        id: 'save-file',
+        label: t('Save'),
+        keybindings: [api.KeyMod.CtrlCmd | api.KeyCode.KeyS],
+        run: () => file.saveByHand(),
+      })
+      cleanups.push(() => saveAction.dispose())
       editor.addCommand(api.KeyMod.Alt | api.KeyCode.KeyZ, () => toggleWrap())
+      cleanups.push(addLineKeys(api, editor))
       // Go to line and Reference selection answer to the keys chosen in the shortcut sheet, so the
       // editor reads the key presses itself instead of binding fixed keys.
       // (Ctrl+L stays taken from the editor's own select-line, as before.)

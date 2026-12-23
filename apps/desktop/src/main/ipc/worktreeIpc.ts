@@ -4,10 +4,11 @@ import { dirname, isAbsolute, normalize } from 'node:path'
 import { archivedWorktreesToRemove, cleanupDays, isFolderIn, parsePlace, parseState, repositoryPreference, withWorktreesMadeWith, worktreeOptions, worktreesToDelete, worktreeToDelete, type OtherWorktree } from '@oyakata/core'
 import { appState, savedSettings } from '../appState'
 import { archiveCommandOf, runArchiveCommand, stopArchiveCommand } from '../archiveCommand'
-import { realPlace } from '../drivePath'
+import { realChosenPlace } from '../drivePath'
 import { isFar } from '../farFiles'
 import { showsElsewhere } from '../farPages'
-import { createFarWorktree, farStartingPoints, farWorktreeHasChanges, farWorktreeLinks, farWorktreeOf, farWorktreeState, listFarWorktrees, madeFarWorktree, removeFarWorktree } from '../farWorktrees'
+import { repositoryToAgree } from '../farRepositories'
+import { createFarWorktree, farRepositoryRoot, farStartingPoints, farWorktreeHasChanges, farWorktreeLinks, farWorktreeOf, farWorktreeState, listFarWorktrees, madeFarWorktree, removeFarWorktree } from '../farWorktrees'
 import { programOnPath } from '../hiddenRun'
 import { takeLoginShellEnv } from '../loginShellEnv'
 import { allowRepoSetup, readRepoSetup } from '../repoSetup'
@@ -39,9 +40,18 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
     const trusted = (options as { trusted?: unknown } | undefined)?.trusted
     if (isFar(folder)) {
       const chosen = worktreeOptionsFrom(options)
-      if (chosen.pullRequest !== undefined) return { ok: false, error: 'A pull request is worked on in a folder on this computer.' }
       try {
-        return (await worktreeNeedsTrust(folder, typeof trusted === 'string' ? trusted : undefined)) ?? (await createFarWorktree(folder, chosen, savedSettings()))
+        const untrusted = await worktreeNeedsTrust(folder, typeof trusted === 'string' ? trusted : undefined)
+        if (untrusted) return untrusted
+        if (chosen.pullRequest === undefined) return await createFarWorktree(folder, chosen, savedSettings())
+        const found = await viewPullRequest(folder, chosen.pullRequest)
+        if (!found.ok) return found
+        const { trustedPullRequest, agreed } = options as { trustedPullRequest?: unknown; agreed?: unknown }
+        const unknown = pullRequestNeedsTrust(found.pullRequest, trustedPullRequest)
+        if (unknown) return unknown
+        // Its branch and commit are told to that machine: only of a repository the person agreed to.
+        const agree = repositoryToAgree((await farRepositoryRoot(folder)) ?? folder, found.pullRequest.url, agreed)
+        return agree ? { ok: false, error: 'The pull request could not be read.', ...(agree.repository ? { agree } : {}) } : await createFarWorktree(folder, chosen, savedSettings(), found.pullRequest)
       } catch (e) {
         return { ok: false, error: e instanceof Error ? e.message : String(e) }
       }
@@ -101,7 +111,7 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
     const folders = new Set(state.sessions.flatMap((s) => s.worktree ? [s.cwd, s.worktree.path] : [s.cwd]))
     for (const tree of due) folders.add(tree.root)
     const physical = new Map(await Promise.all([...folders].filter(isLocalPath).map(async (path) =>
-      [path, await realPlace(path).catch(() => null)] as const)))
+      [path, await realChosenPlace(path).catch(() => null)] as const)))
     const sessions = state.sessions.map((s) => ({
       ...s, cwd: physical.get(s.cwd) ?? s.cwd,
       worktree: s.worktree && { ...s.worktree, path: physical.get(s.worktree.path) ?? s.worktree.path },
@@ -126,7 +136,7 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
     for (const { root, path, branch } of others) {
       if (!isLocalPath(root) || !isLocalPath(path)) return null
       if (!existsSync(path)) continue
-      const [realRoot, realPath] = await Promise.all([root, path].map((p) => realPlace(p).catch(() => null)))
+      const [realRoot, realPath] = await Promise.all([root, path].map((p) => realChosenPlace(p).catch(() => null)))
       if (!realRoot || !realPath || !isLocalPath(realRoot) || !isLocalPath(realPath) || !matchesCheckoutLocation(root, path, realRoot, realPath)) return null
       // Another session works in it, by another name of the folder.
       if (elsewhere.some((cwd) => isFolderIn(cwd, realPath))) return null

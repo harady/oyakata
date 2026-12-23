@@ -13,9 +13,9 @@ import type { PullRequestCheck } from './pullRequestChecks.ts'
 import { mobileThreads, type MobileThread } from './pullRequestComments.ts'
 import type { PullRequestActivity, PullRequestState } from './pullRequests.ts'
 import { unknownKeys } from './unknownKeys.ts'
-import { folderName, hasChatView, recentFoldersHere, vendorById, VENDORS, type AppState, type VendorId } from './index.ts'
+import { folderName, hasChatView, recentFoldersHere, vendorById, VENDORS, type AppState, type Session, type VendorId } from './index.ts'
 import type { SessionStatus } from './status.ts'
-import { isScratchFolder, NO_PROJECT_KEY, projectKey } from './projects.ts'
+import { isScratchFolder, NO_PROJECT_KEY, projectKey, sameProjects, type SameProjects } from './projects.ts'
 import { cleanStartingPoint, folderToTrust, projectFolder } from './worktrees.ts'
 import { itemAsks, itemsDoneUnseen, type Item } from './items.ts'
 import type { KeyStep } from './agentPrompts.ts'
@@ -413,14 +413,21 @@ export function phoneProjectGroups(sessions: readonly MobileSession[]): { key: s
 
 /**
  * The sessions a phone lists: those not put away, last active first. One that waits for its folder to be
- * trusted (`waitsForTrust`) needs the person, whatever its status says.
+ * trusted (`waitsForTrust`) needs the person, whatever its status says. `places` tells the projects opened
+ * by more than one path, listed as one as in the sidebar.
  */
-export function mobileSnapshot(state: AppState, statusSaid: (sessionId: string) => SessionStatus, language: 'en' | 'ja', waitsForTrust: (sessionId: string) => boolean = () => false): MobileSnapshot {
+export function mobileSnapshot(state: AppState, statusSaid: (sessionId: string) => SessionStatus, language: 'en' | 'ja', waitsForTrust: (sessionId: string) => boolean = () => false, places?: { of: (folder: string) => string | undefined; platform: string }): MobileSnapshot {
   const statusOf = (id: string): SessionStatus => (waitsForTrust(id) ? 'needs-approval' : statusSaid(id))
   const listed = state.sessions
     .filter((s) => !s.draft && !s.archived)
     .sort((a, b) => (b.lastActiveAt ?? b.createdAt) - (a.lastActiveAt ?? a.createdAt))
-  const projects = projectNames(listed.map((s) => projectFolder(s)))
+  // Of all the sessions, those put away too: the oldest names the project, as in the sidebar.
+  const same: SameProjects = places ? sameProjects(state.sessions.filter((s) => !s.draft), places.of, places.platform) : new Map()
+  const listedFolder = (s: Session): string => {
+    const own = projectFolder(s)
+    return places ? (same.get(projectKey(own, places.platform))?.folder ?? own) : own
+  }
+  const projects = projectNames(listed.map(listedFolder))
   const sessions = listed.map(
       (s): MobileSession => ({
         id: s.id,
@@ -428,7 +435,7 @@ export function mobileSnapshot(state: AppState, statusSaid: (sessionId: string) 
         vendor: s.vendor,
         agent: vendorById(s.vendor).label,
         folder: folderName(s.cwd),
-        ...projects.get(projectFolder(s)),
+        ...projects.get(listedFolder(s)),
         status: statusOf(s.id),
         ...(waitsForTrust(s.id) ? { trustFolder: folderToTrust(s) } : {}),
         unread: Boolean(s.unread),

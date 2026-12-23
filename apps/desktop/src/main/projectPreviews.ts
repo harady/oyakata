@@ -4,7 +4,7 @@ import { connect, createServer } from 'node:net'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import JSON5 from 'json5'
 import { seenText } from '@oyakata/core'
-import { realPlace } from './drivePath.ts'
+import { realChosenPlace, realInside, realPlace } from './drivePath.ts'
 import { readBoundedFile } from './readBoundedFile.ts'
 import type { ProjectPreview } from '../shared/api'
 
@@ -67,7 +67,7 @@ function parseLaunchFile(source: string): PreviewLaunch[] {
 
 async function readLaunches(root: string): Promise<PreviewLaunch[]> {
   const base = await realpath(root)
-  const path = await realpath(join(base, LAUNCH_FILE)).catch((error: NodeJS.ErrnoException) => {
+  const path = await realInside(base, join(base, LAUNCH_FILE)).then(([, real]) => real).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return null
     throw error
   })
@@ -91,7 +91,7 @@ export async function projectPreviews(root: string): Promise<ProjectPreview[]> {
 export async function projectPreviewLaunch(root: string, id: string) {
   const launch = (await readLaunches(root)).find((entry) => entry.id === id)
   if (!launch) throw new Error('The preview configuration changed. Open Quick commands and choose it again.')
-  const base = await realPlace(root)
+  const base = await realChosenPlace(root)
   const directory = resolve(base, launch.directory.replace(/^\$\{workspaceFolder\}(?=$|[\\/])/, () => base))
   if (!within(base, directory)) throw new Error('The preview folder must be inside the project.')
   const cwd = await realPlace(directory)

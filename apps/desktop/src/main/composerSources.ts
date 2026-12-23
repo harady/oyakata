@@ -10,7 +10,7 @@ import { join, relative, sep } from 'node:path'
 import { insidePath, isNetworkPath, readFrontMatter, type CommandItem } from '@oyakata/core'
 import { git, GIT_LEFT_OUT } from './worktrees'
 import { folderOk } from './changes'
-import { onItsDrive } from './drivePath'
+import { checkLinks, diskOnce, onItsDrive } from './drivePath'
 import type { FileContentMatch, FileContentSearch } from '../shared/api'
 import { claudeHome, codexHome } from './vendorHome.ts'
 
@@ -125,10 +125,12 @@ export async function findFileContents(folder: unknown, query: unknown): Promise
   const pattern = new RegExp(escape(query), 'iu')
   let bytesLeft = 32 * 1024 * 1024
   let partial = files.length > limit
+  const disk = diskOnce()
   for (const path of files.slice(0, limit)) {
     if (!insidePath(path)) continue
     let data: Buffer | null
     try {
+      await checkLinks(join(root, path), { given: root, real: root }, disk)
       const real = await realpath(join(root, path))
       if (!insidePath(relative(root, real).split(sep).join('/'))) continue
       const info = await stat(real)

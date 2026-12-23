@@ -47,18 +47,23 @@ async function read(again: boolean): Promise<PullRequestsOverview> {
   const named = await Promise.all(roots.map(nameOf))
   // Where its pull requests are is not always where it is pushed to (a fork), so those found count too.
   const repositories = new Map<string, string>()
-  /** The main folder here of each repository: the first, when it is here more than once. */
+  /** The main folder of each repository: the first, when there is more than one. */
   const rootOf = new Map<string, string>()
+  const offer = (name: string, root: string) => {
+    const had = rootOf.get(name.toLowerCase())
+    // One here comes before one on another machine.
+    if (!had || (isHere(root) && !isHere(had))) rootOf.set(name.toLowerCase(), root)
+  }
   for (const [i, name] of named.entries()) if (name) {
     repositories.set(name.toLowerCase(), name)
-    if (!rootOf.has(name.toLowerCase()) && isHere(roots[i]!)) rootOf.set(name.toLowerCase(), roots[i]!)
+    offer(name, roots[i]!)
   }
   for (const pr of list) {
     const at = pullRequestRepository(pr.url)
     if (!at) continue
     const name = `${at.owner}/${at.name}`
     repositories.set(name.toLowerCase(), name)
-    if (pr.at && isHere(pr.at.root) && !rootOf.has(name.toLowerCase())) rootOf.set(name.toLowerCase(), pr.at.root)
+    if (pr.at) offer(name, pr.at.root)
   }
   const personal = await personalPullRequests([...repositories.values()])
   const byUrl = new Map<string, ListedPullRequest>(list.map((pr) => [pr.url.toLowerCase(), pr]))

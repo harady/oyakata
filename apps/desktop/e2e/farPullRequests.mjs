@@ -9,7 +9,7 @@ import { questionsOf } from './dialogs.mjs'
 /** A stand-in for gh in the folder `bin`: the branch `fix` has pull request #7 of whatever repository is asked about, with a failing check. */
 export function ghStandIn(bin) {
   const script = join(bin, 'gh.mjs')
-  writeFileSync(script, `import { appendFileSync } from 'node:fs'
+  writeFileSync(script, `import { appendFileSync, readFileSync } from 'node:fs'
 const args = process.argv.slice(2)
 appendFileSync(${JSON.stringify(join(bin, 'gh.log'))}, JSON.stringify({ args, repository: process.env.GH_REPO, cwd: process.cwd() }) + '\\n')
 const say = (value, code = 0) => { console.log(typeof value === 'string' ? value : JSON.stringify(value)); process.exitCode = code }
@@ -19,6 +19,7 @@ const pr = (repository) => ({ headRefName: 'fix', number: 7, state: 'OPEN', isDr
 const job = 'https://github.com/example/app/actions/runs/11/job/2'
 const [what, how] = args
 if (what === 'pr' && how === 'list') say(repository ? [pr(repository)] : [])
+else if (what === 'pr' && how === 'view') say(readFileSync(${JSON.stringify(join(bin, 'view.json'))}, 'utf8'))
 else if (what === 'pr' && how === 'checks') say([{ bucket: 'fail', name: 'build', state: 'FAILURE', link: job, workflow: 'CI' }], 1)
 else if (what === 'run') say('the log of the build')
 else if (args.includes('graphql')) say({ data: Object.fromEntries([...args.join(' ').matchAll(/(p\\d+): repository/g)].map(([, name]) => [name, { pullRequest: {
@@ -64,4 +65,53 @@ export async function checkPullRequestsThere(page, check, until, { bin, place, u
   check('read of the repository agreed to', reads().length === 2 && reads().every((a) => a.args.includes('github.com/example/app')), JSON.stringify(reads()))
   await fix()
   check('and it is asked once', (await until(() => reads().length === 4)) && (await questions.asked()).length === 0, (await questions.asked()).join(' | '))
+}
+
+/**
+ * A session starts there from pull request #9, from a fork. GitHub says that it is of another repository than was
+ * agreed to (this one moved), so that is asked again. `pick`: chooses the repository's folder on the New session page.
+ */
+export async function checkPullRequestStartsThere(page, check, until, { app, bin, git, repository, place, userData, pick, shot }) {
+  // The checks trust everything they make (testData.mjs), what comes from a fork too: here it is to be asked about.
+  const trustAll = (value) => app.evaluate((_electron, to) => { process.env.OYAKATA_TRUST_ALL_FOLDERS = to }, value)
+  await trustAll('')
+  const head = git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'theirs').trim()
+  git('push', '-q', 'origin', `${head}:refs/pull/9/head`)
+  writeFileSync(join(bin, 'view.json'), JSON.stringify({ number: 9, title: 'Their fix', state: 'OPEN', isDraft: false, url: 'https://github.com/example/moved/pull/9', headRefName: 'main', headRefOid: head, isCrossRepository: true, author: { login: 'bea' } }))
+  // On a branch of the pull request's, which stays when the worktree goes: kept apart from those with a branch of their own.
+  const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => !s.draft && s.worktreeOnBranch?.branch === 'pr-9')
+  const questions = questionsOf(page)
+  await questions.clear()
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
+  const draft = page.locator('.new-page')
+  await draft.waitFor()
+  await pick(draft)
+  const chip = draft.locator('.worktree-chip')
+  await until(() => chip.isEnabled(), 60_000)
+  await chip.click()
+  await page.locator('.options-menu [role^="menuitem"]', { hasText: 'New worktree' }).click()
+  await page.locator('.wc-mode').getByRole('radio', { name: 'Pull request' }).click()
+  await page.getByRole('textbox', { name: 'Pull request number or URL' }).fill('#9')
+  const seen = page.locator('.wc-pull-request')
+  check('a pull request of the repository there is looked up', await until(async () => /#9 Their fix/.test(await seen.innerText()) && /From a fork/.test(await seen.innerText()), 30_000), (await seen.allInnerTexts()).join())
+  await shot('pull-request-choice')
+  await page.keyboard.press('Escape')
+  await draft.getByRole('radio', { name: /^Shell/ }).click()
+  await draft.locator('button.start').click()
+  const trust = draft.getByRole('button', { name: 'Trust this pull request' })
+  check('one from a fork is asked about by itself', (await until(() => trust.isVisible(), 30_000)) && !saved(), (await draft.allInnerTexts()).join())
+  await questions.sayNoTo('example/moved')
+  await trust.click()
+  check('and that machine is told of it only after a yes for its repository', (await until(async () => (await questions.asked()).some((q) => q.includes('example/moved') && q.includes('Until now it was example/app')))) && !existsSync(`${repository}/.claude/worktrees/pr-9`) && !saved(),
+    (await questions.asked()).join(' | '))
+  await questions.sayNoTo(null)
+  await until(async () => {
+    if (saved()) return true
+    // Closed or busy once it starts: then there is nothing left to press.
+    await (await trust.isVisible() ? trust : draft.locator('button.start')).click({ timeout: 1000 }).catch(() => {})
+    return false
+  }, 60_000)
+  check('a yes starts it there at the commit that was seen', (await until(() => saved()?.cwd === `${place}/.claude/worktrees/pr-9`)) && git('rev-parse', 'refs/heads/pr-9').trim() === head, `${JSON.stringify(saved())} ${(await draft.allInnerTexts()).join()}`)
+  check('tied to its pull request', saved()?.worktreeOnBranch.pullRequest === 9, JSON.stringify(saved()?.worktreeOnBranch))
+  await trustAll('1')
 }
