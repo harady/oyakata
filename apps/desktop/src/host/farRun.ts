@@ -28,7 +28,7 @@ export function runProgram(input: Readable, say: (what: FarRunOutput) => void): 
       finish()
     }
     const start = ({ words, cwd, env }: FarRunJob): PipedProgram => {
-      const { file, args } = wordsCommand(words, env)
+      const { file, args } = wordsCommand(words, env, process.platform, cwd)
       const group = process.platform !== 'win32'
       return pipedProgram(spawnHidden(file, args, { cwd, env, detached: group }), {
         output: (out) => over || say({ out }),
