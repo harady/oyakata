@@ -7,7 +7,7 @@
 
 import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import { AFTER_RESET_MS, continuesLimitedChats, isHere, LIMIT_CONTINUES_MAX, limitHasRoom, limitWaitNow, vendorById, type ClaudeStreamEvent, type LimitWait, type Session, type VendorId, type VendorUsage } from '@oyakata/core'
-import { t } from './i18n'
+import { dateLocale, t } from './i18n'
 import { createListeners } from './listeners'
 import { goOnNow, goOnSince } from './terminalGoOn'
 import { entries, looksAfter, sessionsSource, settingsSource } from './terminalState'
@@ -228,8 +228,8 @@ export function resetTimeText(at: number, now = Date.now()): string {
   const today = new Date(now)
   const sameDay = d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth() && d.getDate() === today.getDate()
   return sameDay
-    ? d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
-    : d.toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+    ? d.toLocaleTimeString(dateLocale(), { hour: 'numeric', minute: '2-digit' })
+    : d.toLocaleString(dateLocale(), { weekday: 'short', hour: 'numeric', minute: '2-digit' })
 }
 
 /** `handOff` (see LimitHandOff) is shown until another session has taken over, and again once that one is gone. */

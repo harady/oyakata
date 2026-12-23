@@ -12,7 +12,7 @@ import type * as Monaco from 'monaco-editor/editor/editor.api'
 import type { FileContentMatch } from '../../shared/api'
 import { watchFolder } from './files'
 import { t } from './i18n'
-import { FileNotShown, isOutsidePicture, SvgPreview, type WhyNotShown } from './imageFile'
+import { FileNotShown, isOutsidePicture, OpenElsewhere, SvgPreview, type WhyNotShown } from './imageFile'
 import { askForText, forgetText, onTextAsked, textAsked } from './outsideFiles'
 import { chosenShortcutKeys } from './shortcutChoices'
 import { DiffView } from './chatDiff'
@@ -222,7 +222,7 @@ function OutsideFile({ path, at, tools }: { path: string; at: FileLinkPosition |
   if (!shown) return <p className="changes-none">{t('Loading…')}</p>
   if ('why' in shown) return <FileNotShown path={path} why={shown.why} onShowText={shown.why === 'outside' ? () => void read() : undefined} />
   return <>
-    {tools && createPortal(<span className="image-file-size">{t('Read-only')}</span>, tools)}
+    {tools && createPortal(<><span className="image-file-size">{t('Read-only')}</span><OpenElsewhere path={path} /></>, tools)}
     <ReadOnlyText path={path} text={shown.text} at={at} />
   </>
 }

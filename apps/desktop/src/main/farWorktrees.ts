@@ -225,10 +225,10 @@ export function runFarArchive(tree: MarkedTree, command: string, timeoutMs: numb
   return { ended, stop: () => void askMachine(tree.root, 'worktrees:archive-stop', () => [there(tree)]) }
 }
 
-/** What deleting one the app made would lose. */
-export async function farWorktreeState(tree: MarkedTree): Promise<WorktreeState> {
+/** What deleting one the app made would lose. `used`, here and below: the folders of the other sessions. */
+export async function farWorktreeState(tree: MarkedTree, used: readonly string[]): Promise<WorktreeState> {
   const none: WorktreeState = { changes: [], ignored: [], unmerged: null }
-  const answer = await askMachine<WorktreeState>(tree.root, 'worktrees:state', () => [there(tree)])
+  const answer = await askMachine<WorktreeState>(tree.root, 'worktrees:state', () => [there(tree), onTheMachineOf(tree, used)])
   if (answer.ok) return answer.value
   return answer.why === 'apart' ? { ...none, kept: 'apart' } : { ...none, unread: true }
 }
@@ -243,7 +243,7 @@ const onTheMachineOf = (tree: MarkedTree, places: readonly string[]): string[] =
 
 /**
  * Whether an archived session's worktree there can go, as one here is checked (see
- * checkArchivedWorktree); null when it is gone already. `used`: the folders of the other sessions.
+ * checkArchivedWorktree); null when it is gone already.
  */
 export async function checkFarArchived(tree: MarkedTree, used: readonly string[]): Promise<{ head: string } | { reason: CleanupKeptReason } | null | 'apart'> {
   const answer = await askMachine<{ head: string } | { reason: CleanupKeptReason } | null>(tree.root, 'worktrees:archived', () => [there(tree), onTheMachineOf(tree, used)])
@@ -259,8 +259,8 @@ export async function cleanFarArchived(tree: MarkedTree, used: readonly string[]
   return answer.value
 }
 
-export async function removeFarWorktree(tree: MarkedTree, options: { discardChanges: boolean; dropBranch: boolean }): Promise<RemoveWorktreeResult> {
-  const answer = await askMachine<RemoveWorktreeResult>(tree.root, 'worktrees:remove', () => [there(tree), options])
+export async function removeFarWorktree(tree: MarkedTree, options: { discardChanges: boolean; dropBranch: boolean }, used: readonly string[]): Promise<RemoveWorktreeResult> {
+  const answer = await askMachine<RemoveWorktreeResult>(tree.root, 'worktrees:remove', () => [there(tree), options, onTheMachineOf(tree, used)])
   if (!answer.ok) return { ok: false, reason: 'error', error: answer.why === 'apart' ? CUT_OFF : answer.message }
   if (answer.value.ok) setMade(made.filter((m) => m !== tree))
   return answer.value

@@ -179,6 +179,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - An image opened as a tab (with `oyakata open`, for example) shows its picture, and a GIF plays. Press it to zoom. An SVG has **Show source** too. A file outside the session's folder is not shown in a tab by itself: choose **Open in another app**, or **Show here** for an image or a text file on this computer.
 - Press the name of a text file outside the session's folder in a chat to read it in a tab marked **Read-only**: only that file, and it cannot be changed there. A file that may hold passwords or keys, by its name, is not shown.
 - Choose **Reply** under a message you sent to go on from it; your next message goes with it quoted. See [chat](chat.md).
+- A CSV file whose cells are separated by semicolons or tabs, as spreadsheets write it where a comma is the decimal mark, is shown as a table too, and stays that way when a cell is changed.
 - Change a cell in a CSV or TSV table preview: double-click it or press Enter or F2, then Enter keeps the change and Esc drops it. The arrow keys and Tab move between cells, and only the changed cell's text in the file changes, saved like any other edit.
 - Drop or paste an image into a Markdown file in the editor to save it beside the file and link it.
 - With **Format on save** turned on in Settings, Ctrl+S formats JSON, CSS, HTML, JavaScript and TypeScript files.
@@ -267,6 +268,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - With the [`oyakata` command](cli.md), an agent can name its session or workbench, list sessions and send messages to another session.
 - `oyakata session new` starts a session alongside the caller with permissions no broader than the caller's, and with `--model` and `--effort` if you want other than the app's defaults. Sessions started from a plain shell must ask for permission or use stricter limits.
 - `oyakata session new --worktree new` starts it in a new worktree; `--worktree-name` names that and its branch, and `--from` says which branch it starts from.
+- `oyakata session new --split` shows it in a pane beside the caller, not as a tab behind it.
 - `oyakata session new --cwd ssh://…` or `wsl://…` starts one [on another machine](another-machine.md) you have worked on, or says what stopped it.
 - `oyakata ask` gets a read-only opinion from another agent in the same folder.
 - `oyakata session send --wait` prints the answer and gives scripts distinct exit codes for success, failure and timeout.
@@ -310,6 +312,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - In **Scheduled**, choose an agent, a folder, a prompt and times on the computer's clock. Oyakata needs to be running.
 - On Windows, saving a task that runs a command in the background, or has a check before each run, asks whether you trust its folder if you have not yet. Tasks you already have keep running.
 - Choose a bot instead of an agent to give it the prompt at each run: it wakes as for anything else that comes in for it (after thirty seconds, within its wake and usage limits) rather than a session starting.
+- If a task's time passed while Oyakata was not running or the computer slept, and it is too late to run it (its **Catch up within**), one notification says so for all such tasks. Its history lists the times missed.
 - Add a check command to skip a run when there is nothing to do.
 - If quitting interrupts that check, the run is due again the next time Oyakata starts, provided the task is still within its catch-up window.
 - Start a new session each time or reuse the previous one if available. Reuse is unavailable for shells and tasks that create a new worktree each run.

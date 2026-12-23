@@ -75,6 +75,8 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     else if (m.type === 'user') {
       const content = m.message.content
       const text = typeof content === 'string' ? content : content.filter((c) => c.type === 'text').map((c) => c.text).join('')
+      // As if it had been lost on the way.
+      if (text === 'not taken in') continue
       record({ type: 'user', message: { role: 'user', content } })
       const said = [{ type: 'text', text: 'Got it: ' + text + ' on ' + process.platform }]
       const mid = 'msg_' + randomUUID()
@@ -356,6 +358,20 @@ try {
     goOn()
     check('it arrives once the connection goes on', await until(async () => (await chat()).includes('Got it: held up on linux') && (await card.count()) === 0), await pane())
     check('and only once', (await chat()).split('Got it: held up').length === 2, await pane())
+    await page.clock.install()
+    await say('not taken in')
+    await until(async () => (await card.count()) === 1)
+    await page.clock.fastForward(9000)
+    check('one that does not show says so too', await until(async () => (await card.innerText()).includes('Not known yet whether it arrived')), await pane())
+    for (let n = 1; n <= 5; n++) {
+      await say(`going on ${n}`)
+      await until(async () => (await chat()).includes(`Got it: going on ${n} on linux`) && (await card.count()) === 1)
+      if (n === 5) check('it is not offered to be sent again before its time', (await back.count()) === 0, await pane())
+      await page.clock.fastForward(17_000)
+    }
+    check('with others sent after it, it is offered to be sent again a minute and a half after it was sent', await until(async () => (await card.innerText()).includes('Not delivered?') && await back.isVisible(), 20_000), await pane())
+    await back.click()
+    check('and goes back in the box', await until(async () => (await card.count()) === 0 && (await page.locator('.composer textarea').first().inputValue()) === 'not taken in'), await pane())
     stall()
     await say('never arrived')
     await until(async () => (await card.innerText()).includes('Not known yet whether it arrived'), 20_000)

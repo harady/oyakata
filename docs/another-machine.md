@@ -41,7 +41,7 @@ What you trust counts for that machine. When another one answers to the same nam
 
 The setup command of the project, from the settings or the repository's `oyakata.yaml`, runs in the new worktree in your own shell on that machine, and the archive command runs there before the worktree is deleted. One that the repository carries is shown and asked about first, as here.
 
-Removing the session deletes the worktree made for it, with the same questions as here about what would be lost. When Oyakata cannot connect to that machine, you can remove the session alone; the worktree stays there, and Oyakata says where.
+Removing the session deletes the worktree made for it, with the same questions as here about what would be lost. When Oyakata cannot connect to that machine, you can remove the session alone; the worktree stays there, and Oyakata says where. It also stays when another session there works in it, by any path to it, or when that cannot be told.
 
 When the worktree of a session is no longer there, its pane says so instead of starting elsewhere. **Recreate it** makes the worktree again on that machine, on its branch.
 
