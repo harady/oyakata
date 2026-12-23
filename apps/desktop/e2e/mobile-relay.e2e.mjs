@@ -183,6 +183,8 @@ try {
   await until(async () => saved().settings?.mobileRelay === true)
   await modal.getByRole('checkbox', { name: 'Open Oyakata on the phone' }).uncheck()
   check('with the phone’s page closed, it lets the relay go too', await until(async () => connected().length === 0))
+  // Saved as closed before it is opened again: what is read below is then the last change, not the one before it.
+  check('and is kept closed', await until(async () => saved().settings?.mobile === undefined))
   await modal.getByRole('checkbox', { name: 'Open Oyakata on the phone' }).check()
   check('opened again, it connects again', await until(async () => connected().length === 1))
   // Kept before the app is closed below, so the next start finds it.
@@ -202,7 +204,7 @@ try {
   await page.waitForSelector('.sidebar')
   const connects = await until(async () => fresh().length === 1, 20_000)
   check('at the next start, it connects to the relay by itself', connects,
-    `${fresh().length} new, ${connected().length} open${connects ? '' : `; the page and the relay: ${JSON.stringify(await page.evaluate(async () => [await window.oyakata.mobileStatus(), await window.oyakata.relayStatus()]))}`}`)
+    `${fresh().length} new, ${connected().length} open${connects ? '' : `; saved: ${JSON.stringify(saved().settings)}; the page and the relay: ${JSON.stringify(await page.evaluate(async () => [await window.oyakata.mobileStatus(), await window.oyakata.relayStatus()]))}`}`)
   check('with the same name as before', fresh()[0]?.path === before, `${fresh()[0]?.path} ${before}`)
 } finally {
   await app.close().catch(() => {})
