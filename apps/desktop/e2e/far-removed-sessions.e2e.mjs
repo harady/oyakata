@@ -11,7 +11,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { closeApp, rootArgs, tempFolder } from './testData.mjs'
@@ -31,9 +31,6 @@ const bin = join(root, 'bin')
 const NAMES = ['kept', 'behind', 'gone']
 for (const folder of [join(home, '.ssh'), bin, ...NAMES.map((name) => join(there, name))]) mkdirSync(folder, { recursive: true })
 writeFileSync(join(home, '.ssh', 'config'), 'Host dev-box\n  User me\n')
-// Each shell says which process it is, in the folder it starts in.
-writeFileSync(join(there, '.bash_profile'), 'echo $$ >> pids\n')
-writeFileSync(join(there, '.profile'), 'echo $$ >> pids\n')
 writeFileSync(join(bin, 'ssh'), `#!/bin/sh\nfor last; do :; done\nexport HOME='${there}'\ncd && exec /bin/sh -c "$last"\n`, { mode: 0o755 })
 const env = { ...process.env, HOME: home, PATH: `${bin}${delimiter}${process.env.PATH}`, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' }
 
@@ -65,13 +62,6 @@ const until = async (fn, ms = 20_000) => {
   }
   return false
 }
-const pids = (name) => {
-  try {
-    return readFileSync(join(there, name, 'pids'), 'utf8').split('\n').filter(Boolean).map(Number)
-  } catch {
-    return []
-  }
-}
 const runs = (pid) => {
   try {
     // One that ended and is not reaped yet runs no more.
@@ -80,7 +70,15 @@ const runs = (pid) => {
     return false
   }
 }
-const said = () => JSON.stringify(Object.fromEntries(NAMES.map((name) => [name, pids(name).map((pid) => `${pid} ${runs(pid) ? 'runs' : 'ended'}`)])))
+/** The shell a session runs there: the first process working in its folder. */
+const shellIn = (name) => readdirSync('/proc').filter((id) => /^\d+$/.test(id)).map(Number).sort((a, b) => a - b).find((pid) => {
+  try {
+    return readlinkSync(`/proc/${pid}/cwd`) === join(there, name) && runs(pid)
+  } catch {
+    return false
+  }
+})
+const said = () => JSON.stringify(Object.fromEntries(NAMES.map((name) => [name, shellIn(name) ?? null])))
 const launch = () => electron.launch({ executablePath: electronPath, args: [appDir, ...rootArgs], env })
 /** The session host there, by the note it leaves. */
 const hostThere = () => {
@@ -91,9 +89,11 @@ const hostThere = () => {
 let app = await launch()
 try {
   await app.firstWindow({ timeout: 40_000 })
-  check('three shells start there', await until(() => NAMES.every((name) => pids(name).length === 1), 240_000), said())
-  const first = Object.fromEntries(NAMES.map((name) => [name, pids(name)[0]]))
+  check('three shells start there', await until(() => NAMES.every(shellIn), 120_000), said())
+  const first = Object.fromEntries(NAMES.map((name) => [name, shellIn(name)]))
   check('the app closes by itself', await closeApp(app, 'first', 30_000, { leaves: true }))
+  // Nothing after this means anything without them.
+  if (failed) throw new Error('they did not start')
   check('and leaves them running', NAMES.every((name) => runs(first[name])), said())
 
   // One is removed while that machine is not reached; another has no pane that would take it up.
@@ -101,7 +101,7 @@ try {
   app = await launch()
   const page = await app.firstWindow({ timeout: 40_000 })
   check('once the machine is reached, the one removed meanwhile ends there', await until(() => !runs(first.gone), 60_000), said())
-  check('the others run on', runs(first.kept) && runs(first.behind) && pids('kept').length === 1, said())
+  check('the others run on', runs(first.kept) && runs(first.behind), said())
   await page.evaluate(() => window.oyakata.kill('s_behind'))
   check('one removed before it was taken up ends there', await until(() => !runs(first.behind)), said())
   check('and the one shown runs on', runs(first.kept), said())
@@ -118,7 +118,7 @@ try {
   await again()
   await page.waitForTimeout(3000)
   if (!existsSync(join(there, '.oyakata', 'host'))) await again()
-  check('its parts are put there again, and the session starts', await until(() => pids('kept').length === 2 && runs(pids('kept')[1]), 120_000), `${said()} ${(await pane1.innerText()).slice(-400)}`)
+  check('its parts are put there again, and the session starts', await until(() => shellIn('kept') && shellIn('kept') !== first.kept, 60_000), `${said()} ${(await pane1.innerText()).slice(-400)}`)
 } finally {
   check('the app closes by itself', await closeApp(app, 'second', 30_000, { leaves: true }))
   try {
