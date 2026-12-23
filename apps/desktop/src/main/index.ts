@@ -384,6 +384,7 @@ app.whenReady().then(async () => {
         (request) => terminalReadCommand(request, parseState(appState()), runningSession, recentOutput, hostReads),
         (json) => pullRequestListCommand(parseState(appState()), (id) => (runsHere(id) ? (statuses.get(id)?.status ?? 'running') : undefined), json),
         (id, request, home) => conversationSearchCommand(parseState(appState()), id, request, home),
+        (place, vendor) => farSessionFolder(place, vendor, parseState(appState()), askedOfMachine),
       ),
   }
   startSessionMail(

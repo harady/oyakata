@@ -28,7 +28,7 @@ const wordsOf = (err: unknown): string => (err instanceof Error ? err.message : 
 /** Each agent's answer, till it is asked again: its command takes a second or two there. */
 const agents = new Map<string, Promise<AgentReadiness>>()
 
-function agentOn(machine: Machine, vendor: VendorId, force: boolean): Promise<AgentReadiness> {
+export function agentOn(machine: Machine, vendor: VendorId, force: boolean): Promise<AgentReadiness> {
   const key = `${machineName(machine)}\n${vendor}`
   const known = agents.get(key)
   if (known && !force) return known

@@ -104,6 +104,8 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     const base = request.cwd ?? caller.cwd
     const project = projectFolder({ cwd: base, worktree: (await window.oyakata.worktreeOf(base).catch(() => null)) ?? undefined })
     const defaults = newSessionDefaults(current.settings, vendor, project)
+    // The agent there is not this computer's: which models it takes is not known here.
+    if (!isHere(base) && (request.model !== undefined || request.effort !== undefined)) return { ok: false, message: 'oyakata: --model and --effort are for a folder on this computer; leave them out for one on another machine' }
     // It stays with the account of a caller of the same agent (see addStartedSession).
     const account = vendor === caller.vendor ? caller.account?.folder : undefined
     // Each agent's own default, as its settings set it: the caller's runs in it when none was
