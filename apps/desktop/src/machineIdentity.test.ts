@@ -59,3 +59,21 @@ test('the commands allowed in repositories there are asked about again, and thos
   assert.deepEqual(Object.values(JSON.parse(readFileSync(setups, 'utf8'))), ['b', 'c', 'd'])
   assert.deepEqual(JSON.parse(readFileSync(archives, 'utf8')), {})
 })
+
+test('after another machine answers to the name, only the sessions started on it speak there', async () => {
+  const { farSessionCurrent, noteStartedThere } = await import('./main/machineIdentity.ts')
+  startMachineIdentities(join(dir, 'machines-current.json'), () => {})
+  noteMachineIdentity('ssh:dev', 'first')
+  // Taken up from the host there, and started there by the app.
+  noteStartedThere('s_started', timesReplaced('ssh:dev'))
+  assert.equal(farSessionCurrent('s_taken', 'ssh:dev'), true)
+  assert.equal(farSessionCurrent('s_started', 'ssh:dev'), true)
+  noteMachineIdentity('ssh:dev', 'second')
+  // The host of the one that took the name may say it runs them: neither speaks there now.
+  assert.equal(farSessionCurrent('s_taken', 'ssh:dev'), false)
+  assert.equal(farSessionCurrent('s_started', 'ssh:dev'), false)
+  noteStartedThere('s_new', timesReplaced('ssh:dev'))
+  assert.equal(farSessionCurrent('s_new', 'ssh:dev'), true)
+  // Another machine's name is its own.
+  assert.equal(farSessionCurrent('s_taken', 'ssh:other-box'), true)
+})
