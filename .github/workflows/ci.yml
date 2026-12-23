@@ -1,6 +1,6 @@
-# Checks every change on Windows and Linux: types, unit tests and a build. The end-to-end checks
-# (`pnpm e2e`) take over an hour one after another, and have a workflow of their own, run when asked
-# for (screen-checks.yml).
+# Checks every change on Windows and Linux: types, unit tests and a build, and that the phone page
+# built opens. The end-to-end checks (`pnpm e2e`) take over an hour one after another, and have a
+# workflow of their own, run when asked for (screen-checks.yml).
 #
 # Run by hand (Actions > CI > Run workflow) to try it on a branch, or with a pull request's number
 # to run it as that pull request merged into main as main stands now. Only for a pull request from
@@ -114,3 +114,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      # The page is the same on every system, and this machine comes with Chrome: a few seconds.
+      - name: Open the phone page once
+        if: runner.os == 'Linux'
+        working-directory: apps/desktop
+        run: node e2e/phone-page-opens.mjs
