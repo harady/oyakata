@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { dirname, isAbsolute, normalize } from 'node:path'
 import { archivedWorktreesToRemove, cleanupDays, isFolderIn, parseState, repositoryPreference, withWorktreesMadeWith, worktreeOptions, worktreesToDelete, worktreeToDelete, type OtherWorktree } from '@oyakata/core'
 import { appState, savedSettings } from '../appState'
+import { archiveCommandOf, runArchiveCommand, stopArchiveCommand } from '../archiveCommand'
 import { realPlace } from '../drivePath'
 import { programOnPath } from '../hiddenRun'
 import { takeLoginShellEnv } from '../loginShellEnv'
@@ -48,6 +49,11 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
   ipcMain.handle('worktree:repo-setup', (_e, root: unknown) => (isFullPath(root) ? readRepoSetup(root) : null))
   ipcMain.handle('worktree:allow-repo-setup', (_e, root: unknown, hash: unknown) =>
     isFullPath(root) && typeof hash === 'string' ? allowRepoSetup(root, hash) : false)
+  // The command to run before a session's worktree is deleted (see archiveCommand.ts).
+  ipcMain.handle('worktree:archive-command', (_e, id: unknown) => (typeof id === 'string' ? archiveCommandOf(id) : null))
+  ipcMain.handle('worktree:archive-command-run', (_e, id: unknown, shown: unknown) =>
+    typeof id === 'string' && typeof shown === 'string' ? runArchiveCommand(id, shown) : { ok: false, why: 'changed', output: '' })
+  ipcMain.handle('worktree:archive-command-stop', (_e, id: unknown) => { if (typeof id === 'string') stopArchiveCommand(id) })
   ipcMain.handle('worktree:from', (_e, folder: unknown) =>
     isFullPath(folder) ? startingPoints(folder, preferredWorktreeBase) : null,
   )

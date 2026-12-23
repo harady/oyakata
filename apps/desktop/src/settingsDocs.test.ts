@@ -116,6 +116,7 @@ test('each saved setting is in the document, or listed here as not on the settin
     hideDetachedWorktrees: 'Hide detached worktrees',
     hideBotsSection: 'Show Bots in the sidebar',
     worktreeSetups: 'Setup command for new worktrees',
+    worktreeArchives: 'Archive command',
     repositoryPreferences: 'Repository preferences',
     allowSkippingPermissions: 'Allow agents to run without asking',
     agentStatusHooks: 'Agent status hooks',

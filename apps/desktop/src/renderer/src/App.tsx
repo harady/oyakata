@@ -258,6 +258,7 @@ import { useStateSync } from './appHooks/useStateSync'
 import { SavedFilesBar } from './savedFilesBar'
 import { useAutoFix } from './autoFix'
 import { useCiResultWatch } from './ciResults'
+import { ArchiveCommandDialog } from './archiveCommandDialog'
 import { createSessionRemoval, type SessionUndo } from './appHooks/sessionRemoval'
 import { createDraftStart } from './appHooks/draftStart'
 import { createRewind } from './appHooks/rewind'
@@ -2287,6 +2288,7 @@ export function App() {
           const paneId = openEditorTab(path, true)
           if (paneId) setEditorJump({ path, match, workbenchId: wb.id, paneId })
         }} />}
+      <ArchiveCommandDialog />
       {canUndoArchive && (
         <div className="archive-undo">
           <span role="status">{archiveUndo.removed
