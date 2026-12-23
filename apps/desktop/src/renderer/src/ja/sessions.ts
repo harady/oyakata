@@ -301,6 +301,11 @@ export const sessions: Readonly<Record<string, string>> = {
   'A worktree needs a folder in a git repository': 'ワークツリーは、git のリポジトリのフォルダーでだけ使えます',
   'Oyakata could not connect to {machine}, so the worktree of "{title}" there cannot be deleted. Remove the session and keep the worktree? It stays at {path}.':
     '{machine} に接続できなかったため、そこにある「{title}」のワークツリーを削除できません。ワークツリーは残して、セッションだけ削除しますか？ ワークツリーの場所：{path}',
+  'Another session works in the worktree of "{title}" on {machine}, through another path, so it is not deleted. Remove the session and keep the worktree? It stays at {path}.':
+    '{machine} にある「{title}」のワークツリーは、ほかのセッションが別のパスから使っているため、削除しません。ワークツリーは残して、セッションだけ削除しますか？ ワークツリーは {path} に残ります。',
+  'Oyakata cannot tell whether another session works in the worktree of "{title}" on {machine}, so it is not deleted. Remove the session and keep the worktree? It stays at {path}.':
+    '{machine} にある「{title}」のワークツリーは、ほかのセッションが使っているかを確認できないため、削除しません。ワークツリーは残して、セッションだけ削除しますか？ ワークツリーは {path} に残ります。',
+  'Another session works in it, or that cannot be told.': 'ほかのセッションが使っているか、使っているかを確認できません。',
   'What is at {path} on {machine} is not the worktree Oyakata made for "{title}", so it is not deleted. Remove the session and keep what is there?':
     '{machine} の {path} にあるものは、Oyakata が「{title}」のために作ったワークツリーではないため、削除しません。そこにあるものは残して、セッションだけ削除しますか？',
   'That machine is not connected, or was cut off before the command ended. It may still run there.': '接続先とつながっていないか、コマンドが終わる前に切れました。コマンドはまだ動いているかもしれません。',

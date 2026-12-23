@@ -188,13 +188,16 @@ export function isFolderIn(folder: string, parent: string): boolean {
  */
 export type PlaceToldOf = (folder: string) => string | null | undefined
 
+const othersWorkIn = (path: string, sessions: readonly Pick<Session, 'id' | 'cwd'>[], id: string, placeOf?: PlaceToldOf): boolean | null =>
+  isWorkedIn(path, sessions.filter((s) => s.id !== id).map((s) => s.cwd), placeOf)
+
 /**
- * Whether another session works in a worktree, also when its folder was opened by another path (a
- * link); null when that is not known.
+ * Whether one of these folders, of other sessions, is in a worktree, also when it was opened by
+ * another path (a link); null when that is not known.
  */
-function othersWorkIn(path: string, sessions: readonly Pick<Session, 'id' | 'cwd'>[], id: string, placeOf?: PlaceToldOf): boolean | null {
+export function isWorkedIn(path: string, folders: readonly string[], placeOf?: PlaceToldOf): boolean | null {
   const own = placeOf?.(path)
-  const others = sessions.filter((s) => s.id !== id).map((s) => ({ cwd: s.cwd, place: placeOf?.(s.cwd) }))
+  const others = folders.map((cwd) => ({ cwd, place: placeOf?.(cwd) }))
   if (others.some((s) => isFolderIn(s.cwd, path) || (own !== null && s.place !== null && isFolderIn(s.place ?? s.cwd, own ?? path)))) return true
   // One that is not there, or on another machine, is not in it by another name.
   const unsure = own === null ? others.some((s) => s.place !== undefined) : own !== undefined && others.some((s) => s.place === null)

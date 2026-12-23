@@ -131,8 +131,9 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
       return confirm(links ? `${question}\n\n${links}` : question)
     }
     // What each would lose; with more than one, a file says which repository it is in.
+    const used = () => (stateRef.current ?? state).sessions.filter((s) => s.id !== id && s.cwd).map((s) => s.cwd)
     const look = async (trees: readonly SessionWorktree[]) => Promise.all(trees.map(async (tree) => {
-      const found = await window.oyakata.worktreeState(tree.root, tree.path, tree.branch)
+      const found = await window.oyakata.worktreeState(tree.root, tree.path, tree.branch, used())
       const named = (file: string) => (first.length > 1 ? `${folderName(tree.root)}/${file}` : file)
       const submodules = (found.submodules ?? []).map((submodule) => {
         const key = `submodule:\0${named(submodule)}`
@@ -149,12 +150,14 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
       })
       return { tree, files: [...found.changes.map(named), ...local, ...submodules, ...commits], unmerged: found.unmerged, unread: found.unread, repositoryGone: found.repositoryGone, kept: found.kept }
     }))
-    // On another machine, one that cannot be deleted now, or that is not the app's any more: the
+    // On another machine, one that cannot be deleted now, is not the app's any more, or that another session works in: the
     // session can go without it, so that one of a machine that is gone for good is not kept for ever.
     const keptThere = (found: Awaited<ReturnType<typeof look>>) => found.find((o) => o.kept)
     const leaveThere = ({ tree, kept }: Awaited<ReturnType<typeof look>>[number]) => {
       const { machine, path } = parsePlace(tree.path) ?? { machine: null, path: tree.path }
       const about = { title: session.title, machine: machine?.name ?? '', path }
+      if (kept === 'used') return confirm(t('Another session works in the worktree of "{title}" on {machine}, through another path, so it is not deleted. Remove the session and keep the worktree? It stays at {path}.', about))
+      if (kept === 'unsure') return confirm(t('Oyakata cannot tell whether another session works in the worktree of "{title}" on {machine}, so it is not deleted. Remove the session and keep the worktree? It stays at {path}.', about))
       return confirm(kept === 'apart'
         ? t('Oyakata could not connect to {machine}, so the worktree of "{title}" there cannot be deleted. Remove the session and keep the worktree? It stays at {path}.', about)
         : t('What is at {path} on {machine} is not the worktree Oyakata made for "{title}", so it is not deleted. Remove the session and keep what is there?', about))
@@ -238,11 +241,11 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
     }
     for (const { tree, files, unmerged } of lost) {
       const dropBranch = !tree.keepsBranch && (unmerged === false || (unmerged === true && agreed.has(tree.path)))
-      let removed = await window.oyakata.removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: files.length > 0, dropBranch })
+      let removed = await window.oyakata.removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: files.length > 0, dropBranch, used: used() })
       // Changed since it was asked (the agent wrote as it stopped): asked again; a no keeps it, stopped.
       if (!removed.ok && removed.reason === 'changes') {
         if (!(await askChanges(filesOf(await look([tree]))))) return stays()
-        removed = await window.oyakata.removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: true, dropBranch })
+        removed = await window.oyakata.removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: true, dropBranch, used: used() })
       }
       if (!removed.ok && removed.reason === 'link') {
         alert(t('The worktree was not deleted. {path} is a link to a folder outside it and could not be removed, and deleting the worktree would delete what is in that folder too.', { path: removed.error ?? '' }))

@@ -209,22 +209,22 @@ test('a worktree is made there, and only that one is deleted', async () => {
   assert.ok(tree)
 
   writeFileSync(join(at, 'note.txt'), 'mine\n')
-  assert.deepEqual(await farWorktreeState(tree), { changes: ['note.txt'], ignored: [], unmerged: false })
+  assert.deepEqual(await farWorktreeState(tree, []), { changes: ['note.txt'], ignored: [], unmerged: false })
   assert.deepEqual(await farWorktreeLinks(tree), [])
-  assert.deepEqual(await removeFarWorktree(tree, { discardChanges: false, dropBranch: true }), { ok: false, reason: 'changes' })
+  assert.deepEqual(await removeFarWorktree(tree, { discardChanges: false, dropBranch: true }, []), { ok: false, reason: 'changes' })
   assert.ok(existsSync(join(at, 'note.txt')))
 
   // Another one put in its place since is neither looked into nor deleted.
   renameSync(at, join(dir, 'aside'))
   git('worktree', 'prune')
   git('worktree', 'add', '-q', '-f', at, 'my-try')
-  assert.deepEqual(await farWorktreeState(tree), { changes: [], ignored: [], unmerged: null, kept: 'other' })
-  assert.equal((await removeFarWorktree(tree, { discardChanges: true, dropBranch: true })).ok, false)
+  assert.deepEqual(await farWorktreeState(tree, []), { changes: [], ignored: [], unmerged: null, kept: 'other' })
+  assert.equal((await removeFarWorktree(tree, { discardChanges: true, dropBranch: true }, [])).ok, false)
   assert.ok(existsSync(join(at, 'a.txt')))
   // Nor is a branch of that name, once nothing is there.
   git('worktree', 'remove', at)
-  assert.deepEqual(await farWorktreeState(tree), { changes: [], ignored: [], unmerged: null })
-  assert.deepEqual(await removeFarWorktree(tree, { discardChanges: true, dropBranch: true }), { ok: true, branch: 'kept' })
+  assert.deepEqual(await farWorktreeState(tree, []), { changes: [], ignored: [], unmerged: null })
+  assert.deepEqual(await removeFarWorktree(tree, { discardChanges: true, dropBranch: true }, []), { ok: true, branch: 'kept' })
   assert.equal(branches(), 'main,my-try')
   assert.equal(madeFarWorktree(place(root), place(at), 'my-try'), null)
   assert.equal(readFileSync(file, 'utf8'), '[]')
@@ -233,14 +233,45 @@ test('a worktree is made there, and only that one is deleted', async () => {
   const on = await createFarWorktree(place(root), { branch: 'my-try' }, undefined)
   assert.ok(on.ok && on.keepsBranch)
   writeFileSync(join(dir, 'making', '.claude', 'worktrees', 'my-try', 'note.txt'), 'mine\n')
-  assert.deepEqual(await removeFarWorktree(madeFarWorktree(on.root, on.path, on.branch)!, { discardChanges: true, dropBranch: true }), { ok: true, branch: 'kept' })
+  assert.deepEqual(await removeFarWorktree(madeFarWorktree(on.root, on.path, on.branch)!, { discardChanges: true, dropBranch: true }, []), { ok: true, branch: 'kept' })
   assert.equal(existsSync(join(root, '.claude', 'worktrees', 'my-try')), false)
   assert.equal(branches(), 'main,my-try')
   // And one made for the session goes with its branch.
   const own = await createFarWorktree(place(root), { name: 'own' }, undefined)
   assert.ok(own.ok)
-  assert.deepEqual(await removeFarWorktree(madeFarWorktree(own.root, own.path, own.branch)!, { discardChanges: false, dropBranch: true }), { ok: true, branch: 'deleted' })
+  assert.deepEqual(await removeFarWorktree(madeFarWorktree(own.root, own.path, own.branch)!, { discardChanges: false, dropBranch: true }, []), { ok: true, branch: 'deleted' })
   assert.equal(branches(), 'main,my-try')
+})
+
+test('one that another session there works in is kept, by any path, and when that cannot be told', async () => {
+  there = real
+  const root = repository('shared')
+  startFarWorktrees(join(dir, 'shared.json'))
+  const own = await createFarWorktree(place(root), { name: 'both' }, undefined)
+  assert.ok(own.ok)
+  const at = join(root, '.claude', 'worktrees', 'both')
+  const tree = madeFarWorktree(own.root, own.path, own.branch)!
+  const link = join(dir, 'to-shared')
+  symlinkSync(root, link, 'junction')
+  const round = join(dir, 'round')
+  symlinkSync(join(dir, 'round-too'), round, 'junction')
+  symlinkSync(round, join(dir, 'round-too'), 'junction')
+  const beside = place(join(link, '.claude', 'worktrees', 'both', 'src'))
+  mkdirSync(join(at, 'src'))
+  const none = { changes: [], ignored: [], unmerged: null }
+  const all = { discardChanges: true, dropBranch: true }
+  for (const [folder, kept] of [[beside, 'used'], [place(at), 'used'], [place(round), 'unsure']] as const) {
+    assert.deepEqual(await farWorktreeState(tree, [folder]), { ...none, kept }, folder)
+    const removed = await removeFarWorktree(tree, all, [folder])
+    assert.ok(!removed.ok && removed.reason === 'error', folder)
+    assert.deepEqual(await checkFarArchived(tree, [folder]), { reason: 'other' }, folder)
+    assert.ok(existsSync(join(at, 'a.txt')))
+  }
+  // Not one elsewhere in the repository, one that is gone, or one of another machine or this one.
+  const elsewhere = [place(root), place(link), place(join(dir, 'nowhere')), beside.replace('box', 'other'), at]
+  assert.equal((await farWorktreeState(tree, elsewhere)).kept, undefined)
+  assert.deepEqual(await removeFarWorktree(tree, all, elsewhere), { ok: true, branch: 'deleted' })
+  assert.equal(existsSync(at), false)
 })
 
 test('one taken away there is found gone and made again where it was, known by a new mark', async () => {
@@ -270,7 +301,7 @@ test('one taken away there is found gone and made again where it was, known by a
   assert.equal((await missingFarFolders([own.path])).length, 0)
   const after = madeFarWorktree(own.root, own.path, own.branch)!
   assert.notEqual(after.mark, before.mark)
-  assert.equal((await farWorktreeState(after)).kept, undefined)
+  assert.equal((await farWorktreeState(after, [])).kept, undefined)
   // One that was there before its session is not taken for one the app made.
   git('worktree', 'add', '-q', '-b', 'theirs', join(dir, 'theirs'))
   git('worktree', 'remove', join(dir, 'theirs'))
@@ -362,7 +393,7 @@ test('one is made on a pull request there, at the commit it was seen at, and its
   assert.equal(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: at, encoding: 'utf8', windowsHide: true }).trim(), head)
   const tree = madeFarWorktree(made.root, made.path, made.branch)
   assert.ok(tree)
-  assert.deepEqual(await removeFarWorktree(tree, { discardChanges: false, dropBranch: true }), { ok: true, branch: 'kept' })
+  assert.deepEqual(await removeFarWorktree(tree, { discardChanges: false, dropBranch: true }, []), { ok: true, branch: 'kept' })
   assert.ok(git('branch', '--list', 'pr-8').includes('pr-8'))
 })
 
