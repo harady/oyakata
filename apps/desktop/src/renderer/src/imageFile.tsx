@@ -19,6 +19,15 @@ export const isPictureFile = (path: string): boolean => PICTURE.test(path)
 
 export type WhyNotShown = Extract<TextFile, { error: string }>['error'] | 'picture' | 'hidden'
 
+/** Opens a file of this computer in the app the system picks. */
+export function OpenElsewhere({ path }: { path: string }) {
+  return (
+    <button className="mini" onClick={() => void window.oyakata.openFile(path).then((failed) => { if (failed) alert(t(failed)) })}>
+      {t('Open in another app')}
+    </button>
+  )
+}
+
 /**
  * Why a file is not shown in its tab, with the way to open it elsewhere when there is one. An image
  * outside the session's folder is shown here once the person asks for it: an agent can have its tab
@@ -64,11 +73,7 @@ export function FileNotShown({ path, why: first, onShowText }: { path: string; w
           {t('Show here')}
         </button>
       )}
-      {why !== 'unreadable' && isHere(path) && (
-        <button className="mini" onClick={() => void window.oyakata.openFile(path).then((failed) => { if (failed) alert(t(failed)) })}>
-          {t('Open in another app')}
-        </button>
-      )}
+      {why !== 'unreadable' && isHere(path) && <OpenElsewhere path={path} />}
     </div>
   )
 }
