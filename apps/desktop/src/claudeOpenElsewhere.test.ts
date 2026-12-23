@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { claudeOpenElsewhere, processStartedAt } from './main/claudeOpenElsewhere.ts'
+import { claudeConversationInUse } from './main/claudeResume.ts'
 
 const ID = '5a1e0000-4444-4222-8333-444455556666'
 const OTHER = '5a1e0000-4444-4222-8333-444455557777'
@@ -51,6 +52,21 @@ test('nor is one that cannot be told', async (t) => {
   assert.equal(await claudeOpenElsewhere(ID, startedAt(NOW)), false)
   put(process.pid, '{"pid":')
   assert.equal(await claudeOpenElsewhere(ID, startedAt(NOW)), false)
+})
+
+test('a conversation asked for by a launch: refused unless its record is surely left behind', async (t) => {
+  const put = records(t)
+  assert.equal(await claudeConversationInUse(ID), false)
+  put(process.pid, { pid: process.pid, sessionId: ID, startedAt: NOW })
+  assert.equal(await claudeConversationInUse(ID), true)
+  // When it was written is not known: taken for a live one.
+  put(process.pid, { pid: process.pid, sessionId: ID })
+  assert.equal(await claudeConversationInUse(ID), true)
+  // Its number went to a program started since.
+  put(process.pid, { pid: process.pid, sessionId: ID, startedAt: NOW - 86_400_000 })
+  assert.equal(await claudeConversationInUse(ID), false)
+  put(process.pid, '{"pid":')
+  await assert.rejects(claudeConversationInUse(ID))
 })
 
 test('when a process started, asked of the system', async () => {

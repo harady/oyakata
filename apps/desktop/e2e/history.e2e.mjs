@@ -588,13 +588,14 @@ try {
   check('a shell launch refuses a conversation still open outside the app', await until(page, async () =>
     (await electronApp.evaluate(() => globalThis.oyakataTestResumeProblems ?? [])).some((message) => message.includes('other terminal'))) &&
     !saved().sessions.some((session) => session.vendorSessionId === outsideId))
-  rmSync(liveRecord)
+  // From here on, one left by a killed program, whose number is another's now.
+  writeFileSync(liveRecord, JSON.stringify({ sessionId: outsideId, pid: process.pid, startedAt: Date.now() - 24 * 3_600_000 }))
   await page.getByRole('button', { name: 'New session', exact: true }).click()
   check('a new session draft has reached the running app', await until(page, () => page.evaluate(async () =>
     (await window.oyakata.loadState())?.sessions.some((session) => session.draft))))
   await askDesktop()
   const launchesOf = (id) => launches().filter((args) => Array.isArray(args) && args.includes('--resume') && args[args.indexOf('--resume') + 1] === id)
-  check('a shell launch opens the same local conversation, using its existing ID', await until(page, async () =>
+  check('a shell launch opens the same local conversation past a record left behind, using its existing ID', await until(page, async () =>
     saved().sessions.some((session) => session.vendorSessionId === outsideId) && launchesOf(outsideId).length === 1 &&
     (await page.locator('.pane .tab.on').innerText()).includes('Resume me from the shell')))
   check('opening a conversation from the shell leaves the other draft in its tab', await page.evaluate(async () =>
