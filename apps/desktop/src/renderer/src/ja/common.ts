@@ -225,6 +225,7 @@ export const common: Readonly<Record<string, string>> = {
   Version: 'バージョン',
   'Restart to update': '再起動してアップデート',
   // 'Latest' alone is the newest messages of a conversation (see tAt).
+  'Update channel: Latest': '最新版',
   'Check again': '再確認',
   'No limits reported': '上限の情報がありません',
   'Usage unavailable': '使用量を取得できません',

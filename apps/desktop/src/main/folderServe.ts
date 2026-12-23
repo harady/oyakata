@@ -23,11 +23,12 @@ function allow({ folders, trusted, inside }: FarAllowed): void {
   for (const folder of folders) noteRepositoriesInside(folder, inside[folder] ?? [])
 }
 
-/** Gives what takes the app's requests, one at a time; the answers go through `say`. */
-export function serveFolders(calls: FarCalls, say: (message: FarFolderMessage) => void): (request: FarFolderRequest) => void {
+/** Gives what takes the app's requests, one at a time; the answers go through `say`, and `end` is called once the app is gone and nothing is being done. */
+export function serveFolders(calls: FarCalls, say: (message: FarFolderMessage) => void, end: () => void = () => {}): (request: FarFolderRequest) => void {
   const answers: { n: number; text: string; at: number }[] = []
   let working = 0
   let underWay = 0
+  let ended = false
   let beat: ReturnType<typeof setInterval> | undefined
 
   const send = (): void => {
@@ -54,6 +55,11 @@ export function serveFolders(calls: FarCalls, say: (message: FarFolderMessage) =
   }
   return (request) => {
     if ('allow' in request) return allow(request.allow)
+    if ('ended' in request) {
+      ended = true
+      if (!working) end()
+      return
+    }
     if ('taken' in request) {
       underWay--
       return send()
@@ -61,6 +67,7 @@ export function serveFolders(calls: FarCalls, say: (message: FarFolderMessage) =
     if (!working++) beat = setInterval(() => say({ alive: true }), ALIVE_MS)
     void answer(request.call, request.args).then((result) => {
       if (!--working) clearInterval(beat)
+      if (ended && !working) return end()
       answers.push({ n: request.n, text: JSON.stringify(result), at: 0 })
       send()
     })
