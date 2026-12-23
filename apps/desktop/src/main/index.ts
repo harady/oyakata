@@ -35,6 +35,7 @@ import { startKeepAwake } from './keepAwake'
 import { delegated, noteStatus, startAttention } from './attention'
 import { handleCli, installCli, installGuidePlugin } from './cli'
 import { inventoryCommand } from './cliInventory'
+import { pullRequestListCommand } from './cliPullRequest'
 import { terminalReadCommand } from './terminalRead'
 import { agentWaits, sendAppWord, mailCompacting, mailNotTaken, mailOnItsWay, mailStatusChanged, botWatchesRemoved, restoreBotWatches, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
 import { watchClaudeNames } from './claudeNames'
@@ -359,6 +360,7 @@ app.whenReady().then(async () => {
         holdSecret,
         browserCommand,
         (request) => terminalReadCommand(request, parseState(appState()), runningSession, recentOutput, hostReads),
+        (json) => pullRequestListCommand(parseState(appState()), (id) => (runsHere(id) ? (statuses.get(id)?.status ?? 'running') : undefined), json),
       ),
   }
   startSessionMail(

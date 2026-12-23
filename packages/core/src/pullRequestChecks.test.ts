@@ -106,25 +106,25 @@ test('the checks of pull requests in several repositories are asked for in one q
   const answers = parseChecksAnswer(JSON.stringify({
     data: {
       // The same check ran twice: the newer run counts, wherever it is in the list. For another event it is a check of its own.
-      p0: rollup([run('test', 'COMPLETED', 'FAILURE', '2026-01-01T00:00:00Z', 1), run('test', 'IN_PROGRESS', null, '2026-01-01T01:00:00Z', 2), run('test', 'COMPLETED', 'SUCCESS', '2026-01-01T00:00:00Z', 3, 'push'), run('note', 'COMPLETED', 'NEUTRAL', '2026-01-01T00:00:00Z', 4)]),
+      p0: { pullRequest: { mergeable: 'CONFLICTING', reviewDecision: 'REVIEW_REQUIRED', ...rollup([run('test', 'COMPLETED', 'FAILURE', '2026-01-01T00:00:00Z', 1), run('test', 'IN_PROGRESS', null, '2026-01-01T01:00:00Z', 2), run('test', 'COMPLETED', 'SUCCESS', '2026-01-01T00:00:00Z', 3, 'push'), run('note', 'COMPLETED', 'NEUTRAL', '2026-01-01T00:00:00Z', 4)]).pullRequest } },
       p1: rollup([{ context: 'ci/outside', state: 'ERROR', targetUrl: 'https://ci.example.com/1' }, { ...run('apart', 'COMPLETED', 'SUCCESS', '', 5), checkSuite: { workflowRun: null } }]),
       p2: null,
-      p3: { pullRequest: { statusCheckRollup: null } },
+      p3: { pullRequest: { mergeable: 'UNKNOWN', reviewDecision: null, statusCheckRollup: null } },
       p4: rollup([], true),
     },
     errors: [{ message: 'Could not resolve to a Repository' }],
   }), targets)
   assert.deepEqual(answers, [
-    [
+    { checks: [
       { name: 'test', state: 'pending', link: 'https://github.com/o/web/actions/runs/1/job/2', workflow: 'CI' },
       { name: 'test', state: 'pass', link: 'https://github.com/o/web/actions/runs/1/job/3', workflow: 'CI' },
       { name: 'note', state: 'skipped', link: 'https://github.com/o/web/actions/runs/1/job/4', workflow: 'CI' },
-    ],
-    [{ name: 'ci/outside', state: 'fail', link: 'https://ci.example.com/1' }, { name: 'apart', state: 'pass', link: 'https://github.com/o/web/actions/runs/1/job/5' }],
+    ], mergeable: 'conflict', review: 'required' },
+    { checks: [{ name: 'ci/outside', state: 'fail', link: 'https://ci.example.com/1' }, { name: 'apart', state: 'pass', link: 'https://github.com/o/web/actions/runs/1/job/5' }] },
     // One GitHub does not show is not one without checks.
     null,
-    [],
-    'more',
+    { checks: [], mergeable: 'checking' },
+    { checks: 'more' },
   ])
   assert.equal(parseChecksAnswer('<html>502</html>', targets), null)
   assert.equal(parseChecksAnswer('{"errors":[{"message":"no"}]}', targets), null)
