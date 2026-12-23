@@ -41,7 +41,7 @@ const wanted = []
 const server = createServer((req, res) => {
   wanted.push(`${Date.now() % 1e6} ${req.url} ${req.headers.range ?? ''}`)
   res.on('close', () => wanted.push(`${Date.now() % 1e6} closed ${req.url} ${res.writableFinished}`))
-  if (req.url === '/tone.wav') return res.writeHead(200, { 'content-type': 'audio/wav', 'content-length': tone.length }).end(tone)
+  if (req.url.startsWith('/tone.wav')) return res.writeHead(200, { 'content-type': 'audio/wav', 'content-length': tone.length }).end(tone)
   // Never finished, so its page plays without ever being ready.
   if (req.url === '/slow') {
     res.writeHead(200, { 'content-type': 'text/html' })
@@ -49,7 +49,7 @@ const server = createServer((req, res) => {
   }
   const title = req.url === '/music' ? 'Music page' : 'Docs page'
   res.writeHead(200, { 'content-type': 'text/html' })
-  res.end(`<!doctype html><title>${title}</title><h1>${title}</h1><audio loop src="/tone.wav"></audio>`)
+  res.end(`<!doctype html><title>${title}</title><h1>${title}</h1><audio loop src="/tone.wav?${title.slice(0, 5)}"></audio>`)
 })
 await new Promise((r) => server.listen(0, '127.0.0.1', r))
 const base = `http://127.0.0.1:${server.address().port}`
@@ -118,6 +118,18 @@ const tab = (title) => win.locator('.pane .tab.web-tab', { hasText: title })
 const mark = (title) => tab(title).locator('.tab-sound')
 const label = async (title) => (await mark(title).count()) ? mark(title).getAttribute('aria-label') : null
 const fromMenu = async (title, item) => {
+  await win.evaluate(() => {
+    if (globalThis.seen) return
+    globalThis.seen = []
+    const at = () => Math.round(performance.now())
+    for (const kind of ['mousedown', 'mouseup', 'click', 'contextmenu']) window.addEventListener(kind, (e) => seen.push(`${at()} ${kind} ${e.button} ${e.target.className} "${(e.target.textContent ?? '').slice(0, 30)}"`), true)
+    window.addEventListener('blur', () => seen.push(`${at()} blur`))
+    let last
+    setInterval(() => {
+      const now = [...document.querySelectorAll('.pane .tab.web-tab')].map((tab) => `${tab.querySelector('.tab-title').textContent}:${tab.querySelector('.tab-sound')?.getAttribute('aria-label') ?? '-'}`).join() + (document.querySelector('.options-menu') ? ' menu' : '')
+      if (now !== last) seen.push(`${at()} ${last = now}`)
+    }, 5)
+  })
   await tab(title).click({ button: 'right' })
   await win.getByRole('menuitem', { name: item, exact: true }).click()
 }
@@ -175,6 +187,7 @@ try {
   check('its menu unmutes it, and a tab with no sound has no mark', await until(async () =>
     (await isMuted(music)) === false && (await label('Music page')) === null))
   await play(music)
+  if (failed) console.log(`Seen: ${(await win.evaluate(() => globalThis.seen)).join('; ')} SAVED ${JSON.stringify(saved().browserPages)}`)
   check('its sound is marked again', await until(async () => (await label('Music page')) === 'Mute tab'))
   await pause(music)
   check('the mark goes when the sound stops', await until(async () => (await label('Music page')) === null))
@@ -182,6 +195,7 @@ try {
   await fromMenu('Docs page', 'Mute tab')
   check('a silent tab can be muted from its menu', await until(async () =>
     (await isMuted(docs)) === true && (await label('Docs page')) === 'Unmute tab'), JSON.stringify({ muted: await isMuted(docs), mark: await label('Docs page'), saved: saved().browserPages }))
+  if (failed) console.log(`Seen: ${(await win.evaluate(() => globalThis.seen)).join('; ')} SAVED ${JSON.stringify(saved().browserPages)}`)
   await win.locator('.workbench', { hasText: 'Slow' }).click()
   check('a page still loading is marked when it makes sound', await until(async () => (await label('Slow page')) === 'Mute tab'))
   await mark('Slow page').click()
