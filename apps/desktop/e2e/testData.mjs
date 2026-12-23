@@ -445,18 +445,24 @@ export function giveCue(file, what) {
  * runner cuts it off with nothing to go on, so past the limit this writes down what the app was
  * left with (its windows, the processes under it) and ends it by its ID, with all it started.
  * Returns whether it closed by itself.
+ * `leaves`: it leaves something running on purpose, which holds what the app had open here (what
+ * keeps WSL up: see src/main/wslHold.ts). Playwright waits for those too, so the app's own end is
+ * what counts, and its streams are let go of.
  */
-export async function closeApp(app, label = 'app', limitMs = 30_000) {
+export async function closeApp(app, label = 'app', limitMs = 30_000, { leaves = false } = {}) {
   let timer
+  const main = app.process()
+  const ended = main.exitCode !== null || main.signalCode !== null ? Promise.resolve() : new Promise((done) => main.once('exit', done))
   const gaveUp = Symbol('gaveUp')
-  const closing = app.close().then(() => 'closed', () => 'closed')
+  const all = app.close().then(() => 'closed', () => 'closed')
+  const closing = !leaves ? all : ended.then(() => main.stdio.forEach((stream) => stream?.destroy()))
   const result = await Promise.race([closing, new Promise((resolveLimit) => (timer = setTimeout(() => resolveLimit(gaveUp), limitMs)))])
   clearTimeout(timer)
   if (result !== gaveUp) return true
-  const { pid, exitCode, signalCode } = app.process()
+  const { pid, exitCode, signalCode } = main
   // Ended itself, it is something it started that keeps its output open.
-  const main = exitCode === null && signalCode === null ? 'still running' : `ended (${exitCode ?? signalCode})`
-  const lines = [`closeApp(${label}): the app did not close within ${limitMs} ms; pid ${pid}, ${main}`]
+  const how = exitCode === null && signalCode === null ? 'still running' : `ended (${exitCode ?? signalCode})`
+  const lines = [`closeApp(${label}): the app did not close within ${limitMs} ms; pid ${pid}, ${how}`]
   try {
     lines.push(`windows left: ${app.windows().map((page) => (page.isClosed() ? '(closed)' : page.url().slice(0, 80))).join(' | ') || 'none'}`)
   } catch (error) {

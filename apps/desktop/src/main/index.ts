@@ -52,6 +52,7 @@ import { mobileApproval, mobilePush } from './mobile'
 import { bringWindowsIntoReach, keepWindowsAway, keepWindowsReachable, windowsToOpen } from './windowPlace'
 import { OPENED_AT_LOGIN_ARG, openedAtLogin } from './openAtLogin'
 import { startTray } from './tray'
+import { pruneUpdateCache, updateCacheFolder } from './updateCache'
 import { startUpdater } from './updater'
 import { foundTerminalOutput, hostHookKeys, hostReads, prepareSessionHost, foundTerminal, onFoundStatus, setHostHookHandlers, stopSessionHostForUninstall, type HookHandlers } from './sessionHost'
 import { takeLoginShellEnv } from './loginShellEnv'
@@ -277,6 +278,8 @@ app.whenReady().then(async () => {
   keepOffOtherComputers(session.defaultSession, app.getAppPath())
   // Old images are removed once the app has settled, out of the way of its start.
   setTimeout(() => pruneChatImages(), 60_000).unref()
+  // The installer of the version now running is no use any more (see updateCache.ts); only an installed app has one.
+  if (app.isPackaged && process.env.OYAKATA_HIDDEN !== '1') setTimeout(() => { try { pruneUpdateCache(updateCacheFolder(), app.getVersion()) } catch { /* Left for the next start. */ } }, 60_000).unref()
   // What the sessions run runs in a process of its own: a host left running when the app last went
   // is found again, or one is started now, so the first session need not wait. Settings files left
   // behind (by a crash, say) point at a port that no longer exists; those of the sessions a host
