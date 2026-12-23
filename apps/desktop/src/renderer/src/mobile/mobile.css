@@ -12,6 +12,8 @@ body { -webkit-text-size-adjust: 100%; }
 .phone-lost span { display: block; color: var(--muted); font-size: 12px; }
 /* Out of reach: what is shown is as last seen, and what would be sent cannot be pressed. */
 .phone.off .phone-sessions, .phone.off .turn-list { opacity: 0.6; }
+/* A mark that says something is going on right now is not shown once the link is lost: it was true when last seen. */
+.phone.off .st-working, .phone.off .st-background, .phone.off .st-needs-approval { visibility: hidden; }
 .phone-chat.off .composer, .phone-chat.off .approval, .phone-chat.off .question-card { opacity: 0.5; pointer-events: none; }
 .phone-new:disabled { opacity: 0.5; }
 .phone-answer { border: 0; margin: 0; padding: 0; min-width: 0; }
