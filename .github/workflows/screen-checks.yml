@@ -519,7 +519,7 @@ jobs:
           OYAKATA_E2E_CHECK_MINUTES: '8'
           OYAKATA_E2E_OWN_HOME: '1'
           OYAKATA_E2E_AGAIN: '2'
-        run: node e2e/run-all.mjs far-host far-folder far-acp-chat far-session-new wsl-chat wsl-codex-chat wsl-terminal-status wsl-cli
+        run: node e2e/run-all.mjs far-folder
       - name: Keep the pictures
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

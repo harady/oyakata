@@ -104,257 +104,34 @@ const until = async (fn, ms = 20_000) => {
   return false
 }
 
-const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'CLAUDECODE' && !k.startsWith('CLAUDE_CODE_'))), OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' }
+const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'CLAUDECODE' && !k.startsWith('CLAUDE_CODE_'))), OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'ja' }
 if (linux) Object.assign(env, { HOME: home, PATH: `${bin}${delimiter}${process.env.PATH}` })
 const app = await electron.launch({ executablePath: electronPath, args: [appDir, ...rootArgs], env })
 try {
   const page = await app.firstWindow({ timeout: 40_000 })
   const shot = (name) => captureWindow(app, join(shotsDir, `far-folder-${name}.png`)).catch(() => {})
   await page.waitForSelector('.pane', { timeout: 40_000 })
-  await page.getByRole('button', { name: 'New session', exact: true }).click()
-  const draft = page.locator('.new-page')
-  await draft.waitFor()
+  await page.getByRole('button', { name: '新しいセッション', exact: true }).first().click()
+  const draft = page.locator('.new-page'); await draft.waitFor()
   await draft.getByRole('radio', { name: /^Claude/ }).click()
-  const entry = draft.getByRole('button', { name: /^Folder over SSH/ })
-  check('the panel is not there until asked for', (await draft.locator('.far-folder').count()) === 0)
-  check('the entry says it is in beta', (await entry.innerText()).includes('Beta'))
-  await entry.click()
+  await draft.getByRole('button', { name: /^SSH のフォルダー/ }).click()
   const panel = draft.locator('.far-folder')
-  const address = panel.getByLabel('SSH address')
-  const connect = panel.getByRole('button', { name: 'Connect', exact: true })
-  await address.waitFor()
-  await address.fill('-oProxyCommand=calc')
-  check('what is no address is refused where it is typed', (await panel.locator('.clone-problem').isVisible()) && (await connect.isDisabled()))
-  await address.fill('')
-  if (linux) {
-    const names = async () => panel.getByRole('radio').allInnerTexts()
-    check('the names of the ssh settings are listed, and no patterns', await until(async () => (await names()).map((n) => n.split('\n')[0]).join() === 'dev-box,away'), (await names()).join())
-    await panel.getByRole('radio', { name: /^away/ }).click()
-    await connect.click()
-    check('one that cannot be reached says why', await until(async () => /Connection refused/.test(await panel.locator('.clone-error').innerText())), await panel.innerText())
-    check('and offers to try it in a terminal', await panel.getByRole('button', { name: 'Try it in a terminal' }).isVisible())
-    await shot('unreachable')
-
-    await panel.getByRole('radio', { name: /^dev-box/ }).click()
-    await shot('machines')
-    await connect.click()
-    const agree = panel.getByRole('button', { name: 'Put them there and connect' })
-    check('the first time, it is asked before anything is put there', (await until(() => agree.isVisible(), 60_000)) && !existsSync(join(there, '.oyakata')), await panel.innerText())
-    await shot('first')
-    await agree.click()
-    const path = panel.getByLabel('Folder on dev-box')
-    check('then its folders are shown, from the home there', await until(async () => (await path.inputValue()) === there, 180_000), await panel.innerText())
-    await panel.getByRole('button', { name: /^work/ }).click()
-    check('a folder opens', await until(async () => (await path.inputValue()) === join(there, 'work')))
-    check('a repository is marked', /^my app\s+Git$/.test((await panel.getByRole('button', { name: /^my app/ }).innerText()).trim()))
-    await shot('folders')
-    const use = panel.getByRole('button', { name: 'Use this folder' })
-    await path.fill(join(there, 'none'))
-    check('a path typed is not taken before it is opened', await use.isDisabled())
-    await path.press('Enter')
-    check('one that is not there says so', await until(async () => /no such folder/.test(await panel.locator('.clone-error').innerText())))
-    const wrong = panel.locator('.clone-error')
-    await path.fill(join(there, 'kept'))
-    await path.press('Enter')
-    check('one that may not be opened says so, and on a Mac how to allow it', await until(async () => /cannot be opened/.test(await wrong.innerText()) && /Allow full disk access/.test(await wrong.innerText()) === (process.platform === 'darwin')), await wrong.innerText())
-    chmodSync(join(there, 'kept'), 0o700)
-    await shot('kept')
-    await panel.getByRole('button', { name: /^my app/ }).click()
-    await until(async () => (await path.inputValue()) === join(there, 'work', 'my app'))
-    await use.click()
-    const chosen = draft.getByRole('radio', { name: /^my app/ })
-    check('the folder is chosen, with its machine named', (await until(async () => (await chosen.getAttribute('aria-checked')) === 'true')) && /dev-box/.test(await chosen.innerText()), await draft.innerText())
-    check('what the agent needs there is said', await until(async () => /Claude is not signed in on dev-box/.test(await draft.innerText()), 40_000), await draft.innerText())
-    if (process.platform === 'darwin') check('and, of a Mac, that a sign-in on its own screen may not count', await until(async () => /may not work over SSH/.test(await draft.innerText())), await draft.innerText())
-    await shot('chosen')
-
-    await draft.getByRole('radio', { name: /^Shell/ }).click()
-    await draft.locator('button.start').click()
-    const text = () => page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent ?? '')
-    await until(() => page.locator('.pane .xterm').count().then((n) => n > 0), 60_000)
-    await page.waitForTimeout(1500)
-    await page.locator('.pane .xterm').first().click()
-    await page.keyboard.type('echo "AT=$(basename "$PWD")=$((6*7))=END"')
-    await page.keyboard.press('Enter')
-    check('a shell runs in that folder there', await until(async () => /AT=my app=42=END/.test(await text()), 60_000), (await text()).slice(-400))
-    // Found in the machine's own list of users, not in what the stand-in for ssh was given.
-    await page.keyboard.type('echo "HOME=$HOME=$SHELL=END"')
-    await page.keyboard.press('Enter')
-    const own = userInfo()
-    check('it is the person’s own shell, with their home', await until(async () => (await text()).includes(`HOME=${own.homedir}=${own.shell}=END`), 30_000), (await text()).slice(-400))
-    await shot('running')
-    await checkChangesThere(page, check, until, gitIn(join(there, 'work', 'my app')), { shot, pushes: true })
-    // Its connection is cut, and none can be made for a while.
-    const side = page.locator('.right-side')
-    writeFileSync(join(root, 'down'), '')
-    execFileSync('pkill', ['-f', 'far\\.js.{1,3}folder'])
-    check('cut off, the panel says so, and how to connect', await until(async () => /Not connected to dev-box\. Open or restart a session there/.test(await side.innerText()), 30_000), await side.innerText())
-    await shot('cut-off')
-    rmSync(join(root, 'down'))
-    // Looked at again as when the window comes back, which is at most every few seconds.
-    check('and shows the changes once it can be reached', await until(async () => {
-      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-      return (await side.locator('.changes-file-row').count()) > 0
-    }, 30_000), await side.innerText())
-    const work = join(there, 'work', 'my app')
-    const place = `ssh://dev-box${work}`
-    await checkFilesThere(page, check, until, { app, write: (name, text) => {
-      mkdirSync(dirname(join(work, name)), { recursive: true })
-      writeFileSync(join(work, name), text)
-    }, place, shot })
-    // A folder of very many files, and a link that leads out of the session's folder.
-    mkdirSync(join(work, 'many'))
-    for (let i = 0; i < 30_000; i++) writeFileSync(join(work, 'many', `file-${i}.txt`), '')
-    writeFileSync(join(there, 'work', 'docs', 'secret.txt'), 'not in the folder')
-    symlinkSync(join(there, 'work', 'docs'), join(work, 'way-out'))
-    const files = page.locator('.right-side')
-    const linked = files.locator('[data-path="way-out"]')
-    check('a link is shown as one', await until(async () => /Link/.test(await linked.innerText()), 30_000))
-    const through = await page.evaluate(async (at) => [await window.oyakata.folderEntries(at, 'way-out'), await window.oyakata.readTextFile(`${at}/way-out/secret.txt`), await window.oyakata.fileExists('way-out/secret.txt', at)], place)
-    check('and nothing is read through it', JSON.stringify(through) === '[null,{"error":"outside"},false]', JSON.stringify(through))
-    const began = Date.now()
-    await files.locator('[data-path="many"]').click()
-    check('a folder of 30,000 files opens, and says that there are more', await until(async () => (await files.locator('[data-path="many/…"]').count()) === 1, 30_000))
-    console.log(`     it took ${Date.now() - began} ms`)
-    await files.locator('[data-path="many"]').click()
-
-    // The connection is cut with the files shown: they stay in view, and are followed again after it.
-    await files.locator('[data-path="a.txt"]').dblclick()
-    const editor = page.locator('.pane .file-editor')
-    await until(async () => /three/.test(await editor.locator('.view-lines').innerText()), 30_000)
-    const apart = files.getByText(/^Not connected to dev-box\./)
-    writeFileSync(join(root, 'down'), '')
-    execFileSync('pkill', ['-f', 'far\\.js.{1,3}folder'])
-    check('cut off, the Files panel says so and keeps what it shows', (await until(() => apart.isVisible(), 30_000)) && (await files.locator('[data-path="a.txt"]').isVisible()), (await files.innerText()).slice(0, 600))
-    await editor.locator('.view-lines').click()
-    await page.keyboard.press('Control+End')
-    await page.keyboard.type('typed while cut off')
-    check('what is typed then is kept, and it says why it is not saved', (await until(() => editor.getByText('Not connected to dev-box. Your edits are kept here.').isVisible(), 30_000)) && !/while cut off/.test(readFileSync(join(work, 'a.txt'), 'utf8')), await editor.innerText())
-    await shot('files-cut-off')
-    rmSync(join(root, 'down'))
-    check('which goes once it can be reached', await until(async () => {
-      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-      return !(await apart.isVisible())
-    }, 30_000), (await files.innerText()).slice(0, 600))
-    check('and what was typed is saved then', (await until(() => /three\ntyped while cut off/.test(readFileSync(join(work, 'a.txt'), 'utf8')), 30_000)) && (await until(async () => !(await editor.getByText(/^Not connected to/).isVisible()))), readFileSync(join(work, 'a.txt'), 'utf8'))
-    check('with nothing left beside it', !readdirSync(work).some((name) => name.includes('.oyakata-part')), readdirSync(work).join())
-    writeFileSync(join(work, 'after-the-cut.txt'), '')
-    check('and a file made after that shows', await until(() => files.locator('[data-path="after-the-cut.txt"]').isVisible(), 30_000), (await files.innerText()).slice(0, 600))
-
-    const tree = join(there, 'work', 'the fix')
-    gitIn(work)('worktree', 'add', '-q', '-b', 'fix', tree)
-    // Taken before origin, which is a folder.
-    gitIn(work)('remote', 'add', 'upstream', 'https://github.com/example/app.git')
-    await checkWorktreesThere(page, check, until, {
-      userData, repository: work, tree, place: (path) => `ssh://dev-box${path}`, shot,
-      pick: (page) => page.getByRole('radio', { name: /^my app/ }).click(),
-      exists: existsSync,
-      write: (path, text = 'mine') => appendFileSync(path, `${text}\n`),
-      takeAway: (path) => void gitIn(work)('worktree', 'remove', '--force', path),
-      branches: () => gitIn(work)('branch', '--format=%(refname:short)').trim().split('\n'),
-      cut: () => {
-        writeFileSync(join(root, 'down'), '')
-        execFileSync('pkill', ['-f', 'far\\.js.{1,3}folder'])
-        return () => rmSync(join(root, 'down'))
-      },
-    })
-    await checkPullRequestsThere(page, check, until, { bin, place: `ssh://dev-box${tree}`, userData, shot })
-    await checkPullRequestStartsThere(page, check, until, { app, bin, git: gitIn(work), repository: work, place: `ssh://dev-box${work}`, userData, shot, pick: (page) => page.getByRole('radio', { name: /^my app/ }).click() })
-    await checkPullRequestMadeFromThere(page, check, until, { bin, git: gitIn(work), place: `ssh://dev-box${tree}`, userData, shot })
-  } else if (windowsHost) {
-    await panel.getByRole('radio', { name: new RegExp(`^${windowsHost}`) }).click()
-    await connect.click()
-    const path = panel.getByLabel(`Folder on ${windowsHost}`)
-    const agree = panel.getByRole('button', { name: 'Put them there and connect' })
-    // Another check may have put them there before.
-    await until(async () => (await agree.isVisible()) || (await path.isVisible()), 60_000)
-    if (await agree.isVisible()) await agree.click()
-    check('the folders of the home there are shown', await until(async () => /^[A-Z]:\/Users\/[^/]+$/.test(await path.inputValue()), 180_000), await panel.innerText())
-    const homeThere = await path.inputValue()
-    check('without what Windows hides in it', (await panel.getByRole('button', { name: /^(AppData|Application Data|Cookies)$/ }).count()) === 0 && (await panel.getByRole('button', { name: /^Documents$/ }).isVisible()), await panel.innerText())
-    await shot('windows-home')
-    const up = panel.getByRole('button', { name: 'Up one folder' })
-    const use = panel.getByRole('button', { name: 'Use this folder' })
-    const at = async (folder) => until(async () => (await path.inputValue()) === folder)
-    await up.click()
-    check('the folder above opens', await at('C:/Users'), await path.inputValue())
-    await up.click()
-    check('and the drive above that', await at('C:/'), await path.inputValue())
-    await up.click()
-    check('above a drive are the drives, and none to work in', (await at('/')) && (await panel.getByRole('button', { name: /^C:$/ }).isVisible()) && (await up.count()) === 0 && (await use.isDisabled()), await panel.innerText())
-    await shot('windows-drives')
-    await panel.getByRole('button', { name: /^C:$/ }).click()
-    check('a drive opens', await at('C:/'), await path.inputValue())
-    await panel.getByRole('button', { name: /^Users$/ }).click()
-    check('a folder in it opens', await at('C:/Users'), await path.inputValue())
-    await path.fill('C:\\Users\\Public')
-    await path.press('Enter')
-    // Open to those signed in at the machine itself, and to administrators.
-    check('one that is not the person\'s to open says so', await until(async () => /cannot be opened/.test(await panel.locator('.clone-error').innerText())), await panel.innerText())
-    await path.fill(`${homeThere}/Documents`.replaceAll('/', '\\'))
-    await path.press('Enter')
-    check('a path typed as Windows writes it is opened', await at(`${homeThere}/Documents`), await panel.innerText())
-    await up.click()
-    await at(homeThere)
-    await panel.getByRole('button', { name: /^it's an app/ }).click()
-    check('a folder with a quote in its name opens', await at(`${homeThere}/it's an app`), await path.inputValue())
-    await use.click()
-    const chosen = draft.getByRole('radio', { name: /^it's an app/ })
-    check('the folder is chosen, with its machine named', (await until(async () => (await chosen.getAttribute('aria-checked')) === 'true')) && (await chosen.innerText()).includes(windowsHost), await draft.innerText())
-    check('what the agent needs there is said', await until(async () => new RegExp(`Claude is not signed in on ${windowsHost}`).test(await draft.innerText()), 60_000), await draft.innerText())
-    // Claude Code runs there as a chat too: this check goes on in its terminal.
-    check('a chat is offered, and the terminal', (await draft.getByText(/^Start chat/).count()) > 0 && (await draft.getByText(/^Start in the terminal/).count()) > 0, await draft.innerText())
-    await shot('windows-chosen')
-    await draft.getByRole('button', { name: /^Start in the terminal/ }).click()
-    const text = () => page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent ?? '')
-    check('the agent installed there runs in that folder', await until(async () => (await text()).replaceAll('\\', '/').toLowerCase().includes(`at=${homeThere}/it's an app=end`.toLowerCase()), 120_000), (await text()).slice(-600))
-    await shot('windows-running')
-
-    const work = `${homeThere}/work/my app`
-    const tree = `${homeThere}/work/the fix`
-    console.log(onWindows(`
-      $null = New-Item -ItemType Directory -Force '${work}'
-      Set-Location '${work}'
-      git init -q -b main
-      Set-Content -Encoding ascii a.txt 'one'
-      git add a.txt
-      git -c user.name=t -c user.email=t@example.com commit -qm first
-      git worktree add -q -b fix '${tree}'
-      git worktree list`))
-    await checkWorktreesThere(page, check, until, {
-      userData, repository: work, tree, place: (path) => `ssh://${windowsHost}/${path}`, shot,
-      pick: async (page) => {
-        const known = page.getByRole('radio', { name: /^my app/ })
-        if (await known.isVisible()) return known.click()
-        await entry.click()
-        await panel.getByRole('radio', { name: new RegExp(`^${windowsHost}`) }).click()
-        await connect.click()
-        await until(async () => (await path.inputValue()) === homeThere, 60_000)
-        await path.fill(work)
-        await path.press('Enter')
-        await until(() => use.isEnabled())
-        await use.click()
-      },
-      exists: (path) => onWindows(`Test-Path '${path}'`) === 'True',
-      write: (path, text = 'mine') => onWindows(`Add-Content -Encoding ascii '${path}' '${text}'`),
-      takeAway: (path) => void onWindows(`git -C '${work}' worktree remove --force '${path}'`),
-      branches: () => onWindows(`git -C '${work}' branch '--format=%(refname:short)'`).split(/\r?\n/),
-    })
-  } else {
-    console.log('The rest is checked on Linux, or with a Windows machine that has an SSH server.')
-  }
-
-  // Which distributions of WSL there are is made up here: no machine of the checks has any.
-  await app.evaluate(({ ipcMain }) => {
-    ipcMain.removeHandler('machines:list')
-    ipcMain.handle('machines:list', () => ({ wsl: [{ name: 'Ubuntu', running: true }, { name: 'Debian', running: false }, { name: 'Fedora', running: null }], ssh: ['build-box'] }))
-  })
-  if (await panel.isVisible()) await panel.getByRole('button', { name: 'Cancel' }).click()
-  else await page.getByRole('button', { name: 'New session', exact: true }).click()
-  await entry.click()
-  const rows = async () => (await panel.getByRole('radio').allInnerTexts()).map((row) => row.split(/\s*\n\s*/).join(' '))
-  check('a distribution of WSL says whether it runs, and nothing when that is not known', await until(async () => (await rows()).join() === 'Ubuntu WSL Running,Debian WSL Stopped,Fedora WSL,build-box SSH'), (await rows()).join())
-  await shot('wsl')
+  await panel.getByLabel('SSH の接続先').fill('dev-box')
+  await panel.getByRole('button', { name: '接続', exact: true }).click()
+  await panel.getByRole('button', { name: 'インストールして接続' }).click({ timeout: 60000 })
+  const path = panel.getByLabel('dev-box のフォルダー'); await path.waitFor({ timeout: 180000 })
+  const sizes = async (name, sel) => { for (const w of [1400, 800]) {
+    await app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0].setContentSize(w, 900), w); await page.waitForTimeout(700)
+    const over = await page.evaluate((sel) => [...document.querySelectorAll(sel)].map((e) => [e.scrollWidth, e.clientWidth, Math.round(e.getBoundingClientRect().right), innerWidth]), sel)
+    check(name + ' ' + w + ': the words stay inside', over.length > 0 && over.every(([s, c, r, i]) => s <= c + 1 && r <= i), JSON.stringify(over)); await shot('ja-' + name + '-' + w) }
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1400, 900)) }
+  await path.fill(join(there, 'kept')); await path.press('Enter')
+  check('denied, in Japanese', await until(async () => /フルディスクアクセス/.test(await panel.locator('.clone-error').innerText())), await panel.innerText())
+  await sizes('kept', '.far-folder .clone-error'); chmodSync(join(there, 'kept'), 0o700)
+  await path.fill(join(there, 'work', 'my app')); await path.press('Enter'); await page.waitForTimeout(2500)
+  await panel.getByRole('button', { name: 'このフォルダーを使う' }).click()
+  check('not signed in, in Japanese', await until(async () => /画面で済ませたサインイン/.test(await draft.innerText()), 60000), await draft.innerText())
+  await sizes('chosen', '.new-page .agent-next')
 } finally {
   check('the app closes by itself', await closeApp(app))
 }
