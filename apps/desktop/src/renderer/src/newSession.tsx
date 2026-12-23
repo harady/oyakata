@@ -32,7 +32,6 @@ import {
   type AgentReadiness,
   type LaunchOptions,
   type Machine,
-  isCustomAgentId,
   parsePlace,
   placePlatform,
   type PullRequestToWorkOn,
@@ -149,8 +148,7 @@ export function NewSessionPage(props: {
   const place = session.cwd ? parsePlace(session.cwd) : null
   const there = place?.machine ?? null
   const windowsThere = !!there && placePlatform(session.cwd, '') === 'win32'
-  // An agent added in the settings is a command of this computer: on another machine it starts in a terminal only.
-  const chat = canStartAsChat(session.vendor) && (!there || !isCustomAgentId(session.vendor))
+  const chat = canStartAsChat(session.vendor)
   const primaryView = chat ? newSessionView(undefined, session.vendor, props.defaultView(session.vendor)) : 'terminal'
   const alternateView = primaryView === 'chat' ? 'terminal' : 'chat'
   // A chat may start another program than the terminal (an agent of one's own with a chat command):
@@ -434,7 +432,7 @@ export function NewSessionPage(props: {
                         <span className="pi-text">
                           <span className="pi-label">{v.label}</span>
                         </span>
-                        <span className="pi-hint">{t('Not installed')}</span>
+                        {!there && <span className="pi-hint">{t('Not installed')}</span>}
                       </button>
                     </li>
                   ))}

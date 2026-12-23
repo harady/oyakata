@@ -150,11 +150,12 @@ export function machineEnv(machine: Machine): Promise<Record<string, string>> {
 /**
  * The program that starts `words` on `machine`, reached, without a shell, and what it is given: on
  * Windows the `.cmd` npm writes is read there for what it starts (see pipeCommand.ts). Throws with why not.
+ * `look`: elsewhere too it is looked for first, to say so when it is not there.
  */
-export async function machineProgram(machine: Machine, words: readonly string[]): Promise<{ file: string; args: string[] }> {
+export async function machineProgram(machine: Machine, words: readonly string[], look = false): Promise<{ file: string; args: string[] }> {
   const r = reached.get(machineName(machine))
   if (!r) throw new Error(`${machine.name} is not reached`)
-  if (r.far.system !== 'win32') return { file: words[0]!, args: words.slice(1) }
+  if (r.far.system !== 'win32' && !look) return { file: words[0]!, args: words.slice(1) }
   const got = await farProgram(r.start, r.far, words, await r.asked)
   if ('error' in got) throw new Error(farProgramProblem(words, got.error))
   return got
