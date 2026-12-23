@@ -130,7 +130,7 @@ test('with the answer lost it is asked about, and not sent again', async () => {
 
   const not = phone()
   not.connected = true
-  not.list.add('s', 'One', 'id2')
+  not.list.add('s', 'One', { sentAs: 'id2' })
   await settle()
   assert.deepEqual(not.sent, [])
   not.list.settled('id2', 'not')
@@ -139,10 +139,16 @@ test('with the answer lost it is asked about, and not sent again', async () => {
 
   const unsure = phone()
   unsure.connected = true
-  unsure.list.add('s', 'One', 'id3')
+  unsure.list.add('s', 'One', { sentAs: 'id3' })
   unsure.list.settled('id3', 'unsure')
   await settle()
   assert.deepEqual([unsure.sent, unsure.shown()], [[], ['One: stopped unsure']])
+
+  const told = phone()
+  told.connected = true
+  told.list.add('s', 'One', { unsure: true })
+  await settle()
+  assert.deepEqual([told.sent, told.shown()], [[], ['One: stopped unsure']])
 })
 
 test('no answer to whether it may go leaves it waiting; a failure stops it', async () => {

@@ -520,9 +520,10 @@ setChatTerminal({
       return 'waits'
     }
     const { answer, open } = await deliver(sessionId, text, photos)
-    // The computer went away as it was sent: it waits, with what became of it to be asked first.
-    if (answer === 'lost' && waits && phoneHas('message-once')) {
-      waitingMessages.add(sessionId, text, open)
+    // The computer went away as it was sent: it waits, with what became of it to be asked first. When the
+    // computer cannot tell whether it went, the person looks before it is sent again.
+    if (waits && (answer === 'unsure' || (answer === 'lost' && phoneHas('message-once')))) {
+      waitingMessages.add(sessionId, text, { sentAs: open, unsure: answer === 'unsure' })
       return 'waits'
     }
     // Any other that did not reach the computer is given back to the message box, with a word that it was

@@ -90,10 +90,11 @@ export class WaitingMessages {
     return !this.parts.connected() || this.of(sessionId).length > 0
   }
 
-  /** Adds one, last. `sentAs`: it was sent, and its answer was lost. */
-  add(sessionId: string, text: string, sentAs?: string): void {
+  /** Adds one, last. `sentAs`: it was sent, and its answer was lost; `unsure`: the computer cannot tell whether it went. */
+  add(sessionId: string, text: string, { sentAs, unsure }: { sentAs?: string; unsure?: boolean } = {}): void {
     const at = this.now()
-    this.set(sessionId, [...this.of(sessionId), { id: newId(), sessionId, text, at, seen: Math.min(at, this.parts.heardAt()), state: sentAs ? 'asking' : 'waiting', ...(sentAs ? { sentAs } : {}) }])
+    const state = unsure ? { state: 'stopped', why: 'unsure' } as const : sentAs ? { state: 'asking', sentAs } as const : { state: 'waiting' } as const
+    this.set(sessionId, [...this.of(sessionId), { id: newId(), sessionId, text, at, seen: Math.min(at, this.parts.heardAt()), ...state }])
     void this.run(sessionId)
   }
 

@@ -153,6 +153,8 @@ export const phone: Readonly<Record<string, string>> = {
   'Tailscale already serves other things on its HTTPS ports.': 'Tailscale の HTTPS のポートは、すべてほかの用途で使われています。',
   'tailscale serve failed.': 'tailscale serve に失敗しました。',
   'Messages waiting to be sent': '送信待ちのメッセージ',
+  'Messages waiting to be sent: {count}': '送信待ちのメッセージ {count} 件',
+  'Messages not sent: {count}': '未送信のメッセージ {count} 件',
   'Sends when reconnected to {computer}': '{computer} に再接続すると送信されます',
   'Sends when reconnected': '再接続すると送信されます',
   'Checks whether it was sent when reconnected': '再接続すると、送信できたかを確認します',

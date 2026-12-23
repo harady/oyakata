@@ -42,7 +42,7 @@ Notes pass through the push service of the phone's browser, as [Privacy](privacy
 
 If the connection drops, the page says when it last heard from the computer and tries again.
 
-What you write meanwhile waits in a card over the message box and is sent, in order, once the computer is reached with the page open. A card stays, says why and waits for you to tap **Send** when the message was written over 30 minutes ago, something else was sent to the session since you last saw it, the agent is waiting for your answer, or it cannot be told whether the message had arrived. You can edit or remove a waiting message. If the page is closed or reloaded first, what waited is put back in the message box and not sent. Commands, and messages with photos or files, do not wait: send them once reconnected.
+What you write meanwhile waits in a card over the message box and is sent, in order, once the computer is reached with the page open. A card stays, says why and waits for you to tap **Send** when the message was written over 30 minutes ago, something else was sent to the session since you last saw it, the agent is waiting for your answer, or it cannot be told whether the message had arrived. You can edit or remove a waiting message, and the list of sessions says which have some. If the page is closed or reloaded first, what waited is put back in the message box and not sent. Commands, and messages with photos or files, do not wait: send them once reconnected.
 
 ## Remove a phone, or use another computer
 
