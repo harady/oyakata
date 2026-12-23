@@ -30,6 +30,7 @@ import {
   type CliInventoryRequest,
   type ConversationSearchRequest,
   type ScheduleAddRequest,
+  type ScheduleEditRequest,
   type SessionListRequest,
   type SessionRenameOtherRequest,
   type WorkbenchWriteRequest,
@@ -162,8 +163,8 @@ export function handleCli(
   if (read.kind === 'pr-link') return pullRequestLinkCheck(read).then((checked) => ('ok' in checked ? checked : askWindow(checked, sessionId, ask).then((r) => ({ ok: r.ok, message: r.message }))))
   if (read.kind === 'pr-watch') return pullRequestWatchCommand(sessionId, read, folderOf(sessionId))
   if (read.kind === 'schedule') {
-    if (read.action !== 'add') return scheduleCommand(sessionId, read, agentEnded(sessionId))
-    return addedTask(read, folderOf(sessionId), isFullPath(body.cwd) ? body.cwd : undefined).then((ready) =>
+    if (read.action !== 'add' && read.action !== 'edit') return scheduleCommand(sessionId, read, agentEnded(sessionId))
+    return askedTask(read, folderOf(sessionId), isFullPath(body.cwd) ? body.cwd : undefined).then((ready) =>
       'ok' in ready ? ready : scheduleCommand(sessionId, read, agentEnded(sessionId), ready.folder, ready.prompt),
     )
   }
@@ -295,17 +296,21 @@ export function farCliCommand(
 }
 
 /**
- * The folder and prompt of `oyakata schedule add`, as typed in a shell (from where the command runs),
- * both found to be there; or why not. `home`: the session's folder, the default.
+ * The folder and prompt of `oyakata schedule add` or `edit`, as typed in a shell (from where the
+ * command runs), both found to be there; or why not. `home`: the session's folder, the default of a
+ * task being added. One not given of a task being changed is not given here either.
  */
-async function addedTask(request: ScheduleAddRequest, home: string | undefined, from: string | undefined): Promise<{ folder: string; prompt: string } | CliReply> {
+async function askedTask(request: ScheduleAddRequest | ScheduleEditRequest, home: string | undefined, from: string | undefined): Promise<{ folder?: string; prompt?: string } | CliReply> {
   const full = (path: string) => (isAbsolute(path) ? resolve(path) : from ? resolve(from, path) : null)
-  const folder = request.cwd === undefined ? (home ? resolve(home) : null) : full(request.cwd)
-  if (!folder) return { ok: false, message: 'oyakata: give --cwd as a full path' }
-  if (isNetworkPath(folder)) return { ok: false, message: 'oyakata: --cwd cannot be a folder on the network' }
-  if (!(await isFolder(folder))) return { ok: false, message: `oyakata: the folder is not there: ${folder}` }
-  if (request.prompt !== undefined) return { folder, prompt: request.prompt }
-  const file = full(request.file!)
+  let folder: string | undefined
+  if (request.cwd !== undefined || request.action === 'add') {
+    folder = (request.cwd === undefined ? home && resolve(home) : full(request.cwd)) || undefined
+    if (!folder) return { ok: false, message: 'oyakata: give --cwd as a full path' }
+    if (isNetworkPath(folder)) return { ok: false, message: 'oyakata: --cwd cannot be a folder on the network' }
+    if (!(await isFolder(folder))) return { ok: false, message: `oyakata: the folder is not there: ${folder}` }
+  }
+  if (request.file === undefined) return { folder, prompt: request.prompt }
+  const file = full(request.file)
   if (!file) return { ok: false, message: 'oyakata: give --file as a full path' }
   if (isNetworkPath(file)) return { ok: false, message: 'oyakata: --file cannot be on the network' }
   const prompt = await readMessageFile(file)
