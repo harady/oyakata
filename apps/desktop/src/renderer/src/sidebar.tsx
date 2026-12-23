@@ -1,6 +1,6 @@
 // The sidebar: the workbenches and the sessions of each, grouped, sorted and filtered as this
 // window keeps it, with their rows' menus and drags.
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import {
   activeWorkbench,
   type AgentChild,
@@ -31,6 +31,8 @@ import {
   type ListView,
   parseShelf,
   setProjectPinned,
+  projectMuted,
+  setProjectMuted,
   shelfAsListed,
   archiveProject,
   unarchiveProject,
@@ -85,7 +87,7 @@ import { GitHubIssuesDialog } from './githubIssues'
 import { ProjectPullRequestsDialog } from './projectPullRequests'
 import { LinkPullRequestDialog } from './linkPullRequest'
 import { useDetachedWorktreePaths } from './gitHead'
-import { useSameProjects } from './sameProjects'
+import { knownPlace, useSameProjects } from './sameProjects'
 import { ScheduledTaskLinks } from './scheduled'
 import { BotFace, botStopText, useBotWakes } from './bots'
 import { resetTimeText } from './usageLimit'
@@ -301,7 +303,9 @@ function SidebarLists(props: {
   // How many sessions each project has in this window's workbench, taken only when the window opens and when
   // another workbench is switched to: the projects it works in come first, and adding a tab later moves nothing.
   const [inWorkbench, setInWorkbench] = useState<ReadonlyMap<string, number>>(() => new Map())
-  const same = useSameProjects(props.state.sessions)
+  const preferences = props.state.settings?.repositoryPreferences
+  const mutedFolders = useMemo(() => (preferences ?? []).filter((saved) => saved.muted).map((saved) => saved.folder), [preferences])
+  const same = useSameProjects(props.state.sessions, mutedFolders)
   // What was saved of a project is under the path it had then: looked up under each path it has.
   const shelfListed = shelfAsListed(shelf, same)
   const orderListed = [...new Set(projectOrder.map((key) => same.get(key)?.key ?? key))]
@@ -544,10 +548,8 @@ function SidebarLists(props: {
   const shelvable = (g: { key: string; label: string; detail?: string }) => g.label !== '' && !!g.detail && g.key !== NO_PROJECT_KEY
   const foldersOf = (g: { detail?: string; sessions: Session[] }) => [...new Set([...(g.detail ? [g.detail] : []), ...g.sessions.map(projectFolder)])]
   const preferencesOf = (g: { detail?: string; sessions: Session[] }) => foldersOf(g).map((folder) => repositoryPreference(props.state.settings, folder, window.oyakata.platform))
-  const muted = (g: { detail?: string; sessions: Session[] }) => !!g.detail && preferencesOf(g).every((saved) => saved?.muted === true)
-  // Under each path its sessions have it by: that is what their notices are looked up by.
-  const toggleMuted = (g: { detail?: string; sessions: Session[] }) => props.update((s) => foldersOf(g)
-    .reduce((next, folder) => setRepositoryPreference(next, folder, { muted: muted(g) ? undefined : true }, window.oyakata.platform), s))
+  const muted = (g: { detail?: string; sessions: Session[] }) => !!g.detail && foldersOf(g).some((folder) => projectMuted(props.state.settings, { cwd: folder }, window.oyakata.platform, knownPlace))
+  const toggleMuted = (g: { detail?: string; sessions: Session[] }) => props.update((s) => setProjectMuted(s, foldersOf(g), !muted(g), window.oyakata.platform, knownPlace))
   // Whether a project comes back is judged on the whole project, whatever a filter hides: a session of it
   // that runs again (resumed under its old id) brings it back too.
   const back = (from: typeof shelf, sameProjects: typeof same | undefined) => listView.groupBy === 'folder' && Object.keys(from.archived).length

@@ -26,7 +26,7 @@ writeFileSync(standIn, "process.stdout.write('Ready\\r\\n> ')\nprocess.stdin.res
 // Saved of the project under its real place, which is not the path it is listed by.
 const saved = {
   trustedFolders: [real],
-  repositoryPreferences: [{ folder: real, badge: { shape: 'text', text: 'SH' } }],
+  repositoryPreferences: [{ folder: real, badge: { shape: 'text', color: '#1f6feb', text: 'SH' }, muted: true }],
 }
 const launch = (data, shown) => {
   writeFileSync(join(data, 'state.json'), JSON.stringify({
@@ -89,6 +89,9 @@ try {
   const rows = again.locator('.sidebar .project-head')
   assert(await until(async () => (await rows.count()) === 2), 'The second window does not list two projects')
   assert.match(await rows.filter({ hasText: 'link/shop' }).innerText(), /SH/, 'The badge saved under the real place is not shown')
+  const bell = rows.filter({ hasText: 'link/shop' }).getByRole('img', { name: 'Notifications muted' })
+  assert(await until(async () => (await bell.count()) === 1), 'The project is not muted by its real place')
+  assert.equal(await rows.getByRole('img', { name: 'Notifications muted' }).count(), 1, 'The other project is muted too')
   const key = (folder) => (process.platform === 'linux' ? folder : folder.replace(/\\/g, '/').toLowerCase())
   const show = async (shelf) => {
     await again.evaluate((value) => localStorage.setItem('oyakata.projectShelf', JSON.stringify(value)), shelf)
@@ -102,7 +105,7 @@ try {
   await show(pinned)
   assert(await until(async () => /link\/shop/.test(await rows.first().innerText())), `The pin saved under the real place does not hold: ${await rows.allInnerTexts()}`)
   assert.deepEqual(await kept(), pinned)
-  console.log('PASS A badge and a pin saved under the real place show on the project')
+  console.log('PASS A badge, the mute and a pin saved under the real place show on the project')
 
   const archived = { pinned: [], archived: { [key(linked)]: ['s_linked'], [key(real)]: ['s_direct'] } }
   await show(archived)
