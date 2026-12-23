@@ -53,7 +53,7 @@ import { PaneLocation } from './paneLocation'
 import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark } from './agentMark'
 import { OtherComputerPage } from './otherComputer'
-import { BrowserBar, BrowserDownloadShelf, BrowserSlot, profileOf, usePageAudible, usePageTabTitle } from './browser'
+import { BrowserBar, BrowserDownloadShelf, BrowserSlot, profileOf, useComputersWaiting, usePageAudible, usePageTabTitle } from './browser'
 import { AnnotateButton, PageNotesTray, togglePagePick, type PageNotesActions } from './pageNotes'
 import { PageDrawing, startPageDrawing } from './pageDrawing'
 import { TerminalSearch } from './terminalSearch'
@@ -73,7 +73,7 @@ import { matchAppShortcut } from './shortcutChoices'
 import { LoginEndingBar, SignInBar } from './signIn'
 import { UsageLimitBar } from './usageLimit'
 import { WorktreeSetupBar } from './worktreeSetupBar'
-import { ClockIcon, ListIcon, PinIcon, PlusIcon, TabStatus } from './badges'
+import { AttentionBadge, ClockIcon, ListIcon, PinIcon, PlusIcon, TabStatus } from './badges'
 import type { DraftWorktreeAttempt, JustTrusted } from './newSession'
 import { showsChat } from './appHelpers'
 import { Divider } from './chrome'
@@ -1328,6 +1328,7 @@ function TabEnd({ pinned, title, hint, onClose }: { pinned: boolean; title: stri
 /** A page's tab: a globe, or a screen for another computer (while it makes sound or is muted, a speaker that turns its sound off or on), and its title as the page says. */
 function PageTab(props: { id: string; page: BrowserPage | undefined; on: boolean; pinned: boolean; dropBefore: boolean; onActivate: () => void; onMute: (muted: boolean) => void; onClose: () => void; menuEvents: Pick<React.HTMLAttributes<HTMLDivElement>, 'onContextMenu' | 'onKeyDown'> }) {
   const title = usePageTabTitle(props.page)
+  const waiting = useComputersWaiting(props.page ? [props.page] : []).get(props.page?.id ?? '')
   const audible = usePageAudible(props.page?.id ?? '')
   const muted = props.page?.muted === true
   const muteLabel = t(muted ? 'Unmute tab' : 'Mute tab')
@@ -1367,6 +1368,7 @@ function PageTab(props: { id: string; page: BrowserPage | undefined; on: boolean
         </svg>
       )}
       <span className="tab-title">{title}</span>
+      {waiting && <AttentionBadge summary={waiting} />}
       <TabEnd pinned={props.pinned} title={title} onClose={props.onClose} />
     </div>
   )
