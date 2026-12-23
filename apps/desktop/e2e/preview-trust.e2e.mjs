@@ -1,6 +1,7 @@
 // End-to-end check of a project's preview (.claude/launch.json) in a folder not trusted yet: picked
 // in Quick commands, it shows what it runs and asks for trust first, in the same menu; once the
-// folder is trusted it starts, and is not asked about again. Hidden like layout.e2e.mjs.
+// folder is trusted it starts, and is not asked about again. One that is only the address of a
+// running server opens it, and one that cannot be used says why. Hidden like layout.e2e.mjs.
 //
 // No real agent is started: the Claude Code command is a stand-in that waits.
 //
@@ -9,6 +10,7 @@
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { closeApp, tempFolder } from './testData.mjs'
@@ -24,7 +26,15 @@ const launchFile = join(project, '.claude', 'launch.json')
 const started = join(userData, 'started.txt')
 const starts = () => (existsSync(started) ? readFileSync(started, 'utf8').trim().split('\n') : [])
 writeFileSync(join(project, 'serve.cjs'), `require('node:fs').appendFileSync(${JSON.stringify(started)}, process.argv[2] + '\\n')\nsetInterval(() => {}, 1000)\n`)
-const configure = (word) => writeFileSync(launchFile, JSON.stringify({ configurations: [{ name: 'Site', program: 'serve.cjs', args: [word, 'two words', 'turned\u202eround'], env: { MODE: 'check' } }] }))
+let visits = 0
+const running = createServer((_req, res) => {
+  visits++
+  res.setHeader('content-type', 'text/html')
+  res.end('<title>Running server</title>')
+})
+await new Promise((done) => running.listen(0, '127.0.0.1', done))
+const runningUrl = `http://127.0.0.1:${running.address().port}`
+const configure = (word) => writeFileSync(launchFile, JSON.stringify({ configurations: [{ name: 'Site', program: 'serve.cjs', args: [word, 'two words', 'turned\u202eround'], env: { MODE: 'check' } }, { name: 'Running', url: runningUrl }, { name: 'Unfinished', port: 3000 }] }))
 configure('first')
 const chatStarted = join(userData, 'chat.txt')
 const fake = join(userData, 'fake-claude.mjs')
@@ -99,6 +109,14 @@ try {
   check('nothing starts it without that answer', refused.ok === false && /not trusted yet/.test(refused.error), JSON.stringify(refused))
   check('nothing has run so far', starts().length === 0 && !existsSync(chatStarted), starts().join())
 
+  check('one that cannot be used says why, and the others are listed', await menu.getByText('Project preview Unfinished is left out. It needs a command (runtimeExecutable or program) or a url.').isVisible())
+  check('the address of a running server is shown and not visited yet', (await menu.innerText()).includes(runningUrl) && visits === 0, String(visits))
+  await menu.getByRole('button', { name: 'Open project preview Running' }).click()
+  check('choosing it opens that server in the browser', await until(() => visits > 0 && page.locator('.pane .tab', { hasText: 'Running server' }).first().isVisible()), String(visits))
+  check('with no question, and nothing started', (await question.count()) === 0 && starts().length === 0, starts().join())
+  await page.locator('.pane .tab', { hasText: 'Preview check' }).first().click()
+  await open()
+
   // Written anew while the question is open: what was shown is not what would run, so it does not.
   await site.click()
   await question.waitFor()
@@ -116,6 +134,7 @@ try {
   check('with no question', (await question.count()) === 0)
 } finally {
   check('the app closes by itself', await closeApp(app))
+  running.close()
 }
 console.log(failed ? `${failed} check(s) failed` : 'All checks passed')
 process.exit(failed ? 1 : 0)

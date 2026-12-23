@@ -63,6 +63,7 @@ import { createInstructionFile, instructionFiles } from '../instructionFiles'
 import { finishFileSaves, HOST_END_WAIT_MS, hostState, quitAfterFileSaves, restartOnceEnded } from '../quit'
 import { lookNow as lookAtScheduledTasks } from '../scheduledTasks'
 import { claudeMessageName, grokRecordSaid, userEnv } from '../sessionHooks'
+import { readProcessUsage } from '../processUsage'
 import { adoptable, foundTerminalPids, keepOnlySessions, leaveMachineHosts } from '../sessionHost'
 import { keepTerminalHistoryOf, takeTerminalHistory } from '../terminalHistory'
 import { mailNotStartedAgain } from '../sessionMail'
@@ -337,8 +338,9 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('session:resources', async () => {
     const room = await readSystemRoom()
     // Another machine's processes are not this computer's: their numbers name others here.
-    return { room, processes: [...foundTerminalPids(), ...[...ptys].filter(([, terminal]) => !terminal.machine).map(([id, terminal]) => ({ id, pid: terminal.pid }))] }
+    return { room, processes: [...foundTerminalPids(), ...[...ptys].filter(([, terminal]) => !terminal.machine).map(([id, terminal]) => ({ id, pid: terminal.pid }))], elsewhere: [...ptys].flatMap(([id, terminal]) => (terminal.machine ? [id] : [])) }
   })
+  ipcMain.handle('session:usage', (_e, pids: unknown) => readProcessUsage(Array.isArray(pids) ? pids.filter((pid) => Number.isInteger(pid)) : []))
   ipcMain.handle('host:restart', () => restartHostFromApp())
   // A session to show where another window shows its workbench: that window comes to the front, and shows it.
   ipcMain.on('window:show-session', (_e, workbenchId: unknown, sessionId: unknown, highlight: unknown) => {
@@ -507,8 +509,9 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     if (typeof folder !== 'string') return { entries: [] }
     try {
       const root = await previewProjectRoot(folder)
-      const entries = await projectPreviews(root)
-      return { entries, ...(entries.length && !(await previewTrusted(root)) ? { trust: madeFrom(root) ?? root } : {}) }
+      const { entries, problems } = await projectPreviews(root)
+      // Only what runs something of the folder asks for trust in it: an address is opened as it is shown.
+      return { entries, problems, ...(entries.some((entry) => 'command' in entry) && !(await previewTrusted(root)) ? { trust: madeFrom(root) ?? root } : {}) }
     } catch {
       return { entries: [], invalid: true }
     }

@@ -8,7 +8,7 @@ import { ChipMenu, MenuItem, MenuList, offeredPermissions, SessionOptionsChips }
 import { MissingAgentNote, useMissingAgent } from './missingAgent'
 import { botTemplates, type BotTemplate } from './botTemplates'
 import { notHereText } from './farFolder'
-import { t } from './i18n'
+import { dateLocale, t } from './i18n'
 import { createListeners } from './listeners'
 import { revealLabel } from './terminalSearch'
 
@@ -81,7 +81,7 @@ export function useBotWakes(): Record<string, BotWakeInfo> {
 export function botStopText(stop: BotStop): string {
   if (stop.kind === 'paused') return t('Paused')
   if (stop.kind === 'limit') return t('Used its wakes for today')
-  const at = stop.until === null ? '' : new Date(stop.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  const at = stop.until === null ? '' : new Date(stop.until).toLocaleTimeString(dateLocale(), { hour: '2-digit', minute: '2-digit' })
   return at ? t('Usage {percent}%: back at {time}', { percent: stop.percent, time: at }) : t('Usage {percent}%', { percent: stop.percent })
 }
 

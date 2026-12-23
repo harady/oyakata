@@ -107,6 +107,7 @@ const api: OyakataApi = {
   workbenchesElsewhere: () => ipcRenderer.invoke('window:elsewhere'),
   agentStatuses: () => ipcRenderer.invoke('agent:statuses'),
   sessionResources: () => ipcRenderer.invoke('session:resources'),
+  sessionUsage: (pids) => ipcRenderer.invoke('session:usage', pids),
   restartSessionHost: () => ipcRenderer.invoke('host:restart'),
   onHostRestarted: (listener) => {
     const handler = (_e: IpcRendererEvent, sessionIds: string[], working: string[]) => listener(sessionIds, working)

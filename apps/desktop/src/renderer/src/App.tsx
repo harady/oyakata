@@ -207,7 +207,7 @@ import {
 import { formatChatQuote, formatFileQuote, insidePath, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
 import * as terminals from './terminalPool'
-import { look as lookAtLimitWaits, watchLimitWaits } from './usageLimit'
+import { handingOff, look as lookAtLimitWaits, watchLimitWaits } from './usageLimit'
 import { OtherComputerDialog } from './otherComputer'
 import { landKeyboardInWindow, moveFocusArea } from './focusAreas'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
@@ -242,7 +242,7 @@ import { UsageBar } from './usage'
 import { firstScreen } from './firstScreen'
 import { buildHandoff, waitForTurnEnd } from './handoff'
 import { startAgentRenames } from './agentRename'
-import { forgetClosedImages } from './imageFile'
+import { forgetClosedOutside } from './outsideFiles'
 import { ImageViewer } from './imageViewer'
 import { MediaViewer } from './mediaViewer'
 import { RequestedChangeContext } from './requestedChange'
@@ -499,7 +499,7 @@ export function App() {
     if (loaded) void window.oyakata.pendingNotificationClick().then((id) => id && setToShow({ id, highlight: false }))
   }, [loaded])
   useEffect(() => {
-    if (!toShow || !state || (!/^(?:item|folder):/.test(toShow.id) && !state.sessions.some((s) => s.id === toShow.id))) return
+    if (!toShow || !state || (!/^(?:item|folder|scheduled):/.test(toShow.id) && !state.sessions.some((s) => s.id === toShow.id))) return
     setToShow(null)
     showSessionRef.current(toShow.id, toShow.highlight)
   }, [toShow, state])
@@ -592,7 +592,7 @@ export function App() {
     if (!workbenchesNow) return
     const kept = closedPages.current
     const tabs = [...new Set(workbenchesNow.flatMap((w) => panesOf(w.layout).flatMap(tabsOf)))]
-    forgetClosedImages(tabs)
+    forgetClosedOutside(tabs)
     const closed = closedTabs(kept.seen, tabs, kept.pages)
     if (closed.length) kept.list = rememberClosedTabs(kept.list, closed)
     kept.seen = tabs
@@ -1534,20 +1534,21 @@ export function App() {
       })
       if (paneId) setFocusedPaneId(paneId)
     },
-    onHandOff: async (session: Session, vendor: VendorId) => {
+    onHandOff: (session: Session, vendor: VendorId) => handingOff(session.id, async () => {
       // Asked for while it is answering, it goes through once the turn ends. The brief is read
       // first, so the new session is opened with everything it needs.
       await waitForTurnEnd(terminals.statusOf, session.id)
       const text = await buildHandoff(session)
       if (text === null) {
         window.alert(t('The conversation of "{title}" cannot be read now, so it was not handed off.', { title: session.title }))
-        return
+        return null
       }
       const id = newId('s')
       update((s) => handOffSession(s, session.id, vendor, id)?.state ?? s)
       terminals.sendWhenReady(id, text, undefined, { vendor, attachments: [], source: 'composer' })
       window.oyakata.countFeature('handoff')
-    },
+      return { id, vendor }
+    }),
     // In its own terminal where it has one; else in a shell beside its chat.
     onSetupRetry: (sessionId: string) => terminals.retrySetup(sessionId),
     onSetupSkip: (sessionId: string) => terminals.startWithoutSetup(sessionId),
@@ -1704,6 +1705,8 @@ export function App() {
   showSessionRef.current = (id, highlight = false) => {
     // A notification about an item's question names no session: it opens Your turn, where the question is.
     if (id.startsWith('item:')) return setOverlay('turn')
+    // One about scheduled tasks that did not run opens those.
+    if (id.startsWith('scheduled:')) return openScheduled()
     // A folder the app was opened with: its New session page. Nothing starts there by itself.
     if (id.startsWith('folder:')) return openNew({ cwd: id.slice('folder:'.length), apart: true })
     // A bot's conversation opens as its row opens it, also one made only now (asked from another
@@ -2296,9 +2299,9 @@ export function App() {
         onContinue={(copy) => void resumeConversation(openElsewhere.conversation, openElsewhere.view, copy ? 'copy' : 'itself')} />}
       {workLocationSession && <WorkLocationDialog session={workLocationSession} projects={projectsToMoveTo(workLocationSession, state.sessions, bots, window.oyakata.platform)}
         there={machinesToMoveTo(workLocationSession, state.sessions, bots, window.oyakata.platform)} sentTo={state.settings?.conversationMachines ?? []} onSent={(machine) => update((s) => noteConversationSent(s, machine))}
-        onTrust={trustAnswered} onClose={() => setWorkLocationSession(null)} onRestart={async (cwd) => {
+        onTrust={trustAnswered} onClose={() => setWorkLocationSession(null)} onRestart={async (cwd, goesOn) => {
         const now = stateRef.current?.sessions.find((s) => s.id === workLocationSession.id)
-        if (now && !now.archived) await terminals.continueInChat({ ...now, cwd })
+        if (now && !now.archived) await terminals.continueInChat({ ...now, cwd, ...goesOn })
       }} />}
       {(creatingBot || editingBot) && (
         <BotDialog key={editingBot?.id ?? 'new'} bot={editingBot ?? undefined} vendor={defaultVendor(state.settings)} commandFor={(vendor) => vendorCommand(state.settings, vendor)}
@@ -2357,6 +2360,10 @@ export function App() {
             const sessionId = quickCommandsSession.id
             const pane = paneHolding(wb.layout, sessionId)
             if (!pane) return false
+            if ('url' in preview) {
+              openPage(preview.url, true, pane.id)
+              return true
+            }
             const id = newId('s')
             if (trust) terminals.trustFolderHere(trust)
             terminals.prepareCommandShell(id, {

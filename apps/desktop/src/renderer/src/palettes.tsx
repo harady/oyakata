@@ -45,7 +45,7 @@ import { menuKeys, MenuItem, MenuList } from './agents'
 import { conversationKey, HISTORY_STEP } from './history'
 import { EditorDocument } from './editorDocument'
 import { t } from './i18n'
-import { useSameProjects } from './sameProjects'
+import { knownPlace, placeAnswered, useSameProjects } from './sameProjects'
 
 /**
  * A window over the app. It takes the keyboard while open, so keys never reach the
@@ -451,7 +451,14 @@ export function JumpPalette(props: {
   const filterTrigger = useRef<HTMLButtonElement>(null)
   const projectMenu = useRef<HTMLDivElement>(null)
   const platform = window.oyakata.platform
-  const { same } = useSameProjects(props.state.sessions)
+  const [trees, setTrees] = useState<{ folder: string; result: WorktreeList | null }>()
+  // A session may have opened a worktree by another path than git names it by (a link): they are compared by their real places.
+  const workFolders = useMemo(() => [
+    ...props.state.sessions.filter((s) => !s.draft && !s.archived).flatMap((s) => (s.worktree ? [s.cwd, s.worktree.path] : [s.cwd])).filter(Boolean),
+    ...(trees?.result?.worktrees.map((tree) => tree.path) ?? []),
+  ], [props.state.sessions, trees])
+  const { same } = useSameProjects(props.state.sessions, workFolders)
+  const placed = (folder: string) => knownPlace(folder) ?? folder
   const { projects, projectByCwd } = useMemo(() => {
     const projects = new Map<string, string>()
     const projectByCwd = new Map<string, string>()
@@ -469,7 +476,6 @@ export function JumpPalette(props: {
   const typed = query.trim() !== ''
   const activity = !!props.activityOnly
   const searchWorktrees = typed && !activity && !/^#\d+$/.test(query.trim())
-  const [trees, setTrees] = useState<{ folder: string; result: WorktreeList | null }>()
   useEffect(() => {
     const folder = props.currentFolder
     if (!searchWorktrees || !folder || trees?.folder === folder) return
@@ -518,16 +524,17 @@ export function JumpPalette(props: {
   const represented = new Set<string>()
   const unknown = new Map<string, string>()
   if (typed && projectTrees) {
-    const paths = new Set(projectTrees.worktrees.map((tree) => projectKey(tree.path, platform)))
+    const paths = new Set(projectTrees.worktrees.map((tree) => projectKey(placed(tree.path), platform)))
     for (const session of props.state.sessions) {
       if (session.draft || session.archived) continue
       if (session.worktree) {
-        represented.add(projectKey(session.worktree.path, platform))
+        represented.add(projectKey(placed(session.worktree.path), platform))
         continue
       }
-      const cwd = projectKey(session.cwd, platform)
+      const folder = placed(session.cwd)
+      const cwd = projectKey(folder, platform)
       if (paths.has(cwd)) represented.add(cwd)
-      else if (projectTrees.worktrees.some((tree) => isFolderIn(session.cwd, tree.path))) unknown.set(cwd, session.cwd)
+      else if (projectTrees.worktrees.some((tree) => isFolderIn(folder, placed(tree.path)))) unknown.set(cwd, folder)
     }
   }
   // A saved session without worktree metadata may be in a nested repository. Use Git to
@@ -543,7 +550,7 @@ export function JumpPalette(props: {
       for (const folder of JSON.parse(folders) as string[]) {
         const found = await window.oyakata.worktreeOf(folder).catch(() => null)
         if (!live) return
-        if (found && projectKey(found.root, platform) === projectKey(repo, platform)) paths.add(projectKey(found.path, platform))
+        if (found && projectKey(found.root, platform) === projectKey(repo, platform)) paths.add(projectKey(knownPlace(found.path) ?? found.path, platform))
       }
       setLookup({ repo, folders, paths })
     }
@@ -551,12 +558,12 @@ export function JumpPalette(props: {
     return () => { live = false }
   }, [repo, folders, platform])
   const resolved = lookup && lookup.repo === repo && lookup.folders === folders ? lookup.paths : undefined
-  const worktreeResultsReady = folders === '[]' || resolved !== undefined
+  const worktreeResultsReady = (folders === '[]' || resolved !== undefined) && workFolders.every(placeAnswered)
   const needle = query.trim().normalize('NFC').toLowerCase()
   const openTabs = searchWorktrees && !selected.length ? (props.openTabs ?? []).filter((tab) =>
     [tab.title, tab.detail].some((value) => value.normalize('NFC').toLowerCase().includes(needle))).slice(0, RECENT_JUMPS) : []
   const existing = searchWorktrees && projectTrees && worktreeResultsReady ? projectTrees.worktrees.filter((tree) => {
-    const path = projectKey(tree.path, platform)
+    const path = projectKey(placed(tree.path), platform)
     return !represented.has(path) && !resolved?.has(path) &&
       [worktreeLabel(tree), tree.branch].some((part) => part.normalize('NFC').toLowerCase().includes(needle))
   }).slice(0, RECENT_JUMPS) : []
