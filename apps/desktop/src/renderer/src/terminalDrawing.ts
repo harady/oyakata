@@ -4,7 +4,7 @@ import { Terminal } from '@xterm/xterm'
 import { quietSelectionRedraws } from './xtermQuietSelection'
 import { muteReplayReplies } from './xtermReplayInput'
 import type { TerminalLink } from './chatTerminal'
-import { claudePermissionOnScreen, isTerminalShiftEnter, readAgentEndedMark, isTerminalYenKey, osc52Text, terminalClipboardWrites, claudeInputEmpty, claudeInputTyped, codexInputEmpty, selectorOpen, type Session } from '@oyakata/core'
+import { claudePermissionOnScreen, drawsText, isTerminalShiftEnter, readAgentEndedMark, isTerminalYenKey, osc52Text, terminalClipboardWrites, claudeInputEmpty, claudeInputTyped, codexInputEmpty, selectorOpen, type Session } from '@oyakata/core'
 import type { TerminalSize } from '../../shared/api'
 import { t } from './i18n'
 import { droppedFiles } from './files'
@@ -96,8 +96,11 @@ export function drawOutput(id: string, e: Entry, d: Drawing, data: string, again
     }
     e.agentEndedTail = read.seen ? undefined : read.tail
   }
+  // Until the agent draws something to read, the terminal's and a shell's own codes as it starts
+  // do not count: it reads no keys yet (see drawsText).
   const first = firstMessages.get(id)
-  if (first) first.lastOutputAt = Date.now()
+  const drawing = !!first && (first.lastOutputAt > 0 || drawsText(data))
+  if (drawing) first.lastOutputAt = Date.now()
   d.term.write(data, () => {
     if (e.drawing !== d) return
     if (again) {
@@ -107,7 +110,7 @@ export function drawOutput(id: string, e: Entry, d: Drawing, data: string, again
       if (d.linesBack) d.term.scrollLines(-d.linesBack)
       d.linesBack = 0
     }
-    if (first) first.lastOutputAt = Date.now()
+    if (drawing) first.lastOutputAt = Date.now()
     outputAt.set(id, Date.now())
     if (e.vendor === 'claude') readScreenSoon(id, d)
   })
