@@ -96,6 +96,11 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
   rest += d
   for (let i; (i = rest.indexOf('\\n')) >= 0; rest = rest.slice(i + 1)) {
     const m = JSON.parse(rest.slice(0, i))
+    if (m.type === 'control_request' && m.request.subtype === 'set_model') {
+      appendFileSync(at('models'), (m.request.model ?? 'none') + '\\n')
+      out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { model: m.request.model } } })
+      continue
+    }
     if (m.type === 'control_request') {
       const again = m.request.subtype === 'initialize' ? { pending_permission_requests: [...open.values()], pending_user_dialog_requests: [] } : {}
       out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: m.request.subtype === 'initialize' ? { commands: [], models: [] } : m.request.subtype === 'get_context_usage' ? { model: 'stand-in', totalTokens: 50000, maxTokens: 200000, rawMaxTokens: 200000, categories: [{ name: 'Messages', tokens: 50000 }] } : {}, ...again } })
@@ -173,6 +178,8 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
 const data = tempFolder()
 for (const dir of ['work', 'claude-home', 'codex-home']) mkdirSync(join(data, dir))
 writeFileSync(join(data, 'stand-in.mjs'), standIn)
+// Its default is another model than the one the chat runs, which nobody chose in the app.
+writeFileSync(join(data, 'claude-home', 'settings.json'), JSON.stringify({ model: 'default-model' }))
 writeFileSync(join(data, 'codex-stand-in.mjs'), codexStandIn)
 writeFileSync(
   join(data, 'state.json'),
@@ -266,6 +273,17 @@ try {
   check('the turn ends, nothing left to answer', (await until(async () => (await row()).includes('Done'))) && !(await shown(page)).some((s) => s.includes('.txt')), JSON.stringify(await row()))
   await sleep(500)
   check('each was answered once, none as unanswered', answers().length === 3 && !answers().some((a) => a.includes('Nobody answered')), answers().join(' | '))
+
+  const chip = page.locator('.pane').first().locator('.model-chip')
+  const checked = () => page.locator('.options-menu').first().locator('[role="menuitemradio"][aria-checked="true"]').first().innerText()
+  await chip.click()
+  check('the model menu checks the model it runs, not the default', await until(async () => (await checked()).includes('stand-in'), 8000), await checked().catch(() => 'none'))
+  await page.locator('.options-menu').first().getByRole('menuitemradio', { name: /^Default \(/ }).click()
+  check('picking the default asks for that model by name', await until(() => read(data, 's_chat.models').trim() === 'default-model', 8000), read(data, 's_chat.models'))
+  check('and the chip names it', await until(async () => (await chip.innerText()).includes('default-model'), 8000), await chip.innerText())
+  await chip.click()
+  check('and the menu checks it', await until(async () => (await checked()).includes('default-model'), 8000), await checked().catch(() => 'none'))
+  await page.keyboard.press('Escape')
 
   check('Codex: the prompt left open shows again', await until(async () => (await shown(page)).some((s) => s.includes('echo cx-two'))), JSON.stringify(await shown(page)))
   check('and the one answered before does not', !(await shown(page)).some((s) => s.includes('echo cx-one')))

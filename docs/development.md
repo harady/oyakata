@@ -42,6 +42,15 @@ Environment variables for development and testing:
 | `OYAKATA_UPDATE_URL` | Installed app only: check this server for updates instead of GitHub Releases (a folder with electron-builder's `latest.yml` and installer). |
 | `OYAKATA_LANGUAGE` | Use this language tag as the system's (for example `en` or `ja-JP`). The e2e tests set `en`. |
 
+## Saved data
+
+Through 1.x, data a version saved opens in every later version. It also opens when someone goes back one minor release, such as from 1.3.x to any 1.2.x. Changes to what the app saves keep to these rules:
+
+- Only add. A new key may be missing, and without it the app does as it did before.
+- Never change what a key means. Put the new meaning under a new key, as `existingWorktree` does: an older version would have taken it for a worktree of the session's own and deleted it.
+- When a key goes, keep writing it until the next minor release.
+- Never add a version number to `state.json` (`STATE_VERSIONS` in `packages/core`, held by `stateVersion.test.ts`). A version that finds a number it does not know leaves the file as it is and saves nothing to it, so the newer version still finds it.
+
 ## Comparing performance
 
 `pnpm perf:compare --previous <release-tag>` builds the tag and `HEAD` in temporary Git working trees. Use `--candidate <ref>` to choose another commit or `--runs <count>` to change the default of two samples per build. To compare unpacked Windows distributions, give `--previous-exe <path>` and `--candidate-exe <path>` instead, pointing to the two executables in their unpacked directories. The comparison drives them through Node's debugger, which release builds do not open, so pack both with `-c.electronFuses.enableNodeCliInspectArguments=true`.

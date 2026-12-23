@@ -242,7 +242,8 @@ export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: 
           quoteTerminal={props.quoteTerminal}
           tabs={tabsOf(node).flatMap((id) => props.sessionsById.get(id) ?? [])}
           statusOf={props.statusOf}
-          status={session ? props.statusOf(session.id) : 'not-started'}
+          // Not started while it waits for its folder to be trusted, whatever the lists show (see App).
+          status={session && !terminals.needsFolderTrust(session.id) ? props.statusOf(session.id) : 'not-started'}
           focused={node.id === props.focusedId}
           drag={props.drag}
           onFocus={() => props.onFocus(node.id)}

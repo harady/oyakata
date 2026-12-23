@@ -51,6 +51,8 @@ Code blocks have a **Copy code** button. Replies and your own messages have a **
 
 These sit at the bottom right of the pane, under the box. Select one to open its menu. **Alt+M**, **Ctrl+Shift+E** and **Ctrl+Shift+M** open the model, effort and permission menus from the keyboard. What is offered comes from the agent itself.
 
+For Codex, **Workspace** and **Read only** ask you, even if your own Codex settings have Codex review requests itself. To keep your own settings, leave the permission mode at **Agent default**.
+
 ## Move between chat and terminal
 
 For a Claude Code or Codex session started in a terminal, right-click its tab and pick **Chat** or **Terminal** under **Show as**, or press **Ctrl+Shift+F11**. Where its chat asks you to approve something, **Show terminal** opens the same prompt in the terminal.

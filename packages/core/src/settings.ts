@@ -9,7 +9,7 @@
 
 import { unknownKeys } from './unknownKeys.ts'
 import type { AppState, Session, SessionView, VendorId } from './index.ts'
-import { VENDORS, hasChatView, isCustomAgentId, validCustomAgents, vendorById, type CustomAgent } from './index.ts'
+import { VENDORS, hasChatView, isCustomAgentId, isRemovedAgent, validCustomAgents, vendorById, type CustomAgent } from './index.ts'
 import { acpAgentArgs } from './acpAgents.ts'
 import { isHere, machineKey } from './place.ts'
 import { cleanLaunchOptions, hasLaunchOptions, isValidOptionValue, permissionChoices, PERMISSION_LEVELS, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
@@ -632,10 +632,12 @@ function cleanFontSize(value: unknown): number | undefined {
   return Math.min(TERMINAL_FONT_SIZE.max, Math.max(TERMINAL_FONT_SIZE.min, Math.round(value)))
 }
 
+/** The agent new sessions start with; one since removed from the settings is passed over. */
 export function defaultVendor(settings: AppSettings | undefined, cwd?: string): VendorId {
   const own = cwd ? projectPreference(settings, cwd)?.agent : undefined
-  if (own && isVendorId(own)) return own
-  return settings?.defaultVendor ?? 'claude'
+  if (own && isVendorId(own) && !isRemovedAgent(own)) return own
+  const chosen = settings?.defaultVendor
+  return chosen && !isRemovedAgent(chosen) ? chosen : 'claude'
 }
 
 /** Whether this agent can start in the app's chat, including agents that use ACP. */
@@ -742,6 +744,15 @@ function launchWithoutRemembered(settings: AppSettings | undefined, vendor: Vend
   if (!own) return general
   const permission = own.permission && permissionChoices(vendor).some((c) => c.id === own.permission) ? own.permission : undefined
   return { ...general, ...own, ...(permission ? { permission } : own.permission ? { permission: general?.permission } : {}) }
+}
+
+/**
+ * The options of a start nobody looks at first (a scheduled task's, a phone's, which shows no mode):
+ * the project's own, then the general default. The mode last picked in the folder is left out: it
+ * was picked for a session someone was at, and would loosen a task made to ask.
+ */
+export function unattendedDefaults(settings: AppSettings | undefined, vendor: VendorId, project: string): LaunchOptions {
+  return withoutForbiddenPermission(settings, launchWithoutRemembered(settings, vendor, project)) ?? {}
 }
 
 /** The options a new session for this agent starts with, before the user changes them. */

@@ -254,11 +254,11 @@ const parse = (text: string): { data: unknown } | null => {
   }
 }
 
-function readBackup(file: string): { text: string; data: unknown } | null {
+function readBackup(file: string, judge: (data: unknown) => JsonVerdict): { text: string; data: unknown } | null {
   try {
     const text = readFileSync(backupOf(file), 'utf8')
     const read = parse(text)
-    return read && { text, data: read.data }
+    return read && judge(read.data) === 'usable' ? { text, data: read.data } : null
   } catch {
     return null
   }
@@ -282,14 +282,22 @@ function asideName(file: string): string {
   return existsSync(first) ? `${first}-${Date.now()}` : first
 }
 
+/** What a file's reader makes of the JSON in it (see readJsonKeepingUnreadable). */
+export type JsonVerdict = 'usable' | 'newer' | 'unusable'
+
 /**
  * What a JSON file holds: null when there is none. A file that is there but is not JSON (cut off
  * by a crash, empty, written over) is put aside as its name with `.unreadable` added, not left
  * for the next write to replace, so what was in it can still be got back by hand; its backup is
  * read in its place. A file that could not be read at all (held by another program, no rights) is
  * left where it is and not written over in this run; its backup stands in for it.
+ *
+ * `judge` says what the JSON is to the reader. Unusable JSON (of a shape it cannot read) is put
+ * aside as a damaged file is. JSON a newer version wrote (a version number this one does not know)
+ * is left where it is and not written over in this run, and its backup is not used: going back to
+ * that version finds it as it was.
  */
-export function readJsonKeepingUnreadable(file: string): unknown {
+export function readJsonKeepingUnreadable(file: string, judge: (data: unknown) => JsonVerdict = () => 'usable'): unknown {
   if (!existsSync(file)) return null
   let text: string
   try {
@@ -297,11 +305,17 @@ export function readJsonKeepingUnreadable(file: string): unknown {
   } catch (err) {
     unread.add(file)
     noteProblem(file, 'held', `could not be read, and is not written over until the next start: ${String(err)}`)
-    return readBackup(file)?.data ?? null
+    return readBackup(file, judge)?.data ?? null
   }
   const read = parse(text)
-  if (read) return read.data
-  const kept = readBackup(file)
+  const verdict = read ? judge(read.data) : 'unusable'
+  if (read && verdict === 'usable') return read.data
+  if (verdict === 'newer') {
+    unread.add(file)
+    noteProblem(file, 'newer', 'was saved by a newer version, and is not written over until the next start')
+    return null
+  }
+  const kept = readBackup(file, judge)
   const aside = asideName(file)
   try {
     renameSync(file, aside)

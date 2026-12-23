@@ -11,7 +11,7 @@ import {
   FOLDER_NOT_TRUSTED,
   otherProjectFolders,
   parsePlace,
-  SKIPPING_NOT_ALLOWED,
+  AGENT_REMOVED, SKIPPING_NOT_ALLOWED,
   terminalHistoryEnd,
   terminalHistoryRoom,
   windowsShellCommand,
@@ -406,10 +406,10 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     if (res.error?.startsWith('The folder is not there')) refusedForFolder.add(session.id)
     // Not started for the mode its command would start it in: its chip says so too.
     if (res.error === SKIPPING_NOT_ALLOWED) noteStoppedSkipping(session.id)
-    d.term.write(`\x1b[31m${t('Could not start: {error}', { error: res.error === SKIPPING_NOT_ALLOWED ? t(SKIPPING_NOT_ALLOWED) : res.error })}\x1b[0m\r\n`)
+    d.term.write(`\x1b[31m${t('Could not start: {error}', { error: res.error === SKIPPING_NOT_ALLOWED || res.error === AGENT_REMOVED ? t(res.error) : res.error })}\x1b[0m\r\n`)
     // What to do next. A folder that is not there has its own page, without Restart; a start that
     // was stopped or replaced needs nothing.
-    if (!refusedForFolder.has(session.id) && !/^(Stopped before it started|Started again)/.test(res.error ?? '')) {
+    if (!refusedForFolder.has(session.id) && res.error !== AGENT_REMOVED && !/^(Stopped before it started|Started again)/.test(res.error ?? '')) {
       d.term.write(`${t('To try again, press Restart above. If it still does not start, check the command in Settings → Agents.')}\r\n`)
     }
     notStarted(session.id)
@@ -440,7 +440,9 @@ export function cancelCodexSideQuestion(sessionId: string, id: string): void {
 async function withoutUnsaidConversation(session: Session, command: string): Promise<Session> {
   const { vendorSessionId, ...unsaid } = session
   if (!vendorSessionId || session.lastActiveAt || session.clearedAt || !isHere(session.cwd)) return session
-  const none = await window.oyakata.conversationGone(session.vendor, vendorSessionId, command).catch(() => false)
+  // Variables set for the agent can keep its records elsewhere too, so they are looked at with the command.
+  const startedWith = `${command} ${settingsSource()?.agentEnv?.[session.vendor] ?? ''}`
+  const none = await window.oyakata.conversationGone(session.vendor, vendorSessionId, startedWith).catch(() => false)
   return none ? unsaid : session
 }
 
@@ -473,7 +475,7 @@ async function startStream(session: Session, e: Entry): Promise<void> {
     fastMode: session.launch?.fast,
     stream: plan.start,
     freshStart: !plan.resumed,
-    folderTrusted: folderTrustedHere(settingsSource(), session.cwd) || trustedNow.has(session.cwd),
+    folderTrusted: folderTrustedHere(settingsSource(), session.cwd) || insideAny(trustedNow, session.cwd),
     ...(replacingHost.delete(session.id) ? { replaceHost: true } : {}),
   })
   if (res.ok) {
@@ -1200,10 +1202,15 @@ export function needsFolderTrust(sessionId: string): boolean {
   return untrusted.has(sessionId)
 }
 
-/** The user trusts the chat's folder: it is kept, and the chat starts. */
+const insideAny = (trusted: Iterable<string>, folder: string): boolean => folderTrustedHere({ commands: {}, trustedFolders: [...trusted] }, folder)
+
+/** The user trusts the chat's folder: it is kept, and the chat starts, with the others that wait for the same folder. */
 export function trustFolderAndStart(session: Session): void {
   trustedNow.add(session.cwd)
   saveFolderTrust(session.cwd)
-  untrusted.delete(session.id)
-  restart(session)
+  const waiting = sessionsSource().filter((s) => s.id !== session.id && untrusted.has(s.id) && insideAny([session.cwd], s.cwd))
+  for (const s of [session, ...waiting]) {
+    untrusted.delete(s.id)
+    restart(s)
+  }
 }

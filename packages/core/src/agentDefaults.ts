@@ -35,6 +35,30 @@ export function findModel(models: readonly ModelChoice[], idOrAlias: string | un
   return models.find((m) => m.id === idOrAlias) ?? models.find((m) => m.model === idOrAlias)
 }
 
+/** A model's name without what says how large its window is (`opus[1m]`). */
+const withoutWindow = (id: string) => id.replace(/\[\w+\]$/, '')
+
+/** The model of the list a running agent's own word for it names, whatever the size of its window. */
+export function findRunningModel(models: readonly ModelChoice[], id: string | undefined): ModelChoice | undefined {
+  return findModel(models, id) ?? (id ? findModel(models, withoutWindow(id)) : undefined)
+}
+
+/** Whether two IDs or aliases name one model, whatever the size of its window. */
+export function sameModel(models: readonly ModelChoice[], a: string, b: string): boolean {
+  const named = (id: string) => withoutWindow(findRunningModel(models, id)?.model ?? id)
+  return named(a) === named(b)
+}
+
+/**
+ * The model or effort to ask for when Default is picked. A conversation goes on with the model it was
+ * last on, also when it is resumed, so leaving it unset would change nothing: the default is named.
+ * Undefined, as before, where there is no conversation yet, or no telling what the default is.
+ */
+export function defaultToAskFor(input: { conversation: boolean; chosen?: string; runsDefault: boolean; byDefault?: string }): string | undefined {
+  if (!input.conversation || (!input.chosen && input.runsDefault)) return undefined
+  return input.byDefault
+}
+
 /**
  * The model whose effort levels to offer: the chosen one, or the one the agent's settings name.
  * With neither, Codex and Grok Build run a model of their own list, taken to be its first (Codex's
@@ -320,13 +344,16 @@ export function codexDefaults(configText: string): AgentDefaults {
   if (isValidOptionValue(model)) out.model = model
   if (isValidOptionValue(effort)) out.efforts = { '*': effort }
   // A permission mode when the sandbox and approval policy set are one of the presets Codex's
-  // /permissions offers (a read-only sandbox lets it change nothing, whatever it asks).
+  // /permissions offers (a read-only sandbox lets it change nothing, whatever it asks). A workspace
+  // with no reviewer named is reviewed by Codex itself from 0.180.0 on, so it is not the preset that
+  // asks unless the person is named.
   const sandbox = profile?.sandbox_mode ?? top.sandbox_mode
   const approval = profile?.approval_policy ?? top.approval_policy
+  const reviewer = profile?.approvals_reviewer ?? top.approvals_reviewer
   const preset =
     sandbox === 'read-only'
       ? 'read-only'
-      : sandbox === 'workspace-write' && approval === 'on-request'
+      : sandbox === 'workspace-write' && approval === 'on-request' && reviewer === 'user'
         ? 'workspace-write'
         : sandbox === 'danger-full-access' && approval === 'never'
           ? 'full-access'
@@ -342,7 +369,7 @@ const TOML_HEADER = new RegExp(String.raw`^\[\s*(${TOML_KEY})\s*\]\s*(?:#.*)?$`)
 const TOML_ARRAY_HEADER = new RegExp(String.raw`^\[\[\s*(${TOML_KEY})\s*\]\]\s*(?:#.*)?$`)
 const TOML_KEY_VALUE = new RegExp(String.raw`^(${TOML_KEY})\s*=\s*(.*)$`)
 /** The settings that choose Codex's permission mode, or which profile's applies. */
-const CODEX_PERMISSION_KEYS = /\b(sandbox_mode|approval_policy|profile)\b/
+const CODEX_PERMISSION_KEYS = /\b(sandbox_mode|approval_policy|approvals_reviewer|profile)\b/
 
 function tomlKeyParts(key: string): string[] {
   return [...key.matchAll(new RegExp(TOML_KEY_PART, 'g'))].map((m) => m[0].replace(/^(["'])([\s\S]*)\1$/, '$2'))

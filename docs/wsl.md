@@ -48,4 +48,4 @@ The Linux build is experimental (see the README). Expect rough edges, and note t
 
 ## Not supported yet
 
-For a session in a folder inside WSL, the `oyakata` command, status from hooks, chats with agents other than Claude Code, and the Files and Changes panels are not built. If you need one, open an issue and say which distribution and agent you use.
+For a session in a folder inside WSL, the `oyakata` command, status from hooks in a terminal, chats with agents other than Claude Code, and the Files and Changes panels are not built. If you need one, open an issue and say which distribution and agent you use.

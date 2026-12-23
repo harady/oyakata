@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { AGENT_ENDED_MARK, powershellWords } from '@oyakata/core'
+import { AGENT_ENDED_MARK, powershellLine, powershellWords } from '@oyakata/core'
 import { execFileHidden } from '../shared/hiddenChild'
 import { wordsCommand } from './pipeCommand'
 import { startsShellAfter } from './sessionHost'
@@ -29,7 +29,7 @@ export function shellFor(command: string, chosen?: { file: string; args: string[
   const mark = AGENT_ENDED_MARK.slice(1, -1)
   if (process.platform === 'win32') {
     const args = ['-NoLogo']
-    if (command) args.push('-NoExit', '-Command', `try { ${command} } finally { [Console]::Write([char]27 + '${mark}' + [char]7) }`)
+    if (command) args.push('-NoExit', '-Command', `try { ${powershellLine(command)} } finally { [Console]::Write([char]27 + '${mark}' + [char]7) }`)
     return { file: windowsPowerShell(), args }
   }
   const sh = process.env.SHELL || '/bin/bash'
