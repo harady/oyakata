@@ -85,3 +85,9 @@ test('the words core and the main process hand to a screen have a Japanese trans
 test('a text left in English on purpose is still used and still has no translation', () => {
   for (const text of Object.keys(LEFT_IN_ENGLISH)) assert.ok(!(text in ja), `${text} is translated now: remove it from the list`)
 })
+
+test('dates and times are written in the language of the app, not of the computer', () => {
+  const left = sourceFiles(SOURCE).flatMap((path) =>
+    readFileSync(path, 'utf8').split(/\r?\n/).flatMap((line, i) => (/\.toLocale(?:Date|Time)?String\((?:\)|\[\]|undefined)/.test(line) ? [`${path}:${i + 1}`] : [])))
+  assert.deepEqual(left, [], 'Give dateLocale() (see i18n.ts) as the locale.')
+})
