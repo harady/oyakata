@@ -204,7 +204,11 @@ export function createSessionRuntime() {
       const cliKeys = run || (!windows && !command.trim()) ? null : machineHookKeys(far.machine)
       const helper = machineHelper(far.machine)
       const files = { ...(settings ? { 'claude-settings.json': { text: JSON.stringify(settings, null, 2) } } : {}), ...(cliKeys && helper ? farCliFiles() : {}) }
-      const folder = Object.keys(files).length ? await putMachineFiles(far.machine, req.sessionId, files) : null
+      // Where nothing can be written there (a full disk), what needs no settings starts without the command.
+      const folder = Object.keys(files).length ? await putMachineFiles(far.machine, req.sessionId, files).catch((e: unknown) => {
+        if (settings) throw e
+        return null
+      }) : null
       if (settings) command = `${command} --settings ${quoteShellArg(`${folder}/claude-settings.json`, windows ? 'win32' : 'linux')}`
       const farEnv = windows ? env : null
       const cli = cliKeys && helper && folder ? farCliEnv({ sessionId: req.sessionId, url: hookEndpoints(cliKeys).cliEndpoint(req.sessionId), folder, helper, windows, home: farEnv?.USERPROFILE }) : null

@@ -12,7 +12,7 @@ import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { checkFirstRound, checkSecondRound, farCliStandIn } from './farCliStandIn.mjs'
@@ -112,10 +112,31 @@ try {
   await app.firstWindow({ timeout: 30_000 })
   check('started again, the stand-in runs it again', await until(() => read('cli-2.json') !== '', 240_000))
   checkSecondRound(JSON.parse(read('cli-2.json') || '{}'), check)
+  check('the app closes by itself', await closeApp(app, 'second'))
+
+  // An agent given no files but the command's, where they cannot be written: a file is where their folder goes.
+  writeInWsl(`${home}/.local/bin/cli-other`, '#!/bin/sh\necho other-here\necho "command-$(command -v oyakata >/dev/null && echo there || echo none)"\necho x >> other-starts\nexec sleep 1000\n', '755')
+  const sessionsThere = dirname(inWsl('find', `${home}/.oyakata`, '-type', 'd', '-name', 's_far')).split('\\').join('/')
+  writeInWsl(`${sessionsThere}/s_other`, '')
+  const state = JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
+  writeFileSync(join(userData, 'state.json'), JSON.stringify({
+    ...state,
+    sessions: [...state.sessions, { id: 's_other', vendor: 'codex', cwd: place, title: 'Other there', createdAt: 4, view: 'terminal' }],
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_other', sessionId: 's_other' } }],
+    settings: { ...state.settings, commands: { ...state.settings?.commands, codex: 'cli-other' } },
+  }))
+  for (const start of ['started', 'taken up again']) {
+    app = await launch()
+    const page = await app.firstWindow({ timeout: 30_000 })
+    const shown = async () => (await page.locator('.pane').first().innerText().catch(() => '')).replace(/\s+/g, ' ')
+    check(`an agent is ${start} where the command cannot be put`, await until(async () => (await shown()).includes('other-here'), 60_000), (await shown()).slice(-400))
+    check('without the command, and only once', (await shown()).includes('command-none') && read('other-starts') === 'x', `${(await shown()).slice(-200)} / ${read('other-starts')}`)
+    if (start === 'started') check('the app closes by itself', await closeApp(app, 'third'))
+  }
 } finally {
-  if (app) check('the app closes by itself', await closeApp(app, 'second'))
+  if (app) check('the app closes by itself', await closeApp(app, 'last'))
   try {
-    inWsl('rm', '-rf', '--', folder, `${home}/.local/bin/cli-claude.cjs`)
+    inWsl('rm', '-rf', '--', folder, `${home}/.local/bin/cli-claude.cjs`, `${home}/.local/bin/cli-other`)
   } catch {
     // Left in a machine thrown away after the run.
   }
