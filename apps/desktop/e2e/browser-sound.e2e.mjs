@@ -98,7 +98,17 @@ const inPage = (url, script) => app.evaluate(({ webContents }, [url, script]) =>
 const isMuted = (url) => app.evaluate(({ webContents }, url) =>
   webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL() === url)?.isAudioMuted() ?? null, url)
 const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
-const play = (url) => inPage(url, "document.querySelector('audio').play().then(() => true)")
+/** Has the page play its sound. One just loaded may not be able to yet: it is tried again, and why it could not is told. */
+const play = async (url) => {
+  let first
+  const playing = await until(async () => {
+    const said = await inPage(url, "(async () => document.querySelector('audio').play())().then(() => true, (error) => String(error))")
+    if (said !== true) first ??= String(said)
+    return said === true
+  })
+  if (first) console.log(`The page could not play at first: ${first}`)
+  if (!playing) throw new Error(`The page never played its sound: ${first}`)
+}
 const pause = (url) => inPage(url, "document.querySelector('audio').pause()")
 const tab = (title) => win.locator('.pane .tab.web-tab', { hasText: title })
 const mark = (title) => tab(title).locator('.tab-sound')
