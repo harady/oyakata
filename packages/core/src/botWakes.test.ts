@@ -80,7 +80,13 @@ test('a bot does not wake by itself when paused, past its wakes for today or pas
   assert.deepEqual(botWakeDecision({ ...base, usage: usage(79) }), { kind: 'now' })
   // A window already reset counts no more; usage not read counts not at all.
   assert.deepEqual(botWakeDecision({ ...base, usage: usage(95, NOON - 1) }), { kind: 'now' })
-  assert.deepEqual(botWakeDecision({ ...base, usage: { ...usage(95), state: 'unavailable' } }), { kind: 'now' })
+  const stale = (vendor: VendorUsage['vendor'], read: VendorUsage) => ({ ...read, vendor, state: 'unavailable' as const })
+  assert.deepEqual(botWakeDecision({ ...base, usage: stale('codex', usage(95)) }), { kind: 'now' })
+  // Claude's stale reading holds up to a reset it knows (usage only rises until then), not without one.
+  assert.equal(botWakeDecision({ ...base, usage: stale('claude', usage(95)) }).kind, 'stopped')
+  assert.deepEqual(botWakeDecision({ ...base, usage: stale('claude', usage(95, NOON - 1)) }), { kind: 'now' })
+  const unreset = { ...usage(95), windows: usage(95).windows.map((w) => ({ ...w, resetsAt: null })) }
+  assert.deepEqual(botWakeDecision({ ...base, usage: stale('claude', unreset) }), { kind: 'now' })
 })
 
 test('what came in is given oldest first, each with where it came from, cut when long', () => {

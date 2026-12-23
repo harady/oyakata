@@ -107,9 +107,11 @@ export interface BotWakeInput {
 export function botStop(input: Omit<BotWakeInput, 'firstAt' | 'busy'>): BotStop | null {
   if (input.paused) return { kind: 'paused' }
   if (input.wakes >= input.allowed) return { kind: 'limit', until: nextLocalMidnight(input.now) }
-  if (input.usage?.state === 'ok') {
+  // A Claude reading that could not be refreshed still holds up to a reset it knows: usage only rises until then.
+  const lost = input.usage?.vendor === 'claude' && input.usage.state === 'unavailable'
+  if (input.usage && (input.usage.state === 'ok' || lost)) {
     const over = currentWindows(input.usage, input.now)
-      .filter((w) => w.usedPercent >= input.limits.usagePercent)
+      .filter((w) => w.usedPercent >= input.limits.usagePercent && (!lost || w.resetsAt !== null))
       .sort((a, b) => b.usedPercent - a.usedPercent)[0]
     if (over) return { kind: 'usage', percent: Math.round(over.usedPercent), label: over.label, until: over.resetsAt }
   }

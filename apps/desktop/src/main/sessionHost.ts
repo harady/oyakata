@@ -27,7 +27,7 @@ import type { Duplex } from 'node:stream'
 import { dirname, join, relative, sep } from 'node:path'
 import * as pty from 'node-pty'
 import { AGENT_ENDED_MARK, type CliReply } from '@oyakata/core'
-import type { AgentEvent, StatusSource, TerminalSize } from '../shared/api'
+import { MACHINE_CONNECTION_LOST, type AgentEvent, type StatusSource, type TerminalSize } from '../shared/api'
 import type { PermissionHolder } from '../host/hookServer'
 import { hostFingerprint, ptyVersion, runtimeLabel } from '../shared/hostFingerprint'
 import { whyReplaced } from '../shared/hostRenewal'
@@ -555,8 +555,9 @@ class HostConnection {
     this.asked.clear()
     for (const done of [...this.reading.values()]) done(null)
     // Left to run on (see leave), its terminals have not ended: ending them here would clear away
-    // what their running agents still use (their settings files, say).
-    if (!this.left) for (const terminal of this.running.values()) terminal.end(-1)
+    // what their running agents still use (their settings files, say). Those of another machine may
+    // run on there too: only the connection went, and they are told so.
+    if (!this.left) for (const terminal of this.running.values()) terminal.end(-1, this.machine ? MACHINE_CONNECTION_LOST : undefined)
     this.running.clear()
     const untaken = [...this.found.keys()]
     this.found.clear()

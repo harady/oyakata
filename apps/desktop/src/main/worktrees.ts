@@ -28,6 +28,8 @@ interface GitResult {
   ok: boolean
   out: string
   err: string
+  /** Git's exit status, when it ended by itself with one that is not 0 (none for a time-out or a git that did not start). */
+  code?: number
 }
 
 /**
@@ -113,7 +115,7 @@ export function git(cwd: string, args: string[], timeout = 20_000, input?: strin
         env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never',
           ...(run.localObjectsOnly ? { GIT_NO_LAZY_FETCH: '1' } : {}), ...run.env },
       },
-      (err, stdout, stderr) => done({ ok: !err, out: String(stdout), err: String(stderr || err?.message || '') }),
+      (err, stdout, stderr) => done({ ok: !err, out: String(stdout), err: String(stderr || err?.message || ''), ...(typeof err?.code === 'number' ? { code: err.code } : {}) }),
     )
     child.stdin?.end(input ?? '')
   }).finally(finished)
