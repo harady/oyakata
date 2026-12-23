@@ -21,7 +21,7 @@ import { holdQuit, quitHeld } from './quitHold'
 import { setRelay } from './relay'
 import { stopScheduledTasks } from './scheduledTasks'
 import { hooksDir, hookSetup, removeQuietly } from './sessionHooks'
-import { leaveSessionHost, sessionHostRunning, stopSessionHostAndWait } from './sessionHost'
+import { leaveSessionHost, sessionHostRunning, stopMachineHostsAndWait, stopSessionHostAndWait } from './sessionHost'
 import { keepMailForNextStart } from './sessionMail'
 import { stopBotWakes } from './botWakes'
 import { stopPullRequestWatches } from './pullRequestWatching'
@@ -37,7 +37,7 @@ import { showWindow } from './windowManager'
  * whether to stop it; it says it is asking, or a page that does not answer (stuck, gone)
  * would keep the app from quitting, so without that word in a few seconds the app quits.
  */
-export const quitState = { agreed: false, asked: false, sessionEnds: false }
+export const quitState = { agreed: false, asked: false, sessionEnds: false, farHostsStopped: false }
 const QUIT_ASK_WAIT_MS = 3_000
 let quitAskTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -201,6 +201,8 @@ ipcMain.on('app:quit-answer', (_e, answer: unknown) => {
 
 /** How long quitting waits for the session host to end (an update may be installed next). */
 export const HOST_END_WAIT_MS = 5_000
+/** How long quitting waits, at most, to be told the hosts of other machines stopped (all at once). */
+const FAR_HOST_END_WAIT_MS = 3_000
 /** How long quitting waits for the commands it stopped to end: it goes on then, whatever they do. */
 const COMMANDS_END_WAIT_MS = 2_000
 let commandsEnded = false
@@ -339,6 +341,13 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
       stopHiddenRuns()
       stopArchiveCommands()
       return
+    }
+    // The hosts of other machines stop, their sessions with them, as this computer's does: one
+    // whose stop is not told in time, or that is not reached now, has what it runs there ended when
+    // the app reaches it next. Windows shutting down is not held up for them.
+    if (!quitState.farHostsStopped) {
+      quitState.farHostsStopped = true
+      return waitFor(stopMachineHostsAndWait(quitState.sessionEnds ? 0 : FAR_HOST_END_WAIT_MS))
     }
     // The session host ends first: an update installed on quitting must not find the app's
     // files held by it. Quitting goes on once it has ended (or after a few seconds).
