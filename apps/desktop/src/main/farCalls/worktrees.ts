@@ -8,7 +8,7 @@
 import { existsSync } from 'node:fs'
 import { basename, normalize } from 'node:path'
 import type { PullRequestToWorkOn } from '@oyakata/core'
-import type { CreateWorktreeResult, RemoveWorktreeResult, WorktreeState } from '../../shared/api'
+import type { CreateWorktreeResult, MakeWorktreeAgainResult, RemoveWorktreeResult, WorktreeState } from '../../shared/api'
 import { runArchive, type ArchiveEnd, type ArchiveRunning } from '../archiveRun'
 import { githubNameAt } from '../githubName'
 import { isLocalPath } from '../pathChecks'
@@ -16,7 +16,7 @@ import { forgetSent, lookAtTarget, moveIn, type MoveIn } from '../moveTarget'
 import { headOfOurs } from '../pullRequestWatches'
 import { readRepoFile } from '../repoSetupText'
 import { markedWorktree, markWorktree } from '../worktreeMark'
-import { createWorktree, createWorktreeForPullRequest, git, listWorktrees, removeWorktree, repositoryRoot, sameFolder, startingPoints, worktreeHasChanges, worktreeLinks, worktreeOf, worktreeOptionsFrom, worktreeState } from '../worktrees'
+import { createWorktree, createWorktreeForPullRequest, git, listWorktrees, makeWorktreeAgain, missingFolders, removeWorktree, repositoryRoot, sameFolder, startingPoints, worktreeHasChanges, worktreeLinks, worktreeOf, worktreeOptionsFrom, worktreeState } from '../worktrees'
 
 /** The branches the person set for repositories there to start from, each with its repository. */
 export type Bases = [root: string, base: string][]
@@ -68,6 +68,19 @@ export const worktreeCalls = {
   'worktrees:move-in': async (folder: unknown, given: MoveIn) => (isLocalPath(folder) ? moveIn(folder, given, marked) : { ok: false, error: 'No folder' }),
   /** Takes back what was sent for a move that failed. */
   'worktrees:move-forget': (_folder: unknown, paths: unknown) => forgetSent(Array.isArray(paths) ? paths : []),
+  /** Of these folders, those that are not there. */
+  'worktrees:missing': (...folders: unknown[]) => missingFolders(folders.filter(isLocalPath)),
+  /** Makes one again where it was, on its branch (see makeWorktreeAgain). `own`: one the app made, marked anew. */
+  'worktrees:again': async (root: unknown, path: unknown, branch: unknown, own: unknown): Promise<MakeWorktreeAgainResult & { mark?: string }> => {
+    if (!isLocalPath(root) || !isLocalPath(path) || typeof branch !== 'string') return { ok: false, error: 'Not a worktree.' }
+    const again = await makeWorktreeAgain(root, path, branch)
+    if (!again.ok || own !== true) return again
+    const mark = await markWorktree(path)
+    if (mark) return { ...again, mark }
+    // As one just made that cannot be marked; its branch was there before.
+    await removeWorktree(root, path, branch, { discardChanges: true, keepBranch: true })
+    return { ok: false, error: 'The worktree could not be written to.' }
+  },
   'worktrees:state': async (tree: MarkedTree): Promise<WorktreeState> => {
     const { root, path, branch, mark } = tree
     const none: WorktreeState = { changes: [], ignored: [], unmerged: null }

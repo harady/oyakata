@@ -97,6 +97,10 @@ export type ClaudeStreamEvent =
       outputTokens?: number
       /** The context window of the model the turn ran on, when it says. */
       contextWindow?: number
+      /** Why it failed, as the agent said it. */
+      error?: string
+      /** It failed as a request was refused for its rate or usage limit. */
+      limited?: true
     }
   | {
       kind: 'rate-limit'
@@ -351,6 +355,9 @@ function turnEnd(o: Record<string, unknown>): ClaudeStreamEvent {
     interrupted,
     subtype,
   }
+  const said = event.isError ? str(o.result)?.replace(/\s+/g, ' ').trim().slice(0, 300) : undefined
+  if (said) event.error = said
+  if (event.isError && o.api_error_status === 429) event.limited = true
   const sessionId = str(o.session_id)
   if (sessionId) event.sessionId = sessionId
   const stopReason = str(o.stop_reason)

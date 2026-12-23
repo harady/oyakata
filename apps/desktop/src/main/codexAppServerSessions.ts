@@ -452,7 +452,7 @@ export function codexServerStarted(
               const limit = codexLimitReset(s.rateLimits, event.error, Date.now())
               page('stream:event', sessionId, { kind: 'rate-limit', status: 'rejected', ...limit, windows: [] } satisfies ClaudeStreamEvent)
             }
-            const end: ClaudeStreamEvent = { kind: 'turn-end', isError: event.status === 'failed', interrupted: event.status === 'interrupted', subtype: event.status }
+            const end: ClaudeStreamEvent = { kind: 'turn-end', isError: event.status === 'failed', interrupted: event.status === 'interrupted', subtype: event.status, ...(event.error ? { error: event.error.slice(0, 300) } : {}), ...(event.usageLimit ? { limited: true as const } : {}) }
             page('stream:event', sessionId, end)
             if (compacted && event.status !== 'completed') {
               compactFailed(event.error ?? (event.status === 'interrupted' ? 'Compaction was interrupted.' : 'Codex could not finish compaction.'))

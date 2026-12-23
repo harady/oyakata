@@ -39,6 +39,8 @@ The setup command of the project, from the settings or the repository's `oyakata
 
 Removing the session deletes the worktree made for it, with the same questions as here about what would be lost. When Oyakata cannot connect to that machine, you can remove the session alone; the worktree stays there, and Oyakata says where.
 
+When the worktree of a session is no longer there, its pane says so instead of starting elsewhere. **Recreate it** makes the worktree again on that machine, on its branch.
+
 ## Move a chat to another machine
 
 A Claude Code chat you began on this computer can go on over SSH or in WSL. The repository has to be there already, with a session of yours in it, so that Oyakata knows the folder.

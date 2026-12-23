@@ -15,7 +15,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { hostname, userInfo } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -28,7 +28,8 @@ if (process.env.GITHUB_ACTIONS !== 'true' && process.env.OYAKATA_E2E_SHOWS_WINDO
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
-const root = tempFolder()
+// As the app gives it: the Mac's temporary folder is reached through a link.
+const root = realpathSync(tempFolder())
 const TOKEN = 'e2e-stand-in-token'
 
 let failed = 0
