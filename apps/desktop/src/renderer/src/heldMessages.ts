@@ -191,7 +191,7 @@ export async function sendHeld(sessionId: string, count?: number): Promise<void>
   for (const [i, m] of batch.entries()) {
     let taken = false
     try {
-      taken = await chatTerminal().sendMessage(sessionId, m.text, m.vendor, m.attachments ?? [])
+      taken = (await chatTerminal().sendMessage(sessionId, m.text, m.vendor, m.attachments ?? [])) !== false
     } catch {
       // The session ended before the message arrived.
     }
