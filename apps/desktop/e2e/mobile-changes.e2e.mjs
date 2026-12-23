@@ -2,7 +2,8 @@
 // files changed, and opens the list of them; a file opens its diff, wrapped to the phone, and only
 // that file is sent. A long diff says how much of it is missing. What the computer's Changes panel
 // does not read (an ignored file, one outside the folder) the phone does not get either. The chat
-// stays as it was under them.
+// stays as it was under them. Under the pull request's words the person can add a comment or answer
+// one on a line: it goes once, as the account shown, and is kept on the phone until it is there.
 // Drives a build of the app with Playwright.
 //
 //   pnpm build && node e2e/mobile-changes.e2e.mjs
@@ -13,7 +14,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -48,20 +49,27 @@ writeFileSync(join(repo, '.env'), 'SECRET=1\n')
 const plain = join(userData, 'plain')
 // Its branch has an open pull request, as a stand-in list says, with one check of each kind.
 const pulls = join(userData, 'pulls.json')
-writeFileSync(pulls, JSON.stringify([{ number: 7, title: 'Home page', state: 'OPEN', isDraft: false, url: 'https://github.com/example/web/pull/7', headRefName: 'feature/page', baseRefName: 'main' }]))
+writeFileSync(pulls, JSON.stringify([{ number: 7, title: 'Home page', state: 'OPEN', isDraft: false, url: 'https://github.com/example/web/pull/7', headRefName: 'feature/page', baseRefName: 'main' },
+  { number: 8, title: 'Another page', state: 'OPEN', isDraft: false, url: 'https://github.com/example/web/pull/8', headRefName: 'feature/another', baseRefName: 'main' }]))
 const pullChecks = join(userData, 'checks.json')
 writeFileSync(pullChecks, JSON.stringify({ 7: [
   { name: 'build', bucket: 'pass' },
   { name: 'screen checks', bucket: 'fail', link: 'https://github.com/example/web/actions/runs/1/job/2' },
   { name: 'unit tests', bucket: 'pending' },
-] }))
+], 8: [{ name: 'build', bucket: 'pass' }] }))
 // What it says on its page: a description, a comment and a review, one of them with markup that must stay text.
 const pullView = join(userData, 'pr-view.json')
 writeFileSync(pullView, JSON.stringify({ 7: {
   description: 'Adds the home page.\nSee <b>notes</b> [link](https://example.com).',
   comments: [{ author: { login: 'alice' }, body: 'Please add a test <img src=x onerror=alert(1)>', createdAt: '2026-12-23T01:00:00Z' }],
   reviews: [{ author: { login: 'bob' }, body: 'Looks fine', submittedAt: '2026-12-23T02:00:00Z', state: 'CHANGES_REQUESTED' }],
-} }))
+}, 8: { description: 'Adds another page.', comments: [], reviews: [] } }))
+// The comments on its lines, a thread of two, and the account signed in; writes are kept beside it.
+const lineComments = join(userData, 'review-comments.json')
+const lineComment = { id: 81, path: 'src/pages/home.ts', line: 2, body: 'Is b used?', created_at: new Date(Date.now() - 2 * 3_600_000).toISOString(), diff_hunk: '@@ -0,0 +1,2 @@\n+export const a = 1\n+export const b = 2', user: { login: 'bob' }, pull_request_url: 'https://api.github.com/repos/example/web/pulls/7' }
+writeFileSync(lineComments, JSON.stringify({ login: 'dana', comments: [{ ...lineComment, id: 82, in_reply_to_id: 81, body: 'I wonder too.', user: { login: 'alice' } }, lineComment] }))
+const nextWrite = (o) => writeFileSync(lineComments, JSON.stringify({ ...JSON.parse(readFileSync(lineComments, 'utf8')), ...o }))
+const writes = () => existsSync(lineComments + '.writes') ? readFileSync(lineComments + '.writes', 'utf8').trim().split('\n').map((x) => JSON.parse(x)) : []
 mkdirSync(plain)
 
 // A conversation long enough to scroll, as Claude Code keeps it; its CLI is not started here.
@@ -113,6 +121,7 @@ const app = await electron.launch({
     OYAKATA_E2E_PULL_REQUESTS: pulls,
     OYAKATA_E2E_PULL_REQUEST_CHECKS: pullChecks,
     OYAKATA_E2E_PULL_REQUEST_VIEW: pullView,
+    OYAKATA_E2E_REVIEW_COMMENTS: lineComments,
   },
 })
 const shot = async (name) => {
@@ -196,9 +205,95 @@ try {
   check('its description is read as text', await until(async () => (await pr.innerText()).includes('Adds the home page.') && (await pr.innerText()).includes('<b>notes</b> [link](https://example.com).')), (await pr.innerText()).slice(0, 300))
   check('with the review first, then the comment', await until(async () => {
     const text = (await pr.innerText()).replace(/\s+/g, ' ')
-    return text.indexOf('bob · changes requested') >= 0 && text.indexOf('bob') < text.indexOf('alice') && text.includes('Please add a test <img src=x onerror=alert(1)>')
+    return text.indexOf('bob · Changes requested') >= 0 && text.indexOf('bob') < text.indexOf('alice') && text.includes('Please add a test <img src=x onerror=alert(1)>')
   }), (await pr.innerText()).slice(0, 400))
   check('nothing in them is a link or markup', (await pr.locator('.phone-pr-words a, .phone-pr-words img, .phone-pr-words p b').count()) === 0)
+  const thread = pr.locator('li', { hasText: 'Is b used?' })
+  check('the comments on lines are under them by thread, each with its lines and from its start', (await thread.innerText()).replace(/\s+/g, ' ').replace(/ · 2 h ago/g, ' (then)').startsWith('src/pages/home.ts:2 +export const a = 1 +export const b = 2 bob (then) Is b used? alice (then) I wonder too.'), await thread.innerText().catch(() => 'none'))
+  check('a comment or a reply can be written, and nothing approved or merged', (await pr.getByRole('button').allInnerTexts()).join('|') === 'Add a comment|Reply…')
+  await pr.getByRole('button', { name: 'Add a comment' }).click()
+  const box = pr.getByRole('textbox', { name: 'Comment' })
+  const sendIt = pr.getByRole('button', { name: 'Send comment' })
+  check('it says who it is posted as before it is sent, and nothing empty goes', (await pr.innerText()).includes('This will be posted to GitHub as @dana using gh.') && (await sendIt.isDisabled()))
+  await box.fill('Thanks!\nI added one.')
+  await box.scrollIntoViewIfNeeded()
+  await shot('mobile-changes-5-comment.png')
+  check('its buttons take a finger too', (await tooSmall()).length === 0, (await tooSmall()).join(', '))
+  // The computer posts it, but the phone never hears: the words stay, and sent again they are found, not posted twice.
+  await phone.route('**/api/pr-comment', async (route) => {
+    await route.fetch()
+    await route.abort()
+  })
+  await sendIt.click()
+  check('with no answer it says it may have gone', await until(async () => (await pr.innerText()).includes('it is not known whether the comment was sent')), (await pr.innerText()).slice(0, 300))
+  await phone.unroute('**/api/pr-comment')
+  check('and keeps the words', (await box.inputValue()) === 'Thanks!\nI added one.' && writes().length === 1)
+  check('also when the screen is left and opened again', await (async () => {
+    await list.getByRole('button', { name: 'Back' }).click()
+    await until(async () => (await list.count()) === 0)
+    await bar.click()
+    await pr.getByRole('button', { name: 'Read the description, comments and reviews' }).click()
+    return until(async () => (await box.inputValue()) === 'Thanks!\nI added one.')
+  })())
+  // Changed and changed back, with the list read anew since, they are still the words that may have gone.
+  await box.fill('Thanks!')
+  await box.fill('Thanks!\nI added one.')
+  await sendIt.click()
+  check('sent again it is found on GitHub and not posted a second time', await until(async () => (await pr.innerText()).includes('Comment sent.')) && writes().length === 1 && writes()[0].kind === 'comment' && writes()[0].login === 'dana', JSON.stringify(writes()))
+  check('and is among the comments once, the newest', await until(async () => (await pr.locator('li', { hasText: 'I added one.' }).count()) === 1) && (await pr.locator('li').allInnerTexts()).findIndex((x) => x.includes('I added one.')) === 2, (await pr.locator('li').allInnerTexts()).join(' | '))
+  // The same words said on purpose once more are another comment.
+  await pr.getByRole('button', { name: 'Add a comment' }).click()
+  await box.fill('Thanks!\nI added one.')
+  await sendIt.dblclick()
+  check('the same words written anew are posted', await until(async () => writes().length === 2))
+  await until(async () => (await pr.innerText()).includes('Comment sent.'))
+  await phone.waitForTimeout(500)
+  check('once, though the button was pressed twice', writes().length === 2)
+  // A reply whose answer from GitHub is lost: looked for by the computer, in both cases.
+  await thread.getByRole('button', { name: 'Reply…' }).click()
+  const reply = thread.getByRole('textbox', { name: 'Reply' })
+  await reply.fill('Yes, on the next page.')
+  nextWrite({ lose: 'before' })
+  await thread.getByRole('button', { name: 'Send reply' }).click()
+  check('a reply GitHub did not get says so, and stays', await until(async () => (await thread.innerText()).includes('GitHub did not answer, and the comment is not there. Try again.')) && (await reply.inputValue()) === 'Yes, on the next page.', await thread.innerText())
+  nextWrite({ lose: 'after' })
+  await thread.getByRole('button', { name: 'Send reply' }).click()
+  check('one it did get counts as sent, under its thread', await until(async () => (await thread.innerText()).includes('Reply sent.') && (await thread.innerText()).includes('Yes, on the next page.')) && writes().at(-1).kind === 'reply' && writes().at(-1).id === 81, await thread.innerText())
+  await shot('mobile-changes-6-replied.png')
+  nextWrite({ login: 'someone-else' })
+  await thread.getByRole('button', { name: 'Reply…' }).click()
+  await reply.fill('One more thing.')
+  const count = writes().length
+  await thread.getByRole('button', { name: 'Send reply' }).click()
+  check('signed in as someone else meanwhile, nothing is posted', await until(async () => (await thread.innerText()).includes('The GitHub account changed.')) && writes().length === count)
+  await reply.fill('')
+  nextWrite({ login: 'dana' })
+
+  // Where it goes: only to the pull request that was on the screen.
+  check('all so far went to the pull request shown', writes().every((w) => w.url === 'https://github.com/example/web/pull/7'), writes().map((w) => w.url).join())
+  await pr.getByRole('button', { name: 'Add a comment' }).click()
+  await box.fill('Only for number seven.')
+  git('switch', '-q', '-c', 'feature/another')
+  await sendIt.click()
+  check('the folder being on another pull request meanwhile, nothing is posted', await until(async () => (await pr.innerText()).includes('is not the one shown any more')) && writes().length === count && (await box.inputValue()) === 'Only for number seven.', (await pr.innerText()).slice(0, 300))
+  // Asked straight from the computer, as a page gone wrong might: another pull request's number, or a comment of another.
+  const phoneToken = await phone.evaluate(() => localStorage.getItem('oyakata-phone-token'))
+  const post = async (o) => (await fetch(`${base}/api/pr-comment`, { method: 'POST', headers: { authorization: `Bearer ${phoneToken}`, 'content-type': 'application/json' }, body: JSON.stringify({ session: 's_page', number: 7, login: 'dana', body: 'Straight.', above: 0, ...o }) })).json()
+  const wrong = await post({})
+  git('switch', '-q', 'feature/page')
+  nextWrite({ comments: [...JSON.parse(readFileSync(lineComments, 'utf8')).comments, { ...lineComment, id: 91, pull_request_url: 'https://api.github.com/repos/example/web/pulls/9' }] })
+  const astray = await post({ replyTo: 91 })
+  check('nor does another pull request’s number, or a reply to a comment of another, post anything', !wrong.ok && !astray.ok && writes().length === count, JSON.stringify([wrong, astray, writes().length]))
+  const twice = await Promise.all([post({}), post({})])
+  check('sent twice at the same moment it is posted once', twice.some((r) => r.ok) && writes().length === count + 1 && writes().at(-1).url.endsWith('/pull/7'), JSON.stringify([twice, writes().length]))
+  // Somebody answers meanwhile: Refresh reads what was said again, and leaves what is being written.
+  check('not everything being there is not said while it is', !(await pr.innerText()).includes('Not everything is shown here.'))
+  const view = JSON.parse(readFileSync(pullView, 'utf8'))
+  view[7].comments.push({ author: { login: 'alice' }, body: `Later words. ${'I went through the other pages as well, and they look right to me. '.repeat(30)}`, createdAt: '2026-12-23T00:30:00Z' })
+  writeFileSync(pullView, JSON.stringify(view))
+  await list.getByRole('button', { name: 'Refresh' }).click()
+  check('refreshed, what was said meanwhile is there, and the words being written stay', await until(async () => (await pr.innerText()).includes('Later words.')) && (await box.inputValue()) === 'Only for number seven.')
+  check('a comment cut short says where the rest is', (await pr.getByRole('link', { name: 'Not everything is shown here. See the rest on GitHub.' }).getAttribute('href')) === 'https://github.com/example/web/pull/7')
   // Switched to another branch, or to none, the folder is not the pull request's any more.
   const refreshed = async (gone) => until(async () => {
     await list.getByRole('button', { name: 'Refresh' }).click()
@@ -251,6 +346,45 @@ try {
   check('which can be used again', await phone.evaluate(() => !document.getElementById('root').inert))
   await phone.goBack().catch(() => {})
   check('and back from the chat is the list of sessions', await until(async () => (await phone.locator('.phone-sessions').count()) > 0))
+
+  // Sent with no connection at all, and the page closed: the words are there when it is opened again.
+  const readWords = async () => {
+    await phone.locator('.phone-session', { hasText: 'Home page' }).click()
+    await bar.click()
+    await pr.getByRole('button', { name: 'Read the description, comments and reviews' }).click()
+    return until(async () => (await box.inputValue()) === 'Only for number seven.')
+  }
+  check('words not sent are there after going elsewhere', await readWords())
+  const sentBefore = writes().length
+  await phone.route('**/api/pr-comment', (route) => route.abort())
+  await sendIt.click()
+  await until(async () => (await pr.innerText()).includes('it is not known whether the comment was sent'))
+  await phone.unroute('**/api/pr-comment')
+  await phone.reload()
+  await phone.locator('.phone-session', { hasText: 'Home page' }).waitFor()
+  check('and after the page was closed with no connection', await readWords() && writes().length === sentBefore)
+  await sendIt.click()
+  check('sent then, they are posted once and leave the box', await until(async () => (await pr.innerText()).includes('Comment sent.')) && writes().length === sentBefore + 1 && writes().at(-1).body === 'Only for number seven.' && (await box.count()) === 0, JSON.stringify(writes().at(-1)))
+  // In Japanese, what a review came to is in Japanese too.
+  await page.evaluate(() => window.oyakata.setLanguage('ja'))
+  await phone.reload()
+  await phone.locator('.phone-session', { hasText: 'Home page' }).click()
+  await bar.click()
+  const words = phone.locator('.phone-checks > .phone-new')
+  await words.click()
+  const said = phone.locator('.phone-pr-words')
+  check('in Japanese a review’s state is too', await until(async () => (await said.innerText()).includes('bob · 変更要求')) && !/changes requested/i.test(await said.innerText()), (await said.innerText().catch(() => 'none')).slice(0, 300))
+  await phone.locator('.phone-comment > .phone-new').first().click()
+  await said.locator('textarea').first().fill('ありがとうございます。テストを足しました。')
+  await said.locator('textarea').first().scrollIntoViewIfNeeded()
+  await shot('mobile-changes-8-ja-comment.png')
+  await said.locator('textarea').first().fill('')
+  await said.locator('h3').scrollIntoViewIfNeeded()
+  await said.locator('h3').evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  await shot('mobile-changes-9-ja-lines.png')
+  await page.evaluate(() => window.oyakata.setLanguage('en'))
+  await phone.reload()
+  await until(async () => (await phone.locator('.phone-sessions').count()) > 0)
 
   await phone.locator('.phone-session', { hasText: 'No repository' }).click()
   await phone.locator('.phone-chat').waitFor()

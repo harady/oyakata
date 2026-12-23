@@ -111,9 +111,11 @@ test('the budget shows the three usable counter families and ignores invalid cou
 test('activity keeps recent plain-text comments and reviews with no body', () => {
   const author = { login: 'reviewer' }
   const at = '2026-01-01T00:00:00Z'
-  const comments = Array.from({ length: 31 }, (_, i) => ({ author, body: `<b>Comment ${i}</b>`, createdAt: at }))
+  const comments = Array.from({ length: 31 }, (_, i) => ({ databaseId: 100 + i, author, body: `<b>Comment ${i}</b>`, createdAt: at }))
   const got = parsePullRequestActivity(JSON.stringify({ comments, reviews: [{ author: null, body: '', submittedAt: at, state: 'APPROVED' }] }))
   assert.equal(got?.comments.length, 30)
+  assert.equal(got?.lastComment, 130)
+  assert.equal(parsePullRequestActivity(JSON.stringify({ comments: [], reviews: [] }))?.lastComment, 0)
   assert.deepEqual(got?.comments[0], { author: 'reviewer', body: '<b>Comment 30</b>', at, state: '' })
   assert.deepEqual(got?.reviews, [{ author: '', body: '', at, state: 'APPROVED' }])
   assert.equal(parsePullRequestActivity(JSON.stringify({ description: '  Adds a page.  ', comments: [], reviews: [] }))?.description, 'Adds a page.')

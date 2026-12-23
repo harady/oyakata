@@ -38,10 +38,19 @@
 .phone-checks li a { flex: 1; min-width: 0; padding: 10px 0; }
 
 .phone-commit { padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; }
-.phone-commit textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); resize: vertical; }
+.phone-commit textarea, .phone-comment textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); resize: vertical; }
 .phone-commit-buttons { display: flex; gap: 8px; }
 .phone-checks > .phone-new { margin: 6px 16px; }
 .phone-pr-words { padding: 4px 16px 8px; font-size: 14px; }
 .phone-pr-words ul { margin: 0; padding: 0; list-style: none; }
 .phone-pr-words li { display: block; min-height: 0; padding: 6px 0; border-top: 1px solid var(--line); }
 .phone-pr-words p, .phone-pr-body { margin: 2px 0 0; padding: 0; color: var(--text, inherit); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
+.phone-pr-words h3 { margin: 14px 0 4px; font-size: 13px; }
+.phone-pr-words li code { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.phone-pr-words li > div { margin-top: 6px; }
+.phone-pr-words > p a { color: inherit; }
+.phone-pr-lines { margin: 6px 0 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; font-family: var(--editor-font, 'Cascadia Mono', Consolas, monospace); font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.phone-pr-lines .diff-line { display: block; padding: 0 8px; }
+.phone-comment { margin: 8px 0; display: flex; flex-direction: column; gap: 8px; }
+.phone-comment > .phone-new { align-self: flex-start; }
+.phone-comment p { margin: 0; padding: 0; }

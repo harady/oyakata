@@ -51,10 +51,19 @@ export interface PullRequestReviewComment {
   /** GitHub's author_association of the author, and whether the author is a bot (a GitHub App). */
   association?: string
   bot?: boolean
+  at?: string
+  /** The last lines of the diff it was written under, each with its mark; the last is the line it is about. */
+  under?: string[]
 }
 
-export type ReviewCommentWrite = { id: number; login: string; url: string } & (
-  { kind: 'reply'; body: string } | { kind: 'reaction'; reaction: typeof GITHUB_REACTIONS[number] }
+/**
+ * One write as this account: a comment on the pull request itself, a reply under a comment on its
+ * lines (`id`), or a reaction to one. `above` is the newest comment the person had been shown when
+ * they first sent these words, by which one whose answer was lost is found (see commentArrived).
+ */
+export type ReviewCommentWrite = { login: string; url: string } & (
+  { kind: 'comment'; body: string; above: number } | { kind: 'reply'; id: number; body: string; above: number } |
+  { kind: 'reaction'; id: number; reaction: typeof GITHUB_REACTIONS[number] }
 )
 
 /** What the window can ask for and is told of pull requests and issues on GitHub. */
@@ -69,7 +78,7 @@ export interface PullRequestsApi {
   linkedPullRequests(urls: string[]): Promise<Record<string, LinkedPullRequest>>
   /** The checks (CI) of some pull requests (each its repository and number), by `<root>\n<number>`. */
   pullRequestChecks(items: { root: string; number: number }[]): Promise<Record<string, PullRequestCheck[]>>
-  listPullRequestReviewComments(root: string, number: number): Promise<{ ok: true; comments: PullRequestReviewComment[] } | { ok: false; error: string }>
+  listPullRequestReviewComments(root: string, number: number): Promise<{ ok: true; more: boolean; comments: PullRequestReviewComment[] } | { ok: false; error: string }>
   pullRequestReviewActor(root: string, number: number): Promise<{ ok: true; login: string } | { ok: false; error: string }>
   writePullRequestReviewComment(root: string, number: number, request: ReviewCommentWrite): Promise<{ ok: true } | { ok: false; error: string }>
   pullRequestReviewView(root: string, number: number, url: string): Promise<PullRequestReviewView>

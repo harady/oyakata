@@ -2,6 +2,12 @@
 // How it is written: see i18n.ja.ts.
 
 export const phone: Readonly<Record<string, string>> = {
+  'Add a comment': 'コメントを追加',
+  'Send comment': 'コメントを送信',
+  'Comment sent.': 'コメントを送りました。',
+  'The pull request of this session is not the one shown any more. Refresh and look again.': 'このセッションのプルリクエストは、表示中のものから変わりました。更新して、もう一度確認してください。',
+  'The computer did not answer, so it is not known whether the comment was sent. Trying again looks for it first.':
+    'コンピューターから返事がなく、コメントが届いたか分かりません。もう一度押すと、届いているかを先に確認します。',
   'Read the description, comments and reviews': '説明・コメント・レビューを読む',
   'They could not be read from the computer.': 'コンピューターから読み込めませんでした。',
   'No description, comments or reviews': '説明・コメント・レビューはありません',
@@ -122,6 +128,7 @@ export const phone: Readonly<Record<string, string>> = {
   'Commit {n} files as one commit': '{n} 件のファイルを 1 つのコミットにします',
   'Committing…': 'コミット中…',
   'Committed. Push it from the computer.': 'コミットしました。プッシュはコンピューターで行ってください。',
+  'Not everything is shown here. See the rest on GitHub.': 'ここに表示しているのは一部です。続きは GitHub で確認できます。',
   'There is nothing to commit.': 'コミットする変更がありません。',
   'The changes changed after this list was read. Refresh and look again.': '一覧を読み込んだあとに、変更の内容が変わりました。更新して、もう一度ご確認ください。',
   'There are more changed files than a phone lists. Commit them on the computer.': '変更したファイルが、スマートフォンに表示できる数を超えています。コンピューターでコミットしてください。',
