@@ -35,6 +35,7 @@ import {
   type BrowserCommand,
 } from '@oyakata/core'
 import { installWindowsLauncher } from '../shared/windowsLauncher'
+import { START_WAIT_MS } from '../shared/worktreeWaits'
 import { runAsk } from './ask'
 import { inspectWorktrees } from './cliWorktrees'
 import { prepareFileCommand } from './cliFiles'
@@ -84,8 +85,6 @@ export function installGuidePlugin(userData: string): string | null {
 }
 
 const ANSWER_MS = 5000
-/** Starting a session may make a worktree first, which fetches the default branch. */
-const SESSION_NEW_ANSWER_MS = 140_000
 const waiting = new Map<string, (reply: CliReply) => void>()
 
 /**
@@ -309,7 +308,7 @@ async function isFolder(path: string): Promise<boolean> {
 function askWindow(request: WindowCliRequest, sessionId: string, ask: (id: string, sessionId: string, request: WindowCliRequest) => boolean): Promise<CliReply> {
   const id = randomBytes(8).toString('hex')
   return new Promise((resolve) => {
-    const timer = setTimeout(() => finish({ ok: false, message: 'oyakata: the app did not answer' }), request.kind === 'session-new' ? SESSION_NEW_ANSWER_MS : ANSWER_MS)
+    const timer = setTimeout(() => finish({ ok: false, message: 'oyakata: the app did not answer' }), request.kind === 'session-new' ? START_WAIT_MS : ANSWER_MS)
     const finish = (reply: CliReply) => {
       clearTimeout(timer)
       waiting.delete(id)

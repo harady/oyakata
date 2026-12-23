@@ -5,6 +5,7 @@ import type { MailNotNow, MobileAct, ScheduledTask, SessionCommandAct, SessionMa
 import { type AppWindow, openWindows, PHONE_ACT_MS, phoneActs, windowOf } from './mainContext'
 import type { ScheduledStart } from './scheduledTasks'
 import type { BotWorkStart } from '../shared/api'
+import { START_WAIT_MS } from '../shared/worktreeWaits'
 import { createWindow, foldLater, stopFolding } from './windowManager'
 import { keptWindowsAway } from './windowPlace'
 
@@ -71,12 +72,10 @@ export function actInWindow(sessionId: string, act: MobileAct | SessionMailAct |
 export const scheduledQueue = new Map<number, ({ n: number; task: ScheduledTask } | { n: number; bot: BotWorkStart })[]>()
 export const scheduledDone = new Map<number, (result: ScheduledStart) => void>()
 let scheduledStarts = 0
-/** How long a page may take to start a run's session (a new worktree included). */
-const SCHEDULED_START_MS = 90_000
 
 /** Starts a scheduled task's run, through a window's page: one made again, unseen, if folded. */
 export function startScheduledRun(task: ScheduledTask): Promise<ScheduledStart> {
-  return startInPage({ task }, SCHEDULED_START_MS)
+  return startInPage({ task }, START_WAIT_MS)
 }
 
 /** Gives a bot's work conversation what came in for it, through a window's page; answered once it went (or did not). */
