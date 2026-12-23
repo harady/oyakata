@@ -11,8 +11,8 @@ export const LOG_LINE_MAX = 2000
 
 const MASK = '[hidden]'
 
-/** What says, right before a value, that it is a commit or a conversation's ID. Not "session_id=": a cookie is written so. */
-const ID_NAMED = String.raw`(?<![A-Za-z])(?:(?:commit|revision|HEAD|object|tree)(?:\s{0,3}[:=]\s{0,3}|\s{1,3})|(?:session|thread|conversation|turn)[ _-]?id\\?["']?(?:\s{0,3}:\s{0,3}|\s{1,3})|(?:session|thread|conversation|turn|resume)\s{1,3})\\?["'(]?`
+/** What says, right before a value, that it is a commit or a conversation's ID. Not "session_id=": a cookie is written so. Nor a longer name such as "Mcp-Session-Id": a server may take that as a secret. */
+const ID_NAMED = String.raw`(?<![A-Za-z]|[A-Za-z0-9][-_])(?:(?:commit|revision|HEAD|object|tree)(?:\s{0,3}[:=]\s{0,3}|\s{1,3})|(?:session|thread|conversation|turn)[ _-]?id\\?["']?(?:\s{0,3}:\s{0,3}|\s{1,3})|(?:session|thread|conversation|turn|resume)\s{1,3})\\?["'(]?`
 /** A hash (40 or 64 hex digits) or a UUID so named: its first eight say which one, and what is left out is too long to guess. */
 const ID = new RegExp(String.raw`(?<=${ID_NAMED})([0-9a-f]{8})(?:[0-9a-f]{32}|[0-9a-f]{56}|-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?![A-Za-z0-9+/_=@-])`, 'gi')
 /** A run, a pull request or an issue on GitHub, up to its number. */
