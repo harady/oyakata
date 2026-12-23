@@ -189,7 +189,7 @@ Lists the file tabs in this session's workbench. Each entry gives only the path,
 tab is selected in its pane (active) and whether it has unsaved edits (unsaved). No file
 contents are returned.
 
-    oyakata open <file>
+    oyakata open <file or folder>
 
 Opens the file in the app as a tab beside this session. What is on screen does not change, and the
 window is not brought forward: the person finds it when they look. The file must exist.
