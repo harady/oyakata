@@ -246,11 +246,11 @@ export async function sendFile(data: Uint8Array, name: string): Promise<string |
 }
 
 /** Asks the app to start a session (see MobileStart): its id, or why it could not. */
-export async function startPhoneSession(start: MobileStart): Promise<{ ok: true; sessionId: string } | { ok: false; error: string }> {
+export async function startPhoneSession(start: MobileStart): Promise<{ ok: true; sessionId: string } | { ok: false; error: string; machine?: string }> {
   try {
     const res = await phoneFetch('/api/new', { method: 'POST', headers: headers(true), body: JSON.stringify(start) })
-    const body = (await res.json().catch(() => null)) as { ok?: boolean; sessionId?: string; error?: string } | null
-    if (!res.ok || !body?.ok || !body.sessionId) return { ok: false, error: body?.error ?? '' }
+    const body = (await res.json().catch(() => null)) as { ok?: boolean; sessionId?: string; error?: string; machine?: string } | null
+    if (!res.ok || !body?.ok || !body.sessionId) return { ok: false, error: body?.error ?? '', machine: body?.machine }
     startingFor(body.sessionId, start.prompt)
     return { ok: true, sessionId: body.sessionId }
   } catch {

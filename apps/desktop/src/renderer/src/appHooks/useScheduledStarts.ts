@@ -1,5 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react'
-import { newSessionView, newId, folderName, type SessionWorktree, newSessionDefaults, launchToStartAfterReading, addStartedSession, archiveSession, PHONE_START_TASK_ID, sessionsInLayout, type ScheduledTask, type AppState, projectMuted, projectFolder, runsChatOnly, unattendedDefaults } from '@oyakata/core'
+import { newSessionView, newId, folderName, type SessionWorktree, newSessionDefaults, launchToStartAfterReading, addStartedSession, archiveSession, PHONE_START_TASK_ID, sessionsInLayout, type ScheduledTask, type AppState, projectMuted, projectFolder, runsChatOnly, unattendedDefaults, isHere, toldPermission } from '@oyakata/core'
 import type { BotWorkStart, EmptySubmodule } from '../../../shared/api'
 import { knownPlace } from '../sameProjects'
 import * as terminals from '../terminalPool'
@@ -132,7 +132,7 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
       worktree = own
     }
     const wantedWith = (settings: AppState['settings']) => ({ ...unattendedDefaults(settings, task.vendor, project), ...task.launch })
-    const launch =
+    const read =
       task.vendor === 'shell'
         ? undefined
         : await launchToStartAfterReading(
@@ -140,6 +140,7 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
             () => window.oyakata.defaultPermission(task.vendor, cwd),
             () => ({ settings: (stateRef.current ?? current).settings, launch: wantedWith((stateRef.current ?? current).settings) }),
           )
+    const launch = isHere(cwd) ? read : toldPermission(task.vendor, read)
     const view = newSessionView(current.settings, task.vendor)
     const input = { id: newId('s'), vendor: task.vendor, cwd, title: task.name, launch, worktree, now: Date.now(), view }
     const { session } = addStartedSession(stateRef.current ?? current, '', input)

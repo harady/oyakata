@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { archiveLaunch, archiveOutput, runArchive } from './main/archiveRun.ts'
+import { archiveRuns, archiveLaunch, archiveOutput, runArchive, type ArchiveEnd } from './main/archiveRun.ts'
 
 const cwd = mkdtempSync(join(tmpdir(), 'oyakata-archive-'))
 writeFileSync(join(cwd, 'ok.mjs'), "import { writeFileSync } from 'node:fs'\nwriteFileSync('ran.txt', process.env.OYAKATA_WORKTREE_NAME)\n")
@@ -54,4 +54,40 @@ test('what is not UTF-8 is read as the console of the computer writes, line by l
 test("cmd.exe's own words are read right, whatever the computer's language", { skip: process.platform !== 'win32' }, async () => {
   const end = await runArchive('no-such-program-here', { cwd, env, shell: { file: 'cmd.exe', args: [] } }).ended
   assert.ok(!end.ok && end.output.includes('no-such-program-here') && !end.output.includes('\ufffd'), JSON.stringify(end))
+})
+
+test('one can be stopped from the moment it is asked for', async () => {
+  const runs = archiveRuns()
+  let started = 0
+  let end = (_: ArchiveEnd) => {}
+  const start = () => {
+    started++
+    return { ended: new Promise<ArchiveEnd>((done) => (end = done)), stop: () => end({ ok: false, why: 'stopped', output: 'so far' }) }
+  }
+  let ready = (_: () => ReturnType<typeof start>) => {}
+  const looking = () => new Promise<() => ReturnType<typeof start>>((done) => (ready = done))
+
+  // While what comes first is looked at: it is not started.
+  const early = runs.run('a', looking)
+  assert.equal(runs.run('a', looking), early, 'asked for twice, it runs once')
+  runs.stop('a')
+  ready(start)
+  assert.deepEqual(await early, { ok: false, why: 'stopped', output: '' })
+  assert.equal(started, 0)
+
+  // Nor is the worktree told to be ready to go, when there turned out to be nothing to run.
+  const nothing = runs.run('a', async () => ({ ok: true }))
+  runs.stop('a')
+  assert.deepEqual(await nothing, { ok: false, why: 'stopped', output: '' })
+
+  // Once it runs, and only the one named; the stop before is forgotten.
+  const [late, other] = [runs.run('a', async () => start), runs.run('b', looking)]
+  await new Promise((done) => setImmediate(done))
+  assert.equal(started, 1)
+  runs.stop('a')
+  assert.deepEqual(await late, { ok: false, why: 'stopped', output: 'so far' })
+  runs.stopAll()
+  ready(start)
+  assert.deepEqual(await other, { ok: false, why: 'stopped', output: '' })
+  assert.equal(started, 1)
 })
