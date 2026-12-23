@@ -50,7 +50,7 @@ If you chose **Terminal** in **Settings → New sessions → Start sessions in**
 
 The chips at the bottom right of the pane show the model, effort and permission mode the agent runs with. Select one to change it.
 
-A session stays running when you close its tab or the window. The icon in the notification area (on macOS, in the menu bar) keeps Oyakata alive; **Quit completely** ends it. (On Linux, closing the window quits Oyakata.)
+A session stays running when you close its tab or the window. The icon in the notification area (on macOS, in the menu bar) keeps Oyakata alive; **Quit completely** ends it. (On Linux, closing the last window ends Oyakata and leaves its sessions running; **Quit completely** in the **⋯** menu stops them.)
 
 ## 5. What to read next
 

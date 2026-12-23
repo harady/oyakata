@@ -23,7 +23,7 @@ By system first, then by agent. If you hit one that is not here, see [Troublesho
 ### Linux
 
 - The Linux build is experimental.
-- Closing the last window quits the app and stops its agents (on Windows and macOS it stays in the tray). Check for running work before you close it.
+- Closing the last window leaves the agents running, but not the app: scheduled tasks, bots, notifications and the phone wait until it starts again (on Windows and macOS it stays in the tray).
 - The AppImage starts Oyakata without Chromium's sandbox on systems that restrict it. The .deb and .rpm do not have this limit. See [Install and update](install-and-update.md).
 
 ### Claude Code

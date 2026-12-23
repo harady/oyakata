@@ -51,8 +51,8 @@ Then neither is sandboxed. If that matters to you, install the .deb or .rpm inst
 
 ### What differs from Windows
 
-- Closing the last window quits Oyakata, which stops its sessions on this computer. It asks first when an agent is working or a shell runs a command, a job started with `&` included; a shell waiting at its prompt and an agent waiting for you are not asked about. Some cases are counted wrongly. A shell whose startup leaves a helper running (some prompt themes do) is always asked about. A command started with `setsid`, and an agent in a terminal that works without printing anything, are not.
-- Agents stop when Oyakata quits, and their conversations resume when it starts again. Restarting to update leaves them running, as on Windows.
+- There is no icon in the notification area. Closing the last window ends Oyakata, and its sessions keep running: start Oyakata again to find them as they are. The first time, a notification says so. While Oyakata is closed, scheduled tasks, bots, notifications and the phone wait for it to start again.
+- **⋯ → File → Quit completely** stops the sessions on this computer. It asks first when an agent is working or a shell runs a command, a job started with `&` included; a shell waiting at its prompt and an agent waiting for you are not asked about. Some cases are counted wrongly. A shell whose startup leaves a helper running (some prompt themes do) is always asked about. A command started with `setsid`, and an agent in a terminal that works without printing anything, are not. Their conversations resume when Oyakata starts again.
 - **Update from** a folder of your own builds works on Windows only.
 
 ## Going back to an earlier version
