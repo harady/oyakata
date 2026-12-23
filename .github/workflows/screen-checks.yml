@@ -395,6 +395,10 @@ jobs:
       - name: As an administrator, with cmd
         working-directory: apps/desktop
         run: node e2e/far-windows.e2e.mjs far-admin
+      - name: A terminal there, as an administrator
+        if: '!cancelled()'
+        working-directory: apps/desktop
+        run: node e2e/ssh-windows-terminal.e2e.mjs far-admin
       - name: As an ordinary user, with PowerShell
         if: '!cancelled()'
         working-directory: apps/desktop
@@ -403,6 +407,10 @@ jobs:
           New-ItemProperty -Path HKLM:\SOFTWARE\OpenSSH -Name DefaultShell -Value C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -PropertyType String -Force | Out-Null
           Restart-Service sshd
           node e2e/far-windows.e2e.mjs far-person
+      - name: A terminal there, as an ordinary user
+        if: '!cancelled()'
+        working-directory: apps/desktop
+        run: node e2e/ssh-windows-terminal.e2e.mjs far-person
       - name: A folder there, chosen on the screen
         if: '!cancelled()'
         working-directory: apps/desktop

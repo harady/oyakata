@@ -5,6 +5,7 @@ import { claudeSettingsArg, parsePlace, terminalEnv, withUserClaudeSettings } fr
 import type { HostSpawn } from '../shared/hostProtocol'
 import type { StatusSource } from '../shared/api'
 import type { Machine } from './machineStart'
+import { psString } from './farWindows'
 
 /**
  * What starts a session there. The host gives a terminal only the variables it is sent, and none of
@@ -52,6 +53,31 @@ export function machineTerminal(path: string, command: string, size: { cols: num
     rows: Math.max(size.rows, 2),
     statusSource,
     ...(command.trim() ? { then: login('') } : {}),
+  }
+}
+
+/**
+ * How the host on a Windows machine starts a session's terminal in `path`: `command` in Windows
+ * PowerShell, with its profile, as a terminal opened there would be, or PowerShell alone when it is
+ * empty; a shell is left after an agent ends by itself, as on Linux. The host gives a terminal only
+ * the variables it is sent: `env` is that machine's own (see machineEnv). The folder is gone to by
+ * PowerShell, which says so when it is not there.
+ */
+export function machineWindowsTerminal(path: string, command: string, size: { cols: number; rows: number }, appVersion: string, env: Record<string, string>): HostSpawn {
+  const go = `try { Set-Location -LiteralPath ${psString(path)} -ErrorAction Stop } catch { 'The folder is not there: ' + ${psString(path)}; exit 1 }`
+  const encoded = (script: string) => Buffer.from(script, 'utf16le').toString('base64')
+  const run = command.trim()
+  const shell = { file: 'powershell.exe', args: ['-NoLogo', '-NoExit', '-EncodedCommand', encoded(go)] }
+  const statusSource: StatusSource = run ? 'activity' : 'none'
+  return {
+    ...(run ? { file: 'powershell.exe', args: ['-NoLogo', '-EncodedCommand', encoded(`${go}\n${run}`)] } : shell),
+    // Where the host there starts it, before PowerShell goes to the folder, which may be gone.
+    cwd: env.USERPROFILE || env.SystemRoot || 'C:\\',
+    env: { ...env, ...terminalEnv(appVersion) },
+    cols: Math.max(size.cols, 2),
+    rows: Math.max(size.rows, 2),
+    statusSource,
+    ...(run ? { then: shell } : {}),
   }
 }
 

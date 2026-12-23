@@ -12,6 +12,7 @@
 //   node e2e/far-folder.e2e.mjs <host>     on Windows
 
 import { _electron as electron } from 'playwright-core'
+import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { delimiter, dirname, join, resolve } from 'node:path'
@@ -26,6 +27,17 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const userData = tempFolder()
 const linux = process.platform === 'linux'
 const windowsHost = process.platform === 'win32' ? process.argv[2] : undefined
+if (windowsHost) {
+  // A stand-in for Claude Code, as npm installs one, and a folder to work in, both the person's there.
+  // Packed in letters, as the app sends its scripts: that server's shell may be cmd or PowerShell.
+  const script = `
+    $tools = Join-Path $env:USERPROFILE 'npm tools'
+    $null = New-Item -ItemType Directory -Force $tools, (Join-Path $env:USERPROFILE "it's an app\\.git")
+    Set-Content -Encoding ascii (Join-Path $tools 'claude.cmd') '@ECHO off', 'SETLOCAL', 'SET dp0=%~dp0', 'SET "_prog=node"', '"%_prog%"  "%dp0%\\cli.js" %*'
+    Set-Content -Encoding ascii (Join-Path $tools 'cli.js') 'if (process.argv[2] === "auth") console.log(JSON.stringify({ loggedIn: false }))', 'else { console.log("AT=" + process.cwd() + "=END"); process.stdin.resume() }'
+    [Environment]::SetEnvironmentVariable('Path', $tools, 'User')`
+  execFileSync('ssh', ['-o', 'BatchMode=yes', windowsHost, 'powershell', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { windowsHide: true, stdio: ['ignore', 'inherit', 'inherit'] })
+}
 const root = tempFolder('far-folder-')
 const home = join(root, 'home')
 const there = join(root, 'there')
@@ -73,7 +85,6 @@ const until = async (fn, ms = 20_000) => {
 }
 
 const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'CLAUDECODE' && !k.startsWith('CLAUDE_CODE_'))), OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' }
-if (windowsHost) env.OYAKATA_FAR_WINDOWS = '1'
 if (linux) Object.assign(env, { HOME: home, PATH: `${bin}${delimiter}${process.env.PATH}` })
 const app = await electron.launch({ executablePath: electronPath, args: [appDir, ...rootArgs], env })
 try {
@@ -172,10 +183,21 @@ try {
     await path.fill(`${homeThere}/Documents`.replaceAll('/', '\\'))
     await path.press('Enter')
     check('a path typed as Windows writes it is opened', await at(`${homeThere}/Documents`), await panel.innerText())
+    await up.click()
+    await at(homeThere)
+    await panel.getByRole('button', { name: /^it's an app/ }).click()
+    check('a folder with a quote in its name opens', await at(`${homeThere}/it's an app`), await path.inputValue())
     await use.click()
-    const chosen = draft.getByRole('radio', { name: /^Documents/ })
+    const chosen = draft.getByRole('radio', { name: /^it's an app/ })
     check('the folder is chosen, with its machine named', (await until(async () => (await chosen.getAttribute('aria-checked')) === 'true')) && (await chosen.innerText()).includes(windowsHost), await draft.innerText())
+    check('what the agent needs there is said', await until(async () => new RegExp(`Claude is not signed in on ${windowsHost}`).test(await draft.innerText()), 60_000), await draft.innerText())
+    const start = draft.locator('button.start')
+    check('it is offered in a terminal, and no chat', (await start.innerText()).includes('Start in the terminal') && (await draft.getByText('Start chat').count()) === 0, await draft.innerText())
     await shot('windows-chosen')
+    await start.click()
+    const text = () => page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent ?? '')
+    check('the agent installed there runs in that folder', await until(async () => (await text()).replaceAll('\\', '/').toLowerCase().includes(`at=${homeThere}/it's an app=end`.toLowerCase()), 120_000), (await text()).slice(-600))
+    await shot('windows-running')
   } else {
     console.log('The rest is checked on Linux, or with a Windows machine that has an SSH server.')
   }

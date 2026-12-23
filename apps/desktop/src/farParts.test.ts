@@ -202,9 +202,7 @@ test('a Windows machine is given what it does not have without a word its shells
     return { said: `oyakata system: Windows AMD64\r\noyakata home: C:\\Users\\Some One\r\noyakata tar: C:\\Windows\\System32\\tar.exe\r\n${has.map((f) => `oyakata has: ${f}\r\n`).join('')}` }
   })
   const o = { start: far.start, scripts, ptyDir, cache: join(dir, 'cache'), get: () => Promise.reject(new Error('nothing to download')), id: '0123456789abcdef' }
-  await assert.rejects(prepareFar(o), (err) => err instanceof FarError && err.problem === 'system')
-  far.commands.length = 0
-  const ready = await prepareFar({ ...o, windows: true })
+  const ready = await prepareFar(o)
   assert.deepEqual(ready, {
     system: 'win32',
     connect: [`.oyakata\\host\\${nodeFolder}\\node.exe`, `.oyakata\\host\\${code.folder}\\connect.js`, '0123456789abcdef'],
@@ -218,7 +216,7 @@ test('a Windows machine is given what it does not have without a word its shells
   assert.ok(gunzipSync(Buffer.from(taken, 'latin1')).includes('"host"'))
   has = [nodeFolder, code.folder]
   far.commands.length = 0
-  assert.deepEqual(await prepareFar({ ...o, windows: true }), ready)
+  assert.deepEqual(await prepareFar(o), ready)
   assert.equal(far.commands.length, 2)
 }))
 
