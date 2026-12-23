@@ -25,6 +25,7 @@ import { browserCommand, requestTab, setupAgentBrowser, browserFolderName, sweep
 import { startMadeFolders } from './madeFolders'
 import { startFarWorktrees } from './farWorktrees'
 import { startMachineIdentities } from './machineIdentity'
+import { forgetCommandsOn } from './repoSetup'
 import { startMadeWorktrees, worktreeOf } from './worktrees'
 import { agentEndedHere, runsHere } from './sessionRuntime'
 import { cliTokensDir, contextOf, forgetEndedCliTokens, hookSetup, hooksDir, onStatusLine, removeOldGrokHooks, removeQuietly, sessionHooksDir } from './sessionHooks'
@@ -280,6 +281,7 @@ app.whenReady().then(async () => {
   startMadeWorktrees(join(app.getPath('userData'), 'worktrees-made.json'))
   startFarWorktrees(join(app.getPath('userData'), 'worktrees-made-elsewhere.json'))
   startMachineIdentities(join(app.getPath('userData'), 'machines-known.json'), (name) => {
+    forgetCommandsOn(name)
     const before = appState() as AppState | null
     const next = before && forgetTrustOn(before, name)
     if (!next || next === before) return
