@@ -116,12 +116,21 @@ test('markers that were meant and are committed hold nothing up afterwards', asy
   // Git still lists a.txt as one that clashed: another file is committed from a phone all the same,
   write('newer', ['b.txt'])
   const other = await commitEverything(root, 'Another file', ['b.txt'])
-  assert.ok(other.ok, JSON.stringify(other))
+  assert.ok(other.ok, `${JSON.stringify(other)}\n${git(['status', '--porcelain'])}\n${git(['diff', '--cached', '--raw'])}`)
   // and so is that file itself, when it is changed again.
   writeFileSync(join(root, 'a.txt'), readFileSync(join(root, 'a.txt'), 'utf8') + 'more\n')
   const again = await commitEverything(root, 'The file again', ['a.txt'])
   assert.ok(again.ok, JSON.stringify(again))
   assert.equal(git(['status', '--porcelain']), '')
+})
+
+test('a commit from a phone that git holds up says why in its words', async () => {
+  const { root, git, write } = repository('held', ['a.txt'])
+  write('newer')
+  writeFileSync(join(root, '.git', 'index.lock'), '')
+  const held = await commitEverything(root, 'From a phone', ['a.txt'])
+  assert.ok(!held.ok && held.error === 'Git could not stage the changes.' && /index\.lock/.test(held.detail ?? ''), JSON.stringify(held))
+  assert.equal(git(['log', '-1', '--format=%s']).trim(), 'Main')
 })
 
 test('markers staged in a terminal are not committed from a phone', async () => {
