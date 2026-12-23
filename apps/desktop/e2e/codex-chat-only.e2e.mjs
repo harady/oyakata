@@ -16,7 +16,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { rootArgs, tempFolder } from './testData.mjs'
-import { command, mac } from './commandKey.mjs'
+import { command, mac, shownKeys } from './commandKey.mjs'
 import { captureWindow } from './captureWindow.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -1153,9 +1153,9 @@ try {
   const immediate = 'read this in the current turn'
   await box.fill(immediate)
   await page.getByRole('button', { name: 'Queue', exact: true }).waitFor()
-  check('Queue tells it does what Ctrl+Enter does', (await page.getByRole('button', { name: 'Queue', exact: true }).getAttribute('title'))?.includes(mac ? 'Cmd+Enter' : 'Ctrl+Enter'))
+  check('Queue tells it does what Ctrl+Enter does', (await page.getByRole('button', { name: 'Queue', exact: true }).getAttribute('title'))?.includes(shownKeys('Ctrl+Enter')))
   check('the composer names the two shortcuts for the running Codex turn',
-    (await box.getAttribute('title')) === `Steer (Enter) · Queue (${mac ? 'Cmd' : 'Ctrl'}+Enter)`)
+    (await box.getAttribute('title')) === shownKeys('Steer (Enter) · Queue (Ctrl+Enter)'))
   await box.press('Enter')
   check('Enter steers the running turn directly, as Codex does unless chosen otherwise', await until(() => sent().some((m) =>
     m.method === 'turn/steer' && m.params.threadId === THREAD && m.params.expectedTurnId &&

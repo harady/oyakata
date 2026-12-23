@@ -30,18 +30,6 @@ const { abortGitOperation, branchChanges, changeDiff, continueGitOperation, gitI
 const { noteTrustSettings, TRUST_FIRST } = await import('./main/folderTrust.ts')
 const { ownFiltersBeforeTrust } = await import('./main/repoFilters.ts')
 const { git: appGit, worktreeHasChanges } = await import('./main/worktrees.ts')
-/** A slow machine can pass the limits the app gives git, and the answer then says it was not read: asked again. */
-const changesOf = async (folder: string) => {
-  for (let tries = 1; ; tries++) {
-    const changes = await branchChanges(folder)
-    if (!changes.unread || tries === 4) return changes
-  }
-}
-const pathsOf = async (folder: string) => {
-  const changes = await changesOf(folder)
-  assert.ok(!changes.unread, 'git did not answer in time')
-  return changes.uncommitted.map((f) => f.path)
-}
 const trust = (...folders: string[]) => noteTrustSettings({ commands: {}, trustedFolders: folders })
 
 const inner = join(base, 'inner')
@@ -65,7 +53,8 @@ const repository = (submoduleFilter = false) => {
   git(root, 'config', 'filter.plain.clean', marked('plain'))
   git(root, 'config', 'filter.plain.required', 'true')
   git(root, 'config', 'filter.a=b.clean', marked('equals'))
-  git(root, 'config', 'filter.long.process', `echo ran >> '${slashes(marks)}/process'; exit 1`)
+  // Speaks as a filter that stays does, and takes no file: an older git fails the whole read when one ends without a word.
+  git(root, 'config', 'filter.long.process', `echo ran >> '${slashes(marks)}/process'; printf '0016git-filter-server\\n000eversion=2\\n00000000'; cat > /dev/null`)
   git(root, 'config', 'include.path', slashes(join(base, 'included.config')))
   if (submoduleFilter) git(join(root, 'sub'), 'config', 'filter.inner.clean', marked('submodule'))
   for (const name of NAMES) writeFileSync(join(root, name), 'two\n')
@@ -82,7 +71,7 @@ beforeEach(() => { setSessionFolders([]); trust() })
 test('before the folder is trusted its changes are listed, with none of its own filters run', async () => {
   const root = repository()
   setSessionFolders([root])
-  const changes = await changesOf(root)
+  const changes = await branchChanges(root)
   assert.ok(!changes.unread && !changes.untrusted)
   assert.deepEqual(changes.uncommitted.map((f) => f.path).sort(), [...NAMES, 'sub'].sort())
   assert.ok(await changeDiff(root, 'uncommitted', 'plain.txt'))
@@ -97,7 +86,7 @@ test('before the folder is trusted its changes are listed, with none of its own 
 test('a submodule with a filter of its own is left out, and the list says so', async () => {
   const root = repository(true)
   setSessionFolders([root])
-  const changes = await changesOf(root)
+  const changes = await branchChanges(root)
   assert.ok(changes.untrusted && !changes.unread)
   assert.deepEqual(changes.uncommitted.map((f) => f.path).sort(), [...NAMES].sort())
   // A look that has to see all of it is not given a part of it.
@@ -105,7 +94,7 @@ test('a submodule with a filter of its own is left out, and the list says so', a
   assert.deepEqual([all.ok, all.err], [false, TRUST_FIRST])
   assert.deepEqual(ran(), ['mine'])
   trust(root)
-  assert.ok((await pathsOf(root)).includes('sub'))
+  assert.ok((await branchChanges(root)).uncommitted.some((f) => f.path === 'sub'))
   assert.ok(ran().includes('submodule'))
 })
 
@@ -119,14 +108,14 @@ test('a worktree is read as its repository is trusted, with the settings of its 
   writeFileSync(join(tree, 'plain.txt'), 'two\n')
   setSessionFolders([tree])
   clear()
-  assert.ok((await pathsOf(tree)).includes('plain.txt'))
+  assert.ok((await branchChanges(tree)).uncommitted.some((f) => f.path === 'plain.txt'))
   assert.equal(await worktreeHasChanges(root, tree), true)
   assert.deepEqual(ran(), [])
   // Git looks at the files there itself before it deletes one, and keeps it for its changes.
   assert.equal((await appGit(root, ['worktree', 'remove', tree])).ok, false)
   assert.deepEqual(ran(), [])
   trust(root)
-  await changesOf(tree)
+  await branchChanges(tree)
   assert.ok(ran().includes('tree'))
 })
 
@@ -135,10 +124,10 @@ test('a repository that extends Git LFS is read without the filters of the perso
   setSessionFolders([root])
   git(root, 'config', 'lfs.extension.extra.clean', 'extra')
   clear()
-  assert.ok((await pathsOf(root)).includes('mine.txt'))
+  assert.ok((await branchChanges(root)).uncommitted.some((f) => f.path === 'mine.txt'))
   assert.deepEqual(ran(), [])
   trust(root)
-  await changesOf(root)
+  await branchChanges(root)
   assert.ok(ran().includes('mine'))
 })
 
@@ -169,7 +158,7 @@ test('once it is trusted, or a folder in it, they are read as git reads them', a
     mkdirSync(join(root, 'folder'))
     setSessionFolders([root])
     trust(join(root, inside))
-    await changesOf(root)
+    await branchChanges(root)
     const all = ran()
     for (const name of ['plain', 'equals', 'included', 'mine']) assert.ok(all.includes(name), `${name}: ${all}`)
   }
@@ -182,7 +171,7 @@ test('only trust counts in what Codex has on record, not a refusal', async () =>
   for (const [level, read] of [['untrusted', false], ['trusted', true]] as const) {
     clear()
     writeFileSync(record, `[projects.'${root}']\ntrust_level = "${level}"\n`)
-    await changesOf(root)
+    await branchChanges(root)
     assert.equal(ran().includes('plain'), read, level)
   }
   rmSync(record)
@@ -194,20 +183,20 @@ test('trust in another repository inside the folder is not trust in the folder',
   git(base, 'init', '-q', other)
   setSessionFolders([root])
   trust(other)
-  await changesOf(root)
+  await branchChanges(root)
   assert.deepEqual(ran(), ['mine'])
 })
 
 test('trusting it counts at once, and so does taking the trust back', async () => {
   const root = repository()
   setSessionFolders([root])
-  await changesOf(root)
+  await branchChanges(root)
   assert.deepEqual(ran(), ['mine'])
   trust(root)
-  await changesOf(root)
+  await branchChanges(root)
   assert.ok(ran().includes('plain'))
   trust()
   clear()
-  await changesOf(root)
+  await branchChanges(root)
   assert.deepEqual(ran(), ['mine'])
 })

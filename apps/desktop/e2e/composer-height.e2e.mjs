@@ -99,7 +99,7 @@ try {
   for (const end = Date.now() + 5000; small = await measure(one), !follows() && Date.now() < end; ) await page.waitForTimeout(50)
   check('in a smaller window it follows', follows(), JSON.stringify(small))
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1400, 900))
-  await page.waitForFunction(() => innerHeight > 800)
+  await page.waitForFunction(() => innerHeight > 560) // as tall as the screen lets it be
   await one.press('Enter')
   await page.waitForFunction(() => document.querySelector('.pane .composer-box textarea').value === '')
   check('once sent it is one line again', (await measure(one)).box === empty)

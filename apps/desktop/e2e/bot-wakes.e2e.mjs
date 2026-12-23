@@ -161,10 +161,14 @@ try {
   check('the work conversation is listed nowhere', !listed.includes('News · Work'), listed.slice(0, 300))
   const info = async () => (await page.evaluate(() => window.oyakata.botWakes()))[bot.id]
   // Its turns are not the person's: not in Your turn.
-  if (await page.locator('.sidebar .side-turn').count()) await page.locator('.sidebar .side-turn').click()
-  const turnBox = page.getByRole('dialog', { name: 'Your turn' })
   await sleep(1_000)
-  const turnText = (await turnBox.innerText().catch(() => ''))
+  const turnBox = page.getByRole('dialog', { name: 'Your turn' })
+  // With nothing for the person, there is no Your turn to open.
+  let turnText = ''
+  if (await page.locator('.sidebar .side-turn').count()) {
+    await page.locator('.sidebar .side-turn').click()
+    turnText = await turnBox.innerText()
+  }
   check('the work conversation’s turn is not in Your turn', !turnText.includes('News · Work'), turnText.slice(0, 200))
   await page.keyboard.press('Escape')
   check('the wake is counted, and nothing is left kept', await until(async () => (await info())?.wakes === 1 && (await info())?.kept === 0), JSON.stringify(await info()))

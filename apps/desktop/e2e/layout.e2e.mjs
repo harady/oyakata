@@ -259,12 +259,12 @@ try {
   )
 
   // The window's size is saved for the next launch.
-  // A test run always starts hidden at the default size.
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1000, 700))
+  // A test run always starts hidden at the default size. (Not taller than a low screen: a Mac keeps a window within it.)
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1000, 600))
   const placeSaved = () => JSON.parse(readFileSync(join(userData, 'window.json'), 'utf8')).windows?.[0] ?? {}
   for (let i = 0; i < 100 && !(existsSync(join(userData, 'window.json')) && placeSaved().width === 1000); i++) await page.waitForTimeout(50)
   const place = placeSaved()
-  check('the window size is saved for the next launch', place.width === 1000 && place.height === 700, JSON.stringify(place))
+  check('the window size is saved for the next launch', place.width === 1000 && place.height === 600, JSON.stringify(place))
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1400, 900))
 
   const layoutBefore = shape(saved())
