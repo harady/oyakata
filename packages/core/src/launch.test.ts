@@ -199,7 +199,7 @@ test('launch options can be changed and cleared', () => {
 test('permission modes become each vendor’s own flags', () => {
   assert.deepEqual(launchOptionArgs('claude', { permission: 'acceptEdits' }, 'linux'), ['--permission-mode', "'acceptEdits'"])
   assert.deepEqual(launchOptionArgs('grok', { permission: 'plan' }, 'linux'), ['--permission-mode', "'plan'"])
-  assert.deepEqual(launchOptionArgs('codex', { permission: 'read-only' }, 'linux'), ['-s', "'read-only'", '-a', "'on-request'"])
+  assert.deepEqual(launchOptionArgs('codex', { permission: 'read-only' }, 'linux'), ['-s', "'read-only'", '-a', "'on-request'", '-c', "'approvals_reviewer=user'"])
   assert.deepEqual(launchOptionArgs('codex', { permission: 'full-access' }, 'linux'), [
     '-s',
     "'danger-full-access'",
