@@ -53,6 +53,8 @@ export type FarFolders =
       path: string
       /** Those in it, by name; `git`: a repository or a worktree. Hidden ones are left out. */
       folders: { name: string; git: boolean }[]
+      /** How many more there are, not told. */
+      more?: number
       /** Whether the folder itself is one. */
       git: boolean
     }

@@ -113,6 +113,8 @@ test('activity keeps recent plain-text comments and reviews with no body', () =>
   assert.equal(got?.comments.length, 30)
   assert.deepEqual(got?.comments[0], { author: 'reviewer', body: '<b>Comment 30</b>', at, state: '' })
   assert.deepEqual(got?.reviews, [{ author: '', body: '', at, state: 'APPROVED' }])
+  assert.equal(parsePullRequestActivity(JSON.stringify({ description: '  Adds a page.  ', comments: [], reviews: [] }))?.description, 'Adds a page.')
+  assert.equal('description' in (parsePullRequestActivity(JSON.stringify({ description: '', comments: [], reviews: [] })) ?? {}), false)
   assert.equal(parsePullRequestActivity('{}'), null)
 })
 

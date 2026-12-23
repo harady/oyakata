@@ -4,6 +4,7 @@ import type { AgentEvent, KeepAwakeStatus, OyakataApi, SessionAnnouncement, Stat
 import { botsApi } from './bots'
 import { phoneApi } from './phone'
 import { gitApi } from './git'
+import { machinesApi } from './machines'
 import { pullRequestsApi } from './pullRequests'
 import { worktreesApi } from './worktrees'
 import { filesApi } from './files'
@@ -17,6 +18,7 @@ const api: OyakataApi = {
   ...worktreesApi,
   ...pullRequestsApi,
   ...gitApi,
+  ...machinesApi,
   ...phoneApi,
   ...botsApi,
   platform: process.platform,

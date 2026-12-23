@@ -18,7 +18,7 @@ By system first, then by agent. If you hit one that is not here, see [Troublesho
 
 ### Windows with WSL
 
-- Agents inside a WSL distribution are not managed by Oyakata yet. One started there shows no status and cannot use the `oyakata` command, and its chat, history, usage and sign-in are not read. See [Using Oyakata with WSL](wsl.md); if you need it, open an issue.
+- A session can run in a folder inside a WSL distribution, or on a computer over SSH. Its hooks and the `oyakata` command, chats with agents other than Claude Code, and the Files and Changes panels are not there yet. See [Working on another machine](another-machine.md); if you need one of these, open an issue.
 
 ### Linux
 
