@@ -28,6 +28,7 @@ import {
   pastConversationIn,
   pastConversationMetadata,
   pastHead,
+  pastKept,
   pastTail,
   type HistoryVendor,
   type PastConversation,
@@ -43,8 +44,9 @@ import { claudeHome, claudeHomes, codexHome, codexHomes, grokHome, setAccountHom
 
 const DEFAULT_LIMIT = 32
 const HISTORY_MAX = 5000
-// Keep only a bounded number of parsed files even after browsing through a large history.
-const CACHE_MAX = 1024
+// Parsed files kept: as many as a list may have. With fewer, a longer list read from its start pushes
+// out each one just before it is asked for again, and every "Show more" reads all the files anew.
+const CACHE_MAX = HISTORY_MAX
 /**
  * How much of a file's head is read, more while it has not said all: Claude Code's first prompt is
  * a few lines in, Codex's after what it was told first (its instructions and the folder's), a few
@@ -197,7 +199,14 @@ const read = new Map<string, Kept>()
 /** Grok Build's and Antigravity's conversations as last read, while their files stay the same. */
 const readOther = new Map<string, { revision: string; conversation: PastConversation | null }>()
 const listedFiles = new Map<string, Pick<PastConversation, 'vendor' | 'cwd'>>()
-let last: { at: number; limit: number; key: string; list: PastConversationList } | null = null
+/** The list as last given, and what a longer one goes on from: the files found, newest first, how many of them are read, and Codex's names. */
+interface Listing {
+  list: PastConversationList
+  found: readonly Found[]
+  read: number
+  names: ReadonlyMap<string, string>
+}
+let last: (Listing & { at: number; limit: number; key: string }) | null = null
 
 function remember<T>(entries: Map<string, T>, file: string, value: T, max: number): T {
   entries.delete(file)
@@ -263,8 +272,9 @@ async function readFound(f: Found, names: ReadonlyMap<string, string>): Promise<
       }
       const n = Math.min(TAIL, f.size)
       const tail = head!.noOnes ? { id: '', title: '', branch: '', last: '' } : pastTail(f.vendor, await readAt(handle, f.size - n, n), n >= f.size)
-      remember(read, f.file, { revision: f.revision, head: head!, tail }, CACHE_MAX)
-      return pastConversation(f.vendor, f.file, head!, tail, f.mtimeMs, names)
+      const kept = pastKept(head!, tail)
+      remember(read, f.file, { revision: f.revision, ...kept }, CACHE_MAX)
+      return pastConversation(f.vendor, f.file, kept.head, kept.tail, f.mtimeMs, names)
     } finally {
       await handle.close()
     }
@@ -285,27 +295,32 @@ async function listPastConversations(limit: unknown, fresh: unknown, selection: 
   const vendors = Array.isArray(selection) ? HISTORY_VENDORS.filter((vendor) => selection.includes(vendor)) : HISTORY_VENDORS
   if (!vendors.length) return { conversations: [], more: false }
   const key = [...vendors, ...claudeHomes(), ...codexHomes()].join('\n')
-  if (fresh !== true && last && key === last.key && last.limit >= n && Date.now() - last.at < FRESH_MS) {
-    return { conversations: last.list.conversations.slice(0, n), more: last.list.more || last.list.conversations.length > n }
+  const had = fresh !== true && last && key === last.key && Date.now() - last.at < FRESH_MS ? last : null
+  if (had && had.limit >= n) {
+    return { conversations: had.list.conversations.slice(0, n), more: had.list.more || had.list.conversations.length > n }
   }
-  const list = await readNewest(n, vendors)
-  last = { at: Date.now(), limit: n, key, list }
-  return list
+  // A longer list goes on where the one before stopped, and is as old as that one: the files are not found anew.
+  const listing = await readNewest(n, vendors, had ?? undefined)
+  // One forgotten meanwhile (deleted) is not brought back by what was read before that.
+  if (!had || last === had) last = { ...listing, at: had?.at ?? Date.now(), limit: n, key }
+  return listing.list
 }
 
-async function readNewest(n: number, vendors: readonly HistoryVendor[]): Promise<PastConversationList> {
-  const [all, names] = await Promise.all([findAll(vendors), vendors.includes('codex') ? codexNames() : new Map<string, string>()])
-  const newest = all.sort((a, b) => b.mtimeMs - a.mtimeMs)
-  const conversations: PastConversation[] = []
+async function readNewest(n: number, vendors: readonly HistoryVendor[], from?: Listing): Promise<Listing> {
+  const [newest, names] = from ? [from.found, from.names] : await Promise.all([
+    findAll(vendors).then((all) => all.sort((a, b) => b.mtimeMs - a.mtimeMs)),
+    vendors.includes('codex') ? codexNames() : new Map<string, string>(),
+  ])
+  const conversations = [...(from?.list.conversations ?? [])]
   const end = Math.min(newest.length, n * 4)
-  let at = 0
+  let at = from?.read ?? 0
   while (conversations.length < n && at < end) {
     const batchSize = Math.min(64, n - conversations.length, end - at)
     const some = newest.slice(at, at + batchSize)
     at += some.length
     for (const c of await inTurns(some, AT_ONCE, (f) => readOne(f, names))) if (c) conversations.push(c)
   }
-  return { conversations, more: at < newest.length && n < HISTORY_MAX }
+  return { list: { conversations, more: at < newest.length && n < HISTORY_MAX }, found: newest, read: at, names }
 }
 
 /**
@@ -485,7 +500,7 @@ port.on('message', ({ id, request, homes }: { id: number; request: HistoryReques
   if (request.kind === 'find') {
     const { find } = request
     findQueue = findQueue.then(async () => {
-      const listing = listQueue.then(() => readNewest(find.newest, find.vendors))
+      const listing = listQueue.then(async () => (await readNewest(find.newest, find.vendors)).list)
       listQueue = listing.then(() => undefined, () => undefined)
       respond(await findConversations(find, await listing))
     }).catch(fail)
