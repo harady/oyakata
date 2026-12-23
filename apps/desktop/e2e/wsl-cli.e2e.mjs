@@ -109,8 +109,26 @@ try {
   checkFirstRound(JSON.parse(read('cli-1.json') || '{}'), check, secret)
   check('the app closes by itself', await closeApp(app, 'first'))
   app = await launch()
+  // Started again, the stand-in asks at once. The app is kept busy just after it asks the host there to
+  // start it, as one starting many sessions can be: the host's word that it started and the stand-in's
+  // first request then come in one piece, before the app is through starting it.
+  await app.evaluate(() => {
+    const { Socket } = process.getBuiltinModule('node:net')
+    const write = Socket.prototype.write
+    Socket.prototype.write = function (chunk, ...rest) {
+      const written = write.call(this, chunk, ...rest)
+      // Written as text, or as the bytes of it (through the stream to the host there).
+      const text = typeof chunk === 'string' ? chunk : chunk instanceof Uint8Array ? Buffer.from(chunk).toString() : ''
+      if (!globalThis.keptBusy && text.includes('"t":"spawn"') && text.includes('"id":"s_far"')) {
+        globalThis.keptBusy = true
+        for (const until = Date.now() + 4000; Date.now() < until; );
+      }
+      return written
+    }
+  })
   await app.firstWindow({ timeout: 30_000 })
   check('started again, the stand-in runs it again', await until(() => read('cli-2.json') !== '', 240_000))
+  check('the app was kept busy as it started there', await app.evaluate(() => globalThis.keptBusy === true))
   checkSecondRound(JSON.parse(read('cli-2.json') || '{}'), check)
   check('the app closes by itself', await closeApp(app, 'second'))
 

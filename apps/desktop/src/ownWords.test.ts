@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { changeItem, itemsWorkStarted, type Item, type ItemActor, type ItemChange } from '@oyakata/core'
+import { changeItem, itemsWorkStarted, KEY_IN_COMMAND, type Item, type ItemActor, type ItemChange } from '@oyakata/core'
 import { ja } from './renderer/src/i18n.ja.ts'
 import { botProblem, itemLogLines, runDetail, startProblem, worktreeProblem } from './renderer/src/ownWords.ts'
 
@@ -111,6 +111,8 @@ test('why a worktree was not made is shown in Japanese, with the names as they a
 test('why a session did not start, or a bot stopped, is shown in Japanese where the words are the app’s', () => {
   assert.equal(startProblem('The folder is not there: C:\\work', inJapanese), 'フォルダーがありません：C:\\work')
   assert.match(startProblem('devbox: another machine answers to this name now, so the setup command was not run.', inJapanese), /^devbox：.*[ぁ-ん]/)
+  assert.match(startProblem('my tool was not found on me@dev-box.example. Install it there, then restart this session.', inJapanese), /^my tool が me@dev-box\.example に見つかりません/)
+  assert.match(startProblem(KEY_IN_COMMAND, inJapanese), /[ぁ-ん]/)
   assert.equal(startProblem('spawn claude ENOENT', inJapanese), 'spawn claude ENOENT')
   assert.equal(botProblem('Its agent stopped (1).', inJapanese), 'エージェントが終了しました（終了コード 1）。')
   assert.equal(botProblem('Not logged in · Please run /login', inJapanese), 'Not logged in · Please run /login')
