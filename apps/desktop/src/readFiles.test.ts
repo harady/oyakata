@@ -2,7 +2,7 @@
 // session's folder (also through a link), a large folder and what is not text among them.
 
 import { strict as assert } from 'node:assert'
-import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,9 +10,10 @@ import { after, test, type TestContext } from 'node:test'
 import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt()
-const { setSessionFolders } = await import('./main/changes.ts')
+const { asSessionNames, setSessionFolders } = await import('./main/changes.ts')
 const { documentImage, folderEntries, folderStatus, localImage, namedFile, readImageFile, readOutsideImage, readTextFile, searchFolderText, sessionImage } = await import('./main/readFiles.ts')
 const { findFileContents } = await import('./main/composerSources.ts')
+const { LeadsElsewhere, realPlace } = await import('./main/drivePath.ts')
 const { noteShown, unwatchShown, watchShown } = await import('./main/shownFolders.ts')
 
 const base = mkdtempSync(join(tmpdir(), 'oyakata-read-files-'))
@@ -194,6 +195,10 @@ test('a link in the folder to another computer reads as outside it', { skip: pro
   assert.deepEqual(await readTextFile(join(root, 'far.txt')), { error: 'outside' })
   assert.deepEqual(await readImageFile(join(root, 'far.png')), { error: 'outside' })
   assert.equal(await localImage(join(root, 'far.png')), null)
+  // Nor is one asked where it is, to name a file in it as its session would.
+  symlinkSync('\\\\127.0.0.1\\oyakata-none\\folder', join(outside, 'far'), 'dir')
+  await assert.rejects(realPlace(join(outside, 'far')), LeadsElsewhere)
+  assert.equal(await asSessionNames(join(outside, 'far', 'a.txt')), join(outside, 'far', 'a.txt'))
 })
 
 test('an image the chat names is shown also under another picture’s ending, and nothing else is', async () => {
@@ -215,4 +220,27 @@ test('words are found in the folder’s files, and not through a link that leads
   link(t, outside, join(root, 'deep', 'out'), 'junction')
   const found = await findFileContents(root, 'findable')
   assert.deepEqual(found.matches.map((m) => m.path).sort(), ['deep/er/one.txt', 'deep/er/two.txt'])
+})
+
+test('a file named by where the folder really is is found in a folder opened through a link', async (t) => {
+  const real = join(realpathSync(base), 'linked')
+  mkdirSync(join(real, 'src'), { recursive: true })
+  writeFileSync(join(real, 'src', 'a.txt'), 'here\n')
+  writeFileSync(join(real, 'top.txt'), 'top\n')
+  const opened = join(base, 'opened')
+  if (!link(t, real, opened, 'junction')) return
+  t.after(() => setSessionFolders([root]))
+  setSessionFolders([root, opened])
+  const file = join(real, 'src', 'a.txt')
+  assert.deepEqual(await readTextFile(file), { error: 'outside' })
+  assert.equal(await asSessionNames(file), join(opened, 'src', 'a.txt'))
+  assert.equal((await readTextFile(await asSessionNames(file)) as { text: string }).text, 'here\n')
+  assert.equal(await asSessionNames(join(real, 'top.txt')), join(opened, 'top.txt'))
+  // Of one session's folder: another session's is not taken in its place.
+  assert.equal(await asSessionNames(file, opened), join(opened, 'src', 'a.txt'))
+  assert.equal(await asSessionNames(file, root), file)
+  // One already named so, and one in no session's folder, stay as they are.
+  assert.equal(await asSessionNames(join(opened, 'top.txt')), join(opened, 'top.txt'))
+  assert.equal(await asSessionNames(join(outside, 'secret.txt')), join(outside, 'secret.txt'))
+  assert.equal(await asSessionNames(join(outside, 'gone', 'a.txt')), join(outside, 'gone', 'a.txt'))
 })

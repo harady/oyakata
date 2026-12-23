@@ -96,6 +96,12 @@ export function machineKey(place: string): string | null {
   return parsed.machine ? `${parsed.machine.kind}:${parsed.machine.name}` : 'local'
 }
 
+/** Whether a place, or its key in a list of folders (see projectKey), is on the machine of this machineKey. */
+export function isOnMachine(place: string, machine: string): boolean {
+  // The key of a folder on a machine with Windows is in small letters, and a name may be typed in any.
+  return machineKey(place)?.toLowerCase() === machine.toLowerCase()
+}
+
 /**
  * A path made to compare: one kind of slash, no slash at the end, in one case. In one case always,
  * so that when in doubt (a case-sensitive disk) two folders read as one: what this decides is

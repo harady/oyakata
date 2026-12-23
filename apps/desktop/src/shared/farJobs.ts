@@ -5,10 +5,11 @@ import { StringDecoder } from 'node:string_decoder'
 /** What the line with the helper's answer starts with. */
 export const FAR_ANSWER = 'oyakata answers: '
 
-/** `env`: the environment programs get there, and the person's shell's (null when it did not start or end, and on Windows, where they are the same). */
+/** `env`: the environment programs get there, and the person's shell's (null when it did not start or end, and on Windows, where they are the same). `word`: the machine's own (null when it can keep none). */
 export interface FarEnvironments {
   plain: Record<string, string>
   shell: Record<string, string> | null
+  word: string | null
 }
 
 /** A file of a session's. `run`: a program, started by its name. */

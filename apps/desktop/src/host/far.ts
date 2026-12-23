@@ -1,9 +1,11 @@
 // Runs on another machine, sent there with the host (see src/main/farParts.ts): what the app needs
 // done there besides connecting to it. One job, then it ends:
 //
-//   node far.js env <ms>        says the environment of the person's own shell, started as a
+//   node far.js env <ms> <folder>
+//                               says the environment of the person's own shell, started as a
 //                               terminal starts it (its startup files have that long), and its own.
-//                               On Windows only its own: programs get what the system keeps there
+//                               On Windows only its own: programs get what the system keeps there.
+//                               And this machine's own word, kept in that folder (see ownWord)
 //   node far.js files <folder>  writes and removes sessions' files (FilesJob, on its input)
 //   node far.js file <folder> <name> <bytes>
 //                               writes its input to a file there and tells its path; the name is
@@ -30,6 +32,7 @@
 // The answer is one line marked as its own (farAnswer): a sign-in script may print others before it.
 // `chat` and `folder` give one for each message of the worker's. What goes wrong is told on the error output, and it ends with 1.
 
+import { randomUUID } from 'node:crypto'
 import { createWriteStream, existsSync, mkdirSync, opendirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { connect } from 'node:net'
@@ -309,8 +312,29 @@ function servedAt(port: number): Promise<string | null> {
   return Promise.any(found).catch(() => null)
 }
 
+/**
+ * A random word this machine keeps in `folder`, made once: one set up anew, or another that now
+ * answers to the same name, has another (see src/main/machineIdentity.ts). Null when it can keep none.
+ */
+function ownWord(folder: string): string | null {
+  const at = resolve(homedir(), folder)
+  const file = join(at, 'machine-word')
+  try {
+    mkdirSync(at, { recursive: true })
+    writeFileSync(file, `${randomUUID()}\n`, { flag: 'wx' })
+  } catch {
+    // It has one already, or cannot have one: told apart by reading.
+  }
+  try {
+    const word = readFileSync(file, 'utf8').trim()
+    return /^[0-9a-f-]{36}$/.test(word) ? word : null
+  } catch {
+    return null
+  }
+}
+
 async function main([job, what = '', ...more]: string[]): Promise<void> {
-  if (job === 'env') answer({ plain: process.env as Record<string, string>, shell: process.platform === 'win32' ? null : await readShellEnv(ownShell(), process.execPath, Number(what)) } satisfies FarEnvironments)
+  if (job === 'env') answer({ plain: process.env as Record<string, string>, shell: process.platform === 'win32' ? null : await readShellEnv(ownShell(), process.execPath, Number(what)), word: more[0] ? ownWord(more[0]) : null } satisfies FarEnvironments)
   else if (job === 'files' && what) answer(await files(what).then(() => true))
   else if (job === 'file' && what && more.length === 2) answer(await file(what, Buffer.from(more[0]!, 'base64url').toString(), Number(more[1])))
   else if (job === 'folders') answer(folders(what))

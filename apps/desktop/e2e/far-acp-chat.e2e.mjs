@@ -97,10 +97,13 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
 `
 
 let folder
+/** The home folder there. */
+let homeThere
 let restore = () => {}
 let env = {}
 let readThere = (path) => readFileSync(path, 'utf8')
 let isThere = existsSync
+let writeThere = (path, text) => writeFileSync(path, text)
 if (distribution) {
   // --exec: not through the shell there, which would read a quote or $1 itself.
   const inWsl = (args, input) => execFileSync('wsl.exe', ['-d', distribution, '--exec', ...args], { encoding: 'utf8', input: input ?? '', env: { ...process.env, WSL_UTF8: '1' }, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
@@ -112,7 +115,9 @@ if (distribution) {
   inWsl(['mkdir', '-p', folder, `${home}/.local/bin`])
   write(`${home}/.local/bin/agy`, '#!/bin/sh\nfor node in "$HOME"/.oyakata/host/*/node; do\n  [ -x "$node" ] && exec "$node" "$HOME/.local/bin/stand-in-agy.cjs" "$@"\ndone\necho "no Node there" >&2\nexit 1\n')
   write(`${home}/.local/bin/stand-in-agy.cjs`, agent)
+  homeThere = home
   readThere = (path) => inWsl(['cat', path])
+  writeThere = (path, text) => void inWsl(['sh', '-c', 'cat > "$1"', 'sh', path], text)
   isThere = (path) => {
     try {
       inWsl(['test', '-e', path])
@@ -125,6 +130,7 @@ if (distribution) {
   // Packed in letters, as the app sends its scripts: the shell of that server may be cmd or PowerShell.
   const there = (script) => execFileSync('ssh', ['-o', 'BatchMode=yes', host, 'powershell', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
   const home = there('$env:USERPROFILE')
+  homeThere = home
   // A folder with a space and a quote in its name, in the home folder there; the stand-in in it.
   folder = join(home, `oyakata it's ${Date.now().toString(36)}`)
   const bin = join(folder, 'bin')
@@ -145,6 +151,7 @@ if (distribution) {
   const root = realpathSync(tempFolder('far-acp-'))
   const home = join(root, 'home')
   const there = join(root, 'there')
+  homeThere = there
   const bin = join(root, 'bin')
   folder = join(there, 'work', "it's an app")
   for (const path of [join(home, '.ssh'), folder, join(there, 'bin'), bin]) mkdirSync(path, { recursive: true })
@@ -169,7 +176,7 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
   sessions: [{ id: 's_acp', vendor: 'antigravity', cwd: place, title: 'Antigravity there', createdAt: 1, view: 'chat', chatOnly: true }],
   workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_acp' } }],
   activeWorkbenchId: 'wb_main',
-  settings: { commands: { antigravity: 'a-command-of-this-computer' } },
+  settings: { commands: { antigravity: 'a-command-of-this-computer' }, trustedFolders: [place] },
 }))
 
 let failed = 0
@@ -195,7 +202,7 @@ const read = (name) => {
   }
 }
 const sent = () => read('sent.log').split('\n').filter(Boolean).map((l) => JSON.parse(l))
-const launch = () => electron.launch({ executablePath: electronPath, args: [appDir, ...rootArgs], env: { ...process.env, ...env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
+const launch = (more = {}) => electron.launch({ executablePath: electronPath, args: [appDir, ...rootArgs], env: { ...process.env, ...env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', ...more } })
 const answer = (said) => `Got it: ${said} | ${folder} | ${distribution ? 'linux' : process.platform}`.toLowerCase()
 
 let app = await launch()
@@ -274,8 +281,48 @@ try {
   const menu = page.locator('.tab-menu')
   await menu.waitFor()
   check('the copy made on this computer for a terminal is not offered', (await menu.getByText('Fork conversation').count()) === 1 && (await menu.getByText('Continue in terminal').count()) === 0, await menu.innerText())
+
+  // Another machine that answers to the same name: it has another word of its own (see machineIdentity.ts).
+  // Folders are asked about in what follows, as for a person.
+  const asks = { OYAKATA_TRUST_ALL_FOLDERS: '' }
+  const trust = () => page.locator('.pane').getByRole('button', { name: 'Trust this folder' }).locator('visible=true')
+  const loads = () => sent().filter((m) => m.method === 'session/load' && m.params.sessionId === SESSION).length
+  const openAgain = async (which) => {
+    check('the app closes by itself', await closeApp(app, which))
+    const before = loads()
+    app = await launch(asks)
+    page = await app.firstWindow({ timeout: 40_000 })
+    await page.locator('.tab', { hasText: 'Antigravity there' }).first().click()
+    return before
+  }
+  let before = await openAgain('second')
+  check('on the same machine, a folder trusted is not asked about again', await until(() => loads() > before, 120_000) && (await trust().count()) === 0, await shown())
+  const word = `${homeThere}/.oyakata/data/${readFileSync(join(userData, 'far-id'), 'utf8').trim()}/machine-word`
+  writeThere(word, '00000000-0000-4000-8000-000000000000\n')
+  before = await openAgain('third')
+  check('on another by the same name it is, before anything runs there', (await until(async () => (await trust().count()) === 1, 120_000)) && loads() === before, await shown())
+  await captureWindow(app, join(shotsDir, 'far-acp-chat-trust.png')).catch(() => {})
+  await trust().click()
+  check('and a yes starts it', await until(() => loads() > before, 120_000), await shown())
+
+  // A terminal that is the first to reach another machine waits for its word too. Its agent is one whose folder the app asks about.
+  check('the app closes by itself', await closeApp(app, 'fourth'))
+  const state = JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
+  state.sessions.push({ id: 's_term', vendor: 'goose', cwd: place, title: 'Terminal there', createdAt: 2, view: 'terminal' })
+  state.workbenches = [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_term' } }]
+  state.activeWorkbenchId = 'wb_main'
+  writeFileSync(join(userData, 'state.json'), JSON.stringify(state))
+  check('the folder is trusted by now', state.settings.trustedFolders?.includes(place), JSON.stringify(state.settings.trustedFolders))
+  writeThere(word, '00000000-0000-4000-8000-000000000001\n')
+  app = await launch(asks)
+  page = await app.firstWindow({ timeout: 40_000 })
+  // Its agent is not installed there: that its command ran is seen by what the shell there says of it.
+  const ran = async () => /goose(?: ?:|' not found)/.test(await shown())
+  check('a terminal is asked about too on another machine, before its command runs there', (await until(async () => (await trust().count()) === 1, 120_000)) && !(await ran()), await shown())
+  await trust().click()
+  check('and a yes runs it', await until(ran, 120_000), await shown())
 } finally {
-  check('the app closes by itself', await closeApp(app, 'second'))
+  check('the app closes by itself', await closeApp(app, 'last'))
   restore()
 }
 console.log(failed ? `${failed} FAILED` : 'all passed')

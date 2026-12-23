@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
-import { allowsSkippingPermissions, isPlaceIn, CLAUDE_FOLDERS_MEMORY_ENV, claudeWordsSkipPermissions, folderArgs, quoteShellArg, terminalTakesFolders, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeHookSettings, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, FOLDER_NOT_TRUSTED, folderTrustedHere, isHere, isClaudeProgram, isCustomAgentId, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, worktreeLabel, type ClaudeStreamEvent } from '@oyakata/core'
+import { allowsSkippingPermissions, asksTrustForTerminal, isPlaceIn, CLAUDE_FOLDERS_MEMORY_ENV, claudeWordsSkipPermissions, folderArgs, quoteShellArg, terminalTakesFolders, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeHookSettings, HOOK_TOKEN_VAR, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, FOLDER_NOT_TRUSTED, folderTrustedHere, isHere, isClaudeProgram, isCustomAgentId, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, worktreeLabel, type ClaudeStreamEvent } from '@oyakata/core'
 import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { noteAgentStarted } from './agentsStarted'
 import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
@@ -31,6 +31,8 @@ import { projectPreviewLaunch, reservePreviewPort } from './projectPreviews'
 import { adoptOnMachine, adoptTerminal, endFound, foundTerminal, hostHookKeys, machineHookKeys, spawnOnMachine, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
 import { madeFarWorktree, pathsThere } from './farWorktrees'
 import { farClaudeSettings, machinePlace, machineTerminal, machineWindowsTerminal } from './machineSessions'
+import { machineName } from './farConversations'
+import { timesReplaced } from './machineIdentity'
 import { machineEnv, machineHelper, machineProgram, machineSystem, putMachineFiles, readyMachine } from './machineReady'
 import { hookEndpoints } from '../host/hookServer'
 import type { Machine } from './machineStart'
@@ -154,29 +156,60 @@ export function createSessionRuntime() {
   }
 
   /**
+   * The hooks of a Claude Code session on another machine, by a host that takes their token in a
+   * header: the settings there name only the variable it is in (HOOK_TOKEN_VAR), whose value the
+   * session is given; null without such a host, and a terminal there then tells no status.
+   */
+  function farHooks(machine: Machine, sessionId: string): { settings: Record<string, unknown>; env: Record<string, string> } | null {
+    const keys = machineHookKeys(machine)
+    if (!keys?.byHeader) return null
+    const endpoints = hookEndpoints(keys)
+    return {
+      settings: claudeHookSettings(endpoints.headerEndpointFor(sessionId), true, HOOK_TOKEN_VAR),
+      env: { [HOOK_TOKEN_VAR]: endpoints.headerTokenFor(sessionId) },
+    }
+  }
+
+  /**
    * Starts a session's terminal on another machine, in its session host there (see machineSessions.ts):
    * the one its host runs for it still, if any; else a new one, in the user's login shell there.
-   * Hooks are not set up there yet: its status is read from what it prints.
+   * Claude Code is given its hooks there, by a host that takes them (see farHooks); else, and for
+   * other agents, its status is read from what it prints.
    */
   async function startOnMachine(req: SpawnRequest, far: { machine: Machine; path: string }): Promise<SpawnReply> {
     // Read as it would start there, as a chat's is.
     if (req.vendor !== 'shell' && req.command.trim() && startForbidden(req, commandWords(req.command), req.cwd)) return { ok: false, error: SKIPPING_NOT_ALLOWED }
     const stopped = stops.get(req.sessionId) ?? 0
+    const stillTrusted = trustThere(far.machine)
     const unreached = await reachFor(far.machine, req.replaceHost === true)
     if (unreached) return unreached
     if ((stops.get(req.sessionId) ?? 0) !== stopped) return { ok: false, error: 'Stopped before it started' }
     try {
-      const command = req.vendor === 'shell' ? '' : req.command
+      let command = req.vendor === 'shell' ? '' : req.command
       // A setup command runs only in the worktree the app made for it.
       const setup = req.vendor === 'shell' && req.setupCommand?.trim() && req.worktreeSetup ? madeFarWorktree(req.worktreeSetup.root, req.worktreeSetup.path, req.worktreeSetup.branch) : null
       if (req.vendor === 'shell' && req.setupCommand && !(setup && isPlaceIn(req.cwd, setup.path))) return { ok: false, error: 'Not a worktree of a session' }
       const { root, path } = setup ? pathsThere(setup) : { root: '', path: '' }
       const run = setup ? { command: req.setupCommand!, env: { OYAKATA_ROOT_PATH: root, OYAKATA_WORKTREE_PATH: path, OYAKATA_WORKTREE_NAME: worktreeLabel(setup) } } : undefined
+      const windows = machineSystem(far.machine) === 'win32'
+      // What runs on the person's trust waits till that machine has said who it is.
+      const onTrust = !!run || (!!command.trim() && asksTrustForTerminal(req.vendor))
+      const env = windows || onTrust ? await machineEnv(far.machine) : {}
+      // Its hooks' settings, written there, joined with those its command gives (see farClaudeSettings).
+      const hooks = req.vendor === 'claude' && command.trim() ? farHooks(far.machine, req.sessionId) : null
+      const ours = hooks ? { ...hooks.settings, ...(req.fastMode !== undefined ? { fastMode: req.fastMode } : {}) } : null
+      const settings = ours ? farClaudeSettings(commandWords(command), ours) : null
+      if (settings) {
+        const folder = await putMachineFiles(far.machine, req.sessionId, { 'claude-settings.json': { text: JSON.stringify(settings, null, 2) } })
+        command = `${command} --settings ${quoteShellArg(`${folder}/claude-settings.json`, windows ? 'win32' : 'linux')}`
+      }
       // Known once it is reached: a Windows machine runs it in PowerShell, with its own variables.
-      const spawn = machineSystem(far.machine) === 'win32'
-        ? machineWindowsTerminal(far.path, command, req, app.getVersion(), await machineEnv(far.machine), machineHelper(far.machine), run)
+      const made = windows
+        ? machineWindowsTerminal(far.path, command, req, app.getVersion(), env, machineHelper(far.machine), run)
         : machineTerminal(far.path, command, req, app.getVersion(), run)
+      const spawn = settings && hooks ? { ...made, env: { ...made.env, ...hooks.env }, statusSource: 'hooks' as const } : made
       const found = adoptOnMachine(far.machine, req.sessionId, spawn.statusSource ?? 'none')
+      if (!found && onTrust && !stillTrusted()) return { ok: false, error: run ? `${far.machine.name}: another machine answers to this name now, so the setup command was not run.` : FOLDER_NOT_TRUSTED }
       if (!found && !req.folderTrusted && !(await terminalTrusted(savedSettings(), req.vendor, req.cwd))) return { ok: false, error: FOLDER_NOT_TRUSTED }
       const p = found ?? (await spawnOnMachine(far.machine, req.sessionId, spawn))
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {
@@ -188,6 +221,15 @@ export function createSessionRuntime() {
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
+  }
+
+  /**
+   * Whether what was trusted on `machine` still is, asked once it has said who it is: another one that
+   * answers to its name is not the one the person was asked about, nor the one the page took it for.
+   */
+  function trustThere(machine: Machine): () => boolean {
+    const before = timesReplaced(machineName(machine))
+    return () => process.env.OYAKATA_TRUST_ALL_FOLDERS === '1' || timesReplaced(machineName(machine)) === before
   }
 
   /**
@@ -208,17 +250,21 @@ export function createSessionRuntime() {
     const plainArgs = claudeStreamArgs({ ...req.stream, showThinking: false, promptSuggestions: false })
     if (startForbidden(req, [...words, ...plainArgs], req.cwd)) return { ok: false, error: SKIPPING_NOT_ALLOWED }
     const stopped = stops.get(req.sessionId) ?? 0
+    const stillTrusted = trustThere(far.machine)
     const unreached = await reachFor(far.machine, req.replaceHost === true)
     if (unreached) return unreached
     try {
       const env = await machineEnv(far.machine)
+      if (!stillTrusted()) return { ok: false, error: FOLDER_NOT_TRUSTED }
       // Started without a shell: on Windows, what npm's `.cmd` starts is found there.
       const program = await machineProgram(far.machine, words)
       // Without the host's hooks there (an older host), its status is told by what it does.
       const keys = machineHookKeys(far.machine)
+      // By a host that takes it so, its hooks' token is in a variable, not in the file there.
+      const hooks = farHooks(far.machine, req.sessionId)
       let settingsFile: string | undefined
       if (keys) {
-        const ours: Record<string, unknown> = claudeHookSettings(hookEndpoints(keys).endpointFor(req.sessionId))
+        const ours: Record<string, unknown> = hooks?.settings ?? claudeHookSettings(hookEndpoints(keys).endpointFor(req.sessionId))
         if (req.fastMode !== undefined) ours.fastMode = req.fastMode
         const settings = farClaudeSettings(words, ours)
         if (settings) settingsFile = `${await putMachineFiles(far.machine, req.sessionId, { 'claude-settings.json': { text: JSON.stringify(settings, null, 2) } })}/claude-settings.json`
@@ -229,7 +275,7 @@ export function createSessionRuntime() {
       const p = await spawnOnMachine(
         far.machine,
         req.sessionId,
-        { file: program.file, args: [...program.args, ...streamArgs], cols: 0, rows: 0, cwd: far.path, env: { ...env, ...userEnv(req.env), ...CLAUDE_FILE_CHECKPOINTS_ENV }, statusSource },
+        { file: program.file, args: [...program.args, ...streamArgs], cols: 0, rows: 0, cwd: far.path, env: { ...env, ...userEnv(req.env), ...CLAUDE_FILE_CHECKPOINTS_ENV, ...(settingsFile && hooks ? hooks.env : {}) }, statusSource },
         'pipe',
       )
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {
@@ -256,6 +302,7 @@ export function createSessionRuntime() {
     if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !req.folderTrusted && !folderTrustedHere(savedSettings(), req.cwd)) return { ok: false, error: FOLDER_NOT_TRUSTED }
     const words = commandWords(req.command.trim() || 'codex')
     const stopped = stops.get(req.sessionId) ?? 0
+    const stillTrusted = trustThere(far.machine)
     const unreached = await reachFor(far.machine, req.replaceHost === true)
     if (unreached) return unreached
     try {
@@ -271,6 +318,7 @@ export function createSessionRuntime() {
         return { ok: true, statusSource: 'hooks' }
       }
       const env = await machineEnv(far.machine)
+      if (!stillTrusted()) return { ok: false, error: FOLDER_NOT_TRUSTED }
       // Started without a shell: on Windows, what npm's `.cmd` starts is found there.
       const program = await machineProgram(far.machine, words)
       if ((stops.get(req.sessionId) ?? 0) !== stopped) return { ok: false, error: 'Stopped before it started' }
@@ -314,6 +362,7 @@ export function createSessionRuntime() {
     // The agent's own record of the folders trusted is there, and not read: the folder is asked about here.
     if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !req.folderTrusted && !folderTrustedHere(savedSettings(), req.cwd)) return { ok: false, error: FOLDER_NOT_TRUSTED }
     const stopped = stops.get(req.sessionId) ?? 0
+    const stillTrusted = trustThere(far.machine)
     const unreached = await reachFor(far.machine, req.replaceHost === true)
     if (unreached) return unreached
     const stoppedMeanwhile = () => (stops.get(req.sessionId) ?? 0) !== stopped
@@ -322,6 +371,7 @@ export function createSessionRuntime() {
       const left = adoptOnMachine(far.machine, req.sessionId, 'hooks')
       if (left) await endLeft(left)
       const env = await machineEnv(far.machine)
+      if (!stillTrusted()) return { ok: false, error: FOLDER_NOT_TRUSTED }
       // Started without a shell: on Windows, what npm's `.cmd` starts is found there.
       const program = await machineProgram(far.machine, commandWords(line.command))
       if (stoppedMeanwhile()) return { ok: false, error: 'Stopped before it started' }
