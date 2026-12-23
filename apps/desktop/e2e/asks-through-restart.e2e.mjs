@@ -98,7 +98,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     const m = JSON.parse(rest.slice(0, i))
     if (m.type === 'control_request') {
       const again = m.request.subtype === 'initialize' ? { pending_permission_requests: [...open.values()], pending_user_dialog_requests: [] } : {}
-      out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: m.request.subtype === 'initialize' ? { commands: [], models: [] } : m.request.subtype === 'get_context_usage' ? { totalTokens: 50000, maxTokens: 200000, rawMaxTokens: 200000, categories: [{ name: 'Messages', tokens: 50000 }] } : {}, ...again } })
+      out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: m.request.subtype === 'initialize' ? { commands: [], models: [] } : m.request.subtype === 'get_context_usage' ? { model: 'stand-in', totalTokens: 50000, maxTokens: 200000, rawMaxTokens: 200000, categories: [{ name: 'Messages', tokens: 50000 }] } : {}, ...again } })
     }
     if (m.type === 'control_response') {
       const r = m.response
@@ -210,6 +210,7 @@ const say = async (page, text, pane = 0) => {
   await box.press('Enter')
 }
 const contextOf = (page) => page.locator('.pane').first().locator('.context-chip').innerText({ timeout: 1000 }).catch(() => 'none')
+const modelOf = (page) => page.locator('.pane').first().locator('.model-chip').innerText({ timeout: 1000 }).catch(() => 'none')
 const shown = (page) => page.evaluate(async () => (await window.oyakata.pendingApprovals()).map((r) => r.detail + ' ' + r.summary))
 const answer = async (page, file, behavior) => {
   const [request] = (await page.evaluate(() => window.oyakata.pendingApprovals())).filter((r) => `${r.detail} ${r.summary}`.includes(file))
@@ -232,6 +233,7 @@ try {
   await say(before.page, 'ask cx-two', 1)
   check('another one shows, and is left open', await until(async () => (await shown(before.page)).some((s) => s.includes('echo cx-two'))))
   check('the context ring of the Claude chat says how full it is', await until(async () => (await contextOf(before.page)).includes('25%')), await contextOf(before.page))
+  check('and its model chip names the model it runs', await until(async () => (await modelOf(before.page)).includes('stand-in')), await modelOf(before.page))
   host = hostOf()
 } finally {
   await quit(before)
@@ -253,6 +255,7 @@ try {
   check('the new app goes on with the same host', (await until(() => hostOf() === host)) && alive(host), `${hostOf()}, was ${host}`)
   check('settings taken away are written again', await until(() => existsSync(join(hooks, 'claude-settings.json'))))
   check('the context ring still says it, before any new reply', await until(async () => (await contextOf(page)).includes('25%'), 8000), await contextOf(page))
+  check('and the model chip still names it', await until(async () => (await modelOf(page)).includes('stand-in'), 8000), await modelOf(page))
   check('the prompt left open shows again', await until(async () => (await shown(page)).some((s) => s.includes('two.txt'))), JSON.stringify(await shown(page)))
   check('and the one answered before does not', !(await shown(page)).some((s) => s.includes('one.txt')))
   check('it shows in the chat too', await until(() => page.locator('.composer .approval').filter({ hasText: 'two.txt' }).isVisible()))
