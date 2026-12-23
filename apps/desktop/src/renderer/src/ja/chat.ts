@@ -145,7 +145,6 @@ export const chat: Readonly<Record<string, string>> = {
   Queued: 'キュー待ち',
   'Waiting to be read': '未読',
   'Handed to {agent}. It reads this when its current step ends.': '{agent} に渡しました。今の手順が終わったところで読まれます',
-  'Sending…': '送信中…',
   'Not delivered?': '届いていないようです',
   // A sign-in that no longer works.
   '{agent} is not signed in.': '{agent} にサインインしていません。',

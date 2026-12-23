@@ -19,7 +19,7 @@ import {
   failingChecks,
   FIX_LOG_CHECKS,
   fixChecksMessage,
-  gitHubReadError,
+  filesHead, gitHubReadError,
   isGitHubLogin,
   logTail,
   MERGE_METHODS,
@@ -275,7 +275,7 @@ const CHECKS_FRESH_MS = 20_000
 const checksRead = new Map<string, { at: number; checks: PullRequestCheck[] }>()
 const checksReading = new Map<string, Promise<PullRequestCheck[] | null>>()
 
-const GITHUB_READ_MESSAGES: Record<GitHubReadError, string> = {
+export const GITHUB_READ_MESSAGES: Record<GitHubReadError, string> = {
   'missing-cli': 'The GitHub CLI (gh) is needed, signed in to GitHub. Install it from cli.github.com, then run gh auth login.',
   authentication: 'Sign in to GitHub with the GitHub CLI first (gh auth login).',
   forbidden: 'GitHub did not allow access. Check with gh auth status that the signed-in account can reach this repository.',
@@ -286,7 +286,7 @@ const GITHUB_READ_MESSAGES: Record<GitHubReadError, string> = {
 }
 
 /** A rate limit applies across repositories. The budget probe is still available on request. */
-function gh(root: string | undefined, args: string[], maxBuffer = 4 * 1024 * 1024, budgetProbe = false, credential?: { token?: string; input?: string }):
+export function gh(root: string | undefined, args: string[], maxBuffer = 4 * 1024 * 1024, budgetProbe = false, credential?: { token?: string; input?: string }):
   Promise<{ out: string; failed: false } | { out: string; err: string; kind: GitHubReadError; failed: true }> {
   if (!budgetProbe && Date.now() < rateLimitedUntil) {
     return Promise.resolve({ out: '', err: GITHUB_READ_MESSAGES['rate-limited'], kind: 'rate-limited', failed: true })
@@ -350,7 +350,7 @@ type ReviewWriteResult = { ok: true } | { ok: false; error: string }
 const REVIEW_COMMENTS_LIMIT = 30
 const writingReviewComments = new Set<string>()
 
-function reviewResource(root: unknown, number: unknown) {
+export function reviewResource(root: unknown, number: unknown) {
   if (typeof root !== 'string' || typeof number !== 'number') return null
   const pr = knownPullRequest(root, number)
   const asked = pullRequestAsked(pr?.url)
@@ -486,7 +486,7 @@ export async function pullRequestParts(root: unknown, number: unknown, part: unk
     const more = list.length >= PARTS_LIMIT
     return part === 'commits'
       ? { ok: true, part, commits: parsePullRequestCommits(list.slice(0, PARTS_LIMIT)), more }
-      : { ok: true, part, files: parsePullRequestFiles(list.slice(0, PARTS_LIMIT)), more }
+      : { ok: true, part, files: parsePullRequestFiles(list.slice(0, PARTS_LIMIT)), more, head: filesHead(list) }
   } catch {
     return { ok: false, error: GITHUB_READ_MESSAGES.failed }
   }
@@ -499,7 +499,7 @@ const createFixture = (): CreateFixture | undefined => {
   if (fixture) return JSON.parse(readFileSync(fixture, 'utf8'))
 }
 
-async function githubCredential(root: string): Promise<string | null> {
+export async function githubCredential(root: string): Promise<string | null> {
   const inherited = process.env.GH_TOKEN || process.env.GITHUB_TOKEN
   if (inherited) return inherited
   const auth = await gh(root, ['auth', 'token', '--hostname', 'github.com'], 32 * 1024)
