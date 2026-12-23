@@ -261,6 +261,12 @@ function MergedRow(props: { of: ItemMerged; ago: string; expanded: boolean; onPi
     if (!why) props.onSettled()
   }
   const notYet = () => window.oyakata.itemNotDoneBy(item.n, pullRequests.map((pr) => pr.url)).then((said) => (said.ok ? null : said.error), () => 'It could not be saved.')
+  // The question is answered either way: opened again later, the item is not asked about for the same ones.
+  const done = async () => {
+    const why = await finishItem(item.n)
+    if (!why) await notYet()
+    return why
+  }
   return (
     <li className={props.expanded ? 'open' : ''}>
       <div className="turn-row">
@@ -275,7 +281,7 @@ function MergedRow(props: { of: ItemMerged; ago: string; expanded: boolean; onPi
           <p className="turn-merged">{t('Merged: {pullRequests}. Is this item done?', { pullRequests: pullRequests.map((pr) => [`#${pr.number}`, pr.title].filter(Boolean).join(' ')).join(', ') })}</p>
           <div className="turn-merged-acts items-actions">
             <button type="button" className="mini" disabled={busy} onClick={(e) => void settle(e, notYet)}>{t('Not yet')}</button>
-            <button type="button" className="primary" disabled={busy} onClick={(e) => void settle(e, () => finishItem(item.n))}>{t('Mark as done')}</button>
+            <button type="button" className="primary" disabled={busy} onClick={(e) => void settle(e, done)}>{t('Mark as done')}</button>
           </div>
           {error && <p role="alert" className="turn-merged item-note error">{error}</p>}
         </>

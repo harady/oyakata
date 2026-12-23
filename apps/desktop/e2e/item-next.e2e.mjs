@@ -137,6 +137,27 @@ try {
   check('the other item is done', finished.ok, finished.error)
   await openTurn()
   check('what comes after it is asked about', await until(async () => (await next.allInnerTexts()).join('|').includes(`Next: #5 ${TITLES[4]}`)), await box.innerText())
+  await next.getByRole('button', { name: 'Later' }).click()
+  await page.keyboard.press('Escape')
+
+  // One added by mistake is canceled: what came after it takes its place, and nothing is asked.
+  await page.evaluate(() => window.oyakata.addItem('By mistake', '', 5))
+  await page.evaluate(() => window.oyakata.addItem('Last one', '', 6))
+  await page.locator('.sidebar .side-nav', { hasText: 'Items' }).click()
+  await listed(6).locator('.items-pick').click()
+  await listed(6).getByRole('button', { name: 'Cancel item' }).click()
+  check('one canceled leaves the line, and the one after it takes its place', await until(async () => item(6).state === 'canceled' && item(7).after === 5 && (await listed(7).locator('.items-said').innerText()) === 'After #5'), JSON.stringify(item(7)))
+  check('nothing is asked about it', (await turn.count()) === 0)
+  await page.locator('.items-group', { hasText: 'Closed items' }).locator('summary').click()
+  check('it says so', (await listed(6).locator('.items-said').innerText()) === 'Canceled')
+  if ((await listed(6).locator('.items-pick').getAttribute('aria-expanded')) !== 'true') await listed(6).locator('.items-pick').click()
+  await listed(6).getByRole('button', { name: 'Open again' }).click()
+  check('opened again, it is planned as before', await until(() => item(6).state === 'planned' && item(6).after === 5), JSON.stringify(item(6)))
+  // One done by mistake.
+  await listed(1).locator('.items-pick').click()
+  await listed(1).getByRole('button', { name: 'Open again' }).click()
+  check('one a session was on is in progress again, and what came after it waits', await until(async () => item(1).state === 'active' && (await listed(3).locator('.items-said').innerText()) === 'After #1'), JSON.stringify(item(1)))
+  await shot('item-reopened.png')
 } finally {
   await closeApp(app)
 }

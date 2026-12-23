@@ -67,12 +67,19 @@ export function itemsMerged(all: readonly Item[], pullRequestsOf: (sessionId: st
 }
 
 /** Marks an item done as the person, asking first while a session it links to is at work. Why it could not be, or null. */
-export async function finishItem(n: number): Promise<string | null> {
+export const finishItem = (n: number): Promise<string | null> =>
+  closeItem((anyway) => window.oyakata.finishItem(n, anyway), 'A session linked to this item is at work now, and is not stopped. Mark the item done anyway?')
+
+/** Cancels an item as the person, asking in the same way. */
+export const cancelItem = (n: number): Promise<string | null> =>
+  closeItem((anyway) => window.oyakata.cancelItem(n, anyway), 'A session linked to this item is at work now, and is not stopped. Cancel the item anyway?')
+
+async function closeItem(close: (anyway?: boolean) => ReturnType<typeof window.oyakata.finishItem>, question: string): Promise<string | null> {
   const failed = () => ({ ok: false as const, error: 'It could not be saved.' })
-  let done: Awaited<ReturnType<typeof window.oyakata.finishItem>> = await window.oyakata.finishItem(n).catch(failed)
+  let done: Awaited<ReturnType<typeof window.oyakata.finishItem>> = await close().catch(failed)
   if (!done.ok && done.busy) {
-    if (!confirm(t('A session linked to this item is at work now, and is not stopped. Mark the item done anyway?'))) return null
-    done = await window.oyakata.finishItem(n, true).catch(failed)
+    if (!confirm(t(question))) return null
+    done = await close(true).catch(failed)
   }
   return done.ok ? null : done.error
 }

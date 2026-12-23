@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'react'
 import { isClosed, itemBefore, ITEM_LIMITS, itemsToFollow, itemTurnCame, sortItems, type Bot, type Item, type ItemOwner, type Session } from '@oyakata/core'
 import { PlusIcon } from './badges'
 import { t } from './i18n'
-import { finishItem, useItems } from './items'
+import { cancelItem, finishItem, useItems } from './items'
 import { itemLogLines } from './ownWords'
 import { ItemAnswer } from './itemAnswer'
 import { PullRequestGroups, useOverview, type PullRequestsPageProps } from './itemsPullRequests'
@@ -263,18 +263,20 @@ function ItemRow(props: {
     setBusy(false)
     if (!done.ok) setError(t(done.error))
   }
-  const finish = async () => {
+  const change = async (how: () => Promise<string | null>) => {
     if (busy) return
     setBusy(true)
     setError('')
-    const why = await finishItem(item.n)
+    const why = await how()
     setBusy(false)
     if (why) setError(t(why))
   }
   const passedOn = item.state === 'canceled' && item.log.at(-1)?.what === 'Canceled: Dismissed'
   const result = item.state === 'canceled' && item.result === 'the bot was removed' ? t('the bot was removed') : item.result
+  const byPerson = item.state === 'canceled' && item.result === 'the person canceled it'
+  const reopen = () => window.oyakata.reopenItem(item.n).catch(notSaved).then((opened) => (opened.ok ? null : opened.error))
   // What the row says after its title: the question, or what it waits for, or how it ended.
-  const said = item.ask?.question ?? item.suggested?.why ?? (item.waitingFor ? t('Waits for {what}', { what: item.waitingFor.text }) : passedOn ? t('Passed on') : result) ?? (before && t('After #{n}', { n: before.n }))
+  const said = item.ask?.question ?? item.suggested?.why ?? (item.waitingFor ? t('Waits for {what}', { what: item.waitingFor.text }) : passedOn ? t('Passed on') : byPerson ? t('Canceled') : result) ?? (before && t('After #{n}', { n: before.n }))
   return (
     <li id={`item-${item.n}`} className={`items-row ${props.open ? 'open' : ''}`}>
       <button type="button" className="items-pick" aria-expanded={props.open} onClick={props.onToggle}>
@@ -323,7 +325,7 @@ function ItemRow(props: {
           {item.answer && (
             <p><span className="items-label">{t('Your answer')}</span> {item.answer.text} <span className="items-at">{timeText(item.answer.at)}</span></p>
           )}
-          {item.result && <p><span className="items-label">{t(item.state === 'canceled' ? 'Why' : 'Result')}</span> {passedOn ? t('Passed on') : result}</p>}
+          {item.result && !byPerson && <p><span className="items-label">{t(item.state === 'canceled' ? 'Why' : 'Result')}</span> {passedOn ? t('Passed on') : result}</p>}
           {(item.links.sessions.length > 0 || item.links.urls.length > 0) && (
             <div className="items-links">
               {item.links.sessions.map((id) => {
@@ -336,8 +338,14 @@ function ItemRow(props: {
           {/* A suggestion is taken up first, with its own buttons above. */}
           {!isClosed(item) && !item.suggested && (
             <div className="items-actions">
-              <button type="button" className="mini" disabled={busy} onClick={() => void finish()}>{t('Mark as done')}</button>
+              <button type="button" className="mini" disabled={busy} onClick={() => void change(() => cancelItem(item.n))}>{t('Cancel item')}</button>
+              <button type="button" className="mini" disabled={busy} onClick={() => void change(() => finishItem(item.n))}>{t('Mark as done')}</button>
               <button type="button" className="mini" disabled={full} title={full ? t('This item has as many links as it can hold.') : undefined} onClick={() => props.onStartSession(item)}>{t('Start session')}</button>
+            </div>
+          )}
+          {isClosed(item) && !passedOn && (
+            <div className="items-actions">
+              <button type="button" className="mini" disabled={busy} onClick={() => void change(reopen)}>{t('Open again')}</button>
             </div>
           )}
           <ol className="items-log" aria-label={t('Log')}>

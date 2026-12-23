@@ -71,6 +71,7 @@ export const ITEM_LOG_FORMS: readonly Form[] = [
   [/^Suggested$/, 'Suggested'],
   [/^Taken up by the person$/, 'Taken up'],
   [/^Canceled: Dismissed$/, 'Passed on'],
+  [/^Canceled: the person canceled it$/, 'Canceled: the person canceled it'],
   [/^Canceled: the bot was removed$/, 'Canceled: the bot was removed'],
   [/^Canceled: (?<why>[^]+)$/, 'Canceled: {why}'],
   [/^In progress$/, 'In progress'],

@@ -16,7 +16,8 @@
 // The person adds items too. One they start a session from is that session's to move (`start`), so
 // that it can say when it is done; they are told then as of one they asked a bot for. An item may
 // come after one other (`after`): it says so while that one is open, and nothing starts by itself. Once
-// that one is closed, "Your turn" asks the person whether to start it, or leave it for later.
+// that one is closed, "Your turn" asks the person whether to start it, or leave it for later. One the
+// person themselves cancels leaves the line: those after it take its place, and nothing is asked.
 
 import { unknownKeys } from './unknownKeys.ts'
 
@@ -128,6 +129,8 @@ export type ItemChange =
   /** `anyway`: the person's word for it while a session it links to is at work. */
   | { kind: 'done'; result?: string; force?: { reason: string }; anyway?: boolean }
   | { kind: 'cancel'; reason: string }
+  /** The person opens a closed one again. `ownerGone`: who had it is gone, so it is the person's. */
+  | { kind: 'reopen'; ownerGone?: boolean }
   /** The person's answer to the open question: one of its choices, or words of their own. */
   | { kind: 'answer'; choice?: number; text?: string }
   /** The person has seen that it is done: the time it was done that they saw (an older one leaves a newer ending unseen). */
@@ -276,6 +279,16 @@ export function asksWhenMerged(items: readonly Item[], item: Item): boolean {
   return !!item.fromPerson || items.some((i) => i.after === item.n && i.state === 'planned')
 }
 
+/** Those planned after `canceled`, which the person canceled, take its place: after what it came after while that is open, else after none. */
+function withoutCanceled(items: readonly Item[], canceled: Item, now: number): Item[] {
+  const before = items.find((i) => i.n === canceled.after && !isClosed(i))?.n
+  return items.map((item) => {
+    if (item.after !== canceled.n || isClosed(item)) return item
+    const { after: _after, later: _later, ...rest } = item
+    return logged({ ...rest, ...(before !== undefined ? { after: before } : {}) }, 'person', before !== undefined ? `Comes after #${before}` : 'Comes after no other item', now)
+  })
+}
+
 /** Whether item n may come after item `after`; else why not. */
 function afterRefusal(items: readonly Item[], n: number, after: number): string | null {
   if (after === n) return `item ${n} cannot come after itself`
@@ -411,7 +424,7 @@ export function changeItem(items: readonly Item[], n: number, change: ItemChange
     return { ok: true, items: next, item: seen, said: `Item ${n} seen` }
   }
   const reopens = change.kind === 'set' && change.to === 'active'
-  if (isClosed(was) && !reopens && change.kind !== 'note' && change.kind !== 'link') {
+  if (isClosed(was) && !reopens && change.kind !== 'note' && change.kind !== 'link' && change.kind !== 'reopen' && change.kind !== 'not-done-by') {
     return refuse(`item ${n} is ${was.state === 'done' ? 'done' : 'canceled'}; open it again first with oyakata item set ${n} --active`)
   }
   const put = (item: Item, said: string): ItemChangeResult => {
@@ -500,6 +513,25 @@ export function changeItem(items: readonly Item[], n: number, change: ItemChange
       const { later: _later, ...rest } = was
       return put(logged({ ...rest, after: change.after }, actor, `Comes after #${change.after}`, now), `Item ${n} comes after item ${change.after}`)
     }
+    case 'reopen': {
+      if (actor !== 'person') return refuse('only the person opens an item so; an owner gives oyakata item set <n> --active')
+      if (!isClosed(was)) return refuse(`item ${n} is open already`)
+      // One no session was on was never begun. If its turn came before, it is not asked about now: they have it in hand.
+      const item: Item = {
+        ...open(was),
+        state: was.links.sessions.length ? 'active' : 'planned',
+        ...(change.ownerGone ? { owner: 'person' as const } : {}),
+      }
+      if (itemTurnCame(items.map((i) => (i.n === n ? item : i)), item)) item.later = true
+      const next = items.map((i) => {
+        if (i.n === n) return logged(item, actor, 'Opened again', now)
+        // Asked about once more when it ends again, unless a session was started for it.
+        if (i.after !== n || !i.later || i.links.sessions.length) return i
+        const { later: _later, ...rest } = i
+        return rest
+      })
+      return { ok: true, items: next, item: next[index]!, said: `Item ${n} is open again` }
+    }
     case 'later': {
       if (actor !== 'person') return refuse('only the person leaves an item for later')
       return put(itemTurnCame(items, was) ? { ...was, later: true } : was, `Item ${n} is left for later`)
@@ -538,7 +570,8 @@ export function changeItem(items: readonly Item[], n: number, change: ItemChange
       const long = tooLong('reason', reason, ITEM_LIMITS.result)
       if (long) return refuse(long)
       const item: Item = { ...ended(was), state: 'canceled', result: reason, closedAt: now }
-      return put(logged(item, actor, `Canceled: ${reason}`, now), `Item ${n} is canceled`)
+      const canceled = put(logged(item, actor, `Canceled: ${reason}`, now), `Item ${n} is canceled`)
+      return actor === 'person' && canceled.ok ? { ...canceled, items: withoutCanceled(canceled.items, was, now) } : canceled
     }
   }
 }
