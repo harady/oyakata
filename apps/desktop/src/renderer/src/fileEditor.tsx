@@ -3,6 +3,8 @@ import type { FileLinkPosition } from '@oyakata/core'
 import { createPortal } from 'react-dom'
 import { keysForPlatform, isProtectedFile, pressesShortcut } from '@oyakata/core'
 import { ChipMenu, MenuItem } from './agents'
+import { refreshChanges } from './changes'
+import { showConflicts, type ConflictsLeft, type EditorConflicts } from './editorConflicts'
 import { inlineBlame, setInlineBlame, showBlame } from './editorBlame'
 import { autoSave, EditorDocument, setAutoSave } from './editorDocument'
 import type * as Monaco from 'monaco-editor/editor/editor.api'
@@ -276,6 +278,53 @@ export function FileEditor(props: {
     void loadMonaco().then((api) => { if (live) stop = showBlame(api, editor, path) })
     return () => { live = false; stop() }
   }, [blame, doc, path])
+  // The places where two branches clash, while Git calls the file unmerged.
+  const [conflicts, setConflicts] = useState<ConflictsLeft | null>(null)
+  const [resolving, setResolving] = useState(false)
+  const [resolveError, setResolveError] = useState<string | null>(null)
+  const conflictTools = useRef<EditorConflicts | null>(null)
+  useEffect(() => {
+    const editor = activeEditor.current
+    if (protectedFile || !doc || !editor) return
+    let live = true
+    let tools: EditorConflicts | undefined
+    void loadMonaco().then((api) => {
+      if (!live) return
+      tools = showConflicts(api, editor, path, (left) => { setConflicts(left); setResolveError(null) })
+      conflictTools.current = tools
+    })
+    const stop = folder ? watchFolder(folder, () => tools?.ask()) : undefined
+    return () => {
+      live = false
+      stop?.()
+      tools?.stop()
+      conflictTools.current = null
+      setConflicts(null)
+    }
+  }, [doc, path, folder, protectedFile])
+  const markResolved = async ({ file: { folder: top, file } }: ConflictsLeft) => {
+    if (!doc || resolving) return
+    setResolving(true)
+    setResolveError(null)
+    try {
+      doc.save()
+      await doc.saving
+      // A save held back says why in its own bar.
+      if (doc.dirty || doc.problem) return
+      // Git stages what is on disk: only when that is what is shown here.
+      const result = await doc.matchesSavedFile() ? await window.oyakata.stageChangeFile(top, true, file).catch(() => 'failed' as const) : 'stale'
+      if (result !== 'ok') {
+        setResolveError(result === 'filtered' ? t('Use the terminal to stage this file because it has a Git filter.')
+          : result === 'stale' || result === 'marks' ? t('The file changed. Review it and try again.')
+          : t('Could not change the staging for {file}.', { file }))
+      }
+      conflictTools.current?.ask()
+      refreshChanges(top)
+      if (folder && folder !== top) refreshChanges(folder)
+    } finally {
+      setResolving(false)
+    }
+  }
   const [dirty, setDirty] = useState(false)
   // How the file's lines end (as it was read: the editor keeps them as they are, and saves them so).
   const [crlf, setCrlf] = useState(false)
@@ -566,6 +615,19 @@ export function FileEditor(props: {
           )}
         </div>
       )}
+      {doc && conflicts && (
+        <div className="file-editor-bar conflicts" role="status">
+          <span>{conflicts.count ? t('Conflicts left: {n}', { n: conflicts.count })
+            : conflicts.broken ? t('Some conflict markers are incomplete. Edit the text to resolve them.')
+            : t('All conflicts are resolved.')}</span>
+          {conflicts.count > 0 && <>
+            <button className="mini" aria-label={t('Previous conflict')} title={t('Previous conflict')} onClick={() => conflictTools.current?.go(-1)}>↑</button>
+            <button className="mini" aria-label={t('Next conflict')} title={t('Next conflict')} onClick={() => conflictTools.current?.go(1)}>↓</button>
+          </>}
+          {!conflicts.count && !conflicts.broken && <button className="mini" disabled={resolving} onClick={() => void markResolved(conflicts)}>{t('Mark as resolved')}</button>}
+        </div>
+      )}
+      {resolveError && <div className="file-editor-bar" role="alert"><span>{resolveError}</span></div>}
       {state !== 'ready' && state !== 'loading' && (
         <p className="changes-none">{state === 'binary' ? t('This file is not text.') : state === 'encoding' ? t('This file is not UTF-8 text. It is not opened here, so that saving cannot damage it.') : state === 'large' ? t('This file is too large to open here.') : t('This file cannot be read.')}</p>
       )}

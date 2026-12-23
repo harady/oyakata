@@ -2,6 +2,7 @@
 // another, or to create one by name.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { isHere } from '@oyakata/core'
 import { BranchIcon } from './agentMark'
 import { MenuItem, MenuList, menuKeys } from './agents'
 import { HEAD_CHANGED_EVENT, headDetail, headLabel, useGitHead } from './gitHead'
@@ -117,6 +118,8 @@ function BranchMenu(props: { folder: string; from: HTMLElement; onClose: () => v
               onPick={() => choose(name)} />
           ))}
           {creates && <MenuItem label={t('Create and switch to "{name}"', { name: typed })} onPick={() => props.onPick(typed, true)} />}
+          {/* Read at once here; from another machine it takes long enough to be said. */}
+          {found === undefined && !isHere(props.folder) && <p className="menu-note" role="status">{t('Loading…')}</p>}
           {found === null && <p className="menu-note">{t('No Git repository found.')}</p>}
           {found && !shown.length && !creates && <p className="menu-note">{t('No matching branches')}</p>}
         </div>
