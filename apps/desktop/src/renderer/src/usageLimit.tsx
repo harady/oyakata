@@ -48,9 +48,6 @@ let timer: ReturnType<typeof setTimeout> | undefined
 let save: (sessionId: string, wait: LimitWait | undefined) => void = () => {}
 const { subscribe, tell } = createListeners()
 
-/** The usage as last read here. */
-export const usageReadings = (): readonly VendorUsage[] => readings
-
 const waitOf = (sessionId: string): LimitWait | undefined => sessionsSource().find((s) => s.id === sessionId)?.limitWait
 
 function set(sessionId: string, next: Limit | undefined): void {

@@ -5,10 +5,9 @@
 // usage limit stopped offers the same where it says so (LimitHandOff).
 
 import { useEffect, useRef, useState } from 'react'
-import { handoffPrompt, hasChatView, isHere, machineKey, parsePlace, reduceChat, usageForTakingOver, vendorById, VENDORS, type ChatItem, type Session, type VendorId } from '@oyakata/core'
+import { handoffPrompt, hasChatView, isHere, machineKey, parsePlace, reduceChat, usageForTakingOver, vendorById, VENDORS, type ChatItem, type Session, type VendorId, type VendorUsage } from '@oyakata/core'
 import { ChipMenu, MenuItem, MenuList } from './agents'
 import { t } from './i18n'
-import { usageReadings } from './usageLimit'
 
 /**
  * The brief for the receiving agent (null when the conversation cannot be read now): from the source's own conversation file as the chat view reads
@@ -83,20 +82,24 @@ export function LimitHandOff(props: { session: Session; commandFor: (vendor: Ven
   const { session } = props
   const targets = useHandOffTargets(session, props.commandFor, true)
   const [busy, setBusy] = useState(false)
+  const [usage, setUsage] = useState<readonly VendorUsage[]>([])
   const live = useRef(true)
+  /** What the usage bar has read: nothing is asked of an agent for it. */
+  const readUsage = () => void window.oyakata.readUsage({}).then((list) => live.current && setUsage(list), () => {})
   useEffect(() => {
     live.current = true
+    readUsage()
     return () => { live.current = false }
   }, [])
   if (!targets?.length) return null
   return (
-    <ChipMenu className="limit-hand-off" label={t('Hand off…')} title={t('Hand off to')} disabled={busy} below minRoomBelow={260}>
+    <ChipMenu className="limit-hand-off" label={t('Hand off…')} title={t('Hand off to')} disabled={busy} onOpen={readUsage} below minRoomBelow={260}>
       {(close) => (
         <>
           <MenuList>
             {targets.map((v) => {
               // Usage is read for the sign-ins of this computer; another machine's may be others.
-              const used = isHere(session.cwd) ? usageForTakingOver(usageReadings().find((u) => u.vendor === v && !u.account), Date.now()) : null
+              const used = isHere(session.cwd) ? usageForTakingOver(usage.find((u) => u.vendor === v && !u.account), Date.now()) : null
               const full = used !== null && used.usedPercent >= 100
               return (
                 <MenuItem
