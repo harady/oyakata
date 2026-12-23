@@ -3,7 +3,7 @@
 // first. One opens to what can be done about it here.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { checksMark, PULL_REQUEST_GROUPS, pullRequestRepository, pullRequestStands, type ListedPullRequest, type MergeMethod, type PullRequest, type Said, type Session, type SessionStatus } from '@oyakata/core'
+import { atRest, checksMark, PULL_REQUEST_GROUPS, pullRequestRepository, pullRequestStands, type ListedPullRequest, type MergeMethod, type PullRequest, type Said, type Session, type SessionStatus } from '@oyakata/core'
 import type { PullRequestsOverview } from '../../shared/api'
 import { CHECKS_RUNNING_LOOK_MS, PULL_REQUEST_LOOK_MS } from './appHelpers'
 import { CheckRows } from './checks'
@@ -90,7 +90,8 @@ export function PullRequestGroups(props: PullRequestsPageProps & {
   // As the sessions are now, not as they were when it was read; one removed or put away since is left out.
   const rows = overview.list.map((pr) => {
     const sessions = pr.sessions.flatMap((s) => props.sessions.find((x) => x.id === s.id && !x.archived) ?? [])
-    const autoFix = sessions.some((s) => props.autoFixOn(s.id))
+    // Asked by the app only while its agent is at rest: one not running, or asking the person, is not.
+    const autoFix = !!pr.autoFix && sessions.some((s) => props.autoFixOn(s.id) && atRest(props.statusOf(s.id)))
     return { pr, sessions, ...pullRequestStands({ ...pr, autoFix }, sessions.map((s) => props.statusOf(s.id))) }
   }).sort((a, b) => (b.pr.updatedAt ?? 0) - (a.pr.updatedAt ?? 0))
   return <>

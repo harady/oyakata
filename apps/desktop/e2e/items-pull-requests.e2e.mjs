@@ -26,7 +26,7 @@ const file = (name, value) => {
 // Two repositories, each with worktrees on branches that have an open pull request.
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd, encoding: 'utf8' })
 const worktrees = {}
-for (const [name, branches] of [['web', ['search', 'order', 'draft']], ['api', ['keys']]]) {
+for (const [name, branches] of [['web', ['search', 'order', 'draft', 'cache']], ['api', ['keys']]]) {
   const root = join(data, name)
   mkdirSync(root)
   git(root, 'init', '-q', '-b', 'main')
@@ -41,7 +41,7 @@ for (const [name, branches] of [['web', ['search', 'order', 'draft']], ['api', [
 const url = (repo, n) => `https://github.com/example/${repo}/pull/${n}`
 const listed = (repo, number, headRefName, title, more = {}) => ({ headRefName, number, state: 'OPEN', isDraft: false, url: url(repo, number), updatedAt: '2026-11-30T00:00:00Z', title, ...more })
 const pulls = file('pulls.json', {
-  web: [listed('web', 128, 'search', 'Suggest searches sooner'), listed('web', 131, 'order', 'Keep the order of the list'), listed('web', 133, 'draft', 'Send attachments first', { isDraft: true })],
+  web: [listed('web', 128, 'search', 'Suggest searches sooner'), listed('web', 131, 'order', 'Keep the order of the list'), listed('web', 133, 'draft', 'Send attachments first', { isDraft: true }), listed('web', 140, 'cache', 'Keep the results')],
   api: [listed('api', 77, 'keys', 'Refuse old keys')],
 })
 const run = (name, conclusion) => ({ name, status: 'COMPLETED', conclusion })
@@ -52,6 +52,7 @@ const answer = (reviewed = {}) => ({ data: {
     node('web', 128, 'Suggest searches sooner', { statusCheckRollup: rollup(run('test', 'FAILURE'), run('lint', 'SUCCESS')) }),
     node('web', 131, 'Keep the order of the list', reviewed),
     node('web', 133, 'Send attachments first', { isDraft: true }),
+    node('web', 140, 'Keep the results', { statusCheckRollup: rollup(run('test', 'FAILURE')) }),
     node('api', 77, 'Refuse old keys', { mergeable: 'CONFLICTING' }),
     // The search may still give one merged a moment ago.
     node('api', 70, 'Merged just now', { state: 'MERGED' }),
@@ -66,11 +67,15 @@ const fake = file('fake-agent.mjs', "process.stdout.write('stand-in ready\\r\\n>
 const session = (id, title, tree) => ({ id, vendor: 'claude', cwd: tree.path, title, createdAt: 1, view: 'terminal', existingWorktree: tree })
 file('state.json', {
   version: 2,
-  sessions: [session('s_search', 'Better search', worktrees.search), session('s_order', 'List order', worktrees.order), session('s_draft', 'Attachments', worktrees.draft), session('s_keys', 'Key change', worktrees.keys)],
-  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_order' } }],
+  sessions: [session('s_search', 'Better search', worktrees.search), session('s_order', 'List order', worktrees.order), session('s_draft', 'Attachments', worktrees.draft), session('s_keys', 'Key change', worktrees.keys), session('s_cache', 'Result cache', worktrees.cache)],
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [0.6, 0.2, 0.2], children: [{ kind: 'pane', id: 'p_1', sessionId: 's_order' }, { kind: 'pane', id: 'p_2', sessionId: 's_search' }, { kind: 'pane', id: 'p_3', sessionId: 's_cache' }] } }],
   activeWorkbenchId: 'wb_main',
   settings: { commands: { claude: `node "${fake}"` } },
 })
+// Auto-fix is on for two of them, both at rest: it has sent all it may for the one, and nothing yet for the other.
+const watch = (id, number, by, fixWakes) => ({ id, root: worktrees.search.root, number, by: `session:${by}`, signals: ['checks', 'review'], until: Number.MAX_SAFE_INTEGER, draft: true, createdAt: 1,
+  memory: { started: true, head: '', failures: [], seen: [], fixWakes, commentWakes: 0, readFailures: 0 } })
+file('pull-request-watches.json', { version: 1, watches: [watch('w1', 128, 's_search', 5), watch('w2', 140, 's_cache', 0)] })
 
 let failed = 0
 const check = (name, ok, detail = '') => {
@@ -111,6 +116,8 @@ try {
   const work = await rows('needs-work')
   check('what needs work, of both repositories and one of no session, the last changed first',
     work.length === 3 && /api #77 Refuse old keys Conflicts with its base branch Key change/.test(work[0]) && /api #80 Limit the answers Asks for your review.* @bea/.test(work[1]) && /web #128 Suggest searches sooner Checks failed: test Better search/.test(work[2]), JSON.stringify(work))
+  const waits = await until(async () => /web #140 Keep the results Checks failed: test · Auto-fix is on Result cache/.test((await rows('waiting'))[0] ?? ''))
+  check('one Auto-fix has yet to ask about waits for it; the one it has asked all it may about is above, for a person', waits && (await rows('needs-work')).some((r) => r.includes('#128')), JSON.stringify([await rows('waiting'), await rows('needs-work')]))
   const ready = await rows('ready')
   check('what can be merged, saying that nobody reviewed it', ready.length === 1 && /web #131 Keep the order of the list Checks passed · not reviewed List order/.test(ready[0]), JSON.stringify(ready))
   check('drafts, folded at first', (await group('draft').count()) === 1 && (await group('draft').getAttribute('open')) === null)

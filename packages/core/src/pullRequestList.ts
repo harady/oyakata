@@ -17,7 +17,7 @@ export interface PullRequestStanding {
   review?: 'approved' | 'changes' | 'required'
   /** The person signed in is asked to review it. */
   reviewRequested?: boolean
-  /** The app has its session fix the checks that fail (Auto-fix). */
+  /** The app is still to ask its session to fix the checks that fail (Auto-fix; see autoFixWillAsk). */
   autoFix?: boolean
 }
 

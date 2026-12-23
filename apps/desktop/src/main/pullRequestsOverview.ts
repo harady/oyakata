@@ -3,11 +3,13 @@
 // review. Read when the page is shown, never by itself.
 
 import { basename } from 'node:path'
-import { parseState, pullRequestRepository, type ListedPullRequest } from '@oyakata/core'
+import { autoFixWillAsk, parseState, pullRequestRepository, type ListedPullRequest } from '@oyakata/core'
 import type { PullRequestsOverview } from '../shared/api'
 import { appState } from './appState'
 import { githubRepositoryOf } from './changePublish'
 import { personalPullRequests, pullRequestsOfSessions } from './pullRequests'
+import { pullRequestWatches } from './pullRequestWatching'
+import { sessionWatcher } from './pullRequestWatches'
 
 /** Asked again sooner than this (another window, the page shown again), the last answer is given. */
 const FRESH_MS = 20_000
@@ -60,7 +62,10 @@ async function read(again: boolean): Promise<PullRequestsOverview> {
       checks: said.checks ?? had?.checks, mergeable: said.mergeable ?? had?.mergeable, review: said.review ?? had?.review,
     })
   }
+  // Where Auto-fix is on and has yet to ask about these failures, nothing is to be done but wait for it.
+  const watches = pullRequestWatches()?.all() ?? []
+  const willAsk = (pr: ListedPullRequest) => watches.some((w) => w.number === pr.number && w.root === pr.at?.root && pr.sessions.some((s) => w.by === sessionWatcher(s.id)) && autoFixWillAsk(w.memory, pr.checks))
   // A repository that is not on GitHub has none to read: that is no failure.
   const elsewhere = new Set(unreadRoots.filter((root) => !names.get(root)).map((root) => basename(root)))
-  return { list: [...byUrl.values()], unread: unread.filter((name) => !elsewhere.has(name)), ...(personal.error ? { error: personal.error } : {}) }
+  return { list: [...byUrl.values()].map((pr) => (willAsk(pr) ? { ...pr, autoFix: true } : pr)), unread: unread.filter((name) => !elsewhere.has(name)), ...(personal.error ? { error: personal.error } : {}) }
 }
