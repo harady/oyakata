@@ -29,6 +29,13 @@ export function shellWord(word: string): string {
   return /^[\w@%+=:,./-]+$/.test(word) || isWindowsProgram(word) ? word : `'${word.replace(/'/g, `'\\''`)}'`
 }
 
+/** A port of this computer, and the one there it leads to: `at` is the address of that machine's own its server listens at. */
+export interface Forward {
+  here: number
+  there: number
+  at: string
+}
+
 /**
  * The program that starts `command` on `machine`, and its arguments. WSL runs it as it is, with no
  * shell (`--exec`), and says what goes wrong in UTF-8 (see machineEnv). SSH gives the remote
@@ -36,7 +43,7 @@ export function shellWord(word: string): string {
  * agent must be set up already), and says when the other side has gone quiet. `forward`: a port of
  * this computer, for its own programs only, that leads to one there as long as the command runs.
  */
-export function machineArgs(machine: Machine, command: readonly string[], forward?: { here: number; there: number }): { file: string; args: string[] } {
+export function machineArgs(machine: Machine, command: readonly string[], forward?: Forward): { file: string; args: string[] } {
   if (!command.length) throw new Error('No command to start')
   // Never read as one of the program's options, nor as more than one word.
   if (!usableMachineName(machine.name)) throw new Error('Not a name of a machine')
@@ -46,9 +53,8 @@ export function machineArgs(machine: Machine, command: readonly string[], forwar
     args: [
       '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4',
       // What the user's ssh settings say for the host runs nothing else, and forwards nothing: with
-      // a port asked for it may, as ssh cannot clear theirs alone. By name, as a server there may
-      // listen at `::1` only.
-      '-o', 'RemoteCommand=none', ...(forward ? ['-o', 'ExitOnForwardFailure=no', '-L', `127.0.0.1:${forward.here}:localhost:${forward.there}`] : ['-o', 'ClearAllForwardings=yes']),
+      // a port asked for it may, as ssh cannot clear theirs alone.
+      '-o', 'RemoteCommand=none', ...(forward ? ['-o', 'ExitOnForwardFailure=no', '-L', `127.0.0.1:${forward.here}:${forward.at.includes(':') ? `[${forward.at}]` : forward.at}:${forward.there}`] : ['-o', 'ClearAllForwardings=yes']),
       '--', machine.name, command.map(shellWord).join(' '),
     ],
   }
@@ -63,7 +69,7 @@ export function machineEnv(machine: Machine, env: NodeJS.ProcessEnv = process.en
 export function startOn(
   machine: Machine, command: readonly string[],
   spawn: (file: string, args: readonly string[], env: NodeJS.ProcessEnv) => ChildProcess = (file, args, env) => spawnHidden(file, args, { stdio: ['pipe', 'pipe', 'pipe'], env }),
-  forward?: { here: number; there: number },
+  forward?: Forward,
 ): MachineCommand {
   const { file, args } = machineArgs(machine, command, forward)
   const child = spawn(file, args, machineEnv(machine))

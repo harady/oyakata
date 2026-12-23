@@ -37,8 +37,11 @@ const home = ssh('-o', 'BatchMode=yes', host, 'powershell', '-NoProfile', '-NonI
 const listen = (port, address, answer) => new Promise((done, fail) => {
   const server = createServer(answer).once('error', fail).listen(port, address, () => done(server.address().port))
 })
-const page1 = await listen(0, '::1', (_req, res) => res.end('page one, at ::1 only'))
-const page2 = await listen(0, '127.0.0.1', (_req, res) => res.end('page two'))
+// Each answer ends its connection: ssh stays as long as one is held, and an app ended from outside
+// can leave a process of its browser that holds one.
+const says = (words) => (_req, res) => res.setHeader('connection', 'close').end(words)
+const page1 = await listen(0, '::1', says('page one, at ::1 only'))
+const page2 = await listen(0, '127.0.0.1', says('page two, at 127.0.0.1 only'))
 const own = Number(/^localforward (?:\S*[:\]])?(\d+) /m.exec(ssh('-G', host))?.[1])
 if (own) await listen(own, '127.0.0.1', (_req, res) => res.end('another program'))
 
@@ -154,9 +157,11 @@ try {
   await click(await print('TWO', `http://127.0.0.1:${page2}/two`))
   const two = await shown('page two')
   const port2 = Number(new URL(two ?? 'http://x:1').port)
-  check('a second port opens beside the first', port2 > 1 && port2 !== page2 && port2 !== port1, `${two} ${said.join(' / ')} ${await state()}`)
+  check('a second port opens beside the first, served at 127.0.0.1 only', port2 > 1 && port2 !== page2 && port2 !== port1, `${two} ${said.join(' / ')} ${await state()}`)
   check('and the first still leads there', await fetch(`http://127.0.0.1:${port1}/`).then((r) => r.text()).then((t) => t.includes('page one'), () => false))
   check('a forward of the ssh settings that is taken was in the way of neither', !!own && !said.length, `${own} ${said.join(' / ')}`)
+  await click(await print('NONE', 'http://localhost:9/none'))
+  check('a port no server answers at is said to be one', await until(() => said.some((words) => words.includes('No server answers at it there')), 30_000), said.join(' / '))
 
   check('the app closes by itself', await closeApp(app, 'first', 30_000, { leaves: true }))
   check('and both ports go with it', await until(async () => !(await answers(port1)) && !(await answers(port2)), 30_000))

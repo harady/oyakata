@@ -10,7 +10,7 @@ import { filesThere } from '../farAttachments'
 import { machineName } from '../farConversations'
 import { FarError } from '../farParts'
 import { portHere } from '../farPorts'
-import { farAgents, farEnv, farFolders, putFarFile } from '../farSession'
+import { farAgents, farEnv, farFolders, farPort, putFarFile } from '../farSession'
 import { machineParts, partsReady, readyMachine } from '../machineReady'
 import { startOn } from '../machineStart'
 import { isFullPath } from '../pathChecks'
@@ -88,7 +88,10 @@ export function registerMachinesIpc(ipcMain: IpcMain): void {
     if (!far || !machine) return { ok: false, message: 'Not an address on another machine' }
     return portHere(
       machine, far.port,
-      async (forward) => startOn(machine, [...(await machineParts(machine)).helper, 'wait'], undefined, forward),
+      {
+        find: async (port) => farPort((command) => startOn(machine, command), await machineParts(machine), port),
+        lead: async (forward) => startOn(machine, [...(await machineParts(machine)).helper, 'wait', String(forward.there), forward.at], undefined, forward),
+      },
       () => e.sender.isDestroyed() || e.sender.send('machines:port-refused', { machine: far.machine, port: far.port }),
     )
   })

@@ -23,7 +23,7 @@ export function openFromSession(address: string, sessionId: string, open: (addre
     .then((way) => {
       asked.delete(key)
       if (way.ok) return open(addressHere(address, way.port))
-      alert(t('Port {port} of {machine} could not be opened here: {error}', { port: far.port, machine: far.machine, error: way.message }))
+      alert(t('Port {port} of {machine} could not be opened here: {error}', { port: far.port, machine: far.machine, error: t(way.message) }))
     })
 }
 

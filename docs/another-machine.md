@@ -31,6 +31,7 @@ When a session there starts a server and names its address, such as `http://loca
 
 - The port here has the same number when it is free, and another one when it is not. It answers to this computer only.
 - It stays open until you quit Oyakata, or remove the last session on that machine. After that, a page still open in a tab needs its link opened again.
+- When no server answers at that port there, Oyakata says so instead of opening the page.
 - That connection also makes the forwards your `~/.ssh/config` names for the machine, such as `LocalForward`. One that is already in use does not get in the way.
 - If the page does not open and Oyakata names `AllowTcpForwarding`, that machine's SSH server is set to let no port through. Only its administrator can change this.
 

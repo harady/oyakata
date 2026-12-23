@@ -339,6 +339,7 @@ export const sessions: Readonly<Record<string, string>> = {
   'Try it in a terminal': 'ターミナルで接続してみる',
   'Port {port} of {machine}': '{machine} のポート {port}',
   'Port {port} of {machine} could not be opened here: {error}': '{machine} のポート {port} を、このコンピューターで開けませんでした: {error}',
+  'No server answers at it there': '接続先で、このポートに応答するサーバーがありません',
   'The SSH server of {machine} does not let port {port} through (AllowTcpForwarding).': '{machine} の SSH サーバーが、ポート {port} の転送を許可していません（AllowTcpForwarding）。',
   'Oyakata puts its parts (about 130 MB) in the .oyakata folder of your home on {name}, and downloads some of them from nodejs.org first. Agents are those installed on {name}.': '{name} のホームの .oyakata フォルダーに、Oyakata の部品（約 130 MB）を入れます。一部は先に nodejs.org からダウンロードします。エージェントは {name} に入っているものを使います。',
   'Put them there and connect': '入れて接続',
