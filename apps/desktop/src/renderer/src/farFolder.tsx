@@ -8,6 +8,7 @@ import { placeText, usableMachineName, type Machine } from '@oyakata/core'
 import type { FarFolders, MachineConnected, MachineList, MachineProgress } from '../../shared/api'
 import { folderAbove, folderIn } from './farPath'
 import { t } from './i18n'
+import { macFolderText, useOnMac } from './onMac'
 
 type Problem = Extract<MachineConnected, { ok: false }>
 type Shown = Extract<FarFolders, { path: string }>
@@ -22,7 +23,7 @@ export function typedMachine(text: string): Machine | null {
 }
 
 function problemText(name: string, p: Problem): string {
-  if (p.problem === 'system') return t('Sessions run on Linux and Windows (x64 or arm64) only for now. {name} is {system}.', { name, system: p.message })
+  if (p.problem === 'system') return t('Sessions run on Linux, macOS and Windows (x64 or arm64) only for now. {name} is {system}.', { name, system: p.message })
   if (p.problem === 'download') return t('What {name} needs could not be downloaded: {error}', { name, error: p.message })
   if (p.problem === 'send') return t('Oyakata could not put its parts on {name}: {error}', { name, error: p.message })
   if (p.problem === 'runtime') return t('Oyakata’s parts do not run on {name}: {error}', { name, error: p.message })
@@ -45,7 +46,7 @@ export function FarFolder(props: {
   const [shown, setShown] = useState<Shown | null>(null)
   const [path, setPath] = useState('')
   const [reading, setReading] = useState(false)
-  const [folderProblem, setFolderProblem] = useState<string | null>(null)
+  const [folderProblem, setFolderProblem] = useState<{ said: string; denied?: boolean } | null>(null)
   // What was asked before the panel closed, or before another question, is not shown.
   const asked = useRef(0)
   useEffect(() => () => void asked.current++, [])
@@ -63,6 +64,7 @@ export function FarFolder(props: {
     return running === true ? t('Running') : running === false ? t('Stopped') : null
   }
   const machine = typed.trim() ? typedMachine(typed) : picked
+  const onMac = useOnMac(step === 'folders' ? machine : null)
 
   const open = (at: Machine, folder: string) => {
     const mine = ++asked.current
@@ -76,7 +78,7 @@ export function FarFolder(props: {
         setShown(answer)
         setPath(answer.path)
       } else {
-        setFolderProblem('message' in answer ? answer.message : answer.problem === 'missing' ? t('There is no such folder.') : t('That folder cannot be opened.'))
+        setFolderProblem('message' in answer ? { said: answer.message } : answer.problem === 'missing' ? { said: t('There is no such folder.') } : { said: t('That folder cannot be opened.'), denied: true })
       }
     })
   }
@@ -182,7 +184,7 @@ export function FarFolder(props: {
             onChange={(e) => setPath(e.target.value)}
             onKeyDown={keys(() => open(machine, path.trim()))}
           />
-          {folderProblem && <p className="hint clone-error" role="alert">{folderProblem}</p>}
+          {folderProblem && <p className="hint clone-error" role="alert">{folderProblem.said}{folderProblem.denied && onMac && ` ${macFolderText()}`}</p>}
           {shown && (
             <div className="pick-list" role="group" aria-label={t('Folders in {folder}', { folder: shown.path })} aria-busy={reading}>
               {above && (

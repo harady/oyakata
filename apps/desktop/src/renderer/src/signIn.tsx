@@ -3,9 +3,10 @@
 // sees the account's keys.
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { loginEndsSoon, runsChatOnly, signInAfter, vendorById, type Session, type SessionStatus, type SignInNews, type SignInNeed, type SignInNeeds, type VendorId } from '@oyakata/core'
+import { loginEndsSoon, parsePlace, runsChatOnly, signInAfter, vendorById, type Session, type SessionStatus, type SignInNews, type SignInNeed, type SignInNeeds, type VendorId } from '@oyakata/core'
 import { t } from './i18n'
 import { createListeners } from './listeners'
+import { macSignInText, useOnMac } from './onMac'
 import { useAgentCheck } from './agents'
 import { loadItem, saveItem } from './storage'
 
@@ -100,6 +101,7 @@ export function LoginEndingBar(props: { session: Session; command: string; onSig
 
 export function SignInBar(props: { session: Session; status: SessionStatus; onSignIn: () => void; onContinue: () => void }) {
   const state = useSyncExternalStore(subscribe, () => signInStateOf(props.session.id))
+  const onMac = useOnMac(state === 'expired' ? parsePlace(props.session.cwd)?.machine : null)
   // Gone on by itself once signed in: nothing to press.
   if (!state || (state === 'signed-in' && props.status === 'working')) return null
   const agent = vendorById(props.session.vendor).label
@@ -107,7 +109,7 @@ export function SignInBar(props: { session: Session; status: SessionStatus; onSi
     <div className={`sign-in-bar ${state}`} role="status">
       <span>
         {state === 'expired'
-          ? t('{agent} is not signed in.', { agent })
+          ? `${t('{agent} is not signed in.', { agent })}${onMac ? ` ${macSignInText()}` : ''}`
           : state === 'signed-in'
             ? t('Signed in to {agent}.', { agent })
             : runsChatOnly(props.session)

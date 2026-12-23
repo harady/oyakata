@@ -1,6 +1,6 @@
 # Working on another machine
 
-> **Beta.** Checked so far: terminals, and Claude Code and Codex chats, on Linux (over SSH and in WSL) and on Windows (over SSH); and chats of an agent that speaks the Agent Client Protocol (ACP), in the same places. The chats were checked with programs that stand in for the agents, and once with a real OpenCode, on Linux over SSH and in WSL; not yet with a real Claude Code or Codex signed in there. What cannot be done there yet is in [What does not work there yet](#what-does-not-work-there-yet).
+> **Beta.** Checked so far: terminals, and Claude Code and Codex chats, on Linux (over SSH and in WSL), and on Windows and macOS (over SSH); and chats of an agent that speaks the Agent Client Protocol (ACP), in the same places. The chats were checked with programs that stand in for the agents, and once with a real OpenCode, on Linux over SSH and in WSL; not yet with a real Claude Code or Codex signed in there. What cannot be done there yet is in [What does not work there yet](#what-does-not-work-there-yet).
 
 A session can run in a folder on a computer you reach over SSH, or in a WSL distribution on this one. The agent and its commands run there, and you follow it here like any other session.
 
@@ -8,8 +8,9 @@ To see the sessions the Oyakata on another computer already has, open that compu
 
 ## What you need
 
-- Linux or Windows on the other machine (x64 or arm64). macOS is not supported there yet.
+- Linux, macOS or Windows on the other machine (x64 or arm64).
 - For SSH: a connection that works in a terminal of yours, as `ssh name`. Oyakata uses your own `ssh` and its settings, and never asks for, keeps or sees a password or a key.
+- For a Mac: Remote Login turned on, as in [For a Mac](#for-a-mac) below.
 - For a Windows machine: its OpenSSH server, set up as in [For a Windows machine](#for-a-windows-machine) below.
 - For WSL: a WSL 2 distribution whose first setup is done.
 - Your agent (`claude`, `codex` and so on) installed and signed in on that machine. Its account and settings there are used. The command, variables and account set for it in Oyakata's settings are for this computer, and are not sent there.
@@ -81,6 +82,22 @@ Windows has an SSH server of its own, which is off until you turn it on. An admi
 
 The machine has to be awake: a computer that goes to sleep cannot be reached, and its sessions stand still until it wakes.
 
+## For a Mac
+
+A Mac has an SSH server of its own, which is off until you turn it on. On that Mac:
+
+1. Turn on **Remote Login** in System Settings, under **General** > **Sharing**, and let your user in. See [Apple's guide](https://support.apple.com/guide/mac-help/mchlp1066/mac).
+2. Put your public key in `~/.ssh/authorized_keys` there.
+3. From this computer, run `ssh user@host` once in a terminal. When it opens without asking for a password, Oyakata can connect too.
+
+The Mac has to be awake: one that goes to sleep cannot be reached, and its sessions stand still until it wakes.
+
+A program started over SSH cannot read what the Mac's Keychain keeps, and [Claude Code keeps its sign-in there](https://code.claude.com/docs/en/authentication). So an agent you signed in to on the Mac's own screen may be said not to be signed in. Sign in again in the terminal the page offers. Oyakata does not read the Keychain.
+
+macOS may keep some folders, such as Documents, from programs started over SSH. **Allow full disk access for remote users**, in the settings of Remote Login, lets them in.
+
+This was checked on macOS 26 with Apple silicon, with programs that stand in for the agents. A Mac with an Intel processor and a real sign-in there are not checked yet.
+
 ## The `oyakata` command there
 
 A session there can use a few `oyakata` commands, and they reach only the sessions on the same machine:
@@ -91,14 +108,14 @@ A session there can use a few `oyakata` commands, and they reach only the sessio
 
 The sessions on this computer and on other machines are not listed there, and cannot be sent to from there: the name of one is answered as a name no session has. Any other command is refused there. Run `oyakata help` there to see what it can do.
 
-On Linux and in WSL, the agent a terminal runs has the command, and the commands it runs. On Windows, PowerShell in the terminal has it, and so does Git Bash, which Claude Code runs its commands in.
+On Linux, macOS and in WSL, the agent a terminal runs has the command, and the commands it runs. On Windows, PowerShell in the terminal has it, and so does Git Bash, which Claude Code runs its commands in.
 
 ## What does not work there yet
 
 - A side chat, with any agent, and **Continue in terminal** for Antigravity and OpenCode. They use a copy of the conversation made on this computer.
 - A chat with an agent you added in Settings. It starts in a terminal there.
 - A session there cannot read a conversation: `oyakata session read` and `oyakata session send --wait` are refused there.
-- Of the chats there, only Claude Code has the `oyakata` command. On Linux and in WSL, a shell started on its own there does not have it, and on Windows, a program a PowerShell starts (as Codex runs its commands) does not find it.
+- Of the chats there, only Claude Code has the `oyakata` command. On Linux, macOS and in WSL, a shell started on its own there does not have it, and on Windows, a program a PowerShell starts (as Codex runs its commands) does not find it.
 - Only Claude Code reports its status through hooks there, in a chat or a terminal. For other agents in a terminal there, the status comes from what they do and print.
 - `oyakata session new` starts a session there when a session on this computer runs it (see [cli.md](cli.md)). Schedules, bots and the phone start sessions on this computer only.
 - The Files panel shows the files there, but does not save, make, rename or delete one there.
@@ -115,7 +132,7 @@ The session's pane says that the connection to that machine was lost. **Restart*
 
 ## When sessions there end with the connection
 
-Sessions run on when the connection is cut, except on a machine set to end all a person's programs when they sign out. Windows and most Linux distributions are not set so. To see it on Linux, run this there:
+Sessions run on when the connection is cut, except on a machine set to end all a person's programs when they sign out. macOS, Windows and most Linux distributions are not set so. To see it on Linux, run this there:
 
 ```bash
 busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager KillUserProcesses
