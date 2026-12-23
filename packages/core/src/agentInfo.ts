@@ -203,7 +203,10 @@ export function codexRolloutInfo(lines: readonly string[]): AgentInfo | null {
       if (str(payload.model)) info.model = str(payload.model)
       if (str(payload.effort)) info.effort = str(payload.effort)
       const preset = codexThreadPreset(str(payload.approval_policy), str(obj(payload.sandbox_policy)?.type), payload.approvals_reviewer)
+      // One Codex reviews itself is none of them, and is said so: saying nothing would leave an
+      // earlier preset standing, and a switch away from it unfollowed.
       if (preset) info.permission = preset
+      else if (codexPreset(str(payload.approval_policy), str(obj(payload.sandbox_policy)?.type))) info.permission = 'custom'
     } else if (!haveTokens && line.includes('"token_count"')) {
       const tokens = obj(obj(obj(parse(line)?.payload)?.info))
       if (!tokens) continue
@@ -243,8 +246,11 @@ export function followAgentChange(launch: LaunchOptions | undefined, before: Age
   let changed = false
   for (const key of ['model', 'effort', 'permission', 'fast'] as const) {
     const was = before[key]
-    const now = after[key]
+    let now = after[key]
     if (was === undefined || now === undefined || was === now) continue
+    // Codex reviewing a workspace itself is no mode to start with: a start keeps to the one that
+    // asks, never to a looser one chosen before.
+    if (key === 'permission' && now === 'custom') now = 'workspace-write'
     if (key === 'permission' && (launch?.permission ?? ownPermission) === now) continue
     ;(next as Record<string, unknown>)[key] = now
     changed = true
