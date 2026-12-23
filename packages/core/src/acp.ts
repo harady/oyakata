@@ -15,6 +15,7 @@
 // cannot be understood is skipped, never fatal.
 
 import type { ApprovalAnswer, ApprovalRequest } from './approval.ts'
+import { isRecord, num, recordOfLine, str } from './records.ts'
 
 type RpcId = number | string
 
@@ -65,9 +66,6 @@ export type AcpEvent =
   | { kind: 'unsupported-request'; rpcId: RpcId; method: string; params: unknown }
 
 const MAX_LINE = 4_000_000
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
-const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined)
-const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
 const rpcIdOf = (v: unknown): RpcId | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.length <= 200 ? v : undefined)
 
 const TOOL_STATUSES = new Set(['pending', 'in_progress', 'completed', 'failed'])
@@ -88,13 +86,8 @@ export function acpErrorText(error: Record<string, unknown>): string {
 /** Reads one line from an ACP agent. Lines the app has no use for give nothing. */
 export function parseAcpLine(line: string): AcpEvent[] {
   if (!line || line.length > MAX_LINE) return []
-  let o: unknown
-  try {
-    o = JSON.parse(line)
-  } catch {
-    return []
-  }
-  if (!isRecord(o)) return []
+  const o = recordOfLine(line)
+  if (!o) return []
   const method = str(o.method)
   const id = rpcIdOf(o.id)
   if (!method) {

@@ -30,6 +30,7 @@ import { claudeTaskAgentText, claudeTaskShellFile, claudeTaskSystemEvents, type 
 import { commandWords } from './pipeCommand.ts'
 import { claudePermissionFromHook } from './agentInfo.ts'
 import { opensOwnScreen, type CommandItem } from './composerPicker.ts'
+import { isRecord, num, recordOfLine, str } from './records.ts'
 
 /** What one line of Claude Code's stream-json output says, as far as the app needs. */
 export type ClaudeStreamEvent =
@@ -128,20 +129,12 @@ export type ClaudeStreamEvent =
 
 const MAX_LINE = 4_000_000
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
-const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined)
-const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
 
 /** Reads one line of the stream. Lines the app has no use for give nothing. */
 export function parseClaudeStreamLine(line: string): ClaudeStreamEvent[] {
   if (!line || line.length > MAX_LINE) return []
-  let o: unknown
-  try {
-    o = JSON.parse(line)
-  } catch {
-    return []
-  }
-  if (!isRecord(o)) return []
+  const o = recordOfLine(line)
+  if (!o) return []
   switch (o.type) {
     case 'system':
       if (o.subtype === 'compact_boundary') return compactedEvent(o)
