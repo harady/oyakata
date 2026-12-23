@@ -5,7 +5,7 @@
 //
 // The other machine is this one, with another home folder, behind a stand-in for `ssh` that runs
 // what it is given in a shell here, on Linux. On Windows it is one with an SSH server, whose name is
-// given. Without either it sees that the panel opens and refuses what is no address. Node is
+// given, or a distribution of WSL (OYAKATA_E2E_WSL), where only its worktrees are looked at. Without either it sees that the panel opens and refuses what is no address. Node is
 // downloaded from nodejs.org.
 //
 //   pnpm build && pnpm e2e far-folder
@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
 import { changedRepository, checkChangesThere, gitIn } from './farChanges.mjs'
 import { checkFilesThere } from './farFiles.mjs'
+import { farMachine, LINK } from './farMachine.mjs'
 import { checkPullRequestMadeFromThere, checkPullRequestsThere, checkPullRequestStartsThere, ghStandIn } from './farPullRequests.mjs'
 import { checkWorktreesThere } from './farWorktrees.mjs'
 import { closeApp, rootArgs, tempFolder } from './testData.mjs'
@@ -49,6 +50,7 @@ if (windowsHost) {
 function onWindows(script) {
   return execFileSync('ssh', ['-o', 'BatchMode=yes', windowsHost, 'powershell', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(`$ProgressPreference = 'SilentlyContinue'\n${script}`, 'utf16le').toString('base64')], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'] }).trim()
 }
+const wsl = process.platform === 'win32' && !windowsHost ? farMachine() : null
 const root = tempFolder('far-folder-')
 const home = join(root, 'home')
 const there = join(root, 'there')
@@ -233,6 +235,7 @@ try {
       pick: (page) => page.getByRole('radio', { name: /^my app/ }).click(),
       exists: existsSync,
       write: (path, text = 'mine') => appendFileSync(path, `${text}\n`),
+      link: symlinkSync,
       takeAway: (path) => void gitIn(work)('worktree', 'remove', '--force', path),
       branches: () => gitIn(work)('branch', '--format=%(refname:short)').trim().split('\n'),
       cut: () => {
@@ -320,8 +323,51 @@ try {
       },
       exists: (path) => onWindows(`Test-Path '${path}'`) === 'True',
       write: (path, text = 'mine') => onWindows(`Add-Content -Encoding ascii '${path}' '${text}'`),
+      link: (to, path) => onWindows(`$null = New-Item -ItemType Junction -Path '${path}' -Target '${to}'`),
       takeAway: (path) => void onWindows(`git -C '${work}' worktree remove --force '${path}'`),
       branches: () => onWindows(`git -C '${work}' branch '--format=%(refname:short)'`).split(/\r?\n/),
+    })
+  } else if (wsl) {
+    const { name } = wsl.machine
+    const base = wsl.bash('mktemp -d "$HOME/oyakata-folder-XXXXXX"')
+    const work = `${base}/my app`
+    const tree = `${base}/the fix`
+    wsl.bash(`set -e
+      mkdir -p "$1" ~/.local/bin
+      printf %s "$3" > ~/.local/bin/claude
+      chmod +x ~/.local/bin/claude
+      cd "$1"
+      git init -q -b main
+      echo one > a.txt
+      git add a.txt
+      git -c user.name=t -c user.email=t@example.com commit -qm first
+      git worktree add -q -b fix "$2"`, work, tree, readFileSync(join(there, 'bin', 'claude'), 'utf8'))
+    const path = panel.getByLabel(`Folder on ${name}`)
+    const agree = panel.getByRole('button', { name: 'Put them there and connect' })
+    const use = panel.getByRole('button', { name: 'Use this folder' })
+    await panel.getByRole('button', { name: 'Cancel' }).click()
+    await checkWorktreesThere(page, check, until, {
+      userData, repository: work, tree, place: wsl.place, shot,
+      pick: async (page) => {
+        const known = page.getByRole('radio', { name: /^my app/ })
+        if (await known.isVisible()) return known.click()
+        await entry.click()
+        await panel.getByRole('radio', { name: new RegExp(`^${name}`) }).click()
+        await connect.click()
+        // Another check may have put the app's parts there before.
+        await until(async () => (await agree.isVisible()) || (await path.isVisible()), 60_000)
+        if (await agree.isVisible()) await agree.click()
+        check('the folders of the home there are shown', await until(async () => /^\/home\//.test(await path.inputValue()), 180_000), await panel.innerText())
+        await path.fill(work)
+        await path.press('Enter')
+        await until(() => use.isEnabled())
+        await use.click()
+      },
+      exists: (path) => wsl.bash('[ -e "$1" ] && echo yes || echo no', path) === 'yes',
+      write: (path, text = 'mine') => wsl.bash('echo "$2" >> "$1"', path, text),
+      link: (to, path) => wsl.bash(`${LINK}link "$1" "$2"`, to, path),
+      takeAway: (path) => void wsl.bash('git -C "$1" worktree remove --force "$2"', work, path),
+      branches: () => wsl.bash(`git -C "$1" branch '--format=%(refname:short)'`, work).split('\n'),
     })
   } else {
     console.log('The rest is checked on Linux, or with a Windows machine that has an SSH server.')
