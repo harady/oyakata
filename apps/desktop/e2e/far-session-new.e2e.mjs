@@ -149,7 +149,7 @@ try {
     await page.waitForTimeout(1500)
     await page.locator('.pane .xterm').first().click()
     if (round) await page.keyboard.press('Control+c')
-    await page.keyboard.type(linux ? 'echo "URL=$OYAKATA_CLI_URL=END"' : 'Write-Output ("URL=" + $env:OYAKATA_CLI_URL + "=END")')
+    await page.keyboard.type((linux ? 'echo "URL=$OYAKATA_CLI_URL=END"' : 'Write-Output ("URL=" + $env:OYAKATA_CLI_URL + "=END")').slice(round ? 0 : linux ? 6 : 15)); console.log('SAID round', round, (await screen()).slice(-200))
     await page.keyboard.press('Enter')
     await until(async () => (url = /URL=(http\S+?)=END/.exec(await screen())?.[1] ?? ''), 10_000)
   }
