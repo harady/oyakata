@@ -25,11 +25,16 @@ export async function claudeOpenElsewhere(id: string, startedAt: (pid: number) =
       if (record?.sessionId !== id || typeof record.startedAt !== 'number') continue
       const pid = Number(name.slice(0, -5))
       if (record.pid !== pid || !isRunning(pid)) continue
-      const began = await startedAt(pid).catch(() => null)
-      if (began !== null && began <= record.startedAt + CLOCK_SLACK_MS) return true
+      if (await startedSince(pid, record.startedAt, startedAt) === false) return true
     }
   }
   return false
+}
+
+/** Whether a process started only after a record was written, so is another than the one that wrote it; null when it cannot be told. */
+export async function startedSince(pid: number, recordedAt: number, startedAt: (pid: number) => Promise<number | null> = processStartedAt): Promise<boolean | null> {
+  const began = await startedAt(pid).catch(() => null)
+  return began === null ? null : began > recordedAt + CLOCK_SLACK_MS
 }
 
 async function recordIn(file: string): Promise<{ sessionId?: unknown; pid?: unknown; startedAt?: unknown } | null> {
