@@ -12,6 +12,7 @@ import { execFileHidden } from '../../shared/hiddenChild'
 import { answerApproval, pendingApprovals, releaseSession } from '../approvals'
 import { answerSecret, pendingSecrets } from '../secrets'
 import { answerBrowserAccess, pendingBrowserAccess } from '../agentBrowser'
+import { folderTrusted, TRUST_FIRST } from '../folderTrust'
 import { appState, keepState, newPagesFromBefore, savedSettings, sessionById, statePath } from '../appState'
 import { lastAnswer } from '../sessionRead'
 import { saveAttachment } from '../attachments'
@@ -157,7 +158,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('project:instructions-create', (_e, folder: unknown, name: unknown) => createInstructionFile(folder, name))
   const claudeAgent = () => {
     const state = parseState(appState())
-    return { command: vendorCommand(state?.settings, 'claude'), env: { ...process.env, ...vendorEnv(state?.settings, 'claude') } }
+    return { command: vendorCommand(state?.settings, 'claude'), env: { ...process.env, ...vendorEnv(state?.settings, 'claude') }, settings: state?.settings }
   }
   const mcpName = (name: unknown) => typeof name === 'string' ? name : ''
   ipcMain.handle('mcp:list', (_e, folder: unknown) => mcpList(folder, claudeAgent()))
@@ -716,10 +717,11 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   registerStreamIpc(ipcMain)
   // A chat's files put back as they were before one of its messages, by Claude Code itself (its
   // session stopped first: see the renderer's onRewind). What it said is returned.
-  ipcMain.handle('claude:rewind-files', (_e, req: { command: string; cwd: string; env?: Record<string, string>; conversation: string; messageId: string }) => {
+  ipcMain.handle('claude:rewind-files', async (_e, req: { command: string; cwd: string; env?: Record<string, string>; conversation: string; messageId: string }) => {
     const rewind = claudeRewindFilesArgs(req.conversation, req.messageId)
     if (!rewind || !req.cwd || !existsSync(req.cwd)) return { ok: false, output: 'Nothing to put back.' }
     const env = { ...process.env, ...userEnv(req.env), ...CLAUDE_FILE_CHECKPOINTS_ENV }
+    if (!(await folderTrusted(savedSettings(), 'claude', req.cwd, env))) return { ok: false, output: TRUST_FIRST }
     let program: { file: string; args: string[] }
     try {
       program = pipeCommand(req.command.trim() || 'claude', env, { args: rewind, cwd: req.cwd })

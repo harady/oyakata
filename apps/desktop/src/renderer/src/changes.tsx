@@ -114,6 +114,14 @@ function useChanges(folder: string, scope: UncommittedScope = 'all'): BranchChan
   return useSyncExternalStore(subscribe, () => found.get(key) ?? NONE)
 }
 
+/** Looks again at every folder shown: what was read before a folder was trusted is not kept. */
+export function refreshAllChanges(): void {
+  for (const key of readers.keys()) {
+    const [folder, scope] = key.split('\0') as [string, UncommittedScope]
+    refreshChanges(folder, 0, scope)
+  }
+}
+
 /** Looks again when the window comes back, and when `trigger` changes (an agent's turn started or ended). */
 function useLookAgain(folder: string, trigger: unknown, onReturn?: () => void): void {
   useEffect(() => {
@@ -432,8 +440,9 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
           </select>
         </label>
         {reading && <ReadingChanges key={folder + ':' + scope} />}
-        {empty && (gitHint || !changes.unread) && <p className="changes-none" role="status">{gitHint ?? t('No changes')}</p>}
-        {changes.unread && !gitHint && <p className="changes-note" role="alert">{t('The changes could not be read from the computer.')}</p>}
+        {empty && (gitHint || !(changes.unread || changes.untrusted)) && <p className="changes-none" role="status">{gitHint ?? t('No changes')}</p>}
+        {changes.untrusted && !gitHint && <p className="changes-note" role="status">{t('Some changes are not shown until this folder is trusted. Start a chat in it and trust it.')}</p>}
+        {changes.unread && !changes.untrusted && !gitHint && <p className="changes-note" role="alert">{t('The changes could not be read from the computer.')}</p>}
         {indexError?.folder === folder && indexError.scope === scope && <p className="changes-note" role="alert">{indexError.message}</p>}
         <ChangeGroupList key={scope} folder={props.folder} group="uncommitted" scope={scope} title={title} files={uncommitted} more={changes.more}
           notes={scope === 'all' ? props.notes : undefined}
@@ -485,7 +494,7 @@ function FolderChanges(props: { folder: string; name: string; busy: boolean; onF
     <section className="changes-place" aria-label={props.name}>
       <h2><button type="button" title={t('Show only {folder}', { folder })} onClick={() => props.onFolder(folder)}>{props.name}</button></h2>
       <ChangesTotal folder={folder} />
-      {changes === NONE ? <ReadingChanges /> : changes.unread ? <p className="changes-note" role="alert">{t('The changes could not be read from the computer.')}</p>
+      {changes === NONE ? <ReadingChanges /> : changes.untrusted ? <p className="changes-note" role="status">{t('Some changes are not shown until this folder is trusted. Start a chat in it and trust it.')}</p> : changes.unread ? <p className="changes-note" role="alert">{t('The changes could not be read from the computer.')}</p>
         : !changes.uncommitted.length && !changes.committed.length && <p className="changes-none" role="status">{t('No changes')}</p>}
       <ChangeGroupList folder={folder} group="uncommitted" title={t('Not committed')} files={changes.uncommitted} more={changes.more} onOpenFile={props.onOpenFile} />
       <ChangeGroupList folder={folder} group="committed" title={changes.base ? t('Committed on this branch (since {base})', { base: changes.base }) : t('Committed on this branch')} files={changes.committed} onOpenFile={props.onOpenFile} />

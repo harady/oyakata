@@ -49,13 +49,13 @@ export function McpServers({ folder, declared }: { folder: string; declared: str
   const refresh = async () => {
     const result = await window.oyakata.mcpList(folder).catch((): { ok: false; error: string } => ({ ok: false, error: '' }))
     if (result.ok) setServers(result.servers)
-    else setMessage(result.error || t('The servers could not be checked.'))
+    else setMessage(t(result.error || 'The servers could not be checked.'))
   }
   const run = async (key: string, act: () => Promise<McpResult>, again = true) => {
     setBusy(key)
     setMessage('')
     const result = await act().catch((): McpResult => ({ ok: false, error: '' }))
-    if (!result.ok) setMessage(result.error || t('The change could not be made.'))
+    if (!result.ok) setMessage(t(result.error || 'The change could not be made.'))
     if (again) await refresh()
     setBusy(null)
   }
