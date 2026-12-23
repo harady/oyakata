@@ -1051,6 +1051,8 @@ try {
   git(nestedRepo, 'checkout', '-q', '--orphan', 'unborn')
   writeFileSync(join(nestedRepo, 'first.html'), '<title>First</title>\n')
   git(nestedRepo, 'add', 'first.html')
+  const unborn = await page.evaluate((folder) => window.oyakata.branchChanges(folder), nestedRepo)
+  check('a branch with no commit yet lists its new file and is not unread', !unborn.unread && unborn.uncommitted.some((file) => file.path === 'first.html'), JSON.stringify(unborn))
   for (const scope of ['all', 'staged']) {
     const sides = await page.evaluate(([folder, scope]) =>
       window.oyakata.openChangePreviews(folder, 'uncommitted', 'first.html', undefined, scope, undefined, undefined), [nestedRepo, scope])
