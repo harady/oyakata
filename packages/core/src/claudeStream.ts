@@ -46,6 +46,8 @@ export type ClaudeStreamEvent =
   | { kind: 'compacting'; on: boolean }
   /** The agent began or finished resting for a while in its turn (Codex's app-server says so). */
   | { kind: 'resting'; on: boolean; durationMs?: number }
+  /** A request of the turn failed (the network, the service) and the agent tries again. */
+  | { kind: 'retrying'; attempt: number; max?: number }
   /** The turn failed because the agent's sign-in no longer works. */
   | { kind: 'sign-in-failed' }
   /** An explicit Codex compaction requested by the user. */
@@ -137,6 +139,7 @@ export function parseClaudeStreamLine(line: string): ClaudeStreamEvent[] {
   switch (o.type) {
     case 'system':
       if (o.subtype === 'compact_boundary') return compactedEvent(o)
+      if (o.subtype === 'api_retry') return retryingEvent(o)
       return o.subtype === 'init' ? initEvent(o) : claudeTaskSystemEvents(o)
     case 'stream_event':
       return o.parent_tool_use_id ? [] : streamEvent(o.event)
@@ -377,6 +380,13 @@ function contextEvent(o: Record<string, unknown>): ClaudeStreamEvent[] {
   const usedTokens = input + (num(m.usage.cache_read_input_tokens) ?? 0) + (num(m.usage.cache_creation_input_tokens) ?? 0)
   const model = str(m.model)
   return [model ? { kind: 'context', model, usedTokens } : { kind: 'context', usedTokens }]
+}
+
+/** The agent's request failed and it tries again: how many times so far, and at most. */
+function retryingEvent(o: Record<string, unknown>): ClaudeStreamEvent[] {
+  const attempt = num(o.attempt)
+  const max = num(o.max_retries)
+  return attempt !== undefined && attempt >= 0 ? [{ kind: 'retrying', attempt, ...(max !== undefined && max >= attempt ? { max } : {}) }] : []
 }
 
 function compactedEvent(o: Record<string, unknown>): ClaudeStreamEvent[] {
@@ -674,6 +684,8 @@ export interface StreamingReply {
   compactionError?: string
   /** The agent rests in its turn, for as long as it said when it knows (until it goes on or the turn ends). */
   resting?: { durationMs?: number }
+  /** A request failed and the agent tries again, until a reply starts or the turn ends. */
+  retrying?: { attempt: number; max?: number }
   /** Requests were allowed for full access chosen during the turn (see codex-allowed): kept past its end. */
   allowed?: true
   /** The turn has ended: the text stays until the conversation's file has written it (see streamingReplyText). */
@@ -704,6 +716,8 @@ export function reduceStreamingReply(prev: StreamingReply, event: ClaudeStreamEv
     case 'turn-end':
       if (!event.interrupted && !event.isError && prev.messageId && prev.blocks.some((b) => b.text.trim())) return { messageId: prev.messageId, blocks: prev.blocks, ended: true, ...lasting(prev) }
       return prev.allowed ? { blocks: [], allowed: true } : NO_STREAMING_REPLY
+    case 'retrying':
+      return { ...prev, retrying: { attempt: event.attempt, ...(event.max !== undefined ? { max: event.max } : {}) } }
     case 'resting': {
       if (event.on) return { ...prev, resting: event.durationMs !== undefined ? { durationMs: event.durationMs } : {} }
       if (!prev.resting) return prev
@@ -724,7 +738,8 @@ export function reduceStreamingReply(prev: StreamingReply, event: ClaudeStreamEv
       if (was.length >= STREAMING_REPLY_LIMIT) return prev
       const block = { index: event.index, text: (was + event.text).slice(0, STREAMING_REPLY_LIMIT) }
       const blocks = at >= 0 ? prev.blocks.map((b, i) => (i === at ? block : b)) : [...prev.blocks, block].sort((a, b) => a.index - b.index)
-      return { ...prev, blocks }
+      const { retrying: _retried, ...rest } = prev
+      return { ...rest, blocks }
     }
     default:
       return prev

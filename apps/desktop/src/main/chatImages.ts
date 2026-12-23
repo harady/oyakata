@@ -17,7 +17,7 @@
 
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, realpathSync, statSync, unlinkSync, utimesSync } from 'node:fs'
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { isImageFile, type ChatEntry } from '@oyakata/core'
 import { codexHomes, grokHome } from './vendorHome.ts'
@@ -90,7 +90,7 @@ export function chatImageAddress(url: string): string | null {
         const now = new Date()
         utimesSync(file, now, now)
       } catch {
-        await writeFile(file, Buffer.from(m[2]!, 'base64'))
+        await writeWholeImage(file, m[2]!)
       }
       written.add(name)
     })()
@@ -99,6 +99,16 @@ export function chatImageAddress(url: string): string | null {
     writing.set(name, done)
   }
   return `${head}chat/${name}`
+}
+
+/** Writes an image; half of one (a full disk) is not left to be served ever after. */
+async function writeWholeImage(file: string, base64: string): Promise<void> {
+  try {
+    await writeFile(file, Buffer.from(base64, 'base64'))
+  } catch (err) {
+    await rm(file, { force: true }).catch(() => {})
+    throw err
+  }
 }
 
 /** Where Codex saves the images it makes. */
@@ -223,7 +233,7 @@ async function bringFarImage(far: { machine: string; address: string; name: stri
       } catch {
         const data = await fetchFarImage(far.machine, far.address)
         if (!data || data.length > MAX_BASE64) return
-        await writeFile(file, Buffer.from(data, 'base64'))
+        await writeWholeImage(file, data)
       }
       written.add(far.name)
     })()

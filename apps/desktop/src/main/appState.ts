@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import { accountFolders, cleanAccount, draftIds, parseSettings, parseState, savedWorktree, setCustomAgents, validCustomAgents, cleanProjectFolders, viewableFolders, type AppSettings, type Session, type SessionStatus } from '@oyakata/core'
 import { attentionMarks, noteState, withAttention } from './attention'
 import { setSessionFolders } from './changes'
-import { isUnread, keepBackup, readJsonKeepingUnreadable, renameInTime, renameSyncInTime, writeFileInPlaceSync, writeWhole, writeWholeSync } from './fileInPlace'
+import { isDiskFull, isUnread, keepBackup, readJsonKeepingUnreadable, renameInTime, renameSyncInTime, writeDone, writeFileInPlaceSync, writeWaits, writeWhole, writeWholeSync } from './fileInPlace'
 import { noteFirstRun } from './firstRun'
 import { setWorkingForKeepAwake } from './keepAwake'
 import { noteAgentsWorking } from './telemetry'
@@ -181,11 +181,14 @@ async function writeStateInTime(): Promise<StateWritten> {
     if (n === stateWrites) {
       keepBackup(file)
       await renameInTime(tmp, file, () => n === stateWrites)
+      writeDone(file)
     } else await unlink(tmp)
     return n === stateWrites ? 'written' : 'overtaken'
   } catch (err) {
     console.warn('Oyakata could not write its state:', err)
     await unlink(tmp).catch(() => {})
+    // Written again once there is room, as the state is then.
+    if (isDiskFull(err)) writeWaits(file, writeStateSoon)
     return 'failed'
   }
 }
