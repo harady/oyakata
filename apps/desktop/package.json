@@ -25,6 +25,7 @@
     "perf:big": "node e2e/perf-big.mjs",
     "perf:many": "node e2e/perf-many.mjs",
     "perf:soak": "node e2e/perf-soak.mjs",
+    "perf:start": "node e2e/perf-start.mjs",
     "icons": "electron scripts/icons.cjs branding/oyakata-icon-1024.png --tray branding/oyakata-tray-1024.png",
     "e2e": "node e2e/run-all.mjs"
   },
