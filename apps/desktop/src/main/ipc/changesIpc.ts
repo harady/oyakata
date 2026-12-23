@@ -3,41 +3,41 @@ import type { IpcMain, WebContents } from 'electron'
 import { repositoriesInside } from '../repositoriesInside'
 import { abortGitOperation, continueGitOperation, discardChangeFile, stageChangeFile, stageDiffHunk } from '../changes'
 import { changeCalls } from '../farCalls/changes'
-import { askFarFolder, farRepositoriesInside, onFarFoldersChanged } from '../farFolder'
+import { askFar, farRepositoriesInside, onLookAgainFar } from '../farFolder'
 import { changesPublishState, checkoutBranches, switchBranch, commitStagedChanges, confirmHistoryChange, draftChangesText, githubRepositoryOf, previewChangesPullRequest, previewChangesRepository, publishChangesPullRequest, publishChangesRepository, pullChangesBranch, pushChangesBranch } from '../changePublish'
 
 const elsewhere = (folder: unknown): folder is string => typeof folder === 'string' && !isHere(folder)
 const APART: BranchChanges = { uncommitted: [], committed: [], base: null, unread: true, apart: true }
 
 export function registerChangesIpc(ipcMain: IpcMain): void {
-  // The pages that show a folder on another machine: told to look again (see onFarFoldersChanged).
+  // The pages that show a folder on another machine: told to look again (see onLookAgainFar).
   const pages = new Set<WebContents>()
   const note = (page: WebContents): void => {
     if (pages.has(page)) return
     pages.add(page)
     page.once('destroyed', () => pages.delete(page))
   }
-  onFarFoldersChanged(() => {
+  onLookAgainFar(() => {
     for (const page of pages) page.send('changes:look-again')
   })
   /** What a session's folder has changed, read where the folder is. `apart`: said while its machine is not connected. */
-  const read = (channel: string, call: Exclude<keyof typeof changeCalls, 'repositoriesInside'>, apart: unknown): void => {
-    ipcMain.handle(channel, async (e, folder: unknown, ...args: unknown[]) => {
+  const read = (call: Exclude<keyof typeof changeCalls, 'changes:repositories'>, apart: unknown): void => {
+    ipcMain.handle(call, async (e, folder: unknown, ...args: unknown[]) => {
       if (!elsewhere(folder)) return (changeCalls[call] as (...given: unknown[]) => Promise<unknown>)(folder, ...args.map((arg) => arg ?? undefined))
       note(e.sender)
-      const answer = await askFarFolder(folder, call, args)
+      const answer = await askFar(folder, call, (path) => [path, ...args])
       if (answer.ok) return answer.value
       if (answer.why === 'apart') return apart
       throw new Error(answer.message)
     })
   }
-  read('changes:list', 'branchChanges', APART)
-  read('changes:branches', 'comparisonBranches', [])
-  read('changes:commits', 'comparisonCommits', [])
-  read('changes:operation', 'gitOperation', null)
-  read('changes:diff', 'changeDiff', null)
-  read('changes:images', 'changeImages', null)
-  read('changes:conflict', 'changeConflict', null)
+  read('changes:list', APART)
+  read('changes:branches', [])
+  read('changes:commits', [])
+  read('changes:operation', null)
+  read('changes:diff', null)
+  read('changes:images', null)
+  read('changes:conflict', null)
   ipcMain.handle('changes:repositories', async (e, folders: unknown) => {
     const asked = Array.isArray(folders) ? folders.slice(0, 50) : []
     const far = asked.filter(elsewhere)

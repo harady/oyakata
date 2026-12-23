@@ -6,4 +6,6 @@ import { parentPort } from 'node:worker_threads'
 import { changeCalls } from './farCalls/changes'
 import { serveFolders, type FarCalls } from './folderServe'
 
-parentPort!.on('message', serveFolders({ ...changeCalls } as FarCalls, (message) => parentPort!.postMessage(message)))
+const changes = Object.fromEntries(Object.entries(changeCalls).map(([name, read]) => [name, (_tell: () => void, ...args: unknown[]) => (read as (...given: unknown[]) => unknown)(...args)])) satisfies FarCalls
+
+parentPort!.on('message', serveFolders(changes, (message) => parentPort!.postMessage(message)))

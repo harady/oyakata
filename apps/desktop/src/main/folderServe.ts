@@ -4,8 +4,11 @@ import type { FarAllowed, FarFolderMessage, FarFolderRequest, FarResult } from '
 import { noteRepositoriesInside, setSessionFolders } from './changes'
 import { noteTrustSettings } from './folderTrust'
 
-/** The calls that may be made, by name; anything else is refused. */
-export type FarCalls = Record<string, (...args: unknown[]) => Promise<unknown>>
+/**
+ * The calls that may be made, by name; anything else is refused. `tell` is for one that goes on
+ * after its answer: it says that the folder it was given first has changed.
+ */
+export type FarCalls = Record<string, (tell: () => void, ...args: unknown[]) => unknown>
 
 /** An answer is sent in pieces of this many characters. */
 const PART_CHARS = 64 * 1024
@@ -44,7 +47,7 @@ export function serveFolders(calls: FarCalls, say: (message: FarFolderMessage) =
     if (!Object.hasOwn(calls, call)) return { ok: false, message: `Not something that can be asked of a folder: ${call}` }
     try {
       // One left out comes as null, which JSON has in its place.
-      return { ok: true, value: await calls[call]!(...args.map((arg) => arg ?? undefined)) }
+      return { ok: true, value: await calls[call]!(() => say({ changed: String(args[0]) }), ...args.map((arg) => arg ?? undefined)) }
     } catch (err) {
       return { ok: false, message: err instanceof Error ? err.message : String(err) }
     }

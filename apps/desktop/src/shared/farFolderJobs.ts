@@ -28,6 +28,8 @@ export type FarFolderRequest =
 export type FarFolderMessage =
   /** Said every few seconds while something is being read, so that a slow answer is told from a lost connection. */
   | { alive: true }
+  /** Something changed in a folder that is watched: its path there, as it was given. */
+  | { changed: string }
   /** A piece of the answer to a request: the JSON of a FarResult, cut up so that a long one does not hold up the others. */
   | { n: number; part: string; last?: true }
 

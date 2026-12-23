@@ -6,12 +6,12 @@ import { branchChanges, changeConflict, changeDiff, changeImages, comparisonBran
 import { repositoriesInside } from '../repositoriesInside'
 
 export const changeCalls = {
-  repositoriesInside: (folders: unknown) => repositoriesInside(Array.isArray(folders) ? folders.filter(folderOk) : []),
-  branchChanges,
-  comparisonBranches,
-  comparisonCommits,
-  gitOperation,
-  changeDiff,
-  changeImages,
-  changeConflict,
+  'changes:repositories': (folders: unknown) => repositoriesInside(Array.isArray(folders) ? folders.filter(folderOk) : []),
+  'changes:list': branchChanges,
+  'changes:branches': comparisonBranches,
+  'changes:commits': comparisonCommits,
+  'changes:operation': gitOperation,
+  'changes:diff': changeDiff,
+  'changes:images': changeImages,
+  'changes:conflict': changeConflict,
 }

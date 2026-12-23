@@ -3,9 +3,10 @@
 // each machine, started by the first question and only while that machine is reached: opening a panel
 // connects to nothing.
 //
-// What may be asked is limited twice. Here, only a folder of one of the app's sessions on that machine,
-// or a repository found in it, is asked about. There, the worker has the same list (FarAllowed) and
-// checks each request against it as one is here, following links before it reads.
+// What may be asked is limited twice. Here, only about a folder of one of the app's sessions on that
+// machine, a repository found in it, or what is in one. There, the worker has the same list
+// (FarAllowed) and checks each request against it as one is here, following links before it reads;
+// and it has only the calls of the tables in farCalls.
 
 import { parsePlace, placeText } from '@oyakata/core'
 import { eachLine, FAR_ANSWER } from '../shared/farJobs'
@@ -39,9 +40,24 @@ export function setStartFarFolder(start: typeof startWorker): void {
 }
 
 /** Told when folders elsewhere should be looked at again: a machine is reached, its worker was cut off, or a session was started there. */
-let changed: () => void = () => {}
-export function onFarFoldersChanged(listener: () => void): void {
-  changed = listener
+const lookAgain = new Set<(machine: Machine) => void>()
+export function onLookAgainFar(listener: (machine: Machine) => void): void {
+  lookAgain.add(listener)
+}
+const tellToLook = (machine: Machine): void => {
+  for (const listener of lookAgain) listener(machine)
+}
+
+/** Told when something changed in a folder that is watched there, by its place. */
+let changedThere: (folder: string) => void = () => {}
+export function onFarFolderChanged(listener: typeof changedThere): void {
+  changedThere = listener
+}
+
+/** Whether folders on a machine are watched: its worker is then not ended when nothing is asked. */
+let watchedOn: (machine: Machine) => boolean = () => false
+export function setFarWatched(is: typeof watchedOn): void {
+  watchedOn = is
 }
 
 const forward = (path: string): string => path.replaceAll('\\', '/')
@@ -128,10 +144,11 @@ class FarFolders {
     console.warn(`The folder worker on another machine (${this.machine.kind}) stopped (${why})`)
     this.stop()
     // What is shown is looked at again, once: a worker that never answered is not started over and over.
-    if (answered) changed()
+    if (answered) tellToLook(this.machine)
   }
 
   private received(message: FarFolderMessage): void {
+    if ('changed' in message) changedThere(placeText(this.machine, message.changed))
     if ('part' in message) {
       this.post({ taken: true })
       const waiting = this.asked.get(message.n)
@@ -151,7 +168,7 @@ class FarFolders {
 
   private wait(): void {
     clearTimeout(this.timer)
-    this.timer = this.asked.size ? setTimeout(() => this.cut(this.program, 'it does not answer'), QUIET_MS) : setTimeout(() => this.stop(), REST_MS)
+    this.timer = this.asked.size ? setTimeout(() => this.cut(this.program, 'it does not answer'), QUIET_MS) : setTimeout(() => (watchedOn(this.machine) ? this.wait() : this.stop()), REST_MS)
     this.timer.unref()
   }
 }
@@ -171,7 +188,7 @@ export function setFarFolders(folders: readonly string[], trusted: readonly stri
       known[kind].push(at.path)
     }
   }
-  let more = false
+  const more: Machine[] = []
   for (const [key, known] of there) {
     if (!known.folders.length) {
       there.delete(key)
@@ -179,7 +196,7 @@ export function setFarFolders(folders: readonly string[], trusted: readonly stri
     }
     const far = machines.get(key) ?? new FarFolders(known.machine)
     machines.set(key, far)
-    more ||= known.folders.some((folder) => !far.allowed.folders.includes(folder))
+    if (known.folders.some((folder) => !far.allowed.folders.includes(folder))) more.push(known.machine)
     const inside = Object.fromEntries(Object.entries(far.allowed.inside).filter(([folder]) => known.folders.includes(folder)))
     far.allowed = { folders: known.folders, trusted: known.trusted, inside }
   }
@@ -189,21 +206,23 @@ export function setFarFolders(folders: readonly string[], trusted: readonly stri
     machines.delete(key)
   }
   // A session just started: its panel may have asked before this was known.
-  if (more) changed()
+  more.forEach(tellToLook)
 }
 
 /** Another machine is reached, for the first time or again (see setStartFarFolder). */
 export function farFoldersReached(machine: Machine): void {
   machines.get(machineName(machine))?.reached()
-  changed()
+  tellToLook(machine)
 }
 
-/** Asks about `folder`, a place on another machine: `call` is given its path there, then `args`. */
-export async function askFarFolder<T>(folder: string, call: string, args: unknown[] = []): Promise<FarAnswer<T>> {
-  const at = parsePlace(folder)
+/** Asks about `place`, a folder on another machine or what is in one: `args` makes what `call` is given from its path there. */
+export async function askFar<T>(place: string, call: string, args: (path: string) => unknown[] = (path) => [path]): Promise<FarAnswer<T>> {
+  const at = parsePlace(place)
   const far = at?.machine && machines.get(machineName(at.machine))
-  if (!at || !far || ![...far.allowed.folders, ...Object.values(far.allowed.inside).flat()].includes(at.path)) return { ok: false, why: 'failed', message: 'Not a folder of a session' }
-  return (await far.ask(call, [at.path, ...args])) as FarAnswer<T>
+  // A place has no `..` in it (see parsePlace), so one that starts as a folder does is in it.
+  const allowed = far && [...far.allowed.folders, ...Object.values(far.allowed.inside).flat()].some((folder) => at.path === folder || at.path.startsWith(`${folder.replace(/\/+$/, '')}/`))
+  if (!at || !far || !allowed) return { ok: false, why: 'failed', message: 'Not in a folder of a session' }
+  return (await far.ask(call, args(at.path))) as FarAnswer<T>
 }
 
 /** The repositories in a session's folder on another machine that is in none itself, as places; none while that is not known. */
@@ -211,7 +230,7 @@ export async function farRepositoriesInside(folder: string): Promise<string[]> {
   const at = parsePlace(folder)
   const far = at?.machine && machines.get(machineName(at.machine))
   if (!at || !far?.allowed.folders.includes(at.path)) return []
-  const answer = await far.ask('repositoriesInside', [[at.path]])
+  const answer = await far.ask('changes:repositories', [[at.path]])
   if (!answer.ok) return []
   const inside = ((answer.value as Record<string, string[]>)[at.path] ?? []).map(forward)
   const { [at.path]: _before, ...others } = far.allowed.inside
