@@ -45,7 +45,7 @@ jobs:
         if: ${{ matrix.container }}
         run: |
           if command -v dnf >/dev/null; then dnf install -y -q git tar gzip xz sudo which procps-ng xorg-x11-server-Xvfb dejavu-sans-fonts
-          else zypper -n install -y git tar gzip xz sudo which procps xorg-x11-server-Xvfb dejavu-fonts libatomic1; fi
+          else zypper -n install -y bash git tar gzip xz sudo which procps xorg-x11-server-Xvfb dejavu-fonts libatomic1; fi
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -60,7 +60,8 @@ jobs:
           [[ "$FROM" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Expected a version number'; exit 1; }
           pnpm install --frozen-lockfile --ignore-scripts
           root=; [ "$(id -u)" = 0 ] || root=sudo
-          to="$(curl -fsSL -H "authorization: Bearer $GH_TOKEN" 'https://api.github.com/repos/harady/oyakata/releases?per_page=1' | grep -m1 -oE '"tag_name": *"v[^"]+' | sed 's/.*"v//')"
+          newest="$(curl -fsSL -H "authorization: Bearer $GH_TOKEN" 'https://api.github.com/repos/harady/oyakata/releases?per_page=1')"
+          to="$(node -p 'JSON.parse(process.argv[1])[0].tag_name.slice(1)' "$newest")"
           here=/var/tmp/oyakata-update; mkdir -p "$here/pictures"
           file="$here/Oyakata-$FROM-$FILE"
           curl -fsSL -o "$file" "https://github.com/harady/oyakata/releases/download/v$FROM/Oyakata-$FROM-$FILE"
