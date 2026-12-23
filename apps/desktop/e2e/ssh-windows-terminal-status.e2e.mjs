@@ -63,11 +63,11 @@ const call = async (event, extra = {}, asSession) => {
 console.log('stand-in claude here')
 ;(async () => {
   await call('UserPromptSubmit', { prompt: 'hello' })
+  // A subagent it starts, as Claude Code tells of one.
+  if (existsSync('record-path.txt')) await call('SubagentStart', { agent_id: 'a9', agent_type: 'far-helper', transcript_path: readFileSync('record-path.txt', 'utf8') })
   await call('Notification', { notification_type: 'permission_prompt', message: 'Claude needs your permission' })
   // As the other session: its token is not this one's.
   await call('Stop', {}, 's_other')
-  // A subagent it starts, as Claude Code tells of one.
-  if (existsSync('record-path.txt')) await call('SubagentStart', { agent_id: 'a9', agent_type: 'far-helper', transcript_path: readFileSync('record-path.txt', 'utf8') })
   while (!existsSync('go-on')) await new Promise((r) => setTimeout(r, 300))
   await call('UserPromptSubmit', { prompt: 'go on' })
   await call('Stop')
