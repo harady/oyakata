@@ -1,0 +1,145 @@
+// End-to-end check of "Folder over SSH or in WSL…" in the New session page's folder list: a machine
+// is picked by the name the ssh settings give it, one that cannot be reached says why, nothing is
+// put on a machine before the person agrees, a folder there is picked, what the agent needs there is
+// said, and a shell starts in that folder there. Hidden like layout.e2e.mjs.
+//
+// The other machine is this one, with another home folder, behind a stand-in for `ssh` that runs
+// what it is given in a shell here: on Linux only, as what runs there is for Linux. Elsewhere it
+// sees that the panel opens and refuses what is no address. Node is downloaded from nodejs.org.
+//
+//   pnpm build && pnpm e2e far-folder
+
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { delimiter, dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { captureWindow } from './captureWindow.mjs'
+import { closeApp, rootArgs, tempFolder } from './testData.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
+mkdirSync(shotsDir, { recursive: true })
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const userData = tempFolder()
+const linux = process.platform === 'linux'
+const root = tempFolder('far-folder-')
+const home = join(root, 'home')
+const there = join(root, 'there')
+const bin = join(root, 'bin')
+for (const folder of [join(home, '.ssh'), join(there, 'work', 'my app', '.git'), join(there, 'work', 'docs'), join(there, 'bin'), bin]) mkdirSync(folder, { recursive: true })
+writeFileSync(join(home, '.ssh', 'config'), 'Host dev-box away\n  User me\nHost *.example.com\n  User other\n')
+writeFileSync(join(there, '.bashrc'), 'PATH=$HOME/bin:$PATH\n')
+writeFileSync(join(there, '.bash_profile'), '. ~/.bashrc\n')
+writeFileSync(join(there, 'bin', 'claude'), '#!/bin/sh\necho "{\\"loggedIn\\": false}"\n', { mode: 0o755 })
+writeFileSync(
+  join(bin, 'ssh'),
+  `#!/bin/sh
+for last; do before=$name; name=$last; done
+if [ "$before" = away ]; then echo "ssh: connect to host away port 22: Connection refused" >&2; exit 255; fi
+export HOME='${there}'
+cd && exec /bin/sh -c "$last"
+`,
+  { mode: 0o755 },
+)
+const standIn = join(root, 'stand-in.mjs')
+writeFileSync(standIn, `if (process.argv.includes('--version')) console.log('stand-in 1.2.3')\nelse process.stdin.resume()\n`)
+writeFileSync(join(userData, 'state.json'), JSON.stringify({
+  version: 2,
+  chosenPermissions: true,
+  sessions: [],
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } }],
+  activeWorkbenchId: 'wb_main',
+  settings: { commands: { claude: `node "${standIn}"` } },
+}))
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : `  ${detail}`}`)
+  if (!ok) failed++
+}
+const until = async (fn, ms = 20_000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) {
+    try {
+      if (await fn()) return true
+    } catch {
+      // Not there yet.
+    }
+  }
+  return false
+}
+
+const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'CLAUDECODE' && !k.startsWith('CLAUDE_CODE_'))), OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' }
+if (linux) Object.assign(env, { HOME: home, PATH: `${bin}${delimiter}${process.env.PATH}` })
+const app = await electron.launch({ executablePath: electronPath, args: [appDir, ...rootArgs], env })
+try {
+  const page = await app.firstWindow({ timeout: 40_000 })
+  const shot = (name) => captureWindow(app, join(shotsDir, `far-folder-${name}.png`)).catch(() => {})
+  await page.waitForSelector('.pane', { timeout: 40_000 })
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
+  const draft = page.locator('.new-page')
+  await draft.waitFor()
+  await draft.getByRole('radio', { name: /^Claude/ }).click()
+  const entry = draft.getByRole('button', { name: /^Folder over SSH/ })
+  check('the panel is not there until asked for', (await draft.locator('.far-folder').count()) === 0)
+  await entry.click()
+  const panel = draft.locator('.far-folder')
+  const address = panel.getByLabel('SSH address')
+  const connect = panel.getByRole('button', { name: 'Connect', exact: true })
+  await address.waitFor()
+  await address.fill('-oProxyCommand=calc')
+  check('what is no address is refused where it is typed', (await panel.locator('.clone-problem').isVisible()) && (await connect.isDisabled()))
+  await address.fill('')
+  if (linux) {
+    const names = async () => panel.getByRole('radio').allInnerTexts()
+    check('the names of the ssh settings are listed, and no patterns', await until(async () => (await names()).map((n) => n.split('\n')[0]).join() === 'dev-box,away'), (await names()).join())
+    await panel.getByRole('radio', { name: /^away/ }).click()
+    await connect.click()
+    check('one that cannot be reached says why', await until(async () => /Connection refused/.test(await panel.locator('.clone-error').innerText())), await panel.innerText())
+    check('and offers to try it in a terminal', await panel.getByRole('button', { name: 'Try it in a terminal' }).isVisible())
+    await shot('unreachable')
+
+    await panel.getByRole('radio', { name: /^dev-box/ }).click()
+    await shot('machines')
+    await connect.click()
+    const agree = panel.getByRole('button', { name: 'Put them there and connect' })
+    check('the first time, it is asked before anything is put there', (await until(() => agree.isVisible(), 60_000)) && !existsSync(join(there, '.oyakata')), await panel.innerText())
+    await shot('first')
+    await agree.click()
+    const path = panel.getByLabel('Folder on dev-box')
+    check('then its folders are shown, from the home there', await until(async () => (await path.inputValue()) === there, 180_000), await panel.innerText())
+    await panel.getByRole('button', { name: /^work/ }).click()
+    check('a folder opens', await until(async () => (await path.inputValue()) === join(there, 'work')))
+    check('a repository is marked', /^my app\s+Git$/.test((await panel.getByRole('button', { name: /^my app/ }).innerText()).trim()))
+    await shot('folders')
+    const use = panel.getByRole('button', { name: 'Use this folder' })
+    await path.fill(join(there, 'none'))
+    check('a path typed is not taken before it is opened', await use.isDisabled())
+    await path.press('Enter')
+    check('one that is not there says so', await until(async () => /no such folder/.test(await panel.locator('.clone-error').innerText())))
+    await panel.getByRole('button', { name: /^my app/ }).click()
+    await until(async () => (await path.inputValue()) === join(there, 'work', 'my app'))
+    await use.click()
+    const chosen = draft.getByRole('radio', { name: /^my app/ })
+    check('the folder is chosen, with its machine named', (await until(async () => (await chosen.getAttribute('aria-checked')) === 'true')) && /dev-box/.test(await chosen.innerText()), await draft.innerText())
+    check('what the agent needs there is said', await until(async () => /Claude is not signed in on dev-box/.test(await draft.innerText()), 40_000), await draft.innerText())
+    await shot('chosen')
+
+    await draft.getByRole('radio', { name: /^Shell/ }).click()
+    await draft.locator('button.start').click()
+    const text = () => page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent ?? '')
+    await until(() => page.locator('.pane .xterm').count().then((n) => n > 0), 60_000)
+    await page.waitForTimeout(1500)
+    await page.locator('.pane .xterm').first().click()
+    await page.keyboard.type('echo "AT=$(basename "$PWD")=$((6*7))=END"')
+    await page.keyboard.press('Enter')
+    check('a shell runs in that folder there', await until(async () => /AT=my app=42=END/.test(await text()), 60_000), (await text()).slice(-400))
+    await shot('running')
+  } else {
+    console.log('The rest is checked on Linux only.')
+  }
+} finally {
+  check('the app closes by itself', await closeApp(app))
+}
+console.log(failed ? `${failed} FAILED` : 'all passed')
+process.exit(failed ? 1 : 0)
