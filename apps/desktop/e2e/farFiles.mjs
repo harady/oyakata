@@ -116,7 +116,7 @@ export async function checkFilesThere(page, check, until, { app, write, place, c
   await row('large.png').click()
   check('one the viewer does not take says so in the editor', await until(() => editor.getByText('This file is too large to open here.').isVisible(), 30_000), await page.locator('.pane').first().innerText().catch(() => ''))
 
-  await row('docs').click()
+  // Opened already, by the folder made in it.
   await row('docs/guide.md').click({ timeout: 30_000 })
   await page.getByRole('button', { name: 'Preview', exact: true }).click({ timeout: 10_000 }).catch(() => {})
   await page.locator('.file-preview').getByRole('link', { name: 'the first file' }).click({ timeout: 30_000 })
