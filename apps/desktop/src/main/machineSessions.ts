@@ -43,7 +43,7 @@ export function machinePlace(place: string): { machine: Machine; path: string } 
  */
 export function machineTerminal(path: string, command: string, size: { cols: number; rows: number }, appVersion: string): HostSpawn {
   const login = (run: string) => ({ file: '/bin/sh', args: ['-c', LOGIN_SHELL, 'sh', path, run] })
-  const statusSource: StatusSource = command ? 'activity' : 'none'
+  const statusSource: StatusSource = command.trim() ? 'activity' : 'none'
   return {
     ...login(command.trim()),
     cwd: '/',
