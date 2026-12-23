@@ -410,7 +410,7 @@ export function startUpdater(
   started = true
   scheduleFirstCheck()
   // The installer of the version now running is no use any more (see updateCache.ts); a minute after start, off the way of it.
-  setTimeout(() => { try { pruneUpdateCache(updateCacheFolder(), app.getVersion()) } catch { /* Left for the next start. */ } }, 60_000).unref()
+  if (!isTestRun) setTimeout(() => { try { pruneUpdateCache(updateCacheFolder(), app.getVersion()) } catch { /* Left for the next start. */ } }, 60_000).unref()
   // Asked to quit before it: not begun while the app waits for what it ends. A quit that is called
   // off still gets its check, a little later.
   app.on('before-quit', () => {

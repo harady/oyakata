@@ -1,8 +1,9 @@
 // What the updater keeps of the installers it downloaded. electron-updater leaves the installer in its
-// cache folder (`pending/<installer>`, and a copy `installer.exe` it runs from) after the update is
-// installed, and does not remove it before the next update replaces it: about 240 MB of an installer
-// for a version that is already in use. This removes them once the app runs that version or a later one.
-// The block map (`current.blockmap`) stays, as the next update downloads only what changed with it.
+// cache folder (`pending/<installer>`) after the update is installed, and does not remove it before the
+// next update replaces it: about 120 MB of an installer for a version that is already in use. This removes
+// it once the app runs that version or a later one. `installer.exe` and `current.blockmap` stay: they are
+// what the next update is downloaded against, as only what changed, and without them each update would be
+// downloaded whole.
 
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -28,7 +29,7 @@ export function versionOfInstaller(fileName: string): string | null {
 }
 
 /**
- * Removes the downloaded installer and its copy when what was downloaded is the version running, or an
+ * Removes the downloaded installer when what was downloaded is the version running, or an
  * earlier one. A later version stays, as it is the update waiting to be installed. Answers whether it
  * removed. A file still in use is left for the next start.
  */
@@ -42,7 +43,7 @@ export function pruneUpdateCache(cache: string, running: string): boolean {
   const version = typeof fileName === 'string' ? versionOfInstaller(fileName) : null
   if (!version || newerVersion(running, version)) return false
   let removed = false
-  for (const path of [join(cache, 'pending'), join(cache, 'installer.exe')]) {
+  for (const path of [join(cache, 'pending')]) {
     if (!existsSync(path)) continue
     try {
       removeFolderSync(path, 2)

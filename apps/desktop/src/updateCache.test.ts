@@ -15,11 +15,11 @@ function cacheWith(fileName: string): string {
   return cache
 }
 
-test('the installer of the running version, and its copy, are removed; the block map stays', () => {
+test('the installer of the running version is removed; the copy updates are made against and the block map stay', () => {
   const cache = cacheWith('Oyakata-Setup-0.1.28.exe')
   assert.equal(pruneUpdateCache(cache, '0.1.28'), true)
   assert.equal(existsSync(join(cache, 'pending')), false)
-  assert.equal(existsSync(join(cache, 'installer.exe')), false)
+  assert.equal(existsSync(join(cache, 'installer.exe')), true)
   assert.equal(existsSync(join(cache, 'current.blockmap')), true)
 })
 
