@@ -2,7 +2,7 @@
 import os, sys, time
 sys.path.insert(0, os.environ['KDE_PROTOCOL'])
 from pywayland.client import Display
-from fake_input.org_kde_kwin_fake_input import OrgKdeKwinFakeInput
+from fake_input import OrgKdeKwinFakeInput
 display = Display(); display.connect()
 registry = display.get_registry(); found = {}
 def on_global(reg, name, iface, version):

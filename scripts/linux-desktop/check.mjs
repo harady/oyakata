@@ -73,7 +73,7 @@ try {
   await hand('key ctrl+a'); await hand('key ctrl+c'); await wait(500)
   const pasted = spawnSyncHidden('timeout', ['5', 'wl-paste', '-n'], { encoding: 'utf8' }).stdout
   check('what is copied is on the desktop\'s clipboard', /日本語/.test(pasted), JSON.stringify(pasted))
-  spawnSyncHidden('timeout', ['5', 'wl-copy', 'from another program 貼り付け'])
+  spawnHidden('wl-copy', ['--foreground', 'from another program 貼り付け'], { stdio: 'ignore' })
   await wait(500); await press(box); await hand('key ctrl+a'); await hand('key ctrl+v'); await wait(600)
   check('text copied in another program is pasted', (await value()) === 'from another program 貼り付け', JSON.stringify(await value()))
   shot('6-pasted')
