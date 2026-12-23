@@ -3,7 +3,7 @@
 // review. Read when the page is shown, never by itself.
 
 import { basename } from 'node:path'
-import { autoFixWillAsk, parseState, pullRequestRepository, type ListedPullRequest } from '@oyakata/core'
+import { autoFixWillAsk, parseState, pullRequestRepository, SEARCHED_MOST, type ListedPullRequest } from '@oyakata/core'
 import type { PullRequestsOverview } from '../shared/api'
 import { appState } from './appState'
 import { githubRepositoryOf } from './changePublish'
@@ -67,6 +67,7 @@ async function read(again: boolean): Promise<PullRequestsOverview> {
   const watches = pullRequestWatches()?.all() ?? []
   const willAsk = (pr: ListedPullRequest) => watches.some((w) => w.number === pr.number && w.root === pr.at?.root && pr.sessions.some((s) => w.by === sessionWatcher(s.id)) && autoFixWillAsk(w.memory, pr.checks))
   // A repository that is not on GitHub has none to read: that is no failure.
-  const elsewhere = new Set(unreadRoots.filter((root) => !names.get(root)).map((root) => basename(root)))
-  return { list: [...byUrl.values()].map((pr) => (willAsk(pr) ? { ...pr, autoFix: true } : pr)), unread: unread.filter((name) => !elsewhere.has(name)), ...(personal.error ? { error: personal.error } : {}) }
+  // By its folder, not by the folder's name, which another repository may have too.
+  const notRead = [...unreadRoots.filter((root) => names.get(root)).map((root) => basename(root)), ...unread.slice(unreadRoots.length)]
+  return { list: [...byUrl.values()].map((pr) => (willAsk(pr) ? { ...pr, autoFix: true } : pr)), unread: notRead, ...(personal.cut ? { cut: SEARCHED_MOST } : {}), ...(personal.error ? { error: personal.error } : {}) }
 }
