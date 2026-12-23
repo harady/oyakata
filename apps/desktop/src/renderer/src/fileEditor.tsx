@@ -552,7 +552,7 @@ export function FileEditor(props: {
         <span>{t('Failed to insert image.')}</span>
       </div>}
       {doc && far && (
-        <div className="file-editor-bar" role="status">
+        <div className="file-editor-bar plain" role="status">
           <span>{t('This file is on {machine} and is read-only here. To change it, ask the agent or use a terminal there.', { machine: far.name })}</span>
         </div>
       )}

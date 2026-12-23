@@ -44,6 +44,8 @@
 .file-preview .front-matter pre { margin: 6px 0 0; font-size: 12px; }
 .pane-head > div:has(> .chip-wrap) { display: flex; align-items: center; gap: 4px; }
 .file-editor-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--ask-soft); color: var(--ink); font-size: 12px; }
+/* Says how a file is, with nothing wrong and nothing to decide. */
+.file-editor-bar.plain { background: var(--off-soft); }
 .file-editor-bar > span { flex: 1; min-width: 12em; }
 .tab.file-tab.preview .tab-title { font-style: italic; }
 .file-tab-icon { flex-shrink: 0; color: var(--muted); }
