@@ -4,6 +4,12 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.32] - 2026-12-23
+
+### Changed
+- Every agent's chat asks whether you trust a folder that is new to it before it starts there. The answer is for the folder, not for the agent: the other chats waiting for it in the window start too.
+- A chat that waits for that answer is shown as needing you, in the sidebar and on the phone, and notifies as an approval does.
+
 ## [0.1.31] - 2026-12-23
 
 ### Changed

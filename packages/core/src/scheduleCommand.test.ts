@@ -1,7 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  botSendPermission,
+  createInitialState,
   findScheduledTask,
+  newBot,
   parseCliArgs,
   scheduleAddPermission,
   scheduleListText,
@@ -124,6 +127,28 @@ test('a session pauses or removes only a task it could have added', () => {
     assert.match(scheduleStopRefusal(asks, more, 'remove')!, /so it cannot remove it; the person can, on the Scheduled page$/)
     assert.equal(scheduleStopRefusal(never, more, 'remove'), null)
   }
+})
+
+test('a task for a bot is looked at by the permission of the bot', () => {
+  // What a session may do to the task: run, resume, pause, remove.
+  const allowed = (own: string, its: string, more: Partial<ScheduledTask> = {}) => {
+    const bot = newBot({ name: 'News', role: '', projects: [], vendor: 'claude', launch: { permission: its } }, { id: 'bot_a1', folder: '/bots/news', workbenchId: 'wb', homeSessionId: 's_home', now: 1 }, [])
+    const from = caller(own)
+    const given: ScheduleCaller = { ...from, sendToBot: botSendPermission(createInitialState(), from.session, { vendor: bot.vendor, launch: bot.launch, title: bot.name }, bot, false, {}) }
+    const kept = task({ botId: bot.id, ...more })
+    return [scheduleStartRefusal(given, kept, false), scheduleStartRefusal(given, kept, true), scheduleStopRefusal(given, kept, 'pause'), scheduleStopRefusal(given, kept, 'remove')].map((r) => r === null)
+  }
+  const all = [true, true, true, true]
+  const none = [false, false, false, false]
+  // As much as the bot, or more.
+  assert.deepEqual(allowed('auto', 'auto'), all)
+  assert.deepEqual(allowed('auto', 'manual'), all)
+  assert.deepEqual(allowed('bypassPermissions', 'bypassPermissions'), all)
+  assert.deepEqual(allowed('auto', 'bypassPermissions'), none)
+  // One whose commands a person sees first sends to any bot, and so may do this too.
+  assert.deepEqual(allowed('manual', 'bypassPermissions'), all)
+  // Its check is a shell command still; running it now does not look at the check.
+  assert.deepEqual(allowed('auto', 'auto', { precheck: 'git fetch' }), [true, false, false, false])
 })
 
 test('schedule add reads the pull request a task also runs for', () => {
