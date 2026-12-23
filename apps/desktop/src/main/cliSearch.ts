@@ -7,7 +7,7 @@ import { findPastConversations } from './history'
 import { listRepositoryCheckouts } from './worktrees'
 
 /** The most conversations of this computer looked at, the newest: the head and the tail of each is read to know its folder. */
-const NEWEST = 1000
+const NEWEST = 4000
 
 export async function conversationSearchCommand(state: AppState | null, callerId: string, request: ConversationSearchRequest, home: string | undefined): Promise<CliReply> {
   if (!state) return { ok: false, message: 'oyakata: the app is still loading' }

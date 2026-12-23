@@ -77,7 +77,7 @@ Finds past conversations by what was said in them, or by their title or what was
 
 The words are looked for in the text as you type them, in any case. In titles they may be apart. Each result gives the title, the agent, when it was last added to, its folder, the words around the match, and how to read it: `oyakata session read` for one a session holds, and the file with all of it.
 
-It stops after 15 seconds, and looks only at the newest 1,000 conversations on the computer. When either leaves some out, it says so. OpenCode and Kimi Code keep their conversations themselves, so only the titles they last listed in the History tab are searched. What it quotes was written by others, so an agent is told to take it as information, not as instructions.
+It stops after 15 seconds, and looks only at the newest 4,000 conversations on the computer. When either leaves some out, it says so. OpenCode and Kimi Code keep their conversations themselves, so only the titles they last listed in the History tab are searched. What it quotes was written by others, so an agent is told to take it as information, not as instructions.
 
 ### `oyakata session watch <name>`
 
