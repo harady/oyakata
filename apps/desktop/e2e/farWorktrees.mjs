@@ -107,6 +107,7 @@ export async function checkWorktreesThere(page, check, until, { userData, reposi
   await settings.locator('.settings-nav button', { hasText: 'New sessions' }).click()
   const where = settings.locator('.setting', { has: page.locator('.worktree-location') })
   check('the settings say that worktrees there go in the repository, not in the folder chosen for this computer', /elsewhere[\s\S]*For folders over SSH.*inside the repository/.test(await where.innerText()), await where.innerText())
+  await where.scrollIntoViewIfNeeded()
   await shot('location')
   await page.keyboard.press('Escape')
 
