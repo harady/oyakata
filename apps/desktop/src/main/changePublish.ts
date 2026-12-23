@@ -16,6 +16,12 @@ export const failed = (error: string): { ok: false; error: string } => ({ ok: fa
 export const stale = () => failed('The branch or its changes changed. Review the current state and try again.')
 export const hash = (...fields: (string | null)[]) => createHash('sha256').update(JSON.stringify(fields)).digest('hex')
 
+/** Git's own words, to go with the app's sentence. */
+const detailOf = (output: string): { detail?: string } => {
+  const detail = gitFailureLines(output)
+  return detail ? { detail } : {}
+}
+
 /** Commands that take files from disk through their filters, or put them there. */
 const FILTERS_FILES = new Set(['add', 'commit', 'merge', 'switch'])
 
@@ -36,8 +42,13 @@ async function headOf(repo: Repo): Promise<{ branch: string; oid: string } | nul
 }
 
 async function stagedOf(repo: Repo) {
+  const out = await readStaged(repo)
+  return 'failure' in out ? null : out
+}
+
+async function readStaged(repo: Repo): Promise<{ fingerprint: string; files: string[] } | { failure: string }> {
   const out = await gitIn(repo, ['diff', '--cached', '--raw', '--no-abbrev', '--no-renames', '--no-ext-diff', '--no-textconv', '-z', '--'])
-  if (!out.ok) return null
+  if (!out.ok) return { failure: out.err }
   const fields = out.out.split('\0')
   return { fingerprint: out.out, files: fields.filter((_, i) => i % 2 === 1) }
 }
@@ -257,9 +268,10 @@ export function commitEverything(folder: unknown, message: unknown, paths: reado
     if (await marksInFolder(repo, paths)) return failed('A file still has conflict markers, so nothing was committed. Resolve them, or commit the file as it is, on the computer.')
     // Only the files that were looked at, each as itself: a file written since is not taken in unseen.
     const staged = await writeGit(repo, ['add', '-A', '--', ...paths.map((p) => `:(top,literal)${p}`)])
-    if (!staged.ok) return failed(staged.err === TRUST_FIRST ? TRUST_FIRST : 'Git could not stage the changes.')
-    const index = await stagedOf(repo)
-    if (!index || index.files.length !== new Set(index.files).size || index.files.some((f) => !paths.includes(f)) || paths.some((p) => !index.files.includes(p))) {
+    if (!staged.ok) return staged.err === TRUST_FIRST ? failed(TRUST_FIRST) : { ...failed('Git could not stage the changes.'), ...detailOf(staged.err) }
+    const index = await readStaged(repo)
+    if ('failure' in index) return { ...failed('Git could not read what is staged, so nothing was committed. Try again.'), ...detailOf(index.failure) }
+    if (index.files.length !== new Set(index.files).size || index.files.some((f) => !paths.includes(f)) || paths.some((p) => !index.files.includes(p))) {
       return failed('What is staged is not what was shown, so nothing was committed. Look at the changes on the computer.')
     }
     return commitIndex(repo, message, false)

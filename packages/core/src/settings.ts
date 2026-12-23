@@ -22,6 +22,7 @@ import { parseQuickCommands, type QuickCommand } from './quickCommands.ts'
 import { validShortcutKeyChoices, type ShortcutKeyChoices } from './keyboardShortcuts.ts'
 import { cleanTerminalPalette, type TerminalPalette } from './terminalPalette.ts'
 import type { SessionStatus } from './status.ts'
+import { validOtherComputers, type OtherComputer } from './otherComputer.ts'
 
 export type ThemeSetting = 'system' | 'light' | 'dark'
 export const THEME_CHOICES: readonly { id: ThemeSetting; label: string }[] = [
@@ -276,6 +277,8 @@ export interface AppSettings {
   browserProfiles?: BrowserProfile[]
   /** The profile new browser tabs, and the tabs agents open, use. Missing means the built-in one. */
   browserProfile?: string
+  /** Other computers opened in a tab, the one opened last first (see otherComputer.ts). Their keys are not here. */
+  otherComputers?: OtherComputer[]
   /** Text size in the chat view. Missing means standard; only `large` is stored. */
   chatTextSize?: 'large'
   /** How wide the chat's column grows. Missing means standard. */
@@ -1499,6 +1502,7 @@ const SETTINGS_KEYS = [
   'notificationVolume',
   'notifyFinished',
   'notifyNeedsYou',
+  'otherComputers',
   'quickCommands',
   'recentModels',
   'rememberedPermissions',
@@ -1641,6 +1645,8 @@ export function parseSettings(raw: unknown): AppSettings {
     settings.browserProfiles = browserProfiles
     if (typeof r.browserProfile === 'string' && browserProfiles.some((p) => p.id === r.browserProfile)) settings.browserProfile = r.browserProfile
   }
+  const otherComputers = validOtherComputers(r.otherComputers)
+  if (otherComputers) settings.otherComputers = otherComputers
   if (r.notifyNeedsYou === false || r.notifyNeedsYou === 'sound') settings.notifyNeedsYou = r.notifyNeedsYou
   if (r.mobile === true) settings.mobile = true
   if (r.mobileRelay === true) settings.mobileRelay = true

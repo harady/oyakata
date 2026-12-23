@@ -1,0 +1,132 @@
+// The files of a session's folder on another machine, asked for there (see farCalls/files.ts) and
+// answered as those of this computer are: a path from there gets its machine back at its head (see
+// place.ts in @oyakata/core). To read only: whatever writes takes a full path of this computer, and
+// refuses these. A machine is asked only while the app is connected to it, which this never does.
+
+import type { WebContents } from 'electron'
+import { isHere, parsePlace, placeText, type FolderApart, type FolderListing, type Machine, type TextFile } from '@oyakata/core'
+import type { FolderTextSearch } from '../shared/api'
+import type { fileCalls } from './farCalls/files'
+import { machineName } from './farConversations'
+import { askFar } from './farFolder'
+
+type FileCall = keyof typeof fileCalls
+
+let askThere: typeof askFar = askFar
+/** For a check: a stand-in for the machines. */
+export function setAskThere(ask: typeof askFar): void {
+  askThere = ask
+}
+
+/** Whether a folder or file is on another machine. */
+export const isFar = (place: unknown): place is string => typeof place === 'string' && !isHere(place)
+
+const APART = Symbol('apart')
+
+/** What a machine answers of a place on it; null when that is in no session's folder, or it failed there. */
+async function ask(place: unknown, call: FileCall, args: (path: string) => unknown[]): Promise<unknown> {
+  if (!isFar(place)) return null
+  const answer = await askThere<unknown>(place, call, args)
+  if (answer.ok) return answer.value
+  if (answer.why === 'apart') return APART
+  // Without what was asked for: a path names what the person works on.
+  console.warn(`${call} failed on another machine: ${answer.message}`)
+  return null
+}
+
+/** For an answer that says nothing of the connection. */
+const orNull = <T>(value: unknown): T | null => (value === APART ? null : (value as T | null))
+
+export async function farEntries(folder: unknown, sub: unknown): Promise<FolderListing | FolderApart | null> {
+  const listing = await ask(folder, 'files:list', (path) => [path, sub])
+  // Reached again by this question itself: what is shown is to be followed again too.
+  if (listing !== APART && watched.has(folder as string) && !followed.has(folder as string)) void follow(folder as string)
+  return listing === APART ? { apart: true } : (listing as FolderListing | null)
+}
+
+export const farStatus = async (folder: unknown): Promise<{ out: string; under: string } | null> => orNull(await ask(folder, 'files:status', (path) => [path]))
+
+export async function farText(place: unknown): Promise<TextFile> {
+  const read = await ask(place, 'files:read', (path) => [path])
+  return read === APART ? { error: 'apart' } : ((read as TextFile | null) ?? { error: 'unreadable' })
+}
+
+export async function farSearch(folder: unknown, sub: unknown, query: unknown): Promise<FolderTextSearch | null> {
+  const found = orNull<FolderTextSearch>(await ask(folder, 'files:find-text', (path) => [path, sub, query]))
+  const machine = found && parsePlace(folder as string)!.machine
+  return found && { ...found, matches: found.matches.map((m) => ({ ...m, path: placeText(machine, m.path) })) }
+}
+
+export const farDocumentImage = async (document: unknown, ref: unknown): Promise<string | null> => orNull(await ask(document, 'files:document-image', (path) => [path, ref]))
+
+/**
+ * The place of a file that a session on another machine names, or that is named by its place, when
+ * it is there in the session's folder, whatever is in it; null for any other. `cwd`: the folder a
+ * relative one is taken from, the session's or one inside it.
+ */
+export async function farNamed(path: unknown, cwd: unknown): Promise<string | null> {
+  if (typeof path !== 'string') return null
+  // One named by its place is asked about from the folder it is in, by its path there.
+  const place = isFar(path) ? path : cwd
+  const full = orNull<string>(await ask(place, 'files:named', (at) => (place === path ? [at, at.slice(0, at.lastIndexOf('/')) || '/'] : [path, at])))
+  return full && (place === path ? path : placeText(parsePlace(cwd as string)!.machine, full))
+}
+
+/** An image a session names, as a data URL. */
+export async function farImage(path: unknown, cwd: unknown): Promise<string | null> {
+  const place = isFar(path) ? path : await farNamed(path, cwd)
+  return orNull(await ask(place, 'files:image', (at) => [at]))
+}
+
+/** The pages that show each folder, by its place: told when it changes there, and when its machine is reached again. */
+const watched = new Map<string, Set<WebContents>>()
+/** Those of them that are watched there now, or about to be. */
+const followed = new Set<string>()
+const hooked = new WeakSet<WebContents>()
+
+async function follow(folder: string): Promise<boolean> {
+  followed.add(folder)
+  const watching = (await ask(folder, 'files:watch', (path) => [path])) === true
+  if (!watching) followed.delete(folder)
+  return watching
+}
+
+/** Tells the page when something shown of the folder changes, until unwatchFar. */
+export async function watchFar(folder: unknown, page: WebContents): Promise<boolean> {
+  if (!isFar(folder) || !parsePlace(folder)?.machine) return false
+  if (!hooked.has(page)) {
+    hooked.add(page)
+    page.once('destroyed', () => {
+      for (const f of [...watched.keys()]) unwatchFar(f, page)
+    })
+  }
+  const pages = watched.get(folder) ?? new Set()
+  watched.set(folder, pages.add(page))
+  return follow(folder)
+}
+
+export function unwatchFar(folder: unknown, page: WebContents): void {
+  if (typeof folder !== 'string') return
+  const pages = watched.get(folder)
+  if (!pages?.delete(page) || pages.size) return
+  watched.delete(folder)
+  followed.delete(folder)
+  void ask(folder, 'files:unwatch', (path) => [path])
+}
+
+/** Something shown of a folder changed there. */
+export function farChanged(folder: string): void {
+  for (const page of watched.get(folder) ?? []) if (!page.isDestroyed()) page.send('files:changed', folder)
+}
+
+/** Whether pages show folders of a machine. */
+export const showsFar = (machine: Machine): boolean => [...watched.keys()].some((folder) => machineName(parsePlace(folder)!.machine!) === machineName(machine))
+
+/** A machine is reached again, or was cut off: what was watched there is no longer, and what is shown may be old. */
+export async function farReached(machine: Machine): Promise<void> {
+  for (const folder of [...watched.keys()]) {
+    if (machineName(parsePlace(folder)!.machine!) !== machineName(machine)) continue
+    await follow(folder)
+    farChanged(folder)
+  }
+}

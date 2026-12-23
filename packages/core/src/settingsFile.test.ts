@@ -41,6 +41,7 @@ const PRIVATE = {
   recentModels: { claude: ['secret-recent'] },
   browserProfiles: [{ id: 'psecret', name: 'secret-profile' }],
   browserProfile: 'psecret',
+  otherComputers: [{ id: 'https_secret.example_443', name: 'secret-computer' }],
   // What a newer version saved, kept by this one without knowing it.
   futureToken: 'secret-unknown',
 }
