@@ -594,7 +594,7 @@ try {
   await typedMenu.locator('.menu-item[data-digit="2"]').waitFor({ timeout: 10_000 })
   const checkedNames = await typedMenu.locator('.menu-scroll .menu-item[aria-checked="true"]:not([data-digit]) .mi-label').allInnerTexts()
   const checkedInList = await typedMenu.locator('.menu-scroll .menu-item[aria-checked="true"][data-digit]').count()
-  check('a model typed in with its window is the one checked in the menu', checkedInList === 0 && checkedNames.length === 1, `${checkedInList} in the list; ${checkedNames.join(',')}`)
+  check('a model typed in with its window is the one checked in the menu', checkedInList === 0 && checkedNames.join() === 'opus[1m]', `${checkedInList} in the list; ${checkedNames.join(',')}`)
   await typedMenu.locator('.menu-item[data-digit="2"]').click()
   await until(page, async () => launchOf('s_claude').model === 'opus')
 

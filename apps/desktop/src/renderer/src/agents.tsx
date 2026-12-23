@@ -932,7 +932,7 @@ function ModelMenu(props: {
   const ownDefault = session.vendor === 'antigravity'
   // A chosen model that is not in the main list (one from Other model, or typed in) is shown there too.
   const chosenElsewhere = checkedModel && check && !models.some((m) => m.id === checkedModel)
-    ? (all.find((m) => m.id === checkedModel)?.label ?? ((props.info?.model === checkedModel && props.info.modelName) || checkedModel)) : null
+    ? (all.find((m) => m.id === checkedModel)?.label ?? ((!launch.model && props.info?.model === checkedModel && props.info.modelName) || checkedModel)) : null
   const pickModel = (model: string | undefined) => {
     // Another model may not take the same effort levels; keep the effort only when it does.
     const next = effortModel(session.vendor, all, model, defaults?.model)
