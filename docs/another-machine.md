@@ -63,7 +63,7 @@ What is sent:
 
 What is not sent: files Git ignores, such as `.env` (one that was committed once and is ignored now goes as deleted), repositories inside this one, and any sign-in. Claude Code there uses its own. The files a `.worktreeinclude` names are copied from the repository there.
 
-A move that fails takes back what it made and sent there, and the chat goes on here. When the connection is cut at that moment, what was sent is removed there after a later start of Oyakata that reaches the machine.
+A move that fails takes back what it made and sent there, and the chat goes on here. When the connection is cut at that moment, that machine takes away the worktree itself (in WSL it may be left), and what was sent is removed there after a later start of Oyakata that reaches it.
 
 The chat goes on in a new worktree there, on the branch of the same name. When a folder there has that branch checked out, it gets one with a number after it. The tab, the title and the row in the sidebar stay, and the row names the machine, as that of every session on another machine does. Nothing here is changed: the folder, its changes and the conversation's record stay as they are.
 
