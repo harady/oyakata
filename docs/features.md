@@ -127,6 +127,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Drag workbenches into your preferred order or sort by name or last use.
 - Put a workbench to sleep to stop its sessions and keep their conversations. Sessions shared with another awake workbench keep running.
 - Move a workbench behind **Show more** to tidy the list while its sessions keep running. The row there shows how many replies or approvals wait.
+- Gather workbenches under headings: right-click one and choose **Move to group**, or drag it onto a heading. Fold a heading to see how many it holds and how many wait for you; the one a window shows stays visible.
 
 ### Tabs and shortcuts
 
