@@ -33,6 +33,15 @@ Files and pictures you attach to a message, or drop on the terminal, are sent to
 
 If the agent is not installed or not signed in there, the page says so and offers a terminal on that machine with the command typed. You press Enter.
 
+### Environment variables there
+
+What a session there needs, such as the address of a proxy or the folder of an SDK, is set on that machine:
+
+- **On Linux and in WSL**, in the file your login shell reads, as `export NAME=value`: `~/.profile` for bash (`~/.bash_profile` when there is one), `~/.zprofile` for zsh.
+- **On Windows**, for your user, with Windows' own **Edit environment variables for your account**.
+
+A terminal on Linux or in WSL reads that file each time, so the next session has a change. For chats, and for every session on a Windows machine, Oyakata reads the variables once, when it first connects: quit Oyakata and open it again after a change. A chat that ran on meanwhile has the change once you restart it.
+
 ## Work in a worktree there
 
 For a folder in a Git repository there, the worktree menu of the New session page lists the repository's worktrees on that machine, and **New worktree** makes one with that machine's git, on a new branch, on one that is there, or on that of a pull request. It asks first whether you trust the repository, and for a pull request from a fork, whether you trust that too.
