@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { answerApproval, describeApprovalAgent, forgetApprovalAgent, leaveAll, noteApprovalAgent, onApprovals, pendingApprovals } from './main/approvals.ts'
+import { answerApproval, describeApprovalAgent, forgetApprovalAgent, leaveAll, noteApprovalAgent, onApprovals, pendingApprovals, releaseAll } from './main/approvals.ts'
 import { streamEnded, streamStarted } from './main/claudeStreamSessions.ts'
 import type { Terminal } from './main/sessionHost.ts'
 
@@ -143,6 +143,19 @@ test('as the app goes and leaves the sessions running, what they asked is left u
   assert.deepEqual(c.answers(), [])
   assert.deepEqual(c.open(), [])
   c.end()
+})
+
+test('as the app quits, what a session that stays asked is left unanswered, and the others are answered', () => {
+  const stays = chat('stays')
+  const ends = chat('ends')
+  stays.ask('far')
+  ends.ask('here')
+  releaseAll(new Set(['stays']))
+  assert.deepEqual(stays.answers(), [])
+  assert.deepEqual(ends.answers().length, 1)
+  assert.deepEqual([stays.open(), ends.open()], [[], []])
+  stays.end()
+  ends.end()
 })
 
 test('a chat taken up asks again what Claude Code says it still waits for, each once', () => {

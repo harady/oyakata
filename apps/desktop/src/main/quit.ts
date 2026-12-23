@@ -21,7 +21,7 @@ import { holdQuit, quitHeld } from './quitHold'
 import { setRelay } from './relay'
 import { stopScheduledTasks } from './scheduledTasks'
 import { hooksDir, hookSetup, removeQuietly } from './sessionHooks'
-import { leaveSessionHost, sessionHostRunning, stopSessionHostAndWait } from './sessionHost'
+import { leaveSessionHost, sessionHostRunning, stopMachineHostsAndWait, stopSessionHostAndWait } from './sessionHost'
 import { keepMailForNextStart } from './sessionMail'
 import { stopBotWakes } from './botWakes'
 import { stopPullRequestWatches } from './pullRequestWatching'
@@ -37,7 +37,7 @@ import { showWindow } from './windowManager'
  * whether to stop it; it says it is asking, or a page that does not answer (stuck, gone)
  * would keep the app from quitting, so without that word in a few seconds the app quits.
  */
-export const quitState = { agreed: false, asked: false, sessionEnds: false }
+export const quitState = { agreed: false, asked: false, sessionEnds: false, farHostsStopped: false }
 const QUIT_ASK_WAIT_MS = 3_000
 let quitAskTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -201,6 +201,8 @@ ipcMain.on('app:quit-answer', (_e, answer: unknown) => {
 
 /** How long quitting waits for the session host to end (an update may be installed next). */
 export const HOST_END_WAIT_MS = 5_000
+/** How long quitting waits, at most, to be told the hosts of other machines stopped (all at once). */
+const FAR_HOST_END_WAIT_MS = 3_000
 /** How long quitting waits for the commands it stopped to end: it goes on then, whatever they do. */
 const COMMANDS_END_WAIT_MS = 2_000
 let commandsEnded = false
@@ -231,7 +233,7 @@ export function restartOnceEnded(ending: Promise<unknown>, restart: () => void):
  * The session host on quitting: tests leave it running with its terminals, to be found again
  * (`keepSessionsOnQuit`); `left` once it has been told it stays (see keepSessionsOnQuit and update:restart).
  */
-export const hostState = { keepSessionsOnQuit: process.env.OYAKATA_KEEP_SESSIONS === '1', left: false }
+export const hostState = { keepSessionsOnQuit: process.env.OYAKATA_KEEP_SESSIONS === '1', left: false, farHostsStay: false }
 
 /** Windows is shutting down or signing out, and ends the app next: what waits to be written is written at once. */
 export function writeAsSessionEnds(): void {
@@ -340,15 +342,25 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
       stopArchiveCommands()
       return
     }
+    // The hosts of other machines stop, their sessions with them, as this computer's does; but not
+    // for an update, which changes nothing there: the new version takes them up as they run.
+    // Windows shutting down is not held up for them.
+    if (!quitState.farHostsStopped && !hostState.farHostsStay) {
+      quitState.farHostsStopped = true
+      return waitFor(stopMachineHostsAndWait(quitState.sessionEnds ? 0 : FAR_HOST_END_WAIT_MS))
+    }
     // The session host ends first: an update installed on quitting must not find the app's
     // files held by it. Quitting goes on once it has ended (or after a few seconds).
     if (sessionHostRunning()) return waitFor(stopSessionHostAndWait(HOST_END_WAIT_MS))
     writeStateNow()
     saveTerminalHistoryNow()
     stopTray()
-    for (const p of ptys.values()) p.kill()
+    // Those on other machines that stay for an update are left to their hosts there, and what they
+    // asked is left unanswered, for the new version to ask again.
+    const staying = new Set(hostState.farHostsStay ? [...ptys].filter(([, p]) => p.machine).map(([id]) => id) : [])
+    for (const [id, p] of ptys) if (!staying.has(id)) p.kill()
     ptys.clear()
-    releaseAll()
+    releaseAll(staying)
     hookSetup.ownHookServer?.close()
     stopAllCodexWatches()
     stopWatchingClaudeNames()

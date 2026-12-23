@@ -6,6 +6,7 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { changeLineBreakdown, changeTotals, isHere, type BranchChanges, type BranchFile, type ChangeGroup, type DiffLine, type DiffNote, type FileLinkPosition, type RecordedPatch, type UncommittedScope } from '@oyakata/core'
 import { DiffView } from './chatDiff'
+import { watchFolder } from './files'
 import { NoteCard, NoteEditor, NotesBar, type ChangesNotes } from './diffNotes'
 import { useMissingGitHint } from './gitHead'
 import { t } from './i18n'
@@ -432,7 +433,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
           onSwitched={() => { refreshChanges(folder); requestOptions() }} />
         <ChangesTotal folder={folder} />
         {!all.apart && (branches.length > 0 || commits.length > 0 || all.uncommitted.length > 0) && <ChangesPublish key={folder}
-          folder={folder} draftSessionId={here ? props.draftSessionId : undefined} refresh={all} onAskAgent={props.onAskAgent} disabled={indexPending} onChanged={() => { refreshChanges(folder); requestOptions() }} />}
+          folder={folder} draftSessionId={here ? props.draftSessionId : undefined} refresh={all} onAskAgent={props.onAskAgent} disabled={indexPending} inOperation={!!operation} onChanged={() => { refreshChanges(folder); requestOptions() }} />}
         {props.notes && <NotesBar notes={props.notes} />}
         {operation && <div className="changes-git-operation">
           <span>{t(operation.kind === 'merge' ? 'Merge in progress' : 'Rebase in progress')}</span>
@@ -823,8 +824,14 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
     if (!canResolve) return setPlaces(null)
     let live = true
     const settle = (found: ConflictPlaces | null) => { if (live) setPlaces(found) }
-    void window.oyakata.conflictPlaces(props.folder, file.path).then(settle, () => settle(null))
-    return () => { live = false }
+    const look = () => void window.oyakata.conflictPlaces(props.folder, file.path).then(settle, () => settle(null))
+    look()
+    // Resolving them one by one changes the file, not what Git says of it: it is counted again as it is written.
+    const stop = watchFolder(props.folder, look)
+    return () => {
+      live = false
+      stop()
+    }
   }, [canResolve, props.folder, file])
   const row = useRef<HTMLLIElement>(null)
   const [openPath, setOpenPath] = useState<string | null>(null)
