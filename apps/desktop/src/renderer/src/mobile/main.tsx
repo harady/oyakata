@@ -898,7 +898,7 @@ function NewSession(props: { off: boolean; choices: MobileStartChoices; link: Re
     const result = await startPhoneSession({ vendor: vendor as (typeof agents)[number]['id'], folder, prompt, ...(worktree ? { worktree: true as const } : {}), ...chosenToSend(options, worktree) })
     setBusy(false)
     if (result.ok) props.onStarted(result.sessionId)
-    else setError(t(result.error || 'It could not be started.'))
+    else setError(t(result.error || 'It could not be started.', { machine: result.machine ?? '' }))
   }
   return (
     <div className="phone">
