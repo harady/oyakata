@@ -676,10 +676,12 @@ export function worktreeOptionsFrom(value: unknown): WorktreeOptions {
   if (prefix !== undefined) out.branchPrefix = prefix
   const name = worktreeNameFrom(o.name)
   if (name) out.name = name
-  const from = cleanStartingPoint(o.from)
+  // Kept as it came when it is no branch's name, so it is refused by name, not left out: that would start from another.
+  const branchNamed = (name: unknown) => cleanStartingPoint(name) ?? (typeof name === 'string' && name.trim() ? name.slice(0, 250) : undefined)
+  const from = branchNamed(o.from)
   if (from) out.from = from
   if (o.commit !== undefined) out.commit = cleanCommitId(o.commit) ?? ''
-  const branch = cleanStartingPoint(o.branch)
+  const branch = branchNamed(o.branch)
   if (branch) out.branch = branch
   if (typeof o.pullRequest === 'string' && o.pullRequest.length <= 300) out.pullRequest = o.pullRequest
   return out
