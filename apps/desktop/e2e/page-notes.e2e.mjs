@@ -157,34 +157,25 @@ try {
     await win.mouse.move(surface.x + to[0], surface.y + to[1])
     await win.mouse.up()
   }
+  // Where the pen draws, and below it, where only the rectangle does: how many pixels a line takes may
+  // differ from one time it is drawn to the next, so what is there is looked at, not how much.
   const inked = () => drawing.locator('canvas').evaluate((c) => {
     const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data
-    let n = 0
-    for (let i = 3; i < d.length; i += 4) if (d[i]) n++
-    return n
+    const below = 135 * (c.width / c.getBoundingClientRect().width)
+    const found = { pen: false, rectangle: false }
+    for (let i = 3; i < d.length; i += 4) if (d[i]) found[(i >> 2) / c.width < below ? 'pen' : 'rectangle'] = true
+    return JSON.stringify(found)
   })
-  // A stroke is drawn once more as it ends: counted when it stays the same.
-  const inkedAtRest = async () => {
-    let before = -1
-    let now = await inked()
-    await until(async () => {
-      await win.waitForTimeout(150)
-      before = now
-      now = await inked()
-      return now > 0 && now === before
-    })
-    return now
-  }
+  const drawn = (pen, rectangle) => until(async () => (await inked()) === JSON.stringify({ pen, rectangle }))
   await stroke([40, 40], [160, 120])
-  const afterPen = await inkedAtRest()
-  check('the pen draws', afterPen > 0, String(afterPen))
+  check('the pen draws', await drawn(true, false), await inked())
   await drawing.getByRole('button', { name: 'Rectangle' }).click()
   check('a tool is chosen', (await drawing.getByRole('button', { name: 'Rectangle' }).getAttribute('aria-pressed')) === 'true')
   await stroke([60, 150], [220, 210])
-  check('the rectangle draws too', (await inked()) > afterPen)
+  check('the rectangle draws too', await drawn(true, true), await inked())
   await drawing.focus()
   await win.keyboard.press(command('Control+Z'))
-  check('the last mark is undone', await until(async () => (await inked()) === afterPen), `${await inked()}, not ${afterPen}`)
+  check('the last mark is undone', await drawn(true, false), await inked())
   await shot('page-notes-drawing.png')
   check('the page did not get the drawing', (await inPage('window.clicks ?? 0')) === 0)
   await win.keyboard.press('Escape')
