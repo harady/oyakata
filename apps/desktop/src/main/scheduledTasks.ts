@@ -281,7 +281,6 @@ function checkFailure(task: ScheduledTask): Promise<string | null> {
   })
 }
 
-/** Runs a task, counted as at work from here until the run is recorded. */
 /** The turn a bot was given a task's run in failed: the run is recorded so, with why. */
 export function botRunFailed(run: { taskId: string; at: number }, why: string): void {
   const runs = saved.runs[run.taskId]
@@ -290,6 +289,7 @@ export function botRunFailed(run: { taskId: string; at: number }, why: string): 
   save()
 }
 
+/** Runs a task, counted as at work from here until the run is recorded. */
 async function run(task: ScheduledTask, dueAt: number, check = false, trigger?: string): Promise<ScheduledRun | null> {
   starting.add(task.id)
   try {
