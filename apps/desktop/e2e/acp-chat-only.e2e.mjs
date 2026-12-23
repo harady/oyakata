@@ -18,7 +18,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 import { captureWindow } from './captureWindow.mjs'
-import { command, mac } from './commandKey.mjs'
+import { command, mac, shownKeys } from './commandKey.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
@@ -436,9 +436,9 @@ try {
   await queuedCards.first().getByRole('button', { name: 'Save' }).click()
   const interrupt = queuedCards.first().getByRole('button', { name: 'Interrupt & send', exact: true })
   check('the queued action explains the interruption and its shortcut',
-    /Stops the current step.*\((Ctrl|Cmd)\+Shift\+Enter\)/.test(await interrupt.getAttribute('title')))
+    /Stops the current step/.test(await interrupt.getAttribute('title')) && (await interrupt.getAttribute('title')).includes(`(${shownKeys('Ctrl+Shift+Enter')})`))
   check('the composer names the queue and interrupt shortcuts for this agent',
-    /^Queue \(Enter\) · Interrupt & send \((Ctrl|Cmd)\+Enter\)$/.test(await box.getAttribute('title')))
+    (await box.getAttribute('title')) === shownKeys('Queue (Enter) · Interrupt & send (Ctrl+Enter)'))
   await captureWindow(app, join(shotsDir, 'acp-interrupt-and-send.png'))
   await interrupt.click()
   check('Interrupt & send stops the turn', await until(() => sent().filter((m) => m.method === 'session/cancel').length >= 2))

@@ -191,7 +191,7 @@ try {
 
   await send('/goal clear')
   check('/goal clear typed in the box clears it', await until(async () => asked('thread/goal/clear').length === 1 && (await row.count()) === 0))
-  check('and the box is emptied, with nothing sent as a message', (await boxText()) === '' && asked('turn/start').length === 0)
+  check('and the box is emptied, with nothing sent as a message', await until(async () => (await boxText()) === '') && asked('turn/start').length === 0)
 
   await send('/goal')
   check('/goal alone with no goal says what to write', await until(async () => (await page.locator('.composer-note[role=alert]').innerText()).includes('Write the goal after /goal.')))

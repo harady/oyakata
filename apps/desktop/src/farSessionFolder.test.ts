@@ -46,6 +46,20 @@ test('what is no place is refused', async () => {
   assert.equal(asked.length, 0)
 })
 
+test('and what kind of stop it was', async () => {
+  const why = async (over: Partial<FarFolderParts>, place = 'ssh://box/home/me/api') => {
+    const r = await farSessionFolder(place, 'claude', known, parts(over).parts)
+    return 'why' in r ? r.why : null
+  }
+  assert.equal(await why({}), null)
+  assert.equal(await why({}, 'ssh://other/home/me'), 'unknown')
+  for (const problem of ['first', 'sessions'] as const) assert.equal(await why({ reach: async () => ({ problem, message: '' }) }), 'connect')
+  assert.equal(await why({ reach: async () => ({ problem: 'other', message: '' }) }), 'apart')
+  assert.equal(await why({ folders: async () => { throw new Error('It went') } }), 'apart')
+  assert.equal(await why({ folders: async () => ({ problem: 'missing' }) }), 'folder')
+  assert.equal(await why({ agent: async () => 'not-installed' }), 'agent')
+})
+
 test('the answer says where it stopped', async () => {
   const at = async (over: Partial<FarFolderParts>) => said(await farSessionFolder('ssh://box/home/me/api', 'claude', known, parts(over).parts))
   assert.match(await at({ reach: async () => ({ problem: 'first', message: '' }) }), /nothing of the app's yet/)
