@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { changeItem, itemsWorkStarted, type Item, type ItemActor, type ItemChange } from '@oyakata/core'
+import { changeItem, itemsWorkStarted, KEY_IN_COMMAND, type Item, type ItemActor, type ItemChange } from '@oyakata/core'
 import { whyReplaced } from './shared/hostRenewal.ts'
 import { ja } from './renderer/src/i18n.ja.ts'
 import { botProblem, itemLogLines, runDetail, whyNotStarted, worktreeProblem } from './renderer/src/ownWords.ts'
@@ -112,6 +112,8 @@ test('why a worktree was not made is shown in Japanese, with the names as they a
 test('why a session did not start, or a bot stopped, is shown in Japanese where the words are the app’s', () => {
   assert.equal(whyNotStarted('The folder is not there: C:\\work', inJapanese), 'フォルダーがありません：C:\\work')
   assert.match(whyNotStarted('devbox: another machine answers to this name now, so the setup command was not run.', inJapanese), /^devbox：.*[ぁ-ん]/)
+  assert.match(whyNotStarted('my tool was not found on me@dev-box.example. Install it there, then restart this session.', inJapanese), /^my tool が me@dev-box\.example に見つかりません/)
+  assert.match(whyNotStarted(KEY_IN_COMMAND, inJapanese), /[ぁ-ん]/)
   assert.equal(whyNotStarted('spawn claude ENOENT', inJapanese), 'spawn claude ENOENT')
   // On another machine: what the app says of it, and what ssh said as it was.
   assert.match(whyNotStarted('devbox: Its session host did not answer', inJapanese), /^devbox: [^a-z]*$/)

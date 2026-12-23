@@ -131,9 +131,10 @@ const START_FORMS: readonly Form[] = [
   [/^The folder is not there: (?<folder>[^]+)$/, 'The folder is not there: {folder}'],
   [/^(?<machine>[^]+): another machine answers to this name now, so the setup command was not run\.$/, '{machine}: another machine answers to this name now, so the setup command was not run.'],
   [/^The session host on (?<machine>[^]+) must be replaced first, which ends its (?<count>\d+) sessions: its sessions cannot go on with this version \((?<versions>[^)]+)\)$/, 'The session host on {machine} must be replaced first, which ends its {count} sessions: its sessions cannot go on with this version ({versions})'],
+  [/^(?<command>[^]+) was not found on (?<machine>[^]+)\. Install it there, then restart this session\.$/, '{command} was not found on {machine}. Install it there, then restart this session.'],
 ]
 
-/** Why a session did not start (see main/sessionRuntime.ts), else as the system said it. On another machine, that one is named first. */
+/** Why a session did not start (see main/sessionRuntime.ts and machineReady.ts), else as the system said it. On another machine, that one is named first. */
 export function whyNotStarted(error: string, t: Translate): string {
   const whole = formOf(START_FORMS, error, t)
   if (whole !== null) return whole
