@@ -167,7 +167,7 @@ try {
 
   await fromMenu('Docs page', 'Mute tab')
   check('a silent tab can be muted from its menu', await until(async () =>
-    (await isMuted(docs)) === true && (await label('Docs page')) === 'Unmute tab'))
+    (await isMuted(docs)) === true && (await label('Docs page')) === 'Unmute tab'), JSON.stringify({ muted: await isMuted(docs), mark: await label('Docs page'), saved: saved().browserPages }))
   await win.locator('.workbench', { hasText: 'Slow' }).click()
   check('a page still loading is marked when it makes sound', await until(async () => (await label('Slow page')) === 'Mute tab'))
   await mark('Slow page').click()
