@@ -10,8 +10,9 @@
 
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
-import { writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { checkFirstRound, checkSecondRound, farCliStandIn } from './farCliStandIn.mjs'
@@ -55,6 +56,18 @@ writeInWsl(`${home}/.local/bin/cli-claude.cjs`, farCliStandIn(`(args) => {
   return { code: r.status, out: ((r.stdout || '') + (r.stderr || '')).trim() }
 }`))
 
+
+// A conversation of this computer, in the Claude Code folder the app is given: the other session
+// there says its conversation is this one. None of it is to be read there.
+const secret = 'only-on-this-computer-' + randomUUID()
+const forgedId = randomUUID()
+const claudeHome = tempFolder()
+mkdirSync(join(claudeHome, 'projects', 'here'), { recursive: true })
+writeFileSync(join(claudeHome, 'projects', 'here', `${forgedId}.jsonl`), [
+  { type: 'user', sessionId: forgedId, uuid: randomUUID(), timestamp: new Date().toISOString(), message: { role: 'user', content: secret } },
+  { type: 'assistant', sessionId: forgedId, uuid: randomUUID(), timestamp: new Date().toISOString(), message: { role: 'assistant', content: [{ type: 'text', text: secret }] } },
+].map((l) => JSON.stringify(l)).join('\n') + '\n')
+writeInWsl(`${folder}/forged-id`, forgedId)
 writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2,
   chosenPermissions: true,
@@ -83,7 +96,7 @@ const until = async (fn, ms = 20_000) => {
   }
   return false
 }
-const launch = () => electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_TRUST_ALL_FOLDERS: '1' } })
+const launch = () => electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_TRUST_ALL_FOLDERS: '1', CLAUDE_CONFIG_DIR: claudeHome } })
 
 let app
 try {
@@ -93,7 +106,7 @@ try {
   check('the stand-in runs the command there, by its name', await until(() => read('cli-1.json') !== '', 240_000), (await page.locator('.pane').first().innerText().catch(() => '')).slice(-400))
   const env = JSON.parse(read('s_far-env.json') || '{}')
   check('its folder is first on PATH there, after the profile', !!env.bin && env.path.split(':')[0] === env.bin, JSON.stringify(env).slice(0, 300))
-  checkFirstRound(JSON.parse(read('cli-1.json') || '{}'), check)
+  checkFirstRound(JSON.parse(read('cli-1.json') || '{}'), check, secret)
   check('the app closes by itself', await closeApp(app, 'first'))
   app = await launch()
   await app.firstWindow({ timeout: 30_000 })

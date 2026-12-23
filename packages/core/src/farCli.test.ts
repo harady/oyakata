@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { CLI_HELP, FAR_CLI_HELP, FAR_CLI_REFUSED, farCliArgs, gridLayout, machineKey, SESSION_SEND_MESSAGE_MAX, stateOnMachine, type AppState, type Session } from './index.ts'
+import { CLI_HELP, FAR_CLI_HELP, FAR_CLI_NO_READING, FAR_CLI_REFUSED, farCliArgs, gridLayout, machineKey, SESSION_SEND_MESSAGE_MAX, stateOnMachine, type AppState, type Session } from './index.ts'
 
 const asked = (...args: string[]) => farCliArgs(args)
 const refused = (...args: string[]) => {
@@ -9,7 +9,7 @@ const refused = (...args: string[]) => {
   return (answer as { message: string }).message
 }
 
-test('a session on another machine may rename itself, say what it does, see the status, and list, read and send', () => {
+test('a session on another machine may rename itself, say what it does, see the status, and list and send', () => {
   for (const args of [
     ['session', 'rename', 'Docs'],
     ['session', 'note', 'Reading the logs'],
@@ -18,9 +18,8 @@ test('a session on another machine may rename itself, say what it does, see the 
     ['status', '--json'],
     ['session', 'list'],
     ['session', 'list', '--json'],
-    ['session', 'read', 'api', '--last', '2'],
     ['session', 'send', '--to', 'api', 'The tests pass'],
-    ['session', 'send', '--to', 'api', '--wait', '--message', 'Go on'],
+    ['session', 'send', '--to', 'api', '--compact', '--message', 'Go on'],
   ]) {
     const answer = asked(...args)
     assert.ok('request' in answer, args.join(' '))
@@ -55,6 +54,27 @@ test('any other command from another machine is refused, by a list of those it m
   ]) {
     assert.equal(refused(...args), FAR_CLI_REFUSED, args.join(' '))
   }
+})
+
+test('it reads no conversation: what the app reads is kept on this computer', () => {
+  for (const args of [['session', 'read', 'api'], ['session', 'read', 'api', '--last', '2'], ['session', 'send', '--to', 'api', '--wait', 'Go on'], ['session', 'send', '--wait', '60', '--to', 'api', 'Go on']]) {
+    assert.equal(refused(...args), FAR_CLI_NO_READING, args.join(' '))
+  }
+  assert.ok(!FAR_CLI_HELP.includes('session read') && !FAR_CLI_HELP.includes('--wait'))
+})
+
+test('a name and a note from there lose what turns text or has no width; a message keeps it', () => {
+  const unseen = 'a\u202eb\u2066c\u200bd\u200de\ufefff'
+  const name = asked('session', 'rename', unseen)
+  assert.ok('request' in name)
+  assert.equal((name.request as { name: string }).name, 'abcdef')
+  const note = asked('session', 'note', unseen)
+  assert.ok('request' in note)
+  assert.equal((note.request as { note: string }).note, 'abcdef')
+  // Emoji are joined by one: a message is shown in the agent's screen, as typed.
+  const message = asked('session', 'send', '--to', 'api', '👩\u200d💻')
+  assert.ok('request' in message)
+  assert.equal((message.request as { message: string }).message, '👩\u200d💻')
 })
 
 test('its help lists only what it may, and so does the answer to a command not known', () => {

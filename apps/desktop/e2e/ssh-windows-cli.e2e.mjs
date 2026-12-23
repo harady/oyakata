@@ -2,7 +2,8 @@
 // session there may rename itself, say what it is doing, see the status, and list, read and send
 // to the sessions on that machine; it sees none of this computer's, which are answered as names no
 // session has, and any other command is refused. Its token does not speak for another session
-// there. The same after the app starts again. Hidden like layout.e2e.mjs.
+// there, and it reads no conversation, though another session there says its own is one of this
+// computer's. The same after the app starts again. Hidden like layout.e2e.mjs.
 //
 // The machine is this one, through its own OpenSSH server, as in ssh-windows-terminal-status.e2e.mjs
 // (far-windows.e2e.mjs runs before it and leaves Node there). No real agent is started: `claude.cmd`
@@ -12,6 +13,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -44,6 +46,18 @@ writeFileSync(join(bin, 'claude.js'), farCliStandIn(`(args) => {
   const r = spawnSync(process.env.OYAKATA_CLI_RUNTIME, [join(process.env.OYAKATA_CLI_BIN, 'oyakata-cli.js'), ...args], { encoding: 'utf8', windowsHide: true })
   return { code: r.status, out: ((r.stdout || '') + (r.stderr || '')).trim() }
 }`))
+
+// A conversation of this computer, in the Claude Code folder the app is given: the other session
+// there says its conversation is this one. None of it is to be read there.
+const secret = 'only-on-this-computer-' + randomUUID()
+const forgedId = randomUUID()
+const claudeHome = tempFolder()
+mkdirSync(join(claudeHome, 'projects', 'here'), { recursive: true })
+writeFileSync(join(claudeHome, 'projects', 'here', `${forgedId}.jsonl`), [
+  { type: 'user', sessionId: forgedId, uuid: randomUUID(), timestamp: new Date().toISOString(), message: { role: 'user', content: secret } },
+  { type: 'assistant', sessionId: forgedId, uuid: randomUUID(), timestamp: new Date().toISOString(), message: { role: 'assistant', content: [{ type: 'text', text: secret }] } },
+].map((l) => JSON.stringify(l)).join('\n') + '\n')
+writeFileSync(join(folder, 'forged-id'), forgedId)
 const psText = (text) => `'${text.replace(/'/g, "''")}'`
 const pathBefore = there("[Environment]::GetEnvironmentVariable('Path', 'User')")
 const place = `ssh://${host}/${folder.replace(/\\/g, '/')}`
@@ -82,7 +96,7 @@ const read = (name) => {
     return ''
   }
 }
-const launch = () => electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_TRUST_ALL_FOLDERS: '1' } })
+const launch = () => electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_TRUST_ALL_FOLDERS: '1', CLAUDE_CONFIG_DIR: claudeHome } })
 
 let app
 try {
@@ -93,7 +107,7 @@ try {
   const env = JSON.parse(read('s_far-env.json') || '{}')
   check('its folder is first on the Path there', !!env.bin && env.path.split(';')[0] === env.bin, JSON.stringify(env).slice(0, 300))
   check('with the launcher in it', existsSync(join(env.bin || folder, 'oyakata')))
-  checkFirstRound(JSON.parse(read('cli-1.json') || '{}'), check)
+  checkFirstRound(JSON.parse(read('cli-1.json') || '{}'), check, secret)
   check('the app closes by itself', await closeApp(app, 'first'))
   app = await launch()
   await app.firstWindow({ timeout: 30_000 })

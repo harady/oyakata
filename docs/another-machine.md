@@ -85,9 +85,9 @@ A session there can use a few `oyakata` commands, and they reach only the sessio
 
 - `oyakata session rename` and `oyakata session note`, for the session itself;
 - `oyakata status` and `oyakata session list`;
-- `oyakata session read`, and `oyakata session send` with the message in the command.
+- `oyakata session send`, with the message in the command.
 
-The sessions on this computer and on other machines are not listed there, and cannot be read or sent to from there: the name of one is answered as a name no session has. Any other command is refused there. Run `oyakata help` there to see what it can do.
+The sessions on this computer and on other machines are not listed there, and cannot be sent to from there: the name of one is answered as a name no session has. Any other command is refused there. Run `oyakata help` there to see what it can do.
 
 On Linux and in WSL, the agent a terminal runs has the command, and the commands it runs. On Windows, PowerShell in the terminal has it, and so does Git Bash, which Claude Code runs its commands in.
 
@@ -95,6 +95,7 @@ On Linux and in WSL, the agent a terminal runs has the command, and the commands
 
 - A side chat, with any agent, and **Continue in terminal** for Antigravity and OpenCode. They use a copy of the conversation made on this computer.
 - A chat with an agent you added in Settings. It starts in a terminal there.
+- A session there cannot read a conversation: `oyakata session read` and `oyakata session send --wait` are refused there.
 - Of the chats there, only Claude Code has the `oyakata` command. On Linux and in WSL, a shell started on its own there does not have it, and on Windows, a program a PowerShell starts (as Codex runs its commands) does not find it.
 - Only Claude Code reports its status through hooks there, in a chat or a terminal. For other agents in a terminal there, the status comes from what they do and print.
 - Schedules, bots, the phone and `oyakata session new` start sessions on this computer only.
