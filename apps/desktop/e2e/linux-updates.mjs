@@ -1,7 +1,7 @@
 // Run only on a machine made for the run, by .github/workflows/linux-distros.yml, as a user that is not
 // root: an older published version is installed, and the app itself finds the newest one on GitHub,
 // downloads it, and installs it when its Restart button is pressed, as for a person. The newer version must
-// start again by itself, and a session's shell must still answer.
+// start again by itself, with the sessions still running, and a shell must answer.
 //
 //   FORM=deb APP_EXE=/opt/Oyakata/oyakata TO=0.2.3 node --experimental-strip-types e2e/linux-updates.mjs
 //
@@ -53,6 +53,9 @@ function running() {
     }
   })
 }
+
+/** The session host, which keeps the sessions while the app is replaced. */
+const host = () => spawnSyncHidden('pgrep', ['-f', '/oyakata-host '], { encoding: 'utf8' }).stdout.trim().split('\n')[0]
 
 const listRunning = () => console.log('Running:', spawnSyncHidden('ps', ['-eo', 'pid,ppid,user,stat,wchan:20,args'], { encoding: 'utf8' }).stdout.split('\n').filter((line) => /yakata|Xvfb/.test(line)).map((line) => line.slice(0, 260)).join('\n'))
 
@@ -109,6 +112,8 @@ try {
   await shoot(first.page, '1-ready')
   const was = running()
   assert(was.length, 'The running app was not found among the processes')
+  const keeps = await first.page.evaluate(() => window.oyakata.updateKeepsSessions())
+  const hostWas = host()
   await first.page.getByRole('button', { name: `Update ${to} ready · Restart` }).click()
   await until(() => first.app.exitCode !== null || first.app.signalCode !== null, 'The app did not quit to update', 180)
   await until(() => installed() === to, `The version installed is ${installed()}`, 120)
@@ -119,6 +124,12 @@ try {
   await wait(8000)
   const now = running().filter((pid) => !was.includes(pid))
   assert(now.length, 'The new version did not stay')
+  // Between two versions whose hosts differ too much, the app says before that it ends the sessions.
+  if (keeps) {
+    assert(hostWas && host() === hostWas, `The sessions were ended: host ${hostWas}, now ${host()}`)
+    console.log('PASS the sessions run on through the update')
+  } else console.log('The sessions are started again by this update, as the app says')
+  // Asked to end so, the app ends its sessions too.
   for (const pid of now) process.kill(Number(pid), 'SIGTERM')
   await until(() => !running().length, 'The new version did not quit', 60)
 } catch (error) {
@@ -132,9 +143,8 @@ try {
 
 const second = await open()
 try {
-  await shell(second.page, "echo now''-${kept:-new}-shell", '-shell')
-  const text = await second.page.locator('.pane .xterm-rows').first().innerText()
-  console.log(`PASS a shell answers after the update (${text.includes('now-before-shell') ? 'the same one as before' : 'started again'})`)
+  await shell(second.page, "echo answers''-now", 'answers-now')
+  console.log('PASS a shell answers in the newer version')
   await shoot(second.page, '2-updated')
   await second.page.evaluate(() => window.oyakata.menuAction('quit')).catch(() => {})
   await until(() => second.app.exitCode !== null || second.app.signalCode !== null, 'The app did not quit', 60)
