@@ -14,6 +14,7 @@ import { PULL_REQUEST_STATE_LABEL, reviewStateText } from '../reviewState'
 import { agoText } from '../usage'
 import { commitPhoneChanges, phoneHas, readFromComputer } from './bridge'
 import { CommentForm } from './phoneComments'
+import { PhoneWords } from './phoneWords'
 import './phoneChanges.css'
 
 /** Asks for a session's changes, or with `file` the diff of that one; undefined when the computer did not answer. */
@@ -299,7 +300,7 @@ function PullRequest({ pull, checks, sessionId, asked }: { pull: MobilePull; che
   )
 }
 
-/** A pull request's words as plain text: whatever they say stays text, never a link or markup. */
+/** A pull request's words (see PhoneWords), with the box to add a comment kept in view under them. */
 function PullRequestWords({ activity, sessionId, onRead }: { activity: MobileActivity; sessionId: string; onRead: () => void }) {
   const write = phoneHas('pr-comment') ? activity.write : undefined
   const form = (replyTo?: number) => write?.login && <CommentForm sessionId={sessionId} activity={activity} login={write.login} replyTo={replyTo} onRead={onRead} />
@@ -309,24 +310,23 @@ function PullRequestWords({ activity, sessionId, onRead }: { activity: MobileAct
   ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
   return (
     <div className="phone-pr-words">
-      {activity.description && <p className="phone-pr-body">{activity.description}</p>}
+      {activity.description && <PhoneWords text={activity.description} />}
       {!activity.description && !rows.length && <p>{t('No description, comments or reviews')}</p>}
-      {form()}
-      {write?.error && <p role="status">{t(write.error)}</p>}
       <ul>
         {rows.map((r, i) => (
           <li key={i}>
             <b>{r.author || '?'}</b>{r.kind ? ` · ${reviewStateText(r.kind) ?? r.kind.toLowerCase().replace(/_/g, ' ')}` : ''}{r.at ? ` · ${agoText(Date.parse(r.at), Date.now())}` : ''}
-            {r.body && <p className="phone-pr-body">{r.body}</p>}
+            {r.body && <PhoneWords text={r.body} />}
           </li>
         ))}
       </ul>
       {(!!activity.threads?.length || activity.threadsError) && <h3>{t('Inline review comments')}</h3>}
       {activity.threadsError && <p role="status">{t(activity.threadsError)}</p>}
+      {activity.resolvedUnread && <p role="status">{t('Which of these are resolved could not be read from GitHub.')}</p>}
       <ul>
         {activity.threads?.map((thread) => (
           <li key={thread.id}>
-            <code>{thread.path}{thread.line ? `:${thread.line}` : ''}</code>
+            <code>{thread.path}{thread.line ? `:${thread.line}` : ''}</code>{thread.resolved && <> <small className="phone-resolved">{t('Resolved')}</small></>}
             {thread.under && (
               <pre className="phone-pr-lines">
                 {thread.under.map((line, i) => <span key={i} className={`diff-line${line[0] === '+' ? ' add' : line[0] === '-' ? ' del' : ''}`}>{line}</span>)}
@@ -335,7 +335,7 @@ function PullRequestWords({ activity, sessionId, onRead }: { activity: MobileAct
             {thread.rows.map((r, i) => (
               <div key={i}>
                 <b>{r.author || '?'}</b>{r.at ? ` · ${agoText(Date.parse(r.at), Date.now())}` : ''}
-                <p className="phone-pr-body">{r.body}</p>
+                <PhoneWords text={r.body} />
               </div>
             ))}
             {form(thread.id)}
@@ -343,6 +343,12 @@ function PullRequestWords({ activity, sessionId, onRead }: { activity: MobileAct
         ))}
       </ul>
       {activity.more && <p><a href={activity.url} target="_blank" rel="noreferrer">{t('Not everything is shown here. See the rest on GitHub.')}</a></p>}
+      {write && (
+        <div className="phone-pr-add">
+          {form()}
+          {write.error && <p role="status">{t(write.error)}</p>}
+        </div>
+      )}
     </div>
   )
 }

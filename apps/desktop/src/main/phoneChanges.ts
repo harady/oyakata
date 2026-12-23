@@ -7,7 +7,7 @@
 import { mobileActivity, mobileChanges, mobileChecks, mobileFileDiff, phonePathHidden, type MobileActivity, type MobileChanges, type MobileChecks, type MobileComment, type MobileFileAsk, type MobileFileDiff, type MobilePull } from '@oyakata/core'
 import { branchChanges, changeDiff, checkedOutBranch, repoOf } from './changes'
 import { commitStamp } from './phoneStamp'
-import { heldPullRequest, listPullRequestReviewComments, pullRequestActivity, pullRequestReviewActor, reviewResource, writePullRequestReviewComment } from './pullRequests'
+import { heldPullRequest, listPullRequestReviewComments, pullRequestActivity, pullRequestReviewActor, resolvedThreads, reviewResource, writePullRequestReviewComment } from './pullRequests'
 
 export type PhoneChangesAnswer = { changes: MobileChanges; pull?: MobilePull; checks?: MobileChecks } | { diff: MobileFileDiff | null }
 
@@ -21,7 +21,8 @@ export async function phoneActivity(folder: string | undefined, worktree?: { roo
   const more = reviewResource(root, held.number)
   const [read, lines, actor] = await Promise.all([
     pullRequestActivity(root, held.number),
-    more ? listPullRequestReviewComments(root, held.number) : undefined,
+    more ? listPullRequestReviewComments(root, held.number).then(async (read) =>
+      read.ok && read.comments.length ? { ...read, resolved: await resolvedThreads(root, held.number) } : read) : undefined,
     more ? pullRequestReviewActor(root, held.number) : undefined,
   ])
   return read.ok ? mobileActivity(held, read.activity, lines, actor) : null

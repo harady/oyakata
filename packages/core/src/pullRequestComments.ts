@@ -54,6 +54,8 @@ export interface MobileThread {
   line?: number
   /** The lines of the diff up to the one it is about, each with its mark. */
   under?: string[]
+  /** Marked as resolved on GitHub. */
+  resolved?: true
   rows: { author: string; body: string; at?: string }[]
 }
 
@@ -66,13 +68,27 @@ export function linesUnder(hunk: string): string[] | undefined {
   return lines.length ? lines.map((l) => (l.length > LINE_CUT ? `${l.slice(0, LINE_CUT)}…` : l)) : undefined
 }
 
+/** Asks for whether each thread on lines is resolved, which GitHub tells only here: a thread is known by its first comment. */
+export const RESOLVED_THREADS_QUERY = 'query($owner:String!,$repo:String!,$number:Int!) { repository(owner:$owner,name:$repo) { pullRequest(number:$number) {' +
+  ' reviewThreads(last:100) { nodes { isResolved comments(first:1) { nodes { databaseId } } } } } } }'
+
+/** The answer to it (its nodes), by first comment; null when it is not one. */
+export function parseResolvedThreads(raw: unknown): Map<number, boolean> | null {
+  if (!Array.isArray(raw)) return null
+  return new Map(raw.flatMap((node): [number, boolean][] => {
+    const thread = node as { isResolved?: unknown; comments?: { nodes?: ({ databaseId?: unknown } | null)[] } } | null
+    const id = thread?.comments?.nodes?.[0]?.databaseId
+    return isId(id) && typeof thread?.isResolved === 'boolean' ? [[id, thread.isResolved]] : []
+  }))
+}
+
 /** The comments on lines (newest first, as GitHub lists them) by thread, the one last written in first. */
-export function mobileThreads(comments: readonly { id: number; replyTo?: number; path: string; line?: number; author: string; body: string; at?: string; under?: string[] }[], cut: (text: string) => string): MobileThread[] {
+export function mobileThreads(comments: readonly { id: number; replyTo?: number; path: string; line?: number; author: string; body: string; at?: string; under?: string[] }[], cut: (text: string) => string, resolved?: ReadonlyMap<number, boolean>): MobileThread[] {
   const threads = new Map<number, MobileThread>()
   for (const c of comments) {
     const id = c.replyTo ?? c.id
     let thread = threads.get(id)
-    if (!thread) threads.set(id, thread = { id, path: c.path, ...(c.line ? { line: c.line } : {}), rows: [] })
+    if (!thread) threads.set(id, thread = { id, path: c.path, ...(c.line ? { line: c.line } : {}), ...(resolved?.get(id) ? { resolved: true } : {}), rows: [] })
     // The oldest read says it best, as the thread was begun there. Not of a file a phone does not get (see phonePathHidden).
     if (c.under && !phonePathHidden(c.path)) thread.under = c.under
     thread.rows.unshift({ author: c.author, body: cut(c.body), ...(c.at ? { at: c.at } : {}) })

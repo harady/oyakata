@@ -483,7 +483,7 @@ export function mobileChecks(held: { number: number; url: string; at: number; ch
   }
 }
 
-/** What a phone reads of a pull request: its description and the latest comments and reviews, as plain text, newest first. */
+/** What a phone reads of a pull request: its description and the latest comments and reviews, as written (Markdown), newest first. */
 export interface MobileActivity {
   number: number
   url: string
@@ -493,6 +493,8 @@ export interface MobileActivity {
   /** The comments on its lines, or why they could not be read. */
   threads?: MobileThread[]
   threadsError?: string
+  /** Of some of those threads it is not known whether they are resolved. */
+  resolvedUnread?: true
   /** Not all there is was read or sent: older comments, or the end of a long one. */
   more?: boolean
   /** Who a comment would be posted as (or why none can be), and the newest comments there were. Absent where none can be written. */
@@ -509,7 +511,7 @@ export const mobileActivityPath = (sessionId: string): string => `/api/pr-activi
 export function mobileActivity(
   held: { number: number; url: string },
   activity: PullRequestActivity,
-  lines?: { ok: true; more?: boolean; comments: Parameters<typeof mobileThreads>[0] } | { ok: false; error: string },
+  lines?: { ok: true; more?: boolean; comments: Parameters<typeof mobileThreads>[0]; resolved?: ReadonlyMap<number, boolean> } | { ok: false; error: string },
   actor?: { ok: true; login: string } | { ok: false; error: string },
 ): MobileActivity {
   let short = false
@@ -518,14 +520,15 @@ export function mobileActivity(
     short = true
     return `${text.slice(0, MOBILE_ACTIVITY_BODY)}…`
   }
-  const threads = lines?.ok ? mobileThreads(lines.comments, cut) : []
+  const threads = lines?.ok ? mobileThreads(lines.comments, cut, lines.resolved) : []
+  const threadsSent = threads.slice(0, MOBILE_ACTIVITY_ROWS)
   const answer: MobileActivity = {
     number: held.number,
     url: held.url,
     ...(activity.description ? { description: cut(activity.description) } : {}),
     comments: activity.comments.slice(0, MOBILE_ACTIVITY_ROWS).map((c) => ({ author: c.author, body: cut(c.body), at: c.at })),
     reviews: activity.reviews.slice(0, MOBILE_ACTIVITY_ROWS).map((r) => ({ author: r.author, body: cut(r.body), at: r.at, state: r.state })),
-    ...(!lines ? {} : lines.ok ? { threads: threads.slice(0, MOBILE_ACTIVITY_ROWS) } : { threadsError: lines.error }),
+    ...(!lines ? {} : lines.ok ? { threads: threadsSent, ...(threadsSent.some((thread) => !lines.resolved?.has(thread.id)) ? { resolvedUnread: true as const } : {}) } : { threadsError: lines.error }),
     ...(actor ? { write: {
       ...(actor.ok ? { login: actor.login } : { error: actor.error }),
       lastComment: activity.lastComment,
