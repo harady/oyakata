@@ -27,6 +27,7 @@ export const git: Readonly<Record<string, string>> = {
   'A new worktree in {folder}': '{folder} の新しいワークツリー',
   'A new branch': '新しいブランチ',
   'Checking {machine}…': '{machine} を確認中…',
+  '{n} more not shown': 'ほか {n} 件',
   'What is sent': '送信するもの',
   'What is not sent': '送信しないもの',
   'The record of this conversation ({size})': 'この会話の記録（{size}）',

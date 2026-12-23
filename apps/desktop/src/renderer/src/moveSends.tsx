@@ -22,7 +22,7 @@ function Names({ label, names, count = names.length }: { label: string; names: r
         <summary>{label}</summary>
         <ul>
           {names.slice(0, 200).map((name, i) => <li key={i}>{name}</li>)}
-          {count > Math.min(names.length, 200) && <li>{t('and {n} more', { n: count - Math.min(names.length, 200) })}</li>}
+          {count > Math.min(names.length, 200) && <li>{t('{n} more not shown', { n: count - Math.min(names.length, 200) })}</li>}
         </ul>
       </details>
     </li>
