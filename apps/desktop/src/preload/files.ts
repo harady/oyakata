@@ -35,6 +35,7 @@ export const filesApi: FilesApi = {
   fileEditorBlame: (path) => ipcRenderer.invoke('files:editor-blame', path),
   createFolderEntry: (folder, sub, name, directory) => ipcRenderer.invoke('files:create-entry', folder, sub, name, directory),
   renameFolderEntry: (folder, path, name) => ipcRenderer.invoke('files:rename-entry', folder, path, name),
+  deleteFarEntry: (folder, path) => ipcRenderer.invoke('files:delete-far-entry', folder, path),
   trashFolderEntry: (folder, path) => ipcRenderer.invoke('files:trash-entry', folder, path),
   searchFolderText: (folder, sub, query) => ipcRenderer.invoke('files:find-text', folder, sub, query),
   writeTextFile: (path, text, expected, bom, anew) => ipcRenderer.invoke('files:write', path, text, expected, bom, anew === true),

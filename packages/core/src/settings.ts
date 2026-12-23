@@ -333,6 +333,8 @@ export interface AppSettings {
    * symbolic link), else the folder itself. Once it is somewhere else, it is asked about again.
    */
   trustedPlaces?: Record<string, string>
+  /** Machines (see machineKey in place.ts) a conversation was sent to, once the person had read what goes with it. */
+  conversationMachines?: string[]
   /** What new worktrees' branches start with. Unset: `worktree-`. */
   branchPrefix?: string
   /** Each project's command to run in its new worktrees, by project (see worktreeSetup.ts). */
@@ -737,6 +739,15 @@ export async function launchToStartAfterReading(
   const defaults = await readDefaults()
   const { settings, launch } = latest()
   return launchToStart(settings, vendor, launch, defaults)
+}
+
+/**
+ * What an agent on another machine is started with where nobody looks first: told its permission mode in any
+ * case. Its own settings there cannot be read from here, and may have it never ask.
+ */
+export function toldPermission(vendor: VendorId, launch: LaunchOptions | undefined): LaunchOptions | undefined {
+  const own = VENDOR_DEFAULT_PERMISSION[vendor]
+  return launch?.permission || own === undefined ? launch : { ...launch, permission: own }
 }
 
 /** The saved preferences of the project a folder belongs to (the folder is written the same however it is spelled). */
@@ -1480,6 +1491,7 @@ const SETTINGS_KEYS = [
   'cleanBrowserUserAgent',
   'commands',
   'compactIdleClaude',
+  'conversationMachines',
   'customAgents',
   'defaultSessionView',
   'defaultVendor',
@@ -1618,6 +1630,10 @@ export function parseSettings(raw: unknown): AppSettings {
       return place ? [[folder, place] as const] : []
     })
     if (led.length > 0) settings.trustedPlaces = Object.fromEntries(led)
+  }
+  if (Array.isArray(r.conversationMachines)) {
+    const machines = [...new Set(r.conversationMachines.filter((m): m is string => typeof m === 'string' && /^(?:ssh|wsl):[^\0\r\n]{1,255}$/.test(m)))].slice(0, 100)
+    if (machines.length > 0) settings.conversationMachines = machines
   }
   const branchPrefix = cleanBranchPrefix(r.branchPrefix)
   if (branchPrefix !== undefined && branchPrefix !== DEFAULT_BRANCH_PREFIX) settings.branchPrefix = branchPrefix
@@ -1848,6 +1864,12 @@ export function trustFolder(state: AppState, folder: string, place?: string | nu
   return { ...state, settings: { ...settings, trustedFolders, ...(Object.keys(places).length > 0 ? { trustedPlaces: places } : {}) } }
 }
 
+/** Conversations go to this machine: what goes with one is not told again. */
+export function noteConversationSent(state: AppState, machine: string): AppState {
+  const known = state.settings?.conversationMachines ?? []
+  return known.includes(machine) ? state : { ...state, settings: { commands: {}, ...state.settings, conversationMachines: [...known, machine] } }
+}
+
 /** Keeps where a trusted folder really is, once. The place is not trusted for that. */
 export function notePlaceOfTrusted(state: AppState, folder: string, place: string): AppState {
   const real = cleanFolder(place)
@@ -1856,7 +1878,11 @@ export function notePlaceOfTrusted(state: AppState, folder: string, place: strin
 }
 
 /** What was trusted on a machine (see machineKey in place.ts) no longer is: another one answers to its name. */
-export function forgetTrustOn(state: AppState, machine: string): AppState {
+export function forgetTrustOn(before: AppState, machine: string): AppState {
+  const sentTo = before.settings?.conversationMachines
+  const { conversationMachines: _all, ...others } = before.settings ?? { commands: {} }
+  const stillSent = sentTo?.filter((name) => name !== machine) ?? []
+  const state = stillSent.length === (sentTo?.length ?? 0) ? before : { ...before, settings: stillSent.length ? { ...others, conversationMachines: stillSent } : others }
   const trusted = state.settings?.trustedFolders ?? []
   const left = trusted.filter((folder) => !isOnMachine(folder, machine))
   if (left.length === trusted.length) return state

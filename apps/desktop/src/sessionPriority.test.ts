@@ -9,6 +9,8 @@ import { changeTrees, coresForSessions, everyCore, keepToCores, startBelowNormal
 
 const BELOW_NORMAL = constants.priority.PRIORITY_BELOW_NORMAL
 const NORMAL = constants.priority.PRIORITY_NORMAL
+/** Stays until whoever started it is gone (its input ends), however long a slow machine takes to look at it. */
+const STAY = "process.stdin.on('end', () => process.exit()).resume()"
 const module = resolve(dirname(fileURLToPath(import.meta.url)), 'shared/sessionPriority.ts')
 
 test('sessions use the first three quarters of the processors, leaving at least one', () => {
@@ -85,7 +87,7 @@ test('elsewhere the program it started is lowered at once', { skip: process.plat
 })
 
 test('a process is kept to the processors named (Windows)', { skip: process.platform !== 'win32' }, async () => {
-  const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000)'], { stdio: 'ignore', windowsHide: true })
+  const child = spawn(process.execPath, ['-e', STAY], { stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true })
   try {
     await new Promise((done) => child.once('spawn', done))
     assert.equal(await keepToCores([child.pid!], 0b1), true)
@@ -120,7 +122,7 @@ test('the processes under one are found from what ps lists, each once', () => {
 
 test('the session host and all under it change at once: processors for all, priority below it (Windows)', { skip: process.platform !== 'win32' }, async () => {
   // A parent that starts a child, and says its ID once it is up, and how it ended if it does.
-  const parent = spawn(process.execPath, ['-e', `const c = require('node:child_process').spawn(process.execPath, ['-e', 'console.log(1); setTimeout(() => {}, 60_000)'], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }); c.stdout.once('data', () => console.log(c.pid)); c.on('exit', (code, signal) => console.log('ended: ' + (signal ?? code))); setTimeout(() => {}, 60_000)`], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
+  const parent = spawn(process.execPath, ['-e', `const c = require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(`console.log(1); ${STAY}`)}], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }); c.stdout.once('data', () => console.log(c.pid)); c.on('exit', (code, signal) => console.log('ended: ' + (signal ?? code))); ${STAY}`], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true })
   // PowerShell itself sometimes fails to start on a busy machine, with no output at all: ask again before giving up.
   const read = (pid: number, what: string): string => {
     for (let tries = 1; ; tries++) {

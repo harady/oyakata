@@ -13,11 +13,13 @@ Object.assign(globalThis, {
       setFileEdits: () => {},
       readTextFile: async (path: string) => {
         if (away) return { error: 'apart' }
+        if (!disk.has(path)) return { error: 'unreadable' }
         const text = disk.get(path)!
         return { text: text.replace(/^\uFEFF/, ''), bom: text.startsWith('\uFEFF') }
       },
       writeTextFile: async (path: string, text: string, expected: string | null, bom: boolean) => {
         if (away === 'apart') return { error: 'apart' }
+        if (!disk.has(path)) return { error: 'missing' }
         if (away && disk.get(path) !== expected) return { error: 'changed' }
         disk.set(path, bom ? '\uFEFF' + text : text)
         return away ? { error: 'apart' } : {}
@@ -225,5 +227,25 @@ test('one changed there while it was not reached waits for the person', async ()
   assert.equal(f.document.problem, 'changed')
   assert.equal(disk.get('/w/far-five.txt'), 'a=9')
   assert.equal(f.value(), 'a=2')
+  f.document.abandon()
+})
+
+test('one deleted there while it was not reached is said to be gone, once a save finds it so', async () => {
+  const f = open('/w/far-six.txt')
+  f.type('a=2')
+  away = 'apart'
+  f.document.save()
+  await settled(f)
+  away = null
+  disk.delete('/w/far-six.txt')
+  f.document.refresh()
+  await settled(f)
+  assert.equal(f.document.problem, null)
+  assert.equal(f.document.dirty, true)
+  f.document.save()
+  await settled(f)
+  assert.equal(f.document.problem, 'missing')
+  assert.equal(f.value(), 'a=2')
+  assert.equal(disk.has('/w/far-six.txt'), false)
   f.document.abandon()
 })

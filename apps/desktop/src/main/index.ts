@@ -92,6 +92,7 @@ import {
   workingNow,
   sessionAccountFolder,
   stateNamingSessions,
+  runsElsewhere,
 } from './appState'
 import { hostHome, setUpSessionHost } from './hostStart'
 import { itemsChangedForPhones, noteItemsToldBefore, startPhone } from './phoneHost'
@@ -338,7 +339,7 @@ app.whenReady().then(async () => {
   }
   // What comes to the endpoint for the agents' hooks, the session host's or the app's own.
   const hookHandlers: HookHandlers = {
-    event: (event: AgentEvent) => {
+    event: (event: AgentEvent, machine?: string) => {
       // Codex: once a hook names the conversation, the session-file search is not needed.
       if (conversationIdFromHook(event)) stopWatchingCodexSession(event.sessionId)
       // The session moved on, so a prompt still open in the chat was answered in the terminal.
@@ -362,7 +363,8 @@ app.whenReady().then(async () => {
         watchedSubagents.delete(event.sessionId)
         forgetApprovalAgent(event.sessionId)
       }
-      if (event.name === 'SubagentStart' && event.sessionId && event.agentId && event.transcriptPath) {
+      // The record named is on the machine the session runs on.
+      if (event.name === 'SubagentStart' && event.sessionId && event.agentId && event.transcriptPath && !machine && !runsElsewhere(event.sessionId)) {
         noteSubagentStarted(event.sessionId, event.agentId, event.transcriptPath)
         noteSubagentRecord(event.sessionId, event.agentId, event.transcriptPath)
         void describeSubagent(event.sessionId, event.agentId, event.transcriptPath)
