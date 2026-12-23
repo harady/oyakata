@@ -37,6 +37,8 @@ const WATCHES_MAX = 16
 
 interface Watch {
   watcher: { close: () => void }
+  /** Of the repository's git folder, where that is not in the folder: a worktree's, or that of a folder inside a repository. */
+  git?: { close: () => void }
   /** The pages that asked, each told when something changes. */
   pages: Set<WebContents>
   timer: ReturnType<typeof setTimeout> | null
@@ -53,12 +55,33 @@ function tell(folder: string): void {
   for (const page of w.pages) if (!page.isDestroyed()) page.send('files:changed', folder)
 }
 
+function tellSoon(folder: string, w: Watch): void {
+  // One telling on its way takes this change too.
+  if (w.timer) return
+  w.timer = setTimeout(() => tell(folder), Math.max(SETTLE_MS, w.toldAt + GAP_MS - Date.now()))
+}
+
+/** Hears of what is staged and checked out also where git keeps that outside the folder. */
+async function watchGitFolder(folder: string, w: Watch): Promise<void> {
+  const repo = await repoOf(folder)
+  // A worktree's file names its git folder, and may name one on another computer: that is not reached for.
+  if (!repo || insidePath(relative(folder, repo.gitDir)) || isNetworkPath(repo.gitDir) || watches.get(folder) !== w) return
+  try {
+    w.git = keepWatching(repo.gitDir, { persistent: false }, (name) => {
+      if (name === null || name === 'index' || name === 'HEAD') tellSoon(folder, w)
+    })
+  } catch {
+    // No such folder: the files themselves are still watched.
+  }
+}
+
 function drop(folder: string, page: WebContents): void {
   const w = watches.get(folder)
   if (!w) return
   w.pages.delete(page)
   if (w.pages.size) return
   w.watcher.close()
+  w.git?.close()
   if (w.timer) clearTimeout(w.timer)
   watches.delete(folder)
 }
@@ -82,10 +105,7 @@ export function watchFolder(folder: unknown, page: WebContents): boolean {
   }
   if (watches.size >= WATCHES_MAX) return false
   const changed = (name: string | null) => {
-    if (!changeShows(name)) return
-    // One telling on its way takes this change too.
-    if (w.timer) return
-    w.timer = setTimeout(() => tell(folder), Math.max(SETTLE_MS, w.toldAt + GAP_MS - Date.now()))
+    if (changeShows(name)) tellSoon(folder, w)
   }
   let watcher: Watch['watcher']
   try {
@@ -101,6 +121,7 @@ export function watchFolder(folder: unknown, page: WebContents): boolean {
   }
   const w: Watch = { watcher, pages: new Set([page]), timer: null, toldAt: 0 }
   watches.set(folder, w)
+  void watchGitFolder(folder, w)
   return true
 }
 
