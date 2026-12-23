@@ -23,7 +23,7 @@ if (process.platform !== 'linux') {
 }
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const shotsDir = join(appDir, 'out', 'e2e')
+const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
 mkdirSync(shotsDir, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const userData = tempFolder()
@@ -160,8 +160,8 @@ try {
   // The conversation of one that went is kept: opened again, it can have its worktree back.
   git(repo, 'branch', 'worktree-went-in', 'main')
   await page.locator('.sidebar .archived .project-toggle').click()
-  const row = page.locator('.sidebar [data-session-id="s_went-in"]')
-  await row.click({ position: { x: 30, y: 12 } })
+  await page.locator('.sidebar .archived .session', { hasText: 'went-in' }).click()
+  const row = page.locator('.sidebar .project:not(.archived) [data-session-id="s_went-in"]')
   await page.locator('dialog.archived-view').getByRole('button', { name: 'Unarchive', exact: true }).click()
   const again = page.locator('.pane').getByRole('button', { name: 'Recreate it' })
   check('its session says that the worktree is gone', await until(() => again.isVisible(), 60_000), await page.locator('.pane').first().innerText())
