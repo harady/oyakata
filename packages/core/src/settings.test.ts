@@ -885,6 +885,9 @@ test('Codex’s own record is read for the folders asked about only', async () =
   assert.equal(codexKnowsFolder(record, ['C:\\Work\\quoted']), true)
   // Said to be untrusted is known too: Codex reads nothing of such a folder's settings.
   assert.equal(codexKnowsFolder(record, ['/home/me/no']), true)
+  assert.equal(codexKnowsFolder(record, ['/home/me/no'], 'trusted'), false)
+  assert.equal(codexKnowsFolder(record, ['/home/me/no'], 'untrusted'), true)
+  assert.equal(codexKnowsFolder(record, ['C:\\Work\\app'], 'trusted'), true)
   // Not a folder inside a recorded one: Codex does not look that far up.
   assert.equal(codexKnowsFolder(record, ['C:\\work\\app\\inner']), false)
   assert.equal(codexKnowsFolder(record, ['C:\\work\\app\\inner', 'C:\\work\\app']), true)

@@ -248,7 +248,7 @@ export interface ClaudeSideQuestion {
 
 export type CodexSideReply =
   | { ok: true; answer: string }
-  | { ok: false; error: 'not-ready' | 'busy' | 'stopped' | 'failed' }
+  | { ok: false; error: 'not-ready' | 'untrusted' | 'busy' | 'stopped' | 'failed' }
 
 export type CodexReviewResult = 'started' | 'busy' | 'not-ready' | 'permissions-pending' | 'failed'
 

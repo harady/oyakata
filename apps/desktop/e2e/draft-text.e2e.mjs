@@ -60,8 +60,10 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
   settings: { commands: { claude: `node "${agent}"`, codex: `node "${agent}"` } },
 }))
 
+// Nobody trusted the folder yet: this check answers for itself what the others are given for all folders.
+const { OYAKATA_TRUST_ALL_FOLDERS: _, ...environment } = process.env
 const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: {
-  ...process.env, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_USER_DATA: userData,
+  ...environment, CODEX_HOME: userData, CLAUDE_CONFIG_DIR: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_USER_DATA: userData,
 } })
 let failures = 0
 const check = (name, ok, detail = '') => {
@@ -77,6 +79,15 @@ try {
   const sidebar = page.getByRole('complementary', { name: 'Files, changes and history' })
   const dialog = page.getByRole('dialog', { name: 'Commit staged changes' })
   const message = dialog.getByRole('textbox', { name: 'Commit message' })
+  const refused = async (agentName) => {
+    await sidebar.getByRole('button', { name: 'Commit…', exact: true }).click()
+    await dialog.getByText('notes.txt', { exact: true }).waitFor()
+    await dialog.getByRole('button', { name: 'Write a draft' }).click()
+    const said = await dialog.getByRole('alert').first().innerText({ timeout: 15_000 }).catch(() => '')
+    check(`in a folder not trusted yet, ${agentName} is not run for a draft, and why is said`,
+      said.includes('This folder is not trusted yet.') && askedFor().length === asksBefore, `${said} ${askedFor().length}`)
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+  }
   const draft = async () => {
     await sidebar.getByRole('button', { name: 'Commit…', exact: true }).click()
     await dialog.getByText('notes.txt', { exact: true }).waitFor()
@@ -89,6 +100,10 @@ try {
     return value
   }
 
+  let asksBefore = 0
+  await refused('Codex')
+  // Each agent's own record says it is trusted from here on.
+  writeFileSync(join(userData, 'config.toml'), `[projects.'${repo}']\ntrust_level = "trusted"\n`)
   const fromCodex = await draft()
   check('in a Codex session, the draft is Codex\'s last message, not what it printed on the way', fromCodex === 'Draft by Codex\n\nWritten from the staged change.', JSON.stringify(fromCodex))
   const codexRun = askedFor().find((r) => r.args[0] === 'exec')
@@ -100,6 +115,9 @@ try {
   check('the file Codex wrote its answer to is removed', !leftOver)
 
   await page.locator('.pane .tab-title', { hasText: /^Claude work$/ }).click()
+  asksBefore = askedFor().length
+  await refused('Claude Code')
+  writeFileSync(join(userData, '.claude.json'), JSON.stringify({ projects: { [repo.split('\\').join('/')]: { hasTrustDialogAccepted: true } } }))
   const fromClaude = await draft()
   check('in a Claude Code session, the draft is Claude Code\'s answer', fromClaude === 'Draft by Claude Code\n\nWritten from the staged change.', JSON.stringify(fromClaude))
   const claudeRun = askedFor().find((r) => r.args.includes('-p'))
