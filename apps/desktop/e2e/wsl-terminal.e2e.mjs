@@ -100,6 +100,10 @@ try {
     if (await until(async () => /AGAIN=\d+=END/.test(await text()), 15_000)) break
   }
   check('it is the same shell, taken up where it ran on', await until(async () => new RegExp(`AGAIN=${self}=END`).test(await text()), 60_000), `SELF=${self} ${(await text()).slice(-400)}`)
+
+  // The host there ends (as when the machine stops): the pane says the connection went.
+  execFileSync('wsl.exe', ['-d', distribution, '--exec', 'pkill', '-f', '/[.]oyakata/host/.*/host[.]js'], { env: { ...process.env, WSL_UTF8: '1' }, windowsHide: true, stdio: 'ignore' })
+  check('the connection going is told', await until(async () => (await text()).includes('was lost'), 30_000), (await text()).slice(-400))
 } finally {
   check('the app closes by itself', await closeApp(app, 'second'))
   try {

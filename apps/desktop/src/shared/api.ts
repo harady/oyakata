@@ -89,6 +89,9 @@ export interface ProjectPreview {
   executable: string
 }
 
+/** Why a session on another machine ended: the connection to the session host there went (the machine stopped, the network went). */
+export const MACHINE_CONNECTION_LOST = 'The connection to its machine was lost'
+
 export type SpawnReply =
   | { ok: true; statusSource: StatusSource; previewUrl?: string }
   /** `replacing`: the session host on another machine is of an earlier version, and replacing it ends the sessions it runs there. */

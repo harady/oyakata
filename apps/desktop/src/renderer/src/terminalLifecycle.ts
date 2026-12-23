@@ -10,6 +10,7 @@ import {
   isNewSessionFolder,
   FOLDER_NOT_TRUSTED,
   otherProjectFolders,
+  parsePlace,
   SKIPPING_NOT_ALLOWED,
   terminalHistoryEnd,
   terminalHistoryRoom,
@@ -39,7 +40,7 @@ import {
   accountEnv,
   type ChatAttachment,
 } from '@oyakata/core'
-import { TERMINAL_WINDOW_PREFIX } from '../../shared/api'
+import { MACHINE_CONNECTION_LOST, TERMINAL_WINDOW_PREFIX } from '../../shared/api'
 import { t } from './i18n'
 import { noteSignIn, signInStateOf } from './signIn'
 import { forgetUsageLimit, noteUsageLimit } from './usageLimit'
@@ -82,7 +83,7 @@ function wireIpc(): void {
     if (d) followSize(d, size)
   })
   window.oyakata.onWorktreeSlept((ids) => ids.forEach(forgetTerminal))
-  window.oyakata.onExit((id, code, error, tail) => {
+  window.oyakata.onExit((id, code, said, tail) => {
     noteCompacting(id, false)
     setupEnded(id, code)
     const e = entries.get(id)
@@ -90,13 +91,17 @@ function wireIpc(): void {
       if (drawnElsewhereHas(id)) setStatusElsewhere(id, 'exited')
       return
     }
+    const error = said === MACHINE_CONNECTION_LOST ? connectionLost(id) : said
     if (e.stream) {
       e.exitError = error
       resumeAgainLater(id, e, error)
     }
     if (tail !== undefined || e.released || e.drawing?.awaitingReplay) e.exit = { code, tail: tail ?? '' }
     if (e.drawing?.awaitingReplay) drawOutput(id, e, e.drawing, tail ?? '', true)
-    if (e.drawing) drawExit(e.drawing, code)
+    if (e.drawing) {
+      if (said === MACHINE_CONNECTION_LOST && !e.stream) e.drawing.term.write(`\r\n\x1b[33m${error}\x1b[0m`)
+      drawExit(e.drawing, code)
+    }
     setChildren(id, NO_CHILDREN)
   })
   // Each session's status, as where its process runs keeps it: from its agent's hooks, its
@@ -254,6 +259,13 @@ async function restoreHistory(id: string, d: Drawing): Promise<void> {
   await new Promise<void>((done) => d.term.write(terminalHistoryRoom(rows), done))
   d.replaying = false
   safeFit(d)
+}
+
+/** What a session of another machine says when the connection to it went: it may run on there, and Restart connects again. */
+function connectionLost(sessionId: string): string {
+  const cwd = sessionsSource().find((s) => s.id === sessionId)?.cwd
+  const machine = (cwd && parsePlace(cwd)?.machine?.name) || '?'
+  return t('The connection to {machine} was lost. Restart connects again.', { machine })
 }
 
 /** Sessions whose next start replaces the session host of their machine, the person having agreed. */
