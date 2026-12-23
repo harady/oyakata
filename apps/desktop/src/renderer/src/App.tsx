@@ -2357,6 +2357,10 @@ export function App() {
             const sessionId = quickCommandsSession.id
             const pane = paneHolding(wb.layout, sessionId)
             if (!pane) return false
+            if ('url' in preview) {
+              openPage(preview.url, true, pane.id)
+              return true
+            }
             const id = newId('s')
             if (trust) terminals.trustFolderHere(trust)
             terminals.prepareCommandShell(id, {
