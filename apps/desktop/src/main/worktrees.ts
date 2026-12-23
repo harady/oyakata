@@ -277,7 +277,7 @@ async function handoffLocation(path: string, cwd: string): Promise<WorkLocation 
 }
 
 /** Where a folder is, with what it has checked out when it is in a repository. */
-async function placeNow(cwd: string): Promise<WorkLocation> {
+export async function placeNow(cwd: string): Promise<WorkLocation> {
   const top = await git(cwd, ['rev-parse', '--show-toplevel'], 5000)
   const found = top.ok ? await handoffLocation(await onItsDrive(cwd, normalize(top.out.trim())), cwd) : null
   return { ...(found ?? { branch: null, commit: null, dirty: false }), path: cwd, cwd }

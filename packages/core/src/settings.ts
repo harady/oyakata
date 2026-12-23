@@ -1477,6 +1477,7 @@ const SETTINGS_KEYS = [
   'cleanBrowserUserAgent',
   'commands',
   'compactIdleClaude',
+  'conversationMachines',
   'customAgents',
   'defaultSessionView',
   'defaultVendor',

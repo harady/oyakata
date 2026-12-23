@@ -1,0 +1,77 @@
+// What goes to another machine with a conversation, shown before it is sent (see workLocation.tsx).
+
+import type { ReactNode } from 'react'
+import { folderName, parsePlace } from '@oyakata/core'
+import type { MoveProblem, MoveSends } from '../../shared/api'
+import { t } from './i18n'
+
+/** A project there as the list of destinations names it. */
+export function placeName(folder: string): string {
+  const machine = parsePlace(folder)?.machine
+  return `${folderName(folder)} · ${machine ? `${machine.name} (${machine.kind === 'wsl' ? 'WSL' : 'SSH'})` : folder}`
+}
+
+const size = (bytes: number): string => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`)
+
+/** A line with the names behind it, opened to read them. */
+function Names({ label, names, count = names.length }: { label: string; names: readonly string[]; count?: number }): ReactNode {
+  if (!count) return null
+  return (
+    <li>
+      <details>
+        <summary>{label}</summary>
+        <ul>
+          {names.slice(0, 200).map((name, i) => <li key={i}>{name}</li>)}
+          {count > Math.min(names.length, 200) && <li>{t('and {n} more', { n: count - Math.min(names.length, 200) })}</li>}
+        </ul>
+      </details>
+    </li>
+  )
+}
+
+/** `first`: no conversation was sent to this machine yet. */
+export function MoveSendsList({ sends, machine, first }: { sends: MoveSends; machine: string; first: boolean }) {
+  return (
+    <>
+      <section className="move-sends">
+        <h2>{t('What is sent')}</h2>
+        <ul>
+          <li>{t('The record of this conversation ({size})', { size: size(sends.recordBytes) })}</li>
+          <Names label={t('Commits not there yet: {n}', { n: sends.commits.count })} names={sends.commits.subjects} count={sends.commits.count} />
+          <Names label={t('Files with uncommitted changes: {n}', { n: sends.changed.length })} names={sends.changed} />
+        </ul>
+        {sends.stays.length > 0 && (
+          <>
+            <h2>{t('What is not sent')}</h2>
+            <ul>
+              <Names label={t('Files Git ignores, such as .env, and repositories inside this one: {n}', { n: sends.stays.length })} names={sends.stays} />
+            </ul>
+          </>
+        )}
+      </section>
+      <p>{t('Claude Code there goes on with the same conversation, with its own sign-in. The files and the record here stay as they are.')}</p>
+      {first && (
+        <p className="composer-note ask" role="note">
+          {t('The record also holds what the agent read in files and what commands printed. Send it only if you trust {machine}.', { machine })}
+        </p>
+      )}
+    </>
+  )
+}
+
+const PROBLEMS: Record<MoveProblem, string> = {
+  'no-repository': 'This folder is not in a Git repository, so it cannot be moved to another machine.',
+  'not-trusted': 'Trust this folder first.',
+  'no-commits': 'This repository has no commits yet. Make a first commit, then try again.',
+  'under-way': 'A merge, rebase or similar is under way here. Finish it, then try again.',
+  submodule: 'A submodule here has changes. Commit and push them, or undo them, then try again.',
+  lfs: 'Files kept with Git LFS have changes that are not there yet. Push them and get them there first, then try again.',
+  large: 'The conversation or the changes are larger than 100 MB, which is too much to send.',
+  apart: 'That machine cannot be reached now.',
+  'no-repository-there': 'The folder there is not in a Git repository.',
+  'other-repository': 'The folder there is another repository. Clone this one there, start a session in it, then try again.',
+  ahead: 'The branch of the same name there has commits that are not here. Bring them together first, then try again.',
+  'no-agent': 'Claude Code is not installed there.',
+  'signed-out': 'Claude Code is not signed in there.',
+}
+export const moveProblem = (problem: MoveProblem): string => t(PROBLEMS[problem])

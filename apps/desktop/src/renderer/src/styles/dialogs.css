@@ -165,6 +165,9 @@
 .work-location dl { display: grid; gap: 12px; }
 .work-location dt { font-weight: 600; }
 .work-location dd { margin: 3px 0 0; overflow-wrap: anywhere; }
+.move-sends ul { margin: 4px 0 0; padding-inline-start: 18px; overflow-wrap: anywhere; }
+.move-sends > ul { padding: 0; list-style: none; display: grid; gap: 4px; }
+.move-sends details ul { max-height: 24vh; overflow: auto; color: var(--muted); }
 .work-location footer { display: flex; justify-content: flex-end; gap: 8px; }
 .create-bot { color: var(--ink); }
 .create-bot::backdrop { background: var(--backdrop); }

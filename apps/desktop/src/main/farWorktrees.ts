@@ -12,8 +12,10 @@ import { machineKey, parsePlace, placePlatform, placeText, projectKey, type AppS
 import type { CreateWorktreeResult, RemoveWorktreeResult, StartingPoints, WorktreeList, WorktreeState } from '../shared/api'
 import type { ArchiveRunning } from './archiveRun'
 import type { Bases, MarkedTree, worktreeCalls } from './farCalls/worktrees'
-import { askMachine } from './farFolder'
+import { askMachine, type FarAnswer } from './farFolder'
 import { renameSyncInTime, writeWholeSync } from './fileInPlace'
+import type { MoveSource } from './moveSource'
+import type { MoveIn, MoveTarget } from './moveTarget'
 import type { WorktreeOptions } from './worktrees'
 
 const APART = 'That machine is not connected.'
@@ -110,7 +112,20 @@ export async function farWorktreeHasChanges(root: string, path: string): Promise
  */
 export async function createFarWorktree(folder: string, options: WorktreeOptions, settings: AppSettings | undefined): Promise<CreateWorktreeResult> {
   const { folder: _here, ...asked } = options
-  const answer = await askMachine<Exclude<CreateWorktreeResult, { ok: true }> | (Extract<CreateWorktreeResult, { ok: true }> & { mark: string })>(folder, 'worktrees:create', (path) => [path, asked, basesFor(folder, settings)])
+  return noteMade(folder, await askMachine<MadeThere>(folder, 'worktrees:create', (path) => [path, asked, basesFor(folder, settings)]))
+}
+
+type MadeThere = Exclude<CreateWorktreeResult, { ok: true }> | (Extract<CreateWorktreeResult, { ok: true }> & { mark: string })
+
+/** What the repository of `folder` there has of the one a conversation comes from (see moveTarget.ts), its paths as they are there. */
+export const farMoveTarget = (folder: string, from: Pick<MoveSource, 'first' | 'recent' | 'branch'>): Promise<MoveTarget | null> => ask<MoveTarget>(folder, 'worktrees:move-look', from)
+
+/** Makes the worktree there that a conversation goes on in (see moveTarget.ts). */
+export async function moveInFar(folder: string, given: MoveIn): Promise<CreateWorktreeResult> {
+  return noteMade(folder, await askMachine<MadeThere>(folder, 'worktrees:move-in', (path) => [path, given]))
+}
+
+function noteMade(folder: string, answer: FarAnswer<MadeThere>): CreateWorktreeResult {
   if (!answer.ok) return { ok: false, error: answer.why === 'apart' ? CUT_OFF : answer.message }
   if (!answer.value.ok) return answer.value
   const { mark, ...rest } = answer.value

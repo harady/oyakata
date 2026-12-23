@@ -39,6 +39,34 @@ The setup command of the project, from the settings or the repository's `oyakata
 
 Removing the session deletes the worktree made for it, with the same questions as here about what would be lost. When Oyakata cannot connect to that machine, you can remove the session alone; the worktree stays there, and Oyakata says where.
 
+## Move a chat to another machine
+
+A Claude Code chat you began on this computer can go on over SSH or in WSL. The repository has to be there already, with a session of yours in it, so that Oyakata knows the folder.
+
+1. Right-click the chat's tab and choose **Change working location…**.
+2. Under **A new worktree on another machine**, choose the project there.
+3. Read what is sent and what is not, and choose **Send and move**.
+
+What is sent:
+
+- The record of the conversation. It also holds what the agent read in files and what commands printed, so send it only to a machine you trust.
+- The commits that are not there yet, pushed or not.
+- Your uncommitted changes, new files included. They are uncommitted there too, and none of them is staged.
+
+What is not sent: files Git ignores, such as `.env`, repositories inside this one, and any sign-in. Claude Code there uses its own. The files a `.worktreeinclude` names are copied from the repository there.
+
+The chat goes on in a new worktree there, on the branch of the same name. When a folder there has that branch checked out, it gets one with a number after it. The tab and the title stay, and nothing here is changed: the folder, its changes and the conversation's record stay as they are.
+
+It is not moved, and Oyakata says why, when:
+
+- the branch of the same name there has commits that are not here;
+- a merge or a rebase is under way here;
+- a submodule, or a file kept with Git LFS, has changes that are not there;
+- the record or the changes are larger than 100 MB;
+- Claude Code is not installed or not signed in there.
+
+After the move, the chat cannot be taken back to before a message sent here together with its files, and the records of its subagents are not there. A chat cannot be moved back to this computer yet. The original conversation is still in the history here.
+
 ## See the files there
 
 The **Files** panel lists the files of a session's folder there, with what git there says of each, and follows what the agent changes. A file opens in the editor and a picture in the viewer, from the list, or from a link in the chat or the terminal. They are read on that machine, only inside the session's folder and only while it is connected.

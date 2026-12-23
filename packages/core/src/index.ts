@@ -729,6 +729,11 @@ export function recentFoldersHere(sessions: readonly Session[], limit = 6): stri
   return recentFolders(sessions.filter((s) => isHere(s.cwd)), limit)
 }
 
+/** The same, of the other machines only: the main folders of the repositories sessions there are in. */
+export function mainFoldersThere(sessions: readonly Session[]): string[] {
+  return recentFolders(sessions.filter((s) => !isHere(s.cwd)), Infinity)
+}
+
 /**
  * Opens the New session page (a draft session) in the active workbench.
  *

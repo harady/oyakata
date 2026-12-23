@@ -7,9 +7,10 @@
 
 import { existsSync } from 'node:fs'
 import { basename, normalize } from 'node:path'
-import type { RemoveWorktreeResult, WorktreeState } from '../../shared/api'
+import type { CreateWorktreeResult, RemoveWorktreeResult, WorktreeState } from '../../shared/api'
 import { runArchive, type ArchiveEnd, type ArchiveRunning } from '../archiveRun'
 import { isLocalPath } from '../pathChecks'
+import { lookAtTarget, moveIn, type MoveIn } from '../moveTarget'
 import { readRepoFile } from '../repoSetupText'
 import { markedWorktree, markWorktree } from '../worktreeMark'
 import { createWorktree, listWorktrees, removeWorktree, repositoryRoot, sameFolder, startingPoints, worktreeHasChanges, worktreeLinks, worktreeOf, worktreeOptionsFrom, worktreeState } from '../worktrees'
@@ -33,22 +34,27 @@ const onItsDisks = ({ root, path }: MarkedTree): boolean => isLocalPath(root) &&
 /** The archive commands running now, by the mark of their worktree. */
 const archiving = new Map<string, ArchiveRunning>()
 
+/** One just made there, with its mark. */
+async function marked(made: CreateWorktreeResult) {
+  if (!made.ok) return made
+  const mark = await markWorktree(made.path)
+  // Without it, it could not be told from another later: it is not left behind unknown.
+  if (mark) return { ...made, mark }
+  await removeWorktree(made.root, made.path, made.branch, { discardChanges: true, dropBranch: true, keepBranch: made.keepsBranch === true })
+  return { ok: false as const, error: 'The worktree could not be written to.' }
+}
+
 export const worktreeCalls = {
   'worktrees:root': (folder: unknown) => (isLocalPath(folder) ? repositoryRoot(folder) : null),
   'worktrees:list': (folder: unknown) => (isLocalPath(folder) ? listWorktrees(folder) : null),
   'worktrees:of': (folder: unknown) => (isLocalPath(folder) ? worktreeOf(folder) : null),
   'worktrees:from': (folder: unknown, bases: unknown) => (isLocalPath(folder) ? startingPoints(folder, baseOf(bases)) : null),
   'worktrees:has-changes': (root: unknown, path: unknown) => (isLocalPath(root) && isLocalPath(path) ? worktreeHasChanges(root, path) : false),
-  'worktrees:create': async (folder: unknown, options: unknown, bases: unknown) => {
-    if (!isLocalPath(folder)) return { ok: false, error: 'No folder' }
-    const made = await createWorktree(folder, worktreeOptionsFrom(options), baseOf(bases))
-    if (!made.ok) return made
-    const mark = await markWorktree(made.path)
-    // Without it, it could not be told from another later: it is not left behind unknown.
-    if (mark) return { ...made, mark }
-    await removeWorktree(made.root, made.path, made.branch, { discardChanges: true, dropBranch: true, keepBranch: made.keepsBranch === true })
-    return { ok: false, error: 'The worktree could not be written to.' }
-  },
+  'worktrees:create': async (folder: unknown, options: unknown, bases: unknown) =>
+    isLocalPath(folder) ? marked(await createWorktree(folder, worktreeOptionsFrom(options), baseOf(bases))) : { ok: false, error: 'No folder' },
+  /** What a repository there has of the one a conversation comes from, and the worktree it goes on in (see moveTarget.ts). */
+  'worktrees:move-look': (folder: unknown, from: Parameters<typeof lookAtTarget>[1]) => (isLocalPath(folder) ? lookAtTarget(folder, from) : null),
+  'worktrees:move-in': async (folder: unknown, given: MoveIn) => (isLocalPath(folder) ? marked(await moveIn(folder, given)) : { ok: false, error: 'No folder' }),
   'worktrees:state': async (tree: MarkedTree): Promise<WorktreeState> => {
     const { root, path, branch, mark } = tree
     const none: WorktreeState = { changes: [], ignored: [], unmerged: null }
