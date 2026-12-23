@@ -549,6 +549,7 @@ try {
   let live = openIn(process.pid, openId)
   await resumeFromHistory('Plan the harbor tour')
   check('a conversation open in another program is asked about before going on with it', await until(page, () => elsewhere.isVisible()) && !sessionsOf(openId).length && !argsWith(openId).length)
+  check('it says how to go on with the original', (await elsewhere.innerText()).includes('To go on with the original, close it there first.'))
   await shot('history-6-open-elsewhere.png')
   check('going on in a copy is what Enter does', await elsewhere.getByRole('button', { name: 'Continue in a copy' }).evaluate((button) => button === document.activeElement))
   await elsewhere.getByRole('button', { name: 'Cancel' }).click()
