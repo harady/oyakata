@@ -7,6 +7,7 @@
 //                 model, effort and permission mode
 //   Agents        the command each agent starts with
 
+import { unknownKeys } from './unknownKeys.ts'
 import type { AppState, Session, SessionView, VendorId } from './index.ts'
 import { VENDORS, hasChatView, isCustomAgentId, isRemovedAgent, validCustomAgents, vendorById, type CustomAgent } from './index.ts'
 import { acpAgentArgs } from './acpAgents.ts'
@@ -1707,8 +1708,7 @@ export function parseSettings(raw: unknown): AppSettings {
     }
   }
   // What a newer version saved that this one does not know is kept, for going back to it.
-  for (const [key, value] of Object.entries(r)) if (!KNOWN_SETTINGS.has(key) && key !== '__proto__') (settings as Record<string, unknown>)[key] = value
-  return settings
+  return { ...unknownKeys(r, KNOWN_SETTINGS), ...settings }
 }
 
 /** A folder path in one form, to compare paths written with either slash and any drive-letter case. */
