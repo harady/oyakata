@@ -1733,7 +1733,7 @@ function insideTrusted(folder: string, trusted: string): boolean {
 }
 
 /** Agents whose folder Oyakata asks about before a terminal starts, as before a chat. */
-const TRUST_ASKED_HERE: readonly VendorId[] = ['qwen', 'opencode', 'kilo', 'goose', 'crush', 'aider']
+const TRUST_ASKED_HERE: readonly VendorId[] = ['qwen', 'opencode', 'kilo', 'goose', 'crush', 'aider', 'junie']
 export const asksTrustForTerminal = (vendor: VendorId): boolean => TRUST_ASKED_HERE.includes(vendor)
 
 /** Whether the user trusted this folder, or a folder it is in, here. */
