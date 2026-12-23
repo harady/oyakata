@@ -39,7 +39,7 @@ async function goneFileInSession(path: unknown): Promise<string | null> {
  * text, not its time on disk: a time read just as an agent wrote is the agent's. `expected` null
  * writes it all the same (the person chose to overwrite). `put` is how a file that is there gets its new text.
  */
-export async function writeTextFile(path: unknown, text: unknown, expected: unknown, bom: unknown, anew: unknown = false, put: typeof writeOver = writeOver): Promise<SavedFile> {
+export async function writeTextFile(path: unknown, text: unknown, expected: unknown, bom: unknown, anew: unknown = false, put: (file: string, data: Uint8Array, expected: Uint8Array | null) => Promise<'written' | 'changed'> = writeOver): Promise<SavedFile> {
   if (typeof text !== 'string' || (expected !== null && typeof expected !== 'string')) return { error: 'failed' }
   const real = await fileInSession(path)
   // Written anew (a file gone from disk, saved again): only where nothing is now. A file there
