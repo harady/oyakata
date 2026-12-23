@@ -167,6 +167,8 @@ export interface HostHooks {
   port: number
   secret: string
   sharedKey: string
+  /** Its endpoint takes a session's token in a header. */
+  byHeader?: boolean
 }
 
 /** What the host writes to HOST_INFO_FILE, readable by this user only: how to reach it again. */
