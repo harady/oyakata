@@ -387,8 +387,8 @@ try {
   // Ctrl with = - 0 zooms the page that has the focus, and only that tab, even beside a tab of the same site.
   const keyInPage = (url, keyCode) => app.evaluate(({ webContents }, [url, keyCode]) => {
     const page = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL() === url)
-    page?.sendInputEvent({ type: 'keyDown', keyCode, modifiers: ['control'] })
-    page?.sendInputEvent({ type: 'keyUp', keyCode, modifiers: ['control'] })
+    page?.sendInputEvent({ type: 'keyDown', keyCode, modifiers: [process.platform === 'darwin' ? 'meta' : 'control'] })
+    page?.sendInputEvent({ type: 'keyUp', keyCode, modifiers: [process.platform === 'darwin' ? 'meta' : 'control'] })
   }, [url, keyCode])
   const appRatio = await win.evaluate(() => window.devicePixelRatio)
   const zoomChip = (percent) => cachedPane.getByRole('button', { name: `Reset zoom (${percent}%)` })
