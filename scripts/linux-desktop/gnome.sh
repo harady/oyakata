@@ -6,12 +6,10 @@ export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=GNOME XDG_SESSION_DESKTOP=gn
 unset DISPLAY GNOME_SHELL_SESSION_MODE
 gsettings set org.gnome.desktop.input-sources sources "[('xkb','us'),('ibus','mozc-jp')]"
 gsettings set org.gnome.desktop.interface enable-animations false
+gsettings set org.gnome.desktop.interface enable-hot-corners false
 mkdir -p ~/.config/mozc ~/.local/share/applications
 printf 'engines {\n  name : "mozc-jp"\n  longname : "Mozc"\n  layout : "default"\n  layout_variant : ""\n  layout_option : ""\n  rank : 80\n  symbol : "あ"\n}\nactive_on_launch: True\n' > ~/.config/mozc/ibus_config.textproto
-# What stands for the person's browser: it writes down the address it is given.
-printf '#!/bin/sh\necho "$@" >> %s/opened.txt\n' "$out" > "$HOME/stand-in-browser"; chmod +x "$HOME/stand-in-browser"
-printf '[Desktop Entry]\nType=Application\nName=Stand-in browser\nExec=%s/stand-in-browser %%u\nMimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;\n' "$HOME" > ~/.local/share/applications/stand-in.desktop
-xdg-mime default stand-in.desktop x-scheme-handler/https x-scheme-handler/http text/html
+bash scripts/linux-desktop/browser.sh "$out"
 gnome-shell --version; ibus version
 gnome-shell --headless --wayland --no-x11 --unsafe-mode --virtual-monitor 1280x800 >"$out/shell.log" 2>&1 &
 for i in $(seq 1 60); do [ -S "$XDG_RUNTIME_DIR/wayland-0" ] && break; sleep 0.5; done

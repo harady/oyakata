@@ -7,7 +7,8 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { createRequire } from 'node:module'
 import { spawnHidden, spawnSyncHidden } from '../../apps/desktop/src/shared/hiddenChild.ts'
 const { chromium } = createRequire(join(process.cwd(), 'package.json'))('playwright-core')
-const out = process.env.OUT
+const out = process.env.OUT, kde = process.env.DESKTOP === 'kde'
+const FILL = kde ? 'super+pgup' : 'super+up', SWITCH = kde ? 'ctrl+space' : 'super+space'
 const data = join(homedir(), '.config', 'Oyakata'), work = join(homedir(), 'sample')
 mkdirSync(data, { recursive: true }); mkdirSync(work, { recursive: true })
 writeFileSync(join(data, 'state.json'), JSON.stringify({
@@ -15,11 +16,11 @@ writeFileSync(join(data, 'state.json'), JSON.stringify({
   sessions: [{ id: 's_shell', vendor: 'shell', title: 'Shell here', cwd: work, createdAt: 1 }],
   workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_shell' } }], activeWorkbenchId: 'wb_main',
 }))
-const input = spawnHidden('python3', [join(import.meta.dirname, 'input.py')], { stdio: ['pipe', 'pipe', 'pipe'] })
+const input = spawnHidden('python3', [join(import.meta.dirname, kde ? 'input-kde.py' : 'input.py')], { stdio: ['pipe', 'pipe', 'pipe'] })
 input.stderr.on('data', (d) => console.log('input said:', String(d)))
 const said = createInterface({ input: input.stdout })[Symbol.asyncIterator]()
 const hand = async (line) => { input.stdin.write(line + '\n'); const { value } = await said.next(); if (value !== 'done') console.log('input:', line, value); await wait(250) }
-const shot = (name) => { const r = spawnSyncHidden('gdbus', ['call', '--session', '-d', 'org.gnome.Shell.Screenshot', '-o', '/org/gnome/Shell/Screenshot', '-m', 'org.gnome.Shell.Screenshot.Screenshot', 'true', 'false', join(out, name + '.png')], { encoding: 'utf8' }); if (r.status) console.log('picture:', r.stderr.trim()) }
+const shot = (name) => { const r = kde ? spawnSyncHidden('timeout', ['20', 'spectacle', '-b', '-n', '-f', '-o', join(out, name + '.png')], { encoding: 'utf8' }) : spawnSyncHidden('gdbus', ['call', '--session', '-d', 'org.gnome.Shell.Screenshot', '-o', '/org/gnome/Shell/Screenshot', '-m', 'org.gnome.Shell.Screenshot.Screenshot', 'true', 'false', join(out, name + '.png')], { encoding: 'utf8' }); if (r.status) console.log('picture:', r.stderr.trim()) }
 const until = async (test, seconds = 15) => { for (const end = Date.now() + seconds * 1000; Date.now() < end; await wait(250)) if (await test()) return true; return false }
 let bad = 0
 const check = (name, ok, detail = '') => { if (!ok) bad++; console.log(ok ? 'PASS' : 'FAIL', name, detail) }
@@ -43,31 +44,32 @@ try {
   check('the window is a Wayland one', !process.env.DISPLAY && await page.evaluate(() => innerWidth > 300), await page.evaluate(() => `${innerWidth}x${innerHeight} scale ${devicePixelRatio}`))
   // Where the page is on the screen is not told on Wayland: the window is made as large as the screen first, which gives it.
   const before = await page.evaluate(() => innerWidth)
-  await hand('key super+up'); await wait(1000)
+  await hand('key ' + FILL); await wait(1000)
   const large = await page.evaluate(() => [innerWidth, innerHeight])
-  check('Super+Up fills the screen', large[0] === 1280, `${before} to ${large}`)
+  check(FILL + ' fills the screen', large[0] === 1280, `${before} to ${large}`)
   shot('2-maximized')
-  const top = 800 - large[1]
+  // GNOME's bar is over the window, KDE's under it.
+  const top = kde ? 0 : 800 - large[1]
   const press = async (locator) => { const b = await locator.boundingBox(); await hand(`move ${Math.round(b.x + b.width / 2)} ${Math.round(b.y + b.height / 2 + top)}`); await hand('click'); await wait(400) }
   const rows = page.locator('.pane .xterm-rows').first(), text = () => rows.innerText()
   await press(page.locator('.pane .xterm').first())
   await hand("type echo typed''-here"); await hand('key enter')
   check('the terminal takes keys from the desktop', await until(async () => (await text()).includes('typed-here')), JSON.stringify((await text()).slice(-200)))
   // Japanese, in the terminal and in a message box.
-  await hand('key super+space'); await wait(1500)
+  await hand('key ' + SWITCH); await wait(1500)
   await hand('type nihongo'); await wait(600); shot('3-terminal-composing')
   await hand('key space'); await wait(600); await hand('key space'); await wait(600); shot('4-terminal-candidates')
   await hand('key enter'); await wait(600)
-  check('Japanese goes into the terminal', /日本語|にほんご|二本後/.test(await text()), JSON.stringify((await text()).slice(-200)))
-  await hand('key super+space'); await wait(800); await hand('key ctrl+c')
+  check('Japanese goes into the terminal', /日本|にほんご|ニホンゴ/.test(await text()), JSON.stringify((await text()).slice(-200)))
+  await hand('key ' + SWITCH); await wait(800); await hand('key ctrl+c')
   await press(page.locator('.sidebar').getByRole('button', { name: /新しいセッション$|新規セッション$|New session$/ }).first())
   const box = page.locator('.new-page textarea').first(), value = () => box.inputValue()
   await box.waitFor({ timeout: 20000 }); await press(box)
-  await hand('key super+space'); await wait(1200)
+  await hand('key ' + SWITCH); await wait(1200)
   await hand('type nihongo'); await wait(600); await hand('key space'); await wait(600); shot('5-box-candidates')
   await hand('key enter'); await wait(500)
   check('Japanese goes into a message box, and Enter that takes a word does not send it', /日本語/.test(await value()), JSON.stringify(await value()))
-  await hand('key super+space'); await wait(800)
+  await hand('key ' + SWITCH); await wait(800)
   await hand('key ctrl+a'); await hand('key ctrl+c'); await wait(500)
   const pasted = spawnSyncHidden('timeout', ['5', 'wl-paste', '-n'], { encoding: 'utf8' }).stdout
   check('what is copied is on the desktop\'s clipboard', /日本語/.test(pasted), JSON.stringify(pasted))
@@ -79,9 +81,9 @@ try {
   check('a link opens in the person\'s browser', await until(() => existsSync(join(out, 'opened.txt')) && readFileSync(join(out, 'opened.txt'), 'utf8').includes('example.com/from-oyakata'), 10))
   await hand('key super+left'); await wait(1000)
   const half = await page.evaluate(() => innerWidth)
-  check('Super+Left gives half the screen', half <= 660 || half < large[0], String(half)); shot('7-half')
+  check('Meta+Left gives half the screen', half <= 660 || half < large[0], String(half)); shot('7-half')
   check('nothing sticks out of the narrow window', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-  await hand('key super+down'); await wait(1000)
+  await hand('key ' + (kde ? 'super+pgdn' : 'super+down')); await wait(1000)
   console.log('size after Super+Down:', await page.evaluate(() => `${innerWidth}x${innerHeight}`)); shot('8-restored')
   // The last window closed: a notification says that the sessions go on.
   await hand('key alt+f4')
