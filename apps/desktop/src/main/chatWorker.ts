@@ -7,7 +7,7 @@ import { readFile } from 'node:fs/promises'
 import { parentPort } from 'node:worker_threads'
 import type { ChatEntry } from '@oyakata/core'
 import { chatImageFile, imagesWritten, pruneChatImages, setChatImageFolder, setChatImageMachine } from './chatImages'
-import { newReading, readConversation, readingAt, readNew, readNewer, readOlder, readPart, readToolDetail, type ChatVendor, type FromEnd, type Reading } from './chatRead'
+import { newReading, readConversation, readingAt, readNew, readNewer, readOlder, readPart, readToolDetail, claudeWrote, setCarriedRecords, type ChatVendor, type FromEnd, type Reading } from './chatRead'
 import type { ChatRange } from './chatSearch'
 import { outlineConversation } from './chatOutline'
 import { readGlimpses, type TurnLines } from './chatGlimpse'
@@ -18,6 +18,10 @@ export type ChatWorkerRequest =
   | { kind: 'images'; folder: string; machine?: string }
   /** The accounts' folders, where conversations are looked for too. */
   | { kind: 'homes'; homes: AccountHomes }
+  /** The files conversations were carried to this machine in, by ID (see Session.carried in core). */
+  | { kind: 'carried'; records: Record<string, string> }
+  /** Whether Claude Code here has a record of its own of a conversation. */
+  | { kind: 'wrote'; id: number; vendorSessionId: string }
   | { kind: 'watch'; key: string; gen: number; vendor: ChatVendor; vendorSessionId: string; from: number; folder?: string; fromEnd?: FromEnd }
   | { kind: 'unwatch'; key: string }
   | { kind: 'folder'; key: string; folder: string }
@@ -166,6 +170,12 @@ parentPort?.on('message', (m: ChatWorkerRequest) => {
     case 'homes':
       setAccountHomes(m.homes)
       watchMoved()
+      return
+    case 'carried':
+      setCarriedRecords(m.records)
+      return
+    case 'wrote':
+      void answer(m.id, () => claudeWrote(m.vendorSessionId))
       return
     case 'watch':
       watch(m)

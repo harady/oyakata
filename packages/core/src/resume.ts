@@ -150,6 +150,11 @@ export function undoClear(state: AppState, sessionId: string): AppState {
   }) }
 }
 
+/** Whether a path can be that of a conversation carried to another machine (see Session.carried): a whole one, there. */
+export function isCarriedRecord(path: unknown): path is string {
+  return typeof path === 'string' && path.length <= 4096 && /^(?:\/|[A-Za-z]:[\\/])[^\0\r\n]*\.jsonl$/.test(path)
+}
+
 /**
  * Stores (or with `null`, forgets) the vendor conversation ID of a session. Told of any, even the
  * same one, a session that had cleared its conversation is in one again.
@@ -163,6 +168,8 @@ export function setVendorSessionId(state: AppState, sessionId: string, vendorSes
     const next: Session = { ...s }
     delete next.forkOf
     delete next.clearedAt
+    // What was carried is of the conversation it goes on from (see Session.carried).
+    if (s.vendorSessionId !== vendorSessionId) delete next.carried
     if (s.vendor === 'codex') delete next.forkAt
     // The conversation it leaves is remembered: another one may have been launched from it.
     if (isValidVendorSessionId(s.vendorSessionId) && s.vendorSessionId !== vendorSessionId) {

@@ -64,6 +64,12 @@ export interface Session {
    * turn. Unset: copy the whole conversation.
    */
   forkAt?: string
+  /**
+   * Claude Code, moved to another machine: the file there with the conversation as it was when it left.
+   * Claude Code goes on in a copy of it, and writes that copy's own record only once something is said
+   * there: until then it starts from this file each time, and the chat shows what is in it.
+   */
+  carried?: string
   /** When the session last did something: a prompt, a reply, a request for approval. Unset until then. */
   lastActiveAt?: number
   /**
@@ -194,6 +200,7 @@ export * from './place.ts'
 export * from './seenText.ts'
 export * from './farPort.ts'
 import { isHere } from './place.ts'
+import { isCarriedRecord } from './resume.ts'
 import { cleanPullRequestLinks } from './pullRequestLinks.ts'
 export * from './quickCommands.ts'
 export * from './toolRuns.ts'
@@ -652,6 +659,7 @@ function copyConversationToTab(state: AppState, from: Session, id: string, chatT
     title: chatTitle ?? from.title,
     createdAt: Date.now(),
     ...(copy ? { vendorSessionId: copy } : { forkOf: from.vendorSessionId }),
+    ...(from.carried && !copy ? { carried: from.carried } : {}),
     ...(from.vendor === 'codex' ? { titleTracksCodex: true } : {}),
     ...(forkAt ? { forkAt } : {}),
     ...(chatTitle === undefined ? {} : { chatOnly: true, view: 'chat' }),
@@ -720,6 +728,11 @@ export function recentFolders(sessions: readonly Session[], limit = 6): string[]
 /** The same, of this computer only: for what cannot start a session on another machine yet (a schedule, a phone). */
 export function recentFoldersHere(sessions: readonly Session[], limit = 6): string[] {
   return recentFolders(sessions.filter((s) => isHere(s.cwd)), limit)
+}
+
+/** The same, of the other machines only: the main folders of the repositories sessions there are in. */
+export function mainFoldersThere(sessions: readonly Session[]): string[] {
+  return recentFolders(sessions.filter((s) => !isHere(s.cwd)), Infinity)
 }
 
 /**
@@ -1130,7 +1143,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
   const sessions = savedSessions.filter((x) => options.drafts || !x.draft).map((x) => {
-    const { vendorSessionId, clearedAt, addedFolders, account, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, foldedAt, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, yourTurnAt, askedByAgent, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, pullRequestLinks, chosenPermission, ...rest } = x as Session & {
+    const { vendorSessionId, clearedAt, addedFolders, account, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, foldedAt, carried, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, yourTurnAt, askedByAgent, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, pullRequestLinks, chosenPermission, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
@@ -1195,6 +1208,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
       out.forkOf = forkOf
       if ((out.vendor === 'claude' || out.chatOnly) && isValidVendorSessionId(forkAt)) out.forkAt = forkAt
     }
+    if (out.vendor === 'claude' && out.chatOnly && (out.vendorSessionId || out.forkOf) && !isHere(out.cwd) && isCarriedRecord(carried)) out.carried = carried
     return out
   })
   // Archived sessions are in no workbench (an older version that knew no archive may have put one back).

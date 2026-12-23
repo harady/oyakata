@@ -1,11 +1,11 @@
 // The files of a session's folder on another machine, asked for there (see farCalls/files.ts) and
 // answered as those of this computer are: a path from there gets its machine back at its head (see
-// place.ts in @oyakata/core). They are read, and one that is there is saved: whatever else writes
-// takes a full path of this computer, and refuses these. A machine is asked only while the app is connected to it, which this never does.
+// place.ts in @oyakata/core). They are read and saved, and one is made, renamed
+// or deleted: whatever else writes takes a full path of this computer, and refuses these. A machine is asked only while the app is connected to it, which this never does.
 
 import type { WebContents } from 'electron'
 import { isHere, parsePlace, placeText, type FolderApart, type FolderListing, type ImageFile, type Machine, type SavedFile, type TextFile } from '@oyakata/core'
-import type { FolderTextSearch } from '../shared/api'
+import type { CreateFolderEntryReply, FolderTextSearch, RenameFolderEntryReply } from '../shared/api'
 import type { fileCalls } from './farCalls/files'
 import { machineName } from './farConversations'
 import { askFar } from './farFolder'
@@ -71,6 +71,23 @@ export async function farSave(place: unknown, text: unknown, expected: unknown, 
   }
   const saved = await ask(place, 'files:write', (path) => [path, marked(text, bom === true), was, anew === true])
   return saved === APART ? { error: 'apart' } : ((saved as SavedFile | null) ?? { error: 'failed' })
+}
+
+/** One made or renamed there, by its place. */
+async function entryThere(folder: unknown, call: 'files:create-entry' | 'files:rename-entry', ...given: unknown[]): Promise<CreateFolderEntryReply | RenameFolderEntryReply> {
+  const reply = await ask(folder, call, (path) => [path, ...given])
+  if (reply === APART) return { error: 'apart' }
+  const done = reply as CreateFolderEntryReply | RenameFolderEntryReply | null
+  if (!done) return { error: 'unavailable' }
+  return 'path' in done ? { path: placeText(parsePlace(folder as string)!.machine, done.path) } : done
+}
+export const farCreate = (folder: unknown, sub: unknown, name: unknown, directory: unknown): Promise<CreateFolderEntryReply> => entryThere(folder, 'files:create-entry', sub, name, directory)
+export const farRename = (folder: unknown, path: unknown, name: unknown): Promise<RenameFolderEntryReply> => entryThere(folder, 'files:rename-entry', path, name)
+
+/** Deletes an entry there for good: no trash of that machine is known here. */
+export async function farDelete(folder: unknown, path: unknown): Promise<'deleted' | 'failed' | 'apart'> {
+  const gone = await ask(folder, 'files:delete-entry', (at) => [at, path])
+  return gone === APART ? 'apart' : gone === true ? 'deleted' : 'failed'
 }
 
 export async function farSearch(folder: unknown, sub: unknown, query: unknown): Promise<FolderTextSearch | null> {
