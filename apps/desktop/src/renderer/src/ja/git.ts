@@ -329,6 +329,8 @@ export const git: Readonly<Record<string, string>> = {
   'Could not check archived worktrees.': 'アーカイブ済みのワークツリーを確認できませんでした。もう一度お試しください。',
   'No archived worktrees are ready to clean up.': 'クリーンアップできるワークツリーはありません。',
   'Removed: {removed}. Kept: {kept}.': '{removed} 件を削除しました。{kept} 件を保持しました。',
+  'Not connected to {machine}. Archived worktrees there: {count}.': '{machine} に未接続です。アーカイブ済みのワークツリー: {count} 件',
+  'The connection to {machine} was lost. Not removed, or not known to be: {names}. Connect again to see which are left.': '{machine} との接続が切れました。削除していないか、削除できたか確認できないもの: {names}。もう一度接続すると、残っているものを表示します。',
   'Kept: {count}': '残したもの: {count} 件',
   'Recent cleanups': '最近のクリーンアップ',
   'Removed': '削除',

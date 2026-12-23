@@ -216,7 +216,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Define an archive command that runs before a worktree is deleted, for example to stop its containers. If it fails, the worktree is kept and you decide.
 - Click the branch name to copy it or open it on GitHub. Choosing another branch drafts a switch request for the agent, which you can review and send.
 - Removing a session can remove the worktree created for it, with a prompt about uncommitted changes, and about commits and stashes in its submodules that are on no remote. Files Git ignores are deleted with the worktree; the prompt names those that the repository's own folder does not have, or has with other content. Packages, build output, caches and logs (`node_modules`, `dist`, `*.log` and the like) are deleted without being named. Removing a session in an ordinary folder leaves the folder and branch alone.
-- **Clean up archived worktrees** lists old, clean, fully pushed worktrees for you to select. Cleanup also deletes the local branch if GitHub confirms a merge at that exact commit.
+- **Clean up archived worktrees** lists old, clean, fully pushed worktrees, on this computer and [over SSH or in WSL](another-machine.md), for you to select. Cleanup also deletes the local branch if GitHub confirms a merge at that exact commit.
 
 ### Review and publish changes
 

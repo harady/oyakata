@@ -499,7 +499,7 @@ export function App() {
   }, [toShow, state])
   // A New session page whose tab or pane was closed leaves nothing behind.
   const update = useCallback((fn: (s: AppState) => AppState) => setState((s) => (s ? pruneDrafts(fn(s)) : s)), [])
-  // Folders just trusted that are links (see where they are sent, below).
+  // Folders just trusted whose place is known (see where they are sent, below).
   const trustedLinks = useRef(new Set<string>())
   /** The person trusts a folder: it is kept, with where it really is when a link leads there. */
   const trustAnswered = useCallback(async (folder: string): Promise<void> => {
@@ -605,7 +605,7 @@ export function App() {
   // Given to the agent only now, with the state sent to the app first (it is sent a moment later
   // otherwise): there, the folder is the session's and trusted as the agent starts again.
   const changedFolders = useRef(new Map<string, string | undefined>())
-  // A link just trusted too: the app looks from then on where it leads.
+  // A folder just trusted too: the app looks from then on where it leads.
   useEffect(() => {
     if (changedFolders.current.size || trustedLinks.current.size) sendStateNow()
     for (const folder of trustedLinks.current) terminals.linkTrustSaved(folder)

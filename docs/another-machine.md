@@ -41,6 +41,8 @@ Removing the session deletes the worktree made for it, with the same questions a
 
 When the worktree of a session is no longer there, its pane says so instead of starting elsewhere. **Recreate it** makes the worktree again on that machine, on its branch.
 
+**Clean up archived worktrees** lists the ones Oyakata made there too, each with its machine, and keeps them for the same reasons as those here. For a machine that is not connected it says how many are there, and **Connect** lists them. When the connection is lost on the way, it names those that may be left.
+
 ## Move a chat to another machine
 
 A Claude Code chat you began on this computer can go on over SSH or in WSL. The repository has to be there already, with a session of yours in it, so that Oyakata knows the folder.
@@ -136,7 +138,7 @@ On Linux and in WSL, the agent a terminal runs has the command, and the commands
 - Only Claude Code reports its status through hooks there, in a chat or a terminal. For other agents in a terminal there, the status comes from what they do and print.
 - `oyakata session new` starts a session there when a session on this computer runs it (see [cli.md](cli.md)). Schedules, bots and the phone start sessions on this computer only.
 - The Files panel shows and saves the files there, but does not make, rename or delete one.
-- A new worktree there goes in the repository's `.claude/worktrees` folder, whatever folder the settings name. **Clean up archived worktrees** lists those on this computer only.
+- A new worktree there goes in the repository's `.claude/worktrees` folder, whatever folder the settings name.
 - The list that `#` opens in a message, of a repository's issues and pull requests, is for folders on this computer.
 
 ## When it cannot connect
