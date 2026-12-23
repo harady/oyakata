@@ -214,6 +214,7 @@ import { ConversationVisits } from './conversationVisits'
 import { BrowserLayer, guestIdOf } from './browser'
 import { OPEN_IN_BROWSER_EVENT } from './browserOpen'
 import { togglePagePick, type PageNotesActions } from './pageNotes'
+import { tellRefusedPorts } from './farLinks'
 import { pathsOf, TerminalLinkMenu } from './terminalSearch'
 import { QuickCommandsMenu, type QuickCommandsTarget } from './quickCommandsMenu'
 import { openPdf, showMedia, OPEN_CHAT_EDITOR_EVENT, OPEN_PDF_EVENT, type OpenChatEditor } from './files'
@@ -491,6 +492,7 @@ export function App() {
   useEffect(() => window.oyakata.onOpenSettings(() => {
     if (!hasOverlay()) setShowSettings(true)
   }), [])
+  useEffect(tellRefusedPorts, [])
   // This window, made for a tab, closes: the tab goes back where it was.
   useEffect(() => window.oyakata.onPutBack(() => update((s) => moveTabBack(s, s.activeWorkbenchId))), [update])
   // Remember each session's vendor conversation so the next launch resumes it.
