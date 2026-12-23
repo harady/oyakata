@@ -646,7 +646,7 @@ try {
   const outside = join(userData, 'outside.txt')
   writeFileSync(outside, 'secret\n')
   const read = await page.evaluate((p) => window.oyakata.readTextFile(p), outside)
-  check('a file outside the session’s folders is not read', 'error' in read && read.error === 'unreadable', JSON.stringify(read))
+  check('a file outside the session’s folders is not read', 'error' in read && read.error === 'outside', JSON.stringify(read))
   const wrote = await page.evaluate((p) => window.oyakata.writeTextFile(p, 'x', null, false), outside)
   check('nor written', 'error' in wrote && disk(outside) === 'secret\n', JSON.stringify(wrote))
   // A save is written only over the text the editor knew; the file checked right before writing.

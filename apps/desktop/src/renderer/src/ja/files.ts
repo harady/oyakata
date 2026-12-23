@@ -88,6 +88,8 @@ export const files: Readonly<Record<string, string>> = {
   'This file is not text.': 'このファイルは文字のファイルではありません。',
   'This file is not UTF-8 text. It is not opened here, so that saving cannot damage it.': 'このファイルは UTF-8 のテキストではありません。保存で壊れるのを防ぐため、ここでは開きません。',
   'This file is too large to open here.': 'このファイルは大きすぎて、ここでは開けません。',
+  'This file is outside the session’s folder, so it cannot be opened here.': 'このファイルはセッションのフォルダーの外にあるので、ここでは開けません。',
+  'This image cannot be shown.': 'この画像は表示できません。',
   'This file cannot be read.': 'このファイルは読めません。',
   'This folder cannot be read': 'このフォルダーは読めません',
   'No files': 'ファイルなし',

@@ -11,7 +11,7 @@ import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt()
 const { setSessionFolders } = await import('./main/changes.ts')
-const { documentImage, folderEntries, folderStatus, namedFile, readTextFile, searchFolderText, sessionImage } = await import('./main/readFiles.ts')
+const { documentImage, folderEntries, folderStatus, namedFile, readImageFile, readTextFile, searchFolderText, sessionImage } = await import('./main/readFiles.ts')
 const { noteShown, unwatchShown, watchShown } = await import('./main/shownFolders.ts')
 
 const base = mkdtempSync(join(tmpdir(), 'oyakata-read-files-'))
@@ -48,8 +48,8 @@ test('a folder lists its folders first, without git’s own', async () => {
 test('nothing outside a session’s folder is read', async () => {
   assert.equal(await folderEntries(outside, ''), null)
   assert.equal(await folderEntries(root, '../outside'), null)
-  assert.deepEqual(await readTextFile(join(outside, 'secret.txt')), { error: 'unreadable' })
-  assert.deepEqual(await readTextFile(join(root, '..', 'outside', 'secret.txt')), { error: 'unreadable' })
+  assert.deepEqual(await readTextFile(join(outside, 'secret.txt')), { error: 'outside' })
+  assert.deepEqual(await readTextFile(join(root, '..', 'outside', 'secret.txt')), { error: 'outside' })
   assert.equal(await searchFolderText(outside, '', 'word'), null)
   assert.equal(await documentImage(join(root, 'README.md'), '../outside/secret.png'), null)
 })
@@ -58,12 +58,12 @@ test('a link is shown and never followed out of the folder', async (t) => {
   if (link(t, outside, join(root, 'way out'), 'junction')) {
     assert.deepEqual((await folderEntries(root, ''))?.entries.find((e) => e.name === 'way out'), { name: 'way out', folder: false, link: true })
     assert.equal(await folderEntries(root, 'way out'), null)
-    assert.deepEqual(await readTextFile(join(root, 'way out', 'secret.txt')), { error: 'unreadable' })
+    assert.deepEqual(await readTextFile(join(root, 'way out', 'secret.txt')), { error: 'outside' })
     assert.equal(await documentImage(join(root, 'README.md'), 'way out/secret.png'), null)
     assert.deepEqual((await searchFolderText(root, '', 'outside'))?.matches, [])
   }
   if (link(t, join(outside, 'secret.txt'), join(root, 'src', 'other.txt'), 'file')) {
-    assert.deepEqual(await readTextFile(join(root, 'src', 'other.txt')), { error: 'unreadable' })
+    assert.deepEqual(await readTextFile(join(root, 'src', 'other.txt')), { error: 'outside' })
   }
 })
 
@@ -105,6 +105,20 @@ test('a file a session names is found in its folder only', async () => {
   assert.equal(await namedFile('large.log', root), join(root, 'large.log'))
   assert.match((await sessionImage(join(root, 'dot.png'))) ?? '', /^data:image\/png;base64,/)
   assert.equal(await sessionImage(join(outside, 'secret.png')), null)
+})
+
+test('an image is given to show with its time, not again while it is the same, or why it is not', async (t) => {
+  const image = join(root, 'dot.png')
+  const read = await readImageFile(image)
+  assert.ok('url' in read && read.mtimeMs)
+  assert.match(read.url ?? '', /^data:image\/png;base64,/)
+  assert.deepEqual(await readImageFile(image, read.mtimeMs), {})
+  assert.deepEqual(await readImageFile(join(outside, 'secret.png')), { error: 'outside' })
+  assert.deepEqual(await readImageFile(join(root, 'gone.png')), { error: 'unreadable' })
+  assert.deepEqual(await readImageFile(join(root, 'README.md')), { error: 'unreadable' })
+  writeFileSync(join(root, 'large.gif'), Buffer.alloc(8 * 1024 * 1024 + 1))
+  assert.deepEqual(await readImageFile(join(root, 'large.gif')), { error: 'large' })
+  if (link(t, outside, join(root, 'pictures out'), 'junction')) assert.deepEqual(await readImageFile(join(root, 'pictures out', 'secret.png')), { error: 'outside' })
 })
 
 test('a change in a listed folder is told, until it is not watched', async () => {
