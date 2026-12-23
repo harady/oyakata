@@ -59,6 +59,7 @@ const IN_FILE = {
   followUps: true,
   sendWithModifierEnter: true,
   compactIdleClaude: true,
+  continueLimitedChats: true,
   claudePromptSuggestions: true,
   agentStatusHooks: true,
   browserLinksInApp: true,

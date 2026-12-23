@@ -22,6 +22,9 @@ export const AFTER_RESET_MS = 5000
 /** A session that could not go on for this long after the reset (the app was closed) is left to the person. */
 export const LIMIT_OVERDUE_MS = 24 * 3600_000
 
+/** With the setting on, a chat goes on by itself this many times in a row; then the person is asked. */
+export const LIMIT_CONTINUES_MAX = 3
+
 /** The windows the agents name when they stop, as a usage reading labels them. A limit of one model is not among them. */
 const WINDOW_LABELS: Record<string, string> = { five_hour: '5h', seven_day: 'Week' }
 
