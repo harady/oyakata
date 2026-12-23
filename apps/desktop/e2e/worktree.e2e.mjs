@@ -69,7 +69,7 @@ writeFileSync(
   pullRequestView,
   JSON.stringify({
     7: { number: 7, title: 'Review me', state: 'OPEN', isDraft: false, url: 'https://github.com/example/app/pull/7', headRefName: 'feature/review-me', isCrossRepository: false },
-    8: { number: 8, title: 'From a fork', state: 'OPEN', isDraft: true, url: 'https://github.com/example/app/pull/8', headRefName: 'main', isCrossRepository: true },
+    8: { number: 8, title: 'From a fork', state: 'OPEN', isDraft: true, url: 'https://github.com/example/app/pull/8', headRefName: 'main', headRefOid: git(other, 'rev-parse', 'forked'), isCrossRepository: true },
     12: {
       comments: [{ author: { login: 'maintainer' }, body: '<b>Conversation comment</b>', createdAt: '2026-01-02T00:00:00Z' }],
       reviews: [{ author: { login: 'reviewer' }, body: '', state: 'APPROVED', submittedAt: '2026-01-03T00:00:00Z' }],

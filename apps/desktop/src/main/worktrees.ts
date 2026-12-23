@@ -984,7 +984,8 @@ export async function createWorktree(folder: string, options: WorktreeOptions = 
 /**
  * A worktree for a pull request, on its branch, worked on as it is: one of this repository's
  * remote, fetched first; one from a fork, fetched from the pull request's own ref into a local
- * branch of its number (`pr-42`). Its branch is never deleted with the worktree.
+ * branch of its number (`pr-42`), at the commit GitHub said it was at (`head`), which the person was
+ * asked about. Its branch is never deleted with the worktree.
  */
 export async function createWorktreeForPullRequest(folder: string, pr: PullRequestToWorkOn, options: WorktreeOptions = {}): Promise<CreateWorktreeResult> {
   const root = await repositoryRoot(folder)
@@ -1002,8 +1003,26 @@ export async function createWorktreeForPullRequest(folder: string, pr: PullReque
   }
   // From a fork: its commits, as the remote keeps them for the pull request, on a local branch of its number.
   const branch = `pr-${pr.number}`
-  const fetched = await git(root, ['fetch', '--quiet', '--end-of-options', remote, `pull/${pr.number}/head:refs/heads/${branch}`], 60_000)
-  if (!fetched.ok && !(await local(branch))) return { ok: false, error: `The pull request could not be fetched: ${fetched.err.trim()}` }
+  if (!pr.head) return { ok: false, error: 'The pull request could not be read.' }
+  // Under a name of the app's own first: what is there now may not be the commit the person was asked about.
+  const seen = `refs/oyakata/pull/${pr.number}`
+  const fetched = await git(root, ['fetch', '--quiet', '--end-of-options', remote, `+pull/${pr.number}/head:${seen}`], 60_000)
+  try {
+    if (!fetched.ok) return { ok: false, error: `The pull request could not be fetched: ${fetched.err.trim()}` }
+    const tip = (await git(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${seen}^{commit}`], 10_000)).out.trim()
+    if (tip !== pr.head) return { ok: false, error: 'The pull request changed while it was fetched. Try again.' }
+    const holds = async (ancestor: string, of: string) => (await git(root, ['merge-base', '--is-ancestor', '--end-of-options', ancestor, of], 10_000)).ok
+    const was = (await local(branch)) ? (await git(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', `refs/heads/${branch}`], 10_000)).out.trim() : null
+    // Worked on here before: kept with the commits made on it, or moved on to those that came since.
+    if (was === null || !(await holds(tip, was))) {
+      if (was !== null && !(await holds(was, tip))) return { ok: false, error: `The branch ${branch} here and the pull request have gone separate ways. Rename or delete that branch, then try again.` }
+      // Refuses a branch another worktree has checked out, and any commit but the one looked at.
+      const moved = await git(root, was === null ? ['branch', '--no-track', '--end-of-options', branch, tip] : ['branch', '--force', '--no-track', '--end-of-options', branch, tip], 10_000)
+      if (!moved.ok) return { ok: false, error: /checked out|used by worktree/i.test(moved.err) ? `The branch ${branch} is checked out in another worktree.` : moved.err.trim() }
+    }
+  } finally {
+    await git(root, ['update-ref', '-d', seen], 10_000)
+  }
   return makeOnBranch(root, folder, { branch }, options)
 }
 

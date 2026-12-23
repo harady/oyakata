@@ -111,10 +111,12 @@ export interface PullRequestToWorkOn {
   repo: string
   /** Who opened it: their GitHub login. */
   author?: string
+  /** Its latest commit. */
+  head?: string
 }
 
 /** The fields asked of `gh pr view`. */
-export const PULL_REQUEST_VIEW_FIELDS = 'number,title,state,isDraft,url,headRefName,isCrossRepository,author'
+export const PULL_REQUEST_VIEW_FIELDS = 'number,title,state,isDraft,url,headRefName,headRefOid,isCrossRepository,author'
 
 /** A pull request from `gh pr view` output; null when it cannot be read as one. */
 export function parsePullRequestView(json: string): PullRequestToWorkOn | null {
@@ -135,7 +137,7 @@ export function parsePullRequestView(json: string): PullRequestToWorkOn | null {
   const title = typeof v.title === 'string' ? v.title.replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 200) : ''
   const login = (v.author as { login?: unknown } | null | undefined)?.login
   const author = typeof login === 'string' && isGitHubLogin(login.replace(/^app\/|\[bot\]$/g, '')) ? { author: login } : {}
-  return { number, title, state, url: v.url as string, branch, fork: v.isCrossRepository === true, repo: page[1]!.toLowerCase(), ...author }
+  return { number, title, state, url: v.url as string, branch, fork: v.isCrossRepository === true, repo: page[1]!.toLowerCase(), ...author, ...(typeof v.headRefOid === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(v.headRefOid) ? { head: v.headRefOid } : {}) }
 }
 
 export type GitHubReadError = 'missing-cli' | 'authentication' | 'forbidden' | 'not-found' | 'rate-limited' | 'unreachable' | 'failed'

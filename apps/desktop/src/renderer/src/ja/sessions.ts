@@ -259,6 +259,8 @@ export const sessions: Readonly<Record<string, string>> = {
   'Do you trust the files in this pull request?': 'このプルリクエストのファイルを信頼しますか？',
   'It comes from a fork. Agents read the instructions on its branch and can run what is in it. Trust it only if you have looked at it or know who wrote it.':
     'フォークからのプルリクエストです。エージェントは、このブランチにある指示を読み、中のものを実行することがあります。中身を確認したか、書いた人が分かる場合だけ信頼してください。',
+  'It has changed since you answered.': '回答のあとに、内容が変わりました。',
+  'The pull request changed while it was fetched. Try again.': '取得中にプルリクエストが変わりました。もう一度お試しください。',
   'Trust this pull request': 'このプルリクエストを信頼する',
   'Work on pull request #{n}: {url}': 'プルリクエスト #{n} の作業をしてください：{url}',
   'This folder is on its branch. Read what it changes and how its checks and reviews stand, then tell me what is left to do.':

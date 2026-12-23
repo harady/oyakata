@@ -47,7 +47,7 @@ export function createDraftStart(ctx: { stateRef: RefObject<AppState | null>; up
       keepWorktreeAttempt(session.id, attempt)
       const { root: trustedRoot, pullRequest: trustedPullRequest } = trusted ?? {}
       if (trustedRoot) update((s) => trustFolder(s, trustedRoot))
-      const made = await makeWorktree(stateRef.current?.settings, session.cwd, { vendor: session.vendor, view }, { ...chosen, ...(trustedRoot ? { trusted: trustedRoot } : {}), ...(trustedPullRequest ? { trustedPullRequest } : {}) })
+      const made = await makeWorktree(stateRef.current?.settings, session.cwd, { vendor: session.vendor, view }, { ...chosen, ...(trustedRoot ? { trusted: trustedRoot } : {}), ...(trustedPullRequest ? { trustedPullRequest: { url: trustedPullRequest.url, head: trustedPullRequest.head } } : {}) })
         .catch((): CreateWorktreeResult => ({ ok: false, error: 'Could not create the worktree.' }))
       // Closing the draft cancels the launch, even if Git has already begun making the checkout.
       if (!stateRef.current?.sessions.some((s) => s.id === session.id && s.draft)) {
