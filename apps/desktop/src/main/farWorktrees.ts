@@ -14,7 +14,9 @@ import type { ArchiveRunning } from './archiveRun'
 import type { Bases, MarkedTree, PullRequestThere, worktreeCalls } from './farCalls/worktrees'
 import { askMachine, type FarAnswer } from './farFolder'
 import { renameSyncInTime, writeWholeSync } from './fileInPlace'
-import type { MoveSource } from './moveSource'
+import { fetchPacked } from './moveBack'
+import type { PackAsked, Packed } from './moveOut'
+import type { MoveSource, SourceLook } from './moveSource'
 import type { MoveIn, MoveTarget } from './moveTarget'
 import type { CleanupKeptReason, WorktreeOptions } from './worktrees'
 
@@ -125,6 +127,25 @@ export const farMoveTarget = (folder: string, from: Pick<MoveSource, 'first' | '
 /** Makes the worktree there that a conversation goes on in (see moveTarget.ts). */
 export async function moveInFar(folder: string, given: MoveIn): Promise<CreateWorktreeResult> {
   return noteMade(folder, await askMachine<MadeThere>(folder, 'worktrees:move-in', (path) => [path, given]))
+}
+
+/** What a conversation there would come back with (see moveOut.ts); null when it could not be looked at. */
+export const farMoveSource = (folder: string, conversation: string, carried?: string): Promise<{ look: SourceLook; recordBytes: number | null } | null> => ask(folder, 'worktrees:move-source', conversation, carried)
+
+/** Has it got ready there and fetches it into `into`, an empty folder of the app's; throws when it did not all come. */
+export async function fetchFromFar(folder: string, asked: PackAsked, into: string): Promise<{ record: string; bundle: string | null; changes: string | null }> {
+  const said = async <T>(call: `worktrees:move-${string}`, ...more: unknown[]): Promise<T> => {
+    const answer = await askMachine<T>(folder, call, (path) => [path, ...more])
+    if (answer.ok) return answer.value
+    throw new Error(answer.why === 'apart' ? APART : answer.message)
+  }
+  const packed = await said<Packed>('worktrees:move-pack', asked)
+  try {
+    return { ...(await fetchPacked(packed, into, (name, at) => said<string>('worktrees:move-read', asked.id, name, at))), changes: packed.changes }
+  } finally {
+    // Not told of it, it goes with the worker there.
+    await said('worktrees:move-done', asked.id).catch(() => {})
+  }
 }
 
 /** Takes back the files sent there for a move that failed; false when that machine could not be asked. */

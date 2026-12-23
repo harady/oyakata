@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { machineKey, parsePlace, placeText, worktreeOptions, type AgentReadiness, type Machine, type Session } from '@oyakata/core'
+import { machineKey, parsePlace, placeText, worktreeOptions, type AgentReadiness, type Machine, type MovedFrom, type Session } from '@oyakata/core'
 import { FAR_FILE_MAX_BYTES, type MoveProblem, type WorkLocationPlan, type WorkLocationResult } from '../shared/api'
 import { savedSettings } from './appState'
 import { conversationFile } from './chatRead'
@@ -127,6 +127,13 @@ export async function moveThere(session: Moving, plan: PlanThere, there: There, 
       {
         cwd: made.cwd,
         carried,
+        movedFrom: {
+          cwd: session.cwd,
+          commit: source.commit,
+          ...(source.branch ? { branch: source.branch } : {}),
+          ...(packed.tree ? { tree: packed.tree } : {}),
+          ...(session.worktree ? { worktree: session.worktree } : {}),
+        } satisfies MovedFrom,
         // It goes on in a copy with a number of its own; the conversation here keeps its own.
         vendorSessionId: id,
         earlierVendorSessionIds: [...(session.earlierVendorSessionIds ?? []).filter((v) => v !== session.vendorSessionId), session.vendorSessionId].slice(-20),

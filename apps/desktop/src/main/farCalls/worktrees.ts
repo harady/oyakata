@@ -7,12 +7,14 @@
 
 import { existsSync } from 'node:fs'
 import { basename, normalize } from 'node:path'
-import { isFolderIn, type PullRequestToWorkOn } from '@oyakata/core'
+import { isFolderIn, isValidVendorSessionId, type PullRequestToWorkOn } from '@oyakata/core'
 import type { CreateWorktreeResult, MakeWorktreeAgainResult, RemoveWorktreeResult, WorktreeState } from '../../shared/api'
 import { archiveRuns, runArchive, type ArchiveEnd } from '../archiveRun'
 import { realChosenPlace } from '../drivePath'
 import { githubNameAt } from '../githubName'
 import { isLocalPath } from '../pathChecks'
+import { forgetOut, packOut, readOut, recordBytes, type OutName, type PackAsked } from '../moveOut'
+import { lookAtSource } from '../moveSource'
 import { forgetSent, lookAtTarget, moveIn, type MoveIn } from '../moveTarget'
 import { headOfOurs } from '../pullRequestWatches'
 import { readRepoFile } from '../repoSetupText'
@@ -83,6 +85,15 @@ export const worktreeCalls = {
   'worktrees:move-in': async (folder: unknown, given: MoveIn) => (isLocalPath(folder) ? moveIn(folder, given, marked) : { ok: false, error: 'No folder' }),
   /** Takes back what was sent for a move that failed. */
   'worktrees:move-forget': (_folder: unknown, paths: unknown) => forgetSent(Array.isArray(paths) ? paths : []),
+  /** What a conversation there would come back with (see moveOut.ts), and how long it is. */
+  'worktrees:move-source': async (folder: unknown, conversation: unknown, carried: unknown) =>
+    (isLocalPath(folder) && isValidVendorSessionId(conversation) ? { look: await lookAtSource(folder), recordBytes: recordBytes(conversation, typeof carried === 'string' ? carried : undefined) } : null),
+  'worktrees:move-pack': (folder: unknown, asked: PackAsked) => {
+    if (!isLocalPath(folder) || !isValidVendorSessionId(asked?.conversation) || !Array.isArray(asked.known)) throw new Error('No folder')
+    return packOut(folder, asked)
+  },
+  'worktrees:move-read': (_folder: unknown, id: string, name: OutName, at: number) => readOut(id, name, at),
+  'worktrees:move-done': (_folder: unknown, id: string) => forgetOut(id),
   /** Of these folders, those that are not there. */
   'worktrees:missing': (...folders: unknown[]) => missingFolders(folders.filter(isLocalPath)),
   /** Makes one again where it was, on its branch (see makeWorktreeAgain). `own`: one the app made, marked anew. */

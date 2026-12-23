@@ -10,6 +10,34 @@ import { unknownKeys } from './unknownKeys.ts'
 import { vendorById, type VendorId } from './vendors.ts'
 import { vendorSupports } from './vendorAbilities.ts'
 
+/**
+ * The folder of this computer a conversation left for another machine, as it was then. For a way
+ * back: only when it is still so has nobody gone on in it.
+ */
+export interface MovedFrom {
+  cwd: string
+  commit: string
+  /** Unset: no branch was checked out. */
+  branch?: string
+  /** Its files with the changes not committed, as a tree of git's; unset: there were none. */
+  tree?: string
+  /** The worktree the session had there. */
+  worktree?: SessionWorktree
+}
+
+const GIT_ID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/
+
+function cleanMovedFrom(saved: unknown): MovedFrom | undefined {
+  if (!saved || typeof saved !== 'object') return undefined
+  const { cwd, commit, branch, tree, worktree } = saved as Record<string, unknown>
+  const text = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 4096 && !/[\0\r\n]/.test(v)
+  // Told in part it would say that a folder is as it was when it is not.
+  if (!text(cwd) || !isHere(cwd) || typeof commit !== 'string' || !GIT_ID.test(commit)) return undefined
+  if ((branch !== undefined && !text(branch)) || (tree !== undefined && !(typeof tree === 'string' && GIT_ID.test(tree)))) return undefined
+  const own = cleanWorktree(worktree)
+  return { cwd, commit, ...(branch ? { branch } : {}), ...(tree ? { tree: tree as string } : {}), ...(own ? { worktree: own } : {}) }
+}
+
 export interface Session {
   id: string
   vendor: VendorId
@@ -70,6 +98,8 @@ export interface Session {
    * there: until then it starts from this file each time, and the chat shows what is in it.
    */
   carried?: string
+  /** Moved to another machine from this computer: where from, and how it was then (see MovedFrom). */
+  movedFrom?: MovedFrom
   /** When the session last did something: a prompt, a reply, a request for approval. Unset until then. */
   lastActiveAt?: number
   /**
@@ -1148,7 +1178,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
   const sessions = savedSessions.filter((x) => options.drafts || !x.draft).map((x) => {
-    const { vendorSessionId, clearedAt, addedFolders, account, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, foldedAt, carried, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, yourTurnAt, askedByAgent, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, pullRequestLinks, chosenPermission, limitWait, ...rest } = x as Session & {
+    const { vendorSessionId, clearedAt, addedFolders, account, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, foldedAt, carried, movedFrom, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, yourTurnAt, askedByAgent, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, pullRequestLinks, chosenPermission, limitWait, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
@@ -1216,6 +1246,8 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
       if ((out.vendor === 'claude' || out.chatOnly) && isValidVendorSessionId(forkAt)) out.forkAt = forkAt
     }
     if (out.vendor === 'claude' && out.chatOnly && (out.vendorSessionId || out.forkOf) && !isHere(out.cwd) && isCarriedRecord(carried)) out.carried = carried
+    const from = out.vendor === 'claude' && out.chatOnly && !isHere(out.cwd) ? cleanMovedFrom(movedFrom) : undefined
+    if (from) out.movedFrom = from
     return out
   })
   // Archived sessions are in no workbench (an older version that knew no archive may have put one back).

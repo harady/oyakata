@@ -40,6 +40,16 @@ test('it is kept, and only a whole path of a session on another machine', () => 
   for (const path of ['--help.jsonl', '/etc/passwd', '/a\n.jsonl', 1]) assert.equal(isCarriedRecord(path), false)
 })
 
+test('where it came from is kept while it is on another machine, whole or not at all', () => {
+  const from = { cwd: 'C:\\work\\app', commit: 'a'.repeat(40), branch: 'fix-login', tree: 'b'.repeat(40), worktree: { root: 'C:\\work', path: 'C:\\work\\app', branch: 'fix-login' } }
+  const kept = (session: object) => parseState(JSON.parse(JSON.stringify({ ...state, sessions: [{ ...moved, movedFrom: from, ...session }] })))!.sessions[0]!.movedFrom
+  assert.deepEqual(kept({}), from)
+  assert.deepEqual(kept({ movedFrom: { cwd: from.cwd, commit: from.commit } }), { cwd: from.cwd, commit: from.commit })
+  assert.equal(kept({ cwd: 'C:\\work\\app' }), undefined)
+  // One wrong word could make a changed folder pass for an unchanged one.
+  for (const wrong of [{ cwd: 'ssh://dev-box/app' }, { commit: 'main' }, { tree: '--all' }, { tree: 1 }, { branch: '' }]) assert.equal(kept({ movedFrom: { ...from, ...wrong } }), undefined, JSON.stringify(wrong))
+})
+
 test('a machine a conversation was sent to is remembered until another answers to its name', () => {
   const sent = noteConversationSent(state, 'ssh:dev-box')
   assert.deepEqual(sent.settings?.conversationMachines, ['ssh:dev-box'])
