@@ -68,7 +68,8 @@ const claudeFile = (o, sessionId = CONVERSATION, pid = 4242) =>
   writeFileSync(join(claudeDir, 'sessions', `${pid}.json`), JSON.stringify({ pid, sessionId, cwd: repo, updatedAt: Date.now(), ...o }))
 
 // A stand-in for Claude Code, for a session `oyakata session new` starts: it draws a prompt
-// (or, in a folder named "trust", asks whether to trust it, as Claude Code does in a new folder)
+// (or, in a folder named "trust", asks whether to trust it, as Claude Code does in a new folder;
+// in "trust-ruled-1" or "-2", under a rule, its arrow on that choice, as Claude Code 2.1.357 does)
 // and writes down what it is sent, in its folder.
 const standIn = join(userData, 'stand-in.mjs')
 writeFileSync(
@@ -92,7 +93,9 @@ if (args.includes('-p')) {
   })
 } else {
 let asking = basename(process.cwd()).startsWith('trust')
-process.stdout.write('\\x1b[?2004h' + (asking ? ' Do you trust the files in this folder?\\r\\n\\r\\n ❯ 1. Yes, proceed\\r\\n   2. No, exit\\r\\n\\r\\n Enter to confirm · Esc to cancel\\r\\n' : 'stand-in ready\\r\\n> '))
+const ruled = /^trust-ruled-(\\d)/.exec(basename(process.cwd()))?.[1]
+const arrow = (n) => (ruled === n ? '❯' : ' ')
+process.stdout.write('\\x1b[?2004h' + (ruled ? '─'.repeat(60) + '\\r\\n Trust this folder?\\r\\n ' + process.cwd() + '\\r\\n\\r\\n Files here can run code without asking.\\r\\n\\r\\n ' + arrow('1') + ' First choice\\r\\n ' + arrow('2') + ' Second choice\\r\\n\\r\\n enter to confirm · esc to cancel\\r\\n' : asking ? ' Do you trust the files in this folder?\\r\\n\\r\\n ❯ 1. Yes, proceed\\r\\n   2. No, exit\\r\\n\\r\\n Enter to confirm · Esc to cancel\\r\\n' : 'stand-in ready\\r\\n> '))
 process.stdin.setRawMode?.(true)
 process.stdin.setEncoding('utf8')
 process.stdin.on('data', (d) => {
@@ -508,6 +511,25 @@ try {
   check('typed in after the answer, the first message is dropped, said so', await waitForText(/did not send the first message/), (await terminalText()).slice(-300))
   await page.clock.runFor(2_500)
   check('and never sent', await waitForSaved(() => trustInput().includes('x')) && trustInput() === '\rx', JSON.stringify(trustInput()))
+  // Claude Code's question drawn under a rule of its own, whichever choice its arrow is on: the
+  // first message waits for it too, nothing typed in, and goes once the question is answered.
+  for (const choice of ['1', '2']) {
+    const ruledDir = join(userData, `trust-ruled-${choice}`)
+    mkdirSync(ruledDir)
+    await page.locator('.pane .tab', { hasText: 'Clicked away' }).click()
+    await run(`oyakata session new --agent claude --view terminal --cwd "${ruledDir}" --name Ruled${choice} --message "After the answer ${choice}"`)
+    await waitForText(new RegExp(`Started "Ruled${choice}"`))
+    await page.locator('.pane .tab', { hasText: `Ruled${choice}` }).click()
+    const ruledWaits = await waitForText(/sends the first message once this is answered/)
+    await page.clock.runFor(8_000)
+    const ruledInput = receivedIn(ruledDir)
+    check(`a first message waits while the question under a rule is open, arrow on choice ${choice}`, ruledWaits && !ruledInput(), `${JSON.stringify(ruledInput())} ${(await terminalText()).slice(-300)}`)
+    await page.locator('.pane .xterm').click()
+    await page.keyboard.press('Enter')
+    await waitForSaved(() => ruledInput().includes('\r'))
+    await page.clock.runFor(5_000)
+    check(`and goes once it is answered, arrow on choice ${choice}`, await waitForSaved(() => ruledInput().includes(`After the answer ${choice}`)), JSON.stringify(ruledInput()))
+  }
   await page.locator('.pane .tab', { hasText: 'Clicked away' }).click()
   // Answered and left alone: it goes, once the agent waits at its prompt. The computer sleeps two
   // minutes before the answer (the page's clock jumps on, its waits past due run once on waking,
