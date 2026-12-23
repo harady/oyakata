@@ -8,11 +8,11 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ### Added
 - **Move a Claude Code chat to another machine** (beta): **Change working location…** lists the projects on machines over SSH and in WSL. The dialog shows what is sent and what is not; the conversation, its commits and its uncommitted changes go on in a new worktree there. What is here stays as it is.
-- **On another machine**, files of a session's folder are edited and saved in the editor, and made, renamed and deleted in the Files panel. When a file changed there meanwhile, you are asked which one to keep, and edits made while the connection is cut are kept.
-- Create a pull request from a folder on another machine, by the `gh` of this computer. The dialog names the repository it goes to.
-- Start a session from the phone in a folder on another machine that you trusted and opened a session in before.
-- `oyakata session new --cwd` takes a folder on another machine: `ssh://<name>/<full path>` or `wsl://<distribution>/<full path>`.
-- Claude Code and terminals on another machine can use the `oyakata` command there: to name and note their own session, and to list and write to the sessions on that machine.
+- **On another machine** (beta), files of a session's folder are edited and saved in the editor, and made, renamed and deleted in the Files panel. When a file changed there meanwhile, you are asked which one to keep, and edits made while the connection is cut are kept, and saved once it is back.
+- Create a pull request from a folder on another machine (beta), by the `gh` of this computer. The dialog names the repository it goes to.
+- Start a session from the phone in a folder on another machine (beta) that you trusted and opened a session in before.
+- `oyakata session new --cwd` takes a folder on another machine (beta): `ssh://<name>/<full path>` or `wsl://<distribution>/<full path>`.
+- Claude Code and terminals on another machine can use the `oyakata` command there (beta): to name and note their own session, and to list and write to the sessions on that machine.
 - **Clean up archived worktrees** lists those on other machines too.
 - A session on another machine whose worktree is gone says so, and offers to make it again.
 - What a bot did by itself opens from the bot's menu (**Open its work conversation**) and from its last run in **Scheduled**.
