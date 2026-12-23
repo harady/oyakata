@@ -1,6 +1,38 @@
 !include "LogicLib.nsh"
 
 !ifdef BUILD_UNINSTALLER
+  # Windows keeps a program's file in use until the last process of it is gone. Wait for that, 10
+  # seconds at most; the error flag is set when it is still in use then. Asking to write tells it
+  # (error 32) and changes nothing; asking to delete is allowed even while the program runs.
+  Function un.WaitUntilFree
+    Exch $0
+    Push $1
+    Push $2
+    Push $3
+    StrCpy $3 0
+    ${Do}
+      System::Call 'kernel32::CreateFileW(w r0, i 2, i 7, p 0, i 3, i 0, p 0) p .r1 ?e'
+      Pop $2
+      ${If} $1 <> -1
+        System::Call 'kernel32::CloseHandle(p r1)'
+        ${ExitDo}
+      ${EndIf}
+      ${If} $2 <> 32
+        ${ExitDo}
+      ${EndIf}
+      IntOp $3 $3 + 1
+      Sleep 100
+    ${LoopUntil} $3 >= 100
+    ClearErrors
+    ${If} $3 >= 100
+      SetErrors
+    ${EndIf}
+    Pop $3
+    Pop $2
+    Pop $1
+    Pop $0
+  FunctionEnd
+
   # Check before removing any files if a host without a usable note still holds the runtime.
   Function un.CheckSessionHostRuntime
     ClearErrors
@@ -16,14 +48,13 @@
         System::Call 'kernel32::GetFileAttributesW(w "$0\$2\oyakata-host.exe") i .r3'
         IntOp $3 $3 & 0x410
         ${If} $3 = 0
-          # Open with DELETE access and allow sharing. This does not change the file.
-          System::Call 'kernel32::CreateFileW(w "$0\$2\oyakata-host.exe", i 0x10000, i 7, p 0, i 3, i 0, p 0) p .r3'
-          ${If} $3 = -1
+          Push "$0\$2\oyakata-host.exe"
+          Call un.WaitUntilFree
+          ${If} ${Errors}
             FindClose $1
             SetErrors
             Return
           ${EndIf}
-          System::Call 'kernel32::CloseHandle(p r3)'
         ${EndIf}
       ${EndIf}
       ClearErrors
@@ -139,30 +170,11 @@ sessionHostReady:
       ClearErrors
       Pop $0
     ${EndIf}
-    # The files are removed next, each tried once. The app was started a moment ago to stop its host,
-    # and Windows keeps a program's file in use until the last process of it is gone: wait for that (10
-    # seconds at most), or the program would stay with nothing left to remove it. Asking to write tells
-    # it (error 32: in use) and changes nothing.
-    Push $0
-    Push $1
-    Push $2
-    StrCpy $2 0
-    ${Do}
-      System::Call 'kernel32::CreateFileW(w "$INSTDIR\${APP_EXECUTABLE_FILENAME}", i 2, i 7, p 0, i 3, i 0, p 0) p .r0 ?e'
-      Pop $1
-      ${If} $0 <> -1
-        System::Call 'kernel32::CloseHandle(p r0)'
-        ${ExitDo}
-      ${EndIf}
-      ${If} $1 <> 32
-        ${ExitDo}
-      ${EndIf}
-      Sleep 100
-      IntOp $2 $2 + 1
-    ${LoopUntil} $2 >= 100
-    Pop $2
-    Pop $1
-    Pop $0
+    # The files are removed next, each tried once. The app was started a moment ago to stop its host:
+    # without this wait the program could stay, with nothing left to remove it.
+    Push "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+    Call un.WaitUntilFree
+    ClearErrors
     # Open at login (Settings > General): the app's entry in the user's list of programs run at
     # sign-in, named by its app ID, and the mark Task Manager keeps of whether it is turned on.
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APP_ID}"
