@@ -113,7 +113,7 @@ export const settings: Readonly<Record<string, string>> = {
   'Measure memory usage': 'メモリ使用量を測る',
   'Refresh memory readings': 'メモリ使用量を更新',
   'Memory usage could not be read.': 'メモリ使用量を取得できませんでした。もう一度お試しください。',
-  'Computer memory: {free} GiB free of {total} GiB': 'PC のメモリ：{total} GiB 中 {free} GiB が空き',
+  'Computer memory: {free} GiB free of {total} GiB': 'コンピューターのメモリ：{total} GiB 中 {free} GiB が空き',
   'Oyakata windows and services: {amount} MiB': 'Oyakata のウィンドウとサービス：{amount} MiB',
   'The sum of Electron’s working sets; shared memory can be counted more than once. Agents and the session host are not included.': 'Electron の常駐メモリを合計しています。共有メモリが重複する場合があります。エージェントとセッションホストは集計の対象外です。',
   'Project tools': 'プロジェクトのツール',
@@ -143,7 +143,7 @@ export const settings: Readonly<Record<string, string>> = {
   'Turn off': 'オフにする',
   'Add a server': 'サーバーを追加',
   'Kind': '種類',
-  'A program on this computer': 'このPC のプログラム',
+  'A program on this computer': 'このコンピューターのプログラム',
   'A web address (HTTP)': 'Web のアドレス（HTTP）',
   'A web address (SSE)': 'Web のアドレス（SSE）',
   'Arguments': '引数',
@@ -277,12 +277,12 @@ export const settings: Readonly<Record<string, string>> = {
   'Run agents at low priority': 'エージェントを低い優先度で動かす',
   'Priority': '優先度',
   'Agents, and the builds and tests they start, give way to what you are doing, and still use the time you leave unused. Applies at once to agents running and what they have started.':
-    'エージェントと、エージェントが起こすビルドや試験は、PC の操作に先を譲ります。PC が空いている時間は、これまでどおり使います。動いているエージェントとその子にも、すぐ効きます。',
+    'エージェントと、エージェントが起こすビルドや試験は、コンピューターの操作に先を譲ります。コンピューターが空いている時間は、これまでどおり使います。動いているエージェントとその子にも、すぐ効きます。',
   'Agents, and the builds and tests they start, give way to what you are doing, and still use the time you leave unused. Turned on, it applies at once to agents running; turned off, to agents started next.':
-    'エージェントと、エージェントが起こすビルドや試験は、PC の操作に先を譲ります。PC が空いている時間は、これまでどおり使います。オンにすると、動いているエージェントにもすぐ効きます。オフにすると、次に起こすエージェントから効きます。',
-  'Keep processors free for using the computer': 'PC の操作のぶんの CPU を残す',
+    'エージェントと、エージェントが起こすビルドや試験は、コンピューターの操作に先を譲ります。コンピューターが空いている時間は、これまでどおり使います。オンにすると、動いているエージェントにもすぐ効きます。オフにすると、次に起こすエージェントから効きます。',
+  'Keep processors free for using the computer': 'コンピューターの操作のぶんの CPU を残す',
   'Agents, and what they start, use three quarters of the processors, leaving the rest for you. Low priority already lets what you do go first; this keeps processors free as well, and agents get less done meanwhile. Applies at once.':
-    'エージェントと、エージェントが起こすものは、CPU の 4 分の 3 だけを使い、残りを PC の操作のために空けておきます。低い優先度だけでも、PC の操作が先になります。これは CPU も空けておくもので、そのぶんエージェントの仕事は遅くなります。切り替えはすぐ効きます。',
+    'エージェントと、エージェントが起こすものは、CPU の 4 分の 3 だけを使い、残りをコンピューターの操作のために空けておきます。低い優先度だけでも、コンピューターの操作が先になります。これは CPU も空けておくもので、そのぶんエージェントの仕事は遅くなります。切り替えはすぐ効きます。',
   On: 'オン',
   Off: 'オフ',
   'Always, while Oyakata is open': 'Oyakata を開いている間ずっと',
@@ -294,7 +294,7 @@ export const settings: Readonly<Record<string, string>> = {
   'The display stays on too while the computer is kept awake.': 'スリープを止めている間は、画面も消えません。',
   '{title}: {mode} · {state}. {note}': '{title}：{mode}・{state}。{note}',
   'Agent keeps the computer from sleeping while an agent is working, but not while it waits for your answer.':
-    '「エージェント」は、エージェントが作業している間だけ PC をスリープさせません。承認や質問への返事を待っている間は止めません。',
+    '「エージェント」は、エージェントが作業している間だけコンピューターをスリープさせません。承認や質問への返事を待っている間は止めません。',
   'Turned off, an update waits until you press Restart to update. A folder holds an installer you built yourself, with its latest.yml, so you can try a version before it is released.':
     'オフにすると、アップデートは「再起動してアップデート」を押すまで待ちます。フォルダーには自分で作ったインストーラーと latest.yml を置き、公開前の版を試せます。',
   'Choose how new sessions start. Agents that only support a terminal always use it.': '新しいセッションの開始形式を選びます。チャットに対応していないエージェントはターミナルで始まります。',
