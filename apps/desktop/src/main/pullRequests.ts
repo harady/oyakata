@@ -740,6 +740,19 @@ export async function prepareGitHubPullRequest(root: string, repo: string, branc
   }
 }
 
+/** The open pull request of a branch into `base`: null when there is none, undefined when GitHub does not say. */
+async function openPullRequest(root: string, repo: string, branch: string, base: string, token?: string): Promise<{ title?: unknown; html_url?: unknown } | null | undefined> {
+  const query = new URLSearchParams({ state: 'open', head: `${repo.split('/')[0]}:${branch}`, base })
+  const found = await gh(root, ['api', '--hostname', 'github.com', `repos/${repo}/pulls?${query}`], 4 * 1024 * 1024, false, { token })
+  if (found.failed) return undefined
+  try {
+    const list: unknown = JSON.parse(found.out)
+    return Array.isArray(list) ? list[0] ?? null : undefined
+  } catch {
+    return undefined
+  }
+}
+
 export async function createGitHubPullRequest(root: string, repo: string, branch: string, head: string, draft: PullRequestDraft): Promise<PublishResult> {
   if (repo.toLowerCase() !== draft.repository.toLowerCase()) return publishProblem('Origin is another repository now. Reopen this action and try again.')
   try {
@@ -759,8 +772,21 @@ export async function createGitHubPullRequest(root: string, repo: string, branch
       // The REST endpoint creates from the published ref; gh does not push or fork along the way.
       const sent = await gh(root, ['api', '--hostname', 'github.com', '--method', 'POST', `repos/${repo}/pulls`, '--input', '-'],
         1024 * 1024, false, { token, input: JSON.stringify(input) })
-      if (sent.failed) return publishProblem(GITHUB_READ_MESSAGES[sent.kind])
-      url = (JSON.parse(sent.out) as { html_url?: unknown }).html_url
+      if (sent.failed) {
+        const refused = /HTTP 422/.test(sent.err)
+        if (!refused && (sent.kind === 'rate-limited' || /HTTP 4\d\d/.test(sent.err))) return publishProblem(GITHUB_READ_MESSAGES[sent.kind])
+        // No answer: it may be there all the same. GitHub keeps one open for a branch and its base,
+        // and refuses another.
+        if (!refused) await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS))
+        const there = await openPullRequest(root, repo, branch, context.base, token)
+        if (there && (refused || there.title !== input.title)) return publishProblem('This branch already has an open pull request.')
+        if (!there) {
+          return publishProblem(refused ? GITHUB_READ_MESSAGES[sent.kind]
+            : there === null ? 'GitHub did not answer. Oyakata checked, and the pull request is not there. Try again.'
+              : 'GitHub did not answer, so it is not known whether the pull request was created. Look at GitHub before you try again.')
+        }
+        url = there.html_url
+      } else url = (JSON.parse(sent.out) as { html_url?: unknown }).html_url
     }
     const created = pullRequestAsked(url)
     return typeof url === 'string' && created?.repo === repo.toLowerCase() ? { ok: true, url } : publishProblem(GITHUB_READ_MESSAGES.failed)
