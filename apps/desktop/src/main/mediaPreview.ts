@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto'
-import { open, realpath, stat } from 'node:fs/promises'
+import { open, stat } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
 import { Readable } from 'node:stream'
 import { protocol, type IpcMain, type WebContents } from 'electron'
 import { isNetworkPath } from '@oyakata/core'
 import { mediaType } from '../shared/mediaType'
+import { realPlace } from './drivePath'
 import { sessionPath } from './pathChecks'
 
 export const MEDIA_SCHEME = 'oyakata-media'
@@ -26,7 +27,7 @@ export function registerMediaPreview(ipc: IpcMain): void {
     if (!full || !isAbsolute(full)) return null
     const type = mediaType(full)
     if (!type) return null
-    const file = await realpath(full).catch(() => null)
+    const file = await realPlace(full).catch(() => null)
     if (!file || isNetworkPath(file) || mediaType(file) !== type) return null
     if (!(await stat(file).catch(() => null))?.isFile() || sender.isDestroyed()) return null
     const url = `${MEDIA_SCHEME}://player/${randomUUID()}`
@@ -48,7 +49,7 @@ export function registerMediaPreview(ipc: IpcMain): void {
     const grant = active.get(request.url)
     if (!grant || request.method !== 'GET') return new Response(null, { status: 404 })
     try {
-      if (await realpath(grant.file) !== grant.file) return new Response(null, { status: 404 })
+      if (await realPlace(grant.file) !== grant.file) return new Response(null, { status: 404 })
       const file = await open(grant.file, 'r')
       let streaming = false
       try {
