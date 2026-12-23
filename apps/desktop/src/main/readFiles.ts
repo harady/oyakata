@@ -9,7 +9,7 @@ import { dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { insidePath, isNetworkPath, sortEntries, type FolderEntry, type FolderListing, type ImageFile, type TextFile } from '@oyakata/core'
 import { folderOk, gitIn, repoOf, sessionFolderHolding, staysInsideFolder } from './changes'
 import { IMAGE_PREVIEW_MAX, imagePreview, isImageData } from './imagePreview'
-import { realPlace } from './drivePath'
+import { LeadsElsewhere, realInside, realPlace } from './drivePath'
 import { isLocalPath } from './pathChecks'
 import { readBoundedFile } from './readBoundedFile'
 import type { FolderTextSearch } from '../shared/api'
@@ -22,7 +22,7 @@ export async function folderEntries(folder: unknown, sub: unknown, most = ENTRIE
   if (!folderOk(folder) || typeof sub !== 'string' || (sub !== '' && !insidePath(sub))) return null
   try {
     // The real folder must be inside the session's: a link on the way could point anywhere.
-    const [root, real] = await Promise.all([realpath(folder), realpath(join(folder, sub))])
+    const [root, real] = await realInside(folder, join(folder, sub))
     const inside = relative(root, real)
     if (!staysInsideFolder(inside)) return null
     const found = await readdir(real, { withFileTypes: true })
@@ -67,7 +67,7 @@ export async function fileInSession(path: unknown, fromFolder?: string): Promise
   const folder = fromFolder ?? sessionFolderHolding(path)
   if (!folder || (fromFolder && (!folderOk(fromFolder) || !insidePath(relative(fromFolder, path))))) return null
   try {
-    const [root, real] = await Promise.all([realpath(folder), realpath(path)])
+    const [root, real] = await realInside(folder, path)
     const inside = relative(root, real)
     if (!inside || !staysInsideFolder(inside)) return null
     return (await stat(real)).isFile() ? real : null
@@ -82,10 +82,10 @@ async function whyNotInSession(path: unknown): Promise<'outside' | 'unreadable'>
   const folder = sessionFolderHolding(path)
   if (!folder) return 'outside'
   try {
-    const [root, real] = await Promise.all([realpath(folder), realpath(path)])
+    const [root, real] = await realInside(folder, path)
     return staysInsideFolder(relative(root, real)) ? 'unreadable' : 'outside'
-  } catch {
-    return 'unreadable'
+  } catch (error) {
+    return error instanceof LeadsElsewhere ? 'outside' : 'unreadable'
   }
 }
 
@@ -99,7 +99,7 @@ export async function sessionSubfolder(folder: unknown, sub: unknown): Promise<S
   if (!folderOk(folder) || typeof sub !== 'string' || (sub !== '' && !insidePath(sub)) ||
     sub.split(/[\\/]/).some((part) => part.toLowerCase() === '.git')) return null
   const path = join(folder, sub)
-  const [root, real] = await Promise.all([realpath(folder), realpath(path)])
+  const [root, real] = await realInside(folder, path)
   const under = relative(root, real)
   return !staysInsideFolder(under) ||
     under.split(sep).some((part) => part.toLowerCase() === '.git') ? null : { real, path }
@@ -241,6 +241,12 @@ export async function readOutsideImage(path: unknown): Promise<ImageFile> {
   } catch {
     return { error: 'unreadable' }
   }
+}
+
+/** The same for the chat's pictures, as a data URL; null when it is none that the app shows. */
+export async function localImage(path: unknown): Promise<string | null> {
+  const image = await readOutsideImage(path)
+  return 'error' in image ? null : image.url ?? null
 }
 
 /** An image of a session's folder, as a data URL; null when it is none that the app shows. */
