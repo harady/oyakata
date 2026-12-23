@@ -65,6 +65,8 @@ export type FarFolders =
       more?: number
       /** Whether the folder itself is one. */
       git: boolean
+      /** What is listed are the drives of a Windows machine, above all its folders: none to work in itself. */
+      drives?: true
     }
   /** Why it cannot be shown: there is none of that name, or it is not the person's to open. */
   | { problem: 'missing' | 'denied' }

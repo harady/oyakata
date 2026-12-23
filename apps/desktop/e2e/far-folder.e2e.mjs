@@ -4,10 +4,12 @@
 // said, and a shell starts in that folder there. Hidden like layout.e2e.mjs.
 //
 // The other machine is this one, with another home folder, behind a stand-in for `ssh` that runs
-// what it is given in a shell here: on Linux only, as what runs there is for Linux. Elsewhere it
-// sees that the panel opens and refuses what is no address. Node is downloaded from nodejs.org.
+// what it is given in a shell here, on Linux. On Windows it is one with an SSH server, whose name is
+// given. Without either it sees that the panel opens and refuses what is no address. Node is
+// downloaded from nodejs.org.
 //
 //   pnpm build && pnpm e2e far-folder
+//   node e2e/far-folder.e2e.mjs <host>     on Windows
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
@@ -23,6 +25,7 @@ mkdirSync(shotsDir, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const userData = tempFolder()
 const linux = process.platform === 'linux'
+const windowsHost = process.platform === 'win32' ? process.argv[2] : undefined
 const root = tempFolder('far-folder-')
 const home = join(root, 'home')
 const there = join(root, 'there')
@@ -70,6 +73,7 @@ const until = async (fn, ms = 20_000) => {
 }
 
 const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'CLAUDECODE' && !k.startsWith('CLAUDE_CODE_'))), OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' }
+if (windowsHost) env.OYAKATA_FAR_WINDOWS = '1'
 if (linux) Object.assign(env, { HOME: home, PATH: `${bin}${delimiter}${process.env.PATH}` })
 const app = await electron.launch({ executablePath: electronPath, args: [appDir, ...rootArgs], env })
 try {
@@ -135,8 +139,39 @@ try {
     await page.keyboard.press('Enter')
     check('a shell runs in that folder there', await until(async () => /AT=my app=42=END/.test(await text()), 60_000), (await text()).slice(-400))
     await shot('running')
+  } else if (windowsHost) {
+    await panel.getByRole('radio', { name: new RegExp(`^${windowsHost}`) }).click()
+    await connect.click()
+    const path = panel.getByLabel(`Folder on ${windowsHost}`)
+    const agree = panel.getByRole('button', { name: 'Put them there and connect' })
+    // Another check may have put them there before.
+    await until(async () => (await agree.isVisible()) || (await path.isVisible()), 60_000)
+    if (await agree.isVisible()) await agree.click()
+    check('the folders of the home there are shown', await until(async () => /^[A-Z]:\/Users\/[^/]+$/.test(await path.inputValue()), 180_000), await panel.innerText())
+    await shot('windows-home')
+    const up = panel.getByRole('button', { name: 'Up one folder' })
+    const use = panel.getByRole('button', { name: 'Use this folder' })
+    const at = async (folder) => until(async () => (await path.inputValue()) === folder)
+    await up.click()
+    check('the folder above opens', await at('C:/Users'), await path.inputValue())
+    await up.click()
+    check('and the drive above that', await at('C:/'), await path.inputValue())
+    await up.click()
+    check('above a drive are the drives, and none to work in', (await at('/')) && (await panel.getByRole('button', { name: /^C:$/ }).isVisible()) && (await up.count()) === 0 && (await use.isDisabled()), await panel.innerText())
+    await shot('windows-drives')
+    await panel.getByRole('button', { name: /^C:$/ }).click()
+    check('a drive opens', await at('C:/'), await path.inputValue())
+    await panel.getByRole('button', { name: /^Users$/ }).click()
+    check('a folder in it opens', await at('C:/Users'), await path.inputValue())
+    await path.fill('C:\\Users\\Public')
+    await path.press('Enter')
+    check('a path typed as Windows writes it is opened', await at('C:/Users/Public'), await path.inputValue())
+    await use.click()
+    const chosen = draft.getByRole('radio', { name: /^Public/ })
+    check('the folder is chosen, with its machine named', (await until(async () => (await chosen.getAttribute('aria-checked')) === 'true')) && (await chosen.innerText()).includes(windowsHost), await draft.innerText())
+    await shot('windows-chosen')
   } else {
-    console.log('The rest is checked on Linux only.')
+    console.log('The rest is checked on Linux, or with a Windows machine that has an SSH server.')
   }
 } finally {
   check('the app closes by itself', await closeApp(app))

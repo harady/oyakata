@@ -138,16 +138,21 @@ function folders(at: string): FarFolders {
     }
   }
   const isGit = (path: string): boolean => existsSync(join(path, '.git'))
+  const windows = process.platform === 'win32'
+  if (windows && at === '/') {
+    const drives = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map((letter) => `${letter}:`).filter((drive) => isFolder(`${drive}\\`))
+    return { path: '/', folders: drives.map((name) => ({ name, git: false })), git: false, drives: true }
+  }
   try {
     // Whole, and without the links on the way: what is chosen is compared by its path later.
     // (A drive alone would be the folder it was last left in.)
     const path = realpathSync(resolve(homedir(), at.replace(/^~(?=[\\/]|$)/, homedir).replace(/^[a-z]:$/i, '$&/')))
     const names = readdirSync(path, { withFileTypes: true })
-      .filter((e) => !e.name.startsWith('.') && (e.isDirectory() || (e.isSymbolicLink() && isFolder(join(path, e.name)))))
+      .filter((e) => !e.name.startsWith('.') && !(windows && e.name.startsWith('$')) && (e.isDirectory() || (e.isSymbolicLink() && isFolder(join(path, e.name)))))
       .map((e) => e.name)
       .sort((a, b) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' }))
     const more = names.length - FAR_FOLDERS_MAX
-    return { path: process.platform === 'win32' ? path.replaceAll('\\', '/') : path, folders: names.slice(0, FAR_FOLDERS_MAX).map((name) => ({ name, git: isGit(join(path, name)) })), ...(more > 0 ? { more } : {}), git: isGit(path) }
+    return { path: windows ? path.replaceAll('\\', '/') : path, folders: names.slice(0, FAR_FOLDERS_MAX).map((name) => ({ name, git: isGit(join(path, name)) })), ...(more > 0 ? { more } : {}), git: isGit(path) }
   } catch (err) {
     return { problem: /^(EACCES|EPERM)$/.test((err as NodeJS.ErrnoException).code ?? '') ? 'denied' : 'missing' }
   }
