@@ -30,6 +30,8 @@ permissions:
 
 jobs:
   install:
+    # Both this and `running` need a newer published version than the one they start from: not when the branch is built as the newer one.
+    if: ${{ !inputs.candidate }}
     runs-on: ${{ inputs.runner || 'windows-latest' }}
     timeout-minutes: 12
     env:
@@ -90,7 +92,7 @@ jobs:
           'No installed app entry or shortcuts remain'
 
   running:
-    if: ${{ inputs.arch != 'arm64' }}
+    if: ${{ inputs.arch != 'arm64' && !inputs.candidate }}
     runs-on: windows-latest
     timeout-minutes: 15
     env:
