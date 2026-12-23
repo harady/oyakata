@@ -177,6 +177,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Select text in the editor or a preview and choose **Add to chat** to quote it with its filename and line numbers. You can review it before sending.
 - Read PDFs and play local MP3, WAV, MP4 and WebM files in the app. A PDF opens again at the page, zoom and place where you left it, after a restart too.
 - Search and resume past Claude Code and Codex conversations across accounts in **History**. The search looks in what was said inside the conversations too, shows the words around the match, and says when it could not look in them all. See [Searching past conversations](history.md).
+- An agent can run `oyakata search "<words>"` to find how something was decided in an earlier conversation of the project. See the [command guide](cli.md#oyakata-search-words-options).
 - You can remove a conversation that no session holds. Claude Code conversations go to the Trash, while Codex conversations are deleted permanently.
 
 ### Browser tabs

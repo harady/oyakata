@@ -20,6 +20,7 @@ import {
   parseCliArgs,
   type CliReply,
   type CliInventoryRequest,
+  type ConversationSearchRequest,
   type ScheduleAddRequest,
   type SessionListRequest,
   type SessionRenameOtherRequest,
@@ -116,6 +117,8 @@ export function handleCli(
   readTerminal: (request: TerminalReadRequest) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
   /** `oyakata pr list` (see cliPullRequest.ts). */
   listPullRequests: (json: boolean) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
+  /** `oyakata search` (see cliSearch.ts). */
+  searchConversations: (sessionId: string, request: ConversationSearchRequest, home: string | undefined) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
 ): Promise<CliReply> {
   const body = (payload ?? {}) as { session?: unknown; args?: unknown; cwd?: unknown }
   if (!sessionId || !isSession(sessionId)) return Promise.resolve({ ok: false, message: 'oyakata: this session is not running in the app' })
@@ -145,6 +148,7 @@ export function handleCli(
   if (read.kind === 'debug-profile') return Promise.resolve(profile(read.seconds))
   if (read.kind === 'item') return Promise.resolve(itemCommand(sessionId, read))
   if (read.kind === 'pr-list') return listPullRequests(read.json)
+  if (read.kind === 'conversation-search') return searchConversations(sessionId, read, folderOf(sessionId))
   if (read.kind === 'pr-link') return pullRequestLinkCheck(read).then((checked) => ('ok' in checked ? checked : askWindow(checked, sessionId, ask).then((r) => ({ ok: r.ok, message: r.message }))))
   if (read.kind === 'pr-watch') return pullRequestWatchCommand(sessionId, read, folderOf(sessionId))
   if (read.kind === 'schedule') {

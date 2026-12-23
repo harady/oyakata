@@ -104,6 +104,24 @@ export interface BodyMatch {
   snippet: string
 }
 
+/**
+ * Searches `files` (newest first) one by one, nothing in parallel, until the time limit or `max`
+ * found. `complete` is false when it stopped before the last file, and `stopped` says why, unless
+ * it was `superseded`.
+ */
+export async function searchFiles(files: readonly string[], word: string, max: number, seconds = BODY_SEARCH_SECONDS, superseded: () => boolean = () => false): Promise<{ matches: BodyMatch[]; complete: boolean; stopped?: 'matches' | 'time' }> {
+  const until = Date.now() + seconds * 1000
+  const stop = () => superseded() || Date.now() > until
+  const matches: BodyMatch[] = []
+  const partial = () => ({ matches, complete: false, ...(superseded() ? {} : { stopped: matches.length >= max ? 'matches' as const : 'time' as const }) })
+  for (const file of files) {
+    if (stop() || matches.length >= max) return partial()
+    const snippet = await searchConversationFile(file, word, stop)
+    if (snippet) matches.push({ file, snippet })
+  }
+  return stop() ? partial() : { matches, complete: true }
+}
+
 let current = 0
 
 /** Stops the search under way, if any (a new one starts, or the window asks). */
@@ -111,21 +129,8 @@ export function cancelBodySearch(): void {
   current++
 }
 
-/**
- * Searches `files` (newest first) one by one, nothing in parallel. Stops at a newer search, at the
- * time limit, or after enough matches; `complete` is false when it stopped before the last file,
- * and `stopped` says why when it was not for a newer search (whose window has no use for the answer).
- */
-export async function searchBodies(files: readonly string[], word: string, seconds = BODY_SEARCH_SECONDS): Promise<{ matches: BodyMatch[]; complete: boolean; stopped?: 'matches' | 'time' }> {
+/** The History tab's search: a newer one stops the older (whose window has no use for the answer). */
+export function searchBodies(files: readonly string[], word: string, seconds = BODY_SEARCH_SECONDS): Promise<{ matches: BodyMatch[]; complete: boolean; stopped?: 'matches' | 'time' }> {
   const mine = ++current
-  const until = Date.now() + seconds * 1000
-  const stop = () => mine !== current || Date.now() > until
-  const matches: BodyMatch[] = []
-  const partial = () => ({ matches, complete: false, ...(mine !== current ? {} : { stopped: matches.length >= BODY_MATCH_MAX ? 'matches' as const : 'time' as const }) })
-  for (const file of files) {
-    if (stop() || matches.length >= BODY_MATCH_MAX) return partial()
-    const snippet = await searchConversationFile(file, word, stop)
-    if (snippet) matches.push({ file, snippet })
-  }
-  return stop() ? partial() : { matches, complete: true }
+  return searchFiles(files, word, BODY_MATCH_MAX, seconds, () => mine !== current)
 }

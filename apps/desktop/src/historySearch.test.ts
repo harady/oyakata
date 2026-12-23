@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { cancelBodySearch, searchBodies, searchConversationFile, snippetOf } from './main/historySearch.ts'
+import { cancelBodySearch, searchBodies, searchFiles, searchConversationFile, snippetOf } from './main/historySearch.ts'
 
 const line = (role: string, text: string) => JSON.stringify({ type: role, message: { role, content: text } })
 
@@ -105,3 +105,15 @@ test('a snippet is cut around the word even after capital dotted I letters', () 
   const snippet = snippetOf(text, 'needle')
   assert.ok(snippet?.includes('needle'), String(snippet))
 })
+
+test('a search a command asks for and one of the History tab do not stop each other', () =>
+  withFiles(async (dir) => {
+    const files = Array.from({ length: 5 }, (_, i) => {
+      const f = join(dir, `${i}.jsonl`)
+      writeFileSync(f, line('user', `word ${i}`) + '\n')
+      return f
+    })
+    const [tab, asked] = await Promise.all([searchBodies(files, 'word'), searchFiles(files, 'word', 3)])
+    assert.deepEqual([tab.matches.length, tab.complete], [5, true])
+    assert.deepEqual([asked.matches.length, asked.stopped], [3, 'matches'])
+  }))

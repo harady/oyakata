@@ -9,4 +9,6 @@
 3. Above the results, choose **Workbench**, **Project** or **All** to widen or narrow where it looks.
 4. Choose a result to resume that conversation. The search says when it could not look in every conversation.
 
+An agent can search them too, with [`oyakata search`](cli.md#oyakata-search-words-options).
+
 A conversation no session holds can also be removed from here: Claude Code conversations go to the Trash, Codex conversations are deleted permanently.
