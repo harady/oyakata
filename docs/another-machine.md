@@ -27,7 +27,7 @@ The folder is in the list of recent ones the next time, with the machine's name.
 
 The agents that run as a chat on this computer run there as a chat too, or in a terminal; the others start in a terminal there. On a Windows machine, a chat runs an agent installed with npm, with pnpm or with its own installer; one started by a command file that does more than start it (written by hand, say) starts in a terminal there. Before a chat starts in a folder there for the first time, Oyakata asks whether you trust it.
 
-An agent you added in Settings runs there by the same command, or by its **Chat command** as a chat, so its program has to be on that machine. The environment variables set for an agent in Settings stay on this computer: set those it needs on that machine. A command with an API key in it is not sent, and the session says so.
+An agent you added in Settings runs there by the same command, or by its **Chat command** as a chat, so its program has to be on that machine. The environment variables set for an agent in Settings stay on this computer: set those it needs on that machine. A command in which Oyakata recognizes an API key is not sent, and the session says so.
 
 Files and pictures you attach to a message, or drop on the terminal, are sent to that machine first, and the agent is given the path they have there. A file can be up to 100 MB; a folder cannot be sent.
 
