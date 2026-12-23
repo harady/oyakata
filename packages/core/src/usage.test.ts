@@ -2,7 +2,6 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   antigravityBarWindows,
-  CLAUDE_READING_FRESH_MS,
   claudePlanName,
   claudeReadingIsNew,
   parseClaudePlanText,
@@ -16,6 +15,8 @@ import {
   parseAgyUsage,
   parseAgyUsageText,
   keepClaudeWindows,
+  claudeReadingLost,
+  CLAUDE_READING_FRESH_MS,
   parseClaudeResetTime,
   parseClaudeUsageText,
   parseClaudeStatusLineUsage,
@@ -377,4 +378,28 @@ test('a reset time without a date that has passed is tomorrow at that time of da
   assert.equal(spring, Date.parse('2026-03-08T10:00Z'))
   const autumn = parseClaudeResetTime('3am (America/Los_Angeles)', Date.parse('2026-10-31T12:00Z'))
   assert.equal(autumn, Date.parse('2026-11-01T11:00Z'))
+})
+
+test('a claude window with no reset time is carried only so long', () => {
+  const old = { vendor: 'claude' as const, state: 'ok' as const, readAt: NOW, windows: [
+    { label: '5h', usedPercent: 100, resetsAt: null }, { label: 'Week', usedPercent: 40, resetsAt: null }] }
+  const hours = (n: number) => NOW + n * 3600_000
+  const later = keepClaudeWindows([], old, hours(4))
+  assert.deepEqual(later.map((w) => [w.label, w.readAt]), [['5h', NOW], ['Week', NOW]])
+  // Carried again, its time of reading stays: the newer reading around it does not make it newer.
+  const carried = { ...old, readAt: hours(4), windows: later }
+  assert.deepEqual(keepClaudeWindows([], carried, hours(6)).map((w) => w.label), ['Week'])
+  assert.deepEqual(keepClaudeWindows([], carried, hours(25)), [])
+  assert.equal(parseVendorUsage(JSON.parse(JSON.stringify(carried)))?.windows[0]?.readAt, NOW)
+  // A reading marked as not current gives its windows to the next one too.
+  assert.deepEqual(keepClaudeWindows([], { ...old, state: 'unavailable' }, hours(1)).map((w) => w.label), ['5h', 'Week'])
+})
+
+test('a claude reading is lost only when no session has said usage lately either', () => {
+  const current = { vendor: 'claude' as const, state: 'ok' as const, readAt: NOW, windows: [{ label: 'Week', usedPercent: 4, resetsAt: null }] }
+  const after = NOW + CLAUDE_READING_FRESH_MS + 1
+  assert.equal(claudeReadingLost(current, after, 0), true)
+  assert.equal(claudeReadingLost(current, after, after - 1000), false)
+  assert.equal(claudeReadingLost(current, NOW + 1000, 0), false)
+  assert.equal(claudeReadingLost({ ...current, state: 'waiting' }, after, 0), false)
 })

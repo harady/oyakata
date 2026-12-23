@@ -17,6 +17,8 @@ export interface UsageWindow {
   usedPercent: number
   /** When the window resets, in milliseconds since the epoch. */
   resetsAt: number | null
+  /** When it was read, on a window with no reset time carried into a later reading (see keepClaudeWindows). */
+  readAt?: number
 }
 
 export type UsageState =
@@ -181,13 +183,29 @@ export function parseClaudeUsageText(output: string, readAt: number): VendorUsag
   return windows.length ? { vendor: 'claude', state: 'ok', windows, readAt } : null
 }
 
+/** How long a window with no reset time is carried after it was read: the 5 hour window its own length, the others a day. */
+const unresetKeptMs = (label: string): number => (label === '5h' ? 5 : 24) * 3600_000
+
 /**
  * A new Claude reading with the windows of the last one that it does not name (the status line has no
- * model's week, `/usage` may leave out the 5 hour window), except those whose reset has passed.
+ * model's week, `/usage` may leave out the 5 hour window), except those whose reset has passed, and
+ * those with no reset time that were read too long ago.
  */
 export function keepClaudeWindows(fresh: UsageWindow[], old: VendorUsage | undefined, now: number): UsageWindow[] {
-  if (old?.state !== 'ok') return fresh
-  return [...fresh, ...old.windows.filter((w) => !fresh.some((x) => x.label === w.label) && (w.resetsAt === null || w.resetsAt > now))]
+  if (old?.state !== 'ok' && old?.state !== 'unavailable') return fresh
+  const kept = old.windows
+    .filter((w) => !fresh.some((x) => x.label === w.label))
+    .map((w) => (w.resetsAt === null ? { ...w, readAt: w.readAt ?? old.readAt } : w))
+    .filter((w) => (w.resetsAt === null ? now - w.readAt! <= unresetKeptMs(w.label) : w.resetsAt > now))
+  return [...fresh, ...kept]
+}
+
+/**
+ * Whether a Claude reading is to be marked as not current after `/usage` could not be read: no
+ * session's status line has said usage lately either (`spokeAt`, as in claudeReadingIsNew).
+ */
+export function claudeReadingLost(current: VendorUsage | undefined, now: number, spokeAt: number): boolean {
+  return current?.state === 'ok' && current.windows.length > 0 && now - Math.max(spokeAt, current.readAt) > CLAUDE_READING_FRESH_MS
 }
 
 /** How long a Claude reading counts as current, when another session's first status line differs from it. */
@@ -486,7 +504,8 @@ export function parseVendorUsage(raw: unknown): VendorUsage | null {
     const x = w as Partial<UsageWindow>
     const used = finite(x.usedPercent)
     if (typeof x.label !== 'string' || used === null) continue
-    windows.push({ label: x.label, usedPercent: clampPercent(used), resetsAt: finite(x.resetsAt) })
+    const windowReadAt = finite(x.readAt)
+    windows.push({ label: x.label, usedPercent: clampPercent(used), resetsAt: finite(x.resetsAt), ...(windowReadAt !== null ? { readAt: windowReadAt } : {}) })
   }
   const states: UsageState[] = ['ok', 'signed-out', 'no-limits', 'waiting', 'unavailable']
   if (!states.includes(u.state as UsageState)) return null

@@ -43,6 +43,80 @@ export function parsePullRequestChecks(json: string): PullRequestCheck[] {
   return out.sort((a, b) => ORDER[a.state] - ORDER[b.state] || a.name.localeCompare(b.name))
 }
 
+/** Pull requests whose checks are read at most, and those one question asks for. */
+export const CHECKS_MOST = 100
+export const CHECKS_PER_QUESTION = 50
+/** Checks of one pull request a question gives; one with more is read on its own. */
+const CHECKS_PER_PULL_REQUEST = 100
+
+/** The repository of a pull request on github.com, from its page's address; null for any other address. */
+export function pullRequestRepository(url: string): { owner: string; name: string } | null {
+  const m = /^https:\/\/github\.com\/([a-z0-9-]+)\/([\w.-]+)\/pull\/\d+$/i.exec(url)
+  return m && !/^\.{1,2}$/.test(m[2]!) ? { owner: m[1]!, name: m[2]! } : null
+}
+
+export interface ChecksTarget { owner: string; name: string; number: number }
+
+/**
+ * One GraphQL question for the checks of several pull requests, whatever repositories they are in: it
+ * counts as one request, where `gh pr checks` makes two for each. Answered by parseChecksAnswer.
+ */
+export function checksQuestion(targets: readonly ChecksTarget[]): string {
+  const asked = targets.map((t, i) => `p${i}: repository(owner: ${JSON.stringify(t.owner)}, name: ${JSON.stringify(t.name)}) { pullRequest(number: ${t.number}) { ...Checks } }`)
+  return `query { ${asked.join(' ')} }
+fragment Checks on PullRequest { statusCheckRollup { contexts(first: ${CHECKS_PER_PULL_REQUEST}) { pageInfo { hasNextPage } nodes {
+  ... on CheckRun { name status conclusion startedAt detailsUrl checkSuite { workflowRun { event workflow { name } } } }
+  ... on StatusContext { context state targetUrl }
+} } } }`
+}
+
+/**
+ * The answer to checksQuestion, one for each target in order: its checks ([] when it has none), 'more' when
+ * it has more than a question gives, or null when GitHub did not tell. Null for all when there is no answer.
+ */
+export function parseChecksAnswer(json: string, targets: readonly ChecksTarget[]): (PullRequestCheck[] | 'more' | null)[] | null {
+  let data: Record<string, unknown> | null
+  try {
+    data = record(record(JSON.parse(json))?.data)
+  } catch {
+    return null
+  }
+  if (!data) return null
+  return targets.map((_, i) => {
+    const pr = record(record(data[`p${i}`])?.pullRequest)
+    if (!pr || pr.statusCheckRollup === undefined) return null
+    if (pr.statusCheckRollup === null) return []
+    const contexts = record(record(pr.statusCheckRollup)?.contexts)
+    if (!Array.isArray(contexts?.nodes)) return null
+    if (record(contexts.pageInfo)?.hasNextPage === true) return 'more'
+    return parsePullRequestChecks(JSON.stringify(latestRuns(contexts.nodes)))
+  })
+}
+
+const record = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null)
+
+/** The checks as `gh pr checks` gives them: of a check that ran again, only its newest run. */
+function latestRuns(nodes: readonly unknown[]): Record<string, unknown>[] {
+  const started = (o: Record<string, unknown>) => Date.parse(String(o.startedAt ?? '')) || 0
+  const seen = new Set<string>()
+  return nodes
+    .map(record)
+    .filter((o) => o !== null)
+    .sort((a, b) => started(b) - started(a))
+    .flatMap((o) => {
+      const run = record(record(o.checkSuite)?.workflowRun)
+      const workflow = record(run?.workflow)?.name
+      const status = typeof o.status === 'string' ? o.status : ''
+      const state = o.context !== undefined ? o.state : status && status !== 'COMPLETED' ? status : o.conclusion
+      const key = o.context !== undefined ? JSON.stringify([o.context]) : JSON.stringify([o.name, workflow, run?.event])
+      if (seen.has(key)) return []
+      seen.add(key)
+      // gh counts a neutral result among the skipped ones, and one GitHub gave up on as not done.
+      const bucket = state === 'NEUTRAL' ? 'skipping' : state === 'STALE' ? 'pending' : undefined
+      return [{ name: o.context ?? o.name, state, bucket, link: o.detailsUrl || o.targetUrl, workflow }]
+    })
+}
+
 const ORDER: Record<CheckState, number> = { fail: 0, pending: 1, cancelled: 2, pass: 3, skipped: 4 }
 
 function stateFrom(state: string): CheckState | null {
