@@ -143,4 +143,8 @@ export const phone: Readonly<Record<string, string>> = {
   'A changed file looks like a secret or a key. Commit on the computer.': '変更の中に、シークレットやキーのようなファイルがあります。コンピューターでコミットしてください。',
   'Git could not make the commit.': 'Git でコミットできませんでした。コンピューターで状態を確認してください。',
   'No answer came from the computer, so it is not known whether the commit was made. The list shows what is left to commit.': 'コンピューターから返事がなかったため、コミットできたかどうか分かりません。まだコミットしていない変更は一覧で確認できます。',
+  'Port {port} is in use (another Oyakata?)': 'ポート {port} は使用中です（別の Oyakata かもしれません）',
+  'The phone page is not open.': 'スマホのページが開いていません。',
+  'Tailscale already serves other things on its HTTPS ports.': 'Tailscale の HTTPS のポートは、すべてほかの用途で使われています。',
+  'tailscale serve failed.': 'tailscale serve に失敗しました。',
 }

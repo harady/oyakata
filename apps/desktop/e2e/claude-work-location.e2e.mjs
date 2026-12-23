@@ -1,5 +1,6 @@
 // End-to-end check of moving a Claude Code chat between the repository's own folder and a worktree:
-// the same conversation goes on there, and nothing is moved while there is a change to lose. Hidden
+// the same conversation goes on there, and nothing is moved while there is a change to lose. And to
+// another project and back, once its folder is trusted. Hidden
 // like layout.e2e.mjs. The same move of a Codex chat is checked in codex-chat-only.e2e.mjs.
 //
 // No real agent is started: the stand-in below speaks stream-json, keeps its conversation file as
@@ -42,6 +43,11 @@ git(local, 'init', '-b', 'main')
 git(local, 'add', 'project/tracked.txt')
 git(local, 'commit', '-m', 'Fixture')
 git(local, 'worktree', 'add', '-b', 'feature', worktree)
+
+// Another project, with a file of its own and no repository; one of the sessions below is in it.
+const elsewhere = join(userData, 'elsewhere')
+mkdirSync(elsewhere)
+writeFileSync(join(elsewhere, 'only-here.txt'), 'example\n')
 
 writeFileSync(
   join(userData, 'fake-claude.mjs'),
@@ -146,7 +152,8 @@ writeFileSync(
     version: 2,
     chosenPermissions: true,
     sessions: [{ id: 's_chat', vendor: 'claude', cwd: work, title: 'Claude chat', createdAt: 1, view: 'chat', chatOnly: true },
-      { id: 's_other', vendor: 'claude', cwd: work, title: 'Other chat', createdAt: 2, view: 'chat', chatOnly: true }],
+      { id: 's_other', vendor: 'claude', cwd: work, title: 'Other chat', createdAt: 2, view: 'chat', chatOnly: true },
+      { id: 's_elsewhere', vendor: 'shell', cwd: elsewhere, title: 'Elsewhere', createdAt: 3 }],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_chat', tabs: ['s_chat', 's_other'] } }],
     activeWorkbenchId: 'wb_main',
     settings: { commands: { claude: 'claude' } },
@@ -179,7 +186,7 @@ const real = (path) => realpathSync.native(path)
 const current = () => JSON.parse(readFileSync(stateFile, 'utf8')).sessions.find((s) => s.id === 's_chat')
 
 const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
-const launch = () => electron.launch({
+const launch = (more = {}) => electron.launch({
   executablePath: electronPath,
   args: [...rootArgs, appDir],
   env: {
@@ -190,8 +197,86 @@ const launch = () => electron.launch({
     OYAKATA_LANGUAGE: 'en',
     OYAKATA_KEEP_SESSIONS: '0',
     CLAUDE_CONFIG_DIR: claudeConfig,
+    ...more,
   },
 })
+/** The chat, in the worktree by now, goes to another project and back. */
+async function toAnotherProject(page) {
+  page.setDefaultTimeout(20000)
+  await page.waitForSelector('.chat', { timeout: 40000 })
+  const list = page.locator('.chat-list')
+  const box = page.locator('.composer textarea')
+  const say = async (text) => {
+    await box.fill(text)
+    await box.press('Enter')
+    return until(async () => (await list.innerText()).includes('Got it: ' + text) && (await page.locator('.composer .stop').count()) === 0)
+  }
+  await until(async () => (await list.innerText()).includes('Got it: back again'))
+  check('the chat answers in the trusted worktree', await say('before leaving'), await page.locator('.pane').innerText())
+  const dialog = page.getByRole('dialog', { name: 'Change working location' })
+  const move = dialog.getByRole('button', { name: 'Move conversation' })
+  const open = async (folder) => {
+    await page.locator('.pane .tab', { hasText: 'Claude chat' }).click({ button: 'right' })
+    await page.locator('.tab-menu').getByText('Change working location…').click()
+    if (folder) await dialog.locator('select').selectOption(folder)
+  }
+  const unsaved = join(destination, 'unsaved.txt')
+  writeFileSync(unsaved, 'not committed\n')
+  let before = starts().length
+
+  await open(elsewhere)
+  check('a change not committed does not keep it from another project, and is said to stay', await until(() => move.isEnabled()) &&
+    await dialog.getByText('feature · Has uncommitted changes').isVisible() && await dialog.getByText('Files stay where they are').isVisible(), await dialog.innerText())
+  await captureWindow(app, join(shotsDir, 'claude-move-to-project.png'))
+  await move.click()
+  const question = dialog.getByRole('alertdialog', { name: 'Trust this folder?' })
+  await question.waitFor()
+  check('the folder is asked about before anything moves', (await question.innerText()).includes(elsewhere) && starts().length === before && current().cwd === destination, await dialog.innerText())
+  await captureWindow(app, join(shotsDir, 'claude-move-to-project-trust.png'))
+  const refusedInMain = await page.evaluate(async (target) => {
+    const plan = await window.oyakata.workLocationPlan('s_chat', target)
+    return { plan, result: await window.oyakata.changeWorkLocation('s_chat', target, plan.revision) }
+  }, elsewhere)
+  check('and a move asked for without that answer is refused', refusedInMain.plan.trust === elsewhere && refusedInMain.result.ok === false && starts().length === before && current().cwd === destination, JSON.stringify(refusedInMain))
+  await question.getByRole('button', { name: 'Cancel' }).click()
+  check('told no, the chat stays', await until(() => move.isVisible()) && starts().length === before && current().cwd === destination)
+  await move.click()
+  await question.getByRole('button', { name: 'Trust and move' }).click()
+  await dialog.waitFor({ state: 'hidden' })
+  check('trusted, the same conversation goes on in the other project', await until(() => starts().length === before + 1) && starts().at(-1).cwd === real(elsewhere) && starts().at(-1).resumed &&
+    starts().at(-1).id === conversation && starts().at(-1).saved === elsewhere, JSON.stringify(starts()))
+  check('kept as in no worktree, with the folder trusted', await until(() => current().cwd === elsewhere && !current().existingWorktree && !current().worktree &&
+    JSON.parse(readFileSync(stateFile, 'utf8')).settings.trustedFolders.includes(elsewhere)), JSON.stringify(current()))
+  check('it answers there', await say('in the other project'), await page.locator('.pane').innerText())
+  check('the files stayed', existsSync(unsaved) && readdirSync(elsewhere).join() === 'only-here.txt', readdirSync(elsewhere).join())
+  const group = page.locator('.sidebar .project', { hasText: 'elsewhere' })
+  check('the sidebar lists it in that project', await until(async () => (await group.innerText()).includes('Claude chat')), await page.locator('.sidebar').innerText())
+  const side = page.locator('.right-side')
+  if (!(await side.isVisible())) await page.locator('.topbar .side-toggle').click()
+  await side.getByRole('tab', { name: 'Files' }).click()
+  const files = side.locator('.file-tree')
+  check('the Files panel shows that folder', await until(async () => (await files.innerText()).includes('only-here.txt')), await side.innerText())
+
+  // Back to where it was: a folder not in the list is picked.
+  before = starts().length
+  await app.evaluate(({ dialog: picker }, folder) => {
+    picker.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] })
+  }, destination)
+  await open('?')
+  await until(() => move.isEnabled())
+  await dialog.locator('select').selectOption('?')
+  await page.waitForTimeout(500)
+  check('the folder chosen already, picked again, can still be moved to', await until(() => move.isEnabled()) && await dialog.locator('select').inputValue() === destination, await dialog.innerText())
+  await move.click()
+  await dialog.waitFor({ state: 'hidden' })
+  check('moved again, it is back in its worktree, without a question', await until(() => starts().length === before + 1) && starts().at(-1).cwd === real(destination) && starts().at(-1).id === conversation &&
+    current().cwd === destination && current().existingWorktree?.path === worktree && current().existingWorktree?.root === local, JSON.stringify([current(), starts().at(-1)]))
+  check('with the panel on its files again', await until(async () => (await files.innerText()).includes('tracked.txt') && !(await files.innerText()).includes('only-here.txt')), await side.innerText())
+  await side.getByRole('tab', { name: 'Changes' }).click()
+  check('and on its changes', await until(async () => (await side.innerText()).includes('unsaved.txt')), await side.innerText())
+  check('and answers there again', await say('home again'), await page.locator('.pane').innerText())
+}
+
 let app = await launch()
 try {
   const page = await app.firstWindow()
@@ -374,6 +459,14 @@ try {
   await again.waitForSelector('.chat', { timeout: 40000 })
   check('opened again, Claude goes on with it there', await until(() => starts().length === before + 3, 30000) && starts().at(-1).cwd === real(destination) && starts().at(-1).resumed, JSON.stringify(starts()))
   check('and the conversation is shown', await until(async () => (await again.locator('.chat-list').innerText()).includes('Got it: back again')), await again.locator('.pane').innerText())
+  await closeApp(app)
+
+  // To another project, whose folder nobody trusted yet (the repository of the chat is).
+  const saved = JSON.parse(readFileSync(stateFile, 'utf8'))
+  saved.settings = { ...saved.settings, trustedFolders: [local, worktree] }
+  writeFileSync(stateFile, JSON.stringify(saved))
+  app = await launch({ OYAKATA_TRUST_ALL_FOLDERS: '' })
+  await toAnotherProject(await app.firstWindow())
 } finally {
   await closeApp(app)
 }

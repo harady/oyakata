@@ -14,7 +14,8 @@ export interface WorkLocation {
   path: string
   cwd: string
   branch: string | null
-  commit: string
+  /** Null for a folder outside git, and for one with no commit yet. */
+  commit: string | null
   dirty: boolean
 }
 
@@ -23,6 +24,10 @@ export interface WorkLocationPlan {
   from: WorkLocation
   to: WorkLocation
   blocked: 'changes' | 'different-commit' | null
+  /** Set when the destination is another project: other files, so nothing about them is compared. */
+  elsewhere?: true
+  /** The destination, when the session's agent may not start there until the person says they trust it. */
+  trust?: string
   revision: string
 }
 
@@ -125,7 +130,8 @@ export interface WorktreesApi {
   /** The worktree a folder is in, when it is one of a repository's other worktrees; else null. */
   worktreeOf(folder: string): Promise<SessionWorktree | null>
   workLocationPlan(sessionId: string, target: string): Promise<WorkLocationPlan | null>
-  changeWorkLocation(sessionId: string, target: string, revision: string): Promise<WorkLocationResult>
+  /** `trusted`: the plan's `trust`, once the person said they trust it. */
+  changeWorkLocation(sessionId: string, target: string, revision: string, trusted?: string): Promise<WorkLocationResult>
   /** Makes a worktree for a new session started in a folder of a repository. */
   /** `options`: where it goes and what its branch starts with (the settings). */
   /** Makes a worktree of the folder's repository; `others`: folders whose repositories get one of the same name too (all of them, or none). */

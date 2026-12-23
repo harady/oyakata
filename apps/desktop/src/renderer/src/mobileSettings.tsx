@@ -8,6 +8,7 @@ import { relayInviteUrl, updateSettings, type AppSettings, type AppState } from 
 import qrcode from 'qrcode-generator'
 import type { MobileDevice, MobilePairing, MobileStatus, RelayStatus, TailscaleState } from '../../shared/api'
 import { t } from './i18n'
+import { phonePageProblem } from './ownWords'
 import { SettingRow, SwitchRow } from './settingRow'
 
 type Update = (fn: (s: AppState) => AppState) => void
@@ -83,7 +84,7 @@ export function PhoneGroup(props: { settings: AppSettings | undefined; update: U
       <h2>{t('Phone')}</h2>
       <p className="hint">{t('See your sessions on your phone, from its browser. Kept on its home screen, it opens like an app.')}</p>
       <SwitchRow data-setting="phone" tabIndex={-1} name={t('Open Oyakata on the phone')}
-        state={on && status?.error && <p className="hint setting-note warn" role="alert">{status.error}</p>}
+        state={on && status?.error && <p className="hint setting-note warn" role="alert">{phonePageProblem(status.error, t)}</p>}
         note={t('Served on this computer only; the phone reaches it through Tailscale, in your own tailnet. When off, nothing is served.')}
         checked={on} disabled={busy} onChange={(next) => void toggle(next)} />
       {on && status?.open && (
@@ -190,7 +191,7 @@ function TailscaleRow(props: { tailscale: TailscaleState | null; busy: boolean; 
             : t('Only the devices in your tailnet reach it, never the internet.')
   return (
     <SettingRow name={t('Tailscale')} note={note}
-      state={props.error && <p className="hint setting-note warn" role="alert">{props.error}</p>}>
+      state={props.error && <p className="hint setting-note warn" role="alert">{t(props.error)}</p>}>
       {ready && (
         <button disabled={props.busy} onClick={() => props.onServe(!ts.url)}>
           {ts.url ? t('Stop serving') : t('Serve over Tailscale')}
