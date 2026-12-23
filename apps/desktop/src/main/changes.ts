@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { addedFile, insidePath, isHere, isNetworkPath, parseNumstat, parseUnifiedDiff, type BranchChanges, type BranchFile, type ChangeGroup } from '@oyakata/core'
 import { HUNK_TEXT_MAX, indexedDiff, indexedHunkPatch } from './indexedHunk'
-import { realInside } from './drivePath'
+import { LeadsElsewhere, realInside } from './drivePath'
 import { readBoundedFile } from './readBoundedFile'
 import { TRUST_FIRST } from './folderTrust'
 import { ownFiltersBeforeTrust } from './repoFilters'
@@ -159,6 +159,13 @@ export async function discardChangeFile(folder: unknown, path: unknown, untracke
   if (!repo) return 'failed'
   try {
     const file = join(repo.top, path)
+    // Its folder before itself: a link on the way is not gone through to another computer.
+    const away = await realInside(repo.top, dirname(file)).then(() => false, (error) => {
+      if (error.code === 'ENOENT') return false
+      if (error instanceof LeadsElsewhere) return true
+      throw error
+    })
+    if (away) return 'stale'
     const metadata = await lstat(file).catch((error) => {
       if (error.code === 'ENOENT') return null
       throw error

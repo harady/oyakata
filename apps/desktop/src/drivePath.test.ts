@@ -65,6 +65,12 @@ test('links on this computer, and those to the share of the drive itself, are go
   assert.deepEqual(disk.asked.at(-1), 'Y:\\lib\\a.txt')
 })
 
+test('a disk of this computer connected in a folder is a folder', windows, async () => {
+  const disk = pretend({ 'c:\\app\\disk': '\\\\?\\Volume{01234567-89ab-cdef-0123-456789abcdef}\\' })
+  await checkLinks('C:\\app\\disk\\a.txt', null, disk)
+  assert.equal(disk.asked.at(-1), 'C:\\app\\disk\\a.txt')
+})
+
 test('a chosen folder may be on another computer: a link in it to there is fine, one to another is not', windows, async () => {
   const top = { given: 'C:\\nas', real: '\\\\other\\share\\app' }
   const disk = pretend({ '\\\\other\\share\\app\\in': '\\\\other\\share\\app\\src', '\\\\other\\share\\app\\out': '\\\\third\\share' })
