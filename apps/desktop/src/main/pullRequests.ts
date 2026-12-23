@@ -69,10 +69,13 @@ import {
   type PullRequestCheck,
   type PullRequestToWorkOn,
 } from '@oyakata/core'
+import { isFar } from './farFiles'
+import { farRepositoryName, repositoryToAgree } from './farRepositories'
+import { farHeadOfOurs } from './farWorktrees'
 import { isFullPath, isLocalPath } from './pathChecks'
 import { git, repositoryRoot, SAFE_GIT_ENV } from './worktrees'
 import { headOfOurs, type WatchRead } from './pullRequestWatches'
-import { GITHUB_REACTIONS, type GithubReferencesReply, type GitHubIssue, type PullRequestReviewComment, type PullRequestStateReply, type PullRequestMergeView, type PullRequestPartsReply, type PullRequestReviewers, type ProjectPullRequestsReply, type PublishResult, type PullRequestDraft, type PullRequestDraftResult, type RepositoryDraft, type ReviewCommentWrite } from '../shared/api'
+import { GITHUB_REACTIONS, type FixChecksReply, type GithubReferencesReply, type GitHubIssue, type PullRequestReviewComment, type PullRequestStateReply, type PullRequestMergeView, type PullRequestPartsReply, type PullRequestReviewers, type ProjectPullRequestsReply, type PublishResult, type PullRequestDraft, type PullRequestDraftResult, type RepositoryDraft, type ReviewCommentWrite } from '../shared/api'
 
 /** After a failed lookup (no gh, signed out, offline, rate limited), the repository is left alone this long. */
 const RETRY_AFTER_MS = 10 * 60_000
@@ -151,7 +154,10 @@ const tiedKey = (root: string) => JSON.stringify([...(tied.get(root) ?? [])].sor
  * GitHub finds by the branch's name.
  */
 export async function pullRequestsOf(roots: readonly unknown[], links?: unknown): Promise<Record<string, Record<string, PullRequest>>> {
-  const wanted = [...new Set(roots.filter(isFullPath))].slice(0, 50)
+  const given = [...new Set(roots.filter((root): root is string => isFullPath(root) || isFar(root)))].slice(0, 50)
+  // One on a machine that has not said which repository it is, or that is not on GitHub, is not asked about: that is no failure.
+  const named = await Promise.all(given.map(async (root) => !isFar(root) || Boolean(await farRepositoryName(root)) || Boolean(process.env.OYAKATA_E2E_PULL_REQUESTS)))
+  const wanted = given.filter((_, i) => named[i])
   if (Array.isArray(links)) {
     for (const root of wanted) tied.delete(root)
     for (const link of links.slice(0, 500)) {
@@ -180,7 +186,7 @@ const NOT_IN_REPOSITORY = 'There is no pull request #{number} in this repository
  */
 export async function pullRequestToTie(root: unknown, text: unknown): Promise<{ ok: true; pullRequest: PullRequest } | { ok: false; error: string; number?: number }> {
   const asked = pullRequestAsked(text)
-  if (typeof root !== 'string' || !isFullPath(root) || !asked) return { ok: false, error: 'Give a pull request as its number (#42) or the address of its page.' }
+  if (typeof root !== 'string' || !(isFullPath(root) || isFar(root)) || !asked) return { ok: false, error: 'Give a pull request as its number (#42) or the address of its page.' }
   const stand = process.env.OYAKATA_E2E_PULL_REQUESTS
   let pr: PullRequest | undefined
   if (stand) {
@@ -233,7 +239,7 @@ export function pullRequestPage(root: unknown, branch: unknown): string | null {
  * A pull request the app has found in the repository, by its number: a session's branch's, or one
  * its project's list read. Only these are read or written by number, never one the page names.
  */
-function knownPullRequest(root: string, number: number): PullRequest | undefined {
+export function knownPullRequest(root: string, number: number): PullRequest | undefined {
   const ofBranch = Object.values(found.get(root) ?? {}).find((pr) => pr.number === number)
   if (ofBranch) return ofBranch
   const listed = projectPullsRead.get(root)?.reply
@@ -292,16 +298,32 @@ export const GITHUB_READ_MESSAGES: Record<GitHubReadError, string> = {
   failed: 'The GitHub request failed.',
 }
 
-/** A rate limit applies across repositories. The budget probe is still available on request. */
-export function gh(root: string | undefined, args: string[], maxBuffer = 4 * 1024 * 1024, budgetProbe = false, credential?: { token?: string; input?: string }):
-  Promise<{ out: string; failed: false } | { out: string; err: string; kind: GitHubReadError; failed: true }> {
+type GhResult = { out: string; failed: false } | { out: string; err: string; kind: GitHubReadError; failed: true }
+
+/** The commands of gh that find their repository by the folder they run in; the others name it, or need none. */
+const BY_FOLDER = ['pr', 'issue']
+
+/**
+ * A rate limit applies across repositories. The budget probe is still available on request. For a
+ * repository on another machine it runs here all the same, told only which one it is (see farRepositories.ts).
+ */
+export async function gh(root: string | undefined, args: string[], maxBuffer = 4 * 1024 * 1024, budgetProbe = false, credential?: { token?: string; input?: string }): Promise<GhResult> {
+  if (root === undefined || !isFar(root)) return runGh({ cwd: root }, args, maxBuffer, budgetProbe, credential)
+  if (!BY_FOLDER.includes(args[0]!) || args.includes('--repo')) return runGh({}, args, maxBuffer, budgetProbe, credential)
+  const name = await farRepositoryName(root)
+  // As gh says it of a folder here, for those that tell the two apart.
+  if (!name) return { out: '', err: name === null ? 'none of the git remotes point to GitHub' : 'That machine is not connected.', kind: 'failed', failed: true }
+  return runGh({ repository: name }, args, maxBuffer, budgetProbe, credential)
+}
+
+function runGh(where: { cwd?: string; repository?: string }, args: string[], maxBuffer: number, budgetProbe: boolean, credential?: { token?: string; input?: string }): Promise<GhResult> {
   if (!budgetProbe && Date.now() < rateLimitedUntil) {
     return Promise.resolve({ out: '', err: GITHUB_READ_MESSAGES['rate-limited'], kind: 'rate-limited', failed: true })
   }
   return new Promise((resolve) => {
     // gh runs git in the repository to find it on GitHub: no command its configuration names runs.
-    const child = execFileHidden('gh', args, { cwd: root, timeout: GH_TIMEOUT_MS, maxBuffer,
-      env: { ...process.env, ...SAFE_GIT_ENV, GH_PROMPT_DISABLED: '1', ...(credential?.token ? { GH_TOKEN: credential.token } : {}) },
+    const child = execFileHidden('gh', args, { cwd: where.cwd, timeout: GH_TIMEOUT_MS, maxBuffer,
+      env: { ...process.env, ...SAFE_GIT_ENV, GH_PROMPT_DISABLED: '1', ...(where.repository ? { GH_REPO: `github.com/${where.repository}` } : {}), ...(credential?.token ? { GH_TOKEN: credential.token } : {}) },
     }, (err, stdout, stderr) => {
       const out = String(stdout ?? '')
       if (!err) return resolve({ out, failed: false })
@@ -1135,14 +1157,14 @@ async function readProjectPullRequests(root: string): Promise<ProjectPullRequest
 }
 
 /** A pull request's checks as gh reports them; null when they cannot be read (no gh, offline), [] when it has none. */
-function readChecks(root: string | undefined, n: number | string): Promise<PullRequestCheck[] | null> {
+function readChecks(root: string | undefined, n: number | string, repo?: string): Promise<PullRequestCheck[] | null> {
   // The checks drive a stand-in: a file of each pull request's checks, by number, read anew each time.
   const stand = process.env.OYAKATA_E2E_PULL_REQUEST_CHECKS
   if (stand) {
     const all = JSON.parse(readFileSync(stand, 'utf8')) as Record<string, unknown>
     return Promise.resolve(parsePullRequestChecks(JSON.stringify(all[String(n)] ?? [])))
   }
-  return gh(root, ['pr', 'checks', String(n), '--json', PULL_REQUEST_CHECK_FIELDS]).then((r) => {
+  return gh(root, ['pr', 'checks', String(n), ...(repo ? ['--repo', `github.com/${repo}`] : []), '--json', PULL_REQUEST_CHECK_FIELDS]).then((r) => {
     // gh ends with an error code while checks fail or run; its JSON is what it says.
     const checks = parsePullRequestChecks(r.out)
     if (checks.length || /^\s*\[/.test(r.out)) return checks
@@ -1212,7 +1234,7 @@ export async function pullRequestChecks(items: unknown): Promise<Record<string, 
   const wanted = (Array.isArray(items) ? items : [])
     .flatMap((i) => {
       const o = (i ?? {}) as { root?: unknown; number?: unknown }
-      return isFullPath(o.root) && typeof o.number === 'number' && Number.isInteger(o.number) && o.number > 0 ? [{ root: o.root, number: o.number }] : []
+      return (isFullPath(o.root) || isFar(o.root)) && typeof o.number === 'number' && Number.isInteger(o.number) && o.number > 0 ? [{ root: o.root, number: o.number }] : []
     })
     .slice(0, CHECKS_MOST)
   const out: Record<string, PullRequestCheck[]> = {}
@@ -1323,7 +1345,7 @@ export async function pullRequestsOfSessions(sessions: readonly Session[], statu
   const trees = sessions.flatMap((session) => {
     const own = session.draft || session.archived ? undefined : session.worktree
     return own?.branch ? [own, ...(own.others ?? [])].map(({ root, branch }) => ({ root, branch, session })) : []
-  }).filter((t) => isFullPath(t.root) && t.branch)
+  }).filter((t) => (isFullPath(t.root) || isFar(t.root)) && t.branch)
   const roots = [...new Set(trees.map((t) => t.root))]
   const linking = sessions.filter((s) => !s.draft && !s.archived && s.pullRequestLinks)
   const linkedNow = linkedPullRequests(linking.flatMap((s) => s.pullRequestLinks!))
@@ -1362,10 +1384,10 @@ export async function pullRequestsOfSessions(sessions: readonly Session[], statu
   return { list, unread: unreadRoots.map((root) => basename(root)).concat([...unreadLinks]), roots, unreadRoots }
 }
 
-/** How a failing GitHub Actions job's log ends; '' when it cannot be read. */
-async function failedLog(root: string, check: PullRequestCheck): Promise<string> {
+/** How a failing GitHub Actions job's log ends; '' when it cannot be read. `only`: of a job of this repository, whatever the check links to. */
+async function failedLog(root: string, check: PullRequestCheck, only?: string): Promise<string> {
   const job = actionsJobOf(check.link)
-  if (!job) return ''
+  if (!job || (only && job.repo.toLowerCase() !== only.toLowerCase())) return ''
   const args = ['run', 'view', job.run, '--repo', `github.com/${job.repo}`, '--job', job.job, '--log-failed']
   const stand = process.env.OYAKATA_E2E_CHECK_LOGS
   if (stand) return logTail(String((JSON.parse(readFileSync(stand, 'utf8')) as Record<string, unknown>)[JSON.stringify(args)] ?? ''))
@@ -1389,12 +1411,15 @@ export async function pullRequestCheckLog(root: unknown, number: unknown, link: 
 /**
  * The message asking a session's agent to fix its pull request's failing checks (see
  * fixChecksMessage in @oyakata/core): the checks read anew, and the logs of the first failing
- * GitHub Actions jobs. Only of a pull request the app has found for a branch.
+ * GitHub Actions jobs. Only of a pull request the app has found for a branch. For an agent on another
+ * machine the person agrees to its repository first (see farRepositories.ts): `agreed` is the one they did.
  */
-export async function fixChecksText(root: unknown, number: unknown): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
+export async function fixChecksText(root: unknown, number: unknown, agreed?: unknown): Promise<FixChecksReply> {
   if (typeof root !== 'string' || typeof number !== 'number') return { ok: false, error: 'There is no such pull request.' }
   const pr = knownPullRequest(root, number)
   if (!pr) return { ok: false, error: 'There is no such pull request.' }
+  const agree = repositoryToAgree(root, pr.url, agreed)
+  if (agree) return agree.repository ? { ok: false, error: '', agree } : { ok: false, error: 'There is no such pull request.' }
   return fixChecksTextOf(root, { number, title: pr.title ?? '', url: pr.url })
 }
 
@@ -1404,14 +1429,17 @@ export async function fixChecksText(root: unknown, number: unknown): Promise<{ o
  */
 export async function fixChecksTextOf(root: string, pr: { number: number; title: string; url: string }, fenced = false): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
   const number = pr.number
+  // For another machine, of the very repository the person agreed to, whatever that machine calls its own by now.
+  const of = isFar(root) ? pullRequestRepository(pr.url) : null
+  const only = of ? `${of.owner}/${of.name}` : undefined
   checksRead.delete(checksKey(root, number))
-  const checks = (await pullRequestChecks([{ root, number }]))[checksKey(root, number)]
+  const checks = only ? await readChecks(root, number, only) : (await pullRequestChecks([{ root, number }]))[checksKey(root, number)]
   if (!checks) return { ok: false, error: Date.now() < rateLimitedUntil ? GITHUB_READ_MESSAGES['rate-limited'] : 'Its checks could not be read.' }
   const failing = failingChecks(checks)
   const logs: Record<string, string> = {}
   await Promise.all(
     failing.slice(0, FIX_LOG_CHECKS).map(async (c) => {
-      const log = await failedLog(root, c)
+      const log = await failedLog(root, c, only)
       if (log) logs[c.name] = log
     }),
   )
@@ -1546,7 +1574,7 @@ export async function readWatchedPullRequests(root: string, numbers: number[]): 
       const seen = watchHeads.get(key)
       if (seen?.head === head) headKnown = seen.known
       else if (/^[0-9a-f]{7,64}$/.test(head)) {
-        headKnown = await headOfOurs((args) => git(root, args, 10_000, undefined, { optional: true }), head)
+        headKnown = isFar(root) ? await farHeadOfOurs(root, head) : await headOfOurs((args) => git(root, args, 10_000, undefined, { optional: true }), head)
         if (headKnown !== undefined) watchHeads.set(key, { head, known: headKnown })
       }
     }
