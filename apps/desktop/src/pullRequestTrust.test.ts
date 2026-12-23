@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import type { PullRequestToWorkOn } from '@oyakata/core'
 import { loadAsBuilt } from './mainImports.ts'
 
-loadAsBuilt()
+loadAsBuilt({ './appState': 'export const appState = () => null' })
 const { pullRequestNeedsTrust } = await import('./main/worktreeTrust.ts')
 
 const url = 'https://github.com/example/app/pull/8'
