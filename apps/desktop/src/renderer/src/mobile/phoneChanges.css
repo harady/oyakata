@@ -62,7 +62,8 @@
 .phone-pr-words .phone-pr-body code { color: inherit; }
 .phone-link-place { color: var(--muted); font-size: 12px; }
 /* Under the last of them, and at the foot of the screen while there is more below. */
-.phone-pr-add { position: sticky; bottom: 0; margin: 0 -16px; padding: 0 16px; border-top: 1px solid var(--line); background: var(--panel); }
+/* The list ends 16px short of the screen (.phone-files), which would show a strip of what is behind. */
+.phone-pr-add { position: sticky; bottom: -16px; margin: 0 -16px; padding: 0 16px; border-top: 1px solid var(--line); background: var(--panel); }
 .phone-pr-words h3 { margin: 14px 0 4px; font-size: 13px; }
 .phone-pr-words li code { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .phone-pr-words li > div:not(.md) { margin-top: 6px; }
