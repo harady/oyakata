@@ -3,7 +3,7 @@
 // a pairing code (`#pair=…` in the address, from the QR code in Settings → Phone), it keeps the
 // token it gets for it and sends it with every request; it never uses cookies.
 
-import { answerPhoneItem, archivePhoneSession, installPhoneBridge, markItemSeen, readItemDone, markTurnRead, phoneFetch, phoneHas, phoneLink, readFromComputer, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, sendTerminalLine, setPhoneFeatures, setPhoneRelay, setPhoneStatuses, setPhoneToken, forgetPhoneMessages, settlePhoneMessages, startPhoneSession, takeApprovalEvent, watchPhoneLink } from './bridge'
+import { answerPhoneItem, archivePhoneSession, installPhoneBridge, markItemSeen, readItemDone, markTurnRead, phoneFetch, phoneHas, phoneLink, readFromComputer, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, sendTerminalLine, setPhoneFeatures, setPhoneRelay, setPhoneStatuses, setPhoneToken, forgetPhoneMessages, giveBackLeftWaiting, setPhoneConnected, settlePhoneMessages, startPhoneSession, takeApprovalEvent, watchPhoneLink } from './bridge'
 import { pause, tryNow } from './linkWatch'
 import { forgetRelay, keepRelay, RelayLink, relayInviteFromPage, RelayUnreached, type LinkFailure, type RelayWay } from './relayLink'
 import { closeNotes, inAppTab, onNoteTapped, refreshPush, showTurnBadge, tidyItemNotes, tidyNotes, turnPushOff } from './pagePush'
@@ -139,6 +139,7 @@ function App() {
       let wait = RETRY_FIRST_MS
       while (!stopped) {
         let failure: LinkFailure | undefined
+        let live = true
         abort = new AbortController()
         try {
           const res = await phoneFetch('/api/events', { headers: { authorization: `Bearer ${token}` }, signal: abort.signal })
@@ -165,7 +166,10 @@ function App() {
             // The tab of another computer's Oyakata is named after this one.
             if (inAppTab && snapshot.computer?.name) document.title = snapshot.computer.name
             // Drawn again should the app turn out to do more than it says.
-            void setPhoneFeatures(snapshot, first).then((more) => more && setPhase((p) => ({ ...p })))
+            void setPhoneFeatures(snapshot, first).then((more) => {
+              if (more) setPhase((p) => ({ ...p }))
+              if (live) setPhoneConnected(true)
+            })
             first = false
             settlePhoneMessages()
             setPhoneStatuses(snapshot.sessions)
@@ -179,6 +183,8 @@ function App() {
           if (stopped) return
           if (e instanceof RelayUnreached) failure = e.stage
         }
+        live = false
+        setPhoneConnected(false)
         setPhase((p) => (p.kind === 'mismatch' ? p : { kind: 'live', snapshot: p.kind === 'live' ? p.snapshot : null, connected: false, failure }))
         await pause(wait)
         wait = Math.min(wait * 2, RETRY_MOST_MS)
@@ -1065,6 +1071,8 @@ function ChatScreen(props: { off: boolean; session: MobileSession; lost: React.R
     </div>
   )
 }
+
+giveBackLeftWaiting()
 
 // The phone's language until the computer's is known.
 setLanguage(systemLanguage().startsWith('ja') ? 'ja' : 'en')

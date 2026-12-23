@@ -70,6 +70,7 @@ import { SIDE_HISTORY_MAX, SIDE_QUESTION_EVENT, type SideQuestionRequest } from 
 import { changeHeld, heldOf, keepWhileChanging, releaseByHand, releaseFirstOnly, useQueuePaused, type HeldMessage } from './heldMessages'
 import { cancelLimitContinuation } from './usageLimit'
 import { QueuedMessageRows } from './queuedMessageRows'
+import { WaitingMessageRows } from './waitingMessageRows'
 import { recordSteer } from './steers'
 import { useFollowUps } from './followUpsChoice'
 import { forgetUnsent, onFirstMessage, unsentFirstMessage, waitingFirstMessage } from './firstMessages'
@@ -355,7 +356,7 @@ export function Composer(props: {
   // Claude Code takes its /goal as it takes a message, while it works too: it reads it once the turn
   // under way ends, before its goal would have it go on. Not kept back by the app, then.
   const sendGoalCommand = async (command: string): Promise<boolean> => {
-    const ok = await Promise.resolve(chatTerminal().sendMessage(session.id, command, session.vendor, [])).catch(() => false)
+    const ok = (await Promise.resolve(chatTerminal().sendMessage(session.id, command, session.vendor, [])).catch(() => false)) !== false
     setGoalError(ok ? undefined : 'Could not change the goal.')
     if (ok) props.onSent(command, 0)
     return ok
@@ -557,6 +558,8 @@ export function Composer(props: {
       setDraftQueueing(session.id, false)
     }
   }
+  // On the phone: the box was sent with its computer away, and holds what cannot wait to go later.
+  const [cannotWait, setCannotWait] = useState(false)
   // When the last message went to the agent, so steering can wait for it to arrive.
   const lastSentAt = useRef(0)
   // When steering last started, so a quick second press does not steer twice.
@@ -685,6 +688,11 @@ export function Composer(props: {
     // as typed, and the reply waits for the next message.
     const outgoing = withReply(reply, text)
     const replying = outgoing !== text
+    if (chatTerminal().waiting?.refuses(session.id, outgoing, attachments.length > 0)) {
+      setCannotWait(true)
+      return false
+    }
+    setCannotWait(false)
     const words = attachments.length ? '' : outgoing.trim()
     const last = lastWordsSent.get(session.id)
     if (words && last?.words === words && !last.typed && Date.now() - last.at < SAME_WORDS_AGAIN_MS) {
@@ -746,14 +754,23 @@ export function Composer(props: {
     setText('')
     if (replying) setReply('')
     let accepted = false
+    let waits = false
     try {
-      accepted = await sendWithAttachments(session.id, attachments, (prepared) =>
-        chatTerminal().sendMessage(session.id, outgoing, session.vendor, prepared))
+      accepted = await sendWithAttachments(session.id, attachments, async (prepared) => {
+        const sent = await chatTerminal().sendMessage(session.id, outgoing, session.vendor, prepared)
+        waits = sent === 'waits'
+        return sent !== false
+      })
     } catch {
       // A copy could not be opened or the session ended before the send arrived.
     } finally {
       sending.current = false
       setDraftSending(session.id, false)
+    }
+    // On the phone, with its computer away: a card over the box says when it goes.
+    if (accepted && waits) {
+      setFailed(false)
+      return false
     }
     if (accepted) {
       forgetUnsent(session.id)
@@ -1128,6 +1145,7 @@ export function Composer(props: {
           ))}
         </ul>
       )}
+      {chatTerminal().waiting && <WaitingMessageRows sessionId={session.id} cannotWait={cannotWait} text={text} files={attachments.length > 0} />}
       {codex && planMode && <div className="composer-note" role="status">{t('Plan mode')}</div>}
       {codex && planError && <div className="composer-note ask" role="alert">{t(planError)}</div>}
       {codex && <CodexFollowUpList sessionId={session.id} entries={followUps} working={working} sendDisabled={!running || status === 'needs-approval'} onEdit={editFollowUp} />}

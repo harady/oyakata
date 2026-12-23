@@ -9,9 +9,10 @@
 // as before: whatever writes it (the window, or this when no window does), they are written as
 // they are kept here (`withAttention`).
 
-import { attentionFrom, type CodexGoalChange, DelegatedTurns, folderToTrust, notificationDelivery, parseRepositoryPreferences, projectMuted, savedWorktree, vendorById, withAttentionMarks, type AppSettings, type AppState, type Attention, type AttentionMarks, type Session, type SessionStatus, type VendorId } from '@oyakata/core'
+import { attentionFrom, type CodexGoalChange, DelegatedTurns, folderToTrust, notificationDelivery, parseRepositoryPreferences, projectMuted, savedWorktree, vendorById, withAttentionMarks, type AppSettings, type AppState, type Attention, type AttentionMarks, type Session, type SessionStatus, type TurnSource, type VendorId } from '@oyakata/core'
 import { basename } from 'node:path'
 import type { SessionAnnouncement } from '../shared/api'
+import { messagesFrom } from './messagesFrom.ts'
 
 /** What is known of a session, from the app's state. */
 interface SessionFacts {
@@ -164,6 +165,7 @@ export function goalChanged(sessionId: string, change: CodexGoalChange): void {
 
 /** Called on submission, never inferred from the words a vendor reports back. */
 export function notePrompt(id: string, source: unknown): (() => void) | undefined {
+  messagesFrom.submitted(id, source as TurnSource | undefined)
   const undo = delegated.submitted(id, source)
   if (!undo) return
   hooks?.changed()

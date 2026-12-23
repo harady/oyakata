@@ -329,7 +329,7 @@ export function ChatView(props: {
     for (const m of batch) {
       let accepted = false
       try {
-        accepted = await chatTerminal().sendMessage(session.id, m.text, m.vendor, m.attachments ?? [])
+        accepted = (await chatTerminal().sendMessage(session.id, m.text, m.vendor, m.attachments ?? [])) !== false
       } catch {
         // The session ended before the message arrived.
       }
@@ -338,6 +338,12 @@ export function ChatView(props: {
       setSent((list) => [...list, { id: nextSent.current++, text: m.text, files: m.attachments?.length ?? 0, before, order, ...(accepted ? {} : { lost: true }) }])
     }
   }
+  // One that waited on the phone for its computer went: shown as sent, wherever the person is reading.
+  useEffect(() => chatTerminal().waiting?.onWent(session.id, (text) => {
+    const before = latestItems.current.filter((i) => i.kind === 'user').map((i) => i.id)
+    const order = nextNoted()
+    setSent((list) => [...list, { id: nextSent.current++, text, files: 0, before, order }])
+  }), [session.id])
   const showReleasedRef = useRef(showReleased)
   showReleasedRef.current = showReleased
   useEffect(() => setReleaser(session.id, (batch) => showReleasedRef.current(batch)), [session.id])

@@ -5,12 +5,13 @@
 import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type CommandItem, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileComment, type MobileCommitWhy, type MobileItemDone, type MobileQuickCommand, type MobileSnapshot, type MobileStart, phoneFeatures, type PhoneFeature, type SessionStatus } from '@oyakata/core'
 import { setChatTerminal } from '../chatTerminal'
 import type { ItemAnswerDone, ItemAnswerGiven } from '../itemAnswer'
-import { addToChatDraft, takeSentFromDraft } from '../chatDraft'
+import { addBeforeChatDraft, addToChatDraft, takeSentFromDraft } from '../chatDraft'
 import { firstMessageDone, firstMessageNotSent, firstMessageWaiting, forgetUnsent } from '../firstMessages'
 import { isPhotoFile, phoneFile, phonePhoto } from './phonePhoto'
 import { ANSWER_NOW_MS, LinkWatch, pause, tryNow } from './linkWatch'
-import { MessagesOnce, type MessageAnswer } from './messagesOnce'
-import { loadJson, saveJson } from '../storage'
+import { MessagesOnce, type Delivery, type MessageAnswer } from './messagesOnce'
+import { takeLeftWaiting, WaitingMessages, type StoppedWhy } from './waitingMessages'
+import { loadJson, saveItem, saveJson } from '../storage'
 import { shrinkPhoto, toBase64 } from './photo'
 import { RelayUnreached, type RelayLink } from './relayLink'
 
@@ -126,6 +127,7 @@ const messages = new MessagesOnce({
     askOfMessage('/api/message-settle', { session: m.sessionId, id: m.id, ago }, (a) => (a.outcome === 'sent' || a.outcome === 'not' ? a.outcome : 'unsure'), 'unsure'),
   load: () => loadJson(OPEN_MESSAGES_KEY),
   save: (open) => saveJson(OPEN_MESSAGES_KEY, open),
+  settled: (m, answer) => waitingMessages.settled(m.id, answer),
   // One with photos stays in the box with them: sent again from there, it is found to have gone.
   arrived: (m) => {
     if (!m.photos.length) takeSentFromDraft(m.sessionId, m.text)
@@ -135,8 +137,53 @@ const messages = new MessagesOnce({
 /** The computer is reached: what became of the messages whose answers were lost is asked for. */
 export const settlePhoneMessages = (): void => void messages.reached()
 
+let connected = false
+let computerName: string | undefined
+/** Whether the page has the computer now; reached again, the messages that waited for it go. */
+export function setPhoneConnected(now: boolean): void {
+  connected = now
+  waitingMessages.tell()
+  if (now) waitingMessages.runAll()
+}
+
+const WAITING_MESSAGES_KEY = 'oyakata-phone-waiting-messages'
+const waitingKept = {
+  load: () => loadJson(WAITING_MESSAGES_KEY),
+  save: (all: unknown[] | null) => (all ? saveJson(WAITING_MESSAGES_KEY, all) : saveItem(WAITING_MESSAGES_KEY, null)),
+}
+/** Told of a message that waited and went, to show it in its chat as sent. */
+const wentListeners = new Set<(sessionId: string, text: string) => void>()
+
+const STOPPED: readonly unknown[] = ['late', 'other', 'asking', 'unknown'] satisfies StoppedWhy[]
+
+/** The messages written while the computer is away. */
+export const waitingMessages: WaitingMessages = new WaitingMessages({
+  ...waitingKept,
+  connected: () => connected,
+  heardAt: () => phoneLink.lastHeard(),
+  can: () => phoneHas('message-waits'),
+  check: async (session, ago, seen) => {
+    const said = (await post('/api/message-waited', { session, ago, seen })) as { go?: unknown; why?: unknown } | null
+    if (!said) return null
+    return said.go === true ? { go: true } : { go: false, why: STOPPED.includes(said.why) ? (said.why as StoppedWhy) : 'unknown' }
+  },
+  send: (sessionId, text) => deliver(sessionId, text, []),
+  went: (m) => {
+    for (const listener of wentListeners) listener(m.sessionId, m.text)
+  },
+  wentElsewhere: (m) => takeSentFromDraft(m.sessionId, m.text),
+})
+
+/** As the page opens: what waited in one closed before goes back to the message box, the first written first. */
+export function giveBackLeftWaiting(): void {
+  for (const [sessionId, texts] of takeLeftWaiting(waitingKept)) addBeforeChatDraft(sessionId, texts)
+}
+
 /** The phone leaves the computer, or is paired with another: the messages of the one before are let go. */
-export const forgetPhoneMessages = (): void => messages.forget()
+export function forgetPhoneMessages(): void {
+  messages.forget()
+  waitingMessages.forget()
+}
 
 /** Sends a reply to a session's agent; whether the computer could. */
 export const sendPhoneMessage = (sessionId: string, text: string): Promise<boolean> => messages.send(sessionId, text)
@@ -227,6 +274,7 @@ let asked = { changes: false, composer: false }
  */
 export async function setPhoneFeatures(snapshot: MobileSnapshot, first: boolean): Promise<boolean> {
   features = phoneFeatures(snapshot, asked)
+  computerName = snapshot.computer?.name
   if (snapshot.can || snapshot.computer || !first) return false
   // It refuses a question without a session, or does not know of such a thing at all.
   const status = (path: string) => phoneFetch(path, { headers: headers() }).then((res) => res.status, () => 0)
@@ -435,6 +483,21 @@ async function act(sessionId: string, what: MobileAct): Promise<boolean> {
   return (await post('/api/act', { session: sessionId, act: what }))?.ok === true
 }
 
+/** A command is of the moment: it is not kept to go later. */
+const isCommand = (text: string): boolean => text.trimStart().startsWith('/')
+
+/** Sends a message to a session's agent, started for it when it is not running. */
+async function deliver(sessionId: string, text: string, photos: string[]): Promise<Delivery> {
+  const status = statuses.get(sessionId) ?? 'not-started'
+  const starts = phoneHas('start-stopped') && !starting.has(sessionId) && (status === 'not-started' || status === 'exited')
+  if (starts) startingFor(sessionId, text, photos.length, unsentAt.get(sessionId))
+  const done = await messages.deliver(sessionId, text, photos)
+  const taken = done.answer === 'sent'
+  if (starts && !taken) started(sessionId)
+  if (!starts && taken) forgetUnsent(sessionId)
+  return done
+}
+
 setChatTerminal({
   remote: true,
   can: phoneHas,
@@ -444,15 +507,32 @@ setChatTerminal({
   sendMessage: async (sessionId, text, _vendor, attachments = []) => {
     const photos = attachments.map((a) => a.path)
     if (!text.trim() && !photos.length) return false
-    const status = statuses.get(sessionId) ?? 'not-started'
-    const starts = phoneHas('start-stopped') && !starting.has(sessionId) && (status === 'not-started' || status === 'exited')
-    if (starts) startingFor(sessionId, text, photos.length, unsentAt.get(sessionId))
-    // One that did not reach the computer is given back to the message box, with a word that it was not sent
-    // (and its photos stay in it).
-    const taken = await messages.send(sessionId, text, photos)
-    if (starts && !taken) started(sessionId)
-    if (!starts && taken) forgetUnsent(sessionId)
-    return taken
+    const waits = !photos.length && !isCommand(text)
+    if (waits && waitingMessages.waits(sessionId)) {
+      waitingMessages.add(sessionId, text)
+      return 'waits'
+    }
+    const { answer, open } = await deliver(sessionId, text, photos)
+    // The computer went away as it was sent: it waits, with what became of it to be asked first.
+    if (answer === 'lost' && waits && phoneHas('message-once')) {
+      waitingMessages.add(sessionId, text, open)
+      return 'waits'
+    }
+    // Any other that did not reach the computer is given back to the message box, with a word that it was
+    // not sent (and its photos stay in it).
+    return answer === 'sent'
+  },
+  waiting: {
+    refuses: (sessionId, text, files) => ((files || isCommand(text)) && waitingMessages.waits(sessionId) ? (connected ? 'behind' : 'away') : null),
+    subscribe: waitingMessages.subscribe,
+    connected: () => connected,
+    computer: () => computerName,
+    messages: waitingMessages,
+    onWent: (sessionId, listener) => {
+      const heard = (id: string, text: string) => id === sessionId && listener(text)
+      wentListeners.add(heard)
+      return () => void wentListeners.delete(heard)
+    },
   },
   statusOf: (sessionId) => statuses.get(sessionId) ?? 'not-started',
   waitsForTrustOf: (sessionId) => trustFolders.get(sessionId),
