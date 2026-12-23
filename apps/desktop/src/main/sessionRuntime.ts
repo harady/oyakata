@@ -636,7 +636,8 @@ export function createSessionRuntime() {
                 send('agent:vendor-session', req.sessionId, threadId)
                 codexReady?.()
               },
-              (rateLimits) => recordCodexRateLimits(rateLimits, sessionAccountFolder(req.sessionId)),
+              // One on another machine is signed in there: its limits are not those of the account here.
+              (rateLimits) => isHere(req.cwd) && recordCodexRateLimits(rateLimits, sessionAccountFolder(req.sessionId)),
               (message) => {
                 codexFailures.set(req.sessionId, message)
                 if (codexReady) codexReady(message)

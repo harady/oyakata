@@ -216,6 +216,10 @@ try {
   check('and named by the paths they have there', named.length === 2 && named.every((path) => slashed(path).includes('/.oyakata/') && existsSync(path)), words)
   await idle()
 
+  await say('/btw what is this?')
+  check('a side chat, which is run on this computer, says that it is not to be had there', await until(async () => (await page.locator('.composer').innerText()).includes('Side chat is not available on another machine yet.')), await shown())
+  await box.fill('')
+
   const all = read('sent.log')
   check('nothing it is told holds a path of this computer', !all.includes(slashed(userData)) && !all.includes(JSON.stringify(userData).slice(1, -1)) && !all.includes('ssh://'), all.slice(0, 900))
   check('nothing says the agent is not installed', !(await page.locator('body').innerText()).includes('is not installed'))

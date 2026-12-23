@@ -755,7 +755,7 @@ test('a resumed conversation is not told again', () => {
   assert.deepEqual(promptTexts(sent)[0], ['back again'])
 })
 
-test('an agent on another machine is not told of the command here, and a file it names there is not looked for here', () => {
+test('an agent on another machine is not told of the command here, and a file it names there is not looked for here', async () => {
   const home = mkdtempSync(join(tmpdir(), 'oyakata-far-image-'))
   const folder = join(home, 'sessions', 'repo', '0a0b0c0d-2222-7222-8333-944455566677', 'images')
   mkdirSync(folder, { recursive: true })
@@ -774,6 +774,12 @@ test('an agent on another machine is not told of the command here, and a file it
       assert.equal(acpTakesPictures(id), false, 'not known before it opens')
       feed(rpc({ id: sent().at(-1)!.id, result: { sessionId: '0a0b0c0d-2222-7222-8333-944455566677' } }))
       assert.equal(acpTakesPictures(id), true)
+      feed(rpc({ method: 'session/update', params: { sessionId: '0a0b0c0d-2222-7222-8333-944455566677', update: { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'usage', description: 'usage' }] } } }))
+      // Its account may be another one: what is asked for this computer's is not asked there.
+      const usage = acpAskAside('usage', (one) => one === id)
+      assert.equal(sent().at(-1)?.method === 'session/prompt', !far)
+      if (!far) feed(rpc({ id: sent().at(-1)!.id, result: { stopReason: 'end_turn' } }))
+      await usage
       acpSend(id, 'hello', [])
       const words = JSON.stringify(sent().at(-1))
       assert.equal(words.includes('oyakata'), !far, words)

@@ -95,6 +95,8 @@ interface AcpSession {
   loaded: boolean
   /** The chat its agent left when it ended before, shown until this one has loaded. */
   before: readonly ChatItem[] | null
+  /** It runs on another machine. */
+  far?: true
   /** The context the agent last said it had used. */
   context?: { used: number; size: number; percent: number }
   /** The pages following its chat (one per window showing it), each with what it was last sent. */
@@ -259,7 +261,7 @@ function tellNow(s: AcpSession): void {
 
 /** A session's ACP agent started: returns what to do with what it prints. */
 export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: AcpCallbacks): (data: string) => void {
-  const s: AcpSession = { p, lines: new JsonLineSplitter(), nextId: 1, answers: new Map(), acpSessionId: null, queued: [], turn: false, chat: NEW_ACP_CHAT, loaded: !start.resume && !start.fork, before: (start.resume && endedChats.get(sessionId)) || null, watchers: new Map(), commands: [], onQueued: on.onQueued, flush: null, aside: null, askAside: () => Promise.resolve(null) }
+  const s: AcpSession = { p, ...(start.far ? { far: true } : {}), lines: new JsonLineSplitter(), nextId: 1, answers: new Map(), acpSessionId: null, queued: [], turn: false, chat: NEW_ACP_CHAT, loaded: !start.resume && !start.fork, before: (start.resume && endedChats.get(sessionId)) || null, watchers: new Map(), commands: [], onQueued: on.onQueued, flush: null, aside: null, askAside: () => Promise.resolve(null) }
   for (const [key, send] of waitingWatchers.get(sessionId) ?? []) s.watchers.set(key, { send, sent: null })
   waitingWatchers.delete(sessionId)
   endedChats.delete(sessionId)
@@ -514,11 +516,12 @@ export function acpEnded(sessionId: string, p: Terminal): void {
 /**
  * Asks a running chat one of its agent's own commands, such as `usage`, for the app: the answer's
  * words, with nothing of it in the chat or in its status. Only a chat at rest whose agent said it
- * takes the command is asked (the first that `among` takes). Null when there is none, or no answer.
+ * takes the command is asked (the first that `among` takes), and none on another machine, where the
+ * account may be another. Null when there is none, or no answer.
  */
 export async function acpAskAside(command: string, among: (sessionId: string) => boolean): Promise<string | null> {
   for (const [sessionId, s] of sessions) {
-    if (!s.acpSessionId || s.turn || s.aside || s.queued.length || !s.commands.some((c) => c.name === command) || !among(sessionId)) continue
+    if (s.far || !s.acpSessionId || s.turn || s.aside || s.queued.length || !s.commands.some((c) => c.name === command) || !among(sessionId)) continue
     return s.askAside(`/${command}`)
   }
   return null
