@@ -30,6 +30,7 @@ Starts another session as a tab beside this one. `<agent>` is the id of a built-
 | `--model <model>` | Its model: one the New session page lists for that agent, by its ID or alias, such as `opus`. Default: what a new session in that folder's project starts with (see [settings.md](settings.md)). |
 | `--effort <level>` | Its effort level: one that model takes, such as `high`. |
 | `--permission <mode>` | Its permission mode, one of that agent's own. Claude: `manual`, `acceptEdits`, `plan`, `auto`, `bypassPermissions`. Codex: `read-only`, `workspace-write`, `full-access`. Grok Build: `default`, `acceptEdits`, `plan`, `auto`, `bypassPermissions`. Antigravity: `acceptEdits`, `auto`, `plan`, `bypassPermissions`. |
+| `--item <n>` | Link it to that [item](#items). |
 | `--report` | Tell this session each time the new one finishes a turn (with its answer) or waits for a person. |
 
 Rules:
@@ -125,6 +126,8 @@ Lists the tasks: when each runs, its agent and folder, its ID, the next time, ho
 | `--cwd <folder>` | Its folder. Default: this session's. It must exist. |
 | `--model <model>`, `--effort <level>`, `--permission <mode>` | What each run starts with. A model or effort the agent does not have is refused, as with `session new`. |
 | `--precheck <command>` | A short command run in the folder before each scheduled run. One that ends with an error, or does not end within 30 seconds, skips that run. |
+| `--on-pr <number>` | Also run when that pull request changes: a check fails, someone reviews or comments, or it is merged or closed. With `--manual`, only then. What came is added to the prompt as written by others. |
+| `--on <list>` | With `--on-pr`, which changes: `checks`, `review`, `merged`, with commas between. Default: all. |
 
 ```
 oyakata schedule add --name "Morning check" --agent claude --weekdays 09:00 --prompt "Summarize what changed since yesterday"
@@ -143,6 +146,22 @@ A task runs later with nobody asking, so it never lets a session do more than it
 - A task for a bot goes by the bot's permission mode, as `session send` to that bot does.
 
 Adding and running tasks is limited like starting sessions: at most 3 a minute from one session, and 5 from all.
+
+## Items
+
+An item is a piece of work you care about that outlives one turn. You see them under **Items** in the sidebar, and a question on one waits for you in **Your turn**.
+
+| Command | What it does |
+| --- | --- |
+| `oyakata item add "<title>" [--goal "<text>"] [--link <session\|URL>]...` | Adds an item, owned by this session. |
+| `oyakata item list [--all] [--json]` | Lists the open items; with `--all`, the closed ones too. |
+| `oyakata item show <n> [--json]` | Shows one item with its question, links and log. |
+| `oyakata item set <n> --active\|--planned\|--waiting "<what>" [--until <when>]` | Moves an item. `<when>` is a date and time, or a span from now such as `2h` or `3d`. |
+| `oyakata item ask <n> "<question>" --choice "<choice>" --choice "<choice>"... [--recommend <number>]` | Asks you a question with 2 to 6 choices. The answer comes to this session as a message. |
+| `oyakata item note <n> "<text>"` | Adds a line to its log. |
+| `oyakata item link <n> <session\|URL>...` | Links sessions or addresses to it. |
+| `oyakata item done <n> [--result "<text>"]` | Closes it as done. |
+| `oyakata item cancel <n> --reason "<why>"` | Closes it as not done. |
 
 ## Asking another agent
 
@@ -171,6 +190,7 @@ oyakata ask --agent codex "How does the sandbox work?"
 | `oyakata pr list [--json]` | Lists the open pull requests of the app's sessions, in all their repositories, by what each waits for: work, a merge, its agent, or checks and reviewers. Each comes with its sessions. It asks GitHub through your `gh`, and finds a pull request by the branch of a session's worktree, or by `oyakata pr link`. |
 | `oyakata pr link <URL>` | Shows a pull request on github.com with this session: one it opened in another repository, or from another branch than its own. Its number and how its checks stand are in the session's row, and its menu opens it or takes it off. The newest 20 are kept. |
 | `oyakata pr unlink <URL>` | Takes it off again. |
+| `oyakata pr watch <number\|URL> [--for <span>] [--on checks,review,merged]` | In a bot's conversation only: wakes the bot when the pull request's checks fail, someone reviews or comments, or it is merged or closed. It lasts 2 hours unless `--for` says otherwise (up to 7 days). `oyakata pr unwatch` stops it, and `oyakata pr watching` lists them. |
 | `oyakata repo list [--json]` | Lists the local Git repositories used in the app. |
 | `oyakata worktree list [--json]` | Lists the worktrees of this session's repository. |
 | `oyakata worktree ps [--json]` | Lists only the worktrees that have running sessions, with those sessions' IDs. |
