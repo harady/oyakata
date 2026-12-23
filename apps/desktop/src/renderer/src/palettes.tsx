@@ -38,6 +38,7 @@ import {
 import type { FileContentMatch, FileContentSearch, WorktreeList } from '../../shared/api'
 import { AgentMark, STATUS_ICON } from './agentMark'
 import { PlusIcon } from './badges'
+import { onPointerMoved } from './pointerMoved'
 import { matchAppShortcut } from './shortcutChoices'
 import { menuKeys, MenuItem, MenuList } from './agents'
 import { conversationKey, HISTORY_STEP } from './history'
@@ -163,7 +164,7 @@ export function QuickOpen(props: { folder: string; initialQuery?: string; onOpen
               role="option"
               aria-selected={i === at}
               className={i === at ? 'on' : ''}
-              onMouseEnter={() => setIndex(i)}
+              onMouseMove={onPointerMoved(() => setIndex(i))}
               onMouseDown={(e) => {
                 e.preventDefault()
                 open(rel)
@@ -244,7 +245,7 @@ export function FileContentPalette(props: {
       <ul className="palette-list" role="listbox" ref={list}>
         {matches.map((match, i) => (
           <li key={match.path + ':' + match.line} role="option" aria-selected={i === index} className={i === index ? 'on' : ''}
-            onMouseEnter={() => setIndex(i)} onMouseDown={(e) => { e.preventDefault(); choose(match) }}>
+            onMouseMove={onPointerMoved(() => setIndex(i))} onMouseDown={(e) => { e.preventDefault(); choose(match) }}>
             <span className="palette-title">{match.excerpt}</span>
             <span className="palette-meta">{match.path}:{match.line}</span>
           </li>
@@ -676,7 +677,7 @@ export function JumpPalette(props: {
             role="option"
             aria-selected={i === at}
             className={i === at ? 'on' : ''}
-            onMouseEnter={() => setIndex(i)}
+            onMouseMove={onPointerMoved(() => setIndex(i))}
             onMouseDown={(e) => {
               e.preventDefault()
               jump(item)
@@ -708,7 +709,7 @@ export function JumpPalette(props: {
           const i = items.length + j
           return (
             <li key={`tree:${item.session.id}`} role="option" aria-selected={i === at} className={i === at ? 'on' : ''}
-              onMouseEnter={() => setIndex(i)} onMouseDown={(e) => { e.preventDefault(); jump(item) }}>
+              onMouseMove={onPointerMoved(() => setIndex(i))} onMouseDown={(e) => { e.preventDefault(); jump(item) }}>
               <span className="palette-title">{item.session.worktree?.branch ?? folderName(item.session.cwd)}</span>
               <span className="palette-meta">{folderName(projectFolder(item.session))} · {item.session.title}</span>
             </li>
@@ -727,7 +728,7 @@ export function JumpPalette(props: {
               role="option"
               aria-selected={i === at}
               className={i === at ? 'on' : ''}
-              onMouseEnter={() => setIndex(i)}
+              onMouseMove={onPointerMoved(() => setIndex(i))}
               onMouseDown={(e) => {
                 e.preventDefault()
                 choose(i)
@@ -746,7 +747,7 @@ export function JumpPalette(props: {
           const i = firstTab + j
           return (
             <li key={tab.paneId + ':' + tab.id} role="option" aria-selected={i === at} className={i === at ? 'on' : ''}
-              onMouseEnter={() => setIndex(i)} onMouseDown={(e) => { e.preventDefault(); choose(i) }}>
+              onMouseMove={onPointerMoved(() => setIndex(i))} onMouseDown={(e) => { e.preventDefault(); choose(i) }}>
               <span className="palette-title">{tab.title}</span>
               <span className="palette-meta">{tab.detail}</span>
             </li>
@@ -757,7 +758,7 @@ export function JumpPalette(props: {
           const i = firstExisting + j
           return (
             <li key={tree.path} role="option" aria-selected={i === at} className={i === at ? 'on' : ''} title={tree.path}
-              onMouseEnter={() => setIndex(i)} onMouseDown={(e) => { e.preventDefault(); choose(i) }}>
+              onMouseMove={onPointerMoved(() => setIndex(i))} onMouseDown={(e) => { e.preventDefault(); choose(i) }}>
               <span className="palette-title">{worktreeLabel(tree)}</span>
               <span className="palette-meta">{tree.branch || t('Detached HEAD')} · {tree.path}</span>
             </li>
@@ -768,7 +769,7 @@ export function JumpPalette(props: {
             role="option"
             aria-selected={at === count - 1}
             className={at === count - 1 ? 'on' : ''}
-            onMouseEnter={() => setIndex(count - 1)}
+            onMouseMove={onPointerMoved(() => setIndex(count - 1))}
             onMouseDown={(e) => { e.preventDefault(); choose(count - 1) }}
           >
             <span className="palette-mark" aria-hidden><PlusIcon /></span>
@@ -787,7 +788,7 @@ export function JumpPalette(props: {
           {t(showMore ? 'Show less' : 'Show more')}
         </button>
       )}
-      {/* Under the rows: above them it would move them under a resting pointer, which picks one. */}
+      {/* Under the rows: above them it would move them as it comes and goes. */}
       {!!props.turns && !typed && !activity && (
         <button type="button" className="mini palette-turn" onClick={() => props.onYourTurn?.()}>
           {t('Your turn')} <span className="turn-count">{props.turns}</span> <kbd>{keysForPlatform('Ctrl+Enter')}</kbd>
