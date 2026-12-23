@@ -3,6 +3,7 @@
 
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { questionsOf } from './dialogs.mjs'
 
 /**
  * `repository`: its folder there, with a worktree of the branch `fix` at `tree`. `place`: a folder there, as the app names it.
@@ -68,25 +69,21 @@ export async function checkWorktreesThere(page, check, until, { userData, reposi
   check('the session starts in a worktree made there', await until(() => first.session()?.cwd === place(first.path) && first.session().worktree.root === place(repository), 120_000), JSON.stringify(saved().sessions.map((s) => [s.cwd, s.worktree])))
   check('with its folder and branch', exists(first.path) && branches().includes('worktree-try-it'), branches().join())
 
-  const asked = []
-  let answer = () => true
-  const onDialog = (dialog) => {
-    asked.push(dialog.message())
-    void (answer(dialog.message()) ? dialog.accept() : dialog.dismiss())
-  }
-  page.on('dialog', onDialog)
+  // What the page asked since the last removal began; it says yes by itself, unless told not to.
+  const questions = questionsOf(page)
+  const asked = async () => (await questions.asked()).join(' | ')
   const remove = async (session) => {
-    asked.length = 0
+    await questions.clear()
     await page.locator(`.sidebar .session[data-session-id="${session.id}"]`).click({ button: 'right' })
     await page.locator('.menu-item', { hasText: 'Remove…' }).click()
   }
   write(`${first.path}/note.txt`)
-  answer = (question) => !/note\.txt/.test(question)
+  await questions.sayNoTo('note.txt')
   await remove(first.session())
-  check('removing the session asks about what is not committed there, and a no keeps it', (await until(() => asked.some((q) => /note\.txt/.test(q)), 60_000)) && !!first.session() && exists(`${first.path}/note.txt`), asked.join(' | '))
-  answer = () => true
+  check('removing the session asks about what is not committed there, and a no keeps it', (await until(async () => /note\.txt/.test(await asked()), 60_000)) && !!first.session() && exists(`${first.path}/note.txt`), await asked())
+  await questions.sayNoTo(null)
   await remove(first.session())
-  check('a yes deletes the worktree there, and its branch', (await until(() => !first.session(), 90_000)) && (await until(() => !exists(first.path))) && !branches().includes('worktree-try-it'), `${asked.join(' | ')} ${branches().join()}`)
+  check('a yes deletes the worktree there, and its branch', (await until(() => !first.session(), 90_000)) && (await until(() => !exists(first.path))) && !branches().includes('worktree-try-it'), `${await asked()} ${branches().join()}`)
   check('and nothing of the one that was there', exists(tree) && branches().includes('fix'), branches().join())
 
   if (cut) {
@@ -95,9 +92,8 @@ export async function checkWorktreesThere(page, check, until, { userData, reposi
     check('a repository trusted once is not asked about again', await until(() => second.session()?.cwd === place(second.path), 120_000), await draft.innerText().catch(() => ''))
     const restore = cut()
     await remove(second.session())
-    check('out of reach, the session can go without the worktree, and where it stays is said', (await until(() => !second.session(), 90_000)) && asked.some((q) => q.includes(second.path) && /keep the worktree/.test(q)), asked.join(' | '))
+    check('out of reach, the session can go without the worktree, and where it stays is said', (await until(() => !second.session(), 90_000)) && (await questions.asked()).some((q) => q.includes(second.path) && /keep the worktree/.test(q)), await asked())
     restore()
     check('which is still there', exists(second.path) && branches().includes('worktree-kept-there'), branches().join())
   }
-  page.off('dialog', onDialog)
 }
