@@ -32,6 +32,7 @@ import {
   type LaunchOptions,
   type Machine,
   parsePlace,
+  placePlatform,
   type PullRequestToWorkOn,
   githubWorkItem,
   type Session,
@@ -59,11 +60,14 @@ import { MissingAgentNote, useMissingAgent, missingMessage } from './missingAgen
 /** No lookup: a chat that starts the same program as the terminal is looked for once, as the terminal. */
 const noLookup = async (): Promise<boolean> => false
 import { keepNewSession, keptNewSession, newSessionScratch, newSessionText, saveNewSessionScratch, saveNewSessionText } from './newSessionKept'
+import { untrustedNote } from './worktreeSetupBar'
 import type { WorktreeList } from '../../shared/api'
 
 export interface DraftWorktreeAttempt {
   creating: boolean
   error?: string
+  /** The repository to be trusted before the worktree is made, for a session in `folder`. */
+  trust?: { root: string; folder: string }
   message: string
   view: SessionView
   attachments: readonly PendingAttachment[]
@@ -92,7 +96,7 @@ export function NewSessionPage(props: {
   accounts: readonly VendorAccount[]
   onPickAccount: (account: VendorAccount | null) => void
   /** Starts the session; resolves to why it could not (its worktree could not be made), or null. */
-  onStart: (message: string, view: SessionView, attachments: readonly PendingAttachment[], useWorktree: boolean, choice?: WorktreeChoiceValue) => Promise<string | null>
+  onStart: (message: string, view: SessionView, attachments: readonly PendingAttachment[], useWorktree: boolean, choice?: WorktreeChoiceValue, trusted?: string) => Promise<string | null>
   onToggleWorktree: (on: boolean) => void
   onSetup: (step: SetupStep) => void
   /** Opens a terminal beside the page with a command typed, which the person enters. */
@@ -132,6 +136,7 @@ export function NewSessionPage(props: {
   }
   const place = session.cwd ? parsePlace(session.cwd) : null
   const there = place?.machine ?? null
+  const windowsThere = !!there && placePlatform(session.cwd, '') === 'win32'
   // On another machine only Claude Code and Codex run as a chat yet; the others start in a terminal there.
   const chat = canStartAsChat(session.vendor) && (!there || session.vendor === 'claude' || session.vendor === 'codex')
   const primaryView = chat ? newSessionView(undefined, session.vendor, props.defaultView(session.vendor)) : 'terminal'
@@ -291,12 +296,12 @@ export function NewSessionPage(props: {
 
   // A new worktree asked for, and whether the folder is in git still being found out: starting waits.
   const checking = Boolean(session.useWorktree) && repository === undefined
-  const start = (view: SessionView) => {
+  const start = (view: SessionView, trusted?: string) => {
     if (!folderReady || starting || attempt?.creating) return
     if (checking || (loading && !shell)) return setQueued(view)
     setFailed(null)
     setStarting(true)
-    void (there ? Promise.resolve(false) : programFor(view).check()).then((absent) => absent ? null : props.onStart(text, view, files, worktree, worktree ? choice : undefined)).then((error) => {
+    void (there ? Promise.resolve(false) : programFor(view).check()).then((absent) => absent ? null : props.onStart(text, view, files, worktree, worktree ? choice : undefined, trusted)).then((error) => {
       setStarting(false)
       if (error) setFailed(error)
     })
@@ -478,6 +483,7 @@ export function NewSessionPage(props: {
                 <span className="pi-text">
                   <span className="pi-label">{farFolderLabel()}</span>
                 </span>
+                <span className="pi-hint">{t('Experimental')}</span>
               </button>
               {picksFar && (
                 <FarFolder
@@ -493,7 +499,7 @@ export function NewSessionPage(props: {
             </div>
             {/* Beside the choice it is about; an agent that is not here has its own guidance above, so the two do not compete. */}
             {!shell && shownFolder && <OtherFolders folder={shownFolder} folders={props.otherFoldersOf(shownFolder)} agent={label} givable={primaryView !== 'chat' || chatTakesFolders(session.vendor)} worktree={worktree} ownBranch={!choice.mode} />}
-            {there && !shell && <FarAgentNote key={`${there.kind}:${there.name} ${session.vendor}`} machine={there} vendor={session.vendor} onSetup={props.onSetup} />}
+            {there && !shell && <FarAgentNote key={`${there.kind}:${there.name} ${session.vendor}`} machine={there} system={windowsThere ? 'win32' : 'linux'} vendor={session.vendor} onSetup={props.onSetup} />}
             {!folderReady && !missing && !picksFar && <p className="new-note" role="note">{t('Choose a folder to start in.')}</p>}
           </section>
         </div>
@@ -507,6 +513,14 @@ export function NewSessionPage(props: {
         {shell && (refused || attachments.length > 0) && (
           <div className="composer-note ask" role="status">
             {t('Files cannot be attached to a shell.')}
+          </div>
+        )}
+        {attempt?.trust && attempt.trust.folder === session.cwd && worktree && (
+          <div className="composer-note folder-trust" role="alertdialog" aria-label={t('Trust this folder?')}>
+            <strong>{t('Do you trust the files in this folder?')}</strong>
+            <code className="folder-trust-path">{attempt.trust.root}</code>
+            <span>{t('Agents read the instructions in this folder and can run what is in it. Trust it only if you know where it came from.')}</span>
+            <button type="button" className="primary" disabled={starting} onClick={() => start(attempt.view, attempt.trust?.root)}>{t('Trust this folder')}</button>
           </div>
         )}
         {failure && (
@@ -682,8 +696,8 @@ export function NewSessionPage(props: {
  * which of the others `../` from them does not reach (see worktreesTogether in main). Null while it
  * is asked, and when `folder` is null.
  */
-function useWorktreesTogether(folder: string | null, others: string[]): { base: string | null; apart: string[]; noTree: string[] } | null {
-  const [found, setFound] = useState<{ key: string; base: string | null; apart: string[]; noTree: string[] } | null>(null)
+function useWorktreesTogether(folder: string | null, others: string[]): { base: string | null; apart: string[]; noTree: string[]; untrusted: string[] } | null {
+  const [found, setFound] = useState<{ key: string; base: string | null; apart: string[]; noTree: string[]; untrusted: string[] } | null>(null)
   const key = folder === null ? '' : [folder, ...others].join('\n')
   useEffect(() => {
     if (folder === null || !others.length) return
@@ -715,6 +729,7 @@ function OtherFolders(props: { folder: string; folders: string[]; agent: string;
       {props.givable && props.worktree && <><br />{trees}</>}
       {withTrees && apart && <><br />{t('From inside the worktrees, ../ does not reach {folders}: their worktrees cannot be put beside this one’s.', { folders: apart })}</>}
       {withTrees && noTree && <><br />{t('From inside the worktrees, ../ does not reach {folders}: they get no worktree.', { folders: noTree })}</>}
+      {withTrees && !!together?.untrusted.length && <><br />{untrustedNote(together.untrusted)}</>}
     </p>
   )
 }
@@ -1106,7 +1121,7 @@ function AgentNextStep(props: { vendor: VendorId; command: string; account?: str
  * Under the folder, when it is on another machine: what the chosen agent needs there before it can
  * start. Asked again when the window is come back to, as after signing in.
  */
-function FarAgentNote(props: { machine: Machine; vendor: VendorId; onSetup: (step: SetupStep) => void }) {
+function FarAgentNote(props: { machine: Machine; system: 'linux' | 'win32'; vendor: VendorId; onSetup: (step: SetupStep) => void }) {
   const { machine, vendor } = props
   const [readiness, setReadiness] = useState<AgentReadiness | null>(null)
   const needs = readiness === 'not-installed' ? 'install' : readiness === 'needs-sign-in' ? 'sign-in' : null
@@ -1133,7 +1148,7 @@ function FarAgentNote(props: { machine: Machine; vendor: VendorId; onSetup: (ste
   return (
     <p className="agent-next" role="note">
       {needs === 'install' ? t('{agent} is not installed on {name}.', { agent, name }) : t('{agent} is not signed in on {name}.', { agent, name })}{' '}
-      {setupLine(vendor, needs, 'linux', vendorById(vendor).command) && (
+      {setupLine(vendor, needs, props.system, vendorById(vendor).command) && (
         <button type="button" className="mini" title={t('Opens a terminal on {name} with the command typed. You press Enter.', { name })} onClick={() => props.onSetup(needs)}>
           {needs === 'install' ? t('Install') : t('Sign in')}
         </button>

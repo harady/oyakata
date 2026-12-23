@@ -35,7 +35,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 ### Choose where to work
 
 - Choose a project folder or a separate Git worktree to keep changes on different branches apart. See [Git and GitHub](#git-and-github) for setup options.
-- Choose **Folder over SSH or in WSL…** to work in a folder on another computer, or in a WSL distribution. The agent runs there; see [Working on another machine](another-machine.md).
+- Choose **Folder over SSH or in WSL…** (experimental) to work in a folder on another computer, or in a WSL distribution. The agent runs there; see [Working on another machine](another-machine.md).
 - For a question unrelated to a project, choose **No project**. The session gets a folder under `~/Oyakata/scratch` that stays when you remove the session.
 - To start from a repository that is not on this computer yet, choose **Clone from URL…** and enter an https or ssh address and the folder to put it in. Oyakata clones it and chooses the new folder.
 - While cloning, Git never asks a question (its own message is shown instead), and a password in the address is hidden and not kept in the clone. **Cancel** removes only the folder it made.
@@ -74,7 +74,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - The model menu lists the newest model of each family and keeps older ones under **Other model**.
 - In the model menu, for Antigravity, whose default model changes on its side, **Default** shows the model its last new chat opened with.
 - Codex's **∞ persistent** effort can keep it working for hours and use a large share of your allowance.
-- To let a session that has started work in one more folder, choose **＋ → Add working folder…** in its chat. You are asked to trust the folder, and it stays with that session alone; take it away from the list of folders at the lower left of the pane. A Claude Code chat without a terminal gets it at once; Codex, and agents that say they take more folders, are started again once the turn has ended and resume the conversation. A Claude Code terminal is given `/add-dir` instead, and Grok Build's chat cannot take one.
+- To let a session that has started work in one more folder, choose **＋ → Add working folder…** in its chat. You are asked to trust the folder, and it stays with that session, not with the project; a fork of the session, its copy in a terminal and a hand-off from it get it too. Take it away from the list of folders at the lower left of the pane. A Claude Code chat without a terminal gets it at once; Codex, and agents that say they take more folders, are started again once the turn has ended and resume the conversation. A Claude Code terminal is given `/add-dir` instead, and Grok Build's chat cannot take one.
 - The context ring shows how much of the context window is in use. In Claude Code and Codex you can also compact the conversation from its menu.
 - Open the ring in a Claude Code chat without a terminal to see what takes up space. In a Claude Code terminal, **See what fills it** runs `/context`.
 - In a Grok Build chat, choose Plan mode to have the agent propose changes without making them.
@@ -205,7 +205,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Add other folders to a project, such as the repository of its server, and the agents that start in it can read and change them too; a new worktree is made in each repository, side by side when they are in one folder. See [Other folders of a project](settings.md#other-folders-of-a-project).
 - Define a setup command for new worktrees in the project settings. Oyakata asks before running one supplied by a repository's `oyakata.yaml`.
 - Click the branch name to copy it or open it on GitHub. Choosing another branch drafts a switch request for the agent, which you can review and send.
-- Removing a session can remove the worktree created for it, with a prompt about uncommitted changes. Removing a session in an ordinary folder leaves the folder and branch alone.
+- Removing a session can remove the worktree created for it, with a prompt about uncommitted changes, and about commits and stashes in its submodules that are on no remote. Files Git ignores are deleted with the worktree: move the ones you want to keep out of it first. They are named in the prompt when they differ from those in the repository's own folder. An ignored folder that is also in the repository's own folder (`node_modules`, say) is deleted without being named, with anything you kept in it. Removing a session in an ordinary folder leaves the folder and branch alone.
 - **Clean up archived worktrees** lists old, clean, fully pushed worktrees for you to select. Cleanup also deletes the local branch if GitHub confirms a merge at that exact commit.
 
 ### Review and publish changes
@@ -230,6 +230,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - With the GitHub CLI, browse repository issues and pull requests from a session's menu. Filter pull requests by those awaiting your review, your own or all open ones.
 - If the pull request found by a session's branch is not the one you mean, choose **Link a pull request…** in its menu and give a number or address. **Use the pull request of its branch** undoes it.
 - The pull request number shows its state. **Show pull request** opens the discussion, reviews, commits, checks and file diffs in Oyakata.
+- **Write a review** in that view sends your own: comments on kept or added lines, a few words on the whole, and Comment, Approve or Request changes. All of it is shown before you press **Submit review**, stays a draft until then, and is held back if new commits arrived since you read the files.
 - Request a review, close or reopen a pull request, or merge it using a method the repository allows. A manual merge stops if new commits arrived since you opened the pull request.
 - Where GitHub allows it, enable auto-merge while you wait for required reviews or checks. A clock shows that the merge is pending.
 - When a run of checks finishes, the chat shows one line with its result (passed, or failed with the checks that did); choosing it opens the pull request. It goes when you write your next message or a new run starts.
@@ -237,6 +238,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - **Auto-fix** sends failing checks and new review comments to an idle agent, up to five messages per pull request. Oyakata does it itself, even with no window open, and keeps it on across a restart until the pull request ends or you turn it off.
 - Auto-fix accepts comments from owners, members, collaborators and bots, excluding your account.
 - An agent that opens a pull request in another repository, or from another branch than its session's, can run `oyakata pr link <URL>` to show it, and how its checks stand, in the session's row. Its menu opens the pull request or unlinks it; see the [command guide](cli.md#files-and-checkouts).
+- **Items** in the sidebar also lists the open pull requests of every repository your sessions work in, with your own and those that ask for your review: what needs work, what is ready to merge (and whether anyone reviewed it), what an agent is at work on, what waits, and drafts. Open one to go to its session, have its failing checks fixed or merge it.
 - An agent can run `oyakata pr list` to see the open pull requests of all sessions, whatever repositories they are in, sorted by what each waits for: work, a merge, its agent, or checks and reviewers. See the [command guide](cli.md#files-and-checkouts).
 - A bot's conversation can run `oyakata pr watch <number>` to be woken when the pull request's checks fail, someone reviews or comments, or it is merged or closed. A watch lasts 2 hours unless `--for` says otherwise (up to 7 days), and ends if someone else pushes to the branch.
 - An agent can add `--on-pr <number>` to `oyakata schedule add` (with `--manual` to run only then) so a task also runs when that pull request's checks fail, someone reviews or comments, or it is merged or closed; what came is added to its prompt as written by others, and the wait ends with the pull request (or after 7 days).

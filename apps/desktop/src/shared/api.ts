@@ -248,7 +248,7 @@ export interface ClaudeSideQuestion {
 
 export type CodexSideReply =
   | { ok: true; answer: string }
-  | { ok: false; error: 'not-ready' | 'busy' | 'stopped' | 'failed' }
+  | { ok: false; error: 'not-ready' | 'untrusted' | 'busy' | 'stopped' | 'failed' }
 
 export type CodexReviewResult = 'started' | 'busy' | 'not-ready' | 'permissions-pending' | 'failed'
 
@@ -469,6 +469,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   agentMissing(vendor: VendorId, command: string, refresh?: boolean): Promise<boolean>
   /** Whether a conversation's record is in none of the folders its agent may keep it in. False also when that cannot be told. */
   conversationGone(vendor: VendorId, conversationId: string, command: string): Promise<boolean>
+  /** Whether another program surely has a conversation open. False also when that cannot be told. */
+  conversationOpenElsewhere(vendor: VendorId, conversationId: string): Promise<boolean>
   /**
    * Installed and signed in? Cached until `force`; the model lists and default
    * settings are read again each time. `cwd` adds that folder's own settings. `light`: for a list

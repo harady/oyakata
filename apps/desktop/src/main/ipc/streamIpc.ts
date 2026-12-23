@@ -1,6 +1,7 @@
 import { app, type IpcMain, type WebContents } from 'electron'
 import { acpAgentArgs, acpAnnouncesOptions, acpCommandLine, acpCopiesForTerminal, acpForksChat, acpLiveConfigIds, acpLiveModes, type ChatAttachment, cleanCodexGoalChange, cleanCodexTurnOverrides, cleanStartingPoint, isValidOptionValue, parseState, vendorCommand, vendorEnv } from '@oyakata/core'
 import type { AcpSideQuestion, ClaudeSideQuestion, CodexSideQuestion } from '../../shared/api'
+import { folderTrusted } from '../folderTrust'
 import { copyAcpConversation } from '../acpCopy'
 import { acpCancel, acpSend, acpSetOptions } from '../acpSessions'
 import { appState } from '../appState'
@@ -83,6 +84,7 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
         session.vendorSessionId !== req.threadId) return { ok: false, error: 'not-ready' }
     const command = vendorCommand(state?.settings, 'codex')
     const env = { ...process.env, ...vendorEnv(state?.settings, 'codex', session.account) }
+    if (!(await folderTrusted(state?.settings, 'codex', session.cwd, env))) return { ok: false, error: 'untrusted' }
     const cancel = () => cancelCodexSideQuestion(req.sessionId, req.id)
     event.sender.once('destroyed', cancel)
     try {
@@ -113,6 +115,7 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
         session.vendorSessionId !== req.conversationId || chatKind(session.id) !== 'stream') return { ok: false, error: 'not-ready' }
     const command = vendorCommand(state?.settings, 'claude')
     const env = { ...process.env, ...vendorEnv(state?.settings, 'claude', session.account) }
+    if (!(await folderTrusted(state?.settings, 'claude', session.cwd, env))) return { ok: false, error: 'untrusted' }
     const cancel = () => cancelClaudeSideQuestion(req.sessionId, req.id)
     event.sender.once('destroyed', cancel)
     try {
@@ -129,6 +132,7 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     if (!session || !args || session.draft || session.archived || !session.cwd || session.vendorSessionId !== req.conversationId) return { ok: false, error: 'not-ready' }
     const command = vendorCommand(state?.settings, session.vendor)
     const env = { ...process.env, ...vendorEnv(state?.settings, session.vendor, session.account) }
+    if (!(await folderTrusted(state?.settings, session.vendor, session.cwd, env))) return { ok: false, error: 'untrusted' }
     const cancel = () => cancelAcpSideQuestion(req.sessionId, req.id)
     event.sender.once('destroyed', cancel)
     try {
@@ -143,13 +147,14 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     cancelClaudeSideQuestion(sessionId, id)
     cancelAcpSideQuestion(sessionId, id)
   })
-  ipcMain.handle('acp:copy-conversation', (_e, sessionId: unknown) => {
+  ipcMain.handle('acp:copy-conversation', async (_e, sessionId: unknown) => {
     const state = parseState(appState())
     const session = state?.sessions.find(s => s.id === sessionId)
     if (!session || !acpCopiesForTerminal(session.vendor) || !session.chatOnly || !session.cwd || !session.vendorSessionId) return null
     const line = acpCommandLine(session.vendor, vendorCommand(state?.settings, session.vendor))
     if (!line) return null
     const env = { ...process.env, ...line.env, ...vendorEnv(state?.settings, session.vendor, session.account) }
+    if (!(await folderTrusted(state?.settings, session.vendor, session.cwd, env))) return null
     return copyAcpConversation(session.vendor, session.vendorSessionId, { cwd: session.cwd, command: line.command, args: line.args, env, version: app.getVersion() })
   })
   ipcMain.handle('codex:plan-mode', (_e, sessionId: unknown, toggle: unknown) => typeof sessionId === 'string' ? codexPlanMode(sessionId, toggle === true) : { enabled: false })

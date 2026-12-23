@@ -12,7 +12,7 @@ import { loadAsBuilt } from './mainImports.ts'
 import { COPIES_FILE, FAR_FOLDERS_MAX } from './shared/farJobs.ts'
 
 loadAsBuilt()
-const { farAgents, farEnv, farFolders, keepFarFilesOf, putFarFile, putFarFiles, sessionEnvOf, tidyFar } = await import('./main/farSession.ts')
+const { farAgents, farEnv, farFolders, farProgram, farProgramProblem, keepFarFilesOf, putFarFile, putFarFiles, sessionEnvOf, tidyFar } = await import('./main/farSession.ts')
 type StartFar = import('./main/farParts.ts').StartFar
 
 /** The helper as it is written, started by the Node the tests run on. */
@@ -71,6 +71,41 @@ test('an agent on Windows is asked through the script npm starts it with', { ski
   } finally {
     rmSync(bin, { recursive: true, force: true })
   }
+})
+
+test('on Windows an agent is started there by what the script npm wrote starts, or is told why not', { skip: process.platform !== 'win32' && 'for Windows', timeout: 30_000 }, async () => {
+  const bin = realpathSync.native(mkdtempSync(join(tmpdir(), 'oyakata-far-program-')))
+  try {
+    writeFileSync(join(bin, 'claude.cmd'), '@ECHO off\r\nSET dp0=%~dp0\r\n"%_prog%"  "%dp0%\\cli.js" %*\r\n')
+    writeFileSync(join(bin, 'node.exe'), '')
+    const env = { ...process.env, Path: undefined, PATH: bin } as unknown as Record<string, string>
+    assert.deepEqual(await farProgram(here(), { helper }, ['claude', '-p', 'two words'], env), { file: join(bin, 'node.exe'), args: [join(bin, 'cli.js'), '-p', 'two words'] })
+    assert.deepEqual(await farProgram(here(), { helper }, ['grok'], env), { error: 'grok was not found' })
+    assert.equal(farProgramProblem(['grok'], 'grok was not found'), 'grok was not found')
+    // One there that only a shell starts: a terminal there does.
+    writeFileSync(join(bin, 'hand.cmd'), '@echo off\r\nif "%1"=="" goto :eof\r\ncall "%~dp0\\setup.bat" && start /b tool %*\r\n')
+    const hand = await farProgram(here(), { helper }, ['hand'], env)
+    assert.ok('error' in hand && /cannot be started without a shell/.test(hand.error), JSON.stringify(hand))
+    assert.match(farProgramProblem(['hand'], 'error' in hand ? hand.error : ''), /Start it in a terminal there instead/)
+    // One that names a script and runs something first: not read there.
+    writeFileSync(join(bin, 'first.cmd'), '@ECHO off\r\nSET dp0=%~dp0\r\nnode "%~dp0\\setup.js"\r\n"%_prog%"  "%dp0%\\cli.js" %*\r\n')
+    const first = await farProgram(here(), { helper }, ['first'], env)
+    assert.ok('error' in first && /cannot be started without a shell/.test(first.error), JSON.stringify(first))
+  } finally {
+    rmSync(bin, { recursive: true, force: true })
+  }
+})
+
+test('at the top of a Windows machine are its drives', { skip: process.platform !== 'win32' && 'for Windows' }, async () => {
+  const top = await farFolders(here(), { helper }, '/')
+  assert.ok('path' in top && top.drives && top.path === '/')
+  const drive = process.env.SystemDrive ?? 'C:'
+  assert.ok(top.folders.some((f) => f.name === drive))
+  const inside = await farFolders(here(), { helper }, `${drive}/`)
+  assert.ok('path' in inside && !inside.drives && inside.path === `${drive}/`, JSON.stringify(inside).slice(0, 300))
+  assert.ok(inside.folders.some((f) => f.name === 'Windows') && !inside.folders.some((f) => f.name.startsWith('$')))
+  // Hidden by Windows, or an old name nobody may list.
+  assert.ok(!inside.folders.some((f) => /^(ProgramData|Documents and Settings)$/.test(f.name)))
 })
 
 test('a folder there is told with those in it, or why it is not', async () => {

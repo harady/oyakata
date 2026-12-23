@@ -189,7 +189,9 @@ function SidebarLists(props: {
   onRemoveBot: (id: string) => void
   /** Opens the scheduled tasks' page, choosing a task when given. */
   onScheduled: (taskId?: string) => void
-  /** Opens the items' page; offered once there is an item. */
+  /** A session has an open pull request: the items' page shows those too. */
+  hasOpenPullRequest: boolean
+  /** Opens the items' page; offered once there is an item, or a pull request. */
   onItems: () => void
   /** How many sessions wait for the person, and the way to answer them in turn. */
   turns: number
@@ -780,7 +782,7 @@ function SidebarLists(props: {
         </button>
       </div>
       {showScheduledTasks && <ScheduledTaskLinks chosen={props.selectedScheduledTask} onChoose={props.onScheduled} />}
-      {allItems.length > 0 ? (
+      {allItems.length > 0 || props.hasOpenPullRequest ? (
         <button className="side-nav" onClick={props.onItems}>
           <ListIcon />
           {t('Items')}
@@ -1113,7 +1115,7 @@ function SidebarLists(props: {
         <ul className="sessions" aria-label={t('New worktrees')}>
           {worktreeDrafts.map((s) => {
             const attempt = props.worktreeAttempts.get(s.id)!
-            const label = attempt.creating ? t('Creating a worktree…') : t('Worktree creation failed')
+            const label = attempt.creating ? t('Creating a worktree…') : attempt.trust ? t('Trust this folder?') : t('Worktree creation failed')
             return (
               <li key={s.id}>
                 <button className="session" title={s.cwd} onClick={() => props.onShowDraft(s.id)}>

@@ -4,8 +4,7 @@
 import type { AppState, Session } from './index.ts'
 import { needsAttention, STATUS_LABEL, type SessionStatus } from './status.ts'
 import { projectFolder } from './worktrees.ts'
-import { isHere, parsePlace } from './place.ts'
-import { isDrivePath } from './terminalLinks.ts'
+import { placePlatform } from './place.ts'
 
 export type GroupBy = 'folder' | 'status' | 'date' | 'none'
 export type SortBy = 'updated' | 'created' | 'name'
@@ -82,9 +81,7 @@ export interface SessionGroup {
  */
 export function projectKey(path: string, platform: string): string {
   const unified = path.replace(/\\/g, '/').replace(/\/+$/, '') || '/'
-  const remote = isHere(path) ? null : parsePlace(path)
-  const folds = remote ? isDrivePath(remote.path) : platform === 'win32' || platform === 'darwin'
-  return folds ? unified.toLowerCase() : unified
+  return /^(?:win32|darwin)$/.test(placePlatform(path, platform)) ? unified.toLowerCase() : unified
 }
 
 /** Where each project-less session gets a folder of its own: <home>/Oyakata/scratch/<name>, outside the app's own data. */

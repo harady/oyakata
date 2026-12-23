@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { acpLoadSessionLine, acpNewSessionLine, acpTakesFolders } from './acp.ts'
-import { createInitialState, parseState } from './index.ts'
+import { continueInTerminal, createInitialState, forkClaudeChat, forkCodexChat, handOffSession, parseState } from './index.ts'
 import { aboutFolder, addSessionFolder, folderArgs, foldersToGive, howFolderIsAdded, isNewSessionFolder, otherProjectFolders, removeSessionFolder, viewableFolders, withoutFolders } from './projectFolders.ts'
 import { PROJECT_FOLDERS_MAX, cleanProjectFolders, setRepositoryPreference } from './repositoryPreferences.ts'
 import { parseSettings, trustFolder } from './settings.ts'
@@ -54,6 +54,17 @@ test('a folder added to a session is kept with it, given once, and can be taken 
   // Saved and read again, and gone from the session when it was the last one.
   assert.deepEqual(parseState(JSON.parse(JSON.stringify(state)))!.sessions[0]!.addedFolders, ['/work/api'])
   assert.equal('addedFolders' in removeSessionFolder(state, 's', '/work/api').sessions[0]!, false)
+})
+
+test('a session that goes on with another\'s work is given the folders added to that one', () => {
+  const conversation = '0140f63e-375c-4363-ab0a-9f192e0a26f5'
+  const chat = { id: 's', vendor: 'claude' as const, cwd: '/work/web', title: 's', createdAt: 1, chatOnly: true as const, view: 'chat' as const, vendorSessionId: conversation }
+  const state = addSessionFolder({ ...createInitialState(), sessions: [chat] }, 's', '/work/api')
+  const codex = { ...state, sessions: [{ ...state.sessions[0]!, vendor: 'codex' as const }] }
+  const made = [forkClaudeChat(state, 's', 'copy', 'c'), forkCodexChat(codex, 's', 'copy', 'c'), continueInTerminal(state, 's', 'c'), handOffSession(state, 's', 'codex', 'c')]
+  for (const one of made) assert.deepEqual(one?.session.addedFolders, ['/work/api'])
+  // Each has its own from then on.
+  assert.deepEqual(removeSessionFolder(made[0]!.state, 'c', '/work/api').sessions.map((s) => s.addedFolders), [['/work/api'], undefined])
 })
 
 test('a folder the session already works in is not one to add', () => {

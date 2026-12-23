@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { actionsJobOf, checksMark, checksQuestion, checksStillShown, CHECKS_KEPT_MS, ciResultAfter, failingChecks, fixChecksMessage, logTail, parseChecksAnswer, parsePullRequestChecks, parsePullRequests, pullRequestRepository } from './index.ts'
+import { actionsJobOf, checksMark, checksQuestion, checksStillShown, CHECKS_KEPT_MS, ciResultAfter, failingChecks, fixChecksMessage, logTail, parseChecksAnswer, parsePersonalAnswer, parsePullRequestChecks, parsePullRequests, personalQuestion, pullRequestRepository } from './index.ts'
 
 test('a pull request’s checks are read from gh, failing and running ones first', () => {
   const json = JSON.stringify([
@@ -133,4 +133,18 @@ test('the checks of pull requests in several repositories are asked for in one q
 test('only a pull request on github.com goes into the question', () => {
   assert.deepEqual(pullRequestRepository('https://github.com/an-owner/a.repo_1/pull/3'), { owner: 'an-owner', name: 'a.repo_1' })
   for (const url of ['https://github.example.com/o/r/pull/3', 'https://github.com/o/r/issues/3', 'https://github.com/o/../pull/3', 'https://github.com/o"/r/pull/3', '']) assert.equal(pullRequestRepository(url), null, url)
+})
+
+test("the person's own open pull requests, and those that ask for their review, come from one question", () => {
+  const question = personalQuestion(['o/web', 'o/api'])
+  assert.match(question, /mine: search\(type: ISSUE, first: 50, query: "is:pr is:open author:@me sort:updated-desc repo:o\/web repo:o\/api"\)/)
+  assert.match(question, /asked: search\(.* user-review-requested:@me /)
+  const node = (number: number, more = {}) => ({ number, title: `T${number}`, url: `https://github.com/o/web/pull/${number}`, state: 'OPEN', isDraft: false, updatedAt: '2026-01-02T03:04:05Z', author: { login: 'someone' }, mergeable: 'MERGEABLE', reviewDecision: null, statusCheckRollup: null, ...more })
+  const read = parsePersonalAnswer(JSON.stringify({ data: { mine: { nodes: [node(1), node(2), {}] }, asked: { nodes: [node(2), node(3, { author: { login: '<b>' } })] } } }))
+  assert.deepEqual(read?.map((r) => [r.pullRequest.number, r.reviewRequested, r.author, r.updatedAt]), [[2, true, 'someone', Date.UTC(2026, 0, 2, 3, 4, 5)], [3, true, undefined, Date.UTC(2026, 0, 2, 3, 4, 5)], [1, false, 'someone', Date.UTC(2026, 0, 2, 3, 4, 5)]])
+  assert.deepEqual([read?.[0]?.checks, read?.[0]?.mergeable], [[], 'yes'])
+  // Without conflicts, the rules of its base branch can still hold it back.
+  const merges = (more: object) => parsePersonalAnswer(JSON.stringify({ data: { mine: { nodes: [node(9, more)] }, asked: { nodes: [] } } }))?.[0]?.mergeable
+  assert.deepEqual([merges({ mergeStateStatus: 'BLOCKED' }), merges({ mergeStateStatus: 'BEHIND' }), merges({ mergeStateStatus: 'UNSTABLE' }), merges({ mergeable: 'CONFLICTING', mergeStateStatus: 'BLOCKED' })], ['blocked', 'behind', 'yes', 'conflict'])
+  for (const none of ['', '{"data":null}', '{"data":{"mine":{"nodes":[]}}}']) assert.equal(parsePersonalAnswer(none), null)
 })

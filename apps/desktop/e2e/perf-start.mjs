@@ -184,7 +184,8 @@ try {
   // The session host runs on by itself, with the agents it started.
   try {
     const host = JSON.parse(readFileSync(join(userData, 'session-host.json'), 'utf8')).pid
-    if (host) spawnSync('taskkill', ['/pid', String(host), '/t', '/f'], { windowsHide: true })
+    if (host && process.platform === 'win32') spawnSync('taskkill', ['/pid', String(host), '/t', '/f'], { windowsHide: true })
+    else if (host) process.kill(host, 'SIGTERM')
   } catch {
     // None was started.
   }

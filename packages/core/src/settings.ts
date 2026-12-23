@@ -1750,8 +1750,9 @@ export function claudeTrustsFolder(claudeJson: string | undefined, folder: strin
  * Whether Codex's own record (its `config.toml`, read as text) says something of one of these
  * folders, trusted or not. Only the folders themselves count, not those they are in, as Codex
  * looks up the folder it works in and the root of its repository. Only read, never written.
+ * `only`: just those it says this of.
  */
-export function codexKnowsFolder(configToml: string | undefined, folders: readonly string[]): boolean {
+export function codexKnowsFolder(configToml: string | undefined, folders: readonly string[], only?: 'trusted' | 'untrusted'): boolean {
   if (!configToml) return false
   const key = (path: string) => trustKey(path.replace(/^\\\\\?\\/, ''))
   const asked = new Set(folders.map(key))
@@ -1768,8 +1769,9 @@ export function codexKnowsFolder(configToml: string | undefined, folders: readon
           project = undefined
         }
       }
-    } else if (project !== undefined && /^\s*trust_level\s*=\s*["'](?:trusted|untrusted)["']/.test(line) && asked.has(key(project))) {
-      return true
+    } else if (project !== undefined && asked.has(key(project))) {
+      const level = /^\s*trust_level\s*=\s*["'](trusted|untrusted)["']/.exec(line)?.[1]
+      if (level && (!only || level === only)) return true
     }
   }
   return false

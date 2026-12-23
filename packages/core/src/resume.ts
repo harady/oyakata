@@ -175,6 +175,16 @@ export function setVendorSessionId(state: AppState, sessionId: string, vendorSes
   return changed ? { ...state, sessions } : state
 }
 
+/** Has a session go on in a copy of its conversation, started next; the conversation itself is left as it is. */
+export function goOnInCopy(state: AppState, sessionId: string, title: string): AppState {
+  const sessions = state.sessions.map((s) => {
+    if (s.id !== sessionId || !isValidVendorSessionId(s.vendorSessionId)) return s
+    const { vendorSessionId: from, forkOf: _forkOf, forkAt: _forkAt, ...rest } = s
+    return { ...rest, title, forkOf: from }
+  })
+  return sessions.some((s, i) => s !== state.sessions[i]) ? { ...state, sessions } : state
+}
+
 /**
  * Takes a chat-only Claude Code session back to before one of its messages, `after` being where
  * the conversation stood then (ChatUser's `after`; null: before the first). It goes on in a copy of
