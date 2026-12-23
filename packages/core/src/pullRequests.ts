@@ -183,6 +183,8 @@ export interface PullRequestActivityRow {
 }
 
 export interface PullRequestActivity {
+  /** The pull request's own description, when it has one. */
+  description?: string
   comments: PullRequestActivityRow[]
   reviews: PullRequestActivityRow[]
 }
@@ -197,12 +199,12 @@ export function pullRequestActivityArgs(pr: PullRequest): string[] | null {
   const path = /^\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)\/?$/.exec(url.pathname)
   if (url.protocol !== 'https:' || url.username || url.password || !path || Number(path[3]) !== pr.number) return null
   const query = 'query($owner:String!,$repo:String!,$number:Int!,$limit:Int!) { repository(owner:$owner,name:$repo) { pullRequest(number:$number) {' +
-    ' comments(last:$limit) { nodes { author { login } body createdAt } }' +
+    ' body comments(last:$limit) { nodes { author { login } body createdAt } }' +
     ' reviews(last:$limit) { nodes { author { login } body submittedAt state } }' +
     ' } } }'
   // Old entries never cross the network. Trim each returned body in gh too, before stdout reaches the app.
   const rows = `map(.body |= (. // "" | .[:${ACTIVITY_BODY_LIMIT}]))`
-  const select = `.data.repository.pullRequest | {comments: (.comments.nodes | ${rows}), reviews: (.reviews.nodes | ${rows})}`
+  const select = `.data.repository.pullRequest | {description: (.body // "" | .[:${ACTIVITY_BODY_LIMIT}]), comments: (.comments.nodes | ${rows}), reviews: (.reviews.nodes | ${rows})}`
   return ['api', 'graphql', '--hostname', url.hostname, '-f', `query=${query}`,
     '-f', `owner=${path[1]}`, '-f', `repo=${path[2]}`, '-F', `number=${pr.number}`, '-F', `limit=${ACTIVITY_LIMIT}`, '--jq', select]
 }
@@ -222,7 +224,8 @@ export function parsePullRequestActivity(json: string): PullRequestActivity | nu
     return [{ author: typeof actor?.login === 'string' ? actor.login.slice(0, 100) : '', body,
       at: typeof at === 'string' && Number.isFinite(Date.parse(at)) ? at : '', state: state.slice(0, 40) }]
   })
-  return { comments: rows(data.comments, false), reviews: rows(data.reviews, true) }
+  const description = typeof data.description === 'string' ? data.description.trim().slice(0, ACTIVITY_BODY_LIMIT) : ''
+  return { ...(description ? { description } : {}), comments: rows(data.comments, false), reviews: rows(data.reviews, true) }
 }
 
 /** How a pull request can be merged, as GitHub names them. */

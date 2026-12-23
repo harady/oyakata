@@ -465,6 +465,32 @@ export function mobileChecks(held: { number: number; url: string; at: number; ch
   }
 }
 
+/** What a phone reads of a pull request: its description and the latest comments and reviews, as plain text, newest first. */
+export interface MobileActivity {
+  number: number
+  url: string
+  description?: string
+  comments: { author: string; body: string; at: string }[]
+  reviews: { author: string; body: string; at: string; state: string }[]
+}
+
+const MOBILE_ACTIVITY_ROWS = 10
+const MOBILE_ACTIVITY_BODY = 1500
+
+/** Where a phone asks for the pull request of a session's branch to be read. */
+export const mobileActivityPath = (sessionId: string): string => `/api/pr-activity?${new URLSearchParams({ session: sessionId })}`
+
+export function mobileActivity(held: { number: number; url: string }, activity: { description?: string; comments: readonly { author: string; body: string; at: string }[]; reviews: readonly { author: string; body: string; at: string; state: string }[] }): MobileActivity {
+  const cut = (text: string) => (text.length > MOBILE_ACTIVITY_BODY ? `${text.slice(0, MOBILE_ACTIVITY_BODY)}…` : text)
+  return {
+    number: held.number,
+    url: held.url,
+    ...(activity.description ? { description: cut(activity.description) } : {}),
+    comments: activity.comments.slice(0, MOBILE_ACTIVITY_ROWS).map((c) => ({ author: c.author, body: cut(c.body), at: c.at })),
+    reviews: activity.reviews.slice(0, MOBILE_ACTIVITY_ROWS).map((r) => ({ author: r.author, body: cut(r.body), at: r.at, state: r.state })),
+  }
+}
+
 /** A paired phone as the app keeps it (mobile-devices.json). */
 export interface StoredMobileDevice {
   id: string
