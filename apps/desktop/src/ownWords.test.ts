@@ -1,8 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { changeItem, itemsWorkStarted, type Item, type ItemActor, type ItemChange } from '@oyakata/core'
 import { ja } from './renderer/src/i18n.ja.ts'
-import { itemLogLines, runDetail } from './renderer/src/ownWords.ts'
+import { botProblem, itemLogLines, runDetail, startProblem, worktreeProblem } from './renderer/src/ownWords.ts'
 
 // The histories keep the app's own words in English; the screens show them in the person's language.
 
@@ -85,4 +86,32 @@ test('a scheduled run’s history says how it went in Japanese, with a command�
   assert.equal(said('Given to the bot: #12 opened'), 'ボットに渡しました：#12 opened')
   assert.equal(said('3 files checked: all good'), '3 files checked: all good')
   assert.equal(runDetail('exit code 1: no such file', en), 'exit code 1: no such file')
+})
+
+/** The texts with places in them that a file of the main process answers a refusal with, each place filled in. */
+function refusals(file: string): string[] {
+  const code = readFileSync(new URL(file, import.meta.url), 'utf8')
+  const texts = [...code.matchAll(/ok: false, error: (?:[^`'\n]*\? )?`([^`\n]+)`/g)].map((m) => m[1]!)
+  assert.ok(texts.length > 0, `nothing found in ${file}: update the pattern`)
+  // Another repository's own refusal, named: it is one of the others.
+  return texts.filter((text) => !text.includes('next.error')).map((text) => text.replace(/\$\{[^}]*\}\)?\}?/g, 'web-1'))
+}
+
+test('why a worktree was not made is shown in Japanese, with the names as they are', () => {
+  for (const said of [...refusals('./main/worktrees.ts'), ...refusals('./main/moveTarget.ts')]) {
+    const shown = worktreeProblem(said, inJapanese)
+    assert.match(shown, /[ぁ-ん]/, said)
+    assert.match(shown, /web-1/, said)
+    assert.equal(worktreeProblem(said.replace('Please try again.', 'Please choose another.'), en), said.replace('Please try again.', 'Please choose another.'))
+  }
+  assert.equal(worktreeProblem('api: The name fox is taken. Please choose another.', inJapanese), 'api: 「fox」という名前はすでに使われています。別の名前にしてください。')
+  assert.equal(worktreeProblem('fatal: could not lock config file', inJapanese), 'fatal: could not lock config file')
+})
+
+test('why a session did not start, or a bot stopped, is shown in Japanese where the words are the app’s', () => {
+  assert.equal(startProblem('The folder is not there: C:\\work', inJapanese), 'フォルダーがありません：C:\\work')
+  assert.match(startProblem('devbox: another machine answers to this name now, so the setup command was not run.', inJapanese), /^devbox：.*[ぁ-ん]/)
+  assert.equal(startProblem('spawn claude ENOENT', inJapanese), 'spawn claude ENOENT')
+  assert.equal(botProblem('Its agent stopped (1).', inJapanese), 'エージェントが終了しました（終了コード 1）。')
+  assert.equal(botProblem('Not logged in · Please run /login', inJapanese), 'Not logged in · Please run /login')
 })

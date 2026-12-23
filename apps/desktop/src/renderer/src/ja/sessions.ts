@@ -103,7 +103,7 @@ export const sessions: Readonly<Record<string, string>> = {
   '{n} open items': '未完了の案件 {n} 件',
   'New conversation': '新しい会話',
   '{agent} found no record of this conversation.': '{agent} に、この会話の記録が見つかりません。',
-  'It deletes old conversations after 30 days by default.': '古い会話は、既定では 30 日で自動的に削除されます。',
+  'It deletes old conversations after 30 days by default.': '古い会話は、デフォルトでは 30 日で自動的に削除されます。',
   'Bot settings…': 'ボットの設定…',
   'Remove bot…': 'ボットを削除…',
   'Workbench name': 'ワークベンチの名前',
@@ -299,7 +299,7 @@ export const sessions: Readonly<Record<string, string>> = {
   'Start in this repository': 'このリポジトリで始める',
   'A worktree needs a folder in a git repository': 'ワークツリーは、git のリポジトリのフォルダーでだけ使えます',
   'Oyakata could not connect to {machine}, so the worktree of "{title}" there cannot be deleted. Remove the session and keep the worktree? It stays at {path}.':
-    '{machine} に接続できなかったため、そこにある「{title}」のワークツリーを削除できません。ワークツリーは残して、セッションだけ削除しますか？ワークツリーの場所: {path}',
+    '{machine} に接続できなかったため、そこにある「{title}」のワークツリーを削除できません。ワークツリーは残して、セッションだけ削除しますか？ ワークツリーの場所：{path}',
   'What is at {path} on {machine} is not the worktree Oyakata made for "{title}", so it is not deleted. Remove the session and keep what is there?':
     '{machine} の {path} にあるものは、Oyakata が「{title}」のために作ったワークツリーではないため、削除しません。そこにあるものは残して、セッションだけ削除しますか？',
   'That machine is not connected, or was cut off before the command ended. It may still run there.': '接続先とつながっていないか、コマンドが終わる前に切れました。コマンドはまだ動いているかもしれません。',
@@ -398,7 +398,7 @@ export const sessions: Readonly<Record<string, string>> = {
   'Beta': 'ベータ版',
   'Chat in beta': 'チャットはベータ版',
   Account: 'アカウント',
-  'Default account': '既定のアカウント',
+  'Default account': 'デフォルトのアカウント',
   'The one {agent} uses outside Oyakata': '{agent} が Oyakata の外で使うアカウント',
   'Could not check': '確認できませんでした',
   'Setup guide': 'セットアップガイド',
