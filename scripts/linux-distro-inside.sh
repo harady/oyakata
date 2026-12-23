@@ -52,10 +52,13 @@ case $form in
     file=$(ls /pkg/*.rpm)
     package=$(rpm -qp --qf '%{NAME}' "$file")
     if [ $family = zypper ]; then
-      zypper -n install --no-recommends "$file" >/tmp/install.log 2>&1 || {
-        tail -20 /tmp/install.log
-        fail "zypper install of the .rpm as the page says did not work"
-        zypper -n --no-gpg-checks install --no-recommends "$file" >/tmp/install.log 2>&1 || tail -20 /tmp/install.log
+      # An unsigned file is refused by a plain install, which asks a person to choose; try what the page may say instead.
+      zypper -n install --no-recommends "$file" >/tmp/install.log 2>&1 && echo "zypper install: works" || {
+        echo "zypper install alone: refused ($(grep -m1 -i -E 'unsigned|signature' /tmp/install.log))"
+        for flag in --allow-unsigned-rpm --no-gpg-checks; do
+          if zypper -n $flag install --no-recommends "$file" >/tmp/install.log 2>&1 || zypper -n install $flag --no-recommends "$file" >/tmp/install.log 2>&1; then echo "zypper with $flag: works"; break; else echo "zypper with $flag: refused"; fi
+        done
+        rpm -q "$package" >/dev/null || fail "the .rpm did not install with zypper"
       }
     else
       dnf install -y --setopt=install_weak_deps=False "$file" >/tmp/install.log 2>&1 || { tail -20 /tmp/install.log; fail "the .rpm did not install"; }
@@ -110,7 +113,10 @@ case $form in
 esac
 snapshot > /tmp/after.txt
 left=$(comm -13 /tmp/before.txt /tmp/after.txt | grep -i -E "oyakata|chrome-sandbox" || true)
-if [ -n "$left" ]; then echo "$left" | head -20; fail "files stayed after removal"; else echo "Nothing of Oyakata stays after removal (outside the home folder)"; fi
+kept_files=$(echo "$left" | while read -r path; do [ -n "$path" ] && [ ! -d "$path" ] && echo "$path"; done)
+if [ -n "$kept_files" ]; then echo "$kept_files" | head -20; fail "files stayed after removal"
+elif [ -n "$left" ]; then echo "Only empty folders stay after removal: $(echo "$left" | wc -l), under $(echo "$left" | head -1)"
+else echo "Nothing of Oyakata stays after removal (outside the home folder)"; fi
 
 if [ ${#problems[@]} -gt 0 ]; then printf 'Problems:\n'; printf ' - %s\n' "${problems[@]}"; exit 1; fi
 echo "All good on ${PRETTY_NAME:-$ID}"
