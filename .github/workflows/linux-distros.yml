@@ -8,9 +8,8 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Published version to install
-        required: true
-        default: '0.1.28'
+        description: Published version to install (the newest when empty)
+        required: false
 
 permissions:
   contents: read
@@ -32,7 +31,7 @@ jobs:
           - { form: appimage, image: 'ubuntu:24.04' }
           - { form: appimage, image: 'archlinux:latest' }
     env:
-      VERSION: ${{ inputs.version || '0.1.28' }}
+      VERSION: ${{ inputs.version }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -44,6 +43,8 @@ jobs:
           node-version: 22
       - name: Prepare the driver and download the file
         run: |
+          [ -n "$VERSION" ] || VERSION="$(gh release list --repo harady/oyakata --limit 1 --json tagName --jq '.[0].tagName' | sed 's/^v//')"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Expected a version number'; exit 1; }
           pnpm install --frozen-lockfile --ignore-scripts
           case "${{ matrix.form }}" in
