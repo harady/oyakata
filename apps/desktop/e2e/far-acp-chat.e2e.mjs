@@ -311,15 +311,16 @@ try {
   state.sessions.push({ id: 's_term', vendor: 'goose', cwd: place, title: 'Terminal there', createdAt: 2, view: 'terminal' })
   state.workbenches = [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_term' } }]
   state.activeWorkbenchId = 'wb_main'
-  state.settings.commands = { ...state.settings.commands, goose: 'echo ran > terminal.log' }
   writeFileSync(join(userData, 'state.json'), JSON.stringify(state))
   check('the folder is trusted by now', state.settings.trustedFolders?.includes(place), JSON.stringify(state.settings.trustedFolders))
   writeThere(word, '00000000-0000-4000-8000-000000000001\n')
   app = await launch(asks)
   page = await app.firstWindow({ timeout: 40_000 })
-  check('a terminal is asked about too on another machine, before its command runs there', (await until(async () => (await trust().count()) === 1, 120_000)) && read('terminal.log') === '', await shown())
+  // Its agent is not installed there: that its command ran is seen by what the shell there says of it.
+  const ran = async () => /goose ?:/.test(await shown())
+  check('a terminal is asked about too on another machine, before its command runs there', (await until(async () => (await trust().count()) === 1, 120_000)) && !(await ran()), await shown())
   await trust().click()
-  check('and a yes runs it', await until(() => /ran/.test(read('terminal.log').replaceAll('\0', '')), 120_000), await shown())
+  check('and a yes runs it', await until(ran, 120_000), await shown())
 } finally {
   check('the app closes by itself', await closeApp(app, 'last'))
   restore()
