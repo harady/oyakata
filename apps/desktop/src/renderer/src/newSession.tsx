@@ -22,6 +22,7 @@ import {
   newSessionView,
   hasLaunchOptions,
   isFolderIn,
+  isHere,
   pullRequestAsked,
   allVendors,
   setupUrlIn,
@@ -275,14 +276,13 @@ export function NewSessionPage(props: {
     [session.id, attachments, choice, session.cwd, props.worktreeDraft],
   )
   const listPoints = () => {
-    if (session.cwd && !there) void window.oyakata.worktreeStartingPoints(session.cwd).then(setPoints)
+    if (session.cwd) void window.oyakata.worktreeStartingPoints(session.cwd).then(setPoints, () => undefined)
   }
   const repository = trees === undefined ? undefined : (trees?.root ?? null)
   const gitHint = useMissingGitHint(!!session.cwd && !there && repository === null)
   // A folder that only holds repositories has no worktree of its own: the menu says so and leads to one that has.
   const { [session.cwd]: inside = [] } = useRepositoriesInside(repository === null && session.cwd && !there ? [session.cwd] : [], true, false)
-  // None is made on another machine yet; one that is there can be started in.
-  const worktree = Boolean(session.useWorktree) && typeof repository === 'string' && !there
+  const worktree = Boolean(session.useWorktree) && typeof repository === 'string'
   // A folder outside git switches it off: it would read as off, yet be tried on starting.
   const { useWorktree } = session
   const { onToggleWorktree } = props
@@ -537,7 +537,7 @@ export function NewSessionPage(props: {
               )}
             </div>
             {/* Beside the choice it is about; an agent that is not here has its own guidance above, so the two do not compete. */}
-            {!shell && shownFolder && <OtherFolders folder={shownFolder} folders={props.otherFoldersOf(shownFolder)} agent={label} givable={primaryView !== 'chat' || chatTakesFolders(session.vendor)} worktree={worktree} ownBranch={!choice.mode} />}
+            {!shell && shownFolder && <OtherFolders folder={shownFolder} folders={props.otherFoldersOf(shownFolder)} agent={label} givable={primaryView !== 'chat' || chatTakesFolders(session.vendor)} worktree={worktree && !there} ownBranch={!choice.mode} />}
             {there && !shell && <FarAgentNote key={`${there.kind}:${there.name} ${session.vendor}`} machine={there} system={windowsThere ? 'win32' : 'linux'} vendor={session.vendor} onSetup={props.onSetup} />}
             {!folderReady && !missing && !picksFar && <p className="new-note" role="note">{t('Choose a folder to start in.')}</p>}
           </section>
@@ -718,19 +718,17 @@ export function NewSessionPage(props: {
                         close()
                       }}
                     />
-                    {!there && (
-                      <MenuItem
-                        label={t('New worktree')}
-                        detail={t('Its own folder and branch, created from the default branch')}
-                        digit={2}
-                        checked={worktree}
-                        onPick={() => {
-                          if (inTree) props.onPickFolder(trees.root)
-                          props.onToggleWorktree(true)
-                          // It stays open: the new worktree's name and starting point are chosen below.
-                        }}
-                      />
-                    )}
+                    <MenuItem
+                      label={t('New worktree')}
+                      detail={t('Its own folder and branch, created from the default branch')}
+                      digit={2}
+                      checked={worktree}
+                      onPick={() => {
+                        if (inTree) props.onPickFolder(trees.root)
+                        props.onToggleWorktree(true)
+                        // It stays open: the new worktree's name and starting point are chosen below.
+                      }}
+                    />
                     {worktree && <WorktreeChoice value={choice} points={points} folder={session.cwd} onChange={setChoice} />}
                     {trees.worktrees.length > 0 && <p className="menu-heading">{t('Existing worktrees')}</p>}
                     {trees.worktrees.map((w, i) => (
@@ -738,7 +736,7 @@ export function NewSessionPage(props: {
                         key={w.path}
                         label={worktreeLabel(w)}
                         detail={w.branch || t('No branch (detached HEAD)')}
-                        digit={i + (there ? 2 : 3)}
+                        digit={i + 3}
                         checked={inTree?.path === w.path}
                         onPick={() => {
                           props.onToggleWorktree(false)
@@ -866,7 +864,8 @@ function WorktreeChoice(props: { value: WorktreeChoiceValue; points: StartingPoi
   return (
     <div className="worktree-choice" onMouseDown={(e) => e.stopPropagation()}>
       <div className="wc-mode" role="radiogroup" aria-label={t('Branch for this worktree')}>
-        {([undefined, 'branch', 'pullRequest'] as const).map((mode) => (
+        {/* A pull request is looked up by the gh of this computer, for a folder on it. */}
+        {([undefined, 'branch', ...(props.folder && !isHere(props.folder) ? [] : ['pullRequest' as const])] as const).map((mode) => (
           <button key={mode ?? 'new'} type="button" role="radio" aria-checked={props.value.mode === mode} className={props.value.mode === mode ? 'on' : ''} onClick={() => props.onChange({ ...props.value, mode })}>
             {mode === 'branch' ? t('Existing branch') : mode === 'pullRequest' ? t('Pull request') : t('New branch')}
           </button>

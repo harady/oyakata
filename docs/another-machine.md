@@ -29,6 +29,12 @@ Files and pictures you attach to a message, or drop on the terminal, are sent to
 
 If the agent is not installed or not signed in there, the page says so and offers a terminal on that machine with the command typed. You press Enter.
 
+## Work in a worktree there
+
+For a folder in a Git repository there, the worktree menu of the New session page lists the repository's worktrees on that machine, and **New worktree** makes one with that machine's git, on a new branch or on one that is there. It asks first whether you trust the repository.
+
+Removing the session deletes the worktree made for it, with the same questions as here about what would be lost. When Oyakata cannot connect to that machine, you can remove the session alone; the worktree stays there, and Oyakata says where.
+
 ## See the files there
 
 The **Files** panel lists the files of a session's folder there, with what git there says of each, and follows what the agent changes. A file opens in the editor and a picture in the viewer, from the list, or from a link in the chat or the terminal. They are read on that machine, only inside the session's folder and only while it is connected.
@@ -71,7 +77,7 @@ The machine has to be awake: a computer that goes to sleep cannot be reached, an
 - Only a Claude Code chat reports its status through hooks. For a terminal there, the status comes from what it does and prints.
 - Schedules, bots, the phone and `oyakata session new` start sessions on this computer only.
 - The Files panel shows the files there, but does not save, make, rename or delete one there.
-- Oyakata makes and deletes worktrees on this computer only. A session can start in one that is there already.
+- A new worktree there goes in the repository's `.claude/worktrees` folder, whatever folder the settings name. Its setup and archive commands do not run there, and **Clean up archived worktrees** lists those on this computer only.
 - Pull requests are for folders on this computer.
 
 ## When it cannot connect

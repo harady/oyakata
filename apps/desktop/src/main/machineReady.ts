@@ -152,6 +152,21 @@ export async function machineProgram(machine: Machine, words: readonly string[])
   return got
 }
 
+/**
+ * Reaches `machine` for something the person asked of a folder there, when it is not. Nothing is put
+ * on one that has nothing of the app's yet. Whether it is reached now.
+ */
+export async function reachForFolder(machine: Machine): Promise<boolean> {
+  try {
+    await machineParts(machine, { agreed: false })
+    if (!(await readyMachine(machine)).ok) return false
+    await machineEnv(machine)
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** Writes a session's files on `machine`, reached (see readyMachine), and gives the folder they are in there. */
 export function putMachineFiles(machine: Machine, sessionId: string, files: Record<string, FarFile>): Promise<string> {
   const r = reached.get(machineName(machine))

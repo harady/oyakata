@@ -79,6 +79,8 @@ export interface WorktreeState {
   unread?: true
   /** Its repository is not there, so git can delete nothing of it; and whether its own folder still is. */
   repositoryGone?: { folderLeft: boolean }
+  /** On another machine, and kept whatever is asked: that machine is not connected, or what is there now is not the one the app made. */
+  kept?: 'apart' | 'other'
 }
 
 export interface ArchivedWorktreeCandidate {
