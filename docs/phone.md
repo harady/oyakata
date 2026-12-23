@@ -40,7 +40,7 @@ Notes pass through the push service of the phone's browser, as [Privacy](privacy
 - **Start.** **New session** starts one: choose an agent, a folder you used lately and a first message. In a folder that is in a Git repository, **New worktree** starts it in a worktree of its own. **Options** has the model, effort and permissions, and the branch a new worktree starts from; what you leave alone is as on the computer. A mode that never asks is offered only if the computer's settings allow it.
 - **Terminal.** A session with no chat, such as a shell, shows its recent terminal output. Where the computer's Oyakata supports it, **Send** enters one line in the running terminal. A prompt an agent asks only in its terminal is best answered on the computer.
 
-If the connection drops, the page says when it last heard from the computer and tries again; a message that could not be delivered returns to the box.
+If the connection drops, the page says when it last heard from the computer and tries again; a message that could not be delivered returns to the box. If only the answer was lost and the message had arrived, it is taken out of the box again once the computer is reached, so it is not sent twice.
 
 ## Open it on another computer
 

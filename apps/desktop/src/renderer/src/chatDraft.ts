@@ -90,6 +90,8 @@ export interface ChatDraftUpdate {
   clearAttachments?: boolean
   /** Only its words changed: the caret and the keyboard stay where they are. */
   wordsOnly?: boolean
+  /** Its words had gone after all: nothing is left to say of a message not sent. */
+  sent?: true
 }
 
 /**
@@ -102,6 +104,13 @@ export function addToChatDraft(sessionId: string, text: string): void {
   saveDraftText(sessionId, value)
   if (value.trim()) draftCarets.set(sessionId, value.length)
   window.dispatchEvent(new CustomEvent<ChatDraftUpdate>(CHAT_DRAFT_EVENT, { detail: { sessionId } }))
+}
+
+/** A message given back to the box had gone after all: taken out of it again, unless it was changed since. */
+export function takeSentFromDraft(sessionId: string, text: string): void {
+  if (draftText(sessionId).trim() !== text.trim() || !text.trim()) return
+  saveDraftText(sessionId, '')
+  window.dispatchEvent(new CustomEvent<ChatDraftUpdate>(CHAT_DRAFT_EVENT, { detail: { sessionId, wordsOnly: true, sent: true } }))
 }
 
 /** Adds a file and line reference at the draft's last caret, keeping the rest of the draft. */
