@@ -218,7 +218,7 @@ try {
 
   if (process.argv[3] === 'save') {
     const file = join(folder, 'big.txt')
-    const body = (n) => `version ${n}\n` + 'abcdefghijklmnopqrstuvwxyz012345\n'.repeat(Math.floor((5 * 1024 * 1024) / 33)) + `end ${n}\n`
+    const body = (n) => `version ${n}\n` + 'abcdefghijklmnopqrstuvwxyz012345\n'.repeat(Math.floor((4.5 * 1024 * 1024) / 33)) + `end ${n}\n`
     const versionNow = () => {
       const text = readFileSync(file, 'utf8')
       const n = /^version (\d+)\n/.exec(text)?.[1]
@@ -264,12 +264,56 @@ try {
       console.log(`SAID save of ${n + 1} over ${n} cut after ${delay} ms, ${a.connected.length} connections: ${said} | there: ${now} | read again: ${read} | saved again: ${after} ${versionNow()} | beside: ${beside()}`)
       n += 2
     }
+  } else if (process.argv[3] === 'long') {
+    page.on('crash', () => console.log('SAID the page crashed'))
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Profiler.enable')
+    const profiled = async (what, act) => {
+      await cdp.send('Profiler.start')
+      const from = Date.now()
+      let slow = ''
+      await act().catch((e) => { slow = String(e).slice(0, 60) })
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))))
+      const took = Date.now() - from
+      const { profile } = await cdp.send('Profiler.stop')
+      const own = new Map()
+      const byId = new Map(profile.nodes.map((n) => [n.id, n]))
+      profile.samples.forEach((id, k) => {
+        const f = byId.get(id).callFrame
+        const key = `${f.functionName || '(anonymous)'} ${f.url.split('/').pop()}:${f.lineNumber + 1}:${f.columnNumber}`
+        own.set(key, (own.get(key) ?? 0) + profile.timeDeltas[k] / 1000)
+      })
+      const top = [...own].sort((a, b) => b[1] - a[1]).slice(0, 7).map(([key, ms]) => `${key} ${Math.round(ms)}`)
+      console.log(`SAID ${what}: ${took} ms ${slow} | ${top.join(' ; ')}`)
+      return took
+    }
+    const line = 'some words of a long message, one line of many\n'
+    for (const [kind, unit] of [['lines', line], ['one word', 'x']]) {
+      for (const size of [10_000, 40_000, 100_000, 280_000]) {
+        const text = unit.repeat(Math.ceil(size / unit.length))
+        page.setDefaultTimeout(150_000)
+        const took = await profiled(`${kind} ${size} put in the box`, () => box.fill(text))
+        await profiled(`${kind} ${size} one letter more`, () => box.press('End').then(() => box.press('a')))
+        await profiled(`${kind} ${size} the box emptied`, () => box.fill(''))
+        if (took > 60_000) break
+      }
+    }
+    for (const size of [100_000, 280_000]) {
+      const n = received().length
+      await profiled(`lines ${size} sent and shown`, async () => {
+        await box.fill(line.repeat(Math.ceil(size / line.length)))
+        await box.press('Enter')
+        await until(() => received().length > n, 60_000)
+        await wait(3000)
+      })
+    }
   } else {
     page.on('crash', () => console.log('SAID the page crashed'))
     const cards = () => page.locator('.chat-sent-card').allInnerTexts().then((l) => l.map((t) => t.replace(/\s+/g, ' ').slice(0, 50) + ' … ' + t.slice(-40).replace(/\s+/g, ' ')))
-    const long = 'some words of a long message, one line of many\n'.repeat(6000)
+    const line = 'some words of a long message, one line of many\n'
+    const [some, long] = [line.repeat(850), line.repeat(2130)]
     let k = 0
-    for (const [delay, text] of [[0, 'short'], [60, 'short'], [0, long], [30, long], [80, long], [160, long], [300, long]]) {
+    for (const [delay, text] of [[0, 'short'], [0, some], [0, long], [15, long], [40, long], [90, long]]) {
       const name = `m${++k}`
       if (!(await until(() => box.isEnabled(), 40_000))) throw new Error(`${name}: the box is not ready`)
       await box.fill(`${name} ${text}`)
@@ -288,13 +332,6 @@ try {
       console.log(`SAID ${name} (${text.length} long) cut after ${delay} ms, ${a.connected.length} connections | while cut: ${then} | connected again: read there ${read()}, box ${(await box.inputValue()).length} long, cards ${JSON.stringify(await cards())}`)
       await box.fill('')
     }
-    const from = Date.now()
-    await box.fill(`last ${'x'.repeat(400_000)}`)
-    await box.press('Enter')
-    await until(() => received().some((l) => l.startsWith('last ')), 30_000)
-    const readAfter = Date.now() - from
-    const shown = await page.evaluate(() => document.querySelector('.pane').innerText.length).catch((e) => String(e).slice(0, 80))
-    console.log(`SAID one unbroken word of 400000: read there after ${readAfter} ms, the page answered after ${Date.now() - from} ms: ${shown}`)
   }
   console.log('SAID all read there:', received().join(', '))
 } catch (e) {
