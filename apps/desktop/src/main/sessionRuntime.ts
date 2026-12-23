@@ -28,7 +28,7 @@ import { previewProjectRoot } from './pathChecks'
 import { pipeCommand, wordsCommand } from './pipeCommand'
 import { projectPreviewLaunch, reservePreviewPort } from './projectPreviews'
 import { adoptOnMachine, adoptTerminal, endFound, foundTerminal, hostHookKeys, machineHookKeys, spawnOnMachine, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
-import { machinePlace, machineTerminal } from './machineSessions'
+import { farClaudeSettings, machinePlace, machineTerminal } from './machineSessions'
 import { machineEnv, putMachineFiles, readyMachine } from './machineReady'
 import { hookEndpoints } from '../host/hookServer'
 import type { Machine } from './machineStart'
@@ -170,9 +170,10 @@ export function createSessionRuntime() {
       const keys = machineHookKeys(far.machine)
       let settingsFile: string | undefined
       if (keys) {
-        const settings: Record<string, unknown> = claudeHookSettings(hookEndpoints(keys).endpointFor(req.sessionId))
-        if (req.fastMode !== undefined) settings.fastMode = req.fastMode
-        settingsFile = `${await putMachineFiles(far.machine, req.sessionId, { 'claude-settings.json': { text: JSON.stringify(settings, null, 2) } })}/claude-settings.json`
+        const ours: Record<string, unknown> = claudeHookSettings(hookEndpoints(keys).endpointFor(req.sessionId))
+        if (req.fastMode !== undefined) ours.fastMode = req.fastMode
+        const settings = farClaudeSettings(words, ours)
+        if (settings) settingsFile = `${await putMachineFiles(far.machine, req.sessionId, { 'claude-settings.json': { text: JSON.stringify(settings, null, 2) } })}/claude-settings.json`
       }
       const statusSource: StatusSource = settingsFile ? 'hooks' : 'activity'
       const streamArgs = settingsFile ? claudeStreamArgs({ ...req.stream, settingsFile, showThinking: false, promptSuggestions: false }) : plainArgs
