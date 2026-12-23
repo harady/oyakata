@@ -493,7 +493,7 @@ function SidebarLists(props: {
   type WorkbenchRow = Workbench | null | { heading: string; members: Workbench[]; fresh?: true }
   const visibleWorkbenches = workbenchOrder.filter((w) => !behindWb(w))
   const groupNames = workbenchGroupNames(props.state)
-  const groupRows: WorkbenchRow[] = groupNames.flatMap((name) => {
+  const workbenchGroupRows: WorkbenchRow[] = groupNames.flatMap((name) => {
     const members = visibleWorkbenches.filter((w) => w.group === name)
     if (!members.length) return []
     const shown = isFolded(`closed:wbg:${name}`) ? members.filter((w) => w.id === props.state.activeWorkbenchId || props.elsewhere.has(w.id)) : members
@@ -502,7 +502,7 @@ function SidebarLists(props: {
   const workbenchRows: WorkbenchRow[] = [
     ...visibleWorkbenches.filter((w) => !w.group),
     ...(groupEdit?.from === null ? [{ heading: '', members: [], fresh: true as const }] : []),
-    ...groupRows,
+    ...workbenchGroupRows,
     ...(sleepingOpen ? workbenchOrder.filter(behindWb) : []),
     ...(asleepCount ? [null] : []),
   ]
