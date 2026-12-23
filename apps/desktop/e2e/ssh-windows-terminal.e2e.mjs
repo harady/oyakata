@@ -50,7 +50,6 @@ setInterval(() => {}, 1000)
 `)
 const psText = (text) => `'${text.replace(/'/g, "''")}'`
 const pathBefore = there("[Environment]::GetEnvironmentVariable('Path', 'User')")
-there(`[Environment]::SetEnvironmentVariable('Path', ${psText(`${bin};${pathBefore}`)}, 'User')`)
 const place = `ssh://${host}/${folder.replace(/\\/g, '/')}`
 writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2,
@@ -80,8 +79,10 @@ const until = async (fn, ms = 20_000) => {
 const shown = (t) => t.replace(/\s+/g, ' ').trim().slice(0, 900)
 const launch = () => electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '1' } })
 
-let app = await launch()
+let app
 try {
+  there(`[Environment]::SetEnvironmentVariable('Path', ${psText(`${bin};${pathBefore}`)}, 'User')`)
+  app = await launch()
   let page = await app.firstWindow({ timeout: 30_000 })
   const text = () => page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent ?? '')
   const type = async (line) => {
@@ -127,7 +128,7 @@ try {
   await page.locator('.pane .xterm').first().click()
   await page.keyboard.press('Control+C')
 } finally {
-  check('the app closes by itself', await closeApp(app, 'second', 30_000, { leaves: true }))
+  if (app) check('the app closes by itself', await closeApp(app, 'second', 30_000, { leaves: true }))
   there(`[Environment]::SetEnvironmentVariable('Path', ${pathBefore ? psText(pathBefore) : '$null'}, 'User')`)
   try {
     there(`Remove-Item -Recurse -Force -LiteralPath '${folder.replace(/'/g, "''")}'`)
