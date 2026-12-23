@@ -10,7 +10,7 @@ import { checksMark, pullRequestRepository, type ChecksAnswer, type PullRequestC
 export const PULL_REQUEST_LINKS_MOST = 20
 
 /** What GitHub says of one. */
-export type LinkedPullRequest = Pick<ChecksAnswer, 'mergeable' | 'review'> & { pullRequest: PullRequest; checks: PullRequestCheck[] | undefined }
+export type LinkedPullRequest = Pick<ChecksAnswer, 'mergeable' | 'review' | 'updatedAt'> & { pullRequest: PullRequest; checks: PullRequestCheck[] | undefined }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 

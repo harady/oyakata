@@ -65,6 +65,10 @@ export interface ChecksAnswer {
   checks: PullRequestCheck[] | 'more'
   mergeable?: 'yes' | 'conflict' | 'checking'
   review?: 'approved' | 'changes' | 'required'
+  /** When anything of it last changed, in milliseconds. */
+  updatedAt?: number
+  /** Who opened it (their GitHub login). */
+  author?: string
   /** The pull request itself, for one the app knows only by its address. */
   pullRequest?: PullRequest
 }
@@ -78,11 +82,48 @@ const REVIEWS: Record<string, ChecksAnswer['review']> = { APPROVED: 'approved', 
  */
 export function checksQuestion(targets: readonly ChecksTarget[]): string {
   const asked = targets.map((t, i) => `p${i}: repository(owner: ${JSON.stringify(t.owner)}, name: ${JSON.stringify(t.name)}) { pullRequest(number: ${t.number}) { ...Checks } }`)
-  return `query { ${asked.join(' ')} }
-fragment Checks on PullRequest { number title url state isDraft autoMergeRequest { mergeMethod } mergeable reviewDecision statusCheckRollup { contexts(first: ${CHECKS_PER_PULL_REQUEST}) { pageInfo { hasNextPage } nodes {
+  return `query { ${asked.join(' ')} }\n${CHECKS_FRAGMENT}`
+}
+
+const CHECKS_FRAGMENT = `fragment Checks on PullRequest { number title url state isDraft updatedAt author { login } autoMergeRequest { mergeMethod } mergeable reviewDecision statusCheckRollup { contexts(first: ${CHECKS_PER_PULL_REQUEST}) { pageInfo { hasNextPage } nodes {
   ... on CheckRun { name status conclusion startedAt detailsUrl checkSuite { workflowRun { event workflow { name } } } }
   ... on StatusContext { context state targetUrl }
 } } } }`
+
+/** The most a search gives of each kind. */
+const SEARCHED_MOST = 50
+
+/**
+ * One GraphQL question for the open pull requests of these repositories (`owner/name`) that the person
+ * signed in opened, and for those that ask for their review. Answered by parsePersonalAnswer.
+ */
+export function personalQuestion(repositories: readonly string[]): string {
+  const search = (who: string) => `search(type: ISSUE, first: ${SEARCHED_MOST}, query: ${JSON.stringify(['is:pr', 'is:open', who, 'sort:updated-desc', ...repositories.map((r) => `repo:${r}`)].join(' '))}) { nodes { ...Checks } }`
+  return `query { mine: ${search('author:@me')} asked: ${search('user-review-requested:@me')} }\n${CHECKS_FRAGMENT}`
+}
+
+/** The answer to personalQuestion, each once; null when there is none. */
+export function parsePersonalAnswer(json: string): (ChecksAnswer & { pullRequest: PullRequest; reviewRequested: boolean })[] | null {
+  let data: Record<string, unknown> | null
+  try {
+    data = record(record(JSON.parse(json))?.data)
+  } catch {
+    return null
+  }
+  const nodesOf = (key: string): unknown[] | null => {
+    const nodes = record(data?.[key])?.nodes
+    return Array.isArray(nodes) ? nodes : null
+  }
+  const mine = nodesOf('mine')
+  const asked = nodesOf('asked')
+  if (!mine || !asked) return null
+  const seen = new Set<string>()
+  return [...asked.map((node) => ({ node, reviewRequested: true })), ...mine.map((node) => ({ node, reviewRequested: false }))].flatMap(({ node, reviewRequested }) => {
+    const answer = answerOf(record(node))
+    if (!answer?.pullRequest || seen.has(answer.pullRequest.url)) return []
+    seen.add(answer.pullRequest.url)
+    return [{ ...answer, pullRequest: answer.pullRequest, reviewRequested }]
+  })
 }
 
 /**
@@ -97,20 +138,27 @@ export function parseChecksAnswer(json: string, targets: readonly ChecksTarget[]
     return null
   }
   if (!data) return null
-  return targets.map((_, i) => {
-    const pr = record(record(data[`p${i}`])?.pullRequest)
-    if (!pr || pr.statusCheckRollup === undefined) return null
-    const mergeable = MERGEABLE[String(pr.mergeable)]
-    const review = REVIEWS[String(pr.reviewDecision)]
-    // Read as those of a list are, where each comes with its branch.
-    const pullRequest = Object.values(parsePullRequestNumbers(JSON.stringify([{ ...pr, headRefName: '-' }])))[0]
-    const more = { ...(mergeable ? { mergeable } : {}), ...(review ? { review } : {}), ...(pullRequest ? { pullRequest } : {}) }
-    if (pr.statusCheckRollup === null) return { checks: [], ...more }
-    const contexts = record(record(pr.statusCheckRollup)?.contexts)
-    if (!Array.isArray(contexts?.nodes)) return null
-    if (record(contexts.pageInfo)?.hasNextPage === true) return { checks: 'more', ...more }
-    return { checks: parsePullRequestChecks(JSON.stringify(latestRuns(contexts.nodes))), ...more }
-  })
+  return targets.map((_, i) => answerOf(record(record(data[`p${i}`])?.pullRequest)))
+}
+
+/** What is said of one, by the fragment both questions ask with. */
+function answerOf(pr: Record<string, unknown> | null): ChecksAnswer | null {
+  if (!pr || pr.statusCheckRollup === undefined) return null
+  const mergeable = MERGEABLE[String(pr.mergeable)]
+  const review = REVIEWS[String(pr.reviewDecision)]
+  const updatedAt = Date.parse(String(pr.updatedAt ?? ''))
+  const login = record(pr.author)?.login
+  // Read as those of a list are, where each comes with its branch.
+  const pullRequest = Object.values(parsePullRequestNumbers(JSON.stringify([{ ...pr, headRefName: '-' }])))[0]
+  const more = {
+    ...(mergeable ? { mergeable } : {}), ...(review ? { review } : {}), ...(updatedAt ? { updatedAt } : {}),
+    ...(typeof login === 'string' && /^[\w-]{1,100}(\[bot\])?$/.test(login) ? { author: login } : {}), ...(pullRequest ? { pullRequest } : {}),
+  }
+  if (pr.statusCheckRollup === null) return { checks: [], ...more }
+  const contexts = record(record(pr.statusCheckRollup)?.contexts)
+  if (!Array.isArray(contexts?.nodes)) return null
+  if (record(contexts.pageInfo)?.hasNextPage === true) return { checks: 'more', ...more }
+  return { checks: parsePullRequestChecks(JSON.stringify(latestRuns(contexts.nodes))), ...more }
 }
 
 const record = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null)
