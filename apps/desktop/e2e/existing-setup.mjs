@@ -409,7 +409,8 @@ for (const agent of agents) {
     const knownAtLast = await body(last)
     note(`Oyakata: the ${agent} original knows what was said in the other program`, knownAtLast.includes(first) && knownAtLast.includes(there) && !knownAtLast.includes(inOyakata))
     await shot(`original-${agent}`)
-    for (const [name, id, holds, lacks] of [['original', original, [first, there, last], [inOyakata, again]], ['copy', copy, [first, inOyakata, again], [there, last]]]) {
+    // Codex's copy names the original, and where in it the copy goes on from, instead of what was said before.
+    for (const [name, id, holds, lacks] of [['original', original, [first, there, last], [inOyakata, again]], ['copy', copy, [...(agent === 'claude' ? [first] : [original]), inOyakata, again], [there, last]]]) {
       const files = recordOf(agent, id)
       note(`${agent}: the ${name} has one record`, files.length === 1, `${files.length}`)
       const text = files.map((file) => readFileSync(file, 'utf8')).join('\n')
