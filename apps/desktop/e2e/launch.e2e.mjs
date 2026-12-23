@@ -308,7 +308,7 @@ try {
   check('the command line has --model opus --effort high', at >= 0 && lines[at + 1] === 'opus' && lines[at + 2] === '--effort' && lines[at + 3] === 'high', lines.slice(at, at + 4).join(' '))
   const pm = lines.indexOf('--permission-mode')
   check('the command line has --permission-mode acceptEdits', pm >= 0 && lines[pm + 1] === 'acceptEdits')
-  check('the session keeps its options', await savedWhen((s) => JSON.stringify(s.sessions[0].launch) === JSON.stringify({ model: 'opus', effort: 'high', permission: 'acceptEdits' })), JSON.stringify(saved().sessions[0].launch))
+  check('the session keeps its options', await savedWhen((s) => JSON.stringify(s.sessions[0]?.launch) === JSON.stringify({ model: 'opus', effort: 'high', permission: 'acceptEdits' })), JSON.stringify(saved().sessions[0]?.launch))
   await shot('launch-2-session.png')
 
   // The model chip: a list of models, with Effort as a submenu. Picking applies at once.
@@ -361,7 +361,7 @@ try {
   await page.locator('.options-menu .menu-item', { hasText: 'Sonnet' }).waitFor()
   await page.keyboard.press('3')
   check('pressing 3 picks the third model', (await modelChip.innerText()) === 'Sonnet 5.5 · max', await modelChip.innerText())
-  check('the new options are saved', await savedWhen((s) => JSON.stringify(s.sessions[0].launch) === JSON.stringify({ model: 'sonnet', effort: 'max', permission: 'plan' })), JSON.stringify(saved().sessions[0].launch))
+  check('the new options are saved', await savedWhen((s) => JSON.stringify(s.sessions[0]?.launch) === JSON.stringify({ model: 'sonnet', effort: 'max', permission: 'plan' })), JSON.stringify(saved().sessions[0]?.launch))
 
   // A short window: the model list scrolls inside the menu and nothing is cut off at the top; a submenu is not clipped.
   const tall = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize())
