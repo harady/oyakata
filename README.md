@@ -44,7 +44,7 @@ The full list is in [docs/features.md](docs/features.md).
 | Grok Build | ✓ | ✓ | reported by the agent |
 | Antigravity | ✓ | ✓ | reported in a chat, estimated in a terminal |
 | OpenCode | ✓ | ✓ | reported in a chat, estimated in a terminal |
-| GitHub Copilot CLI | ✓ | ✓ | reported in a chat, estimated in a terminal |
+| GitHub Copilot CLI (chat in beta) | ✓ | ✓ | reported in a chat, estimated in a terminal |
 | Kimi Code (chat in beta) | ✓ | ✓ | reported in a chat, estimated in a terminal |
 | Goose (chat in beta) | ✓ | ✓ | reported in a chat, estimated in a terminal |
 | Cline (chat in beta) | ✓ | ✓ | reported in a chat, estimated in a terminal |
