@@ -175,9 +175,18 @@ writeFileSync(
       { id: 'wb_review', name: 'Review', layout: pane('p_2') },
     ],
     activeWorkbenchId: 'wb_review',
-    settings: { commands: { claude: `node '${standIn}'`, codex: `node '${quitter}'` } },
+    // The project of the folder the helper is started in has an effort of its own.
+    settings: {
+      commands: { claude: `node '${standIn}'`, codex: `node '${quitter}'` },
+      repositoryPreferences: [{ folder: join(userData, 'helper'), agent: 'claude', launch: { claude: { effort: 'low' } } }],
+    },
   }),
 )
+
+// What GitHub says of a pull request in another repository.
+const linkedPull = 'https://github.com/example/api/pull/30'
+const linkedPulls = join(userData, 'linked-pulls.json')
+writeFileSync(linkedPulls, JSON.stringify({ [linkedPull]: { number: 30, title: 'Keys', url: linkedPull, state: 'OPEN', isDraft: false, mergeable: 'MERGEABLE', reviewDecision: null, statusCheckRollup: null } }))
 
 let failed = 0
 const check = (name, ok, detail = '') => {
@@ -201,7 +210,7 @@ const desktopEnv = Object.fromEntries(Object.entries(process.env).filter(([key])
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...desktopEnv, [pathKey]: `${askBin}${delimiter}${process.env[pathKey] ?? ''}`, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeDir },
+  env: { ...desktopEnv, [pathKey]: `${askBin}${delimiter}${process.env[pathKey] ?? ''}`, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_E2E_LINKED_PULL_REQUESTS: linkedPulls, CLAUDE_CONFIG_DIR: claudeDir },
 })
 const page = await app.firstWindow()
 const terminalText = () => page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent ?? '')
@@ -248,6 +257,16 @@ try {
   check('a note reaches the app as typed, line breaks and the marks of cmd included', await waitForSaved(() => saved().sessions[0].note === 'A&ver\nsecond %OS% a>b | c'), JSON.stringify(saved().sessions[0].note))
   await run('oyakata session note --clear')
   await waitForText(/Took the note away/)
+
+  // A pull request of another repository: kept once GitHub has said it is there.
+  await run(`oyakata pr link ${linkedPull}/files`)
+  check('a pull request is linked to the session by its address', await waitForSaved(() => saved().sessions[0].pullRequestLinks?.join() === linkedPull, 15_000), (await terminalText()).slice(-300))
+  await run('oyakata pr list')
+  check('and listed with it', await waitForText(/example\/api#30 +"Keys" +no checks, not reviewed/), (await terminalText()).slice(-300))
+  await run('oyakata pr link https://github.com/example/api/pull/31')
+  check('one GitHub does not tell of is refused', (await waitForText(/example\/api#31 could not be read/)) && saved().sessions[0].pullRequestLinks.length === 1, (await terminalText()).slice(-300))
+  await run(`oyakata pr unlink ${linkedPull}`)
+  check('and unlinked again', await waitForSaved(() => saved().sessions[0].pullRequestLinks === undefined), JSON.stringify(saved().sessions[0].pullRequestLinks))
 
   await run('oyakata session rename')
   check('a missing name is explained', await waitForText(/give the new name/))
@@ -427,14 +446,15 @@ try {
   check('nothing was started by those', !saved().sessions.some((s) => s.title === 'Refused') && !existsSync(join(helperDir, 'started.txt')))
   // Another session started from this one: a tab beside it, unread, started at once (its first
   // message reaches it), while this one stays shown.
-  await run(`oyakata session new --agent claude --cwd "${helperDir}" --name Helper --model sonnet --effort low --message "Read the notes"`)
-  check('session new says it started the session, with the model and effort asked for', await waitForText(/Started "Helper" \(Claude, Sonnet \(latest\), low, Ask permissions\) in /), (await terminalText()).slice(-300))
+  await run(`oyakata session new --agent claude --cwd "${helperDir}" --name Helper --model sonnet --message "Read the notes"`)
+  check('session new says it started the session, with the model asked for', await waitForText(/Started "Helper" \(Claude, Sonnet \(latest\), Ask permissions\) in /), (await terminalText()).slice(-300))
   const helperTab = page.locator('.pane .tab', { hasText: 'Helper' })
   check('it opens as a tab beside this one, which stays shown', (await helperTab.count()) === 1 && (await page.locator('.pane .tab.on .tab-title').innerText()) === 'Clicked away', await page.locator('.pane header').first().innerText())
   check('it stands out as unread', (await page.locator('.sidebar .session.unread', { hasText: 'Helper' }).count()) === 1)
   await waitForSaved(() => saved().sessions.some((s) => s.title === 'Helper'))
   const helper = saved().sessions.find((s) => s.title === 'Helper')
   check('saying who started it, and asking first as chosen', helper?.startedBy === 'Clicked away' && helper.cwd === helperDir && helper.chosenPermission === 'manual', JSON.stringify(helper))
+  check('with the effort of the project of its folder, as none was asked for', helper?.launch?.effort === 'low' && helper.launch.model === 'sonnet', JSON.stringify(helper?.launch))
   const starter = saved().sessions.find((s) => s.title === 'Clicked away')
   check('and which one, by its ID', !!starter && helper?.startedById === starter.id, JSON.stringify(helper))
   check('a session started by one in the same folder is listed right under it, a step in', await page.evaluate(() => {

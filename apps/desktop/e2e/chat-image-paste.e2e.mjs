@@ -204,6 +204,21 @@ try {
   await box.press('Enter')
   check('a path kept as words goes with its message', await until(() => submitted().length === 3, 10_000) && /\.png/.test(submitted()[2]) && !submitted()[2].includes('[Image #') && submitted()[2].endsWith('Can you open this file?'), JSON.stringify(submitted()))
   check('without waiting long for it', Date.now() - sentAt < 5_000, `${Date.now() - sentAt}ms`)
+
+  // Sent while its image is still being saved, and the image cannot be: the message stays in the box.
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('draft-attachments:add')
+    ipcMain.handle('draft-attachments:add', () => new Promise((done) => setTimeout(() => done(null), 1500)))
+  })
+  const soFar = submitted().length
+  await box.fill('What is wrong here?')
+  await attach('lost.png', png)
+  await box.press('Enter')
+  check('a file that cannot be saved is said to be left out', await until(async () => (await page.getByText('Some draft attachments could not be saved or removed.').count()) === 1))
+  await pause(2000)
+  check('the message sent with it does not go without it', submitted().length === soFar && (await box.inputValue()) === 'What is wrong here?', JSON.stringify([submitted().slice(soFar), await box.inputValue()]))
+  await box.press('Enter')
+  check('sent again, it goes as it is', await until(() => submitted().length === soFar + 1) && submitted().at(-1) === 'What is wrong here?', JSON.stringify(submitted()))
 } finally {
   await closeApp(app)
 }

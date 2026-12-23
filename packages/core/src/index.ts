@@ -6,6 +6,7 @@
 // stops a session, and one session may appear in several workbenches.
 
 export { AGENT_REMOVED, VENDORS, allVendors, isCustomAgentId, isRemovedAgent, newCustomAgentId, setCustomAgents, setupUrlIn, validCustomAgents, vendorById, vendorProgram, type CustomAgent, type CustomAgentId, type Vendor, type VendorId } from './vendors.ts'
+import { unknownKeys } from './unknownKeys.ts'
 import { vendorById, type VendorId } from './vendors.ts'
 import { vendorSupports } from './vendorAbilities.ts'
 
@@ -118,6 +119,8 @@ export interface Session {
   launchChecked?: true
   /** What it is doing now, in a line or few, as its agent set it with `oyakata session note` (see cleanNote). */
   note?: string
+  /** The addresses of the pull requests it made outside its own branch, newest last (see pullRequestLinks.ts). */
+  pullRequestLinks?: string[]
   /**
    * The permission mode a person last chose for it: on the New session page, from its chip,
    * as the settings' default, or as `oyakata session new` gave it. Unlike `launch.permission`,
@@ -137,6 +140,7 @@ export * from './secretRequest.ts'
 export * from './browserCommand.ts'
 export * from './blame.ts'
 export * from './logLine.ts'
+export * from './apiKeysInText.ts'
 export * from './diagnostics.ts'
 export * from './gitFailure.ts'
 export * from './status.ts'
@@ -169,6 +173,7 @@ export * from './branchChanges.ts'
 export * from './pullRequests.ts'
 export * from './pullRequestChecks.ts'
 export * from './pullRequestList.ts'
+export * from './pullRequestLinks.ts'
 export * from './ciResult.ts'
 export * from './projectPullRequests.ts'
 export * from './pullRequestAutoFix.ts'
@@ -182,6 +187,7 @@ export * from './worktreeSetup.ts'
 export * from './repositoryPreferences.ts'
 export * from './place.ts'
 import { isHere } from './place.ts'
+import { cleanPullRequestLinks } from './pullRequestLinks.ts'
 export * from './quickCommands.ts'
 export * from './toolRuns.ts'
 export * from './agentPrompts.ts'
@@ -241,6 +247,7 @@ export * from './names.ts'
 export * from './hookPaths.ts'
 export * from './hostHeader.ts'
 export * from './scheduled.ts'
+export * from './unknownKeys.ts'
 export * from './scheduleCommand.ts'
 export * from './items.ts'
 export * from './lookAround.ts'
@@ -1060,6 +1067,20 @@ export function draftIds(raw: unknown): string[] {
   return (sessions as ({ id?: unknown; draft?: unknown } | null)[]).flatMap((x) => (x?.draft && typeof x.id === 'string' ? [x.id] : []))
 }
 
+/** A workbench as saved, as parseState reads it: a key it reads goes here, and in WORKBENCH_KEYS. */
+interface SavedWorkbench { id: string; name: string; layout: unknown; asleep?: unknown; foldedAt?: unknown; group?: unknown; usedAt?: unknown; recentLocalPages?: unknown; recentLocalPageTimes?: unknown; color?: unknown; focusedPaneId?: unknown; from?: unknown }
+
+// The keys this version reads, of a workbench and of the state: the others are kept as they were
+// (see unknownKeys). A key read and not named here would be kept unchecked, so each list is held to
+// its type, and fails to compile when a key of the type is missing.
+const WORKBENCH_KEY_LIST = ['id', 'name', 'layout', 'asleep', 'foldedAt', 'group', 'usedAt', 'recentLocalPages', 'recentLocalPageTimes', 'color', 'focusedPaneId', 'from'] as const satisfies readonly (keyof SavedWorkbench)[]
+const STATE_KEY_LIST = ['version', 'sessions', 'workbenches', 'activeWorkbenchId', 'settings', 'shareUsageCounts', 'chosenPermissions', 'diffNotes', 'browserPages', 'pageNotes'] as const satisfies readonly (keyof AppState)[]
+const everyKeyListed: [Exclude<keyof SavedWorkbench, (typeof WORKBENCH_KEY_LIST)[number]>, Exclude<keyof AppState, (typeof STATE_KEY_LIST)[number]>] extends [never, never] ? true : never = true
+void everyKeyListed
+const WORKBENCH_KEYS: ReadonlySet<string> = new Set(WORKBENCH_KEY_LIST)
+const STATE_KEYS: ReadonlySet<string> = new Set(STATE_KEY_LIST)
+
+
 /**
  * The versions of the state this version reads. Through 1.x none is added: a version before one
  * that adds it could not read the state, so going back would lose it. A change goes in under new
@@ -1090,12 +1111,12 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // written), or a session with no ID, would stop every read of the state, the app's start too: it is left out.
   const entries = <T,>(list: unknown[], keep: (x: object) => boolean): T[] => list.filter((x): x is T => !!x && typeof x === 'object' && keep(x))
   const savedSessions = entries<Session>(s.sessions, (x) => typeof (x as { id?: unknown }).id === 'string')
-  const savedWorkbenches = entries<{ id: string; name: string; layout: unknown; asleep?: unknown; foldedAt?: unknown; group?: unknown; usedAt?: unknown; recentLocalPages?: unknown; recentLocalPageTimes?: unknown; color?: unknown; focusedPaneId?: unknown; from?: unknown }>(s.workbenches, () => true)
+  const savedWorkbenches = entries<SavedWorkbench>(s.workbenches, () => true)
   if (savedWorkbenches.length === 0) return null
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
   const sessions = savedSessions.filter((x) => options.drafts || !x.draft).map((x) => {
-    const { vendorSessionId, clearedAt, addedFolders, account, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, foldedAt, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, yourTurnAt, askedByAgent, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, chosenPermission, ...rest } = x as Session & {
+    const { vendorSessionId, clearedAt, addedFolders, account, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, foldedAt, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, yourTurnAt, askedByAgent, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, pullRequestLinks, chosenPermission, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
@@ -1141,6 +1162,8 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     if (typeof nestedUnder === 'string' && (nestedUnder === '' || /^[\w-]{1,100}$/.test(nestedUnder))) out.nestedUnder = nestedUnder
     if (launchChecked === true || out.launchedFrom) out.launchChecked = true
     if (typeof note === 'string' && cleanNote(note)) out.note = cleanNote(note)
+    const links = cleanPullRequestLinks(pullRequestLinks)
+    if (links) out.pullRequestLinks = links
     if (typeof chosenPermission === 'string' && /^[\w-]{1,40}$/.test(chosenPermission)) out.chosenPermission = chosenPermission
     if (isSessionConversationId(out.vendor, vendorSessionId)) out.vendorSessionId = vendorSessionId
     const folders = Array.isArray(addedFolders) ? cleanProjectFolders(addedFolders, out.cwd) : undefined
@@ -1165,6 +1188,8 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   const workbenches = withWorkbenchColors(savedWorkbenches.map((w): Workbench => {
     const layout = keepKnownSessions((s.version === 1 ? migrateGrid(w.layout) : usableLayout(w.layout)) ?? gridLayout(2, 1), ids)
     return {
+      // What a newer version saved that this one does not know is kept, for going back to it.
+      ...unknownKeys(w, WORKBENCH_KEYS),
       id: w.id,
       name: w.name,
       layout,
@@ -1188,6 +1213,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // Notes on pages still open.
   const pageNotes = parsePageNotes((raw as { pageNotes?: unknown }).pageNotes).filter((n) => browserPages.some((p) => p.id === n.pageId))
   const state: AppState = {
+    ...unknownKeys(raw, STATE_KEYS),
     version: 2,
     ...(s.shareUsageCounts !== undefined ? { shareUsageCounts: s.shareUsageCounts === true } : {}),
     sessions,

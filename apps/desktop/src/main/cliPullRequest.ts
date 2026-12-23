@@ -1,9 +1,9 @@
 // `oyakata pr watch`, answered here: the watches are the main process's (pullRequestWatches.ts).
 // Only a bot's conversation may ask: what it is told comes through its inbox, as a schedule's does.
 
-import { isBotId, pullRequestAsked, pullRequestListText, sessionNewRefusal, type AppState, type CliReply, type PullRequestWatchRequest, type SessionStatus } from '@oyakata/core'
+import { isBotId, pullRequestAddress, pullRequestAsked, pullRequestListText, pullRequestName, sessionNewRefusal, type AppState, type CliReply, type PullRequestLinkRequest, type PullRequestWatchRequest, type SessionStatus } from '@oyakata/core'
 import { toldFor } from './botWakes'
-import { pullRequestsOfSessions, readWatchedPullRequests } from './pullRequests'
+import { linkedPullRequests, pullRequestsOfSessions, readWatchedPullRequests } from './pullRequests'
 import { pullRequestWatches } from './pullRequestWatching'
 import { repositoryRoot } from './worktrees'
 
@@ -21,6 +21,17 @@ export async function pullRequestListCommand(state: AppState | null, statusOf: (
   if (!state) return refuse('the app is still loading')
   const { list, unread } = await pullRequestsOfSessions(state.sessions, statusOf)
   return { ok: true, message: pullRequestListText(list, unread, json) }
+}
+
+/**
+ * `oyakata pr link`: GitHub is asked for the pull request first, so that only one that is there is kept,
+ * by the address GitHub gives it. What the window is then to keep, or why not.
+ */
+export async function pullRequestLinkCheck(request: PullRequestLinkRequest): Promise<PullRequestLinkRequest | CliReply> {
+  if (request.action === 'unlink') return request
+  const read = (await linkedPullRequests([request.url]))[request.url.toLowerCase()]
+  const url = pullRequestAddress(read?.pullRequest.url)
+  return url ? { ...request, url } : refuse(`${pullRequestName(request.url)} could not be read on GitHub (is the address right, and is gh installed and signed in?)`)
 }
 
 export async function pullRequestWatchCommand(sessionId: string, request: PullRequestWatchRequest, folder: string | undefined): Promise<CliReply> {

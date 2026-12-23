@@ -48,6 +48,8 @@ export interface WorktreeState {
   unmerged: boolean | null
   /** Its changes could not be read, so the empty lists say nothing. */
   unread?: true
+  /** Its repository is not there, so git can delete nothing of it; and whether its own folder still is. */
+  repositoryGone?: { folderLeft: boolean }
 }
 
 export interface ArchivedWorktreeCandidate {

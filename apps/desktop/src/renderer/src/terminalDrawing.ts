@@ -237,6 +237,10 @@ export function makeDrawing(session: Session, e: Entry): Drawing {
   // Words being put together with an IME are not in the terminal yet; nothing is typed over them.
   host.addEventListener('compositionstart', () => composing.add(session.id))
   host.addEventListener('compositionend', () => composing.delete(session.id))
+  // Taken out of its pane with the keyboard in it, it hears no end of them, only that the keyboard left.
+  host.addEventListener('focusout', () => {
+    if (!host.contains(document.activeElement)) composing.delete(session.id)
+  })
   // The key handler holds what is the terminal's own: Shift+Enter in an agent's terminal, and a few keys by platform.
   const platformKey = (e: KeyboardEvent): boolean => {
     if (window.oyakata.platform === 'darwin') {

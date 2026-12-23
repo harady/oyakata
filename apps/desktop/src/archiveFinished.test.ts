@@ -30,3 +30,9 @@ test('a session that works in several repositories stays while a pull request of
   const found = finishedPullRequestSessions(Object.keys(others).map((id) => session(id)), () => pr('merged'), () => 'waiting', () => false, (s) => others[s.id]!.map((o) => ({ pr: o })))
   assert.deepEqual(found.map((s) => s.id), ['done', 'none'])
 })
+
+test('a session stays while a pull request linked to it may be open', () => {
+  const merged: PullRequest = { number: 1, state: 'merged', url: 'u' }
+  const found = finishedPullRequestSessions(['over', 'maybe'].map((id) => session(id)), () => merged, () => 'waiting', () => false, () => [], (s) => s.id === 'over')
+  assert.deepEqual(found.map((s) => s.id), ['over'])
+})

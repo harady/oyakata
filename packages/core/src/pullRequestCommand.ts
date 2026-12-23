@@ -2,6 +2,7 @@
 // pullRequestWatch.ts). Here the words are read; the app's main process keeps the watches and answers.
 
 import type { CliReply } from './cli.ts'
+import { pullRequestAddress } from './pullRequestLinks.ts'
 import { pullRequestAsked } from './pullRequests.ts'
 import { PULL_REQUEST_SIGNALS, WATCH_DEFAULT_MS, WATCH_LONGEST_MS, type PullRequestSignal } from './pullRequestWatch.ts'
 
@@ -16,9 +17,19 @@ export interface PullRequestListRequest {
   json: boolean
 }
 
+/** `oyakata pr link` and `unlink`: a pull request this session made outside its own branch (see pullRequestLinks.ts). */
+export interface PullRequestLinkRequest {
+  kind: 'pr-link'
+  action: 'link' | 'unlink'
+  url: string
+}
+
 export const PULL_REQUEST_HELP = [
   '  pr list [--json]          The open pull requests of the app\'s sessions, in all repositories, by what',
   '                            each waits for: work, a merge, its agent, or checks and reviewers',
+  '  pr link <URL>             Show a pull request with this session: one it opened in another repository, or',
+  '                            from another branch than its own (that one is found by itself)',
+  '  pr unlink <URL>           Take it off again',
   '  pr watch <number|URL> [--for <span>] [--on checks,review,merged]',
   `                            A bot\'s conversation only: be woken when the pull request\'s checks fail,`,
   '                            someone reviews or comments, or it is merged or closed. --for is a span',
@@ -30,10 +41,14 @@ export const PULL_REQUEST_HELP = [
 const refuse = (message: string): CliReply => ({ ok: false, message: `oyakata: ${message}` })
 
 /** Reads `oyakata pr <args>`. */
-export function parsePullRequestCommand(action: string | undefined, rest: readonly string[]): PullRequestWatchRequest | PullRequestListRequest | CliReply {
+export function parsePullRequestCommand(action: string | undefined, rest: readonly string[]): PullRequestWatchRequest | PullRequestListRequest | PullRequestLinkRequest | CliReply {
   if (action === 'list') return rest.length > 1 || (rest.length === 1 && rest[0] !== '--json') ? refuse('pr list takes only --json') : { kind: 'pr-list', json: rest.length === 1 }
+  if (action === 'link' || action === 'unlink') {
+    const url = rest.length === 1 ? pullRequestAddress(rest[0]) : null
+    return url ? { kind: 'pr-link', action, url } : refuse(`give the address of one pull request on github.com, as in: oyakata pr ${action} https://github.com/owner/name/pull/12`)
+  }
   if (action === 'watching') return rest.length ? refuse('pr watching takes no words') : { kind: 'pr-watch', action: 'list' }
-  if (action !== 'watch' && action !== 'unwatch') return refuse('use pr list, watch, unwatch or watching')
+  if (action !== 'watch' && action !== 'unwatch') return refuse('use pr list, link, unlink, watch, unwatch or watching')
   const words: string[] = []
   let span: string | undefined
   let on: string | undefined

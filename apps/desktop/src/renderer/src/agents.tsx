@@ -920,7 +920,8 @@ function ModelMenu(props: {
   // switched inside the agent, can be on another than the default), else the agent's default.
   const runs = launch.model ?? (props.running && !session.draft ? props.info?.model : undefined)
   const runsDefault = !launch.model && (!runs || !defaults?.model || sameModel(all, runs, defaults.model))
-  const checkedModel = runsDefault || !runs ? undefined : findRunningModel(all, runs)?.id ?? runs
+  // One chosen here is checked as it was chosen: `opus[1m]` is not the list's `opus`. The agent's own word is matched loosely.
+  const checkedModel = runsDefault || !runs ? undefined : (launch.model ? findModel(all, runs) : findRunningModel(all, runs))?.id ?? runs
   const current = findRunningModel(all, runs ?? defaults?.model)
   const efforts = effortChoices(session.vendor, effortModel(session.vendor, all, runs && (findRunningModel(all, runs)?.id ?? runs), defaults?.model))
   const effortDefault = defaultEffort(current, defaults)
@@ -931,7 +932,7 @@ function ModelMenu(props: {
   const ownDefault = session.vendor === 'antigravity'
   // A chosen model that is not in the main list (one from Other model, or typed in) is shown there too.
   const chosenElsewhere = checkedModel && check && !models.some((m) => m.id === checkedModel)
-    ? (all.find((m) => m.id === checkedModel)?.label ?? ((props.info?.model === checkedModel && props.info.modelName) || checkedModel)) : null
+    ? (all.find((m) => m.id === checkedModel)?.label ?? ((!launch.model && props.info?.model === checkedModel && props.info.modelName) || checkedModel)) : null
   const pickModel = (model: string | undefined) => {
     // Another model may not take the same effort levels; keep the effort only when it does.
     const next = effortModel(session.vendor, all, model, defaults?.model)

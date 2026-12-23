@@ -13,6 +13,9 @@ export const ending = new Map<string, Promise<void>>()
 /** Sessions whose terminal is being started, and how many times each was stopped (see startTerminal). */
 export const starting = new Map<string, Promise<SpawnReply>>()
 export const stops = new Map<string, number>()
+/** The chats waiting for the person to trust their folder: not started, and shown as needing them. */
+export const waitingForTrust = new Set<string>()
+
 export const movingSessions = new Map<string, Promise<WorkLocationResult>>()
 /**
  * Codex chats a move has told to stop, till it is committed or reverted: their process (the old one,

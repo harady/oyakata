@@ -264,7 +264,7 @@ export function checksSummary(checks: readonly PullRequestCheck[]): string {
  * The mark of an open pull request's checks, beside its number: ✓ all passed, ✕ some failed, ●
  * running. It opens their list. Nothing when the pull request is not open or has no checks.
  */
-export function ChecksMark(props: { root?: string; pr: PullRequest; checks: readonly PullRequestCheck[] | undefined; onFix: () => Promise<string | null> }) {
+export function ChecksMark(props: { root?: string; pr: PullRequest; checks: readonly PullRequestCheck[] | undefined; onFix?: () => Promise<string | null> }) {
   const { pr, checks } = props
   const [at, setAt] = useState<{ left: number; top: number } | null>(null)
   const mark = checksMark(checks)
@@ -340,7 +340,7 @@ export function CheckRows(props: { root?: string; number: number; checks: readon
 }
 
 /** The list of a pull request's checks (failing and running first), each opening its page; and fixing the failing ones. */
-function ChecksList(props: { root?: string; pr: PullRequest; checks: readonly PullRequestCheck[]; at: { left: number; top: number }; onFix: () => Promise<string | null>; onClose: () => void }) {
+function ChecksList(props: { root?: string; pr: PullRequest; checks: readonly PullRequestCheck[]; at: { left: number; top: number }; onFix?: () => Promise<string | null>; onClose: () => void }) {
   const { pr, checks, onClose } = props
   const ref = useRef<HTMLDivElement>(null)
   const [fixing, setFixing] = useState(false)
@@ -349,6 +349,7 @@ function ChecksList(props: { root?: string; pr: PullRequest; checks: readonly Pu
   const place = useInWindow(ref, props.at.left, props.at.top)
   const failing = failingChecks(checks).length
   const fix = () => {
+    if (!props.onFix) return
     setFixing(true)
     setRefused(null)
     void props.onFix().then((why) => {
@@ -373,7 +374,7 @@ function ChecksList(props: { root?: string; pr: PullRequest; checks: readonly Pu
       <CheckRows root={props.root} number={pr.number} checks={checks} />
       {refused && <p className="menu-note checks-why">{refused}</p>}
       <div className="checks-actions">
-        {failing > 0 && (
+        {failing > 0 && props.onFix && (
           <button type="button" className="primary" disabled={fixing} title={t('Puts a message asking the agent to fix them in the session’s box: read it over and send it.')} onClick={fix}>
             {fixing ? t('Reading the logs…') : t('Fix failing checks')}
           </button>

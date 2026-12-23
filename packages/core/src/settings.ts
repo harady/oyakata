@@ -7,6 +7,7 @@
 //                 model, effort and permission mode
 //   Agents        the command each agent starts with
 
+import { unknownKeys } from './unknownKeys.ts'
 import type { AppState, Session, SessionView, VendorId } from './index.ts'
 import { VENDORS, hasChatView, isCustomAgentId, isRemovedAgent, validCustomAgents, vendorById, type CustomAgent } from './index.ts'
 import { acpAgentArgs } from './acpAgents.ts'
@@ -745,6 +746,15 @@ function launchWithoutRemembered(settings: AppSettings | undefined, vendor: Vend
   return { ...general, ...own, ...(permission ? { permission } : own.permission ? { permission: general?.permission } : {}) }
 }
 
+/**
+ * The options of a start nobody looks at first (a scheduled task's, a phone's, which shows no mode):
+ * the project's own, then the general default. The mode last picked in the folder is left out: it
+ * was picked for a session someone was at, and would loosen a task made to ask.
+ */
+export function unattendedDefaults(settings: AppSettings | undefined, vendor: VendorId, project: string): LaunchOptions {
+  return withoutForbiddenPermission(settings, launchWithoutRemembered(settings, vendor, project)) ?? {}
+}
+
 /** The options a new session for this agent starts with, before the user changes them. */
 export function newSessionDefaults(settings: AppSettings | undefined, vendor: VendorId, cwd?: string): LaunchOptions {
   const base = launchWithoutRemembered(settings, vendor, cwd)
@@ -1435,6 +1445,93 @@ export function setVendorCommand(state: AppState, vendor: VendorId, command: str
 
 // --- Loading -----------------------------------------------------------------
 
+/**
+ * Every key of AppSettings. parseSettings keeps the others as they were (a newer version's, for
+ * going back to it): one it knows and drops, for a value it cannot use, must be named here.
+ */
+const SETTINGS_KEYS = [
+  'accentColor',
+  'accounts',
+  'agentEnv',
+  'agentStatusHooks',
+  'allowSkippingPermissions',
+  'appFontFamily',
+  'archiveFinishedPullRequests',
+  'branchPrefix',
+  'browserDefaultZoom',
+  'browserIdleHours',
+  'browserLinksInApp',
+  'browserProfile',
+  'browserProfiles',
+  'chatTextSize',
+  'chatWidth',
+  'claudePromptSuggestions',
+  'cleanBrowserUserAgent',
+  'commands',
+  'compactIdleClaude',
+  'customAgents',
+  'defaultSessionView',
+  'defaultVendor',
+  'diffColors',
+  'editorFinalNewline',
+  'editorFontFamily',
+  'editorFormatOnSave',
+  'editorMinimap',
+  'editorWordWrap',
+  'followUps',
+  'hiddenAgents',
+  'hideBotsSection',
+  'hideDetachedWorktrees',
+  'installUpdatesOnQuit',
+  'interfaceDensity',
+  'keepAwake',
+  'keepProcessorsFree',
+  'language',
+  'lastAccounts',
+  'lowerAgentPriority',
+  'mobile',
+  'mobileRelay',
+  'newSessionDefaults',
+  'notificationSound',
+  'notificationVolume',
+  'notifyFinished',
+  'notifyNeedsYou',
+  'quickCommands',
+  'recentModels',
+  'rememberedPermissions',
+  'rememberedWorktrees',
+  'repositoryPreferences',
+  'sendWithModifierEnter',
+  'sessionViews',
+  'shell',
+  'shortcutKeys',
+  'terminalBoldBright',
+  'terminalClipboardWrites',
+  'terminalColorTheme',
+  'terminalCursor',
+  'terminalCursorBlink',
+  'terminalFontFamily',
+  'terminalFontSize',
+  'terminalLineHeight',
+  'terminalPadding',
+  'terminalPalettes',
+  'terminalScrollback',
+  'terminalUrlClick',
+  'terminalYenBackslash',
+  'theme',
+  'trustedFolders',
+  'updateChannel',
+  'updateFolder',
+  'updateMode',
+  'workbenchSort',
+  'worktreeFolder',
+  'worktreeSetups',
+] as const satisfies readonly (keyof AppSettings)[]
+// Fails to compile when a key of AppSettings is not in SETTINGS_KEYS.
+const everySettingsKey: Exclude<keyof AppSettings, (typeof SETTINGS_KEYS)[number]> extends never ? true : never = true
+void everySettingsKey
+const KNOWN_SETTINGS: ReadonlySet<string> = new Set(SETTINGS_KEYS)
+
 /** Reads settings saved on disk, keeping only what is usable. */
 export function parseSettings(raw: unknown): AppSettings {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
@@ -1610,7 +1707,8 @@ export function parseSettings(raw: unknown): AppSettings {
       if (clean && isVendorId(vendor) && vendor !== 'shell') settings.commands![vendor] = clean
     }
   }
-  return settings
+  // What a newer version saved that this one does not know is kept, for going back to it.
+  return { ...unknownKeys(r, KNOWN_SETTINGS), ...settings }
 }
 
 /** A folder path in one form, to compare paths written with either slash and any drive-letter case. */
