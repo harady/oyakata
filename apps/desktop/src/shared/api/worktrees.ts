@@ -162,6 +162,12 @@ export type ArchiveCommandResult =
   | { ok: true }
   | { ok: false; why: 'failed' | 'timeout' | 'stopped' | 'changed'; code?: number; output: string }
 
+/**
+ * A folder's real place, or why there is none: it is not there, it was not looked up (on another
+ * machine or computer), or its disk did not answer in time or failed.
+ */
+export type PlaceTold = { place: string } | { why: 'gone' | 'elsewhere' | 'unanswered' }
+
 /** What the window can ask for and is told of worktrees and where a session works. */
 export interface WorktreesApi {
   /** Stops the worktree's processes only if all its sessions are idle and off-screen. */
@@ -173,6 +179,8 @@ export interface WorktreesApi {
   terminalTrust(vendor: VendorId, folder: string, worktree: boolean): Promise<string | null>
   /** The real place of each folder, with links followed; null where it cannot be told (gone, on another machine, or slow to answer). */
   realPlaces(folders: string[]): Promise<(string | null)[]>
+  /** The same, telling apart why a folder has none. */
+  tellPlaces(folders: string[]): Promise<PlaceTold[]>
   /** The worktree a folder is in, when it is one of a repository's other worktrees; else null. */
   worktreeOf(folder: string): Promise<SessionWorktree | null>
   workLocationPlan(sessionId: string, target: string): Promise<WorkLocationPlan | null>
