@@ -1033,7 +1033,7 @@ export function Composer(props: {
         </div>
       )}
       {!running && chatTerminal().needsFolderTrust?.(session.id) && (
-        <FolderTrustQuestion folder={folderToTrust(session)} words={trustWords(label)} onTrust={() => chatTerminal().trustFolderAndStart?.(session)} />
+        <FolderTrustQuestion folder={folderToTrust(session)} words={trustWords(session.vendor)} onTrust={() => chatTerminal().trustFolderAndStart?.(session)} />
       )}
       {!props.agentMissing && !props.conversationGone && !running && status !== 'not-started' && !chatTerminal().needsFolderTrust?.(session.id) && (
         <div className="composer-note composer-stopped" role="status">

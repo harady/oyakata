@@ -8,7 +8,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
@@ -17,13 +17,13 @@ import { closeApp, tempFolder } from './testData.mjs'
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
 mkdirSync(shotsDir, { recursive: true })
-const userData = tempFolder()
+const userData = realpathSync(tempFolder())
 const folder = (name) => {
   const path = join(userData, name)
   mkdirSync(path)
   return path
 }
-const [paged, before, typed, another, tasked, home, treed] = ['paged', 'before', 'typed', 'another', 'tasked', 'home', 'treed'].map(folder)
+const [paged, before, typed, another, tasked, home, treed, told] = ['paged', 'before', 'typed', 'another', 'tasked', 'home', 'treed', 'told'].map(folder)
 const git = (...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd: treed, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
 git('init', '-q', '-b', 'main')
 git('commit', '-q', '--allow-empty', '-m', 'First')
@@ -34,8 +34,9 @@ const standIn = join(userData, 'agent.mjs')
 writeFileSync(standIn, `import { appendFileSync, writeFileSync } from 'node:fs'
 if (process.argv[3] === 'auth') process.exit(1)
 if (process.argv.includes('--version')) { console.log('1.0.0'); process.exit(0) }
-const note = (what) => appendFileSync(${JSON.stringify(log)}, JSON.stringify({ agent: process.argv[2], cwd: process.cwd(), ...what }) + '\\n')
+const note = (what) => appendFileSync(${JSON.stringify(log)}, JSON.stringify({ agent: process.argv[2], cwd: process.cwd(), trust: process.env.JUNIE_TRUST_PROJECT, ...what }) + '\\n')
 note({ started: true })
+if (process.argv[2] === 'after') process.exit(0)
 // Where the app's command answers this session, for the test to ask there as it.
 if (process.argv[2] === 'claude' && process.env.OYAKATA_CLI_URL) writeFileSync(${JSON.stringify(where)}, JSON.stringify({ url: process.env.OYAKATA_CLI_URL, session: process.env.OYAKATA_SESSION_ID }))
 process.stdout.write('Ready\\r\\n> ')
@@ -43,7 +44,7 @@ let said = ''
 process.stdin.setRawMode?.(true)
 process.stdin.on('data', (data) => {
   said += data
-  if (/[\\r\\n]/.test(said)) { note({ said }); said = '' }
+  if (/[\\r\\n]/.test(said)) { note({ said }); if (said.includes('that is all')) process.exit(0); said = '' }
 })
 `)
 const heard = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [])
@@ -59,6 +60,7 @@ writeFileSync(stateFile, JSON.stringify({
     { id: 's_shell', vendor: 'shell', cwd: home, title: 'Shell', createdAt: 1 },
     { id: 's_paged', vendor: 'shell', cwd: paged, title: 'Paged', createdAt: 2 },
     { id: 's_another', vendor: 'shell', cwd: another, title: 'Another', createdAt: 3 },
+    { id: 's_told', vendor: 'shell', cwd: told, title: 'Told', createdAt: 7 },
     { id: 's_treed', vendor: 'shell', cwd: treed, title: 'Treed', createdAt: 5 },
     { id: 's_never', vendor: 'claude', cwd: home, title: 'Never asks', createdAt: 6, launch: { permission: 'bypassPermissions' }, chosenPermission: 'bypassPermissions' },
     { id: 's_before', vendor: 'goose', cwd: before, title: 'Before', createdAt: 4 },
@@ -66,8 +68,8 @@ writeFileSync(stateFile, JSON.stringify({
   workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_shell' } }],
   activeWorkbenchId: 'wb',
   settings: {
-    commands: Object.fromEntries(['opencode', 'goose', 'gemini', 'claude'].map((v) => [v, `node "${standIn}" ${v}`])),
-    sessionViews: { opencode: 'terminal', goose: 'terminal', gemini: 'terminal', claude: 'terminal' },
+    commands: Object.fromEntries(['opencode', 'goose', 'gemini', 'claude', 'junie'].map((v) => [v, `node "${standIn}" ${v}`])),
+    sessionViews: { opencode: 'terminal', goose: 'terminal', gemini: 'terminal', claude: 'terminal', junie: 'terminal' },
   },
 }))
 const saved = () => JSON.parse(readFileSync(stateFile, 'utf8'))
@@ -151,6 +153,23 @@ try {
   check('and asks in its pane too', await until(async () => (await card.innerText()).includes(typed)) && starts(typed) === 0, await page.locator('.pane').first().innerText())
   await trust.click()
   check('then starts', await until(() => starts(typed) === 1, 40_000), JSON.stringify(heard()))
+
+  // Junie asks about the folder itself: answered here, it is told so, and nothing else is.
+  await open('told', /Junie/)
+  await page.locator('.new-page .start').click()
+  check('Junie is asked about with all it reads there', await until(async () => (await card.innerText()).includes('read the instructions in this folder')) && starts(told) === 0, await card.innerText().catch(() => 'no question'))
+  await trust.click()
+  check('trusted, Junie is told so', await until(() => heard().some((h) => h.started && h.cwd === told && h.trust === 'true'), 40_000), JSON.stringify(heard()))
+  const pane = page.locator('.pane').first()
+  await until(async () => (await pane.innerText()).includes('Ready'))
+  await pane.locator('.xterm').click()
+  await page.keyboard.type('that is all')
+  await page.keyboard.press('Enter')
+  await until(() => heard().some((h) => h.cwd === told && h.said))
+  await page.waitForTimeout(3000)
+  await page.keyboard.type(`node "${standIn}" after`)
+  await page.keyboard.press('Enter')
+  check('the shell left after it is not', await until(() => heard().some((h) => h.agent === 'after')) && heard().every((h) => h.agent === 'junie' || h.trust === undefined), JSON.stringify(heard()))
 
   // A task that runs a command unseen. Asked about on Windows only.
   await page.evaluate(() => window.oyakata.runScheduledTaskNow('old'))

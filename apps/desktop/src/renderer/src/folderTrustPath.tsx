@@ -1,4 +1,4 @@
-import { seenText } from '@oyakata/core'
+import { seenText, vendorById, type VendorId } from '@oyakata/core'
 import { t } from './i18n'
 
 /** Whether the person trusts a folder, asked before an agent starts in it. */
@@ -13,8 +13,11 @@ export function FolderTrustQuestion(props: { folder: string; words: string; disa
   )
 }
 
-export const trustWords = (agent: string): string =>
-  t('{agent} can run commands and tools set up in this folder (hooks and MCP servers). Trust it only if you know where it came from.', { agent })
+/** What trusting it lets `vendor` do. Junie reads nothing of the folder's own until it is trusted, its instructions among them. */
+export const trustWords = (vendor: VendorId): string =>
+  vendor === 'junie'
+    ? t('Agents read the instructions in this folder and can run what is in it. Trust it only if you know where it came from.')
+    : t('{agent} can run commands and tools set up in this folder (hooks and MCP servers). Trust it only if you know where it came from.', { agent: vendorById(vendor).label })
 
 /** The folder a trust question is about: its whole place, a character that would not be seen spelled out. */
 export function FolderTrustPath({ folder }: { folder: string }) {

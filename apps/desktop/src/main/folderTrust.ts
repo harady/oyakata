@@ -75,6 +75,16 @@ export async function terminalTrusted(settings: AppSettings | undefined, vendor:
 }
 
 /**
+ * Whether the person said here, in Oyakata, that they trust `folder` or the repository it is a
+ * worktree of: no agent's own record counts, nor a folder that needed no answer.
+ */
+export async function personTrusted(settings: AppSettings | undefined, folder: string): Promise<boolean> {
+  if (folderTrustedHere(settings, folder) || folderTrustedHere(settings, madeFrom(folder) ?? '')) return true
+  const root = await repositoryWithCheckout(folder)
+  return root !== null && folderTrustedHere(settings, root)
+}
+
+/**
  * The folder the person is asked about before a terminal of `vendor` starts in `folder`, or in a
  * new worktree of its repository; null when nothing is asked.
  */

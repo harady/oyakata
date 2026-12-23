@@ -1222,7 +1222,7 @@ export function Pane(props: {
             </div>
           )}
           {!isDraft && !gone && !chat && terminals.needsFolderTrust(session.id) && (
-            <FolderTrustQuestion folder={folderToTrust(session)} words={trustWords(vendorById(session.vendor).label)} onTrust={() => terminals.trustFolderAndStart(session)} />
+            <FolderTrustQuestion folder={folderToTrust(session)} words={trustWords(session.vendor)} onTrust={() => terminals.trustFolderAndStart(session)} />
           )}
           {!isDraft && !gone && session.vendor !== 'shell' && (
             <footer className="pane-foot">
