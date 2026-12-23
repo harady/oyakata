@@ -4,7 +4,7 @@ import { app, powerMonitor } from 'electron'
 import { mobilePort, PHONE_ACT_MS, ptys, send, sessionFolders, statuses, hiddenWindow, phoneUnsentAt, ui, waitingForTrust } from './mainContext'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
-import { parseState, mobileSnapshot, mobileItemAsks, mobileItemsDone, mobileItemDone, doneGist, itemAsks, itemsDoneUnseen, botWorkShown, type Item, phoneMayMarkRead, projectFolder, quickCommandsFor, vendorCommand, mobileStartFolder, mobileStartOptions, phonePermissions, launchToStart, unattendedDefaults, repositoryPreference, cleanStartingPoint, PHONE_SAYS, PHONE_START_TASK_ID, type MobileSnapshot, type MobileStartOptions, type VendorId } from '@oyakata/core'
+import { parseState, mobileSnapshot, mobileItemAsks, mobileItemsDone, mobileItemDone, doneGist, itemAsks, itemsDoneUnseen, botWorkShown, type Item, phoneMayMarkRead, projectFolder, quickCommandsFor, vendorCommand, mobileStartFolder, mobileStartOptions, mobileStartOptionsElsewhere, isHere, parsePlace, toldPermission, phonePermissions, type AppState, type MobileStart, launchToStart, unattendedDefaults, repositoryPreference, cleanStartingPoint, PHONE_SAYS, PHONE_START_TASK_ID, type MobileSnapshot, type MobileStartOptions, type VendorId } from '@oyakata/core'
 import type { TailscaleState } from '../shared/api'
 import { actInWindow, ANSWER_START_MS, phoneAct, startScheduledRun } from './pageActs'
 import { readOlderChat, readToolDetail, unwatchChat, watchChat } from './chatWatch'
@@ -17,6 +17,9 @@ import { shownLines } from './terminalRead'
 import { allItems, answerKeptItem, itemAnswerSent, itemAnswerStarting, seeKeptItem } from './items'
 import { listBots } from './bots'
 import { agentInstalled } from './agentPresence'
+import { farSessionFolder, type FarStop } from './farSessionFolder'
+import { askedOfMachine } from './farSessionParts'
+import { machineEnv } from './machineReady'
 import { initMobile, mobileChanged, mobilePaired, mobilePushItem, mobileStatus, startMobile } from './mobile'
 import { askPlaces, knownPlace } from './realPlaces'
 import { isLocalPath } from './pathChecks'
@@ -87,6 +90,7 @@ async function phoneStartOptions(asked: string, folder: string): Promise<MobileS
   const cwd = state ? mobileStartFolder(state, { vendor, folder, prompt: '' }) : null
   if (!state || !cwd) return null
   const { settings } = state
+  if (!isHere(cwd)) return mobileStartOptionsElsewhere(settings, vendor, toldPermission(vendor, launchToStart(settings, vendor, unattendedDefaults(settings, vendor, cwd), await defaultPermission(vendor, cwd))))
   const [agent, own, worktree, branches] = await Promise.all([
     checkAgent(vendor, vendorCommand(settings, vendor), false, cwd),
     defaultPermission(vendor, cwd),
@@ -101,6 +105,24 @@ async function phoneStartOptions(asked: string, folder: string): Promise<MobileS
     ...(branches ? { branches: { standard: branches.default, list: branches.branches.filter((b) => cleanStartingPoint(b)) } } : {}),
     ...(agent.renewing ? { renewing: true as const } : {}),
   }
+}
+
+const STOPPED_THERE: Record<FarStop, string> = {
+  unknown: 'That agent or folder is not available.',
+  connect: 'Connect to that computer from the New session page of Oyakata on your computer first. Nothing was started.',
+  apart: 'The computer that folder is on could not be reached. Nothing was started.',
+  folder: 'That folder could not be opened on its computer. Nothing was started.',
+  agent: 'That agent was not found on the computer the folder is on. Nothing was started.',
+}
+
+/** Reaches the machine of `cwd` for a start a phone asks for: why nothing can start there, or null. It does not wait for one out of reach. */
+async function stoppedThere(state: AppState, cwd: string, start: MobileStart): Promise<string | null> {
+  // None of these is offered there (see mobileStartOptionsElsewhere).
+  if (start.worktree || start.launch?.model || start.launch?.effort) return 'That is not available for a folder on another computer.'
+  const found = await farSessionFolder(cwd, start.vendor, state, askedOfMachine)
+  if ('error' in found) return STOPPED_THERE[found.why]
+  // Whether it is still the machine whose folders were trusted is known only once its environment is.
+  return machineEnv(parsePlace(cwd)!.machine!).then(() => null, () => STOPPED_THERE.apart)
 }
 
 /** What a phone is shown: the sessions as the state has them, with their status here. */
@@ -197,8 +219,15 @@ export function startPhone({ phoneTerminal, recentOutput }: {
       // As a scheduled run starts: a window's page makes the session with the new-session defaults (see useScheduledStarts).
       startOptions: phoneStartOptions,
       startSession: async (start) => {
-        const state = parseState(appState())
+        let state = parseState(appState())
         const cwd = state ? mobileStartFolder(state, start) : null
+        if (state && cwd && !isHere(cwd)) {
+          const stopped = await stoppedThere(state, cwd, start)
+          if (stopped) return { ok: false, error: stopped }
+          // Its folder may be trusted no longer: another machine answered, or the person took it back meanwhile.
+          state = parseState(appState())
+          if (!state || mobileStartFolder(state, start) !== cwd) return { ok: false, error: 'That folder is not trusted any more. Open it on your computer first. Nothing was started.' }
+        }
         if (!cwd) return { ok: false, error: 'That agent or folder is not available.' }
         // Only a mode the phone was offered, looked at again now: the settings may have forbidden it since.
         const permission = start.launch?.permission

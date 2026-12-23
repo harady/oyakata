@@ -38,6 +38,7 @@ export const bots: Readonly<Record<string, string>> = {
   'Saving…': '保存中…',
   'Scheduled: {name}': 'スケジュール：{name}',
   '{name} · Work': '{name} · 仕事',
+  'Open its work conversation': '仕事の会話を開く',
   'Started in {folder}': '{folder} で始めました',
   'Owner': '担当',
   '{name} is at work now and may still be on this item. Move it anyway?': '{name} は作業中で、この案件を進めているかもしれません。それでも移しますか？',

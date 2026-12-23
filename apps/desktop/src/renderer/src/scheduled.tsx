@@ -9,6 +9,7 @@ import {
   folderName,
   worktreeLabel,
   hasLaunchOptions,
+  lastRunGivenToBot,
   newId,
   nextDue,
   parseCron,
@@ -140,6 +141,8 @@ export function ScheduledPage(props: {
   chosen: string | null
   onChoose: (id: string | null) => void
   onOpenSession: (sessionId: string) => void
+  /** Whether a session is there still, to be opened. */
+  hasSession: (sessionId: string) => boolean
   /** The command an agent starts with (as the settings say), for its models. */
   commandFor: (vendor: VendorId) => string
 }) {
@@ -185,6 +188,8 @@ export function ScheduledPage(props: {
   const folders = [...new Set([draftFolder, checkoutList?.root ?? '', ...props.folders])]
     .filter((folder) => folder && !existingPaths.has(folder))
   const runs = draft ? (list.runs[draft.id] ?? []).slice().reverse() : []
+  const botWork = draft?.botId ? bots.find((b) => b.id === draft.botId)?.workSessionId : undefined
+  const lastGiven = botWork && props.hasSession(botWork) ? lastRunGivenToBot(runs) : undefined
   const runLimit = history && history.taskId === draft?.id ? history.limit : RUNS_PER_PAGE
   const isNew = !!draft && !list.tasks.some((x) => x.id === draft.id)
   const query = search.trim().toLocaleLowerCase()
@@ -513,6 +518,12 @@ export function ScheduledPage(props: {
                     </span>
                     {r.sessionId && (
                       <button className="link-button" onClick={() => props.onOpenSession(r.sessionId!)}>
+                        {t('Open session')}
+                      </button>
+                    )}
+                    {/* A bot's runs start no session: the last one was given to its work conversation (an earlier one may be another by now). */}
+                    {botWork && r === lastGiven && (
+                      <button className="link-button" onClick={() => props.onOpenSession(botWork)}>
                         {t('Open session')}
                       </button>
                     )}

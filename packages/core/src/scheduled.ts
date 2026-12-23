@@ -102,6 +102,14 @@ export interface ScheduledRun {
   manual?: boolean
 }
 
+/**
+ * The last run given to a bot, of `runs`, newest first: not one from before the task was the bot's,
+ * which started a session or a command.
+ */
+export function lastRunGivenToBot(runs: readonly ScheduledRun[]): ScheduledRun | undefined {
+  return runs.find((r) => r.status === 'completed' && !r.sessionId && !!r.detail?.startsWith('Given to the bot'))
+}
+
 /** Missed times older than this are not run, only recorded as skipped. */
 export const SCHEDULED_CATCH_UP_MS = 7 * 24 * 60 * 60 * 1000
 export const SCHEDULED_CATCH_UP_MAX_MINUTES = SCHEDULED_CATCH_UP_MS / 60_000

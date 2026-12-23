@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addRuns, apartTryAfterMs, cleanCatchUpMinutes, lastLine, cleanPrecheck, decideDue, dueBetween, nextDue, parseCron, parseSchedule, parseTask, pastCatchUp, runsUnseenCommand, SCHEDULED_RUNS_KEPT, type ScheduledRun, type Schedule } from './scheduled.ts'
+import { addRuns, apartTryAfterMs, cleanCatchUpMinutes, lastLine, cleanPrecheck, decideDue, dueBetween, lastRunGivenToBot, nextDue, parseCron, parseSchedule, parseTask, pastCatchUp, runsUnseenCommand, SCHEDULED_RUNS_KEPT, type ScheduledRun, type Schedule } from './scheduled.ts'
 import { toldPermission } from './settings.ts'
 
 // Local times, so the checks read the same in any time zone. 2026-12-07 is a Monday.
@@ -160,4 +160,15 @@ test('an agent on another machine is told its permission mode when nobody looks 
   assert.deepEqual(toldPermission('codex', { model: 'x' }), { model: 'x', permission: 'workspace-write' })
   assert.deepEqual(toldPermission('claude', { permission: 'plan' }), { permission: 'plan' })
   assert.equal(toldPermission('shell', undefined), undefined)
+})
+
+test('the last run given to a bot is not one from before the task was the bot’s', () => {
+  const run = (at: number, more: Partial<ScheduledRun>): ScheduledRun => ({ taskId: 't', dueAt: at, at, status: 'completed', ...more })
+  const session = run(1, { sessionId: 's_1' })
+  const command = run(2, { detail: 'exit code 0' })
+  assert.equal(lastRunGivenToBot([command, session]), undefined)
+  const given = run(3, { detail: 'Given to the bot' })
+  const changed = run(4, { detail: 'Given to the bot: #12 was merged' })
+  assert.equal(lastRunGivenToBot([given, command, session]), given)
+  assert.equal(lastRunGivenToBot([run(5, { status: 'failed', detail: 'The bot is not there any more' }), changed, given]), changed)
 })

@@ -644,7 +644,7 @@ app.whenReady().then(async () => {
   }, (botId, taskName, prompt) => tellBot(botId, { kind: 'schedule', fromTitle: taskName, text: prompt }),
   (taskId) => pullRequestWatchesRemoved(taskWatcher(taskId)), (sessionId) => waitingForTrust.has(sessionId), async (task) => {
     const found = await farSessionFolder(task.cwd, task.vendor, parseState(appState()), askedOfMachine)
-    return 'error' in found ? { why: found.error.replace(/^oyakata: /, ''), apart: found.apart === true } : null
+    return 'error' in found ? { why: found.error.replace(/^oyakata: /, ''), apart: found.why === 'apart' } : null
   })
   onMachineReached((machine) => scheduledMachineReached(machineKey(placeText(machine, '/'))!))
   // The windows open when the app last went, each where it was, showing its workbench. Opened at
