@@ -28,7 +28,7 @@ export const usage: Readonly<Record<string, string>> = {
   'Past 30 days': '過去 30 日間',
   Period: '期間',
   "From the conversation records on this computer. Use on other computers or on the web is not in it, and it can be lower than the agents' own figures.":
-    'この PC の会話の記録から数えています。ほかの PC や Web で使った分は入らず、各社の出す数より少なく出ることがあります。',
+    'このコンピューターの会話の記録から数えています。ほかのコンピューターや Web で使った分は入らず、各社の出す数より少なく出ることがあります。',
   'Updated {ago}.': '{ago}に更新。',
   'Reading the records… {done} of {total}': '記録を読んでいます… {done} / {total}',
   'Reading the records…': '記録を読んでいます…',

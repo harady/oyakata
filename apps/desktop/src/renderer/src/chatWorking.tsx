@@ -18,6 +18,8 @@ export function WorkingRow(props: {
   compactFromHistory: boolean
   /** The agent rests in its turn (Codex in persistent mode), for as long as it said when known. */
   resting?: { durationMs?: number }
+  /** A request failed and the agent tries again. */
+  retrying?: { attempt: number; max?: number }
 }) {
   // From the message that started the turn, when its time is recorded; else from now.
   const [shownAt] = useState(() => Date.now())
@@ -75,7 +77,9 @@ export function WorkingRow(props: {
     ? t('Waiting for your answer')
     : props.resting
       ? restFor !== undefined ? t('Resting ({time})', { time: elapsedText(Math.round(restFor / 1000)) }) : t('Resting')
-      : last?.kind === 'tool' && last.result === undefined ? `${last.name} ${last.summary}`.trim() : t('Thinking')
+      : props.retrying
+        ? props.retrying.max !== undefined ? t('Cannot reach the service, trying again ({attempt} of {max})', { attempt: String(props.retrying.attempt), max: String(props.retrying.max) }) : t('Cannot reach the service, trying again')
+        : last?.kind === 'tool' && last.result === undefined ? `${last.name} ${last.summary}`.trim() : t('Thinking')
   const seconds = Math.max(0, Math.floor((Date.now() - since) / 1000))
   const mark = useWorkingMark('twinkle')
   return (
