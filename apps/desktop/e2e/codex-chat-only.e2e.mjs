@@ -48,6 +48,7 @@ const releaseFollowUps = join(userData, 'release-follow-ups')
 const finishFirstCompaction = join(userData, 'finish-first-compaction')
 const finishFailedCompaction = join(userData, 'finish-failed-compaction')
 const finishLimit = join(userData, 'finish-limit')
+const networkBack = join(userData, 'network-back')
 const finishHello = join(userData, 'finish-hello')
 const finishOrdinaryCompactPrompt = join(userData, 'finish-ordinary-compact-prompt')
 const finishRecordedChanges = join(userData, 'finish-recorded-changes')
@@ -269,6 +270,11 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       } else if (text === 'No files need changing' && previousDiffTurn) {
         out({ method: 'turn/diff/updated', params: { threadId, turnId: previousDiffTurn, diff: 'A stale snapshot.' } })
         await reply('No edits in this turn.')
+      } else if (text === 'lose the network') {
+        // As Codex says a request failed and it will try again, until the network is back.
+        out({ method: 'error', params: { threadId, turnId: turn, willRetry: true, error: { message: 'Reconnecting... 2/5', codexErrorInfo: 'other', additionalDetails: null } } })
+        await waitForSignal(${JSON.stringify(networkBack)})
+        await reply('Back online.')
       } else if (text === 'hit limit') {
         await waitForSignal(${JSON.stringify(finishLimit)})
         // As codex-cli 0.177.3 ends a turn its usage limit stops: it says its limits first, here
@@ -851,6 +857,14 @@ try {
   check('a question shows as a card', await until(async () => (await card.count()) === 1))
   await card.getByRole('button', { name: /Blue/ }).click()
   check('its answer goes back by question', await until(async () => (await page.locator('.chat-list').innerText()).includes('You chose Blue.')))
+  await settled(page)
+
+  // The network is lost in the middle of a turn: the chat says it is trying again, and goes on once it is back.
+  await box.fill('lose the network')
+  await box.press('Enter')
+  check('a turn that cannot reach the service says it tries again', await until(async () => (await page.locator('.chat-working').innerText()).includes('Cannot reach the service, trying again (2 of 5)')), await page.locator('.chat-working').innerText().catch(() => 'none'))
+  writeFileSync(networkBack, '')
+  check('and once it is back the reply comes and the note goes', await until(async () => (await page.locator('.chat-list').innerText()).includes('Back online.') && (await page.locator('.chat-working').count()) === 0))
   await settled(page)
 
   // Codex's usage limit ends a turn: the pane says which and when it resets, and goes on then if asked.
