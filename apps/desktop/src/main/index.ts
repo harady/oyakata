@@ -41,7 +41,7 @@ import { startHookServer } from '../host/hookServer'
 import { startTelemetry } from './telemetry'
 import { proxyFromEnv } from './proxyFromEnv'
 import { startKeepAwake } from './keepAwake'
-import { delegated, noteStatus, startAttention } from './attention'
+import { delegated, noteStatus, notifyMissedTasks, startAttention } from './attention'
 import { farCliCommand, handleCli, installCli, installGuidePlugin } from './cli'
 import { inventoryCommand } from './cliInventory'
 import { pullRequestListCommand } from './cliPullRequest'
@@ -681,7 +681,7 @@ app.whenReady().then(async () => {
   startScheduledTasks(app.getPath('userData'), startScheduledRun, (sessionId) => workingNow.has(sessionId), () => {
     send('scheduled:changed')
   }, (botId, taskName, prompt, run) => tellBot(botId, { kind: 'schedule', fromTitle: taskName, text: prompt, run }),
-  (taskId) => pullRequestWatchesRemoved(taskWatcher(taskId)), (sessionId) => waitingForTrust.has(sessionId))
+  (taskId) => pullRequestWatchesRemoved(taskWatcher(taskId)), (sessionId) => waitingForTrust.has(sessionId), notifyMissedTasks)
   // The windows open when the app last went, each where it was, showing its workbench. Opened at
   // login, it starts by its icon instead, its windows as if folded: they open when it is clicked.
   if (closesToTray && openedAtLogin(process.argv)) {

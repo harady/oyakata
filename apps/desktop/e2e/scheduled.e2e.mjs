@@ -352,6 +352,21 @@ try {
   await new Promise((r) => setTimeout(r, 1500))
   check('and the next run goes on in that session, starting no other', reuseRuns().at(-1)?.sessionId === firstSession && sessions().length === reuseSessions, `${reuseSessions} ${sessions().length} ${JSON.stringify(reuseRuns().slice(-2))}`)
 
+  // Two whose time passed too long ago: one notification for both, once, which opens the scheduled tasks.
+  const missedNotes = () => app.evaluate(() => (globalThis.oyakataTestNotifications ?? []).filter((n) => n.sessionId === 'scheduled:missed').map((n) => n.title))
+  check('times caught up with are not told of', (await missedNotes()).length === 0, JSON.stringify(await missedNotes()))
+  await page.evaluate(async (cwd) => {
+    for (const name of ['Late one', 'Late two']) await window.oyakata.saveScheduledTask({ id: name, name, enabled: true, schedule: { kind: 'daily', hour: 13, minute: 30 }, vendor: 'claude', cwd, prompt: 'test', catchUpMinutes: 5, createdAt: Date.now() })
+  }, work)
+  await lookAt(tomorrowAt(13, 41))
+  await lookAt(tomorrowAt(13, 42))
+  check('tasks too late to run are told of once, together', JSON.stringify(await missedNotes()) === JSON.stringify(['2 scheduled tasks did not run']), JSON.stringify(await missedNotes()))
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('notify:clicked', 'scheduled:missed'))
+  check('clicked, it opens the scheduled tasks', await until(async () => (await page.locator('.scheduled-tab').count()) === 1 && (await page.locator('.scheduled-item', { hasText: 'Late one' }).isVisible())))
+  await page.evaluate(async () => {
+    for (const id of ['Late one', 'Late two']) await window.oyakata.removeScheduledTask(id)
+  })
+
   const refused = await page.evaluate(async (cwd) => {
     await window.oyakata.saveScheduledTask({ id: 'sched-missing', name: 'Missing', enabled: false, schedule: { kind: 'manual' }, vendor: 'codex', cwd, prompt: 'test', createdAt: Date.now() })
     return window.oyakata.runScheduledTaskNow('sched-missing')

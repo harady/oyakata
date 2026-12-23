@@ -499,7 +499,7 @@ export function App() {
     if (loaded) void window.oyakata.pendingNotificationClick().then((id) => id && setToShow({ id, highlight: false }))
   }, [loaded])
   useEffect(() => {
-    if (!toShow || !state || (!/^(?:item|folder):/.test(toShow.id) && !state.sessions.some((s) => s.id === toShow.id))) return
+    if (!toShow || !state || (!/^(?:item|folder|scheduled):/.test(toShow.id) && !state.sessions.some((s) => s.id === toShow.id))) return
     setToShow(null)
     showSessionRef.current(toShow.id, toShow.highlight)
   }, [toShow, state])
@@ -1704,6 +1704,8 @@ export function App() {
   showSessionRef.current = (id, highlight = false) => {
     // A notification about an item's question names no session: it opens Your turn, where the question is.
     if (id.startsWith('item:')) return setOverlay('turn')
+    // One about scheduled tasks that did not run opens those.
+    if (id.startsWith('scheduled:')) return openScheduled()
     // A folder the app was opened with: its New session page. Nothing starts there by itself.
     if (id.startsWith('folder:')) return openNew({ cwd: id.slice('folder:'.length), apart: true })
     // A bot's conversation opens as its row opens it, also one made only now (asked from another

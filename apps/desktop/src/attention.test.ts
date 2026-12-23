@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { attentionMarks, delegated, goalChanged, notePrompt, noteState, noteStatus, notifyItemAsk, seen, startAttention, turnEndedAt } from './main/attention.ts'
+import { attentionMarks, delegated, goalChanged, notePrompt, noteState, noteStatus, notifyItemAsk, notifyMissedTasks, seen, startAttention, turnEndedAt } from './main/attention.ts'
 
 test('session announcements batch changes once, even with notifications off, and repeat for a new turn', ({ mock }) => {
   mock.timers.enable({ apis: ['setTimeout'] })
@@ -234,6 +234,24 @@ test('the end of the person\'s turn is kept while unread, whatever another agent
   assert.equal(turnEndedAt('untimed'), undefined)
 })
 
+
+test('scheduled tasks that did not run are told of once for all of them, by name when it is one', () => {
+  const told: string[] = []
+  startAttention({ looking: () => false, changed: () => {}, language: () => 'en', notify: (note) => told.push(`${note.sessionId} ${note.title}`), sound: () => told.push('sound') })
+  const [docs, api, quiet] = ['docs', 'api', 'quiet'].map((name) => ({ name, cwd: `/code/${name}` })) as [{ name: string; cwd: string }, { name: string; cwd: string }, { name: string; cwd: string }]
+  const muted = { repositoryPreferences: [{ folder: '/code/quiet', muted: true }] }
+  noteState({ sessions: [], settings: muted })
+  notifyMissedTasks([docs, api, quiet])
+  notifyMissedTasks([docs, quiet])
+  notifyMissedTasks([quiet])
+  assert.deepEqual(told.splice(0), ['scheduled:missed 2 scheduled tasks did not run', 'scheduled:missed docs - did not run'])
+  noteState({ sessions: [], settings: { notifyNeedsYou: 'sound' } })
+  notifyMissedTasks([docs, api])
+  assert.deepEqual(told.splice(0), ['sound'])
+  noteState({ sessions: [], settings: { notifyNeedsYou: false } })
+  notifyMissedTasks([docs])
+  assert.equal(told.length, 0)
+})
 
 test('an item\'s question is told the way a session that needs the person is, and not while Your turn is in front', () => {
   const told: string[] = []
