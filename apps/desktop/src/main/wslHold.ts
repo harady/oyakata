@@ -2,39 +2,47 @@
 //
 // Windows stops a distribution some fifteen seconds after the last `wsl.exe` that runs something
 // in it has gone, with all that still runs there: what was started apart from it, as the session
-// host is, mostly does not count (it does or not by how its `wsl.exe` ended). The app's own
-// connection goes when the app closes, and the sessions left to run on would go with the whole
-// distribution. So one more `wsl.exe` starts something there that does nothing but wait until the host
-// ends. After that the distribution stops as it always would.
+// host is, does not count for sure. The app's own connection goes when the app does, and the
+// sessions left to run on would go with the whole distribution. So one more `wsl.exe` waits there
+// until the host has ended. After that the distribution stops as it always would.
 //
-// It is started as any other program of the app, not detached: Windows ends the `wsl.exe` with the
-// app, and what waits there goes on, which is what counts (tried with
-// WSL 3.0 and Ubuntu, with systemd and without, the app closed or killed). Detached, it got a console of its
-// own, whose window showed each time, and held what the app had inherited (its output) open.
+// That `wsl.exe` has to outlive the app, and two plain ways to start it do not do. Not detached,
+// Windows ends it with the app. Detached, it has no console and makes one of its own, whose window
+// shows. So `start /b` of a hidden cmd.exe starts it: it takes that one's console, which has no
+// window, and goes on when cmd.exe and the app have gone. As anything that outlives the app, it
+// keeps the app's output open where that is a pipe (the checks start the app so).
 
 import type { ChildProcess } from 'node:child_process'
 import { homedir } from 'node:os'
 import { spawnHidden } from '../shared/hiddenChild'
-import { machineArgs, type Machine } from './machineStart'
+import type { Machine } from './machineStart'
 
 /**
  * Waits until the process $1 has ended. One at a time for each: the app asks for this each time it
  * comes to the host, and an earlier one may still wait. Without `flock` there, a second one waits too.
+ * With no double quote and no `%`: cmd.exe reads it first, in double quotes.
  */
 export const WAIT_FOR_HOST =
-  'f="$HOME/.oyakata/waiting-$1"; exec 9>"$f" || exit 1; ' +
+  'cd || exit 1; f=.oyakata/waiting-$1; exec 9>$f || exit 1; ' +
   'if command -v flock >/dev/null; then flock -n 9 || exit 0; fi; ' +
-  'while kill -0 "$1" 2>/dev/null; do sleep 5; done; rm -f "$f"'
+  'while kill -0 $1 2>/dev/null; do sleep 5; done; rm -f $f'
 
-type Start = (file: string, args: readonly string[]) => Pick<ChildProcess, 'on' | 'unref'>
+/** What cmd.exe is given to start it. The name is one WSL takes (letters, digits, `.`, `_`, `-`): no other needs holding. */
+export function holdCommand(name: string, pid: number): string | null {
+  if (!/^[a-z0-9_.][a-z0-9_.-]*$/i.test(name) || !Number.isInteger(pid) || pid <= 1) return null
+  return `/d /s /c "start "" /b "%SystemRoot%\\System32\\wsl.exe" -d ${name} --exec sh -c "${WAIT_FOR_HOST}" sh ${pid}"`
+}
+
+type Start = (command: string) => Pick<ChildProcess, 'on' | 'unref'>
 /** In a folder that is none of the app's: an update replaces those. */
-const startHidden: Start = (file, args) => spawnHidden(file, args, { stdio: 'ignore', cwd: homedir() })
+const startHidden: Start = (command) =>
+  spawnHidden(process.env.ComSpec || 'cmd.exe', [command], { stdio: 'ignore', cwd: homedir(), windowsVerbatimArguments: true })
 
 /** Keeps `machine` running while the host there does (`pid`, as its greeting says it). Nothing for one reached over SSH. */
 export function holdOpen(machine: Machine, pid: number, start: Start = startHidden): void {
-  if (machine.kind !== 'wsl' || !Number.isInteger(pid) || pid <= 1) return
-  const { file, args } = machineArgs(machine, ['sh', '-c', WAIT_FOR_HOST, 'sh', String(pid)])
-  const child = start(file, args)
+  const command = machine.kind === 'wsl' ? holdCommand(machine.name, pid) : null
+  if (!command) return
+  const child = start(command)
   // Sessions go on without it while the app is open: nothing to stop for.
   child.on('error', (err: Error) => console.warn(`${machine.name} may stop once the app closes: ${err.message}`))
   child.unref()
