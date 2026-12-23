@@ -6,7 +6,7 @@ export const app: Readonly<Record<string, string>> = {
   'Sessions run inside the app, with no session host to restart.': 'セッションはアプリの中で動いていて、再起動するセッションホストがありません。',
   'Change working location…': '作業場所を変更…',
   'Close pull request…': 'プルリクエストを閉じる…',
-  'Link a pull request…': 'プルリクエストをリンク…',
+  'Link an issue or pull request…': 'Issue かプルリクエストをリンク…',
   'Use the pull request of its branch': 'ブランチから見つけたプルリクエストに戻す',
   'Now #{number}, linked by hand': '今は #{number}（手動でリンク）',
   'Reopen pull request…': 'プルリクエストを開き直す…',

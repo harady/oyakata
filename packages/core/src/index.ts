@@ -140,7 +140,7 @@ export interface Session {
 export type SessionView = 'terminal' | 'chat'
 
 import type { SessionWorktree } from './worktrees.ts'
-import { cleanWorktree } from './worktrees.ts'
+import { cleanWorktree, githubWorkItem } from './worktrees.ts'
 import { parseLimitWait, type LimitWait } from './limitWait.ts'
 import { parseTabOrigin, type TabOrigin } from './tabWindow.ts'
 export * from './about.ts'
@@ -937,6 +937,20 @@ export function setSessionPullRequest(state: AppState, id: string, number: numbe
       if (s.id !== id || !s.worktree) return s
       const { pullRequest: _old, ...tree } = s.worktree
       return { ...s, worktree: number === null ? tree : { ...tree, pullRequest: number } }
+    }),
+  }
+}
+
+/** Links a GitHub issue (by its address) to a session in place of the one it had, or with `null` takes the link away. */
+export function setSessionGithubLink(state: AppState, id: string, url: string | null): AppState {
+  const item = url === null ? null : githubWorkItem(url)
+  if (item === undefined) return state
+  return {
+    ...state,
+    sessions: state.sessions.map((s) => {
+      if (s.id !== id || !s.worktree) return s
+      const { githubLink: _old, ...tree } = s.worktree
+      return { ...s, worktree: item ? { ...tree, githubLink: item.url } : tree }
     }),
   }
 }
