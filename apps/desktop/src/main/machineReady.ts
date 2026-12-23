@@ -12,7 +12,7 @@ import { setStartFarWorker, chatMachineReached } from './chatWatch'
 import { startFarChat } from './farChat'
 import { machineName } from './farConversations'
 import { FarError, farId, prepareFar, type FarProgress, type FarReady, type StartFar } from './farParts'
-import { farEnv, farProgram, keepFarFilesOf, putFarFiles, tidyFar } from './farSession'
+import { farEnv, farProgram, farProgramProblem, keepFarFilesOf, putFarFiles, tidyFar } from './farSession'
 import type { FarFile } from '../shared/farJobs'
 import { startOn, type Machine } from './machineStart'
 import { connectToMachine, machineReachedNow, type MachineReached } from './sessionHost'
@@ -131,7 +131,7 @@ export async function machineProgram(machine: Machine, words: readonly string[])
   if (!r) throw new Error(`${machine.name} is not reached`)
   if (r.far.system !== 'win32') return { file: words[0]!, args: words.slice(1) }
   const got = await farProgram(r.start, r.far, words, await r.asked)
-  if ('error' in got) throw new Error(got.error)
+  if ('error' in got) throw new Error(farProgramProblem(words, got.error))
   return got
 }
 

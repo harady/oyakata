@@ -66,6 +66,14 @@ export async function farProgram(start: StartFar, far: Pick<FarReady, 'helper'>,
   return (await ask(start, far, ['program'], { words: [...words], env } satisfies FarProgramJob, quietMs)) as FarProgram
 }
 
+/**
+ * Why a chat there did not start, from why its command could not be made a program: one that is
+ * there but needs a shell (a script other than npm's, say) still runs in a terminal there.
+ */
+export function farProgramProblem(words: readonly string[], error: string): string {
+  return error === `${words[0]} was not found` ? error : `${error}. Start it in a terminal there instead, where PowerShell starts it.`
+}
+
 /** A folder on a machine and those in it, to choose one to work in; the person's home folder without `path`. */
 export async function farFolders(start: StartFar, far: Pick<FarReady, 'helper'>, path = '', quietMs = QUIET_MS): Promise<FarFolders> {
   return (await ask(start, far, path ? ['folders', path] : ['folders'], undefined, quietMs)) as FarFolders
