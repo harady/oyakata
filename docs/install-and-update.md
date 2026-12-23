@@ -72,7 +72,7 @@ Oyakata keeps what you set up on the computer it runs on. It does not sync it, a
 | Settings, workbenches and the list of sessions | Not there. Set them up again. |
 | Bots, with their roles and memory | Not there. Make them again; each bot's notes are in its folder (`bots/<name>` in Oyakata's data folder) on the old computer. |
 | Scheduled tasks | Not there. Add them again. |
-| Paired phones | Pair each phone again: see [Use another computer](phone.md#remove-a-phone-or-use-another-computer). |
+| Paired devices | Pair each phone again: see [Use another computer](phone.md#remove-a-phone-or-use-another-computer). |
 | Agents and their sign-ins | Install each agent and sign in with it again: see [Getting started](getting-started.md#2-install-an-agent-and-sign-in). |
 | Conversations | Agents such as Claude Code and Codex keep them in their own folders on the old computer. Oyakata does not move them. |
 | Your projects | Clone or copy them yourself. Before you let the old computer go, push the commits you want to keep, those in worktrees too. |
