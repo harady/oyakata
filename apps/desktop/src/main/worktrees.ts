@@ -1292,7 +1292,14 @@ async function onlyLeftovers(path: string, had: ReadonlySet<string>, since: numb
     const name = folder ? `${folder}/${entry.name}` : entry.name
     if (entry.isDirectory()) {
       if (!(await onlyLeftovers(path, had, since, name))) return false
-    } else if (name !== '.git' && (!entry.isFile() || !had.has(name) || (await lstat(join(path, name))).mtimeMs >= since)) return false
+      continue
+    }
+    if (name === '.git') continue
+    if (!entry.isFile() || !had.has(name)) return false
+    // A program that syncs puts another version there with the time it was written elsewhere: only
+    // the time of the last change to the entry itself (ctime) tells that one.
+    const { mtimeMs, ctimeMs } = await lstat(join(path, name))
+    if (Math.max(mtimeMs, ctimeMs) >= since) return false
   }
   return true
 }

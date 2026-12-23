@@ -5,7 +5,7 @@
 import { strict as assert } from 'node:assert'
 import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -25,7 +25,7 @@ async function heldWorktree(name: string) {
   const path = join(base, `${name}-tree`)
   mkdirSync(join(root, 'src'), { recursive: true })
   git(root, 'init', '-q', '-b', 'main')
-  writeFileSync(join(root, 'src', 'server.js'), 'one\n')
+  for (const name of ['server.js', 'loader.js']) writeFileSync(join(root, 'src', name), 'one\n')
   git(root, 'add', '.')
   git(root, 'commit', '-qm', 'first')
   git(root, 'worktree', 'add', '-q', '-b', 'work', path)
@@ -59,6 +59,21 @@ test('a file that comes meanwhile is kept, and asked about', windows, async () =
   await letGo()
   assert.deepEqual(await removing, { ok: false, reason: 'changes' })
   assert.equal(readFileSync(join(path, 'src', 'notes.txt'), 'utf8'), 'new')
+})
+
+test('another version put in its place with its old time, as a program that syncs does, is kept too', windows, async () => {
+  const { root, path, letGo } = await heldWorktree('synced')
+  const file = join(path, 'src', 'loader.js')
+  const { atime, mtime } = statSync(file)
+  const removing = removeWorktree(root, path, 'work', {})
+  await released(root)
+  const other = join(base, 'from-elsewhere.js')
+  writeFileSync(other, 'two\n')
+  utimesSync(other, atime, mtime)
+  renameSync(other, file)
+  await letGo()
+  assert.deepEqual(await removing, { ok: false, reason: 'changes' })
+  assert.equal(readFileSync(file, 'utf8'), 'two\n')
 })
 
 test('one held for good says its files are in use, not that it has changes', windows, async () => {
