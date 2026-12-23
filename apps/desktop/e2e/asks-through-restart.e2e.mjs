@@ -14,7 +14,7 @@
 import { chromium } from 'playwright-core'
 import { spawn, spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { alive, giveCue, rootArgs, tempFolder } from './testData.mjs'
@@ -234,6 +234,11 @@ try {
 } finally {
   await quit(before)
 }
+// The settings the running session was started with stay (its status line runs a script there).
+const hooks = join(data, 'session-hooks', 's_chat')
+check('the settings of a session left running stay', existsSync(join(hooks, 'claude-settings.json')))
+// An earlier version took them away as it left: the app taking the session up writes them again.
+rmSync(hooks, { recursive: true, force: true })
 // With no app there, the agents ask once more.
 giveCue(join(data, 's_chat.cue'), 'three')
 giveCue(join(data, 's_codex.cue'), 'cx-three')
@@ -244,6 +249,7 @@ const after = await launch(data)
 const { page } = after
 try {
   check('the new app goes on with the same host', (await until(() => hostOf() === host)) && alive(host), `${hostOf()}, was ${host}`)
+  check('settings taken away are written again', await until(() => existsSync(join(hooks, 'claude-settings.json'))))
   check('the prompt left open shows again', await until(async () => (await shown(page)).some((s) => s.includes('two.txt'))), JSON.stringify(await shown(page)))
   check('and the one answered before does not', !(await shown(page)).some((s) => s.includes('one.txt')))
   check('it shows in the chat too', await until(() => page.locator('.composer .approval').filter({ hasText: 'two.txt' }).isVisible()))
