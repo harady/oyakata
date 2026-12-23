@@ -3,7 +3,7 @@
 # installer, on GitHub's Windows machines, with no sign-in: the CLIs' settings name a stand-in for the
 # model services. It runs only when asked for, before a release that says so or after one of the CLIs changed:
 #
-#   gh workflow run existing-setup.yml -f version=0.1.32
+#   gh workflow run existing-setup.yml -f version=0.2.0
 name: Start with an existing setup
 
 on:
@@ -12,7 +12,7 @@ on:
       version:
         description: Published version to install
         required: true
-        default: '0.1.32'
+        default: '0.2.0'
 
 permissions:
   contents: read

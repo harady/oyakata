@@ -113,6 +113,9 @@ function noteReached(machine: Machine, far: FarReady): void {
 /** What `machine`, reached (see readyMachine), is: how a program is started there goes by it. */
 export const machineSystem = (machine: Machine): FarReady['system'] | null => reached.get(machineName(machine))?.far.system ?? null
 
+/** The program that does the app's other jobs on `machine`, reached, or null (see FarReady.helper). */
+export const machineHelper = (machine: Machine): readonly string[] | null => reached.get(machineName(machine))?.far.helper ?? null
+
 /**
  * The environment of the person's programs on `machine`, reached (see readyMachine): for a session's
  * program started there without a shell, such as an agent run as a chat.

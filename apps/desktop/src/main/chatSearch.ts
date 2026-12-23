@@ -4,11 +4,11 @@
 // and a search that a newer one replaced stops. Only the lines that have the query's longest word
 // as they are written are parsed.
 
-import { closeSync, fstatSync, openSync, readSync } from 'node:fs'
 import type { ChatEntry, ChatText, ChatUser } from '@oyakata/core'
 import type { ChatFound } from '../shared/api'
 import { countMatches, findPattern, findText, rawWordOf, type ChatFindHit } from '../shared/chatFindText.ts'
-import { conversationFile, entriesOfLine, type ChatVendor } from './chatRead.ts'
+import { conversationFile, entriesOfLine, openConversation, type ChatVendor } from './chatRead.ts'
+import type { ConversationParts } from './conversationParts.ts'
 
 /** How much of the file is looked in at a time; other work goes on between pieces. */
 const PIECE = 16 * 1024 * 1024
@@ -77,9 +77,9 @@ export async function findInConversation(
   if (!query.trim()) return { hits: [] }
   const path = conversationFile(vendor, vendorSessionId)
   if (!path) return null
-  let fd: number
+  let file: ConversationParts
   try {
-    fd = openSync(path, 'r')
+    file = openConversation(vendor, path)
   } catch {
     return null
   }
@@ -103,14 +103,14 @@ export async function findInConversation(
       }
     }
     for (const [start, end] of ranges) {
-      const stop = Math.min(end ?? Infinity, fstatSync(fd).size)
+      const stop = Math.min(end ?? Infinity, file.size)
       let pos = start
       // Where the bytes not looked in yet (`rest`, the start of a line read in part) start.
       let lineAt = start
       let rest = Buffer.alloc(0)
       while (pos < stop) {
         const piece = Buffer.alloc(Math.min(PIECE, stop - pos))
-        const read = readSync(fd, piece, 0, piece.length, pos)
+        const read = file.readInto(piece, piece.length, pos)
         if (!read) break
         pos += read
         const data = rest.length ? Buffer.concat([rest, piece.subarray(0, read)]) : piece.subarray(0, read)
@@ -124,6 +124,6 @@ export async function findInConversation(
     }
     return { hits: [...hits.values()].filter((h) => h.count > 0) }
   } finally {
-    closeSync(fd)
+    file.close()
   }
 }
