@@ -94,7 +94,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     if (m.type === 'control_response') {
       const r = m.response.response ?? {}
       appendFileSync('asked.log', m.response.request_id + ' ' + r.behavior + '\\n')
-      const text = 'Answered: ' + r.behavior
+      const text = 'Answered: ' + m.response.request_id + ' ' + r.behavior
       const mid = 'msg_' + m.response.request_id
       out({ type: 'stream_event', event: { type: 'message_start', message: { id: mid } } })
       out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } } })
@@ -185,7 +185,7 @@ try {
   await page.waitForTimeout(3000)
   check('and it waits until answered', readThere('asked.log').trim() === '' && (await cardone.isVisible()), readThere('asked.log'))
   await cardone.getByRole('button', { name: 'Yes', exact: true }).click()
-  check('answered, it goes on', await until(async () => readThere('asked.log').includes('ask-one allow') && (await page.locator('.pane .chat').first().innerText()).includes('Answered: allow'), 60_000), readThere('asked.log'))
+  check('answered, it goes on', await until(async () => readThere('asked.log').includes('ask-one allow') && (await page.locator('.pane .chat').first().innerText()).includes('Answered: ask-one allow'), 60_000), readThere('asked.log'))
   check('nothing says Claude Code is not installed', !(await page.locator('body').innerText()).includes('is not installed'))
 
   check('the app closes by itself', await closeApp(app, 'first'))
@@ -202,7 +202,7 @@ try {
   await page.waitForTimeout(3000)
   check('and it still waits until answered', readThere('asked.log').trim() === 'ask-one allow' && (await cardtwo.isVisible()), readThere('asked.log'))
   await cardtwo.getByRole('button', { name: 'Yes', exact: true }).click()
-  check('answered again, it goes on', await until(async () => readThere('asked.log').includes('ask-two allow') && (await page.locator('.pane .chat').first().innerText()).includes('Answered: allow'), 60_000), readThere('asked.log'))
+  check('answered again, it goes on', await until(async () => readThere('asked.log').includes('ask-two allow') && (await page.locator('.pane .chat').first().innerText()).includes('Answered: ask-two allow'), 60_000), readThere('asked.log'))
 } finally {
   check('the app closes by itself', await closeApp(app, 'second'))
   there(`[Environment]::SetEnvironmentVariable('Path', ${pathBefore ? psText(pathBefore) : '$null'}, 'User')`)
