@@ -87,9 +87,9 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
       // Told to, it runs the \`oyakata\` command there as Codex runs a command: by a shell, a login one too.
       if (said === 'run oyakata') {
         const run = (shell, flags, line) => { const r = spawnSync(shell, [flags, line], { encoding: 'utf8' }); return (r.stdout || '') + (r.stderr || '') + ' [' + r.status + ']' }
-        writeFileSync('cli-plain.txt', run('sh', '-c', 'oyakata session status'))
-        writeFileSync('cli-login.txt', run('bash', '-lc', 'oyakata session status'))
-        writeFileSync('cli-login-var.txt', run('bash', '-lc', '"$OYAKATA_CLI_BIN/oyakata" session status'))
+        writeFileSync('cli-plain.txt', run('sh', '-c', 'oyakata session list'))
+        writeFileSync('cli-login.txt', run('bash', '-lc', 'oyakata session list'))
+        writeFileSync('cli-login-var.txt', run('bash', '-lc', '"$OYAKATA_CLI_BIN/oyakata" session list'))
       }
       out({ id: m.id, result: { turn: { id: turn, status: 'inProgress' } } })
       out({ method: 'turn/started', params: { threadId, turn: { id: turn, status: 'inProgress' } } })
