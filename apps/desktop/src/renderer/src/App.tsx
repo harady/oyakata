@@ -2230,13 +2230,15 @@ export function App() {
           folder={quickCommandsFolder}
           commands={quickCommandsFor(state.settings, quickCommandsFolder, window.oyakata.platform)}
           previewFolder={quickCommandsTarget.mode === 'run' && showsChat(quickCommandsSession) ? quickCommandsSession.cwd : undefined}
-          onPreview={(preview) => {
+          onPreview={(preview, trust) => {
             const sessionId = quickCommandsSession.id
             const pane = paneHolding(wb.layout, sessionId)
             if (!pane) return false
             const id = newId('s')
+            if (trust) terminals.trustFolderHere(trust)
             terminals.prepareCommandShell(id, {
               preview: preview.id,
+              ...(trust ? { trusted: true } : {}),
               onStarted: (url) => setCommandPreviews((was) => [
                 ...was, { sessionId, shellId: id, workbenchId: wb.id, name: preview.name, url },
               ]),
