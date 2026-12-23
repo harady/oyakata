@@ -241,7 +241,7 @@
 .composer-stopped { flex-direction: column; align-items: stretch; gap: 4px; }
 .folder-trust { flex-direction: column; align-items: stretch; gap: 6px; }
 .folder-trust-path { overflow-wrap: anywhere; opacity: 0.85; }
-.folder-trust-wait { display: flex; flex-direction: column; gap: 6px; line-height: 1.5; }
+.folder-trust-wait { color: var(--ink); display: flex; flex-direction: column; gap: 6px; line-height: 1.5; }
 .folder-trust button, .composer-stopped button { align-self: flex-start; }
 .open-elsewhere button:not(.primary) { border: 1px solid var(--line); background: var(--field); border-radius: 6px; padding: 5px 12px; }
 .open-elsewhere-choice { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; margin: 14px 0; }
