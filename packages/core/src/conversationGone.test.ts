@@ -33,6 +33,8 @@ test('the words of Codex when another program has the conversation open', () => 
   const refused = `failed to initialize thread persistence: thread-store conflict: thread ${ID} already has an active writer`
   assert.equal(saysOpenElsewhere('codex', refused), true)
   assert.equal(saysOpenElsewhere('codex', `ERROR codex_core::session: Failed to create session: thread-store conflict: thread ${ID} already has an active writer\nThe connection closed.`), true)
+  // Its answer alone, without what it logs.
+  assert.equal(saysOpenElsewhere('codex', `thread ${ID} already has an active writer`), true)
   assert.equal(saysOpenElsewhere('claude', refused), false)
   assert.equal(saysOpenElsewhere('codex', 'thread-store conflict: something else'), false)
   assert.equal(saysOpenElsewhere('codex', ''), false)

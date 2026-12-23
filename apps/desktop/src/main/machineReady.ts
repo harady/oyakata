@@ -12,7 +12,7 @@ import { setStartFarWorker, chatMachineReached } from './chatWatch'
 import { startFarChat } from './farChat'
 import { machineName } from './farConversations'
 import { FarError, farId, prepareFar, type FarProgress, type FarReady, type StartFar } from './farParts'
-import { farEnv, keepFarFilesOf, putFarFiles, tidyFar } from './farSession'
+import { farEnv, farProgram, farProgramProblem, keepFarFilesOf, putFarFiles, tidyFar } from './farSession'
 import type { FarFile } from '../shared/farJobs'
 import { startOn, type Machine } from './machineStart'
 import { connectToMachine, machineReachedNow, type MachineReached } from './sessionHost'
@@ -120,6 +120,19 @@ export const machineSystem = (machine: Machine): FarReady['system'] | null => re
 export function machineEnv(machine: Machine): Promise<Record<string, string>> {
   const r = reached.get(machineName(machine))
   return r ? r.asked : Promise.reject(new Error(`${machine.name} is not reached`))
+}
+
+/**
+ * The program that starts `words` on `machine`, reached, without a shell, and what it is given: on
+ * Windows the `.cmd` npm writes is read there for what it starts (see pipeCommand.ts). Throws with why not.
+ */
+export async function machineProgram(machine: Machine, words: readonly string[]): Promise<{ file: string; args: string[] }> {
+  const r = reached.get(machineName(machine))
+  if (!r) throw new Error(`${machine.name} is not reached`)
+  if (r.far.system !== 'win32') return { file: words[0]!, args: words.slice(1) }
+  const got = await farProgram(r.start, r.far, words, await r.asked)
+  if ('error' in got) throw new Error(farProgramProblem(words, got.error))
+  return got
 }
 
 /** Writes a session's files on `machine`, reached (see readyMachine), and gives the folder they are in there. */
