@@ -511,25 +511,6 @@ try {
   check('typed in after the answer, the first message is dropped, said so', await waitForText(/did not send the first message/), (await terminalText()).slice(-300))
   await page.clock.runFor(2_500)
   check('and never sent', await waitForSaved(() => trustInput().includes('x')) && trustInput() === '\rx', JSON.stringify(trustInput()))
-  // Claude Code's question drawn under a rule of its own, whichever choice its arrow is on: the
-  // first message waits for it too, nothing typed in, and goes once the question is answered.
-  for (const choice of ['1', '2']) {
-    const ruledDir = join(userData, `trust-ruled-${choice}`)
-    mkdirSync(ruledDir)
-    await page.locator('.pane .tab', { hasText: 'Clicked away' }).click()
-    await run(`oyakata session new --agent claude --view terminal --cwd "${ruledDir}" --name Ruled${choice} --message "After the answer ${choice}"`)
-    if (!(await waitForText(new RegExp(`Started "Ruled${choice}"`)))) console.log(`NOT STARTED Ruled${choice}: ${JSON.stringify((await terminalText()).slice(-400))} tabs=${JSON.stringify(await page.locator('.pane .tab').allInnerTexts())}`)
-    await page.locator('.pane .tab', { hasText: `Ruled${choice}` }).click()
-    const ruledWaits = await waitForText(/sends the first message once this is answered/)
-    await page.clock.runFor(8_000)
-    const ruledInput = receivedIn(ruledDir)
-    check(`a first message waits while the question under a rule is open, arrow on choice ${choice}`, ruledWaits && !ruledInput(), `${JSON.stringify(ruledInput())} ${(await terminalText()).slice(-300)}`)
-    await page.locator('.pane .xterm').click()
-    await page.keyboard.press('Enter')
-    await waitForSaved(() => ruledInput().includes('\r'))
-    await page.clock.runFor(5_000)
-    check(`and goes once it is answered, arrow on choice ${choice}`, await waitForSaved(() => ruledInput().includes(`After the answer ${choice}`)), JSON.stringify(ruledInput()))
-  }
   await page.locator('.pane .tab', { hasText: 'Clicked away' }).click()
   // Answered and left alone: it goes, once the agent waits at its prompt. The computer sleeps two
   // minutes before the answer (the page's clock jumps on, its waits past due run once on waking,
@@ -606,6 +587,27 @@ try {
   check('sent together, none starts once 3 started in the minute', started === 0 && asked.every((r) => /started 3 sessions in the last minute/.test(r.message)), JSON.stringify(asked))
   await longerThanSaving()
   check('and none is made', !saved().sessions.some((s) => s.title.startsWith('Together')))
+  // A session starts at most 3 sessions a minute, counted by the real time: those below wait it out.
+  await new Promise((r) => setTimeout(r, 61_000))
+  // Claude Code's question drawn under a rule of its own, whichever choice its arrow is on: the
+  // first message waits for it too, nothing typed in, and goes once the question is answered.
+  for (const choice of ['1', '2']) {
+    const ruledDir = join(userData, `trust-ruled-${choice}`)
+    mkdirSync(ruledDir)
+    await page.locator('.pane .tab', { hasText: 'Clicked away' }).click()
+    await run(`oyakata session new --agent claude --view terminal --cwd "${ruledDir}" --name Ruled${choice} --message "After the answer ${choice}"`)
+    if (!(await waitForText(new RegExp(`Started "Ruled${choice}"`)))) console.log(`NOT STARTED Ruled${choice}: ${JSON.stringify((await terminalText()).slice(-400))} tabs=${JSON.stringify(await page.locator('.pane .tab').allInnerTexts())}`)
+    await page.locator('.pane .tab', { hasText: `Ruled${choice}` }).click()
+    const ruledWaits = await waitForText(/sends the first message once this is answered/)
+    await page.clock.runFor(8_000)
+    const ruledInput = receivedIn(ruledDir)
+    check(`a first message waits while the question under a rule is open, arrow on choice ${choice}`, ruledWaits && !ruledInput(), `${JSON.stringify(ruledInput())} ${(await terminalText()).slice(-300)}`)
+    await page.locator('.pane .xterm').click()
+    await page.keyboard.press('Enter')
+    await waitForSaved(() => ruledInput().includes('\r'))
+    await page.clock.runFor(5_000)
+    check(`and goes once it is answered, arrow on choice ${choice}`, await waitForSaved(() => ruledInput().includes(`After the answer ${choice}`)), JSON.stringify(ruledInput()))
+  }
 
   // An agent that has ended leaves its shell open, marked as no longer the agent's: a command run
   // there starts nothing looser than asking, though a person let the agent never ask.
