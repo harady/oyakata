@@ -89,6 +89,8 @@ try {
   // Closed leaving its sessions running (as an update does), and opened again: the same shell,
   // run on in the host there.
   check('the app closes by itself', await closeApp(app, 'first'))
+  // Longer than a distribution that nothing keeps up goes on (some fifteen seconds): see src/main/wslHold.ts.
+  await new Promise((r) => setTimeout(r, 45_000))
   app = await launch()
   page = await app.firstWindow({ timeout: 30_000 })
   check('opened again, the terminal shows', await until(() => page.locator('.pane .xterm').count().then((n) => n > 0), 60_000))

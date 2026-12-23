@@ -4,8 +4,13 @@
 // in it has gone, with all that still runs there: what was started apart from it, as the session
 // host is, mostly does not count (it does or not by how its `wsl.exe` ended). The app's own
 // connection goes when the app closes, and the sessions left to run on would go with the whole
-// distribution. So one more `wsl.exe` is left on this computer, apart from the app, that does nothing
-// but wait there until the host ends. After that the distribution stops as it always would.
+// distribution. So one more `wsl.exe` starts something there that does nothing but wait until the host
+// ends. After that the distribution stops as it always would.
+//
+// It is started as any other program of the app, not detached: Windows ends the `wsl.exe` with the
+// app, and what waits there goes on, which is what counts (tried with
+// WSL 3.0 and Ubuntu, with systemd and without, the app closed or killed). Detached, it got a console of its
+// own, whose window showed each time, and held what the app had inherited (its output) open.
 
 import type { ChildProcess } from 'node:child_process'
 import { homedir } from 'node:os'
@@ -21,12 +26,12 @@ export const WAIT_FOR_HOST =
   'if command -v flock >/dev/null; then flock -n 9 || exit 0; fi; ' +
   'while kill -0 "$1" 2>/dev/null; do sleep 5; done; rm -f "$f"'
 
-/** Starts a program apart from the app, in a folder that is none of the app's: an update replaces those. */
 type Start = (file: string, args: readonly string[]) => Pick<ChildProcess, 'on' | 'unref'>
-const startApart: Start = (file, args) => spawnHidden(file, args, { stdio: 'ignore', detached: true, cwd: homedir() })
+/** In a folder that is none of the app's: an update replaces those. */
+const startHidden: Start = (file, args) => spawnHidden(file, args, { stdio: 'ignore', cwd: homedir() })
 
 /** Keeps `machine` running while the host there does (`pid`, as its greeting says it). Nothing for one reached over SSH. */
-export function holdOpen(machine: Machine, pid: number, start: Start = startApart): void {
+export function holdOpen(machine: Machine, pid: number, start: Start = startHidden): void {
   if (machine.kind !== 'wsl' || !Number.isInteger(pid) || pid <= 1) return
   const { file, args } = machineArgs(machine, ['sh', '-c', WAIT_FOR_HOST, 'sh', String(pid)])
   const child = start(file, args)
