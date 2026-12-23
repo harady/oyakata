@@ -885,9 +885,16 @@ try {
   check('a merge token cannot abort a rebase', await page.evaluate(([folder, token]) =>
     window.oyakata.abortGitOperation(folder, 'merge', token), [localTree, merge.token]) === 'stale')
   await abortRebase.click()
-  check('abort rebase asks and returns to the original branch', (await latestQuestion()).includes('Abort the rebase?') &&
-    await until(page, async () => !await abortRebase.count() &&
-      git(localTree, 'branch', '--show-current') === 'side' && git(localTree, 'ls-files', '--unmerged') === ''))
+  const abortAsked = (await latestQuestion()).includes('Abort the rebase?')
+  // The page may have looked while git was between the two commits it moves: it then refuses the
+  // abort, as the rebase has gone on since, looks again, and is asked again here.
+  const goneOn = frame.getByText('The Git operation has changed. Review it and try again.')
+  check('abort rebase asks and returns to the original branch', abortAsked &&
+    await until(page, async () => {
+      if (await goneOn.count() && await abortRebase.isEnabled().catch(() => false)) await abortRebase.click({ timeout: 2000 }).catch(() => {})
+      return !await abortRebase.count() &&
+        git(localTree, 'branch', '--show-current') === 'side' && git(localTree, 'ls-files', '--unmerged') === ''
+    }))
 
   // The sidebar follows the tab shown, a session not on a branch of its own too: its own folder's.
   await page.locator('.pane .tab', { hasText: 'In the repository' }).click()
