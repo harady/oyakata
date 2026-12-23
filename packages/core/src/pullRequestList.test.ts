@@ -24,6 +24,12 @@ test('a pull request is in one group, by what it waits for first', () => {
   assert.equal(stands({ checks: [running, pass], mergeable: 'yes' }, 'waiting'), 'waiting: 1 of 2 checks running')
   assert.equal(stands({ checks: [pass], mergeable: 'yes', review: 'required' }, 'waiting'), 'waiting: waits for a review')
   assert.equal(stands({ checks: [pass], mergeable: 'checking' }, 'waiting'), 'waiting: GitHub is working out whether it can be merged')
+  // No conflict and every check passed, but its base branch does not take it: not to be called ready.
+  assert.equal(stands({ checks: [pass], mergeable: 'blocked', review: 'approved' }), 'waiting: blocked by the rules of its base branch')
+  assert.equal(stands({ checks: [running], mergeable: 'blocked' }), 'waiting: 1 of 1 checks running')
+  assert.equal(stands({ checks: [pass], mergeable: 'blocked', review: 'required' }), 'waiting: waits for a review')
+  assert.equal(stands({ checks: [fail], mergeable: 'blocked' }), 'needs-work: checks failed: test')
+  assert.equal(stands({ checks: [pass], mergeable: 'behind' }), 'needs-work: behind its base branch')
   // Not read is not passed.
   assert.equal(stands({}, 'waiting'), 'waiting: its checks could not be read')
   assert.equal(stands({ draft: true, checks: [pass], mergeable: 'yes', review: 'required' }, 'waiting'), 'draft: checks passed')

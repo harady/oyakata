@@ -460,6 +460,8 @@ export const git: Readonly<Record<string, string>> = {
   'checks failed: {names}': 'チェック失敗：{names}',
   'checks failed: {names} and {n} more': 'チェック失敗：{names} ほか {n} 件',
   'conflicts with its base branch': 'マージの競合',
+  'behind its base branch': 'マージ先のブランチより遅れています',
+  'blocked by the rules of its base branch': 'マージ先のブランチのルールによりブロック中',
   'changes requested': '変更要求',
   'its checks could not be read': 'チェックを読み取れません',
   '{n} of {total} checks running': 'チェック実行中（{total} 件のうち {n} 件）',
