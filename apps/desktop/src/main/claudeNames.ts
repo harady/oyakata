@@ -3,9 +3,10 @@
 // now, so a name given in the app can be sent again when Claude Code has
 // another (see `claudeNames` in @oyakata/core).
 
-import { readdirSync, readFileSync, watch, type FSWatcher } from 'node:fs'
+import { readdirSync, readFileSync, type FSWatcher } from 'node:fs'
 import { join } from 'node:path'
 import { claudeNames, type ClaudeNames } from '@oyakata/core'
+import { watchUntilGone } from './folderWatch.ts'
 import { claudeHomes, onAccountHomes } from './vendorHome.ts'
 
 const SETTLE_MS = 400
@@ -66,7 +67,8 @@ export function watchClaudeNames(onChange: (names: ClaudeNames) => void): void {
       if (watchers.has(dir)) continue
       try {
         // Claude Code rewrites these files every few seconds; read them once things settle.
-        const watcher = watch(dir, () => {
+        const watcher = watchUntilGone(dir, {})
+        watcher.on('change', () => {
           if (!timer) timer = setTimeout(refresh, SETTLE_MS)
         })
         watchers.set(dir, watcher)
