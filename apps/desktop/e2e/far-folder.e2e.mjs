@@ -79,7 +79,8 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
   sessions: [],
   workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } }],
   activeWorkbenchId: 'wb_main',
-  settings: { commands: { claude: `node "${standIn}"` } },
+  // The folder is one of this computer: worktrees on the other machine do not go there.
+  settings: { commands: { claude: `node "${standIn}"` }, worktreeFolder: join(root, 'elsewhere') },
 }))
 
 let failed = 0
