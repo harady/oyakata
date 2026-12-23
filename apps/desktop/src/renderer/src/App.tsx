@@ -200,7 +200,7 @@ import * as terminals from './terminalPool'
 import { landKeyboardInWindow, moveFocusArea } from './focusAreas'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
 import { OpenElsewhereDialog } from './openElsewhere'
-import { WorkLocationDialog } from './workLocation'
+import { projectsToMoveTo, WorkLocationDialog } from './workLocation'
 import { startProblem } from './missingAgent'
 import { BotDialog, botsPausedByFailures, useBots, useBotWakes } from './bots'
 import { OPEN_CHIP_EVENT, setSkippingAllowed } from './agents'
@@ -2170,7 +2170,7 @@ export function App() {
                 'Preserve unrelated changes. Leave the merge or rebase in progress and explain the proposed resolutions.',
                 'Conflicting files:', ...paths.map((path) => JSON.stringify(path))].join('\n'))) : undefined}
             onAskAgent={sideFolder && shownSession && shownSession.vendor !== 'shell' ? (message) => draftForAgent(shownSession, aboutFolder(shownSession, sideFolder, message)) : undefined}
-            reviewSessionId={sideFolder && shownSession && sideFolder === shownSession.cwd && usesCodexAppServer(shownSession) ? shownSession.id : undefined}
+            reviewSessionId={sideFolder && isHere(sideFolder) && shownSession && sideFolder === shownSession.cwd && usesCodexAppServer(shownSession) ? shownSession.id : undefined}
             draftSessionId={sideFolder && (shownSession?.vendor === 'claude' || shownSession?.vendor === 'codex') ? shownSession.id : undefined}
           />
         </ErrorBoundary>}
@@ -2181,7 +2181,8 @@ export function App() {
       <MediaViewer />
       {openElsewhere && <OpenElsewhereDialog conversation={openElsewhere.conversation} onClose={() => setOpenElsewhere(null)}
         onContinue={(copy) => void resumeConversation(openElsewhere.conversation, openElsewhere.view, copy ? 'copy' : 'itself')} />}
-      {workLocationSession && <WorkLocationDialog session={workLocationSession} onClose={() => setWorkLocationSession(null)} onRestart={async (cwd) => {
+      {workLocationSession && <WorkLocationDialog session={workLocationSession} projects={projectsToMoveTo(workLocationSession, state.sessions, bots, window.oyakata.platform)}
+        onTrust={(folder) => update((s) => trustFolder(s, folder))} onClose={() => setWorkLocationSession(null)} onRestart={async (cwd) => {
         const now = stateRef.current?.sessions.find((s) => s.id === workLocationSession.id)
         if (now && !now.archived) await terminals.continueInChat({ ...now, cwd })
       }} />}

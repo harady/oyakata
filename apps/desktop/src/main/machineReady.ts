@@ -10,6 +10,7 @@ import { parsePlace } from '@oyakata/core'
 import { stateNamingSessions } from './appState'
 import { setStartFarWorker, chatMachineReached } from './chatWatch'
 import { startFarChat } from './farChat'
+import { farFoldersReached, setStartFarFolder, startFarFolder } from './farFolder'
 import { machineName } from './farConversations'
 import { FarError, farId, prepareFar, type FarProgress, type FarReady, type StartFar } from './farParts'
 import { farEnv, farProgram, farProgramProblem, keepFarFilesOf, putFarFiles, tidyFar } from './farSession'
@@ -85,13 +86,25 @@ setStartFarWorker((machine) => {
   return r?.env && machineReachedNow(machine) ? startFarChat(r.start, r.far, machine, r.env) : null
 })
 
+// So is its folder worker, for the panels that show a session's folder there.
+setStartFarFolder((machine) => {
+  const r = reached.get(machineName(machine))
+  return r?.env && machineReachedNow(machine) ? startFarFolder(r.start, r.far, r.env) : null
+})
+
+/** What waited for `machine` to be reached goes on: its chats, and the panels that show folders there. */
+function readOn(machine: Machine): void {
+  chatMachineReached(machine)
+  farFoldersReached(machine)
+}
+
 /** Notes `machine` reached; its chats are read on once its environment is known (asked for again when the last ask failed). */
 function noteReached(machine: Machine, far: FarReady): void {
   const key = machineName(machine)
   const known = reached.get(key)
   // Asked already: told once it is known.
   if (known?.far === far) {
-    if (known.env) chatMachineReached(machine)
+    if (known.env) readOn(machine)
     return
   }
   const start: StartFar = (command) => startOn(machine, command)
@@ -101,7 +114,7 @@ function noteReached(machine: Machine, far: FarReady): void {
     (env) => {
       if (reached.get(key) !== r) return
       r.env = env
-      chatMachineReached(machine)
+      readOn(machine)
     },
     (err: unknown) => {
       if (reached.get(key) === r) reached.delete(key)

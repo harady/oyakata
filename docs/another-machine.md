@@ -27,6 +27,12 @@ Files and pictures you attach to a message, or drop on the terminal, are sent to
 
 If the agent is not installed or not signed in there, the page says so and offers a terminal on that machine with the command typed. You press Enter.
 
+## See what changed there
+
+The **Changes** panel shows what changed in a session's folder there, as it does for one here: the files, their diffs and images, and the comparison with a branch or a commit. A note on a line goes to the agent there. The changes are read on that machine, with the git installed there, and only while it is connected.
+
+They are only shown for now. To stage, commit, push or switch branches, ask the agent, or use a terminal there.
+
 ## Open a page served there
 
 When a session there starts a server and names its address, such as `http://localhost:3000`, open the link in its terminal or chat as you would any other. Oyakata leads a port of this computer to that one, over SSH, and opens the page here. Nothing is led here until you open such a link.
@@ -52,7 +58,9 @@ The machine has to be awake: a computer that goes to sleep cannot be reached, an
 - A session there cannot use the `oyakata` command.
 - Only a Claude Code chat reports its status through hooks. For a terminal there, the status comes from what it does and prints.
 - Schedules, bots, the phone and `oyakata session new` start sessions on this computer only.
-- The Files and Changes panels, worktrees and pull requests are for folders on this computer.
+- The Files panel is for folders on this computer.
+- The Changes panel shows what changed there, but does not stage, commit, push or switch branches there.
+- Worktrees and pull requests are for folders on this computer.
 
 ## When it cannot connect
 

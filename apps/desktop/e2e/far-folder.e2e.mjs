@@ -1,7 +1,7 @@
 // End-to-end check of "Folder over SSH or in WSL…" in the New session page's folder list: a machine
 // is picked by the name the ssh settings give it, one that cannot be reached says why, nothing is
 // put on a machine before the person agrees, a folder there is picked, what the agent needs there is
-// said, and a shell starts in that folder there. Hidden like layout.e2e.mjs.
+// said, a shell starts in that folder there, and what changed in it is shown. Hidden like layout.e2e.mjs.
 //
 // The other machine is this one, with another home folder, behind a stand-in for `ssh` that runs
 // what it is given in a shell here, on Linux. On Windows it is one with an SSH server, whose name is
@@ -14,10 +14,11 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
+import { changedRepository, checkChangesThere, gitIn } from './farChanges.mjs'
 import { closeApp, rootArgs, tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -47,7 +48,8 @@ const root = tempFolder('far-folder-')
 const home = join(root, 'home')
 const there = join(root, 'there')
 const bin = join(root, 'bin')
-for (const folder of [join(home, '.ssh'), join(there, 'work', 'my app', '.git'), join(there, 'work', 'docs'), join(there, 'bin'), bin]) mkdirSync(folder, { recursive: true })
+for (const folder of [join(home, '.ssh'), join(there, 'work', 'my app'), join(there, 'work', 'docs'), join(there, 'bin'), bin]) mkdirSync(folder, { recursive: true })
+if (linux) changedRepository((name, text) => writeFileSync(join(there, 'work', 'my app', name), text), gitIn(join(there, 'work', 'my app')))
 writeFileSync(join(home, '.ssh', 'config'), 'Host dev-box away\n  User me\nHost *.example.com\n  User other\n')
 writeFileSync(join(there, '.bashrc'), 'PATH=$HOME/bin:$PATH\n')
 writeFileSync(join(there, '.bash_profile'), '. ~/.bashrc\n')
@@ -57,6 +59,7 @@ writeFileSync(
   `#!/bin/sh
 for last; do before=$name; name=$last; done
 if [ "$before" = away ]; then echo "ssh: connect to host away port 22: Connection refused" >&2; exit 255; fi
+if [ -e '${root}/down' ]; then echo "ssh: connect to host dev-box port 22: Network is unreachable" >&2; exit 255; fi
 export HOME='${there}'
 cd && exec /bin/sh -c "$last"
 `,
@@ -156,6 +159,19 @@ try {
     await page.keyboard.press('Enter')
     check('a shell runs in that folder there', await until(async () => /AT=my app=42=END/.test(await text()), 60_000), (await text()).slice(-400))
     await shot('running')
+    await checkChangesThere(page, check, until, shot)
+    // Its connection is cut, and none can be made for a while.
+    const side = page.locator('.right-side')
+    writeFileSync(join(root, 'down'), '')
+    execFileSync('pkill', ['-f', 'far\\.js.{1,3}folder'])
+    check('cut off, the panel says so', await until(async () => /That machine is not connected/.test(await side.innerText()), 30_000), await side.innerText())
+    await shot('cut-off')
+    rmSync(join(root, 'down'))
+    // Looked at again as when the window comes back, which is at most every few seconds.
+    check('and shows the changes once it can be reached', await until(async () => {
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      return (await side.locator('.changes-file-row').count()) === 2
+    }, 30_000), await side.innerText())
   } else if (windowsHost) {
     await panel.getByRole('radio', { name: new RegExp(`^${windowsHost}`) }).click()
     await connect.click()
