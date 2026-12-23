@@ -114,6 +114,15 @@ test('given back while the computer is away, it is asked about once it is reache
   assert.deepEqual([p.arrived, p.kept()], [['Go on'], []])
 })
 
+test('the phone leaving the computer, nothing is kept of its messages', async () => {
+  const p = phoneSide({ send: ['lost'], settle: ['lost', 'sent'] })
+  await p.messages.send('s', 'Go on')
+  p.messages.forget()
+  assert.deepEqual(p.kept(), [])
+  await p.messages.reached()
+  assert.deepEqual([p.settled.length, p.arrived], [1, []])
+})
+
 test('sent again from the box, one that had gone is not sent twice', async () => {
   const p = phoneSide({ send: ['lost'], settle: ['lost', 'sent'] })
   assert.equal(await p.messages.send('s', 'Go on'), false)

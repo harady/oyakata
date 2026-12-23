@@ -135,6 +135,9 @@ const messages = new MessagesOnce({
 /** The computer is reached: what became of the messages whose answers were lost is asked for. */
 export const settlePhoneMessages = (): void => void messages.reached()
 
+/** The phone leaves the computer, or is paired with another: the messages of the one before are let go. */
+export const forgetPhoneMessages = (): void => messages.forget()
+
 /** Sends a reply to a session's agent; whether the computer could. */
 export const sendPhoneMessage = (sessionId: string, text: string): Promise<boolean> => messages.send(sessionId, text)
 

@@ -3,7 +3,7 @@
 // a pairing code (`#pair=…` in the address, from the QR code in Settings → Phone), it keeps the
 // token it gets for it and sends it with every request; it never uses cookies.
 
-import { answerPhoneItem, archivePhoneSession, installPhoneBridge, markItemSeen, readItemDone, markTurnRead, phoneFetch, phoneHas, phoneLink, readFromComputer, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, sendTerminalLine, setPhoneFeatures, setPhoneRelay, setPhoneStatuses, setPhoneToken, settlePhoneMessages, startPhoneSession, takeApprovalEvent, watchPhoneLink } from './bridge'
+import { answerPhoneItem, archivePhoneSession, installPhoneBridge, markItemSeen, readItemDone, markTurnRead, phoneFetch, phoneHas, phoneLink, readFromComputer, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, sendTerminalLine, setPhoneFeatures, setPhoneRelay, setPhoneStatuses, setPhoneToken, forgetPhoneMessages, settlePhoneMessages, startPhoneSession, takeApprovalEvent, watchPhoneLink } from './bridge'
 import { pause, tryNow } from './linkWatch'
 import { forgetRelay, keepRelay, RelayLink, relayInviteFromPage, RelayUnreached, type LinkFailure, type RelayWay } from './relayLink'
 import { closeNotes, inAppTab, onNoteTapped, refreshPush, showTurnBadge, tidyItemNotes, tidyNotes, turnPushOff } from './pagePush'
@@ -78,6 +78,7 @@ async function pairFromAddress(from: RelayWay | null): Promise<string | null> {
   // Perhaps another computer than before: nothing of that one is shown for this one.
   saveItem(SEEN_KEY, null)
   saveItem(COMMENT_DRAFTS_KEY, null)
+  forgetPhoneMessages()
   // Only now, so a pairing that fails leaves the one before as it was.
   if (from) keepRelay(from.invite)
   saveToken(token)
@@ -144,6 +145,7 @@ function App() {
           if (res.status === 401) {
             saveToken(null)
             saveItem(SEEN_KEY, null)
+            forgetPhoneMessages()
             forgetRelay()
             setPhase({ kind: 'unpaired' })
             return
@@ -282,6 +284,7 @@ function App() {
     saveToken(null)
     saveItem(SEEN_KEY, null)
     saveItem(COMMENT_DRAFTS_KEY, null)
+    forgetPhoneMessages()
     forgetRelay()
     location.reload()
   }

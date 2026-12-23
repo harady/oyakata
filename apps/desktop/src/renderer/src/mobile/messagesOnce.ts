@@ -89,6 +89,11 @@ export class MessagesOnce {
     }
   }
 
+  /** The phone leaves the computer: nothing of its messages is kept, nor asked about. */
+  forget(): void {
+    this.keep([])
+  }
+
   private done(message: OpenMessage, answer: MessageAnswer): void {
     if (answer !== 'lost' && this.drop(message) && answer === 'sent') this.parts.arrived(message)
   }

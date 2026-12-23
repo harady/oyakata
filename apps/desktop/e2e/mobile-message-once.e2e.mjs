@@ -72,7 +72,10 @@ const until = async (fn, timeout = 20_000) => {
 }
 const typed = (words) => (existsSync(typedFile) ? readFileSync(typedFile, 'utf8').split(words).length - 1 : 0)
 
-/** `answer`: the next message's answer is lost; `message`: the message itself. */
+/**
+ * `answer`: the next message's answer is lost as it comes; `connection`: before any of it, when the
+ * browser itself may send the message again; `message`: the message itself.
+ */
 let lose = ''
 /** Nothing is reached. */
 let away = false
@@ -96,7 +99,12 @@ const proxy = createServer((req, res) => {
     if (losing === 'message') return cutOff(res)
     const up = request({ host: '127.0.0.1', port, path: req.url, method: req.method, headers: req.headers }, (from) => {
       // It came to the computer, and the phone is never told.
-      if (losing === 'answer') return from.resume().on('end', () => cutOff(res))
+      if (losing === 'connection') return from.resume().on('end', () => cutOff(res))
+      if (losing === 'answer') {
+        res.writeHead(from.statusCode, from.headers)
+        res.flushHeaders()
+        return from.resume().on('end', () => setTimeout(() => cutOff(res), 100))
+      }
       res.writeHead(from.statusCode, from.headers)
       if (pathname !== '/api/events') return from.pipe(res)
       open.add(res)
@@ -171,6 +179,15 @@ try {
   check('its answer lost and the computer there, it is asked what became of it', await until(async () => settles > 0))
   await phone.waitForTimeout(1500)
   check('it counts as sent, and went once', (await box.inputValue()) === '' && (await notSent.count()) === 0 && typed('Second words') === 1, `${await box.inputValue()} / ${typed('Second words')}`)
+  await until(connected)
+
+  const sentBefore = sent.length
+  lose = 'connection'
+  await say('Other words')
+  await until(async () => (await box.inputValue()) === '' && typed('Other words') > 0)
+  await phone.waitForTimeout(1500)
+  check('the connection lost before any answer, it counts as sent, and went once', (await box.inputValue()) === '' && (await notSent.count()) === 0 && typed('Other words') === 1,
+    `came ${sent.length - sentBefore} times, with ${new Set(sent.slice(sentBefore).map((m) => m.id)).size} ID; typed ${typed('Other words')}`)
   await until(connected)
 
   back = false
