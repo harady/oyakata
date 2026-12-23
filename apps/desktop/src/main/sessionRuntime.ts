@@ -307,7 +307,7 @@ export function createSessionRuntime() {
     const cwd = req.cwd
     // Read before anything is waited for, so a stop asked meanwhile counts.
     const stopped = stops.get(req.sessionId) ?? 0
-    if (!req.folderTrusted && !startsInMadeFolder(cwd) && !(await terminalTrusted(savedSettings(), req.vendor, cwd))) return { ok: false, error: FOLDER_NOT_TRUSTED }
+    if (!req.folderTrusted && !(await terminalTrusted(savedSettings(), req.vendor, cwd)) && !startsInMadeFolder(cwd)) return { ok: false, error: FOLDER_NOT_TRUSTED }
     noteAgentStarted(req.vendor)
     // Its settings files are written once the old ones have been cleared away, with the addresses
     // of the hooks' endpoint (the session host's, or the app's own).
