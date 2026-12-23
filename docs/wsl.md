@@ -48,4 +48,4 @@ The Linux build is in beta; [What differs from Windows](install-and-update.md#wh
 
 ## Not supported yet
 
-For a session in a folder inside WSL, [What does not work there yet](another-machine.md#what-does-not-work-there-yet) lists what is missing, such as the `oyakata` command, side chats and pull requests. If you need one, open an issue and say which distribution and agent you use.
+For a session in a folder inside WSL, [What does not work there yet](another-machine.md#what-does-not-work-there-yet) lists what is missing, such as side chats and schedules. If you need one, open an issue and say which distribution and agent you use.
