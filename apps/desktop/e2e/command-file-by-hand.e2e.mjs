@@ -111,7 +111,8 @@ try {
   await box.fill('hello')
   await box.press('Enter')
   check('it is what the file starts, with what it sets, in the folder', await until(async () => (await chat.innerText()).toLowerCase().includes(by)), (await chat.innerText().catch(() => '')).slice(-600))
-  const terminal = () => page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent.replace(/\u00a0/g, ' ') ?? '')
+  // The chat's pane has an empty one of its own, so the terminal's is looked in by its place.
+  const terminal = () => page.evaluate(() => [...document.querySelectorAll('.pane')].at(-1)?.querySelector('.xterm-rows')?.textContent.replace(/\u00a0/g, ' ') ?? '')
   // A path may be cut at the end of a line, with nothing in between.
   check('and so it is in a terminal', await until(async () => (await terminal()).toLowerCase().includes('started hand in ')) && starts().some((s) => !s.chat), JSON.stringify([(await terminal()).slice(0, 600), (await page.locator('.pane').last().innerText().catch(() => '')).slice(0, 600), starts()]))
   if (failed) await captureWindow(app, join(shots, 'command-file-by-hand.png'))
