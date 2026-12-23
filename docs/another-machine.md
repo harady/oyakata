@@ -1,8 +1,10 @@
 # Working on another machine
 
-> **Beta.** Checked so far: terminals, and Claude Code and Codex chats, on Linux (over SSH and in WSL) and on Windows (over SSH); and chats of an agent that speaks the Agent Client Protocol (ACP), on Linux and on Windows over SSH. The chats were checked with programs that stand in for the agents, not yet with real ones signed in there. What cannot be done there yet is in [What does not work there yet](#what-does-not-work-there-yet).
+> **Beta.** Checked so far: terminals, and Claude Code and Codex chats, on Linux (over SSH and in WSL) and on Windows (over SSH); and chats of an agent that speaks the Agent Client Protocol (ACP), in the same places. The chats were checked with programs that stand in for the agents, and once with a real OpenCode, on Linux over SSH and in WSL; not yet with a real Claude Code or Codex signed in there. What cannot be done there yet is in [What does not work there yet](#what-does-not-work-there-yet).
 
 A session can run in a folder on a computer you reach over SSH, or in a WSL distribution on this one. The agent and its commands run there, and you follow it here like any other session.
+
+To see the sessions the Oyakata on another computer already has, open that computer in a tab instead: see [Open it on another computer](phone.md#open-it-on-another-computer).
 
 ## What you need
 
@@ -21,11 +23,17 @@ A session can run in a folder on a computer you reach over SSH, or in a WSL dist
 
 The folder is in the list of recent ones the next time, with the machine's name.
 
-The agents that run as a chat on this computer run there as a chat too, or in a terminal; the others, and an agent you added in Settings, start in a terminal there. A side chat, and **Continue in terminal** for Antigravity and OpenCode, are not offered there yet: they use a copy of the conversation made on this computer. On a Windows machine, a chat runs an agent installed with npm, with pnpm or with its own installer; one started by a command file that does more than start it (written by hand, say) starts in a terminal there. Before a chat starts in a folder there for the first time, Oyakata asks whether you trust it.
+The agents that run as a chat on this computer run there as a chat too, or in a terminal; the others, and an agent you added in Settings, start in a terminal there. On a Windows machine, a chat runs an agent installed with npm, with pnpm or with its own installer; one started by a command file that does more than start it (written by hand, say) starts in a terminal there. Before a chat starts in a folder there for the first time, Oyakata asks whether you trust it.
 
 Files and pictures you attach to a message, or drop on the terminal, are sent to that machine first, and the agent is given the path they have there. A file can be up to 100 MB; a folder cannot be sent.
 
 If the agent is not installed or not signed in there, the page says so and offers a terminal on that machine with the command typed. You press Enter.
+
+## Work in a worktree there
+
+For a folder in a Git repository there, the worktree menu of the New session page lists the repository's worktrees on that machine, and **New worktree** makes one with that machine's git, on a new branch or on one that is there. It asks first whether you trust the repository.
+
+Removing the session deletes the worktree made for it, with the same questions as here about what would be lost. When Oyakata cannot connect to that machine, you can remove the session alone; the worktree stays there, and Oyakata says where.
 
 ## See the files there
 
@@ -63,11 +71,14 @@ The machine has to be awake: a computer that goes to sleep cannot be reached, an
 
 ## What does not work there yet
 
+- A side chat, with any agent, and **Continue in terminal** for Antigravity and OpenCode. They use a copy of the conversation made on this computer.
+- A chat with an agent you added in Settings. It starts in a terminal there.
 - A session there cannot use the `oyakata` command.
 - Only a Claude Code chat reports its status through hooks. For a terminal there, the status comes from what it does and prints.
 - Schedules, bots, the phone and `oyakata session new` start sessions on this computer only.
 - The Files panel shows the files there, but does not save, make, rename or delete one there.
-- Worktrees and pull requests are for folders on this computer.
+- A new worktree there goes in the repository's `.claude/worktrees` folder, whatever folder the settings name. Its setup and archive commands do not run there, and **Clean up archived worktrees** lists those on this computer only.
+- Pull requests are for folders on this computer.
 
 ## When it cannot connect
 

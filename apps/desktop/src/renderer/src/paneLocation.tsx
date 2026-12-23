@@ -70,13 +70,16 @@ export function PaneLocation(props: {
   // Asked beside the branch, not after it, so both show at once.
   useEffect(() => {
     let live = true
-    void window.oyakata.worktreeOf(folder).then((tree) => live && setFound({ folder, tree }), () => {})
+    const look = () => void window.oyakata.worktreeOf(folder).then((tree) => live && setFound({ folder, tree }), () => {})
+    look()
+    // On another machine, not known before it is connected: nothing is said of it until then.
+    const stop = isHere(folder) ? undefined : window.oyakata.onFoldersElsewhere(look)
     return () => {
       live = false
+      stop?.()
     }
   }, [folder])
-  // Worktrees on another machine are not looked for, so nothing is said of one.
-  const tree = head && isHere(folder) && found?.folder === folder ? found.tree : undefined
+  const tree = head && found?.folder === folder ? found.tree : undefined
   // The other folders of its project, as the running agent was started with them.
   const others = useAgentInfo(props.sessionId)?.folders
 

@@ -1,5 +1,5 @@
 import type { RefObject } from 'react'
-import { newId, setupLaunch, shellBeside, shellLaunch, worktreeSetup, type AppState, type SessionWorktree } from '@oyakata/core'
+import { isHere, newId, setupLaunch, shellBeside, shellLaunch, worktreeSetup, type AppState, type SessionWorktree } from '@oyakata/core'
 import * as terminals from '../terminalPool'
 import { t } from '../i18n'
 
@@ -9,6 +9,8 @@ type Update = (fn: (s: AppState) => AppState) => void
 // that works there (see terminals.runSetup). The one typed in the settings is used when there is
 // one; else the repository's own (oyakata.yaml), once the person has seen and allowed it.
 export function setUpWorktree(stateRef: RefObject<AppState | null>, update: Update, sessionId: string, tree: SessionWorktree, from?: string) {
+  // On another machine no command is run for it yet.
+  if (!isHere(tree.root)) return
   const settings = stateRef.current?.settings
   const setup = worktreeSetup(settings, from ? [tree.root, from] : [tree.root], window.oyakata.platform)
   if (setup) return runInShell(stateRef, update, sessionId, tree, setup.command, setup.wait === true)

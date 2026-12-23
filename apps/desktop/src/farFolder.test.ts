@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
@@ -15,16 +15,18 @@ import type { FarFolderMessage, FarFolderRequest } from './shared/farFolderJobs.
 
 // The draft an agent writes needs the running app.
 loadAsBuilt({ '../changesDraft': 'export const draftChangesText = () => null' })
-const { askFar, farFoldersReached, farRepositoriesInside, onFarFolderChanged, onLookAgainFar, setFarFolders, setStartFarFolder, startFarFolder } = await import('./main/farFolder.ts')
+const { askFar, askMachine, farFoldersReached, farRepositoriesInside, onFarFolderChanged, onLookAgainFar, setFarFolders, setStartFarFolder, startFarFolder } = await import('./main/farFolder.ts')
 const { serveFolders } = await import('./main/folderServe.ts')
 const { changeActions, changeCalls } = await import('./main/farCalls/changes.ts')
+const { worktreeCalls } = await import('./main/farCalls/worktrees.ts')
+const { createFarWorktree, farStartingPoints, farWorktreeLinks, farWorktreeOf, farWorktreeState, listFarWorktrees, madeFarWorktree, removeFarWorktree, startFarWorktrees } = await import('./main/farWorktrees.ts')
 const { registerChangesIpc } = await import('./main/ipc/changesIpc.ts')
 const { eachLine, FAR_ANSWER } = await import('./shared/farJobs.ts')
 type FarProgram = import('./main/farParts.ts').FarProgram
 type Serve = (request: FarFolderRequest) => void
 
 const box = { kind: 'ssh', name: 'box' } as const
-const dir = realpathSync(mkdtempSync(join(tmpdir(), 'oyakata-far-changes-')))
+const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'oyakata-far-changes-')))
 after(() => rmSync(dir, { recursive: true, force: true }))
 const slashed = (path: string) => path.replaceAll('\\', '/')
 const place = (path: string) => `ssh://box${slashed(path).startsWith('/') ? '' : '/'}${slashed(path)}`
@@ -70,7 +72,7 @@ setStartFarFolder((machine) => {
   made.push(one)
   return startFarFolder(() => one.program, { helper: ['node', 'far.js'] }, { HOME: '/home/me' })
 })
-const real = (say: (message: FarFolderMessage) => void) => serveFolders(Object.fromEntries(Object.entries({ ...changeCalls, ...changeActions }).map(([name, call]) => [name, (_tell, ...args) => (call as (...given: unknown[]) => unknown)(...args)])) as Parameters<typeof serveFolders>[0], say)
+const real = (say: (message: FarFolderMessage) => void) => serveFolders(Object.fromEntries(Object.entries({ ...changeCalls, ...changeActions, ...worktreeCalls }).map(([name, call]) => [name, (_tell, ...args) => (call as (...given: unknown[]) => unknown)(...args)])) as Parameters<typeof serveFolders>[0], say)
 
 beforeEach(() => {
   setFarFolders([], [])
@@ -101,6 +103,101 @@ test('changes are read there once the machine is reached, and nothing connects b
   assert.ok(diff.ok)
   assert.deepEqual(diff.value.lines.filter((l) => l.kind === 'add').map((l) => l.text), ['two é'])
   assert.equal(made.length, 1)
+})
+
+test('the worktrees of a repository there are read before a session is there', async () => {
+  const root = repository('treed')
+  const tree = join(dir, 'treed-fix')
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, windowsHide: true, stdio: 'pipe' })
+  git('worktree', 'add', '-q', '-b', 'fix', tree)
+  await assert.rejects(listFarWorktrees(place(root)), /not connected/)
+  await assert.rejects(farWorktreeOf(place(root)), /not connected/)
+  assert.equal(made.length, 0)
+
+  there = real
+  const list = { root: place(root), worktrees: [{ path: place(tree), branch: 'fix' }] }
+  assert.deepEqual(await listFarWorktrees(place(root)), list)
+  assert.deepEqual(await listFarWorktrees(place(tree)), list)
+  assert.deepEqual(await farWorktreeOf(place(tree)), { root: place(root), path: place(tree), branch: 'fix', existing: true })
+  assert.equal(await farWorktreeOf(place(root)), null)
+  assert.equal(await listFarWorktrees(place(dir)), null)
+  const settings = { commands: {}, repositoryPreferences: [{ folder: root, base: 'main' }, { folder: place(root), base: 'fix' }] }
+  const points = await farStartingPoints(place(tree), settings)
+  assert.deepEqual({ ...points, branches: points?.branches.sort(), inUse: points?.inUse.sort() }, { root: place(root), default: 'fix', branches: ['fix', 'main'], inUse: ['fix', 'main'] })
+  // That a folder was asked about this way lets nothing else be asked of it.
+  assert.deepEqual(await askFar(place(root), 'changes:list'), { ok: false, why: 'failed', message: 'Not in a folder of a session' })
+})
+
+test('a worktree is made there, and only that one is deleted', async () => {
+  const root = repository('making')
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+  const branches = () => git('branch', '--format=%(refname:short)').split(/\r?\n/).filter(Boolean).sort().join()
+  const file = join(dir, 'made.json')
+  startFarWorktrees(file)
+  const cut = await createFarWorktree(place(root), {}, undefined)
+  assert.ok(!cut.ok && /not connected/.test(cut.error))
+  there = real
+
+  // The settings' folder for worktrees is one of this computer.
+  const made = await createFarWorktree(place(root), { name: 'try', branchPrefix: 'my-', folder: join(dir, 'here') }, undefined)
+  assert.ok(made.ok)
+  const at = join(root, '.claude', 'worktrees', 'try')
+  assert.deepEqual([made.root, made.path, made.cwd, made.branch], [place(root), place(at), place(at), 'my-try'])
+  assert.equal(readFileSync(join(at, 'a.txt'), 'utf8').trim(), 'one')
+  assert.equal(git('status', '--porcelain').includes('.claude'), false)
+  // Known from the file, by what the page names; not by a place that only looks like it.
+  startFarWorktrees(file)
+  assert.equal(madeFarWorktree(place(root), place(at), 'other'), null)
+  assert.equal(madeFarWorktree(root, at, 'my-try'), null)
+  assert.equal(madeFarWorktree(place(root).replace('box', 'other'), place(at).replace('box', 'other'), 'my-try'), null)
+  const tree = madeFarWorktree(place(root), place(at), 'my-try')
+  assert.ok(tree)
+
+  writeFileSync(join(at, 'note.txt'), 'mine\n')
+  assert.deepEqual(await farWorktreeState(tree), { changes: ['note.txt'], ignored: [], unmerged: false })
+  assert.deepEqual(await farWorktreeLinks(tree), [])
+  assert.deepEqual(await removeFarWorktree(tree, { discardChanges: false, dropBranch: true }), { ok: false, reason: 'changes' })
+  assert.ok(existsSync(join(at, 'note.txt')))
+
+  // Another one put in its place since is neither looked into nor deleted.
+  renameSync(at, join(dir, 'aside'))
+  git('worktree', 'prune')
+  git('worktree', 'add', '-q', '-f', at, 'my-try')
+  assert.deepEqual(await farWorktreeState(tree), { changes: [], ignored: [], unmerged: null, kept: 'other' })
+  assert.equal((await removeFarWorktree(tree, { discardChanges: true, dropBranch: true })).ok, false)
+  assert.ok(existsSync(join(at, 'a.txt')))
+  // Nor is a branch of that name, once nothing is there.
+  git('worktree', 'remove', at)
+  assert.deepEqual(await farWorktreeState(tree), { changes: [], ignored: [], unmerged: null })
+  assert.deepEqual(await removeFarWorktree(tree, { discardChanges: true, dropBranch: true }), { ok: true, branch: 'kept' })
+  assert.equal(branches(), 'main,my-try')
+  assert.equal(madeFarWorktree(place(root), place(at), 'my-try'), null)
+  assert.equal(readFileSync(file, 'utf8'), '[]')
+
+  // On a branch that was there: deleted with what the person let go, and its branch stays.
+  const on = await createFarWorktree(place(root), { branch: 'my-try' }, undefined)
+  assert.ok(on.ok && on.keepsBranch)
+  writeFileSync(join(dir, 'making', '.claude', 'worktrees', 'my-try', 'note.txt'), 'mine\n')
+  assert.deepEqual(await removeFarWorktree(madeFarWorktree(on.root, on.path, on.branch)!, { discardChanges: true, dropBranch: true }), { ok: true, branch: 'kept' })
+  assert.equal(existsSync(join(root, '.claude', 'worktrees', 'my-try')), false)
+  assert.equal(branches(), 'main,my-try')
+  // And one made for the session goes with its branch.
+  const own = await createFarWorktree(place(root), { name: 'own' }, undefined)
+  assert.ok(own.ok)
+  assert.deepEqual(await removeFarWorktree(madeFarWorktree(own.root, own.path, own.branch)!, { discardChanges: false, dropBranch: true }), { ok: true, branch: 'deleted' })
+  assert.equal(branches(), 'main,my-try')
+})
+
+test('what is asked of a picked folder is answered though the sessions change meanwhile', async () => {
+  const root = repository('picked')
+  there = real
+  const asked = listFarWorktrees(place(root))
+  setFarFolders([], [])
+  assert.deepEqual(await asked, { root: place(root), worktrees: [] })
+  assert.deepEqual(await askMachine(root, 'worktrees:list', (path) => [path]), { ok: false, why: 'failed', message: 'Not a folder on another machine' })
+  // With nothing asked, and no session there, it goes.
+  setFarFolders([], [])
+  assert.deepEqual(await made[0]!.program.ended, { code: null })
 })
 
 test('only a folder of a session there is asked about, and only what can be asked', async () => {

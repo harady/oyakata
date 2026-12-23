@@ -6,7 +6,7 @@ import { t } from '../i18n'
 import { loadItem, saveItem } from '../storage'
 import { installApp, installWay, onInstallChanged } from './pageInstall'
 import { ownPhoneName, tellPhoneName } from './phoneName'
-import { notesSayWhat, pushState, setNotesSayWhat, turnPushOff, turnPushOn, type PushState } from './pagePush'
+import { inAppTab, notesSayWhat, pushState, setNotesSayWhat, turnPushOff, turnPushOn, type PushState } from './pagePush'
 
 const TOKEN_KEY = 'oyakata-phone-token'
 const OFFERED_KEY = 'oyakata-phone-push-offered'
@@ -86,7 +86,8 @@ export function PhoneSettings(props: { computer?: { name: string; version: strin
         <button className="phone-back" onClick={props.onBack} aria-label={t('Back')}>‹</button>
         <span className="phone-chat-title">{t('Settings')}</span>
       </header>
-      <section className="phone-setting phone-push">
+      {/* A tab of the app has neither: see otherComputer.tsx. */}
+      {!inAppTab && <><section className="phone-setting phone-push">
         <h2>{t('Notifications')}</h2>
         {state === 'unsupported' ? <p>{t('This browser cannot be notified. On an iPhone, add the page to the Home Screen first.')}</p> : (
           <label>
@@ -107,12 +108,12 @@ export function PhoneSettings(props: { computer?: { name: string; version: strin
         {way === 'prompt' ? <button type="button" className="phone-new" onClick={() => void installApp()}>{t('Install app')}</button> : (
           <p>{installed ? t('Opened as an installed app.') : way === 'share' ? t('To install Oyakata as an app, tap Share, then Add to Home Screen.') : t('Install it from the browser’s menu: Add to Home screen.')}</p>
         )}
-      </section>
+      </section></>}
       <section className="phone-setting">
-        <h2>{t('This phone')}</h2>
+        <h2>{inAppTab ? t('This device') : t('This phone')}</h2>
         {name === null ? <p>{own}</p> : (
           <form className="phone-rename" onSubmit={(e) => { e.preventDefault(); void save() }}>
-            <input value={typed ?? name} aria-label={t('Name of this phone')} maxLength={60} onChange={(e) => setTyped(e.currentTarget.value)} />
+            <input value={typed ?? name} aria-label={inAppTab ? t('Name of this device') : t('Name of this phone')} maxLength={60} onChange={(e) => setTyped(e.currentTarget.value)} />
             <button type="submit" className="phone-new" disabled={typed === null || typed === name}>{t('Save')}</button>
           </form>
         )}
@@ -125,7 +126,7 @@ export function PhoneSettings(props: { computer?: { name: string; version: strin
         </section>
       )}
       <section className="phone-setting">
-        <button type="button" className="phone-unpair" disabled={leaving} onClick={() => { if (confirm(t('Unpair this phone? To use it again, scan a new pairing code on the computer.'))) { setLeaving(true); void props.onUnpair() } }}>{t('Unpair this phone')}</button>
+        <button type="button" className="phone-unpair" disabled={leaving} onClick={() => { if (confirm(inAppTab ? t('Unpair this device? To use it again, open a new link from the other computer.') : t('Unpair this phone? To use it again, scan a new pairing code on the computer.'))) { setLeaving(true); void props.onUnpair() } }}>{inAppTab ? t('Unpair this device') : t('Unpair this phone')}</button>
       </section>
     </div>
   )

@@ -18,6 +18,12 @@ Run Claude Code, Codex, Grok Build, Antigravity and other agent CLIs in one wind
 
 A single job can span agents, projects and worktrees. In Oyakata, put the sessions it needs side by side and save that layout as a named workbench. Switch workbenches in one click while your agents keep running.
 
+## Start from where you are
+
+- **Your conversations.** Open the ones you already have in the Claude Code and Codex CLIs, and carry on.
+- **Your setup.** `CLAUDE.md`, `AGENTS.md`, MCP servers, skills, hooks and permissions work as they are.
+- **If you stop using Oyakata,** your conversations and settings stay where they were.
+
 ## What you get
 
 - **Your agents, your subscriptions.** Oyakata runs the official CLIs you've installed and signed in to. It never asks for an API key.

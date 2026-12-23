@@ -5,7 +5,7 @@
 // Like the changes (changes.ts), only the folders of the app's own sessions are looked at, a
 // folder is never read through a link, and git runs from outside the folder.
 
-import { constants, watch, type FSWatcher } from 'node:fs'
+import { constants } from 'node:fs'
 import { copyFile, cp, lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -22,6 +22,7 @@ import { onItsDrive } from './drivePath'
 import { isFullPath } from './pathChecks'
 import { BOM, documentImage, fileInSession, folderEntries, folderStatus, readTextFile, searchFolderText, sessionSubfolder, type SessionSubfolder } from './readFiles'
 import { isSameEntry } from './sameFile'
+import { keepWatching } from './folderWatch'
 import { changeShows, GAP_MS, SETTLE_MS } from './shownFolders'
 import type { ConflictPlaces, CreateFolderEntryReply, FileConflict, RenameFolderEntryReply } from '../shared/api'
 
@@ -35,7 +36,7 @@ export function localFileRunsWhenOpened(path: string, mode: number): boolean {
 const WATCHES_MAX = 16
 
 interface Watch {
-  watcher: FSWatcher
+  watcher: { close: () => void }
   /** The pages that asked, each told when something changes. */
   pages: Set<WebContents>
   timer: ReturnType<typeof setTimeout> | null
@@ -80,26 +81,26 @@ export function watchFolder(folder: unknown, page: WebContents): boolean {
     return true
   }
   if (watches.size >= WATCHES_MAX) return false
-  let watcher: FSWatcher
+  const changed = (name: string | null) => {
+    if (!changeShows(name)) return
+    // One telling on its way takes this change too.
+    if (w.timer) return
+    w.timer = setTimeout(() => tell(folder), Math.max(SETTLE_MS, w.toldAt + GAP_MS - Date.now()))
+  }
+  let watcher: Watch['watcher']
   try {
     // The system tells of the changes (no looking every so often), in the whole folder.
-    watcher = watch(folder, { recursive: true, persistent: false })
+    // Taken away, it is told once more: the list shows it is gone.
+    watcher = keepWatching(folder, { recursive: true, persistent: false }, changed, (lookedFor) => {
+      if (lookedFor) return changed(null)
+      tell(folder)
+      for (const p of [...w.pages]) drop(folder, p)
+    })
   } catch {
     return false
   }
   const w: Watch = { watcher, pages: new Set([page]), timer: null, toldAt: 0 }
   watches.set(folder, w)
-  watcher.on('change', (_kind, name) => {
-    if (!changeShows(typeof name === 'string' ? name : null)) return
-    // One telling on its way takes this change too.
-    if (w.timer) return
-    w.timer = setTimeout(() => tell(folder), Math.max(SETTLE_MS, w.toldAt + GAP_MS - Date.now()))
-  })
-  // The folder taken away: told once more (the list shows it is gone), then no longer watched.
-  watcher.on('error', () => {
-    tell(folder)
-    for (const p of [...w.pages]) drop(folder, p)
-  })
   return true
 }
 

@@ -418,8 +418,8 @@ function App() {
       {phase.kind === 'unpaired' && (
         <div className="phone-note">
           {phase.failure && <LinkLost failure={phase.failure} shown={false} linkShown={false} />}
-          {loadItem(UNHEARD_KEY) === '1' && <p className="warn">{t('The computer did not hear that this phone left. Remove it there too: Settings, Phone.')}</p>}
-          {phase.failure !== 'pairing' && <p>{inAppTab ? t('This tab is not paired. On the other computer, open Settings → Phone and copy a new link, then choose Open another computer… here.') : t('This phone is not paired. On the computer, open Oyakata, Settings, Phone, and scan the pairing code shown there.')}</p>}
+          {loadItem(UNHEARD_KEY) === '1' && <p className="warn">{inAppTab ? t('The other computer did not hear that this device left. Remove it there too: Settings → Phone.') : t('The computer did not hear that this phone left. Remove it there too: Settings, Phone.')}</p>}
+          {phase.failure !== 'pairing' && <p>{inAppTab ? t('This tab is not paired. On the other computer, open Settings → Phone and copy a new link, then choose View → Open another computer… here.') : t('This phone is not paired. On the computer, open Oyakata, Settings, Phone, and scan the pairing code shown there.')}</p>}
         </div>
       )}
       {phase.kind === 'live' && phase.snapshot && <PushOffer onShown={setOfferingPush} />}
@@ -472,7 +472,7 @@ function seenAt(at: number): string {
 
 /** A short explanation and one action. Only use local text, even on the first pairing attempt. */
 function connectionAdvice(stage?: LinkFailure): [string, string?] {
-  if (!navigator.onLine) return [t('This phone is offline.'), t('Check your Wi-Fi or mobile data connection.')]
+  if (!navigator.onLine) return inAppTab ? [t('This computer is offline.'), t('Check its network connection.')] : [t('This phone is offline.'), t('Check your Wi-Fi or mobile data connection.')]
   switch (stage) {
     case 'relay':
       return [t('The relay could not be reached.'), t('Check your internet connection and the relay address.')]
@@ -485,7 +485,7 @@ function connectionAdvice(stage?: LinkFailure): [string, string?] {
     case 'busy':
       return [t('The relay is too busy for this computer now.')]
     case 'pairing':
-      return [t('Could not pair this phone.'), t('Scan a new pairing code on the computer.')]
+      return inAppTab ? [t('Could not pair with the other computer.'), t('Copy a new link there and open it here.')] : [t('Could not pair this phone.'), t('Scan a new pairing code on the computer.')]
     default:
       return ['']
   }

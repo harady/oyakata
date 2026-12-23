@@ -1,5 +1,5 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react'
-import { archiveSession, folderName, removeSession, sessionBefore, withoutOtherWorktrees, worktreesToDelete, type AppState, type Session, type SessionBefore, type SessionWorktree } from '@oyakata/core'
+import { archiveSession, folderName, parsePlace, removeSession, sessionBefore, withoutOtherWorktrees, worktreesToDelete, type AppState, type Session, type SessionBefore, type SessionWorktree } from '@oyakata/core'
 import { askArchiveCommand, runArchiveCommand } from '../archiveCommandDialog'
 import * as terminals from '../terminalPool'
 import { t } from '../i18n'
@@ -142,8 +142,18 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
         ignored.set(key, named(file))
         return key
       })
-      return { tree, files: [...found.changes.map(named), ...local, ...submodules, ...commits], unmerged: found.unmerged, unread: found.unread, repositoryGone: found.repositoryGone }
+      return { tree, files: [...found.changes.map(named), ...local, ...submodules, ...commits], unmerged: found.unmerged, unread: found.unread, repositoryGone: found.repositoryGone, kept: found.kept }
     }))
+    // On another machine, one that cannot be deleted now, or that is not the app's any more: the
+    // session can go without it, so that one of a machine that is gone for good is not kept for ever.
+    const keptThere = (found: Awaited<ReturnType<typeof look>>) => found.find((o) => o.kept)
+    const leaveThere = ({ tree, kept }: Awaited<ReturnType<typeof look>>[number]) => {
+      const { machine, path } = parsePlace(tree.path) ?? { machine: null, path: tree.path }
+      const about = { title: session.title, machine: machine?.name ?? '', path }
+      return confirm(kept === 'apart'
+        ? t('Oyakata could not connect to {machine}, so the worktree of "{title}" there cannot be deleted. Remove the session and keep the worktree? It stays at {path}.', about)
+        : t('What is at {path} on {machine} is not the worktree Oyakata made for "{title}", so it is not deleted. Remove the session and keep what is there?', about))
+    }
     // What would be lost cannot be told: nothing is deleted.
     const unread = (found: Awaited<ReturnType<typeof look>>) => {
       if (!found.some((o) => o.unread)) return false
@@ -169,7 +179,14 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
         : confirm(t('The branch {branch} has commits that are in no other branch in {folders}. Delete it anyway?', { branch: asked[0]!.branch, folders: asked.map((tree) => folderName(tree.root)).join(', ') }))
       if (yes) for (const tree of asked) agreed.add(tree.path)
     }
-    const before = deletable(await look(first))
+    const firstLook = await look(first)
+    const there = keptThere(firstLook)
+    if (there) {
+      if (!leaveThere(there)) return null
+      terminals.dispose(id)
+      return removeFromState(session)
+    }
+    const before = deletable(firstLook)
     if (unread(before)) return null
     const changed = filesOf(before)
     if (changed.length && !(await askChanges(changed))) return null
@@ -185,6 +202,8 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
     const trees = now ? worktreesToDelete(now.sessions, now.sessions.find((s) => s.id === id) ?? session) : []
     if (!trees.length) return removeFromState(now?.sessions.find((s) => s.id === id) ?? session)
     const found = await look(trees)
+    const cutOff = keptThere(found)
+    if (cutOff) return leaveThere(cutOff) ? removeFromState(stateRef.current?.sessions.find((s) => s.id === id) ?? session) : null
     const lost = deletable(found)
     if (unread(lost)) return null
     const changedNow = filesOf(lost)
