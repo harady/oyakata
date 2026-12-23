@@ -8,26 +8,37 @@ import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { spawnHidden } from './shared/hiddenChild.ts'
 import { createRequire } from 'node:module'
+import type { IPty } from 'node-pty'
 
 const require = createRequire(import.meta.url)
 
 /**
- * Has what a test opened ended with it. A terminal left open, after a wait that ran out of time, keeps
- * the test's process alive, and with it the whole run.
+ * Has the shells still running when a test is over ended with it. One left running, after a wait that
+ * ran out of time, keeps the test's process alive, and with it the whole run. One that has ended is
+ * left alone: its number may be another program's by now.
  */
-function endWith(t: TestContext): (term: { pid: number }) => void {
+function endWith(t: TestContext): (term: IPty) => void {
   const kill = process.kill.bind(process)
-  const open: number[] = []
+  const open: IPty[] = []
   t.after(() => {
-    for (const pid of open) {
+    for (const term of open) {
+      if (exitCode(term) !== undefined) continue
       try {
-        kill(pid)
+        kill(term.pid)
       } catch {
-        // Ended already.
+        // Ended just now.
       }
     }
   })
-  return (term) => void open.push(term.pid)
+  return (term) => void open.push(term)
+}
+
+/**
+ * Undefined while the shell runs. onExit may come first: closing the terminal is enough for it, while
+ * the shell still runs.
+ */
+function exitCode(term: IPty): number | undefined {
+  return (term as unknown as { _agent: { exitCode: number | undefined } })._agent.exitCode
 }
 
 /**
@@ -99,10 +110,8 @@ test('a list read after the shell has ended ends the programs left in it, not th
     const term = pty.spawn(process.env.ComSpec || 'cmd.exe', line, { cols: 80, rows: 24 })
     opened(term)
     await speaks(term)
-    // onExit may come first: closing the terminal is enough for it, while the shell still runs.
-    const agent = (term as unknown as { _agent: { exitCode: number | undefined } })._agent
     const ended = async () => {
-      for (const until = Date.now() + 20_000; agent.exitCode === undefined; await new Promise((done) => setTimeout(done, 10))) {
+      for (const until = Date.now() + 20_000; exitCode(term) === undefined; await new Promise((done) => setTimeout(done, 10))) {
         assert.ok(Date.now() < until, `The shell of "${line}" did not end`)
       }
     }
