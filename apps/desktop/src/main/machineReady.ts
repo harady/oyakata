@@ -41,8 +41,6 @@ export function machineParts(machine: Machine, o: { agreed?: boolean; progress?:
     cache: join(app.getPath('userData'), 'far-node'),
     get: (url, signal) => net.fetch(url, { signal }),
     id: farId(app.getPath('userData')),
-    // Not yet: a terminal is started there by a POSIX shell (see machineSessions.ts). For the checks.
-    windows: process.env.OYAKATA_FAR_WINDOWS === '1',
     ...o,
   })
   ready.set(key, asked)

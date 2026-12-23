@@ -109,7 +109,7 @@ function connection(command) {
 }
 const ticks = (text) => [...new Set([...text.matchAll(/tick-(\d+)-/g)].map((m) => Number(m[1])))]
 
-const o = { start, scripts, ptyDir, cache: join(root, 'cache'), get: (url, signal) => fetch(url, { signal }), id, windows: true }
+const o = { start, scripts, ptyDir, cache: join(root, 'cache'), get: (url, signal) => fetch(url, { signal }), id }
 const refused = await prepareFar({ ...o, agreed: false }).catch((err) => `${err.problem}: ${err.message}`)
 check('nothing is put there before the person agrees', String(refused).startsWith('first'), JSON.stringify(refused))
 let began = Date.now()
