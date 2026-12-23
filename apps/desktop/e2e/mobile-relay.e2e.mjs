@@ -198,8 +198,11 @@ const fromBefore = computers.length
 const fresh = () => computers.slice(fromBefore).filter((c) => !c.closed)
 app = await launch()
 try {
-  await (await app.firstWindow()).waitForSelector('.sidebar')
-  check('at the next start, it connects to the relay by itself', await until(async () => fresh().length === 1, 20_000), `${fresh().length} new, ${connected().length} open`)
+  const page = await app.firstWindow()
+  await page.waitForSelector('.sidebar')
+  const connects = await until(async () => fresh().length === 1, 20_000)
+  check('at the next start, it connects to the relay by itself', connects,
+    `${fresh().length} new, ${connected().length} open${connects ? '' : `; the page and the relay: ${JSON.stringify(await page.evaluate(async () => [await window.oyakata.mobileStatus(), await window.oyakata.relayStatus()]))}`}`)
   check('with the same name as before', fresh()[0]?.path === before, `${fresh()[0]?.path} ${before}`)
 } finally {
   await app.close().catch(() => {})
