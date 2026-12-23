@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { cleanCommandPreviewUrl, cleanQuickCommand, QUICK_COMMAND_MAX, QUICK_COMMAND_NAME_MAX, type QuickCommand } from '@oyakata/core'
-import type { ProjectPreview } from '../../shared/api'
+import type { ProjectPreview, ProjectPreviews } from '../../shared/api'
 import { t } from './i18n'
 import { useInWindow, useMenuDismiss } from './popup'
 
@@ -16,7 +16,8 @@ export function QuickCommandsMenu(props: {
   folder: string
   commands: readonly [string, QuickCommand][]
   previewFolder?: string
-  onPreview: (preview: ProjectPreview) => boolean
+  /** `trust`: the folder the person just said they trust, to start it. */
+  onPreview: (preview: ProjectPreview, trust?: string) => boolean
   onUse: (command: QuickCommand) => boolean
   onSave: (id: string | undefined, command: QuickCommand) => void
   onDelete: (id: string) => void
@@ -32,10 +33,19 @@ export function QuickCommandsMenu(props: {
   const [opener] = useState(() => document.activeElement)
   const [draft, setDraft] = useState<{ id?: string; name: string; command: string; global?: true; previewUrl?: string }>()
   const [failed, setFailed] = useState(false)
-  const [previews, setPreviews] = useState<{ entries: ProjectPreview[]; invalid?: true }>({ entries: [] })
+  const [previews, setPreviews] = useState<ProjectPreviews>({ entries: [] })
+  /** The preview picked in a folder not trusted yet: asked about before it starts. */
+  const [asking, setAsking] = useState<ProjectPreview>()
   const command = draft && cleanQuickCommand({ ...draft, folder: draft.global ? undefined : props.folder })
   const invalidPreview = !!draft?.previewUrl?.trim() && !cleanCommandPreviewUrl(draft.previewUrl)
   const editing = !!draft
+  const startPreview = (preview: ProjectPreview, trust?: string) => {
+    if (props.onPreview(preview, trust)) onClose()
+    else {
+      setAsking(undefined)
+      setFailed(true)
+    }
+  }
   const count = props.commands.length + previews.entries.length
   const previewFolder = props.previewFolder
   useEffect(() => {
@@ -52,7 +62,7 @@ export function QuickCommandsMenu(props: {
     if (!editing && !menu.current?.contains(document.activeElement)) {
       menu.current?.querySelector<HTMLButtonElement>('button')?.focus()
     }
-  }, [editing, count])
+  }, [editing, count, asking])
   const { onClose, terminalOutput } = props
   const pick = (action: () => void) => () => {
     onClose()
@@ -100,6 +110,19 @@ export function QuickCommandsMenu(props: {
             <button type="submit" className="primary" disabled={!command || invalidPreview}>{t('Save')}</button>
           </div>
         </form>
+      ) : asking && previews.trust ? (
+        <div className="folder-trust preview-trust" role="alertdialog" aria-label={t('Trust this folder?')}>
+          <strong>{t('Do you trust the files in this folder?')}</strong>
+          <code className="folder-trust-path">{previews.trust}</code>
+          <span>{t('Agents read the instructions in this folder and can run what is in it. Trust it only if you know where it came from.')}</span>
+          <span>{t('This preview runs:')}</span>
+          <code className="preview-trust-command">{asking.command}</code>
+          {asking.folder && <span>{t('In the folder {folder}', { folder: asking.folder })}</span>}
+          <span className="folder-trust-answers">
+            <button type="button" className="mini" onClick={() => setAsking(undefined)}>{t('Cancel')}</button>
+            <button type="button" className="primary" onClick={() => startPreview(asking, previews.trust)}>{t('Trust this folder')}</button>
+          </span>
+        </div>
       ) : (
         <>
           {terminalOutput && (
@@ -135,8 +158,8 @@ export function QuickCommandsMenu(props: {
             <button key={preview.id} className="menu-item"
               aria-label={t('Start project preview {name}', { name: preview.name })}
               onClick={() => {
-                if (props.onPreview(preview)) onClose()
-                else setFailed(true)
+                if (previews.trust) setAsking(preview)
+                else startPreview(preview)
               }}>
               <span className="mi-text">
                 <span className="mi-label">{preview.name}</span>

@@ -200,7 +200,7 @@ import * as terminals from './terminalPool'
 import { landKeyboardInWindow, moveFocusArea } from './focusAreas'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
 import { OpenElsewhereDialog } from './openElsewhere'
-import { WorkLocationDialog } from './workLocation'
+import { projectsToMoveTo, WorkLocationDialog } from './workLocation'
 import { startProblem } from './missingAgent'
 import { BotDialog, botsPausedByFailures, useBots, useBotWakes } from './bots'
 import { OPEN_CHIP_EVENT, setSkippingAllowed } from './agents'
@@ -2182,7 +2182,8 @@ export function App() {
       <MediaViewer />
       {openElsewhere && <OpenElsewhereDialog conversation={openElsewhere.conversation} onClose={() => setOpenElsewhere(null)}
         onContinue={(copy) => void resumeConversation(openElsewhere.conversation, openElsewhere.view, copy ? 'copy' : 'itself')} />}
-      {workLocationSession && <WorkLocationDialog session={workLocationSession} onClose={() => setWorkLocationSession(null)} onRestart={async (cwd) => {
+      {workLocationSession && <WorkLocationDialog session={workLocationSession} projects={projectsToMoveTo(workLocationSession, state.sessions, bots, window.oyakata.platform)}
+        onTrust={(folder) => update((s) => trustFolder(s, folder))} onClose={() => setWorkLocationSession(null)} onRestart={async (cwd) => {
         const now = stateRef.current?.sessions.find((s) => s.id === workLocationSession.id)
         if (now && !now.archived) await terminals.continueInChat({ ...now, cwd })
       }} />}
@@ -2231,13 +2232,15 @@ export function App() {
           folder={quickCommandsFolder}
           commands={quickCommandsFor(state.settings, quickCommandsFolder, window.oyakata.platform)}
           previewFolder={quickCommandsTarget.mode === 'run' && showsChat(quickCommandsSession) ? quickCommandsSession.cwd : undefined}
-          onPreview={(preview) => {
+          onPreview={(preview, trust) => {
             const sessionId = quickCommandsSession.id
             const pane = paneHolding(wb.layout, sessionId)
             if (!pane) return false
             const id = newId('s')
+            if (trust) terminals.trustFolderHere(trust)
             terminals.prepareCommandShell(id, {
               preview: preview.id,
+              ...(trust ? { trusted: true } : {}),
               onStarted: (url) => setCommandPreviews((was) => [
                 ...was, { sessionId, shellId: id, workbenchId: wb.id, name: preview.name, url },
               ]),

@@ -229,6 +229,15 @@ test('an input box whose rules run the full width is read as well', () => {
   // A menu that has closed, its hint still above the box: the box is back, so none is open.
   const wide = '─'.repeat(147)
   assert.equal(selectorOpen(['  Select model', '  Enter to confirm · Esc to exit', `${wide}❯ `, `${wide}  [model]`]), false)
+  // Claude Code 2.1.357 asks whether to trust a new folder under a rule of its own: a selector,
+  // for all the rule, whichever choice its arrow is on.
+  const trust = (first: string, second: string) => [wide, ' Trust this folder?', ' /home/me/work', '', ' Files here can run code without asking. Learn more', '', ` ${first} No, exit`, ` ${second} Yes, I trust this folder`, '', ' enter to confirm · esc to cancel']
+  assert.equal(selectorOpen(trust('❯', ' ')), true)
+  assert.equal(selectorOpen(trust(' ', '❯')), true)
+  assert.equal(selectorOpen([...trust(' ', '❯').slice(0, 2), ' '.repeat(2) + 'C:\\Users\\me\\a folder with a long name', ...trust(' ', '❯').slice(2)]), true)
+  // The input box, its bottom rule and footer last, is none, nor one with a hint of a menu above it.
+  assert.equal(selectorOpen(['● Done', '', wide, '❯ ', wide, '  ? for shortcuts']), false)
+  assert.equal(selectorOpen(['  Enter to confirm · Esc to exit', wide, '❯ ', wide, '  ⏵⏵ accept edits on (shift+tab to cycle)']), false)
 })
 
 test("Claude Code's input box is found with its buddy drawn beside it, and all across", () => {

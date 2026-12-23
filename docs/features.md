@@ -186,7 +186,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 ### Browser tabs
 
 - Choose **View → New browser tab** or **Open in Oyakata** on a link to view a page beside your agent.
-- To run a dev server from `.claude/launch.json`, right-click a chat tab, choose **Terminal → Quick commands…** and select a preview. Return to that chat to see each running preview and its port.
+- To run a dev server from `.claude/launch.json`, right-click a chat tab, choose **Terminal → Quick commands…** and select a preview. In a folder you have not trusted yet, it shows the command and asks first. Return to that chat to see each running preview and its port.
 - For a running preview, choose **Open in browser**, **Stop** or, with several, **Stop all previews**. Stopping one closes its terminal and leaves other programs on the requested port alone.
 - Pick elements on a page and send notes to an agent. **Include page details** adds each element's size, styles and HTML.
 - Press **Adjust** on a note to try an element's text size, weight, colors and padding on the page. The values you tried go with the note, and the page is put back when it is sent or deleted.
@@ -204,7 +204,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 ### Branches and worktrees
 
 - Start in an existing worktree or create one on a new branch, an existing branch or a pull request branch. If fetching the base fails, Oyakata warns you when it uses an earlier copy. A worktree is checked out on every core of the machine, which makes it much faster on a large repository (a hundred thousand files took about 15 seconds instead of 26 on a hosted Windows machine); if you set `checkout.workers` in your Git configuration, your value is used.
-- Right-click a Claude Code or Codex chat's tab and choose **Change working location…** to continue the same conversation in an existing worktree or back in the repository's own folder. Both folders must be on the same commit with no uncommitted changes (see [Move a chat to a worktree](chat.md#move-a-chat-to-a-worktree)).
+- Right-click a Claude Code or Codex chat's tab and choose **Change working location…** to continue the same conversation in an existing worktree, back in the repository's own folder, or [in another project](chat.md#move-a-chat-to-another-project). For a move within a repository, both folders must be on the same commit with no uncommitted changes (see [Move a chat to a worktree](chat.md#move-a-chat-to-a-worktree)).
 - Add other folders to a project, such as the repository of its server, and the agents that start in it can read and change them too; a new worktree is made in each repository, side by side when they are in one folder. See [Other folders of a project](settings.md#other-folders-of-a-project).
 - A new worktree gets the submodules your main folder uses, reusing what is already downloaded there. If one cannot be fetched, the worktree works without it and Oyakata tells you why ([how to fetch it yourself](troubleshooting.md#a-new-worktree-has-empty-submodules)).
 - Define a setup command for new worktrees in the project settings. Oyakata asks before running one supplied by a repository's `oyakata.yaml`.
