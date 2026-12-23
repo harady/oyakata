@@ -70,7 +70,7 @@ if (op.startsWith('phone')) {
 // The other machine: this one behind a stand-in for ssh (as in far-folder).
 const root = tempFolder('churn-')
 const pids = join(root, 'pids')
-if (op.startsWith('far')) {
+if (op.startsWith('far') && !win) {
   const there = join(root, 'there')
   const bin = join(root, 'bin')
   for (const d of [join(root, 'home', '.ssh'), join(there, 'work'), bin]) mkdirSync(d, { recursive: true })
@@ -154,7 +154,7 @@ const measure = async () => {
   return { handles: handles(), main: { heapKb: memory.heapKb, rssMb: memory.rssMb }, active: memory.active, listeners: memory.listeners, page: { heapKb: Math.round(usedSize / 1024), nodes, jsEventListeners }, processes: children() }
 }
 
-const far = { kind: 'ssh', name: 'dev-box' }
+const far = win ? { kind: 'wsl', name: 'Ubuntu-24.04' } : { kind: 'ssh', name: 'dev-box' }
 let made = 0
 const shell = async (command = '') => {
   const sessionId = `s_churn${++made}`
@@ -223,12 +223,16 @@ const OPS = {
     const said = await api('machineFolders', far, '')
     if (said.problem) throw new Error(said.message)
     // The line goes: what this check itself started as ssh.
-    for (const pid of readFileSync(pids, 'utf8').trim().split('\n')) {
+    const lines = win
+      ? execFileSync('powershell', ['-NoProfile', '-Command', `(Get-CimInstance Win32_Process -Filter "ParentProcessId=${appPid} and Name='wsl.exe'").ProcessId`], { encoding: 'utf8' }).trim().split(/\s+/)
+      : readFileSync(pids, 'utf8').trim().split('\n')
+    if (win && !lines[0]) throw new Error('no line to cut')
+    for (const pid of lines) {
       try {
         process.kill(Number(pid))
       } catch {}
     }
-    writeFileSync(pids, '')
+    if (!win) writeFileSync(pids, '')
     await wait(200)
     const again = await api('connectMachine', far, false)
     if (!again.ok) throw new Error(JSON.stringify(again))
