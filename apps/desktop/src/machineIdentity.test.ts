@@ -22,7 +22,7 @@ test('another machine by the same name is told, over a restart too, and one neve
   noteMachineIdentity('ssh:box', 'one')
   noteMachineIdentity('ssh:other', 'its own')
   noteMachineIdentity('ssh:box', 'one')
-  assert.deepEqual(told, [])
+  assert.equal(told.length, 0)
   assert.equal(timesReplaced('ssh:box'), 0)
 
   startMachineIdentities(file, (name) => told.push(name))
