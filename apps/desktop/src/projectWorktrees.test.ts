@@ -7,8 +7,9 @@ import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import { after, test } from 'node:test'
-import { loadAsBuilt } from './mainImports.ts'
+import { inTrustedFolders, loadAsBuilt } from './mainImports.ts'
 
+inTrustedFolders()
 loadAsBuilt()
 const { cleanArchivedWorktree, createWorktrees, madeFrom, madeWorktree, makeWorktreeAgain, removeWorktree, startMadeWorktrees, worktreesTogether } = await import('./main/worktrees.ts')
 

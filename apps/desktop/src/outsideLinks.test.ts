@@ -9,9 +9,10 @@ import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test, type TestContext } from 'node:test'
-import { loadAsBuilt } from './mainImports.ts'
+import { inTrustedFolders, loadAsBuilt } from './mainImports.ts'
 import { LinkHeld, outsideLinks, putLinksBack, takeLinksAway } from './main/outsideLinks.ts'
 
+inTrustedFolders()
 loadAsBuilt()
 const worktrees = (): Promise<typeof import('./main/worktrees.ts')> => import('./main/worktrees.ts')
 const windows = process.platform === 'win32'

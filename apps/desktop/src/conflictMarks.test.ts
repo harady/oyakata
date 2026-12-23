@@ -7,10 +7,11 @@ import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { loadAsBuilt } from './mainImports.ts'
+import { inTrustedFolders, loadAsBuilt } from './mainImports.ts'
 import { spawnSyncHidden } from './shared/hiddenChild.ts'
 
 // What a commit does not need: the app's saved state, GitHub and the agents that draft texts.
+inTrustedFolders()
 loadAsBuilt({
   './appState': 'export const savedSettings = () => ({}); export const sessionById = () => undefined',
   './pullRequests': 'export const createGitHubPullRequest = 0, createGitHubRepository = 0, prepareGitHubPullRequest = 0, repositoryOwner = 0',

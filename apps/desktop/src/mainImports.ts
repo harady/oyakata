@@ -17,3 +17,12 @@ export function loadAsBuilt(standIns: Record<string, string> = {}): void {
     },
   })
 }
+
+/**
+ * For tests with real git that are not about trust: their folders are taken as trusted by the person,
+ * as a project in use is. In one that is not, git is asked several more things before each reading
+ * (see changesBeforeTrust.test.ts, which has the tests of that).
+ */
+export function inTrustedFolders(): void {
+  process.env.OYAKATA_TRUST_ALL_FOLDERS = '1'
+}

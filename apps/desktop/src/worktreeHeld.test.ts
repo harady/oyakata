@@ -10,8 +10,9 @@ import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { loadAsBuilt } from './mainImports.ts'
+import { inTrustedFolders, loadAsBuilt } from './mainImports.ts'
 
+inTrustedFolders()
 loadAsBuilt()
 const windows = { skip: process.platform === 'win32' ? false : 'only Windows keeps a file that is held' }
 const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'oyakata-held-')))

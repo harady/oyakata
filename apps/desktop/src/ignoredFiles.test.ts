@@ -7,8 +7,9 @@ import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
-import { loadAsBuilt } from './mainImports.ts'
+import { inTrustedFolders, loadAsBuilt } from './mainImports.ts'
 
+inTrustedFolders()
 loadAsBuilt()
 const { worktreeState } = await import('./main/worktrees.ts')
 const { ignoredOnlyHere } = await import('./main/ignoredFiles.ts')

@@ -7,10 +7,11 @@ import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { loadAsBuilt } from './mainImports.ts'
+import { inTrustedFolders, loadAsBuilt } from './mainImports.ts'
 
 // Git takes a submodule from a folder only when told to; the app never tells it.
 Object.assign(process.env, { GIT_CONFIG_COUNT: '4', GIT_CONFIG_KEY_0: 'protocol.file.allow', GIT_CONFIG_VALUE_0: 'always', GIT_CONFIG_KEY_1: 'user.name', GIT_CONFIG_VALUE_1: 'Test', GIT_CONFIG_KEY_2: 'user.email', GIT_CONFIG_VALUE_2: 'test@example.com', GIT_CONFIG_KEY_3: 'core.autocrlf', GIT_CONFIG_VALUE_3: 'false' })
+inTrustedFolders()
 loadAsBuilt()
 const { createWorktree, createWorktrees, makeWorktreeAgain, removeWorktree, worktreeState } = await import('./main/worktrees.ts')
 const { fillSubmodules } = await import('./main/worktreeSubmodules.ts')
