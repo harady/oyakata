@@ -4,6 +4,46 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.29] - 2026-12-23
+
+### Added
+- Chats with Goose, Kilo Code, Cline, Droid, Auggie, Kiro and Muse Code over ACP, marked **Experimental** on the New session page. Each runs the CLI as you installed and signed in to it.
+- From the phone: read a session's folder (a **Files** line above its chat), pick several sessions to archive or mark read (long press), and commit all of a session's changes.
+- Bots: start one from a template, show its conversation in any workbench, and let it hand work to another bot by name. A scheduled task can give its prompt to a bot, and an item can be moved to another bot or taken by you.
+- A bot can ask to be woken when a pull request changes (`oyakata pr watch`), and a scheduled task can run when one does (`oyakata schedule add --on-pr`).
+- Once a day, a Claude Code bot with a long `MEMORY.md` has it tidied: entries are merged, retired or moved to topic files, and the memory as it was is kept in `memory/.history`.
+- The Changes tab of a project with several repositories has **All folders**, and a folder that holds repositories shows the changes of each. A session's row shows the pull requests of all its repositories.
+- `#` in the message box picks a pull request or issue of the repository.
+- **+ → Add working folder…** adds a folder to a session that has started, for more agents.
+- A workbench can be moved behind **Show more** without stopping its sessions, and the closed row shows when one there waits for you.
+- Settings → Agents → Project tools lists the folder's instruction files and Claude Code's memory for it, with **Open**.
+- **History** lists the conversations OpenCode and Kimi Code keep, and says when its text search is still running or stopped early.
+- A project's right-click menu has **Project settings**.
+- Linux on Arm: `.deb` and `.rpm` packages (arm64).
+- The chat says when Claude Code cannot reach the service and is trying again.
+
+### Changed
+- The app's pages are served from an address of their own instead of a local file. The first start after the update carries the saved drafts and screen settings across, and takes a little longer.
+- If you go back to an earlier version, drafts written after this update are not seen there.
+- Auto-fix runs in the app itself, so it goes on with no window open and across a restart.
+- In a project of several repositories, a new worktree of each goes side by side in one folder, laid out as the repositories are.
+- Making a worktree checks files out on every core, so it is faster in a large repository.
+- On the phone, the permission and question cards and the small buttons are easier to press.
+- Agents run over ACP are told they run inside Oyakata and can use the `oyakata` command, which also covers scheduled tasks, work items and worktrees.
+- The Japanese texts use one word for each thing, and failure messages say what to do next.
+
+### Fixed
+- Kimi Code and Goose chats continue their conversation after a restart.
+- A chat no longer waits for good on an ACP agent that never answers its start or a stop.
+- Saved files are kept whole through a power cut, a damaged file or a full disk, and saving in the editor no longer empties a file when the disk is full.
+- The History text search no longer spins on some capital letters, and its snippet shows the word found.
+- Undoing a session's removal keeps its unread mark and its place in **Your turn**.
+- Turning Auto-fix on or off reaches every window.
+- After switching workbench by key, the keyboard stays in the window.
+- The Changes panel does not say "No changes" while a folder is still being read.
+- A worktree made again can be removed with its session.
+- On the phone, the changes line shows once after a reconnect.
+
 ## [0.1.28] - 2026-12-23
 
 ### Added

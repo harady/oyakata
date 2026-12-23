@@ -9,6 +9,7 @@ import type { ChatOutline } from './chatOutline'
 import type { BotsApi } from './api/bots'
 import type { PhoneApi } from './api/phone'
 import type { GitApi } from './api/git'
+import type { MachinesApi } from './api/machines'
 import type { PullRequestsApi } from './api/pullRequests'
 import type { WorktreesApi } from './api/worktrees'
 import type { FilesApi } from './api/files'
@@ -22,6 +23,7 @@ export type * from './api/files'
 export type * from './api/worktrees'
 export type * from './api/pullRequests'
 export type * from './api/git'
+export type * from './api/machines'
 export type * from './api/phone'
 export type * from './api/bots'
 
@@ -272,7 +274,7 @@ export interface SessionAnnouncement {
   reason: import('@oyakata/core').Attention
 }
 
-export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, PhoneApi, PullRequestsApi, UsageApi, WorktreesApi {
+export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, MachinesApi, PhoneApi, PullRequestsApi, UsageApi, WorktreesApi {
   projectTools(folder: string): Promise<ProjectTools | null>
   /** The instruction files and memory of a session's folder: those there, and the project's that can be made. */
   instructionFiles(folder: string): Promise<InstructionFile[] | null>

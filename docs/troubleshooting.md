@@ -85,7 +85,7 @@ Claude's sign-in lasts a limited time (a few weeks). In the last 3 days Oyakata 
 
 ## On Windows, a folder on the network or inside WSL does not work
 
-Oyakata does not read paths that start with `\\`, which includes network shares and a WSL distribution's `\\wsl.localhost\...`. Use a folder on a drive of this computer. [Using Oyakata with WSL](wsl.md) says what works with WSL.
+Oyakata does not read paths that start with `\\`, which includes network shares and a WSL distribution's `\\wsl.localhost\...`. Use a folder on a drive of this computer, or choose one inside WSL with **Folder over SSH or in WSL…** on the New session page. [Using Oyakata with WSL](wsl.md) says what works with WSL.
 
 ## On Linux, the app does not start or shows boxes for Japanese
 

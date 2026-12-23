@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { loadAsBuilt } from './mainImports.ts'
+import { FAR_FOLDERS_MAX } from './shared/farJobs.ts'
 
 loadAsBuilt()
 const { farAgents, farEnv, farFolders, keepFarFilesOf, putFarFiles, sessionEnvOf } = await import('./main/farSession.ts')
@@ -70,6 +71,9 @@ test('a folder there is told with those in it, or why it is not', async () => {
     assert.deepEqual(top, { path: home, git: false, folders: [{ name: 'A', git: false }, { name: 'app 2', git: true }, { name: 'app 10', git: false }, { name: 'b', git: false }] })
     assert.deepEqual(await farFolders(start, { helper }, '~/app 2'), { path: join(home, 'app 2'), git: true, folders: [] })
     assert.deepEqual(await farFolders(start, { helper }, join(home, 'none')), { problem: 'missing' })
+    for (let i = 0; i < FAR_FOLDERS_MAX + 3; i++) mkdirSync(join(home, 'b', String(i)))
+    const many = await farFolders(start, { helper }, join(home, 'b'))
+    assert.ok('path' in many && many.folders.length === FAR_FOLDERS_MAX && many.more === 3)
     assert.deepEqual(await farFolders(start, { helper }, join(home, 'file')), { problem: 'missing' })
   } finally {
     rmSync(home, { recursive: true, force: true })

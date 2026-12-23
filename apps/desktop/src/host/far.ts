@@ -108,7 +108,8 @@ function folders(at: string): FarFolders {
       .filter((e) => !e.name.startsWith('.') && (e.isDirectory() || (e.isSymbolicLink() && isFolder(join(path, e.name)))))
       .map((e) => e.name)
       .sort((a, b) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' }))
-    return { path, folders: names.slice(0, FAR_FOLDERS_MAX).map((name) => ({ name, git: isGit(join(path, name)) })), git: isGit(path) }
+    const more = names.length - FAR_FOLDERS_MAX
+    return { path, folders: names.slice(0, FAR_FOLDERS_MAX).map((name) => ({ name, git: isGit(join(path, name)) })), ...(more > 0 ? { more } : {}), git: isGit(path) }
   } catch (err) {
     return { problem: /^(EACCES|EPERM)$/.test((err as NodeJS.ErrnoException).code ?? '') ? 'denied' : 'missing' }
   }
