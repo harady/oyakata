@@ -10,7 +10,6 @@ import {
   folderName,
   worktreeLabel,
   isFolderIn,
-  isHere,
   isMac,
   jumpItems,
   keysForPlatform,
@@ -557,8 +556,7 @@ export function JumpPalette(props: {
     return !represented.has(path) && !resolved?.has(path) &&
       [worktreeLabel(tree), tree.branch].some((part) => part.normalize('NFC').toLowerCase().includes(needle))
   }).slice(0, RECENT_JUMPS) : []
-  // None is made on another machine yet.
-  const create = searchWorktrees && projectTrees && isHere(projectTrees.root) && name && worktreeResultsReady &&
+  const create = searchWorktrees && projectTrees && name && worktreeResultsReady &&
     !projectTrees.worktrees.some((tree) => worktreeLabel(tree).toLowerCase() === name.toLowerCase() || tree.branch.toLowerCase() === needle)
     ? { root: projectTrees.root, name }
     : undefined

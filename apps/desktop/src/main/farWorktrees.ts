@@ -1,35 +1,134 @@
 // The worktrees of a repository on another machine, asked for there (see farCalls/worktrees.ts) and
 // answered as those of this computer are: a path from there gets its machine back at its head (see
-// place.ts in @oyakata/core). To read only. While that machine is not connected these throw, which
-// says something else than null: no repository, or no worktree.
+// place.ts in @oyakata/core). While that machine is not connected the reads throw, which says
+// something else than null: no repository, or no worktree.
+//
+// Which worktrees there the app made is kept here, in a file of the app's data beside the one for
+// this computer (see Made in worktrees.ts), whose older versions drop what is not a path here. Only
+// those are looked into and deleted, each with the mark it carries there (worktreeMark.ts).
 
-import { parsePlace, placeText, type SessionWorktree } from '@oyakata/core'
-import type { StartingPoints, WorktreeList } from '../shared/api'
-import type { worktreeCalls } from './farCalls/worktrees'
+import { readFileSync } from 'node:fs'
+import { machineKey, parsePlace, placeText, projectKey, type AppSettings, type Machine, type SessionWorktree } from '@oyakata/core'
+import type { CreateWorktreeResult, RemoveWorktreeResult, StartingPoints, WorktreeList, WorktreeState } from '../shared/api'
+import type { Bases, MarkedTree, worktreeCalls } from './farCalls/worktrees'
 import { askMachine } from './farFolder'
+import { renameSyncInTime, writeWholeSync } from './fileInPlace'
+import type { WorktreeOptions } from './worktrees'
 
-async function ask<T>(folder: string, call: keyof typeof worktreeCalls, ...more: unknown[]): Promise<{ found: T; at: (path: string) => string } | null> {
+const APART = 'That machine is not connected.'
+const CUT_OFF = 'That machine is not connected, or was cut off before it answered. The worktree may be there all the same.'
+
+let madeFile = ''
+/** Those the app made, by their places. */
+let made: MarkedTree[] = []
+
+/** Where the list is kept; read once the app knows its data folder. */
+export function startFarWorktrees(file: string): void {
+  madeFile = file
+  try {
+    const raw: unknown = JSON.parse(readFileSync(file, 'utf8'))
+    made = Array.isArray(raw)
+      ? raw.filter((m): m is MarkedTree => !!m && [m.root, m.path, m.branch, m.mark].every((v) => typeof v === 'string') && !!parsePlace(m.root)?.machine && !!parsePlace(m.path)?.machine)
+      : []
+  } catch {
+    made = []
+  }
+}
+
+function setMade(now: MarkedTree[]): void {
+  made = now
+  if (!madeFile) return
+  try {
+    writeWholeSync(`${madeFile}.tmp`, JSON.stringify(made, null, 2))
+    renameSyncInTime(`${madeFile}.tmp`, madeFile)
+  } catch {
+    // Kept in memory; written with the next change.
+  }
+}
+
+export const samePlace = (a: string, b: string): boolean => projectKey(a, process.platform) === projectKey(b, process.platform)
+
+/** The worktree the page names, when the app made it on another machine. */
+export function madeFarWorktree(root: unknown, path: unknown, branch: unknown): MarkedTree | null {
+  if (typeof root !== 'string' || typeof path !== 'string') return null
+  return made.find((m) => m.branch === branch && samePlace(m.root, root) && samePlace(m.path, path)) ?? null
+}
+
+const machineOf = (place: string): Machine => parsePlace(place)!.machine!
+const pathOf = (place: string): string => parsePlace(place)!.path
+const there = (tree: MarkedTree): MarkedTree => ({ ...tree, root: pathOf(tree.root), path: pathOf(tree.path) })
+
+/** What a machine answers of `folder`; throws while it is not connected, and null when it failed there. */
+async function ask<T>(folder: string, call: keyof typeof worktreeCalls, ...more: unknown[]): Promise<T | null> {
   const answer = await askMachine<T | null>(folder, call, (path) => [path, ...more])
-  if (answer.ok) return answer.value === null ? null : { found: answer.value, at: (path) => placeText(parsePlace(folder)!.machine, path) }
-  if (answer.why === 'apart') throw new Error('That machine is not connected.')
+  if (answer.ok) return answer.value
+  if (answer.why === 'apart') throw new Error(APART)
   // Without the folder: a path names what the person works on.
   console.warn(`${call} failed on another machine: ${answer.message}`)
   return null
 }
 
+/** The branches set to start from, for the repositories on the machine of `folder`. */
+const basesFor = (folder: string, settings: AppSettings | undefined): Bases =>
+  (settings?.repositoryPreferences ?? []).flatMap((p) => (p.base && machineKey(p.folder) === machineKey(folder) ? [[pathOf(p.folder), p.base] as [string, string]] : []))
+
+export async function farRepositoryRoot(folder: string): Promise<string | null> {
+  const root = await ask<string>(folder, 'worktrees:root')
+  return root && placeText(machineOf(folder), root)
+}
+
 export async function listFarWorktrees(folder: string): Promise<WorktreeList | null> {
-  const answer = await ask<WorktreeList>(folder, 'worktrees:list')
-  return answer && { root: answer.at(answer.found.root), worktrees: answer.found.worktrees.map((tree) => ({ ...tree, path: answer.at(tree.path) })) }
+  const list = await ask<WorktreeList>(folder, 'worktrees:list')
+  const at = (path: string) => placeText(machineOf(folder), path)
+  return list && { root: at(list.root), worktrees: list.worktrees.map((tree) => ({ ...tree, path: at(tree.path) })) }
 }
 
 export async function farWorktreeOf(folder: string): Promise<SessionWorktree | null> {
-  const answer = await ask<SessionWorktree>(folder, 'worktrees:of')
-  return answer && { ...answer.found, root: answer.at(answer.found.root), path: answer.at(answer.found.path) }
+  const tree = await ask<SessionWorktree>(folder, 'worktrees:of')
+  return tree && { ...tree, root: placeText(machineOf(folder), tree.root), path: placeText(machineOf(folder), tree.path) }
 }
 
-/** `preferredBase` is given the repository's main folder as a place. */
-export async function farStartingPoints(folder: string, preferredBase: (root: string) => string | undefined): Promise<StartingPoints | null> {
-  const root = await ask<string>(folder, 'worktrees:root')
-  const answer = root && await ask<StartingPoints>(folder, 'worktrees:from', preferredBase(root.at(root.found)))
-  return answer && { ...answer.found, root: answer.at(answer.found.root) }
+export async function farStartingPoints(folder: string, settings: AppSettings | undefined): Promise<StartingPoints | null> {
+  const points = await ask<StartingPoints>(folder, 'worktrees:from', basesFor(folder, settings))
+  return points && { ...points, root: placeText(machineOf(folder), points.root) }
+}
+
+export async function farWorktreeHasChanges(root: string, path: string): Promise<boolean> {
+  return machineKey(root) === machineKey(path) && (await ask<boolean>(root, 'worktrees:has-changes', pathOf(path))) === true
+}
+
+/**
+ * Makes one in the repository of `folder` there. Always in the repository's own folder for
+ * worktrees: the folder of the settings is one of this computer.
+ */
+export async function createFarWorktree(folder: string, options: WorktreeOptions, settings: AppSettings | undefined): Promise<CreateWorktreeResult> {
+  const { folder: _here, ...asked } = options
+  const answer = await askMachine<Exclude<CreateWorktreeResult, { ok: true }> | (Extract<CreateWorktreeResult, { ok: true }> & { mark: string })>(folder, 'worktrees:create', (path) => [path, asked, basesFor(folder, settings)])
+  if (!answer.ok) return { ok: false, error: answer.why === 'apart' ? CUT_OFF : answer.message }
+  if (!answer.value.ok) return answer.value
+  const { mark, ...rest } = answer.value
+  const at = (path: string) => placeText(machineOf(folder), path)
+  const tree = { ...rest, root: at(rest.root), path: at(rest.path), cwd: at(rest.cwd) }
+  setMade([...made.filter((m) => !samePlace(m.path, tree.path)), { root: tree.root, path: tree.path, branch: tree.branch, mark, ...(tree.keepsBranch ? { keepBranch: true as const } : {}) }])
+  return tree
+}
+
+/** What deleting one the app made would lose. */
+export async function farWorktreeState(tree: MarkedTree): Promise<WorktreeState> {
+  const none: WorktreeState = { changes: [], ignored: [], unmerged: null }
+  const answer = await askMachine<WorktreeState>(tree.root, 'worktrees:state', () => [there(tree)])
+  if (answer.ok) return answer.value
+  return answer.why === 'apart' ? { ...none, kept: 'apart' } : { ...none, unread: true }
+}
+
+export async function farWorktreeLinks(tree: MarkedTree): Promise<string[]> {
+  const answer = await askMachine<string[]>(tree.root, 'worktrees:links', () => [there(tree)])
+  return answer.ok ? answer.value : []
+}
+
+export async function removeFarWorktree(tree: MarkedTree, options: { discardChanges: boolean; dropBranch: boolean }): Promise<RemoveWorktreeResult> {
+  const answer = await askMachine<RemoveWorktreeResult>(tree.root, 'worktrees:remove', () => [there(tree), options])
+  if (!answer.ok) return { ok: false, reason: 'error', error: answer.why === 'apart' ? CUT_OFF : answer.message }
+  if (answer.value.ok) setMade(made.filter((m) => m !== tree))
+  return answer.value
 }
