@@ -493,7 +493,14 @@ export function FileEditor(props: {
       sync()
       setDoc(file)
       setState('ready')
-      editor.addCommand(api.KeyMod.CtrlCmd | api.KeyCode.KeyS, () => file.saveByHand())
+      // An action, not a command: a command's key answers in every editor, for the one made last.
+      const saveAction = editor.addAction({
+        id: 'save-file',
+        label: t('Save'),
+        keybindings: [api.KeyMod.CtrlCmd | api.KeyCode.KeyS],
+        run: () => file.saveByHand(),
+      })
+      cleanups.push(() => saveAction.dispose())
       editor.addCommand(api.KeyMod.Alt | api.KeyCode.KeyZ, () => toggleWrap())
       // Go to line and Reference selection answer to the keys chosen in the shortcut sheet, so the
       // editor reads the key presses itself instead of binding fixed keys.
