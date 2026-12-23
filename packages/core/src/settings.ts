@@ -1445,7 +1445,6 @@ export function setVendorCommand(state: AppState, vendor: VendorId, command: str
 
 // --- Loading -----------------------------------------------------------------
 
-/** Reads settings saved on disk, keeping only what is usable. */
 /**
  * Every key of AppSettings. parseSettings keeps the others as they were (a newer version's, for
  * going back to it): one it knows and drops, for a value it cannot use, must be named here.
@@ -1533,6 +1532,7 @@ const everySettingsKey: Exclude<keyof AppSettings, (typeof SETTINGS_KEYS)[number
 void everySettingsKey
 const KNOWN_SETTINGS: ReadonlySet<string> = new Set(SETTINGS_KEYS)
 
+/** Reads settings saved on disk, keeping only what is usable. */
 export function parseSettings(raw: unknown): AppSettings {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const settings: AppSettings = { commands: {} }

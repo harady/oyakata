@@ -230,7 +230,6 @@ export function changeBot(bot: Bot, raw: unknown, others: readonly Pick<Bot, 'id
   return { ok: true, bot: next }
 }
 
-/** A bot as read back from bots.json: null when it is not one. */
 // The keys of a bot this version reads: the others are kept as they were (see unknownKeys). Held to
 // the type: one missing fails to compile.
 const BOT_KEY_LIST = ['id', 'name', 'color', 'role', 'folder', 'projects', 'vendor', 'launch', 'workbenchId', 'homeSessionId', 'workSessionId', 'paused', 'limits', 'lookAround', 'lookFocus', 'createdAt'] as const satisfies readonly (keyof Bot)[]
@@ -238,6 +237,7 @@ const everyBotKey: Exclude<keyof Bot, (typeof BOT_KEY_LIST)[number]> extends nev
 void everyBotKey
 const BOT_KEYS: ReadonlySet<string> = new Set(BOT_KEY_LIST)
 
+/** A bot as read back from bots.json: null when it is not one. */
 export function parseBot(value: unknown): Bot | null {
   const b = value as Record<string, unknown> | null
   if (!b || typeof b !== 'object') return null
