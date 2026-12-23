@@ -110,3 +110,18 @@ test('a turn Claude woke up for is told from its reply', () => {
   input.saw(END, 4)
   assert.equal(input.underWay(LONG), true, 'the message given meanwhile still waits')
 })
+
+test('at rest: in no turn, with nothing given that still waits for one', () => {
+  const input = new ClaudeInput()
+  assert.equal(input.atRest(), true)
+  input.wrote('one', 0)
+  assert.equal(input.atRest(), false, 'given, its turn not begun')
+  input.saw({ kind: 'init' } as ClaudeStreamEvent, 1)
+  assert.equal(input.atRest(), false, 'in its turn')
+  input.wrote('two', 2)
+  input.saw({ kind: 'turn-end', isError: false, interrupted: true } as ClaudeStreamEvent, 3)
+  assert.equal(input.underWay(4), true)
+  assert.equal(input.atRest(), true, 'what a stopped turn let go of does not count')
+  input.wrote('three', 5)
+  assert.equal(input.atRest(), false)
+})
