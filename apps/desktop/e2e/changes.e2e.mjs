@@ -838,6 +838,11 @@ try {
   check('viewing a conflict leaves the index and the working file intact',
     git(localTree, 'ls-files', '--unmerged') === conflictIndex && readFileSync(join(localTree, 'a.txt'), 'utf8').includes('<<<<<<<'))
   await shot('changes-conflict.png', frame)
+  await frame.getByLabel('Show uncommitted changes').selectOption('unstaged')
+  const clashing = frame.getByRole('button', { name: 'Stage a.txt', exact: true })
+  await clashing.first().waitFor()
+  check('a file that clashes is listed once among the unstaged changes', await clashing.count() === 1, String(await clashing.count()))
+  await frame.getByLabel('Show uncommitted changes').selectOption('all')
   const abortMerge = frame.getByRole('button', { name: 'Abort merge…' })
   await page.evaluate(() => { globalThis.oyakataTestSayNoTo = 'Abort the merge?' })
   await abortMerge.click()
