@@ -10,7 +10,7 @@ import { after, beforeEach, test } from 'node:test'
 import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt()
-const { folderTrusted, noteTrustSettings, personTrusted, repositoryTrusted, trustedHereNow } = await import('./main/folderTrust.ts')
+const { folderTrusted, noteTrustSettings, personTrusted, placeToKeep, repositoryTrusted, setPlaceKeeper, trustedHereNow } = await import('./main/folderTrust.ts')
 
 const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'oyakata-trust-')))
 after(() => rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
@@ -60,12 +60,16 @@ test('a worktree reached through a link is the same worktree', async () => {
   await each(here, link, true)
 })
 
+/** Makes `link` lead to `to`, in place of the link or the empty folder that is there. */
+const leadTo = (link: string, to: string) => {
+  const there = lstatSync(link, { throwIfNoEntry: false })
+  if (there) (process.platform === 'win32' || there.isDirectory() ? rmdirSync : unlinkSync)(link)
+  symlinkSync(to, link, process.platform === 'win32' ? 'junction' : 'dir')
+}
+
 test('trusted through a link, a folder is trusted until the link leads elsewhere', async () => {
   const link = join(base, 'way-in')
-  const lead = (to: string) => {
-    if (lstatSync(link, { throwIfNoEntry: false })) (process.platform === 'win32' ? rmdirSync : unlinkSync)(link)
-    symlinkSync(to, link, process.platform === 'win32' ? 'junction' : 'dir')
-  }
+  const lead = (to: string) => leadTo(link, to)
   const other = folder('other-app')
   git(other, 'init', '-q', '-b', 'main')
   lead(root)
@@ -88,6 +92,52 @@ test('trusted through a link, a folder is trusted until the link leads elsewhere
   await each(before, link, true)
   await each(before, root, false)
   assert.equal(existsSync(join(root, 'file.txt')), true)
+})
+
+test('a folder that was no link is asked about once a link is in its place', async () => {
+  const plain = folder('plain')
+  git(plain, 'init', '-q', '-b', 'main')
+  const link = join(base, 'to-plain')
+  leadTo(link, plain)
+  const trusted = { commands: {}, trustedFolders: [plain, link], trustedPlaces: { [plain]: plain, [link]: plain } }
+  noteTrustSettings(trusted)
+  for (const path of [plain, link]) {
+    await each(trusted, path, true)
+    assert.equal(await repositoryTrusted(path), true)
+  }
+  await rm(join(plain, '.git'), { recursive: true, force: true })
+  leadTo(plain, folder('put-there'))
+  for (const path of [plain, link]) {
+    await each(trusted, path, false)
+    assert.equal(trustedHereNow(trusted, path), false)
+    assert.equal(await repositoryTrusted(path), false)
+  }
+})
+
+test('where a trusted folder is is told as it is first used, once', async () => {
+  const kept: [string, string][] = []
+  setPlaceKeeper((trusted, place) => kept.push([trusted, place]))
+  const link = join(base, 'first-way-in')
+  leadTo(link, root)
+  const plain = folder('first-plain')
+  const gone = join(base, 'not-there-now')
+  const settings = { commands: {}, trustedFolders: [link, plain, gone, 'ssh://box/home/me/app'] }
+  const told = async (count: number) => {
+    for (let n = 0; kept.length < count && n < 200; n++) await new Promise((r) => setTimeout(r, 10))
+    await new Promise((r) => setTimeout(r, 50))
+  }
+  for (let n = 0; n < 2; n++) await each(settings, join(link, 'docs'), true)
+  await told(1)
+  assert.deepEqual(kept, [[link, root]], 'only of the one used')
+  assert.equal(trustedHereNow(settings, plain), true)
+  // Nothing is kept of one that is not there, nor of one on another machine.
+  await each(settings, gone, true)
+  await each(settings, 'ssh://box/home/me/app', true)
+  await told(2)
+  assert.deepEqual(kept, [[link, root], [plain, plain]])
+  assert.equal(await placeToKeep(gone), null)
+  assert.equal(await placeToKeep('ssh://box/home/me/app'), null)
+  assert.equal(await placeToKeep('relative'), null)
 })
 
 test('a folder its repository does not list as a worktree is asked about by itself', async () => {
