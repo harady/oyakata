@@ -139,8 +139,15 @@ export const settlePhoneMessages = (): void => void messages.reached()
 
 let connected = false
 let computerName: string | undefined
+/** While away: when what the page shows was last true (0: it shows nothing yet). */
+let seenAt = 0
+/** As the page opens: when what it shows until the computer answers is from. */
+export function setPhoneSeenAt(at: number): void {
+  seenAt = at
+}
 /** Whether the page has the computer now; reached again, the messages that waited for it go. */
 export function setPhoneConnected(now: boolean): void {
+  if (connected && !now) seenAt = phoneLink.lastHeard()
   connected = now
   waitingMessages.tell()
   if (now) waitingMessages.runAll()
@@ -160,7 +167,7 @@ const STOPPED: readonly unknown[] = ['late', 'other', 'asking', 'unknown'] satis
 export const waitingMessages: WaitingMessages = new WaitingMessages({
   ...waitingKept,
   connected: () => connected,
-  heardAt: () => phoneLink.lastHeard(),
+  heardAt: () => (connected ? phoneLink.lastHeard() : seenAt),
   can: () => phoneHas('message-waits'),
   check: async (session, ago, seen) => {
     const said = (await post('/api/message-waited', { session, ago, seen })) as { go?: unknown; why?: unknown } | null

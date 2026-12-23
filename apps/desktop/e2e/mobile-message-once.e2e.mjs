@@ -142,6 +142,7 @@ const app = await electron.launch({
 })
 try {
   const page = await app.firstWindow()
+  const startedAt = Date.now()
   await page.waitForSelector('.sidebar')
   await page.locator('.sidebar .session', { hasText: 'Build' }).click()
   await until(async () => (await fetch(base)).status === 200)
@@ -201,6 +202,8 @@ try {
   await phone.waitForTimeout(1000)
   check('it went once', typed('Third words') === 1, String(typed('Third words')))
 
+  // Of a message written about when the app started, it says that it cannot tell (see LATE_MS): past that.
+  await phone.waitForTimeout(Math.max(0, startedAt + 35_000 - Date.now()))
   lose = 'message'
   await say('Fifth words')
   check('one that never came waits in a card too', await until(async () => (await card.count()) === 1) && typed('Fifth words') === 0)

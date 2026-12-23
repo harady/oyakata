@@ -11,7 +11,7 @@
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
 import { createServer, request } from 'node:http'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { closeApp, tempFolder } from './testData.mjs'
@@ -148,9 +148,8 @@ try {
     await box.fill(words)
     await phone.locator('.composer-box .send').click()
   }
-  /** Pictures in both languages' words are taken with the language the computer says. */
   const shot = async (name, dark = false) => {
-    await app.evaluate(({ nativeTheme }, source) => (nativeTheme.themeSource = source), dark ? 'dark' : 'light')
+    await phone.emulateMedia({ colorScheme: dark ? 'dark' : 'light' })
     await phone.waitForTimeout(300)
     const png = await app.evaluate(async ({ BrowserWindow }) => {
       const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
@@ -160,6 +159,10 @@ try {
     })
     writeFileSync(join(shotsDir, name), Buffer.from(png, 'base64'))
   }
+  /** The agent's conversation has these now, as it would once it read them. */
+  let read = 0
+  const inConversation = (...words) => appendFileSync(join(claudeHome, 'projects', 'e2e-project', `${conversation}.jsonl`),
+    words.map((w) => `${JSON.stringify({ type: 'user', uuid: `w${++read}`, timestamp: new Date().toISOString(), cwd: work, message: { role: 'user', content: w } })}\n`).join(''))
   const order = (...words) => {
     const all = existsSync(typedFile) ? readFileSync(typedFile, 'utf8') : ''
     const at = words.map((w) => all.indexOf(w))
@@ -190,6 +193,8 @@ try {
   check('and the cards go', await until(async () => (await cards.count()) === 0))
   await phone.waitForTimeout(500)
   check('the one taken out does not', typed('Third words') === 0)
+  inConversation('First words', 'Second words, better')
+  check('the chat has them once, as sent', await until(async () => (await phone.locator('.chat-sent-card').count()) === 0) && (await phone.locator('.chat').getByText('First words', { exact: true }).count()) === 1)
 
   language = 'ja'
   await leave()
@@ -200,17 +205,20 @@ try {
   await page.locator('.composer-box textarea').first().fill('On the computer')
   await page.locator('.composer-box textarea').first().press('Enter')
   check('meanwhile something is said on the computer', await until(async () => typed('On the computer') === 1))
+  inConversation('On the computer')
   await reach()
   check('then what waited stays, and says why, in the words of the computer', await until(async () => (await says()).includes('ほかのメッセージが送信されています') && (await says()).includes('待機中 — 前のメッセージに対応が必要です')), await says())
   await shot('mobile-messages-wait-2-stopped-ja.png')
   await shot('mobile-messages-wait-3-stopped-ja-dark.png', true)
   await phone.waitForTimeout(500)
   check('nothing went by itself', typed('ログイン画面') === 0 && typed('終わったら') === 0)
-  await cards.first().getByRole('button', { name: '送信' }).click()
+  await cards.first().getByRole('button', { name: '送信', exact: true }).click()
   check('sent by hand, it goes', await until(async () => typed('ログイン画面') === 1) && await until(async () => (await cards.count()) === 1))
   check('the next, not seen to fit either, is asked about too', await until(async () => (await says()).includes('ほかのメッセージが送信されています')) && typed('終わったら') === 0, await says())
-  await cards.first().getByRole('button', { name: '送信' }).click()
+  await cards.first().getByRole('button', { name: '送信', exact: true }).click()
   check('and goes the same way', await until(async () => typed('終わったら') === 1) && await until(async () => (await cards.count()) === 0))
+  inConversation('ログイン画面の文言も直してください', '終わったらテストを回してください')
+  await until(async () => (await phone.locator('.chat-sent-card').count()) === 0)
   await leave()
   await say('ログイン画面の色も、ほかの画面とそろえてください')
   await until(async () => (await cards.count()) === 1)
@@ -233,13 +241,22 @@ try {
   check('and sends none of them', typed('Left') === 0 && (await cards.count()) === 0)
   await box.fill('')
 
+  away = true
+  await phone.reload()
+  await phone.locator('.phone-session', { hasText: 'Build' }).click()
+  await until(async () => (await lost.count()) > 0)
+  await say('Before it is reached')
+  check('on a page opened with the computer away, what is written waits too', await until(async () => (await cards.count()) === 1), await says())
+  await reach()
+  check('and goes by itself', await until(async () => typed('Before it is reached') === 1), await says())
+
   older = true
   await leave()
   await say('To an older app')
   await until(async () => (await cards.count()) === 1)
   await reach()
   check('an older app on the computer has nothing sent by itself', await until(async () => (await says()).includes('needs you to tap Send')) && typed('To an older app') === 0, await says())
-  await cards.first().getByRole('button', { name: 'Send' }).click()
+  await cards.first().getByRole('button', { name: 'Send', exact: true }).click()
   check('it goes when the person sends it', await until(async () => typed('To an older app') === 1) && await until(async () => (await cards.count()) === 0))
   check('nothing on the page failed', errors.length === 0, errors.join(' / '))
 } finally {
