@@ -80,12 +80,12 @@ const until = async (fn, ms = 20_000) => {
 }
 
 // This check asks the question itself: the blanket answer other checks give is taken away.
-const env = { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: join(userData, 'claude-home') }
+const env = { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: join(userData, 'claude-home'), OYAKATA_FOLD_AFTER_MS: '2000' }
 delete env.OYAKATA_TRUST_ALL_FOLDERS
 const app = await electron.launch({ executablePath: createRequire(join(appDir, 'package.json'))('electron'), args: [appDir], env })
 const lookAt = (at) => app.evaluate((_e, at) => globalThis.oyakataLookAtScheduled(at), at)
 try {
-  const page = await app.firstWindow()
+  let page = await app.firstWindow()
   await page.locator('.sidebar').waitFor({ timeout: 40_000 })
   const rows = page.locator('.sidebar .session', { hasText: 'Hourly look' })
 
@@ -100,7 +100,19 @@ try {
   check('due again while it waits, no other run is started beside it', await until(() => runs().length === 2) && statuses() === 'started,skipped-running' && sessions().length === 1,
     `${statuses()}; ${sessions().length} sessions`)
 
-  await card.getByRole('button', { name: 'Trust this folder' }).click()
+  // Closed to its icon for longer than its page is kept, then opened again (Linux may have no icon).
+  if (await app.evaluate(() => !!globalThis.oyakataTestTray)) {
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
+    await new Promise((r) => setTimeout(r, 6000))
+    await app.evaluate(() => globalThis.oyakataTestTray.open())
+    await until(() => app.windows().length === 1)
+    page = app.windows()[0]
+    await page.locator('.sidebar').waitFor({ timeout: 40_000 })
+    await page.locator('.sidebar .session', { hasText: 'Hourly look' }).first().click()
+  }
+  const asked = page.getByRole('alertdialog', { name: 'Trust this folder?' })
+  check('it still asks once the window was closed a while', await until(() => asked.isVisible()))
+  await asked.getByRole('button', { name: 'Trust this folder' }).click()
   check('trusted, it is given its prompt', await until(() => given().length >= 1), JSON.stringify(given()))
   const before = { runs: runs().length, given: given().length }
   // Its turn is over once its prompt is answered.
