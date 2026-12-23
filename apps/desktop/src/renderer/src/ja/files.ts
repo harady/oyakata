@@ -3,9 +3,9 @@
 
 export const files: Readonly<Record<string, string>> = {
   'Save as…': '名前を付けて保存…',
-  'These files are on {machine} and are read-only here.': '{machine} のファイルです。ここでは読み取り専用です。',
+  'These files are on {machine}. You can edit them here, but not yet make, rename or delete one.': '{machine} のファイルです。ここで編集できます。作成・名前の変更・削除は、まだここではできません。',
   'Not connected to {machine}. Open or restart a session there to connect.': '{machine} に未接続です。接続するには、そこのセッションを開くか、再起動してください。',
-  'This file is on {machine} and is read-only here. To change it, ask the agent or use a terminal there.': '{machine} のファイルです。ここでは読み取り専用です。変更するには、エージェントに頼むか、そこのターミナルを使ってください。',
+  'Not connected to {machine}. Your edits are kept here.': '{machine} に未接続です。編集内容はここに残っています。',
   'The file is not in the session’s folder on that machine, or the machine is not connected.': 'ファイルが接続先のセッションのフォルダーにないか、接続先とつながっていません。',
   'The files could not be copied here.': 'ここにはコピーできませんでした。',
   'Not copied: {names}': 'コピーしなかったもの：{names}',
