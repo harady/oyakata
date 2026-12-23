@@ -347,6 +347,11 @@ test('a command runs there before a worktree is deleted, and says how it ended',
   long.stop()
   const stopped = await long.ended
   assert.ok(!stopped.ok && stopped.why === 'stopped', JSON.stringify(stopped))
+  // Stopped as soon as it is asked for, it is not started.
+  const never = runFarArchive(tree, node('require("fs").writeFileSync("../never.txt", "")').replaceAll('"', process.platform === 'win32' ? '\\"' : '"'), 30_000)
+  never.stop()
+  assert.deepEqual(await never.ended, { ok: false, why: 'stopped', output: '' })
+  assert.ok(!existsSync(join(root, '.claude', 'worktrees', 'never.txt')))
   // For one that is not the app's any more, nothing runs.
   assert.deepEqual(await runFarArchive({ ...tree, mark: 'another' }, 'exit 3', 30_000).ended, { ok: true })
 })
