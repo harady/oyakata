@@ -893,6 +893,8 @@ export interface SentMessage {
   before: readonly string[]
   /** The agent stopped working and it never showed: it seems not to have arrived. */
   lost?: boolean
+  /** It has not shown for as long, but may still be on its way to another machine. */
+  unsure?: boolean
   /** The agent has begun on it (a compaction asked for): no longer waiting to be taken. */
   begun?: boolean
   /**

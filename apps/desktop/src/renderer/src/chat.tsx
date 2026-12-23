@@ -10,6 +10,7 @@ import {
   usesCodexAppServer,
   shownConversation,
   type ShownCache,
+  isOverSsh,
   formatChatQuote,
   filesChangedSince,
   latestTodos,
@@ -63,6 +64,12 @@ export type { RewindRequest }
 const SENT_SETTLE_MS = 8000
 /** The same for the first message of a conversation: the agent may need this long just to start (a slow computer, a first run). */
 const FIRST_SENT_SETTLE_MS = 30_000
+/**
+ * The same over ssh, while its connection counts as open: longer than ssh takes to find it gone
+ * (75 seconds, see machineStart.ts). Held up on the way until then, a message may still arrive,
+ * and would arrive twice if sent again.
+ */
+const SSH_SENT_SETTLE_MS = 90_000
 /** Each session's messages not shown yet, kept while its chat is not on the page. */
 const sentCards = new Map<string, SentMessage[]>()
 
@@ -95,6 +102,8 @@ function focusOnceEnabled(box: HTMLTextAreaElement): void {
 export function ChatView(props: {
   session: Session
   agentMissing?: boolean
+  /** On a phone, which is not told the folder: whether the session runs on a machine reached over ssh. */
+  overSsh?: boolean
   conversationGone?: boolean
   onContinueInCopy?: () => void
   workbenchId?: string
@@ -222,12 +231,15 @@ export function ChatView(props: {
   const waitingCount = sent.filter((m) => !m.lost).length
   // A conversation with nothing in it yet is the agent's first start, which can take a while.
   const settleMs = items.length === 0 ? FIRST_SENT_SETTLE_MS : SENT_SETTLE_MS
+  const mayBeOnItsWay = status !== 'exited' && (props.overSsh ?? isOverSsh(session.cwd))
   const queuedByStream = useStreamMessagesQueued(session.id)
   useEffect(() => {
     if (busy || firstWaiting || queuedByStream || !loaded || !waitingCount) return
-    const timer = setTimeout(() => setSent((list) => list.flatMap((m) => (m.lost ? [m] : undelivered(m, latestItems.current) ? [{ ...m, lost: true }] : []))), settleMs)
-    return () => clearTimeout(timer)
-  }, [busy, firstWaiting, loaded, queuedByStream, waitingCount, settleMs])
+    const settle = (as: 'unsure' | 'lost') => () => setSent((list) => list.flatMap((m) => (m.lost ? [m] : undelivered(m, latestItems.current) ? [{ ...m, [as]: true }] : [])))
+    const timers = [setTimeout(settle(mayBeOnItsWay ? 'unsure' : 'lost'), settleMs)]
+    if (mayBeOnItsWay) timers.push(setTimeout(settle('lost'), SSH_SENT_SETTLE_MS))
+    return () => timers.forEach(clearTimeout)
+  }, [busy, firstWaiting, loaded, queuedByStream, waitingCount, settleMs, mayBeOnItsWay])
 
   // Files and images waiting in the message box, added by dropping them anywhere on the chat
   // or pasting them into the box.

@@ -148,6 +148,7 @@ export const chat: Readonly<Record<string, string>> = {
   'Waiting to be read': '未読',
   'Handed to {agent}. It reads this when its current step ends.': '{agent} に渡しました。今の手順が終わったところで読まれます',
   'Not delivered?': '届いていないようです',
+  'Not known yet whether it arrived': 'まだ届いたか分かりません',
   // A sign-in that no longer works.
   '{agent} is not signed in.': '{agent} にサインインしていません。',
   'Your Claude sign-in ends on {date}. Sign in again before then, or all your Claude sessions stop.': 'Claude のサインインは {date} に切れます。それまでにサインインし直さないと、Claude のセッションがすべて止まります。',

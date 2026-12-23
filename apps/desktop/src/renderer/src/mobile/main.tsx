@@ -1076,7 +1076,7 @@ function ChatScreen(props: { off: boolean; session: MobileSession; lost: React.R
       {phoneHas('read-files') && <PhoneFiles key={`files-${s.id}`} session={s} />}
       {s.hasChat && (s.vendorSessionId || waitingFirstMessage(s.id) || unsentFirstMessage(s.id) !== null) ? (
         <div className="phone-chat-body">
-          <ChatView key={session.id} session={session} status={s.status} agentMissing={agent.missing} onShowTerminal={() => {}} />
+          <ChatView key={session.id} session={session} status={s.status} overSsh={s.overSsh} agentMissing={agent.missing} onShowTerminal={() => {}} />
         </div>
       ) : s.trustFolder ? (
         <div className="phone-note"><FolderTrustWait folder={s.trustFolder} /></div>
