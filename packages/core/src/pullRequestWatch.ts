@@ -2,7 +2,7 @@
 // the one woken. The decisions live here (pure); the app only reads the pull request and wakes.
 // Auto-fix (pullRequestAutoFix.ts) is the same kind of watch for a session, and keeps its own limits.
 
-import { AUTO_FIX_LIMIT, commentsToAnswer, failureKey, type AutoFixComment } from './pullRequestAutoFix.ts'
+import { AUTO_FIX_LIMIT, commentsToAnswer, conflictKey, failureKey, type AutoFixComment } from './pullRequestAutoFix.ts'
 import { failingChecks, OUTSIDE_BEGIN, OUTSIDE_END, OUTSIDE_NOTE, type PullRequestCheck } from './pullRequestChecks.ts'
 
 /** What a watch can be woken for. */
@@ -35,6 +35,8 @@ export interface PullRequestWatchMemory {
   readFailures: number
   /** The pull request ended (merged or closed) and was said so: nothing more to say. */
   ended?: boolean
+  /** Auto-fix: the conflicts with the base branch it asked about, by head and base commit. */
+  conflicts?: string[]
 }
 
 export const newWatchMemory = (): PullRequestWatchMemory => ({ started: false, head: '', failures: [], seen: [], fixWakes: 0, commentWakes: 0, readFailures: 0 })
@@ -60,6 +62,11 @@ export interface PullRequestSnapshot {
    * when someone else pushed to the branch; undefined when that is not known.
    */
   headKnown?: boolean
+  /** Whether it can be merged into its base branch, once GitHub has worked it out ('checking' until then). */
+  mergeable?: 'yes' | 'conflict' | 'checking'
+  /** The base branch: its name and the commit it is at. */
+  baseName?: string
+  base?: string
 }
 
 export type PullRequestEvent =
@@ -151,6 +158,7 @@ export function lookAtWatch(watch: PullRequestWatch, mem: PullRequestWatchMemory
 /** What one look at a session's pull request asks to put to its agent (Auto-fix). */
 export type AutoFixAsk =
   | { kind: 'checks'; key: string }
+  | { kind: 'conflict'; key: string; baseName?: string }
   | { kind: 'review'; comments: AutoFixComment[]; seenIds: number[] }
 
 /**
@@ -181,6 +189,8 @@ export function lookAtAutoFix(mem: PullRequestWatchMemory, snap: PullRequestSnap
   }
   const failed = failureKey(snap.checks)
   if (failed && !mem.failures.includes(failed)) return { ask: { kind: 'checks', key: failed } }
+  const conflict = conflictKey(snap)
+  if (conflict && !(mem.conflicts ?? []).includes(conflict)) return { ask: { kind: 'conflict', key: conflict, ...(snap.baseName ? { baseName: snap.baseName } : {}) } }
   if (first || !lines) return {}
   const fresh = commentsToAnswer(lines, new Set(mem.seen), snap.actor)
   if (fresh.length) return { ask: { kind: 'review', comments: fresh, seenIds: lines.map((c) => c.id) } }
@@ -205,6 +215,8 @@ export function autoFixSent(mem: PullRequestWatchMemory, ask: AutoFixAsk): void 
   if (ask.kind === 'checks') {
     mem.failures.push(ask.key)
     if (mem.failures.length > 50) mem.failures = mem.failures.slice(-50)
+  } else if (ask.kind === 'conflict') {
+    mem.conflicts = [...(mem.conflicts ?? []), ask.key].slice(-50)
   } else {
     for (const id of ask.seenIds) if (!mem.seen.includes(id)) mem.seen.push(id)
     if (mem.seen.length > 2000) mem.seen = mem.seen.slice(-1000)
