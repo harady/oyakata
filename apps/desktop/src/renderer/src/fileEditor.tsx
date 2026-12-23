@@ -1,7 +1,7 @@
 import { createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FileLinkPosition } from '@oyakata/core'
 import { createPortal } from 'react-dom'
-import { keysForPlatform, isProtectedFile, pressesShortcut } from '@oyakata/core'
+import { keysForPlatform, isProtectedFile, parsePlace, pressesShortcut } from '@oyakata/core'
 import { ChipMenu, MenuItem } from './agents'
 import { inlineBlame, setInlineBlame, showBlame } from './editorBlame'
 import { autoSave, EditorDocument, setAutoSave } from './editorDocument'
@@ -196,6 +196,9 @@ export function FileEditor(props: {
   const { path, folder } = props
   // Settings that change how an agent runs are shown to read, not to change.
   const protectedFile = isProtectedFile(path)
+  // On another machine: only what reads is done there so far.
+  const far = parsePlace(path)?.machine ?? null
+  const readOnly = protectedFile || !!far
   const { request, complete } = useContext(EditorJumpContext)
   const jump = request?.path === path && request.workbenchId === props.workbenchId && request.paneId === props.paneId ? request : null
   const activeEditor = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null)
@@ -209,7 +212,7 @@ export function FileEditor(props: {
   const [showChanges, setShowChanges] = useState(false)
   const [blame, setBlame] = useState(inlineBlame)
   const box = useRef<HTMLDivElement>(null)
-  const [state, setState] = useState<'loading' | 'ready' | 'binary' | 'encoding' | 'large' | 'unreadable'>('loading')
+  const [state, setState] = useState<'loading' | 'ready' | 'binary' | 'encoding' | 'large' | 'unreadable' | 'apart'>('loading')
   const [doc, setDoc] = useState<EditorDocument | null>(null)
   const [staleResult, setStaleResult] = useState(false)
   const [imageFailed, setImageFailed] = useState(false)
@@ -270,7 +273,7 @@ export function FileEditor(props: {
   }, [jump, complete, state, doc])
   useEffect(() => {
     const editor = activeEditor.current
-    if (!blame || !doc || !editor) return
+    if (!blame || far || !doc || !editor) return
     let stop = () => {}
     let live = true
     void loadMonaco().then((api) => { if (live) stop = showBlame(api, editor, path) })
@@ -308,7 +311,7 @@ export function FileEditor(props: {
         scrollBeyondLastLine: false,
         fontSize: 13,
         renderLineHighlight: 'line',
-        readOnly: protectedFile,
+        readOnly,
         ...optionsOf(look),
       })
       activeEditor.current = editor
@@ -318,7 +321,7 @@ export function FileEditor(props: {
         open.delete(editor)
         editor.dispose()
       })
-      if (markdown && !protectedFile) cleanups.push(takeImages(api, editor, box.current!, path, setImageFailed))
+      if (markdown && !readOnly) cleanups.push(takeImages(api, editor, box.current!, path, setImageFailed))
       const referenceKey = editor.createContextKey<boolean>('canReferenceSavedSelection', false)
       const enabled = () => !!onReference.current && !file.dirty && !file.saving && !file.problem
       syncReference.current = () => referenceKey.set(enabled())
@@ -482,13 +485,13 @@ export function FileEditor(props: {
   return (
     <div className="file-editor" ref={root} tabIndex={-1} data-markdown-editor={markdown && doc ? '' : undefined} onKeyDown={(e) => {
       // A preview has no editor of its own to take Ctrl+S: a cell changed in a table is saved here.
-      if (!preview || !doc || protectedFile || e.altKey || e.shiftKey || e.ctrlKey === e.metaKey || e.key.toLowerCase() !== 's') return
+      if (!preview || !doc || readOnly || e.altKey || e.shiftKey || e.ctrlKey === e.metaKey || e.key.toLowerCase() !== 's') return
       e.preventDefault()
       void doc.save()
     }}>
       {doc && props.tools && createPortal(
         <>
-          {!protectedFile && (
+          {!readOnly && (
             <button
               className="mini"
               title={t('Line endings: press to switch to {other}', { other: crlf ? 'LF' : 'CRLF' })}
@@ -505,7 +508,8 @@ export function FileEditor(props: {
               setPreview(!preview)
               setFindRequest(null)
             }}>{preview ? t('Show source') : t('Preview')}</button>}
-          <ChipMenu below className="icon" label="⋯" ariaLabel={t('File editor options')} title={t('File editor options')}>
+          {/* Nothing else is there to choose for a file only read. */}
+          {(!far || (preview && markdown)) && <ChipMenu below className="icon" label="⋯" ariaLabel={t('File editor options')} title={t('File editor options')}>
           {(close) => (
             <>
               {preview && markdown && (
@@ -520,24 +524,24 @@ export function FileEditor(props: {
                   }} />
                 </>
               )}
-              <MenuItem toggle label={t('Auto save')} checked={automatic} onPick={() => {
+              {!far && <MenuItem toggle label={t('Auto save')} checked={automatic} onPick={() => {
                 setAutoSave(!automatic)
                 close()
-              }} />
-              <MenuItem toggle label={t('Inline Git blame')} checked={blame} onPick={() => {
+              }} />}
+              {!far && <MenuItem toggle label={t('Inline Git blame')} checked={blame} onPick={() => {
                 setInlineBlame(!blame)
                 setBlame(!blame)
                 close()
-              }} />
-              <MenuItem toggle label={t('Show changes from HEAD')} checked={showChanges} onPick={() => {
+              }} />}
+              {!far && <MenuItem toggle label={t('Show changes from HEAD')} checked={showChanges} onPick={() => {
                 setPreview(false)
                 setFindRequest(null)
                 setShowChanges(!showChanges)
                 close()
-              }} />
+              }} />}
             </>
           )}
-          </ChipMenu>
+          </ChipMenu>}
         </>,
         props.tools,
       )}
@@ -547,7 +551,12 @@ export function FileEditor(props: {
       {imageFailed && <div className="file-editor-bar" role="alert">
         <span>{t('Failed to insert image.')}</span>
       </div>}
-      {doc && protectedFile && (
+      {doc && far && (
+        <div className="file-editor-bar" role="status">
+          <span>{t('This file is on {machine} and is read-only here. To change it, ask the agent or use a terminal there.', { machine: far.name })}</span>
+        </div>
+      )}
+      {doc && protectedFile && !far && (
         <div className="file-editor-bar" role="status">
           <span>{t('This file changes how the agent runs, so it is shown to read only.')}</span>
         </div>
@@ -567,11 +576,11 @@ export function FileEditor(props: {
         </div>
       )}
       {state !== 'ready' && state !== 'loading' && (
-        <p className="changes-none">{state === 'binary' ? t('This file is not text.') : state === 'encoding' ? t('This file is not UTF-8 text. It is not opened here, so that saving cannot damage it.') : state === 'large' ? t('This file is too large to open here.') : t('This file cannot be read.')}</p>
+        <p className="changes-none">{state === 'binary' ? t('This file is not text.') : state === 'encoding' ? t('This file is not UTF-8 text. It is not opened here, so that saving cannot damage it.') : state === 'apart' ? t('Not connected to {machine}. Open or restart a session there to connect.', { machine: far?.name ?? '' }) : state === 'large' ? t('This file is too large to open here.') : t('This file cannot be read.')}</p>
       )}
       {preview && doc && (
         <Suspense fallback={<p className="changes-none">{t('Loading…')}</p>}>
-          <DocumentPreview model={doc.model} path={path} editable={!protectedFile} showOutline={outline} findRequest={findRequest} onCloseFind={() => setFindRequest(null)} onQuote={props.onReference ? (text) => props.onReference?.(0, 0, text) : undefined} />
+          <DocumentPreview model={doc.model} path={path} editable={!readOnly} showOutline={outline} findRequest={findRequest} onCloseFind={() => setFindRequest(null)} onQuote={props.onReference ? (text) => props.onReference?.(0, 0, text) : undefined} />
         </Suspense>
       )}
       {showChanges && <EditorChanges path={path} folder={folder} />}

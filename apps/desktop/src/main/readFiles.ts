@@ -4,9 +4,11 @@
 // Only the folders of the app's own sessions are looked at, never through a link that leads out.
 
 import { opendir, readdir, readFile, realpath, stat } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { dirname, extname, join, relative, resolve, sep } from 'node:path'
-import { insidePath, sortEntries, type FolderEntry, type FolderListing, type TextFile } from '@oyakata/core'
+import { insidePath, isNetworkPath, sortEntries, type FolderEntry, type FolderListing, type TextFile } from '@oyakata/core'
 import { folderOk, gitIn, repoOf, sessionFolderHolding, staysInsideFolder } from './changes'
+import { imagePreview } from './imagePreview'
 import { readBoundedFile } from './readBoundedFile'
 import type { FolderTextSearch } from '../shared/api'
 
@@ -189,4 +191,20 @@ export async function readTextFile(path: unknown, fromFolder?: string): Promise<
   } catch {
     return { error: 'unreadable' }
   }
+}
+
+/** An image of a session's folder, as a data URL; null when it is none that the app shows. */
+export async function sessionImage(path: unknown): Promise<string | null> {
+  const real = await fileInSession(path)
+  return real && imagePreview(real)
+}
+
+/**
+ * The whole path of a file a session names (`~/` from the home folder, a relative one from the
+ * session's folder), when it is there and in that folder; null for any other.
+ */
+export async function namedFile(path: unknown, folder: unknown): Promise<string | null> {
+  if (typeof path !== 'string' || !path || path.length > 1024 || /[\0\r\n]/.test(path) || !folderOk(folder)) return null
+  const full = resolve(folder, /^~[\\/]/.test(path) ? join(homedir(), path.slice(2)) : path)
+  return !isNetworkPath(full) && await fileInSession(full, folder) ? full : null
 }

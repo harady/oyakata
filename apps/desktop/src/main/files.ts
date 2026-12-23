@@ -12,6 +12,7 @@ import { pathToFileURL } from 'node:url'
 import { shell, type IpcMain, type WebContents } from 'electron'
 import { copyName, insidePath, isNetworkPath, isPdfFile, isProtectedFile, runsWhenOpened, type CopiedIn, type SavedFile } from '@oyakata/core'
 import { fileBlame } from './blame'
+import { farDocumentImage, farEntries, farSearch, farStatus, farText, isFar, unwatchFar, watchFar } from './farFiles'
 import { writeOver } from './fileInPlace.ts'
 import { changeDiff, folderOk, repoOf, sessionFolderHolding, staysInsideFolder } from './changes'
 import { pastedImageExtension } from './attachments'
@@ -19,6 +20,7 @@ import { onItsDrive } from './drivePath'
 import { isFullPath } from './pathChecks'
 import { BOM, documentImage, fileInSession, folderEntries, folderStatus, readTextFile, searchFolderText, sessionSubfolder, type SessionSubfolder } from './readFiles'
 import { isSameEntry } from './sameFile'
+import { changeShows, GAP_MS, SETTLE_MS } from './shownFolders'
 import type { CreateFolderEntryReply, RenameFolderEntryReply } from '../shared/api'
 
 /** A local file that could execute when opened is only shown in its folder. */
@@ -27,13 +29,6 @@ export function localFileRunsWhenOpened(path: string, mode: number): boolean {
   return runsWhenOpened(path, runnable) || (process.platform !== 'win32' && (mode & 0o111) !== 0)
 }
 
-/** A change is told this long after it, with the ones coming meanwhile. */
-const SETTLE_MS = 250
-/**
- * At most one telling this often: an agent building or testing writes and stops again and
- * again, and each telling has the list read its open folders and ask git again.
- */
-const GAP_MS = 2000
 /** Folders watched at once, at most (one per list shown). */
 const WATCHES_MAX = 16
 
@@ -46,13 +41,6 @@ interface Watch {
   toldAt: number
 }
 const watches = new Map<string, Watch>()
-
-/** Whether a change in the folder is one the list shows: not git's own files, but its index and branch. */
-function shown(name: string | null): boolean {
-  if (!name) return true
-  const path = name.split(sep).join('/')
-  return !path.startsWith('.git/') || path === '.git/index' || path === '.git/HEAD'
-}
 
 function tell(folder: string): void {
   const w = watches.get(folder)
@@ -100,7 +88,7 @@ export function watchFolder(folder: unknown, page: WebContents): boolean {
   const w: Watch = { watcher, pages: new Set([page]), timer: null, toldAt: 0 }
   watches.set(folder, w)
   watcher.on('change', (_kind, name) => {
-    if (!shown(typeof name === 'string' ? name : null)) return
+    if (!changeShows(typeof name === 'string' ? name : null)) return
     // One telling on its way takes this change too.
     if (w.timer) return
     w.timer = setTimeout(() => tell(folder), Math.max(SETTLE_MS, w.toldAt + GAP_MS - Date.now()))
@@ -423,19 +411,19 @@ export async function copyIntoFolder(folder: unknown, sub: unknown, sources: unk
 
 export function registerFileIpc(ipcMain: IpcMain): void {
   ipcMain.handle('files:copyIn', (_e, folder: unknown, sub: unknown, sources: unknown) => copyIntoFolder(folder, sub, sources))
-  ipcMain.handle('files:document-image', (_e, document: unknown, ref: unknown) => documentImage(document, ref).catch(() => null))
+  ipcMain.handle('files:document-image', (_e, document: unknown, ref: unknown) => (isFar(document) ? farDocumentImage(document, ref) : documentImage(document, ref)).catch(() => null))
   ipcMain.handle('files:add-image', (_e, document: unknown, source: unknown) => addDocumentImage(document, source).catch(() => null))
-  ipcMain.handle('files:read', (_e, path: unknown) => readTextFile(path))
+  ipcMain.handle('files:read', (_e, path: unknown) => (isFar(path) ? farText(path) : readTextFile(path)))
   ipcMain.handle('files:change-path', (_e, folder: unknown, path: unknown) => changeFilePath(folder, path))
   ipcMain.handle('files:editor-diff', (_e, path) => fileEditorDiff(path))
   ipcMain.handle('files:editor-blame', (_e, path) => fileEditorBlame(path))
   ipcMain.handle('files:create-entry', (_e, folder, sub, name, directory) => createFolderEntry(folder, sub, name, directory))
   ipcMain.handle('files:rename-entry', (_e, folder, path, name) => renameFolderEntry(folder, path, name))
   ipcMain.handle('files:trash-entry', (_e, folder, path) => trashFolderEntry(folder, path))
-  ipcMain.handle('files:find-text', (_e, folder, sub, query) => searchFolderText(folder, sub, query))
+  ipcMain.handle('files:find-text', (_e, folder, sub, query) => (isFar(folder) ? farSearch(folder, sub, query) : searchFolderText(folder, sub, query)))
   ipcMain.handle('files:write', (_e, path: unknown, text: unknown, expected: unknown, bom: unknown, anew: unknown) => writeTextFile(path, text, expected, bom, anew))
-  ipcMain.handle('files:list', (_e, folder: unknown, sub: unknown) => folderEntries(folder, sub))
-  ipcMain.handle('files:status', (_e, folder: unknown) => folderStatus(folder))
-  ipcMain.handle('files:watch', (e, folder: unknown) => watchFolder(folder, e.sender))
-  ipcMain.on('files:unwatch', (e, folder: unknown) => unwatchFolder(folder, e.sender))
+  ipcMain.handle('files:list', (_e, folder: unknown, sub: unknown) => (isFar(folder) ? farEntries(folder, sub) : folderEntries(folder, sub)))
+  ipcMain.handle('files:status', (_e, folder: unknown) => (isFar(folder) ? farStatus(folder) : folderStatus(folder)))
+  ipcMain.handle('files:watch', (e, folder: unknown) => (isFar(folder) ? watchFar(folder, e.sender) : watchFolder(folder, e.sender)))
+  ipcMain.on('files:unwatch', (e, folder: unknown) => (isFar(folder) ? unwatchFar(folder, e.sender) : unwatchFolder(folder, e.sender)))
 }

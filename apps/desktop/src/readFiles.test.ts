@@ -11,7 +11,8 @@ import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt()
 const { setSessionFolders } = await import('./main/changes.ts')
-const { documentImage, folderEntries, folderStatus, readTextFile, searchFolderText } = await import('./main/readFiles.ts')
+const { documentImage, folderEntries, folderStatus, namedFile, readTextFile, searchFolderText, sessionImage } = await import('./main/readFiles.ts')
+const { noteShown, unwatchShown, watchShown } = await import('./main/shownFolders.ts')
 
 const base = mkdtempSync(join(tmpdir(), 'oyakata-read-files-'))
 after(() => rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
@@ -89,6 +90,36 @@ test('a search names the file, the line and the column; an image comes with its 
   const found = await searchFolderText(root, 'src', 'word')
   assert.deepEqual(found?.matches.map((m) => [m.path, m.relative, m.line, m.column]), [[join(root, 'src', 'main.ts'), 'main.ts', 1, 14]])
   assert.match((await documentImage(join(root, 'README.md'), 'dot.png')) ?? '', /^data:image\/png;base64,/)
+})
+
+test('a file a session names is found in its folder only', async () => {
+  assert.equal(await namedFile('src/main.ts', root), join(root, 'src', 'main.ts'))
+  assert.equal(await namedFile(join(root, 'README.md'), root), join(root, 'README.md'))
+  for (const not of ['src', 'gone.ts', '../outside/secret.txt', join(outside, 'secret.txt'), '~/.bashrc', '', null]) assert.equal(await namedFile(not, root), null, String(not))
+  assert.equal(await namedFile('secret.txt', outside), null)
+  assert.match((await sessionImage(join(root, 'dot.png'))) ?? '', /^data:image\/png;base64,/)
+  assert.equal(await sessionImage(join(outside, 'secret.png')), null)
+})
+
+test('a change in a listed folder is told, until it is not watched', async () => {
+  let told = 0
+  const until = async (n: number): Promise<boolean> => {
+    for (let i = 0; i < 100 && told < n; i++) await new Promise((r) => setTimeout(r, 50))
+    return told >= n
+  }
+  assert.equal(watchShown(root, () => told++), true)
+  noteShown(root, 'src')
+  await new Promise((r) => setTimeout(r, 100))
+  writeFileSync(join(root, 'src', 'new.ts'), '')
+  assert.ok(await until(1))
+  writeFileSync(join(root, 'top.txt'), '')
+  assert.ok(await until(2))
+  unwatchShown(root)
+  const before = told
+  writeFileSync(join(root, 'late.txt'), '')
+  await new Promise((r) => setTimeout(r, 400))
+  assert.equal(told, before)
+  assert.equal(watchShown(join(base, 'gone'), () => told++), false)
 })
 
 test('outside git there is nothing to say of the files', async () => {

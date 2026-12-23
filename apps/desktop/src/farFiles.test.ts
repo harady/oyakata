@@ -1,0 +1,79 @@
+// The files of a session's folder on another machine: asked for there by the path it has there, and
+// named here with the machine at the head. The machine is a stand-in.
+
+import { strict as assert } from 'node:assert'
+import { EventEmitter } from 'node:events'
+import { beforeEach, test } from 'node:test'
+import type { WebContents } from 'electron'
+import { loadAsBuilt } from './mainImports.ts'
+
+loadAsBuilt()
+const { farChanged, farEntries, farImage, farNamed, farReached, farSearch, farStatus, farText, isFar, setAskFar, unwatchFar, watchFar } = await import('./main/farFiles.ts')
+type FarAnswer = import('./main/farFiles.ts').FarAnswer
+
+const folder = 'ssh://dev-box/home/me/app'
+const windows = 'ssh://pc/C:/Users/me/app'
+const asked: unknown[][] = []
+const answers = (answer: (call: string, ...args: unknown[]) => unknown): void =>
+  setAskFar((machine, call, args) => {
+    asked.push([machine.name, call, ...args])
+    return Promise.resolve({ ok: true, value: answer(call, ...args) } satisfies FarAnswer)
+  })
+beforeEach(() => void (asked.length = 0))
+
+test('before a machine is connected to, that is what is said', async () => {
+  assert.deepEqual(await farEntries(folder, ''), { apart: true })
+  assert.deepEqual(await farText(`${folder}/a.ts`), { error: 'apart' })
+  assert.equal(await farStatus(folder), null)
+  assert.equal(await farNamed('a.ts', folder), null)
+})
+
+test('only a place on another machine is one', async () => {
+  assert.deepEqual([folder, windows, 'C:\\work', '/home/me', '', null].map(isFar), [true, true, false, false, false, false])
+  answers(() => 'never')
+  assert.equal(await farEntries('ssh://-oProxyCommand=x/home', ''), null)
+  assert.deepEqual(await farText(`${folder}/../other/a.ts`), { error: 'unreadable' })
+  assert.deepEqual(asked, [])
+})
+
+test('a machine is asked by its own paths, and what it finds is named by its place', async () => {
+  answers((call) => call === 'files:find-text' ? { matches: [{ path: 'C:\\Users\\me\\app\\src\\a.ts', relative: 'src/a.ts', line: 1, column: 1, preview: 'x' }], limited: false } : { entries: [] })
+  assert.deepEqual(await farEntries(folder, 'src'), { entries: [] })
+  assert.equal((await farSearch(windows, '', 'x'))?.matches[0]!.path, `${windows}/src/a.ts`)
+  assert.deepEqual(asked, [['dev-box', 'files:list', '/home/me/app', 'src'], ['pc', 'files:find-text', 'C:/Users/me/app', '', 'x']])
+})
+
+test('a file a session names opens by its place; its image is read there', async () => {
+  answers((call, path) => call === 'files:named' ? (path === 'shot.png' ? '/home/me/app/shot.png' : null) : call === 'files:image' ? 'data:image/png;base64,AA==' : null)
+  assert.equal(await farNamed('shot.png', folder), `${folder}/shot.png`)
+  assert.equal(await farNamed('/etc/hosts', folder), null)
+  assert.equal(await farImage('shot.png', folder), 'data:image/png;base64,AA==')
+  assert.deepEqual(asked.at(-1), ['dev-box', 'files:image', '/home/me/app/shot.png'])
+  assert.equal(await farImage('gone.png', folder), null)
+})
+
+test('what failed there is not taken for a lost connection', async (t) => {
+  t.mock.method(console, 'warn', () => undefined)
+  setAskFar(() => Promise.resolve({ ok: false, why: 'failed', message: 'x' }))
+  assert.equal(await farEntries(folder, ''), null)
+  assert.deepEqual(await farText(`${folder}/a.ts`), { error: 'unreadable' })
+})
+
+test('a page is told of changes there until it shows the folder no more, and watches again once the machine is back', async () => {
+  answers(() => true)
+  const told: string[] = []
+  const page = Object.assign(new EventEmitter(), { isDestroyed: () => false, send: (_channel: string, at: string) => void told.push(at) }) as unknown as WebContents
+  assert.equal(await watchFar(folder, page), true)
+  farChanged(folder)
+  farChanged(windows)
+  assert.deepEqual(told, [folder])
+  await farReached({ kind: 'ssh', name: 'pc' })
+  assert.equal(asked.length, 1)
+  await farReached({ kind: 'ssh', name: 'dev-box' })
+  assert.deepEqual(asked.at(-1), ['dev-box', 'files:watch', '/home/me/app'])
+  assert.equal(told.length, 2)
+  unwatchFar(folder, page)
+  farChanged(folder)
+  assert.equal(told.length, 2)
+  assert.equal(asked.at(-1)![1], 'files:unwatch')
+})
