@@ -64,13 +64,15 @@ export function machineTerminal(path: string, command: string, size: { cols: num
  * PowerShell, which says so when it is not there.
  */
 export function machineWindowsTerminal(path: string, command: string, size: { cols: number; rows: number }, appVersion: string, env: Record<string, string>): HostSpawn {
+  // By its full path, where Windows keeps it, whatever PATH says.
+  const powershellExe = env.SystemRoot ? `${env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe` : 'powershell.exe'
   const go = `try { Set-Location -LiteralPath ${psString(path)} -ErrorAction Stop } catch { 'The folder is not there: ' + ${psString(path)}; exit 1 }`
   const encoded = (script: string) => Buffer.from(script, 'utf16le').toString('base64')
   const run = command.trim()
-  const shell = { file: 'powershell.exe', args: ['-NoLogo', '-NoExit', '-EncodedCommand', encoded(go)] }
+  const shell = { file: powershellExe, args: ['-NoLogo', '-NoExit', '-EncodedCommand', encoded(go)] }
   const statusSource: StatusSource = run ? 'activity' : 'none'
   return {
-    ...(run ? { file: 'powershell.exe', args: ['-NoLogo', '-EncodedCommand', encoded(`${go}\n${run}`)] } : shell),
+    ...(run ? { file: powershellExe, args: ['-NoLogo', '-EncodedCommand', encoded(`${go}\n${run}`)] } : shell),
     // Where the host there starts it, before PowerShell goes to the folder, which may be gone.
     cwd: env.USERPROFILE || env.SystemRoot || 'C:\\',
     env: { ...env, ...terminalEnv(appVersion) },

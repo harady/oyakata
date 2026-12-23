@@ -28,8 +28,8 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const userData = tempFolder()
 // Packed in letters, as the app sends its scripts: the shell of that server may be cmd or PowerShell.
 const there = (script) => execFileSync('ssh', ['-o', 'BatchMode=yes', host, 'powershell', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
-// A folder with a space in its name, in the home folder there.
-const folder = there("$d = Join-Path $env:USERPROFILE ('oyakata check ' + [guid]::NewGuid().ToString('N').Substring(0, 8)); $null = New-Item -ItemType Directory $d; $d")
+// A folder with a space and a quote in its name, in the home folder there.
+const folder = there(`$d = Join-Path $env:USERPROFILE ("oyakata it's " + [guid]::NewGuid().ToString('N').Substring(0, 8)); $null = New-Item -ItemType Directory -Path $d; $d`)
 const user = there('$env:USERNAME')
 const folderName = folder.split('\\').pop()
 const place = `ssh://${host}/${folder.replace(/\\/g, '/')}`
@@ -57,6 +57,8 @@ const until = async (fn, ms = 20_000) => {
   }
   return false
 }
+// What the terminal shows, from its start: what it says when it cannot start comes first.
+const shown = (t) => t.replace(/\s+/g, ' ').trim().slice(0, 900)
 const launch = () => electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '1' } })
 
 let app = await launch()
@@ -71,7 +73,7 @@ try {
   check('a terminal shows in the pane', await until(() => page.locator('.pane .xterm').count().then((n) => n > 0), 60_000))
   // PowerShell's prompt ends with the folder it is in: it is ready once that shows.
   const ready = () => until(async () => (await text()).includes(`${folderName}>`), 240_000)
-  check('PowerShell there is ready, in the folder', await ready(), (await text()).slice(-400))
+  check('PowerShell there is ready, in the folder', await ready(), shown(await text()))
   await type('"AT=$((Get-Location).ProviderPath)|$env:USERNAME|$([bool]$env:SystemRoot)|$($PSVersionTable.PSEdition)|$(6*7)=END"')
   const said = async () => /AT=([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)\|42=END/.exec(await text())
   check('it runs there, in the folder, as the user, with the variables of that machine', await until(async () => {
