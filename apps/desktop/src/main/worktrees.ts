@@ -1086,7 +1086,7 @@ async function createWorktreeOnBranch(root: string, folder: string, ref: string,
 }
 
 /** The worktree on a branch that is there (or on a local one made from a remote's, `from`). */
-async function makeOnBranch(root: string, folder: string, chosen: { branch: string; from?: string }, options: WorktreeOptions, end = submodulesEnd()): Promise<CreateWorktreeResult> {
+export async function makeOnBranch(root: string, folder: string, chosen: { branch: string; from?: string }, options: WorktreeOptions, end = submodulesEnd()): Promise<CreateWorktreeResult> {
   const outside = typeof options.folder === 'string' && isAbsolute(options.folder) ? normalize(options.folder) : null
   if (outside && !existsSync(outside)) return { ok: false, error: `The folder for worktrees is not there: ${outside}` }
   const dir = outside ? join(outside, basename(root)) : join(root, ...WORKTREES_DIR.split('/'))

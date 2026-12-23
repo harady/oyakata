@@ -40,6 +40,11 @@ export interface WorkLocationPlan {
   revision: string
 }
 
+/** Why a conversation cannot go on on another machine (see main/moveSource.ts). */
+export type MoveProblem =
+  | 'no-repository' | 'not-trusted' | 'no-commits' | 'under-way' | 'submodule' | 'lfs' | 'large'
+  | 'apart' | 'no-repository-there' | 'other-repository' | 'ahead' | 'no-agent' | 'signed-out'
+
 /** `restart`: its agent was stopped for the move, and the page starts it again where the session is now. */
 export type WorkLocationResult = { ok: true; restart?: true } | { ok: false; error: string; restart?: true }
 
