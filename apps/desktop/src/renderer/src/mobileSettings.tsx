@@ -226,7 +226,7 @@ function PairingCode(props: { url: string; expiresAt: number; onExpired: () => v
       }}>
         {copied ? t('Copied') : t('Copy link')}
       </button>
-      <p className="hint setting-note">{t('To open it on another computer of yours, open this link in its browser. Whoever has the link can pair once, so send it only to yourself.')}</p>
+      <p className="hint setting-note">{t('To open it on another computer of yours, choose View → Open another computer… in its Oyakata and paste this link. Whoever has the link can pair once, so send it only to yourself.')}</p>
     </div>
   )
 }

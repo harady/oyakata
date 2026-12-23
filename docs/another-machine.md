@@ -4,6 +4,8 @@
 
 A session can run in a folder on a computer you reach over SSH, or in a WSL distribution on this one. The agent and its commands run there, and you follow it here like any other session.
 
+To see the sessions the Oyakata on another computer already has, open that computer in a tab instead: see [Open it on another computer](phone.md#open-it-on-another-computer).
+
 ## What you need
 
 - Linux or Windows on the other machine (x64 or arm64). macOS is not supported there yet.
