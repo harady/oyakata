@@ -41,6 +41,7 @@ import {
   type VendorId,
   type SetupStep,
   type VendorAccount,
+  isHere,
 } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
 import * as terminals from './terminalPool'
@@ -574,7 +575,8 @@ export function Pane(props: {
   // so. One still running goes on as it is.
   const gone = Boolean(session && !isDraft && props.folderGone && (props.status === 'not-started' || props.status === 'exited'))
   const stopped = !gone && !isDraft && props.status === 'exited' ? session : null
-  const agent = useMissingAgent(stopped?.vendor, stopped ? props.commandFor(stopped.vendor) : '')
+  // One on another machine is looked for there, as it starts: this computer's programs say nothing of it.
+  const agent = useMissingAgent(stopped && isHere(stopped.cwd) ? stopped.vendor : undefined, stopped ? props.commandFor(stopped.vendor) : '')
   const conversationGone = useConversationGone(stopped, stopped ? props.commandFor(stopped.vendor) : '')
   const branchFolder = session && !isDraft && !gone ? session.cwd : null
 

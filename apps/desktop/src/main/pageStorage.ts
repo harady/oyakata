@@ -31,7 +31,7 @@ async function previousStorage(): Promise<[string, string][]> {
       (async () => {
         await webContents.loadFile(join(__dirname, '../renderer/previous.html'))
         return await webContents.executeJavaScript(`
-          Object.keys(localStorage).filter(key => key.startsWith('oyakata.'))
+          Object.keys(localStorage).filter(key => key.startsWith('oyakata.') || key.startsWith('oyakata:'))
             .map(key => [key, localStorage.getItem(key)])
         `)
       })(),

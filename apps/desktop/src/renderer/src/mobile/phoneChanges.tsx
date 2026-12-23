@@ -7,7 +7,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { mobileChangesPath, type MobileCommitWhy, type BranchFile, type ChangeGroup, type MobileChanges, type MobileChecks, type MobileFileAsk, type MobileFileDiff, type MobileSession } from '@oyakata/core'
+import { mobileChangesPath, phonePathHidden, type MobileCommitWhy, type BranchFile, type ChangeGroup, type MobileChanges, type MobileChecks, type MobileFileAsk, type MobileFileDiff, type MobileSession } from '@oyakata/core'
 import { DiffView } from '../chatDiff'
 import { t } from '../i18n'
 import { agoText } from '../usage'
@@ -282,6 +282,7 @@ function FileDiff(props: { sessionId: string; file: MobileFileAsk; changes: Mobi
   const [failed, setFailed] = useState(false)
   const [asked, setAsked] = useState(0)
   const listed = changes?.[file.group].find((f) => f.path === file.path)
+  const kept = phonePathHidden(file.path) || (!!file.oldPath && phonePathHidden(file.oldPath))
   useEffect(() => {
     let live = true
     void ask(sessionId, file).then((answer) => {
@@ -304,6 +305,7 @@ function FileDiff(props: { sessionId: string; file: MobileFileAsk; changes: Mobi
       )}
       {changes && !listed ? <p className="phone-note">{t('This file has no such changes any more.')}</p>
         : diff === undefined ? !failed && <p className="phone-note" role="status">{t('Loading…')}</p>
+        : diff === null && kept ? <p className="phone-note">{t('This file is kept from the phone.')}</p>
         : diff === null ? <p className="phone-note">{t('This change cannot be shown line by line')}</p>
         : (
           <div className="phone-diff">
