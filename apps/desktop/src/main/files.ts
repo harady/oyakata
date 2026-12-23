@@ -6,7 +6,7 @@
 // folder is never read through a link, and git runs from outside the folder.
 
 import { constants, watch, type FSWatcher } from 'node:fs'
-import { copyFile, cp, lstat, mkdir, open, opendir, readdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises'
+import { copyFile, cp, lstat, mkdir, open, opendir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { shell, type IpcMain, type WebContents } from 'electron'
@@ -506,6 +506,8 @@ export async function writeTextFile(path: unknown, text: unknown, expected: unkn
       return { mtimeMs: (await stat(gone)).mtimeMs }
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'EEXIST') return { error: 'changed', mtimeMs: (await stat(gone)).mtimeMs }
+      // Half a file is not left behind (a full disk).
+      await rm(gone, { force: true }).catch(() => {})
       return { error: 'failed' }
     }
   }
