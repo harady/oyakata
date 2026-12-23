@@ -159,6 +159,17 @@ try {
     })
     writeFileSync(join(shotsDir, name), Buffer.from(png, 'base64'))
   }
+  /** How the cards stand in their list: how far it is scrolled, its height and its content's, and those of the box around it. */
+  const cardsStand = () => phone.evaluate(() => {
+    const list = document.querySelector('.chat-waiting')
+    const around = list.parentElement
+    const last = [...list.querySelectorAll('button')].at(-1)
+    return { scrolled: list.scrollTop, height: list.clientHeight, content: list.scrollHeight, cards: [...list.children].reduce((sum, c) => sum + c.offsetHeight, 0), box: around.clientHeight, boxContent: around.scrollHeight, shrink: getComputedStyle(around).flexShrink, button: getComputedStyle(last, '::after').height }
+  })
+  const whole = async (when) => {
+    const s = await cardsStand()
+    check(`the cards are shown whole, ${when}`, s.scrolled === 0 && s.content <= s.height, JSON.stringify(s))
+  }
   /** The agent's conversation has these now, as it would once it read them. */
   let read = 0
   const inConversation = (...words) => appendFileSync(join(claudeHome, 'projects', 'e2e-project', `${conversation}.jsonl`),
@@ -176,6 +187,7 @@ try {
   check('what is written then waits in cards', await until(async () => (await cards.count()) === 2) && (await box.inputValue()) === '')
   check('which say when they go', /^Sends when reconnected to .+ \| Sends when reconnected to .+$/.test(await says()), await says())
   await shot('mobile-messages-wait-1-away.png')
+  await whole('away')
   await say('/compact')
   check('a command does not wait: it stays in the box, and the page says why', await until(async () => (await phone.locator('.composer-note', { hasText: 'cannot wait here' }).count()) === 1) && (await box.inputValue()) === '/compact' && (await cards.count()) === 2)
   await box.fill('')
@@ -204,7 +216,7 @@ try {
   // Said on the computer meanwhile.
   await page.locator('.composer-box textarea').first().fill('On the computer')
   await page.locator('.composer-box textarea').first().press('Enter')
-  check('meanwhile something is said on the computer', await until(async () => typed('On the computer') === 1))
+  check('meanwhile something is said on the computer', await until(async () => /On the computer[^\r]*\r/.test(readFileSync(typedFile, 'utf8'))))
   inConversation('On the computer')
   await reach()
   check('then what waited stays, and says why, in the words of the computer', await until(async () => (await says()).includes('ほかのメッセージが送信されています') && (await says()).includes('待機中 — 前のメッセージに対応が必要です')), await says())
@@ -228,6 +240,7 @@ try {
   await until(async () => (await cards.count()) === 1)
   await shot('mobile-messages-wait-4-away-ja.png')
   await shot('mobile-messages-wait-5-away-ja-dark.png', true)
+  await whole('with one of two lines')
   await reach()
   check('with nothing said meanwhile, it goes by itself', await until(async () => typed('ほかの画面とそろえて') === 1))
 
