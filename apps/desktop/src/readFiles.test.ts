@@ -97,6 +97,12 @@ test('a file a session names is found in its folder only', async () => {
   assert.equal(await namedFile(join(root, 'README.md'), root), join(root, 'README.md'))
   for (const not of ['src', 'gone.ts', '../outside/secret.txt', join(outside, 'secret.txt'), '~/.bashrc', '', null]) assert.equal(await namedFile(not, root), null, String(not))
   assert.equal(await namedFile('secret.txt', outside), null)
+  // From a document in a folder inside it: beside it, above it, and never out of the session's folder.
+  assert.equal(await namedFile('main.ts', join(root, 'src')), join(root, 'src', 'main.ts'))
+  assert.equal(await namedFile('../README.md', join(root, 'src')), join(root, 'README.md'))
+  assert.equal(await namedFile('../../outside/secret.txt', join(root, 'src')), null)
+  // There, whether or not it can be shown as text.
+  assert.equal(await namedFile('large.log', root), join(root, 'large.log'))
   assert.match((await sessionImage(join(root, 'dot.png'))) ?? '', /^data:image\/png;base64,/)
   assert.equal(await sessionImage(join(outside, 'secret.png')), null)
 })

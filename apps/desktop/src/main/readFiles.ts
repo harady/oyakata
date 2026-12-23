@@ -200,12 +200,15 @@ export async function sessionImage(path: unknown): Promise<string | null> {
 }
 
 /**
- * The whole path of a file a session names (`~/` from the home folder, a relative one from the
- * session's folder), when it is there and in that folder; null for any other.
+ * The whole path of a file named in `from`, a session's folder or one inside it (that of a document
+ * with a link, say): `~/` from the home folder, a relative one from `from`. Null unless it is there,
+ * whatever is in it, and in that session's folder.
  */
-export async function namedFile(path: unknown, folder: unknown): Promise<string | null> {
-  if (typeof path !== 'string' || !path || path.length > 1024 || /[\0\r\n]/.test(path) || !folderOk(folder)) return null
-  const full = resolve(folder, /^~[\\/]/.test(path) ? join(homedir(), path.slice(2)) : path)
+export async function namedFile(path: unknown, from: unknown): Promise<string | null> {
+  if (typeof path !== 'string' || !path || path.length > 1024 || /[\0\r\n]/.test(path) || typeof from !== 'string') return null
+  const folder = folderOk(from) ? from : sessionFolderHolding(from)
+  if (!folder) return null
+  const full = resolve(from, /^~[\\/]/.test(path) ? join(homedir(), path.slice(2)) : path)
   // By the folder's own spelling: Windows takes a path in any case, and what is compared later is not.
   return !isNetworkPath(full) && await fileInSession(full, folder) ? join(folder, relative(folder, full)) : null
 }

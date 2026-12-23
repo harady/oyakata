@@ -155,7 +155,7 @@ async function openFarFile(path: string, cwd?: string, origin?: ChatFileOrigin, 
     }
   }
   const editorPath = await window.oyakata.chatEditorPath(path, cwd ?? '').catch(() => null)
-  if (!editorPath) return 'Only files in the session’s folder can be opened from another machine, while it is connected.'
+  if (!editorPath) return 'The file is not in the session’s folder on that machine, or the machine is not connected.'
   window.dispatchEvent(new CustomEvent<OpenChatEditor>(OPEN_CHAT_EDITOR_EVENT, { detail: { editorPath, origin, position } }))
   return ''
 }

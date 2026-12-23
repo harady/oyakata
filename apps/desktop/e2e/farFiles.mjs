@@ -13,9 +13,11 @@ export async function nameFileInChat(page, check, until) {
 }
 const fileLinks = (page) => page.locator('.pane .chat .file-link').filter({ hasText: 'a.txt' })
 
-/** `write`: a file in the folder there. `place`: the folder, as the app names it. */
+/** `write`: a file in the folder there, in a folder of it made when it is not there yet. `place`: the folder, as the app names it. */
 export async function checkFilesThere(page, check, until, { app, write, place, chat = false, shot = async () => {} }) {
   write('picture.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="teal"/></svg>\n')
+  write('large.png', 'not one the viewer takes\n'.repeat(250_000))
+  write('docs/guide.md', 'See [the first file](../a.txt).\n')
   write('binary.dat', 'a\0b')
   write('long.log', 'a line of a log\n'.repeat(350_000))
   const side = page.locator('.right-side')
@@ -63,8 +65,23 @@ export async function checkFilesThere(page, check, until, { app, write, place, c
   await row('picture.svg').click()
   const viewer = page.locator('.image-viewer')
   check('a picture shows in the viewer', await until(async () => (await viewer.locator('img').evaluateAll((all) => all.some((img) => img.naturalWidth === 40))), 30_000))
+  check('with no program here offered for it', (await viewer.getByText('Open in another app').count()) === 0)
+  await viewer.locator('img').last().click({ button: 'right' })
+  await menu.waitFor()
+  const offered = await menu.innerText()
+  check('nor saving a copy from its menu', /Copy path/.test(offered) && !/Save as/.test(offered), offered)
+  await page.keyboard.press('Escape')
+  await until(async () => (await menu.count()) === 0)
   await page.keyboard.press('Escape')
   await until(async () => (await viewer.count()) === 0)
+  await row('large.png').click()
+  check('one the viewer does not take says so in the editor', await until(() => editor.getByText('This file is too large to open here.').isVisible(), 30_000), await page.locator('.pane').first().innerText().catch(() => ''))
+
+  await row('docs').click()
+  await row('docs/guide.md').click({ timeout: 30_000 })
+  await page.getByRole('button', { name: 'Preview', exact: true }).click({ timeout: 10_000 }).catch(() => {})
+  await page.locator('.file-preview').getByRole('link', { name: 'the first file' }).click({ timeout: 30_000 })
+  check('a link in the preview of a document in a folder below opens the file it names', await until(async () => /three/.test(await lines()), 30_000), await page.locator('.pane').first().innerText().catch(() => ''))
   await row('binary.dat').click()
   check('one that is not text says so', await until(() => editor.getByText('This file is not text.').isVisible(), 30_000), await editor.innerText().catch(() => 'no editor'))
   await row('long.log').click()

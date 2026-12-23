@@ -175,7 +175,10 @@ try {
     }, 30_000), await side.innerText())
     const work = join(there, 'work', 'my app')
     const place = `ssh://dev-box${work}`
-    await checkFilesThere(page, check, until, { app, write: (name, text) => writeFileSync(join(work, name), text), place, shot })
+    await checkFilesThere(page, check, until, { app, write: (name, text) => {
+      mkdirSync(dirname(join(work, name)), { recursive: true })
+      writeFileSync(join(work, name), text)
+    }, place, shot })
     // A folder of very many files, and a link that leads out of the session's folder.
     mkdirSync(join(work, 'many'))
     for (let i = 0; i < 30_000; i++) writeFileSync(join(work, 'many', `file-${i}.txt`), '')

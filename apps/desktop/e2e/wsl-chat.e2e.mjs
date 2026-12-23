@@ -33,7 +33,7 @@ const userData = tempFolder()
 const wslEnv = { ...process.env, WSL_UTF8: '1' }
 const inWsl = (...args) => execFileSync('wsl.exe', ['-d', distribution, '--', ...args], { encoding: 'utf8', env: wslEnv, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 // --exec: not through the shell there, which would read $1 itself.
-const writeInWsl = (path, text) => execFileSync('wsl.exe', ['-d', distribution, '--exec', 'sh', '-c', 'cat > "$1" && chmod +x "$1"', 'sh', path], { input: text, env: wslEnv, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+const writeInWsl = (path, text) => execFileSync('wsl.exe', ['-d', distribution, '--exec', 'sh', '-c', 'mkdir -p "$(dirname "$1")" && cat > "$1" && chmod +x "$1"', 'sh', path], { input: text, env: wslEnv, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
 const home = inWsl('sh', '-c', 'printf %s "$HOME"')
 const folder = inWsl('mktemp', '-d', `${home}/oyakata-check-XXXXXX`)
 const place = `wsl://${distribution}${folder}`

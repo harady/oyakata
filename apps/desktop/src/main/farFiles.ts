@@ -61,13 +61,15 @@ export const farDocumentImage = async (document: unknown, ref: unknown): Promise
 
 /**
  * The place of a file that a session on another machine names, or that is named by its place, when
- * it is there in the session's folder; null for any other. `cwd`: the session's folder.
+ * it is there in the session's folder, whatever is in it; null for any other. `cwd`: the folder a
+ * relative one is taken from, the session's or one inside it.
  */
 export async function farNamed(path: unknown, cwd: unknown): Promise<string | null> {
   if (typeof path !== 'string') return null
-  if (isFar(path)) return 'text' in await farText(path) ? path : null
-  const full = orNull<string>(await ask(cwd, 'files:named', (folder) => [path, folder]))
-  return full && placeText(parsePlace(cwd as string)!.machine, full)
+  // One named by its place is asked about from the folder it is in, by its path there.
+  const place = isFar(path) ? path : cwd
+  const full = orNull<string>(await ask(place, 'files:named', (at) => (place === path ? [at, at.slice(0, at.lastIndexOf('/')) || '/'] : [path, at])))
+  return full && (place === path ? path : placeText(parsePlace(cwd as string)!.machine, full))
 }
 
 /** An image a session names, as a data URL. */

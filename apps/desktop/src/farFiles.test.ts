@@ -63,6 +63,14 @@ test('a file a session names opens by its place; its image is read there', async
   assert.equal(await farImage('shot.png', folder), 'data:image/png;base64,AA==')
   assert.deepEqual(asked.at(-1), ['dev-box', 'files:image', '/home/me/app/shot.png'])
   assert.equal(await farImage('gone.png', folder), null)
+  // By its place, as the list names it: asked whether it is there, and not read for that.
+  answers((call, path) => (call === 'files:named' ? path : null))
+  assert.equal(await farNamed(`${folder}/img/large.png`, undefined), `${folder}/img/large.png`)
+  assert.deepEqual(asked.at(-1), ['dev-box', 'files:named', '/home/me/app/img/large.png', '/home/me/app/img'])
+  // A link in a document there is taken from the document's own folder.
+  answers((call) => (call === 'files:named' ? '/home/me/app/a.md' : null))
+  assert.equal(await farNamed('../a.md', `${folder}/docs`), `${folder}/a.md`)
+  assert.deepEqual(asked.at(-1), ['dev-box', 'files:named', '../a.md', '/home/me/app/docs'])
 })
 
 test('what failed there is not taken for a lost connection', async (t) => {
