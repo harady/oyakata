@@ -221,6 +221,8 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           node apps/desktop/e2e/candidate-version.mjs
+          # node-pty has no prebuilt binary for Linux; a release builds it the same way.
+          (cd apps/desktop/node_modules/node-pty && npx --yes node-gyp@11 rebuild)
           pnpm --filter @oyakata/desktop exec electron-vite build
           pnpm --filter @oyakata/desktop exec electron-builder --linux deb --publish never
           cp apps/desktop/dist/Oyakata-*-amd64.deb "$CHECK_ROOT/new.deb"
