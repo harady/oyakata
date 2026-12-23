@@ -1,0 +1,112 @@
+// What is read of a session's folder, by code with nothing of Electron's in it: only inside a
+// session's folder (also through a link), a large folder and what is not text among them.
+
+import { strict as assert } from 'node:assert'
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test, type TestContext } from 'node:test'
+import { loadAsBuilt } from './mainImports.ts'
+
+loadAsBuilt()
+const { setSessionFolders } = await import('./main/changes.ts')
+const { documentImage, folderEntries, folderStatus, readTextFile, searchFolderText } = await import('./main/readFiles.ts')
+
+const base = mkdtempSync(join(tmpdir(), 'oyakata-read-files-'))
+after(() => rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
+const root = join(base, 'work')
+const outside = join(base, 'outside')
+for (const folder of [join(root, 'src'), join(root, '.git'), join(root, 'many'), outside]) mkdirSync(folder, { recursive: true })
+writeFileSync(join(root, 'README.md'), '\uFEFF# Hello\n')
+writeFileSync(join(root, 'src', 'main.ts'), 'export const word = 1\n')
+writeFileSync(join(root, 'bin.dat'), Buffer.from([1, 2, 0, 3]))
+writeFileSync(join(root, 'sjis.txt'), Buffer.from([0x82, 0xa0, 0x82, 0xa2]))
+writeFileSync(join(root, 'large.log'), Buffer.alloc(5 * 1024 * 1024 + 1, 97))
+writeFileSync(join(root, 'dot.png'), Buffer.from([137, 80, 78, 71]))
+writeFileSync(join(outside, 'secret.txt'), 'word outside\n')
+writeFileSync(join(outside, 'secret.png'), 'png')
+setSessionFolders([root])
+
+function link(t: TestContext, target: string, path: string, type: 'junction' | 'file'): boolean {
+  try {
+    symlinkSync(target, path, type)
+    return true
+  } catch {
+    t.diagnostic(`No ${type} link can be made here`)
+    return false
+  }
+}
+
+test('a folder lists its folders first, without git’s own', async () => {
+  const top = await folderEntries(root, '')
+  assert.deepEqual(top?.entries.filter((e) => !e.link).map((e) => e.name), ['many', 'src', 'bin.dat', 'dot.png', 'large.log', 'README.md', 'sjis.txt'])
+  assert.deepEqual((await folderEntries(root, 'src'))?.entries, [{ name: 'main.ts', folder: false }])
+})
+
+test('nothing outside a session’s folder is read', async () => {
+  assert.equal(await folderEntries(outside, ''), null)
+  assert.equal(await folderEntries(root, '../outside'), null)
+  assert.deepEqual(await readTextFile(join(outside, 'secret.txt')), { error: 'unreadable' })
+  assert.deepEqual(await readTextFile(join(root, '..', 'outside', 'secret.txt')), { error: 'unreadable' })
+  assert.equal(await searchFolderText(outside, '', 'word'), null)
+  assert.equal(await documentImage(join(root, 'README.md'), '../outside/secret.png'), null)
+})
+
+test('a link is shown and never followed out of the folder', async (t) => {
+  if (link(t, outside, join(root, 'way out'), 'junction')) {
+    assert.deepEqual((await folderEntries(root, ''))?.entries.find((e) => e.name === 'way out'), { name: 'way out', folder: false, link: true })
+    assert.equal(await folderEntries(root, 'way out'), null)
+    assert.deepEqual(await readTextFile(join(root, 'way out', 'secret.txt')), { error: 'unreadable' })
+    assert.equal(await documentImage(join(root, 'README.md'), 'way out/secret.png'), null)
+    assert.deepEqual((await searchFolderText(root, '', 'outside'))?.matches, [])
+  }
+  if (link(t, join(outside, 'secret.txt'), join(root, 'src', 'other.txt'), 'file')) {
+    assert.deepEqual(await readTextFile(join(root, 'src', 'other.txt')), { error: 'unreadable' })
+  }
+})
+
+test('a file is given as text, or why it is not', async () => {
+  const read = await readTextFile(join(root, 'README.md'))
+  assert.ok('text' in read)
+  assert.deepEqual([read.text, read.bom], ['# Hello\n', true])
+  assert.deepEqual(await readTextFile(join(root, 'bin.dat')), { error: 'binary' })
+  assert.deepEqual(await readTextFile(join(root, 'sjis.txt')), { error: 'encoding' })
+  assert.deepEqual(await readTextFile(join(root, 'large.log')), { error: 'large' })
+  assert.deepEqual(await readTextFile(join(root, 'src')), { error: 'unreadable' })
+  assert.deepEqual(await readTextFile(join(root, 'gone.txt')), { error: 'unreadable' })
+})
+
+test('a folder of more files than are shown says so', async () => {
+  for (let i = 0; i < 4; i++) writeFileSync(join(root, 'many', `${i}.txt`), '')
+  const many = await folderEntries(root, 'many', 3)
+  assert.equal(many?.entries.length, 3)
+  assert.equal(many?.more, true)
+  assert.equal((await folderEntries(root, 'many', 4))?.more, undefined)
+})
+
+test('a search names the file, the line and the column; an image comes with its document', async () => {
+  const found = await searchFolderText(root, 'src', 'word')
+  assert.deepEqual(found?.matches.map((m) => [m.path, m.relative, m.line, m.column]), [[join(root, 'src', 'main.ts'), 'main.ts', 1, 14]])
+  assert.match((await documentImage(join(root, 'README.md'), 'dot.png')) ?? '', /^data:image\/png;base64,/)
+})
+
+test('outside git there is nothing to say of the files', async () => {
+  const plain = join(base, 'plain')
+  mkdirSync(plain)
+  setSessionFolders([root, plain])
+  assert.equal(await folderStatus(plain), null)
+})
+
+test('nothing of Electron’s is loaded by it, nor by what it loads', () => {
+  const seen = new Set<string>()
+  const look = (file: string): void => {
+    if (seen.has(file)) return
+    seen.add(file)
+    const text = readFileSync(file, 'utf8')
+    assert.doesNotMatch(text, /^import (?!type).*from 'electron'/m, file)
+    for (const [, from] of text.matchAll(/^(?:import|export) (?!type).*from '(\.[^']+)'/gm)) look(join(file, '..', from!.endsWith('.ts') ? from! : `${from}.ts`))
+  }
+  look(join(import.meta.dirname, 'main', 'readFiles.ts'))
+  assert.ok(seen.size > 3)
+})
