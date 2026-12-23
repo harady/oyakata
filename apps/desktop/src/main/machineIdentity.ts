@@ -48,3 +48,24 @@ export function noteMachineIdentity(name: string, word: string | null): void {
 
 /** How often another machine answered to `name` since the app started: a trust read before the last time was of the one before. */
 export const timesReplaced = (name: string): number => replaced.get(name) ?? 0
+
+/**
+ * How often another machine had answered to its name (see timesReplaced) when each session on one
+ * was started there by this app. One taken up instead (run on by the host there) has none.
+ */
+const startedWhenReplaced = new Map<string, number>()
+
+/** A session started on a machine, `times` being timesReplaced of its name as it was started. */
+export function noteStartedThere(sessionId: string, times: number): void {
+  startedWhenReplaced.set(sessionId, times)
+}
+
+/**
+ * Whether the machine that answers to `machine`'s name now is the one a session there was started
+ * on: one started since another machine last answered to it, or, taken up, while none other has.
+ * A host on a machine that took the name could say it runs the sessions of the one before.
+ */
+export function farSessionCurrent(sessionId: string, machine: string): boolean {
+  const at = startedWhenReplaced.get(sessionId)
+  return at !== undefined ? at === timesReplaced(machine) : timesReplaced(machine) === 0
+}

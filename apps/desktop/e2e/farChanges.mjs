@@ -47,8 +47,8 @@ export async function checkChangesThere(page, check, until, git, { shot = async 
   check('a file is staged there', await until(() => git('diff', '--cached', '--name-only').trim() === 'a.txt', 30_000), (await text()).slice(0, 800))
   await side.getByLabel('Show uncommitted changes').selectOption('all')
 
-  const offered = await side.getByRole('button', { name: /^(Open file|Create pull request|Publish to GitHub)/ }).allInnerTexts()
-  check('what is done here or on GitHub is not offered', offered.length === 0, offered.join())
+  const offered = await side.getByRole('button', { name: /^(Open file|Publish to GitHub)/ }).allInnerTexts()
+  check('opening a file here and publishing the folder are not offered', offered.length === 0, offered.join())
   const dialog = page.locator('.changes-publish-dialog')
   // Read as it is now: once it has closed, innerText() would wait for it to open again.
   const said = async () => (await dialog.allInnerTexts()).join()

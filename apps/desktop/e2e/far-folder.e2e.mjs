@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
 import { changedRepository, checkChangesThere, gitIn } from './farChanges.mjs'
 import { checkFilesThere } from './farFiles.mjs'
-import { checkPullRequestsThere, checkPullRequestStartsThere, ghStandIn } from './farPullRequests.mjs'
+import { checkPullRequestMadeFromThere, checkPullRequestsThere, checkPullRequestStartsThere, ghStandIn } from './farPullRequests.mjs'
 import { checkWorktreesThere } from './farWorktrees.mjs'
 import { closeApp, rootArgs, tempFolder } from './testData.mjs'
 
@@ -79,7 +79,8 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
   sessions: [],
   workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } }],
   activeWorkbenchId: 'wb_main',
-  settings: { commands: { claude: `node "${standIn}"` } },
+  // The folder is one of this computer: worktrees on the other machine do not go there.
+  settings: { commands: { claude: `node "${standIn}"` }, worktreeFolder: join(root, 'elsewhere') },
 }))
 
 let failed = 0
@@ -232,6 +233,7 @@ try {
     })
     await checkPullRequestsThere(page, check, until, { bin, place: `ssh://dev-box${tree}`, userData, shot })
     await checkPullRequestStartsThere(page, check, until, { app, bin, git: gitIn(work), repository: work, place: `ssh://dev-box${work}`, userData, shot, pick: (page) => page.getByRole('radio', { name: /^my app/ }).click() })
+    await checkPullRequestMadeFromThere(page, check, until, { bin, git: gitIn(work), place: `ssh://dev-box${tree}`, userData, shot })
   } else if (windowsHost) {
     await panel.getByRole('radio', { name: new RegExp(`^${windowsHost}`) }).click()
     await connect.click()

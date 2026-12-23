@@ -22,6 +22,15 @@ if (what === 'pr' && how === 'list') say(repository ? [pr(repository)] : [])
 else if (what === 'pr' && how === 'view') say(readFileSync(${JSON.stringify(join(bin, 'view.json'))}, 'utf8'))
 else if (what === 'pr' && how === 'checks') say([{ bucket: 'fail', name: 'build', state: 'FAILURE', link: job, workflow: 'CI' }], 1)
 else if (what === 'run') say('the log of the build')
+else if (what === 'auth') say('not-a-token')
+else if (args.includes('POST')) {
+  const input = JSON.parse(readFileSync(0, 'utf8'))
+  appendFileSync(${JSON.stringify(join(bin, 'made.log'))}, JSON.stringify({ to: args.find((a) => a.startsWith('repos/')), ...input }) + '\\n')
+  say({ html_url: 'https://github.com/example/app/pull/12' })
+}
+else if (args.includes('user')) say('me')
+else if (args.includes('.default_branch')) say('main')
+else if (args.includes('.object.sha')) say(readFileSync(${JSON.stringify(join(bin, 'pushed.txt'))}, 'utf8'))
 else if (args.includes('graphql')) say({ data: Object.fromEntries([...args.join(' ').matchAll(/(p\\d+): repository/g)].map(([, name]) => [name, { pullRequest: {
   ...pr('example/app'), statusCheckRollup: { contexts: { pageInfo: { hasNextPage: false }, nodes: [{ name: 'build', status: 'COMPLETED', conclusion: 'FAILURE', detailsUrl: job }] } } } }])) })
 else process.exitCode = 1
@@ -114,4 +123,52 @@ export async function checkPullRequestStartsThere(page, check, until, { app, bin
   check('a yes starts it there at the commit that was seen', (await until(() => saved()?.cwd === `${place}/.claude/worktrees/pr-9`)) && git('rev-parse', 'refs/heads/pr-9').trim() === head, `${JSON.stringify(saved())} ${(await draft.allInnerTexts()).join()}`)
   check('tied to its pull request', saved()?.worktreeOnBranch.pullRequest === 9, JSON.stringify(saved()?.worktreeOnBranch))
   await trustAll('1')
+}
+
+/** A pull request is made of the branch `fix` there, by the gh of this computer, in the repository that was shown and in no other. */
+export async function checkPullRequestMadeFromThere(page, check, until, { bin, git, place, userData, shot }) {
+  git('remote', 'set-url', 'origin', 'https://github.com/example/app.git')
+  const head = git('rev-parse', 'refs/heads/fix').trim()
+  writeFileSync(join(bin, 'pushed.txt'), head)
+  const made = () => (existsSync(join(bin, 'made.log')) ? readFileSync(join(bin, 'made.log'), 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : [])
+  const session = JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => !s.draft && s.cwd === place)
+  const row = page.locator(`.sidebar .session[data-session-id="${session?.id}"]`)
+  // By its name: the marks of the pull request in the middle of it open lists of their own.
+  const show = () => row.click({ position: { x: 30, y: 12 } })
+  await show()
+  const side = page.locator('.right-side')
+  if (!(await side.isVisible())) await page.locator('.side-toggle').click()
+  await side.getByRole('tab', { name: 'Changes' }).click()
+  // The session started just before comes to the front once it runs: this one is gone back to then.
+  await until(async () => {
+    if ((await side.locator('.changes-branch-name .loc-name').innerText({ timeout: 1000 })) === 'fix') return true
+    await show()
+    await page.waitForTimeout(1500)
+    return false
+  }, 30_000)
+  const open = side.locator('[data-publish-action="pr"]')
+  const dialog = page.locator('.changes-publish-dialog')
+  const title = dialog.getByRole('textbox', { name: 'Pull request title' })
+  const start = async () => {
+    await until(() => open.isEnabled(), 30_000)
+    await open.click()
+    await until(() => title.isVisible(), 30_000)
+  }
+  await start()
+  check('the dialog names the repository, the branch and the account', /as @me/.test(await dialog.innerText()) && /From fix into main in example\/app/.test(await dialog.innerText()), await dialog.innerText())
+  await shot('pull-request-create')
+  await title.fill('Fix it there')
+  git('remote', 'set-url', 'origin', 'https://github.com/example/other.git')
+  await dialog.locator('button[type="submit"]').click()
+  check('with another origin by then, none is made', (await until(async () => /changed/.test(await dialog.getByRole('alert').innerText()))) && made().length === 0, await dialog.innerText())
+  git('remote', 'set-url', 'origin', 'https://github.com/example/app.git')
+  await page.keyboard.press('Escape')
+  await until(async () => !(await dialog.isVisible()))
+  await start()
+  await title.fill('Fix it there')
+  await dialog.locator('button[type="submit"]').click()
+  check('it is made of that branch, in that repository', await until(() => made().length === 1), await dialog.innerText().catch(() => ''))
+  const [one] = made()
+  check('with what was written', one?.to === 'repos/example/app/pulls' && one.head === 'fix' && one.base === 'main' && one.title === 'Fix it there', JSON.stringify(one))
+  check('and can be opened', await until(() => side.getByRole('button', { name: 'Open the pull request' }).isVisible()))
 }
