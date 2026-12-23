@@ -96,12 +96,15 @@ const api = (name, ...args) => page.evaluate(([name, args]) => window.oyakata[na
 const page = await app.firstWindow()
 await page.waitForSelector('.sidebar', { timeout: 40_000 })
 const appPid = await app.evaluate(() => process.pid)
+/** What is measured: this app, or the other computer's. */
+let seen = { app, page, pid: appPid }
+let home
 
 const children = () => {
   const all = win
     ? JSON.parse(execFileSync('powershell', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name | ConvertTo-Json -Compress'], { encoding: 'utf8', maxBuffer: 1e8 })).map((p) => ({ pid: p.ProcessId, parent: p.ParentProcessId, name: p.Name }))
     : execFileSync('ps', ['-eo', 'pid=,ppid=,comm='], { encoding: 'utf8' }).trim().split('\n').map((l) => l.trim().split(/\s+/)).map(([pid, parent, name]) => ({ pid: +pid, parent: +parent, name }))
-  const mine = new Set([appPid])
+  const mine = new Set([seen.pid])
   for (let grew = true; grew; ) {
     grew = false
     for (const p of all) if (!mine.has(p.pid) && mine.has(p.parent)) grew = !!mine.add(p.pid)
@@ -114,12 +117,12 @@ const children = () => {
 const handles = () => {
   const kinds = {}
   if (win) {
-    const said = execFileSync(process.env.HANDLE_EXE, ['-accepteula', '-nobanner', '-s', '-p', String(appPid)], { encoding: 'utf8' })
+    const said = execFileSync(process.env.HANDLE_EXE, ['-accepteula', '-nobanner', '-s', '-p', String(seen.pid)], { encoding: 'utf8' })
     for (const [, kind, n] of said.matchAll(/^\s*(.+?)\s*:\s*(\d+)\s*$/gm)) kinds[kind] = Number(n)
   } else {
-    for (const fd of readdirSync(`/proc/${appPid}/fd`)) {
+    for (const fd of readdirSync(`/proc/${seen.pid}/fd`)) {
       try {
-        const kind = readlinkSync(`/proc/${appPid}/fd/${fd}`).replace(/\d{2,}/g, 'N').replace(/:\[.*/, '')
+        const kind = readlinkSync(`/proc/${seen.pid}/fd/${fd}`).replace(/\d{2,}/g, 'N').replace(/:\[.*/, '')
         kinds[kind] = (kinds[kind] ?? 0) + 1
       } catch {}
     }
@@ -129,7 +132,7 @@ const handles = () => {
 }
 const measure = async () => {
   await wait(4000)
-  const memory = await app.evaluate(async ({ ipcMain, app }) => {
+  const memory = await seen.app.evaluate(async ({ ipcMain, app }) => {
     const v8 = process.getBuiltinModule('node:v8')
     v8.setFlagsFromString('--expose-gc')
     const gc = process.getBuiltinModule('node:vm').runInNewContext('gc')
@@ -143,7 +146,7 @@ const measure = async () => {
     for (const [name, on] of Object.entries({ ipcMain, app, process })) for (const e of on.eventNames()) listeners[`${name}.${String(e)}`] = on.listenerCount(e)
     return { heapKb: Math.round(process.memoryUsage().heapUsed / 1024), rssMb: Math.round(process.memoryUsage().rss / 1048576), active, listeners }
   })
-  const cdp = await page.context().newCDPSession(page)
+  const cdp = await seen.page.context().newCDPSession(seen.page)
   await cdp.send('HeapProfiler.collectGarbage')
   const { usedSize } = await cdp.send('Runtime.getHeapUsage')
   const { nodes, jsEventListeners } = await cdp.send('Memory.getDOMCounters')
@@ -210,6 +213,9 @@ const OPS = {
     await until(() => relay.computers.length > n, 60_000, 'the relay again')
     await wait(200)
   } },
+  // Another computer's tab opened and closed: this one measured, or (served) the one that serves it.
+  tab: { before: () => otherComputer(false), each: openTab },
+  served: { before: () => otherComputer(true), each: openTab },
   far: { before: async () => {
     const said = await api('connectMachine', far, true)
     if (!said.ok) throw new Error(JSON.stringify(said))
@@ -227,6 +233,48 @@ const OPS = {
     const again = await api('connectMachine', far, false)
     if (!again.ok) throw new Error(JSON.stringify(again))
   } },
+}
+const guest = (js) => app.evaluate(({ webContents, session }, js) => {
+  const g = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.session !== session.fromPartition('persist:oyakata-browser'))
+  if (!g) throw new Error('no page of another computer')
+  return Promise.race([g.executeJavaScript(js, true), new Promise((_, no) => setTimeout(() => no(new Error('no answer')), 5000))])
+}, js)
+const openDialog = async () => {
+  await page.locator('.pane .tab-new').first().click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Open another computer…' }).click()
+  await page.locator('dialog.other-computer').waitFor()
+}
+const listed = () => until(async () => (await guest("document.querySelectorAll('.phone-session').length")) > 0, 30_000, 'its sessions')
+const closeTab = async () => {
+  await page.locator('.web-tab').first().getByRole('button', { name: /^Close tab/ }).click()
+  await until(() => app.evaluate(({ webContents, session }) => !webContents.getAllWebContents().some((w) => w.getType() === 'webview')), 15_000, 'its page gone')
+}
+async function openTab() {
+  await openDialog()
+  await page.locator('dialog.other-computer .other-computer-open').first().click()
+  await listed()
+  await closeTab()
+}
+async function otherComputer(measured) {
+  const homeData = tempFolder()
+  const port = 20000 + Math.floor(Math.random() * 20000)
+  writeFileSync(join(homeData, 'state.json'), JSON.stringify({
+    version: 2, chosenPermissions: true,
+    sessions: [{ id: 's_docs', vendor: 'shell', cwd: work, title: 'Docs', createdAt: 2 }],
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } }],
+    activeWorkbenchId: 'wb_main', settings: { ...settings, mobile: true },
+  }))
+  home = await electron.launch({ executablePath: electronPath, args: [appDir, ...rootArgs], env: { ...env, OYAKATA_USER_DATA: homeData, OYAKATA_MOBILE_PORT: String(port), OYAKATA_TEST_TAILSCALE: JSON.stringify({ installed: true, running: true, host: 'desk.example.ts.net', ownerLogin: 'owner@example.com', httpsReady: true }) } })
+  const homePage = await home.firstWindow()
+  await homePage.waitForSelector('.sidebar', { timeout: 40_000 })
+  await until(async () => (await fetch(`http://127.0.0.1:${port}`)).status === 200, 30_000, 'home serves')
+  await openDialog()
+  const dialog = page.locator('dialog.other-computer')
+  await dialog.getByLabel('Link from the other computer').fill(`http://127.0.0.1:${port}/#pair=${(await homePage.evaluate(() => window.oyakata.mobilePair())).code}`)
+  await dialog.getByRole('button', { name: 'Connect' }).click()
+  await listed()
+  await closeTab()
+  if (measured) seen = { app: home, page: homePage, pid: await home.evaluate(() => process.pid) }
 }
 let phone
 async function pair() {
@@ -282,5 +330,6 @@ try {
   console.log(`FAILED ${op}: ${e.stack}`)
 }
 await phoneApp?.close()
+if (home) await closeApp(home).catch(() => {})
 await closeApp(app).catch(() => {})
 process.exit(code)
