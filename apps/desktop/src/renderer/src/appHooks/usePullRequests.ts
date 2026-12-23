@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
-import { activeWorkbench, CHECKS_MOST, panesOf, type AppState, type PullRequest, type PullRequestCheck, type Session } from '@oyakata/core'
+import { activeWorkbench, CHECKS_MOST, isHere, panesOf, type AppState, type PullRequest, type PullRequestCheck, type Session } from '@oyakata/core'
 import { CHECKS_RUNNING_LOOK_MS, openPullRequests, PULL_REQUEST_LOOK_MS } from '../appHelpers'
 import { firstScreen } from '../firstScreen'
 
@@ -44,7 +44,10 @@ export function usePullRequests(state: AppState | null, stateRef: RefObject<AppS
       const onBack = () => look(false)
       window.addEventListener('focus', onBack)
       document.addEventListener('visibilitychange', onBack)
+      // Which repository a folder on another machine is of is known once that machine is reached.
+      const stop = roots.every(isHere) ? undefined : window.oyakata.onFoldersElsewhere(() => look(true))
       return () => {
+        stop?.()
         clearInterval(timer)
         window.removeEventListener('focus', onBack)
         document.removeEventListener('visibilitychange', onBack)

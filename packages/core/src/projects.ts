@@ -78,6 +78,35 @@ export function projectKey(path: string, platform: string): string {
   return /^(?:win32|darwin)$/.test(placePlatform(path, platform)) ? unified.toLowerCase() : unified
 }
 
+/** The projects reached by more than one path: each other path's key, with the key and folder they are listed by. */
+export type SameProjects = ReadonlyMap<string, { key: string; folder: string }>
+
+/**
+ * Finds the projects whose paths differ but are one folder on disk: a repository opened through a link
+ * is named by the link there, and by its real place in the worktrees git makes of it. They are listed
+ * by the path of the oldest session. `placeOf` gives a folder's real place, undefined while it is not known.
+ */
+export function sameProjects(sessions: readonly Session[], placeOf: (folder: string) => string | undefined, platform: string): SameProjects {
+  const listedBy = new Map<string, { key: string; folder: string }>()
+  const same = new Map<string, { key: string; folder: string }>()
+  for (const s of [...sessions].sort((a, b) => a.createdAt - b.createdAt)) {
+    const folder = projectFolder(s)
+    const place = placeOf(folder)
+    if (place === undefined || isScratchFolder(folder)) continue
+    const key = projectKey(folder, platform)
+    const first = listedBy.get(projectKey(place, platform))
+    if (!first) listedBy.set(projectKey(place, platform), { key, folder })
+    else if (first.key !== key) same.set(key, first)
+  }
+  return same
+}
+
+/** The key of the project a folder is listed under. */
+export function listedProjectKey(folder: string, platform: string, same?: SameProjects): string {
+  const key = projectKey(folder, platform)
+  return same?.get(key)?.key ?? key
+}
+
 /** Where each project-less session gets a folder of its own: <home>/Oyakata/scratch/<name>, outside the app's own data. */
 export const SCRATCH_PARENT = 'Oyakata'
 export const SCRATCH_FOLDER = 'scratch'
@@ -134,6 +163,8 @@ export interface ListContext {
   detachedWorktrees?: ReadonlySet<string>
   /** Leave out the sessions in those (the setting `hideDetachedWorktrees`). */
   hideDetached?: boolean
+  /** Projects reached by more than one path, listed as one. */
+  sameProjects?: SameProjects
   /** Local midnight today, for the date groups. */
   startOfToday: number
 }
@@ -153,8 +184,8 @@ function compareSessions(view: ListView): (a: Session, b: Session) => number {
 
 /** Filters and sorts the sessions, then groups them. Status and date groups have a fixed order. */
 export function groupSessions(allSessions: readonly Session[], view: ListView, ctx: ListContext): SessionGroup[] {
-  const project = view.projectFilter
-  const sessions = project ? allSessions.filter((s) => projectKey(projectFolder(s), ctx.platform) === project) : allSessions
+  const project = view.projectFilter && (ctx.sameProjects?.get(view.projectFilter)?.key ?? view.projectFilter)
+  const sessions = project ? allSessions.filter((s) => listedProjectKey(projectFolder(s), ctx.platform, ctx.sameProjects) === project) : allSessions
   const filter: readonly SessionStatus[] | undefined = view.statusFilter === WORKING_FILTER.key ? WORKING_FILTER.statuses : undefined
   const matches = view.statusFilter === ATTENTION_FILTER.key
     ? needsAttention
@@ -192,7 +223,8 @@ export function groupSessions(allSessions: readonly Session[], view: ListView, c
   // Folder: one group per project. A session in a worktree belongs to its repository's group.
   const byKey = new Map<string, SessionGroup>()
   for (const s of sorted) {
-    const folder = projectFolder(s)
+    const own = projectFolder(s)
+    const folder = ctx.sameProjects?.get(projectKey(own, ctx.platform))?.folder ?? own
     const scratch = isScratchFolder(folder)
     const key = scratch ? NO_PROJECT_KEY : projectKey(folder, ctx.platform)
     let group = byKey.get(key)

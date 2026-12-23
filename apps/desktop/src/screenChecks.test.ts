@@ -21,6 +21,12 @@ test('the groups hold every check once and take about as long as each other', ()
   assert.deepEqual(groups.flat().sort(), [...all].sort())
 })
 
+test('the parts of the unit tests hold every test file once', async () => {
+  const { unitTestParts } = (await import(new URL('../scripts/unitTests.mjs', import.meta.url).href)) as { unitTestParts: (parts: number) => string[][] }
+  const all = readdirSync(new URL('./', import.meta.url)).filter((n) => n.endsWith('.test.ts')).map((n) => `src/${n}`)
+  assert.deepEqual(unitTestParts(2).flat().sort(), all.sort())
+})
+
 test('no check waits on a promise with waitForFunction, which takes the promise itself for true', () => {
   const e2e = new URL('../e2e/', import.meta.url)
   for (const name of readdirSync(e2e).filter((n) => n.endsWith('.mjs')))

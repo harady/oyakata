@@ -66,6 +66,15 @@ export type ReviewCommentWrite = { login: string; url: string } & (
   { kind: 'reaction'; id: number; reaction: typeof GITHUB_REACTIONS[number] }
 )
 
+/**
+ * What the person agrees to before what GitHub says of a pull request goes to an agent on another
+ * machine: that machine says its folder is this repository. `before`: the one agreed to until now.
+ */
+export interface RepositoryToAgree { repository: string; machine: string; path: string; before?: string }
+
+/** The message asking an agent to fix failing checks; or why there is none, or what to agree to first. */
+export type FixChecksReply = { ok: true; text: string } | { ok: false; error: string; agree?: RepositoryToAgree }
+
 /** What the window can ask for and is told of pull requests and issues on GitHub. */
 export interface PullRequestsApi {
   /** The pull requests of these repositories (their main folders), by branch, as the GitHub CLI reports them; none without it. */
@@ -108,7 +117,8 @@ export interface PullRequestsApi {
   githubBudget(): Promise<{ ok: true; rows: GitHubBudgetRow[] } | { ok: false; error: string }>
   /** The message asking an agent to fix a pull request's failing checks (with the ends of their logs), or why there is none. */
   pullRequestCheckLog(root: string, number: number, link: string): Promise<{ ok: true; text: string } | { ok: false; error: string }>
-  fixChecksText(root: string, number: number): Promise<{ ok: true; text: string } | { ok: false; error: string }>
+  /** `agreed`: the repository the person agreed to, when the answer before asked for that. */
+  fixChecksText(root: string, number: number, agreed?: string): Promise<FixChecksReply>
   /** Auto-fix on for a session's pull request: kept by the app, which answers while no window is open, and across a restart. */
   autoFixOn(sessionId: string, root: string, number: number): Promise<void>
   /** Auto-fix off for a session. */
@@ -117,6 +127,12 @@ export interface PullRequestsApi {
   autoFixSessions(): Promise<string[]>
   /** Told when that set changed without a window asking (the pull request ended, the session went). */
   onAutoFixChanged(listener: () => void): () => void
+  /** The next question Auto-fix waits for an answer to, given to one window only; null when there is none. */
+  takeAutoFixQuestion(): Promise<{ sessionId: string; agree: RepositoryToAgree } | null>
+  /** The person's answer to it: Auto-fix goes on, or is turned off for that session. */
+  answerAutoFixQuestion(sessionId: string, yes: boolean): Promise<void>
+  /** Told when Auto-fix has a question. */
+  onAutoFixQuestion(listener: () => void): () => void
   /** Opens the page of a branch's pull request in the browser. False when none was found. */
   openPullRequest(root: string, branch: string): Promise<boolean>
 }

@@ -269,7 +269,7 @@ import { useCliRequests } from './appHooks/useCliRequests'
 import { useAgentNames } from './appHooks/useAgentNames'
 import { useStateSync } from './appHooks/useStateSync'
 import { SavedFilesBar } from './savedFilesBar'
-import { useAutoFix } from './autoFix'
+import { agreesToRepository, useAutoFix, useAutoFixQuestions } from './autoFix'
 import { useCiResultWatch } from './ciResults'
 import { ArchiveCommandDialog } from './archiveCommandDialog'
 import { createSessionRemoval, type SessionUndo } from './appHooks/sessionRemoval'
@@ -844,6 +844,7 @@ export function App() {
   const [autoFixIds, setAutoFixIds] = useState<ReadonlySet<string>>(new Set())
   useCiResultWatch(state?.sessions, pullRequestOf, checksOf)
   useAutoFix({ on: autoFixIds, setOn: setAutoFixIds, sessions: state?.sessions, pullRequestOf })
+  useAutoFixQuestions()
   // For the side panel: a session's folder may hold repositories and be in none.
   const besidePane = state?.sessions.find((s) => s.id === activePane?.sessionId && !s.draft)
   const besideStatus = besidePane ? (statuses[besidePane.id] ?? terminals.statusOf(besidePane.id)) : 'idle'
@@ -1697,7 +1698,12 @@ export function App() {
   const fixChecks = async (s: Session, of?: RepositoryPullRequest): Promise<string | null> => {
     const pr = of ? of.pr : pullRequestOf(s)
     if (!pr || !s.worktree) return t('There is no pull request.')
-    const made = await window.oyakata.fixChecksText(of?.root ?? s.worktree.root, pr.number)
+    const root = of?.root ?? s.worktree.root
+    let made = await window.oyakata.fixChecksText(root, pr.number)
+    if (!made.ok && made.agree) {
+      if (!agreesToRepository(made.agree)) return null
+      made = await window.oyakata.fixChecksText(root, pr.number, made.agree.repository)
+    }
     if (!made.ok) return t(made.error)
     return draftForAgent(s, of ? aboutFolder(s, of.path, made.text) : made.text)
   }

@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { PullRequest, Session } from '@oyakata/core'
+import type { RepositoryToAgree } from '../../shared/api'
+import { t } from './i18n'
 
 export interface AutoFixInput {
   /** The sessions auto-fix is turned on for. */
@@ -7,6 +9,47 @@ export interface AutoFixInput {
   setOn: (next: ReadonlySet<string>) => void
   sessions: readonly Session[] | undefined
   pullRequestOf: (session: Session) => PullRequest | undefined
+}
+
+/** Asks whether what GitHub says of a repository may go to the agent on another machine that says it has it. */
+export function agreesToRepository({ repository, machine, path, before }: RepositoryToAgree): boolean {
+  return confirm([
+    t('Send what GitHub says of {repository} to {machine}?', { repository, machine }),
+    '',
+    t('{machine} says that this folder is of that repository: {path}', { machine, path }),
+    ...(before ? [t('Until now it was {repository}.', { repository: before })] : []),
+    t('Its checks, their logs and its comments go to the agent there, also when the repository is private.'),
+  ].join('\n'))
+}
+
+/** Puts the questions of Auto-fix to the person, in a window they can see. */
+export function useAutoFixQuestions(): void {
+  useEffect(() => {
+    let asking = false
+    const ask = async () => {
+      if (asking || document.hidden) return
+      asking = true
+      try {
+        for (;;) {
+          const question = await window.oyakata.takeAutoFixQuestion()
+          if (!question) return
+          await window.oyakata.answerAutoFixQuestion(question.sessionId, agreesToRepository(question.agree))
+        }
+      } catch {
+        // The app is going.
+      } finally {
+        asking = false
+      }
+    }
+    const look = () => void ask()
+    look()
+    document.addEventListener('visibilitychange', look)
+    const stop = window.oyakata.onAutoFixQuestion(look)
+    return () => {
+      document.removeEventListener('visibilitychange', look)
+      stop()
+    }
+  }, [])
 }
 
 /**
