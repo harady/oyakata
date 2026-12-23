@@ -10,6 +10,7 @@
 //   pnpm build && node e2e/folder-trust.e2e.mjs
 
 import { _electron as electron } from 'playwright-core'
+import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -273,6 +274,61 @@ try {
   check('and shows no card', (await page.getByRole('alertdialog', { name: 'Trust this folder?' }).count()) === 0)
 } finally {
   await closed('known to Codex')
+}
+
+// The other agents' chats ask too. One answer is for the folder, not for the agent: two of them
+// waiting for the same folder start together. A worktree is trusted as its repository is.
+const copilotRepo = join(userData, 'copilot-repo')
+const copilotTree = join(userData, 'copilot-tree')
+const git = (...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { stdio: 'pipe' })
+git('init', '-q', copilotRepo)
+git('-C', copilotRepo, 'commit', '-q', '--allow-empty', '-m', 'start')
+git('-C', copilotRepo, 'worktree', 'add', '-q', copilotTree)
+const copilotLog = join(userData, 'copilot.log')
+const fakeCopilot = join(userData, 'fake-copilot.mjs')
+writeFileSync(
+  fakeCopilot,
+  `import { appendFileSync } from 'node:fs'
+if (!process.argv.includes('--acp') && process.argv.at(-1) !== 'acp') process.exit(0)
+appendFileSync(${JSON.stringify(copilotLog)}, (process.argv.includes('--acp') ? 'copilot ' : 'goose ') + process.cwd() + '\\n')
+setInterval(() => {}, 1000)
+`,
+)
+const startedAs = (agent, name) => existsSync(copilotLog) && readFileSync(copilotLog, 'utf8').trim().split('\n').some((line) => line.startsWith(agent) && line.toLowerCase().endsWith(name))
+const copilotIn = (name) => startedAs('copilot', name)
+const seedCopilot = (cwd, trustedFolders) => writeFileSync(join(userData, 'state.json'), JSON.stringify({
+  ...saved(),
+  settings: { commands: { copilot: `node "${fakeCopilot}"`, goose: `node "${fakeCopilot}"` }, ...(trustedFolders ? { trustedFolders } : {}) },
+  sessions: [['s_copilot', 'copilot'], ['s_goose', 'goose']].map(([id, vendor]) => ({ id, vendor, cwd, title: `${vendor} trust check`, createdAt: 1, view: 'chat', chatOnly: true })),
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [0.5, 0.5], children: [{ kind: 'pane', id: 'p_1', sessionId: 's_copilot' }, { kind: 'pane', id: 'p_2', sessionId: 's_goose' }] } }],
+  activeWorkbenchId: 'wb_main',
+}))
+
+seedCopilot(copilotRepo)
+;({ app, page } = await launch())
+try {
+  const cards = page.getByRole('alertdialog', { name: 'Trust this folder?' })
+  check('the chats of two other agents in a new folder ask before they start', await until(async () => (await cards.count()) === 2), String(await cards.count()))
+  check('the sidebar shows both as needing the person', await until(async () => (await page.locator('.sidebar .st-needs-approval').count()) >= 2), await page.locator('.sidebar').innerHTML())
+  await shot(app, 'chat-folder-trust-two-agents.png')
+  await page.waitForTimeout(1500)
+  check('neither is started in the folder while it waits', !copilotIn('copilot-repo') && !startedAs('goose', 'copilot-repo'))
+  await cards.first().getByRole('button', { name: 'Trust this folder' }).click()
+  check('trusting it once starts both', await until(() => copilotIn('copilot-repo') && startedAs('goose', 'copilot-repo')), existsSync(copilotLog) ? readFileSync(copilotLog, 'utf8') : 'none started')
+  check('and both cards go away', await until(async () => (await cards.count()) === 0))
+  check('and nothing is left needing the person', await until(async () => (await page.locator('.sidebar .st-needs-approval').count()) === 0))
+} finally {
+  await closed('two agents asked and trusted')
+}
+
+seedCopilot(copilotTree, [copilotRepo])
+;({ app, page } = await launch())
+try {
+  const started = await startedOnOpen(() => copilotIn('copilot-tree'))
+  check('a worktree of a trusted repository starts without asking', started.ok, started.detail)
+  check('and shows no card', (await page.getByRole('alertdialog', { name: 'Trust this folder?' }).count()) === 0)
+} finally {
+  await closed('a worktree')
 }
 
 console.log(failed ? `${failed} FAILED` : 'all passed')

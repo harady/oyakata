@@ -15,7 +15,7 @@ import { answerBrowserAccess, pendingBrowserAccess } from '../agentBrowser'
 import { appState, keepState, newPagesFromBefore, savedSettings, sessionById, statePath } from '../appState'
 import { lastAnswer } from '../sessionRead'
 import { saveAttachment } from '../attachments'
-import { clearUnread, notePrompt, setUnread, turnEndedAt } from '../attention'
+import { clearUnread, notePrompt, noteStatus, setUnread, turnEndedAt } from '../attention'
 import { chatImageFile, chatImagePath, grokImageNamed } from '../chatImages'
 import { readCodexInfo } from '../chatWatch'
 import { codexServerPermissions } from '../codexAppServerSessions'
@@ -40,7 +40,7 @@ import { registerHtmlPreview } from '../htmlPreview'
 import { registerMediaPreview } from '../mediaPreview'
 import { keepAwakeStatus, setKeepAwakeMode } from '../keepAwake'
 import { openAtLogin, setOpenAtLogin } from '../openAtLogin'
-import { type AppWindow, appWindows, closesToTray, ending, exitedSessions, hiddenWindow, isDevBuild, mobilePort, movingSessions, openWindows, phoneActs, phoneUnsentAt, ptys, send, sendStatePatch, starting, statuses, statusSources, stops, terminalWindows, ui, unconfirmedCodex, windowOf } from '../mainContext'
+import { type AppWindow, appWindows, closesToTray, ending, exitedSessions, hiddenWindow, isDevBuild, mobilePort, movingSessions, openWindows, phoneActs, phoneUnsentAt, ptys, send, sendStatePatch, starting, statuses, statusSources, stops, terminalWindows, ui, unconfirmedCodex, windowOf, waitingForTrust } from '../mainContext'
 import { mobileChanged } from '../mobile'
 import { openLocalPath, openUrl, revealPath } from '../outsideApp'
 import { scheduledDone, scheduledQueue } from '../pageActs'
@@ -643,11 +643,18 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     }
     starting.set(req.sessionId, started)
     exitedSessions.delete(req.sessionId)
+    if (waitingForTrust.delete(req.sessionId)) mobileChanged()
     void started.then((r) => {
       if (!r.ok && !ptys.has(req.sessionId) && (stops.get(req.sessionId) ?? 0) === stopsAt) {
         exitedSessions.add(req.sessionId)
         // One waiting for its folder to be trusted starts once it is.
         if (r.error !== FOLDER_NOT_TRUSTED) mailNotStartedAgain(req.sessionId)
+        else {
+          // Nobody may be looking: one started by a schedule, a bot or a phone waits here too.
+          waitingForTrust.add(req.sessionId)
+          noteStatus(req.sessionId, 'not-started', 'needs-approval')
+          mobileChanged()
+        }
         // Shown in its pane only: kept for when it is asked about later.
         console.warn(`${req.sessionId} (${req.vendor}${req.stream ? ', chat' : ''}${req.adopt ? ', taken up' : ''}) did not start: ${r.error ?? 'no reason given'}`)
       }

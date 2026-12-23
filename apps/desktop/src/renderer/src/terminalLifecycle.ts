@@ -419,7 +419,7 @@ async function startStream(session: Session, e: Entry): Promise<void> {
     env: vendorEnv(settingsSource(), session.vendor, session.account),
     stream: plan.start,
     freshStart: !plan.resumed,
-    folderTrusted: folderTrustedHere(settingsSource(), session.cwd) || trustedNow.has(session.cwd),
+    folderTrusted: folderTrustedHere(settingsSource(), session.cwd) || insideAny(trustedNow, session.cwd),
   })
   if (res.ok) {
     // Kept only once it started: a start refused (the folder is not trusted yet, say) leaves no
@@ -1144,10 +1144,15 @@ export function needsFolderTrust(sessionId: string): boolean {
   return untrusted.has(sessionId)
 }
 
-/** The user trusts the chat's folder: it is kept, and the chat starts. */
+const insideAny = (trusted: Iterable<string>, folder: string): boolean => folderTrustedHere({ commands: {}, trustedFolders: [...trusted] }, folder)
+
+/** The user trusts the chat's folder: it is kept, and the chat starts, with the others that wait for the same folder. */
 export function trustFolderAndStart(session: Session): void {
   trustedNow.add(session.cwd)
   saveFolderTrust(session.cwd)
-  untrusted.delete(session.id)
-  restart(session)
+  const waiting = sessionsSource().filter((s) => s.id !== session.id && untrusted.has(s.id) && insideAny([session.cwd], s.cwd))
+  for (const s of [session, ...waiting]) {
+    untrusted.delete(s.id)
+    restart(s)
+  }
 }

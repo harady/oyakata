@@ -493,7 +493,8 @@ export function App() {
   const { setPulls, pullRequestOf, pullRequestsOf, checksOf, checksAt, readChecks } = usePullRequests(state, stateRef)
   // Each session's status, as where it runs keeps it. What a change calls for (unread, the
   // computer's notification, "Last updated") is decided by the main process (see main/attention.ts).
-  useEffect(() => terminals.onStatus((id, status) => setStatuses((prev) => ({ ...prev, [id]: status }))), [])
+  // A chat waiting for its folder to be trusted has not started, but it is the person's turn.
+  useEffect(() => terminals.onStatus((id, status) => setStatuses((prev) => ({ ...prev, [id]: terminals.needsFolderTrust(id) ? 'needs-approval' : status }))), [])
   // The unread marks and each session's last activity, as the main process keeps them.
   useEffect(() => window.oyakata.onAttention((marks) => update((s) => withAttentionMarks(s, marks))), [update])
   useAppearance(state?.settings, state !== null)

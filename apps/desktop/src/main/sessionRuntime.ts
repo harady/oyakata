@@ -22,7 +22,7 @@ import { cancelCodexSideQuestion } from './codexSideQuestion'
 import { foldersRefused, giveFolders } from './givenFolders'
 import { stopWatchingGrok } from './grokWatch'
 import { sessionEndedForKeepAwake } from './keepAwake'
-import { claudeSessions, codexSessions, endedAgents, ending, exitedSessions, lastAgentInfo, markTails, movingSessions, openWindows, ptys, send, sessionFolders, starting, statuses, statusSources, stops, terminalSizes, terminalWindows, unconfirmedCodex, viewers } from './mainContext'
+import { claudeSessions, codexSessions, endedAgents, ending, exitedSessions, lastAgentInfo, markTails, movingSessions, openWindows, ptys, send, sessionFolders, starting, statuses, statusSources, stops, terminalSizes, terminalWindows, unconfirmedCodex, viewers, waitingForTrust } from './mainContext'
 import { mobileChanged } from './mobile'
 import { previewProjectRoot } from './pathChecks'
 import { pipeCommand, wordsCommand } from './pipeCommand'
@@ -52,6 +52,14 @@ export function stopCodexProcess(p: Terminal): Promise<boolean> {
 }
 
 /** Starts sessions, or takes them up from the session host, and follows them to their end. */
+/**
+ * The folders whose trust counts for a chat in `cwd`: itself, and its repository's main folder, so
+ * a worktree is trusted as its repository is.
+ */
+async function foldersToTrust(cwd: string): Promise<string[]> {
+  return [cwd, await repositoryRoot(cwd), madeFrom(cwd)].filter((f): f is string => !!f)
+}
+
 export function createSessionRuntime() {
   /**
    * An earlier version of the app cleared away the settings files of sessions it left running:
@@ -329,7 +337,7 @@ export function createSessionRuntime() {
     // `codex app-server` does not ask about a folder as Codex's terminal does, so the folder is asked
     // about first: it starts once Codex's own record (only read) or the user here knows it.
     if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !req.folderTrusted) {
-      const folders = [req.cwd, await repositoryRoot(req.cwd), madeFrom(req.cwd)].filter((f): f is string => !!f)
+      const folders = await foldersToTrust(req.cwd)
       const home = userEnv(req.env).CODEX_HOME || process.env.CODEX_HOME || join(homedir(), '.codex')
       if (!folders.some((f) => folderTrustedHere(savedSettings(), f)) && !codexKnowsFolder(readText(join(home, 'config.toml')) ?? undefined, folders)) {
         return { ok: false, error: FOLDER_NOT_TRUSTED }
@@ -381,7 +389,12 @@ export function createSessionRuntime() {
     if (!line) return { ok: false, error: 'Not an ACP agent' }
     const agentEnv = { ...line.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)) }
     const env = { ...process.env, ...agentEnv }
+    // Read before anything is waited for, so a stop asked meanwhile counts.
     const stopped = stops.get(req.sessionId) ?? 0
+    // Asked about in the same way for every agent, whatever its own ACP server does.
+    if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !req.folderTrusted) {
+      if (!(await foldersToTrust(req.cwd)).some((f) => folderTrustedHere(savedSettings(), f))) return { ok: false, error: FOLDER_NOT_TRUSTED }
+    }
     try {
       const { file, args } = pipeCommand(line.command, env)
       const p = await spawnPipe(req.sessionId, {
@@ -638,6 +651,7 @@ export function killSession(sessionId: string, again = false): void {
   endFound(sessionId)
   forgetSession(sessionId, again)
   // Stopped from the app (closed, put to sleep, to be started again), not ended: not started.
+  waitingForTrust.delete(sessionId)
   exitedSessions.delete(sessionId)
 }
 
