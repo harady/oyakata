@@ -50,6 +50,7 @@ import {
   type ChatEntry,
   type MobileAct,
   type MobileFile,
+  type MobileActivity,
   type MobileFileAsk,
   type MobileFolder,
   type MobileSnapshot,
@@ -110,6 +111,8 @@ export interface MobileHooks {
   composerList(sessionId: string, kind: 'commands' | 'files' | 'quick-commands'): Promise<unknown[]>
   /** What a session's folder has changed, or the diff of one file of it, to read (see phoneChanges.ts). */
   changes(sessionId: string, file?: MobileFileAsk): Promise<PhoneChangesAnswer>
+  /** The description, comments and reviews of the pull request of a session's branch, to read (see phoneChanges.ts). */
+  prActivity(sessionId: string): Promise<MobileActivity | null>
   /** All that a session's folder has changed, committed as one (see phoneCommit.ts), when it is still what the phone was shown (`stamp`). */
   commit(sessionId: string, message: string, stamp: string): Promise<PhoneCommitResult>
   /** One folder of a session's folder (`path` from its top), or null when it cannot be read; to read only (see phoneFiles.ts). */
@@ -559,6 +562,11 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const file = parseMobileFileAsk(query)
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(sessionId) || file === null) return send(res, 400, { error: 'Not something a phone can ask.' })
     return send(res, 200, await hooks.changes(sessionId, file))
+  }
+  if (req.method === 'GET' && url === '/api/pr-activity' && hooks) {
+    const sessionId = new URL(req.url ?? '/', 'http://phone').searchParams.get('session') ?? ''
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(sessionId)) return send(res, 400, { error: 'Not something a phone can ask.' })
+    return send(res, 200, { activity: await hooks.prActivity(sessionId) })
   }
   // What this phone is called: said by the page each time it opens, and typed by the person in its settings.
   if (req.method === 'POST' && url === '/api/device') {

@@ -1,18 +1,24 @@
 // Another machine made ready for sessions: what its host needs sent there (see farParts.ts), then
 // the host there reached (see connectToMachine in sessionHost.ts). Once for each machine while the
 // app runs: what was sent stays there, and a connection lost is made again with the same command.
+// A machine reached can also read its conversations there (see chatWatch.ts): its chat worker is
+// started with the environment of the person's programs there, asked for once a connection.
 
 import { app, net } from 'electron'
 import { join } from 'node:path'
-import { FarError, farId, prepareFar, type FarReady } from './farParts'
+import { setStartFarWorker, chatMachineReached } from './chatWatch'
+import { startFarChat } from './farChat'
+import { machineName } from './farConversations'
+import { FarError, farId, prepareFar, type FarReady, type StartFar } from './farParts'
+import { farEnv } from './farSession'
 import { startOn, type Machine } from './machineStart'
-import { connectToMachine, type MachineReached } from './sessionHost'
+import { connectToMachine, machineReachedNow, type MachineReached } from './sessionHost'
 
 const ready = new Map<string, Promise<FarReady>>()
 
 /** Sent once; asked again after it failed. */
 function prepared(machine: Machine): Promise<FarReady> {
-  const key = `${machine.kind}:${machine.name}`
+  const key = machineName(machine)
   const known = ready.get(key)
   if (known) return known
   const asked = prepareFar({
@@ -30,6 +36,57 @@ function prepared(machine: Machine): Promise<FarReady> {
   return asked
 }
 
+/** What a machine reached gives its sessions besides its host: how to start there, and the environment there. */
+interface Reached {
+  start: StartFar
+  far: FarReady
+  /** Null till it is known. */
+  env: Record<string, string> | null
+  /** Known, or why not. */
+  asked: Promise<Record<string, string>>
+}
+const reached = new Map<string, Reached>()
+
+// The chat worker of a machine runs there only while it is reached, with the person's environment.
+setStartFarWorker((machine) => {
+  const r = reached.get(machineName(machine))
+  return r?.env && machineReachedNow(machine) ? startFarChat(r.start, r.far, machine, r.env) : null
+})
+
+/** Notes `machine` reached; its chats are read on once its environment is known (asked for again when the last ask failed). */
+function noteReached(machine: Machine, far: FarReady): void {
+  const key = machineName(machine)
+  const known = reached.get(key)
+  // Asked already: told once it is known.
+  if (known?.far === far) {
+    if (known.env) chatMachineReached(machine)
+    return
+  }
+  const start: StartFar = (command) => startOn(machine, command)
+  const r: Reached = { start, far, env: null, asked: farEnv(start, far) }
+  reached.set(key, r)
+  r.asked.then(
+    (env) => {
+      if (reached.get(key) !== r) return
+      r.env = env
+      chatMachineReached(machine)
+    },
+    (err: unknown) => {
+      if (reached.get(key) === r) reached.delete(key)
+      console.warn(`The environment on another machine (${machine.kind}) could not be had: ${err instanceof Error ? err.message : String(err)}`)
+    },
+  )
+}
+
+/**
+ * The environment of the person's programs on `machine`, reached (see readyMachine): for a session's
+ * program started there without a shell, such as an agent run as a chat.
+ */
+export function machineEnv(machine: Machine): Promise<Record<string, string>> {
+  const r = reached.get(machineName(machine))
+  return r ? r.asked : Promise.reject(new Error(`${machine.name} is not reached`))
+}
+
 /**
  * The host on `machine`, made ready and reached. `replace`: a host there of an earlier version, with
  * sessions running, is replaced all the same (they end with it); else the answer says why and how many.
@@ -41,5 +98,7 @@ export async function readyMachine(machine: Machine, replace = false): Promise<M
   } catch (e) {
     return { ok: false, error: e instanceof FarError || e instanceof Error ? e.message : String(e) }
   }
-  return connectToMachine(machine, far.connect, { fingerprint: far.fingerprint, replace })
+  const answer = await connectToMachine(machine, far.connect, { fingerprint: far.fingerprint, replace })
+  if (answer.ok) noteReached(machine, far)
+  return answer
 }

@@ -191,6 +191,7 @@ export * from './yourTurn.ts'
 export * from './worktrees.ts'
 export * from './sessionFlags.ts'
 export * from './sessionFold.ts'
+export * from './workbenchGroups.ts'
 export * from './chatQuote.ts'
 export * from './agentInfo.ts'
 export * from './terminalLinks.ts'
@@ -249,6 +250,7 @@ export * from './sessionCompact.ts'
 export * from './projectFolders.ts'
 import { cleanAccount, hasAccounts, lastAccount, type VendorAccount } from './accounts.ts'
 import { cleanName, cleanNote } from './names.ts'
+import { workbenchGroupNames } from './workbenchGroups.ts'
 import { isScratchFolder } from './projects.ts'
 import { parseDiffNotes, type DiffNote } from './diffNotes.ts'
 import { isWorkbenchColor, nextWorkbenchColor, withWorkbenchColors, type WorkbenchColor } from './workbenchColors.ts'
@@ -299,6 +301,8 @@ export interface Workbench {
    * One shown on a screen stays in the list while it is.
    */
   foldedAt?: number
+  /** The heading it is listed under in the sidebar (see workbenchGroups.ts); none: listed at the top. */
+  group?: string
   /** When it was last switched to or away from (ms since 1970), for the list's "Recently used" order. */
   usedAt?: number
   /** Its colour, for the dots that say which workbench a session is open in (see workbenchColors.ts). */
@@ -406,7 +410,9 @@ export function listedWorkbenches(state: AppState): Workbench[] {
   const sorted = [...state.workbenches]
   if (sort === 'recent') sorted.sort((a, b) => (b.usedAt ?? 0) - (a.usedAt ?? 0))
   if (sort === 'name') sorted.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
-  return [...sorted.filter((w) => !behindMoreWorkbench(w)), ...sorted.filter(behindMoreWorkbench)]
+  const awake = sorted.filter((w) => !behindMoreWorkbench(w))
+  // Those in no group first, then each group's, as the sidebar lists them under their headings.
+  return [...awake.filter((w) => !w.group), ...workbenchGroupNames(state).flatMap((name) => awake.filter((w) => w.group === name)), ...sorted.filter(behindMoreWorkbench)]
 }
 
 /** Whether a workbench is behind the list's "Show more": asleep, or put there by hand (before one shown on a screen is kept in the list). */
@@ -1063,7 +1069,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // written), or a session with no ID, would stop every read of the state, the app's start too: it is left out.
   const entries = <T,>(list: unknown[], keep: (x: object) => boolean): T[] => list.filter((x): x is T => !!x && typeof x === 'object' && keep(x))
   const savedSessions = entries<Session>(s.sessions, (x) => typeof (x as { id?: unknown }).id === 'string')
-  const savedWorkbenches = entries<{ id: string; name: string; layout: unknown; asleep?: unknown; foldedAt?: unknown; usedAt?: unknown; recentLocalPages?: unknown; recentLocalPageTimes?: unknown; color?: unknown; focusedPaneId?: unknown; from?: unknown }>(s.workbenches, () => true)
+  const savedWorkbenches = entries<{ id: string; name: string; layout: unknown; asleep?: unknown; foldedAt?: unknown; group?: unknown; usedAt?: unknown; recentLocalPages?: unknown; recentLocalPageTimes?: unknown; color?: unknown; focusedPaneId?: unknown; from?: unknown }>(s.workbenches, () => true)
   if (savedWorkbenches.length === 0) return null
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
@@ -1143,6 +1149,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
       layout,
       ...(w.asleep === true ? { asleep: true } : {}),
       ...(typeof w.foldedAt === 'number' && Number.isFinite(w.foldedAt) ? { foldedAt: w.foldedAt } : {}),
+      ...(typeof w.group === 'string' && cleanName(w.group) ? { group: cleanName(w.group) } : {}),
       ...(typeof w.usedAt === 'number' && Number.isFinite(w.usedAt) ? { usedAt: w.usedAt } : {}),
       ...(isWorkbenchColor(w.color) ? { color: w.color } : {}),
       ...parseLocalHistory(w.recentLocalPages, w.recentLocalPageTimes),

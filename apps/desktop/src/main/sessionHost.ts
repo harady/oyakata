@@ -1098,6 +1098,12 @@ export async function spawnTerminal(id: string, spawn: HostSpawn): Promise<Termi
   return c ? c.spawn(id, spawn) : inProcess(spawn)
 }
 
+/** Whether the host on another machine is reached now: its connection was made and has not closed. */
+export function machineReachedNow(machine: Machine): boolean {
+  const c = machineHosts.get(`${machine.kind}:${machine.name}`)
+  return !!c && !c.closed
+}
+
 /**
  * Takes up a terminal another machine's host ran for session `id` before this app came (closed and
  * started again meanwhile); null when it runs none for it. What it printed lately comes first.

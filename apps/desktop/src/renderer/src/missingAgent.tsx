@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { setupLine, setupUrlIn, vendorById, vendorCommand, vendorProgram, type AppState, type VendorId } from '@oyakata/core'
+import { isHere, setupLine, setupUrlIn, vendorById, vendorCommand, vendorProgram, type AppState, type VendorId } from '@oyakata/core'
 import { currentLanguage, t } from './i18n'
 
 /** A failed lookup is not evidence that an agent is absent. Never test a shell this way. */
@@ -12,8 +12,12 @@ export function missingMessage(vendor: VendorId): string {
   return t('{program} is not installed here.', { program: vendorProgram(vendor) })
 }
 
-/** Before allocating a session or a worktree. Do not send the configured command to a phone. */
-export async function startProblem(settings: AppState['settings'], vendor: VendorId): Promise<string | null> {
+/**
+ * Before allocating a session or a worktree. Do not send the configured command to a phone. In a
+ * folder of another machine (`cwd`), nothing is said: it is looked for there, as it starts.
+ */
+export async function startProblem(settings: AppState['settings'], vendor: VendorId, cwd?: string): Promise<string | null> {
+  if (cwd && !isHere(cwd)) return null
   const command = vendorCommand(settings, vendor)
   if (!(await missing(vendor, command))) return null
   // It may have been installed since the app read its PATH: look again, with that read again, before saying no.

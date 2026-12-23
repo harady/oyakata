@@ -46,7 +46,7 @@ export function usePhoneActs(stateRef: RefObject<AppState | null>, put: { archiv
     if (!session) return false
     if (act.kind === 'message') {
       if (act.start && !waitingFirstMessage(sessionId)) {
-        if (await startProblem(stateRef.current?.settings, session.vendor)) return false
+        if (await startProblem(stateRef.current?.settings, session.vendor, session.cwd)) return false
         if ((await window.oyakata.missingFolders([session.cwd])).length) return false
         // Taken now and kept until the agent is ready, which may be longer than the phone waits; an
         // item's answer is told whether it went.
