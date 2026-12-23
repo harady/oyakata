@@ -28,7 +28,11 @@ export function useAutoFix(input: AutoFixInput): void {
     const read = () => void window.oyakata.autoFixSessions().then((ids) => {
       // One turned on and not told yet (it has no pull request yet) stays; the rest is as the app keeps it.
       const next = new Set([...latest.current.on].filter((id) => !told.current.has(id) && !ids.includes(id)))
-      for (const id of ids) next.add(id)
+      for (const id of ids) {
+        next.add(id)
+        // Kept by the app, though maybe turned on in another window: off there is then off here too.
+        if (!told.current.has(id)) told.current.set(id, '')
+      }
       for (const id of [...told.current.keys()]) if (!next.has(id)) told.current.delete(id)
       was.current = next
       latest.current.setOn(next)

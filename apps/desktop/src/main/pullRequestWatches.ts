@@ -179,14 +179,15 @@ export class PullRequestWatches {
   }
 
   /** Auto-fix on for a session's pull request: the watch there already is for it goes on, one for another pull request is replaced. */
-  watchSession(sessionId: string, root: string, number: number): void {
+  watchSession(sessionId: string, root: string, number: number): boolean {
     const by = sessionWatcher(sessionId)
-    if (!root || !Number.isSafeInteger(number) || number <= 0 || !isWatcher(by)) return
-    if (this.list.some((w) => w.by === by && w.root === root && w.number === number)) return
+    if (!root || !Number.isSafeInteger(number) || number <= 0 || !isWatcher(by)) return false
+    if (this.list.some((w) => w.by === by && w.root === root && w.number === number)) return false
     this.list = this.list.filter((w) => w.by !== by)
     this.list.push({ id: `w${this.deps.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, root, number, by, signals: ['checks', 'review'], until: NO_END, draft: true, createdAt: this.deps.now(), memory: newWatchMemory() })
     this.keep()
     this.arm()
+    return true
   }
 
   /** Auto-fix off for a session (or the session gone); true when it was on. */
