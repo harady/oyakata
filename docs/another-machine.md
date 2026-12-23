@@ -78,7 +78,7 @@ The machine has to be awake: a computer that goes to sleep cannot be reached, an
 - A side chat, with any agent, and **Continue in terminal** for Antigravity and OpenCode. They use a copy of the conversation made on this computer.
 - A chat with an agent you added in Settings. It starts in a terminal there.
 - A session there cannot use the `oyakata` command.
-- Only a Claude Code chat reports its status through hooks. For a terminal there, the status comes from what it does and prints.
+- Only Claude Code reports its status through hooks there, in a chat or a terminal. For other agents in a terminal there, the status comes from what they do and print.
 - Schedules, bots, the phone and `oyakata session new` start sessions on this computer only.
 - The Files panel shows the files there, but does not save, make, rename or delete one there.
 - A new worktree there goes in the repository's `.claude/worktrees` folder, whatever folder the settings name. **Clean up archived worktrees** lists those on this computer only.

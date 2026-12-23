@@ -291,6 +291,7 @@ if (removes) await check('uninstalled as from the list of installed apps, it say
   /** Presses a button of the uninstaller's message box and gives what the box said; null when none with it came. */
   const press = (button, seconds) => {
     const pressed = spawnSyncHidden('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', join(import.meta.dirname, 'press-dialog.ps1'), '-Button', String(button), '-Seconds', String(seconds)], { env, encoding: 'utf8', timeout: (seconds + 60) * 1000 })
+    assert(pressed.status !== 2, `The box stayed after button ${button} was pressed: ${pressed.stdout.trim()}`)
     return pressed.status === 0 ? pressed.stdout.trim() : null
   }
   const uninstall = () => {
