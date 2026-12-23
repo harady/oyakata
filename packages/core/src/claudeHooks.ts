@@ -40,7 +40,7 @@ const MATCHER_EVENTS = new Set<string>(['PreToolUse', 'PostToolUse', 'Permission
 export function claudeHookSettings(endpoint: string, statusHooks = true, tokenVar?: string): { hooks: Record<string, unknown[]> } {
   // The token is not in the file: Claude Code puts the variable's value in the header it sends,
   // as it is listed in allowedEnvVars. One that does not is refused, and tells no status.
-  const byHeader = tokenVar ? { headers: { Authorization: `Bearer ${tokenVar}` }, allowedEnvVars: [tokenVar] } : {}
+  const byHeader = tokenVar ? { headers: { Authorization: `Bearer $${tokenVar}` }, allowedEnvVars: [tokenVar] } : {}
   const hooks: Record<string, unknown[]> = {}
   for (const name of CLAUDE_STATUS_HOOKS) {
     if (!statusHooks && name !== 'PermissionRequest') continue

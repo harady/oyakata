@@ -41,11 +41,11 @@ copyFileSync(join(hostFolder, nodeThere, 'node.exe'), join(bin, 'node.exe'))
 writeFileSync(join(bin, 'claude.cmd'), '@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\r\nIF EXIST "%dp0%\\node.exe" (\r\n  SET "_prog=%dp0%\\node.exe"\r\n) ELSE (\r\n  SET "_prog=node"\r\n  SET PATHEXT=%PATHEXT:;.JS;=;%\r\n)\r\n\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\claude.js" %*\r\n')
 writeFileSync(join(bin, 'claude.ps1'), "Write-Output 'not this one'\n")
 // The stand-in: it calls its hooks as Claude Code does, filling in the variables they name (or,
-// given --old, leaving them as they are written, as a version that does not fill them in), and
+// with a file `old-mode` beside it, leaving them as they are written, as a version that does not fill them in), and
 // notes what each was answered. Told to (a file `go-on` beside it), it ends its turn.
 writeFileSync(join(bin, 'claude.js'), `const { appendFileSync, existsSync, readFileSync, writeFileSync } = require('node:fs')
 const args = process.argv.slice(2)
-const name = args.includes('--old') ? 'old' : 'new'
+const name = existsSync('old-mode') ? 'old' : 'new'
 const settingsFile = args[args.indexOf('--settings') + 1]
 const settings = args.includes('--settings') ? JSON.parse(readFileSync(settingsFile, 'utf8')) : { hooks: {} }
 writeFileSync(name + '-settings.json', JSON.stringify(settings))
@@ -65,7 +65,7 @@ console.log('stand-in claude here')
   await call('UserPromptSubmit', { prompt: 'hello' })
   await call('Notification', { notification_type: 'permission_prompt', message: 'Claude needs your permission' })
   // As the other session: its token is not this one's.
-  await call('Stop', {}, 's_old')
+  await call('Stop', {}, 's_other')
   while (!existsSync('go-on')) await new Promise((r) => setTimeout(r, 300))
   await call('UserPromptSubmit', { prompt: 'go on' })
   await call('Stop')
@@ -75,13 +75,13 @@ console.log('stand-in claude here')
 const psText = (text) => `'${text.replace(/'/g, "''")}'`
 const pathBefore = there("[Environment]::GetEnvironmentVariable('Path', 'User')")
 const place = `ssh://${host}/${folder.replace(/\\/g, '/')}`
-const writeState = (id, command) => writeFileSync(join(userData, 'state.json'), JSON.stringify({
+const writeState = (id) => writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2,
   chosenPermissions: true,
   sessions: [{ id, vendor: 'claude', cwd: place, title: 'Claude there', createdAt: 1, view: 'terminal' }],
   workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: id } }],
   activeWorkbenchId: 'wb_main',
-  settings: { commands: { claude: command } },
+  settings: {},
 }))
 
 let failed = 0
@@ -113,7 +113,7 @@ let app
 try {
   there(`[Environment]::SetEnvironmentVariable('Path', ${psText(`${bin};${pathBefore}`)}, 'User')`)
 
-  writeState('s_new', 'claude')
+  writeState('s_new')
   app = await launch()
   let page = await app.firstWindow({ timeout: 30_000 })
   check('Claude Code starts in a terminal there', await until(() => read('new-settings.json') !== '', 240_000), (await page.locator('.pane').first().innerText().catch(() => '')).slice(-400))
@@ -123,13 +123,13 @@ try {
   check('and it is given the token in that variable', read('new-had-token.txt') === 'true', read('new-had-token.txt'))
   check('its hooks reach the host there', await until(() => /^UserPromptSubmit 20\d$/m.test(read('new-hooks.log')) && /^Notification 20\d$/m.test(read('new-hooks.log')), 30_000), read('new-hooks.log'))
   check('its tab says it needs the person', await until(async () => (await statusOf(page)) === 'Needs you', 30_000), await statusOf(page))
-  check('its token does not speak for another session', await until(() => /^Stop as s_old 404$/m.test(read('new-hooks.log'))), read('new-hooks.log'))
+  check('its token does not speak for another session', await until(() => /^Stop as s_other 404$/m.test(read('new-hooks.log'))), read('new-hooks.log'))
   writeFileSync(join(folder, 'go-on'), '')
   check('its turn ended, the tab says so', await until(async () => /^Stop 20\d$/m.test(read('new-hooks.log')) && (await statusOf(page)) !== 'Needs you' && (await statusOf(page)) !== 'Working', 30_000), `${await statusOf(page)} ${read('new-hooks.log')}`)
   check('the app closes by itself', await closeApp(app, 'first'))
 
   // A Claude Code that does not fill in the variable: refused, and nothing is told of its status.
-  writeState('s_old', 'claude --old')
+  writeFileSync(join(folder, 'old-mode'), '')
   app = await launch()
   page = await app.firstWindow({ timeout: 30_000 })
   check('one that does not fill in the variable starts there', await until(() => read('old-settings.json') !== '', 120_000), (await page.locator('.pane').first().innerText().catch(() => '')).slice(-400))

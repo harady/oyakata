@@ -38,7 +38,7 @@ test('a session on another machine sends its token in a header, and speaks only 
   // Another session's token, sent in this one's name.
   assert.equal(withHeader(path, `Bearer ${token('hook', 's_b')}`), null)
   // A Claude Code that does not fill in the variable sends its name: refused, and it tells no status.
-  assert.equal(withHeader(path, `Bearer ${HOOK_TOKEN_VAR}`), null)
+  assert.equal(withHeader(path, `Bearer $${HOOK_TOKEN_VAR}`), null)
   assert.equal(withHeader(path), null)
   // Neither key, nor the shared endpoint, by a header.
   assert.equal(withHeader(path, `Bearer ${SECRET}`), null)
@@ -52,7 +52,8 @@ test('settings that send the token in a header hold only the name of its variabl
   const all = Object.values(settings.hooks).flatMap((entries) => (entries as { hooks: Record<string, unknown>[] }[]).flatMap((e) => e.hooks))
   assert.ok(all.length > 0)
   for (const hook of all) {
-    assert.deepEqual(hook.headers, { Authorization: `Bearer ${HOOK_TOKEN_VAR}` })
+    // Written out: the name of the variable, which Claude Code fills in.
+    assert.deepEqual(hook.headers, { Authorization: 'Bearer $OYAKATA_HOOK_TOKEN' })
     assert.deepEqual(hook.allowedEnvVars, [HOOK_TOKEN_VAR])
     assert.match(String(hook.url), /^http:\/\/127\.0\.0\.1:1\/hook\?session=s_a&event=\w+$/)
   }
