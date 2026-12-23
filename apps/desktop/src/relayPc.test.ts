@@ -230,8 +230,11 @@ test('the computer connects with its invitation and its own name, kept for next 
   relayUrl = relay.url
   writeFileSync(join(userData, 'relay.json'), JSON.stringify({ url: relayUrl, invite: 'the-invitation' }))
   assert.equal(relayStatus().configured, true)
+  // One that is not whole is put aside, not written over, and a new one made.
+  writeFileSync(join(userData, 'relay-identity.json'), '{"pcId":"not-whole"}')
   setRelay(true)
   await until(() => relayStatus().state === 'connected', 'connected')
+  assert.equal(readFileSync(join(userData, 'relay-identity.json.unreadable'), 'utf8'), '{"pcId":"not-whole"}')
   side = sides[0]!
   const kept = JSON.parse(readFileSync(join(userData, 'relay-identity.json'), 'utf8')) as { pcId: string; pcSecret: string; publicKey: string }
   assert.equal(side.path, `/v1/pc/${kept.pcId}`)
