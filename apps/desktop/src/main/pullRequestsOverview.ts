@@ -26,7 +26,8 @@ async function nameOf(root: string): Promise<string | null> {
 
 /** The window puts each one in its group: it knows how the sessions are now. */
 export function pullRequestsOverview(again: boolean): Promise<PullRequestsOverview> {
-  if (reading) return reading
+  // Asked anew while one is read (just after a merge, say): that one may have been too early.
+  if (reading) return again ? reading.then(() => pullRequestsOverview(true), () => pullRequestsOverview(true)) : reading
   if (!again && last && Date.now() - last.at < FRESH_MS) return Promise.resolve(last.reply)
   reading = read(again).then((reply) => {
     last = { at: Date.now(), reply }
