@@ -13,7 +13,7 @@ A conversation no session holds can also be removed from here: Claude Code conve
 
 ## Conversations started in other apps
 
-Conversations started in a terminal are listed too, and so are those of the Claude and Codex desktop apps, when they are kept on this computer. Conversations that are only on the web, in Claude or ChatGPT, are not.
+Conversations started in a terminal are listed too, and so are those of other programs that run the same agents, when they are kept on this computer. Conversations that are only on the web are not.
 
 Go on with a conversation in one place at a time:
 
