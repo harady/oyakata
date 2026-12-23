@@ -324,7 +324,7 @@ class HostConnection {
   private readonly reader = new MessageReader()
   private nextRid = 1
   private readonly asked = new Map<number, { id: string; source: StatusSource; done: (t: HostedTerminal | Error) => void; stopWaiting: () => void }>()
-  /** Starts given up on (see SPAWN_MS): which session each was for, and when, for the log if the host answers after all. */
+  /** Starts given up on (see SPAWN_MS): which session each was for, and when, to end it if the host answers after all. */
   private readonly givenUp = new Map<number, { id: string; at: number }>()
   /** Each terminal by its session and process. */
   private readonly running = new Map<string, HostedTerminal>()
@@ -390,6 +390,10 @@ class HostConnection {
     return !this.machine || (typeof sessionId === 'string' && this.sessions().includes(sessionId))
   }
 
+  private askedOrRunning(id: string): boolean {
+    return [...this.asked.values()].some((asked) => asked.id === id) || this.sessions().includes(id)
+  }
+
   /** The sessions whose terminals it runs, taken up or not. */
   sessions(): string[] {
     return [...new Set([...[...this.running.values()].filter((t) => !t.ended).map((t) => t.id), ...this.found.keys()])]
@@ -453,6 +457,9 @@ class HostConnection {
           const late = this.givenUp.get(m.rid)
           this.givenUp.delete(m.rid)
           if (late) console.warn(`The session host answered about ${late.id} ${Math.round((Date.now() - late.at) / 1000)} s after the app stopped waiting: ${m.ok ? `started, process ${m.pid}` : 'not started'}`)
+          // Its session was told it did not start: it does not run on unseen. One asked for again since
+          // has ended it in the host already, and is not ended in its place.
+          if (late && m.ok && !this.askedOrRunning(late.id)) this.send({ t: 'kill', id: late.id })
           return
         }
         this.asked.delete(m.rid)
