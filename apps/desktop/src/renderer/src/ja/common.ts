@@ -40,6 +40,8 @@ export const common: Readonly<Record<string, string>> = {
   'Open Oyakata on the phone': 'スマートフォンで Oyakata を開く',
   'None yet.': 'まだありません。',
   Remove: '削除',
+  'This looks like an API key: {starts}': 'API キーらしい文字があります：{starts}',
+  'Takes the key out of the message': 'メッセージからキーを消します',
   Connected: '接続済み',
   'Not now': '後で',
   'Starting…': '開始中…',

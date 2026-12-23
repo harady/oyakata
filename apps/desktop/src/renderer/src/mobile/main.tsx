@@ -13,6 +13,7 @@ import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { isMobileTerminalLine, ITEM_DONE_SHOWN, NO_PROJECT_KEY, PHONE_FEATURES, phoneMismatch, phoneProjectGroups, phoneTurns, STATUS_SHORT_LABEL, type MobileItemAsk, type MobileItemDone, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
 import { AgentMark, STATUS_ICON } from '../agentMark'
+import { ApiKeyNote } from '../apiKeyNote'
 import { MissingAgentNote, useMissingAgent } from '../missingAgent'
 import { ChatView } from '../chat'
 import { unsentFirstMessage, waitingFirstMessage } from '../firstMessages'
@@ -899,6 +900,7 @@ function NewSession(props: { off: boolean; choices: MobileStartChoices; link: Re
           <label>{t('First message')}
             <textarea rows={5} value={prompt} onChange={(e) => setPrompt(e.currentTarget.value)} />
           </label>
+          <ApiKeyNote text={prompt} onChange={setPrompt} />
           {agent.missing && chosen ? <MissingAgentNote vendor={chosen} onCheck={() => void agent.check()} /> : error && <p className="warn" role="status">{error}</p>}
           <button type="submit" className="phone-start" disabled={!ready}>{busy ? t('Starting…') : t('Start')}</button>
         </form>
@@ -928,6 +930,7 @@ function TerminalComposer({ id, disabled }: { id: string; disabled: boolean }) {
     <div className="composer">
       {failed && <div className="composer-note ask" role="alert">{t('Send not confirmed. Check the terminal before sending again.')}</div>}
       {draft && !valid && <div className="composer-note ask" role="status">{t('Enter one line of text, up to 4096 characters.')}</div>}
+      <ApiKeyNote text={draft} onChange={setDraft} />
       <div className="composer-box">
         <textarea
           rows={1} dir="auto" autoCapitalize="off" autoCorrect="off" spellCheck={false}
