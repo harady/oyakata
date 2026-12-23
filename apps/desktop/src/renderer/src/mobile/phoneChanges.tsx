@@ -267,7 +267,7 @@ function PullRequest({ pull, checks, sessionId, asked }: { pull: MobilePull; che
   const title = t(checks ? 'Checks of pull request #{number}' : 'Pull request #{number}', { number: String(pull.number) })
   return (
     <section className="phone-checks" aria-label={title}>
-      {pull.title && <p className="phone-pr-title"><b>{pull.title}</b>{pull.state && <small>{t(PULL_REQUEST_STATE_LABEL[pull.state])}</small>}</p>}
+      {pull.title && <p className="phone-pr-title"><b>{pull.title}</b>{pull.state && <> <small>{t(PULL_REQUEST_STATE_LABEL[pull.state])}</small></>}</p>}
       <h2 className="phone-heading"><a href={pull.url} target="_blank" rel="noreferrer">{title}</a></h2>
       {checks && (
         <>

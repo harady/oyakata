@@ -410,6 +410,7 @@ try {
   await phone.locator('.phone-comment > .phone-new').first().click()
   await said.locator('textarea').first().fill('ありがとうございます。テストを足しました。')
   await said.locator('textarea').first().scrollIntoViewIfNeeded()
+  await phone.locator('.phone-files').evaluate((el) => { el.scrollTop = 0 })
   await shot('mobile-changes-8-ja-comment.png')
   await said.locator('textarea').first().fill('')
   await said.locator('h3').scrollIntoViewIfNeeded()
