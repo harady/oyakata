@@ -44,6 +44,8 @@ export interface DiffLineNotes {
   under: (line: DiffLine) => ReactNode
   /** A note begun on a line (one in the file as changed: kept or added). */
   onAdd: (line: DiffLine) => void
+  /** What the + says, when it is not a note for the agent. */
+  addLabel?: (line: number) => string
 }
 
 /**
@@ -177,8 +179,8 @@ export function DiffView(props: {
                 <button
                   type="button"
                   className="diff-note-add"
-                  aria-label={t('Add a note on line {n}', { n: l.newNo })}
-                  title={t('Add a note on line {n}', { n: l.newNo })}
+                  aria-label={props.notes.addLabel?.(l.newNo) ?? t('Add a note on line {n}', { n: l.newNo })}
+                  title={props.notes.addLabel?.(l.newNo) ?? t('Add a note on line {n}', { n: l.newNo })}
                   aria-keyshortcuts="C"
                   onClick={() => props.notes?.onAdd(l)}
                   onKeyDown={(e) => {

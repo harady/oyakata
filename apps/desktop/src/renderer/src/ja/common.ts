@@ -22,6 +22,7 @@ export const common: Readonly<Record<string, string>> = {
   'Show more': 'もっと見る',
   'Show less': '表示を減らす',
   'Loading…': '読み込み中…',
+  'Sending…': '送信中…',
   'Sidebar width': 'サイドバーの幅',
   'Drag to resize the sidebar. Double-click for the default width.': 'ドラッグでサイドバーの幅を変えます。ダブルクリックで元の幅に戻ります。',
   Settings: '設定',

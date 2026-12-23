@@ -4,19 +4,22 @@
 import { useEffect, useState } from 'react'
 import { parseUnifiedDiff, type PullRequest, type PullRequestFile } from '@oyakata/core'
 import type { PullRequestPartsReply } from '../../shared/api'
-import { DiffView } from './chatDiff'
+import { DiffView, type DiffLineNotes } from './chatDiff'
 import { t } from './i18n'
 
-function useParts(root: string, number: number, part: 'commits' | 'files'): PullRequestPartsReply | undefined {
+/** Reads them once `wanted`, and again each time `round` changes. */
+export function useParts(root: string, number: number, part: 'commits' | 'files', wanted = true, round = 0): PullRequestPartsReply | undefined {
   const [reply, setReply] = useState<PullRequestPartsReply>()
   useEffect(() => {
+    if (!wanted) return
     let live = true
+    setReply(undefined)
     void window.oyakata.pullRequestParts(root, number, part).then(
       (got) => { if (live) setReply(got) },
       () => { if (live) setReply({ ok: false, error: 'The GitHub request failed.' }) },
     )
     return () => { live = false }
-  }, [root, number, part])
+  }, [root, number, part, wanted, round])
   return reply
 }
 
@@ -52,8 +55,8 @@ const FILE_STATUS_LABEL: Record<PullRequestFile['status'], string> = {
   added: 'Added', removed: 'Deleted', modified: 'Modified', renamed: 'Renamed', copied: 'Copied file', changed: 'Changed', unchanged: 'Unchanged',
 }
 
-export function PullRequestFiles({ root, pr }: { root: string; pr: PullRequest }) {
-  const reply = useParts(root, pr.number, 'files')
+/** `notes`: the comments of the person's review on a file's lines, when one can be written. */
+export function PullRequestFiles({ reply, pr, notes }: { reply: PullRequestPartsReply | undefined; pr: PullRequest; notes?: (path: string) => DiffLineNotes }) {
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
   if (!reply) return <p className="hint" role="status">{t('Loading…')}</p>
   if (!reply.ok) return <p className="hint" role="status">{t(reply.error)}</p>
@@ -83,7 +86,7 @@ export function PullRequestFiles({ root, pr }: { root: string; pr: PullRequest }
             <span className="pr-file-removed">−{f.removed}</span>
           </button>
           {shown && (patch ? <>
-            <DiffView lines={patch.lines} />
+            <DiffView lines={patch.lines} notes={notes?.(f.path)} />
             {/* A very long diff is cut short: say so, so nothing seems missing without a word. */}
             {patch.lines.filter((l) => l.kind === 'add' || l.kind === 'del').length < patch.added + patch.removed &&
               <p className="hint">{t('The rest of this diff is on GitHub.')}</p>}
