@@ -51,6 +51,21 @@ test('a command file that is not npm’s, or points outside its folder, is not r
   assert.equal(cmdShimTarget('"%dp0%\\node.exe" %*'), null)
 })
 
+test('a command file written by hand that names a script, and does more, is not read', () => {
+  const start = '"%_prog%"  "%dp0%\\cli.js" %*'
+  const head = '@ECHO off\r\nSET dp0=%~dp0\r\nSET "_prog=node"\r\n'
+  assert.deepEqual(cmdShimTarget(head + start + '\r\n'), { script: 'cli.js' })
+  // It runs something first,
+  assert.equal(cmdShimTarget(head + 'node "%~dp0\\setup.js"\r\n' + start + '\r\n'), null)
+  // names in a remark what it no longer starts,
+  assert.equal(cmdShimTarget(head + start + '\r\nrem "%_prog%"  "%dp0%\\old.js" %*\r\n'), null)
+  assert.equal(cmdShimTarget(head + 'rem ' + start + '\r\n"%dp0%\\new.exe" %*\r\n'), null)
+  // or sets what its agent reads.
+  assert.equal(cmdShimTarget(head + 'SET CLAUDE_CONFIG_DIR=%~dp0\\config\r\n' + start + '\r\n'), null)
+  // Two that start something: which goes is not known.
+  assert.equal(cmdShimTarget(head + start + '\r\n' + start + '\r\n'), null)
+})
+
 test('a command line read as PowerShell passes it to a program, for the plain part of its language', () => {
   assert.deepEqual(powershellWords('claude'), ['claude'])
   assert.deepEqual(powershellWords('  codex   --model gpt-5  '), ['codex', '--model', 'gpt-5'])

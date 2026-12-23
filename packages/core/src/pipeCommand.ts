@@ -39,15 +39,33 @@ export function cmdShimTarget(content: string): { script: string } | { program: 
       /^\s*"%NODE_EXE%" "%NPM_CLI_JS%" %\*\s*$/im.test(content)) {
     return { script: 'node_modules\\npm\\bin\\npm-cli.js' }
   }
-  // npm's files name their target as "%dp0%\…" (or "%~dp0\…" in older ones); node.exe beside
-  // the file is where Node may be, not the target.
-  const targets = [...content.matchAll(/"%~?dp0%?\\([^"%]+)"/g)].map((m) => m[1]!).filter((p) => !/^node(\.exe)?$/i.test(p))
-  const target = targets[targets.length - 1]
-  if (!target || target.includes('..')) return null
+  // Read only when it is npm's file as a whole: every line one npm writes, and one that starts its
+  // target. A file written by hand can name a script and do more (run something first, set a
+  // variable, start something else), which starting the target alone would leave out.
+  let target: string | undefined
+  for (const raw of content.split(/\r?\n/)) {
+    const line = raw.trim().replace(/\s+/g, ' ')
+    if (!line || NPM_SHIM_LINES.has(line.toLowerCase())) continue
+    const starts = NPM_SHIM_START.exec(line)
+    if (!starts || target !== undefined) return null
+    target = starts[1] ?? starts[2]
+  }
+  // Node beside the file is where Node may be, not the target.
+  if (!target || target.includes('..') || /^node(\.exe)?$/i.test(target)) return null
   if (/\.(c|m)?js$/i.test(target)) return { script: target }
   if (/\.exe$/i.test(target)) return { program: target }
   return null
 }
+
+/** The lines of npm's command files (cmd-shim) besides the one that starts the target, as compared: trimmed, spaces made one, in lower case. */
+const NPM_SHIM_LINES = new Set([
+  '@echo off', 'goto start', ':find_dp0', 'set dp0=%~dp0', 'exit /b', ':start', 'setlocal', 'call :find_dp0',
+  'if exist "%dp0%\\node.exe" (', 'set "_prog=%dp0%\\node.exe"', ') else (', 'set "_prog=node"', 'set pathext=%pathext:;.js;=;%', ')',
+  'endlocal', 'exit /b %errorlevel%',
+])
+
+/** The line of npm's command file that starts its target: a script with Node, or a program. */
+const NPM_SHIM_START = /^(?:endLocal & goto #_undefined_# 2>NUL \|\| title %COMSPEC% & )?"%_prog%" "%dp0%\\([^"%]+)" %\*$|^"%dp0%\\([^"%]+\.exe)" %\*$/i
 
 /**
  * A command line for Windows PowerShell to run as it is typed in the settings. One that starts with
