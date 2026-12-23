@@ -9,12 +9,12 @@
 
 import { readFileSync } from 'node:fs'
 import { machineKey, parsePlace, placePlatform, placeText, projectKey, type AppSettings, type Machine, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
-import type { CreateWorktreeResult, RemoveWorktreeResult, StartingPoints, WorktreeList, WorktreeState } from '../shared/api'
+import type { CreateWorktreeResult, MakeWorktreeAgainResult, RemoveWorktreeResult, StartingPoints, WorktreeList, WorktreeState } from '../shared/api'
 import type { ArchiveRunning } from './archiveRun'
 import type { Bases, MarkedTree, PullRequestThere, worktreeCalls } from './farCalls/worktrees'
 import { askMachine } from './farFolder'
 import { renameSyncInTime, writeWholeSync } from './fileInPlace'
-import type { WorktreeOptions } from './worktrees'
+import type { CleanupKeptReason, WorktreeOptions } from './worktrees'
 
 const APART = 'That machine is not connected.'
 const CUT_OFF = 'That machine is not connected, or was cut off before it answered. The worktree may be there all the same.'
@@ -122,6 +122,33 @@ export async function createFarWorktree(folder: string, options: WorktreeOptions
   return tree
 }
 
+/** Those found gone, by their places: what a machine said last holds while it is not connected. */
+const gone = new Set<string>()
+
+/** Of these folders on other machines, those that are not there. */
+export async function missingFarFolders(folders: readonly string[]): Promise<string[]> {
+  const byMachine = new Map<string | null, string[]>()
+  for (const place of folders) byMachine.set(machineKey(place), [...(byMachine.get(machineKey(place)) ?? []), place])
+  await Promise.all([...byMachine.values()].map(async (places) => {
+    const answer = await askMachine<string[]>(places[0]!, 'worktrees:missing', () => places.map(pathOf))
+    if (answer.ok) for (const place of places) gone[answer.value.includes(pathOf(place)) ? 'add' : 'delete'](place)
+  }))
+  return folders.filter((place) => gone.has(place))
+}
+
+/** Makes a session's worktree there again, where it was (see makeWorktreeAgain in worktrees.ts). */
+export async function makeFarWorktreeAgain(tree: SessionWorktree): Promise<MakeWorktreeAgainResult> {
+  const { root, path, branch } = tree
+  if (machineKey(root) !== machineKey(path)) return { ok: false, error: 'Not a worktree.' }
+  const answer = await askMachine<MakeWorktreeAgainResult & { mark?: string }>(root, 'worktrees:again', (at) => [at, pathOf(path), branch, !tree.existing])
+  if (!answer.ok) return { ok: false, error: answer.why === 'apart' ? CUT_OFF : answer.message }
+  if (!answer.value.ok) return answer.value
+  gone.delete(path)
+  const { mark, ...again } = answer.value
+  if (mark) setMade([...made.filter((m) => !samePlace(m.path, path)), { root, path, branch, mark, ...(tree.keepsBranch ? { keepBranch: true as const } : {}) }])
+  return again
+}
+
 /** What the repository at `root` there is called on GitHub (see githubNameAt); throws while that machine is not connected. */
 export const farGithubName = (root: string): Promise<string | null> => ask<string>(root, 'worktrees:github')
 
@@ -156,6 +183,27 @@ export async function farWorktreeState(tree: MarkedTree): Promise<WorktreeState>
 export async function farWorktreeLinks(tree: MarkedTree): Promise<string[]> {
   const answer = await askMachine<string[]>(tree.root, 'worktrees:links', () => [there(tree)])
   return answer.ok ? answer.value : []
+}
+
+const onTheMachineOf = (tree: MarkedTree, places: readonly string[]): string[] =>
+  places.filter((place) => machineKey(place) === machineKey(tree.root)).map(pathOf)
+
+/**
+ * Whether an archived session's worktree there can go, as one here is checked (see
+ * checkArchivedWorktree); null when it is gone already. `used`: the folders of the other sessions.
+ */
+export async function checkFarArchived(tree: MarkedTree, used: readonly string[]): Promise<{ head: string } | { reason: CleanupKeptReason } | null | 'apart'> {
+  const answer = await askMachine<{ head: string } | { reason: CleanupKeptReason } | null>(tree.root, 'worktrees:archived', () => [there(tree), onTheMachineOf(tree, used)])
+  if (answer.ok) return answer.value
+  return answer.why === 'apart' ? 'apart' : { reason: 'other' }
+}
+
+/** Takes it away; `apart` when that is not known: the machine was cut off, before it was done or after. */
+export async function cleanFarArchived(tree: MarkedTree, used: readonly string[], head: string, merged: boolean): Promise<{ removed: boolean; branchDeleted: boolean } | 'apart'> {
+  const answer = await askMachine<{ removed: boolean; branchDeleted: boolean }>(tree.root, 'worktrees:archived-clean', () => [there(tree), onTheMachineOf(tree, used), head, merged])
+  if (!answer.ok) return answer.why === 'apart' ? 'apart' : { removed: false, branchDeleted: false }
+  if (answer.value.removed) setMade(made.filter((m) => m !== tree))
+  return answer.value
 }
 
 export async function removeFarWorktree(tree: MarkedTree, options: { discardChanges: boolean; dropBranch: boolean }): Promise<RemoveWorktreeResult> {

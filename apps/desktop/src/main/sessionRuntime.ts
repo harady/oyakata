@@ -23,13 +23,14 @@ import { startsInMadeFolder } from './madeFolders'
 import { foldersRefused, giveFolders } from './givenFolders'
 import { stopWatchingGrok } from './grokWatch'
 import { sessionEndedForKeepAwake } from './keepAwake'
+import { botTurnEvent } from './botWakes'
 import { claudeSessions, codexSessions, endedAgents, ending, exitedSessions, lastAgentInfo, markTails, movingSessions, openWindows, ptys, send, sessionFolders, starting, statuses, statusSources, stops, terminalSizes, terminalWindows, unconfirmedCodex, viewers, waitingForTrust } from './mainContext'
 import { mobileChanged } from './mobile'
 import { previewProjectRoot } from './pathChecks'
 import { pipeCommand, wordsCommand } from './pipeCommand'
 import { projectPreviewLaunch, reservePreviewPort } from './projectPreviews'
 import { adoptOnMachine, adoptTerminal, endFound, foundTerminal, hostHookKeys, machineHookKeys, spawnOnMachine, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
-import { madeFarWorktree, pathsThere } from './farWorktrees'
+import { madeFarWorktree, missingFarFolders, pathsThere } from './farWorktrees'
 import { farClaudeSettings, farCliEnv, farCliFiles, machinePlace, machineTerminal, machineWindowsTerminal, withFarCliCommand, withFarCliPath } from './machineSessions'
 import { machineName } from './farConversations'
 import { noteStartedThere, timesReplaced } from './machineIdentity'
@@ -156,6 +157,19 @@ export function createSessionRuntime() {
   }
 
   /**
+   * Why a session does not start on a machine that is reached: its worktree there is gone, which its
+   * pane offers to make again. Not known in time, it is taken to be there, as one here is.
+   */
+  async function worktreeGoneThere(req: SpawnRequest, machine: Machine): Promise<Extract<SpawnReply, { ok: false }> | null> {
+    const path = sessionById(req.sessionId)?.worktree?.path
+    if (!path || !isPlaceIn(req.cwd, path)) return null
+    const late = new Promise<string[]>((done) => setTimeout(() => done([]), 3000).unref())
+    // One just reached says nothing of its folders before its environment is known.
+    const asked = machineEnv(machine).then(() => missingFarFolders([path])).catch((): string[] => [])
+    return (await Promise.race([asked, late])).length ? { ok: false, error: `The folder is not there: ${path}` } : null
+  }
+
+  /**
    * The hooks of a Claude Code session on another machine, by a host that takes their token in a
    * header: the settings there name only the variable it is in (HOOK_TOKEN_VAR), whose value the
    * session is given; null without such a host, and a terminal there then tells no status.
@@ -237,6 +251,8 @@ export function createSessionRuntime() {
       const found = adoptOnMachine(far.machine, req.sessionId, spawn.statusSource ?? 'none')
       if (!found && onTrust && !stillTrusted()) return { ok: false, error: run ? `${far.machine.name}: another machine answers to this name now, so the setup command was not run.` : FOLDER_NOT_TRUSTED }
       if (!found && !req.folderTrusted && !(await terminalTrusted(savedSettings(), req.vendor, req.cwd))) return { ok: false, error: FOLDER_NOT_TRUSTED }
+      const gone = found ? null : await worktreeGoneThere(req, far.machine)
+      if (gone) return gone
       const replacedBefore = timesReplaced(machineName(far.machine))
       // Its hooks' permission questions are held as a Codex session's are, once it is known to start.
       if (codexHooked) codexSessions.add(req.sessionId)
@@ -286,6 +302,8 @@ export function createSessionRuntime() {
     try {
       const env = await machineEnv(far.machine)
       if (!stillTrusted()) return { ok: false, error: FOLDER_NOT_TRUSTED }
+      const gone = await worktreeGoneThere(req, far.machine)
+      if (gone) return gone
       // Started without a shell: on Windows, what npm's `.cmd` starts is found there.
       const program = await machineProgram(far.machine, words)
       // Without the host's hooks there (an older host), its status is told by what it does.
@@ -358,6 +376,8 @@ export function createSessionRuntime() {
       }
       const env = await machineEnv(far.machine)
       if (!stillTrusted()) return { ok: false, error: FOLDER_NOT_TRUSTED }
+      const gone = await worktreeGoneThere(req, far.machine)
+      if (gone) return gone
       // Started without a shell: on Windows, what npm's `.cmd` starts is found there.
       const program = await machineProgram(far.machine, words)
       // With the `oyakata` command, for the commands it runs there (see farCli.ts in @oyakata/core).
@@ -420,6 +440,8 @@ export function createSessionRuntime() {
       if (left) await endLeft(left)
       const env = await machineEnv(far.machine)
       if (!stillTrusted()) return { ok: false, error: FOLDER_NOT_TRUSTED }
+      const gone = await worktreeGoneThere(req, far.machine)
+      if (gone) return gone
       // Started without a shell: on Windows, what npm's `.cmd` starts is found there.
       const program = await machineProgram(far.machine, commandWords(line.command))
       if (stoppedMeanwhile()) return { ok: false, error: 'Stopped before it started' }
@@ -720,6 +742,11 @@ export function createSessionRuntime() {
    */
   function runTerminal(req: SpawnRequest, p: Terminal, statusSource: StatusSource, codexStart: CodexServerStart | null = null, acpStart: AcpStart | null = null, codexReady?: (error?: string) => void): void {
       let acpFailure: string | undefined
+      // What a chat's stream says goes to the pages; how a turn the app gave a bot ended is noted here too.
+      const page = (channel: string, ...args: unknown[]): void => {
+        if (channel === 'stream:event') botTurnEvent(args[0] as string, args[1] as ClaudeStreamEvent)
+        send(channel, ...args)
+      }
       const streamed = !req.stream
         ? null
         : acpStart
@@ -747,7 +774,7 @@ export function createSessionRuntime() {
           ? codexServerStarted(
               req.sessionId,
               p,
-              send,
+              page,
               codexStart,
               (threadId) => {
                 send('agent:vendor-session', req.sessionId, threadId)
@@ -763,7 +790,7 @@ export function createSessionRuntime() {
               (source) => notePrompt(req.sessionId, source),
               retainedCodexThread(req),
             )
-          : streamStarted(req.sessionId, p, send, (payload) => onStatusLine(payload, req.sessionId), req.stream.resume ?? req.stream.sessionId)
+          : streamStarted(req.sessionId, p, page, (payload) => onStatusLine(payload, req.sessionId), req.stream.resume ?? req.stream.sessionId)
       ptys.set(req.sessionId, p)
       const startedAt = Date.now()
       const stopsAtStart = stops.get(req.sessionId) ?? 0

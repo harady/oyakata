@@ -215,7 +215,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Define an archive command that runs before a worktree is deleted, for example to stop its containers. If it fails, the worktree is kept and you decide.
 - Click the branch name to copy it or open it on GitHub. Choosing another branch drafts a switch request for the agent, which you can review and send.
 - Removing a session can remove the worktree created for it, with a prompt about uncommitted changes, and about commits and stashes in its submodules that are on no remote. Files Git ignores are deleted with the worktree; the prompt names those that the repository's own folder does not have, or has with other content. Packages, build output, caches and logs (`node_modules`, `dist`, `*.log` and the like) are deleted without being named. Removing a session in an ordinary folder leaves the folder and branch alone.
-- **Clean up archived worktrees** lists old, clean, fully pushed worktrees for you to select. Cleanup also deletes the local branch if GitHub confirms a merge at that exact commit.
+- **Clean up archived worktrees** lists old, clean, fully pushed worktrees, on this computer and [over SSH or in WSL](another-machine.md), for you to select. Cleanup also deletes the local branch if GitHub confirms a merge at that exact commit.
 
 ### Review and publish changes
 
@@ -291,7 +291,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - To have a bot's conversation in another workbench too, drag the bot's row onto a pane there, or choose **Show in this workbench** from its menu. A new conversation takes its place there.
 - A bot knows the other bots (what each is for and its folders) and hands work to one by sending it to the bot's name, so the one that does it keeps what it learns.
 - A bot handles messages and reports from other sessions in a separate work conversation. What comes in is gathered first for about three minutes (fifteen once half of the day's wakes are used), and a suggestion you took up for only thirty seconds.
-- If repeated failures pause a bot, **Your turn** tells you why and lets you resume it.
+- If three wakes in a row fail, or the turns they start end with an error (a sign-in that ran out, say), the bot is paused and **Your turn** tells you why and lets you resume it. A turn you stopped or one at a usage limit does not count.
 - A bot can follow sessions it starts and check on stalled items. It keeps watching across conversations and app restarts.
 - Turn on **Looking around** for a Claude Code bot to have it look for work on a schedule using read-only tools. Review its suggestions in **Items** and choose **Do it** or **Not this one**.
 - Right-click a bot for **Bot settings…** or **New conversation**. A new conversation keeps the bot's role and memory.

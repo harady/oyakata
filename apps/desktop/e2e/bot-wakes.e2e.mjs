@@ -84,6 +84,13 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     const text = m.message.content.filter((c) => c.type === 'text').map((c) => c.text).join('')
     appendFileSync(join(data, process.env.OYAKATA_SESSION_ID + '.heard'), JSON.stringify(text) + '\\n')
     out({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_' + Date.now(), model: 'stand-in', role: 'assistant', content: [{ type: 'text', text: 'Done.' }] } })
+    // Told to by the check, its turns end as Claude Code's do when it is not signed in.
+    if (existsSync(join(data, 'signed-out'))) {
+      const said = 'Not logged in · Please run /login'
+      out({ type: 'assistant', parent_tool_use_id: null, error: 'authentication_failed', message: { id: 'msg_' + Date.now(), model: '<synthetic>', role: 'assistant', content: [{ type: 'text', text: said }] } })
+      void hook('StopFailure', { error: 'authentication_failed' }).then(() => out({ type: 'result', subtype: 'success', is_error: true, terminal_reason: 'api_error', api_error_status: null, result: said }))
+      continue
+    }
     const end = () => out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
     // Told to, it stays at work until the check says.
     if (!text.includes('Stay at work.')) end()
@@ -320,6 +327,31 @@ try {
   await captureWindow(app, join(shotsDir, 'bot-task-run.png'))
   await openRun.click()
   check('which opens it too', await until(() => workChat.isVisible(), 15_000))
+
+  // Its agent signed out since: each run's turn fails, the history says so, and three in a row pause the bot.
+  writeFileSync(join(data, 'signed-out'), '')
+  const lastRun = async () => (await page.evaluate(() => window.oyakata.scheduledTasks())).runs.t_for_bot.at(-1)
+  for (const n of [1, 2, 3]) {
+    await page.evaluate(() => window.oyakata.runScheduledTaskNow('t_for_bot'))
+    check(`a run whose turn failed says so (${n})`, await until(async () => (await lastRun()).status === 'failed', 30_000) && (await lastRun()).detail === 'Given to the bot: Not logged in · Please run /login', JSON.stringify(await lastRun()))
+    if (n === 2) check('two do not pause the bot', !(await botNow()).paused)
+  }
+  check('three in a row pause it, saying why', await until(async () => (await botNow()).paused === true) && (await info())?.failed === 'Not logged in · Please run /login', JSON.stringify(await info()))
+  await page.locator('button.side-nav', { hasText: 'Scheduled' }).click()
+  await page.locator('.scheduled-item', { hasText: 'Morning look' }).click()
+  check('the task’s last run reads as failed, and still has a way to its conversation', await until(async () => (await page.locator('.scheduled-runs li').first().innerText()).includes('Failed (Given to the bot: Not logged in')) && (await openRun.count()) === 1, await page.locator('.scheduled-runs').innerText())
+  await captureWindow(app, join(shotsDir, 'bot-task-run-failed.png'))
+  await turnButton.click()
+  const signedOutRow = turnBox.locator('.turn-list > li', { hasText: 'News' })
+  await signedOutRow.locator('.turn-pick').first().click()
+  check('Your turn says why it is paused', await until(async () => (await signedOutRow.locator('.turn-done').innerText().catch(() => '')).includes('Not logged in')), await turnBox.innerText())
+  rmSync(join(data, 'signed-out'), { force: true })
+  await signedOutRow.getByRole('button', { name: 'Resume' }).click()
+  check('resumed there, it goes on', await until(async () => !(await botNow()).paused))
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => window.oyakata.runScheduledTaskNow('t_for_bot'))
+  await sleep(6_000)
+  check('and a run whose turn goes through stays completed', (await lastRun()).status === 'completed' && !(await botNow()).paused, JSON.stringify(await lastRun()))
 
   await page.evaluate((t) => window.oyakata.saveScheduledTask(t), botTask('t_for_gone', 'bot_gone'))
   const goneRun = await page.evaluate(() => window.oyakata.runScheduledTaskNow('t_for_gone'))

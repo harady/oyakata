@@ -4,17 +4,16 @@ import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme } from 'e
 import { existsSync, readFileSync, type Stats } from 'node:fs'
 import { copyFile, stat } from 'node:fs/promises'
 import { homedir, totalmem } from 'node:os'
-import { basename, isAbsolute, join } from 'node:path'
-import { realPlace } from '../drivePath'
-import { isHere, isNetworkPath, AGENT_REMOVED, isRemovedAgent, acpForksChat, ACCOUNTS_MAX, allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, FOLDER_NOT_TRUSTED, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId, validShortcutKeyChoices } from '@oyakata/core'
+import { basename, join } from 'node:path'
+import { AGENT_REMOVED, notePlaceOfTrusted, isRemovedAgent, acpForksChat, ACCOUNTS_MAX, allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, FOLDER_NOT_TRUSTED, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId, validShortcutKeyChoices } from '@oyakata/core'
 import type { AgentEvent, AppInfo, SpawnReply, SpawnRequest } from '../../shared/api'
 import { execFileHidden } from '../../shared/hiddenChild'
 import { answerApproval, pendingApprovals, releaseSession } from '../approvals'
 import { answerSecret, pendingSecrets } from '../secrets'
 import { answerBrowserAccess, pendingBrowserAccess } from '../agentBrowser'
-import { folderTrusted, previewTrusted, terminalAsksAbout, TRUST_FIRST } from '../folderTrust'
+import { folderTrusted, placeToKeep, previewTrusted, setPlaceKeeper, terminalAsksAbout, TRUST_FIRST } from '../folderTrust'
 import { makeFolder } from '../madeFolders'
-import { appState, keepState, newPagesFromBefore, savedSettings, sessionById, statePath } from '../appState'
+import { appState, keepState, newPagesFromBefore, savedSettings, sessionById, stateNamingSessions, statePath } from '../appState'
 import { lastAnswer } from '../sessionRead'
 import { saveAttachment } from '../attachments'
 import { clearUnread, notePrompt, noteStatus, setUnread, turnEndedAt } from '../attention'
@@ -28,6 +27,8 @@ import { registerWorkLocationIpc } from '../workLocation'
 import { currentCodexNames } from '../codexNames'
 import { discoveredCommands, findFileContents, folderFiles } from '../composerSources'
 import { farImage, farNamed, isFar } from '../farFiles'
+import { showsElsewhere } from '../farPages'
+import { missingFarFolders } from '../farWorktrees'
 import { imagePreview } from '../imagePreview'
 import { localImage } from '../readFiles'
 import { acpCommandNames, acpCommands } from '../acpSessions'
@@ -257,10 +258,14 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     return result.canceled ? null : (result.filePaths[0] ?? null)
   })
 
-  ipcMain.handle('folder:real', async (_e, folder: unknown) => {
-    if (typeof folder !== 'string' || !isHere(folder) || !isAbsolute(folder) || isNetworkPath(folder)) return null
-    const place = await realPlace(folder).catch(() => null)
-    return place && !isNetworkPath(place) ? place : null
+  ipcMain.handle('folder:real', (_e, folder: unknown) => (typeof folder === 'string' ? placeToKeep(folder) : null))
+  setPlaceKeeper((trusted, place) => {
+    const before = stateNamingSessions()
+    const next = before && notePlaceOfTrusted(before, trusted, place)
+    if (!next || next === before) return
+    const patch: StatePatch = { set: { settings: next.settings } }
+    keepState(applyStatePatch(appState(), patch))
+    sendStatePatch(patch)
   })
 
   // One folder per session, kept when the session is removed. Outside the app's own data, so an agent
@@ -511,9 +516,15 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('terminal:trust', (_e, vendor: unknown, folder: unknown, worktree: unknown) =>
     typeof vendor === 'string' && typeof folder === 'string' ? terminalAsksAbout(vendor as VendorId, folder, worktree === true) : null)
   registerHistoryIpc(ipcMain)
-  ipcMain.handle('folder:missing', (_e, folders: unknown) =>
-    Array.isArray(folders) ? missingFolders(folders.filter(isFullPath).slice(0, 500)) : [],
-  )
+  ipcMain.handle('folder:missing', async (e, folders: unknown) => {
+    if (!Array.isArray(folders)) return []
+    const asked = folders.slice(0, 500)
+    // Of those on another machine only sessions' worktrees, which can be made again there.
+    const far = asked.filter(isFar)
+    const trees = far.length ? new Set(parseState(appState())?.sessions.map((s) => s.worktree?.path)) : null
+    if (far.length) showsElsewhere(e.sender)
+    return (await Promise.all([missingFolders(asked.filter(isFullPath)), missingFarFolders(far.filter((folder) => trees?.has(folder)))])).flat()
+  })
   // Opens a file a session names (a file the chat lists, a link in a terminal) in the app the
   // system has for it. A file that would run when opened (a program, a script, a shortcut) is
   // only shown in its folder: a link in a program's output must never start a program.

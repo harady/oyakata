@@ -1,6 +1,6 @@
 // The part of the bridge (see ../api.ts) that is about worktrees and where a session works.
 
-import type { PullRequestToWorkOn, SessionWorktree, VendorId } from '@oyakata/core'
+import type { Machine, PullRequestToWorkOn, SessionWorktree, VendorId } from '@oyakata/core'
 import type { RepositoryToAgree } from './pullRequests'
 
 /** A repository's worktrees other than its main folder, each with its branch ('' on none). */
@@ -104,6 +104,12 @@ export interface KeptArchivedWorktree {
   reason: 'changes' | 'unpushed' | 'moved' | 'other'
 }
 
+/** A machine that is not connected, and how many archived worktrees there are old enough to clean up. */
+export interface ArchivedWorktreesApart {
+  machine: Machine
+  count: number
+}
+
 /** One worktree a manual cleanup removed, or tried to and kept. */
 export interface WorktreeCleanupRecord {
   at: number
@@ -169,9 +175,10 @@ export interface WorktreesApi {
   worktreeState(root: string, path: string, branch: string): Promise<WorktreeState>
   /** The links in a session's worktree to folders outside it: removing it deletes them, not what they lead to. */
   worktreeLinks(root: string, path: string, branch: string): Promise<string[]>
-  cleanArchivedWorktree(id: string, head: string, days?: number): Promise<boolean>
+  /** Whether it was removed; `apart` when its machine is not connected, or was cut off before it answered. */
+  cleanArchivedWorktree(id: string, head: string, days?: number): Promise<boolean | 'apart'>
   /** The worktrees ready to clean up, those kept with the reason, and what earlier cleanups did. */
-  archivedWorktreeReport(days?: number): Promise<{ ready: ArchivedWorktreeCandidate[]; kept: KeptArchivedWorktree[]; records: WorktreeCleanupRecord[] }>
+  archivedWorktreeReport(days?: number): Promise<{ ready: ArchivedWorktreeCandidate[]; kept: KeptArchivedWorktree[]; apart: ArchivedWorktreesApart[]; records: WorktreeCleanupRecord[] }>
   worktreeHasChanges(root: string, path: string): Promise<boolean>
   /** A session's worktree taken away outside the app, made again where it was, on its branch (when that is still there). */
   makeWorktreeAgain(root: string, path: string, branch: string): Promise<MakeWorktreeAgainResult>

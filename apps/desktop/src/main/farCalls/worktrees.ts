@@ -7,15 +7,16 @@
 
 import { existsSync } from 'node:fs'
 import { basename, normalize } from 'node:path'
-import type { PullRequestToWorkOn } from '@oyakata/core'
-import type { CreateWorktreeResult, RemoveWorktreeResult, WorktreeState } from '../../shared/api'
+import { isFolderIn, type PullRequestToWorkOn } from '@oyakata/core'
+import type { CreateWorktreeResult, MakeWorktreeAgainResult, RemoveWorktreeResult, WorktreeState } from '../../shared/api'
 import { runArchive, type ArchiveEnd, type ArchiveRunning } from '../archiveRun'
+import { realChosenPlace } from '../drivePath'
 import { githubNameAt } from '../githubName'
 import { isLocalPath } from '../pathChecks'
 import { headOfOurs } from '../pullRequestWatches'
 import { readRepoFile } from '../repoSetupText'
 import { markedWorktree, markWorktree } from '../worktreeMark'
-import { createWorktree, createWorktreeForPullRequest, git, listWorktrees, removeWorktree, repositoryRoot, sameFolder, startingPoints, worktreeHasChanges, worktreeLinks, worktreeOf, worktreeOptionsFrom, worktreeState } from '../worktrees'
+import { checkArchivedWorktree, cleanArchivedWorktree, createWorktree, createWorktreeForPullRequest, git, listWorktrees, makeWorktreeAgain, matchesCheckoutLocation, missingFolders, removeWorktree, repositoryRoot, sameFolder, startingPoints, worktreeHasChanges, worktreeLinks, worktreeOf, worktreeOptionsFrom, worktreeState, type CleanupKeptReason } from '../worktrees'
 
 /** The branches the person set for repositories there to start from, each with its repository. */
 export type Bases = [root: string, base: string][]
@@ -46,6 +47,20 @@ async function marked(made: CreateWorktreeResult): Promise<CreateWorktreeResult 
   return { ok: false, error: 'The worktree could not be written to.' }
 }
 
+/**
+ * An archived session's worktree as it is on the disks there, for the checks of worktrees.ts; null
+ * when it is not the one the app made, or a folder of another session (`used`) is in it by any name.
+ */
+async function archivedAt(tree: MarkedTree, used: readonly unknown[]) {
+  const { root, path, branch, mark } = tree
+  if (!onItsDisks(tree) || (await markedWorktree(root, path, mark)) !== 'there') return null
+  const real = (folder: string) => realChosenPlace(folder).catch(() => null)
+  const [realRoot, realPath, ...folders] = await Promise.all([root, path, ...used.filter(isLocalPath)].map(real))
+  if (!realRoot || !realPath || !matchesCheckoutLocation(root, path, realRoot, realPath)) return null
+  if (folders.some((folder) => folder && isFolderIn(folder, realPath))) return null
+  return { root: realRoot, path: realPath, branch, savedPath: path }
+}
+
 /** The archive commands running now, by the mark of their worktree. */
 const archiving = new Map<string, ArchiveRunning>()
 
@@ -62,6 +77,19 @@ export const worktreeCalls = {
   /** One on a pull request's branch, fetched by the git there with its own sign-in. */
   'worktrees:create-for-pull-request': async (folder: unknown, options: unknown, pr: PullRequestThere) =>
     (isLocalPath(folder) ? marked(await createWorktreeForPullRequest(folder, { ...pr, title: '', state: 'open', url: '' }, worktreeOptionsFrom(options))) : { ok: false, error: 'No folder' }),
+  /** Of these folders, those that are not there. */
+  'worktrees:missing': (...folders: unknown[]) => missingFolders(folders.filter(isLocalPath)),
+  /** Makes one again where it was, on its branch (see makeWorktreeAgain). `own`: one the app made, marked anew. */
+  'worktrees:again': async (root: unknown, path: unknown, branch: unknown, own: unknown): Promise<MakeWorktreeAgainResult & { mark?: string }> => {
+    if (!isLocalPath(root) || !isLocalPath(path) || typeof branch !== 'string') return { ok: false, error: 'Not a worktree.' }
+    const again = await makeWorktreeAgain(root, path, branch)
+    if (!again.ok || own !== true) return again
+    const mark = await markWorktree(path)
+    if (mark) return { ...again, mark }
+    // As one just made that cannot be marked; its branch was there before.
+    await removeWorktree(root, path, branch, { discardChanges: true, keepBranch: true })
+    return { ok: false, error: 'The worktree could not be written to.' }
+  },
   'worktrees:state': async (tree: MarkedTree): Promise<WorktreeState> => {
     const { root, path, branch, mark } = tree
     const none: WorktreeState = { changes: [], ignored: [], unmerged: null }
@@ -93,6 +121,18 @@ export const worktreeCalls = {
     }
   },
   'worktrees:archive-stop': ({ mark }: MarkedTree) => void archiving.get(mark)?.stop(),
+  /** Whether an archived session's worktree can go (see checkArchivedWorktree); null when it is gone already. */
+  'worktrees:archived': async (tree: MarkedTree, used: unknown[]): Promise<{ head: string } | { reason: CleanupKeptReason } | null> => {
+    if (onItsDisks(tree) && (await markedWorktree(tree.root, tree.path, tree.mark)) === 'gone') return null
+    const at = await archivedAt(tree, used)
+    return at ? checkArchivedWorktree(at) : { reason: 'other' }
+  },
+  /** Takes it away, when it is still as it was at `head`. `merged`: its pull request was merged with that commit. */
+  'worktrees:archived-clean': async (tree: MarkedTree, used: unknown[], head: string, merged: boolean): Promise<{ removed: boolean; branchDeleted: boolean }> => {
+    const at = await archivedAt(tree, used)
+    if (!at) return { removed: false, branchDeleted: false }
+    return cleanArchivedWorktree(at, head, async () => (await archivedAt(tree, used)) !== null, async () => (merged && !tree.keepBranch ? [head] : []))
+  },
   'worktrees:remove': async (tree: MarkedTree, options: { discardChanges: boolean; dropBranch: boolean }): Promise<RemoveWorktreeResult> => {
     const { root, path, branch, mark, keepBranch } = tree
     if (!onItsDisks(tree)) return { ok: false, reason: 'error', error: 'What is there now is not the worktree Oyakata made.' }

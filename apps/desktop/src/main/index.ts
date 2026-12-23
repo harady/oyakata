@@ -51,10 +51,10 @@ import { agentWaits, sendAppWord, mailCompacting, mailNotTaken, mailOnItsWay, ma
 import { watchClaudeNames } from './claudeNames'
 import { watchCodexNames } from './codexNames'
 import { codexTurnEnded, startUsage, usageOf } from './usage'
-import { endPullRequestWait, scheduledTaskExists, startScheduledTasks, wakeTaskForPullRequest } from './scheduledTasks'
+import { botRunFailed, endPullRequestWait, scheduledTaskExists, startScheduledTasks, wakeTaskForPullRequest } from './scheduledTasks'
 import { allItems, cancelBotItems, itemsSessionStartedWork, keptItemsGiven, onItemsChanged, startItems } from './items'
 import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBotLooking } from './bots'
-import { botWakesRemoved, startBotWakes, tellBot } from './botWakes'
+import { botTurnHook, botWakesRemoved, startBotWakes, tellBot } from './botWakes'
 import { pullRequestWatchesRemoved, startPullRequestWatches } from './pullRequestWatching'
 import { taskWatcher } from './pullRequestWatches'
 import { lookAroundOnce, stopLookAround } from './lookAround'
@@ -346,6 +346,8 @@ app.whenReady().then(async () => {
       if (event.sessionId && SETTLING_EVENTS.has(event.name)) releaseSession(event.sessionId, { hooksOnly: true })
       if (event.name === 'Stop' && !machine && codexSessions.has(event.sessionId)) codexTurnEnded(sessionAccountFolder(event.sessionId))
       send('agent:event', event)
+      // A chat's turns are told by its stream (see sessionRuntime.ts).
+      if (event.sessionId && !event.agentId && !isStreamSession(event.sessionId) && !isCodexServerSession(event.sessionId)) botTurnHook(event.sessionId, event)
       if (event.name === 'PreCompact' && event.sessionId && !event.agentId) mailCompacting(event.sessionId)
       if (event.sessionId) ptys.get(event.sessionId)?.statusHook(event)
       if (event.sessionId && (event.name === 'Stop' || event.name === 'StopFailure')) streamStillAsks(event.sessionId)
@@ -616,6 +618,7 @@ app.whenReady().then(async () => {
     inUse: (id) => mailOnItsWay(id) || !!(appState() as AppState | null)?.workbenches.some((w) => sessionsInLayout(w.layout).includes(id)),
     setWorkSession: setBotWorkSession,
     pause: pauseBot,
+    runFailed: botRunFailed,
     stopLooking: stopBotLooking,
     look: lookAroundOnce,
     tidy: tidyMemoryOnce,
@@ -642,7 +645,7 @@ app.whenReady().then(async () => {
   // Each page is told when the tasks or their runs change.
   startScheduledTasks(app.getPath('userData'), startScheduledRun, (sessionId) => workingNow.has(sessionId), () => {
     send('scheduled:changed')
-  }, (botId, taskName, prompt) => tellBot(botId, { kind: 'schedule', fromTitle: taskName, text: prompt }),
+  }, (botId, taskName, prompt, run) => tellBot(botId, { kind: 'schedule', fromTitle: taskName, text: prompt, run }),
   (taskId) => pullRequestWatchesRemoved(taskWatcher(taskId)), (sessionId) => waitingForTrust.has(sessionId))
   // The windows open when the app last went, each where it was, showing its workbench. Opened at
   // login, it starts by its icon instead, its windows as if folded: they open when it is clicked.
