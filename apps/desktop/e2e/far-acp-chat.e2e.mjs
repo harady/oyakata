@@ -77,6 +77,12 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
       held = null
     } else if (m.method === 'session/prompt') {
       const text = m.params.prompt.filter((p) => p.type === 'text').map((p) => p.text).join('').split('\\n').pop()
+      // A copy made and asked in one run is that of a side question: the conversation is another.
+      if (m.params.sessionId !== sessionId) {
+        out({ method: 'session/update', params: { sessionId: m.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Beside it: ' + text + ' | ' + process.cwd() + ' | ' + process.platform } } } })
+        out({ id: m.id, result: { stopReason: 'end_turn' } })
+        continue
+      }
       remember('user', text)
       if (text === 'run') {
         asking = m.id
@@ -250,7 +256,15 @@ try {
   await idle()
 
   await say('/btw what is this?')
-  check('a side chat, which is run on this computer, says that it is not to be had there', await until(async () => (await page.locator('.composer').innerText()).includes('Side chat is not available on another machine yet.')), await shown())
+  const side = page.locator('section.side-question')
+  const besides = answer('what is this?').replace('got it:', 'beside it:')
+  check('a side question is answered by a copy of the conversation there', await until(async () => (await side.innerText()).toLowerCase().includes(besides), 60_000), await shown())
+  const copied = sent().find((m) => m.method === 'session/fork')
+  check('made in the folder there', copied?.params.sessionId === SESSION && slashed(copied.params.cwd).toLowerCase() === slashed(folder).toLowerCase(), JSON.stringify(copied))
+  check('which changes nothing there', sent().some((m) => m.method === 'session/set_mode' && m.params.sessionId === COPY && m.params.modeId === 'plan'))
+  check('and the conversation goes on without it', !read('history.json').includes('what is this?') && !(await said()).includes('beside it:'), read('history.json').slice(-600))
+  await captureWindow(app, join(shotsDir, 'far-acp-chat-side.png')).catch(() => {})
+  await side.getByRole('button', { name: 'Close side chat' }).click()
   await box.fill('')
 
   const all = read('sent.log')
@@ -273,8 +287,9 @@ try {
   check('in the same session', sent().filter((m) => m.method === 'session/prompt').at(-1)?.params.sessionId === SESSION)
   await idle()
 
+  const sentBefore = sent().length
   await say('/fork')
-  check('/fork copies the conversation there', await until(() => sent().some((m) => m.method === 'session/fork' && m.params.sessionId === SESSION && slashed(m.params.cwd).toLowerCase() === slashed(folder).toLowerCase()), 60_000), read('sent.log').slice(-600))
+  check('/fork copies the conversation there', await until(() => sent().slice(sentBefore).some((m) => m.method === 'session/fork' && m.params.sessionId === SESSION && slashed(m.params.cwd).toLowerCase() === slashed(folder).toLowerCase()), 60_000), read('sent.log').slice(-600))
   check('and opens the copy', await until(() => sent().some((m) => m.method === 'session/load' && m.params.sessionId === COPY), 60_000), read('sent.log').slice(-600))
 
   await page.locator('.tab', { hasText: 'Antigravity there' }).first().click({ button: 'right' })

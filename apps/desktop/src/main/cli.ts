@@ -24,6 +24,8 @@ import {
   isHere,
   isNetworkPath,
   parseCliArgs,
+  placeText,
+  wslFolderOf,
   type CliReply,
   type CliInventoryRequest,
   type ConversationSearchRequest,
@@ -248,6 +250,8 @@ export function handleCli(
     if (!isAbsolute(parsed.cwd) && !from) return Promise.resolve({ ok: false, message: 'oyakata: give --cwd as a full path' })
     const folder = isAbsolute(parsed.cwd) ? resolve(parsed.cwd) : resolve(from!, parsed.cwd)
     // Never looked for across the network (a share that does not answer would hold the command).
+    const wsl = wslFolderOf(folder)
+    if (wsl) return Promise.resolve({ ok: false, message: `oyakata: give a folder in WSL as ${placeText(wsl.machine, wsl.path)}` })
     if (isNetworkPath(folder)) return Promise.resolve({ ok: false, message: 'oyakata: --cwd cannot be a folder on the network' })
     return isFolder(folder).then((there) => (there ? fromWindow({ ...parsed, cwd: folder }) : { ok: false, message: `oyakata: the folder is not there: ${folder}` }))
   }

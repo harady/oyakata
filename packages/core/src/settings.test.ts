@@ -32,6 +32,7 @@ import {
   updateChannelOf,
   updateModeOf,
   compactsIdleClaude,
+  continuesLimitedChats,
   suggestsPrompts,
   followUpsOf,
   sendsWithModifierEnter,
@@ -387,6 +388,15 @@ test('idle Claude Code conversations are compacted unless turned off', () => {
   assert.equal(compactsIdleClaude(parseState(JSON.parse(JSON.stringify(off)))!.settings), false)
   const on = updateSettings(off, { compactIdleClaude: true })
   assert.equal('compactIdleClaude' in on.settings!, false, 'the default is not stored')
+})
+
+test('chats a usage limit stopped go on by themselves only when turned on', () => {
+  const fresh = createInitialState()
+  assert.equal(continuesLimitedChats(fresh.settings), false)
+  const on = updateSettings(fresh, { continueLimitedChats: true })
+  assert.equal(continuesLimitedChats(parseState(JSON.parse(JSON.stringify(on)))!.settings), true)
+  assert.equal(continuesLimitedChats(parseSettings({ continueLimitedChats: 'yes' })), false, 'only true turns it on')
+  assert.equal('continueLimitedChats' in (updateSettings(on, { continueLimitedChats: false }).settings ?? {}), false, 'the default is not stored')
 })
 
 test('the language follows the system until one is chosen, and only a choice is stored', () => {

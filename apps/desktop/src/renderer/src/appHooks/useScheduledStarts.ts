@@ -5,6 +5,7 @@ import { knownPlace } from '../sameProjects'
 import * as terminals from '../terminalPool'
 import { startProblem } from '../missingAgent'
 import { t } from '../i18n'
+import { worktreeProblem } from '../ownWords'
 import { noteEmptySubmodules, noteOlderBase, noteUntrusted } from '../worktreeSetupBar'
 import { makeWorktree, whyNotMade, worktreeMade } from './newWorktree'
 import { setUpWorktree } from './setUpWorktree'
@@ -122,7 +123,7 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
     if (task.worktree) {
       const settings = stateRef.current?.settings
       const made = await makeWorktree(settings, cwd, { vendor: task.vendor, view: newSessionView(settings, task.vendor) }, task.worktreeFrom ? { from: task.worktreeFrom } : {})
-      if (!made.ok) return { ok: false, error: t('Could not create the worktree: {error}', { error: whyNotMade(made, t) }) }
+      if (!made.ok) return { ok: false, error: t('Could not create the worktree: {error}', { error: whyNotMade(made, (words) => worktreeProblem(words, t)) }) }
       worktree = worktreeMade(made)
       cwd = made.cwd
       olderBase = made.olderBase

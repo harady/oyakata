@@ -263,7 +263,8 @@ export interface ClaudeSideQuestion {
 
 export type CodexSideReply =
   | { ok: true; answer: string }
-  | { ok: false; error: 'not-ready' | 'untrusted' | 'busy' | 'stopped' | 'failed' }
+  /** `apart`: its session is on another machine, which is not connected. */
+  | { ok: false; error: 'not-ready' | 'untrusted' | 'apart' | 'busy' | 'stopped' | 'failed' }
 
 export type CodexReviewResult = 'started' | 'busy' | 'not-ready' | 'permissions-pending' | 'failed'
 
@@ -656,8 +657,11 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   onData(listener: (sessionId: string, data: string, again: boolean, size?: TerminalSize) => void): () => void
   /** `error`: why a stream-mode session's process failed, when it said. */
   onExit(listener: (sessionId: string, exitCode: number, error?: string, tail?: string) => void): () => void
-  /** A message from the chat to a stream-mode session. False when it is not running. */
-  streamSend(sessionId: string, text: string, attachments: readonly ChatAttachment[], source: TurnSource): Promise<boolean>
+  /**
+   * A message from the chat to a stream-mode session. False when it is not running, or, with
+   * `onlyAtRest`, when it is at work or has a message it has not begun on.
+   */
+  streamSend(sessionId: string, text: string, attachments: readonly ChatAttachment[], source: TurnSource, onlyAtRest?: true): Promise<boolean>
   codexSideQuestion(req: CodexSideQuestion): Promise<CodexSideReply>
   cancelCodexSideQuestion(sessionId: string, id: string): void
   claudeSideQuestion(req: ClaudeSideQuestion): Promise<CodexSideReply>

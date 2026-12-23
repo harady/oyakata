@@ -13,6 +13,7 @@ import {
   hasLaunchOptions,
   allowsSkippingPermissions,
   compactsIdleClaude,
+  continuesLimitedChats,
   suggestsPrompts,
   followUpsOf,
   sendsWithModifierEnter,
@@ -210,6 +211,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'agent-status-hooks': 'Agent status hooks',
     'follow-ups': ['Messages sent while an agent works', 'Queue', 'Steer', 'After the turn', 'Into the turn', 'Ctrl+Enter'],
     'compact-idle-claude': ['Compact idle Claude conversations', 'Compact'],
+    'continue-limited-chats': ['Continue chats when the usage limit resets', 'Usage limit'],
     'claude-prompt-suggestions': 'Suggest the next message in Claude Code chats',
     'other-agents': 'Other agents',
     'agent-add': 'Add your own',
@@ -1253,6 +1255,10 @@ function AgentsGroup(props: { state: AppState; settings: AppSettings | undefined
         note={t('A Claude Code conversation over 200,000 tokens that has waited nearly an hour is compacted before its cache expires, so the next turn does not read it all again.')}
         checked={compactsIdleClaude(props.settings)}
         onChange={(on) => props.update((s) => updateSettings(s, { compactIdleClaude: on }))} />
+      <SwitchRow {...settingTarget('continue-limited-chats')} name={t('Continue chats when the usage limit resets')}
+        note={t('When a usage limit stops a Claude Code or Codex chat, its agent is asked to carry on once the limit is lifted, one chat at a time. Chats already stopped when you turn this on are not included.')}
+        checked={continuesLimitedChats(props.settings)}
+        onChange={(on) => props.update((s) => updateSettings(s, { continueLimitedChats: on }))} />
       <SwitchRow {...settingTarget('claude-prompt-suggestions')} name={t('Suggest the next message in Claude Code chats')}
         note={t('Claude Code predicts what you may send next and shows it faintly in the empty message box; Tab or → puts it in the box. It asks for a short extra request after each reply, which counts toward your plan. Applies when a chat starts.')}
         checked={suggestsPrompts(props.settings)}
