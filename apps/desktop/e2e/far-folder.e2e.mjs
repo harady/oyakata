@@ -14,7 +14,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
@@ -59,6 +59,7 @@ writeFileSync(
   `#!/bin/sh
 for last; do before=$name; name=$last; done
 if [ "$before" = away ]; then echo "ssh: connect to host away port 22: Connection refused" >&2; exit 255; fi
+if [ -e '${root}/down' ]; then echo "ssh: connect to host dev-box port 22: Network is unreachable" >&2; exit 255; fi
 export HOME='${there}'
 cd && exec /bin/sh -c "$last"
 `,
@@ -159,6 +160,18 @@ try {
     check('a shell runs in that folder there', await until(async () => /AT=my app=42=END/.test(await text()), 60_000), (await text()).slice(-400))
     await shot('running')
     await checkChangesThere(page, check, until, shot)
+    // Its connection is cut, and none can be made for a while.
+    const side = page.locator('.right-side')
+    writeFileSync(join(root, 'down'), '')
+    execFileSync('pkill', ['-f', 'far\\.js.{1,3}folder'])
+    check('cut off, the panel says so', await until(async () => /That machine is not connected/.test(await side.innerText()), 30_000), await side.innerText())
+    await shot('cut-off')
+    rmSync(join(root, 'down'))
+    // Looked at again as when the window comes back, which is at most every few seconds.
+    check('and shows the changes once it can be reached', await until(async () => {
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      return (await side.locator('.changes-file-row').count()) === 2
+    }, 30_000), await side.innerText())
   } else if (windowsHost) {
     await panel.getByRole('radio', { name: new RegExp(`^${windowsHost}`) }).click()
     await connect.click()
