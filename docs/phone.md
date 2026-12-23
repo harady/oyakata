@@ -56,7 +56,7 @@ The notebook needs Tailscale too, signed in with the same account, unless the co
 
 The tab has the name of the computer at home and can sit beside your other tabs. Closing it stops nothing there. Next time, choose the computer by its name in the same place; no new link is needed. A notebook without Oyakata can open the link in its browser instead.
 
-**What waits for you there** is counted on the tab, and on its workbench in the sidebar, as for the sessions of this computer: **!** for those that need your approval, **✓** for those done and waiting. Another workbench may be in front; as long as the tab is open, it stays connected. While that computer cannot be reached, nothing is counted, and a closed tab or a sleeping workbench counts nothing. Both computers need a version of Oyakata that has this. Something done in a session that is in front on the computer at home counts as seen there.
+**What waits for you there** is counted on the tab, and on its workbench in the sidebar, as for the sessions of this computer: **!** for those that need your approval, **✓** for those done and waiting. Another workbench may be in front; as long as the tab is open, it stays connected. While that computer cannot be reached, nothing is counted; a tab loaded then says so, and loads again by itself once it can be. A closed tab or a sleeping workbench counts nothing. Both computers need a version of Oyakata that has this. Something done in a session that is in front on the computer at home counts as seen there.
 
 What the tab can do is what the phone's page can do, so [the same limits](#what-it-cannot-do) apply. It stays at that computer's address, opens links in your usual browser and gives no notifications, and the agents on the notebook cannot reach it.
 

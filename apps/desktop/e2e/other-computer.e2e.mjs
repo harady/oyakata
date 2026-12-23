@@ -285,6 +285,48 @@ try {
   check('answered in the tab, the agent goes on', await until(async () => (await text()).includes('Decision for notes.txt: allow'), 30_000), (await text()).slice(-300))
   check('its text can be copied', (await inTab("navigator.clipboard.writeText('copied').then(() => 'yes', (e) => e.message)")) === 'yes')
 
+  // ---- Loaded while that computer cannot be reached ----
+  const notice = page.locator('.web-failed')
+  const phoneOpen = async (on) => {
+    await homePage.getByRole('button', { name: 'Settings' }).click()
+    await settings.locator('.settings-nav').getByRole('button', { name: 'Phone' }).click()
+    if (on) await onPhone.check()
+    else await onPhone.uncheck()
+    await homePage.keyboard.press('Escape')
+    return until(async () => (await fetch(origin).then((r) => r.status === 200, () => false)) === on)
+  }
+  const reload = () => page.evaluate(() => document.querySelector('webview').reload())
+  const isBack = () => inTab("document.querySelectorAll('.phone-session, .phone-chat').length").then((n) => n > 0, () => false)
+  await phoneOpen(false)
+  await reload()
+  check('loaded while that computer is away, the tab says so by its name', await until(async () => (await notice.innerText()).includes(`${name} cannot be reached`)), await page.locator('.web-layer').innerText())
+  await new Promise((r) => setTimeout(r, 5_000))
+  check('it goes on saying so while it tries', (await notice.count()) === 1 && (await notice.getByRole('button', { name: 'Try again' }).isVisible()))
+  check('its name stays', (await page.locator('.web-tab .tab-title').innerText()) === name && bookState().settings.otherComputers?.[0]?.name === name, await page.locator('.web-tab .tab-title').innerText())
+  await picture('other-computer-6-away.png')
+  // What stands before a computer whose app is closed answers in its place.
+  let answered = 0
+  const before = createServer((_req, res) => { answered++; res.writeHead(502, { 'content-type': 'text/html' }).end('<title>Bad gateway</title>') }).listen(port, '127.0.0.1')
+  await new Promise((r) => before.once('listening', r))
+  check('so it does when only what stands before it answers', await until(async () => answered > 1 && (await notice.innerText()).includes('502'), 60_000), `${answered} ${await notice.innerText().catch(() => 'nothing')}`)
+  check('and its name stays then too', (await page.locator('.web-tab .tab-title').innerText()) === name)
+  before.closeAllConnections()
+  await new Promise((r) => before.close(r))
+  await phoneOpen(true)
+  check('once it is there again, the tab loads by itself', await until(async () => (await notice.count()) === 0 && (await isBack()), 45_000), await page.locator('.web-layer').innerText())
+  await inTab('void (window.stillThere = true)')
+  await new Promise((r) => setTimeout(r, 4_000))
+  check('and is not loaded again after that', (await inTab('window.stillThere')) === true)
+  await phoneOpen(false)
+  await reload()
+  await notice.waitFor()
+  await page.getByRole('button', { name: 'New workbench' }).click()
+  await phoneOpen(true)
+  check('out of sight it comes back too', await until(isBack, 45_000))
+  await page.locator('.workbench').first().click()
+  await page.locator('.web-tab', { hasText: name }).click()
+  check('with nothing left over it', await until(async () => (await notice.count()) === 0))
+
   check('it leaves no worker of its page behind', (await inTab('navigator.serviceWorker.getRegistrations().then((r) => r.length)')) === 0)
 
   await inTab("document.querySelector('.phone-back').click()")
