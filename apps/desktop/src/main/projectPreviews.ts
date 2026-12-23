@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { realpath, stat } from 'node:fs/promises'
-import { createServer } from 'node:net'
+import { connect, createServer } from 'node:net'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import JSON5 from 'json5'
 import { realPlace } from './drivePath.ts'
@@ -107,6 +107,28 @@ function canBind(port: number, host: '127.0.0.1' | '::1'): Promise<boolean> {
   })
 }
 
+/**
+ * Whether a server here answers at this port. On Windows one on all addresses (`0.0.0.0`, `::`)
+ * does not keep another from taking the same port of one address, which then gets what was meant for it.
+ */
+function answers(port: number, host: '127.0.0.1' | '::1'): Promise<boolean> {
+  return new Promise((done) => {
+    const probe = connect({ port, host })
+    const end = (answered: boolean): void => {
+      probe.destroy()
+      done(answered)
+    }
+    probe.setTimeout(1_000, () => end(false))
+    probe.once('connect', () => end(true))
+    probe.once('error', () => end(false))
+  })
+}
+
+async function isFree(port: number): Promise<boolean> {
+  if (!(await canBind(port, '127.0.0.1')) || !(await canBind(port, '::1'))) return false
+  return !(await Promise.all([answers(port, '127.0.0.1'), answers(port, '::1')])).includes(true)
+}
+
 export async function reservePreviewPort(preferred: number, autoPort: boolean): Promise<{ port: number; release: () => void }> {
   let port = preferred
   for (let attempt = 0; attempt < (autoPort ? 100 : 1); attempt++, port = port === 65535 ? 1024 : port + 1) {
@@ -120,7 +142,7 @@ export async function reservePreviewPort(preferred: number, autoPort: boolean): 
     }
     reservedPorts.add(candidate)
     try {
-      if (await canBind(candidate, '127.0.0.1') && await canBind(candidate, '::1')) return { port: candidate, release }
+      if (await isFree(candidate)) return { port: candidate, release }
     } catch (error) {
       release()
       throw error
