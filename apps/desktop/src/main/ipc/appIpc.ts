@@ -656,7 +656,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
         else {
           // Nobody may be looking: one started by a schedule, a bot or a phone waits here too.
           waitingForTrust.add(req.sessionId)
-          noteStatus(req.sessionId, 'not-started', 'needs-approval')
+          noteStatus(req.sessionId, 'not-started', 'needs-approval', 'trust')
           mobileChanged()
         }
         // Shown in its pane only: kept for when it is asked about later.

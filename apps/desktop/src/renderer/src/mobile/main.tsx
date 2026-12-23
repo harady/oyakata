@@ -16,6 +16,7 @@ import { AgentMark, STATUS_ICON } from '../agentMark'
 import { ApiKeyNote } from '../apiKeyNote'
 import { MissingAgentNote, useMissingAgent } from '../missingAgent'
 import { ChatView } from '../chat'
+import { FolderTrustWait } from '../folderTrustWait'
 import { unsentFirstMessage, waitingFirstMessage } from '../firstMessages'
 import { setLanguage, systemLanguage, t } from '../i18n'
 import { loadItem, loadJson, saveItem, saveJson } from '../storage'
@@ -626,7 +627,7 @@ function PhoneTurns(props: {
               <button type="button" className="turn-pick" aria-expanded={s === open} onClick={() => props.onPick(s.id)}>
                 <AgentMark vendor={s.vendor} size={16} />
                 <span className="turn-title">{s.title}</span>
-                <span className="turn-meta">{[s.folder, agoText(s.since, now)].join(' · ')}</span>
+                <span className="turn-meta">{[s.trustFolder ? t('Waiting for you to trust the folder') : s.folder, agoText(s.since, now)].join(' · ')}</span>
               </button>
               {/* As on the computer (yourTurn.tsx): only a finished turn. A reply begun is kept. */}
               {s.status !== 'needs-approval' && phoneHas('mark-read') && (
@@ -799,6 +800,7 @@ function SessionList(props: { sessions: readonly MobileSession[]; off: boolean; 
               <span className="ps-detail">
                 {s.agent} · {s.folder}
               </span>
+              {s.trustFolder && <span className="ps-detail ps-waits">{t('Waiting for you to trust the folder')}</span>}
             </span>
             <StatusBadge status={s.status} />
           </button>
@@ -1041,6 +1043,8 @@ function ChatScreen(props: { off: boolean; session: MobileSession; lost: React.R
         <div className="phone-chat-body">
           <ChatView key={session.id} session={session} status={s.status} agentMissing={agent.missing} onShowTerminal={() => {}} />
         </div>
+      ) : s.trustFolder ? (
+        <div className="phone-note"><FolderTrustWait folder={s.trustFolder} /></div>
       ) : !s.hasChat && phoneHas('terminal-screen') ? (
         <PhoneTerminal key={s.id} id={s.id} status={s.status} off={props.off || agent.missing} />
       ) : (

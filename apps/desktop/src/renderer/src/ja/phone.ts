@@ -6,6 +6,8 @@ export const phone: Readonly<Record<string, string>> = {
   'They could not be read from the computer.': 'コンピューターから読み込めませんでした。',
   'No description, comments or reviews': '説明・コメント・レビューはありません',
   'This terminal is unavailable. Open it on the computer to use it.': 'このターミナルは使用できません。コンピューターで開くと使えます。',
+  'Waiting for you to trust the folder': 'フォルダーの信頼を待っています',
+  'Open this session on the computer and answer there.': 'コンピューターでこのセッションを開いて答えてください。',
   'This terminal has ended. Restart it on the computer.': 'このターミナルは終了しました。コンピューターで再起動してください。',
   'Send not confirmed. Check the terminal before sending again.': '送信を確認できませんでした。もう一度送信する前にターミナルを確認してください。',
   'Enter one line of text, up to 4096 characters.': '4096 文字以内のテキストを 1 行で入力してください。',

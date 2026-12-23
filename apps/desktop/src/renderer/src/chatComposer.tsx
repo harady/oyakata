@@ -213,6 +213,7 @@ export function Composer(props: {
   const showChecklist = checklist.length > 0 && (session.vendor === 'codex' || checklist.some((todo) => todo.status !== 'completed'))
   approvals.useChatShown(session.id)
   const codex = usesCodexAppServer(session) && !chatTerminal().remote
+  const trustFolder = chatTerminal().waitsForTrustOf?.(session.id)
   const picker = usePicker(session, text, setText, ref, codex)
   const putInComposer = (value: string, caret = value.length) => {
     typedInBox(session.id)
@@ -973,6 +974,8 @@ export function Composer(props: {
         />
       ) : approval && !approval.answerInTerminal ? (
         <ApprovalCard key={approval.id} request={approval} label={label} onShowTerminal={props.onShowTerminal} />
+      ) : trustFolder ? (
+        <div className="composer-note folder-trust"><FolderTrustWait folder={trustFolder} /></div>
       ) : (
         status === 'needs-approval' && !justAnswered && (
           <div className="composer-note ask" role="status">
