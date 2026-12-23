@@ -43,7 +43,12 @@ if (distribution) {
   made = wsl('-d', distribution, '--exec', 'sh', '-c', 'mktemp -d "$HOME/oyakata-check-XXXXXX"')
   folder = `${made}/my app`
   wsl('-d', distribution, '--exec', 'mkdir', '-p', folder)
-  if (process.env.CI) wsl('--terminate', distribution)
+  if (process.env.CI) {
+    // The checks before this one put the app's parts there, and with those the question is not asked again.
+    // Stopped at once, so that nothing they left running puts any there anew.
+    wsl('-d', distribution, '--exec', 'sh', '-c', 'rm -rf "$HOME/.oyakata"')
+    wsl('--terminate', distribution)
+  }
 }
 writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2,
