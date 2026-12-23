@@ -3,7 +3,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { PullRequestToWorkOn } from '@oyakata/core'
+import { loadAsBuilt } from './mainImports.ts'
 
+loadAsBuilt()
 const { pullRequestNeedsTrust } = await import('./main/worktreeTrust.ts')
 
 const url = 'https://github.com/example/app/pull/8'
