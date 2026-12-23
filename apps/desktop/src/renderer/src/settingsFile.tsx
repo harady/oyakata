@@ -131,6 +131,9 @@ export function SettingsFileSettings(props: { state: AppState; update: Update })
   const [said, setSaid] = useState<{ row: 'export' | 'import'; text: string; failed?: boolean } | null>(null)
   const [picked, setPicked] = useState<{ name: string; file: SettingsFile } | null>(null)
   const [busy, setBusy] = useState(false)
+  // The rows are the last of the page: what is said below one would be out of view.
+  const word = useRef<HTMLParagraphElement>(null)
+  useEffect(() => { word.current?.scrollIntoView({ block: 'nearest' }) }, [said])
   const exportNow = async () => {
     setBusy(true)
     setSaid(null)
@@ -153,7 +156,7 @@ export function SettingsFileSettings(props: { state: AppState; update: Update })
           : t('The file could not be read. Nothing was changed.'),
     })
   }
-  const below = (row: 'export' | 'import') => (said?.row === row ? <p className="hint settings-file-said" role={said.failed ? 'alert' : 'status'}>{said.text}</p> : undefined)
+  const below = (row: 'export' | 'import') => (said?.row === row ? <p ref={word} className="hint settings-file-said" role={said.failed ? 'alert' : 'status'}>{said.text}</p> : undefined)
   return (
     <section aria-label={t('Settings file')}>
       <h3 className="setting-group">{t('Settings file')}</h3>

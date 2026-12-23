@@ -119,6 +119,7 @@ try {
     await openWith(name, value)
     await row('import').getByRole('alert').waitFor()
     check(`${name} is refused with a word why`, /Nothing was changed/.test(await row('import').getByRole('alert').innerText()) && !(await dialog.isVisible()))
+    check('and the word is in view', await row('import').getByRole('alert').evaluate((p) => new Promise((done) => new IntersectionObserver(([seen]) => done(seen.intersectionRatio > 0.99)).observe(p))))
   }
 
   // One from another computer, with what a file may not bring written into it by hand.
