@@ -180,6 +180,7 @@ export * from './cliUpdate.ts'
 export * from './worktreeSetup.ts'
 export * from './repositoryPreferences.ts'
 export * from './place.ts'
+import { isHere } from './place.ts'
 export * from './quickCommands.ts'
 export * from './toolRuns.ts'
 export * from './agentPrompts.ts'
@@ -677,7 +678,7 @@ function mainFolderOf(s: Pick<Session, 'cwd' | 'worktree'>): string {
  * A worktree's folder is not listed on its own: it counts as the repository's main folder
  * (a worktree is chosen from that folder's own worktree menu).
  */
-export function recentFolders(sessions: Session[], limit = 6): string[] {
+export function recentFolders(sessions: readonly Session[], limit = 6): string[] {
   const used = sessions
     .filter((s) => !s.draft && s.cwd)
     .map((s) => ({ cwd: mainFolderOf(s), at: s.lastActiveAt ?? s.createdAt }))
@@ -692,6 +693,11 @@ export function recentFolders(sessions: Session[], limit = 6): string[] {
     if (out.length === limit) break
   }
   return out
+}
+
+/** The same, of this computer only: for what cannot start a session on another machine yet (a schedule, a phone). */
+export function recentFoldersHere(sessions: readonly Session[], limit = 6): string[] {
+  return recentFolders(sessions.filter((s) => isHere(s.cwd)), limit)
 }
 
 /**

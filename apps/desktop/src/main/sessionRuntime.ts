@@ -33,7 +33,7 @@ import { machineEnv, putMachineFiles, readyMachine } from './machineReady'
 import { hookEndpoints } from '../host/hookServer'
 import type { Machine } from './machineStart'
 import { mailSessionStopped, mailStatusChanged } from './sessionMail'
-import { AGENT_VENDORS, codexGuidePointer, hookSetup, lastContext, lastStatusLine, onStatusLine, readText, removeHookSettings, sessionEnvWithCli, userEnv, withAgentGuide, withStatusHooks } from './sessionHooks'
+import { AGENT_VENDORS, codexGuidePointer, hookSetup, lastContext, lastStatusLine, onStatusLine, readText, removeHookSettings, sessionEnvWithCli, sessionHooksDir, userEnv, withAgentGuide, withStatusHooks } from './sessionHooks'
 import { quitState } from './quit'
 import { shellFor, withoutShell } from './shellLaunch'
 import { recordCodexRateLimits } from './usage'
@@ -54,6 +54,22 @@ export function stopCodexProcess(p: Terminal): Promise<boolean> {
 
 /** Starts sessions, or takes them up from the session host, and follows them to their end. */
 export function createSessionRuntime() {
+  /**
+   * An earlier version of the app cleared away the settings files of sessions it left running:
+   * written again, as a running agent's status line and hooks run scripts there.
+   */
+  async function restoreHookSettings(req: SpawnRequest, viaHost: boolean): Promise<void> {
+    // A Codex chat has no such files.
+    if (!viaHost || !(req.vendor === 'claude' || (req.vendor === 'codex' && !req.stream))) return
+    if (existsSync(sessionHooksDir(req.sessionId))) return
+    await hookSetup.oldSettingsCleared
+    try {
+      withStatusHooks({ ...req, command: req.command.trim() || req.vendor })
+    } catch (err) {
+      console.warn(`Oyakata could not write the settings of ${req.sessionId} again:`, err)
+    }
+  }
+
   /** Takes up the terminal a session host left running for the session, as it runs. */
   async function adoptSession(req: SpawnRequest): Promise<SpawnReply> {
     const stopped = stops.get(req.sessionId) ?? 0
@@ -63,6 +79,7 @@ export function createSessionRuntime() {
     const got = await adoptTerminal(req.sessionId, fallbackSource)
     if (!got) return { ok: false, error: 'The session is not running any more' }
     const statusSource = got.source
+    await restoreHookSettings(req, viaHost)
     if (req.stream && req.vendor === 'codex' && (!got.cwd || !sameFolder(got.cwd, req.cwd))) {
       await stopCodexProcess(got.terminal)
       return { ok: false, error: 'The saved conversation is in a different folder' }
