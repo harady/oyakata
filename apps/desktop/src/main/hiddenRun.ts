@@ -121,6 +121,11 @@ export interface HiddenRunOptions {
   stdin?: string
   /** Its error output: with its output (a sign-in check reads both), apart, or left out (unset). */
   stderr?: boolean | 'apart'
+  /**
+   * The person wrote the line for this folder (a scheduled task's), and it runs as in a Command Prompt
+   * opened there: on Windows, `build.bat` is the one in the folder. Other lines start programs on PATH only.
+   */
+  asInTerminal?: boolean
   /** Nobody waits for it: it, and what it starts, run below normal priority. */
   background?: boolean
 }
@@ -332,6 +337,8 @@ function runInPseudoconsole(commandLine: string, options: HiddenRunOptions): Hid
         return finish()
       }
       let env = options.env
+      // cmd.exe, and a `.cmd` it runs, otherwise look in the folder they work in before PATH.
+      if (!options.asInTerminal) env = { NoDefaultCurrentDirectoryInExePath: '1', ...(env ?? process.env) }
       if (options.stdin !== undefined) {
         inputFolder = mkdtempSync(join(ownTempFolder(), 'oyakata-in-'))
         const file = join(inputFolder, 'input')
