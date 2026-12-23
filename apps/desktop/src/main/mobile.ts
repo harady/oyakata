@@ -98,7 +98,8 @@ export interface MobileHooks {
   /** What a phone may choose for a new session of an agent in one of the folders it is listed; null when it is not such a one. */
   startOptions(vendor: string, folder: string): Promise<MobileStartOptions | null>
   /** Starts a new session as a phone asked (see MobileStart); the id of the session, or why not. */
-  startSession(start: MobileStart): Promise<{ ok: true; sessionId: string } | { ok: false; error: string }>
+  /** `machine`: the one `error` speaks of, as {machine}. */
+  startSession(start: MobileStart): Promise<{ ok: true; sessionId: string } | { ok: false; error: string; machine?: string }>
   pendingApprovals(): ApprovalRequest[]
   answerApproval(id: string, answer: ApprovalAnswer): boolean
   /**

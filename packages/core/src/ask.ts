@@ -7,6 +7,7 @@
 // The command line is fixed; the question goes in on stdin, so nothing in it is ever read by
 // the shell that finds the command. The app never touches a vendor's sign-in.
 
+import { firstValues, readFlags } from './flags.ts'
 import { vendorsWith } from './vendorAbilities.ts'
 
 /** The vendors `oyakata ask` puts a question to. */
@@ -41,27 +42,15 @@ export const ASK_HELP = [
 /** Reads the words after `oyakata ask`: options first or anywhere, the rest is the question. */
 export function parseAsk(rest: readonly string[]): AskRequest | { ok: false; message: string } {
   const usage = 'as in: oyakata ask --agent codex "How does the sandbox work?"'
-  const given: Record<string, string> = {}
-  const words: string[] = []
-  for (let i = 0; i < rest.length; i++) {
-    const word = rest[i]!
-    // After --, everything is the question (one that starts with -- itself).
-    if (word === '--') {
-      words.push(...rest.slice(i + 1))
-      break
-    }
-    if (!word.startsWith('--')) {
-      words.push(word)
-      continue
-    }
-    const eq = word.indexOf('=')
-    const flag = eq >= 0 ? word.slice(2, eq) : word.slice(2)
-    if (!['agent', 'cwd', 'timeout', 'question'].includes(flag)) return { ok: false, message: `oyakata: unknown option "--${flag}" for ask; ${usage}` }
-    const value = eq >= 0 ? word.slice(eq + 1) : rest[++i]
-    if (value === undefined) return { ok: false, message: `oyakata: --${flag} needs a value, ${usage}` }
-    if (given[flag] !== undefined) return { ok: false, message: `oyakata: give --${flag} once` }
-    given[flag] = value
-  }
+  // After --, everything is the question (one that starts with -- itself).
+  const read = readFlags(rest, { valued: ['agent', 'cwd', 'timeout', 'question'] }, {
+    unknown: (flag) => `oyakata: unknown option "--${flag}" for ask; ${usage}`,
+    noValue: (flag) => `oyakata: --${flag} needs a value, ${usage}`,
+    twice: (flag) => `oyakata: give --${flag} once`,
+  })
+  if ('ok' in read) return read
+  const { words } = read
+  const given = firstValues(read.values)
   const agent = given.agent as AskAgent | undefined
   if (!agent || !ASK_AGENTS.includes(agent)) return { ok: false, message: `oyakata: give the agent with --agent (${ASK_AGENTS.join(', ')}), ${usage}` }
   if (given.question !== undefined && words.length) return { ok: false, message: 'oyakata: give the question once, either as words or after --question' }
