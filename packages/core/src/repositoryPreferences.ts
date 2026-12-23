@@ -117,9 +117,29 @@ export function repositoryPreference(settings: AppSettings | undefined, folder: 
   return settings?.repositoryPreferences?.find((entry) => projectKey(entry.folder, platform) === key)
 }
 
-/** Whether the project a session belongs to is muted. */
-export function projectMuted(settings: AppSettings | undefined, session: Pick<Session, 'cwd' | 'worktree'>, platform: string): boolean {
-  return repositoryPreference(settings, projectFolder(session), platform)?.muted === true
+/** A folder's real place, with links followed; undefined while it is not known. */
+export type PlaceOf = (folder: string) => string | undefined
+
+/** The muted folders that are the project's: its own path, or another one that leads to the same place. */
+function mutedFolders(settings: AppSettings | undefined, folder: string, platform: string, placeOf?: PlaceOf): string[] {
+  const place = placeOf?.(folder)
+  return (settings?.repositoryPreferences ?? []).filter((entry) => {
+    if (!entry.muted) return false
+    if (projectKey(entry.folder, platform) === projectKey(folder, platform)) return true
+    const its = place === undefined ? undefined : placeOf?.(entry.folder)
+    return its !== undefined && projectKey(its, platform) === projectKey(place!, platform)
+  }).map((entry) => entry.folder)
+}
+
+/** Whether the project a session belongs to is muted, under any path that leads to its folder. */
+export function projectMuted(settings: AppSettings | undefined, session: Pick<Session, 'cwd' | 'worktree'>, platform: string, placeOf?: PlaceOf): boolean {
+  return mutedFolders(settings, projectFolder(session), platform, placeOf).length > 0
+}
+
+/** Mutes a project, or lifts it from every path that muted it. `folders` are the paths its sessions have it by. */
+export function setProjectMuted(state: AppState, folders: readonly string[], muted: boolean, platform: string, placeOf?: PlaceOf): AppState {
+  const those = muted ? folders : folders.flatMap((folder) => mutedFolders(state.settings, folder, platform, placeOf))
+  return those.reduce((next, folder) => setRepositoryPreference(next, folder, { muted: muted || undefined }, platform), state)
 }
 
 export function setRepositoryPreference(

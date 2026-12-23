@@ -17,6 +17,7 @@ import {
   pastConversationMatches,
   pressedKeys,
   projectFolder,
+  listedProjectKey,
   projectKey,
   quickOpenFiles,
   RECENT_JUMPS,
@@ -44,6 +45,7 @@ import { menuKeys, MenuItem, MenuList } from './agents'
 import { conversationKey, HISTORY_STEP } from './history'
 import { EditorDocument } from './editorDocument'
 import { t } from './i18n'
+import { useSameProjects } from './sameProjects'
 
 /**
  * A window over the app. It takes the keyboard while open, so keys never reach the
@@ -449,18 +451,19 @@ export function JumpPalette(props: {
   const filterTrigger = useRef<HTMLButtonElement>(null)
   const projectMenu = useRef<HTMLDivElement>(null)
   const platform = window.oyakata.platform
+  const { same } = useSameProjects(props.state.sessions)
   const { projects, projectByCwd } = useMemo(() => {
     const projects = new Map<string, string>()
     const projectByCwd = new Map<string, string>()
     for (const session of props.state.sessions) {
       const folder = projectFolder(session)
       if (!folder) continue
-      const key = projectKey(folder, platform)
+      const key = listedProjectKey(folder, platform, same)
       projectByCwd.set(projectKey(session.cwd, platform), key)
-      if (!session.draft && !session.archived) projects.set(key, folder)
+      if (!session.draft && !session.archived) projects.set(key, same.get(projectKey(folder, platform))?.folder ?? folder)
     }
     return { projects, projectByCwd }
-  }, [platform, props.state.sessions])
+  }, [platform, props.state.sessions, same])
   // The list of recent sessions is fixed while the palette is open, so rows do not move under the cursor.
   const recent = useMemo(() => jumpItems(props.state, props.statusOf, '', props.currentSessionId, props.pullRequestOf), [])
   const typed = query.trim() !== ''
@@ -478,7 +481,7 @@ export function JumpPalette(props: {
     return () => { live = false }
   }, [searchWorktrees, props.currentFolder, trees?.folder])
   const matchesProject = (key: string) => selected.length === 0 || selected.includes(key)
-  const matchesSession = (item: JumpItem) => matchesProject(projectKey(projectFolder(item.session), platform)) &&
+  const matchesSession = (item: JumpItem) => matchesProject(listedProjectKey(projectFolder(item.session), platform, same)) &&
     (!activity || (item.session.vendor !== 'shell' && (item.session.unread || item.status === 'needs-approval' || item.status === 'waiting' || item.status === 'working' || item.status === 'background')))
   const recentMatches = (activity ? jumpItems(props.state, props.statusOf, '', null, props.pullRequestOf) : recent).filter(matchesSession)
   const items = typed
@@ -511,7 +514,7 @@ export function JumpPalette(props: {
   }).slice(0, PAST_IN_PALETTE) : []
   const worktrees = trees?.folder === props.currentFolder ? trees?.result : undefined
   const name = worktreeNameFrom(query)
-  const projectTrees = worktrees && matchesProject(projectKey(worktrees.root, platform)) ? worktrees : null
+  const projectTrees = worktrees && matchesProject(listedProjectKey(worktrees.root, platform, same)) ? worktrees : null
   const represented = new Set<string>()
   const unknown = new Map<string, string>()
   if (typed && projectTrees) {
