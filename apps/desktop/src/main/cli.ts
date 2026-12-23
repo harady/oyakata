@@ -16,6 +16,9 @@ import {
   SESSION_SEND_FILE_MAX_BYTES,
   checkedMessage,
   cliLauncherFiles,
+  farCliArgs,
+  machineKey,
+  type AppState,
   isNetworkPath,
   parseCliArgs,
   type CliReply,
@@ -239,6 +242,32 @@ export function handleCli(
     return isFolder(folder).then((there) => (there ? fromWindow({ ...parsed, cwd: folder }) : { ok: false, message: `oyakata: the folder is not there: ${folder}` }))
   }
   return fromWindow(parsed)
+}
+
+/**
+ * Answers the `oyakata` command in a session on another machine (`machine`, as machineKey names
+ * it), from the connection that runs it: only what farCliArgs lets through, about the sessions on
+ * that machine only. Nothing it names is looked for here: no folder, no file.
+ */
+export function farCliCommand(
+  payload: unknown,
+  sessionId: string,
+  machine: string,
+  parts: {
+    runsHere: (sessionId: string) => boolean
+    ask: (id: string, sessionId: string, request: WindowCliRequest) => boolean
+    agentEnded: (sessionId: string) => boolean
+    sessions: (sessionId: string, request: Parameters<NonNullable<Parameters<typeof handleCli>[6]>>[1], onMachine: string) => Promise<CliReply>
+    state: () => AppState | null
+  },
+): Promise<CliReply> {
+  const body = (payload ?? {}) as { session?: unknown; args?: unknown }
+  // On that machine, as the app has it: else not one a session there may speak for.
+  const caller = parts.state()?.sessions.find((s) => s.id === sessionId)
+  if (!caller || machineKey(caller.cwd) !== machine) return Promise.resolve({ ok: false, message: 'oyakata: this session is not running in the app' })
+  const read = farCliArgs(Array.isArray(body.args) ? body.args : [])
+  if ('ok' in read) return Promise.resolve(read)
+  return handleCli({ session: body.session, args: read.args }, sessionId, parts.runsHere, parts.ask, parts.agentEnded, () => undefined, (id, request) => parts.sessions(id, request, machine))
 }
 
 /**

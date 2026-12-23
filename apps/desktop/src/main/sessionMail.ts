@@ -23,6 +23,7 @@ import { readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import {
   atRest,
+  stateOnMachine,
   botNamed,
   botSendPermission,
   findSession,
@@ -335,8 +336,9 @@ export function startSessionMail(p: MailParts, file: string): void {
 }
 
 /** `oyakata session list`, run in `callerId`. */
-function listSessions(callerId: string, request: SessionListRequest): CliReply {
-  const state = parts?.state()
+function listSessions(callerId: string, request: SessionListRequest, onMachine?: string): CliReply {
+  const all = parts?.state()
+  const state = all && onMachine ? stateOnMachine(all, onMachine) : all
   if (!state) return { ok: false, message: 'oyakata: the app is still loading' }
   // Listed as its page shows it. Only listed: what is held or sent goes by whether it runs.
   const status = (id: string) => parts?.status(id) ?? (parts?.exited?.(id) ? 'exited' : undefined)
@@ -435,10 +437,15 @@ function compactionLost(sessionId: string): void {
   if (c.toldHeld && c.from && c.from.id !== sessionId) tell(c.from.id, sessionCompactLostText(target))
 }
 
-export async function sessionsCommand(callerId: string, request: SessionListRequest | SessionRenameOtherRequest | WorkbenchWriteRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest | (SessionSendRequest & { message: string })): Promise<CliReply> {
-  if (request.kind === 'session-list') return listSessions(callerId, request)
+/**
+ * `onMachine`: asked by a session on another machine (as machineKey names it), which sees only the
+ * sessions there (see stateOnMachine); one elsewhere is answered as a name no session has.
+ */
+export async function sessionsCommand(callerId: string, request: SessionListRequest | SessionRenameOtherRequest | WorkbenchWriteRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest | (SessionSendRequest & { message: string }), onMachine?: string): Promise<CliReply> {
+  if (request.kind === 'session-list') return listSessions(callerId, request, onMachine)
   const p = parts
-  const state = p?.state()
+  const all = p?.state()
+  const state = all && onMachine ? stateOnMachine(all, onMachine) : all
   if (!p || !state) return { ok: false, message: 'oyakata: the app is still loading' }
   if (request.kind === 'session-read') {
     const found = findSession(state, request.name)
@@ -509,7 +516,8 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
   if (!caller) return { ok: false, message: 'oyakata: this session is no longer in the app' }
   const found = findSession(state, request.to)
   // A bot is also named by its own name, where no session is: its conversation may have been renamed or removed.
-  const namedBot = 'error' in found ? botNamed(listBots(), request.to) : undefined
+  // A bot is of this computer: not one a session on another machine sees.
+  const namedBot = 'error' in found && !onMachine ? botNamed(listBots(), request.to) : undefined
   if ('error' in found && !namedBot) return { ok: false, message: found.error }
   // Named so, it stands for its conversation: in its own folder, whose settings say what it may do.
   const target: Session = 'error' in found
@@ -518,7 +526,7 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
   // Each one's agent runs in the default its settings set, when none is passed to it.
   const [callerDefault, targetDefault] = await Promise.all([defaultPermission(caller.vendor, caller.cwd, caller.account?.folder), defaultPermission(target.vendor, target.cwd, target.account?.folder)])
   // A bot keeps what is sent to it whether its conversation runs or not: it is woken for it.
-  const bot = namedBot ? (botOfSession(caller.id)?.id === namedBot.id ? null : namedBot) : botKeepingFor(target.id, caller.id)
+  const bot = namedBot ? (botOfSession(caller.id)?.id === namedBot.id ? null : namedBot) : onMachine ? null : botKeepingFor(target.id, caller.id)
   if (namedBot && !bot) return { ok: false, message: 'oyakata: a session cannot send to itself' }
   const toBot = !!bot
   const callerEnded = p.agentEnded(callerId) || p.status(callerId) === 'exited'
