@@ -127,6 +127,7 @@ For work that spans repositories, such as a website and its server, add the othe
 A session still starts in the project's own folder; each agent is given the others by its own option when it starts, so a change here applies the next time a session starts or restarts.
 
 - Oyakata asks once whether you trust a folder before adding it. A folder that is not trusted, or not there, is not given to an agent; the lower left of the pane shows how many were given and how many were not.
+- A new worktree is made in another folder's repository only when you trust the repository itself, not just one folder in it. Otherwise the agent works in the folder where it is, and Oyakata says so.
 - To see an added folder's files and changes, and to commit, push or open a pull request there, choose it at the top of the sidebar at the right. **All folders** shows the changes of all of them together.
 - A folder that holds repositories and is in none itself, such as `shop` with `web` and `api` in it, needs nothing added: the Changes tab shows those of each repository in it (up to 20, at most two folders down), and each can be chosen there. A new worktree is made only when you start in one of those repositories.
 - In the sidebar, a session with a worktree in several repositories shows how many of them have a pull request for its branch, such as 1/2. Auto-fix and the notices about checks follow the pull request of the project's own repository.

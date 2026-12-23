@@ -11,7 +11,7 @@ import { git, madeFrom, repositoryWithCheckout, sameFolder } from './worktrees'
 /** What is said, in place of running an agent, in a folder not trusted yet. */
 export const TRUST_FIRST = 'This folder is not trusted yet. Start a chat in it and trust it first.'
 
-const recordAt = (file: string): string | undefined => {
+export const recordAt = (file: string): string | undefined => {
   try {
     return readFileSync(file, 'utf8')
   } catch {
