@@ -18,7 +18,7 @@ import { claudeVersion } from './claudeVersion'
 import { codexServerEnded, type CodexServerStart, codexServerStarted } from './codexAppServerSessions'
 import { stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { cancelCodexSideQuestion } from './codexSideQuestion'
-import { folderTrusted, previewTrusted, TRUST_FIRST } from './folderTrust'
+import { folderTrusted, previewTrusted, terminalTrusted, TRUST_FIRST } from './folderTrust'
 import { startsInMadeFolder } from './madeFolders'
 import { foldersRefused, giveFolders } from './givenFolders'
 import { stopWatchingGrok } from './grokWatch'
@@ -163,6 +163,7 @@ export function createSessionRuntime() {
         ? machineWindowsTerminal(far.path, command, req, app.getVersion(), await machineEnv(far.machine), machineHelper(far.machine))
         : machineTerminal(far.path, command, req, app.getVersion())
       const found = adoptOnMachine(far.machine, req.sessionId, spawn.statusSource ?? 'none')
+      if (!found && !req.folderTrusted && !(await terminalTrusted(savedSettings(), req.vendor, req.cwd))) return { ok: false, error: FOLDER_NOT_TRUSTED }
       const p = found ?? (await spawnOnMachine(far.machine, req.sessionId, spawn))
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {
         p.kill()
@@ -301,6 +302,9 @@ export function createSessionRuntime() {
     // its agent would work on other files. Its pane says why, and offers to choose the folder.
     if (!req.cwd || !isHere(req.cwd) || !existsSync(req.cwd)) return { ok: false, error: `The folder is not there: ${req.cwd}` }
     const cwd = req.cwd
+    // Read before anything is waited for, so a stop asked meanwhile counts.
+    const stopped = stops.get(req.sessionId) ?? 0
+    if (!req.folderTrusted && !startsInMadeFolder(cwd) && !(await terminalTrusted(savedSettings(), req.vendor, cwd))) return { ok: false, error: FOLDER_NOT_TRUSTED }
     noteAgentStarted(req.vendor)
     // Its settings files are written once the old ones have been cleared away, with the addresses
     // of the hooks' endpoint (the session host's, or the app's own).
@@ -316,7 +320,6 @@ export function createSessionRuntime() {
     }
     // The user's own variables for this agent, under the app's (its command, the terminal's).
     const env: Record<string, string> = { ...(req.vendor === 'claude' && folders.length ? CLAUDE_FOLDERS_MEMORY_ENV : {}), ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)), ...terminalEnv(app.getVersion()) }
-    const stopped = stops.get(req.sessionId) ?? 0
     if (req.vendor === 'shell' && req.worktreeSetup) {
       const made = await worktreeForSetup(cwd, req.worktreeSetup)
       if (made) {

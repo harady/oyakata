@@ -21,7 +21,9 @@ import {
   type VendorId,
 } from '@oyakata/core'
 import type { WorktreeList } from '../../shared/api'
+import { FolderTrustPath } from './folderTrustPath'
 import { MissingAgentNote, useMissingAgent } from './missingAgent'
+import { trustFolderHere } from './terminalPool'
 import { LaunchOptionFields, useAgentCheck } from './agents'
 import { t } from './i18n'
 import { runDetail } from './ownWords'
@@ -144,6 +146,8 @@ export function ScheduledPage(props: {
   const bots = useBots()
   const [draft, setDraft] = useState<ScheduledTask | null>(null)
   const [problem, setProblem] = useState('')
+  /** The folder asked about before the draft is saved, and the draft it was asked for. */
+  const [trust, setTrust] = useState<{ folder: string; draft: ScheduledTask } | null>(null)
   const [search, setSearch] = useState('')
   const taskRows = useRef<HTMLUListElement>(null)
   const [statusFilter, setStatusFilter] = useState<TaskStatusFilter>('all')
@@ -229,7 +233,7 @@ export function ScheduledPage(props: {
     else if (kind === 'manual') changeSchedule({ kind })
     else changeSchedule({ kind, hour, minute })
   }
-  const save = async () => {
+  const save = async (trusted?: string) => {
     if (!draft) return
     if (!draft.prompt.trim()) return setProblem(t('Write what the agent is to do.'))
     if (!draft.cwd) return setProblem(t('Choose a folder.'))
@@ -237,6 +241,10 @@ export function ScheduledPage(props: {
     if (draft.catchUpMinutes !== undefined && cleanCatchUpMinutes(draft.catchUpMinutes) === undefined) {
       return setProblem(t('Enter catch-up minutes from 1 to {max}, or leave blank for one week.', { max: SCHEDULED_CATCH_UP_MAX_MINUTES }))
     }
+    if (trusted) trustFolderHere(trusted)
+    const asks = trusted ? null : await window.oyakata.scheduledTaskTrust(draft)
+    setTrust(asks ? { folder: asks, draft } : null)
+    if (asks) return setProblem('')
     // Whether it is paused is changed by Pause and Resume, not by saving the rest.
     // Looked at again now: the earlier look may not have ended (or was for another folder).
     const repository = draft.worktree ? (await window.oyakata.listWorktrees(draft.cwd)) !== null : false
@@ -465,6 +473,17 @@ export function ScheduledPage(props: {
             </label>
           )}
           {problem &&<p className="scheduled-problem">{problem}</p>}
+          {trust?.draft === draft && (
+            <div className="composer-note folder-trust" role="alertdialog" aria-label={t('Trust this folder?')}>
+              <strong>{t('Do you trust the files in this folder?')}</strong>
+              <FolderTrustPath folder={trust.folder} />
+              <span>{t('This scheduled task runs a command in this folder. Trust it only if you know where it came from.')}</span>
+              <span className="folder-trust-answers">
+                <button type="button" className="mini" onClick={() => setTrust(null)}>{t('Cancel')}</button>
+                <button type="button" className="primary" onClick={() => void save(trust.folder)}>{t('Trust and save')}</button>
+              </span>
+            </div>
+          )}
           <div className="scheduled-actions">
             <button className="primary" onClick={() => void save()}>
               {t('Save')}

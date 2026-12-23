@@ -21,6 +21,7 @@ export const worktreesApi: WorktreesApi = {
   archivedWorktreeReport: (days) => ipcRenderer.invoke('worktree:cleanup-report', days),
   worktreeHasChanges: (root, path) => ipcRenderer.invoke('worktree:has-changes', root, path),
   listWorktrees: (folder) => ipcRenderer.invoke('worktree:list', folder),
+  terminalTrust: (vendor, folder, worktree) => ipcRenderer.invoke('terminal:trust', vendor, folder, worktree),
   worktreeOf: (folder) => ipcRenderer.invoke('worktree:of', folder),
   workLocationPlan: (sessionId, target) => ipcRenderer.invoke('work-location:plan', sessionId, target),
   changeWorkLocation: (sessionId, target, revision) => ipcRenderer.invoke('work-location:change', sessionId, target, revision),

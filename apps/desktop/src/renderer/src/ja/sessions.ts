@@ -404,6 +404,8 @@ export const sessions: Readonly<Record<string, string>> = {
   'A chat with {agent} cannot be given the project’s other folders: {folders}': '{agent} のチャットには、プロジェクトのほかのフォルダーを渡せません：{folders}',
   '{n} not given': '{n} 個は渡していません',
   '{folder} is not there, so the agent was not given it.': '{folder} が見つからないため、エージェントに渡していません。',
+  'This scheduled task runs a command in this folder. Trust it only if you know where it came from.': 'このスケジュールは、このフォルダーでコマンドを実行します。入手元が分かっているときだけ信頼してください。',
+  'Trust and save': '信頼して保存',
   'You have not trusted {folder}, so the agent was not given it. Add it again in Settings → New sessions.': '{folder} をまだ信頼していないため、エージェントに渡していません。「設定 → 新しいセッション」で追加し直してください。',
   '{folder}: this agent cannot be given other folders here.': '{folder}：このエージェントには、ここではほかのフォルダーを渡せません。',
   'Preview of {name}': '{name} のプレビュー',

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addRuns, cleanCatchUpMinutes, lastLine, cleanPrecheck, decideDue, dueBetween, nextDue, parseCron, parseSchedule, parseTask, SCHEDULED_RUNS_KEPT, type ScheduledRun, type Schedule } from './scheduled.ts'
+import { addRuns, cleanCatchUpMinutes, lastLine, cleanPrecheck, decideDue, dueBetween, nextDue, parseCron, parseSchedule, parseTask, runsUnseenCommand, SCHEDULED_RUNS_KEPT, type ScheduledRun, type Schedule } from './scheduled.ts'
 
 // Local times, so the checks read the same in any time zone. 2026-12-07 is a Monday.
 const at = (y: number, mo: number, d: number, h = 0, mi = 0, s = 0) => new Date(y, mo - 1, d, h, mi, s).getTime()
@@ -132,4 +132,14 @@ test('a task due every minute, back after more than a week, still runs for the l
   const every = { id: 't', enabled: true, schedule: { kind: 'cron' as const, expression: '* * * * *' }, catchUpMinutes: 5 }
   const decision = decideDue(every, now - 10 * 24 * 60 * 60_000, now, false)
   assert.equal(decision.run, new Date(2027, 0, 20, 12, 0).getTime())
+})
+
+test('a task runs a command unseen in the background, or as its check', () => {
+  const task = { vendor: 'shell' as const, schedule: { kind: 'hourly' as const, minute: 0 } }
+  assert.equal(runsUnseenCommand(task), false)
+  assert.equal(runsUnseenCommand({ ...task, background: true }), true)
+  assert.equal(runsUnseenCommand({ ...task, precheck: 'exit 0' }), true)
+  assert.equal(runsUnseenCommand({ ...task, precheck: ' ' }), false)
+  // The check of a task run by hand only is never run.
+  assert.equal(runsUnseenCommand({ ...task, precheck: 'exit 0', schedule: { kind: 'manual' } }), false)
 })

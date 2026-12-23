@@ -53,7 +53,7 @@ import { FarFolder, farFolderLabel } from './farFolder'
 import { useHalfPane } from './halfPane'
 import { useMissingGitHint } from './gitHead'
 import { nameInside, useRepositoriesInside } from './appHooks/useRepositoriesInside'
-import { FolderTrustPath } from './folderTrustPath'
+import { FolderTrustQuestion, trustWords } from './folderTrustPath'
 import { currentLanguage, t } from './i18n'
 import { useSendWithModifierEnter } from './sendKeyChoice'
 import { MissingAgentNote, useMissingAgent, missingMessage } from './missingAgent'
@@ -68,8 +68,8 @@ import type { WorktreeList } from '../../shared/api'
 export interface DraftWorktreeAttempt {
   creating: boolean
   error?: string
-  /** The repository to be trusted before the worktree is made, for a session in `folder`. */
-  trust?: { root: string; folder: string }
+  /** What is to be trusted before the worktree is made, or before the terminal of `terminal` starts, for a session in `folder`. */
+  trust?: { root: string; folder: string; terminal?: VendorId }
   message: string
   view: SessionView
   attachments: readonly PendingAttachment[]
@@ -520,13 +520,9 @@ export function NewSessionPage(props: {
             {t('Files cannot be attached to a shell.')}
           </div>
         )}
-        {attempt?.trust && attempt.trust.folder === session.cwd && worktree && (
-          <div className="composer-note folder-trust" role="alertdialog" aria-label={t('Trust this folder?')}>
-            <strong>{t('Do you trust the files in this folder?')}</strong>
-            <FolderTrustPath folder={attempt.trust.root} />
-            <span>{t('Agents read the instructions in this folder and can run what is in it. Trust it only if you know where it came from.')}</span>
-            <button type="button" className="primary" disabled={starting} onClick={() => start(attempt.view, attempt.trust?.root)}>{t('Trust this folder')}</button>
-          </div>
+        {attempt?.trust && attempt.trust.folder === session.cwd && (attempt.trust.terminal ? attempt.trust.terminal === session.vendor : worktree) && (
+          <FolderTrustQuestion folder={attempt.trust.root} disabled={starting} onTrust={() => start(attempt.view, attempt.trust?.root)}
+            words={attempt.trust.terminal ? trustWords(label) : t('Agents read the instructions in this folder and can run what is in it. Trust it only if you know where it came from.')} />
         )}
         {failure && (
           <div className="composer-note ask">

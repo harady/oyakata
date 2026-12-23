@@ -1187,7 +1187,7 @@ export function App() {
       launch: newSessionDefaults(state.settings, vendor, opts.cwd ?? (paneCwd || fallbackCwd)),
       cwd: itemPages?.size ? undefined : opts.cwd ?? (paneCwd || undefined),
       fallbackCwd,
-      preservedDrafts: new Set([...worktreeAttempts.keys(), ...(itemPages ? state.sessions.filter((s) => s.draft && !itemPages.has(s.id)).map((s) => s.id) : [])]),
+      preservedDrafts: new Set([...[...worktreeAttempts].filter(([, a]) => !a.trust?.terminal).map(([id]) => id), ...(itemPages ? state.sessions.filter((s) => s.draft && !itemPages.has(s.id)).map((s) => s.id) : [])]),
       paneId: opts.paneId,
       focusedPaneId: focusedId,
     }
