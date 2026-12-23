@@ -401,6 +401,15 @@ export function changeItem(items: readonly Item[], n: number, change: ItemChange
   }
 }
 
+const STATE_WORDS: Record<ItemState, string> = {
+  'needs-you': 'Needs you',
+  active: 'In progress',
+  waiting: 'Waiting',
+  planned: 'Planned',
+  done: 'Done',
+  canceled: 'Canceled',
+}
+
 /** Open items first by state, then the newest change first; closed ones after them, the latest closed first. */
 export function sortItems(items: readonly Item[]): Item[] {
   // Done and canceled are one group: closed.

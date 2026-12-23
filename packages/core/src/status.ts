@@ -6,7 +6,7 @@
 // such a channel are estimated from terminal activity: "working" after a
 // prompt is sent, "quiet" once the output has stopped for a while.
 
-import type { AppState, Workbench } from './index.ts'
+import type { Workbench } from './index.ts'
 import { sessionsInLayout } from './layout.ts'
 
 export type SessionStatus =

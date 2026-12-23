@@ -1,7 +1,7 @@
 // How the sidebar lists sessions: grouped by folder (a project), status or
 // date, or not at all, and sorted by last activity, creation or name.
 
-import type { AppState, Session } from './index.ts'
+import type { Session } from './index.ts'
 import { needsAttention, STATUS_LABEL, type SessionStatus } from './status.ts'
 import { projectFolder } from './worktrees.ts'
 import { placePlatform } from './place.ts'

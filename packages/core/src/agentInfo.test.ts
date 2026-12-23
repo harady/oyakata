@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { claudePermissionFromHook, claudePermissionOnScreen, cleanLaunchOptions, loosensPermission, codexRolloutInfo, followAgentChange, mergeAgentInfo, parseClaudeStatusLineInfo, sameLaunchOptions, claudeStatusLineUncounted, claudeTokensSinceCompaction, compactedContextUsage } from './index.ts'
+import { claudePermissionFromHook, claudePermissionOnScreen, cleanLaunchOptions, codexRolloutInfo, followAgentChange, mergeAgentInfo, parseClaudeStatusLineInfo, sameLaunchOptions, claudeStatusLineUncounted, claudeTokensSinceCompaction, compactedContextUsage } from './index.ts'
 
 // Claude Code 2.1's status line input, trimmed.
 const statusLine = {
@@ -49,11 +49,7 @@ test('the permission mode is read off the line under Claude Code’s input box',
   assert.equal(claudePermissionOnScreen([rule, '❯ ', rule, '- ⏵⏵ bypass permissions on (a quoted line)']), null)
 })
 
-test('the screen may only tighten a permission mode; the hooks name the mode as it is', () => {
-  assert.equal(loosensPermission('manual', 'acceptEdits'), true)
-  assert.equal(loosensPermission('acceptEdits', 'bypassPermissions'), true)
-  assert.equal(loosensPermission('bypassPermissions', 'plan'), false)
-  assert.equal(loosensPermission('auto', 'manual'), false)
+test('the hooks name the permission mode as it is', () => {
   assert.equal(claudePermissionFromHook('default'), 'manual')
   assert.equal(claudePermissionFromHook('acceptEdits'), 'acceptEdits')
   assert.equal(claudePermissionFromHook('something'), undefined)
