@@ -538,6 +538,14 @@ export function FileEditor(props: {
     }
   }, [path, folder])
 
+  // Its machine may be reached again: looked at as the window comes back, as the list of files is.
+  useEffect(() => {
+    if (problem !== 'apart' || !doc) return
+    const again = () => doc.refresh()
+    window.addEventListener('focus', again)
+    return () => window.removeEventListener('focus', again)
+  }, [problem, doc])
+
   const conflict = problem === 'changed'
   const message = conflict ? t('This file was changed on disk. Your edits are kept here until you choose.')
     : problem === 'missing' ? t('This file was deleted on disk. Your edits are kept here.')
