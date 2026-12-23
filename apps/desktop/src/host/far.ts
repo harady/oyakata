@@ -130,7 +130,7 @@ async function program(): Promise<FarProgram> {
   const { words, env } = JSON.parse(await input()) as FarProgramJob
   try {
     // A file written by hand is not read for what it starts: what else it does would be left out.
-    return wordsCommand(words, env, process.platform, true)
+    return wordsCommand(words, env)
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) }
   }

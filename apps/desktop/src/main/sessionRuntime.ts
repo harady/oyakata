@@ -418,10 +418,10 @@ export function createSessionRuntime() {
     const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)) }
     const stopped = stops.get(req.sessionId) ?? 0
     try {
-      const { file, args } = pipeCommand(base, env)
+      const program = pipeCommand(base, env, { args: [], cwd: req.cwd })
       // Its thoughts written out where it can (an older Claude Code refuses the option). Only
       // Claude Code itself is asked: a command of the user's own runs only as the session.
-      const version = isClaudeProgram(base) ? await claudeVersion(file, args, env, req.cwd) : null
+      const version = isClaudeProgram(base) ? await claudeVersion(program.file, program.args, env, req.cwd) : null
       const showThinking = claudeShowsThinking(version)
       // The next message it predicts, unless turned off in Settings (an older one refuses the option).
       const promptSuggestions = suggestsPrompts(savedSettings()) && claudeOffersSuggestions(version)
@@ -434,8 +434,7 @@ export function createSessionRuntime() {
         return { ok: false, error: SKIPPING_NOT_ALLOWED }
       }
       const p = await spawnPipe(req.sessionId, {
-        file,
-        args: [...args, ...streamArgs],
+        ...pipeCommand(base, env, { args: streamArgs, cwd: req.cwd }),
         cols: 0,
         rows: 0,
         cwd: req.cwd,
@@ -479,10 +478,8 @@ export function createSessionRuntime() {
       }
     }
     try {
-      const { file, args } = pipeCommand(base, env)
       const p = await spawnPipe(req.sessionId, {
-        file,
-        args: [...args, 'app-server'],
+        ...pipeCommand(base, env, { args: ['app-server'], cwd: req.cwd }),
         cols: 0,
         rows: 0,
         cwd: req.cwd,
@@ -531,10 +528,8 @@ export function createSessionRuntime() {
       if (!(await foldersToTrust(req.cwd)).some((f) => folderTrustedHere(savedSettings(), f))) return { ok: false, error: FOLDER_NOT_TRUSTED }
     }
     try {
-      const { file, args } = pipeCommand(line.command, env)
       const p = await spawnPipe(req.sessionId, {
-        file,
-        args: [...args, ...line.args],
+        ...pipeCommand(line.command, env, { args: line.args, cwd: req.cwd }),
         cols: 0,
         rows: 0,
         cwd: req.cwd,

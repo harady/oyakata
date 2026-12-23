@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { powershellLine } from '@oyakata/core'
-import { wordsCommand } from './main/pipeCommand.ts'
+import { pipeCommand, wordsCommand } from './main/pipeCommand.ts'
 
 // As npm writes it for a package's command: a script run by Node.
 const NODE_SHIM = '@ECHO off\r\n"%_prog%"  "%dp0%\\node_modules\\agent\\cli.js" %*\r\n'
@@ -31,6 +31,27 @@ test('on Windows, only a program Windows starts itself is started without the sh
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('a command file written by hand runs as it is, with all it is given', { skip: process.platform !== 'win32' }, () => {
+  const dir = join(mkdtempSync(join(tmpdir(), 'oyakata-by-hand-')), 'my & tools')
+  mkdirSync(dir)
+  writeFileSync(join(dir, 'show.mjs'), 'process.stdout.write(JSON.stringify([process.env.CLAUDE_CONFIG_DIR, process.cwd(), ...process.argv.slice(2)])); process.stdin.on("data", (d) => process.stdout.write(d)).on("end", () => process.exit(7))')
+  writeFileSync(join(dir, 'setup.js'), 'process.stdout.write("the wrong one")')
+  const program = join(dir, 'agent.cmd')
+  writeFileSync(program, `@echo off\r\nrem node "%~dp0\\setup.js" %*\r\nif 1==1 (\r\n  set CLAUDE_CONFIG_DIR=D:\\work\r\n  "${process.execPath}" "%~dp0\\show.mjs" %*\r\n)\r\n`)
+  const start = (args: string[], cwd = dir) => pipeCommand(`"${program}"`, process.env, { args, cwd })
+  const given = ['--settings', 'C:\\a b\\s.json', '', 'x & y | <z> (1)', 'C:\\a b\\', 'model[1m]', '日本 é', '{"a":"b c"}', 'x!y', '*']
+  const { file, args } = start(given)
+  const r = spawnSync(file, args, { cwd: dir, input: '\nline', encoding: 'utf8', windowsHide: true, timeout: 30_000 })
+  assert.deepEqual(JSON.parse(r.stdout.split('\n')[0]!), ['D:\\work', dir, ...given])
+  assert.deepEqual([r.stdout.split('\n')[1], r.status], ['line', 7])
+  // What cmd.exe would change on the way, or run for itself.
+  for (const word of ['a&b', 'a|b', '(1)', '100%', '%PATH% x', 'a^b c', 'one\ntwo', '{"a":"b & c"}']) assert.throws(() => start([word]), /Start it in a terminal/, word)
+  // cmd.exe leaves a network folder for the Windows folder.
+  assert.throws(() => start([], '\\\\server\\share'), /network folder/)
+  // Not known what more it is given, or where: not started so.
+  assert.throws(() => pipeCommand(`"${program}"`, process.env), /cannot be started without a shell/)
 })
 
 test('on macOS and Linux, what is found is started as it is', () => {
