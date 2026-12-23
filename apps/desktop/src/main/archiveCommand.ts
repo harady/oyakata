@@ -6,7 +6,7 @@
 import { parseState, projectFolder, shellLaunch, worktreeArchive, worktreeLabel, worktreeToDelete, type SessionWorktree } from '@oyakata/core'
 import type { ArchiveCommand, ArchiveCommandResult } from '../shared/api'
 import { appState } from './appState'
-import { ARCHIVE_TIMEOUT_MS, runArchive, type ArchiveRunning } from './archiveRun'
+import { ARCHIVE_TIMEOUT_MS, archiveRuns, runArchive } from './archiveRun'
 import type { MarkedTree } from './farCalls/worktrees'
 import { madeFarWorktree, runFarArchive } from './farWorktrees'
 import { takeLoginShellEnv } from './loginShellEnv'
@@ -42,38 +42,33 @@ export async function archiveCommandOf(sessionId: string): Promise<ArchiveComman
   return found && { command: found.command, ask: found.repo ? !found.repo.allowed : false }
 }
 
-const running = new Map<string, ArchiveRunning>()
+const runs = archiveRuns<ArchiveCommandResult>()
 
 /** Runs it, when it is still the one that was shown; running it allows the repository's as it is. */
-export async function runArchiveCommand(sessionId: string, shown: string): Promise<ArchiveCommandResult> {
-  const found = await find(sessionId)
-  // Nothing to run any more (another session came into the worktree, or it is gone).
-  if (!found) return { ok: true }
-  if (found.command !== shown) return { ok: false, why: 'changed', output: '' }
-  if (found.repo && !found.repo.allowed && !(await allowRepoSetup(found.repo.root, found.repo.hash, 'archive'))) return { ok: false, why: 'changed', output: '' }
-  if (!found.far) await takeLoginShellEnv()
-  const already = running.get(sessionId)
-  if (already) return already.ended
-  const timeoutMs = Number(process.env.OYAKATA_E2E_ARCHIVE_TIMEOUT_MS) || ARCHIVE_TIMEOUT_MS
-  const run = found.far ? runFarArchive(found.far, found.command, timeoutMs) : runArchive(found.command, {
-    cwd: found.tree.path,
-    env: { ...process.env, OYAKATA_ROOT_PATH: found.tree.root, OYAKATA_WORKTREE_PATH: found.tree.path, OYAKATA_WORKTREE_NAME: worktreeLabel(found.tree) },
-    shell: shellLaunch(parseState(appState())?.settings),
-    timeoutMs,
+export function runArchiveCommand(sessionId: string, shown: string): Promise<ArchiveCommandResult> {
+  return runs.run(sessionId, async () => {
+    const found = await find(sessionId)
+    // Nothing to run any more (another session came into the worktree, or it is gone).
+    if (!found) return { ok: true }
+    if (found.command !== shown) return { ok: false, why: 'changed', output: '' }
+    if (found.repo && !found.repo.allowed && !(await allowRepoSetup(found.repo.root, found.repo.hash, 'archive'))) return { ok: false, why: 'changed', output: '' }
+    const { far, tree, command } = found
+    if (!far) await takeLoginShellEnv()
+    const timeoutMs = Number(process.env.OYAKATA_E2E_ARCHIVE_TIMEOUT_MS) || ARCHIVE_TIMEOUT_MS
+    return () => far ? runFarArchive(far, command, timeoutMs) : runArchive(command, {
+      cwd: tree.path,
+      env: { ...process.env, OYAKATA_ROOT_PATH: tree.root, OYAKATA_WORKTREE_PATH: tree.path, OYAKATA_WORKTREE_NAME: worktreeLabel(tree) },
+      shell: shellLaunch(parseState(appState())?.settings),
+      timeoutMs,
+    })
   })
-  running.set(sessionId, run)
-  try {
-    return await run.ended
-  } finally {
-    running.delete(sessionId)
-  }
 }
 
 export function stopArchiveCommand(sessionId: string): void {
-  running.get(sessionId)?.stop()
+  runs.stop(sessionId)
 }
 
 /** As the app quits: none is left running after it. */
 export function stopArchiveCommands(): void {
-  for (const run of running.values()) run.stop()
+  runs.stopAll()
 }

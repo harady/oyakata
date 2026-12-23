@@ -87,6 +87,20 @@ test('a page and an app too far apart say which of them is too old', () => {
   assert.equal(phoneMismatch({}, { now: 3, oldestApp: 1 }), 'app')
 })
 
+test('a phone is offered a folder of another machine only when it was used and is trusted, with its machine named', () => {
+  let state: AppState = createInitialState()
+  state = addSession(state, { vendor: 'claude', cwd: '/work/app', title: 'Here' }).state
+  for (const cwd of ['ssh://dev-box/home/me/api', 'ssh://dev-box/home/me/other', 'wsl://Ubuntu/home/me/api']) state = addSession(state, { vendor: 'claude', cwd, title: 'There' }).state
+  const start = (s: AppState) => mobileSnapshot(s, () => 'running', 'en').start
+  assert.equal(start(state).elsewhere, undefined)
+  state = { ...state, settings: { commands: {}, ...state.settings, trustedFolders: ['ssh://dev-box/home/me/api', 'ssh://dev-box/home/me/unused'] } }
+  assert.deepEqual(start(state).elsewhere, [{ path: 'ssh://dev-box/home/me/api', name: 'api', machine: 'dev-box' }])
+  assert.deepEqual(start(state).folders, [{ path: '/work/app', name: 'app' }])
+  const from = (folder: string) => mobileStartFolder(state, { vendor: 'claude', folder, prompt: 'go' })
+  assert.equal(from('ssh://dev-box/home/me/api'), 'ssh://dev-box/home/me/api')
+  for (const folder of ['ssh://dev-box/home/me/other', 'ssh://dev-box/home/me/unused', 'wsl://Ubuntu/home/me/api', 'ssh://dev-box/home/me/api/src']) assert.equal(from(folder), null, folder)
+})
+
 test('a phone starts a session only in a recent folder, with an agent the app lists', () => {
   let state: AppState = createInitialState()
   state = addSession(state, { vendor: 'claude', cwd: '/work/app', title: 'Docs' }).state

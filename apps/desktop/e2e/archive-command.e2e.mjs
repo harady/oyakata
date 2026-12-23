@@ -144,10 +144,26 @@ try {
   await remove('slow')
   check('it says that it runs', await says('Running before the worktree'))
   check('one that does not end is stopped, and the worktree kept', (await says('took too long')) && existsSync(paths.slow))
+  // Not the words for one that took too long, which was stopped as well.
+  const stoppedByHand = () => says('The archive command was stopped. The worktree was not deleted.')
+  const kept = () => has('slow') && existsSync(join(paths.slow, 'archive.mjs')) && git(paths.slow, 'status', '--porcelain') === ''
+  const runs = () => ran().filter((name) => name === 'slow').length
+  const once = runs()
   await press('Run it again')
-  await says('Running before the worktree')
+  await until(() => runs() > once)
   await press('Stop')
-  check('it can be stopped by hand', (await says('was stopped')) && existsSync(paths.slow))
+  check('it can be stopped by hand', await stoppedByHand())
+  check('and the worktree is kept, with what is in it', kept())
+  // As soon as the button is there, before the command has started.
+  const twice = runs()
+  await gate.evaluate((dialog) => new Promise((done) => {
+    const button = (name) => [...document.querySelectorAll('dialog.archive-command button')].find((b) => b.textContent === name)
+    button('Run it again').click()
+    const look = () => { if (button('Stop')) { button('Stop').click(); done() } else setTimeout(look) }
+    look()
+  }))
+  check('stopped as soon as it is run, it does not go on', await stoppedByHand())
+  check('nor has it started, and the worktree is kept', runs() === twice && kept())
   await press('Delete anyway')
   check('and deleted after that', await goneWithIt('slow'))
 
