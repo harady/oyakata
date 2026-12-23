@@ -10,8 +10,9 @@ import { copyFile, cp, lstat, mkdir, open, opendir, readdir, readFile, realpath,
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { shell, type IpcMain, type WebContents } from 'electron'
-import { copyName, insidePath, isNetworkPath, isPdfFile, isProtectedFile, runsWhenOpened, sortEntries, type CopiedIn, type FolderEntry, type FolderListing, type SavedFile, type TextFile } from '@oyakata/core'
+import { copyName, insidePath, isNetworkPath, isPdfFile, isProtectedFile, readConflicts, runsWhenOpened, sortEntries, type CopiedIn, type FolderEntry, type FolderListing, type SavedFile, type TextFile } from '@oyakata/core'
 import { fileBlame } from './blame'
+import { clashIn } from './conflictMarks'
 import { writeOver } from './fileInPlace.ts'
 import { changeDiff, folderOk, gitIn, repoOf, sessionFolderHolding, staysInsideFolder } from './changes'
 import { pastedImageExtension } from './attachments'
@@ -19,7 +20,7 @@ import { onItsDrive } from './drivePath'
 import { isFullPath } from './pathChecks'
 import { readBoundedFile } from './readBoundedFile'
 import { isSameEntry } from './sameFile'
-import type { CreateFolderEntryReply, FolderTextSearch, RenameFolderEntryReply } from '../shared/api'
+import type { ConflictPlaces, CreateFolderEntryReply, FileConflict, FolderTextSearch, RenameFolderEntryReply } from '../shared/api'
 
 /** A local file that could execute when opened is only shown in its folder. */
 export function localFileRunsWhenOpened(path: string, mode: number): boolean {
@@ -220,6 +221,31 @@ async function fileEditorDiff(path: unknown) {
   if (!folder || !await fileInSession(path, folder)) return null
   const repo = await repoOf(folder)
   return repo ? changeDiff(folder, 'uncommitted', relative(repo.top, path).split(sep).join('/')) : null
+}
+
+/** Whether Git still calls an open file unmerged, and what its two sides are. */
+export async function fileConflict(path: unknown): Promise<FileConflict | null> {
+  if (typeof path !== 'string') return null
+  const session = sessionFolderHolding(path)
+  if (!session || !await fileInSession(path, session)) return null
+  const repo = await repoOf(dirname(path))
+  // A repository inside the session's folder is staged as itself.
+  const folder = repo && folderOk(repo.top) ? repo.top : session
+  if (!repo || (await repoOf(folder))?.top !== repo.top) return null
+  const file = relative(repo.top, path).split(sep).join('/')
+  const sides = await clashIn(repo, file)
+  return sides && { folder, file, ...sides }
+}
+
+/** How many places of a file that clashed are left to choose in, and where the first is; null when it has none that can be. */
+export async function conflictPlaces(folder: unknown, path: unknown): Promise<ConflictPlaces | null> {
+  const file = await changeFilePath(folder, path)
+  // Settings that change how an agent runs are only shown in the editor.
+  if (!file || isProtectedFile(file)) return null
+  const read = await readTextFile(file)
+  if ('error' in read) return null
+  const { places } = readConflicts(read.text.split(/\r\n|\r|\n/))
+  return places.length ? { path: file, count: places.length, line: places[0]!.start } : null
 }
 
 async function fileEditorBlame(path: unknown) {
@@ -607,6 +633,8 @@ export function registerFileIpc(ipcMain: IpcMain): void {
   ipcMain.handle('files:read', (_e, path: unknown) => readTextFile(path))
   ipcMain.handle('files:change-path', (_e, folder: unknown, path: unknown) => changeFilePath(folder, path))
   ipcMain.handle('files:editor-diff', (_e, path) => fileEditorDiff(path))
+  ipcMain.handle('files:conflict', (_e, path) => fileConflict(path))
+  ipcMain.handle('changes:conflict-places', (_e, folder, path) => conflictPlaces(folder, path))
   ipcMain.handle('files:editor-blame', (_e, path) => fileEditorBlame(path))
   ipcMain.handle('files:create-entry', (_e, folder, sub, name, directory) => createFolderEntry(folder, sub, name, directory))
   ipcMain.handle('files:rename-entry', (_e, folder, path, name) => renameFolderEntry(folder, path, name))
