@@ -2498,7 +2498,9 @@ try {
     saved().sessions[0].vendorSessionId, 20_000).catch(async (e) => {
     const { readdirSync } = await import('node:fs')
     console.log('NAMES', JSON.stringify(await page.evaluate(() => window.oyakata.claudeNames())), 'WAITED', '\nSAVED', JSON.stringify(saved().sessions[0]))
-    const d = join(claudeHome, 'sessions'); for (const n of readdirSync(d)) console.log('FILE', n, readFileSync(join(d, n), 'utf8'))
+    const d = join(claudeConfig, 'sessions'); for (const n of readdirSync(d)) console.log('FILE', n, readFileSync(join(d, n), 'utf8'))
+    const { execFileSync } = await import('node:child_process')
+    console.log('PROCESSES', execFileSync('ps', ['-eo', 'pid,ppid,lstart,args'], { encoding: 'utf8' }).split('\n').filter((l) => /fake-claude/.test(l)).join('\n'), '\nNOW', Date.now())
     console.log('SCREEN', (await page.locator('body').innerText()).slice(-1200))
     throw e
   })
