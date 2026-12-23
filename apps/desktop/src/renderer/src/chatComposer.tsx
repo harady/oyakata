@@ -151,6 +151,8 @@ export function Composer(props: {
   attachmentsError: boolean
   /** On a phone: why a photo was left out (see chat.tsx), when one was. */
   photoNote?: string
+  /** On a phone: a photo or file could not be sent to the computer. */
+  photoLost?: boolean
   /** A pasted file was left out for being too large to attach. */
   attachmentsTooLarge: boolean
   /** Files dropped or pasted that are still being read; sending waits for them. */
@@ -550,6 +552,8 @@ export function Composer(props: {
   useEffect(() => {
     if (!sendQueued || props.attachmentsLoading || queueing) return
     setSendQueued(false)
+    // One of its files is not there after all, as the note over the box says: the person sends it without, or not.
+    if (props.attachmentsError || props.attachmentsTooLarge || props.photoLost) return
     void submit(submittedChord.current)
   })
   // Whether the message waiting for its files was sent with Ctrl+Enter.
