@@ -3,7 +3,7 @@
 // a pairing code (`#pair=…` in the address, from the QR code in Settings → Phone), it keeps the
 // token it gets for it and sends it with every request; it never uses cookies.
 
-import { answerPhoneItem, archivePhoneSession, installPhoneBridge, markItemSeen, readItemDone, markTurnRead, phoneFetch, phoneHas, phoneLink, readFromComputer, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, sendTerminalLine, setPhoneFeatures, setPhoneRelay, setPhoneStatuses, setPhoneToken, startPhoneSession, takeApprovalEvent, watchPhoneLink } from './bridge'
+import { answerPhoneItem, archivePhoneSession, installPhoneBridge, markItemSeen, readItemDone, markTurnRead, phoneFetch, phoneHas, phoneLink, readFromComputer, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, sendTerminalLine, setPhoneFeatures, setPhoneRelay, setPhoneStatuses, setPhoneToken, settlePhoneMessages, startPhoneSession, takeApprovalEvent, watchPhoneLink } from './bridge'
 import { pause, tryNow } from './linkWatch'
 import { forgetRelay, keepRelay, RelayLink, relayInviteFromPage, RelayUnreached, type LinkFailure, type RelayWay } from './relayLink'
 import { closeNotes, inAppTab, onNoteTapped, refreshPush, showTurnBadge, tidyItemNotes, tidyNotes, turnPushOff } from './pagePush'
@@ -165,6 +165,7 @@ function App() {
             // Drawn again should the app turn out to do more than it says.
             void setPhoneFeatures(snapshot, first).then((more) => more && setPhase((p) => ({ ...p })))
             first = false
+            settlePhoneMessages()
             setPhoneStatuses(snapshot.sessions)
             latest.current = { sessions: snapshot.sessions, items: waitingItems(snapshot), at: Date.now() }
             tidyNotes(snapshot.sessions, Date.now())

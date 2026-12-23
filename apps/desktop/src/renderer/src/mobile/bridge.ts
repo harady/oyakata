@@ -5,10 +5,12 @@
 import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type CommandItem, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileComment, type MobileCommitWhy, type MobileItemDone, type MobileQuickCommand, type MobileSnapshot, type MobileStart, phoneFeatures, type PhoneFeature, type SessionStatus } from '@oyakata/core'
 import { setChatTerminal } from '../chatTerminal'
 import type { ItemAnswerDone, ItemAnswerGiven } from '../itemAnswer'
-import { addToChatDraft } from '../chatDraft'
+import { addToChatDraft, takeSentFromDraft } from '../chatDraft'
 import { firstMessageDone, firstMessageNotSent, firstMessageWaiting, forgetUnsent } from '../firstMessages'
 import { isPhotoFile, phoneFile, phonePhoto } from './phonePhoto'
 import { ANSWER_NOW_MS, LinkWatch, pause, tryNow } from './linkWatch'
+import { MessagesOnce, type MessageAnswer } from './messagesOnce'
+import { loadJson, saveJson } from '../storage'
 import { shrinkPhoto, toBase64 } from './photo'
 import { RelayUnreached, type RelayLink } from './relayLink'
 
@@ -104,10 +106,37 @@ export async function answerPhoneItem(n: number, askedAt: number, given: ItemAns
   return r.ok === true ? { ok: true, sent: r.sent === true } : { ok: false, error: typeof r.error === 'string' ? r.error : 'The answer could not be sent. Try again.' }
 }
 
-/** Sends a reply to a session's agent; whether the computer could. */
-export async function sendPhoneMessage(sessionId: string, text: string): Promise<boolean> {
-  return (await post('/api/act', { session: sessionId, act: { kind: 'message', text } }))?.ok === true
+/** Asks the computer about a message: what its answer says, `refused` when it takes no such question, or `lost` when none came. */
+async function askOfMessage(path: string, body: unknown, read: (answer: { ok?: unknown; unsure?: unknown; outcome?: unknown }) => MessageAnswer, refused: MessageAnswer): Promise<MessageAnswer> {
+  try {
+    const res = await phoneFetch(path, { method: 'POST', headers: headers(true), body: JSON.stringify(body) })
+    if (res.ok) return read(await res.json())
+    return res.status < 500 ? refused : 'lost'
+  } catch {
+    return 'lost'
+  }
 }
+
+const OPEN_MESSAGES_KEY = 'oyakata-phone-open-messages'
+const messages = new MessagesOnce({
+  can: () => phoneHas('message-once'),
+  send: (session, text, photos, id) =>
+    askOfMessage('/api/act', { session, act: { kind: 'message', text, ...(photos.length ? { photos } : {}) }, ...(id ? { id } : {}) }, (a) => (a.ok === true ? 'sent' : a.unsure === true ? 'unsure' : 'not'), 'not'),
+  settle: (m, ago) =>
+    askOfMessage('/api/message-settle', { session: m.sessionId, id: m.id, ago }, (a) => (a.outcome === 'sent' || a.outcome === 'not' ? a.outcome : 'unsure'), 'unsure'),
+  load: () => loadJson(OPEN_MESSAGES_KEY),
+  save: (open) => saveJson(OPEN_MESSAGES_KEY, open),
+  // One with photos stays in the box with them: sent again from there, it is found to have gone.
+  arrived: (m) => {
+    if (!m.photos.length) takeSentFromDraft(m.sessionId, m.text)
+  },
+})
+
+/** The computer is reached: what became of the messages whose answers were lost is asked for. */
+export const settlePhoneMessages = (): void => void messages.reached()
+
+/** Sends a reply to a session's agent; whether the computer could. */
+export const sendPhoneMessage = (sessionId: string, text: string): Promise<boolean> => messages.send(sessionId, text)
 
 export async function sendTerminalLine(sessionId: string, text: string): Promise<boolean> {
   return phoneHas('terminal-message') && (await post(`/api/terminal?session=${encodeURIComponent(sessionId)}`, { text }))?.ok === true
@@ -417,7 +446,7 @@ setChatTerminal({
     if (starts) startingFor(sessionId, text, photos.length, unsentAt.get(sessionId))
     // One that did not reach the computer is given back to the message box, with a word that it was not sent
     // (and its photos stay in it).
-    const taken = await act(sessionId, { kind: 'message', text, ...(photos.length ? { photos } : {}) })
+    const taken = await messages.send(sessionId, text, photos)
     if (starts && !taken) started(sessionId)
     if (!starts && taken) forgetUnsent(sessionId)
     return taken
