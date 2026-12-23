@@ -103,11 +103,11 @@ try {
   // A session starts work just as it is marked done (the first answer to that is stood in for): said no
   // to, nothing is kept, and it is still asked about.
   await app.evaluate(({ ipcMain }) => {
-    const own = ipcMain._invokeHandlers.get('items:finish')
-    ipcMain.removeHandler('items:finish')
-    ipcMain.handle('items:finish', () => {
-      ipcMain.removeHandler('items:finish')
-      ipcMain.handle('items:finish', own)
+    const own = ipcMain._invokeHandlers.get('items:done')
+    ipcMain.removeHandler('items:done')
+    ipcMain.handle('items:done', () => {
+      ipcMain.removeHandler('items:done')
+      ipcMain.handle('items:done', own)
       return { ok: false, error: 'at work', busy: true }
     })
   })
