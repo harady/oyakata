@@ -1,7 +1,7 @@
 // End-to-end check of cleaning up archived sessions' worktrees on another machine: none is connected
 // to for it, what is in one keeps it, only the chosen ones go, a cut connection says which are left,
 // and the session of one that went can have it made again. What a link in one leads to is never
-// touched. Hidden like layout.e2e.mjs.
+// touched. Last, a session removed by hand leaves its worktree to one that opened it through a link. Hidden like layout.e2e.mjs.
 //
 // The other machine is whichever there is (see farMachine.mjs): on Linux this one behind a stand-in
 // for `ssh`, on Windows a distribution of WSL (OYAKATA_E2E_WSL) or a Windows machine by its name in
@@ -16,6 +16,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
+import { questionsOf } from './dialogs.mjs'
 import { farMachine, LINK } from './farMachine.mjs'
 import { closeApp, rootArgs, tempFolder } from './testData.mjs'
 
@@ -42,6 +43,7 @@ const trees = Object.fromEntries(NAMES.map((name) => [name, `${repo}/.claude/wor
 const outside = `${base}/outside`
 const kept = `${outside}/sub/keep.txt`
 const alias = `${base}/another name`
+const later = `${base}/later name`
 const head = far.bash(`set -e
 git() { command git -c user.name=Test -c user.email=test@example.com -c commit.gpgSign=false "$@"; }
 mkdir -p "$1/work/app" "$1/outside/sub"
@@ -83,7 +85,7 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2,
   chosenPermissions: true,
   // Another session works in one of them, by another name of its folder.
-  sessions: [{ id: 's_live', vendor: 'shell', cwd: place(alias), title: 'at work', createdAt: 1 }, ...NAMES.map((name) => ({ id: `s_${name}`, vendor: 'shell', cwd: place(trees[name]), title: name, createdAt: 1, archived: true, archivedAt: long, worktree: { root: place(repo), path: place(trees[name]), branch: `worktree-${name}` } }))],
+  sessions: [{ id: 's_live', vendor: 'shell', cwd: place(alias), title: 'at work', createdAt: 1 }, { id: 's_later', vendor: 'shell', cwd: place(later), title: 'there later', createdAt: 1 }, ...NAMES.map((name) => ({ id: `s_${name}`, vendor: 'shell', cwd: place(trees[name]), title: name, createdAt: 1, archived: true, archivedAt: long, worktree: { root: place(repo), path: place(trees[name]), branch: `worktree-${name}` } }))],
   workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } }],
   activeWorkbenchId: 'wb_main',
   settings: { trustedFolders: [place(repo)] },
@@ -188,6 +190,18 @@ mkdir "$2/data" && link "$3" "$2/data/out"`, trees.second, trees.third, outside)
   await again.click()
   check('and has it made again there', await until(() => there(`${trees['went-in']}/README.md`)[0], 60_000), await page.locator('.pane').first().innerText())
   check('and starts in it', await until(async () => !(await again.isVisible()) && !/Exited|Worktree gone/.test(await row.innerText()), 60_000), await row.innerText())
+
+  // Another session's folder leads to it from now on.
+  far.bash(`${LINK}
+link "$1" "$2"`, trees['went-in'], later)
+  const questions = questionsOf(page)
+  await questions.clear()
+  await row.click({ button: 'right' })
+  await page.locator('.menu-item', { hasText: 'Remove…' }).click()
+  check('removed by hand, its session goes', await until(async () => (await row.count()) === 0, 60_000), (await questions.asked()).join(' | '))
+  const said = (await questions.asked()).join(' | ')
+  check('and it is said that another works in the worktree, which stays', /Another session works in the worktree of "went-in"/.test(said) && said.includes(trees['went-in']), said)
+  check('with its files and its branch', there(`${trees['went-in']}/README.md`)[0] && branches().includes('worktree-went-in'), branches().join())
 } finally {
   check('the app closes by itself', await closeApp(app))
 }

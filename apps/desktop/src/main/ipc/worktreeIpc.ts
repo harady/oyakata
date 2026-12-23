@@ -244,11 +244,12 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
     if (!isLocalPath(root) || !isLocalPath(path)) return false
     return worktreeHasChanges(root, path)
   })
-  ipcMain.handle('worktree:state', async (_e, root: unknown, path: unknown, branch: unknown) => {
+  const foldersOf = (used: unknown) => (Array.isArray(used) ? used.filter((folder) => typeof folder === 'string') : [])
+  ipcMain.handle('worktree:state', async (_e, root: unknown, path: unknown, branch: unknown, used: unknown) => {
     const far = madeFarWorktree(root, path, branch)
     if (far) {
-      const state = await farWorktreeState(far)
-      return state.kept === 'apart' && (await reachForFolder(parsePlace(far.root)!.machine!)) ? farWorktreeState(far) : state
+      const state = await farWorktreeState(far, foldersOf(used))
+      return state.kept === 'apart' && (await reachForFolder(parsePlace(far.root)!.machine!)) ? farWorktreeState(far, foldersOf(used)) : state
     }
     const tree = sessionWorktree(root, path, branch)
     return tree ? worktreeState(tree.root, tree.path, tree.branch) : { changes: [], ignored: [], unmerged: null }
@@ -285,9 +286,9 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
     return { ok: true, ...(empty.length ? { emptySubmodules: empty } : {}) }
   })
   ipcMain.handle('worktree:remove', (_e, root: unknown, path: unknown, branch: unknown, options: unknown) => {
-    const o = (options ?? {}) as { discardChanges?: unknown; dropBranch?: unknown }
+    const o = (options ?? {}) as { discardChanges?: unknown; dropBranch?: unknown; used?: unknown }
     const far = madeFarWorktree(root, path, branch)
-    if (far) return removeFarWorktree(far, { discardChanges: o.discardChanges === true, dropBranch: o.dropBranch === true })
+    if (far) return removeFarWorktree(far, { discardChanges: o.discardChanges === true, dropBranch: o.dropBranch === true }, foldersOf(o.used))
     const tree = sessionWorktree(root, path, branch)
     if (!tree) return { ok: false, reason: 'error', error: 'Not a worktree of a session' }
     // A branch that was there before its worktree is never deleted, whatever the page asks.

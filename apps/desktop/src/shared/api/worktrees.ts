@@ -109,8 +109,11 @@ export interface WorktreeState {
   unread?: true
   /** Its repository is not there, so git can delete nothing of it; and whether its own folder still is. */
   repositoryGone?: { folderLeft: boolean }
-  /** On another machine, and kept whatever is asked: that machine is not connected, or what is there now is not the one the app made. */
-  kept?: 'apart' | 'other'
+  /**
+   * On another machine, and kept whatever is asked: that machine is not connected, what is there now
+   * is not the one the app made, or another session works in it (`unsure`: that cannot be told).
+   */
+  kept?: 'apart' | 'other' | 'used' | 'unsure'
 }
 
 export interface ArchivedWorktreeCandidate {
@@ -151,11 +154,12 @@ export interface WorktreeCleanupRecord {
 /**
  * A session's worktree taken away: its branch deleted, kept (it has commits merged nowhere),
  * or gone already. Not done when the worktree has changes not committed, unless asked, nor when a
- * link in it to a folder elsewhere (`error`: its path) cannot be taken away: what is there would go too.
+ * link in it to a folder elsewhere (`error`: its path) cannot be taken away: what is there would go too; nor one on another machine that another session
+ * works in, or may (`used`).
  */
 export type RemoveWorktreeResult =
   | { ok: true; branch: 'deleted' | 'kept-unmerged' | 'gone' | 'kept' }
-  | { ok: false; reason: 'changes' | 'error' | 'link'; error?: string }
+  | { ok: false; reason: 'changes' | 'error' | 'link' | 'used'; error?: string }
 
 /** The command to run before a session's worktree is deleted. `ask`: it is the repository's own, and was not allowed as it is. */
 export interface ArchiveCommand {
@@ -208,7 +212,8 @@ export interface WorktreesApi {
   worktreePullRequest(folder: string, text: string): Promise<{ ok: true; pullRequest: PullRequestToWorkOn } | { ok: false; error: string }>
   /** Takes a session's worktree away, with its branch (see RemoveWorktreeResult). */
   /** What removing a session's worktree would lose (see WorktreeState). */
-  worktreeState(root: string, path: string, branch: string): Promise<WorktreeState>
+  /** `used`, here and in removeWorktree: the folders of the other sessions, which another machine holds its worktree against. */
+  worktreeState(root: string, path: string, branch: string, used?: string[]): Promise<WorktreeState>
   /** The links in a session's worktree to folders outside it: removing it deletes them, not what they lead to. */
   worktreeLinks(root: string, path: string, branch: string): Promise<string[]>
   /** Whether it was removed; `apart` when its machine is not connected, or was cut off before it answered. */
@@ -223,5 +228,5 @@ export interface WorktreesApi {
   /** Runs it, if it is still `shown`; that also allows a repository's own as it is. */
   runArchiveCommand(sessionId: string, shown: string): Promise<ArchiveCommandResult>
   stopArchiveCommand(sessionId: string): Promise<void>
-  removeWorktree(root: string, path: string, branch: string, options?: { discardChanges?: boolean; dropBranch?: boolean }): Promise<RemoveWorktreeResult>
+  removeWorktree(root: string, path: string, branch: string, options?: { discardChanges?: boolean; dropBranch?: boolean; used?: string[] }): Promise<RemoveWorktreeResult>
 }
