@@ -19,14 +19,14 @@ import { defaultTitle, type AppState, type Session, type SessionView, type Vendo
 import { accountOfFolder } from './accounts.ts'
 import { newId } from './ids.ts'
 import { cleanName } from './names.ts'
-import { isSessionConversationId, isValidVendorSessionId } from './resume.ts'
+import { isSessionConversationId, isValidVendorSessionId, planLaunch } from './resume.ts'
 import { vendorsWith } from './vendorAbilities.ts'
 import { unarchiveSession } from './sessionFlags.ts'
 import { newSessionViewFields } from './settings.ts'
 import { isFolderIn, type SessionWorktree } from './worktrees.ts'
 
 /** Agents whose past conversations are asked of the agent itself (ACP `session/list`), not read from files. */
-export const ASKED_HISTORY_VENDORS = ['opencode'] as const
+export const ASKED_HISTORY_VENDORS = ['opencode', 'kimi'] as const
 export const HISTORY_VENDORS = [...vendorsWith('history'), ...ASKED_HISTORY_VENDORS]
 export type HistoryVendor = (typeof HISTORY_VENDORS)[number]
 
@@ -581,6 +581,8 @@ export function resumePastConversation(
     return { state: back, session, existing: true }
   }
   const account = accountOfFolder(state.settings, c.vendor, c.accountFolder)
+  // Only a chat can load it when no command of the agent resumes it (Kimi Code): a terminal would start a new one.
+  const byCommand = planLaunch({ id, vendor: c.vendor, cwd: c.cwd, title: '', createdAt: 0, vendorSessionId: c.id }, id).resumed
   const session: Session = {
     id,
     vendor: c.vendor,
@@ -591,7 +593,7 @@ export function resumePastConversation(
     ...(account ? { account } : {}),
     ...(c.parent && c.parent !== c.id && isValidVendorSessionId(c.parent) ? { launchedFrom: c.parent } : {}),
     ...(c.vendor === 'codex' ? { titleTracksCodex: true } : {}),
-    ...newSessionViewFields(state.settings, c.vendor, view),
+    ...newSessionViewFields(state.settings, c.vendor, byCommand ? view : 'chat'),
     ...(c.worktree ? { worktree: c.worktree } : {}),
   }
   return { state: { ...state, sessions: [...state.sessions, session] }, session, existing: false }
