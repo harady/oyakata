@@ -460,9 +460,20 @@ function readBody(req: IncomingMessage, limit = 16 * 1024): Promise<unknown> {
 /** The phone was removed while it was still sending what it asks. */
 class PhoneRemoved extends Error {}
 
+/** The page was closed while the request was still on its way; opened again since, it is another's. */
+class PageClosed extends Error {}
+
+/** The opening of the page each request came to. */
+const cameTo = new WeakMap<IncomingMessage, Server>()
+
+function stillOpen(req: IncomingMessage): void {
+  if (!server || cameTo.get(req) !== server) throw new PageClosed()
+}
+
 /** What a paired phone sends with its request, once it is all here; nothing of one removed meanwhile is acted on. */
 async function bodyFrom(device: Device, req: IncomingMessage, limit?: number): Promise<unknown> {
   const body = await readBody(req, limit)
+  stillOpen(req)
   if (!devices.includes(device)) throw new PhoneRemoved()
   return body
 }
@@ -480,6 +491,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   if (!tailscaleCallerAllowed(typeof caller === 'string' ? caller : undefined, caller === undefined ? null : (await ownerNow()).login)) {
     return send(res, 403, { error: 'Not the owner of this computer' })
   }
+  stillOpen(req)
   const url = (req.url ?? '/').split('?')[0]!
   if (req.method === 'GET' && !url.startsWith('/api/')) {
     const file = pageFile(url)
@@ -499,6 +511,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   }
   if (req.method === 'POST' && url === '/api/pair') {
     const body = (await readBody(req)) as { code?: unknown; name?: unknown } | null
+    stillOpen(req)
     const code = typeof body?.code === 'string' ? body.code : ''
     const p = pairing
     if (!p || Date.now() > p.expiresAt || !code) return send(res, 403, { error: 'The pairing code has expired. Show a new one on the computer.' })
@@ -838,8 +851,10 @@ export function startMobile(port: number): Promise<MobileStatus> {
   const options = { port }
   return new Promise((done) => {
     const s = createServer((req, res) => {
+      cameTo.set(req, s)
       handle(req, res).catch((err) => {
-        if (err instanceof PhoneRemoved) send(res, 401, NOT_PAIRED)
+        if (err instanceof PageClosed) res.destroy()
+        else if (err instanceof PhoneRemoved) send(res, 401, NOT_PAIRED)
         else if (!res.headersSent) send(res, 500, { error: 'Something went wrong' })
         else res.end()
       })
@@ -858,13 +873,15 @@ export function startMobile(port: number): Promise<MobileStatus> {
   })
 }
 
-/** Closes the phone's page: open streams end, and pairing codes go. */
+/** Closes the phone's page: open streams and connections end, and pairing codes go. */
 export function stopMobile(): void {
   for (const { res } of streams) res.end()
   streams.clear()
   for (const reader of [...chatReaders]) reader.end()
   pairing = null
   server?.close()
+  // With the connections there are, whatever they are in the middle of.
+  server?.closeAllConnections()
   server = null
   listening = { port: 0, error: listening.error }
 }
