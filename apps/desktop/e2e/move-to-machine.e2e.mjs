@@ -100,6 +100,8 @@ let env = { HOME: userData, USERPROFILE: userData }
 let home, there, inThere
 /** Ends every connection to the machine, as when the network goes, and the file whose being there has a checkout there wait. */
 let cut, hold
+/** Holds up what goes to the machine, the connection still open, and lets it go on. */
+let stall, goOn
 if (distribution) {
   // --exec: not through the shell there, which would read a quote or $1 itself.
   const inWsl = (args, input) => execFileSync('wsl.exe', ['-d', distribution, '--exec', ...args], { encoding: 'utf8', input: input ?? '', env: { ...process.env, WSL_UTF8: '1' }, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
@@ -142,9 +144,11 @@ there.on('close', (code) => { rmSync(own, { force: true }); process.exit(code ??
   cut = () => {
     for (const pid of readdirSync(lines)) {
       rmSync(join(lines, pid))
-      process.kill(Number(pid))
+      process.kill(Number(pid), 'SIGKILL')
     }
   }
+  stall = () => readdirSync(lines).forEach((pid) => process.kill(Number(pid), 'SIGSTOP'))
+  goOn = () => readdirSync(lines).forEach((pid) => process.kill(Number(pid), 'SIGCONT'))
   hold = join(root, 'hold')
   git(home, 'clone', '-q', local, there)
   writeFileSync(join(there, '.git', 'hooks', 'post-checkout'), `#!/bin/sh\n[ -e '${hold}' ] && touch '${hold}ing'\nwhile [ -e '${hold}' ]; do sleep 0.1; done\n`, { mode: 0o755 })
@@ -322,6 +326,25 @@ try {
   check('the message sent is in the conversation once, and no longer shown as being sent', await until(async () => (await page.locator('.chat-sent-card').count()) === 0 && (await chat()).split('hello there').length === 3, 15_000), await pane())
   const once = (all) => ['Answered before the move', 'Answered after compacting'].every((text) => all.split(text).length === 2)
   check('with what came before it, once, also from before it was compacted', await until(async () => once(await chat())), await pane())
+
+  if (stall) {
+    const card = page.locator('.chat-sent-card')
+    const back = card.getByText('Put back in the box')
+    stall()
+    await say('held up')
+    check('a message held up on its way says that it is not known whether it arrived', await until(async () => (await card.innerText()).includes('Not known yet whether it arrived'), 20_000), await pane())
+    // Longer than a message on this computer is given.
+    await new Promise((r) => setTimeout(r, 9000))
+    check('and is not offered to be sent again', (await back.count()) === 0, await pane())
+    goOn()
+    check('it arrives once the connection goes on', await until(async () => (await chat()).includes('Got it: held up on linux') && (await card.count()) === 0), await pane())
+    check('and only once', (await chat()).split('Got it: held up').length === 2, await pane())
+    stall()
+    await say('never arrived')
+    await until(async () => (await card.innerText()).includes('Not known yet whether it arrived'), 20_000)
+    cut()
+    check('once the connection is lost, it is offered to be sent again', await until(async () => (await card.innerText()).includes('Not delivered?') && await back.isVisible(), 20_000), await pane())
+  }
 
   await reopen()
   check('from then on it is resumed by its ID', await until(() => startsOf(id).at(-1).resume === id && !startsOf(id).at(-1).fork, 90_000), JSON.stringify(starts()))
