@@ -140,6 +140,7 @@ test('each saved setting is in the document, or listed here as not on the settin
     'rememberedWorktrees', // remembered when a session starts, per folder
     'conversationMachines', // noted when a conversation is moved to a machine
     'trustedFolders', // answered when a chat asks to trust a folder
+    'trustedPlaces', // kept with that answer
     'quickCommands', // saved from the Quick commands menu
     'editorWordWrap', // Alt+Z in the editor
     'shortcutKeys', // the keyboard shortcuts dialog (docs/keyboard-shortcuts.md)

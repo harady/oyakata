@@ -59,31 +59,30 @@ jobs:
           echo "main=$main" >> "$GITHUB_OUTPUT"
           echo "Checking $head (#$PR) merged into main $main" | tee -a "$GITHUB_STEP_SUMMARY"
 
-  check:
+  linux:
     needs: target
     # A run given a pull request's number goes by another name, so that its result is not taken for
     # the required check of the same name on the branch's own commit.
-    name: "${{ inputs.pr && format('check for PR {0} ({1})', inputs.pr, matrix.runner) || format('check ({0})', matrix.runner) }}"
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [windows-latest, ubuntu-latest]
-    runs-on: ${{ matrix.runner }}
+    name: "${{ inputs.pr && format('check for PR {0} (ubuntu-latest)', inputs.pr) || 'check (ubuntu-latest)' }}"
+    runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
+    env: &env
       # The runner runs nothing else: the queue for heavy commands (see apps/desktop/e2e/turn.mjs)
       # is for a computer shared by several working copies.
       OYAKATA_E2E_TURN: '0'
     steps:
+      # The steps with a name after & are run by the Windows machines too.
       # Pinned to commits, not to version names: a name can be moved to another commit by its owner.
       # The token is not kept in .git/config, where the code under test could read it.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - &checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.target.outputs.main }}
           # For a pull request, with the commit it is merged into (see the session host below).
           fetch-depth: ${{ needs.target.outputs.head && '0' || '2' }}
           persist-credentials: false
-      - name: Merge the pull request into main
+      - &merge
+        name: Merge the pull request into main
         if: needs.target.outputs.head
         shell: bash
         env:
@@ -91,17 +90,19 @@ jobs:
         run: |
           git fetch origin "$HEAD"
           git -c user.name=checks -c user.email=checks@localhost merge --no-edit "$HEAD"
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - &pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - &node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - &install
+        run: pnpm install --frozen-lockfile
       # A pull request that changes what the session host runs is pointed out, for its author to
       # say whether running sessions must move to the new one. On main, all that changed since the
       # last decision is; the release waits for that one.
-      - if: runner.os == 'Linux'
-        env:
+      - env:
           BEFORE: ${{ needs.target.outputs.main || (github.event_name == 'pull_request' && 'HEAD^1') || '' }}
         run: |
           if [ -n "$BEFORE" ]; then
@@ -112,10 +113,60 @@ jobs:
             node scripts/host-changes.mjs
           fi
       - run: pnpm typecheck
+      # Ends a test that hangs: the whole run takes two to three minutes.
       - run: pnpm test
+        timeout-minutes: 10
       - run: pnpm build
       # The page is the same on every system, and this machine comes with Chrome: a few seconds.
       - name: Open the phone page once
-        if: runner.os == 'Linux'
         working-directory: apps/desktop
         run: node e2e/phone-page-opens.mjs
+
+  # Starting git takes several times as long on Windows, and many of the app's tests do: they are
+  # split over two machines (apps/desktop/scripts/unitTests.mjs), and a third does the rest.
+  windows:
+    needs: target
+    name: "${{ inputs.pr && format('PR {0}: ', inputs.pr) || '' }}Windows, ${{ matrix.name }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: types, packages and build
+          - name: app tests 1 of 2
+            part: 1
+          - name: app tests 2 of 2
+            part: 2
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env: *env
+    steps:
+      - *checkout
+      - *merge
+      - *pnpm
+      - *node
+      - *install
+      - if: matrix.part
+        run: node apps/desktop/scripts/unitTests.mjs ${{ matrix.part }} 2
+        timeout-minutes: 10
+      - if: ${{ !matrix.part }}
+        run: pnpm typecheck
+      # All but the app, and the root, whose own test runs every package.
+      - if: ${{ !matrix.part }}
+        run: pnpm -r --filter "!@oyakata/desktop" --filter "!oyakata" test
+        timeout-minutes: 10
+      - if: ${{ !matrix.part }}
+        run: pnpm build
+
+  # The one result main asks for from Windows. It runs whatever became of the machines: a required
+  # check that is skipped counts as passed.
+  windows-result:
+    needs: windows
+    if: always()
+    name: "${{ inputs.pr && format('check for PR {0} (windows-latest)', inputs.pr) || 'check (windows-latest)' }}"
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULT: ${{ needs.windows.result }}
+        run: |
+          echo "The Windows machines: $RESULT"
+          [ "$RESULT" = success ]

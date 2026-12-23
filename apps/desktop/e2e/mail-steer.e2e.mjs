@@ -64,7 +64,8 @@ const complete = () => {
 }
 setInterval(() => {
   const cue = ${JSON.stringify(out('codex', 'cue'))}
-  if (!existsSync(cue)) return
+  // The app starts this command for other questions too: only the one with something under way takes a cue.
+  if ((!turn && !acknowledge && !refuseStart) || !existsSync(cue)) return
   const what = readFileSync(cue, 'utf8').trim()
   rmSync(cue)
   if (what === 'finish') complete()

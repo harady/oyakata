@@ -14,6 +14,7 @@ import { attentionFrom, type CodexGoalChange, DelegatedTurns, folderToTrust, not
 import { basename } from 'node:path'
 import type { SessionAnnouncement } from '../shared/api'
 import { messagesFrom } from './messagesFrom.ts'
+import { knownPlace } from './realPlaces.ts'
 
 /** What is known of a session, from the app's state. */
 interface SessionFacts {
@@ -238,7 +239,7 @@ export function noteStatus(sessionId: string, before: SessionStatus, after: Sess
 
 function notifyOf(sessionId: string, session: SessionFacts, reason: Attention, asks?: 'trust'): void {
   const delivery = notificationDelivery(settings, reason)
-  if (!hooks || delivery === 'unread' || projectMuted(settings, session, process.platform)) return
+  if (!hooks || delivery === 'unread' || projectMuted(settings, session, process.platform, knownPlace)) return
   const now = Date.now()
   if (now - (lastNotified.get(sessionId) ?? 0) < NOTIFY_AGAIN_AFTER_MS) return
   lastNotified.set(sessionId, now)
@@ -268,7 +269,7 @@ export function notifyItemAsk(note: { n: number; title: string; question: string
   const delivery = notificationDelivery(settings, 'needs-you')
   if (!hooks || delivery === 'unread' || hooks.turnShown?.()) return
   const asking = note.askedBy ? sessions.get(note.askedBy) : undefined
-  if (asking && projectMuted(settings, asking, process.platform)) return
+  if (asking && projectMuted(settings, asking, process.platform, knownPlace)) return
   const ja = hooks.language() === 'ja'
   if (delivery === 'sound') hooks.sound()
   else hooks.notify({ sessionId: itemNoteId(note.n), title: `${note.title} - ${ja ? '質問があります' : 'asks you'}`, body: note.question })

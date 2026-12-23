@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
 import { changedRepository, checkChangesThere, gitIn } from './farChanges.mjs'
 import { checkFilesThere } from './farFiles.mjs'
+import { checkPullRequestsThere, checkPullRequestStartsThere, ghStandIn } from './farPullRequests.mjs'
 import { checkWorktreesThere } from './farWorktrees.mjs'
 import { closeApp, rootArgs, tempFolder } from './testData.mjs'
 
@@ -58,6 +59,7 @@ writeFileSync(join(home, '.ssh', 'config'), 'Host dev-box away\n  User me\nHost 
 writeFileSync(join(there, '.bashrc'), 'PATH=$HOME/bin:$PATH\n')
 writeFileSync(join(there, '.bash_profile'), '. ~/.bashrc\n')
 writeFileSync(join(there, 'bin', 'claude'), '#!/bin/sh\nif [ "$1" = auth ]; then echo "{\\"loggedIn\\": false}"; else exec cat; fi\n', { mode: 0o755 })
+if (linux) ghStandIn(bin)
 writeFileSync(
   join(bin, 'ssh'),
   `#!/bin/sh
@@ -214,6 +216,8 @@ try {
 
     const tree = join(there, 'work', 'the fix')
     gitIn(work)('worktree', 'add', '-q', '-b', 'fix', tree)
+    // Taken before origin, which is a folder.
+    gitIn(work)('remote', 'add', 'upstream', 'https://github.com/example/app.git')
     await checkWorktreesThere(page, check, until, {
       userData, repository: work, tree, place: (path) => `ssh://dev-box${path}`, shot,
       pick: (page) => page.getByRole('radio', { name: /^my app/ }).click(),
@@ -226,6 +230,8 @@ try {
         return () => rmSync(join(root, 'down'))
       },
     })
+    await checkPullRequestsThere(page, check, until, { bin, place: `ssh://dev-box${tree}`, userData, shot })
+    await checkPullRequestStartsThere(page, check, until, { app, bin, git: gitIn(work), repository: work, place: `ssh://dev-box${work}`, userData, shot, pick: (page) => page.getByRole('radio', { name: /^my app/ }).click() })
   } else if (windowsHost) {
     await panel.getByRole('radio', { name: new RegExp(`^${windowsHost}`) }).click()
     await connect.click()

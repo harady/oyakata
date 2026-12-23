@@ -7,13 +7,16 @@
 
 import { existsSync } from 'node:fs'
 import { basename, normalize } from 'node:path'
+import type { PullRequestToWorkOn } from '@oyakata/core'
 import type { CreateWorktreeResult, RemoveWorktreeResult, WorktreeState } from '../../shared/api'
 import { runArchive, type ArchiveEnd, type ArchiveRunning } from '../archiveRun'
+import { githubNameAt } from '../githubName'
 import { isLocalPath } from '../pathChecks'
 import { lookAtTarget, moveIn, type MoveIn } from '../moveTarget'
+import { headOfOurs } from '../pullRequestWatches'
 import { readRepoFile } from '../repoSetupText'
 import { markedWorktree, markWorktree } from '../worktreeMark'
-import { createWorktree, listWorktrees, removeWorktree, repositoryRoot, sameFolder, startingPoints, worktreeHasChanges, worktreeLinks, worktreeOf, worktreeOptionsFrom, worktreeState } from '../worktrees'
+import { createWorktree, createWorktreeForPullRequest, git, listWorktrees, removeWorktree, repositoryRoot, sameFolder, startingPoints, worktreeHasChanges, worktreeLinks, worktreeOf, worktreeOptionsFrom, worktreeState } from '../worktrees'
 
 /** The branches the person set for repositories there to start from, each with its repository. */
 export type Bases = [root: string, base: string][]
@@ -30,6 +33,19 @@ export interface MarkedTree {
 }
 
 const onItsDisks = ({ root, path }: MarkedTree): boolean => isLocalPath(root) && isLocalPath(path)
+
+/** What that machine is told of a pull request: what its git fetches it by, and no more. */
+export type PullRequestThere = Pick<PullRequestToWorkOn, 'number' | 'branch' | 'fork' | 'repo' | 'head'>
+
+/** Gives a worktree just made the mark it is known by. */
+async function marked(made: CreateWorktreeResult): Promise<CreateWorktreeResult & { mark?: string }> {
+  if (!made.ok) return made
+  const mark = await markWorktree(made.path)
+  // Without it, it could not be told from another later: it is not left behind unknown.
+  if (mark) return { ...made, mark }
+  await removeWorktree(made.root, made.path, made.branch, { discardChanges: true, dropBranch: true, keepBranch: made.keepsBranch === true })
+  return { ok: false, error: 'The worktree could not be written to.' }
+}
 
 /** The archive commands running now, by the mark of their worktree. */
 const archiving = new Map<string, ArchiveRunning>()
@@ -50,8 +66,13 @@ export const worktreeCalls = {
   'worktrees:of': (folder: unknown) => (isLocalPath(folder) ? worktreeOf(folder) : null),
   'worktrees:from': (folder: unknown, bases: unknown) => (isLocalPath(folder) ? startingPoints(folder, baseOf(bases)) : null),
   'worktrees:has-changes': (root: unknown, path: unknown) => (isLocalPath(root) && isLocalPath(path) ? worktreeHasChanges(root, path) : false),
-  'worktrees:create': async (folder: unknown, options: unknown, bases: unknown) =>
-    isLocalPath(folder) ? marked(await createWorktree(folder, worktreeOptionsFrom(options), baseOf(bases))) : { ok: false, error: 'No folder' },
+  'worktrees:create': async (folder: unknown, options: unknown, bases: unknown) => {
+    if (!isLocalPath(folder)) return { ok: false, error: 'No folder' }
+    return marked(await createWorktree(folder, worktreeOptionsFrom(options), baseOf(bases)))
+  },
+  /** One on a pull request's branch, fetched by the git there with its own sign-in. */
+  'worktrees:create-for-pull-request': async (folder: unknown, options: unknown, pr: PullRequestThere) =>
+    (isLocalPath(folder) ? marked(await createWorktreeForPullRequest(folder, { ...pr, title: '', state: 'open', url: '' }, worktreeOptionsFrom(options))) : { ok: false, error: 'No folder' }),
   /** What a repository there has of the one a conversation comes from, and the worktree it goes on in (see moveTarget.ts). */
   'worktrees:move-look': (folder: unknown, from: Parameters<typeof lookAtTarget>[1]) => (isLocalPath(folder) ? lookAtTarget(folder, from) : null),
   'worktrees:move-in': async (folder: unknown, given: MoveIn) => (isLocalPath(folder) ? marked(await moveIn(folder, given)) : { ok: false, error: 'No folder' }),
@@ -65,6 +86,11 @@ export const worktreeCalls = {
     return found === 'gone' ? none : worktreeState(root, path, branch)
   },
   'worktrees:links': async (tree: MarkedTree) => (onItsDisks(tree) && (await markedWorktree(tree.root, tree.path, tree.mark)) === 'there' ? worktreeLinks(tree.path) : []),
+  /** Its name on GitHub, which is all that gh here is told of it (see farRepositories.ts). */
+  'worktrees:github': (root: unknown) => (isLocalPath(root) ? githubNameAt(root) : null),
+  /** Whether a pull request's head is work of that machine (see headOfOurs); null when that cannot be told. */
+  'worktrees:head-of-ours': async (root: unknown, head: unknown) =>
+    (isLocalPath(root) && typeof head === 'string' ? ((await headOfOurs((args) => git(root, args, 10_000, undefined, { optional: true }), head)) ?? null) : null),
   /** The text the app reads its commands for worktrees from (see repoSetup.ts). */
   'worktrees:repo-file': (root: unknown) => (isLocalPath(root) ? readRepoFile(root) : null),
   /** Runs a project's command in a worktree about to be deleted, in that machine's own shell for commands. */

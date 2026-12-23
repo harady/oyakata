@@ -201,6 +201,29 @@ test('a worktree is made there, and only that one is deleted', async () => {
   assert.equal(branches(), 'main,my-try')
 })
 
+test('one is made on a pull request there, at the commit it was seen at, and its branch stays', async () => {
+  there = real
+  const root = repository('pulls')
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd: root, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  const remote = join(dir, 'pulls.git')
+  git('init', '-q', '--bare', remote)
+  git('remote', 'add', 'origin', remote)
+  const head = git('commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'theirs')
+  git('push', '-q', 'origin', `${head}:refs/pull/8/head`)
+  const pr = { number: 8, title: 'Theirs', state: 'open' as const, url: 'https://github.com/example/app/pull/8', branch: 'main', fork: true, repo: 'example/app' }
+  const other = await createFarWorktree(place(root), {}, undefined, { ...pr, head: git('rev-parse', 'HEAD') })
+  assert.deepEqual(other, { ok: false, error: 'The pull request changed while it was fetched. Try again.' })
+  const made = await createFarWorktree(place(root), { pullRequest: '#8' }, undefined, { ...pr, head })
+  assert.ok(made.ok, JSON.stringify(made))
+  const at = join(root, '.claude', 'worktrees', 'pr-8')
+  assert.deepEqual([made.path, made.branch, made.keepsBranch, 'mark' in made], [place(at), 'pr-8', true, false])
+  assert.equal(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: at, encoding: 'utf8', windowsHide: true }).trim(), head)
+  const tree = madeFarWorktree(made.root, made.path, made.branch)
+  assert.ok(tree)
+  assert.deepEqual(await removeFarWorktree(tree, { discardChanges: false, dropBranch: true }), { ok: true, branch: 'kept' })
+  assert.ok(git('branch', '--list', 'pr-8').includes('pr-8'))
+})
+
 test('a command runs there before a worktree is deleted, and says how it ended', async () => {
   const root = repository('archived')
   await assert.rejects(farRepoFile(place(root)), /not connected/)

@@ -1,6 +1,7 @@
 // The part of the bridge (see ../api.ts) that is about worktrees and where a session works.
 
 import type { PullRequestToWorkOn, SessionWorktree, VendorId } from '@oyakata/core'
+import type { RepositoryToAgree } from './pullRequests'
 
 /** A repository's worktrees other than its main folder, each with its branch ('' on none). */
 export interface WorktreeList {
@@ -79,7 +80,8 @@ export type CreateWorktreeResult =
   | { ok: true; root: string; path: string; branch: string; cwd: string; copied: string[]; keepsBranch?: true; olderBase?: string; emptySubmodules?: EmptySubmodule[]; others?: { root: string; path: string; branch: string }[]; name?: string; untrusted?: string[] }
   /** `trust`: the repository the person has to say they trust before one is made in it. */
   /** `trustPullRequest`: the same of a pull request from a fork: trust in the repository says nothing of what is on its branch. `changed`: it has another commit than the one just trusted. */
-  | { ok: false; error: string; trust?: string; trustPullRequest?: { number: number; title: string; url: string; author?: string; head?: string; changed?: true } }
+  /** `agree`: on another machine, what the person has to agree to before that machine is told of the pull request. */
+  | { ok: false; error: string; trust?: string; trustPullRequest?: { number: number; title: string; url: string; author?: string; head?: string; changed?: true }; agree?: RepositoryToAgree }
 
 /**
  * What removing a session's worktree would lose, to ask about first: files with changes not
@@ -161,6 +163,8 @@ export interface WorktreesApi {
   listWorktrees(folder: string): Promise<WorktreeList | null>
   /** The folder the person is asked to trust before an agent's terminal starts in `folder` (or a new worktree of it), if any. */
   terminalTrust(vendor: VendorId, folder: string, worktree: boolean): Promise<string | null>
+  /** The real place of each folder, with links followed; null where it cannot be told (gone, on another machine, or slow to answer). */
+  realPlaces(folders: string[]): Promise<(string | null)[]>
   /** The worktree a folder is in, when it is one of a repository's other worktrees; else null. */
   worktreeOf(folder: string): Promise<SessionWorktree | null>
   workLocationPlan(sessionId: string, target: string): Promise<WorkLocationPlan | null>
@@ -176,7 +180,7 @@ export interface WorktreesApi {
    */
   worktreesTogether(folder: string, others: string[]): Promise<{ base: string | null; apart: string[]; noTree: string[]; untrusted: string[] }>
   /** `trusted`: the repository the person just said they trust. */
-  createWorktree(folder: string, options?: { trusted?: string; trustedPullRequest?: { url: string; head?: string }; folder?: string; branchPrefix?: string; name?: string; from?: string; commit?: string; branch?: string; pullRequest?: string; others?: string[] }): Promise<CreateWorktreeResult>
+  createWorktree(folder: string, options?: { trusted?: string; agreed?: string; trustedPullRequest?: { url: string; head?: string }; folder?: string; branchPrefix?: string; name?: string; from?: string; commit?: string; branch?: string; pullRequest?: string; others?: string[] }): Promise<CreateWorktreeResult>
   worktreeStartingPoints(folder: string): Promise<StartingPoints | null>
   /** A GitHub pull request named by its number or its page, in the repository of a folder, as GitHub has it (through gh). */
   worktreePullRequest(folder: string, text: string): Promise<{ ok: true; pullRequest: PullRequestToWorkOn } | { ok: false; error: string }>
