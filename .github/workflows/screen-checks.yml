@@ -404,7 +404,7 @@ jobs:
       - name: Cut as it sends and saves
         if: '!cancelled()'
         working-directory: apps/desktop
-        run: node e2e/cut-windows.mjs far-person message
+        run: node e2e/cut-windows.mjs far-person long
       - name: Keep the pictures
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
