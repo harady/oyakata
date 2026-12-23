@@ -154,6 +154,7 @@
 .session-resource-totals dt, .session-resource-folder { color: var(--muted); font-size: 12px; }
 .session-resource-totals dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
 .session-resources table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.session-resources table + .hint { margin-top: 12px; }
 .session-resources th, .session-resources td { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--line); }
 .session-resources th:first-child { width: 42%; }
 .session-resources .number { text-align: right; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
