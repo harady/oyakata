@@ -1,5 +1,6 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react'
 import { archiveSession, folderName, removeSession, sessionBefore, withoutOtherWorktrees, worktreesToDelete, type AppState, type Session, type SessionBefore, type SessionWorktree } from '@oyakata/core'
+import { askArchiveCommand, runArchiveCommand } from '../archiveCommandDialog'
 import * as terminals from '../terminalPool'
 import { t } from '../i18n'
 import { fileList, linksNote } from '../appHelpers'
@@ -67,6 +68,8 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
    * a no to the changes leaves the session as it was; a no to the commits keeps the branch. Once it
    * has stopped, all is looked at again as it is then (a session handed off from it meanwhile, a
    * commit made while the question was open), and when in doubt the worktree or branch is kept.
+   * The project's archive command, when it has one, runs once the session has stopped: one that fails
+   * keeps the worktree, unless the person deletes it anyway.
    * A worktree whose repository is not there does not hold the session: what is left of it is kept.
    */
   /** Removes the selected sessions one after another; each still asks about its own worktree and changes. */
@@ -140,8 +143,12 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
     const changed = filesOf(before)
     if (changed.length && !(await askChanges(changed))) return null
     askBranches(before)
+    const archive = await askArchiveCommand(id, session.title)
+    if (!archive.go) return null
     // Its process ends first: Windows will not delete a folder in use.
     await terminals.disposeWhenStopped(id)
+    // Before the last look: what the command leaves in the worktree is asked about like any change.
+    if (!(await runArchiveCommand(id, session.title, archive))) return null
     // As things are now: another session may have come into the worktree meanwhile.
     const now = stateRef.current
     const trees = now ? worktreesToDelete(now.sessions, now.sessions.find((s) => s.id === id) ?? session) : []

@@ -10,6 +10,7 @@ import { stopWatchingClaudeNames } from './claudeNames'
 import { stopWatchingCodexNames } from './codexNames'
 import { stopAllCodexWatches } from './codexSessions'
 import type { DraftAttachments } from './draftAttachments'
+import { stopArchiveCommands } from './archiveCommand'
 import { endPseudoconsoles, stopHiddenRuns } from './hiddenRun'
 import { stopKeepAwake } from './keepAwake'
 import { type AppWindow, closesToTray, hiddenWindow, openWindows, ptys, say, statuses } from './mainContext'
@@ -310,6 +311,7 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
       stopKeepAwake()
       stopAsks()
       stopHiddenRuns()
+      stopArchiveCommands()
       return
     }
     // The session host ends first: an update installed on quitting must not find the app's
@@ -330,6 +332,7 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     stopKeepAwake()
     stopAsks()
     stopHiddenRuns()
+    stopArchiveCommands()
     // The relay is told this computer has gone, so its phones are told at once.
     setRelay(false)
     stopMobile()

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { ARCHIVED_WORKTREE_DAYS, CLEANUP_DAY_CHOICES } from '@oyakata/core'
 import type { ArchivedWorktreeCandidate, KeptArchivedWorktree, WorktreeCleanupRecord } from '../../shared/api'
+import { askArchiveCommand, runArchiveCommand } from './archiveCommandDialog'
 import { t } from './i18n'
 
 const KEPT_REASON = {
@@ -46,7 +47,9 @@ export function WorktreeCleanup({ onClose }: { onClose: () => void }) {
     setRemoving(true)
     const removedIds = new Set<string>()
     for (const item of selected) {
-      if (await window.oyakata.cleanArchivedWorktree(item.id, item.head, days).catch(() => false)) removedIds.add(item.id)
+      const name = item.title || item.branch
+      const ready = await askArchiveCommand(item.id, name).then((agreed) => runArchiveCommand(item.id, name, agreed)).catch(() => false)
+      if (ready && await window.oyakata.cleanArchivedWorktree(item.id, item.head, days).catch(() => false)) removedIds.add(item.id)
     }
     setSelectedIds([])
     setRemoving(false)

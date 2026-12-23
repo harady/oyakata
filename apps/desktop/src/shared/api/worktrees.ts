@@ -90,6 +90,17 @@ export type RemoveWorktreeResult =
   | { ok: true; branch: 'deleted' | 'kept-unmerged' | 'gone' | 'kept' }
   | { ok: false; reason: 'changes' | 'error' | 'link'; error?: string }
 
+/** The command to run before a session's worktree is deleted. `ask`: it is the repository's own, and was not allowed as it is. */
+export interface ArchiveCommand {
+  command: string
+  ask: boolean
+}
+
+/** How it ended: only after `ok` is the worktree deleted. `changed`: it is not the one shown any more, and nothing ran. */
+export type ArchiveCommandResult =
+  | { ok: true }
+  | { ok: false; why: 'failed' | 'timeout' | 'stopped' | 'changed'; code?: number; output: string }
+
 /** What the window can ask for and is told of worktrees and where a session works. */
 export interface WorktreesApi {
   /** Stops the worktree's processes only if all its sessions are idle and off-screen. */
@@ -125,5 +136,10 @@ export interface WorktreesApi {
   worktreeHasChanges(root: string, path: string): Promise<boolean>
   /** A session's worktree taken away outside the app, made again where it was, on its branch (when that is still there). */
   makeWorktreeAgain(root: string, path: string, branch: string): Promise<{ ok: true } | { ok: false; error: string }>
+  /** The command to run before a session's worktree is deleted; null when there is none, or the worktree stays. */
+  archiveCommand(sessionId: string): Promise<ArchiveCommand | null>
+  /** Runs it, if it is still `shown`; that also allows a repository's own as it is. */
+  runArchiveCommand(sessionId: string, shown: string): Promise<ArchiveCommandResult>
+  stopArchiveCommand(sessionId: string): Promise<void>
   removeWorktree(root: string, path: string, branch: string, options?: { discardChanges?: boolean; dropBranch?: boolean }): Promise<RemoveWorktreeResult>
 }

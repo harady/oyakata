@@ -16,6 +16,7 @@ import { cleanLaunchOptions, hasLaunchOptions, isValidOptionValue, permissionCho
 import { accountEnv, cleanAccounts, hasAccounts, type AccountVendor, type VendorAccount } from './accounts.ts'
 import { cleanBranchPrefix, DEFAULT_BRANCH_PREFIX } from './worktrees.ts'
 import { parseRepositoryPreferences, type RepositoryPreference } from './repositoryPreferences.ts'
+import { parseWorktreeArchives, type WorktreeArchive } from './worktreeArchive.ts'
 import { parseWorktreeSetups, type WorktreeSetup } from './worktreeSetup.ts'
 import { parseQuickCommands, type QuickCommand } from './quickCommands.ts'
 import { validShortcutKeyChoices, type ShortcutKeyChoices } from './keyboardShortcuts.ts'
@@ -328,6 +329,8 @@ export interface AppSettings {
   branchPrefix?: string
   /** Each project's command to run in its new worktrees, by project (see worktreeSetup.ts). */
   worktreeSetups?: Record<string, WorktreeSetup>
+  /** Each project's command to run in a worktree before it is deleted, by project (see worktreeArchive.ts). */
+  worktreeArchives?: Record<string, WorktreeArchive>
   /** Local starting branches and sidebar marks. */
   repositoryPreferences?: RepositoryPreference[]
   /** Commands explicitly saved by the person for a project folder. */
@@ -1524,6 +1527,7 @@ const SETTINGS_KEYS = [
   'updateFolder',
   'updateMode',
   'workbenchSort',
+  'worktreeArchives',
   'worktreeFolder',
   'worktreeSetups',
 ] as const satisfies readonly (keyof AppSettings)[]
@@ -1603,6 +1607,8 @@ export function parseSettings(raw: unknown): AppSettings {
   if (branchPrefix !== undefined && branchPrefix !== DEFAULT_BRANCH_PREFIX) settings.branchPrefix = branchPrefix
   const worktreeSetups = parseWorktreeSetups(r.worktreeSetups)
   if (worktreeSetups) settings.worktreeSetups = worktreeSetups
+  const worktreeArchives = parseWorktreeArchives(r.worktreeArchives)
+  if (worktreeArchives) settings.worktreeArchives = worktreeArchives
   const quickCommands = parseQuickCommands(r.quickCommands)
   if (quickCommands) settings.quickCommands = quickCommands
   const repositoryPreferences = parseRepositoryPreferences(r.repositoryPreferences)
