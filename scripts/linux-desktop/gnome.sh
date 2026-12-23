@@ -21,5 +21,5 @@ pgrep -a ibus || (ibus-daemon -drx --panel disable; sleep 3; echo "ibus was star
 dbus-monitor "interface='org.freedesktop.Notifications'" "interface='org.gtk.Notifications'" >"$out/notifications.txt" 2>&1 &
 cd apps/desktop && timeout 500 node --experimental-strip-types ../../scripts/linux-desktop/check.mjs
 code=$?
-tail -30 "$out/shell.log"
+tail -5 "$out/shell.log"
 exit $code

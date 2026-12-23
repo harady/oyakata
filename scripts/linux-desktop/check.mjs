@@ -15,7 +15,8 @@ writeFileSync(join(data, 'state.json'), JSON.stringify({
   sessions: [{ id: 's_shell', vendor: 'shell', title: 'Shell here', cwd: work, createdAt: 1 }],
   workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_shell' } }], activeWorkbenchId: 'wb_main',
 }))
-const input = spawnHidden('python3', [join(import.meta.dirname, 'input.py')], { stdio: ['pipe', 'pipe', 'inherit'] })
+const input = spawnHidden('python3', [join(import.meta.dirname, 'input.py')], { stdio: ['pipe', 'pipe', 'pipe'] })
+input.stderr.on('data', (d) => console.log('input said:', String(d)))
 const said = createInterface({ input: input.stdout })[Symbol.asyncIterator]()
 const hand = async (line) => { input.stdin.write(line + '\n'); const { value } = await said.next(); if (value !== 'done') console.log('input:', line, value); await wait(250) }
 const shot = (name) => { const r = spawnSyncHidden('gdbus', ['call', '--session', '-d', 'org.gnome.Shell.Screenshot', '-o', '/org/gnome/Shell/Screenshot', '-m', 'org.gnome.Shell.Screenshot.Screenshot', 'true', 'false', join(out, name + '.png')], { encoding: 'utf8' }); if (r.status) console.log('picture:', r.stderr.trim()) }
