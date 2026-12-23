@@ -123,7 +123,7 @@ Lists the tasks: when each runs, its agent and folder, its ID, the next time, ho
 | --- | --- |
 | `--file <path>` | Read the prompt from a UTF-8 file, instead of `--prompt`. |
 | `--cwd <folder>` | Its folder. Default: this session's. It must exist. |
-| `--model <model>`, `--effort <level>`, `--permission <mode>` | What each run starts with. |
+| `--model <model>`, `--effort <level>`, `--permission <mode>` | What each run starts with. A model or effort the agent does not have is refused, as with `session new`. |
 | `--precheck <command>` | A short command run in the folder before each scheduled run. One that ends with an error, or does not end within 30 seconds, skips that run. |
 
 ```

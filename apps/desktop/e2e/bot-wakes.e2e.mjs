@@ -315,7 +315,7 @@ try {
   const each = []
   for (const doing of ['run', 'pause', 'resume']) each.push(await asAuto('schedule', doing, 't_for_bot'))
   each.push(await asAuto('schedule', 'remove', 't_bot_spare'))
-  check('and runs, pauses, resumes and removes a task for it', each.every((r) => r.ok === true), JSON.stringify(each))
+  check('and runs, pauses, resumes and removes a task for it', each.every((r) => r.ok === true) && each[0].message === 'Gave the prompt of "Morning look" to its bot', JSON.stringify(each))
   await modes('bypassPermissions')
   const mayNot = await asAuto('session', 'send', '--to', bot.homeSessionId, 'Past its mode.')
   check('and not to one whose next conversation may do more', mayNot.ok === false && /may do more than this session/.test(mayNot.message), JSON.stringify(mayNot))

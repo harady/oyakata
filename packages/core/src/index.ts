@@ -6,6 +6,7 @@
 // stops a session, and one session may appear in several workbenches.
 
 export { AGENT_REMOVED, VENDORS, allVendors, isCustomAgentId, isRemovedAgent, newCustomAgentId, setCustomAgents, setupUrlIn, validCustomAgents, vendorById, vendorProgram, type CustomAgent, type CustomAgentId, type Vendor, type VendorId } from './vendors.ts'
+import { unknownKeys } from './unknownKeys.ts'
 import { vendorById, type VendorId } from './vendors.ts'
 import { vendorSupports } from './vendorAbilities.ts'
 
@@ -245,6 +246,7 @@ export * from './names.ts'
 export * from './hookPaths.ts'
 export * from './hostHeader.ts'
 export * from './scheduled.ts'
+export * from './unknownKeys.ts'
 export * from './scheduleCommand.ts'
 export * from './items.ts'
 export * from './lookAround.ts'
@@ -1077,10 +1079,6 @@ void everyKeyListed
 const WORKBENCH_KEYS: ReadonlySet<string> = new Set(WORKBENCH_KEY_LIST)
 const STATE_KEYS: ReadonlySet<string> = new Set(STATE_KEY_LIST)
 
-/** The keys of `saved` not among `known`, as they were: a newer version's, kept for going back to it. */
-function unknownKeys(saved: object, known: ReadonlySet<string>): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(saved).filter(([key]) => !known.has(key)))
-}
 
 /**
  * The versions of the state this version reads. Through 1.x none is added: a version before one
