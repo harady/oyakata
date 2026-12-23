@@ -14,7 +14,7 @@ const later = <T extends object>(o: T): T => ({ ...o, [LATER]: { any: ['value'] 
 const keeps = (o: unknown): boolean => !!o && typeof o === 'object' && LATER in o
 
 /** Readers that still drop what they do not know, each to be fixed in a pull request of its own. */
-const STILL_DROPPED = new Set(['a bot', 'a scheduled task', 'an item', 'a paired phone'])
+const STILL_DROPPED = new Set(['a bot', 'an item', 'a paired phone'])
 
 const oldFile = (name: string): any => JSON.parse(readFileSync(new URL(`./oldData/${name}.json`, import.meta.url), 'utf8'))
 
