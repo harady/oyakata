@@ -256,12 +256,16 @@ async function tidy(at: string, own: string[]): Promise<string[]> {
   return unused
 }
 
+/** How long a worker may take to finish what it is at once the app is gone. */
+const FINISH_MS = 5_000
+
 /**
  * Runs a worker sent with this program, and passes on each line it is given and each message it
  * says. `started` gets the first line. Ends with the connection: its input ends when that is cut,
- * and writing to it fails.
+ * and writing to it fails. `finish`: the worker is told of that end, and has a moment to finish what it
+ * is at.
  */
-function runWorker(started: (line: string) => Worker): Promise<void> {
+function runWorker(started: (line: string) => Worker, finish = false): Promise<void> {
   return new Promise((done, failed) => {
     let worker: Worker | null = null
     const read = eachLine((line) => {
@@ -278,8 +282,17 @@ function runWorker(started: (line: string) => Worker): Promise<void> {
         failed(err)
       }
     })
-    process.stdin.on('end', done)
-    process.stdout.on('error', () => done())
+    let ending = false
+    const end = (): void => {
+      if (!finish || !worker) return done()
+      if (ending) return
+      ending = true
+      worker.removeAllListeners('exit').once('exit', () => done())
+      worker.postMessage({ ended: true })
+      setTimeout(done, FINISH_MS)
+    }
+    process.stdin.on('end', end)
+    process.stdout.on('error', end)
   })
 }
 
@@ -290,7 +303,7 @@ const chat = (): Promise<void> => runWorker((line) => {
   return worker
 })
 
-const folder = (): Promise<void> => runWorker((line) => new Worker(join(__dirname, 'folder-worker.js'), { env: (JSON.parse(line) as FarFolderJob).env }))
+const folder = (): Promise<void> => runWorker((line) => new Worker(join(__dirname, 'folder-worker.js'), { env: (JSON.parse(line) as FarFolderJob).env }), true)
 
 /** Whether a server here takes a connection at this address. */
 function serves(port: number, address: string): Promise<boolean> {

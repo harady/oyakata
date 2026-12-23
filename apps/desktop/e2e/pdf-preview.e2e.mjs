@@ -1,6 +1,6 @@
 // The Files tree and a chat link share a local PDF tab without losing the reading position.
 import assert from 'node:assert/strict'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -8,7 +8,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { _electron as electron } from 'playwright-core'
 import { tempFolder } from './testData.mjs'
 
-const userData = tempFolder()
+// As the page's address has it: the Mac's temporary folder is reached through a link.
+const userData = realpathSync(tempFolder())
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const folder = join(userData, 'working files')
 const doc = join(folder, 'report.pdf')

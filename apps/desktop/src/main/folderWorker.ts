@@ -10,4 +10,4 @@ import { serveFolders, type FarCalls } from './folderServe'
 
 const others = Object.fromEntries(Object.entries({ ...changeCalls, ...changeActions, ...worktreeCalls }).map(([name, call]) => [name, (_tell: () => void, ...args: unknown[]) => (call as (...given: unknown[]) => unknown)(...args)])) satisfies FarCalls
 
-parentPort!.on('message', serveFolders({ ...others, ...fileCalls }, (message) => parentPort!.postMessage(message)))
+parentPort!.on('message', serveFolders({ ...others, ...fileCalls }, (message) => parentPort!.postMessage(message), () => process.exit()))

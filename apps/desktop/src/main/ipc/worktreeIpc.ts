@@ -8,7 +8,7 @@ import { realChosenPlace } from '../drivePath'
 import { isFar } from '../farFiles'
 import { showsElsewhere } from '../farPages'
 import { repositoryToAgree } from '../farRepositories'
-import { createFarWorktree, farRepositoryRoot, farStartingPoints, farWorktreeHasChanges, farWorktreeLinks, farWorktreeOf, farWorktreeState, listFarWorktrees, madeFarWorktree, removeFarWorktree } from '../farWorktrees'
+import { createFarWorktree, farRepositoryRoot, farStartingPoints, farWorktreeHasChanges, farWorktreeLinks, farWorktreeOf, farWorktreeState, listFarWorktrees, madeFarWorktree, makeFarWorktreeAgain, removeFarWorktree } from '../farWorktrees'
 import { programOnPath } from '../hiddenRun'
 import { takeLoginShellEnv } from '../loginShellEnv'
 import { allowRepoSetup, readRepoSetup } from '../repoSetup'
@@ -218,6 +218,10 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
   ipcMain.handle('worktree:again', async (_e, root: unknown, path: unknown, branch: unknown) => {
     const tree = parseState(appState())?.sessions.find((s) => s.worktree && s.worktree.root === root && s.worktree.path === path && s.worktree.branch === branch)?.worktree
     if (!tree) return { ok: false, error: 'Not a worktree of a session.' }
+    if (isFar(tree.root)) {
+      const refused = await worktreeNeedsTrust(tree.root).catch((err: unknown) => ({ ok: false as const, error: err instanceof Error ? err.message : String(err) }))
+      return refused ?? makeFarWorktreeAgain(tree)
+    }
     const untrusted = await worktreeNeedsTrust(tree.root)
     if (untrusted) return untrusted
     // One that was there before its session is not the app's to take away, made again or not.

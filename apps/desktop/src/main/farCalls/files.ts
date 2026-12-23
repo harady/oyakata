@@ -1,11 +1,15 @@
-// What the app may ask of the files of a session's folder on another machine: to read only. Runs
-// there, with the same code as for a folder of this computer (readFiles.ts), which looks at the
-// folders of the app's own sessions and at nothing outside them.
+// What the app may ask of the files of a session's folder on another machine: to read them, and to
+// save one that is there. Runs there, with the same code as for a folder of this computer
+// (readFiles.ts, writeFiles.ts), which looks at the folders of the app's own sessions and at nothing
+// outside them.
 
 import { dirname, relative, sep } from 'node:path'
+import { isProtectedFile, type SavedFile } from '@oyakata/core'
 import { folderOk, sessionFolderHolding } from '../changes'
-import { documentImage, folderEntries, folderStatus, namedFile, readTextFile, searchFolderText, sessionImage } from '../readFiles'
+import { replaceFile } from '../fileInPlace.ts'
+import { documentImage, fileInSession, folderEntries, folderStatus, namedFile, readTextFile, searchFolderText, sessionImage } from '../readFiles'
 import { noteShown, unwatchShown, watchShown } from '../shownFolders'
+import { writeTextFile } from '../writeFiles'
 
 export const fileCalls = {
   'files:list': async (_tell: () => void, folder: unknown, sub: unknown) => {
@@ -19,6 +23,12 @@ export const fileCalls = {
     const folder = 'text' in read ? sessionFolderHolding(path as string) : null
     if (folder) noteShown(folder, relative(folder, dirname(path as string)).split(sep).join('/'))
     return read
+  },
+  /** Never without the text it is to have now: a save that comes late would write over a newer one. */
+  'files:write': async (_tell: () => void, path: unknown, text: unknown, expected: unknown, anew: unknown): Promise<SavedFile> => {
+    if (typeof path !== 'string' || (typeof expected !== 'string' && anew !== true)) return { error: 'failed' }
+    if ([path, await fileInSession(path)].some((file) => file && isProtectedFile(file))) return { error: 'failed' }
+    return writeTextFile(path, text, expected ?? null, false, anew, replaceFile)
   },
   'files:find-text': (_tell: () => void, folder: unknown, sub: unknown, query: unknown) => searchFolderText(folder, sub, query),
   'files:document-image': (_tell: () => void, document: unknown, ref: unknown) => documentImage(document, ref).catch(() => null),

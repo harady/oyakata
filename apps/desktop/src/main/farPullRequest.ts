@@ -3,6 +3,7 @@
 // the branch and its commit. The person is shown the repository and it is made in no other, and
 // GitHub itself must have that branch at that commit.
 
+import { cleanStartingPoint } from '@oyakata/core'
 import { BAD_DRAFT, failed, pullRequestDraftOf, stale, type PullRequestFrom } from './changePublish'
 import { askFar } from './farFolder'
 import { asGithubName } from './githubName'
@@ -17,7 +18,7 @@ async function fromThere(folder: string, revision: unknown): Promise<PullRequest
   if (!answer.ok) return failed(answer.why === 'apart' ? 'That machine is not connected.' : 'The Git operation failed.')
   const { repository, branch, head } = answer.value ?? {}
   const name = asGithubName(repository)
-  if (!name || typeof branch !== 'string' || !branch || typeof head !== 'string' || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(head)) return stale()
+  if (!name || typeof branch !== 'string' || cleanStartingPoint(branch) !== branch || typeof head !== 'string' || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(head)) return stale()
   return { repository: name, branch, head }
 }
 

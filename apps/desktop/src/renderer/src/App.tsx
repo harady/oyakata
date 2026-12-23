@@ -533,7 +533,7 @@ export function App() {
       }),
     [update],
   )
-  const { folderGone, setGoneFolders } = useGoneFolders(state)
+  const { folderGone, folderBack } = useGoneFolders(state)
   const { setPulls, pullRequestOf, pullRequestsOf, checksOf, checksAt, readChecks } = usePullRequests(state, stateRef)
   const { linkedPullRequestsOf, linkedPullRequestsAreOver, unreadLinksOf } = useLinkedPullRequests(state, pullRequestOf, pullRequestsOf)
   // Each session's status, as where it runs keeps it. What a change calls for (unread, the
@@ -1423,11 +1423,7 @@ export function App() {
       noteEmptySubmodules(session.id, made.emptySubmodules)
       setUpWorktree(stateRef, update, session.id, tree)
       // Its folder is back: the session starts again, as for any folder that comes back.
-      setGoneFolders((before) => {
-        const next = new Set(before)
-        next.delete(sessionFolder(session))
-        return next
-      })
+      folderBack(sessionFolder(session))
       return null
     },
     onMoveFolder: (session: Session) =>
