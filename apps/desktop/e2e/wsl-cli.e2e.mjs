@@ -132,7 +132,7 @@ try {
     const page = await app.firstWindow({ timeout: 30_000 })
     const shown = async () => (await page.locator('.pane').first().innerText().catch(() => '')).replace(/\s+/g, ' ')
     check(`an agent is ${start} where the command cannot be put`, await until(async () => (await shown()).includes('other-here'), 60_000), (await shown()).slice(-400))
-    check('without the command, and only once', (await shown()).includes('command-none') && read('other-starts') === 'x', `${(await shown()).slice(-200)} / ${read('other-starts')}`)
+    check('without the command, and only once', await until(async () => (await shown()).includes('command-none')) && read('other-starts') === 'x', `${(await shown()).slice(-200)} / ${read('other-starts')}`)
     const bare = async () => (await page.locator('.pane').nth(1).innerText().catch(() => '')).replace(/\s+/g, ' ')
     check(`and Claude Code is ${start} without its settings`, await until(async () => (await bare()).includes('stand-in claude here') && JSON.parse(read(bareEnv)).bin === ''), `${(await bare()).slice(-400)} / ${read(bareEnv).slice(0, 200)}`)
     if (start === 'started') check('the app closes by itself', await closeApp(app, 'third'))
