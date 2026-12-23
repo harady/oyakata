@@ -10,6 +10,7 @@ import {
   isNewSessionFolder,
   FOLDER_NOT_TRUSTED,
   otherProjectFolders,
+  parsePlace,
   SKIPPING_NOT_ALLOWED,
   terminalHistoryEnd,
   terminalHistoryRoom,
@@ -39,8 +40,9 @@ import {
   accountEnv,
   type ChatAttachment,
 } from '@oyakata/core'
-import { TERMINAL_WINDOW_PREFIX } from '../../shared/api'
+import { MACHINE_CONNECTION_LOST, TERMINAL_WINDOW_PREFIX } from '../../shared/api'
 import { t } from './i18n'
+import { hostReplaceAsk } from './hostReplaceAsk'
 import { noteSignIn, signInStateOf } from './signIn'
 import { forgetUsageLimit, noteUsageLimit } from './usageLimit'
 import { heldOf, noteQueueState, releaseHeld } from './heldMessages'
@@ -82,7 +84,7 @@ function wireIpc(): void {
     if (d) followSize(d, size)
   })
   window.oyakata.onWorktreeSlept((ids) => ids.forEach(forgetTerminal))
-  window.oyakata.onExit((id, code, error, tail) => {
+  window.oyakata.onExit((id, code, said, tail) => {
     noteCompacting(id, false)
     setupEnded(id, code)
     const e = entries.get(id)
@@ -90,6 +92,7 @@ function wireIpc(): void {
       if (drawnElsewhereHas(id)) setStatusElsewhere(id, 'exited')
       return
     }
+    const error = said === MACHINE_CONNECTION_LOST ? connectionLost(id) : said
     // Nothing feeds what it said of itself any more (its context count, its mode): the next process starts it over.
     forgetInfo(id)
     if (e.stream) {
@@ -98,7 +101,10 @@ function wireIpc(): void {
     }
     if (tail !== undefined || e.released || e.drawing?.awaitingReplay) e.exit = { code, tail: tail ?? '' }
     if (e.drawing?.awaitingReplay) drawOutput(id, e, e.drawing, tail ?? '', true)
-    if (e.drawing) drawExit(e.drawing, code)
+    if (e.drawing) {
+      if (said === MACHINE_CONNECTION_LOST && !e.stream) e.drawing.term.write(`\r\n\x1b[33m${error}\x1b[0m`)
+      drawExit(e.drawing, code)
+    }
     setChildren(id, NO_CHILDREN)
   })
   // Each session's status, as where its process runs keeps it: from its agent's hooks, its
@@ -258,6 +264,33 @@ async function restoreHistory(id: string, d: Drawing): Promise<void> {
   safeFit(d)
 }
 
+/** What a session of another machine says when the connection to it went: it may run on there, and Restart connects again. */
+function connectionLost(sessionId: string): string {
+  const cwd = sessionsSource().find((s) => s.id === sessionId)?.cwd
+  const machine = (cwd && parsePlace(cwd)?.machine?.name) || '?'
+  return t('The connection to {machine} was lost. Restart connects again.', { machine })
+}
+
+/** Sessions whose next start replaces the session host of their machine, the person having agreed. */
+const replacingHost = new Set<string>()
+
+/**
+ * A start refused because the session host on its machine is of an earlier version: the person is
+ * asked, once for each machine, whether to replace it, which ends the sessions it runs there. Those
+ * refused meanwhile wait for the answer, and start again on Yes.
+ */
+const askToReplaceHost = hostReplaceAsk(
+  (r) => confirm(t('The session host on {machine} is of an earlier version. Replacing it ends the {count} sessions it runs there. Replace it and start the sessions here?', { machine: r.machine, count: r.sessions })),
+  (ids) => {
+    for (const id of ids) {
+      const session = sessionsSource().find((s) => s.id === id)
+      if (!session) continue
+      replacingHost.add(id)
+      restart(session)
+    }
+  },
+)
+
 export async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   e.starting = true
   e.stream = runsChatOnly(session)
@@ -350,6 +383,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     findVendorSession: session.vendor === 'codex' && !plan.resumed,
     // Grok Build: the conversation it runs, given now or resumed, whose record tells its status.
     ...(session.vendor === 'grok' && (plan.assignedId ?? session.vendorSessionId) ? { conversationId: plan.assignedId ?? session.vendorSessionId } : {}),
+    ...(replacingHost.delete(session.id) ? { replaceHost: true } : {}),
     takenVendorSessionIds: knownVendorSessions()
       .filter((k) => k.sessionId !== session.id)
       .map((k) => k.vendorSessionId),
@@ -378,6 +412,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     }
     notStarted(session.id)
     setupEnded(session.id, 1)
+    if (res.replacing) askToReplaceHost(session.id, res.replacing)
   }
 }
 
@@ -423,6 +458,7 @@ async function startStream(session: Session, e: Entry): Promise<void> {
     stream: plan.start,
     freshStart: !plan.resumed,
     folderTrusted: folderTrustedHere(settingsSource(), session.cwd) || trustedNow.has(session.cwd),
+    ...(replacingHost.delete(session.id) ? { replaceHost: true } : {}),
   })
   if (res.ok) {
     // Kept only once it started: a start refused (the folder is not trusted yet, say) leaves no
@@ -461,6 +497,7 @@ async function startStream(session: Session, e: Entry): Promise<void> {
   if (res.error === SKIPPING_NOT_ALLOWED) noteStoppedSkipping(session.id)
   e.exitError = res.error
   notStarted(session.id)
+  if (res.replacing) askToReplaceHost(session.id, res.replacing)
 }
 
 /** Why a stream-mode session's process failed or did not start, when it said. */
