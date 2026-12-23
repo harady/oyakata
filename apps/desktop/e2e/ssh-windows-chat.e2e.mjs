@@ -19,6 +19,7 @@ import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { changedRepository, checkChangesThere, gitIn } from './farChanges.mjs'
+import { checkFilesThere, nameFileInChat } from './farFiles.mjs'
 import { closeApp, tempFolder } from './testData.mjs'
 
 const host = process.platform === 'win32' ? process.argv[2] || null : null
@@ -163,11 +164,17 @@ try {
   check('its hooks reach the host there', await until(() => /^UserPromptSubmit 20\d$/m.test(read('hooks.log')) && /^Stop 20\d$/m.test(read('hooks.log')), 30_000), read('hooks.log'))
   check('nothing says Claude Code is not installed', !(await page.locator('body').innerText()).includes('is not installed'))
 
+  await nameFileInChat(page, check, until)
+
   check('the app closes by itself', await closeApp(app, 'first'))
   app = await launch()
   page = await app.firstWindow({ timeout: 30_000 })
   check('opened again, the conversation read there shows', await until(async () => (await page.locator('.pane .chat').first().innerText()).toLowerCase().includes(answer), 120_000), (await page.locator('.pane .chat').first().innerText().catch(() => '')).slice(-600))
   await checkChangesThere(page, check, until, gitIn(folder))
+  await checkFilesThere(page, check, until, { app, write: (name, text) => {
+    mkdirSync(dirname(join(folder, name)), { recursive: true })
+    writeFileSync(join(folder, name), text)
+  }, place: `ssh://${host}/${slashed(folder)}`, chat: true })
 } finally {
   check('the app closes by itself', await closeApp(app, 'second'))
   there(`[Environment]::SetEnvironmentVariable('Path', ${pathBefore ? psText(pathBefore) : '$null'}, 'User')`)

@@ -219,6 +219,7 @@ import { togglePagePick, type PageNotesActions } from './pageNotes'
 import { tellRefusedPorts } from './farLinks'
 import { pathsOf, TerminalLinkMenu } from './terminalSearch'
 import { QuickCommandsMenu, type QuickCommandsTarget } from './quickCommandsMenu'
+import { farFile } from './farFile'
 import { openPdf, showMedia, OPEN_CHAT_EDITOR_EVENT, OPEN_PDF_EVENT, type OpenChatEditor } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
 import { cycleTranscriptView, keptChatViews } from './chatViewState'
@@ -1128,8 +1129,8 @@ export function App() {
     return target.id
   }
   const openFileTab = (path: string, keep: boolean, position?: FileLinkPosition) => {
-    if (showMedia(path)) return
-    if (isPdfFile(path)) {
+    if (isHere(path) && showMedia(path)) return
+    if (isHere(path) && isPdfFile(path)) {
       void openPdf(path).then((opened) => { if (!opened) openEditorTab(path, keep) })
     } else {
       const paneId = openEditorTab(path, keep)
@@ -1138,8 +1139,8 @@ export function App() {
   }
   openChatEditorRef.current = ({ editorPath: path, origin, position }) => {
     // File checks can finish after the person has switched to another conversation or workbench.
-    if (origin.workbenchId !== wb.id || origin.paneId !== focusedId || findPane(wb.layout, focusedId)?.sessionId !== origin.sessionId) return
-    if (!position && /\.html?$/i.test(path)) previewHtmlBeside(path)
+    if (origin && (origin.workbenchId !== wb.id || origin.paneId !== focusedId || findPane(wb.layout, focusedId)?.sessionId !== origin.sessionId)) return
+    if (!position && isHere(path) && /\.html?$/i.test(path)) previewHtmlBeside(path)
     else {
       const paneId = openEditorTab(path, false)
       setEditorJump(position && paneId ? { path, position, workbenchId: wb.id, paneId } : null)
@@ -1150,7 +1151,7 @@ export function App() {
   previewTerminalHtmlRef.current = (link) => {
     const absolute = /^([a-z]:[\\/]|[\\/])/i.test(link.target) ? link.target : `${(link.cwd ?? '').replace(/[\\/]+$/, '')}/${link.target}`
     const { relative } = pathsOf(absolute, link.cwd)
-    if (relative && insidePath(relative)) previewHtmlBeside(absolute, link.sessionId)
+    if (!farFile(link.target, link.cwd) && relative && insidePath(relative)) previewHtmlBeside(absolute, link.sessionId)
     else terminals.openTerminalLink(link)
   }
   /** A file only looked at becomes one kept open (edited, or pressed twice). */
