@@ -15,7 +15,10 @@ A conversation no session holds can also be removed from here: Claude Code conve
 
 Conversations started in a terminal are listed too, and so are those of other programs that run the same agents, when they are kept on this computer. Conversations that are only on the web are not.
 
-Close a conversation in the other app or terminal before you go on with it here. Claude Code lets two programs write to one conversation, and [messages from one of them can then go missing](https://code.claude.com/docs/en/sessions#branch-a-session). Codex refuses the second one.
+Go on with a conversation in one place at a time:
+
+- **Claude Code** lets two programs write to one conversation, and [messages from one of them can then go missing](https://code.claude.com/docs/en/sessions#branch-a-session). When Oyakata finds that another program has it open, it asks first. **Continue in a copy** keeps both: the copy has everything said so far, and the original stays as it is.
+- **Codex** lets only one program write to a conversation. The chat says that it is open somewhere else: close it there and click **Restart**, or choose **Continue in a copy**.
 
 ## Going on without Oyakata
 

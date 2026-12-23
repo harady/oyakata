@@ -26,7 +26,7 @@ export function saysNoConversation(vendor: VendorId, words: string, id: string):
 
 /**
  * Whether Codex refused to resume a conversation because another program has it open (checked with
- * Codex 0.180.0): only one may write to it at a time. Its app and its CLI keep theirs until they close it.
+ * Codex 0.180.0): only one may write to it at a time. A program that has it open keeps it until it closes it.
  */
 export function saysOpenElsewhere(vendor: VendorId, words: string): boolean {
   return vendor === 'codex' && /\bthread \S+ already has an active writer\b/.test(words)
