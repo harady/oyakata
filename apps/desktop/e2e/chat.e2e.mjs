@@ -1523,12 +1523,13 @@ try {
   await chat.getByRole('button', { name: `Remove ${attachedName}` }).click()
   await scrollUpUntilDrawn('.code-block', 'docs/requirements.md')
   check('a path inside a code block is left as code', (await chat.locator('.chat-list .code-block .file-link').count()) === 0 && (await chat.locator('.chat-list .code-block', { hasText: 'docs/requirements.md' }).count()) === 1)
-  // Links the agent writes: to a file by its drive path (opened), a program (only shown in its
-  // folder), a web page (a web link still), and another computer's share (never looked at).
+  // Links the agent writes: to a text file outside the folder by its drive path (read in a tab),
+  // a program (only shown in its folder), a web page (a web link still), and another computer's share (never looked at).
   const notes = join(userData, 'notes.md').replace(/\\/g, '/')
   const toolFile = join(userData, 'tool.cmd')
   writeFileSync(notes, '# Notes\n')
-  writeFileSync(toolFile, 'echo hi\r\n')
+  // Not text, so that it is none to read in a tab.
+  writeFileSync(toolFile, 'echo hi\r\n\0')
   // A loopback URL on a browser-blocked port lets the check open the tab without contacting a site.
   const previewUrl = 'http://127.0.0.1:1/guide.md'
   await box.fill(`Links: [the notes](${notes}), ${toolFile}, [the site](https://example.com/a.md), [the guide](${previewUrl}) and [a share](//host/share/a.md)`)
@@ -1540,8 +1541,11 @@ try {
   check('a link to a file by its drive path, and a program’s path, can be clicked', fileLinks.length === 2 && fileLinks[0] === 'the notes', fileLinks.join(' | '))
   check('a web link stays a web link', (await linksReply.locator('a[href="https://example.com/a.md"]').count()) === 1)
   check('another computer’s share is not offered', (await linksReply.locator('.file-link', { hasText: 'a share' }).count()) === 0)
-  const openedNotes = await openedBy(() => linksReply.locator('.file-link').first().click())
-  check('the notes open', openedNotes?.how === 'opened' && /notes\.md$/.test(openedNotes.path), JSON.stringify(openedNotes))
+  await linksReply.locator('.file-link').first().click()
+  const notesTab = page.locator('.pane .tab.file-tab', { hasText: 'notes.md' })
+  check('the notes open in a tab, to read only', await page.locator('.pane-head').getByText('Read-only', { exact: true }).waitFor({ timeout: 10_000 }).then(() => true, () => false))
+  await notesTab.locator('.tab-x').click()
+  await linksReply.waitFor({ timeout: 10_000 })
   const openedTool = await openedBy(() => linksReply.locator('.file-link').nth(1).click())
   check('a program is only shown in its folder', openedTool?.how === 'shown in its folder' && /tool\.cmd$/.test(openedTool.path), JSON.stringify(openedTool))
 

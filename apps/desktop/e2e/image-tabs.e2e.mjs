@@ -5,7 +5,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { closeApp, tempFolder } from './testData.mjs'
@@ -42,6 +42,7 @@ writeFileSync(join(repo, 'huge.gif'), gif(60, [TEAL, RED], 8_500_000))
 writeFileSync(join(repo, 'broken.png'), 'not a picture')
 writeFileSync(join(repo, 'drawn.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="70" height="50" onload="window.top.svgRan = 1"><script>window.top.svgRan = 1</script><rect width="70" height="50" fill="teal"/></svg>\n')
 writeFileSync(join(outside, 'notes.txt'), 'words\n')
+writeFileSync(join(outside, '.env'), 'KEY=1\n')
 writeFileSync(join(outside, 'cat.gif'), gif(60, [TEAL, RED]))
 
 const tab = (name) => `file:${join(repo, name)}`
@@ -151,7 +152,23 @@ try {
   await run(`oyakata open "${join(outside, 'notes.txt')}"`)
   await until(async () => (await pane.locator('.tab', { hasText: 'notes.txt' }).count()) === 1)
   await show('notes.txt')
-  check('a file that is no image is never offered', await until(async () => /outside the session’s folder, so it cannot be opened here/.test(await said())) && (await showHere.count()) === 0, await said())
+  const text = () => pane.locator('.monaco-editor .view-lines').innerText({ timeout: 500 }).catch(() => '')
+  check('a text file outside is not shown by itself either', await until(() => showHere.isVisible()) && (await pane.locator('.monaco-editor').count()) === 0, await said())
+  await showHere.click()
+  check('it is shown once the person asks', await until(async () => (await text()).includes('words')), await said())
+  check('and says it is read-only', await pane.getByText('Read-only', { exact: true }).isVisible())
+  await pane.locator('.monaco-editor .view-lines').click()
+  await page.keyboard.type('typed')
+  await page.keyboard.press('ControlOrMeta+s')
+  await shot('outside-text')
+  check('typing in it changes nothing', !(await text()).includes('typed') && readFileSync(join(outside, 'notes.txt'), 'utf8') === 'words\n')
+  await show('Shell')
+  await show('notes.txt')
+  check('it is still shown when its tab is come back to', await until(async () => (await text()).includes('words')), await said())
+  await run(`oyakata open "${join(outside, '.env')}"`)
+  await until(async () => (await pane.locator('.tab', { hasText: '.env' }).count()) === 1)
+  await show('.env')
+  check('one that may hold passwords is never offered', await until(async () => /may hold passwords or keys/.test(await said())) && (await showHere.count()) === 0, await said())
 } finally {
   await closeApp(app)
 }

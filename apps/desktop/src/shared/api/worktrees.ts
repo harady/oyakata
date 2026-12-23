@@ -71,7 +71,7 @@ export type MoveProblem =
   | 'apart' | 'no-repository-there' | 'other-repository' | 'ahead' | 'no-agent' | 'signed-out' | 'no-record'
 
 /** `restart`: its agent was stopped for the move, and the page starts it again where the session is now. */
-/** `cwd`: the folder it is in now. `goesOn`: what it is started again from; the page may not have the change to the session yet. `stays`: the checkout on another machine it came back from, and `left`: the folder here it once left for it, while that is there. `left`: a worktree made for it on another machine that it does not go on in. */
+/** `cwd`: the folder it is in now. `goesOn`: what it is started again from; the page may not have the change to the session yet. `stays`: the checkout on another machine it came back from, and `left`: the folder here it once left for it, while that is there. `left` of one that failed: a worktree made for it on another machine that it does not go on in. */
 export type WorkLocationResult = { ok: true; cwd: string; goesOn?: GoesOn; stays?: string; left?: string; restart?: true } | { ok: false; error: string; left?: string; restart?: true }
 
 /** A submodule left empty in a new worktree: its folder from the worktree's on, and why (git's words). */
@@ -170,6 +170,12 @@ export type ArchiveCommandResult =
   | { ok: true }
   | { ok: false; why: 'failed' | 'timeout' | 'stopped' | 'changed'; code?: number; output: string }
 
+/**
+ * A folder's real place, or why there is none: it is not there, it was not looked up (on another
+ * machine or computer), or its disk did not answer in time or failed.
+ */
+export type PlaceTold = { place: string } | { why: 'gone' | 'elsewhere' | 'unanswered' }
+
 /** What the window can ask for and is told of worktrees and where a session works. */
 export interface WorktreesApi {
   /** Stops the worktree's processes only if all its sessions are idle and off-screen. */
@@ -181,6 +187,8 @@ export interface WorktreesApi {
   terminalTrust(vendor: VendorId, folder: string, worktree: boolean): Promise<string | null>
   /** The real place of each folder, with links followed; null where it cannot be told (gone, on another machine, or slow to answer). */
   realPlaces(folders: string[]): Promise<(string | null)[]>
+  /** The same, telling apart why a folder has none. */
+  tellPlaces(folders: string[]): Promise<PlaceTold[]>
   /** The worktree a folder is in, when it is one of a repository's other worktrees; else null. */
   worktreeOf(folder: string): Promise<SessionWorktree | null>
   workLocationPlan(sessionId: string, target: string): Promise<WorkLocationPlan | null>

@@ -29,7 +29,7 @@ import { claudeSessions, codexSessions, endedAgents, ending, exitedSessions, las
 import { mobileChanged } from './mobile'
 import { previewProjectRoot } from './pathChecks'
 import { pipeCommand, wordsCommand } from './pipeCommand'
-import { projectPreviewLaunch, reservePreviewPort } from './projectPreviews'
+import { previewAddress, projectPreviewLaunch, reservePreviewPort } from './projectPreviews'
 import { adoptOnMachine, adoptTerminal, endFound, foundTerminal, hostHookKeys, machineHookKeys, spawnOnMachine, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
 import { madeFarWorktree, missingFarFolders, pathsThere } from './farWorktrees'
 import { farClaudeSettings, farCliEnv, farCliFiles, machinePlace, machineTerminal, machineWindowsTerminal, withFarCliCommand, withFarCliPath } from './machineSessions'
@@ -535,6 +535,7 @@ export function createSessionRuntime() {
       }
     }
     let reservation: Awaited<ReturnType<typeof reservePreviewPort>> | undefined
+    let previewUrl: string | undefined
     try {
       let launchCwd = cwd
       let launch: { file: string; args: string[] } | undefined
@@ -549,6 +550,7 @@ export function createSessionRuntime() {
         launch = wordsCommand([executable, ...preview.args], { ...process.env, ...env })
         reservation = await reservePreviewPort(preview.port, preview.autoPort)
         env.PORT = String(reservation.port)
+        previewUrl = previewAddress(preview, reservation.port)
         if ((stops.get(req.sessionId) ?? 0) !== stopped) {
           reservation.release()
           return { ok: false, error: 'Stopped before it started' }
@@ -580,7 +582,7 @@ export function createSessionRuntime() {
           (vendorSessionId) => send('agent:vendor-session', req.sessionId, vendorSessionId),
         )
       }
-      return { ok: true, statusSource, ...(reservation ? { previewUrl: `http://localhost:${reservation.port}` } : {}) }
+      return { ok: true, statusSource, ...(previewUrl ? { previewUrl } : {}) }
     } catch (err) {
       reservation?.release()
       removeHookSettings(req.sessionId)

@@ -1,6 +1,6 @@
 // The part of the bridge (see ../api.ts) that is about files and folders, and their previews.
 
-import type { CopiedIn, FolderApart, FolderListing, ImageFile, RecordedPatch, SavedFile, TextFile } from '@oyakata/core'
+import type { CopiedIn, FolderApart, FolderListing, ImageFile, OutsideText, RecordedPatch, SavedFile, TextFile } from '@oyakata/core'
 import type { FileConflict } from './git'
 
 export interface FileContentMatch {
@@ -90,6 +90,8 @@ export interface FilesApi {
   readImageFile(path: string, known?: number): Promise<ImageFile>
   /** One image outside the sessions' folders, once the person asked to see it. */
   readOutsideImage(path: string): Promise<ImageFile>
+  /** One text file outside the sessions' folders, to read only, once the person asked to see it (see OutsideText). */
+  readOutsideText(path: string, cwd?: string, known?: string): Promise<OutsideText>
   /** What the two sides are of a file Git still calls unmerged; null for any other file. */
   fileConflict(path: string): Promise<FileConflict | null>
   fileEditorDiff(path: string): Promise<ChangePatch | null>
