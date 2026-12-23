@@ -357,7 +357,7 @@ app.whenReady().then(async () => {
     statusLine: onStatusLine,
     cli: (payload, caller, machine) =>
       machine
-        ? farCliCommand(payload, caller, machine, { runsHere, ask: askCliWindow, agentEnded: agentEndedHere, sessions: sessionsCommand, state: () => parseState(appState()) ?? null })
+        ? farCliCommand(payload, caller, machine, { runsHere, ask: askCliWindow, agentEnded: agentEndedHere, sessions: sessionsCommand, state: () => parseState(appState()) ?? null, current: farSessionCurrent })
         : handleCli(
             payload,
             caller,

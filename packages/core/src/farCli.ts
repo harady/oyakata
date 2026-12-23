@@ -12,7 +12,16 @@ import { SESSION_SEND_MESSAGE_MAX } from './sessionSend.ts'
 import type { AppState } from './index.ts'
 
 /** The answer to any other command from a session on another machine. */
-export const FAR_CLI_REFUSED = 'oyakata: a session on another machine can rename itself, say what it is doing, see the status, and list, read and send to the sessions on its own machine; not this'
+export const FAR_CLI_REFUSED = 'oyakata: a session on another machine can rename itself, say what it is doing, see the status, and list and send to the sessions on its own machine; not this'
+
+/**
+ * The answer to reading a conversation from there (`session read`, `session send --wait`): what
+ * the app reads is kept on this computer, and is not read for another machine.
+ */
+export const FAR_CLI_NO_READING = 'oyakata: a session on another machine cannot read conversations yet; send without --wait'
+
+/** The answer to a name, for a session there, that another session has: which, or where, is not said. */
+export const FAR_CLI_NAME_TAKEN = 'oyakata: another session has that name; pick another'
 
 export const FAR_CLI_HELP = [
   'Usage: oyakata <command>',
@@ -22,9 +31,7 @@ export const FAR_CLI_HELP = [
   `  session note <text>       Say what this session is doing now (up to ${NOTE_MAX} characters; --clear takes it away)`,
   '  status [--json]           How many sessions on this machine, and what they are doing',
   '  session list [--json]     List the sessions on this machine',
-  '  session read <name> [--last <n>]',
-  '                            Print the latest turns of a session on this machine',
-  '  session send --to <name or ID> [--wait] [--compact] <message>',
+  '  session send --to <name or ID> [--compact] <message>',
   '                            Send a message to a session on this machine (--message <text> also)',
   '  help                      Show this help',
   '',
@@ -33,6 +40,10 @@ export const FAR_CLI_HELP = [
 
 /** What `oyakata session …` may do there. */
 const FAR_SESSION_ACTIONS = ['rename', 'note', 'list', 'read', 'send', '--help', '-h', 'help']
+
+/** Characters that turn the way text runs, or have no width: kept out of a name or a note, where they would show on this computer's screen. */
+// eslint-disable-next-line no-misleading-character-class
+const UNSEEN = /[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g
 
 /** The longest any one word is taken: the longest message a session may send. */
 const WORD_MAX = SESSION_SEND_MESSAGE_MAX
@@ -49,13 +60,16 @@ export function farCliWord(word: string): string {
  */
 export function farCliArgs(args: readonly unknown[]): { args: string[]; request: CliRequest } | CliReply {
   if (args.some((a) => typeof a !== 'string')) return { ok: false, message: 'oyakata: arguments must be text' }
-  const words = (args as string[]).map(farCliWord)
+  const plain = (args as string[]).map(farCliWord)
   // By its first words, before it is read: what another command would answer is not given either.
-  const [target, action] = words
+  const [target, action] = plain
+  // A name and a note are shown here as they are: nothing in them that is not seen.
+  const words = target === 'session' && (action === 'rename' || action === 'note') ? plain.map((w) => w.replace(UNSEEN, '')) : plain
   const known = target === undefined || target === 'help' || target === '--help' || target === '-h' || target === 'status' || (target === 'session' && FAR_SESSION_ACTIONS.includes(action ?? ''))
   if (!known) return { ok: false, message: FAR_CLI_REFUSED }
   const read = parseCliArgs(words)
   if ('ok' in read) return { ...read, message: read.message.split(CLI_HELP).join(FAR_CLI_HELP) }
+  if (read.kind === 'session-read' || (read.kind === 'session-send' && read.waitSeconds !== undefined)) return { ok: false, message: FAR_CLI_NO_READING }
   return allowedFar(read) ? { args: words, request: read } : { ok: false, message: FAR_CLI_REFUSED }
 }
 
@@ -65,7 +79,6 @@ function allowedFar(request: CliRequest): boolean {
       // Itself only: another session's name is changed by `session-rename-other`, never allowed.
       return request.session === undefined
     case 'session-note':
-    case 'session-read':
       return true
     case 'session-list':
       return request.what === undefined || request.what === 'status'

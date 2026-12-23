@@ -210,7 +210,9 @@ export function createSessionRuntime() {
       const spawn = settings && hooks ? { ...made, env: { ...made.env, ...hooks.env }, statusSource: 'hooks' as const } : made
       const found = adoptOnMachine(far.machine, req.sessionId, spawn.statusSource ?? 'none')
       if (!found && !req.folderTrusted && !(await terminalTrusted(savedSettings(), req.vendor, req.cwd))) return { ok: false, error: FOLDER_NOT_TRUSTED }
+      const replacedBefore = timesReplaced(machineName(far.machine))
       const p = found ?? (await spawnOnMachine(far.machine, req.sessionId, spawn))
+      if (!found) startedWhenReplaced.set(req.sessionId, replacedBefore)
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {
         p.kill()
         return { ok: false, error: 'Stopped before it started' }
@@ -267,12 +269,14 @@ export function createSessionRuntime() {
       const statusSource: StatusSource = settingsFile ? 'hooks' : 'activity'
       const streamArgs = settingsFile ? claudeStreamArgs({ ...req.stream, settingsFile, showThinking: false, promptSuggestions: false }) : plainArgs
       if ((stops.get(req.sessionId) ?? 0) !== stopped) return { ok: false, error: 'Stopped before it started' }
+      const replacedBefore = timesReplaced(machineName(far.machine))
       const p = await spawnOnMachine(
         far.machine,
         req.sessionId,
         { file: program.file, args: [...program.args, ...streamArgs], cols: 0, rows: 0, cwd: far.path, env: { ...(cli ? withFarCliPath({ ...env, ...cli }, cli[CLI_BIN_VAR]!, machineSystem(far.machine) === 'win32' ? ';' : ':') : env), ...userEnv(req.env), ...CLAUDE_FILE_CHECKPOINTS_ENV, ...(settingsFile && hooks ? hooks.env : {}) }, statusSource },
         'pipe',
       )
+      startedWhenReplaced.set(req.sessionId, replacedBefore)
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {
         p.kill()
         return { ok: false, error: 'Stopped before it started' }
@@ -801,6 +805,22 @@ export type SessionRuntime = ReturnType<typeof createSessionRuntime>
  * here, or one the session host left running that no window has taken up yet (a tab behind
  * another, a workbench not shown, after the app started again).
  */
+/**
+ * How often another machine had answered to its name (see timesReplaced) when each session on one
+ * was started there by this app. One taken up instead (run on by the host there) has none.
+ */
+const startedWhenReplaced = new Map<string, number>()
+
+/**
+ * Whether the machine that answers to `machine`'s name now is the one a session there was started
+ * on: one started since another machine last answered to it, or, taken up, while none other has.
+ * A host on a machine that took the name could say it runs the sessions of the one before.
+ */
+export function farSessionCurrent(sessionId: string, machine: string): boolean {
+  const at = startedWhenReplaced.get(sessionId)
+  return at !== undefined ? at === timesReplaced(machine) : timesReplaced(machine) === 0
+}
+
 export function runsHere(sessionId: string): boolean {
   return ptys.has(sessionId) || !!foundTerminal(sessionId)
 }
