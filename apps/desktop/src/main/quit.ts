@@ -233,7 +233,7 @@ export function restartOnceEnded(ending: Promise<unknown>, restart: () => void):
  * The session host on quitting: tests leave it running with its terminals, to be found again
  * (`keepSessionsOnQuit`); `left` once it has been told it stays (see keepSessionsOnQuit and update:restart).
  */
-export const hostState = { keepSessionsOnQuit: process.env.OYAKATA_KEEP_SESSIONS === '1', left: false }
+export const hostState = { keepSessionsOnQuit: process.env.OYAKATA_KEEP_SESSIONS === '1', left: false, farHostsStay: false }
 
 /** Windows is shutting down or signing out, and ends the app next: what waits to be written is written at once. */
 export function writeAsSessionEnds(): void {
@@ -342,9 +342,10 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
       stopArchiveCommands()
       return
     }
-    // The hosts of other machines stop, their sessions with them, as this computer's does.
+    // The hosts of other machines stop, their sessions with them, as this computer's does; but not
+    // for an update, which changes nothing there: the new version takes them up as they run.
     // Windows shutting down is not held up for them.
-    if (!quitState.farHostsStopped) {
+    if (!quitState.farHostsStopped && !hostState.farHostsStay) {
       quitState.farHostsStopped = true
       return waitFor(stopMachineHostsAndWait(quitState.sessionEnds ? 0 : FAR_HOST_END_WAIT_MS))
     }
@@ -354,7 +355,8 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     writeStateNow()
     saveTerminalHistoryNow()
     stopTray()
-    for (const p of ptys.values()) p.kill()
+    // Those on other machines that stay for an update are left to their hosts there.
+    for (const p of ptys.values()) if (!(hostState.farHostsStay && p.machine)) p.kill()
     ptys.clear()
     releaseAll()
     hookSetup.ownHookServer?.close()
