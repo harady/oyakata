@@ -224,11 +224,13 @@ try {
       const n = /^version (\d+)\n/.exec(text)?.[1]
       return n !== undefined && text === body(n) ? `whole version ${n}` : `NOT WHOLE (${text.length} long, starts ${JSON.stringify(text.slice(0, 12))}, ends ${JSON.stringify(text.slice(-12))})`
     }
-    const save = (n, was) => page.evaluate(async ([at, text, was]) => {
+    const ready = (n, was) => page.evaluate(([text, was]) => { globalThis.next = { text, was } }, [body(n), was])
+    const go = () => page.evaluate(async (at) => {
       const start = performance.now()
-      const said = await window.oyakata.writeTextFile(at, text, was, false)
+      const said = await window.oyakata.writeTextFile(at, globalThis.next.text, globalThis.next.was, false)
       return [said, Math.round(performance.now() - start)]
-    }, [`${place}/big.txt`, body(n), was])
+    }, `${place}/big.txt`)
+    const save = async (n, was) => { await ready(n, was); return go() }
     /** Connected again, as Restart or opening the machine does; what the file says when read. */
     const reach = async () => {
       let r
@@ -248,9 +250,10 @@ try {
     console.log('SAID uncut saves took', took.join(), versionNow())
     const usual = took[2]
     let n = 3
-    for (const part of [0, 0.15, 0.3, 0.45, 0.6, 0.75, 0.85, 0.92, 0.97, 1.02]) {
+    for (const part of [0.1, 0.3, 0.5, 0.6, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1, 1.1]) {
+      await ready(n + 1, body(n))
       const a = await arm()
-      const saving = save(n + 1, body(n))
+      const saving = go()
       const delay = Math.round(usual * part)
       await wait(delay)
       a.cut()
@@ -288,32 +291,29 @@ try {
       return took
     }
     const line = 'some words of a long message, one line of many\n'
-    for (const [kind, unit] of [['lines', line], ['one word', 'x']]) {
-      for (const size of [10_000, 40_000, 100_000, 280_000]) {
+    for (const [kind, unit] of [['lines', line]]) {
+      for (const size of [40_000, 100_000, 280_000]) {
         const text = unit.repeat(Math.ceil(size / unit.length))
         page.setDefaultTimeout(150_000)
-        const took = await profiled(`${kind} ${size} put in the box`, () => box.fill(text))
+        const took = await profiled(`${kind} ${size} put in the box`, async () => {
+          // As a person pastes it: through the clipboard, by the window itself.
+          await box.focus()
+          await app.evaluate(({ clipboard, webContents }, text) => { clipboard.writeText(text); webContents.getAllWebContents().find((w) => w.getURL().includes('index.html') || w.getType() === 'window').paste() }, text)
+          await until(async () => (await box.inputValue()).length > 0 || (await page.locator('.composer .attachment, .composer .chip').count()) > 0, 100_000)
+          console.log('SAID pasted:', (await box.inputValue()).length, 'in the box of', text.length)
+        })
         await profiled(`${kind} ${size} one letter more`, () => box.press('End').then(() => box.press('a')))
         await profiled(`${kind} ${size} the box emptied`, () => box.fill(''))
         if (took > 60_000) break
       }
     }
-    for (const size of [100_000, 280_000]) {
-      const n = received().length
-      await profiled(`lines ${size} sent and shown`, async () => {
-        await box.fill(line.repeat(Math.ceil(size / line.length)))
-        await box.press('Enter')
-        await until(() => received().length > n, 60_000)
-        await wait(3000)
-      })
-    }
   } else {
     page.on('crash', () => console.log('SAID the page crashed'))
     const cards = () => page.locator('.chat-sent-card').allInnerTexts().then((l) => l.map((t) => t.replace(/\s+/g, ' ').slice(0, 50) + ' … ' + t.slice(-40).replace(/\s+/g, ' ')))
-    const line = 'some words of a long message, one line of many\n'
-    const [some, long] = [line.repeat(850), line.repeat(2130)]
+    const line = 'some words of a long message, in lines that are long too. '.repeat(35) + '\n'
+    const [some, long] = [line.repeat(200), line.repeat(700)]
     let k = 0
-    for (const [delay, text] of [[0, 'short'], [0, some], [0, long], [15, long], [40, long], [90, long]]) {
+    for (const [delay, text] of [[0, some], [10, some], [0, long], [10, long], [25, long], [50, long]]) {
       const name = `m${++k}`
       if (!(await until(() => box.isEnabled(), 40_000))) throw new Error(`${name}: the box is not ready`)
       await box.fill(`${name} ${text}`)
