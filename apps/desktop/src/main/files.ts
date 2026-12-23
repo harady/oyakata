@@ -375,14 +375,12 @@ export async function writeTextFile(path: unknown, text: unknown, expected: unkn
   // it back, not even one asked to write over; only a save asked to write it anew does.
   if (!real) return (await goneFileInSession(path)) ? { error: 'missing' } : { error: 'failed' }
   try {
-    // Read and compared here, right before writing, with no step back to the page in between: an
-    // agent writing the file while the page waited on the disk is never written over.
-    if (expected !== null) {
-      const now = await readFile(real)
-      if (!now.equals(Buffer.from(bom === true ? BOM + expected : expected, 'utf8'))) return { error: 'changed', mtimeMs: (await stat(real)).mtimeMs }
-    }
-    await writeOver(real, Buffer.from(bom === true ? BOM + text : text, 'utf8'))
-    return { mtimeMs: (await stat(real)).mtimeMs }
+    // Compared where it is written, with no step back to the page in between: an agent writing the
+    // file while the page waited on the disk is never written over.
+    const bytes = (of: string): Buffer => Buffer.from(bom === true ? BOM + of : of, 'utf8')
+    const done = await writeOver(real, bytes(text), expected === null ? null : bytes(expected))
+    const { mtimeMs } = await stat(real)
+    return done === 'changed' ? { error: 'changed', mtimeMs } : { mtimeMs }
   } catch {
     return { error: 'failed' }
   }
