@@ -32,6 +32,8 @@ const limited = join(userData, 'limited')
 const used = join(userData, 'used')
 /** A message "mine" is not begun on until it is there. */
 const begin = join(userData, 'begin')
+// While it is not there, 'say nothing' stays on its way; then its turn ends with no reply.
+const endSilent = join(userData, 'end-silent')
 /** While it is there, a turn asked to go on begins, and the limit stops it again. */
 const midTurn = join(userData, 'mid-turn')
 const sentLog = join(userData, 'sent.log')
@@ -66,7 +68,9 @@ else if (args.includes('stream-json')) {
       appendFileSync(${JSON.stringify(sentLog)}, JSON.stringify({ who, text }) + '\\n')
       turn = turn.then(async () => {
         while (text === 'mine' && !existsSync(${JSON.stringify(begin)})) await new Promise((r) => setTimeout(r, 50))
+        while (text === 'say nothing' && !existsSync(${JSON.stringify(endSilent)})) await new Promise((r) => setTimeout(r, 50))
         out({ type: 'system', subtype: 'init', model: 'stand-in', permissionMode: 'default', slash_commands: [] })
+        if (text === 'say nothing') return out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
         if (!text.startsWith('read usage') && existsSync(${JSON.stringify(limited)})) {
           out({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt, unifiedWindows: { five_hour: window(1, resetsAt) } } })
           out({ type: 'result', subtype: 'success', is_error: true, terminal_reason: 'completed' })
@@ -147,7 +151,16 @@ try {
   check('one whose reset is days past is not gone on with, but asked about', await until(async () => (await goOnLate.count()) === 1 && !saved('late')) && !await chosen('late'), await barSays('late'))
   await quiet(2_000)
   check('and nothing is sent to it unasked', sent('late', GO_ON) === 0)
+  await page.evaluate(() => window.oyakata.streamSend('late', 'say nothing'))
+  await until(() => sent('late', 'say nothing') === 1)
   await goOnLate.click()
+  check('pressed while another message is on its way, it says nothing was sent', await until(async () => (await barSays('late')).includes('The message could not be sent.')) && sent('late', GO_ON) === 0, await barSays('late'))
+  writeFileSync(endSilent, '')
+  await until(async () => {
+    await goOnLate.click()
+    await quiet(300)
+    return sent('late', GO_ON) > 0
+  })
   check('asked to, it goes on once', await until(async () => sent('late', GO_ON) === 1 && !await barSays('late')))
   writeFileSync(limited, '')
   for (const id of ['first', 'second', 'unchosen']) await say(id, 'work')

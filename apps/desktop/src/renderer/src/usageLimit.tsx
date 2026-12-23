@@ -5,7 +5,7 @@
 // that looks after the session's terminal sends, so two windows do not both go on, and sessions
 // going on together do so one at a time (see goOnNow).
 
-import { useSyncExternalStore } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { AFTER_RESET_MS, continuesLimitedChats, isHere, LIMIT_CONTINUES_MAX, limitHasRoom, limitWaitNow, vendorById, type ClaudeStreamEvent, type LimitWait, type Session, type VendorUsage } from '@oyakata/core'
 import { t } from './i18n'
 import { createListeners } from './listeners'
@@ -210,6 +210,8 @@ export function UsageLimitBar(props: { session: Session }) {
   const id = props.session.id
   const seen = useSyncExternalStore(subscribe, () => all.get(id))
   const wait = props.session.limitWait
+  /** The last press of Continue sent nothing. */
+  const [refused, setRefused] = useState(false)
   // After the app starts again, only the saved choice tells of the limit.
   const limit = seen ?? wait
   if (!limit) return null
@@ -223,9 +225,13 @@ export function UsageLimitBar(props: { session: Session }) {
           ? t('{agent} hit its {kind} limit. It resets at {time}.', { agent, kind, time: resetTimeText(limit.resetsAt!) })
           : t('{agent} hit its {kind} limit.', { agent, kind })}
         {wait && canSchedule ? ' ' + t('The app will continue then.') : ''}
+        {seen?.overdue && refused ? ' ' + t('The message could not be sent. Try again in a moment.') : ''}
       </span>
       {seen?.overdue && (
-        <button className="mini" onClick={() => void window.oyakata.streamSend(id, USAGE_LIMIT_CONTINUE, [], 'composer', true).catch(() => false)}>
+        <button className="mini" onClick={() => {
+          setRefused(false)
+          void window.oyakata.streamSend(id, USAGE_LIMIT_CONTINUE, [], 'composer', true).catch(() => false).then((sent) => setRefused(!sent))
+        }}>
           {t('Continue')}
         </button>
       )}
