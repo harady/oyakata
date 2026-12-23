@@ -175,7 +175,11 @@ writeFileSync(
       { id: 'wb_review', name: 'Review', layout: pane('p_2') },
     ],
     activeWorkbenchId: 'wb_review',
-    settings: { commands: { claude: `node '${standIn}'`, codex: `node '${quitter}'` } },
+    // The project of the folder the helper is started in has an effort of its own.
+    settings: {
+      commands: { claude: `node '${standIn}'`, codex: `node '${quitter}'` },
+      repositoryPreferences: [{ folder: join(userData, 'helper'), agent: 'claude', launch: { claude: { effort: 'low' } } }],
+    },
   }),
 )
 
@@ -427,8 +431,8 @@ try {
   check('nothing was started by those', !saved().sessions.some((s) => s.title === 'Refused') && !existsSync(join(helperDir, 'started.txt')))
   // Another session started from this one: a tab beside it, unread, started at once (its first
   // message reaches it), while this one stays shown.
-  await run(`oyakata session new --agent claude --cwd "${helperDir}" --name Helper --model sonnet --effort low --message "Read the notes"`)
-  check('session new says it started the session, with the model and effort asked for', await waitForText(/Started "Helper" \(Claude, Sonnet \(latest\), low, Ask permissions\) in /), (await terminalText()).slice(-300))
+  await run(`oyakata session new --agent claude --cwd "${helperDir}" --name Helper --model sonnet --message "Read the notes"`)
+  check('session new says it started the session, with the model asked for and the effort of the project', await waitForText(/Started "Helper" \(Claude, Sonnet \(latest\), low, Ask permissions\) in /), (await terminalText()).slice(-300))
   const helperTab = page.locator('.pane .tab', { hasText: 'Helper' })
   check('it opens as a tab beside this one, which stays shown', (await helperTab.count()) === 1 && (await page.locator('.pane .tab.on .tab-title').innerText()) === 'Clicked away', await page.locator('.pane header').first().innerText())
   check('it stands out as unread', (await page.locator('.sidebar .session.unread', { hasText: 'Helper' }).count()) === 1)

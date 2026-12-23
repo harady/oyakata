@@ -19,6 +19,9 @@ const userData = tempFolder()
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const work = join(userData, 'work')
 mkdirSync(work)
+// A folder whose project starts its sessions in Plan mode, with an effort of its own.
+const planned = join(userData, 'planned')
+mkdirSync(planned)
 
 let failures = 0
 const check = (name, ok, detail = '') => {
@@ -53,7 +56,10 @@ writeFileSync(
     sessions: [{ id: 's_asks', vendor: 'claude', cwd: work, title: 'Caller', createdAt: Date.now(), launch: { permission: 'bypassPermissions' }, chosenPermission: 'bypassPermissions' }, { id: 's_manual', vendor: 'claude', cwd: work, title: 'Asks first', createdAt: Date.now(), launch: { permission: 'manual' }, chosenPermission: 'manual' }],
     workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [0.5, 0.5], children: [{ kind: 'pane', id: 'p', sessionId: 's_asks' }, { kind: 'pane', id: 'p_2', sessionId: 's_manual' }] } }],
     activeWorkbenchId: 'wb',
-    settings: { commands: { claude: `node "${standIn}"` } },
+    settings: {
+      commands: { claude: `node "${standIn}"` },
+      repositoryPreferences: [{ folder: planned, agent: 'claude', launch: { claude: { permission: 'plan', effort: 'low' } } }],
+    },
   }),
 )
 
@@ -112,6 +118,12 @@ try {
   check('it may add one of its own', itsOwn.ok && taskNamed('Its own')?.enabled === true, itsOwn.message)
   check('pause it', (await asksFirst('schedule', 'pause', 'Its own')).ok && taskNamed('Its own')?.enabled === false)
   check('and remove it', (await asksFirst('schedule', 'remove', 'Its own')).ok && !taskNamed('Its own'))
+
+  const inProject = await oyakata('schedule', 'add', '--name', 'In a project', '--agent', 'claude', '--cwd', planned, '--manual', '--prompt', 'Look')
+  check('a task takes the permission mode of the project of its folder', inProject.ok && taskNamed('In a project')?.launch?.permission === 'plan', `${inProject.message} ${JSON.stringify(taskNamed('In a project')?.launch)}`)
+  const startedThere = await oyakata('schedule', 'run', 'In a project')
+  const itsSession = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.title === 'In a project')
+  check('and its session starts with the effort of that project', startedThere.ok && (await until(() => itsSession()?.launch?.effort === 'low' && itsSession().launch.permission === 'plan')), `${startedThere.message} ${JSON.stringify(itsSession()?.launch)}`)
 
   const removed = await oyakata('schedule', 'remove', 'By command')
   check('remove takes it away', removed.ok && !taskNamed('By command'), removed.message)

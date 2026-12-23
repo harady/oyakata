@@ -6,6 +6,7 @@ import {
   findScheduledTask,
   newId,
   newSessionDefaults,
+  projectFolder,
   parseState,
   scheduleAddPermission,
   scheduleListText,
@@ -25,7 +26,7 @@ import { defaultPermission } from './agentCheck'
 import { readWatchedPullRequests } from './pullRequests'
 import { pullRequestWatches } from './pullRequestWatching'
 import { taskWatcher } from './pullRequestWatches'
-import { repositoryRoot } from './worktrees'
+import { repositoryRoot, worktreeOf } from './worktrees'
 import { removeScheduledTask, runScheduledTaskNow, saveScheduledTask, scheduledTasks } from './scheduledTasks'
 
 /** Tasks added and run lately by commands: limited as sessions started are, so a loop cannot flood. */
@@ -44,12 +45,13 @@ function counted(by: string): string | null {
 async function callerFor(sessionId: string, ended: boolean, vendor: VendorId, cwd: string): Promise<ScheduleCaller | null> {
   const asking = sessionById(sessionId)
   if (!asking) return null
-  const [caller, started] = await Promise.all([defaultPermission(asking.vendor, asking.cwd, asking.account?.folder), defaultPermission(vendor, cwd)])
+  const [caller, started, tree] = await Promise.all([defaultPermission(asking.vendor, asking.cwd, asking.account?.folder), defaultPermission(vendor, cwd), worktreeOf(cwd)])
+  const project = projectFolder({ cwd, worktree: tree ?? undefined })
   // Taken after the wait, so a setting changed meanwhile counts.
   const state = parseState(appState())
   const session = state?.sessions.find((s) => s.id === sessionId)
   if (!state || !session) return null
-  return { session, ended, defaults: newSessionDefaults(state.settings, vendor), agentDefaults: { caller, started }, allowSkipping: allowsSkippingPermissions(state.settings) }
+  return { session, ended, defaults: newSessionDefaults(state.settings, vendor, project), agentDefaults: { caller, started }, allowSkipping: allowsSkippingPermissions(state.settings) }
 }
 
 /** Tasks that wait for a pull request at one time: each is read every couple of minutes while it waits. */
