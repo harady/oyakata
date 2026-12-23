@@ -263,7 +263,7 @@ function ItemRow(props: {
     setBusy(false)
     if (!done.ok) setError(t(done.error))
   }
-  const change = async (how: () => Promise<string | null>) => {
+  const change = async (how: () => Promise<string | null | undefined>) => {
     if (busy) return
     setBusy(true)
     setError('')

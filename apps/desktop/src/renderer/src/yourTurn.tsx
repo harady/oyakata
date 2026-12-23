@@ -251,20 +251,21 @@ function MergedRow(props: { of: ItemMerged; ago: string; expanded: boolean; onPi
   const { item, pullRequests } = props.of
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const settle = async (e: { currentTarget: HTMLElement }, change: () => Promise<string | null>) => {
+  /** `change` gives undefined when the person said no to what it asked them: the row stays as it is. */
+  const settle = async (e: { currentTarget: HTMLElement }, change: () => Promise<string | null | undefined>) => {
     if (busy) return
     e.currentTarget.closest<HTMLElement>('[role="dialog"]')?.focus()
     setBusy(true)
     const why = await change()
     setBusy(false)
     setError(why ? t(why) : '')
-    if (!why) props.onSettled()
+    if (why === null) props.onSettled()
   }
   const notYet = () => window.oyakata.itemNotDoneBy(item.n, pullRequests.map((pr) => pr.url)).then((said) => (said.ok ? null : said.error), () => 'It could not be saved.')
-  // The question is answered either way: opened again later, the item is not asked about for the same ones.
+  // Once it is done the question is answered: opened again later, the item is not asked about for the same ones.
   const done = async () => {
     const why = await finishItem(item.n)
-    if (!why) await notYet()
+    if (why === null) await notYet()
     return why
   }
   return (
