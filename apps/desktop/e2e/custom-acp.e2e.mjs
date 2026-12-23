@@ -181,6 +181,16 @@ try {
     await page.waitForTimeout(3000)
     check('without it, the session is not a chat', !saved().sessions.find((s) => s.id === 's_talk')?.chatOnly, JSON.stringify(saved().sessions))
 
+    // Removed from the settings: its session does not start, and no plain shell stands in for it.
+    await app.close()
+    writeState([])
+    app = await launch()
+    page = await app.firstWindow()
+    await page.waitForSelector('.sidebar', { timeout: 40000 })
+    const written = () => page.locator('.pane .xterm-rows').first().innerText({ timeout: 1000 }).catch(() => '')
+    check('a session of a removed agent says why it does not start', await until(async () => (await written()).includes('no longer in Settings'), 40000), await written())
+    await captureWindow(app, join(shotsDir, 'custom-acp-removed.png'))
+
     // Each start button looks for the program it starts: the terminal's, or the chat command's.
     // The last starts in the terminal by default: only the chat's program, the other way, is missing.
     for (const [terminal, chat, chatHere, startsIn] of [['oyakata-missing-terminal', chatCommand, true], ['node --version', 'oyakata-missing-chat acp', false], ['node --version', 'oyakata-missing-chat2 acp', false, 'terminal']]) {
