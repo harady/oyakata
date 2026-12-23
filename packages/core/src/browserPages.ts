@@ -227,9 +227,19 @@ export function openComputerPage(state: AppState, computer: string, id: string =
   if (!origin) return null
   const known = state.settings?.otherComputers ?? []
   const entry = known.find((c) => c.id === computer) ?? { id: computer, name: otherComputerHost(computer) }
-  const otherComputers = [entry, ...known.filter((c) => c.id !== computer)].slice(0, OTHER_COMPUTERS_MAX)
+  const otherComputers = [entry, ...known.filter((c) => c.id !== computer)]
   const page: BrowserPage = { id, url: `${origin}/`, title: entry.name, computer }
   return { state: { ...state, settings: { ...state.settings, otherComputers }, browserPages: [...(state.browserPages ?? []), page].slice(-BROWSER_PAGES_MAX) }, page }
+}
+
+/**
+ * The computer to forget now that the list is too long: the one opened longest ago that has no tab.
+ * It leaves the list as one the person forgets does (see forgetOtherComputer), once its key is gone.
+ */
+export function computerTooMany(state: AppState): string | undefined {
+  const known = state.settings?.otherComputers ?? []
+  if (known.length <= OTHER_COMPUTERS_MAX) return undefined
+  return known.findLast((c) => !state.browserPages?.some((p) => p.computer === c.id))?.id
 }
 
 /** Closes a computer's tabs, in every workbench. */

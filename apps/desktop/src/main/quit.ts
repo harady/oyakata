@@ -1,7 +1,9 @@
 // Quitting: asked first while agents work, and after the file edits a window holds; and what is
 // stopped, written or left to the session host once it was agreed to.
-import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Notification } from 'electron'
+import { existsSync, writeFileSync } from 'node:fs'
 import { createConnection } from 'node:net'
+import { join } from 'node:path'
 import { leaveAll, releaseAll } from './approvals'
 import { stateWriteOnItsWay, writeStateNow } from './appState'
 import { stopAsks } from './ask'
@@ -383,4 +385,40 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     if (closesToTray) return
     if (process.platform !== 'darwin') app.quit()
   })
+}
+
+/**
+ * The last window closed on Linux, with no icon to fold the app to: the app goes, and its sessions
+ * run on in the session host, found again when it starts. Quit completely (in the app's menu) stops
+ * them, as it asks. False where it is not so (another system, no host to run them): asked as before.
+ * Checks close windows to end the app, so only one that asks for it (OYAKATA_LEAVE_ON_CLOSE).
+ */
+export function leaveSessionsOnClose(): boolean {
+  if (process.platform !== 'linux' || !sessionHostRunning() || quitState.agreed) return false
+  if (hiddenWindow && process.env.OYAKATA_LEAVE_ON_CLOSE !== '1') return false
+  // Unsaved file edits are asked about as on quitting; kept, the window stays.
+  if (!allowDiscardOnQuit()) return true
+  hostState.keepSessionsOnQuit = true
+  quitState.agreed = true
+  tellSessionsRunOn()
+  app.quit()
+  return true
+}
+
+/** The first time the sessions are left running, it says so, and how to stop them. */
+function tellSessionsRunOn(): void {
+  const told = join(app.getPath('userData'), 'told-of-closing')
+  if (existsSync(told)) return
+  const title = 'Oyakata'
+  const body = say(
+    'The sessions keep running after the window closes. To stop them, open Oyakata, then ⋯ → File → Quit completely.',
+    'ウィンドウを閉じても、セッションは動き続けます。止めるときは Oyakata を開き、⋯ → ファイル → 完全に終了',
+  )
+  // A check is shown nothing: it sees the note that it was said.
+  if (!hiddenWindow && Notification.isSupported()) new Notification({ title, body }).show()
+  try {
+    writeFileSync(told, '')
+  } catch {
+    // Not kept: it is said again next time.
+  }
 }

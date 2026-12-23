@@ -97,14 +97,22 @@ export function startedInMadeFolder(folder: string): boolean {
 
 /** Whether an agent may start in `folder` without asking, as the app made it and it still holds nothing of anyone else's; kept from then on. */
 export function startsInMadeFolder(folder: string): boolean {
+  if (!mayStartInMadeFolder(folder)) return false
+  const entry = entryOf(folder)
+  if (entry && !entry.started) {
+    entry.started = true
+    save()
+  }
+  return true
+}
+
+/** The same, asked before anything starts: nothing is kept. */
+export function mayStartInMadeFolder(folder: string): boolean {
   const entry = entryOf(folder)
   if (!entry || entry.started) return !!entry
   try {
-    if (!holdsOnly(folder, entry.own ?? []) || insideRepository(folder)) return false
+    return holdsOnly(folder, entry.own ?? []) && !insideRepository(folder)
   } catch {
     return false
   }
-  entry.started = true
-  save()
-  return true
 }

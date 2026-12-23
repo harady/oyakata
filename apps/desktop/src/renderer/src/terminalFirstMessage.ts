@@ -18,11 +18,11 @@ const ownLines = () => new Set([`[${t('Oyakata sends the first message once this
 
 /**
  * Whether a session ended and will take no message. One started again still says exited until
- * its new process says otherwise (it is starting), and a chat whose folder the person is asked to
+ * its new process says otherwise (it is starting), and one whose folder the person is asked to
  * trust has only not started yet.
  */
 function endedForGood(sessionId: string, e: Entry | undefined): boolean {
-  return e?.status === 'exited' && !(e.starting || (e.stream && untrusted.has(sessionId)))
+  return e?.status === 'exited' && !(e.starting || untrusted.has(sessionId))
 }
 
 /**

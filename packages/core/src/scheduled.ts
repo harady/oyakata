@@ -349,6 +349,11 @@ const everyTaskKey: Exclude<keyof ScheduledTask, (typeof TASK_KEY_LIST)[number]>
 void everyTaskKey
 const TASK_KEYS: ReadonlySet<string> = new Set(TASK_KEY_LIST)
 
+/** Whether a task runs a command with no session shown for it: in the background, or its check before a run. */
+export function runsUnseenCommand(task: Pick<ScheduledTask, 'vendor' | 'background' | 'precheck' | 'schedule' | 'pullRequest'>): boolean {
+  return (task.vendor === 'shell' && task.background === true) || (!!task.precheck?.trim() && (task.schedule.kind !== 'manual' || !!task.pullRequest))
+}
+
 /** A task as saved or as the page gave it, checked; null when it is not one. */
 export function parseTask(value: unknown): ScheduledTask | null {
   const t = value as Record<string, unknown> | null

@@ -150,33 +150,68 @@ type Write = (handle: FileHandle, data: Uint8Array, position: number) => Promise
 
 const writeSome: Write = async (handle, data, position) => (await handle.write(data, 0, data.length, position)).bytesWritten
 
+/** What a file open now holds, up to `length` bytes. */
+async function readStart(handle: FileHandle, length: number): Promise<Uint8Array> {
+  const read = Buffer.alloc(length)
+  let got = 0
+  while (got < length) {
+    const { bytesRead } = await handle.read(read, got, length - got, got)
+    if (!bytesRead) break
+    got += bytesRead
+  }
+  return read.subarray(0, got)
+}
+
+const same = (one: Uint8Array, other: Uint8Array): boolean => Buffer.compare(one, other) === 0
+
 /**
  * Writes over a file where it is, for one that is the person's own (its rights and its other names
- * stay). Unlike a plain write, which empties the file first, a full disk leaves it as it was: what
- * makes it longer is written first, and only then what is already there.
+ * stay), only when it still holds `expected` (null: whatever it holds). Unlike a plain write, which
+ * empties the file first, a full disk leaves it as it was: what was there is put back, which takes
+ * no more room than it had.
+ *
+ * Another program may write the file at any moment, and no system call compares and writes in one.
+ * So the file is compared right before it is written, and written in one go: that moment is all
+ * that is left for the two to meet. A file that is not this save's afterwards is the other
+ * program's: it is left as it is, and the save says 'changed'.
  */
-export async function writeOver(file: string, data: Uint8Array, write: Write = writeSome): Promise<void> {
+export async function writeOver(file: string, data: Uint8Array, expected: Uint8Array | null, write: Write = writeSome): Promise<'written' | 'changed'> {
   const handle = await open(file, 'r+')
-  const writeAt = async (from: number, to: number): Promise<void> => {
-    for (let at = from; at < to; ) at += await write(handle, data.subarray(at, to), at)
-  }
+  const size = async (): Promise<number> => (await handle.stat()).size
   try {
-    const before = (await handle.stat()).size
-    if (data.length > before) {
-      try {
-        await writeAt(before, data.length)
-      } catch (err) {
-        await handle.truncate(before).catch(() => {})
-        throw err
+    const before = await readStart(handle, await size())
+    if (expected && !same(before, expected)) return 'changed'
+    let at = 0
+    try {
+      while (at < data.length) {
+        // Cut by another program between two parts: the next one would leave zeros before it.
+        if (at && (await size()) < at) return 'changed'
+        at += await write(handle, data.subarray(at), at)
       }
+    } catch (err) {
+      await putBack(handle, before, data.subarray(0, at)).catch(() => {})
+      throw err
     }
-    await writeAt(0, Math.min(before, data.length))
-    // Only ever cut: asked to make it longer (another program cut it meanwhile), it would be
-    // filled out with zeros.
-    if ((await handle.stat()).size > data.length) await handle.truncate(data.length)
+    // What is longer than the new text is cut, right after a look at the whole of it: what another
+    // program wrote by then is not. Never made longer, which would fill it out with zeros.
+    const rest = before.subarray(data.length)
+    const whole = Buffer.concat([data, rest])
+    // One byte more than that, for what was added to its end.
+    if (!same(await readStart(handle, whole.length + 1), whole)) return 'changed'
+    if (rest.length) await handle.truncate(data.length)
+    return 'written'
   } finally {
     await handle.close()
   }
+}
+
+/** Puts back what a file held before a write that stopped after `written`, unless another program wrote it since. */
+async function putBack(handle: FileHandle, before: Uint8Array, written: Uint8Array): Promise<void> {
+  const now = Buffer.concat([written, before.subarray(written.length)])
+  if (!same(await readStart(handle, now.length), now)) return
+  const over = before.subarray(0, written.length)
+  for (let at = 0; at < over.length; ) at += await writeSome(handle, over.subarray(at), at)
+  if ((await handle.stat()).size > before.length) await handle.truncate(before.length)
 }
 
 const backupOf = (file: string): string => `${file}.bak`
