@@ -4,7 +4,7 @@
 
 import type { AppState } from './index.ts'
 import type { PullRequest } from './pullRequests.ts'
-import { pullRequestRepository, type ChecksAnswer, type PullRequestCheck } from './pullRequestChecks.ts'
+import { checksMark, pullRequestRepository, type ChecksAnswer, type PullRequestCheck } from './pullRequestChecks.ts'
 
 /** Kept for one session at most: the newest. */
 export const PULL_REQUEST_LINKS_MOST = 20
@@ -56,6 +56,12 @@ export function linkPullRequest(state: AppState, id: string, url: string): AppSt
 
 export function unlinkPullRequest(state: AppState, id: string, url: string): AppState {
   return withLinks(state, id, (links) => links.filter((l) => !same(l, url)))
+}
+
+/** Of several open pull requests shown as one, the one whose checks stand worst: failing, then running, then passed. */
+export function worstChecked<T extends { pr: PullRequest; checks: readonly PullRequestCheck[] | undefined }>(of: readonly T[]): T | undefined {
+  const open = of.filter(({ pr }) => pr.state === 'open' || pr.state === 'draft')
+  return (['fail', 'pending', 'pass'] as const).flatMap((mark) => open.filter((o) => checksMark(o.checks) === mark))[0]
 }
 
 /**

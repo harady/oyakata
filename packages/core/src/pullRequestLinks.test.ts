@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { applyCliRequest, checksQuestion, cleanPullRequestLinks, linkedPullRequestsShown, parseChecksAnswer, parsePullRequestCommand, parseState, pullRequestAddress, pullRequestName, PULL_REQUEST_LINKS_MOST, type AppState, type LinkedPullRequest } from './index.ts'
+import { applyCliRequest, checksQuestion, cleanPullRequestLinks, linkedPullRequestsShown, parseChecksAnswer, parsePullRequestCommand, parseState, pullRequestAddress, pullRequestName, PULL_REQUEST_LINKS_MOST, worstChecked, type AppState, type LinkedPullRequest } from './index.ts'
 
 const page = (n: number, repo = 'o/api') => `https://github.com/${repo}/pull/${n}`
 const state = () => parseState({
@@ -61,4 +61,11 @@ test('those shown are the open ones, or the newest when none is open; never one 
   assert.deepEqual(shown([page(1)], [page(7)]), [])
   assert.deepEqual(shown([page(99)]), [])
   assert.deepEqual(linkedPullRequestsShown(undefined, all), [])
+})
+
+test('several shown as one carry the mark of the one whose checks stand worst', () => {
+  const row = (number: number, prState: LinkedPullRequest['pullRequest']['state'], ...states: ('pass' | 'fail' | 'pending')[]) => ({ pr: { number, state: prState, url: page(number) }, checks: states.map((checkState) => ({ name: 'test', state: checkState })) })
+  assert.equal(worstChecked([row(1, 'open', 'pass'), row(2, 'draft', 'pending'), row(3, 'open', 'pass', 'fail')])?.pr.number, 3)
+  assert.equal(worstChecked([row(1, 'open', 'pass'), row(2, 'draft', 'pending'), row(3, 'merged', 'fail')])?.pr.number, 2)
+  assert.equal(worstChecked([row(1, 'open'), { pr: row(2, 'open').pr, checks: undefined }]), undefined)
 })

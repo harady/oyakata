@@ -1,4 +1,4 @@
-import { folderName, isEmojiText, pullRequestName, STATUS_LABEL, STATUS_SHORT_LABEL, type PullRequest, type RepositoryPreference, type Session, type SessionStatus } from '@oyakata/core'
+import { folderName, isEmojiText, STATUS_LABEL, STATUS_SHORT_LABEL, type PullRequest, type RepositoryPreference, type Session, type SessionStatus } from '@oyakata/core'
 import * as terminals from './terminalPool'
 import { STATUS_ICON } from './agentMark'
 import { t } from './i18n'
@@ -111,23 +111,8 @@ export function PullRequestsBadge(props: { of: readonly { root: string; pr: Pull
   )
 }
 
-/** The pull requests linked to a session by address: one as its branch's is shown, several by how many. */
-export function LinkedPullRequestsBadge(props: { of: readonly PullRequest[] }) {
-  const { of } = props
-  const state = togetherState(of.map((pr) => pr.state))
-  if (!state) return null
-  if (of.length === 1) return <PullRequestBadge pr={of[0]} />
-  const lines = of.map((pr) => `${pullRequestName(pr.url)}: ${t(PULL_REQUEST_STATE_LABEL[pr.state])}`)
-  return (
-    <span className={`s-pr pr-${state}`} title={lines.join('\n')} aria-label={[t('{count} linked pull requests', { count: of.length }), ...lines].join('. ')}>
-      <PullRequestIcon merged={state === 'merged'} />
-      {of.length}
-    </span>
-  )
-}
-
 /** Two branches: one coming back to the other (a pull request), or joined into it (merged). */
-function PullRequestIcon({ merged }: { merged: boolean }) {
+export function PullRequestIcon({ merged }: { merged: boolean }) {
   return (
     <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <circle cx="4" cy="3.5" r="1.75" />

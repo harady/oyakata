@@ -87,7 +87,8 @@ import { BotFace, botStopText, useBotWakes } from './bots'
 import { resetTimeText } from './usageLimit'
 import { SubagentDialog } from './subagentDialog'
 import type { RepositoryPullRequest } from './appHooks/usePullRequests'
-import { ArrowIcon, AttentionBadge, AttentionDot, ClockIcon, LinkedPullRequestsBadge, ListIcon, MutedIcon, PinIcon, ProjectMark, PlusIcon, PullRequestBadge, PullRequestsBadge, StatusBadge, WindowIcon } from './badges'
+import { RowPullRequests } from './rowPullRequests'
+import { ArrowIcon, AttentionBadge, AttentionDot, ClockIcon, ListIcon, MutedIcon, PinIcon, ProjectMark, PlusIcon, PullRequestBadge, PullRequestsBadge, StatusBadge, WindowIcon } from './badges'
 import type { DraftWorktreeAttempt } from './newSession'
 import { askToRemove, showsChat } from './appHelpers'
 import { DRAG_TYPE } from './appTypes'
@@ -1367,7 +1368,14 @@ function SidebarLists(props: {
                             >
                               <AgentMark vendor={s.vendor} size={14} />
                               <span className="s-title">{s.title}</span>
-                              {s.worktree?.others?.length ? (
+                              {props.linkedPullRequestsOf(s).length ? (
+                                <RowPullRequests of={[
+                                  ...(s.worktree?.others?.length
+                                    ? props.pullRequestsOf(s).flatMap((o) => (o.pr ? [{ root: o.root, pr: o.pr, checks: props.checksAt(o.root, o.pr.number), onFix: () => props.onFixChecks(s, o) }] : []))
+                                    : [props.pullRequestOf(s)].flatMap((pr) => (pr ? [{ root: s.worktree?.root, pr, checks: props.checksOf(s), onFix: () => props.onFixChecks(s) }] : []))),
+                                  ...props.linkedPullRequestsOf(s).map((o) => ({ pr: o.pullRequest, checks: o.checks })),
+                                ]} />
+                              ) : s.worktree?.others?.length ? (
                                 <>
                                   <PullRequestsBadge of={props.pullRequestsOf(s)} />
                                   {props.pullRequestsOf(s).map((o) => o.pr && <ChecksMark key={o.root} root={o.root} pr={o.pr} checks={props.checksAt(o.root, o.pr.number)} onFix={() => props.onFixChecks(s, o)} />)}
@@ -1378,8 +1386,6 @@ function SidebarLists(props: {
                                   {props.pullRequestOf(s) && <ChecksMark root={s.worktree?.root} pr={props.pullRequestOf(s)!} checks={props.checksOf(s)} onFix={() => props.onFixChecks(s)} />}
                                 </>
                               )}
-                              <LinkedPullRequestsBadge of={props.linkedPullRequestsOf(s).map((o) => o.pullRequest)} />
-                              {props.linkedPullRequestsOf(s).map((o) => <ChecksMark key={o.pullRequest.url} pr={o.pullRequest} checks={o.checks} />)}
                               {s.pinned && <PinIcon />}
                               {shownInWorkbenches.length > 0 && (
                                 <span className="wb-dots">
