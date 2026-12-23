@@ -4,7 +4,7 @@
 // over it, as winget, apt or a person who skipped many versions would. Everything made must still be there.
 // The app uses its everyday folders here. CHECK_ROOT holds the two installers: old and new, .exe or .deb.
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { chromium } from 'playwright-core'
@@ -227,13 +227,48 @@ await check('the paired phone is saved as it was', () => {
   }
 })
 
+// These came after 0.1.32. A copy of ping.exe stands for what is still running.
+const later = windows && after.localeCompare('0.1.32.0', 'en', { numeric: true }) > 0
+const stands = async (path) => {
+  copyFileSync(join(process.env.SystemRoot, 'System32', 'PING.EXE'), path)
+  const child = spawnHidden(path, ['-t', '127.0.0.1'], { env, stdio: 'ignore' })
+  await wait(1000)
+  assert(child.exitCode === null, 'What stands for a running program ended')
+  return child
+}
+if (later) await check('an update ends a single process still running from its folder', async () => {
+  const one = await stands(join(installed, 'one.exe'))
+  try {
+    // As when started from the desktop: with PowerShell 7's own module path the installer looks by the app's name instead.
+    const plain = Object.fromEntries(Object.entries(env).filter(([name]) => !/^psmodulepath$/i.test(name)))
+    assert.equal(spawnSyncHidden(join(root, 'new.exe'), ['/S', '--updated'], { env: plain, stdio: 'ignore', timeout: 180_000 }).status, 0, 'The installer failed')
+    await until(() => one.exitCode !== null || one.signalCode !== null, 'It still runs', 5)
+    assert(existsSync(exe), 'The program is gone')
+  } finally {
+    one.kill()
+  }
+})
+if (later) await check('the uninstaller removes nothing while a session host it cannot ask still runs', async () => {
+  const runtime = join(LOCALAPPDATA, 'Oyakata', 'host', 'runtime-electron-check')
+  mkdirSync(runtime, { recursive: true })
+  const host = await stands(join(runtime, 'oyakata-host.exe'))
+  try {
+    assert.equal(run(join(installed, 'Uninstall Oyakata.exe'), ['/S']), 0, 'Uninstaller failed')
+    // It goes on in a copy of itself.
+    await wait(1000)
+    await until(() => !/Un_\w+\.exe/i.test(ask('tasklist.exe', ['/FO', 'CSV', '/NH'])), 'The uninstaller did not end', 90)
+    assert(existsSync(exe) && existsSync(join(runtime, 'oyakata-host.exe')), 'Files were removed')
+    assert(host.exitCode === null && host.signalCode === null, 'It was ended')
+  } finally {
+    host.kill()
+  }
+})
 if (windows) await check('the uninstaller waits for the program to be free, and removes it', async () => {
   // A program's file can still be in use for a moment when its turn comes. Here another program has it
   // open until the uninstaller has removed the updater's folder, which it does just before, and 2 seconds more.
   const updates = join(LOCALAPPDATA, 'oyakata-updater')
   assert(existsSync(updates), 'No folder of the updater to go by')
-  const waits = after.localeCompare('0.1.32.0', 'en', { numeric: true }) > 0
-  const holder = waits && spawnHidden('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+  const holder = later && spawnHidden('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
     `$file = [IO.File]::Open('${exe}', 'Open', 'Read', 'Read'); 'held'; for ($i = 0; $i -lt 600 -and (Test-Path -LiteralPath '${updates}'); $i++) { Start-Sleep -Milliseconds 100 }; Start-Sleep 2; $file.Close()`],
   { env, stdio: ['ignore', 'pipe', 'ignore'] })
   if (holder) await new Promise((resolve, reject) => {
