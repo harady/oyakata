@@ -79,7 +79,8 @@ export interface ChangesPublishState {
 }
 
 /** `repository`: where it is made (`owner/name`), as the person is shown it: it is made in no other. */
-export interface PullRequestDraft { login: string; base: string; repository: string; title: string; body: string }
+/** `branch` and its commit `head`: what it is made of, as shown to the person. */
+export interface PullRequestDraft { login: string; base: string; repository: string; branch: string; head: string; title: string; body: string }
 
 export interface RepositoryDraft { login: string; name: string; private: boolean }
 

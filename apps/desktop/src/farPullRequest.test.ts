@@ -17,6 +17,16 @@ const { previewFarPullRequest, publishFarPullRequest } = await import('./main/fa
 const place = 'ssh://box/work/app'
 const head = 'a'.repeat(40)
 
+test('one is made only of the branch and commit it was shown for', async () => {
+  const shown = { title: 't', branch: 'fix/login', head }
+  told.fromThere = { repository: 'example/app', branch: 'fix/login', head }
+  assert.deepEqual(await publishFarPullRequest(place, 'r', shown), { ok: true, asked: [place, 'example/app', 'fix/login', head, shown] })
+  for (const now of [{ branch: 'fix/other', head }, { branch: 'fix/login', head: 'b'.repeat(40) }]) {
+    told.fromThere = { repository: 'example/app', ...now }
+    assert.deepEqual(await publishFarPullRequest(place, 'r', shown), { ok: false, error: 'stale' })
+  }
+})
+
 test('a branch of another machine is asked GitHub about only by a name git lets one have', async () => {
   for (const branch of ['fix/login', '直し', 'fix#12']) {
     told.fromThere = { repository: 'example/app', branch, head }
