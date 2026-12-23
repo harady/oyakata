@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 
 const COUNT = 3_000
-/** Far more than it takes (about a second or two), far less than when each part read all the files again. */
+/** Loose, for a slow computer: it takes two or three seconds. That no file is read twice is counted in historyListReads.test.ts. */
 const LIMIT_MS = 12_000
 const OLDEST = 'the lighthouse keeper counted ships'
 
