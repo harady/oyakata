@@ -188,10 +188,17 @@ const hereNow = () => JSON.stringify([git(local, 'status', '--porcelain=v2', '--
 
 let app = await launch()
 let page
+/** Of the window open now: another one after each start. */
+let tab, dialog, go, fetchIt, row
 const open = async () => {
   page = await app.firstWindow({ timeout: 40_000 })
   page.setDefaultTimeout(30_000)
   await page.waitForSelector('.pane', { timeout: 40_000 })
+  tab = page.locator('.tab', { hasText: 'Fix the login' })
+  dialog = page.locator('.work-location')
+  go = dialog.getByRole('button', { name: 'Send and move' })
+  fetchIt = dialog.getByRole('button', { name: 'Fetch and move' })
+  row = page.locator('.sidebar .session[data-session-id="s_moves"]')
 }
 const pane = async () => (await page.locator('.pane').first().innerText().catch(() => '')).replace(/\s+/g, ' ').slice(-900)
 const chat = () => page.locator('.pane .chat-list').first().innerText()
@@ -209,7 +216,6 @@ const reopen = async () => {
 try {
   await open()
   check('a chat there starts, so the machine is reached', await until(() => starts().length === 1, 240_000), await pane())
-  const tab = page.locator('.tab', { hasText: 'Fix the login' })
   await tab.click()
   await until(async () => (await chat()).includes('Answered before the move'))
   await until(async () => (await page.locator('.composer textarea').first().isEnabled()) && (await page.locator('.composer .stop').count()) === 0)
@@ -217,13 +223,11 @@ try {
 
   await tab.click({ button: 'right' })
   await page.locator('.tab-menu').getByText('Change working location…').click()
-  const dialog = page.locator('.work-location')
   await dialog.locator('select').waitFor()
   check('a session of this computer names no machine', (await page.locator('.sidebar .session[data-session-id="s_moves"] .s-machine').count()) === 0)
   const options = await dialog.locator('optgroup[label="A new worktree on another machine"] option').allInnerTexts()
   check('the project there is among the destinations, with its machine', options.length === 1 && options[0].includes(distribution ?? 'dev-box'), options.join())
   await dialog.locator('select').selectOption(place)
-  const go = dialog.getByRole('button', { name: 'Send and move' })
   check('it is looked at, and can be moved', await until(() => go.isEnabled(), 90_000), await dialog.innerText())
   const words = (await dialog.innerText()).replace(/\s+/g, ' ')
   check('what is sent is listed', /record of this conversation \(\d KB\)/.test(words) && words.includes('Commits not there yet: 1') && words.includes('Files with uncommitted changes: 2'), words)
@@ -252,7 +256,6 @@ try {
   check('the dialog closes once it is there', await until(async () => (await dialog.count()) === 0, 120_000), await dialog.innerText().catch(() => ''))
   const tree = `${there}/.claude/worktrees/fix-login`
   check('the session is in a worktree there, in the same folder of it', await until(() => session().cwd === `${machine}${tree}/part`), JSON.stringify(session()))
-  const row = page.locator('.sidebar .session[data-session-id="s_moves"]')
   check('its row in the sidebar names the machine', await until(async () => (await row.locator('.s-machine').innerText()) === (distribution ?? 'dev-box')), await row.innerText())
   // The name is put in the row by hand: the machine of this check has a short one.
   const long = await row.locator('.s-machine').evaluate((el) => {
@@ -301,7 +304,6 @@ try {
   await atRest()
   await tab.click({ button: 'right' })
   await page.locator('.tab-menu').getByText('Change working location…').click()
-  const fetchIt = dialog.getByRole('button', { name: 'Fetch and move' })
   check('the project it left is chosen to come back to, and it can', await until(() => fetchIt.isEnabled(), 90_000) && (await dialog.locator('select').inputValue()) === join(local, 'part'), await dialog.innerText())
   const comes = (await dialog.innerText()).replace(/\s+/g, ' ')
   check('what comes is listed', /record of this conversation \(\d KB\)/.test(comes) && comes.includes('Commits not here yet: 1') && comes.includes('Files with uncommitted changes: 2'), comes)
