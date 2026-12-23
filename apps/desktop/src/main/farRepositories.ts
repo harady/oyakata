@@ -9,7 +9,7 @@
 // address, as GitHub gave it, not what the machine says.
 
 import { readFileSync } from 'node:fs'
-import { machineKey, parsePlace, projectKey, pullRequestRepository } from '@oyakata/core'
+import { isOnMachine, parsePlace, projectKey, pullRequestRepository } from '@oyakata/core'
 import type { RepositoryToAgree } from '../shared/api/pullRequests'
 import { isFar } from './farFiles'
 import { farGithubName } from './farWorktrees'
@@ -87,8 +87,7 @@ export function repositoryToAgree(root: string, url: string, yes?: unknown): Rep
 
 /** Another machine answers to the name of this one (see machineIdentity.ts): nothing agreed to or said before holds. */
 export function forgetRepositoriesOn(machine: string): void {
-  // The keys are in small letters for a machine with Windows.
-  const on = (root: string): boolean => machineKey(root)?.toLowerCase() === machine.toLowerCase()
+  const on = (root: string): boolean => isOnMachine(root, machine)
   for (const root of names.keys()) if (on(root)) names.delete(root)
   const left = [...agreed].filter(([root]) => !on(root))
   if (left.length === agreed.size) return

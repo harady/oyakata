@@ -224,8 +224,12 @@ function taken(key: SettingsFileKey, value: AppSettings, now: AppSettings): unkn
     const result: Partial<Record<VendorId, LaunchOptions>> = {}
     for (const vendor of new Set([...Object.keys(now.newSessionDefaults ?? {}), ...Object.keys(value.newSessionDefaults ?? {})] as VendorId[])) {
       if (!hasLaunchOptions(vendor) || isCustomAgentId(vendor)) continue
+      const own = now.newSessionDefaults?.[vendor]
+      const given = value.newSessionDefaults?.[vendor]
+      // A model that names a place was left out when the file was written: the one here stays, unless the file has another.
+      const model = given?.model ?? (namesAPlace(own?.model) ? own?.model : undefined)
       // The permission mode is this computer's: a file neither has one nor brings one.
-      const options = withoutUndefined({ ...value.newSessionDefaults?.[vendor], permission: now.newSessionDefaults?.[vendor]?.permission })
+      const options = withoutUndefined({ ...given, model, permission: own?.permission })
       if (Object.keys(options).length) result[vendor] = options
     }
     return { ...result, ...ofAddedAgents(now.newSessionDefaults) }

@@ -85,6 +85,20 @@ test('a model that names a cloud account, a project or a server is left out; its
   for (const model of ['opus[1m]', 'openai/gpt-x', 'us.anthropic.claude-x-v1:0']) assert.deepEqual(modelIn(model), { claude: { model, effort: 'low' } }, model)
 })
 
+test('such a model of this computer stays when a file without it is read, unless the file has another', () => {
+  const own = 'arn:aws:bedrock:us-east-1:123456789012:x'
+  const here = stateWith({ newSessionDefaults: { claude: { model: own, effort: 'low', permission: 'plan' }, codex: { model: 'gpt-x' } } })
+  // Its own file changes nothing, also where the model was all there was to say of the agent.
+  assert.deepEqual(planSettingsFile(here, read(settingsFileText(here, about)), 'win32').changed, [])
+  const only = stateWith({ newSessionDefaults: { claude: { model: own } } })
+  assert.deepEqual(planSettingsFile(only, read(settingsFileText(only, about)), 'win32').changed, [])
+  // Another computer's: its effort is taken, and a plain model it does not name goes back to the default.
+  const next = takeSettingsFile(here, fileOf({ newSessionDefaults: { claude: { effort: 'high' } } }), 'win32')
+  assert.deepEqual(next.settings?.newSessionDefaults, { claude: { model: own, effort: 'high', permission: 'plan' } })
+  const other = takeSettingsFile(here, fileOf({ newSessionDefaults: { claude: { model: 'opus' } } }), 'win32')
+  assert.deepEqual(other.settings?.newSessionDefaults, { claude: { model: 'opus', permission: 'plan' } })
+})
+
 test('a terminal kept from the clipboard stays so', () => {
   const state = stateWith({ terminalClipboardWrites: false })
   assert.deepEqual(takeSettingsFile(state, fileOf({ terminalClipboardWrites: null }), 'win32').settings, state.settings)

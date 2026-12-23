@@ -843,6 +843,10 @@ function connectionOn(socket: Socket, hello: Extract<FromHost, { t: 'hello' }>):
 
 /** The session hosts of other machines (see machineHost.ts), by machine. */
 const machineHosts = new Map<string, HostConnection>()
+/** How long a host reached as the app quits has to end, when asked to stop. */
+const LATE_HOST_STOP_MS = 3_000
+/** Set as the app quits: its hosts there were asked to stop, or are left running for an update. */
+let machinesLeft: 'stop' | 'stay' | null = null
 /** Those being reached: one at a time for each machine, however many ask. */
 const reachingMachines = new Map<string, Promise<MachineReached>>()
 
@@ -857,6 +861,7 @@ export type MachineReached = { ok: true } | { ok: false; error: string; replacin
  * there that must be replaced while sessions run in it is replaced only when `own.replace`.
  */
 export function connectToMachine(machine: Machine, command: readonly string[], own: { fingerprint: string; replace?: boolean }): Promise<MachineReached> {
+  if (machinesLeft) return Promise.resolve({ ok: false, error: 'Oyakata is quitting' })
   const key = `${machine.kind}:${machine.name}`
   const now = machineHosts.get(key)
   if (now && !now.closed) return Promise.resolve({ ok: true })
@@ -871,6 +876,18 @@ async function reachMachine(key: string, machine: Machine, command: readonly str
   const opened = await openMachineHost(machine, command, own)
   if ('error' in opened) return { ok: false, error: opened.error, ...(opened.replacing ? { replacing: opened.replacing } : {}) }
   const { stream, hello, run } = opened
+  // Reached as the app quits: it is not used. Asked to stop, it stops as the others did; left for
+  // an update, it runs on with what it ran.
+  if (machinesLeft) {
+    if (machinesLeft === 'stop') {
+      // Its connection stays till the host has ended it, or a little: stopped at once, it may cut
+      // the stop off before it gets there.
+      stream.end(messageLine({ t: 'stop' }))
+      await Promise.race([run.ended, new Promise((done) => setTimeout(done, LATE_HOST_STOP_MS))])
+    } else stream.destroy()
+    run.stop()
+    return { ok: false, error: 'Oyakata is quitting' }
+  }
   const c = new HostConnection(stream, hello.terminals ?? [], hooksOf(hello), hello.keepsStatus === true, hello.shellAfter === true, hello.reads === true, (untaken) => {
     if (machineHosts.get(key) === c) machineHosts.delete(key)
     run.stop()
@@ -882,6 +899,39 @@ async function reachMachine(key: string, machine: Machine, command: readonly str
   // Its connect ended (the machine shut down, the network went): so did the connection.
   void run.ended.then(() => stream.destroy())
   return { ok: true }
+}
+
+/**
+ * The app quits: the hosts it reached on other machines stop, and with them every session they
+ * run there, as this computer's host does. Each is this app's own there (its folder is named by the
+ * app's id, see connect.ts): another app's, a development build's say, is not asked. Waits for each
+ * to close, at most `ms`; quitting goes on whether or not they did. One not reached now, or not
+ * told in time, runs on there with what it ran.
+ */
+export function stopMachineHostsAndWait(ms: number): Promise<void> {
+  machinesLeft = 'stop'
+  const open = [...machineHosts].filter(([, c]) => !c.closed)
+  machineHosts.clear()
+  for (const [, c] of open) c.send({ t: 'stop' })
+  // One still being reached is asked to stop once it is (see reachMachine): waited for too.
+  const reaching = [...reachingMachines.values()]
+  if ((!open.length && !reaching.length) || ms <= 0) return Promise.resolve()
+  return new Promise<void>((done) => {
+    const timer = setTimeout(() => {
+      const left = open.filter(([, c]) => !c.closed).map(([key]) => key)
+      if (left.length) console.warn(`Not told in time that the session host stopped on ${left.join(', ')}`)
+      done()
+    }, ms)
+    void Promise.all([...open.map(([, c]) => c.whenClosed), ...reaching]).then(() => {
+      clearTimeout(timer)
+      done()
+    })
+  })
+}
+
+/** An update: the hosts of other machines are left running, and none is reached or used after this. */
+export function leaveMachineHosts(): void {
+  machinesLeft ??= 'stay'
 }
 
 // The settings changed: the host changes its sessions at once.
@@ -1144,6 +1194,7 @@ export function adoptOnMachine(machine: Machine, id: string, source: StatusSourc
  */
 export function spawnOnMachine(machine: Machine, id: string, spawn: HostSpawn, kind: HostProcessKind = 'terminal'): Promise<Terminal> {
   const c = machineHosts.get(`${machine.kind}:${machine.name}`)
+  if (machinesLeft) return Promise.reject(new Error('Oyakata is quitting'))
   if (!c || c.closed) return Promise.reject(new Error(`The session host on ${machine.name} is not reached`))
   sessionsThere.set(id, 'running')
   return c.spawn(id, spawn, kind)
