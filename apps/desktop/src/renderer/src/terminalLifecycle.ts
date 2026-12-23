@@ -244,9 +244,6 @@ export function ensure(session: Session): Entry {
  * whole screen from the top), with it just above.
  */
 async function restoreHistory(id: string, d: Drawing): Promise<void> {
-  // The size it starts at, before the screen is moved up by that many rows: one fitted only afterwards
-  // to more rows would pull what was moved up back onto the screen, and the new start draws over it.
-  safeFit(d)
   const { cols, rows } = d.term
   const history = await window.oyakata.terminalHistory(id, rows).catch(() => null)
   if (!history) return
