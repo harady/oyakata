@@ -451,6 +451,12 @@ export interface MobileChecks {
   listed: { name: string; state: 'fail' | 'cancelled' | 'pending'; link?: string }[]
 }
 
+/** The open pull request of the branch a session's folder is on, whether or not it has checks. */
+export interface MobilePull {
+  number: number
+  url: string
+}
+
 export function mobileChecks(held: { number: number; url: string; at: number; checks: readonly PullRequestCheck[] }): MobileChecks {
   const { number, url, at, checks } = held
   const count = (...states: PullRequestCheck['state'][]) => checks.filter((c) => states.includes(c.state)).length
