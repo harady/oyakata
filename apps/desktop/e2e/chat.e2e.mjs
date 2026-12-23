@@ -614,6 +614,13 @@ try {
   check('and copies it', (await copiedText()) === 'oyakata-e2e-f4')
   check('the pane header has no Terminal | Chat switch', (await page.locator('.view-switch').count()) === 0)
 
+  // Only the rows near the view are drawn: on a low screen (a Mac test machine's) the window opens
+  // too low for the first of them.
+  await app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows()[0]
+    const [width, height] = window.getContentSize()
+    if (height < 860) window.setContentSize(width, 860)
+  })
   await showAs('Chat')
   const chat = page.locator('.chat')
   // Only the rows near the view are drawn: the chat scrolled up a step at a time until one that
