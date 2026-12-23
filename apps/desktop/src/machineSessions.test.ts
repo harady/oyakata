@@ -2,14 +2,14 @@
 
 import { strict as assert } from 'node:assert'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt()
-const { LOGIN_SHELL, machinePlace, machineTerminal, machineWindowsTerminal } = await import('./main/machineSessions.ts')
+const { asProgram, LOGIN_SHELL, machinePlace, machineTerminal, machineWindowsTerminal } = await import('./main/machineSessions.ts')
 
 test('a place of another machine is its machine and its path there; one of this computer is none', () => {
   assert.deepEqual(machinePlace('wsl://Ubuntu/home/me/web'), { machine: { kind: 'wsl', name: 'Ubuntu' }, path: '/home/me/web' })
@@ -65,7 +65,8 @@ test('on Windows, an agent runs in PowerShell there, with that machine’s varia
   assert.equal(agent.env.TERM_PROGRAM, 'Oyakata')
   const script = Buffer.from(agent.args.at(-1)!, 'base64').toString('utf16le')
   assert.match(script, /Set-Location -LiteralPath 'C:\/Users\/Some One\/web'/)
-  assert.ok(script.endsWith('\nclaude --resume x'), script)
+  assert.ok(script.includes("Get-Command 'claude' -CommandType Application"), script)
+  assert.ok(script.endsWith('{ & $program.Source --resume x } else { claude --resume x }'), script)
   assert.equal(agent.then?.file, agent.file)
   assert.ok(agent.then?.args.includes('-NoExit'))
   const shell = machineWindowsTerminal('C:/web', '', { cols: 1, rows: 1 }, '0.1.29', env)
@@ -88,4 +89,23 @@ test('PowerShell goes to a folder of any name, and says so when it is not there'
   assert.equal(gone.status, 1)
   assert.match(gone.stdout, /The folder is not there: /)
   assert.doesNotMatch(gone.stdout, /not reached/)
+})
+
+test('a command that names a program runs it, not its PowerShell script, which Windows’ own policy refuses', { skip: process.platform !== 'win32' }, () => {
+  const bin = realpathSync.native(mkdtempSync(join(tmpdir(), 'oyakata-npm-')))
+  // As npm leaves them: a script for each shell.
+  writeFileSync(join(bin, 'agent.ps1'), "Write-Output 'from the script'")
+  writeFileSync(join(bin, 'agent.cmd'), '@echo from the program %*')
+  writeFileSync(join(bin, 'agent'), '#!/bin/sh')
+  const run = (command: string) => {
+    const spawn = machineWindowsTerminal(bin.replace(/\\/g, '/'), command, { cols: 80, rows: 24 }, '0.1.29', {})
+    return spawnSync(spawn.file, ['-NoProfile', '-ExecutionPolicy', 'Restricted', ...spawn.args], {
+      encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PATH: `${bin};${process.env.PATH}` },
+    })
+  }
+  const said = run("agent --resume 'two words'")
+  assert.equal(said.stdout.trim(), 'from the program --resume "two words"', said.stdout + said.stderr)
+  // What is not a program's name runs as written.
+  assert.equal(run("Write-Output 'just PowerShell'").stdout.trim(), 'just PowerShell')
+  assert.equal(asProgram('& "C:/x y/agent.cmd"'), '& "C:/x y/agent.cmd"')
 })

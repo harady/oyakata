@@ -72,7 +72,7 @@ export function machineWindowsTerminal(path: string, command: string, size: { co
   const shell = { file: powershellExe, args: ['-NoLogo', '-NoExit', '-EncodedCommand', encoded(go)] }
   const statusSource: StatusSource = run ? 'activity' : 'none'
   return {
-    ...(run ? { file: powershellExe, args: ['-NoLogo', '-EncodedCommand', encoded(`${go}\n${run}`)] } : shell),
+    ...(run ? { file: powershellExe, args: ['-NoLogo', '-EncodedCommand', encoded(`${go}\n${asProgram(run)}`)] } : shell),
     // Where the host there starts it, before PowerShell goes to the folder, which may be gone.
     cwd: env.USERPROFILE || env.SystemRoot || 'C:\\',
     env: { ...env, ...terminalEnv(appVersion) },
@@ -81,6 +81,19 @@ export function machineWindowsTerminal(path: string, command: string, size: { co
     statusSource,
     ...(run ? { then: shell } : {}),
   }
+}
+
+/**
+ * A command whose first word is a program's name, run as that program: npm puts a `.ps1` beside its
+ * `.cmd`, and PowerShell, which takes the `.ps1` first, does not run scripts under Windows' own
+ * execution policy. That is left as it is, and the program (the `.cmd`, an `.exe`) run instead.
+ * Without such a program there, the command runs as it was written.
+ */
+export function asProgram(command: string): string {
+  const named = /^([\w.-]+)(?=\s|$)/.exec(command)
+  if (!named) return command
+  const rest = command.slice(named[1]!.length)
+  return `$program = Get-Command ${psString(named[1]!)} -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1\nif ($program) { & $program.Source${rest} } else { ${command} }`
 }
 
 /**
