@@ -14,10 +14,7 @@
 // What the user sends is written to it as lines: a message (with its images), an interrupt.
 
 import { randomBytes } from 'node:crypto'
-import { readFileSync, statSync } from 'node:fs'
-import { extname } from 'node:path'
 import {
-  CHAT_IMAGE_MAX_BYTES,
   JsonLineSplitter,
   chatInput,
   claudeContextUsageLine,
@@ -46,6 +43,7 @@ import {
 } from '@oyakata/core'
 import type { StreamMcpOp, StreamMcpResult } from '../shared/api'
 import { dropApproval, holdStreamApproval, releaseApproval, releaseSession } from './approvals.ts'
+import { pictureData } from './attachedPicture.ts'
 import { ClaudeInput } from './claudeInput.ts'
 import { ClaudeTasks } from './claudeTasks.ts'
 import type { Terminal } from './sessionHost'
@@ -77,8 +75,6 @@ const sessions = new Map<string, StreamSession>()
 
 /** Events the page follows: the reply being written, the end of a turn, what the agent runs with, limits. */
 const PAGE_EVENTS = new Set<ClaudeStreamEvent['kind']>(['init', 'message-start', 'text-delta', 'turn-end', 'rate-limit', 'retrying', 'sign-in-failed', 'prompt-suggestion', 'commands'])
-
-const IMAGE_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' }
 
 export function isStreamSession(sessionId: string): boolean {
   return sessions.has(sessionId)
@@ -223,21 +219,6 @@ export function streamStopTask(sessionId: string, id: string) {
   return sessions.get(sessionId)?.tasks.stop(id) ?? false
 }
 
-/** Whether an image of this size goes in a message itself, rather than by its path. */
-export const sentAsPicture = (path: string, bytes: number): boolean => extname(path).toLowerCase() in IMAGE_TYPES && bytes <= CHAT_IMAGE_MAX_BYTES
-
-/** An image attached to a message, as a data URL; null when it cannot be read or is too large. */
-function imageData(path: string): string | null {
-  const type = IMAGE_TYPES[extname(path).toLowerCase()]
-  if (!type) return null
-  try {
-    if (statSync(path).size > CHAT_IMAGE_MAX_BYTES) return null
-    return `data:${type};base64,${readFileSync(path).toString('base64')}`
-  } catch {
-    return null
-  }
-}
-
 /**
  * Sends a message from the chat. Images go with it; other files are named at its top for the
  * agent to read, as when they are dropped into a terminal. False when the session does not run.
@@ -245,7 +226,7 @@ function imageData(path: string): string | null {
 export function streamSend(sessionId: string, text: string, attachments: readonly ChatAttachment[]): boolean {
   const s = sessions.get(sessionId)
   if (!s) return false
-  const images = attachments.map((a) => (a.image ? imageData(a.path) : null))
+  const images = attachments.map((a) => (a.image ? pictureData(a.path) : null))
   // An image that could not be read is named instead, so the agent can still try to open it.
   const named = attachments.filter((_, i) => images[i] === null).map((a) => a.path)
   const body = chatInput([...named, text].filter((x) => x.trim()).join('\n')) ?? ''
