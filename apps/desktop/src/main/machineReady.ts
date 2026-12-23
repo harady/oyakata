@@ -6,8 +6,8 @@
 
 import { app, net } from 'electron'
 import { join } from 'node:path'
-import { parsePlace, parseState } from '@oyakata/core'
-import { appState } from './appState'
+import { parsePlace } from '@oyakata/core'
+import { stateNamingSessions } from './appState'
 import { setStartFarWorker, chatMachineReached } from './chatWatch'
 import { startFarChat } from './farChat'
 import { machineName } from './farConversations'
@@ -58,7 +58,7 @@ export function machineParts(machine: Machine, o: { agreed?: boolean; progress?:
 
 /** Removes the files there (settings, attached files) of the sessions removed in the app. Not when its state could not be read: that names none. */
 async function keepSessionFiles(machine: Machine, start: StartFar, far: FarReady): Promise<void> {
-  const state = parseState(appState())
+  const state = stateNamingSessions()
   if (!state) return
   const key = machineName(machine)
   const there = state.sessions.filter((s) => {

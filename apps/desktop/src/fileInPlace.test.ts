@@ -158,6 +158,37 @@ test('a file that cannot be read is never written over', () => {
   })
 })
 
+test('a file a newer version wrote is left as it is, and its copy before it is not used', () => {
+  withFolder((dir) => {
+    const file = join(dir, 'state.json')
+    writeFileSync(`${file}.bak`, '{"version":2}')
+    writeFileSync(file, '{"version":3}')
+    const judge = (data: unknown) => ((data as { version: number }).version > 2 ? 'newer' as const : 'usable' as const)
+    assert.equal(readJsonKeepingUnreadable(file, judge), null)
+    assert.equal(isUnread(file), true)
+    assert.throws(() => writeFileInPlaceSync(file, '{}'), /could not be read/)
+    assert.equal(readFileSync(file, 'utf8'), '{"version":3}')
+    assert.equal(existsSync(`${file}.unreadable`), false)
+    assert.ok(savedFileProblems().some((p) => p.name === 'state.json' && p.what === 'newer'))
+  })
+})
+
+test('JSON of a shape the reader cannot use is put aside, and a usable copy before it read', () => {
+  withFolder((dir) => {
+    const file = join(dir, 'bots.json')
+    writeFileSync(`${file}.bak`, '{"ok":1}')
+    writeFileSync(file, '[]')
+    const judge = (data: unknown) => (Array.isArray(data) ? 'unusable' as const : 'usable' as const)
+    assert.deepEqual(readJsonKeepingUnreadable(file, judge), { ok: 1 })
+    assert.equal(readFileSync(`${file}.unreadable`, 'utf8'), '[]')
+    assert.equal(readFileSync(file, 'utf8'), '{"ok":1}')
+    // A copy before it that is no more usable is not used either.
+    writeFileSync(`${file}.bak`, '[]')
+    writeFileSync(file, '[]')
+    assert.equal(readJsonKeepingUnreadable(file, judge), null)
+  })
+})
+
 test('a process stopped while saving leaves a whole file', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'oyakata-inplace-'))
   try {

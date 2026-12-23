@@ -8,10 +8,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { test } from 'node:test'
+import { gunzipSync } from 'node:zlib'
 import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt()
-const { FAR_NODE, FarError, LOOK, TAKE_CODE, TAKE_NODE, farCode, farId, nodeArchive, prepareFar, readLook } = await import('./main/farParts.ts')
+const { FAR_NODE, FarError, LOOK, TAKE_CODE, TAKE_NODE, farCode, farId, nodeArchive, prepareFar, readLook, runFar } = await import('./main/farParts.ts')
 type FarProgram = import('./main/farParts.ts').FarProgram
 
 function withFolder(what: (dir: string) => void | Promise<void>): () => Promise<void> {
@@ -132,7 +133,8 @@ function machine(answer: (command: string[], input: string) => { code?: number; 
     let end: (e: { code: number | null; why?: string }) => void = () => {}
     const ended = new Promise<{ code: number | null; why?: string }>((done) => (end = done))
     let got = ''
-    input.setEncoding('utf8').on('data', (text: string) => (got += text))
+    // A character for each byte: the code comes packed.
+    input.setEncoding('latin1').on('data', (text: string) => (got += text))
     input.on('end', () => {
       const a = answer(command, got)
       if (!a) return
@@ -166,7 +168,7 @@ test('a machine gets only what it does not have, and the program to connect with
     data: '/home/me/.oyakata/data/0123456789abcdef',
   })
   assert.equal(far.commands.length, 2)
-  assert.deepEqual(JSON.parse(taken), code.files)
+  assert.deepEqual(JSON.parse(gunzipSync(Buffer.from(taken, 'latin1')).toString()), code.files)
   has = [nodeFolder, code.folder]
   assert.deepEqual(await prepareFar(o), ready)
   assert.equal(far.commands.length, 3)
@@ -200,6 +202,21 @@ test('what kept a machine from being made ready is told', withFolder(async (dir)
   const look = `oyakata system: Linux x86_64\noyakata home: /home/me\noyakata has: node-v${FAR_NODE.version}-linux-x64\n`
   assert.equal(await why(machine((command) => (command[2] === LOOK ? { said: look } : { code: 1, wrong: 'ENOSPC: no space left on device' })).start), 'send: ENOSPC: no space left on device')
 }))
+
+test('what is still on its way over a slow line is waited for', async () => {
+  // Answers a while after it was given everything, as when the last of it still had to come through.
+  const slow = (): FarProgram => {
+    const output = new PassThrough()
+    let end: (e: { code: number | null }) => void = () => {}
+    const ended = new Promise<{ code: number | null }>((done) => (end = done))
+    const input = new PassThrough()
+    input.resume().on('end', () => setTimeout(() => (output.end('done'), setImmediate(() => end({ code: 0 }))), 300))
+    return { input, output, errors: new PassThrough(), ended, stop: () => end({ code: null }) }
+  }
+  assert.equal((await runFar(slow, ['take'], [Buffer.alloc(16_000)], 50)).said, 'done')
+  // With next to nothing to send, it has only the time to answer.
+  assert.equal((await runFar(slow, ['take'], ['little'], 50)).wrong, 'no answer')
+})
 
 test("this app's name on other machines is made once", withFolder((dir) => {
   const id = farId(join(dir, 'data'))

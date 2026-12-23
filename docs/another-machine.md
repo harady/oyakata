@@ -26,13 +26,18 @@ If the agent is not installed or not signed in there, the page says so and offer
 
 ## What does not work there yet
 
-- A session there cannot use the `oyakata` command, and hooks do not report its status: the status comes from what the session does and prints.
+- A session there cannot use the `oyakata` command.
+- Only a Claude Code chat reports its status through hooks. For a terminal there, the status comes from what it does and prints.
 - Schedules, bots, the phone and `oyakata session new` start sessions on this computer only.
 - The Files and Changes panels, worktrees and pull requests are for folders on this computer.
 
 ## When it cannot connect
 
 The page shows what `ssh` answered. **Try it in a terminal** opens a terminal with the `ssh` command typed, where it can ask you what it needs, such as a password or whether you trust a new computer. Oyakata itself connects without asking anything, so a computer that wants a password each time needs a key, or a key kept by an SSH agent.
+
+## When the connection is lost
+
+The session's pane says that the connection to that machine was lost. **Restart** connects again. A terminal that still runs there is taken up where it is, and a chat goes on with its conversation.
 
 ## When sessions there end with the connection
 
@@ -42,11 +47,11 @@ Sessions run on when the connection is cut, except on a machine set to end all a
 busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager KillUserProcesses
 ```
 
-`b true` means that it is. Only an administrator of that machine can change it, with `KillUserProcesses=no` in `/etc/systemd/logind.conf`.
+`b true` means that it is. Only an administrator of that machine can change it, with `KillUserProcesses=no` in `/etc/systemd/logind.conf` and a restart of the machine.
 
 ## What Oyakata puts there
 
-It makes one folder, `~/.oyakata`, of about 130 MB. It holds Node.js, the program that runs the sessions, and what belongs to those sessions, such as the files you attached. What belongs to a session goes some time after you remove the session in Oyakata. It installs no service and needs no administrator rights. Node.js is downloaded to this computer from nodejs.org, checked, and sent over the same connection. An update of Oyakata sends its new parts, and those nothing has used for a month are removed.
+It makes one folder, `~/.oyakata`, of about 130 MB. It holds Node.js, the program that runs the sessions, and what belongs to those sessions, such as the files you attached. What belongs to a session goes some time after you remove the session in Oyakata. It installs no service and needs no administrator rights. Node.js is downloaded to this computer from nodejs.org, checked, and sent over the same connection: about 60 MB the first time, which takes some four minutes on a line of 2 Mbit/s. An update of Oyakata sends its new parts, and those nothing has used for a month are removed.
 
 To remove it:
 

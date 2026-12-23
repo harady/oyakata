@@ -865,3 +865,28 @@ test('a start nobody looks at takes the project’s options, never the mode last
   const forbidden = updateSettings(setRepositoryPreference(picked, '/app', { agent: 'claude', launch: { claude: { permission: 'bypassPermissions' } } }, 'linux'), { allowSkippingPermissions: false })
   assert.deepEqual(unattendedDefaults(forbidden.settings, 'claude', '/app'), {})
 })
+
+test('Codex’s own record is read for the folders asked about only', async () => {
+  const { codexKnowsFolder } = await import('./settings.ts')
+  const record = [
+    'model = "x"',
+    "[projects.'c:\\work\\app']",
+    'trust_level = "trusted"',
+    '[projects."/home/me/no"]',
+    'trust_level = "untrusted"',
+    '[projects."C:\\\\work\\\\quoted"]',
+    'trust_level = "trusted"',
+    '[projects."/home/me/empty"]',
+    '[other]',
+    'trust_level = "trusted"',
+  ].join('\n')
+  assert.equal(codexKnowsFolder(record, ['C:\\Work\\app']), true)
+  assert.equal(codexKnowsFolder(record, ['C:\\Work\\quoted']), true)
+  // Said to be untrusted is known too: Codex reads nothing of such a folder's settings.
+  assert.equal(codexKnowsFolder(record, ['/home/me/no']), true)
+  // Not a folder inside a recorded one: Codex does not look that far up.
+  assert.equal(codexKnowsFolder(record, ['C:\\work\\app\\inner']), false)
+  assert.equal(codexKnowsFolder(record, ['C:\\work\\app\\inner', 'C:\\work\\app']), true)
+  assert.equal(codexKnowsFolder(record, ['/home/me/empty']), false)
+  assert.equal(codexKnowsFolder(undefined, ['/home/me/no']), false)
+})

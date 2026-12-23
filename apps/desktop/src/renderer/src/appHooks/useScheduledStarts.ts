@@ -55,7 +55,7 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
     if (!current) return { ok: false, error: 'The app is still loading' }
     const bot = (await window.oyakata.bots()).find((x) => x.id === b.botId)
     if (!bot) return { ok: false, error: 'The bot is gone' }
-    const problem = await startProblem(current.settings, bot.vendor)
+    const problem = await startProblem(current.settings, bot.vendor, bot.folder)
     if (problem) return { ok: false, error: problem }
     if ((await window.oyakata.missingFolders([bot.folder])).length) return { ok: false, error: `The bot's folder is not there: ${bot.folder}` }
     let session = b.isNew ? undefined : current.sessions.find((s) => s.id === b.sessionId && !s.archived)
@@ -101,7 +101,7 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
     // A task that goes on in its previous session: its prompt is sent there (the session is started again if it ended).
     const again = task.continueSessionId ? current.sessions.find((s) => s.id === task.continueSessionId && !s.archived && s.vendor === task.vendor && s.cwd === task.cwd) : undefined
     if (!again || ['not-started', 'exited'].includes(terminals.statusOf(again.id))) {
-      const problem = await startProblem(current.settings, task.vendor)
+      const problem = await startProblem(current.settings, task.vendor, task.cwd)
       if (problem) return { ok: false, error: problem }
     }
     if (again) {

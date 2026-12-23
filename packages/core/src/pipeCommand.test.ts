@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cmdShimTarget, codexGuideConfig, commandWords, powershellWords, quoteShellArg } from './index.ts'
+import { cmdShimTarget, codexGuideConfig, commandWords, powershellLine, powershellWords, quoteShellArg } from './index.ts'
 
 test('splits a command into its words, as a shell does', () => {
   assert.deepEqual(commandWords('claude'), ['claude'])
@@ -95,5 +95,13 @@ test('a command line read as PowerShell passes it to a program, for the plain pa
     '',
   ]) {
     assert.equal(powershellWords(line), null, line)
+  }
+})
+
+test('a quoted program is called by PowerShell, not read as a text', () => {
+  assert.equal(powershellLine('"C:\\My Tools\\claude.exe" --model opus'), '& "C:\\My Tools\\claude.exe" --model opus')
+  assert.equal(powershellLine("'C:\\It''s here\\claude.exe'"), "& 'C:\\It''s here\\claude.exe'")
+  for (const line of ['claude --model opus', 'node "C:\\a b\\run.mjs"', '& "C:\\My Tools\\claude.exe"', '"text" | claude', '"open']) {
+    assert.equal(powershellLine(line), line, line)
   }
 })

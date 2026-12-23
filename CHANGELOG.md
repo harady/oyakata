@@ -4,6 +4,14 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.30] - 2026-12-23
+
+If you have updated Codex to 0.180.0 or later, update Oyakata too.
+
+### Fixed
+- With **Workspace** or **Read only** chosen, Codex's permission requests come to you again. Codex 0.180.0 and later review a workspace session's requests themselves unless they are told who does. To follow your own Codex settings instead, choose **Agent default**.
+- After a restart to update, a running Claude Code terminal session's context reading keeps moving.
+
 ## [0.1.29] - 2026-12-23
 
 ### Added

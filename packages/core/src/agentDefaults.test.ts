@@ -218,7 +218,10 @@ test('Codex’s defaults come from config.toml, or the active profile', () => {
 test('Codex’s permission mode comes from its sandbox and approval policy, when they are one of its presets', () => {
   const mode = (text: string) => codexDefaults(text).permission
   assert.equal(mode('sandbox_mode = "danger-full-access"\napproval_policy = "never"'), 'full-access')
-  assert.equal(mode('sandbox_mode = "workspace-write"\napproval_policy = "on-request"'), 'workspace-write')
+  assert.equal(mode('sandbox_mode = "workspace-write"\napproval_policy = "on-request"\napprovals_reviewer = "user"'), 'workspace-write')
+  // Codex reviews the requests itself, or may (no reviewer named): not the preset that asks.
+  assert.equal(mode('sandbox_mode = "workspace-write"\napproval_policy = "on-request"'), undefined)
+  assert.equal(mode('sandbox_mode = "workspace-write"\napproval_policy = "on-request"\napprovals_reviewer = "auto_review"'), undefined)
   assert.equal(mode('sandbox_mode = "read-only"'), 'read-only')
   assert.equal(mode('profile = "yolo"\nsandbox_mode = "read-only"\n[profiles.yolo]\nsandbox_mode = "danger-full-access"\napproval_policy = "never"'), 'full-access')
   // Not one of them (or not all of it set): no mode is claimed.
@@ -229,7 +232,7 @@ test('Codex’s permission mode comes from its sandbox and approval policy, when
 
 test('Codex’s settings are read under the table TOML puts them in', () => {
   const mode = (text: string) => codexDefaults(text).permission
-  const work = 'profile = "work"\n[profiles.work]\nsandbox_mode = "workspace-write"\napproval_policy = "on-request"\n'
+  const work = 'profile = "work"\n[profiles.work]\nsandbox_mode = "workspace-write"\napproval_policy = "on-request"\napprovals_reviewer = "user"\n'
   // A profile not chosen changes nothing, a comment after its name or not.
   assert.equal(mode(`${work}[profiles.notes]\nsandbox_mode = "read-only"\n`), 'workspace-write')
   assert.equal(mode(`${work}[profiles.notes] # for reading only\nsandbox_mode = "read-only"\n`), 'workspace-write')
