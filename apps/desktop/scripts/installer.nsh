@@ -139,6 +139,30 @@ sessionHostReady:
       ClearErrors
       Pop $0
     ${EndIf}
+    # The files are removed next, each tried once. The app was started a moment ago to stop its host,
+    # and Windows keeps a program's file in use until the last process of it is gone: wait for that (10
+    # seconds at most), or the program would stay with nothing left to remove it. Asking to write tells
+    # it (error 32: in use) and changes nothing.
+    Push $0
+    Push $1
+    Push $2
+    StrCpy $2 0
+    ${Do}
+      System::Call 'kernel32::CreateFileW(w "$INSTDIR\${APP_EXECUTABLE_FILENAME}", i 2, i 7, p 0, i 3, i 0, p 0) p .r0 ?e'
+      Pop $1
+      ${If} $0 <> -1
+        System::Call 'kernel32::CloseHandle(p r0)'
+        ${ExitDo}
+      ${EndIf}
+      ${If} $1 <> 32
+        ${ExitDo}
+      ${EndIf}
+      Sleep 100
+      IntOp $2 $2 + 1
+    ${LoopUntil} $2 >= 100
+    Pop $2
+    Pop $1
+    Pop $0
     # Open at login (Settings > General): the app's entry in the user's list of programs run at
     # sign-in, named by its app ID, and the mark Task Manager keeps of whether it is turned on.
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APP_ID}"
