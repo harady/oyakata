@@ -411,3 +411,16 @@ jobs:
         if: '!cancelled()'
         working-directory: apps/desktop
         run: node --import ./e2e/appEnd.mjs e2e/ssh-windows-terminal.e2e.mjs far-person
+      - name: A folder there, chosen on the screen
+        if: '!cancelled()'
+        working-directory: apps/desktop
+        run: node --import ./e2e/appEnd.mjs e2e/far-folder.e2e.mjs far-person
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: pictures-ssh
+          path: .scratch/e2e/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7

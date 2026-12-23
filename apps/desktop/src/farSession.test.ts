@@ -73,6 +73,18 @@ test('an agent on Windows is asked through the script npm starts it with', { ski
   }
 })
 
+test('at the top of a Windows machine are its drives', { skip: process.platform !== 'win32' && 'for Windows' }, async () => {
+  const top = await farFolders(here(), { helper }, '/')
+  assert.ok('path' in top && top.drives && top.path === '/')
+  const drive = process.env.SystemDrive ?? 'C:'
+  assert.ok(top.folders.some((f) => f.name === drive))
+  const inside = await farFolders(here(), { helper }, `${drive}/`)
+  assert.ok('path' in inside && !inside.drives && inside.path === `${drive}/`, JSON.stringify(inside).slice(0, 300))
+  assert.ok(inside.folders.some((f) => f.name === 'Windows') && !inside.folders.some((f) => f.name.startsWith('$')))
+  // Hidden by Windows, or an old name nobody may list.
+  assert.ok(!inside.folders.some((f) => /^(ProgramData|Documents and Settings)$/.test(f.name)))
+})
+
 test('a folder there is told with those in it, or why it is not', async () => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'oyakata-far-folders-')))
   // With `/` between folders on Windows too, as a place is written.
