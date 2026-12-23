@@ -234,13 +234,16 @@ export async function forgetBrowserProfile(profile: unknown): Promise<boolean> {
   }
 }
 
-/** Removes everything another computer's page kept here, its key among it. */
+/** Removes everything another computer's page kept here, its key among it; whether it is gone. Its tabs are closed first. */
 export async function forgetComputer(id: unknown): Promise<boolean> {
   if (typeof id !== 'string') return false
   const partition = computerPartition(id)
   if (!computerPartitionOrigin(partition)) return false
   try {
     const kept = session.fromPartition(partition)
+    // A page still open could keep something again.
+    const open = () => webContents.getAllWebContents().some((w) => !w.isDestroyed() && w.session === kept)
+    for (const end = Date.now() + 3000; open(); await new Promise((r) => setTimeout(r, 50))) if (Date.now() > end) return false
     await kept.clearStorageData()
     await kept.clearCache()
     return true

@@ -232,17 +232,22 @@ export function openComputerPage(state: AppState, computer: string, id: string =
   return { state: { ...state, settings: { ...state.settings, otherComputers }, browserPages: [...(state.browserPages ?? []), page].slice(-BROWSER_PAGES_MAX) }, page }
 }
 
-/** Lets go of a computer, and closes its tabs. What its page kept here is the main process's to remove. */
-export function forgetOtherComputer(state: AppState, computer: string): AppState {
-  const { otherComputers, ...settings } = state.settings ?? {}
-  const left = (otherComputers ?? []).filter((c) => c.id !== computer)
+/** Closes a computer's tabs, in every workbench. */
+export function closeComputerTabs(state: AppState, computer: string): AppState {
   const tabs = (state.browserPages ?? []).filter((p) => p.computer === computer).map((p) => webTabId(p.id))
   const workbenches = state.workbenches.map((w) => {
     let layout = w.layout
     for (const tab of tabs) for (const pane of panesOf(layout)) if (tabsOf(pane).includes(tab)) layout = closeTab(layout, pane.id, tab)
     return layout === w.layout ? w : { ...w, layout }
   })
-  return forgetClosedPages({ ...state, workbenches, settings: { ...settings, ...(left.length ? { otherComputers: left } : {}) } })
+  return forgetClosedPages({ ...state, workbenches })
+}
+
+/** Takes a computer off the list, and closes its tabs. What its page kept here is the main process's to remove, first. */
+export function forgetOtherComputer(state: AppState, computer: string): AppState {
+  const { otherComputers, ...settings } = state.settings ?? {}
+  const left = (otherComputers ?? []).filter((c) => c.id !== computer)
+  return closeComputerTabs({ ...state, settings: { ...settings, ...(left.length ? { otherComputers: left } : {}) } }, computer)
 }
 
 /** The name a computer's page gives as its title (an app too old to say one is titled with the app's name). */

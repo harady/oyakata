@@ -56,6 +56,7 @@ import {
   ITEMS_TAB,
   openBrowserPage,
   openComputerPage,
+  closeComputerTabs,
   forgetOtherComputer,
   browserAddressOrSearch,
   matchingWebAddress,
@@ -1950,7 +1951,11 @@ export function App() {
       const list = closedPages.current.list
       while (list.length) {
         const tab = list.pop()!
-        if (tab.computer) return openComputer(tab.computer)
+        if (tab.computer) {
+          // One forgotten since does not come back.
+          if (state.settings?.otherComputers?.some((c) => c.id === tab.computer)) return openComputer(tab.computer)
+          continue
+        }
         if (tab.url) return openPage(tab.url, false, focusedId, false, tab)
         if (isFileTab(tab.id)) return openFileTab(fileTabPath(tab.id), true)
         if (isHtmlPreviewTab(tab.id)) return previewHtmlBeside(htmlPreviewPath(tab.id))
@@ -2241,9 +2246,12 @@ export function App() {
             setComputerFor(null)
             openComputer(id, link, computerFor)
           }}
-          onForget={(id) => {
-            update((s) => forgetOtherComputer(s, id))
-            void window.oyakata.forgetComputer(id)
+          onForget={async (id) => {
+            update((s) => closeComputerTabs(s, id))
+            // Off the list only once its key is gone from here.
+            const gone = await window.oyakata.forgetComputer(id).catch(() => false)
+            if (gone) update((s) => forgetOtherComputer(s, id))
+            return gone
           }} />
       )}
       {overlay === 'shortcuts' && <ShortcutSheet choices={state.settings?.shortcutKeys} onChoose={(shortcutKeys) => update((s) => updateSettings(s, { shortcutKeys }))} onClearUnread={window.oyakata.clearUnread} onClose={() => setOverlay(null)} />}

@@ -219,6 +219,8 @@ test('a pull request to work on is read from gh pr view: its branch, and whether
   assert.equal(parsePullRequestView(JSON.stringify({ ...view, author: { login: 'octo-cat' } }))?.author, 'octo-cat')
   assert.equal(parsePullRequestView(JSON.stringify({ ...view, author: { login: 'app/some-bot' } }))?.author, 'app/some-bot')
   assert.equal(parsePullRequestView(JSON.stringify({ ...view, author: { login: 'not a\u202elogin' } }))?.author, undefined)
+  assert.equal(parsePullRequestView(JSON.stringify({ ...view, headRefOid: SHA }))?.head, SHA)
+  assert.equal(parsePullRequestView(JSON.stringify({ ...view, headRefOid: '--upload-pack=x' }))?.head, undefined)
   // What cannot be used is not read.
   assert.equal(parsePullRequestView('nope'), null)
   assert.equal(parsePullRequestView(JSON.stringify({ ...view, headRefName: '../../x' })), null)

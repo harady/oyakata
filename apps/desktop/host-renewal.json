@@ -1,6 +1,6 @@
 {
   "renewal": 2,
-  "why": "The host's own script is the one of 0.2.0. What changed is in code it shares with the app: how one sign-in error of Codex is told, which only adds a button for sessions started from now on. The pull requests merged since 0.2.0 say the same; the running sessions stay as they are.",
+  "why": "The host's own script is the one of 0.2.1. What changed is in code of the core package it does not use: how a name is spelled out in a question, and what is read of a pull request. The pull requests this version adds say the same; the running sessions stay as they are.",
   "script": "a9051869d0327b49",
   "terminalLibrary": "1.1.0, patch 18151dfd08c5191c, Windows part npm:node-pty@1.2.0-beta.13",
   "electron": "45.6.1"

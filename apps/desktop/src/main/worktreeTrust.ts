@@ -29,12 +29,18 @@ export async function worktreeNeedsTrust(folder: string, trusted?: string): Prom
 /**
  * Why no worktree is made on a pull request yet; null when one may be. A worktree is trusted as its
  * repository is, and who may push there wrote what is on its branches; what comes from a fork,
- * anyone wrote. `trusted`: the address of the one the person just said they trust.
+ * anyone wrote. `trusted`: the one the person just said they trust, by its address and the commit it
+ * was at when they were asked: with another commit, they are asked again.
  */
 export function pullRequestNeedsTrust(pr: PullRequestToWorkOn, trusted: unknown): Extract<CreateWorktreeResult, { ok: false }> | null {
   // Checks that ask nothing of folders ask nothing here either (testData.mjs).
-  if (!pr.fork || trusted === pr.url || process.env.OYAKATA_TRUST_ALL_FOLDERS === '1') return null
-  return { ok: false, error: 'This pull request comes from a fork and is not trusted yet.', trustPullRequest: { number: pr.number, title: pr.title, url: pr.url, ...(pr.author ? { author: pr.author } : {}) } }
+  const { url, head } = (trusted && typeof trusted === 'object' ? trusted : {}) as { url?: unknown; head?: unknown }
+  const same = url === pr.url
+  if (!pr.fork || process.env.OYAKATA_TRUST_ALL_FOLDERS === '1') return null
+  // Without its commit there is nothing an answer could hold for.
+  if (!pr.head) return { ok: false, error: 'The pull request could not be read.' }
+  if (same && head === pr.head) return null
+  return { ok: false, error: 'This pull request comes from a fork and is not trusted yet.', trustPullRequest: { number: pr.number, title: pr.title, url: pr.url, ...(pr.author ? { author: pr.author } : {}), head: pr.head, ...(same ? { changed: true as const } : {}) } }
 }
 
 /**

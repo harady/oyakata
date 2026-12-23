@@ -339,7 +339,16 @@ try {
   check('a new link pairs again in the tab that is open', await until(async () => (await inTab("document.querySelectorAll('.phone-session').length")) === 2, 30_000) && (await page.locator('.web-tab', { hasText: name }).count()) === 1, (await text()).slice(0, 300))
   await page.locator('.pane .tab-new').first().click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Open another computer…' }).click()
-  page.once('dialog', (d) => void d.accept())
+  // Its key could not be removed: said, and it stays in the list to try again.
+  page.on('dialog', (d) => void d.accept())
+  await book.evaluate(({ ipcMain }) => {
+    const all = ipcMain._invokeHandlers
+    globalThis.realForget = all.get('browser:forget-computer')
+    all.set('browser:forget-computer', async () => false)
+  })
+  await again.getByRole('button', { name: `Forget ${name}` }).click()
+  check('a key that could not be removed is said, and the computer stays in the list', await until(async () => (await again.getByRole('alert').innerText()).includes('could not be removed')) && (await again.locator('.other-computer-open').count()) === 1)
+  await book.evaluate(({ ipcMain }) => void ipcMain._invokeHandlers.set('browser:forget-computer', globalThis.realForget))
   await again.getByRole('button', { name: `Forget ${name}` }).click()
   check('forgotten, its tab closes and it leaves the list', await until(async () => (await page.locator('.web-tab', { hasText: name }).count()) === 0 && (await again.locator('.other-computer-open').count()) === 0))
   const kept = await page.evaluate(async ({ partition, src }) => {
@@ -351,6 +360,11 @@ try {
     return view.executeJavaScript("localStorage.getItem('oyakata-phone-token')")
   }, { partition, src: `${origin}/` })
   check('and its key is gone from this computer', kept === null, String(kept))
+  await page.keyboard.press('Escape')
+  await page.locator('dialog.other-computer').waitFor({ state: 'detached' })
+  await page.keyboard.press('Control+Shift+T')
+  await new Promise((r) => setTimeout(r, 1000))
+  check('opening the last closed tab does not bring it back', (await page.locator('.web-tab', { hasText: name }).count()) === 0 && !bookState().settings.otherComputers)
   check('nothing in it ever reached another address', reached.length === 0, String(reached))
 } finally {
   if (book) await closeApp(book, 'notebook')
