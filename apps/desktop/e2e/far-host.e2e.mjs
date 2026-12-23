@@ -266,7 +266,7 @@ async function checkWay(way, home, start) {
 
   // As after the machine went down: the note of a host that is gone.
   mkdirSync(data, { recursive: true })
-  writeFileSync(join(data, 'session-host.json'), JSON.stringify({ pid: hello.pid, pipe: join(data, 'oyakata-host-0000000000000000.sock'), protocol: 1, token }))
+  writeFileSync(join(data, 'session-host.json'), JSON.stringify({ pid: hello.pid, pipe: hostPipePath('oyakata-host-0000000000000000', data), protocol: 1, token }))
   const third = connection(start, ready.connect)
   const anew = await third.hello()
   check(`${way}: a host that is gone is started anew`, anew?.t === 'hello' && anew.pid !== hello.pid, JSON.stringify(anew))
