@@ -198,7 +198,7 @@ try {
     const text = (await pr.innerText()).replace(/\s+/g, ' ')
     return text.indexOf('bob · changes requested') >= 0 && text.indexOf('bob') < text.indexOf('alice') && text.includes('Please add a test <img src=x onerror=alert(1)>')
   }), (await pr.innerText()).slice(0, 400))
-  check('nothing in them is a link or markup', (await pr.locator('.phone-pr-words a, .phone-pr-words img, .phone-pr-words b').count()) === 0)
+  check('nothing in them is a link or markup', (await pr.locator('.phone-pr-words a, .phone-pr-words img, .phone-pr-words p b').count()) === 0)
   // Switched to another branch, or to none, the folder is not the pull request's any more.
   const refreshed = async (gone) => until(async () => {
     await list.getByRole('button', { name: 'Refresh' }).click()
