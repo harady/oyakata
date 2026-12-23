@@ -55,7 +55,7 @@ if (linux) changedRepository((name, text) => writeFileSync(join(there, 'work', '
 writeFileSync(join(home, '.ssh', 'config'), 'Host dev-box away\n  User me\nHost *.example.com\n  User other\n')
 writeFileSync(join(there, '.bashrc'), 'PATH=$HOME/bin:$PATH\n')
 writeFileSync(join(there, '.bash_profile'), '. ~/.bashrc\n')
-writeFileSync(join(there, 'bin', 'claude'), '#!/bin/sh\necho "{\\"loggedIn\\": false}"\n', { mode: 0o755 })
+writeFileSync(join(there, 'bin', 'claude'), '#!/bin/sh\nif [ "$1" = auth ]; then echo "{\\"loggedIn\\": false}"; else exec cat; fi\n', { mode: 0o755 })
 writeFileSync(
   join(bin, 'ssh'),
   `#!/bin/sh

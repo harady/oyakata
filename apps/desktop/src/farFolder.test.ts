@@ -122,7 +122,10 @@ test('the worktrees of a repository there are read before a session is there', a
   assert.equal(await farWorktreeOf(place(root)), null)
   assert.equal(await listFarWorktrees(place(dir)), null)
   const bases: string[] = []
-  const points = await farStartingPoints(place(tree), (at) => void bases.push(at) ?? 'fix')
+  const points = await farStartingPoints(place(tree), (at) => {
+    bases.push(at)
+    return 'fix'
+  })
   assert.deepEqual(bases, [place(root)])
   assert.deepEqual({ ...points, branches: points?.branches.sort(), inUse: points?.inUse.sort() }, { root: place(root), default: 'fix', branches: ['fix', 'main'], inUse: ['fix', 'main'] })
   // That a folder was asked about this way lets nothing else be asked of it.

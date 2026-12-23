@@ -18,8 +18,8 @@ export async function checkWorktreesThere(page, check, until, { userData, reposi
   await shot('worktrees')
   await page.getByRole('menuitemradio', { name: /^the fix/ }).click()
   check('one is chosen, in the folder of its repository', (await until(async () => /the fix/.test(await chip.innerText()))) && (await draft.getByRole('radio', { name: /^my app/ }).getAttribute('aria-checked')) === 'true', await draft.innerText())
-  await draft.getByRole('radio', { name: /^Shell/ }).click()
-  await draft.locator('button.start').click()
+  await draft.getByRole('radio', { name: /^Claude/ }).click()
+  await draft.getByRole('button', { name: /^Start in the terminal/ }).click()
   const started = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => !s.draft && s.cwd === place(tree))
   check('the session starts in it, and never deletes it', await until(() => {
     const kept = started()?.existingWorktree
