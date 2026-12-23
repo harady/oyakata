@@ -166,7 +166,8 @@ lines(async (m) => {
 // moves: a worktree of a trusted repository is not asked about, and here the chat has to wait there.
 const claudeRecord = join(userData, 'claude-config', '.claude.json')
 mkdirSync(dirname(claudeRecord), { recursive: true })
-writeFileSync(claudeRecord, JSON.stringify({ projects: { [local.split('\\').join('/')]: { hasTrustDialogAccepted: true } } }))
+const trustLocal = () => writeFileSync(claudeRecord, JSON.stringify({ projects: { [local.split('\\').join('/')]: { hasTrustDialogAccepted: true } } }))
+trustLocal()
 mkdirSync(codexHome, { recursive: true })
 writeFileSync(join(codexHome, 'config.toml'), `[projects.'${local}']\ntrust_level = "trusted"\n`)
 
@@ -271,8 +272,17 @@ try {
     const starts = () => logged(startsLog).filter((s) => s.session === id)
     const there = (s) => s?.cwd === realpathSync.native(worktree)
     const before = starts().length
-    // Claude Code, moved there, starts only once the worktree is trusted.
-    if (how === 'asked') rmSync(claudeRecord)
+    // The dialog asks for trust before a move. Lost as the move ends, before Claude starts
+    // again, the chat waits in its pane for the answer.
+    if (how === 'asked') await app.evaluate(({ ipcMain }, file) => {
+      const moveIt = ipcMain._invokeHandlers.get('work-location:change')
+      ipcMain._invokeHandlers.set('work-location:change', async (...args) => {
+        const moved = await moveIt(...args)
+        process.getBuiltinModule('node:fs').rmSync(file)
+        ipcMain._invokeHandlers.set('work-location:change', moveIt)
+        return moved
+      })
+    }, claudeRecord)
     await move.click()
     const trust = page.getByRole('alertdialog', { name: 'Trust this folder?' })
     if (how === 'asked') await trust.waitFor()
@@ -285,7 +295,10 @@ try {
       await page.waitForTimeout(1000)
       check(`${title}: nothing is given to it meanwhile`, given(id, '"Worker"') === times - 1, allGiven(id))
     }
-    if (how === 'asked') await trust.getByRole('button', { name: 'Trust this folder' }).click()
+    if (how === 'asked') {
+      await trust.getByRole('button', { name: 'Trust this folder' }).click()
+      trustLocal()
+    }
     if (how === 'undone') {
       writeFileSync(sayFolder, '')
       check(`${title}: the move is undone`, await until(async () => (await dialog.getByRole('alert').innerText()) === 'The move failed. The conversation reopened in its original folder.'), await dialog.innerText())
