@@ -1187,6 +1187,12 @@ export function adoptOnMachine(machine: Machine, id: string, source: StatusSourc
   return terminal
 }
 
+/** Whether the host on `machine`, reached, runs a terminal for session `id` that this app has not taken up. */
+export function runsOnMachine(machine: Machine, id: string): boolean {
+  const c = machineHosts.get(`${machine.kind}:${machine.name}`)
+  return !!c && !c.closed && c.found.has(id)
+}
+
 /**
  * Starts a terminal, or a process spoken to in JSON lines (`pipe`), in the session host of another
  * machine, reached already (see connectToMachine). `spawn` is as that machine runs it: its paths,
