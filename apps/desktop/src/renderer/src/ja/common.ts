@@ -211,6 +211,7 @@ export const common: Readonly<Record<string, string>> = {
   '1 session is working. Quit anyway? It stops now, and is asked to go on when Oyakata starts again.': '1 件のセッションが作業中です。それでも終了しますか？いったん止まり、次に Oyakata を起動したときに、続きを頼みます。',
   'Open terminal here': 'ここでターミナルを開く',
   '{title} (fork)': '{title}（分岐）',
+  'Continue in a copy': 'コピーで続ける',
   'Continue this conversation with another agent, beside this one': 'この会話を、隣に開くほかのエージェントに引き継ぎます',
   'Continue with': '引き継ぎ先',
   'Opens beside this one in the same folder, with the conversation so far as its first message. This one keeps running.': '同じフォルダーで隣に開き、ここまでの会話を最初のメッセージとして渡します。こちらは動き続けます。',

@@ -37,6 +37,14 @@ The **⚙** beside **Workbenches** chooses how the list is ordered:
 
 In the **Projects** list, a colored dot beside each session says which workbenches show it. Hover a session to read their names; a session in none of them says so.
 
+## Groups
+
+To gather workbenches under a heading, right-click one and choose **Move to group → New group…**, then type a name. Put others in it from the same menu, or drag them onto the heading. **Take out of its group** puts one back in the list above.
+
+Click a heading to fold it. It then says how many workbenches it holds and how many wait for you, and the one a window shows stays visible.
+
+To keep the list short without stopping anything, choose **Move to “Show more”** from a workbench's menu. Its sessions keep running, and the **Show more** row says how many replies or approvals wait behind it. **Return to the list** brings it back.
+
 ## Create one
 
 Click **+** beside **Workbenches**, or press **Ctrl+Alt+0**. A new workbench is named "Workbench 2", "Workbench 3" and so on, takes the next unused color, and opens with two empty panes side by side.
@@ -51,7 +59,7 @@ You can split, resize and re-arrange the panes freely. The layout is saved as yo
 
 ## Switch
 
-Click a workbench in the sidebar, or press **Ctrl+Alt+1** to **Ctrl+Alt+9** to go to the one in that place of the list, in the order it shows them (those asleep come last). Each workbench comes back as you left it, with the same panes and the same tab in each. Sessions in the workbench you left keep running, and keep reporting their status in the list. In the **Projects** list, the projects holding the sessions of the workbench you switched to are opened, even if you had folded them before.
+Click a workbench in the sidebar, or press **Ctrl+Alt+1** to **Ctrl+Alt+9** to go to the one in that place of the list, in the order it shows them (those behind **Show more** come last). Each workbench comes back as you left it, with the same panes and the same tab in each. Sessions in the workbench you left keep running, and keep reporting their status in the list. In the **Projects** list, the projects holding the sessions of the workbench you switched to are opened, even if you had folded them before.
 
 ![Bug triage on screen after a click in the list](images/workbenches-switched.png)
 

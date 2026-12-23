@@ -722,12 +722,12 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     const env = { ...process.env, ...userEnv(req.env), ...CLAUDE_FILE_CHECKPOINTS_ENV }
     let program: { file: string; args: string[] }
     try {
-      program = pipeCommand(req.command.trim() || 'claude', env)
+      program = pipeCommand(req.command.trim() || 'claude', env, { args: rewind, cwd: req.cwd })
     } catch (err) {
       return { ok: false, output: err instanceof Error ? err.message : String(err) }
     }
     return new Promise<{ ok: boolean; output: string }>((resolve) => {
-      execFileHidden(program.file, [...program.args, ...rewind], { cwd: req.cwd, env, timeout: 120_000 }, (error, stdout, stderr) =>
+      execFileHidden(program.file, program.args, { cwd: req.cwd, env, timeout: 120_000 }, (error, stdout, stderr) =>
         resolve({ ok: !error, output: `${stdout}${stderr}`.trim().slice(0, 2000) }),
       )
     })

@@ -1442,6 +1442,8 @@ try {
   // Reply to a message of one's own: what goes to the agent quotes it over the words typed.
   await until(async () => (await page.locator('.composer .stop').count()) === 0)
   const answered = page.locator('.chat-user').last()
+  // The message just stopped may not be the last one shown yet: read too early, it was the one before it.
+  await until(async () => (await answered.locator('.chat-user-text').innerText()).trim() === 'slow')
   const answeredText = (await answered.locator('.chat-user-text').innerText()).trim()
   await answered.hover()
   await answered.getByRole('button', { name: 'Reply', exact: true }).click()
@@ -1472,10 +1474,33 @@ try {
     const active = setInterval(() => { if (existsSync('preview-stop')) clearInterval(active) }, 100)
   `)
   const chatTab = page.locator('.pane .tab').first()
+  // The branch and the name to send messages to are read as the menu opens. However late they come, the items
+  // stay where they are: the one pointed at would be another, and the list it opened would close.
+  await app.evaluate(({ ipcMain }) => {
+    globalThis.slowReads = []
+    for (const channel of ['folder:head', 'agent:messageName']) {
+      const read = ipcMain._invokeHandlers.get(channel)
+      ipcMain.removeHandler(channel)
+      ipcMain.handle(channel, async (...args) => {
+        await new Promise((resolve) => setTimeout(resolve, 1000))
+        globalThis.slowReads.push(channel)
+        return read(...args)
+      })
+      globalThis.slowReads['restore ' + channel] = () => { ipcMain.removeHandler(channel); ipcMain.handle(channel, read) }
+    }
+  })
   await chatTab.click({ button: 'right' })
-  await page.locator('.tab-menu').getByRole('menuitem', { name: 'Copy', exact: true }).waitFor({ timeout: 3000 }).catch(() => {})
-  await page.locator('.tab-menu').getByRole('menuitem', { name: 'Terminal', exact: true }).hover()
-  await page.locator('.tab-menu').getByText('Quick commands…', { exact: true }).click()
+  const terminalItem = page.locator('.tab-menu').getByRole('menuitem', { name: 'Terminal', exact: true })
+  const quickCommandsItem = page.locator('.tab-menu').getByText('Quick commands…', { exact: true })
+  await terminalItem.hover()
+  await quickCommandsItem.waitFor()
+  const pointedAt = await terminalItem.boundingBox()
+  const lateReads = await until(() => app.evaluate(() => globalThis.slowReads.includes('folder:head') && globalThis.slowReads.includes('agent:messageName')))
+  await page.waitForTimeout(300)
+  check('what its tab’s menu reads late neither moves its items nor closes the list pointed at', lateReads && (await terminalItem.boundingBox()).y === pointedAt.y && await quickCommandsItem.isVisible())
+  await app.evaluate(() => { for (const channel of ['folder:head', 'agent:messageName']) globalThis.slowReads['restore ' + channel]() })
+  await terminalItem.hover()
+  await quickCommandsItem.click()
   const commands = page.getByRole('dialog', { name: 'Quick commands' })
   const launchFile = join(work, '.claude', 'launch.json')
   check('opening Quick commands does not create the launch file', !existsSync(launchFile))
@@ -1518,9 +1543,8 @@ try {
   }
   const startPreview = async (total) => {
     await chatTab.click({ button: 'right' })
-    await page.locator('.tab-menu').getByRole('menuitem', { name: 'Copy', exact: true }).waitFor({ timeout: 3000 }).catch(() => {})
-  await page.locator('.tab-menu').getByRole('menuitem', { name: 'Terminal', exact: true }).hover()
-  await page.locator('.tab-menu').getByText('Quick commands…', { exact: true }).click()
+    await page.locator('.tab-menu').getByRole('menuitem', { name: 'Terminal', exact: true }).hover()
+    await page.locator('.tab-menu').getByText('Quick commands…', { exact: true }).click()
     await commands.getByRole('button', { name: 'Run Local preview command', exact: true }).click()
     if (!(await until(() => pids().length === total))) throw new Error('The preview shell did not start')
     await chatTab.click()

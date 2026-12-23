@@ -102,6 +102,7 @@ try {
   await draft.getByRole('radio', { name: /^Claude/ }).click()
   const entry = draft.getByRole('button', { name: /^Folder over SSH/ })
   check('the panel is not there until asked for', (await draft.locator('.far-folder').count()) === 0)
+  check('the entry says it is experimental', (await entry.innerText()).includes('Experimental'))
   await entry.click()
   const panel = draft.locator('.far-folder')
   const address = panel.getByLabel('SSH address')
@@ -196,11 +197,10 @@ try {
     const chosen = draft.getByRole('radio', { name: /^it's an app/ })
     check('the folder is chosen, with its machine named', (await until(async () => (await chosen.getAttribute('aria-checked')) === 'true')) && (await chosen.innerText()).includes(windowsHost), await draft.innerText())
     check('what the agent needs there is said', await until(async () => new RegExp(`Claude is not signed in on ${windowsHost}`).test(await draft.innerText()), 60_000), await draft.innerText())
-    const start = draft.locator('button.start')
-    // Only one way to start: the button does not say which.
-    check('no chat is offered', /^Start\b(?! chat)/.test((await start.innerText()).trim()) && (await draft.getByText(/^Start (?:chat|in the terminal)/).count()) === 0, await draft.innerText())
+    // Claude Code runs there as a chat too: this check goes on in its terminal.
+    check('a chat is offered, and the terminal', (await draft.getByText(/^Start chat/).count()) > 0 && (await draft.getByText(/^Start in the terminal/).count()) > 0, await draft.innerText())
     await shot('windows-chosen')
-    await start.click()
+    await draft.getByRole('button', { name: /^Start in the terminal/ }).click()
     const text = () => page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent ?? '')
     check('the agent installed there runs in that folder', await until(async () => (await text()).replaceAll('\\', '/').toLowerCase().includes(`at=${homeThere}/it's an app=end`.toLowerCase()), 120_000), (await text()).slice(-600))
     await shot('windows-running')

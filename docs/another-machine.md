@@ -1,5 +1,7 @@
 # Working on another machine
 
+> **Experimental.** This is new, and tried much less than sessions on this computer. What has been checked: terminals, and Claude Code and Codex chats, on Linux (over SSH and in WSL) and on Windows (over SSH). The chats were checked with programs that stand in for the two agents, not yet with the real ones signed in there.
+
 A session can run in a folder on a computer you reach over SSH, or in a WSL distribution on this one. The agent and its commands run there, and you follow it here like any other session.
 
 ## What you need
@@ -19,7 +21,7 @@ A session can run in a folder on a computer you reach over SSH, or in a WSL dist
 
 The folder is in the list of recent ones the next time, with the machine's name.
 
-Claude Code and Codex run there as a chat or in a terminal, and on Windows in a terminal only. The other agents start in a terminal there. Before a chat starts in a folder there for the first time, Oyakata asks whether you trust it.
+Claude Code and Codex run there as a chat or in a terminal. The other agents start in a terminal there. On a Windows machine, a chat runs an agent installed with npm, with pnpm or with its own installer; one started by a command file that does more than start it (written by hand, say) starts in a terminal there. Before a chat starts in a folder there for the first time, Oyakata asks whether you trust it.
 
 Files and pictures you attach to a message, or drop on the terminal, are sent to that machine first, and the agent is given the path they have there. A file can be up to 100 MB; a folder cannot be sent.
 
