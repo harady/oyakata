@@ -1,0 +1,120 @@
+// End-to-end check of a project's preview (.claude/launch.json) in a folder not trusted yet: picked
+// in Quick commands, it shows what it runs and asks for trust first, in the same menu; once the
+// folder is trusted it starts, and is not asked about again. Hidden like layout.e2e.mjs.
+//
+// No real agent is started: the Claude Code command is a stand-in that waits.
+//
+//   pnpm build && node e2e/preview-trust.e2e.mjs
+
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { closeApp, tempFolder } from './testData.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
+const userData = tempFolder()
+const project = join(userData, 'project')
+const claudeConfig = join(userData, 'claude-config')
+for (const dir of [shotsDir, claudeConfig, join(project, '.claude')]) mkdirSync(dir, { recursive: true })
+const launchFile = join(project, '.claude', 'launch.json')
+const started = join(userData, 'started.txt')
+const starts = () => (existsSync(started) ? readFileSync(started, 'utf8').trim().split('\n') : [])
+writeFileSync(join(project, 'serve.cjs'), `require('node:fs').appendFileSync(${JSON.stringify(started)}, process.argv[2] + '\\n')\nsetInterval(() => {}, 1000)\n`)
+const configure = (word) => writeFileSync(launchFile, JSON.stringify({ configurations: [{ name: 'Site', program: 'serve.cjs', args: [word, 'two words', 'turned\u202eround'], env: { MODE: 'check' } }] }))
+configure('first')
+const chatStarted = join(userData, 'chat.txt')
+const fake = join(userData, 'fake-claude.mjs')
+writeFileSync(fake, `import { appendFileSync } from 'node:fs'
+const args = process.argv.slice(2)
+if (args[0] === 'auth') process.exit(0)
+if (args[0] === '--version') { console.log('2.1.333 (Claude Code)'); process.exit(0) }
+if (args.includes('stream-json')) appendFileSync(${JSON.stringify(chatStarted)}, 'started\\n')
+setInterval(() => {}, 1000)
+`)
+const stateFile = join(userData, 'state.json')
+writeFileSync(stateFile, JSON.stringify({
+  version: 2,
+  chosenPermissions: true,
+  sessions: [{ id: 's_chat', vendor: 'claude', cwd: project, title: 'Preview check', createdAt: 1, view: 'chat', chatOnly: true }],
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_chat' } }],
+  activeWorkbenchId: 'wb_main',
+  settings: { commands: { claude: `node "${fake}"` } },
+}))
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : `  ${detail}`}`)
+  if (!ok) failed++
+}
+const until = async (fn, ms = 20_000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 150))) {
+    if (await Promise.resolve().then(fn).catch(() => false)) return true
+  }
+  return false
+}
+// This check asks the question itself: the blanket answer other checks give is taken away.
+const env = { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeConfig, CODEX_HOME: join(userData, 'codex-config') }
+delete env.OYAKATA_TRUST_ALL_FOLDERS
+const app = await electron.launch({ executablePath: createRequire(join(appDir, 'package.json'))('electron'), args: [appDir], env })
+try {
+  const page = await app.firstWindow()
+  const card = page.locator('.composer-note.folder-trust')
+  await card.waitFor({ timeout: 40_000 })
+  const menu = page.getByRole('dialog', { name: 'Quick commands' })
+  const site = menu.getByRole('button', { name: 'Start project preview Site' })
+  const question = menu.getByRole('alertdialog', { name: 'Trust this folder?' })
+  const open = async () => {
+    const tab = page.locator('.pane .tab', { hasText: 'Preview check' })
+    await ((await tab.count()) ? tab : page.locator('.pane-title')).first().click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Terminal', exact: true }).hover()
+    await page.getByText('Quick commands…', { exact: true }).click()
+    await site.waitFor()
+  }
+  const trust = question.getByRole('button', { name: 'Trust this folder' })
+  const command = (word) => `MODE=check node serve.cjs ${word} "two words" "turned\\u{202e}round"`
+
+  await open()
+  await site.click()
+  check('a preview in a folder not trusted yet asks first', await until(() => question.isVisible()))
+  check('it names the folder', (await question.innerText()).includes(project), await question.innerText())
+  check('and shows all it runs, an unseen character spelled out', (await question.locator('.preview-trust-command').textContent()) === command('first'), await question.locator('.preview-trust-command').textContent())
+  const png = await app.evaluate(async ({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents
+    contents.invalidate()
+    await new Promise((done) => setTimeout(done, 250))
+    return (await contents.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, 'preview-trust.png'), Buffer.from(png, 'base64'))
+  await question.getByRole('button', { name: 'Cancel' }).click()
+  check('Cancel goes back to the list', await until(async () => (await site.isVisible()) && !(await question.isVisible())))
+  // Started past the question, it is refused all the same.
+  const refused = await page.evaluate(async (cwd) => {
+    const { entries } = await window.oyakata.projectPreviews(cwd)
+    return window.oyakata.spawn({ sessionId: 's_past', vendor: 'shell', cwd, command: '', cols: 80, rows: 24, projectPreview: entries[0].id })
+  }, project)
+  check('nothing starts it without that answer', refused.ok === false && /not trusted yet/.test(refused.error), JSON.stringify(refused))
+  check('nothing has run so far', starts().length === 0 && !existsSync(chatStarted), starts().join())
+
+  // Written anew while the question is open: what was shown is not what would run, so it does not.
+  await site.click()
+  await question.waitFor()
+  configure('second')
+  await trust.click()
+  check('one changed since it was shown does not start', await until(() => page.getByText('The preview configuration changed').first().isVisible()), (await page.locator('.pane').first().innerText()).slice(0, 400))
+  check('and neither of the two ran', starts().length === 0, starts().join())
+  check('the folder is kept as trusted', await until(() => JSON.parse(readFileSync(stateFile, 'utf8')).settings.trustedFolders?.includes(project)))
+  check('and the chat that waited for the same answer starts', await until(() => existsSync(chatStarted), 40_000))
+
+  await page.locator('.pane .tab', { hasText: 'Preview check' }).first().click()
+  await open()
+  await site.click()
+  check('once trusted, it starts at once', await until(() => starts().join() === 'second'), starts().join())
+  check('with no question', (await question.count()) === 0)
+} finally {
+  check('the app closes by itself', await closeApp(app))
+}
+console.log(failed ? `${failed} check(s) failed` : 'All checks passed')
+process.exit(failed ? 1 : 0)

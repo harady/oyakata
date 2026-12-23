@@ -12,7 +12,7 @@ import { execFileHidden } from '../../shared/hiddenChild'
 import { answerApproval, pendingApprovals, releaseSession } from '../approvals'
 import { answerSecret, pendingSecrets } from '../secrets'
 import { answerBrowserAccess, pendingBrowserAccess } from '../agentBrowser'
-import { folderTrusted, TRUST_FIRST } from '../folderTrust'
+import { folderTrusted, previewTrusted, TRUST_FIRST } from '../folderTrust'
 import { appState, keepState, newPagesFromBefore, savedSettings, sessionById, statePath } from '../appState'
 import { lastAnswer } from '../sessionRead'
 import { saveAttachment } from '../attachments'
@@ -70,7 +70,7 @@ import { startUsageReading, stopUsageReading, usageBreakdownNow } from '../usage
 import { addViewer, chatsShownChanged, inFront, readWorkbench, setTurnShown } from '../viewers'
 import { badge, copyToClipboard, foldLater, foldState, openWantedWindows, openWorkbenchWindow, pagesUp, pointerOutside, runMenuAction, setMenuBar, settingsOnLoad, settleWindows, shownElsewhere, showNotification, showOnLoad, showWindow, showWorkbenchIn, stateFor, tellTabDragged, trayWords } from '../windowManager'
 import { playSound } from '../notificationSound'
-import { gitHead, missingFolders } from '../worktrees'
+import { gitHead, madeFrom, missingFolders } from '../worktrees'
 import { accountFolder, registerAgentCheckIpc } from './agentCheckIpc'
 import { registerBrowserIpc } from './browserIpc'
 import { registerChangesIpc } from './changesIpc'
@@ -486,7 +486,9 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('preview:configurations', async (_event, folder: unknown) => {
     if (typeof folder !== 'string') return { entries: [] }
     try {
-      return { entries: await projectPreviews(await previewProjectRoot(folder)) }
+      const root = await previewProjectRoot(folder)
+      const entries = await projectPreviews(root)
+      return { entries, ...(entries.length && !(await previewTrusted(root)) ? { trust: madeFrom(root) ?? root } : {}) }
     } catch {
       return { entries: [], invalid: true }
     }

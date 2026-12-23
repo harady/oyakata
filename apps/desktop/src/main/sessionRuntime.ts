@@ -18,7 +18,7 @@ import { claudeVersion } from './claudeVersion'
 import { codexServerEnded, type CodexServerStart, codexServerStarted } from './codexAppServerSessions'
 import { stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { cancelCodexSideQuestion } from './codexSideQuestion'
-import { folderTrusted } from './folderTrust'
+import { folderTrusted, previewTrusted, TRUST_FIRST } from './folderTrust'
 import { foldersRefused, giveFolders } from './givenFolders'
 import { stopWatchingGrok } from './grokWatch'
 import { sessionEndedForKeepAwake } from './keepAwake'
@@ -329,7 +329,10 @@ export function createSessionRuntime() {
       let launchCwd = cwd
       let launch: { file: string; args: string[] } | undefined
       if (req.vendor === 'shell' && typeof req.projectPreview === 'string') {
-        const preview = await projectPreviewLaunch(await previewProjectRoot(cwd), req.projectPreview)
+        const root = await previewProjectRoot(cwd)
+        // What it runs is written in the folder, so the folder is trusted first, as for an agent.
+        if (!req.folderTrusted && !(await previewTrusted(root))) return { ok: false, error: TRUST_FIRST }
+        const preview = await projectPreviewLaunch(root, req.projectPreview)
         launchCwd = preview.cwd
         Object.assign(env, preview.env)
         const executable = /[\\/]/.test(preview.executable) ? resolve(launchCwd, preview.executable) : preview.executable

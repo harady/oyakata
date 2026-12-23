@@ -60,6 +60,12 @@ export function noteTrustSettings(settings: AppSettings | undefined): void {
   settingsNow = settings
 }
 
+/**
+ * Whether a preview written in the project at `root` may run: the person trusted that folder, for
+ * any agent. One folder of it trusted is not all of it.
+ */
+export const previewTrusted = (root: string): Promise<boolean> => folderTrusted(settingsNow, ['claude', 'codex'], root)
+
 /** Whether `folder` is in the checkout at `top`, and in no other inside it. */
 function inCheckoutAt(top: string, folder: string): boolean {
   if (!folderTrustedHere({ commands: {}, trustedFolders: [top] }, folder)) return false

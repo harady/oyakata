@@ -10,7 +10,7 @@ import type { ProjectPreview } from '../shared/api'
 const LAUNCH_FILE = '.claude/launch.json'
 const MAX_LAUNCH_BYTES = 64 * 1024
 
-interface PreviewLaunch extends ProjectPreview {
+interface PreviewLaunch extends Omit<ProjectPreview, 'command' | 'folder'> {
   args: string[]
   directory: string
   env: Record<string, string>
@@ -77,8 +77,17 @@ async function readLaunches(root: string): Promise<PreviewLaunch[]> {
   return parseLaunchFile(bytes.toString('utf8'))
 }
 
+/** What a reader would not see, or would take for something else: controls, marks that turn the text around, blanks other than a space, and spaces in a row. */
+const UNSEEN = /(?! )[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]| {3,}/gu
+const seen = (value: string): string => value.replace(UNSEEN, (found) => [...found].map((c) => `\\u{${c.codePointAt(0)!.toString(16)}}`).join(''))
+const word = (value: string): string => /^[\w@%+=:,./\\~-]+$/.test(value) ? value : `"${seen(value.replace(/"/g, '\\"'))}"`
+
 export async function projectPreviews(root: string): Promise<ProjectPreview[]> {
-  return (await readLaunches(root)).map(({ id, name, executable }) => ({ id, name, executable }))
+  return (await readLaunches(root)).map(({ id, name, executable, args, env, directory }) => ({
+    id, name, executable,
+    command: [...Object.entries(env).map(([key, value]) => `${key}=${word(value)}`), word(executable), ...args.map(word)].join(' '),
+    ...(/^(\.|\$\{workspaceFolder\})[\\/]?$/.test(directory) ? {} : { folder: seen(directory) }),
+  }))
 }
 
 export async function projectPreviewLaunch(root: string, id: string) {
