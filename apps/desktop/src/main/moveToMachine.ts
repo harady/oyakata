@@ -168,7 +168,7 @@ export async function moveThere(session: Moving, plan: PlanThere, there: There, 
       ['existingWorktree', made.keepsBranch ? 'worktree' : 'worktreeOnBranch', 'account', 'addedFolders'],
     )
     done = kept
-    return kept ? { ok: true, cwd: made.cwd } : { ok: false, error: 'The new location could not be saved, so the conversation stays where it was. A worktree made for it is still there:', left: made.path }
+    return kept ? { ok: true, cwd: made.cwd, goesOn: { vendorSessionId: id, carried } } : { ok: false, error: 'The new location could not be saved, so the conversation stays where it was. A worktree made for it is still there:', left: made.path }
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) }
   } finally {

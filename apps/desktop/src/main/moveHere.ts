@@ -98,7 +98,7 @@ export async function moveHere(session: Moving, plan: PlanHere, here: Here, keep
       ['movedFrom', 'existingWorktree', made.keepsBranch ? 'worktree' : 'worktreeOnBranch', 'account', 'addedFolders'],
     )
     return done
-      ? { ok: true, cwd: made.cwd, stays: plan.from.path }
+      ? { ok: true, cwd: made.cwd, goesOn: { vendorSessionId: id, carried: got.record }, stays: plan.from.path }
       : { ok: false, error: 'The new location could not be saved, so the conversation stays where it was. A worktree made for it is still there:', left: made.path }
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) }

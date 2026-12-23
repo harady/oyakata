@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { mainFoldersThere, parsePlace, usesClaudeStream, botSessionTest, folderName, isHere, isScratchFolder, projectFolder, projectKey, recentFoldersHere, worktreeLabel, type Bot, type Session } from '@oyakata/core'
-import type { WorkLocationPlan, WorkLocationResult, WorktreeList } from '../../shared/api'
+import type { GoesOn, WorkLocationPlan, WorkLocationResult, WorktreeList } from '../../shared/api'
 import { keepWhileMoving, releaseHeld } from './heldMessages'
 import { t } from './i18n'
 import { worktreeProblem } from './ownWords'
@@ -32,8 +32,8 @@ export function machinesToMoveTo(session: Session, sessions: readonly Session[],
   return isHere(session.cwd) && usesClaudeStream(session) && !botSessionTest(bots, platform)(session) ? mainFoldersThere(sessions) : []
 }
 
-/** `projects`: see projectsToMoveTo; `there`: see machinesToMoveTo; `sentTo`: the machines a conversation was sent to before, and `onSent`: one more; `onTrust`: the person trusts that folder. `onRestart`: the session's agent was stopped for the move, and starts again in this folder. */
-export function WorkLocationDialog({ session, projects, there, sentTo, onSent, onTrust, onRestart, onClose }: { session: Session; projects: readonly string[] | null; there: readonly string[]; sentTo: readonly string[]; onSent: (machine: string) => void; onTrust: (folder: string) => void; onRestart: (cwd: string) => Promise<void>; onClose: () => void }) {
+/** `projects`: see projectsToMoveTo; `there`: see machinesToMoveTo; `sentTo`: the machines a conversation was sent to before, and `onSent`: one more; `onTrust`: the person trusts that folder. `onRestart`: the session's agent was stopped for the move, and starts again in this folder (`goesOn`: from this). */
+export function WorkLocationDialog({ session, projects, there, sentTo, onSent, onTrust, onRestart, onClose }: { session: Session; projects: readonly string[] | null; there: readonly string[]; sentTo: readonly string[]; onSent: (machine: string) => void; onTrust: (folder: string) => void; onRestart: (cwd: string, goesOn?: GoesOn) => Promise<void>; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const back = cameFromHere(session)
   const [destinations, setDestinations] = useState<WorktreeList['worktrees'] | null>(null)
@@ -106,7 +106,7 @@ export function WorkLocationDialog({ session, projects, there, sentTo, onSent, o
     setMoving(true)
     const moved = keepWhileMoving(session.id)
     const result = await window.oyakata.changeWorkLocation(session.id, target, plan.revision, trusted).catch((): WorkLocationResult => ({ ok: false, error: 'The move could not be completed.' }))
-    const restarted = result.restart ? onRestart(result.ok ? result.cwd : session.cwd) : Promise.resolve()
+    const restarted = result.restart ? (result.ok ? onRestart(result.cwd, result.goesOn) : onRestart(session.cwd)) : Promise.resolve()
     void restarted.catch(() => {}).then(() => {
       moved()
       releaseHeld(session.id, statusOf(session.id))
