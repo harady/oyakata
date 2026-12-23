@@ -8,6 +8,7 @@ import { relayInviteUrl, updateSettings, type AppSettings, type AppState } from 
 import qrcode from 'qrcode-generator'
 import type { MobileDevice, MobilePairing, MobileStatus, RelayStatus, TailscaleState } from '../../shared/api'
 import { t } from './i18n'
+import { useForAWhile } from './forAWhile'
 import { phonePageProblem } from './ownWords'
 import { SettingRow, SwitchRow } from './settingRow'
 
@@ -112,14 +113,14 @@ export function PhoneGroup(props: { settings: AppSettings | undefined; update: U
               </button>
             </SettingRow>
           )}
-          <SettingRow name={t('Paired phones')} note={devices.length === 0 ? t('None yet.') : undefined}
-            state={status.removalUnsaved && <p className="hint setting-note warn" role="alert">{t('A phone was removed, but that could not be saved yet. Oyakata keeps trying; until it is saved, leave the app open.')}</p>}
+          <SettingRow name={t('Paired devices')} note={devices.length === 0 ? t('None yet.') : undefined}
+            state={status.removalUnsaved && <p className="hint setting-note warn" role="alert">{t('A device was removed, but that could not be saved yet. Oyakata keeps trying; until it is saved, leave the app open.')}</p>}
             below={devices.length > 0 ? (
               <ul className="mobile-devices">
                 {devices.map((d) => (
                   <li key={d.id}>
                     {renaming?.id === d.id ? (
-                      <input className="md-rename" autoFocus value={renaming.name} aria-label={t('Name of this phone')} maxLength={60}
+                      <input className="md-rename" autoFocus value={renaming.name} aria-label={t('Name of this device')} maxLength={60}
                         onChange={(e) => setRenaming({ id: d.id, name: e.currentTarget.value })}
                         onBlur={() => {
                           // Only a name that was changed is kept as typed: one left as it was still follows the phone's own.
@@ -145,7 +146,7 @@ export function PhoneGroup(props: { settings: AppSettings | undefined; update: U
                 ))}
               </ul>
             ) : undefined} />
-          {devices.length > 0 && <p className="hint setting-note">{t('Each browser a phone pairs with is listed on its own.')}</p>}
+          {devices.length > 0 && <p className="hint setting-note">{t('Each browser that pairs is listed on its own.')}</p>}
         </>
       )}
     </>
@@ -201,9 +202,10 @@ function TailscaleRow(props: { tailscale: TailscaleState | null; busy: boolean; 
   )
 }
 
-/** A pairing code as a QR code, with the time left. */
+/** A pairing code as a QR code, with the time left, and as a link for a computer, which has no camera to scan with. */
 function PairingCode(props: { url: string; expiresAt: number; onExpired: () => void }) {
   const [now, setNow] = useState(Date.now())
+  const [copied, showCopied] = useForAWhile<true>(1500)
   const { expiresAt, onExpired } = props
   useEffect(() => {
     const timer = setInterval(() => {
@@ -218,6 +220,13 @@ function PairingCode(props: { url: string; expiresAt: number; onExpired: () => v
     <div className="mobile-pairing">
       <QrCode text={props.url} />
       <p className="hint setting-note">{t('Scan it with the phone’s camera, and open the page. It works once, for {minutes} more minutes.', { minutes: left })}</p>
+      <button type="button" className="mobile-copy-link" onClick={() => {
+        window.oyakata.copyText(props.url)
+        showCopied(true)
+      }}>
+        {copied ? t('Copied') : t('Copy link')}
+      </button>
+      <p className="hint setting-note">{t('To open it on another computer of yours, open this link in its browser. Whoever has the link can pair once, so send it only to yourself.')}</p>
     </div>
   )
 }

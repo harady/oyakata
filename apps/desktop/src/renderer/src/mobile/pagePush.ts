@@ -21,7 +21,10 @@ export async function showTurnBadge(count: number): Promise<void> {
   }
 }
 
-const supported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && window.isSecureContext
+/** In a tab of another computer's Oyakata (see otherComputer.tsx), which gives a page no notifications. */
+export const inAppTab = /\bOyakataTab\//.test(navigator.userAgent)
+
+const supported = () => !inAppTab && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && window.isSecureContext
 
 let registered: Promise<ServiceWorkerRegistration> | null = null
 
