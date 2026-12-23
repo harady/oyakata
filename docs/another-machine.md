@@ -88,6 +88,12 @@ It always comes back to a new worktree. The folder it once left is not touched, 
 
 The commits that are not here yet come along, and so do the uncommitted changes, still uncommitted. Files Git ignores there do not. The same limits hold as on the way there, with the merge, the submodule and the Git LFS file looked for there. A move that fails takes back what it made here, and the chat goes on there.
 
+When you no longer need the folders it was in, tidy them up yourself, after a look at whether something was changed there since:
+
+- The worktree on the other machine: run `git worktree remove <folder>` in the repository there. Git refuses while it has uncommitted changes; `--force` deletes them with it.
+- The folder here, when it is a worktree: the same, in the repository here. When it is the project's own folder, keep it, and discard the old changes in the **Changes** panel.
+- A branch left over: `git branch -d <branch>` deletes it only when nothing in it would be lost.
+
 The conversation is shown whole, from before it first left. For this Oyakata keeps the record it came back with, at most 100 MB, in its own data on this computer. It is removed when Oyakata next starts after you removed the session.
 
 ## See the files there
