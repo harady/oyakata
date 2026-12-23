@@ -69,7 +69,8 @@ const claudeFile = (o, sessionId = CONVERSATION, pid = 4242) =>
 
 // A stand-in for Claude Code, for a session `oyakata session new` starts: it draws a prompt
 // (or, in a folder named "trust", asks whether to trust it, as Claude Code does in a new folder;
-// in "trust-ruled-1" or "-2", under a rule, its arrow on that choice, as Claude Code 2.1.357 does)
+// in "trust-ruled-1" or "-2", under a rule, its arrow on that choice, as Claude Code 2.1.357 does;
+// in "-3", drawn anew a while later)
 // and writes down what it is sent, in its folder.
 const standIn = join(userData, 'stand-in.mjs')
 writeFileSync(
@@ -94,7 +95,13 @@ if (args.includes('-p')) {
 } else {
 let asking = basename(process.cwd()).startsWith('trust')
 const ruled = /^trust-ruled-(\\d)/.exec(basename(process.cwd()))?.[1]
-const arrow = (n) => (ruled === n ? '❯' : ' ')
+const arrow = (n) => ((ruled === '3' ? '1' : ruled) === n ? '❯' : ' ')
+// "trust-ruled-3": a while after the question is drawn, its lines are wiped (what was written under
+// them stays) and drawn again a few seconds later, as a terminal can draw a screen anew.
+if (ruled === '3') setTimeout(() => {
+  process.stdout.write('\\x1b[H' + '\\x1b[2K\\r\\n'.repeat(10))
+  setTimeout(() => process.stdout.write('\\x1b[H─'.repeat(1) + '─'.repeat(59) + '\\r\\n Trust this folder?\\r\\n\\r\\n ❯ First choice\\r\\n   Second choice\\r\\n\\r\\n enter to confirm · esc to cancel\\r\\n'), 3000)
+}, 2500)
 process.stdout.write('\\x1b[?2004h' + (ruled ? '─'.repeat(60) + '\\r\\n Trust this folder?\\r\\n ' + process.cwd() + '\\r\\n\\r\\n Files here can run code without asking.\\r\\n\\r\\n ' + arrow('1') + ' First choice\\r\\n ' + arrow('2') + ' Second choice\\r\\n\\r\\n enter to confirm · esc to cancel\\r\\n' : asking ? ' Do you trust the files in this folder?\\r\\n\\r\\n ❯ 1. Yes, proceed\\r\\n   2. No, exit\\r\\n\\r\\n Enter to confirm · Esc to cancel\\r\\n' : 'stand-in ready\\r\\n> '))
 process.stdin.setRawMode?.(true)
 process.stdin.setEncoding('utf8')
@@ -591,7 +598,7 @@ try {
   await new Promise((r) => setTimeout(r, 61_000))
   // Claude Code's question drawn under a rule of its own, whichever choice its arrow is on: the
   // first message waits for it too, nothing typed in, and goes once the question is answered.
-  for (const choice of ['1', '2']) {
+  for (const choice of ['1', '2', '3']) {
     const ruledDir = join(userData, `trust-ruled-${choice}`)
     mkdirSync(ruledDir)
     await page.locator('.pane .tab', { hasText: 'Clicked away' }).click()
@@ -599,6 +606,8 @@ try {
     if (!(await waitForText(new RegExp(`Started "Ruled${choice}"`)))) console.log(`NOT STARTED Ruled${choice}: ${JSON.stringify((await terminalText()).slice(-400))} tabs=${JSON.stringify(await page.locator('.pane .tab').allInnerTexts())}`)
     await page.locator('.pane .tab', { hasText: `Ruled${choice}` }).click()
     const ruledWaits = await waitForText(/sends the first message once this is answered/)
+    // Drawn anew, its screen shows nothing of the question for a while: that is not it closing.
+    if (choice === '3') await page.waitForTimeout(4_500)
     await page.clock.runFor(8_000)
     const ruledInput = receivedIn(ruledDir)
     check(`a first message waits while the question under a rule is open, arrow on choice ${choice}`, ruledWaits && !ruledInput(), `${JSON.stringify(ruledInput())} ${(await terminalText()).slice(-300)}`)
