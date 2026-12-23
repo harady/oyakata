@@ -556,6 +556,7 @@ try {
   // terminal says the message was not sent, so it is not lost unseen.
   const silentDir = join(userData, 'silent')
   mkdirSync(silentDir)
+  await page.locator('.pane .tab', { hasText: 'Clicked away' }).click()
   await run(`oyakata session new --agent claude --view terminal --cwd "${silentDir}" --name Silent --message "Not into a blank screen"`)
   await waitForText(/Started "Silent"/)
   await page.locator('.pane .tab', { hasText: 'Silent' }).click()
