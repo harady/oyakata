@@ -124,11 +124,19 @@ try {
   // Not started yet, rather than ended: the card is the way on.
   check('while it waits nothing says it ended', (await page.locator('.st-exited, .ts-exited').count()) === 0, await page.locator('.sidebar').innerText())
   check('and nothing offers a Restart', (await page.getByRole('button', { name: 'Restart', exact: true }).count()) === 0)
+  // Every word the pane shows from here on, however short.
+  await page.evaluate(() => {
+    window.said = ''
+    const pane = document.querySelector('.pane')
+    new MutationObserver(() => { window.said += pane.innerText }).observe(pane, { childList: true, subtree: true, characterData: true })
+  })
   await card.getByRole('button', { name: 'Trust this folder' }).click()
   check('trusting starts the chat in that folder', await until(() => launches().some((l) => l.args.includes('stream-json'))), JSON.stringify(launches()))
   const first = launches().find((l) => l.args.includes('stream-json'))
   check('a chat that never started begins a new conversation, not a resume of one nobody made', !!first && first.args.includes('--session-id') && !first.args.includes('--resume'), JSON.stringify(first))
   check('the card goes away', await until(async () => !(await card.isVisible())))
+  await page.waitForTimeout(1000)
+  check('and nothing says an approval is waited for once it is trusted', !(await page.evaluate(() => window.said)).includes('waiting for approval'))
   check('the folder is kept as trusted', await until(() => saved().settings?.trustedFolders?.includes(strange)), JSON.stringify(saved().settings))
   check('Claude Code’s own record is left alone', !existsSync(join(claudeConfig, '.claude.json')))
 } finally {
