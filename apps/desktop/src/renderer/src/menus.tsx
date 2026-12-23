@@ -29,7 +29,7 @@ import {
 } from '@oyakata/core'
 import { MenuItem, MenuList, menuKeys } from './agents'
 import { MenuSub } from './menuSub'
-import { fileManagerName, openFileWith, useEditors } from './files'
+import { editorsKnownYet, fileManagerName, openFileWith, useEditors } from './files'
 import { t } from './i18n'
 import { useTranscriptViewOptions } from './chatViewState'
 import { handOffTargets } from './handoff'
@@ -44,13 +44,16 @@ import type { ContinueIn, NewTabSearch, PaneMenuTarget } from './appTypes'
  */
 function OpenInItems(props: { folder: string; pick: (fn: () => void) => () => void }) {
   const editors = useEditors()
+  // Only the first menu of a run: they are asked for once.
+  const [asking] = useState(() => !editorsKnownYet())
   const say = (why: string) => why && alert(t(why))
   return (
     <>
       <hr />
       <MenuItem label={fileManagerName()} onPick={props.pick(() => void window.oyakata.openFile(props.folder).then(say))} />
-      {editors.length > 0 && (
-        <MenuSub label={t('Open in')}>
+      {/* Its place is kept, also when there turn out to be none, so the items below do not move under the pointer. */}
+      {(editors.length > 0 || asking) && (
+        <MenuSub label={t('Open in')} unavailable={!editors.length}>
           {editors.map((e) => (
             <MenuItem key={e.id} label={e.label} onPick={props.pick(() => void openFileWith(props.folder, undefined, `editor:${e.id}`).then(say))} />
           ))}
@@ -753,8 +756,10 @@ export function TabMenu(props: {
           </>
         )}
         {/* The rarer entries sit in lists beside their item, so the menu stays short. */}
-        {(messageName || showsSessionId || (branch && folder)) && (
-          <MenuSub label={t('Copy')}>
+        {/* The branch and the name are read as the menu opens: what is there for them from the start does not move
+            the items below under the pointer, which would close the list it opened. */}
+        {(folder || showsSessionId || (vendor === 'claude' && vendorSessionId)) && (
+          <MenuSub label={t('Copy')} unavailable={!messageName && !showsSessionId && !(branch && folder)}>
             {messageName && <MenuItem label={t('Copy message name')} detail={messageName} onPick={pick(() => window.oyakata.copyText(messageName))} />}
             {showsSessionId && <MenuItem label={t('Copy session ID')} onPick={pick(() => window.oyakata.copyText(props.session.id))} />}
             {branch && folder && (
