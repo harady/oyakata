@@ -116,13 +116,15 @@ export function worktreeNameFrom(text: unknown): string | undefined {
 }
 
 /**
- * A starting point the user picked for a new worktree: a branch as git names it (main,
- * origin/main, feature/x). Undefined for anything that is not plainly one.
+ * A starting point the user picked for a new worktree: a branch by any name git lets one have
+ * (main, origin/main, fix/#12, one in any script; see git check-ref-format). Undefined for anything
+ * else: what git would read as an option, a revision (`main~1`, `@{-1}`) or a refspec (`+x`, `a:b`).
  */
 export function cleanStartingPoint(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
   const ref = value.trim()
-  if (!/^[\w./-]{1,200}$/.test(ref) || /^[-./]|\.\.|\/\/|@\{|\.lock(\/|$)|\/$/.test(ref)) return undefined
+  if (!ref || ref.length > 250 || ref === '@' || /[\p{Cc}\s~^:?*[\\]/u.test(ref)) return undefined
+  if (/^[-+/]|(^|\/)\.|\.\.|\/\/|@\{|\.lock(\/|$)|[/.]$/.test(ref)) return undefined
   return ref
 }
 
