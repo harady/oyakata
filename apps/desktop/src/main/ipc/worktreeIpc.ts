@@ -2,7 +2,7 @@ import type { IpcMain } from 'electron'
 import { existsSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { dirname, isAbsolute, normalize } from 'node:path'
-import { archivedWorktreesToRemove, cleanProjectFolders, cleanupDays, folderTrustedHere, isFolderIn, parseState, repositoryPreference, worktreeOptions, worktreesToDelete, worktreeToDelete, type OtherWorktree } from '@oyakata/core'
+import { archivedWorktreesToRemove, cleanProjectFolders, cleanupDays, folderTrustedHere, isFolderIn, parseState, repositoryPreference, withWorktreesMadeWith, worktreeOptions, worktreesToDelete, worktreeToDelete, type OtherWorktree } from '@oyakata/core'
 import { appState, savedSettings } from '../appState'
 import { programOnPath } from '../hiddenRun'
 import { takeLoginShellEnv } from '../loginShellEnv'
@@ -49,7 +49,10 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
   )
   // A pull request named by a number, its page or `gh pr checkout`: as GitHub has it, to show before a worktree is made on it.
   ipcMain.handle('worktree:pull-request', (_e, folder: unknown, text: unknown) => viewPullRequest(folder, text))
-  ipcMain.handle('worktree:of', (_e, folder: unknown) => (isFullPath(folder) ? worktreeOf(folder) : null))
+  ipcMain.handle('worktree:of', async (_e, folder: unknown) => {
+    const found = isFullPath(folder) ? await worktreeOf(folder) : null
+    return found && withWorktreesMadeWith(found, parseState(appState())?.sessions ?? [])
+  })
   // Only a worktree of the app's own, in the repository's worktree folder, on a branch of the app's own.
   const sessionWorktree = madeWorktree
   const cleanupCandidates = async (days: number, requireCurrent = false) => {

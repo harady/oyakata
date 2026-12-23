@@ -1,5 +1,5 @@
 import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react'
-import { newSessionView, newId, type OpenChangeRequest, folderName, worktreeLabel, type SessionWorktree, newSessionDefaults, allowsSkippingPermissions, addFileTab, listFileTabs, workbenchForSession, applyCliRequest, addStartedSession, isFolderIn, permissionChoices, sessionNewLaunch, sessionNewPermission, sessionNewRefusal, effortLabel, findModel, vendorCommand, type CliReply, type SessionNewRequest, vendorById, type AppState, type Session, projectMuted, projectFolder } from '@oyakata/core'
+import { newSessionView, newId, type OpenChangeRequest, folderName, worktreeLabel, withWorktreesMadeWith, type SessionWorktree, newSessionDefaults, allowsSkippingPermissions, addFileTab, listFileTabs, workbenchForSession, applyCliRequest, addStartedSession, isFolderIn, permissionChoices, sessionNewLaunch, sessionNewPermission, sessionNewRefusal, effortLabel, findModel, vendorCommand, type CliReply, type SessionNewRequest, vendorById, type AppState, type Session, projectMuted, projectFolder } from '@oyakata/core'
 import { EditorDocument } from '../editorDocument'
 import { startProblem } from '../missingAgent'
 import * as terminals from '../terminalPool'
@@ -146,7 +146,7 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
         const there = list?.worktrees.map((w) => worktreeLabel(w)).join(', ')
         return { ok: false, message: `oyakata: no worktree "${want}" in the repository of ${cwd}${there ? ` (there are: ${there})` : ''}` }
       }
-      worktree = { root: list.root, path: found.path, branch: found.branch, existing: true, ...(found.name ? { name: found.name } : {}) }
+      worktree = withWorktreesMadeWith({ root: list.root, path: found.path, branch: found.branch, existing: true, ...(found.name ? { name: found.name } : {}) }, (stateRef.current ?? current).sessions)
       cwd = found.path
     } else {
       // A folder in a worktree there already: kept as such, never deleted with the session.
