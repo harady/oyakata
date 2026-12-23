@@ -14,6 +14,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 import { command } from './commandKey.mjs'
+import { advancePageTime } from './testClock.mjs'
 
 // The sessions here were used a moment ago: one quiet for a week goes behind the sidebar's "Show more".
 const RECENT = Date.now() - 3_600_000
@@ -140,10 +141,13 @@ try {
   await box.evaluate((input) => { input.dataset.beforeRefresh = 'true' })
   writeFileSync(join(repo, 'unrelated.txt'), 'Another file changed\n')
   const refreshed = await until(page, async () => {
-    // Simulate returning to the window without moving the real focus. Recent reads are throttled.
+    // Simulate returning to the window without moving the real focus. A look is made at most every 5 s and
+    // one still under way is followed by another, so each try ages the last look: a slow machine is given
+    // as many looks as the time allows, not one every 5 s.
+    await advancePageTime(page, 5_500)
     await page.evaluate(() => window.dispatchEvent(new Event('focus')))
     return side.getByText('unrelated.txt', { exact: true }).isVisible()
-  })
+  }, 30_000)
   check('the changes list picks up the unrelated file', refreshed)
   const editorAfterRefresh = await box.evaluate((input) => ({
     same: input.dataset.beforeRefresh === 'true',

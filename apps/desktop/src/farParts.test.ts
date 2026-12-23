@@ -35,6 +35,8 @@ function built(dir: string): { scripts: string; ptyDir: string } {
   }
   put('host.js', 'require("./chunks/shared.js");"host"')
   put('connect.js', 'require("./chunks/shared.js");require("./chunks/own.js")')
+  put('far.js', '"far"')
+  put('chat-worker.js', '"chat"')
   put('chunks/shared.js', '"shared"')
   put('chunks/own.js', '"own"')
   put('index.js', '"the app"')
@@ -55,9 +57,11 @@ test('the code holds the scripts of the host and of its connection, and the part
   const { scripts, ptyDir } = built(dir)
   const x64 = farCode(scripts, ptyDir, 'x64')
   assert.deepEqual(Object.keys(x64.files).sort(), [
+    'chat-worker.js',
     'chunks/own.js',
     'chunks/shared.js',
     'connect.js',
+    'far.js',
     'host.js',
     'node_modules/node-pty/LICENSE',
     'node_modules/node-pty/lib/index.js',
@@ -158,6 +162,8 @@ test('a machine gets only what it does not have, and the program to connect with
   assert.deepEqual(ready, {
     connect: [`/home/me/.oyakata/host/${nodeFolder}/node`, `/home/me/.oyakata/host/${code.folder}/connect.js`, '0123456789abcdef'],
     fingerprint: code.fingerprint,
+    helper: [`/home/me/.oyakata/host/${nodeFolder}/node`, `/home/me/.oyakata/host/${code.folder}/far.js`],
+    data: '/home/me/.oyakata/data/0123456789abcdef',
   })
   assert.equal(far.commands.length, 2)
   assert.deepEqual(JSON.parse(taken), code.files)
@@ -167,6 +173,15 @@ test('a machine gets only what it does not have, and the program to connect with
   // Without Node there, it is asked for first.
   has = []
   await assert.rejects(prepareFar(o), (err) => err instanceof FarError && err.problem === 'download' && /nothing to download/.test(err.message))
+}))
+
+test('nothing is put on a machine for the first time before the person agrees', withFolder(async (dir) => {
+  const look = (known: boolean) => machine((command) => (command[2] === LOOK ? { said: `oyakata system: Linux x86_64\noyakata home: /home/me\n${known ? 'oyakata was here\n' : ''}` } : { code: 1, wrong: 'asked to take something' }))
+  const o = { ...built(dir), cache: join(dir, 'cache'), get: () => Promise.reject(new Error('asked for Node')), id: 'app', agreed: false }
+  const fresh = look(false)
+  await assert.rejects(prepareFar({ ...o, start: fresh.start }), (err) => err instanceof FarError && err.problem === 'first')
+  // One that has the parts of an earlier version gets the new ones without a question.
+  await assert.rejects(prepareFar({ ...o, start: look(true).start }), (err) => err instanceof FarError && err.problem === 'download')
 }))
 
 test('what kept a machine from being made ready is told', withFolder(async (dir) => {

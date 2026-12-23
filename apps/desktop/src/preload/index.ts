@@ -201,6 +201,7 @@ const api: OyakataApi = {
   projectPreviews: (folder) => ipcRenderer.invoke('preview:configurations', folder),
   pastConversations: (limit, fresh, vendors) => ipcRenderer.invoke('history:list', limit, fresh, vendors),
   recentAgentFolders: () => ipcRenderer.invoke('history:folders'),
+  askPastConversations: (vendors, fresh) => ipcRenderer.invoke('history:ask', vendors, fresh),
   searchPastConversations: (word, vendors) => ipcRenderer.invoke('history:search', word, vendors),
   pastConversationDetails: (file, vendor) => ipcRenderer.invoke('history:details', file, vendor),
   deletePastConversation: (file, vendor) => ipcRenderer.invoke('history:delete', file, vendor),

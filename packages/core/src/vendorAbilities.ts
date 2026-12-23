@@ -31,7 +31,7 @@ export interface VendorAbilities {
   home: { env?: string; dir: readonly string[] }
 }
 
-/** The agents the app knows well, in the order they are listed. */
+/** The agents the app knows well, in the order they are listed. A row here also holds the agent's conversation IDs to UUIDs (see isSessionConversationId). */
 const ABILITIES = {
   claude: { chat: true, resume: true, compact: true, read: true, history: true, usage: true, ask: false, home: { env: 'CLAUDE_CONFIG_DIR', dir: ['.claude'] } },
   codex: { chat: true, resume: true, compact: true, read: true, history: true, usage: true, ask: true, home: { env: 'CODEX_HOME', dir: ['.codex'] } },
