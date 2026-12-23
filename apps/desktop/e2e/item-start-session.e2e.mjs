@@ -158,6 +158,17 @@ try {
   const count = started().length
   await draft.getByRole('button', { name: /Start in the terminal/ }).click()
   check('and then nothing is linked', await until(() => started().length === count + 1) && item(2).links.sessions.length === before, JSON.stringify(item(2).links))
+  // The item filled up while its page was open: the session starts all the same, and its pane says it is not linked.
+  await start(await openRow('Tidy the notes')).click()
+  await until(async () => (await note.count()) === 1)
+  const room = 20 - item(2).links.sessions.length - item(2).links.urls.length
+  await oyakata('item', 'link', '2', ...Array.from({ length: room }, (_, i) => `https://example.com/m/${i}`))
+  await draft.getByRole('button', { name: /Start in the terminal/ }).click()
+  const unlinked = page.locator('.sign-in-bar', { hasText: 'This session could not be linked to item #2.' })
+  check('a session that could not be linked starts, and its pane says so', await unlinked.waitFor({ timeout: 10_000 }).then(() => true, () => false) && await until(() => started().length === count + 2))
+  await shot('item-start-session-unlinked.png')
+  await unlinked.getByRole('button', { name: 'Close' }).click()
+  check('until closed', await until(async () => (await unlinked.count()) === 0))
 } finally {
   await closeApp(app)
 }

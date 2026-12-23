@@ -154,6 +154,7 @@ export const bots: Readonly<Record<string, string>> = {
   'Start session': 'セッションを開始',
   'This item has as many links as it can hold.': 'この案件には、これ以上リンクを足せません。',
   'Will be linked to item #{n}: {title}': '始めると案件 #{n}「{title}」にリンクします',
+  'This session could not be linked to item #{n}.': 'このセッションを案件 #{n} にリンクできませんでした。',
   'Do not link': 'リンクしない',
   'Closed items': '閉じたもの',
   'A removed bot': '消したボット',
