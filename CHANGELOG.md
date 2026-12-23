@@ -4,6 +4,11 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-24
+
+### Fixed
+- On a Mac, Claude Code installed with its own installer is found. It was shown as **Not installed**, and a chat with it could not be started.
+
 ## [0.2.2] - 2026-12-23
 
 ### Changed
