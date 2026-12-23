@@ -8,7 +8,7 @@ set -u
 form="${1:?deb, rpm or appimage}"
 . /etc/os-release
 family=other
-case " $ID $ID_LIKE " in
+case " $ID ${ID_LIKE:-} " in
   *" debian "*|*" ubuntu "*) family=apt ;;
   *" fedora "*|*" rhel "*) family=dnf ;;
   *" suse "*|*" opensuse "*) family=zypper ;;
@@ -82,10 +82,10 @@ fi
 
 # What the test needs, after the package, so that it cannot hide what the package lacks.
 case $family in
-  apt) apt-get install -y -qq xvfb >/dev/null ;;
-  dnf) dnf install -y -q xorg-x11-server-Xvfb >/dev/null ;;
-  zypper) zypper -n install -y xorg-x11-server-Xvfb >/dev/null 2>&1 ;;
-  pacman) pacman -S --noconfirm --needed xorg-server-xvfb >/dev/null 2>&1 ;;
+  apt) apt-get install -y -qq xvfb fonts-dejavu-core >/dev/null ;;
+  dnf) dnf install -y -q xorg-x11-server-Xvfb dejavu-sans-fonts >/dev/null ;;
+  zypper) zypper -n install -y xorg-x11-server-Xvfb dejavu-fonts >/dev/null 2>&1 ;;
+  pacman) pacman -S --noconfirm --needed xorg-server-xvfb ttf-dejavu >/dev/null 2>&1 ;;
 esac
 command -v Xvfb >/dev/null || { fail "no virtual screen to test with"; exit 1; }
 useradd -m tester
