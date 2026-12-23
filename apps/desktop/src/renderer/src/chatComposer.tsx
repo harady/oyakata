@@ -25,6 +25,7 @@ import {
   usesAcp,
   usesCodexAppServer,
   vendorById,
+  folderToTrust,
   vendorProgram,
   type AgentGoal,
   type ChatAttachment,
@@ -33,7 +34,6 @@ import {
   type SentMessage,
   type Session,
   type SessionStatus,
-  folderToTrust,
 } from '@oyakata/core'
 import { DRAFT_ATTACHMENT_MAX_BYTES, type CodexFollowUpEdit, type CodexSideReply } from '../../shared/api'
 import * as approvals from './approvals'
