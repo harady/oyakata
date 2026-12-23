@@ -1214,6 +1214,8 @@ export function trustFolderAndStart(session: Session): void {
   for (const s of [session, ...waiting]) {
     trustedNow.add(s.cwd)
     untrusted.delete(s.id)
+    // Told now: what it said while it waited reads as an approval once the card is gone.
+    setStatus(s.id, 'not-started')
     restart(s)
   }
 }

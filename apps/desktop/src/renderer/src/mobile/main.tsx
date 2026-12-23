@@ -26,6 +26,7 @@ import { ItemAnswer } from '../itemAnswer'
 import { agoText } from '../usage'
 import { PhoneChanges, phoneChangesShown } from './phoneChanges'
 import { PhoneFiles } from './phoneFolder'
+import { chosenToSend, NOTHING_CHOSEN, PhoneStartOptions } from './phoneStartOptions'
 import { dismissInstall, installApp, installDismissed, installWay, onInstallChanged } from './pageInstall'
 import '../styles.css'
 import './mobile.css'
@@ -854,7 +855,7 @@ async function missingOnComputer(vendor: MobileSession['vendor']): Promise<boole
 /**
  * Starts a session from the phone, in the smallest way: an agent, one of the folders last worked in,
  * and the first message. The rest (model, permission, branch) is what a new session has on the
- * computer by default: the app starts it as it starts a scheduled run.
+ * computer by default, unless chosen under Options: the app starts it as it starts a scheduled run.
  */
 function NewSession(props: { off: boolean; choices: MobileStartChoices; link: React.ReactNode; onBack: () => void; onStarted: (id: string) => void }) {
   const { agents, folders } = props.choices
@@ -863,6 +864,7 @@ function NewSession(props: { off: boolean; choices: MobileStartChoices; link: Re
   const [prompt, setPrompt] = useState('')
   // In a new worktree: offered for a folder in a Git repository, off at first.
   const [fresh, setFresh] = useState(false)
+  const [options, setOptions] = useState(NOTHING_CHOSEN)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const chosen = agents.find((a) => a.id === vendor)?.id
@@ -872,10 +874,10 @@ function NewSession(props: { off: boolean; choices: MobileStartChoices; link: Re
   const start = async () => {
     setBusy(true)
     setError('')
-    const result = await startPhoneSession({ vendor: vendor as (typeof agents)[number]['id'], folder, prompt, ...(worktree ? { worktree: true as const } : {}) })
+    const result = await startPhoneSession({ vendor: vendor as (typeof agents)[number]['id'], folder, prompt, ...(worktree ? { worktree: true as const } : {}), ...chosenToSend(options, worktree) })
     setBusy(false)
     if (result.ok) props.onStarted(result.sessionId)
-    else setError(result.error || t('It could not be started.'))
+    else setError(t(result.error || 'It could not be started.'))
   }
   return (
     <div className="phone">
@@ -887,12 +889,12 @@ function NewSession(props: { off: boolean; choices: MobileStartChoices; link: Re
       {folders.length === 0 ? <p className="phone-note">{t('Start a session on the computer first; its folder shows here.')}</p> : (
         <form className="phone-new-form" onSubmit={(e) => { e.preventDefault(); if (ready) void start() }}>
           <label>{t('Agent')}
-            <select value={vendor} onChange={(e) => { setVendor(e.currentTarget.value as typeof vendor); setError('') }}>
+            <select value={vendor} onChange={(e) => { setVendor(e.currentTarget.value as typeof vendor); setError(''); setOptions({ ...NOTHING_CHOSEN, from: options.from }) }}>
               {agents.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
             </select>
           </label>
           <label>{t('Folder')}
-            <select value={folder} onChange={(e) => setFolder(e.currentTarget.value)}>
+            <select value={folder} onChange={(e) => { setFolder(e.currentTarget.value); setOptions({ ...options, from: '' }) }}>
               {folders.map((f) => <option key={f.path} value={f.path}>{f.name}</option>)}
             </select>
           </label>
@@ -908,6 +910,7 @@ function NewSession(props: { off: boolean; choices: MobileStartChoices; link: Re
             <ApiKeyNote text={prompt} onChange={setPrompt} />
             <textarea id="phone-first-message" rows={5} value={prompt} onChange={(e) => setPrompt(e.currentTarget.value)} />
           </div>
+          {phoneHas('start-options') && chosen && <PhoneStartOptions vendor={chosen} folder={folder} worktree={worktree} chosen={options} onChange={(next) => { setOptions(next); setError('') }} />}
           {agent.missing && chosen ? <MissingAgentNote vendor={chosen} onCheck={() => void agent.check()} /> : error && <p className="warn" role="status">{error}</p>}
           <button type="submit" className="phone-start" disabled={!ready}>{busy ? t('Starting…') : t('Start')}</button>
         </form>

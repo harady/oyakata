@@ -120,7 +120,7 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
     const project = projectFolder({ cwd, worktree: own })
     if (task.worktree) {
       const settings = stateRef.current?.settings
-      const made = await makeWorktree(settings, cwd, { vendor: task.vendor, view: newSessionView(settings, task.vendor) })
+      const made = await makeWorktree(settings, cwd, { vendor: task.vendor, view: newSessionView(settings, task.vendor) }, task.worktreeFrom ? { from: task.worktreeFrom } : {})
       if (!made.ok) return { ok: false, error: t('Could not create the worktree: {error}', { error: whyNotMade(made, t) }) }
       worktree = worktreeMade(made)
       cwd = made.cwd
