@@ -163,8 +163,20 @@ try {
     for (let i = 3; i < d.length; i += 4) if (d[i]) n++
     return n
   })
+  // A stroke is drawn once more as it ends: counted when it stays the same.
+  const inkedAtRest = async () => {
+    let before = -1
+    let now = await inked()
+    await until(async () => {
+      await win.waitForTimeout(150)
+      before = now
+      now = await inked()
+      return now > 0 && now === before
+    })
+    return now
+  }
   await stroke([40, 40], [160, 120])
-  const afterPen = await inked()
+  const afterPen = await inkedAtRest()
   check('the pen draws', afterPen > 0, String(afterPen))
   await drawing.getByRole('button', { name: 'Rectangle' }).click()
   check('a tool is chosen', (await drawing.getByRole('button', { name: 'Rectangle' }).getAttribute('aria-pressed')) === 'true')
@@ -172,7 +184,7 @@ try {
   check('the rectangle draws too', (await inked()) > afterPen)
   await drawing.focus()
   await win.keyboard.press(command('Control+Z'))
-  check('the last mark is undone', await until(async () => (await inked()) === afterPen))
+  check('the last mark is undone', await until(async () => (await inked()) === afterPen), `${await inked()}, not ${afterPen}`)
   await shot('page-notes-drawing.png')
   check('the page did not get the drawing', (await inPage('window.clicks ?? 0')) === 0)
   await win.keyboard.press('Escape')
