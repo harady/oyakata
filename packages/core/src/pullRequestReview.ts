@@ -127,10 +127,11 @@ export function gitHubRefusal(answer: string): string {
   }
 }
 
-/** The commit a pull request's list of files was made from: each file's address names it. */
+/** The commit a pull request's list of files was made from: each file's address names it, but a deleted file's names an older one. */
 export function filesHead(list: unknown): string | undefined {
   if (!Array.isArray(list)) return undefined
-  for (const f of list as ({ contents_url?: unknown } | null)[]) {
+  for (const f of list as ({ contents_url?: unknown; status?: unknown } | null)[]) {
+    if (f?.status === 'removed') continue
     const ref = typeof f?.contents_url === 'string' ? /[?&]ref=([0-9a-f]+)$/.exec(f.contents_url)?.[1] : undefined
     if (ref && COMMIT.test(ref)) return ref
   }

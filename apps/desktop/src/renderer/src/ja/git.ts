@@ -53,6 +53,7 @@ export const git: Readonly<Record<string, string>> = {
   'Create a merge commit': 'マージコミットを作成',
   'Rebase and merge': 'リベースしてマージ',
   'How to merge': 'マージのしかた',
+  'The review you sent before did arrive. Look at it before you send another.': '前に送ったレビューは届いていました。確かめてから、次のレビューを送ってください。',
   'It is closed or merged already.': 'もう閉じているか、マージ済みです。',
   'It is a draft: mark it ready for review on GitHub first.': '下書きです。先に GitHub でレビュー待ちにしてください。',
   'It has conflicts with its base branch. Resolve them first.': 'マージ先のブランチと競合しています。先に解いてください。',

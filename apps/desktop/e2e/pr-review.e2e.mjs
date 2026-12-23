@@ -36,6 +36,8 @@ writeFileSync(view, JSON.stringify({ 7: { comments: [], reviews: [] } }))
 const [FIRST, SECOND] = ['a'.repeat(40), 'b'.repeat(40)]
 const parts = join(userData, 'parts.json')
 const files = (head, patch) => writeFileSync(parts, JSON.stringify({ commits: [], files: [
+  // GitHub names an older commit for a deleted file: it says nothing of the head.
+  { filename: 'src/gone.ts', status: 'removed', additions: 0, deletions: 1, patch: '@@ -1 +0,0 @@\n-gone', contents_url: `https://api.github.com/repos/example/app/contents/src%2Fgone.ts?ref=${'d'.repeat(40)}` },
   { filename: 'src/loader.ts', status: 'modified', additions: 2, deletions: 1, patch, contents_url: `https://api.github.com/repos/example/app/contents/src%2Floader.ts?ref=${head}` },
 ] }))
 files(FIRST, '@@ -1,3 +1,4 @@\n const a = 1\n-const b = 2\n+const b = 3\n+const c = 4\n export { a }')
@@ -157,6 +159,62 @@ try {
   await submit.click()
   await dialog.getByText('Review sent.').waitFor()
   check('and goes with the next press', sent().slice(before + 1).map((s) => s.event).join() === 'APPROVE,APPROVE')
+
+  // The view is closed while a review is on its way, and opened again.
+  await openFile()
+  await dialog.getByRole('button', { name: 'Comment on line 3' }).click()
+  await dialog.getByRole('textbox', { name: 'Comment', exact: true }).fill('Sent slowly')
+  await dialog.getByRole('button', { name: 'Add to the review' }).click()
+  await write.click()
+  await until(() => submit.isEnabled())
+  standing({ headRefOid: SECOND }, { wait: 4000 })
+  const slow = sent().length
+  await submit.click()
+  await until(() => sent().length === slow + 1)
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'detached' })
+  await open()
+  await write.click()
+  check('opened again meanwhile, it is still being sent', await form.getByRole('button', { name: 'Sending…' }).isDisabled() && await form.getByRole('button', { name: 'Remove' }).isDisabled())
+  await openFile()
+  await dialog.getByRole('button', { name: 'Comment on line 4' }).click()
+  await dialog.getByRole('textbox', { name: 'Comment', exact: true }).fill('Written meanwhile')
+  await dialog.getByRole('button', { name: 'Add to the review' }).click()
+  await dialog.getByText('Review sent.').waitFor()
+  check('it was sent once, and only what was written meanwhile is left', sent().length === slow + 1 && (await write.innerText()) === 'Write a review (1)' && !JSON.stringify(sent().at(-1)).includes('meanwhile'))
+  await write.click()
+  check('that is what the next one has', (await form.innerText()).includes('Written meanwhile') && !(await form.innerText()).includes('Sent slowly'))
+  await form.getByRole('button', { name: 'Remove' }).click()
+
+  // An answer that stayed unknown, then other words: the first review is told of before another goes.
+  await words.fill('First words')
+  await until(() => submit.isEnabled())
+  const lostAt = sent().length
+  standing({ headRefOid: SECOND }, { lose: 'before' })
+  await submit.click()
+  await alert.waitFor()
+  standing({ headRefOid: SECOND, reviews: { nodes: [{ databaseId: 77, state: 'COMMENTED', body: 'First words', author: { login: 'me' } }] } })
+  await words.fill('Other words')
+  await submit.click()
+  await form.getByText('did arrive').waitFor()
+  check('a review that did arrive is told of before other words go', sent().length === lostAt + 1)
+  await words.fill('')
+
+  // New commits while Files changed was not opened: the next press waits for a look at them too.
+  await page.keyboard.press('Escape')
+  await open()
+  await write.click()
+  await words.fill('Unseen')
+  await until(() => submit.isEnabled())
+  standing({ headRefOid: FIRST })
+  await submit.click()
+  await form.getByText('Show the latest changes').waitFor()
+  check('new commits hold a review written without opening the files', await submit.isDisabled() && sent().length === lostAt + 1)
+  files(FIRST, '@@ -1,3 +1,4 @@\n const a = 1\n-const b = 2\n+const b = 3\n+const c = 4\n export { a }')
+  await form.getByRole('button', { name: 'Show the latest changes' }).click()
+  check('and let it go once they were shown', await until(() => submit.isEnabled()))
+  await words.fill('')
+  files(SECOND, '@@ -1,3 +1,4 @@\n const a = 1\n-const b = 2\n+const b = 3\n+const c = 5\n export { a }')
 
   // The person's own pull request.
   standing({ headRefOid: SECOND, author: { login: 'Me' } })

@@ -14,15 +14,16 @@ type Answer = Awaited<ReturnType<typeof gh>>
  * What GitHub would answer, for the isolated test (only in a hidden run): how the pull request
  * stands, and a refusal or a lost answer for the next review. The reviews sent are kept beside it.
  */
-interface ReviewFixture { answer: { data: { repository: { pullRequest: { reviews: { nodes: unknown[] } } } } }; refuse?: string; lose?: 'after' | 'before' }
+interface ReviewFixture { answer: { data: { repository: { pullRequest: { reviews: { nodes: unknown[] } } } } }; refuse?: string; lose?: 'after' | 'before'; wait?: number }
 const fixturePath = () => process.env.OYAKATA_HIDDEN === '1' ? process.env.OYAKATA_E2E_PULL_REQUEST_REVIEW : undefined
 
-function standIn(path: string, sent?: Record<string, unknown>): Answer {
+async function standIn(path: string, sent?: Record<string, unknown>): Promise<Answer> {
   const fixture = JSON.parse(readFileSync(path, 'utf8')) as ReviewFixture
   if (!sent) return { out: JSON.stringify(fixture.answer), failed: false }
   appendFileSync(path + '.writes', JSON.stringify(sent) + '\n')
   if (fixture.refuse) return { out: fixture.refuse, err: 'gh: Unprocessable Entity (HTTP 422)', kind: 'failed', failed: true }
-  const { lose, ...rest } = fixture
+  const { lose, wait, ...rest } = fixture
+  if (wait) await new Promise((resolve) => setTimeout(resolve, wait))
   if (lose !== 'before') {
     const state = { COMMENT: 'COMMENTED', APPROVE: 'APPROVED', REQUEST_CHANGES: 'CHANGES_REQUESTED' }[String(sent.event)]
     const viewer = (fixture.answer.data as unknown as { viewer: unknown }).viewer
@@ -35,7 +36,7 @@ function standIn(path: string, sent?: Record<string, unknown>): Answer {
 async function standingOf(target: Target, token?: string): Promise<{ ok: true; standing: ReviewStanding } | { ok: false; error: string }> {
   const [, owner, name] = target.repository.split('/')
   const stand = fixturePath()
-  const read = stand ? standIn(stand) : await gh(target.root, ['api', '--hostname', 'github.com', 'graphql', '--input', '-'], 4 * 1024 * 1024, false,
+  const read = stand ? await standIn(stand) : await gh(target.root, ['api', '--hostname', 'github.com', 'graphql', '--input', '-'], 4 * 1024 * 1024, false,
     { token, input: JSON.stringify({ query: REVIEW_STANDING_QUERY, variables: { owner, name, number: Number(target.pull.split('/').pop()) } }) })
   if (read.failed) return { ok: false, error: GITHUB_READ_MESSAGES[read.kind] }
   const standing = parseReviewStanding(JSON.parse(read.out))
@@ -83,13 +84,14 @@ export async function submitPullRequestReview(root: unknown, number: unknown, ur
     const lost = unsure.get(key)
     if (lost) {
       unsure.delete(key)
-      if (sameReview(lost.review, review) && reviewArrived(lost, now)) return { ok: true }
+      if (reviewArrived(lost, now)) return sameReview(lost.review, review) ? { ok: true }
+        : { ok: false, error: 'The review you sent before did arrive. Look at it before you send another.' }
     }
     if (!now.open) return { ok: false, error: ENDED }
     if (now.head !== review.head) return { ok: false, error: 'The pull request has new commits. Look at them before you send your review.', moved: true }
     const before = now.reviews.map((r) => r.id)
     const request = reviewRequest(review)
-    const sent = stand ? standIn(stand, request) : await gh(target.root, ['api', '--hostname', 'github.com', '--method', 'POST', `${target.pull}/reviews`, '--input', '-'],
+    const sent = stand ? await standIn(stand, request) : await gh(target.root, ['api', '--hostname', 'github.com', '--method', 'POST', `${target.pull}/reviews`, '--input', '-'],
       4 * 1024 * 1024, false, { token, input: JSON.stringify(request) })
     if (!sent.failed) return { ok: true }
     if (sent.kind === 'rate-limited' || /HTTP 4\d\d/.test(sent.err)) {

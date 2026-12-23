@@ -52,5 +52,9 @@ test('a refusal is told in GitHub’s own words', () => {
 test('the list of files names the commit it was made from', () => {
   assert.equal(filesHead([{ filename: 'a' }, { contents_url: `https://api.github.com/repos/o/r/contents/a%20b.ts?ref=${HEAD}` }]), HEAD)
   assert.equal(filesHead([{ contents_url: 'https://api.github.com/repos/o/r/contents/a?ref=main' }]), undefined)
+  // As GitHub lists them: a deleted file's address names a commit before the head.
+  const deleted = { status: 'removed', contents_url: `https://api.github.com/repos/o/r/contents/old.ts?ref=${'d'.repeat(40)}` }
+  assert.equal(filesHead([deleted, { status: 'modified', contents_url: `https://api.github.com/repos/o/r/contents/a.ts?ref=${HEAD}` }]), HEAD)
+  assert.equal(filesHead([deleted]), undefined)
   assert.equal(filesHead(null), undefined)
 })

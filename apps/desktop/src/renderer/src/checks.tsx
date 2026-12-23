@@ -202,7 +202,8 @@ export function PullRequestActivityDialog({ root, pr, onClose }: { root: string;
   const canReview = pr.state === 'open' || pr.state === 'draft'
   const draft = useReviewDraft(pr.url)
   const [reviewing, setReviewing] = useState(false)
-  const [sentReviews, setSentReviews] = useState(0)
+  const sentBefore = useRef(draft.sent)
+  const sentReviews = draft.sent - sentBefore.current
   const [filesRound, setFilesRound] = useState(0)
   // A review with comments on lines needs the files too, to see that the lines are still the same.
   const files = useParts(root, pr.number, 'files', shown.has('files') || (reviewing && draft.comments.length > 0), filesRound)
@@ -212,6 +213,12 @@ export function PullRequestActivityDialog({ root, pr, onClose }: { root: string;
     if (focus) tabs.current[PULL_REQUEST_TABS.findIndex((x) => x.id === next)]?.focus()
   }
   useEffect(() => { dialog.current?.showModal() }, [])
+  // Also when it was sent from this view before it was closed and opened again.
+  useEffect(() => {
+    if (!sentReviews) return
+    setReviewing(false)
+    setTab('conversation')
+  }, [sentReviews])
   const close = () => {
     dialog.current?.close()
     onClose()
@@ -238,8 +245,7 @@ export function PullRequestActivityDialog({ root, pr, onClose }: { root: string;
     {pr.title && <p className="pr-view-title">{pr.title}</p>}
     {sentReviews > 0 && !reviewing && <p className="pr-review-sent" role="status">{t('Review sent.')}</p>}
     {canReview && reviewing && <ReviewForm root={root} pr={pr} draft={draft} files={files} onClose={() => setReviewing(false)}
-      onReadAgain={() => { setFilesRound((n) => n + 1); choose('files') }}
-      onSent={() => { setReviewing(false); setSentReviews((n) => n + 1); choose('conversation') }} />}
+      onReadAgain={() => { setFilesRound((n) => n + 1); choose('files') }} />}
     <div className="pr-view-tabs" role="tablist" aria-label={t('Pull request #{number}', { number: pr.number })}
       onKeyDown={(event) => {
         const at = PULL_REQUEST_TABS.findIndex((x) => x.id === tab)

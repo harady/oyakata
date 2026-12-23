@@ -2,7 +2,7 @@
 // it changes, a few words on the whole, and what they make of it. Nothing is sent until they press
 // the button under all of it; until then it is kept as a draft, also when the view is closed.
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { parseUnifiedDiff, REVIEW_COMMENTS_MAX, REVIEW_TEXT_MAX, REVIEW_VERDICTS, reviewHasContent, type DiffLine, type PullRequest, type ReviewVerdict } from '@oyakata/core'
 import type { PullRequestPartsReply, PullRequestReviewView } from '../../shared/api'
 import type { DiffLineNotes } from './chatDiff'
@@ -36,20 +36,61 @@ function keepDraft(url: string, draft: Draft): void {
   saveJson(DRAFTS_KEY, Object.fromEntries([...Object.entries(others).slice(empty ? 0 : 1 - MOST_DRAFTS), ...(empty ? [] : [[url, draft]])]))
 }
 
+/**
+ * A pull request's draft in this window, and whether it is on its way. Here and not in the view: one
+ * closed and opened again while the review is being sent must not show it as still to send.
+ */
+interface Held { draft: Draft; sending: boolean; sent: number }
+const held = new Map<string, Held>()
+const followers = new Set<() => void>()
+const heldFor = (url: string): Held => {
+  let h = held.get(url)
+  if (!h) held.set(url, h = { draft: readDraft(url), sending: false, sent: 0 })
+  return h
+}
+function hold(url: string, to: Partial<Held>): void {
+  const next = { ...heldFor(url), ...to }
+  held.set(url, next)
+  if (to.draft) keepDraft(url, next.draft)
+  for (const follow of followers) follow()
+}
+const follow = (listener: () => void) => {
+  followers.add(listener)
+  return () => { followers.delete(listener) }
+}
+/** What was sent goes from the draft; a comment added or changed meanwhile stays, for the next review. */
+function dropSent(url: string, was: Draft): void {
+  const { draft, sent } = heldFor(url)
+  const comments = draft.comments.filter((c) => !was.comments.some((s) => s.id === c.id && s.body === c.body))
+  hold(url, { draft: { ...EMPTY, body: draft.body === was.body ? '' : draft.body, comments }, sent: sent + 1 })
+}
+
 export interface ReviewDraft extends Draft {
+  /** It is being sent now. */
+  sending: boolean
+  /** How many reviews of this pull request went since the window opened. */
+  sent: number
   change: (to: Partial<Draft>) => void
-  clear: () => void
+  /** Sends what the draft says now with `submit`, and takes it out of the draft once it went. */
+  send: <T extends { ok: boolean }>(submit: (draft: Draft) => Promise<T>) => Promise<T>
   notesOn: (path: string) => DiffLineNotes
 }
 
 /** The draft of the person's review of this pull request, and what shows of it on the lines of its files. */
 export function useReviewDraft(url: string): ReviewDraft {
-  const [draft, setDraft] = useState(() => readDraft(url))
+  const { draft, sending, sent } = useSyncExternalStore(follow, () => heldFor(url))
   const [writing, setWriting] = useState<{ path: string; line: number }>()
-  const change = (to: Partial<Draft>) => {
-    const next = { ...draft, ...to }
-    setDraft(next)
-    keepDraft(url, next)
+  const change = (to: Partial<Draft>) => hold(url, { draft: { ...heldFor(url).draft, ...to } })
+  const send: ReviewDraft['send'] = async (submit) => {
+    const was = heldFor(url).draft
+    hold(url, { sending: true })
+    try {
+      const reply = await submit(was)
+      if (reply.ok) dropSent(url, was)
+      return reply
+    } finally {
+      hold(url, { sending: false })
+    }
   }
   const notesOn = (path: string): DiffLineNotes => ({
     addLabel: (n) => t('Comment on line {n}', { n }),
@@ -59,21 +100,21 @@ export function useReviewDraft(url: string): ReviewDraft {
       const open = writing?.path === path && writing.line === line.newNo
       if (line.newNo === undefined || (!here.length && !open)) return null
       return <span className="diff-notes">
-        {here.map((c) => <CommentCard key={c.id} comment={c} draft={draft} change={change} />)}
+        {here.map((c) => <CommentCard key={c.id} comment={c} draft={draft} change={change} sending={sending} />)}
         {open && <NoteEditor label={t('Comment')} placeholder={t('A comment for your review')} saveLabel={t('Add to the review')}
           onSave={(body) => {
-            change({ comments: [...draft.comments, { id: crypto.randomUUID(), path, line: line.newNo!, text: line.text, body: body.trim() }] })
+            change({ comments: [...heldFor(url).draft.comments, { id: crypto.randomUUID(), path, line: line.newNo!, text: line.text, body: body.trim() }] })
             setWriting(undefined)
           }}
           onCancel={() => setWriting(undefined)} />}
       </span>
     },
   })
-  return { ...draft, change, clear: () => change(EMPTY), notesOn }
+  return { ...draft, sending, sent, change, send, notesOn }
 }
 
 /** A comment waiting to go with the review; in the form (`where`) with the line it is on. */
-function CommentCard({ comment, draft, change, where, moved }: { comment: DraftComment; draft: Draft; change: ReviewDraft['change']; where?: boolean; moved?: boolean }) {
+function CommentCard({ comment, draft, change, sending, where, moved }: { comment: DraftComment; draft: Draft; change: ReviewDraft['change']; sending: boolean; where?: boolean; moved?: boolean }) {
   const [editing, setEditing] = useState(false)
   if (editing) return <NoteEditor initial={comment.body} label={t('Comment')} placeholder={t('A comment for your review')} saveLabel={t('Save')}
     onSave={(body) => {
@@ -85,8 +126,8 @@ function CommentCard({ comment, draft, change, where, moved }: { comment: DraftC
     <span className="diff-note-head">
       <span className="diff-note-line">{where ? `${comment.path}:${comment.line}` : t('Not sent yet')}</span>
       <span className="diff-note-tools">
-        <button type="button" className="mini" onClick={() => setEditing(true)}>{t('Edit')}</button>
-        <button type="button" className="mini" onClick={() => change({ comments: draft.comments.filter((c) => c.id !== comment.id) })}>{t('Remove')}</button>
+        <button type="button" className="mini" disabled={sending} onClick={() => setEditing(true)}>{t('Edit')}</button>
+        <button type="button" className="mini" disabled={sending} onClick={() => change({ comments: draft.comments.filter((c) => c.id !== comment.id) })}>{t('Remove')}</button>
       </span>
     </span>
     {where && comment.text.trim() && <span className="diff-note-quote">{comment.text.trim()}</span>}
@@ -97,7 +138,7 @@ function CommentCard({ comment, draft, change, where, moved }: { comment: DraftC
 
 const VERDICT_LABEL: Record<ReviewVerdict, string> = { comment: 'Comment', approve: 'Approve', 'request-changes': 'Request changes' }
 
-export function ReviewForm({ root, pr, draft, files, onClose, onReadAgain, onSent }: {
+export function ReviewForm({ root, pr, draft, files, onClose, onReadAgain }: {
   root: string
   pr: PullRequest
   draft: ReviewDraft
@@ -105,26 +146,31 @@ export function ReviewForm({ root, pr, draft, files, onClose, onReadAgain, onSen
   files: PullRequestPartsReply | undefined
   onClose: () => void
   onReadAgain: () => void
-  onSent: () => void
 }) {
   const [view, setView] = useState<PullRequestReviewView>()
   const [round, setRound] = useState(0)
-  const [sending, setSending] = useState(false)
+  // The latest commit when the form was opened, or when the latest changes were last asked for.
+  const [opened, setOpened] = useState<string>()
+  const { sending } = draft
   const [error, setError] = useState('')
   const words = useRef<HTMLTextAreaElement>(null)
   useEffect(() => { words.current?.focus() }, [])
   useEffect(() => {
     let live = true
     void window.oyakata.pullRequestReviewView(root, pr.number, pr.url).then(
-      (got) => { if (live) setView(got) },
+      (got) => {
+        if (!live) return
+        setView(got)
+        if (got.ok) setOpened((was) => was ?? got.head)
+      },
       () => { if (live) setView({ ok: false, error: 'The GitHub request failed.' }) },
     )
     return () => { live = false }
   }, [root, pr.number, pr.url, round])
   const read = files?.ok && files.part === 'files' ? files : undefined
-  // The commit the person has seen: the one of the files, or the latest when they did not open them.
-  const seen = read?.head ?? (view?.ok ? view.head : undefined)
-  const newer = view?.ok && read?.head !== undefined && read.head !== view.head
+  // The commit the person has seen: the one of the files, or the latest then when they did not open them.
+  const seen = read?.head ?? opened
+  const newer = view?.ok && seen !== undefined && seen !== view.head
   const lines = useMemo(() => read && new Map(read.files.map((f) => [f.path,
     new Map(f.patch ? (parseUnifiedDiff(f.patch)?.lines ?? []).flatMap((l) => l.newNo === undefined ? [] : [[l.newNo, l.text] as const]) : [])])), [read])
   const movedIds = new Set(lines ? draft.comments.filter((c) => lines.get(c.path)?.get(c.line) !== c.text).map((c) => c.id) : [])
@@ -133,17 +179,11 @@ export function ReviewForm({ root, pr, draft, files, onClose, onReadAgain, onSen
   const ready = view?.ok && seen && !newer && !movedIds.size && (!draft.comments.length || !!read) && reviewHasContent({ ...draft, verdict }) && draft.comments.length <= REVIEW_COMMENTS_MAX
   const send = async () => {
     if (!ready || sending) return
-    setSending(true)
     setError('')
-    const reply = await window.oyakata.submitPullRequestReview(root, pr.number, pr.url, view.login,
-      { verdict, body: draft.body, comments: draft.comments.map(({ path, line, body }) => ({ path, line, body })), head: seen })
-      .catch(() => ({ ok: false as const, error: 'The GitHub request failed.', said: undefined, moved: undefined }))
-    setSending(false)
-    if (reply.ok) {
-      draft.clear()
-      onSent()
-      return
-    }
+    const reply = await draft.send(({ body, comments }) => window.oyakata.submitPullRequestReview(root, pr.number, pr.url, view.login,
+      { verdict, body, comments: comments.map(({ path, line, body }) => ({ path, line, body })), head: seen })
+      .catch(() => ({ ok: false as const, error: 'The GitHub request failed.', said: undefined, moved: undefined })))
+    if (reply.ok) return
     setError(t(reply.error, { said: reply.said ?? '' }))
     if (reply.moved) setRound((n) => n + 1)
   }
@@ -153,7 +193,7 @@ export function ReviewForm({ root, pr, draft, files, onClose, onReadAgain, onSen
       onChange={(event) => draft.change({ body: event.currentTarget.value })} />
     {draft.comments.length > 0
       ? <div className="pr-review-comments" role="group" aria-label={t('Comments on lines')}>
-        {draft.comments.map((c) => <CommentCard key={c.id} comment={c} draft={draft} change={draft.change} where moved={movedIds.has(c.id)} />)}
+        {draft.comments.map((c) => <CommentCard key={c.id} comment={c} draft={draft} change={draft.change} sending={sending} where moved={movedIds.has(c.id)} />)}
       </div>
       : <p className="hint">{t('To comment on a line, open a file under Files changed and press the + beside the line.')}</p>}
     <fieldset className="pr-review-verdict" disabled={sending} aria-label={t('What the review says')}>
@@ -165,7 +205,7 @@ export function ReviewForm({ root, pr, draft, files, onClose, onReadAgain, onSen
     {own && <p className="hint">{t('This is your own pull request: GitHub takes only comments on it from you.')}</p>}
     {newer ? <div role="alert">
       <p>{t('The pull request has new commits. Look at them before you send your review.')}</p>
-      <button type="button" className="mini" onClick={() => { setError(''); setRound((n) => n + 1); onReadAgain() }}>{t('Show the latest changes')}</button>
+      <button type="button" className="mini" onClick={() => { setError(''); setOpened(undefined); setRound((n) => n + 1); onReadAgain() }}>{t('Show the latest changes')}</button>
     </div> : error && <p role="alert">{error}</p>}
     {files && !files.ok && draft.comments.length > 0 && <div role="alert">
       <p>{t(files.error)}</p>
