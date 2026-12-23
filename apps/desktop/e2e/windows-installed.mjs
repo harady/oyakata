@@ -83,7 +83,7 @@ try {
     await need(() => heard().some((h) => h.heard?.includes('Check the docs')), 200000, 'the bot was not woken: ' + JSON.stringify(heard()).slice(0, 800))
     const said = JSON.stringify(heard().find((h) => h.heard?.includes('Check the docs')).heard)
     // Once is enough: paused, so that a second run does not mix in.
-    await page.locator('.scheduled-edit').getByRole('checkbox').first().uncheck({ timeout: 3000 }).catch(() => {})
+    await page.getByRole('button', { name: 'Pause task' }).click({ timeout: 5000 })
     return `after ${Math.round((Date.now() - from) / 1000)} s: ${said.slice(0, 600)}`
   })
   await step('The bot asks another session (oyakata session new --report)', async () => { await need(() => heard().some((h) => 'asked' in h), 60000, 'no answer'); const a = heard().find((h) => 'asked' in h); if (a.code !== 0) throw Error(JSON.stringify(a)); return a.asked.trim() })
@@ -98,6 +98,7 @@ try {
   })
   await step('The result comes back to the bot', async () => { await need(() => heard().some((h) => h.heard?.includes('Writer') && h.heard?.includes('finished')), 90000, JSON.stringify(heard()).slice(-1500)); return JSON.stringify(heard().filter((h) => h.heard?.includes('Writer')).at(-1).heard).slice(0, 700) })
   await step('The bot’s row on the computer shows all of it', async () => { await page.locator('.side-section.bots button.workbench.bot').click(); await wait(2500); return bodyText(page) })
+  await step('The bot’s menu', async () => { await page.locator('.side-section.bots button.workbench.bot').click({ button: 'right' }); await wait(500); const said = (await page.locator('.menu, [role="menu"]').first().innerText()).replace(/\n+/g, ' / '); await page.screenshot({ path: join(shots, 'menu.png') }); await page.keyboard.press('Escape'); return said })
   await step('The bot can be read on the phone', async () => { await phone.goBack().catch(() => {}); await wait(1500); return bodyText(phone) })
 } finally {
   console.log('HEARD', JSON.stringify(heard(), null, 1).slice(0, 6000))
