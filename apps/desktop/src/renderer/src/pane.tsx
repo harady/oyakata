@@ -85,6 +85,8 @@ type PaneProps = {
   /** Shows a session wherever it is (a scheduled run's). */
   onOpenSession: (id: string) => void
   folders: string[]
+  /** Those a schedule can start in: this computer's. */
+  scheduledFolders: string[]
   onNewHere: (paneId: string) => void
   /** A new session in this session's folder, with its agent. */
   onNewLike: (paneId: string, session: Session) => void
@@ -223,7 +225,7 @@ export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: 
           shownScheduled={!!node.sessionId && isScheduledTab(node.sessionId)}
           shownItems={!!node.sessionId && isItemsTab(node.sessionId)}
           items={{ sessions: [...props.sessionsById.values()], onOpenSession: props.onOpenSession }}
-          scheduled={{ folders: props.folders, chosen: props.scheduledChosen, onChoose: props.onChooseScheduled, onOpenSession: props.onOpenSession, commandFor: props.commandFor }}
+          scheduled={{ folders: props.scheduledFolders, chosen: props.scheduledChosen, onChoose: props.onChooseScheduled, onOpenSession: props.onOpenSession, commandFor: props.commandFor }}
           pagesById={props.pagesById}
           recentLocalPages={props.recentLocalPages}
           browserProfiles={props.browserProfiles}
