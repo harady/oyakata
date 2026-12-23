@@ -55,6 +55,7 @@ import {
   setVendorSessionView,
   newSessionView,
   vendorEnv,
+  setCustomAgents,
   type AppSettings,
   type AppState,
   type Session,
@@ -877,4 +878,14 @@ test('Codex’s own record is read for the folders asked about only', async () =
   assert.equal(codexKnowsFolder(record, ['C:\\work\\app\\inner', 'C:\\work\\app']), true)
   assert.equal(codexKnowsFolder(record, ['/home/me/empty']), false)
   assert.equal(codexKnowsFolder(undefined, ['/home/me/no']), false)
+})
+
+test('an agent since removed from the settings is no default any more', () => {
+  const settings = { defaultVendor: 'custom-mine', repositoryPreferences: [{ folder: '/w', agent: 'custom-mine' }] } as AppSettings
+  setCustomAgents([{ id: 'custom-mine', label: 'Mine', command: 'mine' }])
+  assert.equal(defaultVendor(settings), 'custom-mine')
+  assert.equal(defaultVendor({ ...settings, defaultVendor: 'codex' }, '/w'), 'custom-mine')
+  setCustomAgents([])
+  assert.equal(defaultVendor(settings), 'claude')
+  assert.equal(defaultVendor({ ...settings, defaultVendor: 'codex' }, '/w'), 'codex')
 })
