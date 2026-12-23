@@ -132,6 +132,7 @@ try {
   check('what was kept for a session that is gone is removed', await until(() => !existsSync(join(historyDir, 's_gone.json'))))
   await page.locator('.pane .xterm').first().click()
   await page.keyboard.type(`echo ${MARK2}\r`)
+  console.log('ROWS2 ' + await page.locator('.pane .xterm-rows').first().locator('> div').count())
   check('the new shell prints a line', await until(async () => (await screen()).split(MARK2).length > 2), (await screen()).slice(-200))
 } finally {
   await restart(app, 'second run')
@@ -151,12 +152,15 @@ try {
   const screen = () => page.locator('.pane .xterm-rows').first().innerText()
   await page.locator('.pane .xterm').first().waitFor({ timeout: 20_000 })
   check('a new shell starts again', await until(async () => /[>$#]\s*$/.test(await screen()) && !(await screen()).includes(LABEL)), (await screen()).slice(-300))
+  console.log('ROWS3 ' + await page.locator('.pane .xterm-rows').first().locator('> div').count())
   const { all } = await wholeTerminal(page)
+  console.log('ALL3 ' + JSON.stringify(all.replace(/[ \u00a0]+$/gm, '')))
   const at = all.lastIndexOf(MARK2)
   check('after a second restart, what the run in between printed is above it too', all.includes(MARK) && at >= 0 && all.indexOf(LABEL, at) > at, all.slice(-600))
 } finally {
   await closeApp(app, 'third run')
 }
+console.log('SAVEDFILE3 ' + readFileSync(kept, 'utf8'))
 const left = hostPid()
 if (left && alive(left)) process.kill(left)
 
