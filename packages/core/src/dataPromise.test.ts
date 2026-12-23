@@ -14,7 +14,7 @@ const later = <T extends object>(o: T): T => ({ ...o, [LATER]: { any: ['value'] 
 const keeps = (o: unknown): boolean => !!o && typeof o === 'object' && LATER in o
 
 /** Readers that still drop what they do not know, each to be fixed in a pull request of its own. */
-const STILL_DROPPED = new Set(['a paired phone'])
+const STILL_DROPPED = new Set<string>([])
 
 const oldFile = (name: string): any => JSON.parse(readFileSync(new URL(`./oldData/${name}.json`, import.meta.url), 'utf8'))
 
@@ -64,4 +64,11 @@ test('what a reader does with what it does not know is as STILL_DROPPED says', (
     const kept = keeps(read1)
     assert.equal(kept, !STILL_DROPPED.has(name), kept ? `${name} keeps it now: take it out of STILL_DROPPED` : `${name} drops it`)
   }
+})
+
+test('a paired phone this version cannot read is left out, and stops no other from being read', () => {
+  const [phone] = oldFile('mobile-devices-0.1.23')
+  const devices = parseMobileDevices([null, { id: 'p-later', fromLater: true }, later(phone)], () => null)
+  assert.deepEqual(devices.map((d) => d.id), [phone.id])
+  assert.ok(keeps(devices[0]))
 })

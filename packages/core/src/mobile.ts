@@ -10,6 +10,7 @@
 import { turnSince } from './yourTurn.ts'
 import type { PushSubscriptionInfo } from './webPush.ts'
 import type { PullRequestCheck } from './pullRequestChecks.ts'
+import { unknownKeys } from './unknownKeys.ts'
 import { folderName, hasChatView, recentFoldersHere, vendorById, VENDORS, type AppState, type VendorId } from './index.ts'
 import type { SessionStatus } from './status.ts'
 import { isScratchFolder, NO_PROJECT_KEY, projectKey } from './projects.ts'
@@ -507,15 +508,29 @@ export interface StoredMobileDevice {
 /** The most subscriptions a phone keeps; a new one beyond them takes the place of the oldest. */
 export const PUSH_PER_DEVICE = 4
 
-/** The phones kept in the file, as read: one that is not whole is left out. `subscriptionOf` checks a push subscription (null: not one this app takes). */
+// The keys of a paired phone this version reads: the others are kept as they were (see unknownKeys).
+// Held to the type: one missing fails to compile.
+const DEVICE_KEY_LIST = ['id', 'name', 'named', 'tokenHash', 'createdAt', 'lastSeenAt', 'push'] as const satisfies readonly (keyof StoredMobileDevice)[]
+const everyDeviceKey: Exclude<keyof StoredMobileDevice, (typeof DEVICE_KEY_LIST)[number]> extends never ? true : never = true
+void everyDeviceKey
+const DEVICE_KEYS: ReadonlySet<string> = new Set(DEVICE_KEY_LIST)
+
+/**
+ * The phones kept in the file, as read: one that is not whole is left out. `subscriptionOf` checks a
+ * push subscription (null: not one this app takes). A phone keeps what a newer version saved of it
+ * that this one does not know. One this version cannot read is not kept, unlike what the other files
+ * keep: it could not be seen or removed here, and a phone removed here must stay removed.
+ */
 export function parseMobileDevices(raw: unknown, subscriptionOf: (raw: unknown) => PushSubscriptionInfo | null): StoredMobileDevice[] {
   if (!Array.isArray(raw)) return []
   return raw.flatMap((d): StoredMobileDevice[] => {
+    if (!d || typeof d !== 'object') return []
     const x = d as Partial<StoredMobileDevice>
     const push = Array.isArray(x.push) ? x.push.flatMap((p) => subscriptionOf(p) ?? []).slice(-PUSH_PER_DEVICE) : []
     return typeof x.id === 'string' && typeof x.tokenHash === 'string' && typeof x.createdAt === 'number'
       ? [
           {
+            ...unknownKeys(x, DEVICE_KEYS),
             id: x.id,
             name: mobileDeviceName(x.name),
             ...(x.named === true ? { named: true as const } : {}),
