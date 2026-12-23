@@ -142,8 +142,8 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.groups.outputs.groups) }}
-    runs-on: windows-latest
-    timeout-minutes: 45
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       # The same commit for every group, whatever was pushed meanwhile.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -166,6 +166,11 @@ jobs:
       - name: Fetch Electron
         working-directory: apps/desktop
         run: node -e "require('electron')"
+      - name: Install the virtual screen
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - run: pnpm build
         env:
           OYAKATA_E2E_TURN: '0'
@@ -187,12 +192,9 @@ jobs:
           # Git and the system answer with the long one: a check would see two folders where one is.
           # This one is on the faster of their two disks, and has no underscore at the start of a
           # name, which a path in a reply would lose to Markdown (D:\a\_temp).
-          mkdir -p "$GITHUB_WORKSPACE/../../temp"
-          TEMP="$(cygpath -w "$(cd "$GITHUB_WORKSPACE/../../temp" && pwd)")"
-          export TEMP TMP="$TEMP"
           read -ra names <<< "$CHECKS"
           if [ "$EXPECT" != fail ]; then
-            node e2e/run-all.mjs "${names[@]}"
+            xvfb-run -a -s "-screen 0 1440x900x24" node e2e/run-all.mjs "${names[@]}"
             exit
           fi
           # A break made on purpose: green only if the check said FAIL about itself and the run ended in
