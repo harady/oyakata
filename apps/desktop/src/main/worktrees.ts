@@ -1034,7 +1034,7 @@ const NAMED_FILES = 200
 
 /**
  * What removing a session's worktree would lose, to ask about first: changes not committed
- * (files changed, or not in git), what git ignores that is not as in the main folder (a `.env`
+ * (files changed, or not in git, or that git does not tell of: see unseenWork), what git ignores that is not as in the main folder (a `.env`
  * changed in it, a folder of data only it has), the same of its submodules with their commits and
  * stashes that are nowhere else, and commits of its branch that are in no other branch (null when
  * that could not be found out: then the branch is kept unless merged).
@@ -1055,7 +1055,8 @@ export async function worktreeState(root: string, path: string, branch: string):
       state.changes = []
     }
   } else if (exists) {
-    const status = await git(path, ['status', '--porcelain', '-z', '--ignored', '--ignore-submodules=none'], 30_000)
+    // New files are asked for by name: a setting of the user's can have git leave them out.
+    const status = await git(path, ['status', '--porcelain', '-z', '--ignored', '--untracked-files=normal', '--ignore-submodules=none'], 30_000)
     // Nothing listed would read as nothing to lose, and what git ignores goes without a word.
     if (!status.ok) state.unread = true
     const entries = status.out.split('\0')
@@ -1081,6 +1082,9 @@ export async function worktreeState(root: string, path: string, branch: string):
         if (state.ignored.length < NAMED_FILES && (await ignoredIsLost(root, path, file))) state.ignored.push(file)
       }
       if (work.onlyHere.length) state.submodules = work.onlyHere
+      const unseen = await unseenWork(root, path)
+      for (const file of unseen.changes) if (state.changes.length < NAMED_FILES && !state.changes.includes(file)) state.changes.push(file)
+      if (unseen.detached) state.detached = true
     } catch {
       state.unread = true
     }
@@ -1088,6 +1092,41 @@ export async function worktreeState(root: string, path: string, branch: string):
   const unique = await git(root, ['rev-list', '-n', '1', `refs/heads/${branch}`, '--not', `--exclude=${branch}`, '--branches', '--remotes'], 30_000)
   if (unique.ok) state.unmerged = unique.out.trim() !== ''
   return state
+}
+
+/**
+ * What git deletes with a worktree without a word, neither its status nor its branch telling of it:
+ * other worktrees in its folder, files git was told not to look at (`git update-index
+ * --skip-worktree` or `--assume-unchanged`) that were changed, and commits made on no branch.
+ * Throws when it cannot be found out.
+ */
+async function unseenWork(root: string, path: string): Promise<{ changes: string[]; detached: boolean }> {
+  const read = async (args: string[]) => {
+    const out = await git(path, args, 30_000)
+    if (!out.ok) throw new Error(out.err.trim() || 'Git could not read the worktree.')
+    return out.out
+  }
+  const changes: string[] = []
+  const real = isNetworkPath(path) ? path : await realPlace(path).catch(() => path)
+  for (const { path: other } of await registeredWorktrees(root)) {
+    const from = [path, real].find((folder) => isFolderIn(other, folder) && !sameFolder(other, folder))
+    if (from && existsSync(other)) changes.push(`${relative(from, other).replaceAll('\\', '/')}/`)
+  }
+  // "S" or a small letter before the file: not looked at. One a sparse checkout left out is not there.
+  const passed = new Map<string, string>()
+  for (const entry of (await read(['ls-files', '-v', '-s', '-z'])).split('\0')) {
+    const found = /^[a-zS] (\d+) ([0-9a-f]+) \d\t([^]+)$/.exec(entry)
+    if (found && found[1] !== '160000' && existsSync(join(path, found[3]!))) passed.set(found[3]!, found[2]!)
+  }
+  const files = [...passed.keys()]
+  for (let at = 0; at < files.length; at += 50) {
+    const some = files.slice(at, at + 50)
+    const now = (await read(['hash-object', '--', ...some])).trim().split(/\r?\n/)
+    changes.push(...some.filter((file, i) => now[i] !== passed.get(file)))
+  }
+  // On a branch, its commits stay with it (or are asked about with it).
+  const onBranch = (await git(path, ['symbolic-ref', '-q', 'HEAD'], 5_000)).ok
+  return { changes, detached: !onBranch && (await read(['rev-list', '-n', '1', 'HEAD', '--not', '--branches', '--remotes', '--tags'])).trim() !== '' }
 }
 
 /** The links in a worktree to folders outside it, from its own folder on. They go with it; what they lead to stays. */
@@ -1173,7 +1212,7 @@ export async function cleanArchivedWorktree(
     // Git deletes one with submodules only by force, and then does not look for changes itself: looked at once more.
     const now = await checkArchivedWorktree(tree)
     if (!('head' in now) || now.head !== expectedHead) return { removed: false, branchDeleted: false }
-    const removed = await git(tree.root, ['worktree', 'remove', ...(now.submodules ? ['--force'] : []), '--', tree.path], 60_000)
+    const removed = await git(tree.root, ['-c', 'status.showUntrackedFiles=normal', 'worktree', 'remove', ...(now.submodules ? ['--force'] : []), '--', tree.path], 60_000)
     if (!removed.ok) return { removed: false, branchDeleted: false }
     await forgetGone(tree.savedPath)
     if (!dropping) return { removed: true, branchDeleted: false }
@@ -1307,6 +1346,12 @@ async function needsForce(path: string): Promise<{ ok: true; force: boolean } | 
 async function removeByGit(root: string, path: string, discardChanges: boolean): Promise<{ ok: true } | Extract<RemoveWorktreeResult, { ok: false }>> {
   let force = discardChanges
   if (!discardChanges) {
+    try {
+      const unseen = await unseenWork(root, path)
+      if (unseen.changes.length || unseen.detached) return { ok: false, reason: 'changes' }
+    } catch (e) {
+      return { ok: false, reason: 'error', error: e instanceof Error ? e.message : String(e) }
+    }
     const needed = await needsForce(path)
     if (!needed.ok) return needed
     force = needed.force
@@ -1317,7 +1362,7 @@ async function removeByGit(root: string, path: string, discardChanges: boolean):
       links = await outsideLinks(path)
       if (links.length && !discardChanges) {
         // Git's own look for changes, with the links still there: they may be one.
-        const status = await git(path, ['status', '--porcelain', '--ignore-submodules=none'], 60_000)
+        const status = await git(path, ['status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=none'], 60_000)
         if (!status.ok) return { ok: false, reason: 'error', error: status.err.trim() }
         if (status.out) return { ok: false, reason: 'changes' }
       }
@@ -1328,7 +1373,8 @@ async function removeByGit(root: string, path: string, discardChanges: boolean):
     }
   }
   for (let tries = 1; ; tries++) {
-    const removed = await git(root, ['worktree', 'remove', ...(force ? ['--force'] : []), path], 60_000)
+    // Git looks for changes itself, by the user's settings: one can leave new files out of it.
+    const removed = await git(root, ['-c', 'status.showUntrackedFiles=normal', 'worktree', 'remove', ...(force ? ['--force'] : []), path], 60_000)
     if (removed.ok) return { ok: true }
     const changes = /modified or untracked files|contains modified|is dirty|use --force/i.test(removed.err)
     // On Windows a file a process still holds is not deleted: git may have taken the worktree
