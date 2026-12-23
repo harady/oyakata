@@ -86,3 +86,23 @@ export function moveFocusArea(step: 1 | -1): boolean {
   }
   return false
 }
+
+/**
+ * After the keyboard's own pane went with a workbench switched by key: puts the keyboard in the
+ * workbench now shown (its message box, else its conversation or terminal, else the sidebar), so it
+ * is not left on the page. Looks a few times, as the panes come on screen a little later. Nothing
+ * moves if the keyboard has found a place by then.
+ */
+export function landKeyboardInWindow(tries = 8): void {
+  const active = document.activeElement
+  if (active && active !== document.body && active.isConnected) return
+  const pane = document.querySelector<HTMLElement>('.pane.focused') ?? document.querySelector<HTMLElement>('.pane')
+  for (const area of ['composer', 'conversation', 'sidebar'] as const) {
+    const target = targetOf(area, pane)
+    if (target) {
+      focusOn(target)
+      return
+    }
+  }
+  if (tries > 1) setTimeout(() => landKeyboardInWindow(tries - 1), 100)
+}

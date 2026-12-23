@@ -1,5 +1,5 @@
 import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react'
-import { newSessionView, newId, type OpenChangeRequest, folderName, type SessionWorktree, newSessionDefaults, allowsSkippingPermissions, addFileTab, listFileTabs, workbenchForSession, applyCliRequest, addStartedSession, isFolderIn, permissionChoices, sessionNewLaunch, sessionNewPermission, sessionNewRefusal, effortLabel, findModel, vendorCommand, type CliReply, type SessionNewRequest, vendorById, type AppState, type Session, projectMuted } from '@oyakata/core'
+import { newSessionView, newId, type OpenChangeRequest, folderName, worktreeLabel, type SessionWorktree, newSessionDefaults, allowsSkippingPermissions, addFileTab, listFileTabs, workbenchForSession, applyCliRequest, addStartedSession, isFolderIn, permissionChoices, sessionNewLaunch, sessionNewPermission, sessionNewRefusal, effortLabel, findModel, vendorCommand, type CliReply, type SessionNewRequest, vendorById, type AppState, type Session, projectMuted } from '@oyakata/core'
 import { EditorDocument } from '../editorDocument'
 import { startProblem } from '../missingAgent'
 import * as terminals from '../terminalPool'
@@ -138,12 +138,12 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     } else if (request.worktree) {
       const want = request.worktree
       const list = await window.oyakata.listWorktrees(cwd)
-      const found = list?.worktrees.find((w) => folderName(w.path) === want || (isFolderIn(want, w.path) && isFolderIn(w.path, want)))
+      const found = list?.worktrees.find((w) => worktreeLabel(w) === want || (isFolderIn(want, w.path) && isFolderIn(w.path, want)))
       if (!list || !found) {
-        const there = list?.worktrees.map((w) => folderName(w.path)).join(', ')
+        const there = list?.worktrees.map((w) => worktreeLabel(w)).join(', ')
         return { ok: false, message: `oyakata: no worktree "${want}" in the repository of ${cwd}${there ? ` (there are: ${there})` : ''}` }
       }
-      worktree = { root: list.root, path: found.path, branch: found.branch, existing: true }
+      worktree = { root: list.root, path: found.path, branch: found.branch, existing: true, ...(found.name ? { name: found.name } : {}) }
       cwd = found.path
     } else {
       // A folder in a worktree there already: kept as such, never deleted with the session.
@@ -188,7 +188,7 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
       window.oyakata.notify({ sessionId: session.id, title: t('{caller} started {title}', { caller: caller.title, title: session.title }), body: t('In {folder}', { folder: folderName(cwd) }) })
     }
     const mode = launch?.permission ? permissionChoices(vendor).find((c) => c.id === launch.permission)?.label : undefined
-    const where = worktree ? (worktree.existing ? `, in the worktree ${folderName(worktree.path)}` : `, in a new worktree ${folderName(worktree.path)} (branch ${worktree.branch})`) : ''
+    const where = worktree ? (worktree.existing ? `, in the worktree ${worktreeLabel(worktree)}` : `, in a new worktree ${worktreeLabel(worktree)} (branch ${worktree.branch})`) : ''
     // What was asked for, by the name the app shows it by.
     const model = request.model && (findModel(list?.models ?? [], request.model)?.label ?? request.model)
     const how = [vendorById(vendor).label, model, request.effort && effortLabel(request.effort), mode].filter(Boolean).join(', ')

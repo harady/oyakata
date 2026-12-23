@@ -1,7 +1,7 @@
 {
   "renewal": 2,
-  "why": "The host reads only 'session send' with the shared command parser; the new --on-pr option of 'schedule add' is answered by the app, so a running host needs nothing from it.",
-  "script": "4f4bb1e95762a01e",
+  "why": "The host's script changed through the core package and the parts it shares with the app: a check that refuses a working folder on another machine (#525), a session's added folders and worktree kept as data (#528, #533), types and pure functions it never calls (#536, #537, #557, #560, #568), and a new kind of Claude stream event it passes over (#571). The host does nothing new for the sessions running, so the number stays at 2.",
+  "script": "e91c68bdd2a57bbf",
   "terminalLibrary": "1.1.0, patch 18151dfd08c5191c, Windows part npm:node-pty@1.2.0-beta.13",
   "electron": "45.6.1"
 }

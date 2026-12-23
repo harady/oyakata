@@ -13,10 +13,13 @@ import {
   shellLaunch,
   windowsShellPreset,
   trustFolder,
+  addSessionFolder,
+  removeSessionFolder,
   otherProjectFolders,
   placeName,
   aboutFolder,
   isFolderIn,
+  isHere,
   viewableFolders,
   type WindowsShellPreset,
   quickCommandsFor,
@@ -160,6 +163,7 @@ import {
   openDraft,
   pruneDrafts,
   recentFolders,
+  recentFoldersHere,
   updateDraft,
   followUpsOf,
   sendsWithModifierEnter,
@@ -184,7 +188,7 @@ import {
 import { formatChatQuote, formatFileQuote, insidePath, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
 import * as terminals from './terminalPool'
-import { moveFocusArea } from './focusAreas'
+import { landKeyboardInWindow, moveFocusArea } from './focusAreas'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
 import { WorkLocationDialog } from './workLocation'
 import { startProblem } from './missingAgent'
@@ -241,6 +245,7 @@ import { usePhoneActs } from './appHooks/usePhoneActs'
 import { useCliRequests } from './appHooks/useCliRequests'
 import { useAgentNames } from './appHooks/useAgentNames'
 import { useStateSync } from './appHooks/useStateSync'
+import { SavedFilesBar } from './savedFilesBar'
 import { useAutoFix } from './autoFix'
 import { useCiResultWatch } from './ciResults'
 import { createSessionRemoval, type SessionUndo } from './appHooks/sessionRemoval'
@@ -324,7 +329,13 @@ export function App() {
       completeEditorJump(editorJump)
     }
   }, [completeEditorJump, editorJump, state])
-  const [showSettings, setShowSettings] = useState(false)
+  const [showSettings, setShowSettingsRaw] = useState(false)
+  // Opened from a project's menu, the settings show that project's repository preferences.
+  const [settingsFolder, setSettingsFolder] = useState<string>()
+  const setShowSettings = useCallback((show: boolean) => {
+    setShowSettingsRaw(show)
+    setSettingsFolder(undefined)
+  }, [])
   const bots = useBots()
   const botWakes = useBotWakes()
   const items = useItems()
@@ -545,6 +556,17 @@ export function App() {
     })
   }, [state?.sessions])
 
+  // Given to the agent only now: the app has the state (useStateSync's effect runs before this one),
+  // so it knows the folder is the session's and trusted.
+  const changedFolders = useRef(new Map<string, string | undefined>())
+  useEffect(() => {
+    for (const [id, added] of changedFolders.current) {
+      const session = state?.sessions.find((s) => s.id === id)
+      if (session) terminals.giveChangedFolders(session, added)
+    }
+    changedFolders.current.clear()
+  }, [state?.sessions, state?.settings])
+
   const hasUnstampedArchives = state?.sessions.some((session) => session.archived && session.archivedAt === undefined)
   useEffect(() => {
     if (hasUnstampedArchives) update((s) => stampArchived(s, Date.now()))
@@ -558,6 +580,10 @@ export function App() {
     terminals.setSettingsSource(() => stateRef.current?.settings)
     terminals.setFolderTrustSaver((folder) => update((s) => trustFolder(s, folder)))
     terminals.setSessionsSource(() => stateRef.current?.sessions ?? [])
+    terminals.setAddedFolderSaver((id, folder, add) => {
+      changedFolders.current.set(id, add ? folder : undefined)
+      update((s) => (add ? addSessionFolder(s, id, folder) : removeSessionFolder(s, id, folder)))
+    })
     const offs = [
       terminals.onVendorSession((id, vendorSessionId) => update((s) => setVendorSessionId(s, id, vendorSessionId))),
       terminals.onCleared((id) => update((s) => markCleared(s, id, Date.now()))),
@@ -768,16 +794,10 @@ export function App() {
   }, [shown, update])
 
   useArchiveFinishedPullRequests({ enabled: archivesFinishedPullRequests(state?.settings), sessions: state?.sessions, pullRequestOf, pullRequestsOf, statusOf: terminals.statusOf, mayBeWorking: terminals.mayBeWorking, archive: (sessions) => archiveFinishedRef.current(sessions) })
-  // Auto-fix: the sessions it is on for (kept until the app closes, not saved: a person turns it on again).
+  // Auto-fix: the sessions it is on for (the app keeps them: see autoFix.ts).
   const [autoFixIds, setAutoFixIds] = useState<ReadonlySet<string>>(new Set())
   useCiResultWatch(state?.sessions, pullRequestOf, checksOf)
-  useAutoFix({
-    on: autoFixIds, sessions: state?.sessions, pullRequestOf, checksOf, statusOf: terminals.statusOf, mayBeWorking: terminals.mayBeWorking,
-    send: async (s, text) => {
-      const status = terminals.statusOf(s.id)
-      return terminals.drawsHere(s.id) && status !== 'not-started' && status !== 'exited' && !!(await terminals.sendMessage(s.id, text, s.vendor, [], 'background'))
-    },
-  })
+  useAutoFix({ on: autoFixIds, setOn: setAutoFixIds, sessions: state?.sessions, pullRequestOf })
   // For the side panel: a session's folder may hold repositories and be in none.
   const besidePane = state?.sessions.find((s) => s.id === activePane?.sessionId && !s.draft)
   const besideStatus = besidePane ? (statuses[besidePane.id] ?? terminals.statusOf(besidePane.id)) : 'idle'
@@ -1215,6 +1235,7 @@ export function App() {
     onOpenSession: (id: string) => showSessionRef.current(id),
     sessionsById,
     folders,
+    scheduledFolders: recentFoldersHere(state.sessions),
     onNewHere: (paneId: string) => openNew({ paneId }),
     onNewLike: (paneId: string, s: Session) => openNew({ paneId, cwd: s.cwd || undefined, vendor: s.vendor }),
     onAskAgent: (s: Session, message: string) => draftForAgent(s, message),
@@ -1268,7 +1289,9 @@ export function App() {
     onDraftCancel: (session: Session) => update((s) => removeSession(s, session.id)),
     // A step of setting the agent up, in a terminal tab beside the page: typed, never entered.
     onDraftSetup: async (session: Session, step: SetupStep) => {
-      const line = setupLine(session.vendor, step, window.oyakata.platform, vendorCommand(stateRef.current?.settings, session.vendor))
+      // On another machine the terminal is there, by the agent's usual name: a command set in the settings is of this computer.
+      const there = session.cwd !== '' && !isHere(session.cwd)
+      const line = setupLine(session.vendor, step, there ? 'linux' : window.oyakata.platform, there ? vendorById(session.vendor).command : vendorCommand(stateRef.current?.settings, session.vendor))
       if (!line) return
       const cwd = session.cwd || (await window.oyakata.homeFolder())
       const id = newId('s')
@@ -1276,9 +1299,17 @@ export function App() {
       const titles = { install: t('Install {agent}', { agent }), 'sign-in': t('Sign in to {agent}', { agent }), update: t('Update {agent}', { agent }) }
       const title = titles[step]
       // The Windows installers are PowerShell commands, whatever shell is set.
-      const windowsShell = step === 'install' && window.oyakata.platform === 'win32' ? ('powershell' as const) : undefined
+      const windowsShell = step === 'install' && !there && window.oyakata.platform === 'win32' ? ('powershell' as const) : undefined
       terminals.startShellWithAccount(id, session)
       update((s) => shellBeside(s, session.id, { id, title, cwd, windowsShell, asTab: true })?.state ?? s)
+      terminals.typeWhenReady(id, line)
+      setTimeout(() => terminals.focusSession(id), 0)
+    },
+    // A command to reach another machine, in a terminal tab beside the page: typed, never entered.
+    onDraftTerminal: async (session: Session, title: string, line: string) => {
+      const id = newId('s')
+      const cwd = await window.oyakata.homeFolder()
+      update((s) => shellBeside(s, session.id, { id, title, cwd, asTab: true })?.state ?? s)
       terminals.typeWhenReady(id, line)
       setTimeout(() => terminals.focusSession(id), 0)
     },
@@ -1860,7 +1891,11 @@ export function App() {
       if (key === '0') return newWorkbench()
       // The one in that place of the list, as it is shown.
       const target = listedWorkbenches(state)[Number(key) - 1]
-      if (target) switchWorkbench(target.id)
+      if (target) {
+        switchWorkbench(target.id)
+        // The pane the keyboard was in goes with the workbench: do not leave it on the page.
+        setTimeout(() => landKeyboardInWindow(), 150)
+      }
     },
     removeHoveredWorkbench: (id?: string) => {
       if (id) removeWorkbenchWithConfirmation(id)
@@ -1938,6 +1973,7 @@ export function App() {
         update={update}
         showSettings={showSettings}
         setShowSettings={setShowSettings}
+        settingsFolder={settingsFolder}
         workbench={{ name: wb.name, color: wb.color }}
         onNewSession={() => openNew()}
         onJump={() => setOverlay('jump')}
@@ -1948,6 +1984,7 @@ export function App() {
         onShortcuts={() => setOverlay('shortcuts')}
         onSessionResources={() => setOverlay('resources')}
       />
+      <SavedFilesBar />
       <div className="body" style={{ gridTemplateColumns: side.open ? `${sidebarWidth}px 1fr ${sideWidth(side)}px` : `${sidebarWidth}px 1fr` }}>
         <SidebarResizer width={sidebarWidth} onChange={setSidebarWidth} />
         <ErrorBoundary place="sidebar">
@@ -2020,6 +2057,7 @@ export function App() {
             onRemoveBot={(id) => void removeBotAsked(id)}
             onNewBot={() => setCreatingBot(true)}
             onSettings={() => setShowSettings(true)}
+            onProjectSettings={(folder) => { setSettingsFolder(folder); setShowSettingsRaw(true) }}
           />
         </ErrorBoundary>
         <main className="layout-root">

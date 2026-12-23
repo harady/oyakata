@@ -107,13 +107,9 @@ function loadPage(win: BrowserWindow): void {
   // A test run's page asks its questions without windows of the system's (see main.tsx).
   const query: Record<string, string> = hiddenWindow ? { theme, test: '1' } : { theme }
   // The page the main process listens to (see ipcGuard.ts).
-  if (appPage.devServer) {
-    const url = new URL(appPage.devServer)
-    for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value)
-    void win.loadURL(url.toString())
-  } else {
-    void win.loadFile(appPage.file, { query })
-  }
+  const url = new URL(appPage)
+  for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value)
+  void win.loadURL(url.toString())
 }
 
 /** The number on the taskbar button (Windows), for each window as it opens (see badge:set). */

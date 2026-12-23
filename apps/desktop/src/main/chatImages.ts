@@ -10,13 +10,18 @@
 // (`oyakata-image://codex/<conversation>/<file>`). Only images that are nowhere but in the
 // conversation are written. Those can always be made again from it, so the ones not shown for a
 // month go, and the oldest beyond 512 MB.
+//
+// A conversation on another machine is read there (see farChat.ts), with that machine's images in
+// a folder there. Their addresses name the machine (`oyakata-image://far/<machine>/chat/<file>`,
+// `…/codex/…`, `…/grok/…`); one that is shown is fetched once, and kept here with the others.
 
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, realpathSync, statSync, unlinkSync, utimesSync } from 'node:fs'
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { isImageFile, type ChatEntry } from '@oyakata/core'
 import { codexHomes, grokHome } from './vendorHome.ts'
+import { APP_ORIGIN } from './ipcSender.ts'
 
 export const CHAT_IMAGE_SCHEME = 'oyakata-image'
 
@@ -35,6 +40,8 @@ const KEEP_MS = 30 * 24 * 60 * 60 * 1000
 const KEEP_BYTES = 512 * 1024 * 1024
 
 let folder: string | null = null
+/** What this process's addresses start with: on another machine, with that machine's name in them. */
+let head = `${CHAT_IMAGE_SCHEME}://`
 /**
  * Files being written: an address asked for before its file is there waits for it. The chat worker
  * writes them and the main process serves them, so there the worker waits for them instead (see
@@ -48,6 +55,14 @@ const written = new Set<string>()
 export function setChatImageFolder(path: string): void {
   folder = path
   mkdirSync(folder, { recursive: true })
+}
+
+/** What the addresses of another machine's images start with. */
+export const farImageHead = (machine: string): string => `${CHAT_IMAGE_SCHEME}://far/${encodeURIComponent(machine)}/`
+
+/** On another machine, the chat worker is told by which name the app knows it: its images' addresses say so. */
+export function setChatImageMachine(machine: string): void {
+  head = farImageHead(machine)
 }
 
 /** Where the files go, once known. */
@@ -75,7 +90,7 @@ export function chatImageAddress(url: string): string | null {
         const now = new Date()
         utimesSync(file, now, now)
       } catch {
-        await writeFile(file, Buffer.from(m[2]!, 'base64'))
+        await writeWholeImage(file, m[2]!)
       }
       written.add(name)
     })()
@@ -83,7 +98,17 @@ export function chatImageAddress(url: string): string | null {
       .finally(() => writing.delete(name))
     writing.set(name, done)
   }
-  return `${CHAT_IMAGE_SCHEME}://chat/${name}`
+  return `${head}chat/${name}`
+}
+
+/** Writes an image; half of one (a full disk) is not left to be served ever after. */
+async function writeWholeImage(file: string, base64: string): Promise<void> {
+  try {
+    await writeFile(file, Buffer.from(base64, 'base64'))
+  } catch (err) {
+    await rm(file, { force: true }).catch(() => {})
+    throw err
+  }
 }
 
 /** Where Codex saves the images it makes. */
@@ -101,7 +126,7 @@ export function codexImageAddress(file: string): string | null {
     const inside = relative(root, file)
     const [folder, name, ...more] = inside.split(sep)
     if (more.length || !folder || !name || !CODEX_FOLDER.test(folder) || !CODEX_FILE.test(name)) continue
-    if (existsSync(join(root, folder, name))) return `${CHAT_IMAGE_SCHEME}://codex/${folder}/${name}`
+    if (existsSync(join(root, folder, name))) return `${head}codex/${folder}/${name}`
   }
   return null
 }
@@ -121,7 +146,7 @@ export function grokImageAddress(file: string): string | null {
   if (more.length || images !== 'images' || !folder || !conversation || !name) return null
   if (folder === '.' || folder === '..' || !GROK_FOLDER.test(folder) || !CODEX_FOLDER.test(conversation) || !CODEX_FILE.test(name)) return null
   if (!existsSync(join(grokSessionsFolder(), folder, conversation, 'images', name))) return null
-  return `${CHAT_IMAGE_SCHEME}://grok/${encodeURIComponent(folder)}/${conversation}/${name}`
+  return `${head}grok/${encodeURIComponent(folder)}/${conversation}/${name}`
 }
 
 /**
@@ -175,6 +200,49 @@ export function withImageAddresses(entries: ChatEntry[]): ChatEntry[] {
   })
 }
 
+/** An image of another machine's: which, its address there, and the name it is kept by here (null: not such an address). */
+function farImageOf(url: string): { machine: string; address: string; name: string } | null {
+  const m = /^oyakata-image:\/\/far\/([^/]+)\/((?:chat|codex|grok)\/[^?#]+\.(png|jpe?g|gif|webp))$/i.exec(url)
+  if (!m) return null
+  try {
+    // Named by its address, never by what the other machine says it holds: it can take no other image's place.
+    const name = `${createHash('sha256').update(url).digest('hex')}.${m[3]!.toLowerCase().replace('jpg', 'jpeg')}`
+    return { machine: decodeURIComponent(m[1]!), address: `${CHAT_IMAGE_SCHEME}://${m[2]!}`, name }
+  } catch {
+    return null
+  }
+}
+
+/** Reads an image on another machine (as base64), by its address there; null when it cannot be had. */
+export type FetchFarImage = (machine: string, address: string) => Promise<string | null>
+let fetchFarImage: FetchFarImage = () => Promise.resolve(null)
+export function setFetchFarImage(fetch: FetchFarImage): void {
+  fetchFarImage = fetch
+}
+
+/** Has another machine's image in the folder here, fetched when it is not there yet. */
+async function bringFarImage(far: { machine: string; address: string; name: string }): Promise<void> {
+  if (!folder || written.has(far.name)) return
+  const file = join(folder, far.name)
+  const coming =
+    writing.get(far.name) ??
+    (async () => {
+      try {
+        const now = new Date()
+        utimesSync(file, now, now)
+      } catch {
+        const data = await fetchFarImage(far.machine, far.address)
+        if (!data || data.length > MAX_BASE64) return
+        await writeWholeImage(file, data)
+      }
+      written.add(far.name)
+    })()
+      .catch(() => {})
+      .finally(() => writing.delete(far.name))
+  writing.set(far.name, coming)
+  await coming
+}
+
 /** The file behind an address: in the app's folder, or in Codex's or Grok's folder of images they made. */
 function fileOf(url: string): string | null {
   let u: URL
@@ -185,6 +253,10 @@ function fileOf(url: string): string | null {
   }
   const path = decodeURIComponent(u.pathname).replace(/^\//, '')
   if (u.host === 'chat') return folder && FILE_NAME.test(path) ? join(folder, path) : null
+  if (u.host === 'far') {
+    const far = farImageOf(url)
+    return folder && far ? join(folder, far.name) : null
+  }
   if (u.host === 'grok') return grokFileOf(u.pathname)
   if (u.host !== 'codex') return null
   const [dir, name, ...more] = path.split('/')
@@ -224,17 +296,12 @@ function grokFileOf(pathname: string): string | null {
   return file
 }
 
-/** What the app answers for an address: the image, from the folder only. */
-/**
- * Whether a request comes from the app's own page: loaded from its files (whose origin is
- * "null"), or, in a development build, from the address it is served at.
- */
+/** Whether the request comes from the app's page or its development server. */
 function fromOwnPage(origin: string | null): boolean {
-  if (origin === 'null' || origin === 'file://') return true
   const dev = process.env.ELECTRON_RENDERER_URL
-  if (!origin || !dev) return false
+  if (!dev) return origin === APP_ORIGIN
   try {
-    return new URL(dev).origin === origin
+    return origin !== 'null' && new URL(dev).origin === origin
   } catch {
     return false
   }
@@ -244,6 +311,8 @@ function fromOwnPage(origin: string | null): boolean {
 export async function serveChatImage(url: string, origin: string | null = null): Promise<Response> {
   const file = fileOf(url)
   if (!file) return new Response(null, { status: 404 })
+  const far = farImageOf(url)
+  if (far) await bringFarImage(far)
   await writing.get(basename(file))
   try {
     const data = await readFile(file)

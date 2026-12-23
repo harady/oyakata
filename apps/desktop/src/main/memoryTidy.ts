@@ -131,7 +131,7 @@ export async function tidyMemoryOnce(bot: Bot): Promise<boolean | null> {
     }
     // And a last time, right before MEMORY.md is replaced.
     if ((await readMemory(bot.folder)) !== text) return true
-    writeFileInPlaceSync(join(bot.folder, 'MEMORY.md'), plan.text)
+    writeFileInPlaceSync(join(bot.folder, 'MEMORY.md'), plan.text, { backup: false, retry: false })
     return true
   } catch (err) {
     console.warn('Oyakata: a bot could not tidy its memory:', err)

@@ -372,6 +372,13 @@ if (args.includes('--no-session-persistence')) {
         out({ type: 'result', subtype: 'success', is_error: true, terminal_reason: 'completed' })
         continue
       }
+      if (text === 'lose the network') {
+        // As Claude Code says a request failed and it will try again, until the network is back.
+        out({ type: 'system', subtype: 'api_retry', attempt: 2, max_retries: 10, retry_delay_ms: 4000, error_status: null, error: 'unknown' })
+        await waitForSignal(join(process.env.CLAUDE_CONFIG_DIR, 'network-back'))
+        await reply('Back online.')
+        continue
+      }
       if (text === 'old sign-in') {
         await waitForSignal(join(process.env.CLAUDE_CONFIG_DIR, 'finish-sign-in'))
         // As Claude Code says a request failed on the sign-in; no hook reports the turn's end.
@@ -708,6 +715,7 @@ try {
   }, added)
   await page.locator('.pane .plus-button').click()
   await page.getByRole('menuitem', { name: 'Add working folder…' }).click()
+  await page.locator('.pane .folder-trust').getByRole('button', { name: 'Trust and add' }).click()
   const folders = () => controls().find((c) => c.subtype === 'apply_flag_settings')?.settings.permissions.additionalDirectories
   check('a folder picked from ＋ is added as it runs, keeping those it had',
     await until(() => JSON.stringify(folders()) === JSON.stringify([join(userData, 'from-the-start'), added])), JSON.stringify(controls()))
@@ -1168,6 +1176,13 @@ try {
   writeFileSync(finishWaiting, '')
   check('it answers them', await until(async () => (await page.locator('.chat-list').innerText()).includes('Took the waiting messages.')))
   await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
+
+  // The network is lost in the middle of a turn: the chat says it is trying again, and goes on once it is back.
+  await box.fill('lose the network')
+  await box.press('Enter')
+  check('a turn that cannot reach the service says it tries again', await until(async () => (await page.locator('.chat-working').innerText()).includes('Cannot reach the service, trying again (2 of 10)')), await page.locator('.chat-working').innerText().catch(() => 'none'))
+  writeFileSync(join(claudeConfig, 'network-back'), '')
+  check('and once it is back the reply comes and the note goes', await until(async () => (await page.locator('.chat-list').innerText()).includes('Back online.') && (await page.locator('.chat-working').count()) === 0))
 
   // A sign-in that no longer works: signed in at a shell beside the chat, then gone on with.
   const signInBar = page.locator('.pane .sign-in-bar')

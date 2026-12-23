@@ -244,7 +244,7 @@ async function readOne(f: Found, names: ReadonlyMap<string, string>): Promise<Pa
 }
 
 async function readFound(f: Found, names: ReadonlyMap<string, string>): Promise<PastConversation | null> {
-  if (f.vendor === 'grok' || f.vendor === 'antigravity') return readOther1(f)
+  if (f.vendor !== 'claude' && f.vendor !== 'codex') return readOther1(f)
   const had = read.get(f.file)
   if (had?.revision === f.revision) {
     remember(read, f.file, had, CACHE_MAX)

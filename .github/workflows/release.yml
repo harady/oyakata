@@ -1,4 +1,4 @@
-# Builds the Windows installers (x64 and Arm) and the Linux AppImage, .deb and .rpm, and adds them to a draft
+# Builds the Windows installers (x64 and Arm) and the Linux AppImage, .deb and .rpm (x64 and Arm), and adds them to a draft
 # GitHub Release. It is run by hand, from main, with the version and the commit that was tested:
 #
 #   gh workflow run release.yml --ref main -f version=0.1.9 -f commit=<40 characters>
@@ -37,7 +37,7 @@ on:
         description: 'The commit to release, on main, in full (40 characters)'
         default: ''
       systems:
-        description: 'Only building: the systems (windows, windows-arm64, macos, linux; comma-separated)'
+        description: 'Only building: the systems (windows, windows-arm64, macos, linux, linux-arm64; comma-separated)'
         default: 'macos,linux'
 
 # One run at a time for a version: two would add their files to the same draft.
@@ -101,6 +101,13 @@ jobs:
           # (v0.1.20 built on the newest asked for glibc 2.42 and did not start on Ubuntu 24.04, which has 2.39).
           - system: linux
             runner: ubuntu-22.04
+            script: release:linux
+          # Linux on Arm, built on GitHub's own Arm runner (free for a public repository), so the terminal
+          # library is built for it as it is for x64, not cross-built. Its files are named for the
+          # processor (-arm64, -aarch64; a .deb and an .rpm, no AppImage: see scripts/linux-start-check.sh) and listed in latest-linux-arm64.yml, which an Arm copy reads
+          # by itself (src/main/updateSource.ts), so an x64 copy is never offered one of them.
+          - system: linux-arm64
+            runner: ubuntu-22.04-arm
             script: release:linux
     runs-on: ${{ matrix.runner }}
     # Only releases need the signing secrets. Build-only runs can start on any branch.
@@ -166,13 +173,21 @@ jobs:
       # node-pty has no prebuilt binary for Linux. It uses Node-API, so one built against this
       # Node also loads in Electron.
       - name: Build the terminal library for Linux
-        if: steps.chosen.outputs.run == 'true' && matrix.system == 'linux'
+        if: steps.chosen.outputs.run == 'true' && startsWith(matrix.system, 'linux')
         working-directory: apps/desktop/node_modules/node-pty
         run: npx --yes node-gyp@11 rebuild
       # electron-builder makes the .rpm with rpmbuild, which the runner does not have.
       - name: Add the tool that makes the .rpm
-        if: steps.chosen.outputs.run == 'true' && matrix.system == 'linux'
+        if: steps.chosen.outputs.run == 'true' && startsWith(matrix.system, 'linux')
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends rpm
+      # electron-builder's own fpm (which makes the .deb and .rpm) is a program for x64 only: on Arm it
+      # uses the one installed here.
+      - name: Add the tool that makes the .deb and .rpm on Arm
+        if: steps.chosen.outputs.run == 'true' && matrix.system == 'linux-arm64'
+        run: |
+          sudo apt-get install -y --no-install-recommends ruby ruby-dev build-essential
+          sudo gem install --no-document fpm
+          echo USE_SYSTEM_FPM=true >> "$GITHUB_ENV"
       # Windows releases are signed through SignPath once the repository has its API token (the
       # secret SIGNPATH_API_TOKEN) and its names (the variables below). Until then they are built
       # and published unsigned, by the step after these. A token without the names stops the build
@@ -387,34 +402,38 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Build only
         if: steps.chosen.outputs.run == 'true' && needs.draft.outputs.publish != 'true' && matrix.system != 'windows-arm64'
-        run: pnpm --filter @oyakata/desktop ${{ matrix.script == 'release' && 'dist' || (matrix.system == 'macos' && 'dist:mac' || 'dist:linux') }}
+        run: pnpm --filter @oyakata/desktop ${{ matrix.script == 'release' && 'dist' || (matrix.system == 'macos' && 'dist:mac' || (matrix.system == 'linux-arm64' && 'dist:linux:arm64' || 'dist:linux')) }}
       # A release's Linux files are built here and published by a step of their own, below, once started.
       - name: Build the Linux files for a release
-        if: steps.chosen.outputs.run == 'true' && needs.draft.outputs.publish == 'true' && matrix.system == 'linux'
-        run: pnpm --filter @oyakata/desktop dist:linux
+        if: steps.chosen.outputs.run == 'true' && needs.draft.outputs.publish == 'true' && startsWith(matrix.system, 'linux')
+        run: pnpm --filter @oyakata/desktop ${{ matrix.system == 'linux-arm64' && 'dist:linux:arm64' || 'dist:linux' }}
         env:
           OYAKATA_POSTHOG_PROJECT_TOKEN: ${{ secrets.OYAKATA_POSTHOG_PROJECT_TOKEN }}
       # The Linux files are started on the oldest system each is meant for before they go anywhere: the
       # releases v0.1.4 to v0.1.20 did not start on Ubuntu 24.04 and nobody saw it. Built here with nothing
       # published, they are added to the draft only when all three show their first screen.
       - name: Start the Linux files on older systems
-        if: steps.chosen.outputs.run == 'true' && matrix.system == 'linux'
+        if: steps.chosen.outputs.run == 'true' && startsWith(matrix.system, 'linux')
         run: bash scripts/linux-start-check.sh apps/desktop/dist "${{ runner.temp }}/start-check"
       - name: Keep the pictures of the start
-        if: always() && steps.chosen.outputs.run == 'true' && matrix.system == 'linux'
+        if: always() && steps.chosen.outputs.run == 'true' && startsWith(matrix.system, 'linux')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: start-check-linux
+          name: start-check-${{ matrix.system }}
           path: ${{ runner.temp }}/start-check/
           if-no-files-found: ignore
           retention-days: 7
       - name: Add the Linux files to the draft
-        if: steps.chosen.outputs.run == 'true' && needs.draft.outputs.publish == 'true' && matrix.system == 'linux'
+        if: steps.chosen.outputs.run == 'true' && needs.draft.outputs.publish == 'true' && startsWith(matrix.system, 'linux')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.draft.outputs.tag }}
         working-directory: apps/desktop/dist
-        run: gh release upload "$TAG" *.deb *.rpm *.AppImage latest-linux.yml --clobber
+        shell: bash
+        # What this system built: on Arm there is no AppImage, and a pattern that matches nothing would be passed on as it is.
+        run: |
+          shopt -s nullglob
+          gh release upload "$TAG" *.deb *.rpm *.AppImage latest-linux*.yml --clobber
       - if: steps.chosen.outputs.run == 'true' && needs.draft.outputs.publish != 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

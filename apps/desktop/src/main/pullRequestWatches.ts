@@ -4,9 +4,11 @@
 // Nothing runs while no watch is kept: no timer, no read.
 
 import {
+  autoFixSent,
   foldFlush,
   foldOffer,
   isBotId,
+  lookAtAutoFix,
   lookAtWatch,
   newWatchMemory,
   noteReadFailure,
@@ -14,6 +16,8 @@ import {
   watchMessage,
   watchUntil,
   PULL_REQUEST_SIGNALS,
+  type AutoFixAsk,
+  type AutoFixComment,
   type PullRequestEvent,
   type PullRequestSignal,
   type PullRequestSnapshot,
@@ -28,10 +32,13 @@ export const WATCH_LOOK_MS = 2 * 60_000
 /** Watches one bot may keep, so a bot cannot make the app read without end. */
 export const WATCHES_PER_BOT = 10
 
-/** Who a watch wakes: a bot (its ID), or a scheduled task (`task:` and its ID). */
+/** Who a watch wakes: a bot (its ID), a scheduled task (`task:` and its ID), or a session Auto-fix is on for (`session:` and its ID). */
 export const taskWatcher = (taskId: string): string => `task:${taskId}`
 export const taskOfWatcher = (by: string): string | undefined => (/^task:[\w-]{1,64}$/.test(by) ? by.slice(5) : undefined)
-export const isWatcher = (by: unknown): by is string => isBotId(by) || (typeof by === 'string' && taskOfWatcher(by) !== undefined)
+export const sessionWatcher = (sessionId: string): string => `session:${sessionId}`
+export const sessionOfWatcher = (by: string): string | undefined => (/^session:[\w-]{1,64}$/.test(by) ? by.slice(8) : undefined)
+export const isWatcher = (by: unknown): by is string =>
+  isBotId(by) || (typeof by === 'string' && (taskOfWatcher(by) !== undefined || sessionOfWatcher(by) !== undefined))
 
 export interface StoredWatch {
   id: string
@@ -45,6 +52,8 @@ export interface StoredWatch {
   draft?: boolean
   createdAt: number
   memory: PullRequestWatchMemory
+  /** News not sent yet (no one could be woken, or a wake was just made): the memory counts it as seen. */
+  held?: PullRequestEvent[]
 }
 
 /** What a read of one pull request gave: the snapshot with its title and page, or nothing when it could not be read. */
@@ -58,11 +67,31 @@ export interface WatchDeps {
   wake: (by: string, text: string) => boolean | Promise<boolean>
   /** A watch is over (the pull request ended, or the watch did), after what it had to say was sent. */
   ended?: (watch: StoredWatch, why: WatchEnd) => void
+  /** Auto-fix, for the watches of sessions: what they ask is put to the session's agent. */
+  autoFix?: {
+    /** Whether the session is still there to answer for; undefined when that is not known yet (the app is loading). */
+    alive: (sessionId: string) => boolean | undefined
+    /** Puts the ask to the session's agent when it waits; false when it did not go (asked again at the next look). */
+    say: (sessionId: string, ask: AutoFixAsk, pr: { root: string; number: number; url: string; title?: string }) => Promise<boolean>
+  }
 }
+
+/** A watch of a session's Auto-fix never runs out; JSON keeps this number as it is. */
+const NO_END = Number.MAX_SAFE_INTEGER
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const ints = (v: unknown): number[] => (Array.isArray(v) ? v.filter((n): n is number => Number.isSafeInteger(n)) : [])
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string') : [])
+
+/** One piece of held news as kept, checked. */
+function parseEvent(value: unknown): PullRequestEvent[] {
+  if (!isRecord(value)) return []
+  if (value.kind === 'merged' || value.kind === 'closed') return [{ kind: value.kind }]
+  if (value.kind === 'checks') return [{ kind: 'checks', names: strings(value.names), links: strings(value.links) }]
+  if (value.kind !== 'review' || !Array.isArray(value.comments)) return []
+  const comments = value.comments.filter((c): c is AutoFixComment => isRecord(c) && Number.isSafeInteger(c.id) && typeof c.path === 'string' && typeof c.body === 'string' && typeof c.author === 'string')
+  return comments.length ? [{ kind: 'review', comments }] : []
+}
 
 /** One watch as kept, checked; null when it is not one. */
 export function parseWatch(value: unknown): StoredWatch | null {
@@ -82,6 +111,7 @@ export function parseWatch(value: unknown): StoredWatch | null {
     readFailures: Number.isSafeInteger(m.readFailures) ? (m.readFailures as number) : 0,
     ...(m.ended === true ? { ended: true } : {}),
   }
+  const held = Array.isArray(value.held) ? value.held.flatMap(parseEvent) : []
   return {
     id,
     root,
@@ -92,6 +122,7 @@ export function parseWatch(value: unknown): StoredWatch | null {
     ...(value.draft === true ? { draft: true } : {}),
     createdAt: typeof createdAt === 'number' ? createdAt : 0,
     memory,
+    ...(held.length ? { held } : {}),
   }
 }
 
@@ -122,6 +153,7 @@ export class PullRequestWatches {
       const watch = parseWatch(w)
       return watch && exists(watch.by) ? [watch] : []
     })
+    for (const w of this.list) if (w.held) this.folds.set(w.id, { lastWakeAt: 0, held: [...w.held] })
     this.arm()
   }
 
@@ -155,6 +187,31 @@ export class PullRequestWatches {
     this.keep()
     this.arm()
     return { ok: true, watch }
+  }
+
+  /** The sessions Auto-fix is on for, as kept. */
+  sessionIds(): string[] {
+    return this.list.flatMap((w) => { const id = sessionOfWatcher(w.by); return id ? [id] : [] })
+  }
+
+  /** Auto-fix on for a session's pull request: the watch there already is for it goes on, one for another pull request is replaced. */
+  watchSession(sessionId: string, root: string, number: number): boolean {
+    const by = sessionWatcher(sessionId)
+    if (!root || !Number.isSafeInteger(number) || number <= 0 || !isWatcher(by)) return false
+    if (this.list.some((w) => w.by === by && w.root === root && w.number === number)) return false
+    this.list = this.list.filter((w) => w.by !== by)
+    this.list.push({ id: `w${this.deps.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, root, number, by, signals: ['checks', 'review'], until: NO_END, draft: true, createdAt: this.deps.now(), memory: newWatchMemory() })
+    this.keep()
+    this.arm()
+    return true
+  }
+
+  /** Auto-fix off for a session (or the session gone); true when it was on. */
+  unwatchSession(sessionId: string): boolean {
+    const by = sessionWatcher(sessionId)
+    const before = this.list.length
+    this.list = this.list.filter((w) => w.by !== by)
+    return this.drop(before)
   }
 
   /** Stops watching; true when there was such a watch. */
@@ -198,7 +255,33 @@ export class PullRequestWatches {
     }
   }
 
+  /** One look for a session's Auto-fix: what is to be answered goes to its agent when it waits, and only then is it counted. */
+  private async decideSession(w: StoredWatch, sessionId: string, read: WatchRead): Promise<void> {
+    const auto = this.deps.autoFix
+    const alive = auto?.alive(sessionId)
+    if (!auto || alive === undefined) return
+    let ended = !alive
+    if (!ended && read) {
+      const look = lookAtAutoFix(w.memory, read.snapshot)
+      if (look.end) ended = true
+      else if (look.ask) {
+        const sent = await Promise.resolve(auto.say(sessionId, look.ask, { root: w.root, number: w.number, url: read.url, ...(read.title ? { title: read.title } : {}) })).catch(() => false)
+        if (sent) autoFixSent(w.memory, look.ask)
+      }
+    }
+    // Not read: tried again at the next look, however often it fails, as Auto-fix always did.
+    if (!ended) return
+    this.list = this.list.filter((x) => x !== w)
+    try {
+      this.deps.ended?.(w, 'ended')
+    } catch (err) {
+      console.warn('Oyakata could not close an Auto-fix watch:', err)
+    }
+  }
+
   private async decide(w: StoredWatch, read: WatchRead): Promise<void> {
+    const session = sessionOfWatcher(w.by)
+    if (session) return this.decideSession(w, session, read)
     const now = this.deps.now()
     const fold = this.folds.get(w.id) ?? { lastWakeAt: 0, held: [] }
     this.folds.set(w.id, fold)
@@ -226,6 +309,9 @@ export class PullRequestWatches {
         if (end) end = undefined
       }
     }
+    // Kept with the watch: what was held is not lost with the app.
+    if (fold.held.length) w.held = [...fold.held]
+    else delete w.held
     if (end) {
       if (end !== 'ended') await Promise.resolve(this.deps.wake(w.by, watchEndMessage(pr, end))).catch(() => false)
       this.list = this.list.filter((x) => x !== w)

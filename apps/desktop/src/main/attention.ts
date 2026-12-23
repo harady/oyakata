@@ -76,7 +76,7 @@ export function startAttention(h: NonNullable<typeof hooks>): void {
 /**
  * The app's state as read or saved: the sessions and settings it holds. The first time, the marks
  * it holds are taken as they are; from then on, only changes to a session's archive state or
- * removal change them.
+ * removal change them. One that comes back (a removal undone) brings the marks it left with.
  */
 export function noteState(state: unknown): void {
   const s = state as { sessions?: unknown; settings?: unknown } | null
@@ -91,6 +91,7 @@ export function noteState(state: unknown): void {
     const id = x.id
     seen.add(id)
     const wasArchived = sessions.get(id)?.archived === true
+    const arrived = !sessions.has(id)
     const vendor = (typeof x.vendor === 'string' ? x.vendor : 'shell') as VendorId
     sessions.set(id, {
       title: typeof x.title === 'string' ? x.title : '',
@@ -101,7 +102,7 @@ export function noteState(state: unknown): void {
       archived: x.archived === true,
       draft: x.draft === true,
     })
-    if (!known) {
+    if (!known || (arrived && (x.personPending === true || x.askedByAgent === true || typeof x.lastActiveAt === 'number'))) {
       delegated.restore(id, x.personPending === true && !x.archived, x.askedByAgent === true)
       if (typeof x.lastActiveAt === 'number' && Number.isFinite(x.lastActiveAt)) lastActive.set(id, x.lastActiveAt)
     }
@@ -112,14 +113,14 @@ export function noteState(state: unknown): void {
       yourTurnAt.delete(id)
       changed = true
     }
-    if ((!known || wasArchived) && x.archived !== true && x.unread === true && !unread.has(id)) {
+    if ((!known || wasArchived || arrived) && x.archived !== true && x.unread === true && !unread.has(id)) {
       unread.add(id)
       // Older builds inferred ownership from missing information, even for timestamped answers.
       if (x.personReply === true && x.unreadForAgent !== true) {
         replies.add(id)
         if (typeof x.yourTurnAt === 'number' && Number.isFinite(x.yourTurnAt) && x.yourTurnAt > 0) yourTurnAt.set(id, x.yourTurnAt)
       }
-      if (wasArchived) changed = true
+      if (known) changed = true
     }
   }
   for (const id of [...sessions.keys()]) {

@@ -1,5 +1,6 @@
 // The panes: the layout of a workbench's panes, and a pane with its tabs and what a tab shows (a
 // session's terminal or chat, a file, a page, the new session page), with their drags and drops.
+import { chatTerminal } from './chatTerminal'
 import { useCallback, useEffect, useRef, useState, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import {
   defaultSessionView,
@@ -40,6 +41,7 @@ import {
   type VendorId,
   type SetupStep,
   type VendorAccount,
+  isHere,
 } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
 import * as terminals from './terminalPool'
@@ -83,6 +85,8 @@ type PaneProps = {
   /** Shows a session wherever it is (a scheduled run's). */
   onOpenSession: (id: string) => void
   folders: string[]
+  /** Those a schedule can start in: this computer's. */
+  scheduledFolders: string[]
   onNewHere: (paneId: string) => void
   /** A new session in this session's folder, with its agent. */
   onNewLike: (paneId: string, session: Session) => void
@@ -108,6 +112,8 @@ type PaneProps = {
   onDraftCancel: (session: Session) => void
   /** Opens a terminal with the command that installs the draft's agent, or signs in to it. */
   onDraftSetup: (session: Session, step: SetupStep) => void
+  /** Opens a terminal of that title with a command typed, not entered, beside a draft. */
+  onDraftTerminal: (session: Session, title: string, line: string) => void
   /** Whether a session's folder is not there (its worktree taken away, a folder moved, a drive not connected). */
   folderGone: (session: Session) => boolean
   /** Asks, then removes a session (with its worktree when it was made for it). */
@@ -194,7 +200,7 @@ type PaneProps = {
 }
 
 /** What a pane needs for the New session page. */
-type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'defaultSessionAgent' | 'otherFoldersOf' | 'onDraftVendor' | 'onSetDefaultAgent' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftAccount' | 'accountsFor' | 'onDraftStart' | 'onDraftWorktree' | 'onDraftCancel' | 'onDraftSetup' | 'worktreeAttempts' | 'worktreeDraft'>
+type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'defaultSessionAgent' | 'otherFoldersOf' | 'onDraftVendor' | 'onSetDefaultAgent' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftAccount' | 'accountsFor' | 'onDraftStart' | 'onDraftWorktree' | 'onDraftCancel' | 'onDraftSetup' | 'onDraftTerminal' | 'worktreeAttempts' | 'worktreeDraft'>
 
 /** A split lays its children out with draggable borders between them; a pane shows a session. */
 export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: boolean }) {
@@ -219,7 +225,7 @@ export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: 
           shownScheduled={!!node.sessionId && isScheduledTab(node.sessionId)}
           shownItems={!!node.sessionId && isItemsTab(node.sessionId)}
           items={{ sessions: [...props.sessionsById.values()], onOpenSession: props.onOpenSession }}
-          scheduled={{ folders: props.folders, chosen: props.scheduledChosen, onChoose: props.onChooseScheduled, onOpenSession: props.onOpenSession, commandFor: props.commandFor }}
+          scheduled={{ folders: props.scheduledFolders, chosen: props.scheduledChosen, onChoose: props.onChooseScheduled, onOpenSession: props.onOpenSession, commandFor: props.commandFor }}
           pagesById={props.pagesById}
           recentLocalPages={props.recentLocalPages}
           browserProfiles={props.browserProfiles}
@@ -571,7 +577,8 @@ export function Pane(props: {
   // so. One still running goes on as it is.
   const gone = Boolean(session && !isDraft && props.folderGone && (props.status === 'not-started' || props.status === 'exited'))
   const stopped = !gone && !isDraft && props.status === 'exited' ? session : null
-  const agent = useMissingAgent(stopped?.vendor, stopped ? props.commandFor(stopped.vendor) : '')
+  // One on another machine is looked for there, as it starts: this computer's programs say nothing of it.
+  const agent = useMissingAgent(stopped && isHere(stopped.cwd) ? stopped.vendor : undefined, stopped ? props.commandFor(stopped.vendor) : '')
   const conversationGone = useConversationGone(stopped, stopped ? props.commandFor(stopped.vendor) : '')
   const branchFolder = session && !isDraft && !gone ? session.cwd : null
 
@@ -1097,6 +1104,7 @@ export function Pane(props: {
               onStart={(message, view, attachments, useWorktree, choice) => props.draft.onDraftStart(session, message, view, attachments, useWorktree, choice)}
               onToggleWorktree={(on) => props.draft.onDraftWorktree(session, on)}
               onSetup={(step) => props.draft.onDraftSetup(session, step)}
+              onTerminal={(title, line) => props.draft.onDraftTerminal(session, title, line)}
             />
           )}
           {gone && session.worktree && <WorktreeGone session={session} onRemove={() => props.onRemove(session)} onMakeAgain={() => props.onMakeWorktreeAgain(session)} />}
@@ -1202,7 +1210,7 @@ export function Pane(props: {
           )}
           {!isDraft && !gone && session.vendor !== 'shell' && (
             <footer className="pane-foot">
-              <PaneLocation sessionId={session.id} folder={session.cwd} label={props.botNameOf?.(session)} nameOf={(folder) => placeName(session, folder)} busy={props.status === 'working'} focused={props.focused}
+              <PaneLocation sessionId={session.id} folder={session.cwd} label={props.botNameOf?.(session)} nameOf={(folder) => placeName(session, folder)} addedFolders={session.addedFolders} onRemoveFolder={(folder) => chatTerminal().removeFolder?.(session, folder)} busy={props.status === 'working'} focused={props.focused}
                 onNewSession={() => props.onNewLike(session)}
                 onAskAgent={(message) => props.onAskAgent(session, message)}
                 onOpenShell={canOpenShell ? () => props.onOpenShell(session.id) : undefined} />

@@ -7,6 +7,7 @@ import {
   shellLaunch,
   windowsShellPreset,
   folderTrustedHere,
+  isNewSessionFolder,
   FOLDER_NOT_TRUSTED,
   otherProjectFolders,
   SKIPPING_NOT_ALLOWED,
@@ -18,6 +19,7 @@ import {
   claudeResumeAgainMs,
   planLaunch,
   isSessionConversationId,
+  isHere,
   isValidVendorSessionId,
   runsChatOnly,
   usesAcp,
@@ -28,8 +30,7 @@ import {
   compactionNews,
   signInCommand,
   signInNews,
-  vendorCommand,
-  vendorEnv,
+  vendorStart,
   type Session,
   type SessionStatus,
   type SessionWorktree,
@@ -52,7 +53,7 @@ import { notStarted, setStatus, setStatusElsewhere, forgetDrawnElsewhere, drawnE
 import { wasInterrupted, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince, interruptedStill, noteInterrupted } from './terminalGoOn'
 import { FIRST_MESSAGE_TIMEOUT_MS, sendWhenReady } from './terminalFirstMessage'
 import { sendMessage, SUBMIT_CHECK_MS, unsentInBox, goOnWords } from './terminalSend'
-import { NO_CHILDREN, setChildren, childrenOf, infoOf, mergeInfo, clearInfo, noteStoppedSkipping } from './terminalStores'
+import { NO_CHILDREN, setChildren, childrenOf, infoOf, mergeInfo, clearInfo, forgetInfo, noteStoppedSkipping } from './terminalStores'
 import { clearHoveredFor } from './terminalLinks'
 import { replaying } from './terminalScreen'
 import { screenChanged, drawOutput, drawExit, followSize, safeFit, makeDrawing, openTerminal } from './terminalDrawing'
@@ -89,6 +90,8 @@ function wireIpc(): void {
       if (drawnElsewhereHas(id)) setStatusElsewhere(id, 'exited')
       return
     }
+    // Nothing feeds what it said of itself any more (its context count, its mode): the next process starts it over.
+    forgetInfo(id)
     if (e.stream) {
       e.exitError = error
       resumeAgainLater(id, e, error)
@@ -160,7 +163,7 @@ function wireIpc(): void {
   })
   window.oyakata.onAgentChildDescribed((id, agentId, description) => setChildren(id, describeChild(childrenOf(id), agentId, description)))
   window.oyakata.onVendorSession((id, vendorSessionId) => emitVendorSession(id, vendorSessionId))
-  window.oyakata.onAgentInfo((id, info) => entries.has(id) && mergeInfo(id, info))
+  window.oyakata.onAgentInfo((id, info) => entries.has(id) && !entries.get(id)?.agentEnded && mergeInfo(id, info))
   window.oyakata.onOwnedTerminals((ids) => setOwnedTerminals(ids))
   void window.oyakata.agentStatuses().then((list) => {
     for (const [id, status] of list) setStatusElsewhere(id, status)
@@ -306,10 +309,12 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     return
   }
   await restoreHistory(session.id, d)
+  const how = vendorStart(settingsSource(), session)
   const plan = planLaunch(session, crypto.randomUUID(), {
     sessions: sessionsSource(),
-    command: vendorCommand(settingsSource(), session.vendor),
-    platform: window.oyakata.platform,
+    command: how.command,
+    // The shell that reads the line: another machine's is a Unix one.
+    platform: isHere(session.cwd) ? window.oyakata.platform : 'linux',
   })
   if (plan.assignedId) emitVendorSession(session.id, plan.assignedId)
   if (plan.resumed) d.term.write(`\x1b[90m[${t('resuming the previous conversation')}]\x1b[0m\r\n`)
@@ -352,7 +357,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     shell,
     projectPreview: preview?.preview,
     worktreeSetup: setupShell?.worktree,
-    env: { ...vendorEnv(settingsSource(), session.vendor, session.account), ...setupEnv.get(session.id) },
+    env: { ...how.env, ...setupEnv.get(session.id) },
   })
   if (res.ok) {
     e.statusSource = res.statusSource
@@ -410,12 +415,11 @@ async function startStream(session: Session, e: Entry): Promise<void> {
     sessionId: session.id,
     vendor: session.vendor,
     cwd: session.cwd,
-    command: vendorCommand(settingsSource(), session.vendor),
+    ...vendorStart(settingsSource(), session),
     folders: otherProjectFolders(settingsSource(), session),
     cols: 0,
     rows: 0,
     fastMode: session.launch?.fast,
-    env: vendorEnv(settingsSource(), session.vendor, session.account),
     stream: plan.start,
     freshStart: !plan.resumed,
     folderTrusted: folderTrustedHere(settingsSource(), session.cwd) || trustedNow.has(session.cwd),
@@ -1098,6 +1102,44 @@ let saveFolderTrust: (folder: string) => void = () => {}
 /** Tells the pool how to keep a folder the user trusted. */
 export function setFolderTrustSaver(save: (folder: string) => void): void {
   saveFolderTrust = save
+}
+
+let keepAddedFolder: (sessionId: string, folder: string, add: boolean) => void = () => {}
+
+/** Tells the pool how to keep a folder added to a session, or one taken away. */
+export function setAddedFolderSaver(save: (sessionId: string, folder: string, add: boolean) => void): void {
+  keepAddedFolder = save
+}
+
+export function folderTrusted(folder: string): boolean {
+  return folderTrustedHere(settingsSource(), folder)
+}
+
+/** Adds a folder the user picked to a session. Its agent gets it once that is saved (see giveChangedFolders). */
+export function addFolder(session: Session, folder: string): boolean {
+  // One of the project's that was not trusted yet is not given so far: trusting it here changes that.
+  if (folderTrusted(folder) && !isNewSessionFolder(settingsSource(), session, folder)) return false
+  saveFolderTrust(folder)
+  keepAddedFolder(session.id, folder, true)
+  return true
+}
+
+export function removeFolder(session: Session, folder: string): void {
+  keepAddedFolder(session.id, folder, false)
+}
+
+/**
+ * The folders added to a running session changed, and the app has them: its agent is given them,
+ * at once where it can be (`added` for a Claude Code chat with no terminal), else by starting it
+ * again once its turn has ended.
+ */
+export function giveChangedFolders(session: Session, added?: string): void {
+  const status = statusOf(session.id)
+  const stream = entries.get(session.id)?.stream
+  // One not running has them when it next starts; so does a terminal whose conversation could not be resumed.
+  if (status === 'exited' || status === 'not-started' || (!runsChatOnly(session) && !session.vendorSessionId)) return
+  if (added && stream) void window.oyakata.streamAddDirectory(session.id, added).then((ok) => ok || restartAfterTurn(session), () => restartAfterTurn(session))
+  else restartAfterTurn(session)
 }
 
 /** Whether a chat waits for the user to say its folder may be trusted. */

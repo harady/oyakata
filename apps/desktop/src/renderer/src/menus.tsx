@@ -144,6 +144,8 @@ export function WorkbenchRowMenu(props: {
   more?: { behind: boolean; toggle: () => void }
   onOpen: () => void
   onRename: () => void
+  /** The groups there are, the one it is in, and putting it in one (null: out of its group) or in a new one. */
+  groups: { names: string[]; current: string | undefined; onPick: (name: string | null) => void; onNew: () => void }
   color: WorkbenchColor | undefined
   onColor: (color: WorkbenchColor) => void
   onRemove: () => void
@@ -172,6 +174,13 @@ export function WorkbenchRowMenu(props: {
           !props.here && <MenuItem label={t('Open in new window')} onPick={pick(props.onOpen)} />
         )}
         <MenuItem label={t('Rename…')} onPick={pick(props.onRename)} />
+        <MenuSub label={t('Move to group')}>
+          {props.groups.names.map((name) => (
+            <MenuItem key={name} label={name} checked={props.groups.current === name} onPick={pick(() => props.groups.onPick(name))} />
+          ))}
+          <MenuItem label={t('New group…')} onPick={pick(props.groups.onNew)} />
+          {props.groups.current !== undefined && <MenuItem label={t('Take out of its group')} onPick={pick(() => props.groups.onPick(null))} />}
+        </MenuSub>
         <div className="wb-colors" role="radiogroup" aria-label={t('Color')}>
           {WORKBENCH_COLORS.map((c) => (
             <button
@@ -203,6 +212,36 @@ export function WorkbenchRowMenu(props: {
             <MenuItem label={t('Remove…')} detail={t('Its sessions keep running')} onPick={pick(props.onRemove)} />
           </>
         )}
+      </MenuList>
+    </div>
+  )
+}
+
+/** A group heading's menu in the list of workbenches (right-click on it). */
+export function WorkbenchGroupMenu(props: {
+  at: { x: number; y: number }
+  canMoveUp: boolean
+  canMoveDown: boolean
+  onRename: () => void
+  onMove: (down: boolean) => void
+  onRemove: () => void
+  onClose: () => void
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  useMenuDismiss(ref, props.onClose)
+  const place = useInWindow(ref, props.at.x, props.at.y)
+  const pick = (fn: () => void) => () => {
+    props.onClose()
+    fn()
+  }
+  return (
+    <div ref={ref} className="options-menu tab-menu workbench-menu" role="menu" aria-label={t('Group')} style={place} onMouseDown={(e) => e.stopPropagation()}>
+      <MenuList>
+        <MenuItem label={t('Rename…')} onPick={pick(props.onRename)} />
+        <MenuItem label={t('Move up')} unavailable={!props.canMoveUp} onPick={pick(() => props.onMove(false))} />
+        <MenuItem label={t('Move down')} unavailable={!props.canMoveDown} onPick={pick(() => props.onMove(true))} />
+        <hr />
+        <MenuItem label={t('Remove group')} detail={t('Its workbenches stay in the list')} onPick={pick(props.onRemove)} />
       </MenuList>
     </div>
   )

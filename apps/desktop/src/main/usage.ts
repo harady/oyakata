@@ -84,7 +84,7 @@ onAccountHomes(() => {
 function save(): void {
   if (!file) return
   try {
-    writeFileInPlaceSync(file, JSON.stringify(list()))
+    writeFileInPlaceSync(file, JSON.stringify(list()), { backup: false, flush: false })
   } catch (err) {
     console.error('Could not save usage:', err)
   }

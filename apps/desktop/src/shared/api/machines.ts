@@ -1,0 +1,40 @@
+// The part of the bridge (see ../api.ts) that is about other machines a session can run on: a WSL
+// distribution on this computer, or a computer reached over SSH.
+
+import type { AgentReadiness, Machine, VendorId } from '@oyakata/core'
+import type { FarFolders } from '../farJobs'
+
+export type { FarFolders }
+
+/** Those there are to pick from. */
+export interface MachineList {
+  /** The distributions of WSL 2; none elsewhere than on Windows. */
+  wsl: string[]
+  /** The names in the person's own settings for ssh. */
+  ssh: string[]
+}
+
+/**
+ * Why a machine could not be made ready (see FarProblem in src/main/farParts.ts); `sessions`: its host
+ * is of an earlier version, and replacing it ends what it runs.
+ */
+export type MachineProblem = 'first' | 'unreachable' | 'system' | 'download' | 'send' | 'runtime' | 'sessions'
+
+export type MachineConnected = { ok: true } | { ok: false; problem: MachineProblem; message: string }
+
+export interface MachineProgress {
+  step: 'download' | 'send'
+  percent: number | null
+}
+
+export interface MachinesApi {
+  listMachines(): Promise<MachineList>
+  /** Makes it ready and reaches its host. `agreed`: Oyakata may put its parts on one that has none yet. */
+  connectMachine(machine: Machine, agreed: boolean): Promise<MachineConnected>
+  /** How far the parts are, of the machine this window connects to. */
+  onMachineProgress(listener: (progress: MachineProgress) => void): () => void
+  /** A folder of a machine connected to and those in it; its person's home without `path`. */
+  machineFolders(machine: Machine, path: string): Promise<FarFolders | { problem: 'failed'; message: string }>
+  /** Whether an agent is there and signed in; null for a machine not connected to since the app started, which this does not do. */
+  machineAgent(machine: Machine, vendor: VendorId, force?: boolean): Promise<AgentReadiness | null>
+}

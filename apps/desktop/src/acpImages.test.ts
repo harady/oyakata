@@ -25,6 +25,10 @@ test('an image Grok made is shown from its own file; a file elsewhere, or a path
     assert.equal(answer.status, 200)
     assert.equal(answer.headers.get('content-type'), 'image/jpeg')
     assert.deepEqual(Buffer.from(await answer.arrayBuffer()), Buffer.from(PNG, 'base64'))
+    for (const origin of ['oyakata-app://desktop', 'oyakata-app://other', 'file://', 'null', 'https://example.com']) {
+      const image = await serveChatImage(address, origin)
+      assert.equal(image.headers.get('access-control-allow-origin'), origin === 'oyakata-app://desktop' ? origin : null)
+    }
     // Not there; not an image; not in a conversation's images; not in Grok's folder at all.
     assert.equal(grokImageAddress(join(folder, '2.jpg')), null)
     writeFileSync(join(folder, 'notes.txt'), 'x')

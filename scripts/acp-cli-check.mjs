@@ -15,29 +15,39 @@ import { spawn, spawnSync } from 'node:child_process'
 import { appendFileSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { acpCommandLine, acpSignInWords } from '../packages/core/src/acpAgents.ts'
+import { acpCommandLine, acpSetupWords, acpSignInWords } from '../packages/core/src/acpAgents.ts'
+import { VENDORS } from '../packages/core/src/vendors.ts'
 
 const windows = process.platform === 'win32'
 
 /**
- * How each CLI is installed, from its makers' own pages, and its ACP command as the ACP registry
- * (github.com/agentclientprotocol/registry) gives it, for an agent the app does not run in a chat yet.
- * An agent the app runs is checked with the app's own command (acpCommandLine) instead.
+ * How an agent is installed here, where it is not with the installer the app offers (its file in
+ * packages/core/src/agents/): one the app has none for on some system, or that asks a question or
+ * needs what a runner has not. From its makers' own pages.
  */
+const INSTALLS = {
+  copilot: 'npm install --global @github/copilot',
+  opencode: 'npm install --global opencode-ai',
+  qwen: 'npm install --global @qwen-code/qwen-code@latest',
+  kilo: 'npm install --global @kilocode/cli',
+  auggie: 'npm install --global @augmentcode/auggie',
+  droid: 'npm install --global droid',
+  goose: { others: 'curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | CONFIGURE=false bash' },
+}
+
+/**
+ * Agents the app does not run in a chat yet, with the ACP command the ACP registry
+ * (github.com/agentclientprotocol/registry) gives. One the app runs needs nothing here: it is
+ * installed and started as its file says.
+ */
+const NOT_YET = {
+  gemini: { install: 'npm install --global @google/gemini-cli', acp: ['gemini', '--acp'] },
+  cursor: { install: { others: 'curl https://cursor.com/install -fsS | bash' }, acp: ['cursor-agent', 'acp'] },
+}
+
 const AGENTS = {
-  copilot: { install: 'npm install --global @github/copilot', version: ['--version'], acp: ['copilot', '--acp'] },
-  opencode: { install: 'npm install --global opencode-ai', version: ['--version'], acp: ['opencode', 'acp'] },
-  gemini: { install: 'npm install --global @google/gemini-cli', version: ['--version'], acp: ['gemini', '--acp'] },
-  cursor: { install: { unix: 'curl https://cursor.com/install -fsS | bash' }, version: ['--version'], acp: ['cursor-agent', 'acp'] },
-  kimi: { install: { unix: 'curl -fsSL https://code.kimi.ai/kimi-code/install.sh | bash', windows: 'irm https://code.kimi.ai/kimi-code/install.ps1 | iex' }, version: ['--version'], acp: ['kimi', 'acp'] },
-  qwen: { install: 'npm install --global @qwen-code/qwen-code@latest', version: ['--version'], acp: ['qwen', '--acp'] },
-  kilo: { install: 'npm install --global @kilocode/cli', version: ['--version'], acp: ['kilo', 'acp'] },
-  cline: { install: 'npm install --global cline', version: ['--version'], acp: ['cline', '--acp'] },
-  muse: { install: { unix: 'curl -fsSL https://dev.meta.ai/install.sh | bash', windows: 'irm https://dev.meta.ai/install.ps1 | iex' }, version: ['--version'], acp: ['muse', 'acp'] },
-  kiro: { install: { unix: 'curl -fsSL https://cli.kiro.dev/install | bash' }, version: ['--version'], acp: ['kiro-cli', 'acp'] },
-  auggie: { install: 'npm install --global @augmentcode/auggie', version: ['--version'], acp: ['auggie', '--acp'] },
-  droid: { install: 'npm install --global droid', version: ['--version'], acp: ['droid', 'exec', '--output-format', 'acp'] },
-  goose: { install: { unix: 'curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | CONFIGURE=false bash' }, version: ['--version'], acp: ['goose', 'acp'] },
+  ...Object.fromEntries(VENDORS.filter((v) => v.chat).map((v) => [v.id, { install: INSTALLS[v.id] ?? v.install ?? {} }])),
+  ...NOT_YET,
 }
 
 const [agent, ...rest] = process.argv.slice(2)
@@ -65,7 +75,7 @@ let stderr = ''
 let ended = null
 
 if (rest.includes('--install')) {
-  const line = typeof spec.install === 'string' ? spec.install : spec.install[windows ? 'windows' : 'unix']
+  const line = typeof spec.install === 'string' ? spec.install : spec.install[windows ? 'windows' : 'others']
   if (!line) {
     report.install = { skipped: `no install for ${process.platform} on its makers' pages` }
     finish()
@@ -73,6 +83,10 @@ if (rest.includes('--install')) {
   const done = run(line)
   report.install = { command: line, ok: done.status === 0, ...(done.status === 0 ? {} : { tail: tail(done.stderr || done.stdout) }) }
   if (done.status !== 0) finish()
+  // An installer adds its folder to the PATH of terminals opened from then on, as the app's own
+  // is: this process still has the one it started with.
+  const path = newTerminalPath()
+  if (path) env[Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'] = path
 }
 
 const inApp = acpCommandLine(agent, '')
@@ -80,16 +94,22 @@ const command = inApp ? inApp.command : spec.acp[0]
 const args = inApp ? [...inApp.args] : spec.acp.slice(1)
 report.command = [command, ...args].join(' ')
 report.runByApp = !!inApp
-const version = run([command, ...spec.version].join(' '))
+const version = run([command, '--version'].join(' '))
 report.version = (version.stdout || version.stderr || '').trim().split(/\r?\n/)[0]?.slice(0, 120) ?? null
 
 const folder = mkdtempSync(join(tmpdir(), 'acp-check-'))
 child = start(command, args, { cwd: folder, env: { ...env, ...(inApp?.env ?? {}) }, stdio: ['pipe', 'pipe', 'pipe'] })
 child.stderr.on('data', (d) => { stderr = (stderr + d).slice(-4000) })
-child.on('exit', (code, signal) => { ended = { code, signal } })
-child.on('error', (err) => { ended = { error: err.message } })
-
 const waiting = new Map()
+const over = (how) => {
+  ended = how
+  for (const answered of waiting.values()) answered({ gone: true })
+  waiting.clear()
+}
+child.on('exit', (code, signal) => over({ code, signal }))
+child.on('error', (err) => over({ error: err.message }))
+// What is written to a program that has ended is lost; `over` tells of it.
+child.stdin.on('error', () => {})
 let updates = 0
 const kinds = {}
 let reply = ''
@@ -135,7 +155,7 @@ report.initialize = answer(hello, (r) => ({
   agentCapabilities: r.agentCapabilities,
   authMethods: (r.authMethods ?? []).map((m) => ({ id: m.id, name: m.name, ...(m.type ? { type: m.type } : {}) })),
 }))
-if (!hello.timeout && !hello.error) {
+if (!hello.timeout && !hello.gone && !hello.error) {
   const opened = await ask('session/new', { cwd: folder, mcpServers: [] }, 120_000)
   report.sessionNew = answer(opened, (r) => ({
     opened: true,
@@ -143,8 +163,8 @@ if (!hello.timeout && !hello.error) {
     models: r.models ? { current: r.models.currentModelId, available: (r.models.availableModels ?? []).map((m) => m.modelId).slice(0, 30) } : undefined,
     configOptions: (r.configOptions ?? []).map((o) => ({ id: o.id, type: o.type, current: o.currentValue, values: (o.options ?? []).map((v) => v.value).slice(0, 30) })),
   }))
-  // A sign-in asked for: what the app would say to the user.
-  if (opened.error) report.appSays = acpSignInWords(agent) ?? null
+  // A sign-in or a set-up asked for: what the app would say to the user.
+  if (opened.error) report.appSays = acpSignInWords(agent) ?? acpSetupWords(agent, `${opened.error.message}: ${JSON.stringify(opened.error.data ?? '')}`) ?? null
   // One turn of a conversation, where the session opened with no sign-in.
   if (rest.includes('--talk') && opened.result?.sessionId) {
     const asked = 'Reply with exactly one word: pong'
@@ -156,8 +176,18 @@ if (!hello.timeout && !hello.error) {
 report.updates = updates
 finish()
 
+/** The PATH a terminal opened now would have. */
+function newTerminalPath() {
+  if (windows) return run("[Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + $env:Path").stdout?.trim()
+  // A terminal opens a login shell on macOS and not on Linux; each reads files of its own. The marks
+  // keep out whatever else those print.
+  const said = spawnSync(process.env.SHELL || 'bash', [process.platform === 'darwin' ? '-lic' : '-ic', 'printf "<PATH>%s</PATH>" "$PATH"'], { encoding: 'utf8', env, timeout: 30_000 })
+  return said.stdout?.match(/<PATH>([^]*)<\/PATH>/)?.[1]
+}
+
 function answer(m, read) {
   if (m.timeout) return { timeout: `no answer in ${m.timeout / 1000} s` }
+  if (m.gone) return { gone: 'it ended before it answered' }
   if (m.error) return { error: { code: m.error.code, message: String(m.error.message).slice(0, 300), ...(m.error.data ? { data: JSON.stringify(m.error.data).slice(0, 300) } : {}) } }
   return read(m.result ?? {})
 }
@@ -177,12 +207,13 @@ function finish() {
   console.log(json)
   if (outFile) writeFileSync(outFile, json + '\n')
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary(report))
-  process.exit(0)
+  // The run fails when the CLI could not be installed, or did not answer a hello: what it says to one is for reading.
+  process.exit(report.install?.ok === false || report.initialize?.timeout || report.initialize?.gone ? 1 : 0)
 }
 
 function summary(r) {
   const row = (name, value) => `| ${name} | ${String(value ?? '—').replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>')} |\n`
-  const said = (x) => !x ? '—' : x.error ? `error ${x.error.code}: ${x.error.message}` : x.timeout ?? x.skipped ?? 'answered'
+  const said = (x) => !x ? '—' : x.error ? `error ${x.error.code}: ${x.error.message}` : x.timeout ?? x.gone ?? x.skipped ?? 'answered'
   let s = `## ${r.agent} on ${r.platform}\n\n| | |\n| --- | --- |\n`
   s += row('Install', r.install ? (r.install.skipped ?? `${r.install.command} → ${r.install.ok ? 'ok' : 'failed'}`) : 'not asked')
   s += row('Version', r.version)

@@ -12,6 +12,8 @@ body { -webkit-text-size-adjust: 100%; }
 .phone-lost span { display: block; color: var(--muted); font-size: 12px; }
 /* Out of reach: what is shown is as last seen, and what would be sent cannot be pressed. */
 .phone.off .phone-sessions, .phone.off .turn-list { opacity: 0.6; }
+/* A mark that says something is going on right now is not shown once the link is lost: it was true when last seen. */
+.phone.off .st-working, .phone.off .st-background, .phone.off .st-needs-approval { visibility: hidden; }
 .phone-chat.off .composer, .phone-chat.off .approval, .phone-chat.off .question-card { opacity: 0.5; pointer-events: none; }
 .phone-new:disabled { opacity: 0.5; }
 .phone-answer { border: 0; margin: 0; padding: 0; min-width: 0; }
@@ -128,3 +130,16 @@ body { -webkit-text-size-adjust: 100%; }
 .phone .composer-box .photo-button::after,
 .phone .chat-reply-button::after,
 .phone .mini::after { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); }
+/* A permission or question card: each choice is a full-width row at least 44px high, in the order
+   Yes, No, then the choices that widen what is allowed, set apart so a slip does not widen it. */
+.phone .approval-actions { flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 8px; }
+.phone .approval-actions > button, .phone .approval-no .mini { min-height: 44px; }
+.phone .approval-actions > .primary { order: 0; }
+.phone .approval-no { order: 1; display: flex; margin-bottom: 8px; }
+.phone .approval-no .mini:first-child { flex: 1; }
+.phone .approval-no .mini + .mini { flex: none; min-width: 44px; }
+.phone .approval-actions > .mini { order: 2; }
+.phone .approval-actions > .approval-terminal { order: 3; min-height: 44px; }
+.phone .approval-detail { max-height: min(160px, 25vh); }
+.phone .question-step, .phone .question-dismiss { width: 44px; height: 44px; }
+.phone .question-other { min-height: 44px; }

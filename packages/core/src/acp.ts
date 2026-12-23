@@ -304,6 +304,41 @@ export function acpTakesFolders(result: unknown): boolean {
   return isRecord(caps) && isRecord(caps.additionalDirectories)
 }
 
+/**
+ * Whether the agent says, in its answer to the hello, that it lists the sessions it keeps (`session/list`).
+ * OpenCode before 2 says so but lists only those of the folder it was started in, so it is not asked.
+ */
+export function acpListsSessions(result: unknown): boolean {
+  const agent = isRecord(result) && isRecord(result.agentInfo) ? result.agentInfo : undefined
+  if (agent?.name === 'OpenCode' && /^[01]\./.test(String(agent.version))) return false
+  const caps = isRecord(result) && isRecord(result.agentCapabilities) ? result.agentCapabilities.sessionCapabilities : undefined
+  return isRecord(caps) && isRecord(caps.list)
+}
+
+/** Asks for the sessions the agent keeps, of every folder, a page at a time. */
+export function acpListSessionsLine(id: RpcId, cursor?: string): string {
+  return request(id, 'session/list', cursor ? { cursor } : {})
+}
+
+export interface AcpListedSession {
+  id: string
+  cwd: string
+  title: string
+  updatedAt: number
+}
+
+/** A page of `session/list`: the sessions with a folder, without those another session started for its own work. */
+export function acpListedSessions(result: unknown): { sessions: AcpListedSession[]; next?: string } {
+  if (!isRecord(result) || !Array.isArray(result.sessions)) return { sessions: [] }
+  const sessions = result.sessions.flatMap((s): AcpListedSession[] => {
+    if (!isRecord(s) || typeof s.sessionId !== 'string' || typeof s.cwd !== 'string' || !s.cwd) return []
+    if (isRecord(s._meta) && Object.values(s._meta).some((m) => isRecord(m) && typeof m.parentID === 'string')) return []
+    const at = typeof s.updatedAt === 'string' ? Date.parse(s.updatedAt) : NaN
+    return [{ id: s.sessionId, cwd: s.cwd, title: typeof s.title === 'string' ? s.title.trim().slice(0, 200) : '', updatedAt: Number.isFinite(at) ? at : 0 }]
+  })
+  return { sessions, ...(typeof result.nextCursor === 'string' && result.nextCursor ? { next: result.nextCursor } : {}) }
+}
+
 /** Opens a new session in a folder, with `folders` beside it (only for an agent that takes them, see acpTakesFolders). */
 export function acpNewSessionLine(id: RpcId, cwd: string, folders: readonly string[] = []): string {
   return request(id, 'session/new', { cwd, ...(folders.length ? { additionalDirectories: folders } : {}), mcpServers: [] })
@@ -324,6 +359,14 @@ export function acpForkSessionLine(id: RpcId, sessionId: string, cwd: string): s
   return request(id, 'session/fork', { sessionId, cwd, mcpServers: [] })
 }
 
+// A note for the agent sits between these marks, so a replayed message can drop it whatever it said
+// when it was sent (the wording of a note changes from one version to the next).
+const NOTE_OPEN = '<oyakata-note>'
+const NOTE_CLOSE = '</oyakata-note>'
+
+/** What the person typed, without the notes sent to the agent along with it. */
+export const withoutAcpNote = (text: string): string => text.replace(/<oyakata-note>[\s\S]*?<\/oyakata-note>/g, '')
+
 /** A message from the user, with images (data URLs) before the text. */
 export function acpPromptLine(id: RpcId, sessionId: string, text: string, images: readonly string[] = [], note = ''): string {
   const prompt: Record<string, unknown>[] = []
@@ -334,7 +377,7 @@ export function acpPromptLine(id: RpcId, sessionId: string, text: string, images
   if (text) prompt.push({ type: 'text', text })
   // A note for the agent only (the chat shows what the person typed). After the text, so a message
   // that starts with a slash command still starts with it.
-  if (note && text) prompt.push({ type: 'text', text: note })
+  if (note && text) prompt.push({ type: 'text', text: `${NOTE_OPEN}\n${note}\n${NOTE_CLOSE}` })
   return request(id, 'session/prompt', { sessionId, prompt })
 }
 

@@ -438,7 +438,7 @@ const launchKeeping = async (data = keptData, extra = {}) => {
     return !!browser
   }, 30_000)
   let page = null
-  await until(() => (page = browser?.contexts()[0]?.pages()[0] ?? null), 20_000)
+  await until(() => (page = browser?.contexts()[0]?.pages().find((p) => !p.url().endsWith('previous.html')) ?? null), 20_000)
   return { proc, browser, page }
 }
 const hostOf = (data) => {

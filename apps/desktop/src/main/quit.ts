@@ -287,7 +287,9 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     // files, stay. Quitting goes on once the host has been told.
     if (hostState.keepSessionsOnQuit && !hostState.left) {
       hostState.left = true
-      return waitFor(leaveSessionHost(null))
+      // Tests: an app that lasts a little after leaving, as one that starts an update's installer does.
+      const linger = Number(process.env.OYAKATA_TEST_LINGER_MS) || 0
+      return waitFor(leaveSessionHost(null).then(() => new Promise((done) => setTimeout(done, linger))))
     }
     // Windows shutting down is not held up for it.
     const ending = quitState.sessionEnds ? null : endHiddenCommands()

@@ -1,17 +1,18 @@
 import { app } from 'electron'
-import { mkdirSync, writeFileSync } from 'node:fs'
-import { mkdir, unlink, writeFile } from 'node:fs/promises'
+import { mkdirSync } from 'node:fs'
+import { mkdir, unlink } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { accountFolders, cleanAccount, draftIds, parseSettings, parseState, savedWorktree, setCustomAgents, validCustomAgents, viewableFolders, type AppSettings, type Session, type SessionStatus } from '@oyakata/core'
+import { accountFolders, cleanAccount, draftIds, parseSettings, parseState, savedWorktree, setCustomAgents, validCustomAgents, cleanProjectFolders, viewableFolders, type AppSettings, type Session, type SessionStatus } from '@oyakata/core'
 import { attentionMarks, noteState, withAttention } from './attention'
 import { setSessionFolders } from './changes'
-import { readJsonKeepingUnreadable, renameInTime, renameSyncInTime, writeFileInPlaceSync } from './fileInPlace'
+import { isDiskFull, isUnread, keepBackup, readJsonKeepingUnreadable, renameInTime, renameSyncInTime, writeDone, writeFileInPlaceSync, writeWaits, writeWhole, writeWholeSync } from './fileInPlace'
 import { noteFirstRun } from './firstRun'
 import { setWorkingForKeepAwake } from './keepAwake'
 import { noteAgentsWorking } from './telemetry'
 import { send, statuses } from './mainContext'
 import { mobileChanged } from './mobile'
 import { noteCpuShare } from './sessionCpu'
+import { noteFarConversations } from './farConversations'
 import { accountHomes, makeAccountFolder, onAccountHomes, setAccountHomes } from './vendorHome'
 
 // The app's state as the main process keeps it, read from its file and written back.
@@ -34,7 +35,7 @@ export function noteSessionFolders(state: unknown): void {
   const { sessions, settings } = (state ?? {}) as { sessions?: unknown; settings?: unknown }
   if (!Array.isArray(sessions)) return
   const known = parseSettings(settings)
-  setSessionFolders([...new Set(sessions.flatMap((s) => (s && typeof s.cwd === 'string' ? viewableFolders(known, { cwd: s.cwd, worktree: savedWorktree(s) }) : [])))])
+  setSessionFolders([...new Set(sessions.flatMap((s) => (s && typeof s.cwd === 'string' ? viewableFolders(known, { cwd: s.cwd, worktree: savedWorktree(s), addedFolders: cleanProjectFolders(s.addedFolders) }) : [])))])
 }
 
 /**
@@ -71,6 +72,7 @@ export function appState(): unknown {
     noteWorkingState(read)
     noteCustomAgents(read)
     noteAccounts(read)
+    noteFar(read)
     noteCpuShare(read)
     stateNow = withAttention(read)
   }
@@ -89,6 +91,12 @@ function noteCustomAgents(state: unknown): void {
 }
 
 onAccountHomes(() => [...accountHomes().claude, ...accountHomes().codex].forEach(makeAccountFolder))
+
+/** The conversations of sessions on other machines, which are read there. */
+function noteFar(state: unknown): void {
+  const sessions = (state as { sessions?: unknown } | null)?.sessions
+  noteFarConversations(Array.isArray(sessions) ? sessions : [])
+}
 
 /** The folders of the agents' accounts, where this process looks for their conversations too. */
 function noteAccounts(state: unknown): void {
@@ -117,6 +125,7 @@ export function keepState(state: unknown): void {
   noteWorkingState(state)
   noteCustomAgents(state)
   noteAccounts(state)
+  noteFar(state)
   noteCpuShare(state)
   stateNow = withAttention(state)
   writeStateSoon()
@@ -164,16 +173,22 @@ async function writeStateInTime(): Promise<StateWritten> {
   if (stateNow === undefined || stateNow === null) return 'failed'
   const n = ++stateWrites
   const file = statePath()
+  if (isUnread(file)) return 'failed'
   const tmp = `${file}.${n}.tmp`
   try {
     await mkdir(dirname(file), { recursive: true })
-    await writeFile(tmp, JSON.stringify(stateNow, null, 2), 'utf8')
-    if (n === stateWrites) await renameInTime(tmp, file, () => n === stateWrites)
-    else await unlink(tmp)
+    await writeWhole(tmp, JSON.stringify(stateNow, null, 2))
+    if (n === stateWrites) {
+      keepBackup(file)
+      await renameInTime(tmp, file, () => n === stateWrites)
+      writeDone(file)
+    } else await unlink(tmp)
     return n === stateWrites ? 'written' : 'overtaken'
   } catch (err) {
     console.warn('Oyakata could not write its state:', err)
     await unlink(tmp).catch(() => {})
+    // Written again once there is room, as the state is then.
+    if (isDiskFull(err)) writeWaits(file, writeStateSoon)
     return 'failed'
   }
 }
@@ -186,9 +201,11 @@ export function writeStateNow(): void {
   stateWrites++
   try {
     const file = statePath()
+    if (isUnread(file)) return
     mkdirSync(dirname(file), { recursive: true })
     const tmp = `${file}.tmp`
-    writeFileSync(tmp, JSON.stringify(stateNow, null, 2), 'utf8')
+    writeWholeSync(tmp, JSON.stringify(stateNow, null, 2))
+    keepBackup(file)
     // No later write comes after this one: a busy file is waited for.
     renameSyncInTime(tmp, file)
   } catch (err) {

@@ -98,14 +98,16 @@ const reply = (text: string) => ({ type: 'assistant', uuid: `a${text.length}`, s
 
 test('what removing a session says of its conversation: one it has, maybe one, or none', () => {
   assert.equal(conversationOf({ vendor: 'grok', vendorSessionId: 'x' }), 'one')
-  // An agent not listed in the History tab, with a conversation of its own.
+  // With a conversation of its own, whatever else is known.
   assert.equal(conversationOf({ vendor: 'opencode', vendorSessionId: 'x' }), 'one')
   // Worked here with no ID known, as Antigravity going on with its folder's conversation.
   assert.equal(conversationOf({ vendor: 'antigravity', lastActiveAt: 5 }), 'maybe')
   assert.equal(conversationOf({ vendor: 'antigravity' }), null)
   assert.equal(conversationOf({ vendor: 'shell', lastActiveAt: 5 }), null)
-  assert.equal(conversationOf({ vendor: 'opencode', lastActiveAt: 5 }), null)
-  assert.deepEqual((['claude', 'codex', 'grok', 'antigravity', 'shell', 'opencode'] as const).map(isHistoryVendor), [true, true, true, true, false, false])
+  // OpenCode keeps its own, and the History tab asks it for them.
+  assert.equal(conversationOf({ vendor: 'opencode', lastActiveAt: 5 }), 'maybe')
+  assert.equal(conversationOf({ vendor: 'copilot', lastActiveAt: 5 }), null)
+  assert.deepEqual((['claude', 'codex', 'grok', 'antigravity', 'shell', 'opencode', 'kimi', 'copilot'] as const).map(isHistoryVendor), [true, true, true, true, false, true, true, false])
 })
 
 test('a piece of a file is read in whole lines: the head loses its last, the tail its first', () => {
@@ -419,4 +421,14 @@ test('an answer dated a few ms after the end of its turn still counts, one of th
   // Past the slack, nothing is let in.
   const late = lines({ ...user('Q'), timestamp: '2026-12-01T10:00:00.000Z' }, { ...reply('Too late.'), timestamp: '2026-12-01T10:01:02.000Z' })
   assert.deepEqual(latestTurnsOf('claude', late, true, 1, undefined, until), [{ who: 'user', text: 'Q' }])
+})
+
+test('a conversation no command resumes opens as a chat even where terminals are the default', () => {
+  const state = { ...createInitialState(), settings: { defaultSessionView: 'terminal' as const } }
+  const id = 'session_0b7c3f4e-1d2a-4c5b-9e8f-0a1b2c3d4e5f'
+  const kimi = resumePastConversation(state, { vendor: 'kimi', id, cwd: '/w', title: 'Plan' })!
+  assert.equal(kimi.session.chatOnly, true)
+  assert.equal(kimi.session.vendorSessionId, id)
+  const opencode = resumePastConversation(state, { vendor: 'opencode', id: 'ses_abc', cwd: '/w', title: 'Plan' })!
+  assert.equal(opencode.session.chatOnly, undefined)
 })

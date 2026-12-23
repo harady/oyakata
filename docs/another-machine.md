@@ -1,0 +1,43 @@
+# Working on another machine
+
+A session can run in a folder on a computer you reach over SSH, or in a WSL distribution on this one. The agent and its commands run there, and you follow it here like any other session.
+
+## What you need
+
+- Linux on the other machine (x64 or arm64). macOS and Windows are not supported there yet.
+- For SSH: a connection that works in a terminal of yours, as `ssh name`. Oyakata uses your own `ssh` and its settings, and never asks for, keeps or sees a password or a key.
+- For WSL: a WSL 2 distribution whose first setup is done.
+- Your agent (`claude`, `codex` and so on) installed and signed in on that machine. Its account and settings there are used. The command, variables and account set for it in Oyakata's settings are for this computer, and are not sent there.
+
+## Choose a folder there
+
+1. On the **New session** page, open the folder list and choose **Folder over SSH or in WSL…**.
+2. Choose a name. The list shows the hosts in your `~/.ssh/config` and your WSL distributions. You can also type an address, as `user@host`. For a port, a key or a jump host, give the computer a name in `~/.ssh/config`.
+3. The first time, Oyakata says what it puts on that machine. Nothing is put there until you agree.
+4. Open folders until you are in the right one, or type its path, and choose **Use this folder**.
+
+The folder is in the list of recent ones the next time, with the machine's name.
+
+Claude Code runs there as a chat or in a terminal. The other agents start in a terminal there.
+
+If the agent is not installed or not signed in there, the page says so and offers a terminal on that machine with the command typed. You press Enter.
+
+## What does not work there yet
+
+- A session there cannot use the `oyakata` command, and hooks do not report its status: the status comes from what the session does and prints.
+- Schedules, bots, the phone and `oyakata session new` start sessions on this computer only.
+- The Files and Changes panels, worktrees and pull requests are for folders on this computer.
+
+## When it cannot connect
+
+The page shows what `ssh` answered. **Try it in a terminal** opens a terminal with the `ssh` command typed, where it can ask you what it needs, such as a password or whether you trust a new computer. Oyakata itself connects without asking anything, so a computer that wants a password each time needs a key, or a key kept by an SSH agent.
+
+## What Oyakata puts there
+
+It makes one folder, `~/.oyakata`, of about 130 MB. It holds Node.js, the program that runs the sessions, and what belongs to those sessions. It installs no service and needs no administrator rights. Node.js is downloaded to this computer from nodejs.org, checked, and sent over the same connection. An update of Oyakata sends its new parts, and those nothing has used for a month are removed.
+
+To remove it:
+
+1. End the sessions on that machine, by removing them in Oyakata. The folder holds the program they run in, so do this first.
+2. Quit Oyakata.
+3. Delete `~/.oyakata` on that machine. Your projects, and the agents' own settings and conversations, are not in it.

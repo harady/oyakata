@@ -3,12 +3,13 @@
 
 import type { LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
 import type { StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, SecretRequest, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, ChatAttachment, ClaudeContextBreakdown, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PastTurn, ChatItem } from '@oyakata/core'
-import type { TurnSource, AgentGoal, CodexGoalChange, SystemRoom, UpdateChannel, UpdateMode } from '@oyakata/core'
+import type { TurnSource, AgentGoal, CodexGoalChange, SavedFileProblem, SystemRoom, UpdateChannel, UpdateMode } from '@oyakata/core'
 import type { ChatFindHit } from './chatFindText'
 import type { ChatOutline } from './chatOutline'
 import type { BotsApi } from './api/bots'
 import type { PhoneApi } from './api/phone'
 import type { GitApi } from './api/git'
+import type { MachinesApi } from './api/machines'
 import type { PullRequestsApi } from './api/pullRequests'
 import type { WorktreesApi } from './api/worktrees'
 import type { FilesApi } from './api/files'
@@ -22,6 +23,7 @@ export type * from './api/files'
 export type * from './api/worktrees'
 export type * from './api/pullRequests'
 export type * from './api/git'
+export type * from './api/machines'
 export type * from './api/phone'
 export type * from './api/bots'
 
@@ -272,7 +274,7 @@ export interface SessionAnnouncement {
   reason: import('@oyakata/core').Attention
 }
 
-export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, PhoneApi, PullRequestsApi, UsageApi, WorktreesApi {
+export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, MachinesApi, PhoneApi, PullRequestsApi, UsageApi, WorktreesApi {
   projectTools(folder: string): Promise<ProjectTools | null>
   /** The instruction files and memory of a session's folder: those there, and the project's that can be made. */
   instructionFiles(folder: string): Promise<InstructionFile[] | null>
@@ -339,6 +341,11 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Phone
   /** Sets it; the answer is what the system has after. */
   setOpenAtLogin(on: boolean): Promise<boolean | null>
   loadState(): Promise<unknown>
+  /** Saved files found damaged or unreadable, to be said once the window has its state. */
+  savedFileProblems(): Promise<SavedFileProblem[]>
+  /** Whether something Oyakata keeps is waiting for room on the disk, and each change of that. */
+  diskFull(): Promise<boolean>
+  onDiskFull(listener: (full: boolean) => void): () => void
   /** The New session pages in the state that an earlier run of the app left. */
   newPagesFromBefore(): Promise<string[]>
   rememberModel(vendor: VendorId, model: string): void
@@ -415,6 +422,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Phone
    * whether there are older ones. A list found lately is given again unless `fresh`.
    */
   pastConversations(limit: number, fresh?: boolean, vendors?: readonly HistoryVendor[]): Promise<{ conversations: PastConversation[]; more: boolean }>
+  /** Starts the agents that keep their own conversations to ask for them; true when `pastConversations` now has other ones. */
+  askPastConversations(vendors: readonly HistoryVendor[], fresh?: boolean): Promise<boolean>
   /** The folders the agents' recent conversations began in that are still there, newest first (up to 8; read only). */
   recentAgentFolders(): Promise<string[]>
   /**
@@ -497,6 +506,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Phone
   startTurn(sessionId: string, since: number): Promise<boolean>
   /** The sessions the window shows in its panes: those the person can see are read (see main/attention.ts). */
   setShownSessions(sessionIds: string[]): void
+  /** Desktop drafts and preferences saved before the app's page moved. */
+  previousPageStorage(): Promise<[string, string][]>
   /** The page kept something in its storage: written to disk a moment later (see main/pageStorage.ts). */
   pageStorageChanged(): void
   /** Marks a session unread or read; the main process keeps the mark. */

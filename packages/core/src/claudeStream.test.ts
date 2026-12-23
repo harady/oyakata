@@ -506,6 +506,16 @@ test('a new reply starts afresh, and the end of the turn clears what was streame
 })
 
 test('the agent rests until it goes on, writes again or ends its turn', () => {
+  assert.deepEqual(parseClaudeStreamLine(JSON.stringify({ type: 'system', subtype: 'api_retry', attempt: 2, max_retries: 10, retry_delay_ms: 4000, error: 'unknown' })), [{ kind: 'retrying', attempt: 2, max: 10 }])
+  assert.deepEqual(parseClaudeStreamLine(JSON.stringify({ type: 'system', subtype: 'api_retry', attempt: 1 })), [{ kind: 'retrying', attempt: 1 }])
+  assert.deepEqual(parseClaudeStreamLine(JSON.stringify({ type: 'system', subtype: 'api_retry' })), [])
+  const retrying = reduceStreamingReply(NO_STREAMING_REPLY, { kind: 'retrying', attempt: 2, max: 10 })
+  assert.deepEqual(retrying, { blocks: [], retrying: { attempt: 2, max: 10 } })
+  assert.deepEqual(reduceStreamingReply(retrying, { kind: 'text-delta', index: 0, text: 'Hi' }), { blocks: [{ index: 0, text: 'Hi' }] })
+  assert.deepEqual(reduceStreamingReply(retrying, { kind: 'message-start' }), { blocks: [] })
+  assert.deepEqual(reduceStreamingReply(retrying, { kind: 'retried' }), NO_STREAMING_REPLY)
+  assert.deepEqual(reduceStreamingReply(NO_STREAMING_REPLY, { kind: 'retried' }), NO_STREAMING_REPLY)
+  assert.deepEqual(reduceStreamingReply(retrying, { kind: 'turn-end', isError: true, interrupted: false, subtype: 'error' } as never), NO_STREAMING_REPLY)
   const resting = reduceStreamingReply(NO_STREAMING_REPLY, { kind: 'resting', on: true, durationMs: 600000 })
   assert.deepEqual(resting, { blocks: [], resting: { durationMs: 600000 } })
   assert.deepEqual(reduceStreamingReply(NO_STREAMING_REPLY, { kind: 'resting', on: true }), { blocks: [], resting: {} })

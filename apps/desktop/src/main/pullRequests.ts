@@ -22,6 +22,7 @@ import {
   parseGitHubBudget,
   parsePullRequestActivity,
   parsePullRequestChecks,
+  checksStillShown,
   parsePullRequestCommits,
   parsePullRequestFiles,
   parsePullRequestNumbers,
@@ -1086,7 +1087,7 @@ export async function pullRequestChecks(items: unknown): Promise<Record<string, 
       if (checks) {
         checksRead.set(key, { at: Date.now(), checks })
         out[key] = checks
-      } else if (had) out[key] = had.checks
+      } else if (had && checksStillShown(had.at, Date.now())) out[key] = had.checks
     }),
   )
   return out
@@ -1125,6 +1126,15 @@ export async function fixChecksText(root: unknown, number: unknown): Promise<{ o
   if (typeof root !== 'string' || typeof number !== 'number') return { ok: false, error: 'There is no such pull request.' }
   const pr = knownPullRequest(root, number)
   if (!pr) return { ok: false, error: 'There is no such pull request.' }
+  return fixChecksTextOf(root, { number, title: pr.title ?? '', url: pr.url })
+}
+
+/**
+ * The same for a pull request given as it was read (an Auto-fix watch reads it by itself, with no
+ * window to have found it). `fenced`: what others wrote is marked as such, as nobody is there to see it.
+ */
+export async function fixChecksTextOf(root: string, pr: { number: number; title: string; url: string }, fenced = false): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
+  const number = pr.number
   checksRead.delete(checksKey(root, number))
   const checks = (await pullRequestChecks([{ root, number }]))[checksKey(root, number)]
   if (!checks) return { ok: false, error: Date.now() < rateLimitedUntil ? GITHUB_READ_MESSAGES['rate-limited'] : 'Its checks could not be read.' }
@@ -1136,7 +1146,7 @@ export async function fixChecksText(root: unknown, number: unknown): Promise<{ o
       if (log) logs[c.name] = log
     }),
   )
-  return { ok: true, text: fixChecksMessage({ number, title: pr.title ?? '', url: pr.url }, checks, logs) }
+  return { ok: true, text: fixChecksMessage({ number, title: pr.title, url: pr.url }, checks, logs, fenced) }
 }
 
 // What a look at the pull requests bots watch reads (see pullRequestWatches.ts): one `gh pr list` for

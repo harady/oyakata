@@ -87,6 +87,8 @@ import { registerStreamIpc } from './streamIpc'
 import { registerUpdateIpc } from './updateIpc'
 import { registerWorktreeIpc } from './worktreeIpc'
 import { registerCloneIpc } from './cloneIpc'
+import { registerMachinesIpc } from './machinesIpc'
+import { diskIsFull, onDiskFull, savedFileProblems } from '../fileInPlace'
 
 /** Oyakata's own: a question answered in a copy of the chat, over the box. */
 const BTW_COMMAND = { name: 'btw', description: 'Ask a side question without interrupting the chat', kind: 'command' as const }
@@ -215,6 +217,9 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     if (w) w.applied = 0
     return stateFor(w)
   })
+  ipcMain.handle('state:saved-file-problems', () => savedFileProblems())
+  ipcMain.handle('state:disk-full', () => diskIsFull())
+  onDiskFull((full) => send('disk:full', full))
   ipcMain.handle('state:new-pages-before', () => newPagesFromBefore())
   // A page changed it: its patch is applied, written a moment later, and passed on to the other pages.
   ipcMain.on('state:patch', (e, n: unknown, patch: unknown) => {
@@ -315,7 +320,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('agent:statuses', () => [...statuses].map(([id, s]) => [id, s.status]))
   ipcMain.handle('session:resources', async () => {
     const room = await readSystemRoom()
-    return { room, processes: [...foundTerminalPids(), ...[...ptys].map(([id, terminal]) => ({ id, pid: terminal.pid }))] }
+    // Another machine's processes are not this computer's: their numbers name others here.
+    return { room, processes: [...foundTerminalPids(), ...[...ptys].filter(([, terminal]) => !terminal.machine).map(([id, terminal]) => ({ id, pid: terminal.pid }))] }
   })
   ipcMain.handle('host:restart', () => restartHostFromApp())
   // A session to show where another window shows its workbench: that window comes to the front, and shows it.
@@ -475,6 +481,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   registerPullRequestsIpc(ipcMain)
   registerWorktreeIpc(ipcMain)
   registerCloneIpc(ipcMain)
+  registerMachinesIpc(ipcMain)
   ipcMain.handle('preview:configurations', async (_event, folder: unknown) => {
     if (typeof folder !== 'string') return { entries: [] }
     try {

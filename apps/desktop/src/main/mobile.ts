@@ -50,6 +50,7 @@ import {
   type ChatEntry,
   type MobileAct,
   type MobileFile,
+  type MobileActivity,
   type MobileFileAsk,
   type MobileFolder,
   type MobileSnapshot,
@@ -58,7 +59,7 @@ import {
   type PushSubscriptionInfo,
 } from '@oyakata/core'
 import type { MobileDevice, MobilePairing, MobileStatus, TailscaleState } from '../shared/api'
-import { readJsonKeepingUnreadable, renameSyncInTime } from './fileInPlace.ts'
+import { isUnread, readJsonKeepingUnreadable, renameSyncInTime, writeWholeSync } from './fileInPlace.ts'
 import { pastedImageExtension, saveAttachment, saveFileAttachment } from './attachments.ts'
 
 type Device = StoredMobileDevice
@@ -110,6 +111,8 @@ export interface MobileHooks {
   composerList(sessionId: string, kind: 'commands' | 'files' | 'quick-commands'): Promise<unknown[]>
   /** What a session's folder has changed, or the diff of one file of it, to read (see phoneChanges.ts). */
   changes(sessionId: string, file?: MobileFileAsk): Promise<PhoneChangesAnswer>
+  /** The description, comments and reviews of the pull request of a session's branch, to read (see phoneChanges.ts). */
+  prActivity(sessionId: string): Promise<MobileActivity | null>
   /** All that a session's folder has changed, committed as one (see phoneCommit.ts), when it is still what the phone was shown (`stamp`). */
   commit(sessionId: string, message: string, stamp: string): Promise<PhoneCommitResult>
   /** One folder of a session's folder (`path` from its top), or null when it cannot be read; to read only (see phoneFiles.ts). */
@@ -197,7 +200,8 @@ let removalUnsaved: ReturnType<typeof setTimeout> | null = null
 function saveDevices(rename: (from: string, to: string) => void = renameSyncInTime): boolean {
   try {
     mkdirSync(dirname(devicesFile), { recursive: true })
-    writeFileSync(`${devicesFile}.tmp`, JSON.stringify(devices, null, 2), 'utf8')
+    if (isUnread(devicesFile)) return false
+    writeWholeSync(`${devicesFile}.tmp`, JSON.stringify(devices, null, 2))
     rename(`${devicesFile}.tmp`, devicesFile)
   } catch {
     // The phones stay as they are for this run.
@@ -245,9 +249,11 @@ async function pushKeysNow(): Promise<{ publicKey: string; privateKey: string }>
   if (pushKeys) return pushKeys
   const made = await newVapidKeys()
   pushKeys ??= made
+  // One that could not be read is not written over.
+  if (isUnread(pushKeysFile)) return pushKeys
   try {
     mkdirSync(dirname(pushKeysFile), { recursive: true })
-    writeFileSync(`${pushKeysFile}.tmp`, JSON.stringify(pushKeys, null, 2), { encoding: 'utf8', mode: 0o600 })
+    writeWholeSync(`${pushKeysFile}.tmp`, JSON.stringify(pushKeys, null, 2), 0o600)
     renameSyncInTime(`${pushKeysFile}.tmp`, pushKeysFile)
   } catch {
     // Kept for this run; the phones subscribe again with the next one.
@@ -556,6 +562,11 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const file = parseMobileFileAsk(query)
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(sessionId) || file === null) return send(res, 400, { error: 'Not something a phone can ask.' })
     return send(res, 200, await hooks.changes(sessionId, file))
+  }
+  if (req.method === 'GET' && url === '/api/pr-activity' && hooks) {
+    const sessionId = new URL(req.url ?? '/', 'http://phone').searchParams.get('session') ?? ''
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(sessionId)) return send(res, 400, { error: 'Not something a phone can ask.' })
+    return send(res, 200, { activity: await hooks.prActivity(sessionId) })
   }
   // What this phone is called: said by the page each time it opens, and typed by the person in its settings.
   if (req.method === 'POST' && url === '/api/device') {

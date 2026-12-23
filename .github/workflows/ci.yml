@@ -80,7 +80,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.target.outputs.main }}
-          fetch-depth: ${{ needs.target.outputs.head && '0' || '1' }}
+          # For a pull request, with the commit it is merged into (see the session host below).
+          fetch-depth: ${{ needs.target.outputs.head && '0' || '2' }}
           persist-credentials: false
       - name: Merge the pull request into main
         if: needs.target.outputs.head
@@ -96,10 +97,20 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # A change of what the session host runs is pointed out, for someone to decide whether running
-      # sessions must move to the new one; the release waits for that decision.
+      # A pull request that changes what the session host runs is pointed out, for its author to
+      # say whether running sessions must move to the new one. On main, all that changed since the
+      # last decision is; the release waits for that one.
       - if: runner.os == 'Linux'
-        run: node scripts/host-changes.mjs
+        env:
+          BEFORE: ${{ needs.target.outputs.main || (github.event_name == 'pull_request' && 'HEAD^1') || '' }}
+        run: |
+          if [ -n "$BEFORE" ]; then
+            git worktree add --detach "$RUNNER_TEMP/before" "$BEFORE"
+            node scripts/host-changes.mjs --since "$RUNNER_TEMP/before"
+            git worktree remove --force "$RUNNER_TEMP/before"
+          else
+            node scripts/host-changes.mjs
+          fi
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build

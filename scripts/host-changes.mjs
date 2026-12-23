@@ -3,18 +3,27 @@
 // also says when it is raised). Forgetting to decide would leave sessions on a host that cannot do
 // what the app asks of it, or that has a fault already fixed.
 //
-//   node scripts/host-changes.mjs                      says what changed; CI does, for a pull request
+//   node scripts/host-changes.mjs                      says what changed since the last decision recorded
 //   node scripts/host-changes.mjs --must               the same, and fails; the release does
+//   node scripts/host-changes.mjs --since <folder>     says what changed since the sources in a folder; CI does,
+//                                                      for a pull request, with those it is merged into
 //   node scripts/host-changes.mjs --decided "<why>"    records the decision: raise the number first, if it is to be
 //   node scripts/host-changes.mjs --keep <version> <folder>   writes the host of that version, from a folder
 //                                                      with its sources, for the checks (apps/desktop/e2e/hosts)
 //
-// The decision is kept in apps/desktop/host-renewal.json. Two pull requests that both change the
-// host need not both record one: the one who makes the release decides for all of them.
+// The decision is kept in apps/desktop/host-renewal.json, a mark of all the host runs: two pull
+// requests that both record one always conflict. So a pull request that leaves the number as it is
+// records nothing, and says why in its description, in a line that starts with "Session host:". The
+// one who makes the release reads those lines and records once, for all of them. Only a pull request
+// that raises the number records it.
 //
 // What counts is everything the host runs: its script with all it loads (bundled here by itself, so
 // that code only the app uses does not count), the terminal library with its patch and its built
 // part for Windows, and Electron.
+//
+// Sources in another folder (--since, --keep) are bundled without a node_modules of their own. That
+// works as the host loads no package but node-pty, which is left out; if it ever loads another, they
+// need theirs installed.
 
 import { createHash } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -58,11 +67,11 @@ async function hostAlone(from = root, minify = true) {
   return { code, files }
 }
 
-/** What the host runs now, as short marks, and the files of its script. */
-export async function hostNow() {
-  const { dependencies, devDependencies } = JSON.parse(read(join(desktop, 'package.json')))
-  const { code, files } = await hostAlone()
-  const patch = join(root, 'patches', `node-pty@${dependencies['node-pty']}.patch`)
+/** What the host runs with the sources in `from`, as short marks, and the files of its script. */
+export async function hostNow(from = root) {
+  const { dependencies, devDependencies } = JSON.parse(read(join(from, 'apps', 'desktop', 'package.json')))
+  const { code, files } = await hostAlone(from)
+  const patch = join(from, 'patches', `node-pty@${dependencies['node-pty']}.patch`)
   return {
     script: mark(code),
     terminalLibrary: `${dependencies['node-pty']}, patch ${existsSync(patch) ? mark(read(patch)) : 'none'}, Windows part ${devDependencies['node-pty-windows-part'] ?? 'its own'}`,
@@ -71,8 +80,8 @@ export async function hostNow() {
   }
 }
 
-/** The number in the source. */
-export const numberNow = () => Number(/export const HOST_RENEWAL = (\d+)/.exec(read(join(desktop, 'src', 'shared', 'hostRenewal.ts')))?.[1])
+/** The number in the sources in `from`. */
+export const numberNow = (from = root) => Number(/export const HOST_RENEWAL = (\d+)/.exec(read(join(from, 'apps', 'desktop', 'src', 'shared', 'hostRenewal.ts')))?.[1])
 
 /** What of `now` is not what was decided on, in words. */
 export function changedSince(decided, now) {
@@ -91,6 +100,20 @@ async function main([how, why, folder]) {
   }
   const now = await hostNow()
   const number = numberNow()
+  if (how === '--since') {
+    if (!why) throw new Error('Name the folder with the sources to compare with')
+    const from = resolve(why)
+    const changed = changedSince(await hostNow(from), now)
+    const before = numberNow(from)
+    if (!changed.length) console.log('What the session host runs is not changed.')
+    else if (number !== before) console.log(`What the session host runs is changed (${changed.join(', ')}), and the number is raised from ${before} to ${number}.`)
+    else {
+      tell(`This changes what the session host runs: ${changed.join(', ')}. Must running sessions move to the new one? apps/desktop/src/shared/hostRenewal.ts says when. ` +
+        `If so, raise HOST_RENEWAL there (now ${number}) and record it: node scripts/host-changes.mjs --decided "<why>". ` +
+        'If not, record nothing, and say why in the description, in a line that starts with "Session host:".', now.files)
+    }
+    return
+  }
   if (how === '--decided') {
     if (!why?.trim()) throw new Error('Say why the sessions running must, or need not, move to the new host')
     const { files: _files, ...parts } = now
@@ -104,12 +127,17 @@ async function main([how, why, folder]) {
     console.log(`What the session host runs is what was decided on (number ${number}).`)
     return
   }
-  const text = `What the session host runs has changed since it was last decided whether running sessions must move to the new one: ${changed.join(', ')}. ` +
-    `Must they? apps/desktop/src/shared/hostRenewal.ts says when. If so, raise HOST_RENEWAL there (now ${number}). Either way: node scripts/host-changes.mjs --decided "<why>"`
-  console.log(`${text}\n\nThe script is made of:\n${now.files.map((f) => `  ${f}`).join('\n')}`)
-  if (process.env.GITHUB_ACTIONS) console.log(`::${how === '--must' ? 'error' : 'notice'} title=The session host changed::${text}`)
-  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`)
+  tell(`What the session host runs has changed since it was last decided whether running sessions must move to the new one: ${changed.join(', ')}. ` +
+    `Must they? The pull requests merged since say so, in a line that starts with "Session host:"; apps/desktop/src/shared/hostRenewal.ts says when. If so, HOST_RENEWAL there (now ${number}) must be raised. ` +
+    'The release records the answer, once for all of them: node scripts/host-changes.mjs --decided "<why>"', now.files, how === '--must' ? 'error' : 'notice')
   if (how === '--must') process.exitCode = 1
+}
+
+/** Says it, with the files to look at, and on GitHub where a run shows it first. */
+function tell(text, files, as = 'notice') {
+  console.log(`${text}\n\nThe script is made of:\n${files.map((f) => `  ${f}`).join('\n')}`)
+  if (process.env.GITHUB_ACTIONS) console.log(`::${as} title=The session host changed::${text}`)
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`)
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main(process.argv.slice(2))

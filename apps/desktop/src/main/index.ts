@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, protocol, session, shell } from 'electron'
 // First of the app's own: every handler set up after it hears only the app's page.
 import './ipcGuard'
+import { APP_HOST, APP_SCHEME } from './ipcSender'
 // It counts the window's calls to every handler set up after it.
 import { startProfile } from './debugProfile'
 import { registerIpc } from './ipc/appIpc'
@@ -35,7 +36,7 @@ import { delegated, noteStatus, startAttention } from './attention'
 import { handleCli, installCli, installGuidePlugin } from './cli'
 import { inventoryCommand } from './cliInventory'
 import { terminalReadCommand } from './terminalRead'
-import { mailCompacting, mailNotTaken, mailOnItsWay, mailStatusChanged, botWatchesRemoved, restoreBotWatches, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
+import { agentWaits, sendAppWord, mailCompacting, mailNotTaken, mailOnItsWay, mailStatusChanged, botWatchesRemoved, restoreBotWatches, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
 import { watchClaudeNames } from './claudeNames'
 import { watchCodexNames } from './codexNames'
 import { codexTurnEnded, startUsage, usageOf } from './usage'
@@ -51,6 +52,7 @@ import { mobileApproval, mobilePush } from './mobile'
 import { keepWindowsAway, windowsToOpen } from './windowPlace'
 import { OPENED_AT_LOGIN_ARG, openedAtLogin } from './openAtLogin'
 import { startTray } from './tray'
+import { pruneUpdateCache, updateCacheFolder } from './updateCache'
 import { startUpdater } from './updater'
 import { foundTerminalOutput, hostHookKeys, hostReads, prepareSessionHost, foundTerminal, onFoundStatus, setHostHookHandlers, stopSessionHostForUninstall, type HookHandlers } from './sessionHost'
 import { takeLoginShellEnv } from './loginShellEnv'
@@ -160,8 +162,9 @@ if (hiddenWindow)
     }
   })
 
-// The chat's images are served by the app (see chatImages.ts); a scheme of its own must be named before the app is ready.
+// The app's page and previews use their own schemes, named before the app is ready.
 protocol.registerSchemesAsPrivileged([
+  { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
   { scheme: HTML_SCHEME, privileges: { standard: true, secure: true } },
   { scheme: CHAT_IMAGE_SCHEME, privileges: { standard: true, secure: true, corsEnabled: true } },
   { scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } },
@@ -266,12 +269,17 @@ app.whenReady().then(async () => {
   await Promise.race([loginShellEnv, new Promise((r) => setTimeout(r, LOGIN_SHELL_WAIT_MS))])
   setChatImageFolder(join(app.getPath('userData'), 'chat-images'))
   startMadeWorktrees(join(app.getPath('userData'), 'worktrees-made.json'))
+  protocol.registerSource(APP_SCHEME, {
+    routes: [{ match: { host: APP_HOST }, source: { type: 'directory', root: join(__dirname, '../renderer'), index: '' } }],
+  })
   protocol.handle(CHAT_IMAGE_SCHEME, (request) => serveChatImage(request.url, request.headers.get('origin')))
   // Before any window: what a reply shows never reaches another computer's files. It is the
   // session's one request listener: no other may be set for it (it would replace this one).
   keepOffOtherComputers(session.defaultSession, app.getAppPath())
   // Old images are removed once the app has settled, out of the way of its start.
   setTimeout(() => pruneChatImages(), 60_000).unref()
+  // The installer of the version now running is no use any more (see updateCache.ts); only an installed app has one.
+  if (app.isPackaged && process.env.OYAKATA_HIDDEN !== '1') setTimeout(() => { try { pruneUpdateCache(updateCacheFolder(), app.getVersion()) } catch { /* Left for the next start. */ } }, 60_000).unref()
   // What the sessions run runs in a process of its own: a host left running when the app last went
   // is found again, or one is started now, so the first session need not wait. Settings files left
   // behind (by a crash, say) point at a port that no longer exists; those of the sessions a host
@@ -584,7 +592,13 @@ app.whenReady().then(async () => {
   // The pull requests bots asked to be woken for are looked at while there are any (see pullRequestWatches.ts).
   startPullRequestWatches(join(app.getPath('userData'), 'pull-request-watches.json'), (id) => listBots().some((b) => b.id === id),
     (botId, text) => tellBot(botId, { kind: 'pull-request', fromTitle: 'Pull request', text }),
-    { exists: scheduledTaskExists, wake: wakeTaskForPullRequest, ended: endPullRequestWait })
+    { exists: scheduledTaskExists, wake: wakeTaskForPullRequest, ended: endPullRequestWait },
+    {
+      alive: (id) => { const state = appState() as AppState | null; return state ? state.sessions.some((s) => s.id === id && !s.archived && !s.draft) : undefined },
+      waits: agentWaits,
+      send: sendAppWord,
+      changed: () => send('auto-fix:changed'),
+    })
   onBotRemoved(pullRequestWatchesRemoved)
   onBotRemoved(stopLookAround)
   onBotRemoved(stopMemoryTidy)

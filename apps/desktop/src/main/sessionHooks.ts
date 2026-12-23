@@ -10,6 +10,7 @@ import { cliTokenHash, hookEndpoints, type HookServer } from '../host/hookServer
 import type { AgentEvent, SpawnRequest, StatusSource } from '../shared/api'
 import { appState, sessionAccountFolder, savedSettings, sessionById } from './appState'
 import { botOfSession } from './bots'
+import { writeFileInPlaceSync } from './fileInPlace'
 import { readClaudeCompacted, readCodexInfo } from './chatWatch'
 import { claudeSessions, codexSessions, hiddenWindow, lastAgentInfo, ptys, send } from './mainContext'
 import { removeFolderSync } from './removeFolder'
@@ -392,7 +393,8 @@ function rememberCliAddress(sessionId: string, url: string): string | undefined 
   const tokensFile = join(cliTokensDir(), cliTokensFileName(sessionId))
   try {
     mkdirSync(cliTokensDir(), { recursive: true })
-    writeFileSync(tokensFile, withCliTokenHash(readText(tokensFile), cliTokenHash(token)), { encoding: 'utf8', mode: 0o600 })
+    // In place whole: emptied by a full disk, the tokens taken before would be lost.
+    writeFileInPlaceSync(tokensFile, withCliTokenHash(readText(tokensFile), cliTokenHash(token)), { backup: false, flush: false, retry: false, mode: 0o600 })
     writeFileSync(portFile, port, { encoding: 'utf8', mode: 0o600 })
     return portFile
   } catch (err) {

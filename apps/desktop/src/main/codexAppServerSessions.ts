@@ -85,6 +85,8 @@ interface CodexSession {
   reviewTurnId?: string
   /** The reply being written, so a new one starts the page's afresh. */
   replyItem: string | null
+  /** The page was told Codex tries a request again, and not yet that it went on. */
+  retrying?: boolean
   /**
    * A model, effort or permission chosen while it runs (see codexTurnOverrides), for the next turn
    * it starts: Codex takes them with a turn, and keeps them for the turns after.
@@ -384,7 +386,12 @@ export function codexServerStarted(
         if (s.tasks.accept(event)) tasksChanged = true
         // An agent it started: its turns and its reply are its task's, not the chat's.
         if ((event.kind === 'turn-start' || event.kind === 'turn-end') && event.subagent) continue
-        if ((event.kind === 'text-delta' || event.kind === 'compacting' || event.kind === 'resting') && event.threadId && s.threadId && event.threadId !== s.threadId) continue
+        if ((event.kind === 'text-delta' || event.kind === 'compacting' || event.kind === 'resting' || event.kind === 'retrying') && event.threadId && s.threadId && event.threadId !== s.threadId) continue
+        // Whatever Codex starts after a failed request means it went through.
+        if (s.retrying && event.kind === 'item-start' && (!s.threadId || event.threadId === s.threadId)) {
+          s.retrying = false
+          page('stream:event', sessionId, { kind: 'retried' } satisfies ClaudeStreamEvent)
+        }
         switch (event.kind) {
           case 'response': {
             const then = s.answers.get(event.id)
@@ -455,6 +462,10 @@ export function codexServerStarted(
           }
           case 'compacting':
             page('stream:event', sessionId, { kind: 'compacting', on: event.on } satisfies ClaudeStreamEvent)
+            break
+          case 'retrying':
+            s.retrying = true
+            page('stream:event', sessionId, { kind: 'retrying', attempt: event.attempt, ...(event.max !== undefined ? { max: event.max } : {}) } satisfies ClaudeStreamEvent)
             break
           case 'resting':
             page('stream:event', sessionId, { kind: 'resting', on: event.on, ...(event.durationMs !== undefined ? { durationMs: event.durationMs } : {}) } satisfies ClaudeStreamEvent)

@@ -1,0 +1,232 @@
+// Run only on a fresh GitHub-hosted runner, Windows or Linux (.github/workflows/windows-installed.yml).
+// An older published version is installed and used (a chat, two workbenches, an unsent draft, a setting,
+// a scheduled task, a bot where the version has bots, a paired phone), then a much newer installer is run
+// over it, as winget, apt or a person who skipped many versions would. Everything made must still be there.
+// The app uses its everyday folders here. CHECK_ROOT holds the two installers: old and new, .exe or .deb.
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { setTimeout as wait } from 'node:timers/promises'
+import { chromium } from 'playwright-core'
+import { spawnHidden, spawnSyncHidden } from '../src/shared/hiddenChild.ts'
+
+const { RUNNER_ENVIRONMENT, GITHUB_ACTIONS, CHECK_ROOT: root, APPDATA, LOCALAPPDATA, HOME } = process.env
+const windows = process.platform === 'win32'
+assert(GITHUB_ACTIONS === 'true' && RUNNER_ENVIRONMENT === 'github-hosted' && root)
+assert(process.env.OYAKATA_HIDDEN === '1')
+const data = windows ? join(APPDATA, 'Oyakata') : join(HOME, '.config', 'Oyakata')
+const work = join(root, 'sample')
+assert(!existsSync(data), 'Expected a clean runner')
+mkdirSync(work, { recursive: true })
+const phonePort = 47_931
+const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(node_|git_|github_|gh_|actions_|runner_)/i.test(name)))
+if (windows) {
+  // Only Windows programs on PATH, as for windows-installed.mjs: the agent stand-in refuses developer tools.
+  for (const name of Object.keys(env)) if (/^path$/i.test(name)) delete env[name]
+  const { SystemRoot } = process.env
+  env.PATH = [join(SystemRoot, 'System32'), join(SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0'), SystemRoot].join(';')
+}
+env.CODEX_HOME = join(root, 'codex')
+env.OYAKATA_MOBILE_PORT = String(phonePort)
+const run = (file, args) => spawnSyncHidden(file, args, { env, stdio: 'ignore', timeout: 180_000 }).status
+const ask = (file, args) => spawnSyncHidden(file, args, { encoding: 'utf8', timeout: 60_000 }).stdout.trim()
+const installed = join(LOCALAPPDATA ?? '', 'Programs', 'oyakata')
+let exe = join(installed, 'Oyakata.exe')
+function install(name, updated) {
+  if (windows) return assert.equal(run(join(root, `${name}.exe`), updated ? ['/S', '--updated'] : ['/S']), 0, `The ${name} installer failed`)
+  const file = join(root, `${name}.deb`)
+  assert.equal(run('sudo', ['apt-get', 'install', '-y', file]), 0, `The ${name} package did not install`)
+  const files = ask('dpkg', ['-L', ask('dpkg-deb', ['-f', file, 'Package'])]).split('\n')
+  exe = files.find((path) => /^\/opt\/[^/]+\/(@oyakata)?oyakata(desktop)?$/i.test(path))
+  assert(exe, `No program among: ${files.filter((path) => path.startsWith('/opt/')).slice(0, 40).join(' ')}`)
+}
+const version = () => windows
+  ? ask('powershell.exe', ['-NoProfile', '-Command', `(Get-Item -LiteralPath '${exe}').VersionInfo.ProductVersion`])
+  : ask('dpkg-query', ['-W', '-f=${Version}', ask('dpkg-deb', ['-f', join(root, 'old.deb'), 'Package'])])
+const read = (name) => JSON.parse(readFileSync(join(data, name), 'utf8'))
+async function until(test, reason, seconds = 60) {
+  for (const end = Date.now() + seconds * 1000; Date.now() < end; await wait(250)) if (await test()) return
+  throw Error(reason)
+}
+
+async function visit(check) {
+  // The packaged app has no Node inspector. Connect to its renderer on loopback.
+  const app = spawnHidden(exe, ['--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1'], { env, stdio: ['ignore', 'ignore', 'pipe'] })
+  let log = ''
+  app.stderr.on('data', (chunk) => { log = (log + chunk).slice(-16384) })
+  const port = () => log.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/)?.[1]
+  let browser, page
+  try {
+    await until(port, 'The installed app did not open')
+    browser = await chromium.connectOverCDP('http://127.0.0.1:' + port())
+    const context = browser.contexts()[0]
+    page = context.pages()[0] ?? await context.waitForEvent('page')
+    page.setDefaultTimeout(30_000)
+    await page.locator('.sidebar').waitFor()
+    await check(page)
+  } catch (error) {
+    console.log('On screen:', JSON.stringify((await page?.locator('body').innerText().catch(() => ''))?.slice(0, 2000)))
+    throw error
+  } finally {
+    try {
+      await page?.evaluate(() => window.oyakata.menuAction('quit')).catch(() => {})
+      await until(() => app.exitCode !== null, 'App did not quit')
+    } finally {
+      await browser?.close()
+      if (app.exitCode === null) app.kill()
+    }
+  }
+}
+
+const phone = (path, options) => fetch(`http://127.0.0.1:${phonePort}${path}`, options)
+const answer = 'Hello from the sample chat!'
+const draft = 'Not sent yet: check the release notes'
+const chat = join(import.meta.dirname, 'windows-chat.ps1')
+const shell = windows ? 'powershell.exe' : 'pwsh'
+
+install('old', false)
+const before = version()
+mkdirSync(data, { recursive: true })
+writeFileSync(join(data, 'state.json'), JSON.stringify({
+  version: 2, chosenPermissions: true,
+  settings: { commands: { codex: `${shell} -NoProfile -NonInteractive -File "${chat}"` }, trustedFolders: [work], updateChannel: 'latest', terminalFontSize: 17, theme: 'dark' },
+  sessions: [{ id: 's_shell', vendor: 'shell', title: 'Kept shell', cwd: work, createdAt: 1 }],
+  workbenches: [
+    { id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } },
+    { id: 'wb_second', name: 'Second bench', layout: { kind: 'pane', id: 'p_2', sessionId: 's_shell' } },
+  ],
+  activeWorkbenchId: 'wb_main',
+}))
+
+let token = ''
+let sidebarWidth = ''
+let hasBots = false
+await visit(async (page) => {
+  await page.locator('.sidebar').getByRole('button', { name: /New session$/ }).first().click()
+  const form = page.locator('.new-page')
+  await form.getByRole('radio', { name: /^Codex/ }).click()
+  await form.locator('.pick-item[title]', { hasText: 'sample' }).click()
+  await form.locator('textarea').fill('Say hello')
+  await form.getByRole('button', { name: /Start chat/ }).click()
+  await page.getByText(answer, { exact: true }).first().waitFor({ timeout: 120_000 })
+  await page.locator('.chat .composer-box textarea').fill(draft)
+  // The width of the sidebar is kept by the window itself (not in the saved state), where an update could lose it.
+  const resizer = page.locator('.sidebar-resizer')
+  if (await resizer.count()) {
+    const box = await resizer.boundingBox()
+    await page.mouse.move(box.x + 2, box.y + 50)
+    await page.mouse.down()
+    await page.mouse.move(box.x + 92, box.y + 50, { steps: 5 })
+    await page.mouse.up()
+    sidebarWidth = await resizer.getAttribute('aria-valuenow')
+    assert(sidebarWidth && sidebarWidth !== '240', 'The sidebar was not made wider')
+  }
+
+  const saved = await page.evaluate((cwd) => window.oyakata.saveScheduledTask({
+    id: 'sched-kept', name: 'Kept task', enabled: true, schedule: { kind: 'manual' }, vendor: 'shell', cwd, prompt: 'echo kept', createdAt: Date.now(),
+  }), work)
+  console.log('Scheduled task saved:', JSON.stringify(saved))
+  await until(async () => (await page.evaluate(() => window.oyakata.scheduledTasks())) && existsSync(join(data, 'scheduled-tasks.json')), 'The task was not saved')
+
+  hasBots = await page.evaluate(() => !!window.oyakata.createBot)
+  if (hasBots) {
+    const made = await page.evaluate((cwd) => window.oyakata.createBot({ name: 'Keeper', role: 'Keep the notes.', projects: [cwd], vendor: 'codex' }), work)
+    assert(made.ok, `The bot was not made: ${made.error}`)
+  }
+
+  const status = await page.evaluate(() => window.oyakata.mobileOpen(true))
+  assert(status.open, `The phone page did not open: ${status.error}`)
+  const { code } = await page.evaluate(() => window.oyakata.mobilePair())
+  const paired = await phone('/api/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'Kept phone' }) })
+  assert.equal(paired.status, 200, 'The phone was not paired')
+  token = (await paired.json()).token
+  // Give the page time to write what was typed and arranged.
+  await wait(3000)
+})
+
+const oldState = read('state.json')
+const oldTasks = read('scheduled-tasks.json').tasks
+const oldBots = hasBots ? read('bots.json') : null
+const oldPhones = read('mobile-devices.json')
+assert.equal(oldState.sessions.length, 2, 'The older version did not keep both sessions')
+console.log(`${before}: ${oldState.sessions.length} sessions, ${oldState.workbenches.length} workbenches, ${oldTasks.length} task, ${hasBots ? 'a bot' : 'no bots in this version'}, ${oldPhones.length} phone`)
+
+install('new', true)
+const after = version()
+assert.notEqual(after, before, 'The version did not change')
+
+/** Every value the older version saved must still be there; the newer one may add to it. */
+function kept(older, newer, at) {
+  if (older === null || typeof older !== 'object') return void assert.deepEqual(newer, older, `${at} changed`)
+  assert(newer && typeof newer === 'object', `${at} is gone`)
+  for (const [key, value] of Object.entries(older)) kept(value, newer[key], `${at}.${key}`)
+}
+/** Fields that move on by themselves while the app is used. */
+const steady = (session) => Object.fromEntries(Object.entries(session).filter(([key]) => ['id', 'vendor', 'title', 'cwd', 'createdAt', 'providerSessionId', 'model'].includes(key)))
+const byId = (list, id) => list.find((item) => item.id === id)
+
+const problems = []
+const check = async (label, test) => {
+  try {
+    await test()
+    console.log('PASS', label)
+  } catch (error) {
+    problems.push(label)
+    console.log('FAIL', label, '-', error.message.slice(0, 600))
+  }
+}
+
+await visit(async (page) => {
+  await check('the chat shows its earlier answer', () => page.getByText(answer, { exact: true }).first().waitFor({ timeout: 60_000 }))
+  await check('the unsent draft is in the box', () => until(async () => (await page.locator('.chat .composer-box textarea').inputValue()) === draft, 'The draft is not there', 30))
+  await check('the theme is kept', async () => assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark'))
+  if (sidebarWidth) await check('the sidebar keeps its width', () => until(async () => (await page.locator('.sidebar-resizer').getAttribute('aria-valuenow')) === sidebarWidth, `The sidebar is not ${sidebarWidth} wide`, 30))
+  await check('the scheduled task is listed', async () => assert(JSON.stringify(await page.evaluate(() => window.oyakata.scheduledTasks())).includes('Kept task')))
+  if (hasBots) await check('the bot is listed', async () => assert(JSON.stringify(await page.evaluate(() => window.oyakata.bots())).includes('Keeper')))
+  await check('the phone is still paired', async () => {
+    const status = await page.evaluate(() => window.oyakata.mobileOpen(true))
+    assert(status.open, status.error)
+    const sessions = await phone('/api/sessions', { headers: { authorization: `Bearer ${token}` } })
+    assert.equal(sessions.status, 200)
+  })
+  await check('no saved file was found unreadable', async () => assert.deepEqual(await page.evaluate(() => window.oyakata.savedFileProblems?.() ?? []), []))
+  await check('the conversation goes on', async () => {
+    const box = page.locator('.chat .composer-box textarea')
+    await box.fill('Say hello')
+    await box.press('Enter')
+    await until(async () => (await page.getByText(answer, { exact: true }).count()) === 2, 'No second answer', 120)
+  })
+  await check('the shell takes a command', async () => {
+    await page.locator('.sidebar').getByText('Second bench', { exact: true }).first().click()
+    const rows = page.locator('.pane .xterm-rows').first()
+    await rows.waitFor()
+    await until(async () => /[>$#]\s*$/.test((await rows.innerText()).trimEnd()), 'The shell shows no prompt', 60)
+    await page.locator('.pane .xterm').first().click()
+    await page.keyboard.type(windows ? 'echo ("still" + "-here")' : "echo still''-here")
+    await page.keyboard.press('Enter')
+    await until(async () => (await rows.innerText()).includes('still-here'), 'The command did not answer', 30)
+  })
+  await wait(3000)
+})
+
+const newState = read('state.json')
+await check('the sessions are kept', () => {
+  for (const session of oldState.sessions) kept(steady(session), byId(newState.sessions, session.id), `session ${session.title}`)
+})
+await check('the workbenches are kept', () => {
+  for (const bench of oldState.workbenches) kept(bench, byId(newState.workbenches, bench.id), `workbench ${bench.name}`)
+})
+await check('the settings are kept', () => kept(oldState.settings, newState.settings, 'settings'))
+await check('the scheduled task is saved as it was', () => kept(oldTasks, read('scheduled-tasks.json').tasks, 'tasks'))
+if (hasBots) await check('the bot is saved as it was', () => kept(oldBots, read('bots.json'), 'bots'))
+await check('the paired phone is saved as it was', () => {
+  for (const device of oldPhones) {
+    const { lastSeenAt: _moves, ...same } = device
+    kept(same, byId(read('mobile-devices.json'), device.id), `phone ${device.name}`)
+  }
+})
+
+if (windows) assert.equal(run(join(installed, 'Uninstall Oyakata.exe'), ['/S']), 0, 'Uninstaller failed')
+assert.deepEqual(problems, [], `Lost in the upgrade from ${before} to ${after}`)
+console.log(`Upgraded from ${before} to ${after}: all that was made is kept`)
+process.exit(0)

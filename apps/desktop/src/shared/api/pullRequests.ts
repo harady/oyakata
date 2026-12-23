@@ -84,6 +84,14 @@ export interface PullRequestsApi {
   /** The message asking an agent to fix a pull request's failing checks (with the ends of their logs), or why there is none. */
   pullRequestCheckLog(root: string, number: number, link: string): Promise<{ ok: true; text: string } | { ok: false; error: string }>
   fixChecksText(root: string, number: number): Promise<{ ok: true; text: string } | { ok: false; error: string }>
+  /** Auto-fix on for a session's pull request: kept by the app, which answers while no window is open, and across a restart. */
+  autoFixOn(sessionId: string, root: string, number: number): Promise<void>
+  /** Auto-fix off for a session. */
+  autoFixOff(sessionId: string): Promise<void>
+  /** The sessions Auto-fix is on for now. */
+  autoFixSessions(): Promise<string[]>
+  /** Told when that set changed without a window asking (the pull request ended, the session went). */
+  onAutoFixChanged(listener: () => void): () => void
   /** Opens the page of a branch's pull request in the browser. False when none was found. */
   openPullRequest(root: string, branch: string): Promise<boolean>
 }

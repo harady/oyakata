@@ -30,7 +30,7 @@ import {
   type RelayMessage,
 } from '@oyakata/core'
 import type { RelayStatus } from '../shared/api.ts'
-import { renameSyncInTime } from './fileInPlace.ts'
+import { renameSyncInTime, writeWholeSync } from './fileInPlace.ts'
 
 /** The relay this computer uses, as set up in relay.json: `{ "url": "https://…", "invite": "…" }`. */
 interface RelayConfig {
@@ -127,7 +127,7 @@ async function loadIdentity(): Promise<Identity> {
   }
   const made: Identity = { pcId: relayRandomId(), pcSecret: relayRandomId(32), ...(await newRelayKeyPair()) }
   mkdirSync(dirname(file), { recursive: true })
-  writeFileSync(`${file}.tmp`, JSON.stringify(made, null, 2), { encoding: 'utf8', mode: 0o600 })
+  writeWholeSync(`${file}.tmp`, JSON.stringify(made, null, 2), 0o600)
   renameSyncInTime(`${file}.tmp`, file)
   identity = made
   return made

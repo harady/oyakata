@@ -19,13 +19,15 @@ import { defaultTitle, type AppState, type Session, type SessionView, type Vendo
 import { accountOfFolder } from './accounts.ts'
 import { newId } from './ids.ts'
 import { cleanName } from './names.ts'
-import { isValidVendorSessionId } from './resume.ts'
+import { isSessionConversationId, isValidVendorSessionId, planLaunch } from './resume.ts'
 import { vendorsWith } from './vendorAbilities.ts'
 import { unarchiveSession } from './sessionFlags.ts'
 import { newSessionViewFields } from './settings.ts'
 import { isFolderIn, type SessionWorktree } from './worktrees.ts'
 
-export const HISTORY_VENDORS = vendorsWith('history')
+/** Agents whose past conversations are asked of the agent itself (ACP `session/list`), not read from files. */
+export const ASKED_HISTORY_VENDORS = ['opencode', 'kimi'] as const
+export const HISTORY_VENDORS = [...vendorsWith('history'), ...ASKED_HISTORY_VENDORS]
 export type HistoryVendor = (typeof HISTORY_VENDORS)[number]
 
 /** Whether the History tab lists this agent's conversations. */
@@ -68,6 +70,9 @@ export interface PastConversation {
   /** The folder of the account it was had with, when not the usual one (see accounts.ts). */
   accountFolder?: string
 }
+
+/** Whether the app can read a listed conversation itself: one the agent only listed has no file here. */
+export const pastHasRecord = (c: Pick<PastConversation, 'file'>): boolean => !c.file.startsWith('acp:')
 
 /** What the head of a conversation's file says. `done`: all of it was found (else more of the head may tell). */
 export interface PastHead {
@@ -564,7 +569,7 @@ export function resumePastConversation(
   id: string = newId('s'),
   view?: SessionView,
 ): { state: AppState; session: Session; existing: boolean } | null {
-  if (!isValidVendorSessionId(c.id) || !c.cwd) return null
+  if (!isSessionConversationId(c.vendor, c.id) || !c.cwd) return null
   const had = sessionOfConversation(state, c.vendor, c.id)
   if (had) {
     const back = had.archived ? unarchiveSession(state, had.id) : state
@@ -576,6 +581,8 @@ export function resumePastConversation(
     return { state: back, session, existing: true }
   }
   const account = accountOfFolder(state.settings, c.vendor, c.accountFolder)
+  // Only a chat can load it when no command of the agent resumes it (Kimi Code): a terminal would start a new one.
+  const byCommand = planLaunch({ id, vendor: c.vendor, cwd: c.cwd, title: '', createdAt: 0, vendorSessionId: c.id }, id).resumed
   const session: Session = {
     id,
     vendor: c.vendor,
@@ -586,7 +593,7 @@ export function resumePastConversation(
     ...(account ? { account } : {}),
     ...(c.parent && c.parent !== c.id && isValidVendorSessionId(c.parent) ? { launchedFrom: c.parent } : {}),
     ...(c.vendor === 'codex' ? { titleTracksCodex: true } : {}),
-    ...newSessionViewFields(state.settings, c.vendor, view),
+    ...newSessionViewFields(state.settings, c.vendor, byCommand ? view : 'chat'),
     ...(c.worktree ? { worktree: c.worktree } : {}),
   }
   return { state: { ...state, sessions: [...state.sessions, session] }, session, existing: false }

@@ -5,7 +5,7 @@
 // The branch is read when useGitHead reads it, and again when the pane gets the focus.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
-import { folderName, type FolderLeftOutWhy } from '@oyakata/core'
+import { folderName, worktreeLabel, type FolderLeftOutWhy } from '@oyakata/core'
 import type { SessionWorktree } from '@oyakata/core'
 import { BranchIcon } from './agentMark'
 import { MenuItem, MenuList, menuKeys, useAgentInfo } from './agents'
@@ -49,6 +49,9 @@ export function PaneLocation(props: {
   label?: string
   /** What another folder of its project is shown as. */
   nameOf: (folder: string) => string
+  /** The folders added to this session after it started, which can be taken away again. */
+  addedFolders?: string[]
+  onRemoveFolder?: (folder: string) => void
   busy: boolean
   focused: boolean
   onOpenShell?: () => void
@@ -111,9 +114,11 @@ export function PaneLocation(props: {
         props.onOpenShell ? [{ label: t('Open in terminal pane'), run: props.onOpenShell }] : [],
       ])
     } else if (chip === 'folders' && others) {
+      const removable = (props.addedFolders ?? []).map((path) => ({ label: t('Remove {folder}', { folder: props.nameOf(path) }), run: () => props.onRemoveFolder?.(path) }))
       entries = [
         ...others.given.map((path) => ({ label: props.nameOf(path), run: folderActions(path)[0]!.run })),
         ...others.leftOut.map(({ path, why }) => ({ note: t(LEFT_OUT[why], { folder: props.nameOf(path) }) })),
+        ...(removable.length ? ['sep' as const, ...removable] : []),
       ]
     } else if (chip === 'worktree' && tree) {
       entries = folderActions(tree.path)
@@ -168,7 +173,7 @@ export function PaneLocation(props: {
           `+${others.given.length}${others.leftOut.length ? ` · ${t('{n} not given', { n: others.leftOut.length })}` : ''}`,
         )}
         {tree !== undefined && (tree
-          ? chip('worktree', 'loc-tree', tree.path, `${t('Worktree')} ${folderName(tree.path)}`)
+          ? chip('worktree', 'loc-tree', tree.path, `${t('Worktree')} ${worktreeLabel(tree)}`)
           : chip('local', 'loc-kind', undefined, t('Local')))}
         {head && chip('branch', 'loc-branch', headDetail(head), <><BranchIcon size={11} /><span className="loc-name">{headLabel(head)}</span></>)}
       </div>

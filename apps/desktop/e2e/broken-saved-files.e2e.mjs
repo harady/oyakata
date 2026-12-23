@@ -36,12 +36,24 @@ const broken = {
   'window.json': '{"windows":[{"x":10,',
 }
 for (const [name, text] of Object.entries(broken)) writeFileSync(join(data, name), text)
+// The scheduled tasks have a copy saved before them, which is to be used.
+writeFileSync(join(data, 'scheduled-tasks.json.bak'), '{"tasks":[]}')
 
 const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
 try {
   const page = await app.firstWindow()
   const shown = await page.waitForSelector('.sidebar', { timeout: 30000 }).then(() => true, () => false)
   check('the app opens on a data folder whose saved files are cut off', shown)
+  const lines = await page.locator('.saved-files-bar span').allInnerTexts()
+  check('a line says which file has no earlier copy', lines.some((l) => l.includes('state.json') && l.includes('no earlier copy')), lines.join(' | '))
+  check('a line says which file was taken from its copy', lines.some((l) => l.includes('scheduled-tasks.json') && l.includes('copy saved just before')), lines.join(' | '))
+  // A full disk is told by the main process (here without filling one): one line, gone with room.
+  const tell = (full) => app.evaluate(({ BrowserWindow }, full) => BrowserWindow.getAllWindows()[0].webContents.send('disk:full', full), full)
+  const fullLine = page.locator('.saved-files-bar span', { hasText: 'The disk is full' })
+  await tell(true)
+  check('a full disk is said', await fullLine.waitFor({ timeout: 10000 }).then(() => true, () => false))
+  await tell(false)
+  check('and no longer once there is room', await fullLine.waitFor({ state: 'detached', timeout: 10000 }).then(() => true, () => false))
   // Make the app write its state again, as it does after any change.
   await page.evaluate(() => window.oyakata.listScheduledTasks?.()).catch(() => {})
   await page.waitForTimeout(500)

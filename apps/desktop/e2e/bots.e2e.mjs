@@ -120,7 +120,7 @@ try {
   check('a template fills in the name and role', await until(async () => (await dialog.getByLabel('Name').inputValue()) === 'Docs keeper' && /documentation true/.test(await dialog.getByLabel('Role').inputValue())))
   await captureWindow(app, join(shotsDir, 'bots-template.png'))
   await dialog.locator('.template-chip').click()
-  await dialog.locator('.options-menu .mi-label', { hasText: 'Nothing' }).click()
+  await dialog.locator('.options-menu .mi-label', { hasText: 'No template' }).click()
   check('choosing none takes back what the template wrote', await until(async () => (await dialog.getByLabel('Name').inputValue()) === '' && (await dialog.getByLabel('Role').inputValue()) === ''))
   await dialog.locator('footer button.primary').click()
   check('a bot needs a name', await until(async () => (await dialog.locator('[role="alert"]').innerText().catch(() => '')) === 'Give the bot a name.'))

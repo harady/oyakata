@@ -85,13 +85,24 @@ Claude's sign-in lasts a limited time (a few weeks). In the last 3 days Oyakata 
 
 ## On Windows, a folder on the network or inside WSL does not work
 
-Oyakata does not read paths that start with `\\`, which includes network shares and a WSL distribution's `\\wsl.localhost\...`. Use a folder on a drive of this computer. [Using Oyakata with WSL](wsl.md) says what works with WSL.
+Oyakata does not read paths that start with `\\`, which includes network shares and a WSL distribution's `\\wsl.localhost\...`. Use a folder on a drive of this computer, or choose one inside WSL with **Folder over SSH or in WSL…** on the New session page. [Using Oyakata with WSL](wsl.md) says what works with WSL.
 
 ## On Linux, the app does not start or shows boxes for Japanese
 
 - **The AppImage says that AppImages require FUSE** or prints `dlopen(): error loading libfuse.so.2`. On Ubuntu 24.04 and 26.04, run `sudo apt install libfuse2t64` and launch the AppImage again. For other systems, see [Install and update](install-and-update.md#linux-experimental).
 - **Starting from a terminal prints `error while loading shared libraries: lib…`.** A library the system lacks is named: install it with your package manager. The .deb and .rpm name what they need, so a package installed with `apt` or `dnf` brings them in; a bare system or container may lack more than a desktop does.
+- **The terminal stays empty on a bare system.** On a system with no fonts at all (a bare container, for one), a test of the terminal never saw its text. Install any font, such as `fonts-dejavu-core`, `dejavu-sans-fonts` or `ttf-dejavu`, and restart Oyakata.
 - **Japanese text appears as empty boxes.** Install a font with Japanese characters, then restart Oyakata. On Debian and Ubuntu, run `sudo apt install fonts-noto-cjk`. On Fedora, install `google-noto-sans-cjk-fonts`.
+
+## Oyakata uses a lot of disk space
+
+Over a long use, the data folder holds mostly what the app keeps down by itself: the pictures of chats (up to 512 MB, and nothing older than a month), the logs (a few MB) and the files of sessions you removed. What can still be large:
+
+- **The built-in browser.** Sites it showed keep a cache and offline data (service workers) in its own profile, often a few hundred MB. Use **Settings → General → Browsing data → Clear browsing data…** and select cached images and files, and site data (this may sign you out of sites).
+- **The installer of an update.** The updater keeps the installer it downloaded (about 120 MB). Oyakata removes it a minute after it starts on that version. A second copy, `installer.exe`, stays: the next update is downloaded against it, and without it each would be downloaded whole.
+- **The session host.** A copy of the program the sessions run on, about 250 MB, is kept in the local data folder; copies no session uses are removed.
+
+Your conversations and drafts are never removed to make room.
 
 ## An update does not arrive
 
