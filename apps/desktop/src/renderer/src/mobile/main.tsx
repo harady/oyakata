@@ -897,10 +897,12 @@ function NewSession(props: { off: boolean; choices: MobileStartChoices; link: Re
               {t('New worktree')}
             </label>
           )}
-          <label>{t('First message')}
-            <textarea rows={5} value={prompt} onChange={(e) => setPrompt(e.currentTarget.value)} />
-          </label>
-          <ApiKeyNote text={prompt} onChange={setPrompt} />
+          {/* The label does not hold the note: a tap on its words would press the note's button. */}
+          <div className="phone-first-message">
+            <label htmlFor="phone-first-message">{t('First message')}</label>
+            <ApiKeyNote text={prompt} onChange={setPrompt} />
+            <textarea id="phone-first-message" rows={5} value={prompt} onChange={(e) => setPrompt(e.currentTarget.value)} />
+          </div>
           {agent.missing && chosen ? <MissingAgentNote vendor={chosen} onCheck={() => void agent.check()} /> : error && <p className="warn" role="status">{error}</p>}
           <button type="submit" className="phone-start" disabled={!ready}>{busy ? t('Starting…') : t('Start')}</button>
         </form>

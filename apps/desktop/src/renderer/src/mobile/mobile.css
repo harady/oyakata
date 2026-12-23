@@ -61,6 +61,7 @@ body { -webkit-text-size-adjust: 100%; }
 .phone-new { flex: none; border: 1px solid var(--line); background: var(--field); color: var(--ink); border-radius: 8px; padding: 6px 12px; font: inherit; font-size: 13px; }
 .phone-new-form { display: flex; flex-direction: column; gap: 14px; padding: 16px; }
 .phone-new-form label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
+.phone-first-message { display: flex; flex-direction: column; gap: 6px; }
 .phone-new-form .phone-worktree { flex-direction: row; align-items: center; gap: 10px; color: var(--ink); }
 .phone-new-form .phone-worktree input { width: 18px; height: 18px; flex: none; }
 .phone-new-form select, .phone-new-form textarea { font: inherit; font-size: 16px; color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }

@@ -81,6 +81,8 @@ const tells = async (what, place, box) => {
   await note.waitFor()
   const said = await note.innerText()
   check(`${what}: a key is told by its beginning only`, said.includes('This looks like an API key: sk-ant-… ghp_…') && !said.includes(claudeKey.slice(0, 16)), said.replace(/\s+/g, ' '))
+  const [line, under] = [await note.boundingBox(), await box.boundingBox()]
+  check(`${what}: the line is above the box`, line.y + line.height <= under.y, JSON.stringify({ line, under }))
   return note
 }
 const removes = async (what, note, box) => {
