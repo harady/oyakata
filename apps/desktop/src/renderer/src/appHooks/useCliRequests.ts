@@ -97,7 +97,7 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     const vendor = request.agent
     // A report is typed into the caller: in a shell, it would run as a command.
     if (request.report && caller.vendor === 'shell') return { ok: false, message: 'oyakata: --report tells an agent; this session is a shell' }
-    const problem = await startProblem(current.settings, vendor)
+    const problem = await startProblem(current.settings, vendor, request.cwd ?? caller.cwd)
     if (problem) return { ok: false, message: 'oyakata: ' + problem }
     const defaults = newSessionDefaults(current.settings, vendor)
     // It stays with the account of a caller of the same agent (see addStartedSession).
