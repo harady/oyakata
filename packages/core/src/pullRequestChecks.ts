@@ -100,7 +100,8 @@ function latestRuns(nodes: readonly unknown[]): Record<string, unknown>[] {
   const started = (o: Record<string, unknown>) => Date.parse(String(o.startedAt ?? '')) || 0
   const seen = new Set<string>()
   return nodes
-    .flatMap((n) => record(n) ?? [])
+    .map(record)
+    .filter((o) => o !== null)
     .sort((a, b) => started(b) - started(a))
     .flatMap((o) => {
       const run = record(record(o.checkSuite)?.workflowRun)
