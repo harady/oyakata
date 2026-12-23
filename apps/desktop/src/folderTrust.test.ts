@@ -2,7 +2,7 @@
 
 import { strict as assert } from 'node:assert'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, lstatSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,7 +10,7 @@ import { after, beforeEach, test } from 'node:test'
 import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt()
-const { folderTrusted, personTrusted } = await import('./main/folderTrust.ts')
+const { folderTrusted, noteTrustSettings, personTrusted, repositoryTrusted, trustedHereNow } = await import('./main/folderTrust.ts')
 
 const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'oyakata-trust-')))
 after(() => rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
@@ -58,6 +58,36 @@ test('a worktree reached through a link is the same worktree', async () => {
   const link = join(base, 'link')
   symlinkSync(beside, link, process.platform === 'win32' ? 'junction' : 'dir')
   await each(here, link, true)
+})
+
+test('trusted through a link, a folder is trusted until the link leads elsewhere', async () => {
+  const link = join(base, 'way-in')
+  const lead = (to: string) => {
+    if (lstatSync(link, { throwIfNoEntry: false })) (process.platform === 'win32' ? rmdirSync : unlinkSync)(link)
+    symlinkSync(to, link, process.platform === 'win32' ? 'junction' : 'dir')
+  }
+  const other = folder('other-app')
+  git(other, 'init', '-q', '-b', 'main')
+  lead(root)
+  const trusted = { commands: {}, trustedFolders: [link, root], trustedPlaces: { [link]: root } }
+  noteTrustSettings(trusted)
+  const all = async (path: string, expected: boolean) => {
+    await each(trusted, path, expected)
+    assert.equal(await personTrusted(trusted, path), expected)
+    assert.equal(await repositoryTrusted(path), expected)
+    if (path !== beside) assert.equal(trustedHereNow(trusted, path), expected)
+  }
+  for (const path of [link, join(link, 'docs'), root, beside]) await all(path, true)
+  lead(other)
+  await all(link, false)
+  await all(other, false)
+  for (const path of [root, beside]) await all(path, true)
+  // Kept by an earlier version, with no place: read as it was then, and no wider.
+  lead(root)
+  const before = { commands: {}, trustedFolders: [link] }
+  await each(before, link, true)
+  await each(before, root, false)
+  assert.equal(existsSync(join(root, 'file.txt')), true)
 })
 
 test('a folder its repository does not list as a worktree is asked about by itself', async () => {

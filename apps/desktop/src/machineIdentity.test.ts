@@ -40,7 +40,7 @@ test('another machine by the same name is told, over a restart too, and one neve
 })
 
 test('only what was trusted on that machine is forgotten', () => {
-  const state = ['/work', 'ssh://box/work', 'ssh://box2/work', 'wsl://box/work'].reduce(trustFolder, createInitialState())
+  const state = ['/work', 'ssh://box/work', 'ssh://box2/work', 'wsl://box/work'].reduce((s, folder) => trustFolder(s, folder), createInitialState())
   const now = forgetTrustOn(state, 'ssh:box')
   assert.deepEqual(['/work', 'ssh://box/work', 'ssh://box2/work', 'wsl://box/work'].map((folder) => folderTrustedHere(now.settings, folder)), [true, false, true, true])
   assert.equal(forgetTrustOn(now, 'ssh:box'), now)

@@ -4,10 +4,10 @@ import { useEffect, useRef, useState } from 'react'
 import {
   cleanProjectFolders,
   folderName,
-  folderTrustedHere,
   PROJECT_FOLDERS_MAX,
   projectPreference,
   setRepositoryPreference,
+  trustedWithoutLook,
   trustFolder,
   usableProjectFolder,
   type AppState,
@@ -29,12 +29,13 @@ export function ProjectFoldersSetting(props: { state: AppState; folder: string; 
     if (!picked) return
     if (!usableProjectFolder(picked)) return setError({ project: folder, text: t('Choose a folder on this computer.') })
     if (!cleanProjectFolders([picked], folder)) return setError({ project: folder, text: t('This is the project’s own folder.') })
-    if (folderTrustedHere(props.state.settings, picked)) props.update((s) => change(s, (now) => [...now, picked]))
+    if (trustedWithoutLook(props.state.settings, picked)) props.update((s) => change(s, (now) => [...now, picked]))
     else setAsking({ project: folder, folder: picked })
   }
   const trust = (picked: string) => {
     setAsking(undefined)
     props.update((s) => change(trustFolder(s, picked), (now) => [...now, picked]))
+    void window.oyakata.realFolder(picked).catch(() => null).then((place) => place && props.update((s) => trustFolder(s, picked, place)))
   }
   const asked = asking?.project === folder ? asking.folder : undefined
   // Asked under the row, which may be the last in sight.
