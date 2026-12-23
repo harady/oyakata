@@ -12,6 +12,7 @@ import { programOnPath } from '../hiddenRun'
 import { takeLoginShellEnv } from '../loginShellEnv'
 import { allowRepoSetup, readRepoSetup } from '../repoSetup'
 import { reachForFolder } from '../machineReady'
+import { realPlaces } from '../realPlaces'
 import { ending, ptys, starting } from '../mainContext'
 import { mergedPullRequestHeads, viewPullRequest } from '../pullRequests'
 import { isFullPath, isLocalPath } from '../pathChecks'
@@ -79,6 +80,7 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
   ipcMain.handle('worktree:from', read((folder) => startingPoints(folder, preferredWorktreeBase), (folder) => farStartingPoints(folder, savedSettings())))
   // A pull request named by a number, its page or `gh pr checkout`: as GitHub has it, to show before a worktree is made on it.
   ipcMain.handle('worktree:pull-request', (_e, folder: unknown, text: unknown) => viewPullRequest(folder, text))
+  ipcMain.handle('folder:real-places', (_e, folders: unknown) => realPlaces((Array.isArray(folders) ? folders : []).map((folder) => (isLocalPath(folder) ? folder : null))))
   ipcMain.handle('worktree:of', async (e, folder: unknown) => {
     const found = await read(worktreeOf, farWorktreeOf)(e, folder)
     return found && withWorktreesMadeWith(found, parseState(appState())?.sessions ?? [])

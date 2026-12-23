@@ -210,7 +210,7 @@ try {
   // The shell Shell sessions start comes from the settings.
   await page.waitForSelector('.pane .xterm')
   check('a Shell session starts the shell chosen in the settings', await until(page, async () => (await rows()).includes('custom-shell-ready')), (await rows()).slice(0, 120))
-  await page.locator('.pane .xterm').first().click()
+  await page.locator('.pane .xterm-helper-textarea').first().focus()
 
   // Ctrl+F finds in the terminal.
   await page.keyboard.press(command('Control+KeyF'))
@@ -370,7 +370,7 @@ try {
   }
   const opened = await ctrlClick(await pointAt('apps'))
   check('Ctrl+click opens a file', opened?.how === 'opened' && opened.path.endsWith('package.json'), JSON.stringify(opened))
-  await page.locator('.pane .xterm').first().click()
+  await page.locator('.pane .xterm-helper-textarea').first().focus()
   await page.keyboard.type(`echo ${runnable}\r`)
   await until(page, async () => (await pointAt('setup', runnable)) !== null)
   const shown = await ctrlClick(await pointAt('setup', runnable))
@@ -379,7 +379,7 @@ try {
     [script, 'a Python script'],
     ...(process.platform === 'win32' ? [[pathExtFile, 'a kind of file Windows runs (PATHEXT)']] : []),
   ]) {
-    await page.locator('.pane .xterm').first().click()
+    await page.locator('.pane .xterm-helper-textarea').first().focus()
     await page.keyboard.type(`echo ${file}\r`)
     const needle = file.split(/[\\/]/).pop().split('.')[0]
     await until(page, async () => (await pointAt(needle, file)) !== null)
@@ -388,14 +388,14 @@ try {
   }
 
   // A name with brackets in it is a link to that file.
-  await page.locator('.pane .xterm').first().click()
+  await page.locator('.pane .xterm-helper-textarea').first().focus()
   await page.keyboard.type(`echo ${bracketed}\r`)
   await until(page, async () => (await pointAt('page', bracketed)) !== null)
   const bracketedOpened = await ctrlClick(await pointAt('page', bracketed))
   check('a path with [brackets] in a folder name opens that file', bracketedOpened?.how === 'opened' && bracketedOpened.path === bracketed, JSON.stringify(bracketedOpened))
   // A `grep -n` context line (file-12-text) opens the file at that line.
   const contextLine = `${grepped}-12-line 12`
-  await page.locator('.pane .xterm').first().click()
+  await page.locator('.pane .xterm-helper-textarea').first().focus()
   await page.keyboard.type(`echo ${contextLine}\r`)
   await until(page, async () => (await pointAt('found', contextLine)) !== null)
   const contextPoint = await pointAt('found', contextLine)
@@ -411,14 +411,14 @@ try {
   await page.keyboard.press('Escape')
   // A file called by the whole text is that file, though its start is a file too.
   const wholeName = join(reportDir, 'report-2024-final.md')
-  await page.locator('.pane .xterm').first().click()
+  await page.locator('.pane .xterm-helper-textarea').first().focus()
   await page.keyboard.type(`echo ${wholeName}\r`)
   await until(page, async () => (await pointAt('report', wholeName)) !== null)
   const wholeOpened = await ctrlClick(await pointAt('report', wholeName))
   check('a file named report-2024-final.md is opened as that, not as line 2024 of report', wholeOpened?.how === 'opened' && wholeOpened.path === wholeName, JSON.stringify(wholeOpened))
   // The same two files, as `grep -nH -B1` prints the first one's context line.
   const wholeContext = `${wholeName}-12-time:42`
-  await page.locator('.pane .xterm').first().click()
+  await page.locator('.pane .xterm-helper-textarea').first().focus()
   await page.keyboard.type(`echo ${wholeContext}\r`)
   await until(page, async () => (await pointAt('report', wholeContext)) !== null)
   const wholeContextPoint = await pointAt('report', wholeContext)
@@ -434,7 +434,7 @@ try {
   await page.keyboard.press('Escape')
   // A number between dashes in a folder name, and a colon and a number in the text after the line marker.
   const numberedLine = `${numberedFile}-12-time:42`
-  await page.locator('.pane .xterm').first().click()
+  await page.locator('.pane .xterm-helper-textarea').first().focus()
   await page.keyboard.type(`echo ${numberedLine}\r`)
   await until(page, async () => (await pointAt('notes', numberedLine)) !== null)
   const numberedPoint = await pointAt('notes', numberedLine)
@@ -449,7 +449,7 @@ try {
   check('a context line in a folder named with a number between dashes opens at its line', numberedAt, JSON.stringify(await app.evaluate(() => globalThis.oyakataTestOpened)))
   await page.keyboard.press('Escape')
 
-  await page.locator('.pane .xterm').first().click()
+  await page.locator('.pane .xterm-helper-textarea').first().focus()
   const shellKeys = await page.locator('.xterm-helper-textarea:focus').evaluateHandle((input) => {
     const keys = []
     input.addEventListener('keydown', (event) => {
@@ -479,14 +479,14 @@ try {
   await details.click()
   check('the menu closes and the terminal receives /context', await until(page, async () =>
     (await details.count()) === 0 && (await rows()).includes('context-report')))
-  await page.locator('.pane .xterm').first().click()
+  await page.locator('.pane .xterm-helper-textarea').first().focus()
   await page.keyboard.type('compacted\r')
   check('after compacting, the chip shows what is left before any reply', await until(page, async () => (await contextChip.innerText()).trim() === '1%'), await contextChip.innerText().catch(() => 'none'))
   await contextChip.click()
   const leftNote = await page.locator('.options-menu .menu-note').innerText()
   check('and its menu says it is not the full count yet', leftNote === 'About 2,000 of 200k tokens after compacting. The next reply gives the full count.', leftNote)
   await page.keyboard.press('Escape')
-  await page.locator('.pane .xterm').first().click()
+  await page.locator('.pane .xterm-helper-textarea').first().focus()
   await page.keyboard.type('switch\r')
   const modelChip = page.locator('.model-chip')
   check('a model, effort and fast mode changed in the agent show on the chip', await until(page, async () => (await modelChip.innerText()) === 'Sonnet 5 · high · Fast'), await modelChip.innerText())
@@ -532,7 +532,7 @@ try {
     if (!(await menu.waitFor({ timeout: 3000 }).then(() => true, () => false))) {
       // Pressed while the agent was restarting (a chip's last change): once more, and said so.
       console.log(`NOTE the ${label} menu did not open on its key; pressed again`)
-      await page.locator('.pane .xterm').first().click()
+      await page.locator('.pane .xterm-helper-textarea').first().focus()
       await page.keyboard.press(key)
       await menu.waitFor({ timeout: 5000 })
     }
@@ -621,7 +621,7 @@ try {
   // The agent ends and leaves its shell: what it said of itself (its context count) is not kept as if it still ran.
   await page.locator('.pane .tab', { hasText: 'Agent work' }).click()
   await until(page, async () => (await contextChip.count()) > 0, 20_000)
-  await page.locator('.pane .xterm').first().click()
+  await page.locator('.pane .xterm-helper-textarea').first().focus()
   await page.keyboard.type('ended\r')
   check('once the agent has ended, its context count is no longer shown', await until(page, async () => (await contextChip.count()) === 0, 10_000), String(await contextChip.count()))
 

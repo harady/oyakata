@@ -1,7 +1,9 @@
 import type { IpcMain } from 'electron'
 import { pullRequestsOverview } from '../pullRequestsOverview'
+import { isFar } from '../farFiles'
+import { showsElsewhere } from '../farPages'
 import { openUrl } from '../outsideApp'
-import { pullRequestWatches } from '../pullRequestWatching'
+import { answerAutoFixQuestion, autoFixOff, autoFixOn, pullRequestWatches, takeAutoFixQuestion } from '../pullRequestWatching'
 import { send } from '../mainContext'
 import { pullRequestReviewView, submitPullRequestReview } from '../pullRequestReview'
 import { autoMergePullRequest, changePullRequestState, fixChecksText, githubBudget, githubIssues, githubReferences, linkedPullRequests, listPullRequestReviewComments, mergePullRequest, pullRequestActivity, pullRequestCheckLog, pullRequestChecks, pullRequestMergeView, pullRequestPage, pullRequestParts, pullRequestReviewActor, pullRequestReviewers, projectPullRequests, pullRequestsOf, pullRequestToTie, requestPullRequestReviewers, writePullRequestReviewComment } from '../pullRequests'
@@ -11,7 +13,12 @@ export function registerPullRequestsIpc(ipcMain: IpcMain): void {
   ipcMain.handle('pr:overview', (_e, again: unknown) => pullRequestsOverview(again === true))
   // The pull requests of the sessions' branches (see pullRequests.ts). The page opened is the
   // one the app looked up itself, never an address from the page.
-  ipcMain.handle('pr:list', (_e, roots: unknown, links: unknown) => pullRequestsOf(Array.isArray(roots) ? roots : [], links))
+  ipcMain.handle('pr:list', (e, roots: unknown, links: unknown) => {
+    const list: unknown[] = Array.isArray(roots) ? roots : []
+    // Looked up again when a machine is reached: only then does it say which repository it has.
+    if (list.some(isFar)) showsElsewhere(e.sender)
+    return pullRequestsOf(list, links)
+  })
   ipcMain.handle('pr:tie-check', (_e, root: unknown, text: unknown) => pullRequestToTie(root, text))
   // The pull requests sessions are linked to by address, whatever repositories they are in.
   ipcMain.handle('pr:linked', (_e, urls: unknown) => linkedPullRequests(urls))
@@ -35,14 +42,18 @@ export function registerPullRequestsIpc(ipcMain: IpcMain): void {
   ipcMain.handle('github:pull-requests', (_e, folder, again) => projectPullRequests(folder, again))
   ipcMain.handle('github:budget', () => githubBudget())
   ipcMain.handle('pr:check-log', (_e, root, number, link) => pullRequestCheckLog(root, number, link))
-  ipcMain.handle('pr:fix-checks', (_e, root: unknown, number: unknown) => fixChecksText(root, number))
+  ipcMain.handle('pr:fix-checks', (_e, root: unknown, number: unknown, agreed: unknown) => fixChecksText(root, number, agreed))
   // Auto-fix for sessions: kept in the watches of pull requests (see pullRequestWatches.ts).
   ipcMain.handle('auto-fix:on', (_e, sessionId: unknown, root: unknown, number: unknown) => {
     // Every window shows it in its menus, so each is told of a change.
-    if (typeof sessionId === 'string' && typeof root === 'string' && typeof number === 'number' && pullRequestWatches()?.watchSession(sessionId, root, number)) send('auto-fix:changed')
+    if (typeof sessionId === 'string' && typeof root === 'string' && typeof number === 'number' && autoFixOn(sessionId, root, number)) send('auto-fix:changed')
   })
   ipcMain.handle('auto-fix:off', (_e, sessionId: unknown) => {
-    if (typeof sessionId === 'string' && pullRequestWatches()?.unwatchSession(sessionId)) send('auto-fix:changed')
+    if (typeof sessionId === 'string' && autoFixOff(sessionId)) send('auto-fix:changed')
+  })
+  ipcMain.handle('auto-fix:question', () => takeAutoFixQuestion())
+  ipcMain.handle('auto-fix:answer', (_e, sessionId: unknown, yes: unknown) => {
+    if (typeof sessionId === 'string' && answerAutoFixQuestion(sessionId, yes === true)) send('auto-fix:changed')
   })
   ipcMain.handle('auto-fix:sessions', () => pullRequestWatches()?.sessionIds() ?? [])
   ipcMain.handle('pr:open', (_e, root: unknown, branch: unknown) => {

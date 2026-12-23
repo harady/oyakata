@@ -75,9 +75,13 @@ try {
   await page.waitForSelector('.chat', { timeout: 40_000 })
   await open()
   const shown = await (async () => {
-    for (let i = 0; i < 40; i++) {
+    // The menu reads what is known as it opens: opened before the agent has said it, it is opened again.
+    for (let i = 0; i < 20; i++) {
       if ((await defaultText()).includes('Default (Sample Flash)')) return true
-      await page.waitForTimeout(250)
+      await page.keyboard.press('Escape')
+      await defaultRow().waitFor({ state: 'detached' })
+      await page.waitForTimeout(500)
+      await open()
     }
     return false
   })()
