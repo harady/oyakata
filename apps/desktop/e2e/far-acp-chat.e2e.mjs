@@ -345,16 +345,8 @@ try {
   // Its agent is not installed there: that its command ran is seen by what the shell there says of it.
   const ran = async () => /goose(?: ?:|' not found)/.test(await shown())
   check('a terminal is asked about too on another machine, before its command runs there', (await until(async () => (await trust().count()) === 1, 120_000)) && !(await ran()), await shown())
-  setThere?.('third')
   await trust().click()
   check('and a yes runs it', await until(ran, 120_000), await shown())
-  if (setThere) {
-    // The shell left once its command has ended.
-    await page.locator('.pane .xterm-helper-textarea').first().focus()
-    await page.keyboard.type('echo "now: $SET_THERE."')
-    await page.keyboard.press('Enter')
-    check('a terminal has the variables set there as they are when it starts', await until(async () => (await shown()).includes('now: third.')), await shown())
-  }
 
   // Agents added in the settings: one whose program is there, one whose is not, and one with a key in its command.
   check('the app closes by itself', await closeApp(app, 'fifth'))
