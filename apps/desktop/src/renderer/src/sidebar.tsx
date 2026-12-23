@@ -52,6 +52,8 @@ import {
   parentsInList,
   vendorById,
   workbenchAttention,
+  webTabPage,
+  webTabsIn,
   sessionsInLayout,
   setWorkbenchColor,
   workbenchesShowing,
@@ -71,6 +73,7 @@ import {
   shortcutKeysNow,
   isClosed,
 } from '@oyakata/core'
+import { useComputersWaiting } from './browser'
 import * as terminals from './terminalPool'
 import { AgentMark, BranchIcon } from './agentMark'
 import { ArchivedView } from './archivedView'
@@ -489,9 +492,15 @@ function SidebarLists(props: {
   const held = workbenchSort === 'recent' && heldWorkbenches
   const workbenchOrder = (held ? [...orderedNow].sort((a, b) => held.indexOf(a.id) - held.indexOf(b.id)) : [...orderedNow]).sort((a, b) => Number(behindWb(a)) - Number(behindWb(b)))
   const asleepCount = workbenchOrder.filter(behindWb).length
+  const computersWaiting = useComputersWaiting(props.state.browserPages ?? [])
+  /** What waits in a workbench, on the other computers it has in a tab too. */
+  const withComputers = (w: Workbench) => webTabsIn(w.layout).reduce((sum, id) => {
+    const there = computersWaiting.get(webTabPage(id))
+    return there ? { needsApproval: sum.needsApproval + there.needsApproval, waiting: sum.waiting + there.waiting } : sum
+  }, workbenchAttention(w, statusOf))
   // What waits in those behind it (also those asleep), said on its row while it is closed.
   const behindAttention = workbenchOrder.filter(behindWb).reduce((sum, w) => {
-    const a = workbenchAttention(w, statusOf)
+    const a = withComputers(w)
     return { needsApproval: sum.needsApproval + a.needsApproval, waiting: sum.waiting + a.waiting }
   }, { needsApproval: 0, waiting: 0 })
   const sleepingOpen = isFolded('open:wb-asleep')
@@ -877,7 +886,7 @@ function SidebarLists(props: {
                         </span>
                         {props.elsewhere.has(b.workbenchId) && <WindowIcon className="wb-elsewhere" label={t('In another window')} />}
                         {own.open.length > 0 && <span className="wb-count" title={t('{n} open items', { n: own.open.length })}>{own.open.length}</span>}
-                        {w && <AttentionBadge summary={workbenchAttention(w, statusOf)} />}
+                        {w && <AttentionBadge summary={withComputers(w)} />}
                       </button>
                     </li>
                     {open && w && work.length > 0 && <li className="wb-sessions">{workbenchSessionList(work, w, (id) => props.onOpenBot(b.id, id))}</li>}
@@ -938,7 +947,7 @@ function SidebarLists(props: {
                   </li>
                 )
                 const attention = w.members.reduce((sum, m) => {
-                  const a = workbenchAttention(m, statusOf)
+                  const a = withComputers(m)
                   return { needsApproval: sum.needsApproval + a.needsApproval, waiting: sum.waiting + a.waiting }
                 }, { needsApproval: 0, waiting: 0 })
                 return (
@@ -1085,7 +1094,7 @@ function SidebarLists(props: {
                         {inIt.length}
                       </span>
                     )}
-                    <AttentionBadge summary={workbenchAttention(w, statusOf)} />
+                    <AttentionBadge summary={withComputers(w)} />
                   </button>
                 )}
                 {props.state.workbenches.length > 1 && editingWb !== w.id && (
