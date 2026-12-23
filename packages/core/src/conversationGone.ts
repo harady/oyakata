@@ -29,5 +29,5 @@ export function saysNoConversation(vendor: VendorId, words: string, id: string):
  * Codex 0.180.0): only one may write to it at a time. Its app and its CLI keep theirs until they close it.
  */
 export function saysOpenElsewhere(vendor: VendorId, words: string): boolean {
-  return vendor === 'codex' && /thread-store conflict: thread \S+ already has an active writer/.test(words)
+  return vendor === 'codex' && /\bthread \S+ already has an active writer\b/.test(words)
 }
