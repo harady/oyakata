@@ -13,8 +13,7 @@
 // Node is not in the app's installer: it is downloaded from nodejs.org, the first time a machine needs
 // it, and checked here against the mark kept below before any of it is sent.
 //
-// Copies no host uses any more are left there for now: whether one does is not known from here, as
-// another computer's Oyakata may have its own host on the same machine.
+// Copies nothing uses any more are removed there (see tidyFar in farSession.ts).
 
 import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream, createWriteStream, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'

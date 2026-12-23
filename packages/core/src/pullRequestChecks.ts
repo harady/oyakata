@@ -135,3 +135,11 @@ export function fixChecksMessage(pr: { number: number; title: string; url: strin
     'First look at the CI output and at the pull request’s changes against its base branch, and sort each failure: caused by this branch, not caused by it, or unclear. Fix only those this branch caused, with the smallest change, and check the fix. For the others, say what you found and ask me before changing anything for them.',
   ].join('\n')
 }
+
+/** How long the last reading of a pull request's checks is kept when they cannot be read again (offline, signed out). */
+export const CHECKS_KEPT_MS = 10 * 60_000
+
+/** Whether a reading taken at `at` may still be shown when the checks cannot be read now: an old one says nothing of them. */
+export function checksStillShown(at: number, now: number): boolean {
+  return now - at < CHECKS_KEPT_MS
+}

@@ -12,7 +12,7 @@
 
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { userInfo } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -22,7 +22,7 @@ import { tempFolder } from './testData.mjs'
 
 loadAsBuilt()
 const { farCode, farId, prepareFar, FAR_NODE } = await import('../src/main/farParts.ts')
-const { farAgents, farEnv, farFolders, keepFarFilesOf, putFarFiles } = await import('../src/main/farSession.ts')
+const { farAgents, farEnv, farFolders, keepFarFilesOf, putFarFiles, tidyFar } = await import('../src/main/farSession.ts')
 const { startFarChat } = await import('../src/main/farChat.ts')
 const { chatMachineReached, setStartFarWorker, unwatchAllChats, watchChat } = await import('../src/main/chatWatch.ts')
 const { serveChatImage, setChatImageFolder } = await import('../src/main/chatImages.ts')
@@ -204,6 +204,11 @@ async function checkWay(way, home, start) {
   commands.length = 0
   await prepareFar(o)
   check(`${way}: one that has it gets nothing again`, commands.length === 1, `${commands.length} commands`)
+  const copies = join(home, '.oyakata', 'host')
+  mkdirSync(join(copies, 'code-0123456789abcdef'))
+  utimesSync(join(copies, 'code-0123456789abcdef'), new Date(0), new Date(0))
+  const removed = await tidyFar(start, ready)
+  check(`${way}: a copy an earlier version left is removed`, removed.join() === 'code-0123456789abcdef' && readdirSync(copies).length === 2, `${removed} of ${readdirSync(copies)}`)
   check(`${way}: only its user can look into it`, (statSync(join(home, '.oyakata')).mode & 0o077) === 0)
 
   const env = await farEnv(start, ready)

@@ -1,0 +1,67 @@
+name: Linux install on several systems
+
+# Installs a published release's Linux file on systems other than the one it is built on (Ubuntu 22.04), as the
+# page for installing says, starts the installed app under a virtual screen, types a command into a terminal
+# of it, removes it, and lists what stays. Run by hand; it is not part of any other run.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published version to install (the newest when empty)
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { form: deb, image: 'ubuntu:22.04' }
+          - { form: deb, image: 'ubuntu:24.04' }
+          - { form: deb, image: 'debian:12' }
+          - { form: rpm, image: 'fedora:latest' }
+          - { form: rpm, image: 'opensuse/tumbleweed' }
+          - { form: rpm, image: 'opensuse/leap:15.6' }
+          - { form: appimage, image: 'ubuntu:24.04' }
+          - { form: appimage, image: 'archlinux:latest' }
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Prepare the driver and download the file
+        run: |
+          [ -n "$VERSION" ] || VERSION="$(gh release list --repo harady/oyakata --limit 1 --json tagName --jq '.[0].tagName' | sed 's/^v//')"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Expected a version number'; exit 1; }
+          pnpm install --frozen-lockfile --ignore-scripts
+          case "${{ matrix.form }}" in
+            deb) pattern="Oyakata-$VERSION-amd64.deb" ;;
+            rpm) pattern="Oyakata-$VERSION-x86_64.rpm" ;;
+            appimage) pattern="Oyakata-$VERSION-x86_64.AppImage" ;;
+          esac
+          mkdir -p "$RUNNER_TEMP/pkg"
+          gh release download "v$VERSION" --repo harady/oyakata --pattern "$pattern" --dir "$RUNNER_TEMP/pkg"
+      - name: Let the sandbox make namespaces on this machine, as it is made for the run and thrown away
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Install, start, use and remove it on ${{ matrix.image }}
+        run: bash scripts/linux-distro-check.sh "${{ matrix.form }}" "${{ matrix.image }}" "$RUNNER_TEMP/pkg" "$RUNNER_TEMP/pictures"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ always() }}
+        with:
+          name: pictures-${{ matrix.form }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: ignore
+          retention-days: 7
