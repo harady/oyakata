@@ -52,16 +52,18 @@ git(app, 'worktree', 'add', '-q', '-b', 'mine', mine)
 // A title anyone can write, with marks nobody sees (one turns the text after it round), and how it is to be shown.
 const STRANGE = 'From a \u202estranger\u200b'
 const SEEN = 'From a \\u{202e}stranger\\u{200b}'
+const LONG = 'サインインの画面の説明を直し、長い題名が狭い所でどう折り返すかも見られるようにする'
 const url = (n) => `https://github.com/example/app/pull/${n}`
 const listed = (number, headRefName, title, isCrossRepository = false) => ({ headRefName, number, state: 'OPEN', isDraft: false, url: url(number), updatedAt: '2026-11-30T00:00:00Z', title, isCrossRepository })
 const pulls = file('pulls.json', { app: [listed(5, 'mine', 'My own'), listed(7, 'feature/review-me', 'Review me'), listed(8, 'main', STRANGE, true)] })
 const view = file('view.json', {
   7: { number: 7, title: 'Review me', state: 'OPEN', isDraft: false, url: url(7), headRefName: 'feature/review-me', isCrossRepository: false },
+  9: { number: 9, title: LONG, state: 'OPEN', isDraft: false, url: url(9), headRefName: 'words', isCrossRepository: true, author: { login: 'cal' } },
   8: { number: 8, title: STRANGE, state: 'OPEN', isDraft: false, url: url(8), headRefName: 'main', isCrossRepository: true, author: { login: 'cal' } },
 })
 const node = (number, title, login) => ({ number, title, url: url(number), state: 'OPEN', isDraft: false, updatedAt: new Date(Date.now() - number * 60_000).toISOString(), author: { login }, mergeable: 'MERGEABLE', reviewDecision: null,
   statusCheckRollup: { contexts: { pageInfo: { hasNextPage: false }, nodes: [{ name: 'test', status: 'COMPLETED', conclusion: 'SUCCESS' }] } } })
-const personal = file('personal.json', { data: { mine: { nodes: [node(5, 'My own', 'me')] }, asked: { nodes: [node(7, 'Review me', 'bea'), node(8, STRANGE, 'cal')] } } })
+const personal = file('personal.json', { data: { mine: { nodes: [node(5, 'My own', 'me')] }, asked: { nodes: [node(7, 'Review me', 'bea'), node(8, STRANGE, 'cal'), node(9, LONG, 'cal')] } } })
 
 const typed = join(data, 'typed.txt')
 const agent = file('stand-in-claude.mjs', `import { appendFileSync } from 'node:fs'
@@ -99,11 +101,11 @@ const branches = () => git(app, 'branch', '--format=%(refname:short)').trim().sp
 
 // Without what lets checks start agents anywhere: whether a folder is trusted is asked here.
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'CLAUDECODE' && !k.startsWith('CLAUDE_CODE_') && !k.startsWith('OYAKATA_')))
-const launch = () => electron.launch({
+const launch = (language = 'en') => electron.launch({
   executablePath: createRequire(join(appDir, 'package.json'))('electron'),
   args: [appDir],
   env: {
-    ...env, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: join(data, 'claude-home'), CODEX_HOME: join(data, 'codex-home'),
+    ...env, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: language, CLAUDE_CONFIG_DIR: join(data, 'claude-home'), CODEX_HOME: join(data, 'codex-home'),
     OYAKATA_E2E_PULL_REQUESTS: pulls, OYAKATA_E2E_PULL_REQUEST_VIEW: view, OYAKATA_E2E_PULL_REQUEST_CHECKS: file('checks.json', {}), OYAKATA_E2E_PERSONAL_PULL_REQUESTS: personal,
   },
 })
@@ -185,6 +187,22 @@ try {
   const again = await openRow(8)
   await page.locator('.items-page').getByRole('button', { name: 'Refresh' }).click()
   check('and the list knows the session works on it', await until(async () => (await again.getByRole('button', { name: 'Open session' }).count()) === 1 && (await start(again).count()) === 0), await again.innerText())
+  // In Japanese too: the button, the page and the question.
+  await closeApp(running)
+  running = await launch('ja')
+  page = await running.firstWindow()
+  await page.locator('.sidebar .side-nav', { hasText: '案件' }).click({ timeout: 40_000 })
+  await page.locator('.items-page').getByRole('radio', { name: /^プルリクエスト/ }).click({ timeout: 5000 }).catch(() => {})
+  const ninth = page.locator('.items-row', { hasText: '#9' })
+  await ninth.locator('.items-pick').click({ timeout: 30_000 })
+  await shot('pull-request-start-session-ja.png')
+  await ninth.getByRole('button', { name: 'セッションを開始' }).click()
+  await says(url(9))
+  await draft().locator('.composer-note[role="note"]', { hasText: '#9' }).waitFor({ timeout: 10_000 }).catch(() => {})
+  await shot('pull-request-start-session-page-ja.png')
+  await draft().getByRole('button', { name: /ターミナルで開始/ }).click()
+  check('in Japanese, one from a fork is asked about too', await question('このプルリクエストを信頼しますか？').waitFor({ timeout: 15_000 }).then(() => true, () => false), await draft().innerText())
+  await shot('pull-request-start-session-fork-ja.png')
 } finally {
   await closeApp(running).catch(() => {})
 }
