@@ -17,6 +17,7 @@ import { createRequire } from 'node:module'
 import { writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { changedRepository, checkChangesThere } from './farChanges.mjs'
 import { closeApp, tempFolder } from './testData.mjs'
 
 const distribution = process.platform === 'win32' ? process.env.OYAKATA_E2E_WSL || null : null
@@ -35,6 +36,7 @@ const writeInWsl = (path, text) => execFileSync('wsl.exe', ['-d', distribution, 
 const home = inWsl('sh', '-c', 'printf %s "$HOME"')
 const folder = inWsl('mktemp', '-d', `${home}/oyakata-check-XXXXXX`)
 const place = `wsl://${distribution}${folder}`
+changedRepository((name, text) => writeInWsl(`${folder}/${name}`, text), (...args) => execFileSync('wsl.exe', ['-d', distribution, '--exec', 'git', '-C', folder, ...args], { env: wslEnv, windowsHide: true, stdio: ['ignore', 'ignore', 'inherit'] }))
 
 // The stand-in there, found on the PATH of a login shell (Ubuntu's profile adds ~/.local/bin).
 // It runs on the Node the app sends with its host, as there is none of its own.
@@ -186,6 +188,7 @@ try {
   app = await launch()
   page = await app.firstWindow({ timeout: 30_000 })
   check('opened again, the conversation read there shows', await until(async () => (await page.locator('.pane .chat').first().innerText()).includes(answer), 120_000), (await page.locator('.pane .chat').first().innerText().catch(() => '')).slice(-600))
+  await checkChangesThere(page, check, until)
   // It ends there: its pane offers to start it again, and, Claude Code being only there, says
   // nothing of it missing here.
   const box2 = page.locator('.composer textarea')

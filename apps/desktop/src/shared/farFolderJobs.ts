@@ -1,0 +1,34 @@
+// What the app and the folder worker on another machine (src/main/folderWorker.ts) say to each other,
+// one line each over the connection that started it: the app asks about a session's folder there, and
+// the worker reads it with the code that reads one here.
+
+/** `folder`: the first line the helper is given (see src/host/far.ts). */
+export interface FarFolderJob {
+  /** The environment of the person's programs there, for the git it runs. */
+  env: Record<string, string>
+}
+
+/** The folders there that may be asked about, as paths there. Told before the first request, and when they change. */
+export interface FarAllowed {
+  /** Those of the app's sessions on that machine. */
+  folders: string[]
+  /** Those the person trusted in the app. */
+  trusted: string[]
+  /** The repositories found in one of them that is in none itself, by that folder. */
+  inside: Record<string, string[]>
+}
+
+export type FarFolderRequest =
+  | { allow: FarAllowed }
+  /** One of the calls in src/main/farCalls, answered under its number. */
+  | { n: number; call: string; args: unknown[] }
+  /** The app has read one more part: another may follow. */
+  | { taken: true }
+
+export type FarFolderMessage =
+  /** Said every few seconds while something is being read, so that a slow answer is told from a lost connection. */
+  | { alive: true }
+  /** A piece of the answer to a request: the JSON of a FarResult, cut up so that a long one does not hold up the others. */
+  | { n: number; part: string; last?: true }
+
+export type FarResult = { ok: true; value: unknown } | { ok: false; message: string }

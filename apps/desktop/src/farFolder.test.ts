@@ -1,0 +1,189 @@
+// The changes of a folder on another machine (src/main/farFolder.ts), read by the part that answers
+// there (folderServe.ts) from a real repository. The connection between them is a stand-in;
+// e2e/far-host.e2e.mjs goes over a real one.
+
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { PassThrough } from 'node:stream'
+import { after, beforeEach, test } from 'node:test'
+import type { BranchChanges } from '@oyakata/core'
+import { loadAsBuilt } from './mainImports.ts'
+import type { FarFolderMessage, FarFolderRequest } from './shared/farFolderJobs.ts'
+
+loadAsBuilt()
+const { askFarFolder, farFoldersReached, farRepositoriesInside, onFarFoldersChanged, setFarFolders, setStartFarFolder, startFarFolder } = await import('./main/farFolder.ts')
+const { serveFolders } = await import('./main/folderServe.ts')
+const { changeCalls } = await import('./main/farCalls/changes.ts')
+const { eachLine, FAR_ANSWER } = await import('./shared/farJobs.ts')
+type FarProgram = import('./main/farParts.ts').FarProgram
+type Serve = (request: FarFolderRequest) => void
+
+const box = { kind: 'ssh', name: 'box' } as const
+const dir = realpathSync(mkdtempSync(join(tmpdir(), 'oyakata-far-changes-')))
+after(() => rmSync(dir, { recursive: true, force: true }))
+const slashed = (path: string) => path.replaceAll('\\', '/')
+const place = (path: string) => `ssh://box${slashed(path).startsWith('/') ? '' : '/'}${slashed(path)}`
+const wait = (ms = 20) => new Promise((done) => setTimeout(done, ms))
+
+function repository(name: string): string {
+  const root = join(dir, name)
+  mkdirSync(root, { recursive: true })
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: root, windowsHide: true })
+  git('init', '-q', '-b', 'main')
+  writeFileSync(join(root, 'a.txt'), 'one\n')
+  git('add', '.')
+  git('commit', '-qm', 'first')
+  writeFileSync(join(root, 'a.txt'), 'one\ntwo é\n')
+  writeFileSync(join(root, 'new.txt'), 'new\n')
+  return root
+}
+
+/** A connection to `serve`: the app's lines go to it and its messages come back, until it is cut. */
+function connection(serve: (say: (message: FarFolderMessage) => void) => Serve) {
+  const input = new PassThrough()
+  const output = new PassThrough()
+  const lines: Record<string, unknown>[] = []
+  let end: (e: { code: number | null }) => void = () => {}
+  const program: FarProgram = { input, output, errors: new PassThrough(), ended: new Promise((done) => (end = done)), stop: () => end({ code: null }) }
+  // Each takes a moment on its way, as on a real one.
+  const take = serve((message) => void setImmediate(() => output.write(`\n${FAR_ANSWER}${JSON.stringify(message)}\n`)))
+  input.on('data', eachLine((line) => {
+    const said = JSON.parse(line) as Record<string, unknown>
+    lines.push(said)
+    if (!('env' in said)) take(said as unknown as FarFolderRequest)
+  }))
+  return { program, lines, cut: () => end({ code: 255 }) }
+}
+
+let made: ReturnType<typeof connection>[] = []
+let there: ((say: (message: FarFolderMessage) => void) => Serve) | null = null
+let told = 0
+setStartFarFolder((machine) => {
+  assert.deepEqual(machine, box)
+  if (!there) return null
+  const one = connection(there)
+  made.push(one)
+  return startFarFolder(() => one.program, { helper: ['node', 'far.js'] }, { HOME: '/home/me' })
+})
+const real = (say: (message: FarFolderMessage) => void) => serveFolders(changeCalls as Parameters<typeof serveFolders>[0], say)
+
+beforeEach(() => {
+  setFarFolders([], [])
+  made = []
+  there = null
+  told = 0
+  onFarFoldersChanged(() => told++)
+})
+
+test('changes are read there once the machine is reached, and nothing connects before', async () => {
+  const root = repository('app')
+  setFarFolders([place(root), join(dir, 'app')], [place(root)])
+  assert.deepEqual(await askFarFolder(place(root), 'branchChanges'), { ok: false, why: 'apart' })
+  assert.equal(made.length, 0)
+
+  there = real
+  told = 0
+  farFoldersReached(box)
+  assert.equal(told, 1)
+  const answer = await askFarFolder<BranchChanges>(place(root), 'branchChanges', [undefined, undefined])
+  assert.ok(answer.ok)
+  assert.deepEqual(answer.value.uncommitted.map((f) => [f.path, f.added, f.removed]), [['a.txt', 1, 0], ['new.txt', 1, 0]])
+  assert.deepEqual(made[0]!.lines.slice(0, 2), [{ env: { HOME: '/home/me' } }, { allow: { folders: [slashed(root)], trusted: [slashed(root)], inside: {} } }])
+  const diff = await askFarFolder<{ lines: { kind: string; text: string }[] }>(place(root), 'changeDiff', ['uncommitted', 'a.txt', undefined, undefined, undefined])
+  assert.ok(diff.ok)
+  assert.deepEqual(diff.value.lines.filter((l) => l.kind === 'add').map((l) => l.text), ['two é'])
+  assert.equal(made.length, 1)
+})
+
+test('only a folder of a session there is asked about, and only what can be asked', async () => {
+  const root = repository('mine')
+  const other = repository('other')
+  there = real
+  setFarFolders([place(root)], [])
+  for (const folder of [place(other), place(dir), 'ssh://elsewhere/home/me', `${place(root)}/../other`]) {
+    assert.deepEqual(await askFarFolder(folder, 'branchChanges'), { ok: false, why: 'failed', message: 'Not a folder of a session' })
+  }
+  assert.equal(made.length, 0)
+  const refused = await askFarFolder(place(root), 'discardChangeFile', ['a.txt', false])
+  assert.ok(!refused.ok && refused.why === 'failed')
+  // Were the app to ask about another folder all the same, or for a path that leaves this one, it is refused there.
+  const said: FarFolderMessage[] = []
+  const serve = real((message) => said.push(message))
+  serve({ allow: { folders: [root], trusted: [root], inside: {} } })
+  serve({ n: 1, call: 'branchChanges', args: [other] })
+  serve({ n: 2, call: 'changeDiff', args: [root, 'uncommitted', '../other/a.txt'] })
+  serve({ n: 3, call: 'repositoriesInside', args: [[dir]] })
+  serve({ n: 4, call: 'constructor', args: [] })
+  for (let i = 0; i < 100 && said.length < 4; i++) await wait(50)
+  const results = Object.fromEntries(said.flatMap((m) => ('part' in m ? [[m.n, JSON.parse(m.part)]] : [])))
+  assert.deepEqual(results[1], { ok: true, value: { uncommitted: [], committed: [], base: null } })
+  assert.deepEqual(results[2], { ok: true, value: null })
+  assert.deepEqual(results[3], { ok: true, value: {} })
+  assert.equal(results[4].ok, false)
+})
+
+test('a link that leads out of the folder is not read through', { skip: process.platform === 'win32' }, async () => {
+  const root = repository('linked')
+  writeFileSync(join(dir, 'secret.txt'), 'secret\n')
+  symlinkSync(join(dir, 'secret.txt'), join(root, 'link.txt'))
+  there = real
+  setFarFolders([place(root)], [])
+  const answer = await askFarFolder(place(root), 'changeDiff', ['uncommitted', 'link.txt'])
+  assert.ok(answer.ok)
+  assert.doesNotMatch(JSON.stringify(answer.value), /secret\\n|"secret"/)
+})
+
+test('the repositories in a folder that is in none are places there, and can be asked about', async () => {
+  const web = repository(join('shop', 'web'))
+  const shop = join(dir, 'shop')
+  there = real
+  setFarFolders([place(shop)], [])
+  assert.deepEqual(await farRepositoriesInside(place(shop)), [place(web)])
+  const answer = await askFarFolder<BranchChanges>(place(web), 'branchChanges')
+  assert.ok(answer.ok && answer.value.uncommitted.length === 2)
+  // The worker started again is told of them.
+  made[0]!.cut()
+  await wait()
+  const again = await askFarFolder<BranchChanges>(place(web), 'branchChanges')
+  assert.ok(again.ok && again.value.uncommitted.length === 2)
+  assert.equal(made.length, 2)
+})
+
+test('a connection cut answers everything that waits at once, and one that never answers is not tried for ever', async () => {
+  setFarFolders([place('/home/me/app')], [])
+  told = 0
+  there = (say) => (request) => 'call' in request && request.call === 'gitOperation' && say({ n: request.n, part: '{"ok":true,"value":null}', last: true })
+  assert.deepEqual(await askFarFolder(place('/home/me/app'), 'gitOperation'), { ok: true, value: null })
+  const both = Promise.all([askFarFolder(place('/home/me/app'), 'branchChanges'), askFarFolder(place('/home/me/app'), 'comparisonCommits')])
+  made[0]!.cut()
+  assert.deepEqual(await both, [{ ok: false, why: 'apart' }, { ok: false, why: 'apart' }])
+  assert.equal(told, 1)
+  for (let i = 0; i < 8; i++) {
+    const asked = askFarFolder(place('/home/me/app'), 'branchChanges')
+    made.at(-1)!.cut()
+    assert.deepEqual(await asked, { ok: false, why: 'apart' })
+    await wait(5)
+  }
+  assert.equal(made.length, 6)
+  assert.equal(told, 1)
+  farFoldersReached(box)
+  void askFarFolder(place('/home/me/app'), 'branchChanges')
+  assert.equal(made.length, 7)
+})
+
+test('a long answer comes whole, and a short one asked for after it goes between its pieces', async () => {
+  const long = 'é"\\\n😀'.repeat(200_000)
+  const order: string[] = []
+  there = (say) => serveFolders({ long: async () => long, short: async () => 'short' }, say)
+  setFarFolders([place('/home/me/app')], [])
+  const [a, b] = await Promise.all([
+    askFarFolder(place('/home/me/app'), 'long').then((answer) => (order.push('long'), answer)),
+    askFarFolder(place('/home/me/app'), 'short').then((answer) => (order.push('short'), answer)),
+  ])
+  assert.ok(a.ok && a.value === long)
+  assert.deepEqual(b, { ok: true, value: 'short' })
+  assert.deepEqual(order, ['short', 'long'])
+})
