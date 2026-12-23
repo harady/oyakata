@@ -904,9 +904,9 @@ try {
     controls().some((c) => c.subtype === 'initialize' && c.perTaskStopAffordance === true), JSON.stringify(controls().filter((c) => c.subtype === 'initialize')))
   await box.fill('long build')
   await box.press('Enter')
-  const buildRow = page.locator('.chat-tool', { hasText: 'npm run build' }).last()
+  const buildRow = page.locator('.chat-tool', { hasText: 'Long build' }).first()
   const toBackground = buildRow.getByRole('button', { name: 'Run in background', exact: true })
-  await until(async () => (await buildRow.count()) === 1)
+  check('the command the turn waits for shows as running', await until(async () => (await buildRow.count()) === 1 && (await buildRow.getAttribute('class')).includes('running')))
   const rowPlace = () => buildRow.evaluate((el) => {
     const row = el.querySelector('summary').getBoundingClientRect()
     const name = el.querySelector('summary').firstElementChild.getBoundingClientRect()
