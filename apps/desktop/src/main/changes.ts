@@ -102,14 +102,14 @@ export function sessionFolderHolding(path: string): string | null {
 /**
  * A file as its session names it. A shell or an agent may name a session's folder by where it really
  * is, when it was opened through a link; the app goes by the name it was opened with. `path` itself
- * when it is in no session's folder either way.
+ * when it is in no session's folder either way. `only`: the one session's folder it may be in.
  */
-export async function asSessionNames(path: string): Promise<string> {
-  if (sessionFolderHolding(path)) return path
+export async function asSessionNames(path: string, only?: string): Promise<string> {
+  if (only === undefined ? sessionFolderHolding(path) : staysInsideFolder(relative(only, path))) return path
   // Its folder only: a file that is a link itself keeps its name, and is looked at as one when it is read.
   const real = await realPlace(dirname(path)).catch(() => null)
   if (!real) return path
-  const named = await Promise.all(sessionFolders.map(async (folder) => {
+  const named = await Promise.all((only === undefined ? sessionFolders : [only]).map(async (folder) => {
     const root = await realPlace(folder).catch(() => null)
     const inside = root === null ? null : relative(root, real)
     return inside !== null && staysInsideFolder(inside) ? { depth: root!.length, path: join(folder, inside, basename(path)) } : null

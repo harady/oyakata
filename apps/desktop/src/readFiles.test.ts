@@ -193,6 +193,9 @@ test('a file named by where the folder really is is found in a folder opened thr
   assert.equal(await asSessionNames(file), join(opened, 'src', 'a.txt'))
   assert.equal((await readTextFile(await asSessionNames(file)) as { text: string }).text, 'here\n')
   assert.equal(await asSessionNames(join(real, 'top.txt')), join(opened, 'top.txt'))
+  // Of one session's folder: another session's is not taken in its place.
+  assert.equal(await asSessionNames(file, opened), join(opened, 'src', 'a.txt'))
+  assert.equal(await asSessionNames(file, root), file)
   // One already named so, and one in no session's folder, stay as they are.
   assert.equal(await asSessionNames(join(opened, 'top.txt')), join(opened, 'top.txt'))
   assert.equal(await asSessionNames(join(outside, 'secret.txt')), join(outside, 'secret.txt'))
