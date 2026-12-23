@@ -143,6 +143,8 @@ export interface WorktreesApi {
   listWorktrees(folder: string): Promise<WorktreeList | null>
   /** The folder the person is asked to trust before an agent's terminal starts in `folder` (or a new worktree of it), if any. */
   terminalTrust(vendor: VendorId, folder: string, worktree: boolean): Promise<string | null>
+  /** The real place of each folder, with links followed; null where it cannot be told (gone, on another machine, or slow to answer). */
+  realPlaces(folders: string[]): Promise<(string | null)[]>
   /** The worktree a folder is in, when it is one of a repository's other worktrees; else null. */
   worktreeOf(folder: string): Promise<SessionWorktree | null>
   workLocationPlan(sessionId: string, target: string): Promise<WorkLocationPlan | null>

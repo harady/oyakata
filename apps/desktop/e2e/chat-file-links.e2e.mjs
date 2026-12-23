@@ -1,6 +1,6 @@
 // A chat link opens the requested editor location only in the tab that received it.
 import assert from 'node:assert/strict'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -20,6 +20,9 @@ const file = join(cwd, 'target.md')
 const contents = Array.from({ length: 90 }, (_v, i) => i === 39 ? 'Here is the target' : `Line ${i + 1}: other content`).join('\n')
 mkdirSync(logs, { recursive: true })
 mkdirSync(cwd, { recursive: true })
+// The same folder, opened through a link.
+const linked = join(userData, 'linked')
+symlinkSync(cwd, linked, 'junction')
 writeFileSync(file, contents)
 // Four seconds of silent 8-bit PCM. The small VP8 fixture contains generated test bars.
 writeFileSync(join(cwd, 'voice.wav'), Buffer.concat([
@@ -60,6 +63,7 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
   sessions: [
     { id: 's_link', vendor: 'claude', cwd, title: 'Link fixture', createdAt: 1, view: 'chat', vendorSessionId: id },
     { id: 's_shell', vendor: 'shell', cwd, title: 'Shell fixture', createdAt: 2 },
+    { id: 's_linked', vendor: 'shell', cwd: linked, title: 'Linked fixture', createdAt: 3 },
   ],
   workbenches: [
     { id: 'wb_link', name: 'Link desk', layout: { kind: 'pane', id: 'p_link', sessionId: 's_link' } },
@@ -75,6 +79,13 @@ const app = await electron.launch({
 })
 try {
   const page = await app.firstWindow()
+  await page.waitForSelector('.pane')
+  // An agent there may name a file by where the folder really is.
+  assert.deepEqual(await page.evaluate(async ([real, folder]) => {
+    const named = await window.oyakata.chatEditorPath(real, folder)
+    return [named, 'text' in await window.oyakata.readTextFile(named)]
+  }, [file, linked]), [join(linked, 'target.md'), true])
+  console.log('PASS a file named by where a linked folder really is opens in the editor')
   const link = page.locator('.md .file-link', { hasText: 'Cursor target' })
   const tab = page.locator('.pane .tab.file-tab', { hasText: 'target.md' })
   const closeTab = () => tab.locator('.tab-x').click()

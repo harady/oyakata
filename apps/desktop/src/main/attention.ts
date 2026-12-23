@@ -3,7 +3,8 @@
 //   - a session that finished its turn or needs the person, while they looked elsewhere, is
 //     unread, and the computer says so (as the settings say, each session at most once in a few
 //     seconds). A finished turn only calls for the person when they submitted input to it.
-//   - a session the person can see (shown in the window, with the window in front) is read;
+//   - a session the person can see (shown in the window, with the window in front, and them not away
+//     from the computer) is read;
 //   - each session's last activity (a prompt, a reply, a request), for the lists' order.
 // The window shows the marks and says what it shows. They stay in the app's state (state.json),
 // as before: whatever writes it (the window, or this when no window does), they are written as
@@ -13,6 +14,7 @@ import { attentionFrom, type CodexGoalChange, DelegatedTurns, folderToTrust, not
 import { basename } from 'node:path'
 import type { SessionAnnouncement } from '../shared/api'
 import { messagesFrom } from './messagesFrom.ts'
+import { knownPlace } from './realPlaces.ts'
 
 /** What is known of a session, from the app's state. */
 interface SessionFacts {
@@ -56,7 +58,7 @@ export const delegated = new DelegatedTurns()
 let known = false
 
 let hooks: {
-  /** Whether the person can see the session now (shown, with the window in front). */
+  /** Whether the person can see the session now (shown, with the window in front, and at the computer). */
   looking: (sessionId: string) => boolean
   notify: (note: AttentionNote) => void
   /** Whether the person has Your turn open in a window in front: an item's question is in sight there. */
@@ -237,7 +239,7 @@ export function noteStatus(sessionId: string, before: SessionStatus, after: Sess
 
 function notifyOf(sessionId: string, session: SessionFacts, reason: Attention, asks?: 'trust'): void {
   const delivery = notificationDelivery(settings, reason)
-  if (!hooks || delivery === 'unread' || projectMuted(settings, session, process.platform)) return
+  if (!hooks || delivery === 'unread' || projectMuted(settings, session, process.platform, knownPlace)) return
   const now = Date.now()
   if (now - (lastNotified.get(sessionId) ?? 0) < NOTIFY_AGAIN_AFTER_MS) return
   lastNotified.set(sessionId, now)
@@ -267,7 +269,7 @@ export function notifyItemAsk(note: { n: number; title: string; question: string
   const delivery = notificationDelivery(settings, 'needs-you')
   if (!hooks || delivery === 'unread' || hooks.turnShown?.()) return
   const asking = note.askedBy ? sessions.get(note.askedBy) : undefined
-  if (asking && projectMuted(settings, asking, process.platform)) return
+  if (asking && projectMuted(settings, asking, process.platform, knownPlace)) return
   const ja = hooks.language() === 'ja'
   if (delivery === 'sound') hooks.sound()
   else hooks.notify({ sessionId: itemNoteId(note.n), title: `${note.title} - ${ja ? '質問があります' : 'asks you'}`, body: note.question })

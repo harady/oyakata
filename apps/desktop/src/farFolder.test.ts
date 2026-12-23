@@ -19,7 +19,7 @@ const { askFar, askMachine, farFoldersReached, farRepositoriesInside, onFarFolde
 const { serveFolders } = await import('./main/folderServe.ts')
 const { changeActions, changeCalls } = await import('./main/farCalls/changes.ts')
 const { worktreeCalls } = await import('./main/farCalls/worktrees.ts')
-const { createFarWorktree, farStartingPoints, farWorktreeLinks, farWorktreeOf, farWorktreeState, listFarWorktrees, farRepoFile, madeFarWorktree, removeFarWorktree, runFarArchive, startFarWorktrees } = await import('./main/farWorktrees.ts')
+const { createFarWorktree, farStartingPoints, farWorktreeHasChanges, farWorktreeLinks, farWorktreeOf, farWorktreeState, listFarWorktrees, farRepoFile, madeFarWorktree, removeFarWorktree, runFarArchive, startFarWorktrees } = await import('./main/farWorktrees.ts')
 const { registerChangesIpc } = await import('./main/ipc/changesIpc.ts')
 const { eachLine, FAR_ANSWER } = await import('./shared/farJobs.ts')
 type FarProgram = import('./main/farParts.ts').FarProgram
@@ -126,6 +126,19 @@ test('the worktrees of a repository there are read before a session is there', a
   assert.deepEqual({ ...points, branches: points?.branches.sort(), inUse: points?.inUse.sort() }, { root: place(root), default: 'fix', branches: ['fix', 'main'], inUse: ['fix', 'main'] })
   // That a folder was asked about this way lets nothing else be asked of it.
   assert.deepEqual(await askFar(place(root), 'changes:list'), { ok: false, why: 'failed', message: 'Not in a folder of a session' })
+})
+
+test('whether a worktree there has changes is told, and one that cannot be read is not called clean', async () => {
+  const root = repository('looked')
+  const tree = join(dir, 'looked-fix')
+  execFileSync('git', ['worktree', 'add', '-q', '-b', 'fix', tree], { cwd: root, windowsHide: true, stdio: 'pipe' })
+  await assert.rejects(farWorktreeHasChanges(place(root), place(tree)), /not connected/)
+  there = real
+  assert.equal(await farWorktreeHasChanges(place(root), place(tree)), false)
+  writeFileSync(join(tree, 'note.txt'), 'mine\n')
+  assert.equal(await farWorktreeHasChanges(place(root), place(tree)), true)
+  writeFileSync(join(root, '.git', 'worktrees', 'looked-fix', 'index'), 'not an index')
+  await assert.rejects(farWorktreeHasChanges(place(root), place(tree)), /could not read the changes/)
 })
 
 test('a worktree is made there, and only that one is deleted', async () => {
