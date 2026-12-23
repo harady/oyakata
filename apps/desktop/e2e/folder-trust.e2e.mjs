@@ -12,7 +12,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { closeApp, tempFolder } from './testData.mjs'
@@ -411,6 +411,50 @@ try {
   check('and are still listed', await listed().isVisible())
 } finally {
   await closed('changes after trust')
+}
+
+// No project: the app makes an empty folder for the session, so nobody is asked about it, then or
+// when the app is started again. Another folder in its place is asked about.
+const scratchRoot = join(userData, 'Oyakata', 'scratch')
+process.env.OYAKATA_SCRATCH_ROOT = scratchRoot
+seed(known)
+writeFileSync(join(userData, 'state.json'), JSON.stringify({ ...saved(), sessions: [], workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } }] }))
+rmSync(argsLog, { force: true })
+rmSync(inputLog, { force: true })
+const startsInMade = () => launches().filter((l) => l.args.includes('stream-json') && l.cwd.toLowerCase().includes('scratch')).length
+let made
+;({ app, page } = await launch())
+try {
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
+  const form = page.locator('.new-page')
+  await form.getByRole('radio', { name: /^No project/ }).click()
+  await until(() => readdirSync(scratchRoot).length === 1)
+  made = join(scratchRoot, readdirSync(scratchRoot)[0])
+  await form.locator('textarea').fill('a short talk')
+  await form.locator('textarea').press('Enter')
+  check('with no project the first message reaches the agent', await until(() => readFileSync(inputLog, 'utf8').includes('a short talk')), JSON.stringify(launches()))
+  check('and nobody is asked about the folder made for it', (await page.getByRole('alertdialog', { name: 'Trust this folder?' }).count()) === 0 && startsInMade() === 1)
+  await shot(app, 'chat-no-project-no-question.png')
+  check('no folder is added to those trusted', !(saved().settings?.trustedFolders ?? []).some((f) => f.includes('scratch')), JSON.stringify(saved().settings))
+} finally {
+  await closed('no project')
+}
+writeFileSync(join(made, 'made-by-the-agent.txt'), 'x')
+;({ app, page } = await launch())
+try {
+  const started = await startedOnOpen(() => startsInMade() === 2)
+  check('nor when the app is started again, with files made there', started.ok, started.detail)
+} finally {
+  await closed('no project again')
+}
+rmSync(made, { recursive: true })
+mkdirSync(made)
+;({ app, page } = await launch())
+try {
+  check('another folder in its place is asked about', await until(() => page.getByRole('alertdialog', { name: 'Trust this folder?' }).isVisible(), START_ON_OPEN_MS))
+  check('and nothing is started in it meanwhile', startsInMade() === 2, JSON.stringify(launches()))
+} finally {
+  await closed('another folder in its place')
 }
 
 console.log(failed ? `${failed} FAILED` : 'all passed')
