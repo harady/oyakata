@@ -164,6 +164,13 @@ test('what is written while a busy file is waited for is not replaced', async ()
   assert.deepEqual(readdirSync(root), ['a.txt'])
 })
 
+test('one that another program keeps open is written where it is', async () => {
+  const said = await replaceFile(file, Buffer.from('mine\n'), Buffer.from('one\n'), () => Promise.reject(Object.assign(new Error('busy'), { code: 'EPERM' })))
+  assert.equal(said, 'written')
+  assert.equal(now(), 'mine\n')
+  assert.deepEqual(readdirSync(root), ['a.txt'])
+})
+
 test('a save stopped before the file is in place leaves it as it was', async () => {
   await assert.rejects(replaceFile(file, Buffer.from('mine\n'), Buffer.from('one\n'), () => Promise.reject(new Error('stopped'))))
   assert.equal(now(), 'one\n')
