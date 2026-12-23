@@ -11,7 +11,7 @@ import { PhoneSettings, PushOffer } from './phoneSettings'
 import { ownPhoneName, tellPhoneName } from './phoneName'
 import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { isMobileTerminalLine, ITEM_DONE_SHOWN, NO_PROJECT_KEY, PHONE_FEATURES, phoneMismatch, phoneProjectGroups, phoneTurns, STATUS_SHORT_LABEL, type MobileItemAsk, type MobileItemDone, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
+import { isMobileTerminalLine, ITEM_DONE_SHOWN, NO_PROJECT_KEY, otherComputerTitle, PHONE_FEATURES, phoneMismatch, phoneProjectGroups, phoneTurns, STATUS_SHORT_LABEL, type MobileItemAsk, type MobileItemDone, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
 import { AgentMark, STATUS_ICON } from '../agentMark'
 import { ApiKeyNote } from '../apiKeyNote'
 import { MissingAgentNote, useMissingAgent } from '../missingAgent'
@@ -162,8 +162,6 @@ function App() {
             const old = phoneMismatch(snapshot)
             if (old) return setPhase({ kind: 'mismatch', old })
             setLanguage(snapshot.language)
-            // The tab of another computer's Oyakata is named after this one.
-            if (inAppTab && snapshot.computer?.name) document.title = snapshot.computer.name
             // Drawn again should the app turn out to do more than it says.
             void setPhoneFeatures(snapshot, first).then((more) => more && setPhase((p) => ({ ...p })))
             first = false
@@ -360,6 +358,13 @@ function App() {
   // the live list directly. A saved offline list must not replace a newer badge from a push.
   const live = phase.kind === 'live' && phase.connected
   const showTurns = !starting && !settings && !opened && (turns.length > 0 || phoneHas('items'))
+  // The tab of another computer's Oyakata is named after this one, with how many wait for the person.
+  const computerName = phase.kind === 'live' ? phase.snapshot?.computer?.name : undefined
+  const needsApproval = live ? turns.filter((s) => s.status === 'needs-approval').length : 0
+  const waiting = live ? turns.length - needsApproval + asks.length + done.length + doneMore : 0
+  useEffect(() => {
+    if (inAppTab && computerName) document.title = otherComputerTitle(computerName, { needsApproval, waiting })
+  }, [computerName, needsApproval, waiting])
   useTurnBadge(phase.kind === 'unpaired' ? 0 : live && !showTurns ? turns.length + asks.length + done.length + doneMore : null)
   // Nothing that would be sent can be pressed, and what is shown is marked as old.
   const off = useStillLost(phase.kind === 'live' && !phase.connected)
