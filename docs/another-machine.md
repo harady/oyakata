@@ -1,6 +1,6 @@
 # Working on another machine
 
-> **Experimental.** This is new, and tried much less than sessions on this computer. What has been checked: terminals, and Claude Code and Codex chats, on Linux (over SSH and in WSL) and on Windows (over SSH). The chats were checked with programs that stand in for the two agents, not yet with the real ones signed in there.
+> **Beta.** Checked so far: terminals, and Claude Code and Codex chats, on Linux (over SSH and in WSL) and on Windows (over SSH). The chats were checked with programs that stand in for the two agents, not yet with the real ones signed in there. What cannot be done there yet is in [What does not work there yet](#what-does-not-work-there-yet).
 
 A session can run in a folder on a computer you reach over SSH, or in a WSL distribution on this one. The agent and its commands run there, and you follow it here like any other session.
 

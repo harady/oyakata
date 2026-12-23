@@ -14,12 +14,14 @@ Settings → General → **Updates** shows your version and has **Check for upda
 
 ## macOS
 
-The macOS build is tested much less than the Windows one. It needs macOS 13 or later. [Releases](https://github.com/harady/oyakata/releases/latest) has a disk image for each kind of Mac (**About This Mac** in the Apple menu names yours: a **Chip** is Apple silicon, a **Processor** is Intel):
+Oyakata needs macOS 13 or later. [Releases](https://github.com/harady/oyakata/releases/latest) has a disk image for each kind of Mac (**About This Mac** in the Apple menu names yours: a **Chip** is Apple silicon, a **Processor** is Intel):
 
 - **Apple silicon**: `Oyakata-<version>-arm64.dmg`
 - **Intel**: `Oyakata-<version>-x64.dmg`
 
 Open the disk image, drag **Oyakata** to **Applications**, and open it from there. The app is signed with a Developer ID certificate and notarized by Apple. The first time, macOS asks whether you want to open it, and says that Apple checked it for malicious software and found none: choose **Open**.
+
+When 0.1.23 was published, its disk image for Apple silicon was installed and opened on one of GitHub's Macs. The app built from the source of that day passed the checks of its start, a terminal, a chat with a stand-in for Claude Code, and sessions that run on through a restart there. The disk image for Intel has not been checked on an Intel Mac.
 
 It updates itself from GitHub Releases as on Windows: **Update x.y.z ready · Restart** appears in the top bar, and the update is installed when you press the button or when you quit Oyakata completely. Your sessions run on through the restart here too.
 
@@ -27,9 +29,11 @@ Closing the window leaves Oyakata running by its icon in the menu bar. To stop i
 
 To remove Oyakata, quit it completely and move it from **Applications** to the Trash. Your sessions, settings and logs stay in `~/Library/Application Support/Oyakata`; delete that folder to remove them too.
 
-## Linux (experimental)
+<a id="linux-experimental"></a>
 
-The Linux build is tested much less than the Windows one. [Releases](https://github.com/harady/oyakata/releases/latest) has it for x86_64 in three forms:
+## Linux (beta)
+
+[Releases](https://github.com/harady/oyakata/releases/latest) has the Linux build for x86_64 in three forms. [What differs from Windows](#what-differs-from-windows) is below.
 
 - **.deb**, for Debian, Ubuntu and the systems built on them: `sudo apt install ./Oyakata-<version>-amd64.deb`
 - **.rpm**, for Fedora, openSUSE and their kin: `sudo dnf install ./Oyakata-<version>-x86_64.rpm` (on openSUSE, `sudo zypper install --allow-unsigned-rpm ./Oyakata-<version>-x86_64.rpm`: the file is not signed, and zypper refuses it otherwise)
@@ -37,7 +41,7 @@ The Linux build is tested much less than the Windows one. [Releases](https://git
 
 On an Arm computer (aarch64), the .deb and .rpm are `Oyakata-<version>-arm64.deb` and `Oyakata-<version>-aarch64.rpm`, and update from their own file. There is no AppImage for Arm yet.
 
-When 0.1.28 was published, it was installed, started and given a command in its terminal on a fresh Ubuntu 22.04 and 24.04 and Debian 12 (the .deb), Fedora, openSUSE Leap 15.6 and Tumbleweed (the .rpm), and Ubuntu 24.04 and Arch Linux (the AppImage), each in a container under a virtual screen. Other systems may work and have not been tried.
+When 0.1.28 was published, it was installed, started and given a command in its terminal on a fresh Ubuntu 22.04 and 24.04 and Debian 12 (the .deb), Fedora, openSUSE Leap 15.6 and Tumbleweed (the .rpm), and Ubuntu 24.04 and Arch Linux (the AppImage), each in a container under a virtual screen. Other systems may work and have not been checked.
 
 The packages install Oyakata to `/opt/Oyakata`, with a menu entry and the `oyakata` command. Where you can, choose a package over the AppImage: it keeps [the sandbox](#the-sandbox) on.
 

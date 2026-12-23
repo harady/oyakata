@@ -483,7 +483,7 @@ export function NewSessionPage(props: {
                 <span className="pi-text">
                   <span className="pi-label">{farFolderLabel()}</span>
                 </span>
-                <span className="pi-hint">{t('Experimental')}</span>
+                <span className="pi-hint">{t('Beta')}</span>
               </button>
               {picksFar && (
                 <FarFolder
@@ -1196,7 +1196,7 @@ function AgentOption(props: { vendor: VendorId; command: string; account?: strin
       <AgentMark vendor={props.vendor} size={16} />
       <span className="pi-text">
         <span className="pi-label">{props.vendor === 'shell' ? t('Shell') : v.label}</span>
-        {(v.experimentalChat || v.acp) && <span className="pi-hint">{t('Experimental')}</span>}
+        {(v.experimentalChat || v.acp) && <span className="pi-hint">{t('Chat in beta')}</span>}
         {note && <span className="pi-hint">{note}</span>}
       </span>
       {props.isDefault && <span className="pi-hint">{t('Default')}</span>}

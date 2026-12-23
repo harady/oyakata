@@ -102,7 +102,7 @@ try {
   await draft.getByRole('radio', { name: /^Claude/ }).click()
   const entry = draft.getByRole('button', { name: /^Folder over SSH/ })
   check('the panel is not there until asked for', (await draft.locator('.far-folder').count()) === 0)
-  check('the entry says it is experimental', (await entry.innerText()).includes('Experimental'))
+  check('the entry says it is in beta', (await entry.innerText()).includes('Beta'))
   await entry.click()
   const panel = draft.locator('.far-folder')
   const address = panel.getByLabel('SSH address')
