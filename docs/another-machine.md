@@ -50,7 +50,7 @@ A Claude Code chat you began on this computer can go on over SSH or in WSL. The 
 What is sent:
 
 - The record of the conversation. It also holds what the agent read in files and what commands printed, so send it only to a machine you trust.
-- The commits that are not there yet, pushed or not.
+- The commits that are not there yet, pushed or not, with every file in them. The list shows their titles, so look at one you never pushed before you send it.
 - Your uncommitted changes, new files included. They are uncommitted there too, and none of them is staged.
 
 What is not sent: files Git ignores, such as `.env`, repositories inside this one, and any sign-in. Claude Code there uses its own. The files a `.worktreeinclude` names are copied from the repository there.
