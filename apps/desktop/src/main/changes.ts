@@ -459,6 +459,8 @@ export async function checkedOutBranch(folder: unknown): Promise<string | undefi
 
 /** The changes of a session's folder. None outside git; marked unread when the folder or git cannot tell. */
 export async function branchChanges(folder: unknown, scope?: unknown, comparison?: unknown): Promise<BranchChanges> {
+  // A folder named by its share is not looked at (see isNetworkPath): that says nothing of its changes.
+  if (typeof folder === 'string' && isHere(folder) && isNetworkPath(folder)) return { ...NONE, unread: true }
   if (!folderOk(folder)) return NONE
   // Gone: looking up from it would find a repository around it, and tell its changes as these.
   if (!(await stat(folder).catch(() => null))) return { ...NONE, unread: true }

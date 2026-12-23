@@ -3,6 +3,7 @@ import { realpath, stat } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import JSON5 from 'json5'
+import { realPlace } from './drivePath.ts'
 import { readBoundedFile } from './readBoundedFile.ts'
 import type { ProjectPreview } from '../shared/api'
 
@@ -83,10 +84,10 @@ export async function projectPreviews(root: string): Promise<ProjectPreview[]> {
 export async function projectPreviewLaunch(root: string, id: string) {
   const launch = (await readLaunches(root)).find((entry) => entry.id === id)
   if (!launch) throw new Error('The preview configuration changed. Open Quick commands and choose it again.')
-  const base = await realpath(root)
+  const base = await realPlace(root)
   const directory = resolve(base, launch.directory.replace(/^\$\{workspaceFolder\}(?=$|[\\/])/, () => base))
   if (!within(base, directory)) throw new Error('The preview folder must be inside the project.')
-  const cwd = await realpath(directory)
+  const cwd = await realPlace(directory)
   if (!within(base, cwd) || !(await stat(cwd)).isDirectory()) throw new Error('The preview folder must be inside the project.')
   return { ...launch, cwd }
 }
