@@ -216,12 +216,6 @@ try {
   check('and named by the paths they have there', named.length === 2 && named.every((path) => slashed(path).includes('/.oyakata/') && existsSync(path)), words)
   await idle()
 
-  await page.locator('.tab, .pane-head').filter({ hasText: 'Antigravity there' }).first().click({ button: 'right' })
-  const menu = page.locator('.tab-menu')
-  await menu.waitFor()
-  check('the copy made on this computer for a terminal is not offered', (await menu.getByText('Fork conversation').count()) === 1 && (await menu.getByText('Continue in terminal').count()) === 0, await menu.innerText())
-  await page.keyboard.press('Escape')
-
   const all = read('sent.log')
   check('nothing it is told holds a path of this computer', !all.includes(slashed(userData)) && !all.includes(JSON.stringify(userData).slice(1, -1)) && !all.includes('ssh://'), all.slice(0, 900))
   check('nothing says the agent is not installed', !(await page.locator('body').innerText()).includes('is not installed'))
@@ -243,6 +237,11 @@ try {
   await say('/fork')
   check('/fork copies the conversation there', await until(() => sent().some((m) => m.method === 'session/fork' && m.params.sessionId === SESSION && slashed(m.params.cwd).toLowerCase() === slashed(folder).toLowerCase()), 60_000), read('sent.log').slice(-600))
   check('and opens the copy', await until(() => sent().some((m) => m.method === 'session/load' && m.params.sessionId === COPY), 60_000), read('sent.log').slice(-600))
+
+  await page.locator('.tab', { hasText: 'Antigravity there' }).first().click({ button: 'right' })
+  const menu = page.locator('.tab-menu')
+  await menu.waitFor()
+  check('the copy made on this computer for a terminal is not offered', (await menu.getByText('Fork conversation').count()) === 1 && (await menu.getByText('Continue in terminal').count()) === 0, await menu.innerText())
 } finally {
   check('the app closes by itself', await closeApp(app, 'second'))
   restore()
