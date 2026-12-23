@@ -127,15 +127,17 @@ if (distribution) {
   writeFileSync(join(home, 'bin', 'claude'), '#!/bin/sh\nexec node "$HOME/bin/claude-stand-in.mjs" "$@"\n', { mode: 0o755 })
   writeFileSync(join(binHere, 'claude'), `#!/bin/sh\nexec node '${join(binHere, 'claude-stand-in.mjs')}' "$@"\n`, { mode: 0o755 })
   writeFileSync(join(binHere, 'ssh'), `#!/bin/sh\nfor last; do :; done\nunset CLAUDE_CONFIG_DIR\nexport HOME='${home}'\ncd && exec node '${join(binHere, 'line.mjs')}' "$last"\n`, { mode: 0o755 })
-  // Apart from what runs there, as ssh is: ended, that goes on and finds its input closed.
+  // Apart from what runs there, as ssh is: ended, that goes on and finds its input and output closed.
   const lines = join(root, 'lines')
   mkdirSync(lines)
   writeFileSync(join(binHere, 'line.mjs'), `import { spawn } from 'node:child_process'
 import { rmSync, writeFileSync } from 'node:fs'
 const own = ${JSON.stringify(lines)} + '/' + process.pid
 writeFileSync(own, '')
-const there = spawn('/bin/sh', ['-c', process.argv[2]], { stdio: ['pipe', 'inherit', 'inherit'] })
+const there = spawn('/bin/sh', ['-c', process.argv[2]], { stdio: ['pipe', 'pipe', 'pipe'] })
 there.stdin.on('error', () => {})
+there.stdout.pipe(process.stdout)
+there.stderr.pipe(process.stderr)
 process.stdin.pipe(there.stdin)
 there.on('close', (code) => { rmSync(own, { force: true }); process.exit(code ?? 255) })
 `)
