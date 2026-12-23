@@ -445,18 +445,26 @@ export function giveCue(file, what) {
  * runner cuts it off with nothing to go on, so past the limit this writes down what the app was
  * left with (its windows, the processes under it) and ends it by its ID, with all it started.
  * Returns whether it closed by itself.
+ * `leaves`: it leaves something running on purpose, which keeps the app's output open here (what
+ * keeps WSL up: see src/main/wslHold.ts). Once the app has ended, its output is let go of.
  */
-export async function closeApp(app, label = 'app', limitMs = 30_000) {
+export async function closeApp(app, label = 'app', limitMs = 30_000, { leaves = false } = {}) {
   let timer
+  const main = app.process()
+  if (leaves) {
+    const letGo = () => [main.stdout, main.stderr].forEach((stream) => stream?.destroy())
+    if (main.exitCode !== null || main.signalCode !== null) letGo()
+    else main.once('exit', letGo)
+  }
   const gaveUp = Symbol('gaveUp')
   const closing = app.close().then(() => 'closed', () => 'closed')
   const result = await Promise.race([closing, new Promise((resolveLimit) => (timer = setTimeout(() => resolveLimit(gaveUp), limitMs)))])
   clearTimeout(timer)
   if (result !== gaveUp) return true
-  const { pid, exitCode, signalCode } = app.process()
+  const { pid, exitCode, signalCode } = main
   // Ended itself, it is something it started that keeps its output open.
-  const main = exitCode === null && signalCode === null ? 'still running' : `ended (${exitCode ?? signalCode})`
-  const lines = [`closeApp(${label}): the app did not close within ${limitMs} ms; pid ${pid}, ${main}`]
+  const how = exitCode === null && signalCode === null ? 'still running' : `ended (${exitCode ?? signalCode})`
+  const lines = [`closeApp(${label}): the app did not close within ${limitMs} ms; pid ${pid}, ${how}`]
   try {
     lines.push(`windows left: ${app.windows().map((page) => (page.isClosed() ? '(closed)' : page.url().slice(0, 80))).join(' | ') || 'none'}`)
   } catch (error) {

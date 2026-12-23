@@ -88,7 +88,7 @@ try {
 
   // Closed leaving its sessions running (as an update does), and opened again: the same shell,
   // run on in the host there.
-  check('the app closes by itself', await closeApp(app, 'first'))
+  check('the app closes by itself', await closeApp(app, 'first', 30_000, { leaves: true }))
   // Longer than a distribution that nothing keeps up goes on (some fifteen seconds): see src/main/wslHold.ts.
   await new Promise((r) => setTimeout(r, 45_000))
   app = await launch()
@@ -103,7 +103,7 @@ try {
   }
   check('it is the same shell, taken up where it ran on', await until(async () => new RegExp(`AGAIN=${self}=END`).test(await text()), 60_000), `SELF=${self} ${(await text()).slice(-400)}`)
 } finally {
-  check('the app closes by itself', await closeApp(app, 'second'))
+  check('the app closes by itself', await closeApp(app, 'second', 30_000, { leaves: true }))
   try {
     inWsl('rm', '-rf', '--', folder)
   } catch {
