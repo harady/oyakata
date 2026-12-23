@@ -1039,6 +1039,7 @@ const NAMED_FILES = 200
 export async function worktreeState(root: string, path: string, branch: string): Promise<WorktreeState> {
   const state: WorktreeState = { changes: [], ignored: [], unmerged: null }
   const exists = existsSync(path)
+  if (!existsSync(root)) return { ...state, repositoryGone: { folderLeft: exists } }
   if (exists && (await registered(root, path)) === false) {
     // Git would report the parent repository here. Name what is actually left, including ignored files.
     try {
