@@ -882,7 +882,7 @@ try {
   const sendNow = chat.locator('.chat-sent-card').getByRole('button', { name: 'Steer', exact: true })
   check('a queued message offers to send it while the agent works', await sendNow.waitFor({ timeout: 5_000 }).then(() => true, () => false))
   check('the composer distinguishes queuing on Enter from adding to the turn with the shortcut',
-    /^Queue \(Enter\) · Steer \((Ctrl|Cmd)\+Enter\)$/.test(await box.getAttribute('title')))
+    /^Queue \(Enter\) · Steer \((Ctrl\+|⌘)Enter\)$/.test(await box.getAttribute('title')))
   // The same copy button as under a reply, which shows it was pressed.
   const copyQueued = chat.locator('.chat-sent-card').getByRole('button', { name: 'Copy message' })
   await copyQueued.click()
