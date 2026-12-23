@@ -1434,6 +1434,93 @@ export function setVendorCommand(state: AppState, vendor: VendorId, command: str
 // --- Loading -----------------------------------------------------------------
 
 /** Reads settings saved on disk, keeping only what is usable. */
+/**
+ * Every key of AppSettings. parseSettings keeps the others as they were (a newer version's, for
+ * going back to it): one it knows and drops, for a value it cannot use, must be named here.
+ */
+const SETTINGS_KEYS = [
+  'accentColor',
+  'accounts',
+  'agentEnv',
+  'agentStatusHooks',
+  'allowSkippingPermissions',
+  'appFontFamily',
+  'archiveFinishedPullRequests',
+  'branchPrefix',
+  'browserDefaultZoom',
+  'browserIdleHours',
+  'browserLinksInApp',
+  'browserProfile',
+  'browserProfiles',
+  'chatTextSize',
+  'chatWidth',
+  'claudePromptSuggestions',
+  'cleanBrowserUserAgent',
+  'commands',
+  'compactIdleClaude',
+  'customAgents',
+  'defaultSessionView',
+  'defaultVendor',
+  'diffColors',
+  'editorFinalNewline',
+  'editorFontFamily',
+  'editorFormatOnSave',
+  'editorMinimap',
+  'editorWordWrap',
+  'followUps',
+  'hiddenAgents',
+  'hideBotsSection',
+  'hideDetachedWorktrees',
+  'installUpdatesOnQuit',
+  'interfaceDensity',
+  'keepAwake',
+  'keepProcessorsFree',
+  'language',
+  'lastAccounts',
+  'lowerAgentPriority',
+  'mobile',
+  'mobileRelay',
+  'newSessionDefaults',
+  'notificationSound',
+  'notificationVolume',
+  'notifyFinished',
+  'notifyNeedsYou',
+  'quickCommands',
+  'recentModels',
+  'rememberedPermissions',
+  'rememberedWorktrees',
+  'repositoryPreferences',
+  'sendWithModifierEnter',
+  'sessionViews',
+  'shell',
+  'shortcutKeys',
+  'terminalBoldBright',
+  'terminalClipboardWrites',
+  'terminalColorTheme',
+  'terminalCursor',
+  'terminalCursorBlink',
+  'terminalFontFamily',
+  'terminalFontSize',
+  'terminalLineHeight',
+  'terminalPadding',
+  'terminalPalettes',
+  'terminalScrollback',
+  'terminalUrlClick',
+  'terminalYenBackslash',
+  'theme',
+  'trustedFolders',
+  'updateChannel',
+  'updateFolder',
+  'updateMode',
+  'workbenchSort',
+  'worktreeFolder',
+  'worktreeSetups',
+] as const satisfies readonly (keyof AppSettings)[]
+// Fails to compile when a key of AppSettings is not in SETTINGS_KEYS.
+const everySettingsKey: Exclude<keyof AppSettings, (typeof SETTINGS_KEYS)[number]> extends never ? true : never = true
+void everySettingsKey
+const KNOWN_SETTINGS: ReadonlySet<string> = new Set(SETTINGS_KEYS)
+
 export function parseSettings(raw: unknown): AppSettings {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const settings: AppSettings = { commands: {} }
@@ -1608,6 +1695,8 @@ export function parseSettings(raw: unknown): AppSettings {
       if (clean && isVendorId(vendor) && vendor !== 'shell') settings.commands![vendor] = clean
     }
   }
+  // What a newer version saved that this one does not know is kept, for going back to it.
+  for (const [key, value] of Object.entries(r)) if (!KNOWN_SETTINGS.has(key) && key !== '__proto__') (settings as Record<string, unknown>)[key] = value
   return settings
 }
 
