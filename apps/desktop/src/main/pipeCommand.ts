@@ -48,17 +48,23 @@ export function pipeCommand(command: string, env: NodeJS.ProcessEnv, start?: Pip
 }
 
 /**
- * Whether cmd.exe passes a word on to a command file, and that to its program, as it is. Node puts
- * one with a space, a tab or a quote in quotes, where cmd.exe takes these signs for themselves; but a
- * quote inside ends them. It reads `%` and `^` in quotes too, and a line ends at its break.
+ * Whether cmd.exe passes the words on to a command file, and that to its program, as they are. Node
+ * puts one with a space or a tab in quotes, where cmd.exe takes these signs for themselves. A quote
+ * inside a word changes what is in quotes for all that follows it, so with one there may be no sign
+ * anywhere. cmd.exe reads `%` and `^` in quotes too, a line ends at its break, and `/` with `?` next,
+ * in the next word even, asks for its help.
  */
-const passesCmd = (word: string): boolean => !/[%^\r\n\0]/.test(word) && ((/[ \t]/.test(word) && !word.includes('"')) || !/[&|<>()]/.test(word))
+function passesCmd(words: readonly string[]): boolean {
+  if (/\/[\s"=,;]*\?/.test(words.join(' '))) return false
+  const quoted = words.some((word) => word.includes('"'))
+  return words.every((word) => !/[%^\r\n\0]/.test(word) && (!/[&|<>()]/.test(word) || (!quoted && /[ \t]/.test(word))))
+}
 
 /** `program` run by cmd.exe. With `call`, cmd.exe leaves the quotes of the line as they are. */
 function byCmd(program: string, args: string[], env: NodeJS.ProcessEnv, cwd: string): { file: string; args: string[] } {
   // From a network folder, cmd.exe goes to the Windows folder and starts the program there.
   if (/^[\\/]{2}/.test(cwd)) throw new Error(`${program} cannot be run in a network folder without a shell. Start it in a terminal instead.`)
-  if (![program, ...args].every(passesCmd)) throw new Error(`${program} cannot be started without a shell. Start it in a terminal instead.`)
+  if (!passesCmd([program, ...args])) throw new Error(`${program} cannot be started without a shell. Start it in a terminal instead.`)
   return { file: env.ComSpec || env.COMSPEC || 'cmd.exe', args: ['/d', '/c', 'call', program, ...args] }
 }
 
