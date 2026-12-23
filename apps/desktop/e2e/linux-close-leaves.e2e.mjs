@@ -77,8 +77,9 @@ let again = null
 try {
   first = await launch()
   check('the shell waits at its prompt', await until(async () => /READY\$/.test(await screen(first.page))), await screen(first.page))
-  // The line typed shows `$` and `$!`; only what the shell printed has numbers there.
-  await type(first.page, 'sleep 300 & echo SHELL=$=END WORKER=$!=END')
+  // The line typed shows `$$` and `$!`; only what the shell printed has numbers there.
+  await delay(1_000)
+  await type(first.page, 'sleep 300 & echo SHELL=$$=END WORKER=$!=END')
   await until(async () => (shell = pidIn(await screen(first.page), 'SHELL')) > 0 && (worker = pidIn(await screen(first.page), 'WORKER')) > 0)
   host = hostPid()
   check('a shell runs a command, in the session host', shell > 0 && worker > 0 && host > 0, `shell ${shell} worker ${worker} host ${host}`)
@@ -92,7 +93,7 @@ try {
   again = await launch({ OYAKATA_HOST_AS_INSTALLED: '1' })
   check('started again, the app goes on with the same host', await until(() => hostPid() === host && alive(host)), `${hostPid()}, was ${host}`)
   check('and shows the shell as it was', await until(async () => /SHELL=\d+=END/.test(await screen(again.page)), 20_000), (await screen(again.page)).slice(0, 300))
-  await type(again.page, 'echo AGAIN=$=END')
+  await type(again.page, 'echo AGAIN=$$=END')
   let self = 0
   await until(async () => (self = pidIn(await screen(again.page), 'AGAIN')) > 0)
   check('the shell is the same one', self === shell, `${self}, was ${shell}`)
