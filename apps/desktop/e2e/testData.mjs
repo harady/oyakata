@@ -445,19 +445,17 @@ export function giveCue(file, what) {
  * runner cuts it off with nothing to go on, so past the limit this writes down what the app was
  * left with (its windows, the processes under it) and ends it by its ID, with all it started.
  * Returns whether it closed by itself.
- * `leaves`: it leaves something running on purpose, which keeps the app's output open here (what
- * keeps WSL up: see src/main/wslHold.ts). Once the app has ended, its streams are let go of.
+ * `leaves`: it leaves something running on purpose, which holds what the app had open here (what
+ * keeps WSL up: see src/main/wslHold.ts). Playwright waits for those too, so the app's own end is
+ * what counts, and its streams are let go of.
  */
 export async function closeApp(app, label = 'app', limitMs = 30_000, { leaves = false } = {}) {
   let timer
   const main = app.process()
-  if (leaves) {
-    const letGo = () => main.stdio.forEach((stream) => stream?.destroy())
-    if (main.exitCode !== null || main.signalCode !== null) letGo()
-    else main.once('exit', letGo)
-  }
+  const ended = main.exitCode !== null || main.signalCode !== null ? Promise.resolve() : new Promise((done) => main.once('exit', done))
   const gaveUp = Symbol('gaveUp')
-  const closing = app.close().then(() => 'closed', () => 'closed')
+  const all = app.close().then(() => 'closed', () => 'closed')
+  const closing = !leaves ? all : ended.then(() => main.stdio.forEach((stream) => stream?.destroy()))
   const result = await Promise.race([closing, new Promise((resolveLimit) => (timer = setTimeout(() => resolveLimit(gaveUp), limitMs)))])
   clearTimeout(timer)
   if (result !== gaveUp) return true

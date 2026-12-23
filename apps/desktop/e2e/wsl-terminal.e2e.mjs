@@ -116,3 +116,5 @@ if (failed) {
   process.exit(1)
 }
 console.log('all checks passed')
+// What keeps WSL up may still hold what Playwright waits for (see closeApp).
+process.exit(0)
