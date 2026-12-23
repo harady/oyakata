@@ -1677,6 +1677,9 @@ export function App() {
     // window, which may have told of it before this one has heard).
     const home = bots.find((b) => b.homeSessionId === id)
     if (home) return openBot(home.id, home)
+    // So does its work conversation, beside the other, where no workbench shows it yet.
+    const working = bots.find((b) => b.workSessionId === id)
+    if (working && state.sessions.some((s) => s.id === id && !s.archived) && !state.workbenches.some((w) => paneHolding(w.layout, id))) return openBot(working.id, working, id)
     if (!state.sessions.some((s) => s.id === id)) {
       void window.oyakata.bots().then((list) => {
         const bot = list.find((b) => b.homeSessionId === id)

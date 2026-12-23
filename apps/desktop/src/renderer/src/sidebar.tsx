@@ -1607,6 +1607,8 @@ function SidebarLists(props: {
           label={menuBot.name}
           actions={[
             ...(menuBotHome && !menuBotHome.archived ? [{ label: t('Show in this workbench'), run: () => props.onShow(menuBotHome.id) }] : []),
+            // What it did by itself (given by a schedule or another session) was said there, not in the conversation with the person.
+            ...(props.state.sessions.some((s) => s.id === menuBot.workSessionId && !s.archived) ? [{ label: t('Open its work conversation'), run: () => props.onOpenBot(menuBot.id, menuBot.workSessionId) }] : []),
             { label: t('New conversation'), run: () => props.onNewBotConversation(menuBot.id) },
             { label: t('Bot settings…'), run: () => props.onBotSettings(menuBot.id) },
             // Past its wakes for today: ten more, for today only.
