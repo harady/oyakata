@@ -100,6 +100,22 @@ try {
   check('about its item, naming it', await until(async () => (await box.locator('.turn-merged').innerText().catch(() => '')).includes('#128 Suggest searches sooner')), await box.innerText())
   check('nothing after an open item is asked about', (await next.count()) === 0)
   await shot('item-merged.png')
+  // A session starts work just as it is marked done (the first answer to that is stood in for): said no
+  // to, nothing is kept, and it is still asked about.
+  await app.evaluate(({ ipcMain }) => {
+    const own = ipcMain._invokeHandlers.get('items:finish')
+    ipcMain.removeHandler('items:finish')
+    ipcMain.handle('items:finish', () => {
+      ipcMain.removeHandler('items:finish')
+      ipcMain.handle('items:finish', own)
+      return { ok: false, error: 'at work', busy: true }
+    })
+  })
+  const asked = page.waitForEvent('dialog').then(async (dialog) => (await dialog.dismiss(), dialog.message()))
+  await box.getByRole('button', { name: 'Mark as done' }).click()
+  check('marked done as a session starts work, the person is asked first', /is at work now/.test(await asked), await asked)
+  await new Promise((r) => setTimeout(r, 1_000))
+  check('said no to, it is not kept as “Not yet”, and is still asked about', !item(4).notDoneBy && item(4).state === 'active' && (await box.locator('.turn-merged').first().isVisible()), JSON.stringify(item(4)))
   await box.getByRole('button', { name: 'Not yet' }).click()
   check('“Not yet” keeps the item under way, and is not asked again', await until(async () => item(4).notDoneBy?.[0] === url && item(4).state === 'active' && (await turn.count()) === 0), JSON.stringify(item(4)))
   await page.keyboard.press('Escape')

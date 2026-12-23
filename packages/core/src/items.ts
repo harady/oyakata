@@ -128,7 +128,8 @@ export type ItemChange =
   | { kind: 'start'; session: string; ownerGone?: boolean }
   /** `anyway`: the person's word for it while a session it links to is at work. */
   | { kind: 'done'; result?: string; force?: { reason: string }; anyway?: boolean }
-  | { kind: 'cancel'; reason: string }
+  /** `botRemoved`: its bot is gone, which is not the person's own word on it: those after it stay, and are asked about. */
+  | { kind: 'cancel'; reason: string; botRemoved?: true }
   /** The person opens a closed one again. `ownerGone`: who had it is gone, so it is the person's. */
   | { kind: 'reopen'; ownerGone?: boolean }
   /** The person's answer to the open question: one of its choices, or words of their own. */
@@ -571,7 +572,7 @@ export function changeItem(items: readonly Item[], n: number, change: ItemChange
       if (long) return refuse(long)
       const item: Item = { ...ended(was), state: 'canceled', result: reason, closedAt: now }
       const canceled = put(logged(item, actor, `Canceled: ${reason}`, now), `Item ${n} is canceled`)
-      return actor === 'person' && canceled.ok ? { ...canceled, items: withoutCanceled(canceled.items, was, now) } : canceled
+      return actor === 'person' && !change.botRemoved && canceled.ok ? { ...canceled, items: withoutCanceled(canceled.items, was, now) } : canceled
     }
   }
 }

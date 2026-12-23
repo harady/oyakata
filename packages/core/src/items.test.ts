@@ -259,6 +259,14 @@ test('an item the person cancels leaves the line: those after it take its place,
   assert.deepEqual([done[2]!.after, itemsEnded(done)], [undefined, []])
 })
 
+test('an item canceled as its bot was removed keeps its place in the line: the person is asked about those after it', () => {
+  let items = run([], 1, { kind: 'add', title: 'Of a bot' }, { session: 's_bot', bot: 'bot_a' })
+  items = run(items, 2, { kind: 'add', title: 'Guide', after: 1 }, 'person')
+  items = run(items, 1, { kind: 'cancel', reason: 'the bot was removed', botRemoved: true }, 'person')
+  assert.equal(items[1]!.after, 1)
+  assert.deepEqual(itemsEnded(items).map((e) => e.next.map((i) => i.n)), [[2]])
+})
+
 test('the person opens a closed item again: planned if nothing was begun, and those after it wait again', () => {
   let items = run([], 1, { kind: 'add', title: 'Release' }, 'person')
   items = run(items, 2, { kind: 'add', title: 'Guide', after: 1 }, 'person')
