@@ -138,6 +138,20 @@ try {
   await places.nth(1).getByRole('button', { name: 'api', exact: true }).click()
   check('a heading shows that folder alone, to commit there', await until(async () => (await choice.inputValue()) === tree(api) && (await side.getByRole('button', { name: 'Commit', exact: true }).count()) === 1), await side.innerText())
 
+  // A second session in the worktree there already: its agent works in the other one of the set too.
+  const first = session().id
+  const before = started().length
+  ;({ draft } = await start())
+  await page.getByRole('menuitemradio', { name: /^both-sides/ }).click()
+  await draft.locator('.start').click()
+  check('a second session in the worktree is given the one made with it, not the main folder', await until(() => started().slice(before).some((l) => l.cwd.endsWith(join('.worktrees', 'both-sides', 'web')) && l.args.includes(`--add-dir=${tree(api)}`) && !l.args.includes(`--add-dir=${api}`))), JSON.stringify(started().slice(before)))
+  const other = () => saved().sessions.find((s) => s.vendor === 'claude' && !s.draft && s.id !== first)?.id
+  await until(() => !!other())
+  const second = other()
+  await page.locator(`.sidebar .session[data-session-id="${second}"]`).click({ button: 'right' })
+  await page.locator('.session-menu .menu-item', { hasText: 'Remove…' }).click()
+  check('removing it leaves the worktrees to the first', await until(() => !!second && !saved().sessions.some((s) => s.id === second)) && !!session() && [web, api].every((root) => existsSync(tree(root))))
+
   const row = page.locator(`.sidebar .session[data-session-id="${session().id}"]`)
   check('the row says in how many of its repositories there is a pull request', await until(async () => (await row.locator('.s-pr').innerText()).trim() === '1/2' && /web: #12 Open for review\napi: No pull request/.test(await row.locator('.s-pr').getAttribute('title'))), await row.innerText())
   const remove = async () => {

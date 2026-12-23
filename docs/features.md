@@ -74,7 +74,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - The model menu lists the newest model of each family and keeps older ones under **Other model**.
 - In the model menu, for Antigravity, whose default model changes on its side, **Default** shows the model its last new chat opened with.
 - Codex's **∞ persistent** effort can keep it working for hours and use a large share of your allowance.
-- To let a session that has started work in one more folder, choose **＋ → Add working folder…** in its chat. You are asked to trust the folder, and it stays with that session alone; take it away from the list of folders at the lower left of the pane. A Claude Code chat without a terminal gets it at once; Codex, and agents that say they take more folders, are started again once the turn has ended and resume the conversation. A Claude Code terminal is given `/add-dir` instead, and Grok Build's chat cannot take one.
+- To let a session that has started work in one more folder, choose **＋ → Add working folder…** in its chat. You are asked to trust the folder, and it stays with that session, not with the project; a fork of the session, its copy in a terminal and a hand-off from it get it too. Take it away from the list of folders at the lower left of the pane. A Claude Code chat without a terminal gets it at once; Codex, and agents that say they take more folders, are started again once the turn has ended and resume the conversation. A Claude Code terminal is given `/add-dir` instead, and Grok Build's chat cannot take one.
 - The context ring shows how much of the context window is in use. In Claude Code and Codex you can also compact the conversation from its menu.
 - Open the ring in a Claude Code chat without a terminal to see what takes up space. In a Claude Code terminal, **See what fills it** runs `/context`.
 - In a Grok Build chat, choose Plan mode to have the agent propose changes without making them.
@@ -205,7 +205,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Define a setup command for new worktrees in the project settings. Oyakata asks before running one supplied by a repository's `oyakata.yaml`.
 - Define an archive command that runs before a worktree is deleted, for example to stop its containers. If it fails, the worktree is kept and you decide.
 - Click the branch name to copy it or open it on GitHub. Choosing another branch drafts a switch request for the agent, which you can review and send.
-- Removing a session can remove the worktree created for it, with a prompt about uncommitted changes. Removing a session in an ordinary folder leaves the folder and branch alone.
+- Removing a session can remove the worktree created for it, with a prompt about uncommitted changes, and about commits and stashes in its submodules that are on no remote. Removing a session in an ordinary folder leaves the folder and branch alone.
 - **Clean up archived worktrees** lists old, clean, fully pushed worktrees for you to select. Cleanup also deletes the local branch if GitHub confirms a merge at that exact commit.
 
 ### Review and publish changes

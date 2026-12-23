@@ -51,6 +51,14 @@ export function waitingFirstMessage(sessionId: string): WaitingMessage | null {
   return waiting.get(sessionId) ?? null
 }
 
+/**
+ * Whether this page holds a first message for any agent: one waits as long as it takes for the person
+ * to trust a folder or answer the agent's own question, and it is kept nowhere else.
+ */
+export function anyFirstMessageWaiting(): boolean {
+  return waiting.size > 0
+}
+
 /** Calls `listener` when a first message starts or stops waiting, until the function returned is called. */
 export function onFirstMessage(listener: () => void): () => void {
   return listeners.subscribe(listener)

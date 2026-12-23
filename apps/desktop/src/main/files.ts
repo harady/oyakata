@@ -15,6 +15,7 @@ import { fileBlame } from './blame'
 import { writeOver } from './fileInPlace.ts'
 import { changeDiff, folderOk, gitIn, repoOf, sessionFolderHolding, staysInsideFolder } from './changes'
 import { pastedImageExtension } from './attachments'
+import { onItsDrive } from './drivePath'
 import { isFullPath } from './pathChecks'
 import { readBoundedFile } from './readBoundedFile'
 import { isSameEntry } from './sameFile'
@@ -437,7 +438,8 @@ export async function addDocumentImage(document: unknown, source: unknown): Prom
 /** A local PDF in a session's folder, to open in the sandboxed browser. */
 export async function sessionPdfUrl(path: string | null): Promise<string | null> {
   if (!path || !isPdfFile(path)) return null
-  const real = await fileInSession(path)
+  const found = await fileInSession(path)
+  const real = found && await onItsDrive(path, found)
   if (!real || isNetworkPath(real) || !isPdfFile(real)) return null
   try {
     const file = await open(real, 'r')

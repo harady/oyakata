@@ -50,6 +50,10 @@ let saved: Saved = { tasks: [], runs: {}, checkedAt: {}, waiting: {} }
 let notRead: { tasks: unknown[]; keys: Record<string, unknown> } = { tasks: [], keys: {} }
 let startRun: (task: ScheduledTask) => Promise<ScheduledStart> = async () => ({ ok: false, error: 'Not ready' })
 let isWorking: (sessionId: string) => boolean = () => false
+/** Whether a session waits for the person to trust its folder: its run is not over, but nothing of it runs. */
+let waitsForTrust: (sessionId: string) => boolean = () => false
+/** Whether a run's session is still at it, so the task's next run is not started beside it. */
+const isGoingOn = (sessionId: string) => isWorking(sessionId) || waitsForTrust(sessionId)
 /** Gives a bot a task's prompt, as what came in for it; false when there is no such bot. */
 let giveBot: (botId: string, taskName: string, prompt: string) => boolean = () => false
 let changed: () => void = () => {}
@@ -104,15 +108,16 @@ function save(): void {
 /**
  * Starts looking after the scheduled tasks kept in `dataDir`. `start` starts a run's session;
  * `working` says whether a session's agent is still at work (a run still going); `onChange` is told
- * when the tasks or their runs change.
+ * when the tasks or their runs change; `waits` says whether a session waits for its folder to be trusted.
  */
-export function startScheduledTasks(dataDir: string, start: typeof startRun, working: typeof isWorking, onChange: () => void, give: typeof giveBot = () => false, dropped: typeof triggerDropped = () => {}): void {
+export function startScheduledTasks(dataDir: string, start: typeof startRun, working: typeof isWorking, onChange: () => void, give: typeof giveBot = () => false, dropped: typeof triggerDropped = () => {}, waits: typeof waitsForTrust = () => false): void {
   file = join(dataDir, 'scheduled-tasks.json')
   notRead = { tasks: [], keys: {} }
   saved = existsSync(file) ? load() : { tasks: [], runs: {}, checkedAt: {}, waiting: {} }
   stopping = false
   startRun = start
   isWorking = working
+  waitsForTrust = waits
   changed = onChange
   giveBot = give
   triggerDropped = dropped
@@ -166,7 +171,7 @@ export async function lookNow(now = Date.now()): Promise<void> {
     for (const task of saved.tasks) {
       const since = saved.checkedAt[task.id] ?? task.createdAt
       const last = saved.runs[task.id]?.findLast((r) => r.status === 'started')
-      const decision = decideDue(task, since, now, starting.has(task.id) || backgroundRunning.has(task.id) || (!!last?.sessionId && isWorking(last.sessionId)))
+      const decision = decideDue(task, since, now, starting.has(task.id) || backgroundRunning.has(task.id) || (!!last?.sessionId && isGoingOn(last.sessionId)))
       // Never back: a clock set back does not make the times since then due again.
       saved.checkedAt[task.id] = Math.max(since, now)
       if (decision.skipped.length) saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], decision.skipped)
@@ -385,7 +390,7 @@ export async function runScheduledTaskNow(id: unknown): Promise<ScheduledRun | n
   if (!task) return null
   const last = saved.runs[task.id]?.findLast((r) => r.status === 'started')
   const now = Date.now()
-  if (starting.has(task.id) || backgroundRunning.has(task.id) || (last?.sessionId && isWorking(last.sessionId))) {
+  if (starting.has(task.id) || backgroundRunning.has(task.id) || (last?.sessionId && isGoingOn(last.sessionId))) {
     const skipped: ScheduledRun = { taskId: task.id, dueAt: now, at: now, status: 'skipped-running' }
     saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [skipped])
     save()
@@ -399,7 +404,7 @@ export async function runScheduledTaskNow(id: unknown): Promise<ScheduledRun | n
 /** Whether a task is still going on with its last run (a session at work, or a command in the background). */
 function goingOn(task: ScheduledTask): boolean {
   const last = saved.runs[task.id]?.findLast((r) => r.status === 'started')
-  return starting.has(task.id) || backgroundRunning.has(task.id) || !!(last?.sessionId && isWorking(last.sessionId))
+  return starting.has(task.id) || backgroundRunning.has(task.id) || !!(last?.sessionId && isGoingOn(last.sessionId))
 }
 
 /** Whether a task exists (a pull request is watched for it only while it does). */

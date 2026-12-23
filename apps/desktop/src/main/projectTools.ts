@@ -1,7 +1,8 @@
-import { lstat, opendir, realpath } from 'node:fs/promises'
+import { lstat, opendir } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 import { insidePath, isNetworkPath } from '@oyakata/core'
 import { folderOk } from './changes'
+import { realPlace } from './drivePath'
 import { readBoundedFile } from './readBoundedFile'
 import type { ProjectTools } from '../shared/api'
 
@@ -13,7 +14,7 @@ function record(value: unknown): Record<string, unknown> {
 }
 
 async function projectPath(root: string, path: string): Promise<string | null> {
-  const real = await realpath(join(root, path)).catch(() => null)
+  const real = await realPlace(join(root, path)).catch(() => null)
   return real && !isNetworkPath(real) && insidePath(relative(root, real)) ? real : null
 }
 
@@ -46,7 +47,7 @@ async function skills(root: string, source: string): Promise<ProjectTools['skill
 /** Only the project files of a session, with names and declared plugin switches as the result. */
 export async function projectTools(folder: unknown): Promise<ProjectTools | null> {
   if (!folderOk(folder)) return null
-  const root = await realpath(folder).catch(() => null)
+  const root = await realPlace(folder).catch(() => null)
   if (!root || isNetworkPath(root)) return null
   const [mcp, shared, local, claude, codex] = await Promise.all([
     config(root, '.mcp.json'),

@@ -26,6 +26,10 @@ export interface TerminalHistory {
 interface Kept {
   tail: OutputTail
   changed: boolean
+  /** The size it was last known to print at: a session that stops as the app quits is forgotten before this is written. */
+  size?: TerminalSize
+  /** What was kept from before is in `tail`, and the new start has printed nothing yet: the rows the page's terminal had then. */
+  before?: number
   /** Being written now, off the main path: written again as the app quits. */
   writing?: boolean
 }
@@ -46,6 +50,14 @@ export function noteTerminalOutput(sessionId: string, data: string, again: boole
   if (!isPlainSessionId(sessionId)) return
   let k = kept.get(sessionId)
   if (!k || again) kept.set(sessionId, (k = { tail: new OutputTail(), changed: true }))
+  const size = terminalSizes.get(sessionId)
+  if (size) k.size = { cols: size.cols, rows: size.rows }
+  if (k.before !== undefined) {
+    // By the rows it really started with, not those the page had before it was fitted: moved up by
+    // fewer, what was kept stays on the screen, and the new start clears it.
+    k.tail.add(TERMINAL_MODES_RESET + terminalHistoryRoom(size?.rows ?? k.before))
+    k.before = undefined
+  }
   k.tail.add(data)
   k.changed = true
   if (!timer && !closed) {
@@ -74,15 +86,14 @@ export function takeTerminalHistory(sessionId: unknown, rows: unknown): Terminal
   if (typeof saved?.text !== 'string' || !saved.text) return null
   const tail = new OutputTail()
   tail.add(saved.text)
-  tail.add(TERMINAL_MODES_RESET + terminalHistoryRoom(typeof rows === 'number' && Number.isInteger(rows) ? rows : 50))
-  kept.set(sessionId, { tail, changed: false })
   const size = saved.size && Number.isInteger(saved.size.cols) && Number.isInteger(saved.size.rows) ? { cols: saved.size.cols, rows: saved.size.rows } : undefined
+  kept.set(sessionId, { tail, changed: false, before: typeof rows === 'number' && Number.isInteger(rows) ? rows : 50, ...(size ? { size } : {}) })
   return { text: saved.text, ...(size ? { size } : {}), savedAt: Number(saved.savedAt) || 0 }
 }
 
 /** What is written for a session. */
 function toWrite(sessionId: string, k: Kept): string {
-  const size = terminalSizes.get(sessionId)
+  const size = terminalSizes.get(sessionId) ?? k.size
   const text = terminalHistoryText(k.tail.again(), terminalScrollback(savedSettings()))
   return JSON.stringify({ text, ...(size ? { size } : {}), savedAt: Date.now() } satisfies TerminalHistory)
 }

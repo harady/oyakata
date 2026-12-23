@@ -44,6 +44,8 @@ export type CreateWorktreeResult =
 export interface WorktreeState {
   changes: string[]
   ignored: string[]
+  /** Its submodules with commits or stashes that are on no remote: they go with the worktree. */
+  submodules?: string[]
   /** Null when it could not be found out. */
   unmerged: boolean | null
   /** Its changes could not be read, so the empty lists say nothing. */

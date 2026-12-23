@@ -536,6 +536,8 @@ export function handOffSession(
     ...newSessionViewFields(state.settings, toVendor),
     // Taking over the work in its worktree: neither is removed with the worktree while the other is there.
     ...(from.worktree ? { worktree: from.worktree } : {}),
+    // The work may be in the folders added to the source as well.
+    ...(from.addedFolders ? { addedFolders: from.addedFolders } : {}),
   }
   // It takes over asking as much as the source was set to: never less (see handOffPermission).
   const permission = handOffPermission(from.vendor, from.chosenPermission, toVendor)
@@ -647,6 +649,7 @@ function copyConversationToTab(state: AppState, from: Session, id: string, chatT
     ...(from.account ? { account: from.account } : {}),
     ...(from.chosenPermission ? { chosenPermission: from.chosenPermission } : {}),
     ...(from.worktree ? { worktree: from.worktree } : {}),
+    ...(from.addedFolders ? { addedFolders: from.addedFolders } : {}),
   }
   const withSession = { ...state, sessions: [...state.sessions, session] }
   const layoutOf = (l: LayoutNode) => {

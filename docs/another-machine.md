@@ -18,7 +18,7 @@ A session can run in a folder on a computer you reach over SSH, or in a WSL dist
 
 The folder is in the list of recent ones the next time, with the machine's name.
 
-Claude Code runs there as a chat or in a terminal. The other agents start in a terminal there.
+Claude Code and Codex run there as a chat or in a terminal. The other agents start in a terminal there. Before a chat starts in a folder there for the first time, Oyakata asks whether you trust it.
 
 Files and pictures you attach to a message, or drop on the terminal, are sent to that machine first, and the agent is given the path they have there. A file can be up to 100 MB; a folder cannot be sent.
 

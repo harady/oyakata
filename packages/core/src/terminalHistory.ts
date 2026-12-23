@@ -22,13 +22,14 @@ export function isPlainSessionId(id: unknown): id is string {
 
 /**
  * What puts back the screen and the modes a terminal's output may have left on: the other screen of
- * a full-screen program, then a soft reset (colors, a hidden cursor, application cursor keys, a
+ * a full-screen program (leaving it also puts the cursor back where the shell's screen last saved it, the top
+ * left if never; so it is saved first, which on the other screen saves only that one's), then a soft reset (colors, a hidden cursor, application cursor keys, a
  * scroll region: set with no margins it would move the cursor home), mouse and focus reporting, and
  * bracketed paste. Written after the output kept
  * from before a restart, on the page and in what is kept after it.
  */
 export const TERMINAL_MODES_RESET =
-  '\x1b[?1049l\x1b[!p\x1b[0m\x1b[?1l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[?25h\r\n'
+  '\x1b7\x1b[?1049l\x1b[!p\x1b[0m\x1b[?1l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[?25h\r\n'
 
 /**
  * What moves all a terminal of `rows` rows shows up into its scrollback, leaving the cursor at the top
