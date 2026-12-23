@@ -3,7 +3,7 @@ import { lstat } from 'node:fs/promises'
 import { basename, isAbsolute, join } from 'node:path'
 import { draftPrompt, gitFailureLines, parseCommitDraft, parsePullRequestDraft, type DraftKind, vendorEnv } from '@oyakata/core'
 import { folderOk, gitIn, repoOf, type Repo } from './changes'
-import { clashed, withMarks } from './conflictMarks'
+import { marksInFolder } from './conflictMarks'
 import { git, repositoryRoot, sameFolder, type GitResult } from './worktrees'
 import { createGitHubPullRequest, createGitHubRepository, prepareGitHubPullRequest, repositoryOwner } from './pullRequests'
 import { savedSettings, sessionById } from './appState'
@@ -256,8 +256,7 @@ export function commitEverything(folder: unknown, message: unknown, paths: reado
     const state = await snapshot(repo)
     if (!state || state.occupied) return stale()
     // A stash put back can clash with no merge going on: its conflict markers are not committed from here.
-    const files = await clashed(repo)
-    if ((await withMarks(repo, [...files.now, ...files.staged])).length) return failed('A file still has conflict markers, so nothing was committed. Resolve them on the computer first.')
+    if (await marksInFolder(repo, paths)) return failed('A file still has conflict markers, so nothing was committed. Resolve them, or commit the file as it is, on the computer.')
     // Only the files that were looked at, each as itself: a file written since is not taken in unseen.
     const staged = await writeGit(repo, ['add', '-A', '--', ...paths.map((p) => `:(top,literal)${p}`)])
     if (!staged.ok) return failed(staged.err === TRUST_FIRST ? TRUST_FIRST : 'Git could not stage the changes.')

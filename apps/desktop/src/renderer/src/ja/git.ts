@@ -379,7 +379,7 @@ export const git: Readonly<Record<string, string>> = {
   'Rebase in progress': 'リベース中',
   'Ask agent to resolve conflicts': 'エージェントに競合の解決を頼む',
   'Continue merge': 'マージを続行',
-  'A file still has conflict markers, so nothing was committed. Resolve them on the computer first.': 'マージの競合が残っているファイルがあるため、コミットしませんでした。先にコンピューターで解決してください。',
+  'A file still has conflict markers, so nothing was committed. Resolve them, or commit the file as it is, on the computer.': 'マージの競合が残っているファイルがあるため、コミットしませんでした。コンピューターで解決するか、そのままコミットしてください。',
   'This file still has conflict markers (<<<<<<< and >>>>>>>). Stage it anyway?': 'このファイルには、マージの競合（<<<<<<< と >>>>>>> の行）が残っています。このままステージしますか？',
   'These files still have conflict markers (<<<<<<< and >>>>>>>), which would be committed. Continue anyway?': '次のファイルには、マージの競合（<<<<<<< と >>>>>>> の行）が残っています。続行すると、そのままコミットされます。続行しますか？',
   'Continue rebase': 'リベースを続行',

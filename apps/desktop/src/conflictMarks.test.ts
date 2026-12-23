@@ -106,3 +106,32 @@ test('a phone does not commit the markers of a stash put back', async () => {
   const done = await commitEverything(root, 'From a phone', ['a.txt'])
   assert.ok(done.ok, JSON.stringify(done))
 })
+
+test('markers that were meant and are committed hold nothing up afterwards', async () => {
+  const { root, git, write } = repository('committed', ['a.txt', 'b.txt'])
+  git(['merge', 'side'], true)
+  write('both', ['b.txt'])
+  git(['add', '.'])
+  assert.equal(await continueGitOperation(root, 'merge', (await gitOperation(root))!.token, true), 'ok')
+  // Git still lists a.txt as one that clashed: another file is committed from a phone all the same,
+  write('newer', ['b.txt'])
+  const other = await commitEverything(root, 'Another file', ['b.txt'])
+  assert.ok(other.ok, JSON.stringify(other))
+  // and so is that file itself, when it is changed again.
+  writeFileSync(join(root, 'a.txt'), readFileSync(join(root, 'a.txt'), 'utf8') + 'more\n')
+  const again = await commitEverything(root, 'The file again', ['a.txt'])
+  assert.ok(again.ok, JSON.stringify(again))
+  assert.equal(git(['status', '--porcelain']), '')
+})
+
+test('markers staged in a terminal are not committed from a phone', async () => {
+  const { root, git, write } = repository('staged-stash', ['a.txt'])
+  write('kept aside')
+  git(['stash', '-q'])
+  write('newer')
+  git(['commit', '-q', '-a', '-m', 'Newer'])
+  git(['stash', 'pop'], true)
+  git(['add', 'a.txt'])
+  const refused = await commitEverything(root, 'From a phone', ['a.txt'])
+  assert.ok(!refused.ok && /conflict markers/.test(refused.error), JSON.stringify(refused))
+})
