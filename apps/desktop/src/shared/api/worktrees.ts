@@ -33,8 +33,10 @@ export type WorkLocationResult = { ok: true; restart?: true } | { ok: false; err
 export type CreateWorktreeResult =
   /** `olderBase`: that remote branch could not be fetched, and the copy fetched earlier was used. */
   /** `name`: made side by side with `others`, each folder called as its repository is, in a folder of the name. */
-  | { ok: true; root: string; path: string; branch: string; cwd: string; copied: string[]; keepsBranch?: true; olderBase?: string; others?: { root: string; path: string; branch: string }[]; name?: string }
-  | { ok: false; error: string }
+  /** `untrusted`: the other folders' repositories that got none, as the person did not say they trust them. */
+  | { ok: true; root: string; path: string; branch: string; cwd: string; copied: string[]; keepsBranch?: true; olderBase?: string; others?: { root: string; path: string; branch: string }[]; name?: string; untrusted?: string[] }
+  /** `trust`: the repository the person has to say they trust before one is made in it. */
+  | { ok: false; error: string; trust?: string }
 
 /**
  * What removing a session's worktree would lose, to ask about first: files with changes not
@@ -111,9 +113,11 @@ export interface WorktreesApi {
   /**
    * Where the worktrees of a session in `folder` and of the project's `others` go side by side
    * (`base`; null when they cannot), and which of `others` `../` from them does not reach.
+   * `untrusted`: the repositories that get none, as they are not trusted yet.
    */
-  worktreesTogether(folder: string, others: string[]): Promise<{ base: string | null; apart: string[]; noTree: string[] }>
-  createWorktree(folder: string, options?: { folder?: string; branchPrefix?: string; name?: string; from?: string; commit?: string; branch?: string; pullRequest?: string; others?: string[] }): Promise<CreateWorktreeResult>
+  worktreesTogether(folder: string, others: string[]): Promise<{ base: string | null; apart: string[]; noTree: string[]; untrusted: string[] }>
+  /** `trusted`: the repository the person just said they trust. */
+  createWorktree(folder: string, options?: { trusted?: string; folder?: string; branchPrefix?: string; name?: string; from?: string; commit?: string; branch?: string; pullRequest?: string; others?: string[] }): Promise<CreateWorktreeResult>
   worktreeStartingPoints(folder: string): Promise<{ root: string; default: string | null; branches: string[]; inUse: string[] } | null>
   /** A GitHub pull request named by its number or its page, in the repository of a folder, as GitHub has it (through gh). */
   worktreePullRequest(folder: string, text: string): Promise<{ ok: true; pullRequest: PullRequestToWorkOn } | { ok: false; error: string }>

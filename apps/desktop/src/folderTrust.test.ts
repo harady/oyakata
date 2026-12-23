@@ -1,0 +1,109 @@
+// Whose trust counts for a folder a chat starts in: the folder's own, or that of the repository that lists it as a worktree. With real git, in a temporary folder.
+
+import { strict as assert } from 'node:assert'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, beforeEach, test } from 'node:test'
+import { loadAsBuilt } from './mainImports.ts'
+
+loadAsBuilt()
+const { folderTrusted } = await import('./main/folderTrust.ts')
+
+const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'oyakata-trust-')))
+after(() => rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
+beforeEach(() => { delete process.env.OYAKATA_TRUST_ALL_FOLDERS })
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+const folder = (...parts: string[]) => {
+  const path = join(base, ...parts)
+  mkdirSync(path, { recursive: true })
+  return path
+}
+const slashes = (path: string) => path.split('\\').join('/')
+
+const root = folder('app')
+git(root, 'init', '-q', '-b', 'main')
+writeFileSync(join(root, 'file.txt'), 'one\n')
+mkdirSync(join(root, 'docs'))
+writeFileSync(join(root, 'docs', 'page.txt'), 'one\n')
+git(root, 'add', '.')
+git(root, 'commit', '-qm', 'first')
+const beside = join(base, 'beside')
+git(root, 'worktree', 'add', '-q', '-b', 'beside', beside)
+
+const claudeHome = folder('claude-home')
+const codexHome = folder('codex-home')
+const env = { CLAUDE_CONFIG_DIR: claudeHome, CODEX_HOME: codexHome }
+const here = { commands: {}, trustedFolders: [root] }
+const nobody = { commands: {} }
+const AGENTS = ['claude', 'codex', 'gemini'] as const
+const each = async (settings: typeof nobody, path: string, expected: boolean) => {
+  for (const vendor of AGENTS) assert.equal(await folderTrusted(settings, vendor, path, env), expected, `${vendor} in ${path}`)
+}
+
+test('a folder is trusted by itself, by the one it is in, and by the repository it is a worktree of', async () => {
+  await each(nobody, root, false)
+  await each(here, root, true)
+  await each(here, join(root, 'docs'), true)
+  await each(here, beside, true)
+  await each(here, join(beside, 'docs'), true)
+  await each(here, folder('elsewhere'), false)
+  await each(here, join(base, 'not-there'), false)
+})
+
+test('a worktree reached through a link is the same worktree', async () => {
+  const link = join(base, 'link')
+  symlinkSync(beside, link, process.platform === 'win32' ? 'junction' : 'dir')
+  await each(here, link, true)
+})
+
+test('a folder its repository does not list as a worktree is asked about by itself', async () => {
+  const gitDir = slashes(join(root, '.git'))
+  const plain = folder('unlisted-1')
+  writeFileSync(join(plain, '.git'), `gitdir: ${gitDir}\n`)
+  const named = folder('unlisted-2')
+  writeFileSync(join(named, '.git'), `gitdir: ${gitDir}/worktrees/beside\n`)
+  const common = folder('unlisted-3')
+  mkdirSync(join(common, '.git'))
+  writeFileSync(join(common, '.git', 'HEAD'), 'ref: refs/heads/main\n')
+  writeFileSync(join(common, '.git', 'commondir'), `${gitDir}\n`)
+  for (const path of [plain, named, common]) {
+    assert.equal(slashes(git(path, 'rev-parse', '--path-format=absolute', '--git-common-dir')).toLowerCase(), gitDir.toLowerCase())
+    await each(here, path, false)
+    await each(here, folder(path.slice(base.length + 1), 'inside'), false)
+  }
+})
+
+test('what each agent has on record counts for that agent, and for the worktrees too', async () => {
+  writeFileSync(join(claudeHome, '.claude.json'), JSON.stringify({ projects: { [slashes(root)]: { hasTrustDialogAccepted: true } } }))
+  writeFileSync(join(codexHome, 'config.toml'), `[projects.'${root}']\ntrust_level = "trusted"\n`)
+  const unlisted = join(base, 'unlisted-1')
+  assert.ok(existsSync(join(unlisted, '.git')))
+  for (const vendor of ['claude', 'codex'] as const) {
+    assert.equal(await folderTrusted(nobody, vendor, root, env), true, vendor)
+    assert.equal(await folderTrusted(nobody, vendor, beside, env), true, vendor)
+    assert.equal(await folderTrusted(nobody, vendor, unlisted, env), false, vendor)
+    // Another account's records say nothing.
+    assert.equal(await folderTrusted(nobody, vendor, root, { CLAUDE_CONFIG_DIR: base, CODEX_HOME: base }), false, vendor)
+  }
+  assert.equal(await folderTrusted(nobody, 'gemini', root, env), false)
+})
+
+test('the servers a folder sets up are not started by a look at them until it is trusted', async () => {
+  const { mcpList } = await import('./main/mcpManage.ts')
+  const { setSessionFolders } = await import('./main/changes.ts')
+  const strange = folder('strange')
+  setSessionFolders([strange])
+  const ran = join(base, 'ran.txt')
+  const program = join(base, 'agent.mjs')
+  writeFileSync(program, `import { writeFileSync } from 'node:fs'\nwriteFileSync(${JSON.stringify(ran)}, 'ran')\n`)
+  const agent = { command: `node "${program}"`, env: { ...process.env, ...env } }
+  const refused = await mcpList(strange, { ...agent, settings: nobody })
+  assert.ok(!refused.ok && refused.error.startsWith('This folder is not trusted yet.'), JSON.stringify(refused))
+  assert.ok(!existsSync(ran))
+  await mcpList(strange, { ...agent, settings: { commands: {}, trustedFolders: [strange] } })
+  assert.ok(existsSync(ran))
+})

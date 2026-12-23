@@ -1192,6 +1192,7 @@ export function Composer(props: {
           {sideReply && !sideReply.ok && (
             <p role="alert">{t(sideReply.error === 'not-ready'
               ? (session.vendor === 'claude' ? 'Wait for Claude Code to save the conversation, then ask again.' : 'Wait for Codex to save the conversation, then ask again.')
+              : sideReply.error === 'untrusted' ? 'This folder is not trusted yet. Start a chat in it and trust it first.'
               : sideReply.error === 'stopped' ? 'The side chat stopped.'
                 : 'Could not answer in side chat.')}</p>
           )}
