@@ -15,6 +15,8 @@ import { questionsOf } from './dialogs.mjs'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
+mkdirSync(shotsDir, { recursive: true })
 const userData = realpathSync(tempFolder())
 const now = Date.now()
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd, encoding: 'utf8' }).trim()
@@ -90,6 +92,15 @@ try {
   const page = await app.firstWindow()
   await page.waitForSelector('.sidebar', { timeout: 40_000 })
   const questions = questionsOf(page)
+  const shot = async (name) => {
+    const b64 = await app.evaluate(async ({ BrowserWindow }) => {
+      const wc = BrowserWindow.getAllWindows()[0].webContents
+      wc.invalidate()
+      await new Promise((r) => setTimeout(r, 400))
+      return (await wc.capturePage()).toPNG().toString('base64')
+    })
+    writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
+  }
   const remove = async (name) => {
     await page.locator('.sidebar .session', { hasText: `In ${name}` }).first().hover()
     await page.getByRole('button', { name: `Remove In ${name}`, exact: true }).first().click()
@@ -106,6 +117,8 @@ try {
   await field.fill('node archive.mjs')
   await field.press('Enter')
   check('the command typed in the settings is kept', await until(() => Object.values(saved().settings.worktreeArchives ?? {})[0]?.command === 'node archive.mjs'), JSON.stringify(saved().settings))
+  await field.scrollIntoViewIfNeeded()
+  await shot('archive-command-1-settings.png')
   await page.keyboard.press('Escape')
 
   await remove('plain')
@@ -118,6 +131,7 @@ try {
 
   await remove('fails')
   check('a failure is shown with its output', (await says('failed (exit code')) && (await says('the database did not answer')))
+  await shot('archive-command-2-failed.png')
   await press('Keep the worktree')
   check('and the worktree is kept, with its session', (await until(async () => (await gate.count()) === 0)) && has('fails') && existsSync(paths.fails))
   await remove('fails')
@@ -143,6 +157,7 @@ try {
   // The repository's own.
   await remove('asked')
   check('the repository’s command is shown before it runs', (await says('node archive.mjs carried')) && !ran().includes('asked') && existsSync(paths.asked))
+  await shot('archive-command-3-asking.png')
   await press('Cancel')
   check('cancelled, the session stays', (await until(async () => (await gate.count()) === 0)) && has('asked') && existsSync(paths.asked) && !ran().includes('asked'))
   await remove('asked')
