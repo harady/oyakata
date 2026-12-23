@@ -213,6 +213,8 @@ export const git: Readonly<Record<string, string>> = {
   // A new worktree's setup command.
   'The setup command failed.': '準備のコマンドが失敗しました。［もう一度］で実行し直すか、［このまま起こす］で準備なしに始めます。',
   'Could not fetch {branch}: the worktree starts from the copy fetched earlier.': '{branch} を取り寄せられませんでした。ワークツリーは、前に取り寄せた写しから始まります。',
+  'Submodules left empty in this worktree: {names}. {reason}': 'このワークツリーでは、次のサブモジュールが空のままです：{names}。{reason}',
+  'It took too long.': '時間がかかりすぎました。',
   'The agent starts once the setup command has finished.': '準備のコマンドが終わったら、エージェントを起こします。',
   'Run it again': 'もう一度',
   'Setup command from the repository': 'リポジトリの準備コマンド',

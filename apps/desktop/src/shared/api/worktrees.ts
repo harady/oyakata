@@ -29,11 +29,19 @@ export interface WorkLocationPlan {
 /** `restart`: its agent was stopped for the move, and the page starts it again where the session is now. */
 export type WorkLocationResult = { ok: true; restart?: true } | { ok: false; error: string; restart?: true }
 
+/** A submodule left empty in a new worktree: its folder from the worktree's on, and why (git's words). */
+export interface EmptySubmodule {
+  path: string
+  reason: string
+}
+
+export type MakeWorktreeAgainResult = { ok: true; emptySubmodules?: EmptySubmodule[] } | { ok: false; error: string }
+
 /** A worktree made for a new session: where it is, its branch, and the folder the session runs in. */
 export type CreateWorktreeResult =
   /** `olderBase`: that remote branch could not be fetched, and the copy fetched earlier was used. */
   /** `name`: made side by side with `others`, each folder called as its repository is, in a folder of the name. */
-  | { ok: true; root: string; path: string; branch: string; cwd: string; copied: string[]; keepsBranch?: true; olderBase?: string; others?: { root: string; path: string; branch: string }[]; name?: string }
+  | { ok: true; root: string; path: string; branch: string; cwd: string; copied: string[]; keepsBranch?: true; olderBase?: string; emptySubmodules?: EmptySubmodule[]; others?: { root: string; path: string; branch: string }[]; name?: string }
   | { ok: false; error: string }
 
 /**
@@ -128,6 +136,6 @@ export interface WorktreesApi {
   archivedWorktreeReport(days?: number): Promise<{ ready: ArchivedWorktreeCandidate[]; kept: KeptArchivedWorktree[]; records: WorktreeCleanupRecord[] }>
   worktreeHasChanges(root: string, path: string): Promise<boolean>
   /** A session's worktree taken away outside the app, made again where it was, on its branch (when that is still there). */
-  makeWorktreeAgain(root: string, path: string, branch: string): Promise<{ ok: true } | { ok: false; error: string }>
+  makeWorktreeAgain(root: string, path: string, branch: string): Promise<MakeWorktreeAgainResult>
   removeWorktree(root: string, path: string, branch: string, options?: { discardChanges?: boolean; dropBranch?: boolean }): Promise<RemoveWorktreeResult>
 }

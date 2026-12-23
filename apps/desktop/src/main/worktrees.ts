@@ -19,12 +19,13 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statS
 import { access, copyFile, lstat, mkdir, opendir, readdir, readFile, rm, rmdir } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
 import { cleanBranchPrefix, cleanCommitId, cleanStartingPoint, isFolderIn, isHere, isNetworkPath, isWorktreeName, sameFolderIn, worktreeNameFrom, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
-import type { WorkLocation, WorkLocationPlan, CreateWorktreeResult, GitHead, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
+import type { WorkLocation, WorkLocationPlan, CreateWorktreeResult, EmptySubmodule, MakeWorktreeAgainResult, GitHead, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
 import { onItsDrive, realPlace } from './drivePath'
 import { renameSyncInTime, writeWholeSync } from './fileInPlace'
 import { LinkHeld, outsideLinks, putLinksBack, takeLinksAway, type OutsideLink } from './outsideLinks'
 import { isInRealDirectory } from './realDirectory'
 import { submodulesOf, submoduleWork, type Submodule } from './submodules'
+import { fillSubmodules } from './worktreeSubmodules'
 
 interface GitResult {
   ok: boolean
@@ -42,7 +43,7 @@ interface GitResult {
  * told otherwise, and then leaves such files out of the changes and cannot make a worktree.
  * The user's own configuration is not written.
  */
-const SAFE_GIT = ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'diff.autoRefreshIndex=false', '-c', 'core.longpaths=true']
+export const SAFE_GIT = ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'diff.autoRefreshIndex=false', '-c', 'core.longpaths=true']
 
 /**
  * The git the app has running, by the folder each is about. On Windows a folder a process works
@@ -797,6 +798,7 @@ export async function createWorktrees(folder: string, others: readonly string[],
   if (!own.ok) return own
   const made: { root: string; path: string; branch: string }[] = []
   let olderBase = own.olderBase
+  const empty = [...(own.emptySubmodules ?? [])]
   for (const other of planned) {
     const next = await createWorktree(other.root, { ...other.options, name }, preferredBase)
     if (!next.ok) {
@@ -805,8 +807,14 @@ export async function createWorktrees(folder: string, others: readonly string[],
     }
     made.push({ root: next.root, path: next.path, branch: next.branch })
     olderBase ??= next.olderBase
+    empty.push(...inRepository(next.root, next.emptySubmodules))
   }
-  return { ...own, others: made, ...(olderBase ? { olderBase } : {}) }
+  return { ...own, others: made, ...(olderBase ? { olderBase } : {}), ...(empty.length ? { emptySubmodules: empty } : {}) }
+}
+
+/** The submodules left empty in another repository's worktree, told apart by its name. */
+export function inRepository(root: string, empty: readonly EmptySubmodule[] = []): EmptySubmodule[] {
+  return empty.map((s) => ({ ...s, path: `${basename(root)}/${s.path}` }))
 }
 
 /**
@@ -856,6 +864,7 @@ async function createTogether(
   }
   const made: { root: string; path: string; branch: string }[] = []
   let olderBase = own.olderBase
+  const empty = [...(own.emptySubmodules ?? [])]
   for (const other of roots) {
     const next = await createWorktree(other, { ...prefix, name }, preferredBase, at(other))
     if (!next.ok) {
@@ -867,8 +876,9 @@ async function createTogether(
     }
     made.push({ root: next.root, path: next.path, branch: next.branch })
     olderBase ??= next.olderBase
+    empty.push(...inRepository(next.root, next.emptySubmodules))
   }
-  return { ...own, others: made, ...(olderBase ? { olderBase } : {}) }
+  return { ...own, others: made, ...(olderBase ? { olderBase } : {}), ...(empty.length ? { emptySubmodules: empty } : {}) }
 }
 
 /**
@@ -920,11 +930,13 @@ export async function createWorktree(folder: string, options: WorktreeOptions = 
   }
   // Inside the repository, git is told to leave the worktrees out of its status.
   if (!outside) await excludeWorktrees(root, `${WORKTREES_DIR}/${name}`)
+  // Before the files copied in: git fetches a submodule only into an empty folder.
+  const empty = await fillSubmodules(root, path)
   const copied = await copyIncluded(root, path)
   const inside = relative(root, resolve(folder))
   const cwd = inside && !inside.startsWith('..') && !isAbsolute(inside) && existsSync(join(path, inside)) ? join(path, inside) : path
   rememberMade({ root, path, branch, ...(at ? { name, container: at.container } : {}) })
-  return { ok: true, root, path, branch, cwd, copied, ...(at ? { name } : {}), ...(from.olderBase ? { olderBase: from.olderBase } : {}) }
+  return { ok: true, root, path, branch, cwd, copied, ...(at ? { name } : {}), ...(from.olderBase ? { olderBase: from.olderBase } : {}), ...(empty.length ? { emptySubmodules: empty } : {}) }
 }
 
 /**
@@ -1007,11 +1019,13 @@ async function makeOnBranch(root: string, folder: string, chosen: { branch: stri
     return { ok: false, error: made.err.trim() || 'git worktree add failed.' }
   }
   if (!outside) await excludeWorktrees(root, `${WORKTREES_DIR}/${name}`)
+  // Before the files copied in: git fetches a submodule only into an empty folder.
+  const empty = await fillSubmodules(root, path)
   const copied = await copyIncluded(root, path)
   const inside = relative(root, resolve(folder))
   const cwd = inside && !inside.startsWith('..') && !isAbsolute(inside) && existsSync(join(path, inside)) ? join(path, inside) : path
   rememberMade({ root, path, branch: chosen.branch, keepBranch: true })
-  return { ok: true, root, path, branch: chosen.branch, cwd, copied, keepsBranch: true }
+  return { ok: true, root, path, branch: chosen.branch, cwd, copied, keepsBranch: true, ...(empty.length ? { emptySubmodules: empty } : {}) }
 }
 
 /**
@@ -1262,7 +1276,7 @@ async function sameAsIn(root: string, worktree: string, file: string): Promise<b
  * when it was first made. Why it cannot be (no branch any more, a branch checked out elsewhere,
  * the folder back already) is said. With `own`, it is one of the app's, which it may take away again.
  */
-export async function makeWorktreeAgain(root: string, path: string, branch: string, own?: { keepBranch: boolean; name?: string; container?: string }): Promise<{ ok: true } | { ok: false; error: string }> {
+export async function makeWorktreeAgain(root: string, path: string, branch: string, own?: { keepBranch: boolean; name?: string; container?: string }): Promise<MakeWorktreeAgainResult> {
   if (!isAbsolute(root) || !isAbsolute(path)) return { ok: false, error: 'Not a worktree.' }
   if (!branch) return { ok: false, error: 'It was on no branch.' }
   if (existsSync(path)) return { ok: false, error: 'Its folder is there already.' }
@@ -1276,6 +1290,7 @@ export async function makeWorktreeAgain(root: string, path: string, branch: stri
     if (/already (checked out|used by worktree)/i.test(made.err)) return { ok: false, error: `The branch ${branch} is checked out in another worktree.` }
     return { ok: false, error: made.err.trim() || 'git worktree add failed.' }
   }
+  const empty = await fillSubmodules(root, path)
   await copyIncluded(root, path)
   // Cleaning it up took it off the list; one taken away outside the app is on it still.
   if (own) {
@@ -1285,7 +1300,7 @@ export async function makeWorktreeAgain(root: string, path: string, branch: stri
     const together = name && container && isAbsolute(container) && basename(container) === name && isFolderIn(path, container) && !sameFolder(path, container)
     rememberMade({ root, path, branch, ...(own.keepBranch || known?.keepBranch ? { keepBranch: true } : {}), ...(together ? { name, container } : {}) })
   }
-  return { ok: true }
+  return { ok: true, ...(empty.length ? { emptySubmodules: empty } : {}) }
 }
 
 /**

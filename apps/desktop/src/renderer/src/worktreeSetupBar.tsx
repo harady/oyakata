@@ -1,10 +1,11 @@
 // What the panes of a session say of its new worktree. Its setup command: waited for before the
 // agent starts, or failed (the command runs in a terminal beside the session). And that it starts
-// from an older copy of its base branch, which could not be fetched.
+// from an older copy of its base branch, which could not be fetched, or with submodules left empty.
 
 import { useSyncExternalStore } from 'react'
 import { t } from './i18n'
 import { createListeners } from './listeners'
+import type { EmptySubmodule } from '../../shared/api'
 
 export interface SetupRun {
   state: 'running' | 'failed' | 'asking'
@@ -47,16 +48,36 @@ export function noteOlderBase(sessionId: string, branch: string | null): void {
   tell()
 }
 
+/** The submodules each session's worktree was left without, until closed. Not saved. */
+const emptySubmodules = new Map<string, readonly EmptySubmodule[]>()
+
+export function noteEmptySubmodules(sessionId: string, empty: readonly EmptySubmodule[] | null | undefined): void {
+  if (empty?.length) emptySubmodules.set(sessionId, empty)
+  else if (!emptySubmodules.delete(sessionId)) return
+  tell()
+}
+
 type Props = { sessionId: string; onAllow: () => void; onRetry: () => void; onStartAnyway: () => void; onDismiss: () => void }
 
 export function WorktreeSetupBar(props: Props) {
   const older = useSyncExternalStore(subscribe, () => olderBases.get(props.sessionId))
+  const empty = useSyncExternalStore(subscribe, () => emptySubmodules.get(props.sessionId))
   return (
     <>
       {older && (
         <div className="sign-in-bar signed-in" role="status">
           <span>{t('Could not fetch {branch}: the worktree starts from the copy fetched earlier.', { branch: older })}</span>
           <button className="mini" aria-label={t('Close')} title={t('Close')} onClick={() => noteOlderBase(props.sessionId, null)}>
+            ×
+          </button>
+        </div>
+      )}
+      {empty && (
+        <div className="sign-in-bar signed-in" role="status">
+          <span title={empty.map((s) => `${s.path}: ${t(s.reason)}`).join('\n')}>
+            {t('Submodules left empty in this worktree: {names}. {reason}', { names: empty.map((s) => s.path).join(', '), reason: t(empty[0]!.reason) })}
+          </span>
+          <button className="mini" aria-label={t('Close')} title={t('Close')} onClick={() => noteEmptySubmodules(props.sessionId, null)}>
             ×
           </button>
         </div>

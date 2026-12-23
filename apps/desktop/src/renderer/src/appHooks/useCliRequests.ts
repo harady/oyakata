@@ -4,7 +4,8 @@ import { EditorDocument } from '../editorDocument'
 import { startProblem } from '../missingAgent'
 import * as terminals from '../terminalPool'
 import { t } from '../i18n'
-import { noteOlderBase } from '../worktreeSetupBar'
+import type { EmptySubmodule } from '../../../shared/api'
+import { noteEmptySubmodules, noteOlderBase } from '../worktreeSetupBar'
 import { makeWorktree, worktreeMade } from './newWorktree'
 import { setUpWorktree } from './setUpWorktree'
 
@@ -131,6 +132,7 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     if ((await window.oyakata.missingFolders([cwd])).length) return { ok: false, message: `oyakata: the folder is not there: ${cwd}` }
     let worktree: SessionWorktree | undefined
     let olderBase: string | undefined
+    let emptySubmodules: EmptySubmodule[] | undefined
     if (request.worktree === 'new') {
       const settings = stateRef.current?.settings
       const made = await makeWorktree(settings, cwd, { vendor, view: newSessionView(settings, vendor, request.view) })
@@ -138,6 +140,7 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
       worktree = worktreeMade(made)
       cwd = made.cwd
       olderBase = made.olderBase
+      emptySubmodules = made.emptySubmodules
     } else if (request.worktree) {
       const want = request.worktree
       const list = await window.oyakata.listWorktrees(cwd)
@@ -181,6 +184,7 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     const { session } = addStartedSession(stateRef.current ?? current, callerId, input)
     update((s) => addStartedSession(s, callerId, input).state)
     if (olderBase) noteOlderBase(session.id, olderBase)
+    noteEmptySubmodules(session.id, emptySubmodules)
     // Bold in the sidebar, but starting a session for an agent is not a reply to the person.
     window.oyakata.setUnread(session.id, true, true)
     if (request.worktree === 'new' && worktree) setUpWorktree(stateRef, update, session.id, worktree, request.cwd ?? caller.cwd)
@@ -197,6 +201,7 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     const how = [vendorById(vendor).label, model, request.effort && effortLabel(request.effort), mode].filter(Boolean).join(', ')
     const reports = request.report ? '; it tells this session each time it finishes a turn or waits for a person' : ''
     const older = olderBase ? `; ${olderBase} could not be fetched, so the worktree starts from the copy fetched earlier` : ''
-    return { ok: true, message: `Started "${session.title}" (${how}) in ${cwd}${where}${older}${finalPermission.note ? `; ${finalPermission.note}` : ''}${reports}`, started: session.id }
+    const empty = emptySubmodules?.length ? `; submodules left empty: ${emptySubmodules.map((s) => `${s.path} (${s.reason})`).join(', ')}` : ''
+    return { ok: true, message: `Started "${session.title}" (${how}) in ${cwd}${where}${older}${empty}${finalPermission.note ? `; ${finalPermission.note}` : ''}${reports}`, started: session.id }
   }
 }
