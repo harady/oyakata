@@ -62,6 +62,8 @@ export function PhoneChanges(props: { session: MobileSession }) {
   const [failed, setFailed] = useState(false)
   const [open, setOpen] = useState(false)
   const [file, setFile] = useState<MobileFileAsk | null>(null)
+  // What the last commit said. Kept here: once all is committed, the box that made it is gone.
+  const [commitSaid, setCommitSaid] = useState('')
 
   // One look at a time; asked again meanwhile, one more after it.
   const turn = useRef({ busy: false, again: false, gone: false })
@@ -119,6 +121,7 @@ export function PhoneChanges(props: { session: MobileSession }) {
         <button type="button" className="phone-changes" onClick={() => {
           history.pushState({ changes: id }, '')
           setOpen(true)
+          setCommitSaid('')
           void look()
         }}>
           <span>{t(changes.total.files === 1 ? '1 changed file' : '{n} changed files', { n: changes.total.files })}</span>
@@ -140,7 +143,9 @@ export function PhoneChanges(props: { session: MobileSession }) {
                 setFile(chosen)
               }} />
             ))}
-            {changes && changes.uncommitted.length > 0 && changes.stamp && phoneHas('commit') && <CommitBox sessionId={id} stamp={changes.stamp} count={changes.uncommitted.length} onDone={() => void look()} />}
+            {changes && changes.uncommitted.length > 0 && changes.stamp && phoneHas('commit')
+              ? <CommitBox sessionId={id} stamp={changes.stamp} count={changes.uncommitted.length} said={commitSaid} onSaid={setCommitSaid} onDone={() => void look()} />
+              : commitSaid && <p className="phone-note" role="status">{commitSaid}</p>}
           </div>
         </Over>
       )}
@@ -158,11 +163,11 @@ const COMMIT_WHY: Record<MobileCommitWhy, string> = {
 }
 
 /** All that is not committed, as one commit with words the person writes. Pushing stays on the computer. */
-function CommitBox(props: { sessionId: string; stamp: string; count: number; onDone: () => void }) {
+function CommitBox(props: { sessionId: string; stamp: string; count: number; said: string; onSaid: (said: string) => void; onDone: () => void }) {
   const [open, setOpen] = useState(false)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
-  const [said, setSaid] = useState('')
+  const { said, onSaid: setSaid } = props
   const count = props.count
   const send = async () => {
     if (!message.trim() || busy) return
