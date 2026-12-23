@@ -17,6 +17,7 @@ ls "$XDG_RUNTIME_DIR"; export WAYLAND_DISPLAY=wayland-0
 sleep 6
 pgrep -a ibus || (ibus-daemon -drx --panel disable; sleep 3; echo "ibus was started by hand")
 dbus-monitor "interface='org.freedesktop.Notifications'" "interface='org.gtk.Notifications'" >"$out/notifications.txt" 2>&1 &
+gdbus call --session -d org.gnome.Shell -o /org/gnome/Shell -m org.freedesktop.DBus.Properties.Set org.gnome.Shell OverviewActive "<false>"
 sleep 1; notify-send "From the trial" "A notification of another program"; sleep 1
 cd apps/desktop && timeout 500 node --experimental-strip-types ../../scripts/linux-desktop/check.mjs
 code=$?
