@@ -43,3 +43,14 @@ test('the login shell finds the home and the folder from nothing but PATH', { sk
   assert.ok(said[2])
   assert.throws(() => run(join(folder, 'gone'), 'true'), /The folder is not there/)
 })
+
+test("a far session's settings keep those its command gives, and give way to a file there", async () => {
+  const { farClaudeSettings } = await import('./main/machineSessions.ts')
+  const ours = { hooks: { Stop: [{ hooks: [{ type: 'http', url: 'http://127.0.0.1:1/h' }] }] } }
+  assert.deepEqual(farClaudeSettings(['claude'], ours), ours)
+  const joined = farClaudeSettings(['claude', '--settings', '{"permissions":{"deny":["Bash(rm:*)"]}}'], ours)
+  assert.deepEqual(joined?.permissions, { deny: ['Bash(rm:*)'] })
+  assert.deepEqual(joined?.hooks, ours.hooks)
+  assert.equal(farClaudeSettings(['claude', '--settings', '/home/me/mine.json'], ours), null)
+  assert.equal(farClaudeSettings(['claude', '--settings', '{not json'], ours), null)
+})

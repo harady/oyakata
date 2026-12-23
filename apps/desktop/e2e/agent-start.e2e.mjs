@@ -1,6 +1,7 @@
 // End-to-end check of how an agent's terminal starts on Windows: a program (here Node) is started
 // with no PowerShell behind it, and a PowerShell script named by its path is left to PowerShell,
-// which runs it as before. Either way, once the agent ends, PowerShell is left in its terminal.
+// which runs it as before. So is a program named by a quoted path, in a folder with a space.
+// Either way, once the agent ends, PowerShell is left in its terminal.
 // Drives a build of the app with Playwright.
 //
 //   pnpm build && node e2e/agent-start.e2e.mjs
@@ -30,6 +31,10 @@ mkdirSync(work)
 // A PowerShell script, as a person might set for an agent: named by its path, as written.
 const script = join(userData, 'agent.ps1')
 writeFileSync(script, "Write-Output 'ps1 agent ran'\r\n")
+// A program in a folder with a space in its name, so its path is quoted.
+const spaced = join(userData, 'my agent')
+mkdirSync(spaced)
+writeFileSync(join(spaced, 'agent.cmd'), '@echo quoted agent ran\r\n')
 // A program: Node, running a stand-in that waits to be told to end.
 const waiter = join(userData, 'waiter.mjs')
 const cue = join(userData, 'cue')
@@ -69,10 +74,11 @@ writeFileSync(
     sessions: [
       { id: 's_ps1', vendor: 'claude', cwd: work, title: 'Script agent', createdAt: 2 },
       { id: 's_exe', vendor: 'codex', cwd: work, title: 'Program agent', createdAt: 1 },
+      { id: 's_quoted', vendor: 'grok', cwd: work, title: 'Quoted agent', createdAt: 0 },
     ],
-    workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [1, 1], children: [pane('p_1', 's_ps1'), pane('p_2', 's_exe')] } }],
+    workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [1, 1, 1], children: [pane('p_1', 's_ps1'), pane('p_2', 's_exe'), pane('p_3', 's_quoted')] } }],
     activeWorkbenchId: 'wb',
-    settings: { commands: { claude: script, codex: `node '${waiter}'` } },
+    settings: { commands: { claude: script, codex: `node '${waiter}'`, grok: `"${join(spaced, 'agent.cmd')}"` } },
   }),
 )
 /** The name of the process that started the one whose command line has `text`. */
@@ -96,7 +102,7 @@ const app = await electron.launch({ executablePath: electronPath, args: [appDir]
 try {
   const page = await app.firstWindow({ timeout: 20_000 })
   const screen = (i) => page.locator('.pane .xterm-rows').nth(i).innerText()
-  await page.locator('.pane .xterm').nth(1).waitFor({ timeout: 20_000 })
+  await page.locator('.pane .xterm').nth(2).waitFor({ timeout: 20_000 })
 
   // The script: PowerShell runs it (or says why it may not, where scripts are not allowed), and stays.
   check(
@@ -105,6 +111,9 @@ try {
     (await screen(0)).slice(-300),
   )
   check('and PowerShell is left once it ends', await until(async () => /PS [^\n]*>\s*$/.test(await screen(0))), (await screen(0)).slice(-300))
+
+  // Its lines are narrow here: the words may be wrapped.
+  check('a program named by a quoted path is run too', await until(async () => /quoted\s*agent\s*ran/.test(await screen(2))), (await screen(2)).slice(-300))
 
   // The program: started with no PowerShell behind it.
   check('a program starts', await until(async () => (await screen(1)).includes('exe agent waiting')), (await screen(1)).slice(-300))

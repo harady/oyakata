@@ -27,7 +27,7 @@ Starts another session as a tab beside this one. `<agent>` is the id of a built-
 | `--message <text>` | Its first message. For a shell, a command it runs. |
 | `--view <chat\|terminal>` | How to start it. Default: the app's setting. A shell and the terminal-only agents start only in a terminal. |
 | `--worktree <new\|name>` | A new worktree of the folder's repository, or one there already (by its folder name or path). |
-| `--model <model>` | Its model: one the New session page lists for that agent, by its ID or alias, such as `opus`. Default: what the app starts that agent with. |
+| `--model <model>` | Its model: one the New session page lists for that agent, by its ID or alias, such as `opus`. Default: what a new session in that folder's project starts with (see [settings.md](settings.md)). |
 | `--effort <level>` | Its effort level: one that model takes, such as `high`. |
 | `--permission <mode>` | Its permission mode, one of that agent's own. Claude: `manual`, `acceptEdits`, `plan`, `auto`, `bypassPermissions`. Codex: `read-only`, `workspace-write`, `full-access`. Grok Build: `default`, `acceptEdits`, `plan`, `auto`, `bypassPermissions`. Antigravity: `acceptEdits`, `auto`, `plan`, `bypassPermissions`. |
 | `--report` | Tell this session each time the new one finishes a turn (with its answer) or waits for a person. |
@@ -167,6 +167,7 @@ oyakata ask --agent codex "How does the sandbox work?"
 | `oyakata open <file>` | Opens a file in the app as a tab beside this session. What is on screen does not change and the window is not brought forward. The file must exist. |
 | `oyakata file diff <file> [--staged] [--json]` | Prepares the file's unstaged (or staged) diff: it is shown unfolded when you open the Changes panel for this session. |
 | `oyakata file open-changed [--json]` | Opens the changed files as tabs, up to 20 at a time. |
+| `oyakata pr list [--json]` | Lists the open pull requests of the app's sessions, in all their repositories, by what each waits for: work, a merge, its agent, or checks and reviewers. Each comes with its sessions. It asks GitHub through your `gh`, and finds a pull request by the branch of a session's worktree. |
 | `oyakata repo list [--json]` | Lists the local Git repositories used in the app. |
 | `oyakata worktree list [--json]` | Lists the worktrees of this session's repository. |
 | `oyakata worktree ps [--json]` | Lists only the worktrees that have running sessions, with those sessions' IDs. |

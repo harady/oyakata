@@ -35,6 +35,7 @@ import { startKeepAwake } from './keepAwake'
 import { delegated, noteStatus, startAttention } from './attention'
 import { handleCli, installCli, installGuidePlugin } from './cli'
 import { inventoryCommand } from './cliInventory'
+import { pullRequestListCommand } from './cliPullRequest'
 import { terminalReadCommand } from './terminalRead'
 import { agentWaits, sendAppWord, mailCompacting, mailNotTaken, mailOnItsWay, mailStatusChanged, botWatchesRemoved, restoreBotWatches, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
 import { watchClaudeNames } from './claudeNames'
@@ -49,9 +50,10 @@ import { taskWatcher } from './pullRequestWatches'
 import { lookAroundOnce, stopLookAround } from './lookAround'
 import { stopMemoryTidy, tidyMemoryOnce } from './memoryTidy'
 import { mobileApproval, mobilePush } from './mobile'
-import { keepWindowsAway, windowsToOpen } from './windowPlace'
+import { bringWindowsIntoReach, keepWindowsAway, keepWindowsReachable, windowsToOpen } from './windowPlace'
 import { OPENED_AT_LOGIN_ARG, openedAtLogin } from './openAtLogin'
 import { startTray } from './tray'
+import { pruneUpdateCache, updateCacheFolder } from './updateCache'
 import { startUpdater } from './updater'
 import { foundTerminalOutput, hostHookKeys, hostReads, prepareSessionHost, foundTerminal, onFoundStatus, setHostHookHandlers, stopSessionHostForUninstall, type HookHandlers } from './sessionHost'
 import { takeLoginShellEnv } from './loginShellEnv'
@@ -78,6 +80,7 @@ import {
   sessionById,
   workingNow,
   sessionAccountFolder,
+  stateNamingSessions,
 } from './appState'
 import { hostHome, setUpSessionHost } from './hostStart'
 import { itemsChangedForPhones, noteItemsToldBefore, startPhone } from './phoneHost'
@@ -277,6 +280,8 @@ app.whenReady().then(async () => {
   keepOffOtherComputers(session.defaultSession, app.getAppPath())
   // Old images are removed once the app has settled, out of the way of its start.
   setTimeout(() => pruneChatImages(), 60_000).unref()
+  // The installer of the version now running is no use any more (see updateCache.ts); only an installed app has one.
+  if (app.isPackaged && process.env.OYAKATA_HIDDEN !== '1') setTimeout(() => { try { pruneUpdateCache(updateCacheFolder(), app.getVersion()) } catch { /* Left for the next start. */ } }, 60_000).unref()
   // What the sessions run runs in a process of its own: a host left running when the app last went
   // is found again, or one is started now, so the first session need not wait. Settings files left
   // behind (by a crash, say) point at a port that no longer exists; those of the sessions a host
@@ -356,6 +361,7 @@ app.whenReady().then(async () => {
         holdSecret,
         browserCommand,
         (request) => terminalReadCommand(request, parseState(appState()), runningSession, recentOutput, hostReads),
+        (json) => pullRequestListCommand(parseState(appState()), (id) => (runsHere(id) ? (statuses.get(id)?.status ?? 'running') : undefined), json),
       ),
   }
   startSessionMail(
@@ -492,7 +498,7 @@ app.whenReady().then(async () => {
     sweepBrowserPictures((name) => running.has(name))
     // The files of secrets an agent asked for stay a day at most, and go with their session.
     const sweepSecretFiles = () => {
-      const state = parseState(appState())
+      const state = stateNamingSessions()
       if (!state) return
       const known = new Set(state.sessions.map((s) => secretFolderName(s.id)))
       sweepSecrets((name) => known.has(name))
@@ -611,6 +617,9 @@ app.whenReady().then(async () => {
     console.log('Opened at login: by the icon, with no window until asked')
     keepWindowsAway(windowsToOpen())
   } else for (const k of windowsToOpen()) createWindow(k.workbenchId, { place: k })
+  // A test run's windows sit far off screen on purpose: it only offers a way to try this.
+  if (hiddenWindow) (globalThis as { oyakataBringWindowsIntoReach?: typeof bringWindowsIntoReach }).oyakataBringWindowsIntoReach = bringWindowsIntoReach
+  else keepWindowsReachable()
   if (closesToTray) {
     void startTray({ title: baseWindowTitle, open: showWindow, quit: () => app.quit() }, hiddenWindow)
   }

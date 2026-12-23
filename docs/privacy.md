@@ -11,6 +11,7 @@ Oyakata runs on your computer. It has no account and no server of its own. This 
 - **Grok Build's usage.** To show how much of Grok Build's limits you have used, Oyakata reads the token Grok Build saved when you signed in, and sends it only to Grok's own billing endpoint, the one Grok Build itself asks. The token is never stored, logged or shown. The other agents' usage is read through their own CLIs.
 - **Subscription usage.** The bar skips sign-in and usage checks for agents hidden in **Settings → General → Subscription usage**. An active bot still checks its usual account's usage for its wake limit. Pausing or removing the last such bot stops those checks too. Running sessions can still report usage.
 - **GitHub, through the GitHub CLI.** For sessions in a GitHub repository, the state of their pull requests, their reviews and the repository's issues are read with your own `gh`, signed in as you.
+- **Node.js for another machine.** When you agree to put Oyakata's parts on a machine over SSH or in WSL, it downloads Node.js from nodejs.org, which sees your IP address and which build was asked for. The machine itself is reached with your own `ssh`, or WSL.
 - **Pages you open.** The browser pane loads the pages you open in it, as any browser does.
 
 Oyakata sends nothing else of its own: no crash reports or logs, and none of your prompts, code or files.

@@ -86,9 +86,23 @@ try {
   check('its process says who it is', await until(async () => /SELF=\d+=END/.test(await text())))
   const self = /SELF=(\d+)=END/.exec(await text())?.[1]
 
+  // A picture pasted is sent there, and its path there typed.
+  await page.locator('.pane .xterm').first().click()
+  await page.keyboard.type('wc -c ')
+  await page.locator('.pane .xterm-helper-textarea').first().evaluate((el) => {
+    const clipboardData = new DataTransfer()
+    clipboardData.items.add(new File([new Uint8Array(1234)], 'shot.png', { type: 'image/png' }))
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+  })
+  check('a picture pasted is typed as a path there', await until(async () => /\/attached-[0-9a-f]+\/pasted-/.test(await text()), 60_000), (await text()).slice(-400))
+  await page.keyboard.press('Enter')
+  check('and is there', await until(async () => /1234 \S*\/attached-/.test(await text())), (await text()).slice(-400))
+
   // Closed leaving its sessions running (as an update does), and opened again: the same shell,
   // run on in the host there.
-  check('the app closes by itself', await closeApp(app, 'first'))
+  check('the app closes by itself', await closeApp(app, 'first', 30_000, { leaves: true }))
+  // Longer than a distribution that nothing keeps up goes on (some fifteen seconds): see src/main/wslHold.ts.
+  await new Promise((r) => setTimeout(r, 45_000))
   app = await launch()
   page = await app.firstWindow({ timeout: 30_000 })
   check('opened again, the terminal shows', await until(() => page.locator('.pane .xterm').count().then((n) => n > 0), 60_000))
@@ -100,8 +114,12 @@ try {
     if (await until(async () => /AGAIN=\d+=END/.test(await text()), 15_000)) break
   }
   check('it is the same shell, taken up where it ran on', await until(async () => new RegExp(`AGAIN=${self}=END`).test(await text()), 60_000), `SELF=${self} ${(await text()).slice(-400)}`)
+
+  // The host there ends (as when the machine stops): the pane says the connection went.
+  execFileSync('wsl.exe', ['-d', distribution, '--exec', 'pkill', '-f', '/[.]oyakata/host/.*/host[.]js'], { env: { ...process.env, WSL_UTF8: '1' }, windowsHide: true, stdio: 'ignore' })
+  check('the connection going is told', await until(async () => (await text()).includes('was lost'), 30_000), (await text()).slice(-400))
 } finally {
-  check('the app closes by itself', await closeApp(app, 'second'))
+  check('the app closes by itself', await closeApp(app, 'second', 30_000, { leaves: true }))
   try {
     inWsl('rm', '-rf', '--', folder)
   } catch {
@@ -114,3 +132,5 @@ if (failed) {
   process.exit(1)
 }
 console.log('all checks passed')
+// What keeps WSL up may still hold what Playwright waits for (see closeApp).
+process.exit(0)

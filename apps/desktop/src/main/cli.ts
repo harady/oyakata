@@ -114,6 +114,8 @@ export function handleCli(
   browser: (sessionId: string, request: BrowserCommand) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
   /** `oyakata terminal read` (see terminalRead.ts). */
   readTerminal: (request: TerminalReadRequest) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
+  /** `oyakata pr list` (see cliPullRequest.ts). */
+  listPullRequests: (json: boolean) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
 ): Promise<CliReply> {
   const body = (payload ?? {}) as { session?: unknown; args?: unknown; cwd?: unknown }
   if (!sessionId || !isSession(sessionId)) return Promise.resolve({ ok: false, message: 'oyakata: this session is not running in the app' })
@@ -142,6 +144,7 @@ export function handleCli(
   if (read.kind === 'terminal-read') return readTerminal(read)
   if (read.kind === 'debug-profile') return Promise.resolve(profile(read.seconds))
   if (read.kind === 'item') return Promise.resolve(itemCommand(sessionId, read))
+  if (read.kind === 'pr-list') return listPullRequests(read.json)
   if (read.kind === 'pr-watch') return pullRequestWatchCommand(sessionId, read, folderOf(sessionId))
   if (read.kind === 'schedule') {
     if (read.action !== 'add') return scheduleCommand(sessionId, read, agentEnded(sessionId))

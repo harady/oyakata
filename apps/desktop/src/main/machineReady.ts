@@ -1,18 +1,37 @@
 // Another machine made ready for sessions: what its host needs sent there (see farParts.ts), then
 // the host there reached (see connectToMachine in sessionHost.ts). Once for each machine while the
 // app runs: what was sent stays there, and a connection lost is made again with the same command.
+// A machine reached can also read its conversations there (see chatWatch.ts): its chat worker is
+// started with the environment of the person's programs there, asked for once a connection.
 
 import { app, net } from 'electron'
 import { join } from 'node:path'
-import { FarError, farId, prepareFar, type FarReady } from './farParts'
+import { parsePlace } from '@oyakata/core'
+import { stateNamingSessions } from './appState'
+import { setStartFarWorker, chatMachineReached } from './chatWatch'
+import { startFarChat } from './farChat'
+import { machineName } from './farConversations'
+import { FarError, farId, prepareFar, type FarProgress, type FarReady, type StartFar } from './farParts'
+import { farEnv, keepFarFilesOf, putFarFiles, tidyFar } from './farSession'
+import type { FarFile } from '../shared/farJobs'
 import { startOn, type Machine } from './machineStart'
-import { connectToMachine, type MachineReached } from './sessionHost'
+import { connectToMachine, machineReachedNow, type MachineReached } from './sessionHost'
 
 const ready = new Map<string, Promise<FarReady>>()
+/** What earlier versions left there is looked at once what the person waits for is done. */
+const TIDY_AFTER_MS = 60_000
+/** Those that have all they need, as far as this run of the app knows. */
+const have = new Set<string>()
 
-/** Sent once; asked again after it failed. */
-function prepared(machine: Machine): Promise<FarReady> {
-  const key = `${machine.kind}:${machine.name}`
+/** Whether a machine was made ready since the app started: what is asked of it then connects to no new one. */
+export const partsReady = (machine: Machine): boolean => have.has(machineName(machine))
+
+/**
+ * Its parts, sent once; asked again after it failed. `agreed` false: nothing is put on one that has
+ * none yet (see prepareFar). `progress` tells of this sending only, not of one that runs already.
+ */
+export function machineParts(machine: Machine, o: { agreed?: boolean; progress?: FarProgress } = {}): Promise<FarReady> {
+  const key = machineName(machine)
   const known = ready.get(key)
   if (known) return known
   const asked = prepareFar({
@@ -22,12 +41,88 @@ function prepared(machine: Machine): Promise<FarReady> {
     cache: join(app.getPath('userData'), 'far-node'),
     get: (url, signal) => net.fetch(url, { signal }),
     id: farId(app.getPath('userData')),
+    ...o,
   })
   ready.set(key, asked)
-  asked.catch(() => {
-    if (ready.get(key) === asked) ready.delete(key)
-  })
+  asked.then(
+    (far) => {
+      have.add(key)
+      const start: StartFar = (command) => startOn(machine, command)
+      const tidy = (): Promise<unknown> => tidyFar(start, far).then(() => keepSessionFiles(machine, start, far)).catch((e: unknown) => console.warn(`Old copies on another machine (${machine.kind}) were not looked at: ${e instanceof Error ? e.message : String(e)}`))
+      setTimeout(tidy, TIDY_AFTER_MS).unref()
+    },
+    () => ready.get(key) === asked && ready.delete(key),
+  )
   return asked
+}
+
+/** Removes the files there (settings, attached files) of the sessions removed in the app. Not when its state could not be read: that names none. */
+async function keepSessionFiles(machine: Machine, start: StartFar, far: FarReady): Promise<void> {
+  const state = stateNamingSessions()
+  if (!state) return
+  const key = machineName(machine)
+  const there = state.sessions.filter((s) => {
+    const on = parsePlace(s.cwd)?.machine
+    return on && machineName(on) === key
+  })
+  await keepFarFilesOf(start, far, there.map((s) => s.id))
+}
+
+/** What a machine reached gives its sessions besides its host: how to start there, and the environment there. */
+interface Reached {
+  start: StartFar
+  far: FarReady
+  /** Null till it is known. */
+  env: Record<string, string> | null
+  /** Known, or why not. */
+  asked: Promise<Record<string, string>>
+}
+const reached = new Map<string, Reached>()
+
+// The chat worker of a machine runs there only while it is reached, with the person's environment.
+setStartFarWorker((machine) => {
+  const r = reached.get(machineName(machine))
+  return r?.env && machineReachedNow(machine) ? startFarChat(r.start, r.far, machine, r.env) : null
+})
+
+/** Notes `machine` reached; its chats are read on once its environment is known (asked for again when the last ask failed). */
+function noteReached(machine: Machine, far: FarReady): void {
+  const key = machineName(machine)
+  const known = reached.get(key)
+  // Asked already: told once it is known.
+  if (known?.far === far) {
+    if (known.env) chatMachineReached(machine)
+    return
+  }
+  const start: StartFar = (command) => startOn(machine, command)
+  const r: Reached = { start, far, env: null, asked: farEnv(start, far) }
+  reached.set(key, r)
+  r.asked.then(
+    (env) => {
+      if (reached.get(key) !== r) return
+      r.env = env
+      chatMachineReached(machine)
+    },
+    (err: unknown) => {
+      if (reached.get(key) === r) reached.delete(key)
+      console.warn(`The environment on another machine (${machine.kind}) could not be had: ${err instanceof Error ? err.message : String(err)}`)
+    },
+  )
+}
+
+/**
+ * The environment of the person's programs on `machine`, reached (see readyMachine): for a session's
+ * program started there without a shell, such as an agent run as a chat.
+ */
+export function machineEnv(machine: Machine): Promise<Record<string, string>> {
+  const r = reached.get(machineName(machine))
+  return r ? r.asked : Promise.reject(new Error(`${machine.name} is not reached`))
+}
+
+/** Writes a session's files on `machine`, reached (see readyMachine), and gives the folder they are in there. */
+export function putMachineFiles(machine: Machine, sessionId: string, files: Record<string, FarFile>): Promise<string> {
+  const r = reached.get(machineName(machine))
+  return r ? putFarFiles(r.start, r.far, sessionId, files) : Promise.reject(new Error(`${machine.name} is not reached`))
 }
 
 /**
@@ -37,9 +132,11 @@ function prepared(machine: Machine): Promise<FarReady> {
 export async function readyMachine(machine: Machine, replace = false): Promise<MachineReached> {
   let far: FarReady
   try {
-    far = await prepared(machine)
+    far = await machineParts(machine)
   } catch (e) {
     return { ok: false, error: e instanceof FarError || e instanceof Error ? e.message : String(e) }
   }
-  return connectToMachine(machine, far.connect, { fingerprint: far.fingerprint, replace })
+  const answer = await connectToMachine(machine, far.connect, { fingerprint: far.fingerprint, replace })
+  if (answer.ok) noteReached(machine, far)
+  return answer
 }

@@ -46,6 +46,8 @@ export interface WorktreeState {
   ignored: string[]
   /** Null when it could not be found out. */
   unmerged: boolean | null
+  /** Its changes could not be read, so the empty lists say nothing. */
+  unread?: true
 }
 
 export interface ArchivedWorktreeCandidate {

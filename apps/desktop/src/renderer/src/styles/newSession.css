@@ -30,6 +30,9 @@
 .clone-place .pick-filter { flex: 1 1 auto; min-width: 0; }
 .clone-place button, .clone-actions button:not(.primary) { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 6px 12px; color: inherit; font: inherit; }
 .clone-actions { display: flex; gap: 6px; }
+.far-folder .clone-actions { flex-wrap: wrap; }
+.far-folder .clone-actions button { white-space: nowrap; }
+.far-folder .pick-list { max-height: 220px; overflow-y: auto; }
 .clone-form .hint { overflow-wrap: anywhere; white-space: pre-wrap; }
 .clone-problem, .clone-error { color: var(--warn); }
 .pick-item.agent.missing .pi-label { color: var(--muted); }

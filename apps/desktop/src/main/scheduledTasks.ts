@@ -51,6 +51,8 @@ let timer: ReturnType<typeof setTimeout> | null = null
 let looking = false
 /** Background runs at work (their tasks): there is no session to ask. */
 const backgroundRunning = new Set<string>()
+/** Tasks a run is being started for (its check, then its session): at work already, though no run of them is recorded yet. */
+const starting = new Set<string>()
 /** The app is quitting: no run is started, and one whose check or command is cut short by it is not recorded. */
 let stopping = false
 /** What the look going on found due, and the run it is at now (its check, or its start). */
@@ -149,7 +151,7 @@ export async function lookNow(now = Date.now()): Promise<void> {
     for (const task of saved.tasks) {
       const since = saved.checkedAt[task.id] ?? task.createdAt
       const last = saved.runs[task.id]?.findLast((r) => r.status === 'started')
-      const decision = decideDue(task, since, now, backgroundRunning.has(task.id) || (!!last?.sessionId && isWorking(last.sessionId)))
+      const decision = decideDue(task, since, now, starting.has(task.id) || backgroundRunning.has(task.id) || (!!last?.sessionId && isWorking(last.sessionId)))
       // Never back: a clock set back does not make the times since then due again.
       saved.checkedAt[task.id] = Math.max(since, now)
       if (decision.skipped.length) saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], decision.skipped)
@@ -189,7 +191,7 @@ async function startWaiting(): Promise<void> {
   if (saved.orphans) saved.orphans = Object.fromEntries(Object.entries(saved.orphans).filter(([id, at]) => Date.now() - at < SETTLE_MS || isWorking(id)))
   while (runningCount() < MAX_RUNNING) {
     // The one that was due first, not the first one listed.
-    const next = Object.entries(saved.waiting).sort((a, b) => a[1] - b[1])[0]
+    const next = Object.entries(saved.waiting).filter(([id]) => !starting.has(id)).sort((a, b) => a[1] - b[1])[0]
     if (!next || stopping) return
     delete saved.waiting[next[0]]
     // Removed or paused while it waited.
@@ -259,8 +261,18 @@ function checkFailure(task: ScheduledTask): Promise<string | null> {
   })
 }
 
-/** `check`: a run the schedule asked for looks at the task's check first; one asked for by hand does not. */
+/** Runs a task, counted as at work from here until the run is recorded. */
 async function run(task: ScheduledTask, dueAt: number, check = false, trigger?: string): Promise<ScheduledRun | null> {
+  starting.add(task.id)
+  try {
+    return await start(task, dueAt, check, trigger)
+  } finally {
+    starting.delete(task.id)
+  }
+}
+
+/** `check`: a run the schedule asked for looks at the task's check first; one asked for by hand does not. */
+async function start(task: ScheduledTask, dueAt: number, check = false, trigger?: string): Promise<ScheduledRun | null> {
   // Its check and a background run are started here, not by a page that would say it: a folder that is gone is said as it is, not as a command that could not start.
   if (((check && task.precheck) || (task.vendor === 'shell' && task.background)) && !existsSync(task.cwd)) {
     const failed: ScheduledRun = { taskId: task.id, dueAt, at: Date.now(), status: 'failed', detail: `The folder is not there: ${task.cwd}` }
@@ -358,7 +370,7 @@ export async function runScheduledTaskNow(id: unknown): Promise<ScheduledRun | n
   if (!task) return null
   const last = saved.runs[task.id]?.findLast((r) => r.status === 'started')
   const now = Date.now()
-  if (backgroundRunning.has(task.id) || (last?.sessionId && isWorking(last.sessionId))) {
+  if (starting.has(task.id) || backgroundRunning.has(task.id) || (last?.sessionId && isWorking(last.sessionId))) {
     const skipped: ScheduledRun = { taskId: task.id, dueAt: now, at: now, status: 'skipped-running' }
     saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [skipped])
     save()
@@ -372,7 +384,7 @@ export async function runScheduledTaskNow(id: unknown): Promise<ScheduledRun | n
 /** Whether a task is still going on with its last run (a session at work, or a command in the background). */
 function goingOn(task: ScheduledTask): boolean {
   const last = saved.runs[task.id]?.findLast((r) => r.status === 'started')
-  return backgroundRunning.has(task.id) || !!(last?.sessionId && isWorking(last.sessionId))
+  return starting.has(task.id) || backgroundRunning.has(task.id) || !!(last?.sessionId && isWorking(last.sessionId))
 }
 
 /** Whether a task exists (a pull request is watched for it only while it does). */

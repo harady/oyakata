@@ -1,8 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { powershellLine } from '@oyakata/core'
 import { wordsCommand } from './main/pipeCommand.ts'
 
 // As npm writes it for a package's command: a script run by Node.
@@ -39,4 +41,13 @@ test('on macOS and Linux, what is found is started as it is', () => {
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('Windows PowerShell starts a program in a folder with a space, with what follows it', { skip: process.platform !== 'win32' }, () => {
+  const dir = join(mkdtempSync(join(tmpdir(), 'oyakata-quoted-')), 'my tools')
+  mkdirSync(dir)
+  const program = join(dir, 'agent.cmd')
+  writeFileSync(program, '@echo started %*\r\n')
+  const run = (line: string) => spawnSync('powershell.exe', ['-NoLogo', '-NoProfile', '-Command', `try { ${line} } finally { }`], { encoding: 'utf8', windowsHide: true, timeout: 60_000 })
+  assert.equal(run(powershellLine(`"${program}" --model x`)).stdout.trim(), 'started --model x')
 })

@@ -28,6 +28,8 @@ interface GitResult {
   ok: boolean
   out: string
   err: string
+  /** Git's exit status, when it ended by itself with one that is not 0 (none for a time-out or a git that did not start). */
+  code?: number
 }
 
 /**
@@ -113,7 +115,7 @@ export function git(cwd: string, args: string[], timeout = 20_000, input?: strin
         env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never',
           ...(run.localObjectsOnly ? { GIT_NO_LAZY_FETCH: '1' } : {}), ...run.env },
       },
-      (err, stdout, stderr) => done({ ok: !err, out: String(stdout), err: String(stderr || err?.message || '') }),
+      (err, stdout, stderr) => done({ ok: !err, out: String(stdout), err: String(stderr || err?.message || ''), ...(typeof err?.code === 'number' ? { code: err.code } : {}) }),
     )
     child.stdin?.end(input ?? '')
   }).finally(finished)
@@ -1050,6 +1052,8 @@ export async function worktreeState(root: string, path: string, branch: string):
     }
   } else if (exists) {
     const status = await git(path, ['status', '--porcelain', '-z', '--ignored'], 30_000)
+    // Nothing listed would read as nothing to lose, and what git ignores goes without a word.
+    if (!status.ok) state.unread = true
     const entries = status.out.split('\0')
     for (let i = 0; i < entries.length; i++) {
       const entry = entries[i]!
@@ -1084,7 +1088,9 @@ export async function worktreeLinks(path: string): Promise<string[]> {
 export async function worktreeHasChanges(root: string, path: string): Promise<boolean> {
   if (sameFolder(root, path) || !existsSync(path) || !(await registered(root, path))) return false
   const status = await git(path, ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=normal'], 5_000, undefined, { optional: true })
-  return status.ok && status.out.length > 0
+  // Not told is not clean: who asks decides what to do then.
+  if (!status.ok) throw new Error(status.err.trim() || 'Git could not read the changes.')
+  return status.out.length > 0
 }
 
 /** Why an archived worktree is not offered for cleanup: what keeps it. */

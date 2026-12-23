@@ -3,6 +3,11 @@
 // and the number it ended with, are lost with it. Here they are written into the check's output.
 //
 // An app that was closed, or ended by the check on purpose, is not spoken of.
+//
+// It also keeps `firstWindow` to a window of the app. On a new data folder the app reads what an
+// earlier version kept through a page nobody sees (src/main/pageStorage.ts), gone a moment later.
+// Playwright counts it as a window, and now and then it came first: the check then failed on a
+// closed page, with the app running on.
 
 import { _electron } from 'playwright-core'
 
@@ -21,5 +26,7 @@ _electron.launch = async function (...args) {
   const watch = (page) => page.on('crash', () => console.log(`A page of the app crashed: ${page.url().slice(0, 120)}`))
   app.windows().forEach(watch)
   app.on('window', watch)
+  const ofApp = (page) => !page.url().endsWith('/renderer/previous.html')
+  app.firstWindow = async (options) => app.windows().find(ofApp) ?? app.waitForEvent('window', { ...options, predicate: ofApp })
   return app
 }

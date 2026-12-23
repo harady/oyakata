@@ -116,3 +116,17 @@ test('after a compaction the status line counts nothing, and the record says wha
 
   assert.deepEqual(compactedContextUsage(6000, 200000), { used: 6000, size: 200000, percent: 3, compacted: true })
 })
+
+test('a Codex turn whose workspace requests Codex reviews itself names no permission mode', () => {
+  const turn = (reviewer: string) => JSON.stringify({ type: 'turn_context', payload: { approval_policy: 'on-request', sandbox_policy: { type: 'workspace-write' }, approvals_reviewer: reviewer } })
+  assert.equal(codexRolloutInfo([turn('user')])?.permission, 'workspace-write')
+  assert.equal(codexRolloutInfo([turn('auto_review')])?.permission, 'custom')
+  const full = codexRolloutInfo([JSON.stringify({ type: 'turn_context', payload: { approval_policy: 'never', sandbox_policy: { type: 'danger-full-access' }, approvals_reviewer: 'auto_review' } })])!
+  const own = codexRolloutInfo([turn('auto_review')])!
+  // A switch inside Codex, to full access and back to its own review.
+  assert.deepEqual(followAgentChange(undefined, own, full, 'workspace-write'), { permission: 'full-access' })
+  assert.deepEqual(followAgentChange({ permission: 'full-access' }, full, own, 'workspace-write'), { permission: 'workspace-write' })
+  // Its own review is never made a start's option.
+  assert.equal(followAgentChange(undefined, codexRolloutInfo([turn('user')])!, own, 'workspace-write'), null)
+  assert.equal(mergeAgentInfo(codexRolloutInfo([turn('user')])!, own).permission, 'custom')
+})

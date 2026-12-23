@@ -1,7 +1,7 @@
 // A session's terminal on another machine (WSL, or a computer reached over SSH): started by that
 // machine's session host, in the user's own login shell there, as a terminal opened there would be.
 
-import { parsePlace, terminalEnv } from '@oyakata/core'
+import { claudeSettingsArg, parsePlace, terminalEnv, withUserClaudeSettings } from '@oyakata/core'
 import type { HostSpawn } from '../shared/hostProtocol'
 import type { StatusSource } from '../shared/api'
 import type { Machine } from './machineStart'
@@ -52,5 +52,22 @@ export function machineTerminal(path: string, command: string, size: { cols: num
     rows: Math.max(size.rows, 2),
     statusSource,
     ...(command.trim() ? { then: login('') } : {}),
+  }
+}
+
+/**
+ * The settings a Claude Code session on another machine is given with `--settings`: `ours` (its
+ * hooks, say), joined with the settings its command gives with `--settings` as Oyakata joins them
+ * here, since only the last `--settings` holds. Those given as a file are of that machine, and not
+ * read from here: null then, and the session is given none of ours, its command's holding.
+ */
+export function farClaudeSettings(words: readonly string[], ours: Record<string, unknown>): Record<string, unknown> | null {
+  const given = claudeSettingsArg(words)
+  if (given === undefined) return ours
+  if (!given.trim().startsWith('{')) return null
+  try {
+    return withUserClaudeSettings(JSON.parse(given), ours)
+  } catch {
+    return null
   }
 }

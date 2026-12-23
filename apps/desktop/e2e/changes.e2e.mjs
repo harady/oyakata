@@ -897,6 +897,26 @@ try {
     (await frame.count()) ? await frame.textContent() : 'no frame',
   )
   await shot('changes-2-repository.png')
+  // Git that cannot read is not a folder with nothing changed: the list says so.
+  const gitIndexOf = (folder) => resolve(folder, git(folder, 'rev-parse', '--git-path', 'index'))
+  const kept = [repo].map((folder) => [gitIndexOf(folder), readFileSync(gitIndexOf(folder))])
+  const lookNow = async () => {
+    await advancePageTime(page, 5_500)
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  }
+  const unread = frame.getByRole('alert').filter({ hasText: 'The changes could not be read from the computer.' })
+  try {
+    for (const [index] of kept) writeFileSync(index, 'not an index')
+    await lookNow()
+    check('a folder git cannot read says so, not that nothing changed',
+      await until(page, async () => await unread.count() === 1) && await frame.getByText('No changes', { exact: true }).count() === 0, await frame.textContent())
+    await shot('changes-unread.png')
+    check('and no next step is guessed for it', await page.evaluate((root) => window.oyakata.changesPublishState(root), repo) === null)
+  } finally {
+    for (const [index, bytes] of kept) writeFileSync(index, bytes)
+  }
+  await lookNow()
+  check('the list comes back once git can read again', await until(page, async () => await unread.count() === 0 && await frame.locator('.changes-name').count() > 0), await frame.textContent())
   const worktreeImage = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNQSFjwHwAD5AIge4YO3AAAAABJRU5ErkJggg=='
   writeFileSync(join(tree, 'icon.png'), Buffer.from(worktreeImage, 'base64'))
   await page.locator('.pane .tab', { hasText: 'In the worktree' }).click()
@@ -1031,6 +1051,8 @@ try {
   git(nestedRepo, 'checkout', '-q', '--orphan', 'unborn')
   writeFileSync(join(nestedRepo, 'first.html'), '<title>First</title>\n')
   git(nestedRepo, 'add', 'first.html')
+  const unborn = await page.evaluate((folder) => window.oyakata.branchChanges(folder), nestedRepo)
+  check('a branch with no commit yet lists its new file and is not unread', !unborn.unread && unborn.uncommitted.some((file) => file.path === 'first.html'), JSON.stringify(unborn))
   for (const scope of ['all', 'staged']) {
     const sides = await page.evaluate(([folder, scope]) =>
       window.oyakata.openChangePreviews(folder, 'uncommitted', 'first.html', undefined, scope, undefined, undefined), [nestedRepo, scope])

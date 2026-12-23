@@ -18,7 +18,7 @@ import { listBots } from './bots'
 import { agentInstalled } from './agentPresence'
 import { initMobile, mobileChanged, mobilePaired, mobilePushItem, mobileStatus, startMobile } from './mobile'
 import { initRelay, relayAfterSleep, relayPhonesChanged, relayStatus, setRelay } from './relay'
-import { phoneChanges } from './phoneChanges'
+import { phoneActivity, phoneChanges } from './phoneChanges'
 import { phoneCommit } from './phoneCommit'
 import { phoneFile, phoneFolder } from './phoneFiles'
 import { writeFoundTerminal, type RecentOutput } from './sessionHost'
@@ -205,6 +205,10 @@ export function startPhone({ phoneTerminal, recentOutput }: {
       changes: (sessionId, file) => {
         const session = sessionById(sessionId)
         return phoneChanges(session?.cwd, file, session?.worktree)
+      },
+      prActivity: (sessionId) => {
+        const session = sessionById(sessionId)
+        return phoneActivity(session?.cwd, session?.worktree)
       },
       commit: async (sessionId, message, stamp) => {
         const session = sessionById(sessionId)

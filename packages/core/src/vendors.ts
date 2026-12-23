@@ -210,6 +210,14 @@ export function isCustomAgentId(id: string): id is CustomAgentId {
   return CUSTOM_AGENT_ID.test(id)
 }
 
+/** Why a session of an agent since removed from the settings does not start. */
+export const AGENT_REMOVED = 'This agent is no longer in Settings.'
+
+/** One added in the settings that is not there any more: `vendorById` would take it for a shell. */
+export function isRemovedAgent(id: VendorId): boolean {
+  return isCustomAgentId(id) && !customVendors.some((v) => v.id === id)
+}
+
 export function vendorById(id: VendorId): Vendor {
   return VENDORS.find((v) => v.id === id) ?? customVendors.find((v) => v.id === id) ?? VENDORS[VENDORS.length - 1]!
 }

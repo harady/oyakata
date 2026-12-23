@@ -3,6 +3,10 @@
 // and opens a session (`session/new`) in an empty folder, and writes down what it answered. Nothing
 // is signed in and no key is given, so a CLI that needs one says so, as it would to a new user.
 //
+// Before that, the CLI is started once as the History tab starts it (in the home folder, for
+// `session/list`, and ended once it has answered), and what it leaves is written down: how long it
+// took, a browser it tried to open, programs still running and files it wrote.
+//
 // Run by the "Agent CLI check" workflow on a GitHub runner, started by hand. Not on your own
 // computer: it installs the CLI where it runs.
 //
@@ -12,10 +16,12 @@
 //   node scripts/acp-cli-check.mjs <agent> [--install] [--talk] [--out report.json]
 
 import { spawn, spawnSync } from 'node:child_process'
-import { appendFileSync, mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { delimiter, dirname, join, relative } from 'node:path'
+import { acpInitializeLine, acpListedSessions, acpListSessionsLine, acpListsSessions } from '../packages/core/src/acp.ts'
 import { acpCommandLine, acpSetupWords, acpSignInWords } from '../packages/core/src/acpAgents.ts'
+import { cmdShimTarget } from '../packages/core/src/pipeCommand.ts'
 import { VENDORS } from '../packages/core/src/vendors.ts'
 
 const windows = process.platform === 'win32'
@@ -97,6 +103,8 @@ report.runByApp = !!inApp
 const version = run([command, '--version'].join(' '))
 report.version = (version.stdout || version.stderr || '').trim().split(/\r?\n/)[0]?.slice(0, 120) ?? null
 
+report.list = await listAsHistoryDoes()
+
 const folder = mkdtempSync(join(tmpdir(), 'acp-check-'))
 child = start(command, args, { cwd: folder, env: { ...env, ...(inApp?.env ?? {}) }, stdio: ['pipe', 'pipe', 'pipe'] })
 child.stderr.on('data', (d) => { stderr = (stderr + d).slice(-4000) })
@@ -176,6 +184,127 @@ if (!hello.timeout && !hello.gone && !hello.error) {
 report.updates = updates
 finish()
 
+/**
+ * Starts the CLI for its list of sessions as the app does (apps/desktop/src/main/acpHistory.ts), and
+ * looks at what that leaves. Only the program itself is ended, as there: a helper of its own that
+ * outlives it is what this is to find.
+ */
+async function listAsHistoryDoes() {
+  const PAUSE_MS = 3000
+  const listEnv = { ...env, ...(inApp?.env ?? {}) }
+  const opened = join(mkdtempSync(join(tmpdir(), 'acp-opened-')), 'opened.txt')
+  if (!windows) standInForBrowsers(listEnv, opened)
+  const program = directProgram(command, listEnv)
+  if (!program) return { skipped: 'the app could not start this command without a shell' }
+  const filesBefore = homeFiles()
+  const before = processes()
+  const started = Date.now()
+  const one = spawn(program.file, [...program.args, ...args], { cwd: homedir(), env: listEnv, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true })
+  const seconds = () => Math.round((Date.now() - started) / 100) / 10
+  const said = {}
+  await new Promise((resolve) => {
+    const timer = setTimeout(() => { said.timeout = 'no answer in 30 s'; resolve() }, 30_000)
+    let settled = false
+    const end = () => { settled = true; clearTimeout(timer); resolve() }
+    one.on('error', (err) => { said.gone = err.message; end() })
+    one.on('exit', () => { if (!settled) said.gone = 'it ended before it answered'; end() })
+    one.stdin.on('error', () => {})
+    let text = ''
+    one.stdout.setEncoding('utf8').on('data', (data) => {
+      text += data
+      const lines = text.split('\n')
+      text = lines.pop()
+      for (const line of lines) {
+        let m
+        try { m = JSON.parse(line) } catch { continue }
+        if (m.method) continue
+        if (m.id === 1) {
+          said.helloSeconds = seconds()
+          said.offered = acpListsSessions(m.result)
+          if (!said.offered) return end()
+          one.stdin.write(acpListSessionsLine(2) + '\n')
+        } else if (m.id === 2) {
+          said.seconds = seconds()
+          Object.assign(said, answer(m, (r) => ({ sessions: acpListedSessions(r).sessions.length, more: !!r.nextCursor })))
+          return end()
+        }
+      }
+    })
+    one.stdin.write(acpInitializeLine(1, '0.0.0') + '\n')
+  })
+  // Looked at before it is ended too: a browser it opened may have gone by then.
+  const during = processes()
+  one.stdin.end()
+  if (one.exitCode === null && one.signalCode === null) one.kill()
+  await new Promise((resolve) => setTimeout(resolve, PAUSE_MS))
+  const after = processes()
+  const added = (list) => [...list].filter(([pid]) => !before.has(pid)).map(([, what]) => what)
+  said.running = added(during)
+  said.leftRunning = added(after)
+  if (!windows) said.triedToOpen = existsSync(opened) ? readFileSync(opened, 'utf8').trim().split('\n') : []
+  const written = [...homeFiles()].filter(([path, stamp]) => filesBefore.get(path) !== stamp).map(([path]) => path)
+  said.filesWritten = { count: written.length, first: written.slice(0, 40) }
+  return said
+}
+
+/** The program a command starts, found on the PATH; an npm one's .cmd is read, as the app does (pipeCommand.ts). */
+function directProgram(name, env) {
+  if (!windows) return { file: name, args: [] }
+  const folders = (env[Object.keys(env).find((k) => k.toUpperCase() === 'PATH')] ?? '').split(delimiter).filter(Boolean)
+  const path = folders.flatMap((f) => ['.exe', '.cmd'].map((e) => join(f, name + e))).find((p) => existsSync(p))
+  if (!path) return null
+  if (path.endsWith('.exe')) return { file: path, args: [] }
+  const target = cmdShimTarget(readFileSync(path, 'utf8'))
+  if (!target) return null
+  return 'program' in target ? { file: join(dirname(path), target.program), args: [] } : { file: process.execPath, args: [join(dirname(path), target.script)] }
+}
+
+/** Puts programs of our own in place of those that open a page, which write down what they were asked to open. */
+function standInForBrowsers(env, file) {
+  const folder = mkdtempSync(join(tmpdir(), 'acp-openers-'))
+  for (const name of ['xdg-open', 'open', 'sensible-browser', 'x-www-browser', 'www-browser']) {
+    writeFileSync(join(folder, name), `#!/bin/sh\necho "${name} $*" >> "${file}"\n`, { mode: 0o755 })
+  }
+  env.PATH = folder + delimiter + env.PATH
+  env.BROWSER = join(folder, 'xdg-open')
+}
+
+/** What is running now, by process ID, without the program that lists it. */
+function processes() {
+  const listed = windows
+    ? spawnSync('pwsh', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.Name) $($_.CommandLine)" }'], { encoding: 'utf8', windowsHide: true })
+    : spawnSync('ps', ['-eo', 'pid=,ppid=,args='], { encoding: 'utf8' })
+  const found = new Map()
+  for (const line of listed.stdout.split(/\r?\n/)) {
+    const [, pid, parent, what] = line.match(/^\s*(\d+)\s+(\d+)\s+(.*)$/) ?? []
+    if (pid && Number(pid) !== listed.pid && Number(parent) !== listed.pid) found.set(pid, what.trim().slice(0, 200))
+  }
+  return found
+}
+
+/** The files under the home folder, each with when it was written and its size. */
+function homeFiles() {
+  const found = new Map()
+  const walk = (folder, depth) => {
+    let entries
+    try { entries = readdirSync(folder, { withFileTypes: true }) } catch { return }
+    for (const entry of entries) {
+      const path = join(folder, entry.name)
+      if (entry.isDirectory()) {
+        // This repository, and the runner's own files, are in the home folder on some systems.
+        if (depth < 8 && entry.name !== 'node_modules' && !/^(work|runners|actions-runner|Temp)$/.test(entry.name)) walk(path, depth + 1)
+      } else if (entry.isFile()) {
+        try {
+          const { mtimeMs, size } = statSync(path)
+          found.set(relative(homedir(), path), `${mtimeMs} ${size}`)
+        } catch { /* It has just gone. */ }
+      }
+    }
+  }
+  walk(homedir(), 0)
+  return found
+}
+
 /** The PATH a terminal opened now would have. */
 function newTerminalPath() {
   if (windows) return run("[Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + $env:Path").stdout?.trim()
@@ -224,6 +353,13 @@ function summary(r) {
     s += row('Agent', r.initialize.agentInfo ? `${r.initialize.agentInfo.name} ${r.initialize.agentInfo.version ?? ''}` : '—')
     s += row('Can', JSON.stringify(r.initialize.agentCapabilities ?? {}))
     s += row('Sign-in methods', (r.initialize.authMethods ?? []).map((m) => `${m.id}${m.type ? ` (${m.type})` : ''}`).join(', ') || 'none listed')
+  }
+  if (r.list) {
+    s += row('session/list', r.list.offered === false ? 'not offered' : said(r.list))
+    if (r.list.seconds) s += row('Answered in', `${r.list.seconds} s (its hello in ${r.list.helloSeconds} s)`)
+    if (r.list.leftRunning) s += row('Left running', r.list.leftRunning.join('\n') || 'nothing')
+    if (r.list.triedToOpen) s += row('Tried to open', r.list.triedToOpen.join('\n') || 'nothing')
+    if (r.list.filesWritten) s += row(`Files written (${r.list.filesWritten.count})`, r.list.filesWritten.first.join('\n') || 'none')
   }
   s += row('session/new', said(r.sessionNew))
   if (r.sessionNew?.opened) {
