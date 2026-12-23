@@ -4,6 +4,9 @@
 
 import { otherComputerOrigin } from '@oyakata/core'
 
+/** What the tab adds to its user agent; its page reads it (see mobile/pagePush.ts). */
+export const COMPUTER_TAB_AGENT = 'OyakataTab/1'
+
 const PREFIX = 'persist:oyakata-computer-'
 
 export const computerPartition = (id: string): string => PREFIX + id
