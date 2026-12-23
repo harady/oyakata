@@ -46,6 +46,7 @@ import { installWindowsLauncher } from '../shared/windowsLauncher'
 import { START_WAIT_MS } from '../shared/worktreeWaits'
 import { runAsk } from './ask'
 import { asSessionNames } from './changes'
+import { typedPath, whatIsAt } from './folderLaunch'
 import { inspectWorktrees } from './cliWorktrees'
 import { prepareFileCommand } from './cliFiles'
 import { scheduleCommand } from './cliSchedule'
@@ -233,12 +234,16 @@ export function handleCli(
     })
   }
   if (parsed.kind === 'open') {
-    // A file named as it is typed in a shell: from where the command runs. It must be a file that is there.
-    const from = isFullPath(body.cwd) ? body.cwd : undefined
-    if (!isAbsolute(parsed.file) && !from) return Promise.resolve({ ok: false, message: 'oyakata: give the file as a full path' })
-    const file = isAbsolute(parsed.file) ? resolve(parsed.file) : resolve(from!, parsed.file)
-    if (isNetworkPath(file)) return Promise.resolve({ ok: false, message: 'oyakata: the file cannot be on the network' })
-    return isFile(file).then(async (there) => (there ? fromWindow({ ...parsed, file: await asSessionNames(file) }) : { ok: false, message: `oyakata: not a file that is there: ${file}` }))
+    // Named as it is typed in a shell: from where the command runs. It must be there.
+    const file = typedPath(parsed.file, isFullPath(body.cwd) ? body.cwd : undefined)
+    if (!file) return Promise.resolve({ ok: false, message: 'oyakata: give the file or folder as a full path' })
+    const wsl = wslFolderOf(file)
+    if (wsl) return Promise.resolve({ ok: false, message: 'oyakata: a file or folder in WSL cannot be opened from here' })
+    return whatIsAt(file).then(async (found) => {
+      if (found === 'network') return { ok: false, message: 'oyakata: the file or folder cannot be on the network' }
+      if (found === 'file') return fromWindow({ ...parsed, file: await asSessionNames(file) })
+      return found === 'folder' ? fromWindow({ ...parsed, file, folder: true }) : { ok: false, message: `oyakata: not a file or folder that is there: ${file}` }
+    })
   }
   if (parsed.kind === 'session-new' && parsed.cwd !== undefined && !isHere(parsed.cwd)) {
     // Asked of that machine alone: such a text is no path of this computer.
@@ -336,15 +341,6 @@ async function readMessageFile(file: string): Promise<string | CliReply> {
     return checkedMessage(await readFile(file, 'utf8'))
   } catch {
     return { ok: false, message: `oyakata: the file cannot be read: ${file}` }
-  }
-}
-
-/** Whether a path is a file that is there. */
-async function isFile(path: string): Promise<boolean> {
-  try {
-    return (await stat(path)).isFile()
-  } catch {
-    return false
   }
 }
 

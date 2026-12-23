@@ -172,6 +172,9 @@ import {
   splitPane,
   updateLayout,
   openDraft,
+  addFolderPage,
+  permissionFolderKey,
+  type CliReply,
   pruneDrafts,
   recentFolders,
   recentFoldersHere,
@@ -496,7 +499,7 @@ export function App() {
     if (loaded) void window.oyakata.pendingNotificationClick().then((id) => id && setToShow({ id, highlight: false }))
   }, [loaded])
   useEffect(() => {
-    if (!toShow || !state || (!toShow.id.startsWith('item:') && !state.sessions.some((s) => s.id === toShow.id))) return
+    if (!toShow || !state || (!/^(?:item|folder):/.test(toShow.id) && !state.sessions.some((s) => s.id === toShow.id))) return
     setToShow(null)
     showSessionRef.current(toShow.id, toShow.highlight)
   }, [toShow, state])
@@ -803,7 +806,8 @@ export function App() {
   useEffect(() => {
     if (cliChanges.size) setSideFolders((now) => (([...cliChanges.keys()].some((id) => now.has(id))) ? new Map([...now].filter(([id]) => !cliChanges.has(id))) : now))
   }, [cliChanges])
-  useCliRequests(stateRef, update, setCliChanges, botConversations)
+  const openFolderRef = useRef<(folder: string, callerId: string) => CliReply>(() => ({ ok: false, message: 'oyakata: the app is still loading' }))
+  useCliRequests(stateRef, update, setCliChanges, botConversations, openFolderRef)
   const { claudeNamesRef } = useAgentNames(state, update)
 
   // Esc in a chat stops that chat's agent while it works, whichever pane has the focus. It
@@ -1223,9 +1227,10 @@ export function App() {
   /**
    * Opens the New session page: in a given pane (its ＋, as a new tab), or else
    * where openDraft puts it. The folder is the one asked for, else the pane's
-   * own session's folder, else the most recent one.
+   * own session's folder, else the most recent one. `apart`: asked for from outside
+   * the window, so a page open for another folder stays as the person left it.
    */
-  const openNew = (opts: { paneId?: string; cwd?: string; worktreeName?: string; existingWorktree?: boolean; vendor?: VendorId; item?: Item; pullRequest?: NewSessionPullRequest } = {}) => {
+  const openNew = (opts: { paneId?: string; cwd?: string; worktreeName?: string; existingWorktree?: boolean; vendor?: VendorId; item?: Item; pullRequest?: NewSessionPullRequest; apart?: boolean } = {}) => {
     const fromPane = opts.paneId ? findPane(wb.layout, opts.paneId) : null
     const paneCwd = fromPane?.sessionId ? sessionsById.get(fromPane.sessionId)?.cwd : undefined
     const fallbackCwd = recentFolders(state.sessions)[0]
@@ -1241,7 +1246,10 @@ export function App() {
       cwd: itsPages?.size ? undefined : opts.cwd ?? (paneCwd || undefined),
       fallbackCwd,
       // Its own page is shown again also while it asks something or could not make its worktree.
-      preservedDrafts: new Set(itsPages ? state.sessions.filter((s) => s.draft && !itsPages.has(s.id)).map((s) => s.id) : [...worktreeAttempts].filter(([, a]) => !a.trust?.terminal).map(([id]) => id)),
+      preservedDrafts: new Set(itsPages ? state.sessions.filter((s) => s.draft && !itsPages.has(s.id)).map((s) => s.id) : [
+        ...[...worktreeAttempts].filter(([, a]) => !a.trust?.terminal).map(([id]) => id),
+        ...(opts.apart ? state.sessions.filter((s) => s.draft && permissionFolderKey(s.cwd) !== permissionFolderKey(opts.cwd ?? '')).map((s) => s.id) : []),
+      ]),
       paneId: opts.paneId,
       focusedPaneId: focusedId,
     }
@@ -1274,6 +1282,24 @@ export function App() {
     setTimeout(() => document.querySelector<HTMLTextAreaElement>(`.new-page[data-session-id="${CSS.escape(draftId)}"] textarea`)?.focus(), 0)
   }
   openNewRef.current = openNew
+  // `oyakata open <folder>`: typed by the person in the shell on screen, its page comes to the front; asked by an agent, it waits as a tab.
+  openFolderRef.current = (folder, callerId) => {
+    const caller = state.sessions.find((s) => s.id === callerId)
+    const holder = paneHolding(wb.layout, callerId)
+    if (caller?.vendor === 'shell' && holder?.sessionId === callerId) {
+      openNew({ cwd: folder, paneId: holder.id, apart: true })
+      return { ok: true, message: `Opened a New session page for ${folder}. Nothing starts until it is sent there` }
+    }
+    const vendor = defaultVendor(state.settings, folder)
+    const id = newId('s')
+    const input = { vendor, launch: newSessionDefaults(state.settings, vendor, folder) }
+    const { reply } = addFolderPage(state, callerId, folder, input, id)
+    if (reply.ok) update((s) => {
+      const next = addFolderPage(s, callerId, folder, input, id).state
+      return worktreeRemembered(s.settings, folder) ? updateDraft(next, id, { useWorktree: true }) : next
+    })
+    return reply
+  }
   const folders = recentFolders(state.sessions)
   const keepWorktreeAttempt = (id: string, attempt?: DraftWorktreeAttempt) => {
     setWorktreeAttempts((before) => {
@@ -1678,6 +1704,8 @@ export function App() {
   showSessionRef.current = (id, highlight = false) => {
     // A notification about an item's question names no session: it opens Your turn, where the question is.
     if (id.startsWith('item:')) return setOverlay('turn')
+    // A folder the app was opened with: its New session page. Nothing starts there by itself.
+    if (id.startsWith('folder:')) return openNew({ cwd: id.slice('folder:'.length), apart: true })
     // A bot's conversation opens as its row opens it, also one made only now (asked from another
     // window, which may have told of it before this one has heard).
     const home = bots.find((b) => b.homeSessionId === id)

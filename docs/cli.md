@@ -203,6 +203,7 @@ oyakata ask --agent codex "How does the sandbox work?"
 | --- | --- |
 | `oyakata file list [--json]` | Lists the file tabs in this session's workbench in pane and tab order. With `--json` each entry in the array has only `path`, `active` (selected in its pane) and `unsaved` (has unsaved edits). No file contents are returned. |
 | `oyakata open <file>` | Opens a file in the app as a tab beside this session. What is on screen does not change and the window is not brought forward. The file must exist. |
+| `oyakata open <folder>` | Opens the **New session** page with the folder chosen, as a tab beside this session; typed in a shell session on screen, it comes to the front. Nothing starts until you send there, and a page you were writing on for another folder stays as it is. The folder must exist on this computer. |
 | `oyakata file diff <file> [--staged] [--json]` | Prepares the file's unstaged (or staged) diff: it is shown unfolded when you open the Changes panel for this session. |
 | `oyakata file open-changed [--json]` | Opens the changed files as tabs, up to 20 at a time. |
 | `oyakata pr list [--json]` | Lists the open pull requests of the app's sessions, in all their repositories, by what each waits for: work, a merge, its agent, or checks and reviewers. Each comes with its sessions. It asks GitHub through your `gh`, and finds a pull request by the branch of a session's worktree, or by `oyakata pr link`. |

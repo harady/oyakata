@@ -6,7 +6,7 @@
 // runtime, which posts the arguments to the app; the app parses them here and
 // answers with the text to print.
 
-import { addWorkbenchApart, defaultTitle, renameSession, renameWorkbench, setSessionNote, updateLayout, type AppState, type Session, type SessionView, type VendorId, type Workbench } from './index.ts'
+import { addWorkbenchApart, defaultTitle, renameSession, renameWorkbench, openDraft, setSessionNote, updateLayout, type AppState, type Session, type SessionView, type VendorId, type Workbench } from './index.ts'
 import { VENDORS } from './vendors.ts'
 import { cleanName, cleanNote, NAME_MAX, NOTE_MAX } from './names.ts'
 import { activateTab, fileTabId, fileTabPath, isFileTab, paneHolding, panesOf, placeSession, sessionsInLayout, setPaneSession, splitPane, tabsOf } from './layout.ts'
@@ -15,7 +15,7 @@ import { chatInput } from './chat.ts'
 import { isHere } from './place.ts'
 import type { SessionWorktree } from './worktrees.ts'
 import type { BranchFile } from './branchChanges.ts'
-import { canStartAsChat, newSessionViewFields, withoutForbiddenPermission } from './settings.ts'
+import { canStartAsChat, newSessionViewFields, permissionFolderKey, withoutForbiddenPermission } from './settings.ts'
 import { ASK_HELP, parseAsk, type AskRequest } from './ask.ts'
 import { parseSecretCommand, type SecretCommand } from './secretRequest.ts'
 import { parseBrowserCommand, type BrowserCommand } from './browserCommand.ts'
@@ -137,11 +137,13 @@ export interface SessionNewRequest {
   callerEnded?: true
 }
 
-/** `oyakata open <file>`: a file shown in the app, beside the session that asked. */
+/** `oyakata open <file or folder>`: shown in the app, beside the session that asked. */
 export interface OpenFileRequest {
   kind: 'open'
-  /** As typed; the app makes it a full path, and finds it to be a file, before it reaches the window. */
+  /** As typed; the app makes it a full path, and finds what is there, before it reaches the window. */
   file: string
+  /** It is a folder: the New session page is opened for it. */
+  folder?: true
 }
 
 type FileListRequest = { kind: 'file-list'; json: boolean }
@@ -290,8 +292,9 @@ export const CLI_HELP = [
   '                            Measure where the app\'s time goes for a while (default',
   `                            ${DEBUG_PROFILE_SECONDS} s, at most ${DEBUG_PROFILE_MAX_SECONDS}): CPU by function, file reads and`,
   '                            messages, kept in its logs folder (no conversation text)',
-  '  open <file>             Open a file in the app, as a tab beside this session (what is shown',
-  '                            does not change, and the window is not brought forward)',
+  '  open <file or folder>   Open a file in the app, as a tab beside this session (what is shown',
+  '                            does not change, and the window is not brought forward). A folder',
+  '                            opens the New session page for it; nothing starts by itself',
   '  worktree list [--json]     List the checkouts of this session\'s repository',
   '  worktree ps [--json]       List the checkouts of this repository with running sessions',
   '  worktree current [--json]  Show the checkout containing the shell\'s current folder',
@@ -537,14 +540,14 @@ function parseDebugProfile(rest: readonly string[]): DebugProfileRequest | CliRe
   return { kind: 'debug-profile', seconds }
 }
 
-/** `oyakata open <file>`: one path (after `--`, a name that starts with dashes is a path too). */
+/** `oyakata open <file or folder>`: one path (after `--`, a name that starts with dashes is a path too). */
 function parseOpen(rest: readonly string[]): OpenFileRequest | CliReply {
   const usage = 'as in: oyakata open src/index.ts'
   const words = rest[0] === '--' ? rest.slice(1) : rest
   const flag = rest[0] === '--' ? undefined : words.find((w) => w.startsWith('--'))
   if (flag) return { ok: false, message: `oyakata: unknown option "${flag}" for open; ${usage}` }
-  if (words.length !== 1 || !words[0]) return { ok: false, message: `oyakata: give one file, ${usage}` }
-  if (words[0].includes('\0')) return { ok: false, message: 'oyakata: the file name is not valid' }
+  if (words.length !== 1 || !words[0]) return { ok: false, message: `oyakata: give one file or folder, ${usage}` }
+  if (words[0].includes('\0')) return { ok: false, message: 'oyakata: the name is not valid' }
   return { kind: 'open', file: words[0] }
 }
 
@@ -581,6 +584,26 @@ export function addFileTab(state: AppState, callerId: string, path: string): { s
     return holder.sessionId ? activateTab(placed, holder.id, holder.sessionId) : placed
   })
   return { state: next, reply: { ok: true, message: `Opened ${path} beside "${state.sessions.find((s) => s.id === callerId)?.title ?? 'this session'}"` } }
+}
+
+/**
+ * `oyakata open <folder>`: a New session page for the folder as a tab beside the caller's session,
+ * without changing what is shown. One open for that folder in the workbench is left where it is; a
+ * page for another folder is never moved to this one. `input`: what a new page starts with.
+ */
+export function addFolderPage(state: AppState, callerId: string, folder: string, input: { vendor: VendorId; launch?: LaunchOptions }, id: string): { state: AppState; reply: CliReply } {
+  const wb = workbenchForSession(state, callerId)
+  const holder = wb ? paneHolding(wb.layout, callerId) : null
+  if (!wb || !holder) return { state, reply: { ok: false, message: 'oyakata: no workbench shows this session' } }
+  const shown = new Set(sessionsInLayout(wb.layout))
+  if (state.sessions.some((s) => s.draft && shown.has(s.id) && permissionFolderKey(s.cwd) === permissionFolderKey(folder))) {
+    return { state, reply: { ok: true, message: `Already open: a New session page for ${folder}` } }
+  }
+  const every = new Set(state.sessions.filter((s) => s.draft).map((s) => s.id))
+  const made = openDraft({ ...state, activeWorkbenchId: wb.id }, { ...input, cwd: folder, paneId: holder.id, preservedDrafts: every }, id).state
+  const next = updateLayout(made, wb.id, (l) => (holder.sessionId ? activateTab(l, holder.id, holder.sessionId) : l))
+  const title = state.sessions.find((s) => s.id === callerId)?.title ?? 'this session'
+  return { state: { ...next, activeWorkbenchId: state.activeWorkbenchId }, reply: { ok: true, message: `Opened a New session page for ${folder} beside "${title}". Nothing starts until it is sent there` } }
 }
 
 /** `oyakata session note <text>` (or `--clear`). */
