@@ -56,9 +56,9 @@ test("a far session's settings keep those its command gives, and give way to a f
 })
 
 test('on Windows, an agent runs in PowerShell there, with that machine’s variables, and a PowerShell is left after it', () => {
-  const env = { Path: 'C:\\Windows\\system32', USERPROFILE: 'C:\\Users\\Some One' }
+  const env = { Path: 'C:\\Windows\\system32', USERPROFILE: 'C:\\Users\\Some One', SystemRoot: 'C:\\Windows' }
   const agent = machineWindowsTerminal('C:/Users/Some One/web', 'claude --resume x', { cols: 100, rows: 30 }, '0.1.29', env)
-  assert.equal(agent.file, 'powershell.exe')
+  assert.equal(agent.file, 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe')
   assert.equal(agent.cwd, 'C:\\Users\\Some One')
   assert.equal(agent.statusSource, 'activity')
   assert.equal(agent.env.Path, 'C:\\Windows\\system32')
@@ -66,7 +66,7 @@ test('on Windows, an agent runs in PowerShell there, with that machine’s varia
   const script = Buffer.from(agent.args.at(-1)!, 'base64').toString('utf16le')
   assert.match(script, /Set-Location -LiteralPath 'C:\/Users\/Some One\/web'/)
   assert.ok(script.endsWith('\nclaude --resume x'), script)
-  assert.equal(agent.then?.file, 'powershell.exe')
+  assert.equal(agent.then?.file, agent.file)
   assert.ok(agent.then?.args.includes('-NoExit'))
   const shell = machineWindowsTerminal('C:/web', '', { cols: 1, rows: 1 }, '0.1.29', env)
   assert.ok(shell.args.includes('-NoExit'))
