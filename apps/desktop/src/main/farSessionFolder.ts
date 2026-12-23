@@ -21,9 +21,9 @@ export function workedOnMachine(state: AppState, place: string): boolean {
 /**
  * The folder `text` names on another machine, as it is there; or why no session of `vendor` starts in
  * it. A machine the person has not worked on is not even called: a session could have this
- * computer connect to any address with it.
+ * computer connect to any address with it. `apart`: it may do at another time, when the machine can be reached.
  */
-export async function farSessionFolder(text: string, vendor: VendorId, state: AppState | null, parts: FarFolderParts): Promise<{ folder: string } | { error: string }> {
+export async function farSessionFolder(text: string, vendor: VendorId, state: AppState | null, parts: FarFolderParts): Promise<{ folder: string } | { error: string; apart?: true }> {
   const place = parsePlace(text.trim())
   const machine = place?.machine
   if (!place || !machine) return { error: 'oyakata: --cwd on another machine is written as ssh://<name>/<full path> or wsl://<distribution>/<full path>' }
@@ -32,12 +32,12 @@ export async function farSessionFolder(text: string, vendor: VendorId, state: Ap
   const why = await parts.reach(machine)
   if (why?.problem === 'first') return { error: `oyakata: ${name} has nothing of the app's yet; the person connects to it once, from the New session page` }
   if (why?.problem === 'sessions') return { error: `oyakata: an earlier Oyakata still runs sessions on ${name}; the person closes them, then connects again` }
-  if (why) return { error: `oyakata: could not connect to ${name}, so nothing was started: ${why.message}` }
+  if (why) return { error: `oyakata: could not connect to ${name}, so nothing was started: ${why.message}`, apart: true }
   let found: FarFolders
   try {
     found = await parts.folders(machine, place.path)
   } catch (err) {
-    return { error: `oyakata: ${name} was reached, but did not say whether the folder is there, so nothing was started: ${err instanceof Error ? err.message : String(err)}` }
+    return { error: `oyakata: ${name} was reached, but did not say whether the folder is there, so nothing was started: ${err instanceof Error ? err.message : String(err)}`, apart: true }
   }
   if ('problem' in found) {
     if (found.problem === 'missing') return { error: `oyakata: the folder is not there on ${name}: ${place.path}` }

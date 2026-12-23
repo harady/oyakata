@@ -734,6 +734,15 @@ export async function launchToStartAfterReading(
   return launchToStart(settings, vendor, launch, defaults)
 }
 
+/**
+ * What an agent on another machine is started with where nobody looks first: told its permission mode in any
+ * case. Its own settings there cannot be read from here, and may have it never ask.
+ */
+export function toldPermission(vendor: VendorId, launch: LaunchOptions | undefined): LaunchOptions | undefined {
+  const own = VENDOR_DEFAULT_PERMISSION[vendor]
+  return launch?.permission || own === undefined ? launch : { ...launch, permission: own }
+}
+
 /** The saved preferences of the project a folder belongs to (the folder is written the same however it is spelled). */
 export function projectPreference(settings: AppSettings | undefined, cwd: string): RepositoryPreference | undefined {
   const key = permissionFolderKey(cwd)

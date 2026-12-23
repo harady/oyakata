@@ -94,10 +94,17 @@ setStartFarFolder((machine) => {
   return r?.env && machineReachedNow(machine) ? startFarFolder(r.start, r.far, r.env) : null
 })
 
+let onReached: (machine: Machine) => void = () => {}
+/** Tells of each machine reached, whatever for, once its environment is known. */
+export function onMachineReached(listener: typeof onReached): void {
+  onReached = listener
+}
+
 /** What waited for `machine` to be reached goes on: its chats, and the panels that show folders there. */
 function readOn(machine: Machine): void {
   chatMachineReached(machine)
   farFoldersReached(machine)
+  onReached(machine)
 }
 
 /** Notes `machine` reached; its chats are read on once its environment is known (asked for again when the last ask failed). */

@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addRuns, cleanCatchUpMinutes, lastLine, cleanPrecheck, decideDue, dueBetween, nextDue, parseCron, parseSchedule, parseTask, runsUnseenCommand, SCHEDULED_RUNS_KEPT, type ScheduledRun, type Schedule } from './scheduled.ts'
+import { addRuns, apartTryAfterMs, cleanCatchUpMinutes, lastLine, cleanPrecheck, decideDue, dueBetween, nextDue, parseCron, parseSchedule, parseTask, pastCatchUp, runsUnseenCommand, SCHEDULED_RUNS_KEPT, type ScheduledRun, type Schedule } from './scheduled.ts'
+import { toldPermission } from './settings.ts'
 
 // Local times, so the checks read the same in any time zone. 2026-12-07 is a Monday.
 const at = (y: number, mo: number, d: number, h = 0, mi = 0, s = 0) => new Date(y, mo - 1, d, h, mi, s).getTime()
@@ -142,4 +143,21 @@ test('a task runs a command unseen in the background, or as its check', () => {
   assert.equal(runsUnseenCommand({ ...task, precheck: ' ' }), false)
   // The check of a task run by hand only is never run.
   assert.equal(runsUnseenCommand({ ...task, precheck: 'exit 0', schedule: { kind: 'manual' } }), false)
+})
+
+test('a machine that cannot be reached is tried every five minutes for an hour, then every half hour', () => {
+  const min = 60_000
+  assert.equal(apartTryAfterMs(0, 0), 5 * min)
+  assert.equal(apartTryAfterMs(0, 59 * min), 5 * min)
+  assert.equal(apartTryAfterMs(0, 60 * min), 30 * min)
+  assert.equal(pastCatchUp({ catchUpMinutes: 90 }, 0, 90 * min), false)
+  assert.equal(pastCatchUp({ catchUpMinutes: 90 }, 0, 91 * min), true)
+  assert.equal(pastCatchUp({}, 0, 6 * 24 * 60 * min), false)
+})
+
+test('an agent on another machine is told its permission mode when nobody looks first', () => {
+  assert.equal(toldPermission('claude', undefined)?.permission, 'manual')
+  assert.deepEqual(toldPermission('codex', { model: 'x' }), { model: 'x', permission: 'workspace-write' })
+  assert.deepEqual(toldPermission('claude', { permission: 'plan' }), { permission: 'plan' })
+  assert.equal(toldPermission('shell', undefined), undefined)
 })
