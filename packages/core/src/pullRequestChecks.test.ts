@@ -143,5 +143,8 @@ test("the person's own open pull requests, and those that ask for their review, 
   const read = parsePersonalAnswer(JSON.stringify({ data: { mine: { nodes: [node(1), node(2), {}] }, asked: { nodes: [node(2), node(3, { author: { login: '<b>' } })] } } }))
   assert.deepEqual(read?.map((r) => [r.pullRequest.number, r.reviewRequested, r.author, r.updatedAt]), [[2, true, 'someone', Date.UTC(2026, 0, 2, 3, 4, 5)], [3, true, undefined, Date.UTC(2026, 0, 2, 3, 4, 5)], [1, false, 'someone', Date.UTC(2026, 0, 2, 3, 4, 5)]])
   assert.deepEqual([read?.[0]?.checks, read?.[0]?.mergeable], [[], 'yes'])
+  // Without conflicts, the rules of its base branch can still hold it back.
+  const merges = (more: object) => parsePersonalAnswer(JSON.stringify({ data: { mine: { nodes: [node(9, more)] }, asked: { nodes: [] } } }))?.[0]?.mergeable
+  assert.deepEqual([merges({ mergeStateStatus: 'BLOCKED' }), merges({ mergeStateStatus: 'BEHIND' }), merges({ mergeStateStatus: 'UNSTABLE' }), merges({ mergeable: 'CONFLICTING', mergeStateStatus: 'BLOCKED' })], ['blocked', 'behind', 'yes', 'conflict'])
   for (const none of ['', '{"data":null}', '{"data":{"mine":{"nodes":[]}}}']) assert.equal(parsePersonalAnswer(none), null)
 })

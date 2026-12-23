@@ -2,7 +2,7 @@
 
 import { strict as assert } from 'node:assert'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -59,7 +59,10 @@ test('commits on no branch are told of; on a branch, or in one already, they are
   git(w.path, 'switch', '-q', '--detach')
   assert.deepEqual(await worktreeState(root, w.path, w.branch), nothing)
   git(w.path, 'commit', '-q', '--allow-empty', '-m', 'only here')
-  await asked(w, { detached: true })
+  const first = git(w.path, 'rev-parse', 'HEAD')
+  assert.equal((await worktreeState(root, w.path, w.branch)).detached, first)
+  git(w.path, 'commit', '-q', '--allow-empty', '-m', 'one more')
+  await asked(w, { detached: git(w.path, 'rev-parse', 'HEAD') })
 
   const other = worktree()
   git(other.path, 'switch', '-q', '-c', 'moved-on')
@@ -84,6 +87,19 @@ test('a changed file git was told not to look at is told of, an unchanged one is
     writeFileSync(join(w.path, 'file.txt'), 'two\n')
     await asked(w, { changes: ['file.txt'] })
   }
+})
+
+test('a folder in the place of such a file is told of, and does not keep the worktree for ever', async () => {
+  const w = worktree()
+  git(w.path, 'update-index', '--skip-worktree', 'file.txt')
+  unlinkSync(join(w.path, 'file.txt'))
+  assert.deepEqual(await worktreeState(root, w.path, w.branch), nothing)
+  mkdirSync(join(w.path, 'file.txt'))
+  writeFileSync(join(w.path, 'file.txt', 'inside.txt'), 'x')
+  const { changes } = await worktreeState(root, w.path, w.branch)
+  assert.ok(changes.some((file) => file.startsWith('file.txt')), String(changes))
+  assert.deepEqual(await removeWorktree(root, w.path, w.branch, {}), { ok: false, reason: 'changes' })
+  assert.deepEqual(await removeWorktree(root, w.path, w.branch, { discardChanges: true }), { ok: true, branch: 'deleted' })
 })
 
 test('what a sparse checkout leaves out is not a change', async () => {
