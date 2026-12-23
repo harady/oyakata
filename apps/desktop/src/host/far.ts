@@ -14,6 +14,8 @@
 //                               what each printed: whether an agent is there and signed in
 //   node far.js tidy <folder> <name>...  removes the copies in that folder that nothing uses any
 //                               more: not those named, which are the app's now
+//   node far.js wait            waits until its input ends, once it has answered: a port led here
+//                               lasts as long (see src/main/farPorts.ts)
 //   node far.js chat            reads conversations there for the chat, until its input ends: runs
 //                               the chat worker sent with it (FarChatJob, then its requests)
 //
@@ -258,6 +260,10 @@ async function main([job, what = '', ...more]: string[]): Promise<void> {
   else if (job === 'check') answer(await check())
   else if (job === 'tidy' && what) answer(await tidy(what, more))
   else if (job === 'chat') await chat()
+  else if (job === 'wait') {
+    answer(true)
+    for await (const _ of process.stdin);
+  }
   else throw new Error('far.js is given one of its jobs')
 }
 

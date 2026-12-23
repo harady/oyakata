@@ -8,6 +8,12 @@ export type { Machine }
 /** A machine as the app's own tables name it: `wsl:<name>` or `ssh:<name>`, as machineKey says of a place on it. */
 export const machineName = (machine: Machine): string => `${machine.kind}:${machine.name}`
 
+/** The machines the sessions are on, by those names. */
+export function machinesOf(sessions: readonly { cwd?: unknown }[]): Set<string> {
+  const machines = sessions.flatMap((s) => (typeof s?.cwd === 'string' && parsePlace(s.cwd)?.machine) || [])
+  return new Set(machines.map(machineName))
+}
+
 let conversations = new Map<string, Machine>()
 
 /** The conversations of other machines' sessions, from the state. */

@@ -25,6 +25,15 @@ Files and pictures you attach to a message, or drop on the terminal, are sent to
 
 If the agent is not installed or not signed in there, the page says so and offers a terminal on that machine with the command typed. You press Enter.
 
+## Open a page served there
+
+When a session there starts a server and names its address, such as `http://localhost:3000`, open the link in its terminal or chat as you would any other. Oyakata leads a port of this computer to that one, over SSH, and opens the page here. Nothing is led here until you open such a link.
+
+- The port here has the same number when it is free, and another one when it is not. It answers to this computer only.
+- It stays open until you quit Oyakata, or remove the last session on that machine.
+- That connection also makes the forwards your `~/.ssh/config` names for the machine, such as `LocalForward`. One that is already in use does not get in the way.
+- If the page does not open and Oyakata names `AllowTcpForwarding`, that machine's SSH server is set to let no port through. Only its administrator can change this.
+
 ## For a Windows machine
 
 Windows has an SSH server of its own, which is off until you turn it on. An administrator of that machine does this once:

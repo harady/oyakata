@@ -17,7 +17,7 @@ export interface ChatTerminal {
   /** On a phone, the saved lines available in this session's project. */
   quickCommands?(sessionId: string): Promise<MobileQuickCommand[]>
   /** Opens a desktop chat's web link according to the browser preference. */
-  openWebLink?(url: string, alternate: boolean): void
+  openWebLink?(url: string, alternate: boolean, sessionId?: string): void
   /** The phone's page only: makes a photo chosen in the message box ready to send; null when it could not be. */
   addPhoto?(file: File): Promise<PendingAttachment | null>
   /** Sends a message to the agent (once it is ready for one); false when it could not be sent. */

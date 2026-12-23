@@ -12,7 +12,8 @@ import { noteAgentsWorking } from './telemetry'
 import { send, statuses } from './mainContext'
 import { mobileChanged } from './mobile'
 import { noteCpuShare } from './sessionCpu'
-import { noteFarConversations } from './farConversations'
+import { machinesOf, noteFarConversations } from './farConversations'
+import { keepPortsTo } from './farPorts'
 import { accountHomes, makeAccountFolder, onAccountHomes, setAccountHomes } from './vendorHome'
 
 // The app's state as the main process keeps it, read from its file and written back.
@@ -108,6 +109,7 @@ onAccountHomes(() => [...accountHomes().claude, ...accountHomes().codex].forEach
 function noteFar(state: unknown): void {
   const sessions = (state as { sessions?: unknown } | null)?.sessions
   noteFarConversations(Array.isArray(sessions) ? sessions : [])
+  keepPortsTo(machinesOf(Array.isArray(sessions) ? sessions : []))
 }
 
 /** The folders of the agents' accounts, where this process looks for their conversations too. */

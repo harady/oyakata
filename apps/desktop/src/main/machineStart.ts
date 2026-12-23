@@ -33,9 +33,10 @@ export function shellWord(word: string): string {
  * The program that starts `command` on `machine`, and its arguments. WSL runs it as it is, with no
  * shell (`--exec`), and says what goes wrong in UTF-8 (see machineEnv). SSH gives the remote
  * computer's shell one line, every word quoted for it; it never asks anything (BatchMode: a key or
- * agent must be set up already), and says when the other side has gone quiet.
+ * agent must be set up already), and says when the other side has gone quiet. `forward`: a port of
+ * this computer, for its own programs only, that leads to one there as long as the command runs.
  */
-export function machineArgs(machine: Machine, command: readonly string[]): { file: string; args: string[] } {
+export function machineArgs(machine: Machine, command: readonly string[], forward?: { here: number; there: number }): { file: string; args: string[] } {
   if (!command.length) throw new Error('No command to start')
   // Never read as one of the program's options, nor as more than one word.
   if (!usableMachineName(machine.name)) throw new Error('Not a name of a machine')
@@ -44,8 +45,10 @@ export function machineArgs(machine: Machine, command: readonly string[]): { fil
     file: 'ssh',
     args: [
       '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4',
-      // What the user's ssh settings say for the host runs nothing else, and forwards nothing.
-      '-o', 'RemoteCommand=none', '-o', 'ClearAllForwardings=yes',
+      // What the user's ssh settings say for the host runs nothing else, and forwards nothing: with
+      // a port asked for it may, as ssh cannot clear theirs alone. By name, as a server there may
+      // listen at `::1` only.
+      '-o', 'RemoteCommand=none', ...(forward ? ['-o', 'ExitOnForwardFailure=no', '-L', `127.0.0.1:${forward.here}:localhost:${forward.there}`] : ['-o', 'ClearAllForwardings=yes']),
       '--', machine.name, command.map(shellWord).join(' '),
     ],
   }
@@ -60,8 +63,9 @@ export function machineEnv(machine: Machine, env: NodeJS.ProcessEnv = process.en
 export function startOn(
   machine: Machine, command: readonly string[],
   spawn: (file: string, args: readonly string[], env: NodeJS.ProcessEnv) => ChildProcess = (file, args, env) => spawnHidden(file, args, { stdio: ['pipe', 'pipe', 'pipe'], env }),
+  forward?: { here: number; there: number },
 ): MachineCommand {
-  const { file, args } = machineArgs(machine, command)
+  const { file, args } = machineArgs(machine, command, forward)
   const child = spawn(file, args, machineEnv(machine))
   // Once all it printed has been read too (`exit` can come first).
   const ended = new Promise<{ code: number | null; why?: string }>((done) => {
