@@ -355,10 +355,12 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     writeStateNow()
     saveTerminalHistoryNow()
     stopTray()
-    // Those on other machines that stay for an update are left to their hosts there.
-    for (const p of ptys.values()) if (!(hostState.farHostsStay && p.machine)) p.kill()
+    // Those on other machines that stay for an update are left to their hosts there, and what they
+    // asked is left unanswered, for the new version to ask again.
+    const staying = new Set(hostState.farHostsStay ? [...ptys].filter(([, p]) => p.machine).map(([id]) => id) : [])
+    for (const [id, p] of ptys) if (!staying.has(id)) p.kill()
     ptys.clear()
-    releaseAll()
+    releaseAll(staying)
     hookSetup.ownHookServer?.close()
     stopAllCodexWatches()
     stopWatchingClaudeNames()
