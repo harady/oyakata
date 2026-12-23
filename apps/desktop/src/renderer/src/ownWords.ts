@@ -129,9 +129,10 @@ export function worktreeProblem(error: string, t: Translate): string {
 const START_FORMS: readonly Form[] = [
   [/^The folder is not there: (?<folder>[^]+)$/, 'The folder is not there: {folder}'],
   [/^(?<machine>[^]+): another machine answers to this name now, so the setup command was not run\.$/, '{machine}: another machine answers to this name now, so the setup command was not run.'],
+  [/^(?<command>[^]+) was not found on (?<machine>[^]+)\. Install it there, then restart this session\.$/, '{command} was not found on {machine}. Install it there, then restart this session.'],
 ]
 
-/** Why a session did not start (see main/sessionRuntime.ts), else as the system said it. */
+/** Why a session did not start (see main/sessionRuntime.ts and machineReady.ts), else as the system said it. */
 export const startProblem = (error: string, t: Translate): string => formOf(START_FORMS, error, t) ?? t(error)
 
 const BOT_FORMS: readonly Form[] = [[/^Its agent stopped \((?<code>[^)]+)\)\.$/, 'Its agent stopped ({code}).']]
