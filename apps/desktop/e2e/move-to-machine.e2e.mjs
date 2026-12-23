@@ -13,7 +13,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -98,6 +98,8 @@ mkdirSync(binHere)
 writeFileSync(join(binHere, 'claude-stand-in.mjs'), agent)
 let env = { HOME: userData, USERPROFILE: userData }
 let home, there, inThere
+/** Ends every connection to the machine, as when the network goes, and the file whose being there has a checkout there wait. */
+let cut, hold
 if (distribution) {
   // --exec: not through the shell there, which would read a quote or $1 itself.
   const inWsl = (args, input) => execFileSync('wsl.exe', ['-d', distribution, '--exec', ...args], { encoding: 'utf8', input: input ?? '', env: { ...process.env, WSL_UTF8: '1' }, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
@@ -124,8 +126,30 @@ if (distribution) {
   writeFileSync(join(home, 'bin', 'claude-stand-in.mjs'), agent)
   writeFileSync(join(home, 'bin', 'claude'), '#!/bin/sh\nexec node "$HOME/bin/claude-stand-in.mjs" "$@"\n', { mode: 0o755 })
   writeFileSync(join(binHere, 'claude'), `#!/bin/sh\nexec node '${join(binHere, 'claude-stand-in.mjs')}' "$@"\n`, { mode: 0o755 })
-  writeFileSync(join(binHere, 'ssh'), `#!/bin/sh\nfor last; do :; done\nunset CLAUDE_CONFIG_DIR\nexport HOME='${home}'\ncd && exec /bin/sh -c "$last"\n`, { mode: 0o755 })
+  writeFileSync(join(binHere, 'ssh'), `#!/bin/sh\nfor last; do :; done\nunset CLAUDE_CONFIG_DIR\nexport HOME='${home}'\ncd && exec node '${join(binHere, 'line.mjs')}' "$last"\n`, { mode: 0o755 })
+  // Apart from what runs there, as ssh is: ended, that goes on and finds its input and output closed.
+  const lines = join(root, 'lines')
+  mkdirSync(lines)
+  writeFileSync(join(binHere, 'line.mjs'), `import { spawn } from 'node:child_process'
+import { rmSync, writeFileSync } from 'node:fs'
+const own = ${JSON.stringify(lines)} + '/' + process.pid
+writeFileSync(own, '')
+const there = spawn('/bin/sh', ['-c', process.argv[2]], { stdio: ['pipe', 'pipe', 'pipe'] })
+there.stdin.on('error', () => {})
+there.stdout.pipe(process.stdout)
+there.stderr.pipe(process.stderr)
+process.stdin.pipe(there.stdin)
+there.on('close', (code) => { rmSync(own, { force: true }); process.exit(code ?? 255) })
+`)
+  cut = () => {
+    for (const pid of readdirSync(lines)) {
+      rmSync(join(lines, pid))
+      process.kill(Number(pid))
+    }
+  }
+  hold = join(root, 'hold')
   git(home, 'clone', '-q', local, there)
+  writeFileSync(join(there, '.git', 'hooks', 'post-checkout'), `#!/bin/sh\n[ -e '${hold}' ] && touch '${hold}ing'\nwhile [ -e '${hold}' ]; do sleep 0.1; done\n`, { mode: 0o755 })
 }
 const machine = distribution ? `wsl://${distribution}` : 'ssh://dev-box'
 const place = `${machine}${there}`
@@ -245,6 +269,23 @@ try {
   inThere(['rm', `${there}/.claude/worktrees`])
   await until(async () => (await page.locator('.composer textarea').first().isEnabled()) && (await page.locator('.composer .stop').count()) === 0)
   await until(() => go.isEnabled(), 90_000)
+
+  // One cut off in the middle: its worktree is being made there.
+  if (cut) {
+    writeFileSync(hold, '')
+    await go.click()
+    await until(() => existsSync(`${hold}ing`), 60_000)
+    cut()
+    check('a move that is cut off says that it is not known what is there', await until(async () => (await dialog.getByRole('alert').innerText()).includes('The worktree may be there all the same.')), await dialog.innerText())
+    // Longer than anything else there is waited for.
+    await new Promise((r) => setTimeout(r, 6000))
+    rmSync(hold)
+    const leftThere = () => inThere(['git', '-C', there, 'for-each-ref', '--format=%(refname)']) + inThere(['git', '-C', there, 'worktree', 'list'])
+    check('what was made for it is taken back there', await until(() => !/fix-login|refs\/oyakata/.test(leftThere())), leftThere())
+    check('and the chat goes on here too', session().cwd === join(local, 'part') && session().vendorSessionId === CONVERSATION && hereNow() === before, JSON.stringify(session()))
+    await until(async () => (await page.locator('.composer textarea').first().isEnabled()) && (await page.locator('.composer .stop').count()) === 0)
+    await until(() => go.isEnabled(), 90_000)
+  }
 
   await go.click()
   check('the dialog closes once it is there', await until(async () => (await dialog.count()) === 0, 120_000), await dialog.innerText().catch(() => ''))
