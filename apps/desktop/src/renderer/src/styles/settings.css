@@ -71,7 +71,7 @@
 .link { border: 0; background: none; color: var(--accent); padding: 0; text-decoration: underline; }
 .setting-group { font-size: 14px; margin: 28px 0 2px; }
 .update-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
-.update-row > button:not(.primary):not(.link), .setting-control > button:not(.primary):not(.link) { border: 1px solid var(--line); background: var(--field); border-radius: 6px; padding: 5px 12px; }
+.update-row > button:not(.primary):not(.link), .setting-control > button:not(.primary):not(.link), .mobile-copy-link { border: 1px solid var(--line); background: var(--field); border-radius: 6px; padding: 5px 12px; }
 .update-row > button:disabled, .setting-control > button:disabled { opacity: .5; cursor: default; }
 .update-version { font-weight: 700; font-variant-numeric: tabular-nums; }
 .update-row > button { white-space: nowrap; }
