@@ -6,7 +6,7 @@
 
 import { existsSync } from 'node:fs'
 import type { RemoveWorktreeResult, WorktreeState } from '../../shared/api'
-import { isFullPath } from '../pathChecks'
+import { isLocalPath } from '../pathChecks'
 import { markedWorktree, markWorktree } from '../worktreeMark'
 import { createWorktree, listWorktrees, removeWorktree, repositoryRoot, sameFolder, startingPoints, worktreeHasChanges, worktreeLinks, worktreeOf, worktreeOptionsFrom, worktreeState } from '../worktrees'
 
@@ -25,13 +25,13 @@ export interface MarkedTree {
 }
 
 export const worktreeCalls = {
-  'worktrees:root': (folder: unknown) => (isFullPath(folder) ? repositoryRoot(folder) : null),
-  'worktrees:list': (folder: unknown) => (isFullPath(folder) ? listWorktrees(folder) : null),
-  'worktrees:of': (folder: unknown) => (isFullPath(folder) ? worktreeOf(folder) : null),
-  'worktrees:from': (folder: unknown, bases: unknown) => (isFullPath(folder) ? startingPoints(folder, baseOf(bases)) : null),
-  'worktrees:has-changes': (root: unknown, path: unknown) => (isFullPath(root) && isFullPath(path) ? worktreeHasChanges(root, path) : false),
+  'worktrees:root': (folder: unknown) => (isLocalPath(folder) ? repositoryRoot(folder) : null),
+  'worktrees:list': (folder: unknown) => (isLocalPath(folder) ? listWorktrees(folder) : null),
+  'worktrees:of': (folder: unknown) => (isLocalPath(folder) ? worktreeOf(folder) : null),
+  'worktrees:from': (folder: unknown, bases: unknown) => (isLocalPath(folder) ? startingPoints(folder, baseOf(bases)) : null),
+  'worktrees:has-changes': (root: unknown, path: unknown) => (isLocalPath(root) && isLocalPath(path) ? worktreeHasChanges(root, path) : false),
   'worktrees:create': async (folder: unknown, options: unknown, bases: unknown) => {
-    if (!isFullPath(folder)) return { ok: false, error: 'No folder' }
+    if (!isLocalPath(folder)) return { ok: false, error: 'No folder' }
     const made = await createWorktree(folder, worktreeOptionsFrom(options), baseOf(bases))
     if (!made.ok) return made
     const mark = await markWorktree(made.path)
