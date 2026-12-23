@@ -18,6 +18,8 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFi
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { changedRepository, checkChangesThere, gitIn } from './farChanges.mjs'
+import { checkFilesThere, nameFileInChat } from './farFiles.mjs'
 import { closeApp, tempFolder } from './testData.mjs'
 
 const host = process.platform === 'win32' ? process.argv[2] || null : null
@@ -37,6 +39,7 @@ const user = there('$env:USERNAME')
 const folder = join(home, `oyakata it's ${Date.now().toString(36)}`)
 const bin = join(folder, 'bin')
 mkdirSync(bin, { recursive: true })
+changedRepository((name, text) => writeFileSync(join(folder, name), text), gitIn(folder))
 const hostFolder = join(home, '.oyakata', 'host')
 const nodeThere = readdirSync(hostFolder).find((name) => name.startsWith('node-v') && existsSync(join(hostFolder, name, 'node.exe')))
 if (!nodeThere) throw new Error(`No Node in ${hostFolder}: far-windows.e2e.mjs runs first`)
@@ -91,9 +94,26 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
       out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response } })
       continue
     }
+    if (m.type === 'control_response') {
+      const r = m.response.response ?? {}
+      appendFileSync('asked.log', m.response.request_id + ' ' + r.behavior + '\\n')
+      const text = 'Answered: ' + m.response.request_id + ' ' + r.behavior
+      const mid = 'msg_' + m.response.request_id
+      out({ type: 'stream_event', event: { type: 'message_start', message: { id: mid } } })
+      out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } } })
+      record({ type: 'assistant', message: { id: mid, role: 'assistant', content: [{ type: 'text', text }] } })
+      out({ type: 'assistant', parent_tool_use_id: null, message: { id: mid, model: 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, output_tokens: 3 } } })
+      out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
+      continue
+    }
     if (m.type !== 'user') continue
     const content = m.message.content
     const said = typeof content === 'string' ? content : content.filter((c) => c.type === 'text').map((c) => c.text).join('')
+    if (said.startsWith('may I ')) {
+      const rid = 'ask-' + said.slice(6)
+      out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'echo ' + rid }, tool_use_id: 'toolu_' + rid } })
+      continue
+    }
     hook('UserPromptSubmit')
     record({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: said }] } })
     const text = 'Got it: ' + said + ' | ' + process.cwd() + ' | ' + process.platform + ' | ' + (process.env.USERNAME ?? '-')
@@ -144,6 +164,7 @@ const read = (name) => {
     return ''
   }
 }
+const readThere = read
 const launch = () => electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
 
 const answer = `Got it: hello there | ${folder} | win32 | ${user}`.toLowerCase()
@@ -159,12 +180,39 @@ try {
   await box.press('Enter')
   check('it runs there, in the folder, as the user, and answers', await until(async () => (await said()).toLowerCase().includes(answer), 60_000), (await said().catch(() => '')).slice(-600))
   check('its hooks reach the host there', await until(() => /^UserPromptSubmit 20\d$/m.test(read('hooks.log')) && /^Stop 20\d$/m.test(read('hooks.log')), 30_000), read('hooks.log'))
+  // It asks to run a command: the question shows, and it waits for the answer.
+  await box.fill('may I one')
+  await box.press('Enter')
+  const cardone = page.locator('.composer .approval').filter({ hasText: 'ask-one' })
+  check('what it asks shows as an approval', await until(() => cardone.isVisible(), 60_000), (await page.locator('.pane').first().innerText().catch(() => '')).slice(-600))
+  await page.waitForTimeout(3000)
+  check('and it waits until answered', readThere('asked.log').trim() === '' && (await cardone.isVisible()), readThere('asked.log'))
+  await cardone.getByRole('button', { name: 'Yes', exact: true }).click()
+  check('answered, it goes on', await until(async () => readThere('asked.log').includes('ask-one allow') && (await page.locator('.pane .chat').first().innerText()).includes('Answered: ask-one allow'), 60_000), readThere('asked.log'))
   check('nothing says Claude Code is not installed', !(await page.locator('body').innerText()).includes('is not installed'))
+
+  await nameFileInChat(page, check, until)
 
   check('the app closes by itself', await closeApp(app, 'first'))
   app = await launch()
   page = await app.firstWindow({ timeout: 30_000 })
   check('opened again, the conversation read there shows', await until(async () => (await page.locator('.pane .chat').first().innerText()).toLowerCase().includes(answer), 120_000), (await page.locator('.pane .chat').first().innerText().catch(() => '')).slice(-600))
+  const box2 = page.locator('.composer textarea')
+  await until(() => box2.isEnabled(), 60_000)
+  // It asks to run a command: the question shows, and it waits for the answer.
+  await box2.fill('may I two')
+  await box2.press('Enter')
+  const cardtwo = page.locator('.composer .approval').filter({ hasText: 'ask-two' })
+  check('opened again, what it asks still shows as an approval', await until(() => cardtwo.isVisible(), 60_000), (await page.locator('.pane').first().innerText().catch(() => '')).slice(-600))
+  await page.waitForTimeout(3000)
+  check('and it still waits until answered', readThere('asked.log').trim() === 'ask-one allow' && (await cardtwo.isVisible()), readThere('asked.log'))
+  await cardtwo.getByRole('button', { name: 'Yes', exact: true }).click()
+  check('answered again, it goes on', await until(async () => readThere('asked.log').includes('ask-two allow') && (await page.locator('.pane .chat').first().innerText()).includes('Answered: ask-two allow'), 60_000), readThere('asked.log'))
+  await checkChangesThere(page, check, until, gitIn(folder))
+  await checkFilesThere(page, check, until, { app, write: (name, text) => {
+    mkdirSync(dirname(join(folder, name)), { recursive: true })
+    writeFileSync(join(folder, name), text)
+  }, place: `ssh://${host}/${slashed(folder)}`, chat: true })
 } finally {
   check('the app closes by itself', await closeApp(app, 'second'))
   there(`[Environment]::SetEnvironmentVariable('Path', ${pathBefore ? psText(pathBefore) : '$null'}, 'User')`)

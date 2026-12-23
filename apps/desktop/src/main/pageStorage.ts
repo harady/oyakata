@@ -3,7 +3,8 @@
 // the app quits in order: a crash, a power cut or Windows shutting down lost what was typed since.
 // Written here soon after each change instead.
 
-import { ipcMain, WebContentsView, type Session, type WebContents } from 'electron'
+import { app, ipcMain, WebContentsView, type Session, type WebContents } from 'electron'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 
 /** How long a change waits to be written, so a burst of typing is written once a second. */
@@ -11,6 +12,18 @@ const WRITE_AFTER_MS = 1000
 /** How long the first-run read of the previous page's storage may take before the app starts without it. */
 const READ_TIMEOUT_MS = 5000
 const waiting = new Map<Session, ReturnType<typeof setTimeout>>()
+
+/** Whether a page of an earlier start may have kept something in this data folder. */
+let keptBefore = true
+
+/**
+ * Looks for storage left by an earlier start. In a new data folder there is nothing to bring across,
+ * and the window need not wait for a hidden page that would find nothing. Called once the data folder
+ * is set and before the app is ready: Chromium makes the folder as soon as its session is used.
+ */
+export function lookForPageStorage(): void {
+  keptBefore = existsSync(join(app.getPath('userData'), 'Local Storage'))
+}
 
 /** Writes what the page keeps now. */
 export function writePageStorageNow(page: WebContents): void {
@@ -50,7 +63,7 @@ export function registerPageStorage(): void {
   // kept in memory for the rest of the run.
   let reading: Promise<[string, string][]> | undefined
   ipcMain.handle('page-storage:previous', () => {
-    if (process.env.ELECTRON_RENDERER_URL) return []
+    if (process.env.ELECTRON_RENDERER_URL || !keptBefore) return []
     return reading ??= previousStorage().finally(() => { reading = undefined })
   })
   ipcMain.on('page-storage:changed', ({ sender: { session } }) => {

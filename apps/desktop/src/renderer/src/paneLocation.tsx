@@ -5,7 +5,7 @@
 // The branch is read when useGitHead reads it, and again when the pane gets the focus.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
-import { folderName, worktreeLabel, type FolderLeftOutWhy } from '@oyakata/core'
+import { folderName, isHere, worktreeLabel, type FolderLeftOutWhy } from '@oyakata/core'
 import type { SessionWorktree } from '@oyakata/core'
 import { BranchIcon } from './agentMark'
 import { MenuItem, MenuList, menuKeys, useAgentInfo } from './agents'
@@ -75,7 +75,8 @@ export function PaneLocation(props: {
       live = false
     }
   }, [folder])
-  const tree = head && found?.folder === folder ? found.tree : undefined
+  // Worktrees on another machine are not looked for, so nothing is said of one.
+  const tree = head && isHere(folder) && found?.folder === folder ? found.tree : undefined
   // The other folders of its project, as the running agent was started with them.
   const others = useAgentInfo(props.sessionId)?.folders
 

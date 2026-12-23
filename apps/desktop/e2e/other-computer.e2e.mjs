@@ -14,7 +14,7 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { tempFolder } from './testData.mjs'
+import { closeApp, tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
@@ -197,7 +197,8 @@ try {
   const inTab = (js) => book.evaluate(({ webContents, session }, js) => {
     const guest = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.session !== session.fromPartition('persist:oyakata-browser'))
     if (!guest) throw new Error('no page of another computer')
-    return guest.executeJavaScript(js, true)
+    // A page still loading answers only once it has: said, rather than waited for without end.
+    return Promise.race([guest.executeJavaScript(js, true), new Promise((_, no) => setTimeout(() => no(new Error(`no answer from ${guest.getURL()} (loading: ${guest.isLoading()})`)), 5_000))])
   }, js)
   const text = () => inTab('document.body.innerText').catch((e) => `no text: ${e.message}`)
   const picture = async (name) => writeFileSync(join(shotsDir, name), Buffer.from(await book.evaluate(async ({ BrowserWindow }) => {
@@ -254,6 +255,8 @@ try {
   check('answered in the tab, the agent goes on', await until(async () => (await text()).includes('Decision for notes.txt: allow'), 30_000), (await text()).slice(-300))
   check('its text can be copied', (await inTab("navigator.clipboard.writeText('copied').then(() => 'yes', (e) => e.message)")) === 'yes')
 
+  check('it leaves no worker of its page behind', (await inTab('navigator.serviceWorker.getRegistrations().then((r) => r.length)')) === 0)
+
   // ---- What it may not do ----
   check('it has no bridge to this app, and no Node', (await inTab("(async () => [await window.oyakata.loadState(), typeof require, typeof process].join())()")) === ',undefined,undefined')
   for (const permission of ['camera', 'microphone', 'geolocation', 'notifications']) check(`${permission} is refused`, (await inTab(`navigator.permissions.query({ name: '${permission}' }).then((p) => p.state)`)) === 'denied')
@@ -300,13 +303,14 @@ try {
 
   // ---- After a restart of the notebook ----
   await until(() => bookState().browserPages?.some((p) => p.computer))
-  await book.close()
+  check('the notebook closes with the tab open', await closeApp(book, 'notebook'))
   book = await startBook()
   page = await book.firstWindow()
+  console.log('NOTE restarted')
   await page.waitForSelector('.sidebar')
   page.setDefaultTimeout(10_000)
   await page.locator('.web-tab', { hasText: name }).click()
-  check('after a restart it opens again, still paired', await until(async () => (await inTab("document.querySelectorAll('.phone-session, .phone-chat').length")) > 0, 30_000), (await text()).slice(0, 300))
+  check('after a restart it opens again, still paired', await until(async () => (await inTab("document.querySelectorAll('.phone-session, .phone-chat').length")) > 0, 30_000), `${(await text()).slice(0, 300)} ${JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('webview, .web-tab, .pane')].map((e) => e.outerHTML.slice(0, 250))))} ${JSON.stringify(bookState().browserPages)}`)
 
   // ---- Removed at home ----
   await homePage.getByRole('button', { name: 'Settings' }).click()
@@ -342,8 +346,8 @@ try {
   check('and its key is gone from this computer', kept === null, String(kept))
   check('nothing in it ever reached another address', reached.length === 0, String(reached))
 } finally {
-  await book?.close().catch(() => {})
-  await home.close().catch(() => {})
+  if (book) await closeApp(book, 'notebook')
+  await closeApp(home, 'home')
   elsewhere.close()
 }
 console.log(failed ? `${failed} failed` : 'all passed')

@@ -86,11 +86,11 @@ test('another machine\'s system is told by its paths', () => {
   for (const place of ['ssh://box/home/me', 'ssh://box', 'wsl://Ubuntu/mnt/c']) assert.equal(placePlatform(place, 'win32'), 'linux', place)
 })
 
-test('another machine\'s folders are not shown in the side panel, and its case is its own', async () => {
+test('the side panel shows the folders of the session\'s machine only, whose case is its own', async () => {
   const { viewableFolders } = await import('./projectFolders.ts')
   const { projectKey } = await import('./projects.ts')
   assert.deepEqual(viewableFolders({ trustedFolders: ['/home/me'], repositoryPreferences: [{ folder: '/home/me/web', folders: ['/home/me/api', 'wsl://Ubuntu/home/me/api'] }] }, { cwd: '/home/me/web' }), ['/home/me/web', '/home/me/api'])
-  assert.deepEqual(viewableFolders(undefined, { cwd: 'wsl://Ubuntu/home/me/web' }), [])
+  assert.deepEqual(viewableFolders(undefined, { cwd: 'wsl://Ubuntu/home/me/web' }), ['wsl://Ubuntu/home/me/web'])
   // Linux keeps case, from Windows too; a Windows machine folds it, from Linux too.
   assert.notEqual(projectKey('wsl://Ubuntu/home/me/App', 'win32'), projectKey('wsl://Ubuntu/home/me/app', 'win32'))
   assert.equal(projectKey('ssh://pc/C:/Users/Me/App', 'linux'), projectKey('ssh://pc/C:/Users/me/app', 'linux'))

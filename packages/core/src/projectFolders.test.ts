@@ -44,6 +44,11 @@ test('the side panel can show a session its own folder and the trusted ones of i
   const state = trustFolder(setRepositoryPreference(createInitialState(), '/work/web', { folders: ['/work/api', '/strange'] }, 'linux'), '/work/api')
   assert.deepEqual(viewableFolders(state.settings, { cwd: '/work/web' }), ['/work/web', '/work/api'])
   assert.deepEqual(viewableFolders(undefined, { cwd: '/work/web' }), ['/work/web'])
+  // On another machine, those on the same one.
+  assert.deepEqual(viewableFolders(undefined, { cwd: 'ssh://box/work/web' }), ['ssh://box/work/web'])
+  const mixed = trustFolder(trustFolder(setRepositoryPreference(createInitialState(), 'ssh://box/work/web', { folders: ['ssh://box/work/api', '/work/api'] }, 'linux'), '/work/api'), 'ssh://box/work/api')
+  assert.deepEqual(viewableFolders(mixed.settings, { cwd: 'ssh://box/work/web' }), ['ssh://box/work/web', 'ssh://box/work/api'])
+  assert.deepEqual(viewableFolders(undefined, { cwd: 'other://box/work' }), [])
 })
 
 test('a folder added to a session is kept with it, given once, and can be taken away', () => {

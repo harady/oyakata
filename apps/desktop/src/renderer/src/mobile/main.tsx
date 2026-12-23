@@ -1071,8 +1071,9 @@ const theme = () => document.documentElement.setAttribute('data-theme', dark.mat
 theme()
 dark.addEventListener('change', theme)
 
-// Keeps the page's files, to open it with no network (see public/mobile-sw.js).
-if ('serviceWorker' in navigator && window.isSecureContext) void navigator.serviceWorker.register('/mobile-sw.js', { scope: '/' }).catch(() => {})
+// Keeps the page's files, to open it with no network (see public/mobile-sw.js). Not in a tab of the app: it needs
+// neither that nor notes, and with two tabs opening at once a worker now and then never started, nor did its page.
+if (!inAppTab && 'serviceWorker' in navigator && window.isSecureContext) void navigator.serviceWorker.register('/mobile-sw.js', { scope: '/' }).catch(() => {})
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

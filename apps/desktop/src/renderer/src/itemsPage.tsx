@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react'
 import { isClosed, ITEM_LIMITS, sortItems, type Bot, type Item, type ItemOwner, type Session } from '@oyakata/core'
 import { t } from './i18n'
 import { useItems } from './items'
+import { itemLogLines } from './ownWords'
 import { ItemAnswer } from './itemAnswer'
 import { PullRequestGroups, useOverview, type PullRequestsPageProps } from './itemsPullRequests'
 import { answerOnComputer } from './yourTurn'
@@ -37,32 +38,6 @@ function useBots(): Bot[] {
 function timeText(at: number): string {
   const when = new Date(at)
   return when.toDateString() === new Date().toDateString() ? when.toLocaleTimeString() : when.toLocaleString()
-}
-
-const SENT = 'The answer was sent to the session that asked'
-const NOT_SENT = 'The answer could not be sent to the session that asked; it is kept here'
-const STARTED = 'The session that asked was not running; it was started to take the answer'
-const MERGED: Record<string, string> = {
-  [SENT]: ' (sent to the session that asked)',
-  [NOT_SENT]: ' (it could not be sent to the session that asked)',
-  [STARTED]: ' (the session that asked was started to take it)',
-}
-
-/** What became of a suggestion, as the log keeps it and as it is shown. */
-const SUGGESTION_WORDS: Record<string, string> = { Suggested: 'Suggested', 'Taken up by the person': 'Taken up', 'Canceled: Dismissed': 'Passed on' }
-
-/** The log as shown, newest first: an answer and whether it was sent are one line. */
-function logLines(log: Item['log']): { at: number; by: string; what: string }[] {
-  const lines: { at: number; by: string; what: string }[] = []
-  for (const entry of log) {
-    const last = lines.at(-1)
-    if (last && last.what.startsWith('Answered: ') && Object.hasOwn(MERGED, entry.what)) {
-      last.what += MERGED[entry.what]
-      continue
-    }
-    lines.push({ ...entry })
-  }
-  return lines.reverse()
 }
 
 /** Which of the two was last shown; kept for the page shown again. */
@@ -186,8 +161,9 @@ function ItemRow(props: {
     if (!done.ok) setError(t(done.error))
   }
   const passedOn = item.state === 'canceled' && item.log.at(-1)?.what === 'Canceled: Dismissed'
+  const result = item.state === 'canceled' && item.result === 'the bot was removed' ? t('the bot was removed') : item.result
   // What the row says after its title: the question, or what it waits for, or how it ended.
-  const said = item.ask?.question ?? item.suggested?.why ?? (item.waitingFor ? t('Waits for {what}', { what: item.waitingFor.text }) : passedOn ? t('Passed on') : item.result)
+  const said = item.ask?.question ?? item.suggested?.why ?? (item.waitingFor ? t('Waits for {what}', { what: item.waitingFor.text }) : passedOn ? t('Passed on') : result)
   return (
     <li className={`items-row ${props.open ? 'open' : ''}`}>
       <button type="button" className="items-pick" aria-expanded={props.open} onClick={props.onToggle}>
@@ -229,7 +205,7 @@ function ItemRow(props: {
           {item.answer && (
             <p><span className="items-label">{t('Your answer')}</span> {item.answer.text} <span className="items-at">{timeText(item.answer.at)}</span></p>
           )}
-          {item.result && <p><span className="items-label">{t(item.state === 'canceled' ? 'Why' : 'Result')}</span> {passedOn ? t('Passed on') : item.result}</p>}
+          {item.result && <p><span className="items-label">{t(item.state === 'canceled' ? 'Why' : 'Result')}</span> {passedOn ? t('Passed on') : result}</p>}
           {(item.links.sessions.length > 0 || item.links.urls.length > 0) && (
             <div className="items-links">
               {item.links.sessions.map((id) => {
@@ -246,8 +222,8 @@ function ItemRow(props: {
             </div>
           )}
           <ol className="items-log" aria-label={t('Log')}>
-            {logLines(item.log).map((entry, i) => (
-              <li key={i}><span className="items-at">{timeText(entry.at)}</span> {props.byName(entry.by)}: {Object.hasOwn(SUGGESTION_WORDS, entry.what) ? t(SUGGESTION_WORDS[entry.what]!) : entry.what}</li>
+            {itemLogLines(item.log, t).map((entry, i) => (
+              <li key={i}><span className="items-at">{timeText(entry.at)}</span> {props.byName(entry.by)}: {entry.what}</li>
             ))}
           </ol>
         </div>

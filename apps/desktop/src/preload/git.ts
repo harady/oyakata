@@ -17,6 +17,11 @@ export const gitApi: GitApi = {
   gitMissing: () => ipcRenderer.invoke('git:missing'),
   gitHead: (folder) => ipcRenderer.invoke('folder:head', folder),
   repositoriesInside: (folders) => ipcRenderer.invoke('changes:repositories', folders),
+  onFoldersElsewhere: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('changes:look-again', handler)
+    return () => ipcRenderer.removeListener('changes:look-again', handler)
+  },
   branchChanges: (folder, scope, comparison) => ipcRenderer.invoke('changes:list', folder, scope, comparison),
   comparisonBranches: (folder) => ipcRenderer.invoke('changes:branches', folder),
   checkoutBranches: (folder) => ipcRenderer.invoke('changes:checkout-branches', folder),
@@ -44,5 +49,6 @@ export const gitApi: GitApi = {
   changeFilePath: (folder, path) => ipcRenderer.invoke('files:change-path', folder, path),
   changeImages: (folder, group, path, oldPath, scope, comparison) => ipcRenderer.invoke('changes:images', folder, group, path, oldPath, scope, comparison),
   changeConflict: (folder, path) => ipcRenderer.invoke('changes:conflict', folder, path),
+  conflictPlaces: (folder, path) => ipcRenderer.invoke('changes:conflict-places', folder, path),
   changeDiff: (folder, group, path, oldPath, scope, comparison, context) => ipcRenderer.invoke('changes:diff', folder, group, path, oldPath, scope, comparison, context),
 }

@@ -8,6 +8,7 @@ import { machinesApi } from './machines'
 import { pullRequestsApi } from './pullRequests'
 import { worktreesApi } from './worktrees'
 import { filesApi } from './files'
+import { settingsFileApi } from './settingsFile'
 import { browserApi } from './browser'
 import { usageApi } from './usage'
 
@@ -15,6 +16,7 @@ const api: OyakataApi = {
   ...usageApi,
   ...browserApi,
   ...filesApi,
+  ...settingsFileApi,
   ...worktreesApi,
   ...pullRequestsApi,
   ...gitApi,

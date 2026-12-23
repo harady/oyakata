@@ -15,7 +15,7 @@ import { ChipMenu, MenuItem, MenuList, menuKeys } from './agents'
 import { BrowserDownloads } from './browserDownloads'
 import { BrowserSiteDataDialog } from './browserSiteData'
 import { browserPartition } from '../../shared/browserProfile'
-import { computerPartition } from '../../shared/otherComputer'
+import { COMPUTER_TAB_AGENT, computerPartition } from '../../shared/otherComputer'
 import { t } from './i18n'
 import { CANCEL_PICK_SCRIPT, PICK_SCRIPT, type PickResult } from './pagePick'
 import { createListeners } from './listeners'
@@ -536,6 +536,8 @@ function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) 
     view.setAttribute('partition', props.partition)
     const cleanAtAttach = cleanUserAgent.current
     if (cleanAtAttach) view.setAttribute('useragent', browserUserAgent(true))
+    // So that the page knows it is in a tab, not on a phone.
+    if (page.computer) view.setAttribute('useragent', `${navigator.userAgent} ${COMPUTER_TAB_AGENT}`)
     const id = page.id
     const update = () => {
       if (!ready.has(id)) return

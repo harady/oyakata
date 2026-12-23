@@ -22,7 +22,7 @@ export async function showTurnBadge(count: number): Promise<void> {
 }
 
 /** In a tab of another computer's Oyakata (see otherComputer.tsx), which gives a page no notifications. */
-export const inAppTab = /\bElectron\//.test(navigator.userAgent)
+export const inAppTab = /\bOyakataTab\//.test(navigator.userAgent)
 
 const supported = () => !inAppTab && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && window.isSecureContext
 

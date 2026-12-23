@@ -5,6 +5,7 @@ import { APP_HOST, APP_SCHEME } from './ipcSender'
 // It counts the window's calls to every handler set up after it.
 import { startProfile } from './debugProfile'
 import { registerIpc } from './ipc/appIpc'
+import { lookForPageStorage } from './pageStorage'
 import { CHAT_IMAGE_SCHEME, pruneChatImages, serveChatImage, setChatImageFolder } from './chatImages'
 import { MEDIA_SCHEME } from './mediaPreview'
 import { keepOffOtherComputers } from './otherComputerFiles'
@@ -123,6 +124,7 @@ if (envProxy) {
     callback(login.username, login.password)
   })
 }
+lookForPageStorage()
 const draftAttachments = new DraftAttachments(app.getPath('userData'))
 const launchResume = claudeResumeArg(process.argv.slice(process.defaultApp ? 2 : 1))
 const isFirstInstance = app.requestSingleInstanceLock(launchResume ? { claudeResume: launchResume.id ?? '' } : {})
