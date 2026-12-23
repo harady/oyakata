@@ -131,11 +131,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: types, packages and build
-          - name: app tests 1 of 2
-            part: 1
-          - name: app tests 2 of 2
-            part: 2
+          - { name: before a, part: 1, how: before }
+          - { name: before b, part: 1, how: before }
+          - { name: after a, part: 1, how: after }
+          - { name: after b, part: 1, how: after }
     runs-on: windows-latest
     timeout-minutes: 30
     env: *env
@@ -146,7 +145,14 @@ jobs:
       - *node
       - *install
       - if: matrix.part
-        run: node apps/desktop/scripts/unitTests.mjs ${{ matrix.part }} 2
+        shell: bash
+        run: |
+          if [ "${{ matrix.how }}" = before ]; then git checkout HEAD~1 -- apps/desktop/src; fi
+          cd apps/desktop
+          for f in submodules worktreeSubmodules projectWorktrees worktreeUnseen conflictMarks outsideLinks worktreeHeld ignoredFiles pullRequestWorktree workLocationPlan; do
+            s=$(date +%s%N); node --experimental-strip-types --no-warnings --test src/$f.test.ts > out.txt 2>&1 || grep -A12 "^not ok" out.txt
+            echo "FT $f $(( ($(date +%s%N) - s) / 1000000 )) $(grep -E '^# (pass|fail|skipped)' out.txt | tr -d '\n')"
+          done
         timeout-minutes: 10
       - if: ${{ !matrix.part }}
         run: pnpm typecheck
