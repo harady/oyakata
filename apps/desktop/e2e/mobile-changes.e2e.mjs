@@ -234,6 +234,9 @@ try {
     await pr.getByRole('button', { name: 'Read the description, comments and reviews' }).click()
     return until(async () => (await box.inputValue()) === 'Thanks!\nI added one.')
   })())
+  // Changed and changed back, with the list read anew since, they are still the words that may have gone.
+  await box.fill('Thanks!')
+  await box.fill('Thanks!\nI added one.')
   await sendIt.click()
   check('sent again it is found on GitHub and not posted a second time', await until(async () => (await pr.innerText()).includes('Comment sent.')) && writes().length === 1 && writes()[0].kind === 'comment' && writes()[0].login === 'dana', JSON.stringify(writes()))
   check('and is among the comments once, the newest', await until(async () => (await pr.locator('li', { hasText: 'I added one.' }).count()) === 1) && (await pr.locator('li').allInnerTexts()).findIndex((x) => x.includes('I added one.')) === 2, (await pr.locator('li').allInnerTexts()).join(' | '))

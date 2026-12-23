@@ -8,7 +8,7 @@ import { t } from '../i18n'
 import { loadJson, saveJson } from '../storage'
 import { sendPhoneComment } from './bridge'
 
-/** Words not yet known to be on GitHub. `above`: the newest comment shown when they were first sent, by which they are found there. */
+/** Words not yet known to be on GitHub. `above`: the newest comment shown when any of them were first sent, by which they are found there; it stays when they are changed, as they may be changed back. */
 interface Draft { text: string; above?: number }
 
 /** What the page forgets when it is paired or unpaired. */
@@ -64,7 +64,7 @@ export function CommentForm(props: { sessionId: string; activity: MobileActivity
         <button type="button" className="phone-new" onClick={() => { setOpen(true); setSaid('') }}>{t(replyTo ? 'Reply…' : 'Add a comment')}</button>
       ) : (
         <>
-          <textarea value={draft.text} rows={3} maxLength={COMMENT_MAX} aria-label={t(replyTo ? 'Reply' : 'Comment')} aria-describedby={who} disabled={busy} onChange={(e) => change({ text: e.target.value })} />
+          <textarea value={draft.text} rows={3} maxLength={COMMENT_MAX} aria-label={t(replyTo ? 'Reply' : 'Comment')} aria-describedby={who} disabled={busy} onChange={(e) => change({ ...draft, text: e.target.value })} />
           <p id={who}>{t('This will be posted to GitHub as @{login} using gh.', { login })}</p>
           <div className="phone-commit-buttons">
             <button type="button" className="phone-new" disabled={busy || !draft.text.trim()} onClick={() => void send()}>{busy ? t('Sending…') : t(replyTo ? 'Send reply' : 'Send comment')}</button>
