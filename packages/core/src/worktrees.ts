@@ -207,8 +207,8 @@ export function isWorkedIn(path: string, folders: readonly string[], placeOf?: P
 /**
  * The worktree that removing `session` deletes with it: the one made for it, unless another
  * session (handed off from it, or started in its folder) still works in it. Null when none,
- * and for a worktree that was there already. Without
- * `placeOf`, a session that opened the worktree through a link is not seen.
+ * and for a worktree that was there already. Without `placeOf`, a session that opened the worktree
+ * through a link is not seen.
  */
 export function worktreeToDelete(sessions: readonly Pick<Session, 'id' | 'cwd' | 'worktree'>[], session: Pick<Session, 'id' | 'cwd' | 'worktree'>, placeOf?: PlaceToldOf): SessionWorktree | null {
   const tree = session.worktree
