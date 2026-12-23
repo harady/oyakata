@@ -151,6 +151,26 @@ export async function repositoryRoot(folder: string): Promise<string | null> {
   return gitDir && basename(gitDir) === '.git' ? dirname(gitDir) : null
 }
 
+/**
+ * The main folder of the repository that has the checkout `folder` is in as its own: its main one,
+ * or a worktree on its list. Null for a folder in none, and for one not on the list.
+ */
+export async function repositoryWithCheckout(folder: string): Promise<string | null> {
+  const root = await repositoryRoot(folder)
+  if (!root) return null
+  // The checkout's own folder on disk, to compare with those on the list.
+  let top = await realPlace(folder).catch(() => null)
+  while (top && !(await lstat(join(top, '.git')).catch(() => null))) top = dirname(top) === top ? null : dirname(top)
+  if (!top) return null
+  const checkout = top
+  const has = async (path: string) => {
+    const place = await realPlace(path).catch(() => null)
+    return place !== null && sameFolder(place, checkout)
+  }
+  if (await has(root)) return root
+  return (await Promise.all((await registeredWorktrees(root)).map((entry) => has(entry.path)))).includes(true) ? root : null
+}
+
 async function commonGitDir(folder: string): Promise<string | null> {
   const common = await git(folder, ['rev-parse', '--path-format=absolute', '--git-common-dir'], 10_000)
   return common.ok ? onItsDrive(folder, normalize(common.out.replace(/\r?\n$/, ''))) : null

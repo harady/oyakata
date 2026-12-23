@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto'
 import { lstat } from 'node:fs/promises'
 import { basename, isAbsolute, join } from 'node:path'
-import { draftPrompt, gitFailureLines, parseCommitDraft, parsePullRequestDraft, type DraftKind } from '@oyakata/core'
+import { draftPrompt, gitFailureLines, parseCommitDraft, parsePullRequestDraft, type DraftKind, vendorEnv } from '@oyakata/core'
 import { folderOk, gitIn, repoOf, type Repo } from './changes'
 import { git, repositoryRoot, sameFolder } from './worktrees'
 import { createGitHubPullRequest, createGitHubRepository, prepareGitHubPullRequest, repositoryOwner } from './pullRequests'
-import { sessionById } from './appState'
+import { savedSettings, sessionById } from './appState'
+import { folderTrusted, TRUST_FIRST } from './folderTrust'
 import { askAgentOnce, DRAFT_AGENTS, isDraftAgent } from './draftAgent'
 import type { ChangesPublishState, ChangesTextDraftResult, CheckoutBranches, SwitchBranchResult, HistoryChange, PublishResult, PullRequestDraft, PullRequestDraftResult, RepositoryDraft, RepositoryDraftResult } from '../shared/api'
 
@@ -492,6 +493,8 @@ export function draftChangesText(folder: unknown, revision: unknown, kind: unkno
   if (!isDraftAgent(agent)) return Promise.resolve(failed('Drafts are written by Claude Code or Codex only.'))
   if (what === 'pr' && (typeof base !== 'string' || !/^[\w][\w./-]{0,199}$/.test(base) || base.includes('..'))) return Promise.resolve(failed('A draft could not be written.'))
   return inCheckout(folder, async (repo): Promise<ChangesTextDraftResult> => {
+    // The agent runs in the checkout, with what the checkout sets up for it.
+    if (!(await folderTrusted(savedSettings(), agent, repo.top, vendorEnv(savedSettings(), agent, session?.account)))) return failed(TRUST_FIRST)
     const state = await snapshot(repo)
     if (!state) return stale()
     const input = { kind: what, branch: state.head.branch, stat: '', diff: '', commits: undefined as string[] | undefined }

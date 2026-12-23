@@ -63,6 +63,7 @@ export const common: Readonly<Record<string, string>> = {
   'Pin tab': 'タブをピン留め',
   'Unpin tab': 'タブのピン留めを解除',
   'Close tab': 'タブを閉じる',
+  'This folder is not trusted yet. Start a chat in it and trust it first.': '信頼していないフォルダーなので、始めません。このフォルダーでチャットを始めて「このフォルダーを信頼する」を選ぶと使えます。',
   'Trust this folder?': 'このフォルダーを信頼しますか？',
   'Do you trust the files in this folder?': 'このフォルダーのファイルを信頼しますか？',
   Find: '検索',

@@ -331,5 +331,37 @@ try {
   await closed('a worktree')
 }
 
+// Claude Code asks in the same way: that worktree is trusted as its repository is.
+const seedClaude = (cwd) => writeFileSync(join(userData, 'state.json'), JSON.stringify({
+  ...saved(),
+  settings: { commands: { claude: `node "${fake}"`, copilot: `node "${fakeCopilot}"` }, trustedFolders: [copilotRepo] },
+  sessions: [['s_claude', 'claude'], ['s_copilot', 'copilot']].map(([id, vendor]) => ({ id, vendor, cwd, title: `${vendor} trust check`, createdAt: 1, view: 'chat', chatOnly: true })),
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [0.5, 0.5], children: [{ kind: 'pane', id: 'p_1', sessionId: 's_claude' }, { kind: 'pane', id: 'p_2', sessionId: 's_copilot' }] } }],
+  activeWorkbenchId: 'wb_main',
+}))
+seedClaude(copilotTree)
+;({ app, page } = await launch())
+try {
+  const started = await startedOnOpen(() => launches().some((l) => l.cwd.toLowerCase().endsWith('copilot-tree')))
+  check('a Claude Code chat in a worktree of a trusted repository starts without asking', started.ok, started.detail)
+} finally {
+  await closed('a worktree, Claude Code')
+}
+
+// A folder its repository does not list as a worktree: asked about.
+const unlisted = join(userData, 'unlisted')
+mkdirSync(unlisted)
+writeFileSync(join(unlisted, '.git'), readFileSync(join(copilotTree, '.git'), 'utf8'))
+seedClaude(unlisted)
+;({ app, page } = await launch())
+try {
+  const cards = page.getByRole('alertdialog', { name: 'Trust this folder?' })
+  check('a folder its repository does not list as a worktree is asked about', await until(async () => (await cards.count()) === 2, START_ON_OPEN_MS), String(await cards.count()))
+  await page.waitForTimeout(1500)
+  check('and nothing is started in it', !copilotIn('unlisted') && !launches().some((l) => l.cwd.toLowerCase().endsWith('unlisted')))
+} finally {
+  await closed('a folder not listed')
+}
+
 console.log(failed ? `${failed} FAILED` : 'all passed')
 process.exit(failed ? 1 : 0)
