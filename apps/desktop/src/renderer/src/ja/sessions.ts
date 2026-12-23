@@ -407,4 +407,10 @@ export const sessions: Readonly<Record<string, string>> = {
   'Unread': '未読',
   'The connection to {machine} was lost. Restart connects again.': '{machine} との接続が切れました。「再起動」を押すと再接続します。',
   'The session host on {machine} is of an earlier version. Replacing it ends the {count} sessions it runs there. Replace it and start the sessions here?': '{machine} のセッションホストは以前のバージョンです。入れ替えると、そこで動いている {count} 個のセッションが終了します。入れ替えて、ここのセッションを開始しますか？',
+  'This conversation is open somewhere else': 'この会話は、ほかで開かれています',
+  'Another app or a terminal has it open.': 'ほかのアプリかターミナルで開かれています。',
+  'To go on with the original, close it there first.': '元の会話を続けるには、先にそちらを閉じてください。',
+  'The copy has everything said so far, and the original stays as it is.': 'コピーにはこれまでの会話がすべて入り、元の会話はそのまま残ります。',
+  'Both write to the same conversation, and messages from one of them can go missing.': '両方が同じ会話に書き込むため、片方のメッセージが見えなくなることがあります。',
+  'Continue anyway': 'このまま続ける',
 }

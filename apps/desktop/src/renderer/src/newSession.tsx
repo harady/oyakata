@@ -134,8 +134,8 @@ export function NewSessionPage(props: {
   const place = session.cwd ? parsePlace(session.cwd) : null
   const there = place?.machine ?? null
   const windowsThere = !!there && placePlatform(session.cwd, '') === 'win32'
-  // On another machine only Claude Code and Codex run as a chat yet, Codex only on Linux; the others start in a terminal there.
-  const chat = canStartAsChat(session.vendor) && (!there || session.vendor === 'claude' || (!windowsThere && session.vendor === 'codex'))
+  // On another machine only Claude Code and Codex run as a chat yet; the others start in a terminal there.
+  const chat = canStartAsChat(session.vendor) && (!there || session.vendor === 'claude' || session.vendor === 'codex')
   const primaryView = chat ? newSessionView(undefined, session.vendor, props.defaultView(session.vendor)) : 'terminal'
   const alternateView = primaryView === 'chat' ? 'terminal' : 'chat'
   // A chat may start another program than the terminal (an agent of one's own with a chat command):
@@ -480,6 +480,7 @@ export function NewSessionPage(props: {
                 <span className="pi-text">
                   <span className="pi-label">{farFolderLabel()}</span>
                 </span>
+                <span className="pi-hint">{t('Experimental')}</span>
               </button>
               {picksFar && (
                 <FarFolder

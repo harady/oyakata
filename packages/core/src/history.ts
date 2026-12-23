@@ -599,6 +599,15 @@ export function resumePastConversation(
   return { state: { ...state, sessions: [...state.sessions, session] }, session, existing: false }
 }
 
+/** A past conversation, gone on with in a copy of it: a new session, whatever session holds the original, which is left as it is. */
+export function copyPastConversation(state: AppState, c: Parameters<typeof resumePastConversation>[1], title: string, id?: string, view?: SessionView): { state: AppState; session: Session } | null {
+  const made = resumePastConversation({ ...state, sessions: [] }, c, id, view)
+  if (!made || !isValidVendorSessionId(c.id)) return null
+  const { vendorSessionId: _original, ...rest } = made.session
+  const session: Session = { ...rest, title, forkOf: c.id }
+  return { state: { ...state, sessions: [...state.sessions, session] }, session }
+}
+
 /** Notes where a session's conversation was launched from (a vendor session ID), or that its record says nothing of it ('' ). */
 export function setLaunchParent(state: AppState, id: string, parent: string): AppState {
   const one = state.sessions.find((s) => s.id === id)

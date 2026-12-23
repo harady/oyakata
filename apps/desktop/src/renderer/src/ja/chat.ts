@@ -128,8 +128,8 @@ export const chat: Readonly<Record<string, string>> = {
   'Add a message to the queue…': 'メッセージをキューに追加…',
   'Stops the current turn (Esc)': '今の作業を止めます（Esc）',
   '{agent} is not running. Click Restart above the chat.': '{agent} は動いていません。チャットの上にある［再起動］を押してください。',
-  'This conversation is open somewhere else, such as in another app or a terminal. Close it there, then click Restart above the chat.':
-    'この会話は、ほかのアプリやターミナルなどで開かれています。そちらで閉じてから、チャットの上にある［再起動］を押してください。',
+  'This conversation is open somewhere else, such as in another app or a terminal. Close it there, then click Restart above the chat, or continue in a copy.':
+    'この会話は、ほかのアプリやターミナルなどで開かれています。そちらで閉じてから、チャットの上にある［再起動］を押すか、コピーで続けてください。',
   'Sending the files to {machine}…': 'ファイルを {machine} に送信中…',
   '{file} is a folder. Only files can be sent to {machine}.': '{file} はフォルダーです。{machine} に送れるのはファイルだけです。',
   '{file} is over {size} MB, too large to send to {machine}.': '{file} は {size} MB を超えているため、{machine} に送れません。',

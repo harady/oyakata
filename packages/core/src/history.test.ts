@@ -23,6 +23,7 @@ import {
   parseState,
   savedState,
   startDraft,
+  copyPastConversation,
   resumePastConversation,
   sessionOfConversation,
   wholeLines,
@@ -236,6 +237,18 @@ test('resuming: a new session on the conversation, or the one that holds it alre
   assert.deepEqual([backInTerminal.session.id, backInTerminal.session.chatOnly, backInTerminal.session.view], ['s_new', undefined, undefined])
   // Only a conversation ID of the plain form is taken (it ends up on a command line).
   assert.equal(resumePastConversation(state, { ...c, id: 'x; rm -rf /' }), null)
+})
+
+test('going on in a copy: always a new session, that forks the conversation', () => {
+  const c = { vendor: 'claude' as const, id: ID, cwd: '/work/app', title: 'Readme tidy' }
+  const held = archiveSession(resumePastConversation(createInitialState(), c, 's_held')!.state, 's_held')
+  const made = copyPastConversation(held, c, 'Readme tidy (fork)', 's_copy')!
+  assert.deepEqual([made.session.id, made.session.title, made.session.forkOf, made.session.vendorSessionId], ['s_copy', 'Readme tidy (fork)', ID, undefined])
+  assert.deepEqual([made.session.cwd, made.session.chatOnly], ['/work/app', true])
+  assert.deepEqual(made.state.sessions.map((s) => s.id), ['s_held', 's_copy'])
+  assert.equal(made.state.sessions[0], held.sessions[0])
+  assert.equal(copyPastConversation(held, c, 'Copy', 's_copy', 'terminal')!.session.chatOnly, undefined)
+  assert.equal(copyPastConversation(held, { ...c, id: 'x; rm -rf /' }, 'Copy'), null)
 })
 
 test('history counts text messages only when the whole transcript is available', () => {

@@ -45,10 +45,7 @@ function run(line: string, input: string, cwd: string, timeoutMs: number): Promi
     let stderr = ''
     // The app's own variables are left out, as for the sessions (one that says it runs inside
     // another agent would change how the vendor's CLI behaves). No window shows (see hiddenRun.ts).
-    // cmd.exe looks for a command in the folder it runs in before PATH: a `codex.bat` the session's
-    // folder holds would run in place of the vendor's CLI. NoDefaultCurrentDirectoryInExePath stops
-    // that (elsewhere it means nothing).
-    const env = { ...sessionEnv(process.env), NO_COLOR: '1', NoDefaultCurrentDirectoryInExePath: '1' }
+    const env = { ...sessionEnv(process.env), NO_COLOR: '1' }
     // Given whole, not through a pipe: the question is private (see hiddenRun.ts).
     const child = runHidden(line, { cwd, stdin: input, stderr: 'apart', env })
     running.add(child)
