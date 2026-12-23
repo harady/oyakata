@@ -13,6 +13,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -35,7 +36,8 @@ const writeInWsl = (path, text) => execFileSync('wsl.exe', ['-d', distribution, 
 const home = inWsl('sh', '-c', 'printf %s "$HOME"')
 const folder = inWsl('mktemp', '-d', `${home}/oyakata-check-XXXXXX`)
 const place = `wsl://${distribution}${folder}`
-const THREAD = '0a0b0c0d-1111-7222-8333-944455566677'
+// Its own each run: a run again on the same machine finds the conversation of the one before there.
+const THREAD = randomUUID()
 
 // The stand-in there, found on the PATH of a login shell (Ubuntu's profile adds ~/.local/bin).
 // It runs on the Node the app sends with its host, as there is none of its own.
@@ -156,11 +158,14 @@ try {
   const box = page.locator('.composer textarea')
   // The first time, Node and the host are sent there: some minutes on a slow network.
   check('trusted, it can be written to', await until(() => box.isEnabled(), 240_000))
-  check('it runs app-server there', readThere('started.log').split('\n').some((l) => l.includes('"app-server"')), readThere('started.log'))
+  check('it runs app-server there', await until(() => readThere('started.log').split('\n').some((l) => l.includes('"app-server"')), 240_000), readThere('started.log'))
+  // What is sent before it runs is given back, as for any chat starting: sent once its conversation is open.
+  check('its conversation opens', await until(() => sent().some((m) => m.method === 'thread/start'), 60_000), readThere('sent.log').slice(0, 600))
   await box.fill('hello there')
   await box.press('Enter')
   check('it runs there, in the folder, as the user, and answers', await until(async () => (await said()).includes(answer('hello there')) && !(await said()).includes(`${answer('hello there')}root`), 120_000), (await said().catch(() => '')).slice(-600))
   const opened = sent().find((m) => m.method === 'thread/start')
+  check('as a new one, not a resume of one nobody made', !sent().some((m) => m.method === 'thread/resume'))
   check('its conversation is opened in the folder there', opened?.params?.cwd === folder, JSON.stringify(opened))
   const all = readThere('sent.log')
   check('nothing it is told holds a path of this computer', !/(^|[^A-Za-z])[A-Z]:(\\\\|\/)/.test(all) && !all.includes('wsl://'), all.slice(0, 600))
