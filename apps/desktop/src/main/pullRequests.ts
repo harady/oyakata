@@ -782,7 +782,7 @@ export async function createGitHubPullRequest(root: string, repo: string, branch
         if (there && (refused || there.title !== input.title)) return publishProblem('This branch already has an open pull request.')
         if (!there) {
           return publishProblem(refused ? GITHUB_READ_MESSAGES[sent.kind]
-            : there === null ? 'GitHub did not answer, and the pull request is not there. Try again.'
+            : there === null ? 'GitHub did not answer. Oyakata checked, and the pull request is not there. Try again.'
               : 'GitHub did not answer, so it is not known whether the pull request was created. Look at GitHub before you try again.')
         }
         url = there.html_url

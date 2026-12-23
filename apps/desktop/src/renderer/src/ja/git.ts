@@ -522,7 +522,8 @@ export const git: Readonly<Record<string, string>> = {
   'GitHub did not answer, and the review is not there. Try again.': 'GitHub から返事がなく、レビューも届いていません。もう一度お試しください。',
   'GitHub did not answer, so it is not known whether the review was sent. Trying again looks for it first.': 'GitHub から返事がなく、レビューが届いたか分かりません。もう一度押すと、届いているかを先に確認します。',
   'This branch already has an open pull request.': 'このブランチには、開いているプルリクエストがすでにあります。',
-  'GitHub did not answer, and the pull request is not there. Try again.': 'GitHub から返事がなく、プルリクエストも作成されていません。もう一度お試しください。',
+  'GitHub did not answer. Oyakata checked, and the pull request is not there. Try again.':
+    'GitHub から返事がありませんでした。確認したところ、プルリクエストは作成されていません。もう一度お試しください。',
   'GitHub did not answer, so it is not known whether the pull request was created. Look at GitHub before you try again.':
     'GitHub から返事がなく、プルリクエストが作成されたか分かりません。GitHub で確認してから、もう一度お試しください。',
   'GitHub did not answer, and the comment is not there. Try again.': 'GitHub から返事がなく、コメントも届いていません。もう一度お試しください。',
