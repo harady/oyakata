@@ -1,6 +1,28 @@
 !include "LogicLib.nsh"
+!include "FileFunc.nsh"
 
 !ifdef BUILD_UNINSTALLER
+  # Something of the app cannot be closed. Ask whether to try again; the error flag is set when not.
+  # The builder makes every uninstall silent once it is confirmed, so the command line tells whether
+  # someone is there to answer: with /S nothing is shown. Without /SD the message shows all the same.
+  Function un.AskToRetry
+    Push $R0
+    Push $R1
+    ${GetParameters} $R0
+    ClearErrors
+    ${GetOptions} $R0 "/S" $R1
+    ${If} ${Errors}
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(appCannotBeClosed)" IDCANCEL stop
+      ClearErrors
+      Goto done
+    ${EndIf}
+    stop:
+      SetErrors
+    done:
+    Pop $R1
+    Pop $R0
+  FunctionEnd
+
   # Windows keeps a program's file in use until the last process of it is gone. Wait for that, 10
   # seconds at most; the error flag is set when it is still in use then. Asking to write tells it
   # (error 32) and changes nothing; asking to delete is allowed even while the program runs.
@@ -119,6 +141,7 @@
         System::Call 'kernel32::GetFileAttributesW(w r0) i .r3'
         IntOp $3 $3 & 0x410
         ${If} $3 = 0x10
+          stopSessionHost:
           ClearErrors
           ${If} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
             ExecWait '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --stop-session-host-for-uninstall' $3
@@ -142,7 +165,10 @@
   Goto sessionHostReady
 
 sessionHostStillRunning:
-  MessageBox MB_OK|MB_ICONEXCLAMATION "$(appCannotBeClosed)" /SD IDOK
+  Call un.AskToRetry
+  ${IfNot} ${Errors}
+    Goto stopSessionHost
+  ${EndIf}
   SetErrorLevel 1
   Abort
 
@@ -174,6 +200,7 @@ sessionHostReady:
     # Remove the program first, trying again for 10 seconds: a process of it can still be ending (the
     # app was started a moment ago to stop its host), or a scanner can have it open. If it stays, stop
     # here, so the entry is still there to uninstall it with.
+    removeProgram:
     Push $0
     StrCpy $0 0
     ${Do}
@@ -186,7 +213,10 @@ sessionHostReady:
     ${LoopUntil} $0 >= 100
     Pop $0
     ${If} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
-      MessageBox MB_OK|MB_ICONEXCLAMATION "$(appCannotBeClosed)" /SD IDOK
+      Call un.AskToRetry
+      ${IfNot} ${Errors}
+        Goto removeProgram
+      ${EndIf}
       SetErrorLevel 1
       Abort
     ${EndIf}
