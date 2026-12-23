@@ -50,6 +50,15 @@ export interface ChatFound {
 export interface SessionResourcesSnapshot {
   room: SystemRoom | null
   processes: { id: string; pid: number }[]
+  /** The sessions that run on another machine: what they take there is not known here. */
+  elsewhere: string[]
+}
+
+/** What a session takes, with everything it has started. */
+export interface SessionUsage {
+  bytes: number
+  /** Its share of all the computer's processors, 0 to 1. */
+  cpu: number
 }
 
 /** The session host restarted (how many sessions it ran, each starting again), or why it was not. */
@@ -405,6 +414,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   /** Every running session's status (each told as it changes with onAgentStatus). */
   agentStatuses(): Promise<[string, SessionStatus][]>
   sessionResources(): Promise<SessionResourcesSnapshot>
+  /** What each of these processes takes, with all under it, by process ID; null when it could not be read. Takes a second or two. */
+  sessionUsage(pids: number[]): Promise<Record<number, SessionUsage> | null>
   /**
    * Restarts the session host, for one that has stuck: every session it runs ends, and starts again
    * on a new one, its conversation continued (see onHostRestarted). Resolves once the new one runs.

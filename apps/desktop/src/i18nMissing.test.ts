@@ -18,6 +18,7 @@ const SOURCE = fileURLToPath(new URL('./renderer/src', import.meta.url))
 
 /** Texts that are left in English on purpose, each with the reason. */
 const LEFT_IN_ENGLISH: Record<string, string> = {
+  'CPU': 'The same in Japanese.',
   'PID': 'The name of the number as the operating system shows it, the same in every language.',
   'GitHub Releases': 'The name of a service.',
   '{width} px': 'A number and a unit that read the same in every language.',
