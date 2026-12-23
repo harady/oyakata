@@ -288,6 +288,9 @@ try {
     check('what was made for it is taken back there', await until(() => !/fix-login|refs\/oyakata/.test(leftThere())), leftThere())
     check('and the chat goes on here too', session().cwd === join(local, 'part') && session().vendorSessionId === CONVERSATION && hereNow() === before, JSON.stringify(session()))
     await until(async () => (await page.locator('.composer textarea').first().isEnabled()) && (await page.locator('.composer .stop').count()) === 0)
+    // The dialog looked there before it was taken back: that is looked at again.
+    await dialog.locator('select').selectOption('')
+    await dialog.locator('select').selectOption(place)
     await until(() => go.isEnabled(), 90_000)
   }
 
