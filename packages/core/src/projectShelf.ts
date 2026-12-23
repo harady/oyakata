@@ -15,10 +15,6 @@ export interface ProjectShelf {
 
 export const EMPTY_SHELF: ProjectShelf = { pinned: [], archived: {} }
 
-export function isEmptyShelf(shelf: ProjectShelf): boolean {
-  return shelf.pinned.length === 0 && Object.keys(shelf.archived).length === 0
-}
-
 /** The shelf as it was saved, whatever shape that is. */
 export function parseShelf(raw: unknown): ProjectShelf {
   if (typeof raw !== 'object' || raw === null) return EMPTY_SHELF

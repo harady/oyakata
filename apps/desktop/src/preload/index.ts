@@ -24,7 +24,6 @@ const api: OyakataApi = {
   ...phoneApi,
   ...botsApi,
   platform: process.platform,
-  testRun: process.env.OYAKATA_HIDDEN === '1',
   // Tests set OYAKATA_LANGUAGE=en so they read the same words on any system.
   languageOverride: process.env.OYAKATA_LANGUAGE ?? '',
   appInfo: () => ipcRenderer.invoke('app:info'),

@@ -308,16 +308,6 @@ export function launchOptionArgv(vendor: VendorId, options: LaunchOptions | unde
   return args
 }
 
-/**
- * Text for a session's options chip, for example "opus · high · Accept edits".
- * Unset parts are left out; with everything on the vendor's default it says "Default".
- */
-export function launchOptionsLabel(vendor: VendorId, options: LaunchOptions | undefined): string {
-  const clean = cleanLaunchOptions(options)
-  const parts = [clean?.model, clean?.effort, permissionChoice(vendor, clean)?.label].filter(Boolean)
-  return parts.length ? parts.join(' · ') : 'Default'
-}
-
 /** True when two sets of options start the agent the same way. */
 export function sameLaunchOptions(a: LaunchOptions | undefined, b: LaunchOptions | undefined): boolean {
   const x = cleanLaunchOptions(a) ?? {}
@@ -391,11 +381,6 @@ export function agentReadiness(vendor: VendorId, check: { installed: boolean | n
   if (check.signIn === 'signed-out') return 'needs-sign-in'
   // Only an agent with no sign-in check of its own is ready without its word.
   return check.signIn === 'signed-in' || !signInCheckArgs(vendor) ? 'ready' : 'unknown'
-}
-
-/** The order agents are listed in by readiness: those ready first, those not here last. */
-export function readinessRank(readiness: AgentReadiness): number {
-  return { ready: 0, 'needs-sign-in': 1, checking: 2, unknown: 2, 'not-installed': 3 }[readiness]
 }
 
 /**

@@ -214,18 +214,3 @@ export function workbenchAttention(
   return summary
 }
 
-/** Words for a workbench chip badge, or null when nothing needs the user. */
-export function attentionLabel(summary: AttentionSummary): string | null {
-  const parts: string[] = []
-  if (summary.needsApproval) parts.push(`${summary.needsApproval} need${summary.needsApproval === 1 ? 's' : ''} approval`)
-  if (summary.waiting) parts.push(`${summary.waiting} waiting`)
-  return parts.length ? parts.join(', ') : null
-}
-
-/** Attention summary for every workbench, keyed by workbench ID. */
-export function attentionByWorkbench(
-  state: AppState,
-  statusOf: (sessionId: string) => SessionStatus,
-): Record<string, AttentionSummary> {
-  return Object.fromEntries(state.workbenches.map((w) => [w.id, workbenchAttention(w, statusOf)]))
-}

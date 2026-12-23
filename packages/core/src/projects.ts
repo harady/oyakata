@@ -58,12 +58,6 @@ export function lastUpdated(session: Session): number {
   return session.lastActiveAt ?? session.createdAt
 }
 
-/** Records that a session did something now. */
-export function touchSession(state: AppState, sessionId: string, at: number): AppState {
-  if (!state.sessions.some((s) => s.id === sessionId && s.lastActiveAt !== at)) return state
-  return { ...state, sessions: state.sessions.map((s) => (s.id === sessionId ? { ...s, lastActiveAt: at } : s)) }
-}
-
 export interface SessionGroup {
   /** Stable key, for remembering which groups are folded. */
   key: string

@@ -70,11 +70,6 @@ export function toggleSideTab(tab: SideTab): void {
   set(side.open && side.tab === tab ? { open: false } : { open: true, tab })
 }
 
-/** Opens the sidebar on a tab. */
-export function showSideTab(tab: SideTab): void {
-  set({ open: true, tab })
-}
-
 /** Keeps the width between its least and the smaller of its most and half the window. */
 function clamp(width: number): number {
   const max = Math.max(WIDTH_MIN, Math.min(WIDTH_MAX, Math.floor(window.innerWidth / 2)))

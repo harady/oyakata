@@ -15,6 +15,4 @@ export const DRAG_TYPE = 'application/x-oyakata-session'
 export type PaneMenuTarget = { tab: string | null; x: number; y: number; from: HTMLElement }
 export type NewTabSearch = 'jump' | 'files' | 'browser'
 
-export type PullFilter = PullRequest['state'] | 'none'
-
 export type ContinueIn = 'chat' | 'terminal' | 'fork-chat' | 'change-worktree'
