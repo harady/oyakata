@@ -19,7 +19,6 @@ import type { FarFile } from '../shared/farJobs'
 import { movingSessions } from './mainContext'
 import { noteMachineIdentity } from './machineIdentity'
 import { sideProgramThere } from './sideProgram'
-import { notFoundThere } from '../shared/startError'
 import type { StartPiped } from '../shared/pipedProgram'
 import { startOn, type Machine } from './machineStart'
 import { connectToMachine, keepOnlyOnMachine, machineReachedNow, type MachineReached } from './sessionHost'
@@ -168,7 +167,7 @@ export async function machineProgram(machine: Machine, words: readonly string[],
   if (!r) throw new Error(`${machine.name} is not reached`)
   if (r.far.system !== 'win32' && !look) return { file: words[0]!, args: words.slice(1) }
   const got = await farProgram(r.start, r.far, words, await r.asked)
-  if ('error' in got) throw new Error(got.error === `${words[0]} was not found` ? notFoundThere(words[0]!, machine.name) : farProgramProblem(words, got.error))
+  if ('error' in got) throw new Error(got.error === `${words[0]} was not found` ? `${words[0]} was not found on ${machine.name}. Install it there, then restart this session.` : farProgramProblem(words, got.error))
   return got
 }
 
