@@ -98,6 +98,7 @@ try {
   })
   await step('The result comes back to the bot', async () => { await need(() => heard().some((h) => h.heard?.includes('Writer') && h.heard?.includes('finished')), 90000, JSON.stringify(heard()).slice(-1500)); return JSON.stringify(heard().filter((h) => h.heard?.includes('Writer')).at(-1).heard).slice(0, 700) })
   await step('The bot’s row on the computer shows all of it', async () => { await page.locator('.side-section.bots button.workbench.bot').click(); await wait(2500); return bodyText(page) })
+  await step('Looking for what the bot said, in the jump palette', async () => { await page.keyboard.press('Control+K'); await wait(600); await page.keyboard.type('Docs keeper'); await wait(1200); const said = await bodyText(page); await page.screenshot({ path: join(shots, 'palette.png') }); await page.keyboard.press('Escape'); return said.slice(-500) })
   await step('The bot’s menu', async () => { await page.locator('.side-section.bots button.workbench.bot').click({ button: 'right' }); await wait(500); const said = (await page.locator('.menu, [role="menu"]').first().innerText()).replace(/\n+/g, ' / '); await page.screenshot({ path: join(shots, 'menu.png') }); await page.keyboard.press('Escape'); return said })
   await step('The bot can be read on the phone', async () => { await phone.goBack().catch(() => {}); await wait(1500); return bodyText(phone) })
 } finally {

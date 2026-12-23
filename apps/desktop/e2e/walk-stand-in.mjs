@@ -31,6 +31,7 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
     await hook('UserPromptSubmit', { prompt: text })
     if (text.includes('Write the guide')) {
       out({ type: 'control_request', request_id: 'ask-1', request: { subtype: 'can_use_tool', tool_name: 'Write', input: { file_path: 'guide.md', content: '# Guide' }, tool_use_id: 'toolu_1' } })
+      void hook('PermissionRequest', { tool_name: 'Write', tool_input: { file_path: 'guide.md', content: '# Guide' } })
     } else if (text.includes('Check the docs')) {
       const p = spawn(`oyakata session new --agent claude --view chat --name Writer --cwd "${process.env.WALK_WORK}" --report --message "Write the guide"`, { shell: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
       let said = ''
