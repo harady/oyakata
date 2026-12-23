@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
-import { allowsSkippingPermissions, CLAUDE_FOLDERS_MEMORY_ENV, claudeWordsSkipPermissions, folderArgs, quoteShellArg, terminalTakesFolders, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, claudeTrustsFolder, FOLDER_NOT_TRUSTED, folderTrustedHere, isHere, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, worktreeLabel, type ClaudeStreamEvent } from '@oyakata/core'
+import { allowsSkippingPermissions, CLAUDE_FOLDERS_MEMORY_ENV, claudeWordsSkipPermissions, folderArgs, quoteShellArg, terminalTakesFolders, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, claudeTrustsFolder, codexKnowsFolder, FOLDER_NOT_TRUSTED, folderTrustedHere, isHere, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, worktreeLabel, type ClaudeStreamEvent } from '@oyakata/core'
 import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { noteAgentStarted } from './agentsStarted'
 import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
@@ -38,7 +38,7 @@ import { shellFor, withoutShell } from './shellLaunch'
 import { recordCodexRateLimits } from './usage'
 import { noteTerminalOutput } from './terminalHistory'
 import { terminalOutput } from './viewers'
-import { madeFrom, sameFolder, worktreeForSetup } from './worktrees'
+import { madeFrom, repositoryRoot, sameFolder, worktreeForSetup } from './worktrees'
 
 export function stopCodexProcess(p: Terminal): Promise<boolean> {
   return new Promise((done) => {
@@ -324,7 +324,17 @@ export function createSessionRuntime() {
       return { ok: false, error: 'Invalid turn to rewind to' }
     }
     const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)) }
+    // Read before anything is waited for, so a stop asked meanwhile counts.
     const stopped = stops.get(req.sessionId) ?? 0
+    // `codex app-server` does not ask about a folder as Codex's terminal does, so the folder is asked
+    // about first: it starts once Codex's own record (only read) or the user here knows it.
+    if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !req.folderTrusted) {
+      const folders = [req.cwd, await repositoryRoot(req.cwd), madeFrom(req.cwd)].filter((f): f is string => !!f)
+      const home = userEnv(req.env).CODEX_HOME || process.env.CODEX_HOME || join(homedir(), '.codex')
+      if (!folders.some((f) => folderTrustedHere(savedSettings(), f)) && !codexKnowsFolder(readText(join(home, 'config.toml')) ?? undefined, folders)) {
+        return { ok: false, error: FOLDER_NOT_TRUSTED }
+      }
+    }
     try {
       const { file, args } = pipeCommand(base, env)
       const p = await spawnPipe(req.sessionId, {

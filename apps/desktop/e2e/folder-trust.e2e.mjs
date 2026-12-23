@@ -36,6 +36,8 @@ writeFileSync(
   fake,
   `import { appendFileSync } from 'node:fs'
 const args = process.argv.slice(2)
+// Asked who is signed in: answered with nothing, so no stand-in is left waiting.
+if (args[0] === 'auth') process.exit(0)
 if (args.length === 1 && args[0] === '--version') {
   console.log('2.1.333 (Claude Code)')
   process.exit(0)
@@ -215,6 +217,62 @@ try {
   await shot(app, 'chat-folder-trust-missing-agent.png')
 } finally {
   await closed('no agent')
+}
+
+// A Codex chat asks in the same way: a folder neither the user here nor Codex's own record knows
+// starts nothing until trusted, and one Codex's record knows starts at once.
+const codexHome = join(userData, 'codex-config')
+const codexNew = join(userData, 'codex-new')
+const codexKnown = join(userData, 'codex-known')
+for (const dir of [codexHome, codexNew, codexKnown]) mkdirSync(dir, { recursive: true })
+const codexLog = join(userData, 'codex.log')
+const fakeCodex = join(userData, 'fake-codex.mjs')
+writeFileSync(
+  fakeCodex,
+  `import { appendFileSync } from 'node:fs'
+if (process.argv.includes('--version')) {
+  console.log('codex-cli 0.177.3')
+  process.exit(0)
+}
+if (!process.argv.includes('app-server')) process.exit(0)
+appendFileSync(${JSON.stringify(codexLog)}, process.cwd() + '\\n')
+setInterval(() => {}, 1000)
+`,
+)
+const codexStarts = () => (existsSync(codexLog) ? readFileSync(codexLog, 'utf8').trim().split('\n').filter(Boolean) : [])
+const startsIn = (name) => codexStarts().some((cwd) => cwd.toLowerCase().endsWith(name))
+const seedCodex = (cwd) => writeFileSync(join(userData, 'state.json'), JSON.stringify({
+  ...saved(),
+  settings: { commands: { codex: `node "${fakeCodex}"` } },
+  sessions: [{ id: 's_codex', vendor: 'codex', cwd, title: 'Codex trust check', createdAt: 1, view: 'chat', chatOnly: true }],
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_codex' } }],
+  activeWorkbenchId: 'wb_main',
+}))
+process.env.CODEX_HOME = codexHome
+
+seedCodex(codexNew)
+;({ app, page } = await launch())
+try {
+  const card = page.getByRole('alertdialog', { name: 'Trust this folder?' })
+  check('a Codex chat in an unknown folder asks before it starts', await until(() => card.isVisible()))
+  await page.waitForTimeout(1500)
+  // The app's own lookups (the models it offers) may run Codex from its own folder.
+  check('no Codex is started in the folder while it waits', !startsIn('codex-new'), JSON.stringify(codexStarts()))
+  await card.getByRole('button', { name: 'Trust this folder' }).click()
+  check('trusting starts Codex in that folder', await until(() => startsIn('codex-new')), JSON.stringify(codexStarts()))
+} finally {
+  await closed('Codex asked and trusted')
+}
+
+writeFileSync(join(codexHome, 'config.toml'), `[projects.'${codexKnown}']\ntrust_level = "trusted"\n`)
+seedCodex(codexKnown)
+;({ app, page } = await launch())
+try {
+  const started = await startedOnOpen(() => startsIn('codex-known'))
+  check('a folder Codex’s own record knows starts without asking', started.ok, started.detail)
+  check('and shows no card', (await page.getByRole('alertdialog', { name: 'Trust this folder?' }).count()) === 0)
+} finally {
+  await closed('known to Codex')
 }
 
 console.log(failed ? `${failed} FAILED` : 'all passed')

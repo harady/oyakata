@@ -1636,6 +1636,35 @@ export function claudeTrustsFolder(claudeJson: string | undefined, folder: strin
   }
 }
 
+/**
+ * Whether Codex's own record (its `config.toml`, read as text) says something of one of these
+ * folders, trusted or not. Only the folders themselves count, not those they are in, as Codex
+ * looks up the folder it works in and the root of its repository. Only read, never written.
+ */
+export function codexKnowsFolder(configToml: string | undefined, folders: readonly string[]): boolean {
+  if (!configToml) return false
+  const key = (path: string) => trustKey(path.replace(/^\\\\\?\\/, ''))
+  const asked = new Set(folders.map(key))
+  let project: string | undefined
+  for (const line of configToml.split(/\r?\n/)) {
+    const table = /^\s*\[/.test(line)
+    if (table) {
+      const named = /^\s*\[\s*projects\s*\.\s*(?:'([^']*)'|("(?:[^"\\]|\\.)*"))\s*\]\s*(?:#.*)?$/.exec(line)
+      project = named?.[1]
+      if (named?.[2]) {
+        try {
+          project = JSON.parse(named[2]) as string
+        } catch {
+          project = undefined
+        }
+      }
+    } else if (project !== undefined && /^\s*trust_level\s*=\s*["'](?:trusted|untrusted)["']/.test(line) && asked.has(key(project))) {
+      return true
+    }
+  }
+  return false
+}
+
 /** What a chat's start answers when the folder is not trusted yet (the page asks the user). */
 export const FOLDER_NOT_TRUSTED = 'The folder is not trusted yet'
 
