@@ -11,6 +11,8 @@
 
 A conversation no session holds can also be removed from here: Claude Code conversations go to the Trash, Codex conversations are deleted permanently.
 
+Conversations of OpenCode and Kimi Code are listed too, once you have started a session of that agent in Oyakata. They can be resumed, but not searched by what was said; see the notes in [Supported agents](agents.md#the-agents).
+
 ## Conversations started in other apps
 
 Conversations started in a terminal are listed too, and so are those of other programs that run the same agents, when they are kept on this computer. Conversations that are only on the web are not.

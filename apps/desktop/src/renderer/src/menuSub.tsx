@@ -7,7 +7,7 @@ import { MenuItem, MenuList } from './agents'
 /** The list's width, and the gap between it and the menu. */
 const SIDE_ROOM = 230
 
-export function MenuSub(props: { label: string; hint?: string; /** Stays open while its list has the keyboard, wherever the pointer is. */ stay?: boolean; children: ReactNode }) {
+export function MenuSub(props: { label: string; hint?: string; /** Stays open while its list has the keyboard, wherever the pointer is. */ stay?: boolean; /** Nothing to list, or not yet: the item keeps its place in the menu, and opens nothing. */ unavailable?: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(false)
   // Opens to the left when there is no room on the right.
   const [flip, setFlip] = useState(false)
@@ -32,19 +32,20 @@ export function MenuSub(props: { label: string; hint?: string; /** Stays open wh
     const watch = new ResizeObserver(place)
     watch.observe(el)
     return () => watch.disconnect()
-  }, [open])
+  }, [open, props.unavailable])
   return (
     <div className="submenu-anchor" ref={anchor} onMouseLeave={() => { if (props.stay && anchor.current?.contains(document.activeElement)) return; setOpen(false); setLift(0) }}>
       <MenuItem
         label={props.label}
         hint={props.hint}
         arrow
-        expanded={open}
+        expanded={open && !props.unavailable}
+        unavailable={props.unavailable}
         // A click that follows the pointer resting on it must not shut it; the key (no pointer) toggles.
         onPick={(e?: unknown) => (e && typeof e === 'object' && 'detail' in e && e.detail === 0 && open ? setOpen(false) : show())}
         onHover={show}
       />
-      {open && (
+      {open && !props.unavailable && (
         <div ref={list} className={`options-menu submenu side ${flip ? 'flip' : ''}`} role="menu" aria-label={props.label} style={lift ? { top: -4 - lift } : undefined}>
           <MenuList>{props.children}</MenuList>
         </div>
