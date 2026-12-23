@@ -1,6 +1,6 @@
 import type { IpcMain } from 'electron'
 import { homedir } from 'node:os'
-import { cleanCommand, hasAccounts, hasLaunchOptions, offersUpdate, vendorCommand, type VendorId } from '@oyakata/core'
+import { cleanCommand, hasAccounts, hasLaunchOptions, isHere, offersUpdate, vendorCommand, type VendorId } from '@oyakata/core'
 import { agentUpdate } from '../cliUpdate'
 import { savedSettings } from '../appState'
 import { checkAgent, defaultPermission, findCommands } from '../agentCheck'
@@ -44,7 +44,8 @@ export function registerAgentCheckIpc(ipcMain: IpcMain): void {
   ipcMain.handle('agent:check', async (_e, vendor: VendorId, command: unknown, force: boolean, cwd: unknown, light: unknown, account: unknown) => {
     // Asked again: it may have been installed since the app started.
     if (force === true) await readPathAgain()
-    if (!hasLaunchOptions(vendor)) return { vendor, command: '', installed: null, signIn: 'unknown', models: [], defaults: {} }
+    // Nor for a folder of another machine: this computer's program says nothing of the one there.
+    if (!hasLaunchOptions(vendor) || (typeof cwd === 'string' && !isHere(cwd))) return { vendor, command: '', installed: null, signIn: 'unknown', models: [], defaults: {} }
     const folder = isFullPath(cwd) ? cwd : undefined
     const checked = await checkAgent(vendor, cleanCommand(command) ?? '', force, folder, light === true, accountFolder(vendor, account))
     if (checked.installed) noteUsage('setup_step', 'agent_found')
