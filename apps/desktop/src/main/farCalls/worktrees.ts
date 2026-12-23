@@ -16,9 +16,10 @@ import { isLocalPath } from '../pathChecks'
 import { claudeInOwnWorktree } from '../chatRead'
 import { forgetOut, packOut, readOut, recordBytes, sendsOut, type OutName, type PackAsked, type SendsAsked } from '../moveOut'
 import { lookAtSource } from '../moveSource'
-import { forgetSent, lookAtTarget, moveIn, type MoveIn } from '../moveTarget'
+import { forgetSent, lookAtTarget, moveIn, takeBackMove, type MoveIn } from '../moveTarget'
 import { headOfOurs } from '../pullRequestWatches'
 import { readRepoFile } from '../repoSetupText'
+import { awaitClaim, claimWorktree } from '../unclaimedWorktrees'
 import { markedWorktree, markWorktree } from '../worktreeMark'
 import { checkArchivedWorktree, cleanArchivedWorktree, createWorktree, createWorktreeForPullRequest, git, listWorktrees, makeWorktreeAgain, matchesCheckoutLocation, missingFolders, removeWorktree, repositoryRoot, sameFolder, startingPoints, worktreeHasChanges, worktreeLinks, worktreeOf, worktreeOptionsFrom, worktreeState, type CleanupKeptReason } from '../worktrees'
 
@@ -51,6 +52,16 @@ async function marked(made: CreateWorktreeResult): Promise<CreateWorktreeResult 
   return { ok: false, error: 'The worktree could not be written to.' }
 }
 
+/** Has one just made wait for the app to hear of it (see unclaimedWorktrees.ts). */
+async function untilHeard<T extends CreateWorktreeResult & { mark?: string }>(making: Promise<T>, takeBack: (made: Extract<CreateWorktreeResult, { ok: true }>) => Promise<unknown> = (made) => removeWorktree(made.root, made.path, made.branch, { discardChanges: true, dropBranch: true, keepBranch: made.keepsBranch === true })): Promise<T> {
+  const made = await making
+  if (made.ok && made.mark) void awaitClaim(made.mark, made.path, () => takeBack(made))
+  return made
+}
+
+/** Those that make a worktree: begun, one is made to its end when the app is gone, and then taken back. */
+export const MAKING: ReadonlySet<string> = new Set(['worktrees:create', 'worktrees:create-for-pull-request', 'worktrees:move-in', 'worktrees:again'])
+
 /**
  * An archived session's worktree as it is on the disks there, for the checks of worktrees.ts; null
  * when it is not the one the app made, or a folder of another session (`used`) is in it by any name.
@@ -76,14 +87,16 @@ export const worktreeCalls = {
   'worktrees:has-changes': (root: unknown, path: unknown) => (isLocalPath(root) && isLocalPath(path) ? worktreeHasChanges(root, path) : false),
   'worktrees:create': async (folder: unknown, options: unknown, bases: unknown) => {
     if (!isLocalPath(folder)) return { ok: false, error: 'No folder' }
-    return marked(await createWorktree(folder, worktreeOptionsFrom(options), baseOf(bases)))
+    return untilHeard(createWorktree(folder, worktreeOptionsFrom(options), baseOf(bases)).then(marked))
   },
   /** One on a pull request's branch, fetched by the git there with its own sign-in. */
   'worktrees:create-for-pull-request': async (folder: unknown, options: unknown, pr: PullRequestThere) =>
-    (isLocalPath(folder) ? marked(await createWorktreeForPullRequest(folder, { ...pr, title: '', state: 'open', url: '' }, worktreeOptionsFrom(options))) : { ok: false, error: 'No folder' }),
+    (isLocalPath(folder) ? untilHeard(createWorktreeForPullRequest(folder, { ...pr, title: '', state: 'open', url: '' }, worktreeOptionsFrom(options)).then(marked)) : { ok: false, error: 'No folder' }),
   /** What a repository there has of the one a conversation comes from, and the worktree it goes on in (see moveTarget.ts). */
   'worktrees:move-look': (folder: unknown, from: Parameters<typeof lookAtTarget>[1]) => (isLocalPath(folder) ? lookAtTarget(folder, from) : null),
-  'worktrees:move-in': async (folder: unknown, given: MoveIn) => (isLocalPath(folder) ? moveIn(folder, given, marked) : { ok: false, error: 'No folder' }),
+  'worktrees:move-in': async (folder: unknown, given: MoveIn) => (isLocalPath(folder) ? untilHeard(moveIn(folder, given, marked), (made) => takeBackMove(made, given)) : { ok: false, error: 'No folder' }),
+  /** The app has heard of one that was just made for it. */
+  'worktrees:claim': (_folder: unknown, mark: unknown) => claimWorktree(mark),
   /** Takes back what was sent for a move that failed. */
   'worktrees:move-forget': (_folder: unknown, paths: unknown) => forgetSent(Array.isArray(paths) ? paths : []),
   /** What a conversation there would come back with (see moveOut.ts), and how long it is. */
@@ -104,9 +117,14 @@ export const worktreeCalls = {
     const again = await makeWorktreeAgain(root, path, branch)
     if (!again.ok || own !== true) return again
     const mark = await markWorktree(path)
-    if (mark) return { ...again, mark }
-    // As one just made that cannot be marked; its branch was there before.
-    await removeWorktree(root, path, branch, { discardChanges: true, keepBranch: true })
+    // Its branch was there before.
+    const takeBack = () => removeWorktree(root, path, branch, { discardChanges: true, keepBranch: true })
+    if (mark) {
+      void awaitClaim(mark, path, takeBack)
+      return { ...again, mark }
+    }
+    // As one just made that cannot be marked.
+    await takeBack()
     return { ok: false, error: 'The worktree could not be written to.' }
   },
   'worktrees:state': async (tree: MarkedTree): Promise<WorktreeState> => {

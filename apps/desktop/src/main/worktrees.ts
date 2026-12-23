@@ -558,6 +558,8 @@ export interface WorktreeOptions {
   branchPrefix?: string
   /** Its name, as the user chose it (made plain); unset, one is chosen. */
   name?: string
+  /** `name` was chosen by the app, for every repository of a session (never from the page). */
+  nameFromApp?: true
   /** The branch it starts from, as the user chose it. */
   from?: string
   /** A commit ID to start from, in place of a branch. */
@@ -865,13 +867,14 @@ export async function createWorktrees(folder: string, others: readonly string[],
   const name = options.name ?? worktreeName(taken.flatMap((p) => p.taken))
   const held = planned.find((_, i) => taken[i + 1]!.taken.includes(name))
   if (held) return { ok: false, error: `The name ${name} is taken in ${basename(held.root)}. Please choose another.` }
-  const own = await createWorktree(folder, { ...options, name }, preferredBase, undefined, end)
+  const named = { name, ...(options.name ? {} : { nameFromApp: true as const }) }
+  const own = await createWorktree(folder, { ...options, ...named }, preferredBase, undefined, end)
   if (!own.ok) return own
   const made: { root: string; path: string; branch: string }[] = []
   let olderBase = own.olderBase
   const empty = [...(own.emptySubmodules ?? [])]
   for (const other of planned) {
-    const next = await createWorktree(other.root, { ...other.options, name }, preferredBase, undefined, end)
+    const next = await createWorktree(other.root, { ...other.options, ...named }, preferredBase, undefined, end)
     if (!next.ok) {
       for (const tree of [...made, own]) await removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: true, dropBranch: true })
       return { ok: false, error: `${basename(other.root)}: ${next.error}` }
@@ -928,7 +931,8 @@ async function createTogether(
     }
   }
   const at = (r: string): Together => ({ path: join(container, relative(place.parent, r)), name, container })
-  const own = await createWorktree(folder, { ...options, name }, preferredBase, at(root), end)
+  const named = { name, ...(options.name ? {} : { nameFromApp: true as const }) }
+  const own = await createWorktree(folder, { ...options, ...named }, preferredBase, at(root), end)
   if (!own.ok) {
     await dropEmptyFolders(dirname(at(root).path), container)
     return own
@@ -937,7 +941,7 @@ async function createTogether(
   let olderBase = own.olderBase
   const empty = [...(own.emptySubmodules ?? [])]
   for (const other of roots) {
-    const next = await createWorktree(other, { ...prefix, name }, preferredBase, at(other), end)
+    const next = await createWorktree(other, { ...prefix, ...named }, preferredBase, at(other), end)
     if (!next.ok) {
       // Nothing is left: those made go, then the folders made for them, each only when empty.
       await dropEmptyFolders(dirname(at(other).path), container)
@@ -970,6 +974,8 @@ export async function createWorktree(folder: string, options: WorktreeOptions = 
   const path = at ? at.path : join(dir, name)
   const branch = worktreeBranch(name, prefix)
   if (existsSync(path) || (await git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], 10_000)).ok) {
+    // A name typed can get here too (a folder of other case, a branch): trying it again would say the same.
+    if (options.name && !options.nameFromApp) return { ok: false, error: `The name ${name} is taken. Please choose another.` }
     return { ok: false, error: `The name ${name} is taken. Please try again.` }
   }
   const preferred = !options.from && options.commit === undefined ? preferredBase?.(root) : undefined

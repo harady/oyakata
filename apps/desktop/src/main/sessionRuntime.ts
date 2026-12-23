@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
-import { allowsSkippingPermissions, asksTrustForTerminal, CLI_BIN_VAR, isPlaceIn, CLAUDE_FOLDERS_MEMORY_ENV, claudeWordsSkipPermissions, folderArgs, quoteShellArg, terminalTakesFolders, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeHookSettings, HOOK_TOKEN_VAR, claudeOffersSuggestions, claudeShowsThinking, claudeCarriedStart, claudeStreamArgs, FOLDER_NOT_TRUSTED, folderTrustedHere, isHere, isClaudeProgram, isCustomAgentId, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, worktreeLabel, type ClaudeStreamEvent, type ClaudeStreamStart, codexFarRelays, type FarRelays } from '@oyakata/core'
+import { allowsSkippingPermissions, asksTrustForTerminal, CLI_BIN_VAR, isPlaceIn, CLAUDE_FOLDERS_MEMORY_ENV, claudeWordsSkipPermissions, folderArgs, quoteShellArg, terminalTakesFolders, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeHookSettings, HOOK_TOKEN_VAR, claudeOffersSuggestions, claudeShowsThinking, claudeCarriedStart, claudeStreamArgs, FOLDER_NOT_TRUSTED, folderTrustedHere, isHere, isClaudeProgram, isCustomAgentId, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, worktreeLabel, type ClaudeStreamEvent, type ClaudeStreamStart, codexFarRelays, type FarRelays, apiKeysIn, KEY_IN_COMMAND } from '@oyakata/core'
 import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { noteAgentStarted } from './agentsStarted'
 import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
@@ -254,6 +254,7 @@ export function createSessionRuntime() {
       const found = adoptOnMachine(far.machine, req.sessionId, spawn.statusSource ?? 'none')
       if (!found && onTrust && !stillTrusted()) return { ok: false, error: run ? `${far.machine.name}: another machine answers to this name now, so the setup command was not run.` : FOLDER_NOT_TRUSTED }
       if (!found && !req.folderTrusted && !(await terminalTrusted(savedSettings(), req.vendor, req.cwd))) return { ok: false, error: FOLDER_NOT_TRUSTED }
+      if (!found && isCustomAgentId(req.vendor) && apiKeysIn(req.command).length) return { ok: false, error: KEY_IN_COMMAND }
       const gone = found ? null : await worktreeGoneThere(req, far.machine)
       if (gone) return gone
       const replacedBefore = timesReplaced(machineName(far.machine))
@@ -431,11 +432,14 @@ export function createSessionRuntime() {
    * A chat with an ACP agent on another machine: its ACP command run there, spoken to from here as
    * one here is (see startAcp), with the environment the person's programs have there. Nothing that
    * holds a path of this computer is given, and what it asks to read or write is declined as here.
+   * Of an agent added in the settings its chat command goes there, as its command does for a terminal:
+   * not the variables set for it here, and not with an API key in it.
    */
   async function startAcpOnMachine(req: SpawnRequest, far: { machine: Machine; path: string }): Promise<SpawnReply> {
-    // An agent added in the settings is a command of this computer.
-    const line = isCustomAgentId(req.vendor) ? null : acpCommandLine(req.vendor, req.command, req.stream?.options)
-    if (!line) return { ok: false, error: 'This agent runs as a chat on this computer only. Start it in a terminal there instead.' }
+    const line = acpCommandLine(req.vendor, req.command, req.stream?.options)
+    if (!line) return { ok: false, error: 'This agent does not run as a chat' }
+    const own = isCustomAgentId(req.vendor)
+    if (own && apiKeysIn(line.command).length) return { ok: false, error: KEY_IN_COMMAND }
     const { resume, fork } = req.stream ?? {}
     if (fork !== undefined && (!isValidVendorSessionId(fork) || resume)) return { ok: false, error: 'Invalid conversation to fork' }
     // The agent's own record of the folders trusted is there, and not read: the folder is asked about here.
@@ -454,7 +458,8 @@ export function createSessionRuntime() {
       const gone = await worktreeGoneThere(req, far.machine)
       if (gone) return gone
       // Started without a shell: on Windows, what npm's `.cmd` starts is found there.
-      const program = await machineProgram(far.machine, commandWords(line.command))
+      // One added in the settings is looked for on any system: the page cannot say before that it is not there.
+      const program = await machineProgram(far.machine, commandWords(line.command), own)
       if (stoppedMeanwhile()) return { ok: false, error: 'Stopped before it started' }
       const p = await spawnOnMachine(
         far.machine,

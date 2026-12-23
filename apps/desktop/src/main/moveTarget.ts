@@ -100,6 +100,16 @@ export async function forgetSent(paths: readonly string[]): Promise<void> {
   }
 }
 
+/** Puts a branch that was moved to `commit`, or made there, back to where it was; one that has moved on since stays. */
+const branchBack = (root: string, { name, was }: NonNullable<MoveIn['branch']>, commit: string) =>
+  git(root, was ? ['update-ref', '--end-of-options', `refs/heads/${name}`, was, commit] : ['update-ref', '-d', '--end-of-options', `refs/heads/${name}`, commit], 10_000)
+
+/** Takes away a worktree moveIn made, and what it did to the branch. */
+export async function takeBackMove(made: { root: string; path: string; branch: string }, { branch, commit }: Pick<MoveIn, 'branch' | 'commit'>): Promise<void> {
+  const gone = await removeWorktree(made.root, made.path, made.branch, { discardChanges: true, dropBranch: !branch, keepBranch: !!branch })
+  if (gone.ok && branch) await branchBack(made.root, branch, commit)
+}
+
 /**
  * Makes the worktree in the repository of `folder`, with what was sent. `finish`: the last of it, which
  * takes the worktree away itself when it fails. The branch goes back to where it was in any failure.
@@ -124,7 +134,7 @@ export async function moveIn<T extends CreateWorktreeResult = CreateWorktreeResu
       // It must be at the commit that was looked at: one that moved since has something of its own.
       const moved = await git(root, ['update-ref', '--end-of-options', `refs/heads/${name}`, commit, was ?? '0'.repeat(commit.length)], 10_000)
       if (!moved.ok) return { ok: false, error: `The branch ${name} there changed. Look at it again before moving.` }
-      undo = () => git(root, was ? ['update-ref', '--end-of-options', `refs/heads/${name}`, was, commit] : ['update-ref', '-d', '--end-of-options', `refs/heads/${name}`, commit], 10_000)
+      undo = () => branchBack(root, branch, commit)
     }
     const options = { ...(given.branchPrefix !== undefined ? { branchPrefix: given.branchPrefix } : {}), ...(given.folder ? { folder: given.folder } : {}) }
     made = branch ? await makeOnBranch(root, folder, { branch: branch.name }, options) : await createWorktree(folder, { commit, ...options })

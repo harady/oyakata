@@ -174,16 +174,17 @@ export async function holdsCommit(source: Pick<MoveSource, 'top' | 'commit'>, co
   return (await git(source.top, ['merge-base', '--is-ancestor', '--end-of-options', commit, source.commit], 30_000)).ok
 }
 
-/** The commits that are not there yet, given those of there that are here too (`known`), newest first; and whether a file of theirs is kept with Git LFS. */
-export async function commitsToSend(source: Pick<MoveSource, 'top' | 'commit'>, known: readonly string[]): Promise<{ count: number; subjects: string[]; lfs: boolean }> {
+/** The commits that are not there yet, given those of there that are here too (`known`), newest first; `which` changes when any other would go; and whether a file of theirs is kept with Git LFS. */
+export async function commitsToSend(source: Pick<MoveSource, 'top' | 'commit'>, known: readonly string[]): Promise<{ count: number; subjects: string[]; which: string; lfs: boolean }> {
   const not = known.map((commit) => `^${commit}`)
   const asked = `${[source.commit, ...not].join('\n')}\n`
-  const [count, subjects, files] = await Promise.all([
-    read(source.top, ['rev-list', '--count', '--stdin'], asked),
+  const [listed, subjects, files] = await Promise.all([
+    read(source.top, ['rev-list', '--stdin'], asked),
     read(source.top, ['log', '--stdin', '--format=%s', `--max-count=${NAMES_MAX}`], asked),
     read(source.top, ['log', '--stdin', '--format=', '--name-only', '-z', '--no-renames', '-m'], asked),
   ])
-  return { count: Number(count.trim()), subjects: subjects.split(/\r?\n/).slice(0, -1), lfs: await anyLfs(source.top, [...new Set(files.split('\0').map((f) => f.replace(/^\n+/, '')).filter(Boolean))]) }
+  const commits = lines(listed).sort()
+  return { count: commits.length, subjects: subjects.split(/\r?\n/).slice(0, -1), which: createHash('sha256').update(commits.join('\n')).digest('hex'), lfs: await anyLfs(source.top, [...new Set(files.split('\0').map((f) => f.replace(/^\n+/, '')).filter(Boolean))]) }
 }
 
 /** Git reads a list of folders there, so one with the list's own separator in its name is quoted. */

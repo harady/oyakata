@@ -114,7 +114,7 @@ export function WorkLocationDialog({ session, projects, there, sentTo, onSent, o
     if (result.ok && !result.stays) return onClose()
     setMoving(false)
     if (result.ok) return setReturned({ cwd: result.cwd, stays: result.stays! })
-    setError(result.left ? `${t(result.error)} ${result.left}` : result.error)
+    setError(result.left ? `${worktreeProblem(result.error, t)} ${result.left}` : result.error)
     setRefresh((n) => n + 1)
     setPlan(null)
   }

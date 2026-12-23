@@ -1853,6 +1853,12 @@ export function codexKnowsFolder(configToml: string | undefined, folders: readon
 export const FOLDER_NOT_TRUSTED = 'The folder is not trusted yet'
 
 /**
+ * What a start on another machine answers when the command of an agent added in the settings has an
+ * API key in it: the command is all that is sent there of what the person wrote for this computer.
+ */
+export const KEY_IN_COMMAND = 'The command of this agent has an API key in it, which Oyakata does not send to another machine. Take it out in Settings → Agents, and set the key on that machine.'
+
+/**
  * What a Claude Code start answers when its command (its flags, or a `--settings` it names) would
  * start it in Bypass permissions while Settings forbid that (see claudeWordsSkipPermissions).
  */

@@ -13,7 +13,7 @@ import type { PullRequestCheck } from './pullRequestChecks.ts'
 import { mobileThreads, type MobileThread } from './pullRequestComments.ts'
 import type { PullRequestActivity, PullRequestState } from './pullRequests.ts'
 import { unknownKeys } from './unknownKeys.ts'
-import { folderName, folderTrustedHere, hasChatView, isHere, parsePlace, recentFolders, recentFoldersHere, vendorById, VENDORS, type AppState, type Session, type VendorId } from './index.ts'
+import { folderName, folderTrustedHere, hasChatView, isHere, isOverSsh, parsePlace, recentFolders, recentFoldersHere, vendorById, VENDORS, type AppState, type Session, type VendorId } from './index.ts'
 import type { SessionStatus } from './status.ts'
 import { isScratchFolder, NO_PROJECT_KEY, projectKey, sameProjects, type SameProjects } from './projects.ts'
 import { cleanStartingPoint, folderToTrust, projectFolder } from './worktrees.ts'
@@ -37,6 +37,8 @@ export interface MobileSession {
   /** The agent's name, as the app shows it. */
   agent: string
   folder: string
+  /** It runs on a machine reached over ssh. */
+  overSsh?: true
   /** The project it belongs to (a worktree's repository), to list it with the others of the project. Missing from an older app. */
   project?: string
   /** The project's name; the same name as another project's is shown with its parent folder. */
@@ -173,6 +175,8 @@ export interface MobileStartChoices {
 export interface MobileSnapshot {
   sessions: MobileSession[]
   language: 'en' | 'ja'
+  /** The colors of added and removed lines, as the computer's settings have them; absent for red and green, and from an app too old to say. */
+  diffColors?: 'blue-orange'
   start: MobileStartChoices
   /** The computer the sessions are on; absent from an app too old to say. */
   computer?: { name: string; version: string }
@@ -450,6 +454,7 @@ export function mobileSnapshot(state: AppState, statusSaid: (sessionId: string) 
         vendor: s.vendor,
         agent: vendorById(s.vendor).label,
         folder: folderName(s.cwd),
+        ...(isOverSsh(s.cwd) ? { overSsh: true as const } : {}),
         ...projects.get(listedFolder(s)),
         status: statusOf(s.id),
         ...(waitsForTrust(s.id) ? { trustFolder: folderToTrust(s) } : {}),
@@ -460,7 +465,8 @@ export function mobileSnapshot(state: AppState, statusSaid: (sessionId: string) 
         ...(s.vendorSessionId ? { vendorSessionId: s.vendorSessionId } : {}),
       }),
   )
-  return { sessions, language, start: startChoices(state), ...PHONE_SAYS }
+  const diffColors = state.settings?.diffColors
+  return { sessions, language, ...(diffColors ? { diffColors } : {}), start: startChoices(state), ...PHONE_SAYS }
 }
 
 /** A paired phone's name, from what it says it is: short, one line. */

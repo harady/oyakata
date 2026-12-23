@@ -21,6 +21,7 @@ export const sessions: Readonly<Record<string, string>> = {
   '{label} · {percent}% used': '{label} · {percent}% 使用',
   'Auto-merge on': '自動マージ有効',
   'Checking {agent}': '{agent} を確認中',
+  '{command} was not found on {machine}. Install it there, then restart this session.': '{command} が {machine} に見つかりません。そのコンピューターにインストールしてから、このセッションを再起動してください。',
   '{command} was not found. Install {agent}, or set its command in Settings.': '{command} が見つかりません。{agent} を入れるか、設定でコマンドを指定してください。',
   'Not signed in. {agent} will ask you to sign in when it starts.': 'サインインしていません。起動すると {agent} がサインインを求めます。',
   'Sign-in could not be checked: {detail}': 'サインインを確認できませんでした：{detail}',

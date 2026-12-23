@@ -10,7 +10,7 @@ import { noteEmptySubmodules, noteOlderBase, noteUntrusted } from '../worktreeSe
 import { makeWorktree, whyNotMade, worktreeMade } from './newWorktree'
 import { setUpWorktree } from './setUpWorktree'
 
-export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn: (s: AppState) => AppState) => void, setCliChanges: Dispatch<SetStateAction<ReadonlyMap<string, OpenChangeRequest>>>, botConversations: RefObject<ReadonlySet<string>>) {
+export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn: (s: AppState) => AppState) => void, setCliChanges: Dispatch<SetStateAction<ReadonlyMap<string, OpenChangeRequest>>>, botConversations: RefObject<ReadonlySet<string>>, openFolder: RefObject<(folder: string, callerId: string) => CliReply>) {
   // `oyakata session rename` and `oyakata workbench rename`, run inside a session.
   useEffect(
     () =>
@@ -28,6 +28,7 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
           const reply = listFileTabs(current, sessionId, request.json, (path) => EditorDocument.find(path)?.dirty ?? false)
           return window.oyakata.answerCli(id, reply)
         }
+        if (request.kind === 'open' && request.folder) return window.oyakata.answerCli(id, openFolder.current(request.file, sessionId))
         if (request.kind === 'open') {
           const { reply } = addFileTab(current, sessionId, request.file)
           if (reply.ok) update((s) => addFileTab(s, sessionId, request.file).state)

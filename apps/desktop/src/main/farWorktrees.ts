@@ -119,6 +119,15 @@ export async function createFarWorktree(folder: string, options: WorktreeOptions
   return noteMade(folder, await askMachine<MadeThere>(folder, told ? 'worktrees:create-for-pull-request' : 'worktrees:create', (path) => [path, asked, told ?? basesFor(folder, settings)]))
 }
 
+/**
+ * Has that machine know that one just made there was heard of: until then it takes it back when the
+ * connection is cut. False when it did, or could not be told: it may be there or not.
+ */
+async function claimed(folder: string, mark: string): Promise<boolean> {
+  const answer = await askMachine<boolean>(folder, 'worktrees:claim', (path) => [path, mark])
+  return answer.ok && answer.value
+}
+
 type MadeThere = Exclude<CreateWorktreeResult, { ok: true }> | (Extract<CreateWorktreeResult, { ok: true }> & { mark: string })
 
 /** What the repository of `folder` there has of the one a conversation comes from (see moveTarget.ts), its paths as they are there. */
@@ -154,10 +163,11 @@ export async function fetchFromFar(folder: string, asked: PackAsked, into: strin
 /** Takes back the files sent there for a move that failed; false when that machine could not be asked. */
 export const forgetSentTo = async (folder: string, paths: string[]): Promise<boolean> => (await askMachine(folder, 'worktrees:move-forget', (path) => [path, paths])).ok
 
-function noteMade(folder: string, answer: FarAnswer<MadeThere>): CreateWorktreeResult {
+async function noteMade(folder: string, answer: FarAnswer<MadeThere>): Promise<CreateWorktreeResult> {
   if (!answer.ok) return { ok: false, error: answer.why === 'apart' ? CUT_OFF : answer.message }
   if (!answer.value.ok) return answer.value
   const { mark, ...rest } = answer.value
+  if (!(await claimed(folder, mark))) return { ok: false, error: CUT_OFF }
   const at = (path: string) => placeText(machineOf(folder), path)
   const tree = { ...rest, root: at(rest.root), path: at(rest.path), cwd: at(rest.cwd) }
   setMade([...made.filter((m) => !samePlace(m.path, tree.path)), { root: tree.root, path: tree.path, branch: tree.branch, mark, ...(tree.keepsBranch ? { keepBranch: true as const } : {}) }])
@@ -185,8 +195,9 @@ export async function makeFarWorktreeAgain(tree: SessionWorktree): Promise<MakeW
   const answer = await askMachine<MakeWorktreeAgainResult & { mark?: string }>(root, 'worktrees:again', (at) => [at, pathOf(path), branch, !tree.existing])
   if (!answer.ok) return { ok: false, error: answer.why === 'apart' ? CUT_OFF : answer.message }
   if (!answer.value.ok) return answer.value
-  gone.delete(path)
   const { mark, ...again } = answer.value
+  if (mark && !(await claimed(root, mark))) return { ok: false, error: CUT_OFF }
+  gone.delete(path)
   if (mark) setMade([...made.filter((m) => !samePlace(m.path, path)), { root, path, branch, mark, ...(tree.keepsBranch ? { keepBranch: true as const } : {}) }])
   return again
 }

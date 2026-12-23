@@ -684,6 +684,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   onStreamTasks(listener: (sessionId: string, tasks: ClaudeTask[]) => void): () => void
   streamTaskOutput(sessionId: string, taskId: string): Promise<string | null>
   streamStopTask(sessionId: string, taskId: string): Promise<boolean>
+  /** Moves the command or subagent a running tool call of a Claude chat started to the background; false when it could not. */
+  streamBackgroundTask(sessionId: string, toolUseId: string): Promise<boolean>
   /** Changes a running stream-mode session's model or permission mode, without starting it again. */
   streamSetOptions(sessionId: string, change: { model?: string | null; permission?: string }): Promise<{ ok: boolean; model?: string }>
   /** A model, effort or permission for a running Codex chat session's next turn (see codexTurnOverrides), without starting it again. */

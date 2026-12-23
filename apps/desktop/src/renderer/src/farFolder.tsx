@@ -34,6 +34,9 @@ export async function wslFolder(path: string): Promise<WslFolder | string | null
 
 export const notInWslText = (name: string): string => t('WSL has no WSL 2 distribution named {name}.', { name })
 
+/** Why a folder just picked cannot be taken where only one of this computer can: it is in WSL. Null when it can. Nothing is looked at on the disk. */
+export const notHereText = (path: string): string | null => (wslFolderOf(path) ? t('A folder in WSL cannot be used here. To start a session in one, choose it on the New session page.') : null)
+
 /** What the entry in the list is called: WSL is only on Windows. */
 export const farFolderLabel = (): string => (window.oyakata.platform === 'win32' ? t('Folder over SSH or in WSL…') : t('Folder over SSH…'))
 

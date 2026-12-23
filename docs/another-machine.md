@@ -25,7 +25,9 @@ A folder in WSL can also be given by its path as Windows writes it, such as `\\w
 
 The folder is in the list of recent ones the next time, with the machine's name.
 
-The agents that run as a chat on this computer run there as a chat too, or in a terminal; the others, and an agent you added in Settings, start in a terminal there. On a Windows machine, a chat runs an agent installed with npm, with pnpm or with its own installer; one started by a command file that does more than start it (written by hand, say) starts in a terminal there. Before a chat starts in a folder there for the first time, Oyakata asks whether you trust it.
+The agents that run as a chat on this computer run there as a chat too, or in a terminal; the others start in a terminal there. On a Windows machine, a chat runs an agent installed with npm, with pnpm or with its own installer; one started by a command file that does more than start it (written by hand, say) starts in a terminal there. Before a chat starts in a folder there for the first time, Oyakata asks whether you trust it.
+
+An agent you added in Settings runs there by the same command, or by its **Chat command** as a chat, so its program has to be on that machine. The environment variables set for an agent in Settings stay on this computer: set those it needs on that machine. A command in which Oyakata recognizes an API key is not sent, and the session says so.
 
 Files and pictures you attach to a message, or drop on the terminal, are sent to that machine first, and the agent is given the path they have there. A file can be up to 100 MB; a folder cannot be sent.
 
@@ -61,7 +63,7 @@ What is sent:
 
 What is not sent: files Git ignores, such as `.env` (one that was committed once and is ignored now goes as deleted), repositories inside this one, and any sign-in. Claude Code there uses its own. The files a `.worktreeinclude` names are copied from the repository there.
 
-A move that fails takes back what it made and sent there, and the chat goes on here. When the connection is cut at that moment, what was sent is removed there after a later start of Oyakata that reaches the machine.
+A move that fails takes back what it made and sent there, and the chat goes on here. When the connection is cut at that moment, that machine takes away the worktree itself (in WSL it may be left), and what was sent is removed there after a later start of Oyakata that reaches it.
 
 The chat goes on in a new worktree there, on the branch of the same name. When a folder there has that branch checked out, it gets one with a number after it. The tab, the title and the row in the sidebar stay, and the row names the machine, as that of every session on another machine does. Nothing here is changed: the folder, its changes and the conversation's record stay as they are.
 
@@ -147,11 +149,10 @@ On Linux and in WSL, the agent a terminal runs has the command, and the commands
 ## What does not work there yet
 
 - **Continue in terminal** for Antigravity and OpenCode. It uses a copy of the conversation made on this computer.
-- A chat with an agent you added in Settings. It starts in a terminal there.
 - A session there cannot read a conversation: `oyakata session read` and `oyakata session send --wait` are refused there.
 - Of the chats there, Claude Code has the `oyakata` command, and Codex has it on Linux and in WSL. On Linux and in WSL, a shell started on its own there does not have it, and on Windows, a program a PowerShell starts (as Codex runs its commands) does not find it. Where the profile sets `PATH` anew (as Debian's does), a login shell there finds it as `"$OYAKATA_CLI_BIN/oyakata"`.
 - Only Claude Code and Codex report their status through hooks there: Claude Code in a chat or a terminal, Codex in a terminal. For other agents in a terminal there, the status comes from what they do and print.
-- `oyakata session new` starts a session there when a session on this computer runs it (see [cli.md](cli.md)). Schedules and bots start sessions on this computer only.
+- `oyakata session new` starts a session there when a session on this computer runs it (see [cli.md](cli.md)). Schedules and bots start sessions on this computer only. So a folder in WSL chosen for one is refused, as it is for a session whose folder is gone.
 - A phone starts a session only in a folder there that you trusted and used before, and not in a new worktree. If the computer cannot be reached then, nothing is started and the phone says so.
 - Files dragged from this computer cannot be dropped into the Files panel there.
 - A new worktree there goes in the repository's `.claude/worktrees` folder, whatever folder the settings name.
@@ -164,6 +165,8 @@ The page shows what `ssh` answered. **Try it in a terminal** opens a terminal wi
 ## When the connection is lost
 
 The session's pane says that the connection to that machine was lost. **Restart** connects again. A terminal that still runs there is taken up where it is, and a chat goes on with its conversation. A session you remove meanwhile ends there the next time Oyakata connects to that machine.
+
+A connection can also be held up for a while before it counts as lost. A message sent then says that it is not known yet whether it arrived. It goes on its way when the connection does; if it does not show in the chat within a minute and a half, or the connection is lost first, you can put it back in the box and send it again. Sent again after a minute and a half with the connection still held up, it can arrive twice.
 
 ## When sessions there end with the connection
 

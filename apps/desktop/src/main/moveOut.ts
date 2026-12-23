@@ -89,9 +89,7 @@ export interface SendsOut {
 /** The commits that would go, given what is there. */
 export async function sendsOut({ top, commit, tips, at }: SendsAsked): Promise<SendsOut> {
   const known = await commitsHere(top, tips)
-  const { lfs, ...commits } = await commitsToSend({ top, commit }, known)
-  // Which commits go follows from which of the others are known.
-  const which = createHash('sha256').update([...known].sort().join()).digest('hex')
+  const { lfs, which, ...commits } = await commitsToSend({ top, commit }, known)
   return { known, commits, lfs, which, holds: !at || (known.includes(at) && (await holdsCommit({ top, commit }, at))) }
 }
 

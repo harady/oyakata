@@ -1,7 +1,7 @@
 {
   "renewal": 2,
-  "why": "What a host does and what it says to the app are the same as in 0.2.5. Of the files it shares with the app, functions it never calls were taken out (#846), and a turn's end carries two optional fields only the app reads (#868). The rest that changed in its files is not used by it, so running sessions stay in the hosts they are in.",
-  "script": "f45ec037531213ae",
+  "why": "What a host does and what it says to the app are the same as in 0.2.6. Of the files it shares with the app, reading the lines added to a record moved to a file of its own (#882), the agents' JSON lines are read with one set of helpers that answer as before (#885), and the options of oyakata commands and a new setting are read by the app (#880, #892). Looking for an added agent's program on another machine (#895) is in the helper sent with each version, not in the host. Running sessions stay in the hosts they are in.",
+  "script": "257e491107b9243c",
   "terminalLibrary": "1.1.0, patch 778e30e9e6b047fa, Windows part npm:node-pty@1.2.0-beta.13",
   "electron": "45.6.1"
 }
