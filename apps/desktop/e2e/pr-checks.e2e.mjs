@@ -212,7 +212,7 @@ try {
   // One linked by address besides its branch's own: both in the room of one. Unlinked here, so that the rest is of its own.
   const both = row.locator('.s-pr')
   check('a pull request linked from another repository is counted with that of its branch, in the room of one',
-    await until(page, async () => (await both.count()) === 1 && (await both.innerText()) === '2' && (await row.locator('.s-checks').count()) === 1), await row.innerText())
+    await until(page, async () => (await both.count()) === 1 && (await both.innerText()) === '×2' && (await row.locator('.s-checks').count()) === 1), await row.innerText())
   check('in words, each with how its checks stand', await until(page, async () => (await both.getAttribute('aria-label')) === '2 pull requests. example/app#7: Open for review, 1 failed, 1 running, 1 passed. example/api#30: Open for review, 1 failed'), await both.getAttribute('aria-label'))
   await shot('pr-linked.png')
   await row.click({ button: 'right' })

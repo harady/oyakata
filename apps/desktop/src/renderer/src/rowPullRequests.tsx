@@ -26,7 +26,8 @@ export function RowPullRequests({ of }: { of: readonly RowPullRequest[] }) {
       {of.length === 1 ? <PullRequestBadge pr={of[0]!.pr} /> : (
         <span className={`s-pr pr-${state}`} title={lines.join('\n')} aria-label={[t('{count} pull requests', { count: of.length }), ...lines].join('. ')}>
           <PullRequestIcon merged={state === 'merged'} />
-          {of.length}
+          {/* Never a bare number: that is how one is named. */}
+          ×{of.length}
         </span>
       )}
       {marked && <ChecksMark key={marked.pr.url} root={marked.root} pr={marked.pr} checks={marked.checks} onFix={marked.onFix} />}
