@@ -20,7 +20,7 @@
 // The answer is one line marked as its own (farAnswer): a sign-in script may print others before it.
 // `chat` gives one for each message of the worker's. What goes wrong is told on the error output, and it ends with 1.
 
-import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { createWriteStream, existsSync, mkdirSync, opendirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { homedir, userInfo } from 'node:os'
 import { basename, join, resolve } from 'node:path'
@@ -129,10 +129,22 @@ async function check(): Promise<Record<string, FarChecked>> {
   return Object.fromEntries(await Promise.all(Object.entries(commands).map(async ([name, command]) => [name, await checkOne(command, env, ms)] as const)))
 }
 
+/** Those Windows itself makes and hides, which Node does not tell from others. */
+const HIDDEN_ON_WINDOWS = /^(?:\$.*|AppData|ProgramData|System Volume Information)$/i
+
 function folders(at: string): FarFolders {
   const isFolder = (path: string): boolean => {
     try {
       return statSync(path).isDirectory()
+    } catch {
+      return false
+    }
+  }
+  // Windows keeps links under old names of its folders (`Application Data`), which nobody may list.
+  const opens = (path: string): boolean => {
+    try {
+      opendirSync(path).closeSync()
+      return true
     } catch {
       return false
     }
@@ -148,7 +160,7 @@ function folders(at: string): FarFolders {
     // (A drive alone would be the folder it was last left in.)
     const path = realpathSync(resolve(homedir(), at.replace(/^~(?=[\\/]|$)/, homedir).replace(/^[a-z]:$/i, '$&/')))
     const names = readdirSync(path, { withFileTypes: true })
-      .filter((e) => !e.name.startsWith('.') && !(windows && e.name.startsWith('$')) && (e.isDirectory() || (e.isSymbolicLink() && isFolder(join(path, e.name)))))
+      .filter((e) => !e.name.startsWith('.') && !(windows && HIDDEN_ON_WINDOWS.test(e.name)) && (e.isDirectory() || (e.isSymbolicLink() && (windows ? opens : isFolder)(join(path, e.name)))))
       .map((e) => e.name)
       .sort((a, b) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' }))
     const more = names.length - FAR_FOLDERS_MAX

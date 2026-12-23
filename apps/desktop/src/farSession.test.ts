@@ -81,6 +81,8 @@ test('at the top of a Windows machine are its drives', { skip: process.platform 
   const inside = await farFolders(here(), { helper }, `${drive}/`)
   assert.ok('path' in inside && !inside.drives && inside.path === `${drive}/`, JSON.stringify(inside).slice(0, 300))
   assert.ok(inside.folders.some((f) => f.name === 'Windows') && !inside.folders.some((f) => f.name.startsWith('$')))
+  // Hidden by Windows, or an old name nobody may list.
+  assert.ok(!inside.folders.some((f) => /^(ProgramData|Documents and Settings)$/.test(f.name)))
 })
 
 test('a folder there is told with those in it, or why it is not', async () => {
