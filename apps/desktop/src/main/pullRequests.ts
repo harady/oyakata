@@ -24,6 +24,7 @@ import {
   logTail,
   MERGE_METHODS,
   mergeMethodOf,
+  type MergeMethod,
   parseGitHubBudget,
   COMMENT_MAX,
   commentArrived,
@@ -315,6 +316,10 @@ type GhResult = { out: string; failed: false } | { out: string; err: string; kin
 /** The commands of gh that find their repository by the folder they run in; the others name it, or need none. */
 const BY_FOLDER = ['pr', 'issue']
 
+/** A write that ended with no answer from GitHub: neither refused by it nor never sent, so it may be done all the same. */
+const noAnswer = (sent: Extract<GhResult, { failed: true }>) =>
+  !['rate-limited', 'missing-cli', 'authentication'].includes(sent.kind) && !/HTTP 4\d\d/.test(sent.err)
+
 /**
  * A rate limit applies across repositories. The budget probe is still available on request. For a
  * repository on another machine it runs here all the same, told only which one it is (see farRepositories.ts).
@@ -568,7 +573,7 @@ export async function writePullRequestReviewComment(root: unknown, number: unkno
         1024 * 1024, false, { token, input: JSON.stringify(written ? { body } : { content: reaction }) })
     if (!sent.failed) return { ok: true }
     // Refused, or a reaction (GitHub keeps one of each a person, however often it is sent).
-    if (!written || sent.kind === 'rate-limited' || /HTTP 4\d\d/.test(sent.err)) return { ok: false, error: GITHUB_READ_MESSAGES[sent.kind] }
+    if (!written || !noAnswer(sent)) return { ok: false, error: GITHUB_READ_MESSAGES[sent.kind] }
     // No answer: it may be there all the same.
     await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS))
     const after = await look().catch(() => ({ ok: false }) as const)
@@ -774,7 +779,7 @@ export async function createGitHubPullRequest(root: string, repo: string, branch
         1024 * 1024, false, { token, input: JSON.stringify(input) })
       if (sent.failed) {
         const refused = /HTTP 422/.test(sent.err)
-        if (!refused && (sent.kind === 'rate-limited' || /HTTP 4\d\d/.test(sent.err))) return publishProblem(GITHUB_READ_MESSAGES[sent.kind])
+        if (!refused && !noAnswer(sent)) return publishProblem(GITHUB_READ_MESSAGES[sent.kind])
         // No answer: it may be there all the same. GitHub keeps one open for a branch and its base,
         // and refuses another.
         if (!refused) await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS))
@@ -864,6 +869,13 @@ async function ghRead(root: string, resource: string): Promise<{ ok: true; value
   return result.failed ? { ok: false, error: GITHUB_READ_MESSAGES[result.kind] } : { ok: true, value: JSON.parse(result.out) }
 }
 
+/** What GitHub holds of a pull request now, after a write to it: undefined when GitHub does not say. */
+async function pullNow(root: string, pull: string): Promise<{ merged: boolean; autoMerge?: MergeMethod } | undefined> {
+  const read = await ghRead(root, pull).catch(() => undefined)
+  const now = read?.ok ? read.value as { merged?: unknown; auto_merge?: { merge_method?: unknown } | null } | null : undefined
+  return typeof now?.merged === 'boolean' ? { merged: now.merged, autoMerge: mergeMethodOf(now.auto_merge?.merge_method) } : undefined
+}
+
 /** The signed-in account, which merges and asks for reviews. */
 async function ghLogin(root: string, stand: LandFixture | undefined): Promise<{ ok: true; login: string } | { ok: false; error: string }> {
   const user = stand ? { ok: true as const, value: { login: stand.login } } : await ghRead(root, 'user')
@@ -914,11 +926,20 @@ export async function mergePullRequest(root: unknown, branch: unknown, confirmed
     } else {
       const sent = await gh(target.root, ['api', '--hostname', 'github.com', '--method', 'PUT', `${target.pull}/merge`, '--input', '-', '--jq', '.merged'],
         64 * 1024, false, { input: JSON.stringify({ merge_method: method, sha: head }) })
-      if (sent.failed) {
+      const lost = sent.failed ? noAnswer(sent) : sent.out.trim() !== 'true'
+      if (sent.failed && !lost) {
         refused = /HTTP 409/.test(sent.err) ? 'moved' : /HTTP 405/.test(sent.err) ? 'not-ready' : undefined
         if (!refused) return { ok: false, error: GITHUB_READ_MESSAGES[sent.kind] }
-      } else if (sent.out.trim() !== 'true') {
-        return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+      }
+      // With no answer it may be merged all the same; one merged already is refused as not ready.
+      if (lost || refused === 'not-ready') {
+        if (lost) await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS))
+        const now = await pullNow(target.root, target.pull)
+        if (now?.merged) refused = undefined
+        else if (lost) {
+          return { ok: false, error: now ? 'GitHub did not answer. Oyakata checked, and the pull request is not merged. Try again.'
+            : 'GitHub did not answer, so it is not known whether the pull request was merged. Look at GitHub before you try again.' }
+        }
       }
     }
     if (refused === 'moved') return { ok: false, error: 'The pull request has new commits. Open it again to see them before merging.' }
@@ -987,7 +1008,21 @@ export async function autoMergePullRequest(root: unknown, branch: unknown, confi
           : /clean status/i.test(said) ? 'clean'
           : /head (?:oid|sha|ref)|expected.*head/i.test(said) ? 'moved'
           : /GraphQL|"errors"/.test(said) ? 'not-ready' : undefined
-        if (!refused) return { ok: false, error: GITHUB_READ_MESSAGES[sent.kind] }
+        if (!refused && !noAnswer(sent)) return { ok: false, error: GITHUB_READ_MESSAGES[sent.kind] }
+        if (!refused) {
+          await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS))
+          const now = await pullNow(target.root, target.pull)
+          if (now?.merged) {
+            const pullRequest: PullRequest = { ...target.pr, state: 'merged' }
+            found.set(target.root, { ...found.get(target.root), [target.branch]: pullRequest })
+            return { ok: true, pullRequest }
+          }
+          if (!now || now.autoMerge !== (on ? method : undefined)) {
+            return { ok: false, error: now ? 'GitHub did not answer. Oyakata checked, and auto-merge has not changed. Try again.'
+              : 'GitHub did not answer, so it is not known whether auto-merge changed. Look at GitHub before you try again.' }
+          }
+          answer = { data: { x: { pullRequest: { autoMergeRequest: now.autoMerge ? { mergeMethod: now.autoMerge } : null } } } }
+        }
       } else {
         answer = JSON.parse(sent.out)
       }
