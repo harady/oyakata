@@ -67,7 +67,7 @@ export async function checkChangesThere(page, check, until, git, { shot = async 
   await side.locator('.changes-branch-name').click()
   await page.getByLabel('Search or create a branch…').fill('made-from-here')
   // The branches there are read first: whether the name is a new one is not known before.
-  await page.getByRole('menuitem', { name: /made-from-here/ }).waitFor()
+  await page.getByRole('menuitemradio', { name: /made-from-here/ }).waitFor()
   await page.getByLabel('Search or create a branch…').press('Enter')
   check('a branch is made and switched to there', await until(async () => git('symbolic-ref', '--short', 'HEAD').trim() === 'made-from-here' && /made-from-here/.test(await side.locator('.changes-branch-name').innerText()), 30_000), (await text()).slice(0, 800))
   await shot('committed')
