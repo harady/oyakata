@@ -29,13 +29,13 @@ const commit = (root: string, message: string) => (git(root, 'add', '.'), git(ro
 
 let n = 0
 /** A repository, and the copy of it another machine has. */
-function two(): { here: string; there: string } {
+function two(first = 'first'): { here: string; there: string } {
   const at = join(base, String(++n))
   const here = join(at, 'here')
   mkdirSync(here, { recursive: true })
   git(here, 'init', '-q', '-b', 'main')
   write(here, { 'src/a.txt': 'one\n', 'src/gone.txt': 'gone\n', 'src/old name.txt': 'a file\nof some\nlines\n', '.gitignore': '.env\nbuild/\n' })
-  commit(here, 'first')
+  commit(here, first)
   git(at, 'clone', '-q', here, 'there')
   git(join(at, 'there'), 'config', 'core.autocrlf', 'false')
   git(here, 'config', 'core.autocrlf', 'false')
@@ -159,9 +159,8 @@ test('what cannot be put there leaves nothing behind', async () => {
 
 test('another repository is told apart, and so is one with history both share further back', async () => {
   const { here, there } = two()
-  const other = two()
-  write(other.here, { 'x.txt': 'x' })
-  git(other.here, 'commit', '-q', '--amend', '--allow-empty', '-m', 'another first')
+  // The same files committed in the same second with the same words would be the same commit.
+  const other = two('another first')
   assert.equal((await lookAtTarget(other.here, await looked(here)))?.same, false)
   assert.equal(await lookAtTarget(base, await looked(here)), null)
   // All that is there is newer than here, but one commit back both have.
