@@ -10,6 +10,16 @@
 .file-editor-diff { flex: 1; overflow: auto; padding: 6px; }
 /* Who last changed the cursor's line, after it. */
 .editor-blame { color: var(--muted); opacity: .75; font-style: italic; }
+/* The two sides of a merge conflict (editorConflicts.ts). */
+.conflict-current { background: var(--run-soft); }
+.conflict-incoming { background: var(--done-soft); }
+.conflict-current-mark { background: color-mix(in srgb, var(--run) 28%, transparent); }
+.conflict-incoming-mark { background: color-mix(in srgb, var(--done) 28%, transparent); }
+.conflict-name { color: var(--ink); font-style: italic; }
+.conflict-choices { display: flex; align-items: center; height: 22px; font-family: var(--app-font, var(--default-app-font)); font-size: 12px; white-space: nowrap; }
+.conflict-choices button { padding: 0 8px 0 0; border: 0; background: none; color: var(--run); font: inherit; cursor: pointer; }
+.conflict-choices button + button { padding-left: 8px; border-left: 1px solid var(--line); }
+.conflict-choices button:hover { text-decoration: underline; }
 .file-preview { flex: 1; min-height: 0; overflow: auto; padding: 12px 18px; color: var(--ink); overflow-wrap: anywhere; }
 .document-image { display: inline-block; min-width: 1px; min-height: 1px; }
 .notebook-cell { padding: 10px 0; border-bottom: 1px solid var(--line); }
@@ -44,6 +54,9 @@
 .file-preview .front-matter pre { margin: 6px 0 0; font-size: 12px; }
 .pane-head > div:has(> .chip-wrap) { display: flex; align-items: center; gap: 4px; }
 .file-editor-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--ask-soft); color: var(--ink); font-size: 12px; }
+/* Says how a file is, with nothing wrong and nothing to decide. */
+.file-editor-bar.plain { background: var(--off-soft); }
+.file-editor-bar.conflicts { background: var(--field); }
 .file-editor-bar > span { flex: 1; min-width: 12em; }
 .tab.file-tab.preview .tab-title { font-style: italic; }
 .file-tab-icon { flex-shrink: 0; color: var(--muted); }

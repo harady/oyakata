@@ -5,7 +5,9 @@ import {
   keysForPlatform,
   WINDOWS_SHELL_PRESETS,
   type WindowsShellPreset,
+  acpCopiesForTerminal,
   acpForksChat,
+  isHere,
   canContinueInTerminal,
   usesClaudeStream,
   usesCodexAppServer,
@@ -683,6 +685,8 @@ export function TabMenu(props: {
   // The name other Claude Code sessions send messages to.
   const [messageName, setMessageName] = useState<string | null>(null)
   const { vendor, vendorSessionId } = props.session
+  // The copy that some agents make for a terminal is made on this computer.
+  const copiedHere = isHere(props.session.cwd) || !acpCopiesForTerminal(vendor)
   useEffect(() => {
     if (vendor !== 'claude' || !vendorSessionId) return
     let live = true
@@ -712,7 +716,7 @@ export function TabMenu(props: {
         {!props.session.draft && vendor === 'claude' && (view === 'chat' || runsChatOnly(props.session)) && (
           <TranscriptViewItems session={props.session} onClose={onClose} />
         )}
-        {!props.session.draft && runsChatOnly(props.session) && !!props.session.vendorSessionId && canContinueInTerminal(vendor) && (
+        {!props.session.draft && runsChatOnly(props.session) && !!props.session.vendorSessionId && canContinueInTerminal(vendor) && (copiedHere || acpForksChat(vendor)) && (
           <>
             {acpForksChat(props.session.vendor) && (
               <MenuItem
@@ -731,11 +735,13 @@ export function TabMenu(props: {
             {(usesCodexAppServer(props.session) || usesClaudeStream(props.session)) && (
               <MenuItem label={t('Change working location…')} onPick={pick(() => props.onContinueIn('change-worktree'))} />
             )}
-            <MenuItem
-              label={t('Continue in terminal')}
-              detail={t('A new terminal tab with a copy of this conversation. This chat stays.')}
-              onPick={pick(() => props.onContinueIn('terminal'))}
-            />
+            {copiedHere && (
+              <MenuItem
+                label={t('Continue in terminal')}
+                detail={t('A new terminal tab with a copy of this conversation. This chat stays.')}
+                onPick={pick(() => props.onContinueIn('terminal'))}
+              />
+            )}
             <hr />
           </>
         )}

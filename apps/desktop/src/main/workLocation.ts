@@ -1,11 +1,13 @@
 import type { IpcMain } from 'electron'
-import { applyStatePatch, isValidVendorSessionId, sameLaunchOptions, type Session, startLaunchOptions, type StatePatch, usesClaudeStream, usesCodexAppServer, vendorCommand, vendorEnv } from '@oyakata/core'
+import { applyStatePatch, botSessionTest, isValidVendorSessionId, sameLaunchOptions, type Session, startLaunchOptions, type StatePatch, usesClaudeStream, usesCodexAppServer, vendorCommand, vendorEnv } from '@oyakata/core'
 import type { SpawnReply, WorkLocationPlan, WorkLocationResult } from '../shared/api'
 import { pendingApprovals } from './approvals'
 import { appState, keepState, savedSettings, saveState, sessionById } from './appState'
+import { listBots } from './bots'
 import { claudeInOwnWorktree } from './chatRead'
 import { streamInputUnderWay, streamTasks } from './claudeStreamSessions'
 import { codexServerIdle } from './codexAppServerSessions'
+import { folderTrusted, TRUST_FIRST } from './folderTrust'
 import { movingSessions, ptys, sendStatePatch, sessionFolders, starting, statuses, stops, unconfirmedCodex } from './mainContext'
 import { isLocalPath } from './pathChecks'
 import { mailNotStartedAgain, mailSessionStopped, mailStatusChanged } from './sessionMail'
@@ -19,10 +21,10 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
   ipcMain.handle('work-location:plan', (_e, id: unknown, target: unknown) => {
     if (typeof id !== 'string' || !isLocalPath(target)) return null
     const session = movableSession(id)
-    return session ? workLocationPlan(session.cwd, target) : null
+    return session ? planFor(session, target) : null
   })
 
-  ipcMain.handle('work-location:change', (_e, id: unknown, target: unknown, revision: unknown): WorkLocationResult | Promise<WorkLocationResult> => {
+  ipcMain.handle('work-location:change', (_e, id: unknown, target: unknown, revision: unknown, trusted: unknown): WorkLocationResult | Promise<WorkLocationResult> => {
     if (typeof id !== 'string' || !isLocalPath(target) || typeof revision !== 'string') {
       return { ok: false, error: 'The worktree could not be verified.' }
     }
@@ -32,7 +34,7 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
     // of the turn would be given and refused, were the turn to end meanwhile.
     if (claude && claudeBusy(id)) return { ok: false, error: CLAUDE_BUSY }
     const move = claude ? moveClaude : moveCodex
-    const moving = move(id, target, revision).finally(() => {
+    const moving = move(id, target, revision, typeof trusted === 'string' ? trusted : undefined).finally(() => {
       movingSessions.delete(id)
       // The page starts a Claude Code chat again, and its start says how that went.
       if (claude) return
@@ -48,6 +50,18 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
     const session = sessionById(id)
     if (!session || !(usesCodexAppServer(session) || usesClaudeStream(session)) || session.draft || session.archived || !isValidVendorSessionId(session.vendorSessionId)) return null
     return { ...session, vendorSessionId: session.vendorSessionId! }
+  }
+
+  /** How the move would go, and whether the session's agent waits there for the person to trust the folder. */
+  async function planFor(session: Session, target: string): Promise<WorkLocationPlan | null> {
+    if (!isLocalPath(session.cwd)) return null
+    const plan = await workLocationPlan(session.cwd, target)
+    if (!plan) return null
+    // A bot works in the folder that is its own, and what is in that folder is listed as the bot's.
+    const isBots = botSessionTest(listBots(), process.platform)
+    if (plan.elsewhere && (isBots(session) || isBots({ id: session.id, cwd: plan.to.cwd }))) return null
+    const settings = savedSettings()
+    return await folderTrusted(settings, session.vendor, plan.to.cwd, vendorEnv(settings, session.vendor, session.account)) ? plan : { ...plan, trust: plan.to.cwd }
   }
 
   /**
@@ -91,15 +105,17 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
    * session is kept as moved between the two runs, and the page starts it again as it starts any
    * chat: with the question whether the folder is trusted, and what went wrong shown in its pane.
    */
-  async function moveClaude(id: string, target: string, revision: string): Promise<WorkLocationResult> {
+  async function moveClaude(id: string, target: string, revision: string, trusted?: string): Promise<WorkLocationResult> {
     const original = movableSession(id)
     if (!original) return { ok: false, error: 'This conversation is no longer available.' }
     const changed = async () => {
-      const plan = await workLocationPlan(original.cwd, target)
+      const plan = await planFor(original, target)
       const now = movableSession(id)
       return !plan || plan.blocked || plan.revision !== revision || now?.vendorSessionId !== original.vendorSessionId || now.cwd !== original.cwd ? null : plan
     }
-    if (!(await changed())) return { ok: false, error: 'The worktrees changed. Review them again before moving.' }
+    const first = await changed()
+    if (!first) return { ok: false, error: 'The worktrees changed. Review them again before moving.' }
+    if (first.trust && first.trust !== trusted) return { ok: false, error: TRUST_FIRST }
     if (await claudeInOwnWorktree(original.vendorSessionId)) return { ok: false, error: 'Claude is in a worktree it entered by itself. Ask it to leave that worktree, then try again.' }
     if (claudeBusy(id)) return { ok: false, error: CLAUDE_BUSY }
     const running = ptys.has(id)
@@ -115,7 +131,7 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
     return { ok: false, error: plan ? 'The new location could not be saved, so the conversation stays where it was.' : 'The worktrees changed. Review them again before moving.', ...restart }
   }
 
-  async function moveCodex(id: string, target: string, revision: string): Promise<WorkLocationResult> {
+  async function moveCodex(id: string, target: string, revision: string, trusted?: string): Promise<WorkLocationResult> {
     const original = movableSession(id)
     if (!original) return { ok: false, error: 'This conversation is no longer available.' }
     const stopCount = stops.get(id)
@@ -123,7 +139,8 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
       const current = movableSession(id)
       return current?.vendorSessionId === original.vendorSessionId && current.cwd === original.cwd && stops.get(id) === stopCount ? current : null
     }
-    const plan = await workLocationPlan(original.cwd, target)
+    const plan = await planFor(original, target)
+    if (plan?.trust && plan.trust !== trusted) return { ok: false, error: TRUST_FIRST }
     if (!plan || plan.blocked || plan.revision !== revision || !stillThere()) return { ok: false, error: 'The worktrees changed. Review them again before moving.' }
     const oldProcess = ptys.get(id)
     const runningIn = sessionFolders.get(id)
@@ -142,7 +159,7 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
     if (!(await stopCodexProcess(oldProcess))) return { ok: false, error: 'Codex did not stop in the original folder.' }
     if (!stillThere()) return { ok: false, error: 'This conversation is no longer available.' }
 
-    const resumed = await resumeForHandoff(session, plan.to.cwd)
+    const resumed = await resumeForHandoff(session, plan.to.cwd, !!plan.trust)
     const checked = resumed.ok ? await workLocationPlan(original.cwd, target) : null
     const current = stillThere()
     if (resumed.ok && checked?.revision === revision && current && ptys.has(id) &&
@@ -167,7 +184,7 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
     return { ok: false, error: 'The move failed. The conversation reopened in its original folder.' }
   }
 
-  async function resumeForHandoff(session: Session, cwd: string): Promise<SpawnReply> {
+  async function resumeForHandoff(session: Session, cwd: string, trusted = false): Promise<SpawnReply> {
     let finish!: (error?: string) => void
     const ready = new Promise<string | undefined>((resolve) => { finish = resolve })
     const settings = savedSettings()
@@ -178,6 +195,7 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
       cols: 0,
       rows: 0,
       command: vendorCommand(settings, 'codex'),
+      ...(trusted ? { folderTrusted: true } : {}),
       env: vendorEnv(settings, 'codex', session.account),
       stream: { resume: session.vendorSessionId, options: startLaunchOptions(session) },
     }, finish)

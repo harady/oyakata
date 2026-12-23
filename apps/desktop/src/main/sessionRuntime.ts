@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
-import { allowsSkippingPermissions, CLAUDE_FOLDERS_MEMORY_ENV, claudeWordsSkipPermissions, folderArgs, quoteShellArg, terminalTakesFolders, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeHookSettings, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, FOLDER_NOT_TRUSTED, folderTrustedHere, isHere, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, worktreeLabel, type ClaudeStreamEvent } from '@oyakata/core'
+import { allowsSkippingPermissions, CLAUDE_FOLDERS_MEMORY_ENV, claudeWordsSkipPermissions, folderArgs, quoteShellArg, terminalTakesFolders, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeHookSettings, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, FOLDER_NOT_TRUSTED, folderTrustedHere, isHere, isClaudeProgram, isCustomAgentId, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, worktreeLabel, type ClaudeStreamEvent } from '@oyakata/core'
 import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { noteAgentStarted } from './agentsStarted'
 import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
@@ -53,6 +53,18 @@ export function stopCodexProcess(p: Terminal): Promise<boolean> {
   })
 }
 
+/** Ends an agent that was left running, and waits for it to end, up to a limit. */
+function endLeft(p: Terminal): Promise<void> {
+  return new Promise((done) => {
+    const timer = setTimeout(done, 5000)
+    p.onExit(() => {
+      clearTimeout(timer)
+      done()
+    })
+    p.kill()
+  })
+}
+
 /** Starts sessions, or takes them up from the session host, and follows them to their end. */
 export function createSessionRuntime() {
   /**
@@ -92,14 +104,7 @@ export function createSessionRuntime() {
     // An ACP agent is not taken up halfway (what was asked and said before is not known here):
     // it is ended, and the session starts again, loading its conversation, which replays it.
     if (req.stream && acpAgentArgs(req.vendor)) {
-      await new Promise<void>((done) => {
-        const timer = setTimeout(done, 5000)
-        got.terminal.onExit(() => {
-          clearTimeout(timer)
-          done()
-        })
-        got.terminal.kill()
-      })
+      await endLeft(got.terminal)
       return { ok: false, error: 'Started again' }
     }
     // Told to the page again; what the agent was started with stays.
@@ -183,7 +188,8 @@ export function createSessionRuntime() {
   async function startStreamOnMachine(req: SpawnRequest, far: { machine: Machine; path: string }): Promise<SpawnReply> {
     if (!req.stream) return { ok: false, error: 'Not started as a chat' }
     if (req.vendor === 'codex') return startCodexServerOnMachine(req, far)
-    if (req.vendor !== 'claude') return { ok: false, error: 'Only Claude Code and Codex run as a chat on another machine yet. Start this agent in a terminal there instead.' }
+    if (acpAgentArgs(req.vendor)) return startAcpOnMachine(req, far)
+    if (req.vendor !== 'claude') return { ok: false, error: 'This agent does not run as a chat' }
     // Claude Code's own record of the folders trusted is there, and not read: the folder is asked about here.
     if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !req.folderTrusted && !folderTrustedHere(savedSettings(), req.cwd)) return { ok: false, error: FOLDER_NOT_TRUSTED }
     const words = commandWords(req.command.trim() || 'claude')
@@ -282,6 +288,57 @@ export function createSessionRuntime() {
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
+  }
+
+  /**
+   * A chat with an ACP agent on another machine: its ACP command run there, spoken to from here as
+   * one here is (see startAcp), with the environment the person's programs have there. Nothing that
+   * holds a path of this computer is given, and what it asks to read or write is declined as here.
+   */
+  async function startAcpOnMachine(req: SpawnRequest, far: { machine: Machine; path: string }): Promise<SpawnReply> {
+    // An agent added in the settings is a command of this computer.
+    const line = isCustomAgentId(req.vendor) ? null : acpCommandLine(req.vendor, req.command, req.stream?.options)
+    if (!line) return { ok: false, error: 'This agent runs as a chat on this computer only. Start it in a terminal there instead.' }
+    const { resume, fork } = req.stream ?? {}
+    if (fork !== undefined && (!isValidVendorSessionId(fork) || resume)) return { ok: false, error: 'Invalid conversation to fork' }
+    // The agent's own record of the folders trusted is there, and not read: the folder is asked about here.
+    if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !req.folderTrusted && !folderTrustedHere(savedSettings(), req.cwd)) return { ok: false, error: FOLDER_NOT_TRUSTED }
+    const stopped = stops.get(req.sessionId) ?? 0
+    const unreached = await reachFor(far.machine, req.replaceHost === true)
+    if (unreached) return unreached
+    const stoppedMeanwhile = () => (stops.get(req.sessionId) ?? 0) !== stopped
+    try {
+      // One its host there runs for it still is not taken up halfway, as here (see adoptSession).
+      const left = adoptOnMachine(far.machine, req.sessionId, 'hooks')
+      if (left) await endLeft(left)
+      const env = await machineEnv(far.machine)
+      // Started without a shell: on Windows, what npm's `.cmd` starts is found there.
+      const program = await machineProgram(far.machine, commandWords(line.command))
+      if (stoppedMeanwhile()) return { ok: false, error: 'Stopped before it started' }
+      const p = await spawnOnMachine(
+        far.machine,
+        req.sessionId,
+        { file: program.file, args: [...program.args, ...line.args], cols: 0, rows: 0, cwd: far.path, env: { ...env, ...line.env, ...userEnv(req.env) }, statusSource: 'hooks', protocol: 'acp' },
+        'pipe',
+      )
+      if (stoppedMeanwhile()) {
+        p.kill()
+        return { ok: false, error: 'Stopped before it started' }
+      }
+      runTerminal(req, p, 'hooks', null, { ...acpStartOf(req, far.path), far: true })
+      return { ok: true, statusSource: 'hooks' }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  }
+
+  /** How an ACP agent's session is opened in `cwd` (its path where the agent runs), as the request asks. */
+  function acpStartOf(req: SpawnRequest, cwd: string): AcpStart {
+    const { resume, fork, options } = req.stream ?? {}
+    const chosen = resume ? acpLoadMode(req.vendor, options?.permission) : null
+    const mode = chosen?.mode ?? acpSessionMode(req.vendor, options?.permission)
+    const config = acpSessionConfig(req.vendor, options)
+    return { vendor: req.vendor, cwd, ...(resume ? { resume } : {}), ...(fork ? { fork } : {}), ...(mode ? { mode } : {}), ...(chosen && !chosen.required ? { modeOptional: true } : {}), ...(config.length ? { config } : {}), version: app.getVersion() }
   }
 
   /** Why a Codex chat cannot start as asked: a conversation to fork or a turn to rewind to that is not one. */
@@ -523,10 +580,7 @@ export function createSessionRuntime() {
       }
       const fork = req.stream?.fork
       if (fork !== undefined && (!isValidVendorSessionId(fork) || req.stream?.resume)) return { ok: false, error: 'Invalid conversation to fork' }
-      const chosen = req.stream?.resume ? acpLoadMode(req.vendor, req.stream?.options?.permission) : null
-      const mode = chosen?.mode ?? acpSessionMode(req.vendor, req.stream?.options?.permission)
-      const config = acpSessionConfig(req.vendor, req.stream?.options)
-      runTerminal(req, p, 'hooks', null, { vendor: req.vendor, cwd: req.cwd, folders: giveFolders(req, true), ...(req.stream?.resume ? { resume: req.stream.resume } : {}), ...(fork ? { fork } : {}), ...(mode ? { mode } : {}), ...(chosen && !chosen.required ? { modeOptional: true } : {}), ...(config.length ? { config } : {}), version: app.getVersion() })
+      runTerminal(req, p, 'hooks', null, { ...acpStartOf(req, req.cwd), folders: giveFolders(req, true) })
       return { ok: true, statusSource: 'hooks' }
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
@@ -585,7 +639,8 @@ export function createSessionRuntime() {
                 send('agent:vendor-session', req.sessionId, threadId)
                 codexReady?.()
               },
-              (rateLimits) => recordCodexRateLimits(rateLimits, sessionAccountFolder(req.sessionId)),
+              // One on another machine is signed in there: its limits are not those of the account here.
+              (rateLimits) => isHere(req.cwd) && recordCodexRateLimits(rateLimits, sessionAccountFolder(req.sessionId)),
               (message) => {
                 codexFailures.set(req.sessionId, message)
                 if (codexReady) codexReady(message)
@@ -760,7 +815,7 @@ export function killSession(sessionId: string, again = false): void {
   releaseSecrets(sessionId)
   releaseBrowser(sessionId)
   // One a host left running runs, that no window took up: ended there.
-  endFound(sessionId)
+  endFound(sessionId, again)
   forgetSession(sessionId, again)
   // Stopped from the app (closed, put to sleep, to be started again), not ended: not started.
   waitingForTrust.delete(sessionId)

@@ -17,6 +17,8 @@ import { createRequire } from 'node:module'
 import { writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { changedRepository, checkChangesThere } from './farChanges.mjs'
+import { checkFilesThere, nameFileInChat } from './farFiles.mjs'
 import { closeApp, tempFolder } from './testData.mjs'
 
 const distribution = process.platform === 'win32' ? process.env.OYAKATA_E2E_WSL || null : null
@@ -31,10 +33,12 @@ const userData = tempFolder()
 const wslEnv = { ...process.env, WSL_UTF8: '1' }
 const inWsl = (...args) => execFileSync('wsl.exe', ['-d', distribution, '--', ...args], { encoding: 'utf8', env: wslEnv, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 // --exec: not through the shell there, which would read $1 itself.
-const writeInWsl = (path, text) => execFileSync('wsl.exe', ['-d', distribution, '--exec', 'sh', '-c', 'cat > "$1" && chmod +x "$1"', 'sh', path], { input: text, env: wslEnv, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+const writeInWsl = (path, text) => execFileSync('wsl.exe', ['-d', distribution, '--exec', 'sh', '-c', 'mkdir -p "$(dirname "$1")" && cat > "$1" && chmod +x "$1"', 'sh', path], { input: text, env: wslEnv, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
 const home = inWsl('sh', '-c', 'printf %s "$HOME"')
 const folder = inWsl('mktemp', '-d', `${home}/oyakata-check-XXXXXX`)
 const place = `wsl://${distribution}${folder}`
+const gitThere = (...args) => execFileSync('wsl.exe', ['-d', distribution, '--exec', 'git', '-C', folder, ...args], { encoding: 'utf8', env: wslEnv, windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'] })
+changedRepository((name, text) => writeInWsl(`${folder}/${name}`, text), gitThere, `${folder}/.git/pushed.git`)
 
 // The stand-in there, found on the PATH of a login shell (Ubuntu's profile adds ~/.local/bin).
 // It runs on the Node the app sends with its host, as there is none of its own.
@@ -93,11 +97,28 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
       out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response } })
       continue
     }
+    if (m.type === 'control_response') {
+      const r = m.response.response ?? {}
+      appendFileSync('asked.log', m.response.request_id + ' ' + r.behavior + '\\n')
+      const text = 'Answered: ' + m.response.request_id + ' ' + r.behavior
+      const mid = 'msg_' + m.response.request_id
+      out({ type: 'stream_event', event: { type: 'message_start', message: { id: mid } } })
+      out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } } })
+      record({ type: 'assistant', message: { id: mid, role: 'assistant', content: [{ type: 'text', text }] } })
+      out({ type: 'assistant', parent_tool_use_id: null, message: { id: mid, model: 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, output_tokens: 3 } } })
+      out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
+      continue
+    }
     if (m.type !== 'user') continue
     const content = m.message.content
     const said = typeof content === 'string' ? content : content.filter((c) => c.type === 'text').map((c) => c.text).join('')
     // Told to, it ends, as a chat that stopped.
     if (said === 'bye') process.exit(0)
+    if (said.startsWith('may I ')) {
+      const rid = 'ask-' + said.slice(6)
+      out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'echo ' + rid }, tool_use_id: 'toolu_' + rid } })
+      continue
+    }
     hook('UserPromptSubmit')
     record({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: said }] } })
     const text = 'Got it: ' + said + ' | ' + process.cwd() + ' | ' + process.platform + ' | ' + (process.env.USER ?? '-')
@@ -168,6 +189,23 @@ try {
   // Its hooks post to the host there, which takes them.
   check('its hooks reach the host there', await until(() => /^UserPromptSubmit 20\d$/m.test(called()) && /^Stop 20\d$/m.test(called()), 30_000), called())
 
+  const readThere = (name) => {
+    try {
+      return inWsl('cat', `${folder}/${name}`)
+    } catch {
+      return ''
+    }
+  }
+  // It asks to run a command: the question shows, and it waits for the answer.
+  await box.fill('may I one')
+  await box.press('Enter')
+  const cardone = page.locator('.composer .approval').filter({ hasText: 'ask-one' })
+  check('what it asks shows as an approval', await until(() => cardone.isVisible(), 60_000), (await page.locator('.pane').first().innerText().catch(() => '')).slice(-600))
+  await page.waitForTimeout(3000)
+  check('and it waits until answered', readThere('asked.log').trim() === '' && (await cardone.isVisible()), readThere('asked.log'))
+  await cardone.getByRole('button', { name: 'Yes', exact: true }).click()
+  check('answered, it goes on', await until(async () => readThere('asked.log').includes('ask-one allow') && (await page.locator('.pane .chat').first().innerText()).includes('Answered: ask-one allow'), 60_000), readThere('asked.log'))
+
   // A file attached is sent there, and the agent reads it by the path it has there.
   const pasted = 'First line\n' + 'Another line\n'.repeat(3000)
   await box.evaluate((el, text) => {
@@ -181,19 +219,33 @@ try {
   check('the agent there reads the file attached', await until(async () => (await said()).includes(`read ${pasted.length}`), 60_000), (await said().catch(() => '')).slice(-600))
   check('by the path it has there', /\.oyakata\/data\/[0-9a-f]+\/sessions\/s_chat\/attached-[0-9a-f]+\/pasted-/.test(await said()), (await said()).slice(-600))
 
+  await nameFileInChat(page, check, until)
+
   // Closed (its session ends), and opened again: the conversation, read from its file there.
   check('the app closes by itself', await closeApp(app, 'first'))
   app = await launch()
   page = await app.firstWindow({ timeout: 30_000 })
   check('opened again, the conversation read there shows', await until(async () => (await page.locator('.pane .chat').first().innerText()).includes(answer), 120_000), (await page.locator('.pane .chat').first().innerText().catch(() => '')).slice(-600))
+  await checkChangesThere(page, check, until, gitThere, { pushes: true })
   // It ends there: its pane offers to start it again, and, Claude Code being only there, says
   // nothing of it missing here.
   const box2 = page.locator('.composer textarea')
   await until(() => box2.isEnabled(), 60_000)
+  // It asks to run a command: the question shows, and it waits for the answer.
+  await box2.fill('may I two')
+  await box2.press('Enter')
+  const cardtwo = page.locator('.composer .approval').filter({ hasText: 'ask-two' })
+  check('opened again, what it asks still shows as an approval', await until(() => cardtwo.isVisible(), 60_000), (await page.locator('.pane').first().innerText().catch(() => '')).slice(-600))
+  await page.waitForTimeout(3000)
+  check('and it still waits until answered', readThere('asked.log').trim() === 'ask-one allow' && (await cardtwo.isVisible()), readThere('asked.log'))
+  await cardtwo.getByRole('button', { name: 'Yes', exact: true }).click()
+  check('answered again, it goes on', await until(async () => readThere('asked.log').includes('ask-two allow') && (await page.locator('.pane .chat').first().innerText()).includes('Answered: ask-two allow'), 60_000), readThere('asked.log'))
   await box2.fill('bye')
   await box2.press('Enter')
   check('ended, it can be started again', await until(() => page.getByRole('button', { name: 'Restart' }).isVisible(), 60_000), (await page.locator('body').innerText().catch(() => '')).slice(-600))
   check('nothing says Claude Code is not installed', !(await page.locator('body').innerText()).includes('is not installed'))
+  // The machine is still reached: its files can be looked at when the agent has ended.
+  await checkFilesThere(page, check, until, { app, write: (name, text) => writeInWsl(`${folder}/${name}`, text), place, chat: true })
 } finally {
   check('the app closes by itself', await closeApp(app, 'second'))
   try {

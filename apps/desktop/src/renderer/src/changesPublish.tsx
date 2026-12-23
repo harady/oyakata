@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { commandKey } from '@oyakata/core'
+import { commandKey, isHere } from '@oyakata/core'
 import type { ChangesPublishState, PublishResult, PullRequestDraft, RepositoryDraft } from '../../shared/api'
 import { t } from './i18n'
 import { nextStep, type NextStep } from './publishNext'
@@ -39,7 +39,8 @@ function usePublishState(folder: string, refresh: unknown, again: number) {
   }, [folder, refresh, again, looked])
   const current = state?.folder === folder ? state.state : null
   const branch = current?.branch
-  const asks = !!current && !current.dirty && current.ahead === 0 && current.behind === 0 && !!current.github && !current.isDefault
+  // GitHub is asked with this computer's gh, for a repository here.
+  const asks = isHere(folder) && !!current && !current.dirty && current.ahead === 0 && current.behind === 0 && !!current.github && !current.isDefault
   useEffect(() => {
     if (!asks || !branch) return
     let live = true
@@ -104,7 +105,7 @@ export function ChangesPublish({ folder, disabled, onChanged, draftSessionId, re
       {state?.origin && next !== 'pull' && <button type="button" className="mini" data-publish-pull disabled={disabled || pulling} onClick={() => void pull()}>
         {t(pulling ? 'Working…' : NEXT_LABEL.pull)}
       </button>}
-      {(['commit', state?.noRemotes ? 'repository' : 'push', 'pr'] as const).map((entry) => (
+      {(isHere(folder) ? ['commit', state?.noRemotes ? 'repository' : 'push', 'pr'] as const : ['commit', 'push'] as const).map((entry) => (
         <button key={entry} data-publish-action={entry} type="button" className="mini" disabled={disabled}
           onClick={() => { setDone(undefined); setPullError(undefined); setAction(entry) }}>{t(TEXT[entry].open)}</button>
       ))}

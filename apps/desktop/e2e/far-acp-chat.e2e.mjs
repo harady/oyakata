@@ -1,0 +1,282 @@
+// End-to-end check of a chat run over the Agent Client Protocol (ACP) on another machine: a chat
+// whose folder is there (ssh://<host>/..., wsl://<name>/...) runs `agy acp` there, in that folder; what is sent
+// reaches it and its answer shows, a permission it asks for is answered, a turn is stopped, files
+// are sent there and named by their paths there, and nothing it is told holds a path of this
+// computer. Then the app closes and, opened again, goes on with the same conversation. Hidden like
+// layout.e2e.mjs.
+//
+// The machine is this one, so what the stand-in for the agent writes there is read here. On Linux it
+// has another home folder, behind a stand-in for `ssh` that runs what it is given in a shell here
+// (as for far-folder.e2e.mjs). On Windows it is one with an SSH server, whose name is given (as for
+// ssh-windows-codex-chat.e2e.mjs), or a distribution of WSL (OYAKATA_E2E_WSL, as for
+// wsl-terminal.e2e.mjs), whose files are read through `wsl.exe`. Without any of them, it passes.
+//
+//   pnpm build && pnpm e2e far-acp-chat
+//   node e2e/far-acp-chat.e2e.mjs <host>     on Windows
+
+import { _electron as electron } from 'playwright-core'
+import { execFileSync } from 'node:child_process'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { delimiter, dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { captureWindow } from './captureWindow.mjs'
+import { closeApp, rootArgs, tempFolder } from './testData.mjs'
+
+const windows = process.platform === 'win32'
+const distribution = windows && !process.argv[2] ? process.env.OYAKATA_E2E_WSL || null : null
+const host = process.platform === 'linux' ? 'dev-box' : windows ? process.argv[2] || distribution : null
+if (!host) {
+  console.log('skipped: it needs Linux, a Windows machine with an SSH server, or WSL')
+  process.exit(0)
+}
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
+mkdirSync(shotsDir, { recursive: true })
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const userData = tempFolder()
+const slashed = (path) => path.replace(/\\/g, '/')
+const SESSION = '0a0b0c0d-2222-7222-8333-944455566677'
+const COPY = '0a0b0c0d-3333-7333-8333-944455566677'
+
+// Speaks ACP the way `agy acp` does. It keeps its history in the folder it runs in, and takes no pictures.
+const agent = `const { appendFileSync, existsSync, readFileSync, writeFileSync } = require('node:fs')
+appendFileSync('started.log', JSON.stringify(process.argv.slice(2)) + '\\n')
+if (process.argv[2] !== 'acp') { console.log('1.5.25'); process.exit(0) }
+const out = (o) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\\n')
+let sessionId = '${SESSION}'
+const update = (u) => out({ method: 'session/update', params: { sessionId, update: u } })
+const history = existsSync('history.json') ? JSON.parse(readFileSync('history.json', 'utf8')) : []
+const remember = (role, text) => { history.push({ role, text }); writeFileSync('history.json', JSON.stringify(history)) }
+const reply = (id, text) => {
+  update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } })
+  remember('agent', text)
+  out({ id, result: { stopReason: 'end_turn' } })
+}
+let held = null
+let asking = null
+let rest = ''
+process.stdin.on('end', () => process.exit(0))
+process.stdin.setEncoding('utf8').on('data', (d) => {
+  rest += d
+  let i
+  while ((i = rest.indexOf('\\n')) >= 0) {
+    const m = JSON.parse(rest.slice(0, i))
+    rest = rest.slice(i + 1)
+    appendFileSync('sent.log', JSON.stringify(m) + '\\n')
+    if (m.method === 'initialize') out({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: { image: false } } } })
+    else if (m.method === 'session/new') out({ id: m.id, result: { sessionId } })
+    else if (m.method === 'session/fork') out({ id: m.id, result: { sessionId: '${COPY}' } })
+    else if (m.method === 'session/load') {
+      sessionId = m.params.sessionId
+      for (const h of history) update({ sessionUpdate: h.role === 'user' ? 'user_message_chunk' : 'agent_message_chunk', content: { type: 'text', text: h.text } })
+      out({ id: m.id, result: null })
+    } else if (m.method === 'session/cancel') {
+      if (held !== null) out({ id: held, result: { stopReason: 'cancelled' } })
+      held = null
+    } else if (m.method === 'session/prompt') {
+      const text = m.params.prompt.filter((p) => p.type === 'text').map((p) => p.text).join('').split('\\n').pop()
+      remember('user', text)
+      if (text === 'run') {
+        asking = m.id
+        update({ sessionUpdate: 'tool_call', toolCallId: 'call_50', status: 'pending', kind: 'execute', title: 'echo hi' })
+        out({ id: 50, method: 'session/request_permission', params: { sessionId, toolCall: { toolCallId: 'call_50', kind: 'execute', title: 'echo hi', rawInput: { CommandLine: 'echo hi' } }, options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }] } })
+      } else if (text === 'slow') {
+        update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Thinking about it' } })
+        held = m.id
+      } else reply(m.id, 'Got it: ' + text + ' | ' + process.cwd() + ' | ' + process.platform)
+    } else if (m.id === 50 && asking !== null) {
+      const chose = m.result?.outcome?.optionId ?? 'cancelled'
+      update({ sessionUpdate: 'tool_call_update', toolCallId: 'call_50', status: 'completed', content: [{ type: 'content', content: { type: 'text', text: 'hi' } }] })
+      reply(asking, 'Ran it: ' + chose + '.')
+      asking = null
+    } else if (m.id !== undefined && m.method) out({ id: m.id, result: {} })
+  }
+})
+`
+
+let folder
+let restore = () => {}
+let env = {}
+let readThere = (path) => readFileSync(path, 'utf8')
+let isThere = existsSync
+if (distribution) {
+  // --exec: not through the shell there, which would read a quote or $1 itself.
+  const inWsl = (args, input) => execFileSync('wsl.exe', ['-d', distribution, '--exec', ...args], { encoding: 'utf8', input: input ?? '', env: { ...process.env, WSL_UTF8: '1' }, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+  const write = (path, text) => inWsl(['sh', '-c', 'cat > "$1" && chmod +x "$1"', 'sh', path], text)
+  const home = inWsl(['sh', '-c', 'printf %s "$HOME"'])
+  folder = `${home}/oyakata it's ${Date.now().toString(36)}`
+  // On the PATH of a login shell there (Ubuntu's profile adds ~/.local/bin). There is no Node of its
+  // own there: the stand-in runs on the one the app sends.
+  inWsl(['mkdir', '-p', folder, `${home}/.local/bin`])
+  write(`${home}/.local/bin/agy`, '#!/bin/sh\nfor node in "$HOME"/.oyakata/host/*/node; do\n  [ -x "$node" ] && exec "$node" "$HOME/.local/bin/stand-in-agy.cjs" "$@"\ndone\necho "no Node there" >&2\nexit 1\n')
+  write(`${home}/.local/bin/stand-in-agy.cjs`, agent)
+  readThere = (path) => inWsl(['cat', path])
+  isThere = (path) => {
+    try {
+      inWsl(['test', '-e', path])
+      return true
+    } catch {
+      return false
+    }
+  }
+} else if (windows) {
+  // Packed in letters, as the app sends its scripts: the shell of that server may be cmd or PowerShell.
+  const there = (script) => execFileSync('ssh', ['-o', 'BatchMode=yes', host, 'powershell', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  const home = there('$env:USERPROFILE')
+  // A folder with a space and a quote in its name, in the home folder there; the stand-in in it.
+  folder = join(home, `oyakata it's ${Date.now().toString(36)}`)
+  const bin = join(folder, 'bin')
+  mkdirSync(bin, { recursive: true })
+  const hostFolder = join(home, '.oyakata', 'host')
+  const nodeThere = readdirSync(hostFolder).find((name) => name.startsWith('node-v') && existsSync(join(hostFolder, name, 'node.exe')))
+  if (!nodeThere) throw new Error(`No Node in ${hostFolder}: far-windows.e2e.mjs runs first`)
+  copyFileSync(join(hostFolder, nodeThere, 'node.exe'), join(bin, 'node.exe'))
+  // As npm writes it: the Node beside it starts the script.
+  writeFileSync(join(bin, 'agy.cmd'), '@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\r\nIF EXIST "%dp0%\\node.exe" (\r\n  SET "_prog=%dp0%\\node.exe"\r\n) ELSE (\r\n  SET "_prog=node"\r\n  SET PATHEXT=%PATHEXT:;.JS;=;%\r\n)\r\n\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\agy.js" %*\r\n')
+  writeFileSync(join(bin, 'agy.js'), agent)
+  // On the PATH of that user there, as npm's folder is: what a new connection there gives programs.
+  const psText = (text) => `'${text.replace(/'/g, "''")}'`
+  const pathBefore = there("[Environment]::GetEnvironmentVariable('Path', 'User')")
+  there(`[Environment]::SetEnvironmentVariable('Path', ${psText(`${bin};${pathBefore}`)}, 'User')`)
+  restore = () => there(`[Environment]::SetEnvironmentVariable('Path', ${pathBefore ? psText(pathBefore) : '$null'}, 'User')`)
+} else {
+  const root = realpathSync(tempFolder('far-acp-'))
+  const home = join(root, 'home')
+  const there = join(root, 'there')
+  const bin = join(root, 'bin')
+  folder = join(there, 'work', "it's an app")
+  for (const path of [join(home, '.ssh'), folder, join(there, 'bin'), bin]) mkdirSync(path, { recursive: true })
+  writeFileSync(join(home, '.ssh', 'config'), `Host ${host}\n  User me\n`)
+  // Only the startup files there put the agent on the PATH.
+  writeFileSync(join(there, '.bashrc'), 'PATH=$HOME/bin:$PATH\n')
+  writeFileSync(join(there, '.bash_profile'), '. ~/.bashrc\n')
+  writeFileSync(join(there, 'bin', 'agy'), `#!/usr/bin/env node\n${agent}`, { mode: 0o755 })
+  writeFileSync(join(bin, 'ssh'), `#!/bin/sh\nfor last; do :; done\nexport HOME='${there}'\ncd && exec /bin/sh -c "$last"\n`, { mode: 0o755 })
+  env = { HOME: home, PATH: `${bin}${delimiter}${process.env.PATH}` }
+}
+const notes = join(userData, 'my notes.txt')
+writeFileSync(notes, 'Notes to read')
+const picture = join(userData, 'dot.png')
+writeFileSync(picture, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'))
+
+// The command set for the agent here is not the one run there.
+const place = distribution ? `wsl://${distribution}${folder}` : `ssh://${host}${windows ? '/' : ''}${slashed(folder)}`
+writeFileSync(join(userData, 'state.json'), JSON.stringify({
+  version: 2,
+  chosenPermissions: true,
+  sessions: [{ id: 's_acp', vendor: 'antigravity', cwd: place, title: 'Antigravity there', createdAt: 1, view: 'chat', chatOnly: true }],
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_acp' } }],
+  activeWorkbenchId: 'wb_main',
+  settings: { commands: { antigravity: 'a-command-of-this-computer' } },
+}))
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : `  ${detail}`}`)
+  if (!ok) failed++
+}
+const until = async (fn, ms = 20_000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 200))) {
+    try {
+      if (await fn()) return true
+    } catch {
+      // Not there yet.
+    }
+  }
+  return false
+}
+const read = (name) => {
+  try {
+    return readThere(distribution ? `${folder}/${name}` : join(folder, name))
+  } catch {
+    return ''
+  }
+}
+const sent = () => read('sent.log').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+const launch = () => electron.launch({ executablePath: electronPath, args: [appDir, ...rootArgs], env: { ...process.env, ...env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
+const answer = (said) => `Got it: ${said} | ${folder} | ${distribution ? 'linux' : process.platform}`.toLowerCase()
+
+let app = await launch()
+try {
+  let page = await app.firstWindow({ timeout: 40_000 })
+  const said = () => page.locator('.pane .chat-list').first().innerText().then((t) => t.toLowerCase())
+  const shown = async () => (await page.locator('.pane').first().innerText().catch(() => '')).replace(/\s+/g, ' ').slice(-600)
+  const idle = () => until(async () => (await page.locator('.composer .stop').count()) === 0)
+  let box = page.locator('.composer textarea')
+  const say = async (text) => {
+    await box.fill(text)
+    await box.press('Enter')
+  }
+  check('it runs the agent’s ACP command there, in the folder', await until(() => read('started.log').includes('["acp"'), 240_000), await shown())
+  check('and opens a session in that folder, by its path there', await until(() => sent().some((m) => m.method === 'session/new' && slashed(m.params.cwd).toLowerCase() === slashed(folder).toLowerCase()), 60_000), read('sent.log').slice(0, 600))
+  await until(() => box.isEnabled(), 30_000)
+  await say('hello there')
+  check('what is sent reaches it, and its answer shows', await until(async () => (await said()).includes(answer('hello there')), 60_000), await shown())
+  await idle()
+
+  await say('run')
+  const approval = page.locator('.composer .approval').filter({ hasText: 'wants to use' })
+  check('a permission it asks for shows', await until(async () => (await approval.count()) === 1), await shown())
+  await captureWindow(app, join(shotsDir, 'far-acp-chat-approval.png')).catch(() => {})
+  await page.waitForTimeout(1500)
+  check('and nothing is run while it waits', !sent().some((m) => m.id === 50) && !(await said()).includes('ran it:') && (await approval.count()) === 1, await shown())
+  await approval.getByRole('button', { name: 'Yes', exact: true }).click()
+  check('and the answer goes back to it', await until(async () => sent().some((m) => m.id === 50 && m.result?.outcome?.optionId === 'allow') && (await said()).includes('ran it: allow.')), await shown())
+  await idle()
+
+  await say('slow')
+  check('a reply that takes long shows as it comes', await until(async () => (await said()).includes('thinking about it')), await shown())
+  await page.locator('.composer .stop').click()
+  check('Stop stops the turn there', await until(async () => sent().some((m) => m.method === 'session/cancel' && m.params.sessionId === SESSION) && (await said()).includes('interrupted')), await shown())
+  await idle()
+
+  // The agent says that it takes no pictures: the picture goes there as a file, as the other one does.
+  await page.evaluate((paths) => window.dispatchEvent(new CustomEvent('oyakata:attach-to-chat', { detail: { sessionId: 's_acp', paths } })), [notes, picture])
+  await until(async () => (await page.locator('.composer').innerText()).includes('my notes.txt') || (await page.locator('.composer [title*="notes"]').count()) > 0)
+  await say('read these')
+  check('files are sent there with the message', await until(async () => (await said()).includes(answer('read these')), 60_000), await shown())
+  const words = sent().filter((m) => m.method === 'session/prompt').at(-1)?.params.prompt.map((p) => p.text ?? `(${p.type})`).join('\n') ?? ''
+  const named = words.split('\n').map((line) => line.trim().replace(/^["'@]+|["']+$/g, '')).filter((line) => /\.(txt|png)$/.test(line))
+  check('and named by the paths they have there', named.length === 2 && named.every((path) => slashed(path).includes('/.oyakata/') && isThere(path)), words)
+  await idle()
+
+  await say('/btw what is this?')
+  check('a side chat, which is run on this computer, says that it is not to be had there', await until(async () => (await page.locator('.composer').innerText()).includes('Side chat is not available on another machine yet.')), await shown())
+  await box.fill('')
+
+  const all = read('sent.log')
+  // As WSL names it: /mnt/c/...
+  const mounted = slashed(userData).replace(/^([A-Za-z]):/, (_, drive) => `/mnt/${drive.toLowerCase()}`)
+  check('nothing it is told holds a path of this computer', ![slashed(userData), mounted, JSON.stringify(userData).slice(1, -1), 'ssh://', 'wsl://'].some((path) => all.includes(path)), all.slice(0, 900))
+  check('nothing says the agent is not installed', !(await page.locator('body').innerText()).includes('is not installed'))
+  await captureWindow(app, join(shotsDir, 'far-acp-chat.png')).catch(() => {})
+
+  const opened = sent().length
+  check('the app closes by itself', await closeApp(app, 'first'))
+  app = await launch()
+  page = await app.firstWindow({ timeout: 40_000 })
+  box = page.locator('.composer textarea')
+  check('opened again, it loads the same conversation there', await until(() => sent().slice(opened).some((m) => m.method === 'session/load' && m.params.sessionId === SESSION), 120_000), read('sent.log').slice(-600))
+  check('and shows it', await until(async () => (await said()).includes(answer('hello there')), 60_000), await shown())
+  await until(() => box.isEnabled(), 30_000)
+  await say('once more')
+  check('it goes on with it', await until(async () => (await said()).includes(answer('once more')), 60_000), await shown())
+  check('in the same session', sent().filter((m) => m.method === 'session/prompt').at(-1)?.params.sessionId === SESSION)
+  await idle()
+
+  await say('/fork')
+  check('/fork copies the conversation there', await until(() => sent().some((m) => m.method === 'session/fork' && m.params.sessionId === SESSION && slashed(m.params.cwd).toLowerCase() === slashed(folder).toLowerCase()), 60_000), read('sent.log').slice(-600))
+  check('and opens the copy', await until(() => sent().some((m) => m.method === 'session/load' && m.params.sessionId === COPY), 60_000), read('sent.log').slice(-600))
+
+  await page.locator('.tab', { hasText: 'Antigravity there' }).first().click({ button: 'right' })
+  const menu = page.locator('.tab-menu')
+  await menu.waitFor()
+  check('the copy made on this computer for a terminal is not offered', (await menu.getByText('Fork conversation').count()) === 1 && (await menu.getByText('Continue in terminal').count()) === 0, await menu.innerText())
+} finally {
+  check('the app closes by itself', await closeApp(app, 'second'))
+  restore()
+}
+console.log(failed ? `${failed} FAILED` : 'all passed')
+process.exit(failed ? 1 : 0)

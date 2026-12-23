@@ -242,6 +242,16 @@ export function pastTail(vendor: HistoryVendor, tail: string, whole: boolean): P
   return out
 }
 
+/**
+ * What a file's head and tail say, with no more of it than `pastConversation` takes: thousands of
+ * them are kept. The copy holds nothing of the text it was read from, which a part cut out of a
+ * string would keep whole.
+ */
+export function pastKept(head: PastHead, tail: PastTail): { head: PastHead; tail: PastTail } {
+  const last = tail.last === head.first ? '' : oneLine(tail.last, HISTORY_PREVIEW_CHARS)
+  return JSON.parse(JSON.stringify({ head: { ...head, first: oneLine(head.first, HISTORY_PREVIEW_CHARS) }, tail: { ...tail, last } })) as { head: PastHead; tail: PastTail }
+}
+
 /** A conversation from what its file's head and tail say; null when none was had in it. */
 export function pastConversation(
   vendor: HistoryVendor,

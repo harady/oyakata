@@ -1088,6 +1088,22 @@ try {
   check('the same tab can move back to Local', await until(() => currentChat()?.cwd === work && currentChat()?.vendorSessionId === THREAD && !currentChat()?.existingWorktree) && resumes().at(-1)?.processCwd === work)
   await worktreeDialog.waitFor({ state: 'hidden' })
 
+  // To a folder of another project, outside git, and back: a change not committed does not hold it up.
+  const elsewhere = join(userData, 'elsewhere')
+  mkdirSync(elsewhere)
+  const leftBehind = join(work, 'left-behind.txt')
+  writeFileSync(leftBehind, 'not committed\n')
+  const moveTo = (path) => page.evaluate(async (target) => {
+    const plan = await window.oyakata.workLocationPlan('s_codex', target)
+    return plan && window.oyakata.changeWorkLocation('s_codex', target, plan.revision)
+  }, path)
+  const away = await moveTo(elsewhere)
+  check('the thread goes on in another project', away?.ok && currentChat()?.cwd === elsewhere && currentChat()?.vendorSessionId === THREAD &&
+    resumes().at(-1)?.processCwd === elsewhere && resumes().at(-1)?.params.cwd === elsewhere, JSON.stringify(away))
+  const home = await moveTo(work)
+  check('and comes back when moved again', home?.ok && currentChat()?.cwd === work && !currentChat()?.existingWorktree && resumes().at(-1)?.processCwd === work, JSON.stringify(home))
+  rmSync(leftBehind)
+
   await box.fill('late start answer')
   await box.press('Enter')
   check('the turn ends before its start response arrives', await until(async () => (await page.locator('.chat-list').innerText()).includes('Got it: late start answer')))

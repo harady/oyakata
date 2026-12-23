@@ -9,6 +9,7 @@ import { after, beforeEach, test } from 'node:test'
 import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt()
+const { createBot, startBots, botSessionStarting } = await import('./main/bots.ts')
 const { makeFolder, startMadeFolders, startedInMadeFolder, startsInMadeFolder } = await import('./main/madeFolders.ts')
 const { folderTrusted, repositoryTrusted } = await import('./main/folderTrust.ts')
 
@@ -83,6 +84,48 @@ test('one inside a repository is asked about', async () => {
   const repository = join(base, 'home')
   mkdirSync(join(repository, '.git'), { recursive: true })
   assert.equal(startsInMadeFolder(await makeFolder(join(repository, 'Oyakata', 'scratch'))), false)
+})
+
+test('a bot’s folder, with only what the app wrote in it, starts without a question', async () => {
+  startBots(base, () => {})
+  const make = (name: string) => {
+    const made = createBot({ name, vendor: 'claude' })
+    assert.ok(made.ok)
+    return made.bot
+  }
+  const { folder, homeSessionId } = make('News')
+  assert.equal(await trusted(folder), false, 'not before it is started')
+  // As a conversation of it starts, the app writes its files again.
+  assert.equal(botSessionStarting(homeSessionId!), true)
+  assert.equal(startsInMadeFolder(folder), true)
+  writeFileSync(join(folder, 'memory', 'topics.md'), 'x')
+  startMadeFolders(list)
+  assert.equal(startsInMadeFolder(folder), true, 'and later, with what the bot kept')
+  assert.equal(startsInMadeFolder(join(folder, 'memory')), false, 'only that folder')
+  assert.equal(startsInMadeFolder(dirname(folder)), false)
+
+  // Something of another's in it before its first start.
+  const settings = make('Settings').folder
+  mkdirSync(join(settings, '.claude'))
+  assert.equal(startsInMadeFolder(settings), false)
+  const memory = make('Memory').folder
+  writeFileSync(join(memory, 'memory', 'put-here.md'), 'x')
+  assert.equal(startsInMadeFolder(memory), false)
+  const linked = make('Linked').folder
+  rmSync(join(linked, 'memory'), { recursive: true })
+  symlinkSync(join(folder, 'memory'), join(linked, 'memory'), 'junction')
+  assert.equal(startsInMadeFolder(linked), false)
+
+  // Another folder in its place, with the same files; and one of a bot made before the app kept these.
+  const replaced = make('Replaced').folder
+  cpSync(replaced, join(base, 'copy'), { recursive: true })
+  rmSync(replaced, { recursive: true })
+  cpSync(join(base, 'copy'), replaced, { recursive: true })
+  assert.equal(startsInMadeFolder(replaced), false)
+  const earlier = make('Earlier').folder
+  writeFileSync(list, '[]')
+  startMadeFolders(list)
+  assert.equal(startsInMadeFolder(earlier), false)
 })
 
 test('only the app’s own list is written', async () => {

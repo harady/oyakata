@@ -10,11 +10,21 @@ export interface WorktreeList {
   worktrees: { path: string; branch: string; name?: string }[]
 }
 
+/** The branches a new worktree may start from, newest first, and the one it starts from unless another is picked. */
+export interface StartingPoints {
+  root: string
+  default: string | null
+  branches: string[]
+  /** Those checked out in a worktree, the repository's main folder too. */
+  inUse: string[]
+}
+
 export interface WorkLocation {
   path: string
   cwd: string
   branch: string | null
-  commit: string
+  /** Null for a folder outside git, and for one with no commit yet. */
+  commit: string | null
   dirty: boolean
 }
 
@@ -23,6 +33,10 @@ export interface WorkLocationPlan {
   from: WorkLocation
   to: WorkLocation
   blocked: 'changes' | 'different-commit' | null
+  /** Set when the destination is another project: other files, so nothing about them is compared. */
+  elsewhere?: true
+  /** The destination, when the session's agent may not start there until the person says they trust it. */
+  trust?: string
   revision: string
 }
 
@@ -65,6 +79,8 @@ export interface WorktreeState {
   unread?: true
   /** Its repository is not there, so git can delete nothing of it; and whether its own folder still is. */
   repositoryGone?: { folderLeft: boolean }
+  /** On another machine, and kept whatever is asked: that machine is not connected, or what is there now is not the one the app made. */
+  kept?: 'apart' | 'other'
 }
 
 export interface ArchivedWorktreeCandidate {
@@ -121,12 +137,13 @@ export interface WorktreesApi {
   /** Stops the worktree's processes only if all its sessions are idle and off-screen. */
   sleepWorktree(sessionId: string, path: string): Promise<string[]>
   onWorktreeSlept(listener: (sessionIds: string[]) => void): () => void
-  /** The worktrees of the repository a folder is in (but its main folder), or null outside git. */
+  /** The worktrees of the repository a folder is in (but its main folder), or null outside git. This one and the next two fail for a folder on another machine that is not connected. */
   listWorktrees(folder: string): Promise<WorktreeList | null>
   /** The worktree a folder is in, when it is one of a repository's other worktrees; else null. */
   worktreeOf(folder: string): Promise<SessionWorktree | null>
   workLocationPlan(sessionId: string, target: string): Promise<WorkLocationPlan | null>
-  changeWorkLocation(sessionId: string, target: string, revision: string): Promise<WorkLocationResult>
+  /** `trusted`: the plan's `trust`, once the person said they trust it. */
+  changeWorkLocation(sessionId: string, target: string, revision: string, trusted?: string): Promise<WorkLocationResult>
   /** Makes a worktree for a new session started in a folder of a repository. */
   /** `options`: where it goes and what its branch starts with (the settings). */
   /** Makes a worktree of the folder's repository; `others`: folders whose repositories get one of the same name too (all of them, or none). */
@@ -138,7 +155,7 @@ export interface WorktreesApi {
   worktreesTogether(folder: string, others: string[]): Promise<{ base: string | null; apart: string[]; noTree: string[]; untrusted: string[] }>
   /** `trusted`: the repository the person just said they trust. */
   createWorktree(folder: string, options?: { trusted?: string; trustedPullRequest?: { url: string; head?: string }; folder?: string; branchPrefix?: string; name?: string; from?: string; commit?: string; branch?: string; pullRequest?: string; others?: string[] }): Promise<CreateWorktreeResult>
-  worktreeStartingPoints(folder: string): Promise<{ root: string; default: string | null; branches: string[]; inUse: string[] } | null>
+  worktreeStartingPoints(folder: string): Promise<StartingPoints | null>
   /** A GitHub pull request named by its number or its page, in the repository of a folder, as GitHub has it (through gh). */
   worktreePullRequest(folder: string, text: string): Promise<{ ok: true; pullRequest: PullRequestToWorkOn } | { ok: false; error: string }>
   /** Takes a session's worktree away, with its branch (see RemoveWorktreeResult). */

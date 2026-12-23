@@ -38,6 +38,7 @@ function built(dir: string): { scripts: string; ptyDir: string } {
   put('connect.js', 'require("./chunks/shared.js");require("./chunks/own.js")')
   put('far.js', '"far"')
   put('chat-worker.js', '"chat"')
+  put('folder-worker.js', '"folder"')
   put('chunks/shared.js', '"shared"')
   put('chunks/own.js', '"own"')
   put('index.js', '"the app"')
@@ -67,6 +68,7 @@ test('the code holds the scripts of the host and of its connection, and the part
     'chunks/shared.js',
     'connect.js',
     'far.js',
+    'folder-worker.js',
     'host.js',
     'node_modules/node-pty/LICENSE',
     'node_modules/node-pty/lib/index.js',

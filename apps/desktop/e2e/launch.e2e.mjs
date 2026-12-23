@@ -100,6 +100,15 @@ const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
 }
 const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
+/** What `read` gives once it gives something, for up to ten seconds; '' when it has not. */
+const onceThere = async (read) => {
+  for (const end = Date.now() + 10_000; ; await new Promise((r) => setTimeout(r, 100))) {
+    const found = await read()
+    if (found || Date.now() >= end) return found || ''
+  }
+}
+/** The last line of the app's log with `text` in it, once written whole. */
+const logLine = (text) => onceThere(() => readFileSync(join(userData, 'logs', 'main.log'), 'utf8').split('\n').slice(0, -1).filter((l) => l.includes(text)).pop())
 /** Whether what is saved comes to be as asked: a change is written a moment after it is made, later on a busy computer. False when it has not within ten seconds. */
 const savedWhen = async (is) => {
   for (const end = Date.now() + 10_000; ; await new Promise((r) => setTimeout(r, 100))) {
@@ -479,7 +488,7 @@ try {
 
   // About: the facts only, one a line, ready to copy into a bug report.
   await page.evaluate(() => window.oyakata.menuAction('about'))
-  const about = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestAbout ?? ''))
+  const about = await onceThere(() => app.evaluate(() => globalThis.oyakataTestAbout ?? ''))
   const names = about.split('\n').slice(1).map((l) => l.split(':')[0])
   check(
     'About lists the version, commit (when built in its own repository), date, runtimes, system and license',
@@ -505,7 +514,7 @@ try {
   await page.locator('.app-menu-button').click()
   await page.getByRole('menuitem', { name: 'Help' }).click()
   await page.locator('.app-menu-sub').getByRole('menuitem', { name: 'Open logs folder' }).click()
-  const opened = await page.waitForTimeout(300).then(() => app.evaluate(() => globalThis.oyakataTestOpened ?? ''))
+  const opened = await onceThere(() => app.evaluate(() => globalThis.oyakataTestOpened ?? ''))
   check('Open logs folder opens the logs in the app’s data folder', opened === join(userData, 'logs'), opened)
   await page.locator('.app-menu-button').click()
   await page.getByRole('menuitem', { name: 'Help' }).click()
@@ -530,8 +539,7 @@ try {
   await app.evaluate(() =>
     console.error('Failed: env k3y-in-the-env, token %s, at http://127.0.0.1:5000/hook/%s?event=Stop, password=hunter2!', 'f'.repeat(64), 'a1b2c3d4e5f6a7b8c9d0'),
   )
-  await page.waitForTimeout(500)
-  const tail = readFileSync(join(userData, 'logs', 'main.log'), 'utf8').split('\n').filter((l) => l.includes('Failed: env')).pop() ?? ''
+  const tail = await logLine('Failed: env')
   check(
     'nothing secret is written to it (a key from the environment, a token, a secret address, a password)',
     tail.includes('Failed: env') && !/k3y-in-the-env|f{64}|a1b2c3d4e5f6a7b8c9d0|hunter2/.test(tail) && tail.includes('http://127.0.0.1:5000/hook/'),
@@ -539,8 +547,7 @@ try {
   )
   // The home folder's path holds the user's name: written as ~.
   await app.evaluate((_electron, path) => console.error('Cannot open %s', path), join(homedir(), 'private-folder'))
-  await page.waitForTimeout(500)
-  const homed = readFileSync(join(userData, 'logs', 'main.log'), 'utf8').split('\n').filter((l) => l.includes('Cannot open')).pop() ?? ''
+  const homed = await logLine('Cannot open')
   check('the home folder is written as ~ there', homed.includes('Cannot open ~') && !homed.includes(homedir()), homed)
   // Bounded while the app runs: past 1 MB it is put aside and a new one begun.
   await app.evaluate(() => {
