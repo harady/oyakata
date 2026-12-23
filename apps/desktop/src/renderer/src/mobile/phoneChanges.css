@@ -34,6 +34,7 @@
 .phone-checks { border-bottom: 1px solid var(--line); padding-bottom: 6px; }
 .phone-checks h2 a, .phone-checks li a { color: inherit; }
 .phone-checks p { margin: 0; padding: 0 16px 4px; font-size: 13px; color: var(--muted); }
+.phone-checks .phone-pr-title { color: var(--ink); font-size: 14px; overflow-wrap: anywhere; }
 .phone-checks li { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 16px; font-size: 14px; overflow-wrap: anywhere; }
 .phone-checks li a { flex: 1; min-width: 0; padding: 10px 0; }
 
@@ -48,6 +49,9 @@
 .phone-pr-words h3 { margin: 14px 0 4px; font-size: 13px; }
 .phone-pr-words li code { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .phone-pr-words li > div { margin-top: 6px; }
+.phone-pr-words > p a { color: inherit; }
+.phone-pr-lines { margin: 6px 0 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; font-family: var(--editor-font, 'Cascadia Mono', Consolas, monospace); font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.phone-pr-lines .diff-line { display: block; padding: 0 8px; }
 .phone-comment { margin: 8px 0; display: flex; flex-direction: column; gap: 8px; }
 .phone-comment > .phone-new { align-self: flex-start; }
 .phone-comment p { margin: 0; padding: 0; }

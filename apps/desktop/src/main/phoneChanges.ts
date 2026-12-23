@@ -49,8 +49,8 @@ export async function phoneChanges(folder: string | undefined, file?: MobileFile
     const branch = worktree && (await checkedOutBranch(folder))
     const held = worktree && branch ? heldPullRequest(worktree.root, branch) : undefined
     if (!held) return { changes }
-    const { number, url, read } = held
-    return { changes, pull: { number, url }, ...(read ? { checks: mobileChecks({ number, url, ...read }) } : {}) }
+    const { number, url, title, draft, read } = held
+    return { changes, pull: { number, url, ...(title ? { title: title.slice(0, 300) } : {}), ...(draft ? { draft } : {}) }, ...(read ? { checks: mobileChecks({ number, url, ...read }) } : {}) }
   }
   if (phonePathHidden(file.path) || (file.oldPath && phonePathHidden(file.oldPath))) return { diff: null }
   const patch = await changeDiff(folder, file.group, file.path, file.oldPath)

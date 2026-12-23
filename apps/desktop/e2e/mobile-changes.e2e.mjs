@@ -51,7 +51,7 @@ const plain = join(userData, 'plain')
 const pulls = join(userData, 'pulls.json')
 writeFileSync(pulls, JSON.stringify([{ number: 7, title: 'Home page', state: 'OPEN', isDraft: false, url: 'https://github.com/example/web/pull/7', headRefName: 'feature/page', baseRefName: 'main' },
   { number: 8, title: 'Another page', state: 'OPEN', isDraft: false, url: 'https://github.com/example/web/pull/8', headRefName: 'feature/another', baseRefName: 'main' },
-  { number: 9, title: 'Nothing changed', state: 'OPEN', isDraft: false, url: 'https://github.com/example/web/pull/9', headRefName: 'feature/still', baseRefName: 'main' }]))
+  { number: 9, title: 'Nothing changed', state: 'OPEN', isDraft: true, url: 'https://github.com/example/web/pull/9', headRefName: 'feature/still', baseRefName: 'main' }]))
 const pullChecks = join(userData, 'checks.json')
 writeFileSync(pullChecks, JSON.stringify({ 7: [
   { name: 'build', bucket: 'pass' },
@@ -67,7 +67,7 @@ writeFileSync(pullView, JSON.stringify({ 7: {
 }, 8: { description: 'Adds another page.', comments: [], reviews: [] }, 9: { description: '', comments: [{ author: { login: 'alice' }, body: 'Is this one still needed?', createdAt: '2026-12-23T01:00:00Z' }], reviews: [] } }))
 // The comments on its lines, a thread of two, and the account signed in; writes are kept beside it.
 const lineComments = join(userData, 'review-comments.json')
-const lineComment = { id: 81, path: 'src/pages/home.ts', line: 2, body: 'Is b used?', user: { login: 'bob' }, pull_request_url: 'https://api.github.com/repos/example/web/pulls/7' }
+const lineComment = { id: 81, path: 'src/pages/home.ts', line: 2, body: 'Is b used?', created_at: new Date(Date.now() - 2 * 3_600_000).toISOString(), diff_hunk: '@@ -0,0 +1,2 @@\n+export const a = 1\n+export const b = 2', user: { login: 'bob' }, pull_request_url: 'https://api.github.com/repos/example/web/pulls/7' }
 writeFileSync(lineComments, JSON.stringify({ login: 'dana', comments: [{ ...lineComment, id: 82, in_reply_to_id: 81, body: 'I wonder too.', user: { login: 'alice' } }, lineComment] }))
 const nextWrite = (o) => writeFileSync(lineComments, JSON.stringify({ ...JSON.parse(readFileSync(lineComments, 'utf8')), ...o }))
 const writes = () => existsSync(lineComments + '.writes') ? readFileSync(lineComments + '.writes', 'utf8').trim().split('\n').map((x) => JSON.parse(x)) : []
@@ -214,11 +214,11 @@ try {
   check('its description is read as text', await until(async () => (await pr.innerText()).includes('Adds the home page.') && (await pr.innerText()).includes('<b>notes</b> [link](https://example.com).')), (await pr.innerText()).slice(0, 300))
   check('with the review first, then the comment', await until(async () => {
     const text = (await pr.innerText()).replace(/\s+/g, ' ')
-    return text.indexOf('bob · changes requested') >= 0 && text.indexOf('bob') < text.indexOf('alice') && text.includes('Please add a test <img src=x onerror=alert(1)>')
+    return text.indexOf('bob · Changes requested') >= 0 && text.indexOf('bob') < text.indexOf('alice') && text.includes('Please add a test <img src=x onerror=alert(1)>')
   }), (await pr.innerText()).slice(0, 400))
   check('nothing in them is a link or markup', (await pr.locator('.phone-pr-words a, .phone-pr-words img, .phone-pr-words p b').count()) === 0)
   const thread = pr.locator('li', { hasText: 'Is b used?' })
-  check('the comments on lines are under them by thread, each from its start', (await thread.innerText()).replace(/\s+/g, ' ').startsWith('src/pages/home.ts:2 bob Is b used? alice I wonder too.'), await thread.innerText().catch(() => 'none'))
+  check('the comments on lines are under them by thread, each with its lines and from its start', (await thread.innerText()).replace(/\s+/g, ' ').replace(/ · 2 h ago/g, ' (then)').startsWith('src/pages/home.ts:2 +export const a = 1 +export const b = 2 bob (then) Is b used? alice (then) I wonder too.'), await thread.innerText().catch(() => 'none'))
   check('a comment or a reply can be written, and nothing approved or merged', (await pr.getByRole('button').allInnerTexts()).join('|') === 'Add a comment|Reply…')
   await pr.getByRole('button', { name: 'Add a comment' }).click()
   const box = pr.getByRole('textbox', { name: 'Comment' })
@@ -285,7 +285,7 @@ try {
   git('switch', '-q', '-c', 'feature/another')
   await sendIt.click()
   check('the folder being on another pull request meanwhile, nothing is posted', await until(async () => (await pr.innerText()).includes('is not the one shown any more')) && writes().length === count && (await box.inputValue()) === 'Only for number seven.', (await pr.innerText()).slice(0, 300))
-  const other = list.getByRole('region', { name: 'Checks of pull request #8' })
+  const other = list.getByRole('region', { name: 'pull request #8' })
   await until(async () => {
     if ((await other.count()) === 0) await list.getByRole('button', { name: 'Refresh' }).click()
     return (await other.count()) === 1
@@ -295,6 +295,9 @@ try {
   check('words left for one pull request are not in the box of another', await until(async () => (await addOther.count()) === 1) && (await other.getByRole('textbox').count()) === 0, (await list.innerText()).slice(0, 300))
   await addOther.click()
   await other.getByRole('textbox', { name: 'Comment' }).fill('For number eight.')
+  await other.getByRole('button', { name: 'Cancel' }).click()
+  check('put away, the button says there are words to go on with', (await other.getByRole('button', { name: 'Continue writing…' }).count()) === 1)
+  await other.getByRole('button', { name: 'Continue writing…' }).click()
   await other.getByRole('button', { name: 'Send comment' }).click()
   check('one written on that goes there', await until(async () => writes().length === count + 1) && writes().at(-1).url === 'https://github.com/example/web/pull/8' && writes().at(-1).body === 'For number eight.', JSON.stringify(writes().at(-1)))
   await until(async () => (await other.innerText()).includes('Comment sent.'))
@@ -312,6 +315,16 @@ try {
     if ((await pr.count()) === 0) await list.getByRole('button', { name: 'Refresh' }).click()
     return (await pr.count()) === 1
   }, 30_000)
+  await pr.getByRole('button', { name: 'Read the description, comments and reviews' }).click()
+  await until(async () => (await box.inputValue()) === 'Only for number seven.')
+  // Somebody answers meanwhile: Refresh reads what was said again, and leaves what is being written.
+  check('not everything being there is not said while it is', !(await pr.innerText()).includes('Not everything is shown here.'))
+  const view = JSON.parse(readFileSync(pullView, 'utf8'))
+  view[7].comments.push({ author: { login: 'alice' }, body: `Later words. ${'I went through the other pages as well, and they look right to me. '.repeat(30)}`, createdAt: '2026-12-23T00:30:00Z' })
+  writeFileSync(pullView, JSON.stringify(view))
+  await list.getByRole('button', { name: 'Refresh' }).click()
+  check('refreshed, what was said meanwhile is there, and the words being written stay', await until(async () => (await pr.innerText()).includes('Later words.')) && (await box.inputValue()) === 'Only for number seven.')
+  check('a comment cut short says where the rest is', (await pr.getByRole('link', { name: 'Not everything is shown here. See the rest on GitHub.' }).getAttribute('href')) === 'https://github.com/example/web/pull/7')
   // Switched to another branch, or to none, the folder is not the pull request's any more.
   const refreshed = async (gone) => until(async () => {
     await list.getByRole('button', { name: 'Refresh' }).click()
@@ -383,9 +396,25 @@ try {
   check('and after the page was closed with no connection', await readWords() && writes().length === sentBefore)
   await sendIt.click()
   check('sent then, they are posted once and leave the box', await until(async () => (await pr.innerText()).includes('Comment sent.')) && writes().length === sentBefore + 1 && writes().at(-1).body === 'Only for number seven.' && (await box.count()) === 0, JSON.stringify(writes().at(-1)))
-  await list.getByRole('button', { name: 'Back' }).click()
-  await until(async () => (await list.count()) === 0)
-  await phone.goBack().catch(() => {})
+  // In Japanese, what a review came to is in Japanese too.
+  await page.evaluate(() => window.oyakata.setLanguage('ja'))
+  await phone.reload()
+  await phone.locator('.phone-session', { hasText: 'Home page' }).click()
+  await bar.click()
+  const words = phone.locator('.phone-checks > .phone-new')
+  await words.click()
+  const said = phone.locator('.phone-pr-words')
+  check('in Japanese a review’s state is too', await until(async () => (await said.innerText()).includes('bob · 変更要求')) && !/changes requested/i.test(await said.innerText()), (await said.innerText().catch(() => 'none')).slice(0, 300))
+  await phone.locator('.phone-comment > .phone-new').first().click()
+  await said.locator('textarea').first().fill('ありがとうございます。テストを足しました。')
+  await said.locator('textarea').first().scrollIntoViewIfNeeded()
+  await shot('mobile-changes-8-ja-comment.png')
+  await said.locator('textarea').first().fill('')
+  await said.locator('h3').scrollIntoViewIfNeeded()
+  await said.locator('h3').evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  await shot('mobile-changes-9-ja-lines.png')
+  await page.evaluate(() => window.oyakata.setLanguage('en'))
+  await phone.reload()
   await until(async () => (await phone.locator('.phone-sessions').count()) > 0)
 
   await phone.locator('.phone-session', { hasText: 'No repository' }).click()
@@ -409,7 +438,7 @@ try {
   }, 30_000), await bar.innerText().catch(() => 'none'))
   await bar.click()
   const bare = list.getByRole('region', { name: 'Pull request #9' })
-  check('with no checks it says nothing of them', await until(async () => (await bare.count()) === 1) && !/passed|failed|running/.test(await bare.innerText()) && (await bare.locator('li').count()) === 0, await list.innerText())
+  check('with no checks it says nothing of them', await until(async () => (await bare.count()) === 1) && !/passed|failed|running/.test(await bare.innerText()) && (await bare.locator('li').count()) === 0 && (await bare.innerText()).includes('Draft · Nothing changed'), await list.innerText())
   await bare.getByRole('button', { name: 'Read the description, comments and reviews' }).click()
   check('what was said there is read', await until(async () => (await bare.innerText()).includes('Is this one still needed?')), await bare.innerText())
   await bare.getByRole('button', { name: 'Add a comment' }).click()

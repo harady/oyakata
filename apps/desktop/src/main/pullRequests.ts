@@ -27,6 +27,7 @@ import {
   parseGitHubBudget,
   COMMENT_MAX,
   commentArrived,
+  linesUnder,
   type CommentThere,
   parsePullRequestActivity,
   parsePullRequestChecks,
@@ -347,7 +348,7 @@ export async function pullRequestActivity(root: unknown, number: unknown): Promi
   return activity ? { ok: true, activity } : { ok: false, error: GITHUB_READ_MESSAGES.failed }
 }
 
-type ReviewCommentResult = { ok: true; comments: PullRequestReviewComment[] } | { ok: false; error: string }
+type ReviewCommentResult = { ok: true; /** There may be older ones, not read. */ more: boolean; comments: PullRequestReviewComment[] } | { ok: false; error: string }
 type ReviewActorResult = { ok: true; login: string } | { ok: false; error: string }
 type ReviewWriteResult = { ok: true } | { ok: false; error: string }
 const REVIEW_COMMENTS_LIMIT = 30
@@ -364,7 +365,7 @@ export function reviewResource(root: unknown, number: unknown) {
 function reviewRow(raw: unknown, pull: string): PullRequestReviewComment | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as { id?: number; in_reply_to_id?: number; path?: string; line?: number; original_line?: number;
-    body?: string; user?: { login?: string; type?: string }; author_association?: string; reactions?: { total_count?: number }; pull_request_url?: string }
+    body?: string; user?: { login?: string; type?: string }; author_association?: string; reactions?: { total_count?: number }; pull_request_url?: string; created_at?: string; diff_hunk?: string }
   if (typeof r.pull_request_url !== 'string' || r.pull_request_url.toLowerCase() !== `https://api.github.com/${pull}`.toLowerCase() ||
       !Number.isSafeInteger(r.id) || r.id! <= 0 || typeof r.path !== 'string' || typeof r.body !== 'string') return null
   const line = r.line ?? r.original_line
@@ -372,7 +373,9 @@ function reviewRow(raw: unknown, pull: string): PullRequestReviewComment | null 
     path: r.path.slice(0, 1000), line: Number.isSafeInteger(line) ? line : undefined,
     body: r.body.slice(0, 8000), author: typeof r.user?.login === 'string' ? r.user.login.slice(0, 100) : '',
     reactions: Number.isSafeInteger(r.reactions?.total_count) ? r.reactions!.total_count! : 0,
-    association: typeof r.author_association === 'string' ? r.author_association.slice(0, 40) : undefined, bot: r.user?.type === 'Bot' || undefined }
+    association: typeof r.author_association === 'string' ? r.author_association.slice(0, 40) : undefined, bot: r.user?.type === 'Bot' || undefined,
+    at: typeof r.created_at === 'string' && Number.isFinite(Date.parse(r.created_at)) ? r.created_at : undefined,
+    under: typeof r.diff_hunk === 'string' ? linesUnder(r.diff_hunk) : undefined }
 }
 
 /** Fixtures serve the same REST records as gh. Never send a request while the review fixture is active. */
@@ -389,7 +392,7 @@ function standInWrite(stand: ReviewFixture, asked: ReviewCommentWrite, body: str
   const { lose, ...rest } = stand
   if (lose !== 'before' && asked.kind === 'reply') {
     const root = stand.comments.find((c) => (c as { id?: unknown }).id === asked.id) as object
-    rest.comments = [{ ...root, id: Date.now(), in_reply_to_id: asked.id, body, user: { login: stand.login }, reactions: undefined }, ...stand.comments]
+    rest.comments = [{ ...root, id: Date.now(), in_reply_to_id: asked.id, body, user: { login: stand.login }, reactions: undefined, created_at: new Date().toISOString() }, ...stand.comments]
   } else if (lose !== 'before' && asked.kind === 'comment' && process.env.OYAKATA_E2E_PULL_REQUEST_VIEW) {
     const view = process.env.OYAKATA_E2E_PULL_REQUEST_VIEW
     const all = JSON.parse(readFileSync(view, 'utf8')) as Record<string, { comments: unknown[] }>
@@ -434,7 +437,7 @@ export async function listPullRequestReviewComments(root: unknown, number: unkno
     if (result?.failed) return { ok: false, error: GITHUB_READ_MESSAGES[result.kind] }
     const list: unknown = stand?.comments ?? JSON.parse(result?.out ?? 'null')
     if (!Array.isArray(list)) return { ok: false, error: GITHUB_READ_MESSAGES.failed }
-    return { ok: true, comments: list.slice(0, REVIEW_COMMENTS_LIMIT)
+    return { ok: true, more: list.length >= REVIEW_COMMENTS_LIMIT, comments: list.slice(0, REVIEW_COMMENTS_LIMIT)
       .map((row) => reviewRow(row, target.pull)).filter((row) => row !== null) }
   } catch {
     return { ok: false, error: GITHUB_READ_MESSAGES.failed }
@@ -1172,11 +1175,11 @@ async function readChecksTogether(wanted: readonly { root: string; number: numbe
 }
 
 /** A branch's open pull request, with its checks as last read if it has any: what is held, nothing asked of GitHub. */
-export function heldPullRequest(root: string, branch: string): { number: number; url: string; read?: { at: number; checks: PullRequestCheck[] } } | undefined {
+export function heldPullRequest(root: string, branch: string): { number: number; url: string; title?: string; draft: boolean; read?: { at: number; checks: PullRequestCheck[] } } | undefined {
   const pr = found.get(root)?.[branch]
   if (!pr || (pr.state !== 'open' && pr.state !== 'draft')) return undefined
   const had = checksRead.get(checksKey(root, pr.number))
-  return { number: pr.number, url: pr.url, ...(had?.checks.length ? { read: had } : {}) }
+  return { number: pr.number, url: pr.url, title: pr.title, draft: pr.state === 'draft', ...(had?.checks.length ? { read: had } : {}) }
 }
 
 /**
