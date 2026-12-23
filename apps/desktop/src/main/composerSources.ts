@@ -10,6 +10,7 @@ import { basename, join, relative, sep } from 'node:path'
 import { insidePath, isNetworkPath, readFrontMatter, type CommandItem } from '@oyakata/core'
 import { git, GIT_LEFT_OUT } from './worktrees'
 import { folderOk } from './changes'
+import { onItsDrive } from './drivePath'
 import type { FileContentMatch, FileContentSearch } from '../shared/api'
 import { claudeHome, codexHome } from './vendorHome.ts'
 
@@ -116,7 +117,7 @@ export async function findFileContents(folder: unknown, query: unknown): Promise
     return { matches, partial: false }
   }
   const root = await realpath(folder)
-  if (isNetworkPath(root)) return { matches, partial: false }
+  if (isNetworkPath(await onItsDrive(folder, root))) return { matches, partial: false }
   const files = [...new Set(await folderFiles(root))]
   const limit = 2_000
   const maxFileBytes = 512 * 1024

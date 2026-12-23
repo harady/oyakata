@@ -15,12 +15,12 @@ type Place = Pick<Session, 'cwd' | 'worktree' | 'addedFolders'>
 
 /**
  * Where a session works on a folder of its project: in the worktree made for the session in that
- * folder's repository, when there is one; else where the folder is. A repository within another counts first.
+ * folder's repository, or with the one it was started in, when there is one; else where the folder is. A repository within another counts first.
  */
 function whereItWorks(session: Place, folder: string): string {
   const tree = session.worktree
-  if (!tree || tree.existing) return folder
-  const [found] = [tree, ...(tree.others ?? [])].filter((o) => isFolderIn(folder, o.root)).sort((a, b) => b.root.length - a.root.length)
+  if (!tree) return folder
+  const [found] = [...(tree.existing ? [] : [tree]), ...(tree.others ?? [])].filter((o) => isFolderIn(folder, o.root)).sort((a, b) => b.root.length - a.root.length)
   return found && !isFolderIn(folder, found.path) ? sameFolderIn(folder, found.root, found.path) : folder
 }
 

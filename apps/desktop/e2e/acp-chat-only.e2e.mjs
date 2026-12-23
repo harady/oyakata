@@ -455,6 +455,21 @@ try {
     (await list.locator('.chat-user.sent-now', { hasText: 'next' }).count()) === 1)
   await idle(page)
 
+  // Asked to go now while one of them is being changed: they go all the same, not once that is done.
+  await startLongTurn('by hand')
+  for (const text of ['by hand one', 'by hand two']) {
+    await box.fill(text)
+    await box.press('Enter')
+    await queuedCards.filter({ hasText: text }).waitFor()
+  }
+  await queuedCards.filter({ hasText: 'by hand two' }).getByRole('button', { name: 'Edit', exact: true }).click()
+  await queuedCards.getByRole('textbox').waitFor()
+  await interrupt.click()
+  const wentByHand = (text) => sent().some((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === text))
+  check('Interrupt & send sends the queued messages although one is being changed', await until(() => wentByHand('by hand one') && wentByHand('by hand two')))
+  await until(async () => (await list.innerText()).includes('Got it: by hand two.'))
+  await idle(page)
+
   // Two messages queued mid-turn go one turn at a time, and a mid-turn attachment queues without splitting the reply.
   await startLongTurn('sequence')
   await box.fill('queued one')

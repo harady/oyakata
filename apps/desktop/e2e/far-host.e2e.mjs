@@ -49,7 +49,7 @@ const until = async (what, ms = 20_000) => {
 }
 
 for (const processor of ['x64', 'arm64']) {
-  const code = farCode(scripts, ptyDir, processor)
+  const code = farCode(scripts, ptyDir, `linux-${processor}`)
   const bytes = Object.values(code.files).reduce((sum, text) => sum + text.length * 0.75, 0)
   check(`the build has the code for Linux on ${processor}`, bytes > 100_000 && bytes < 3_000_000 && code.files['connect.js'], `${Math.round(bytes)} bytes`)
 }

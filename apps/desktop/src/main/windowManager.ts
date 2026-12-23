@@ -559,13 +559,13 @@ async function fold(): Promise<void> {
   const open = openWindows()
   const w = open.length === 1 ? open[0]!.win : null
   if (!w || w.isVisible() || quitState.asked || terminalWindows.size) return
-  const view = await new Promise<unknown>((resolve) => {
-    const done = (v: unknown) => {
+  const { view, stay } = await new Promise<{ view: unknown; stay?: boolean }>((resolve) => {
+    const done = (v: unknown, stay = false) => {
       clearTimeout(timer)
       ipcMain.removeListener('app:folded', onAnswer)
-      resolve(v)
+      resolve({ view: v, stay })
     }
-    const onAnswer = (e: Electron.IpcMainEvent, v: unknown) => e.sender === w.webContents && done(v ?? null)
+    const onAnswer = (e: Electron.IpcMainEvent, v: unknown, stay: unknown) => e.sender === w.webContents && done(v ?? null, stay === true)
     const timer = setTimeout(() => done(null), FOLD_ASK_MS)
     ipcMain.on('app:folded', onAnswer)
     if (w.webContents.isCrashed()) done(null)
@@ -574,6 +574,8 @@ async function fold(): Promise<void> {
   // Opened again meanwhile (or another window), or quitting: not folded.
   if (leadWindow() !== w || openWindows().length !== 1 || w.isVisible() || quitState.asked || terminalWindows.size) return
   if (open[0]?.hasFileEdits || open[0]?.fileSaves) return
+  // A message it keeps for an agent would go with it: asked again later.
+  if (stay) return foldLater()
   try {
     foldState.view = view !== null && JSON.stringify(view).length <= FOLDED_VIEW_MAX ? view : null
   } catch {

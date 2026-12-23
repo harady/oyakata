@@ -7,6 +7,7 @@ import type { ChildProcess } from 'node:child_process'
 import type { Readable, Writable } from 'node:stream'
 import { usableMachineName, type Machine } from '@oyakata/core'
 import { spawnHidden } from '../shared/hiddenChild'
+import { isWindowsProgram } from './farWindows'
 
 export type { Machine }
 
@@ -20,9 +21,12 @@ export interface MachineCommand {
   stop(): void
 }
 
-/** A word as a POSIX shell reads it: in single quotes, and a single quote in it as '\''. */
+/**
+ * A word as a POSIX shell reads it: in single quotes, and a single quote in it as '\''. A program of ours
+ * on a Windows machine stays as it is: cmd, which that may have for its shell, knows no single quotes.
+ */
 export function shellWord(word: string): string {
-  return /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replace(/'/g, `'\\''`)}'`
+  return /^[\w@%+=:,./-]+$/.test(word) || isWindowsProgram(word) ? word : `'${word.replace(/'/g, `'\\''`)}'`
 }
 
 /**
