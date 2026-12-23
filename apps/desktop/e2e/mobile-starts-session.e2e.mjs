@@ -11,7 +11,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -115,6 +115,13 @@ writeFileSync(
     settings: { mobile: true, allowSkippingPermissions: false, defaultSessionView: 'terminal', commands: { codex: 'oyakata-test-missing-codex', claude: `node '${agent}'` }, trustedFolders: [work] },
   }),
 )
+
+// A scheduled task of Claude Code's, run by hand below: it starts in a terminal, as sessions do here.
+writeFileSync(join(userData, 'scheduled-tasks.json'), JSON.stringify({
+  tasks: [{ id: 'sched-terminal', name: 'Terminal run', enabled: false, schedule: { kind: 'daily', hour: 9, minute: 0 }, vendor: 'claude', cwd: work, prompt: 'scheduled words', createdAt: Date.now() }],
+  runs: {},
+  checkedAt: {},
+}))
 
 let failed = 0
 const check = (name, ok, detail = '') => {
@@ -304,6 +311,17 @@ try {
   check('with the model, effort and mode chosen', given('--model') === 'opus' && given('--effort') === 'high' && given('--permission-mode') === 'plan', last.args.join(' '))
   const subject = execFileSync('git', ['log', '-1', '--format=%s'], { cwd: last.cwd, encoding: 'utf8' }).trim()
   check('in a worktree of the branch chosen', last.cwd !== work && subject === 'on next', subject)
+
+  // A scheduled run in a terminal, Claude Code asking whether to trust the folder under a rule first:
+  // its prompt waits until the question is closed, and nothing goes into it meanwhile.
+  rmSync(askedInput, { force: true })
+  writeFileSync(join(claudeHome, 'ask-trust'), '1')
+  const conversations = join(claudeHome, 'projects', 'e2e-project')
+  const scheduledGot = () => readdirSync(conversations).some((name) => readFileSync(join(conversations, name), 'utf8').includes('"content":"scheduled words"'))
+  await page.evaluate(() => window.oyakata.runScheduledTaskNow('sched-terminal'))
+  check('a scheduled run in a terminal does not give its prompt while the agent asks about the folder', !(await until(scheduledGot, 7_000)) && !existsSync(askedInput), existsSync(askedInput) ? JSON.stringify(readFileSync(askedInput, 'utf8')) : '')
+  check('and gives it once the question is closed', await until(scheduledGot, 40_000) && !existsSync(askedInput))
+  rmSync(join(claudeHome, 'ask-trust'))
   check('nothing on the page failed', errors.length === 0, errors.join(' / '))
 } finally {
   await app.close().catch(() => {})
