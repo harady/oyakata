@@ -208,7 +208,11 @@ function CommitBox(props: { sessionId: string; stamp: string; count: number; onD
 function PullRequest({ pull, checks, sessionId, asked }: { pull: MobilePull; checks?: MobileChecks; sessionId: string; asked: number }) {
   // Read only when asked: the computer asks GitHub for it.
   const [activity, setActivity] = useState<'idle' | 'reading' | 'failed' | MobileActivity>('idle')
-  const answer = async () => ((await readFromComputer(mobileActivityPath(sessionId)).catch(() => undefined)) as { activity?: MobileActivity | null } | undefined)?.activity
+  const answer = async () => {
+    const read = ((await readFromComputer(mobileActivityPath(sessionId)).catch(() => undefined)) as { activity?: MobileActivity | null } | undefined)?.activity
+    // The folder may be on another pull request by now: its words are not shown under this one's heading, nor answered there.
+    return read?.number === pull.number ? read : undefined
+  }
   const read = async () => {
     setActivity('reading')
     setActivity((await answer()) ?? 'failed')
