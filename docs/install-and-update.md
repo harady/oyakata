@@ -62,3 +62,19 @@ Then neither is sandboxed. If that matters to you, install the .deb or .rpm inst
 ## Going back to an earlier version
 
 Install the earlier version over the newer one; your data folder stays. Through 1.x, going back one minor release (from 1.3.x to any 1.2.x) keeps your sessions, workbenches and settings, along with what the newer version added to them, so updating again finds them as they were. A version that does not keep what it does not know yet drops those additions as it saves. It also drops the bots, scheduled tasks and items it cannot read. A paired phone that a version cannot read is never kept, so a phone removed there stays removed. If the newer version saved its state in a form the earlier one cannot read, the earlier one leaves that state as it is and says so under the top bar. It then saves nothing to it.
+
+## Moving to a new computer
+
+Oyakata keeps what you set up on the computer it runs on. It does not sync it, and has no export or import, so on a new computer you start afresh:
+
+| What | On the new computer |
+| --- | --- |
+| Settings, workbenches and the list of sessions | Not there. Set them up again. |
+| Bots, with their roles and memory | Not there. Make them again; each bot's notes are in its folder (`bots/<name>` in Oyakata's data folder) on the old computer. |
+| Scheduled tasks | Not there. Add them again. |
+| Paired phones | Pair each phone again: see [Use another computer](phone.md#remove-a-phone-or-use-another-computer). |
+| Agents and their sign-ins | Install each agent and sign in with it again: see [Getting started](getting-started.md#2-install-an-agent-and-sign-in). |
+| Conversations | Agents such as Claude Code and Codex keep them in their own folders on the old computer. Oyakata does not move them. |
+| Your projects | Clone or copy them yourself. Before you let the old computer go, push the commits you want to keep, those in worktrees too. |
+
+Reinstalling Oyakata on the same computer is different: its data folder stays, so all of this is still there.
