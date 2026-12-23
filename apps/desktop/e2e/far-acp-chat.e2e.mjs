@@ -319,7 +319,7 @@ try {
   app = await launch(asks)
   page = await app.firstWindow({ timeout: 40_000 })
   // Its agent is not installed there: that its command ran is seen by what the shell there says of it.
-  const ran = async () => /goose(?: ?:|' not found)/.test(await shown())
+  const ran = async () => /goose(?: ?:|' not found)|not found: goose/.test(await shown())
   check('a terminal is asked about too on another machine, before its command runs there', (await until(async () => (await trust().count()) === 1, 120_000)) && !(await ran()), await shown())
   await trust().click()
   check('and a yes runs it', await until(ran, 120_000), await shown())
