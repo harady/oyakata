@@ -59,6 +59,7 @@ import { PageDrawing, startPageDrawing } from './pageDrawing'
 import { TerminalSearch } from './terminalSearch'
 import { TerminalQuoteOffer } from './terminalQuote'
 import { t } from './i18n'
+import { worktreeProblem } from './ownWords'
 import { ConversationGoneBar, useConversationGone } from './conversationGone'
 import { MissingAgentNote, useMissingAgent } from './missingAgent'
 import { ChatView, type RewindRequest } from './chat'
@@ -398,12 +399,6 @@ function FolderGone(props: { session: Session; onChoose: () => void; onRemove: (
  * again where it was (on its branch, when that is still there: the session then goes on), and
  * removing the session.
  */
-/** Why the main process could not make a worktree again, in the app's language (git's own words stay as they are). */
-function whyInWords(why: string): string {
-  const branch = /^Its branch (.+) is not there either\.$/.exec(why)?.[1]
-  return branch ? t('Its branch {branch} is not there either.', { branch }) : t(why)
-}
-
 function WorktreeGone(props: { session: Session; onRemove: () => void; onMakeAgain: () => Promise<string | null> }) {
   const tree = props.session.worktree!
   const [making, setMaking] = useState(false)
@@ -421,7 +416,7 @@ function WorktreeGone(props: { session: Session; onRemove: () => void; onMakeAga
       <h3>{t('This session’s worktree is gone')}</h3>
       <p>{t('{path} was removed outside Oyakata, so the session does not start: in another folder it would work on other files.', { path: tree.path })}</p>
       {tree.branch && <p>{t('Its branch {branch} may still exist in {repo}. Recreate the worktree on it and the session goes on (changes that were not committed went with the folder).', { branch: tree.branch, repo: folderName(tree.root) })}</p>}
-      {refused && <p className="pane-gone-why">{t('It could not be recreated: {why}', { why: whyInWords(refused) })}</p>}
+      {refused && <p className="pane-gone-why">{t('It could not be recreated: {why}', { why: worktreeProblem(refused, t) })}</p>}
       <div className="pane-gone-actions">
         {tree.branch && (
           <button className="mini" disabled={making} onClick={again}>

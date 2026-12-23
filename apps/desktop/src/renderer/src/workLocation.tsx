@@ -3,6 +3,7 @@ import { mainFoldersThere, parsePlace, usesClaudeStream, botSessionTest, folderN
 import type { WorkLocationPlan, WorkLocationResult, WorktreeList } from '../../shared/api'
 import { keepWhileMoving, releaseHeld } from './heldMessages'
 import { t } from './i18n'
+import { worktreeProblem } from './ownWords'
 import { MoveSendsList, moveProblem, placeName } from './moveSends'
 import { statusOf } from './terminalStatus'
 
@@ -149,7 +150,7 @@ export function WorkLocationDialog({ session, projects, there, sentTo, onSent, o
       {plan && !plan.blocked && !plan.sends && <p>{t('The same conversation continues in the destination shown above.')}</p>}
       {plan?.elsewhere && <p>{t('Files stay where they are, and so do changes not committed. The permission mode stays the same.')}</p>}
       {target && !plan && !error && <p role="status">{machine ? t('Checking {machine}…', { machine: machine.name }) : t('Checking both locations…')}</p>}
-      {error && <p role="alert">{t(error)}</p>}
+      {error && <p role="alert">{worktreeProblem(error, t)}</p>}
       {asking && plan?.trust ? (
         <div className="composer-note folder-trust" role="alertdialog" aria-label={t('Trust this folder?')}>
           <strong>{t('Do you trust the files in this folder?')}</strong>

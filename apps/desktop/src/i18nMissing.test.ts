@@ -75,6 +75,7 @@ test('the words core and the main process hand to a screen have a Japanese trans
     ...said('./main/usage.ts', /(?:stale\('\w+', |unavailable\()'([^'\n]+)'/g),
     ...said('./main/agentCheck.ts', /detail: '([^'\n]+)'/g),
     ...said('./main/mobile.ts', /error: (?:r\.err\.trim\(\) \|\| )?'((?:The phone page|Tailscale|tailscale) [^'\n]+)'/g),
+    ...said('./main/lookAround.ts', /error: (?:tooLong \? )?'([^'\n]+)'/g),
     ...said('./main/hostRestart.ts', /error: '([^'\n]+)'/g),
     ...said('./main/changePublish.ts', /failed\('([^'\n]+)'\)/g),
   ]
