@@ -151,6 +151,21 @@ oyakata schedule add --name "Morning check" --agent claude --weekdays 09:00 --pr
 oyakata schedule add --name "New commits" --agent codex --cron "0 */2 * * *" --file review.md --precheck "node has-new-commits.js"
 ```
 
+### `oyakata schedule edit <name or ID> [options]`
+
+Changes a task that is there. It takes the options of `schedule add`, and changes only what you give: the rest, the task's history and whether it is paused stay as they are. A run going on is not touched; the change counts from the next one.
+
+| Option | Meaning |
+| --- | --- |
+| `--clear <list>` | Take these away, with commas between: `precheck`, `on-pr`, `model`, `effort`. |
+
+With another `--agent`, the model, effort and permission mode of the one before are not kept. A task for a bot takes only a name, a time, a prompt and a check.
+
+```
+oyakata schedule edit "Morning check" --weekdays 10:00
+oyakata schedule edit "New commits" --prompt "Review the new commits" --clear precheck
+```
+
 ### `oyakata schedule pause|resume|remove|run <name or ID>`
 
 Pauses, resumes or removes a task, or runs it now (without its check).
@@ -160,7 +175,8 @@ A task runs later with nobody asking, so it never lets a session do more than it
 - A task added by a command keeps a permission mode no looser than that session's.
 - On Windows, `--precheck` also needs a folder the person has trusted.
 - `--precheck`, and a task for a shell or for an agent with no permission mode, are accepted only from a session that never asks.
-- A session runs, resumes, pauses or removes only a task that may do no more than it may. You can pause or remove any task on the Scheduled page.
+- A session runs, resumes, changes, pauses or removes only a task that may do no more than it may, and a change cannot make it one that may. You can change, pause or remove any task on the Scheduled page.
+- A task whose prompt, agent, folder or options a command changes keeps a permission mode from then on, as one it adds does.
 - A task for a bot goes by the bot's permission mode, as `session send` to that bot does.
 
 Adding and running tasks is limited like starting sessions: at most 3 a minute from one session, and 5 from all.

@@ -1658,11 +1658,11 @@ try {
       cwd: 'sample app', port: previewServer.address().port, autoPort: true, env: { PREVIEW_LABEL: 'example' },
     }, {
       name: 'Sample API', program: 'serve.mjs', args: ['api'],
-      cwd: 'sample app', port: previewServer.address().port, autoPort: true,
+      cwd: 'sample app', port: previewServer.address().port, autoPort: true, url: 'http://api.localhost:' + previewServer.address().port,
     }],
   })
   writeFileSync(launchFile, launchContents)
-  const startProjectPreview = async (name, file) => {
+  const startProjectPreview = async (name, file, host = 'localhost') => {
     await chatTab.click({ button: 'right' })
     await page.locator('.tab-menu').getByRole('menuitem', { name: 'Terminal', exact: true }).hover()
     await page.locator('.tab-menu').getByText('Quick commands…', { exact: true }).click()
@@ -1677,7 +1677,7 @@ try {
     check(name + ' uses an available port instead of the occupied one', port !== previewServer.address().port, port)
     await chatTab.click()
     const row = localPreviews.locator('.chat-command-preview').filter({ hasText: name })
-    await row.getByText('http://localhost:' + port, { exact: true }).waitFor()
+    await row.getByText('http://' + host + ':' + port, { exact: true }).waitFor()
     return { port, pid, row }
   }
   const site = await startProjectPreview('Sample app', 'app.json')
@@ -1686,7 +1686,7 @@ try {
   check('the browser opens the assigned port and the launch uses the project folder, arguments and environment', await until(() =>
     existsSync(visited) && readFileSync(visited, 'utf8') === 'example:two words'))
   await chatTab.click()
-  const api = await startProjectPreview('Sample API', 'api.json')
+  const api = await startProjectPreview('Sample API', 'api.json', 'api.localhost')
   const readPreview = async (url) => (await fetch(url, { signal: AbortSignal.timeout(2000) })).text()
   check('both project previews are listed on distinct ports', site.port !== api.port && await site.row.isVisible() && await api.row.isVisible())
   await captureWindow(app, join(shotsDir, 'chat-project-previews.png'))

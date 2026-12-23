@@ -133,13 +133,15 @@ It reads files but changes none, and its answer is printed.
 
     oyakata schedule list
     oyakata schedule add --name "<name>" --agent <claude|codex|grok|antigravity|shell> --weekdays 09:00 --prompt "<task>"
+    oyakata schedule edit "<name or ID>" --weekdays 10:00
     oyakata schedule pause|resume|remove|run "<name or ID>"
 
 The same tasks as the app's Scheduled page: an agent started at set times (--hourly, --daily,
 --weekdays, --weekly, --cron or --manual) while the app runs. A task never gets a looser permission
 mode than this session's; a --precheck command, and a task for a shell, are only from
-a session that never asks. The same holds for pausing, resuming, removing or running one that is
-there. Add one only when the person asked for work to be repeated or done later.
+a session that never asks. The same holds for changing, pausing, resuming, removing or running one
+that is there. To change one, use edit with only what changes (it takes the options of add): its
+history stays, which removing and adding it again loses. Add one only when the person asked for work to be repeated or done later.
 
 ## Keep work the person cares about as an item
 

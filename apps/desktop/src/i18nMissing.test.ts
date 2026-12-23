@@ -66,6 +66,7 @@ test('the words core and the main process hand to a screen have a Japanese trans
     ...VENDORS.flatMap((v) => permissionChoices(v.id).flatMap((p) => [p.label, p.detail])),
     ...[null, 1440, 10080].map(windowLabel),
     FOLDER_NOT_TRUSTED,
+    ...said('./main/projectPreviews.ts', /new NotUsable\('([^']+)'/g),
     ...FOLLOW_UP_CHOICES.map((choice) => choice.label),
     ...Object.values(GOAL_NOTICES),
     ...Object.values(GOAL_STATUS_LABEL),

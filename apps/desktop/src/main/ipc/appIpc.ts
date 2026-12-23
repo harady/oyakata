@@ -507,8 +507,9 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     if (typeof folder !== 'string') return { entries: [] }
     try {
       const root = await previewProjectRoot(folder)
-      const entries = await projectPreviews(root)
-      return { entries, ...(entries.length && !(await previewTrusted(root)) ? { trust: madeFrom(root) ?? root } : {}) }
+      const { entries, problems } = await projectPreviews(root)
+      // Only what runs something of the folder asks for trust in it: an address is opened as it is shown.
+      return { entries, problems, ...(entries.some((entry) => 'command' in entry) && !(await previewTrusted(root)) ? { trust: madeFrom(root) ?? root } : {}) }
     } catch {
       return { entries: [], invalid: true }
     }
