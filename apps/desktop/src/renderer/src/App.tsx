@@ -259,6 +259,7 @@ import { useStateSync } from './appHooks/useStateSync'
 import { SavedFilesBar } from './savedFilesBar'
 import { useAutoFix } from './autoFix'
 import { useCiResultWatch } from './ciResults'
+import { ArchiveCommandDialog } from './archiveCommandDialog'
 import { createSessionRemoval, type SessionUndo } from './appHooks/sessionRemoval'
 import { createDraftStart } from './appHooks/draftStart'
 import { createRewind } from './appHooks/rewind'
@@ -430,9 +431,10 @@ export function App() {
   useEffect(
     () =>
       window.oyakata.onQuitAsked(async () => {
-        if (!terminals.workingByHooks().length) return window.oyakata.answerQuit(true)
+        const running = await window.oyakata.runningOnQuit().catch(() => [] as string[])
+        if (!terminals.workingByHooks().length && !running.length) return window.oyakata.answerQuit(true)
         await window.oyakata.quitAsking()
-        window.oyakata.answerQuit(terminals.agreeToStopWork())
+        window.oyakata.answerQuit(terminals.agreeToStopWork('quit', running))
       }),
     [],
   )
@@ -464,7 +466,7 @@ export function App() {
   }, [beforeBrowser, workbenchesForBrowser])
   useAppShortcuts(shortcutActions)
 
-  const { elsewhere } = useStateSync(state, setState, visits, setFocusedPaneId)
+  const { elsewhere, sendStateNow } = useStateSync(state, setState, visits, setFocusedPaneId)
   // Once the first panes are up, a pane not seen before is a new one (see Pane).
   const loaded = state !== null
   useEffect(() => {
@@ -570,16 +572,17 @@ export function App() {
     })
   }, [state?.sessions])
 
-  // Given to the agent only now: the app has the state (useStateSync's effect runs before this one),
-  // so it knows the folder is the session's and trusted.
+  // Given to the agent only now, with the state sent to the app first (it is sent a moment later
+  // otherwise): there, the folder is the session's and trusted as the agent starts again.
   const changedFolders = useRef(new Map<string, string | undefined>())
   useEffect(() => {
+    if (changedFolders.current.size) sendStateNow()
     for (const [id, added] of changedFolders.current) {
       const session = state?.sessions.find((s) => s.id === id)
       if (session) terminals.giveChangedFolders(session, added)
     }
     changedFolders.current.clear()
-  }, [state?.sessions, state?.settings])
+  }, [state?.sessions, state?.settings, sendStateNow])
 
   const hasUnstampedArchives = state?.sessions.some((session) => session.archived && session.archivedAt === undefined)
   useEffect(() => {
@@ -2287,6 +2290,7 @@ export function App() {
           const paneId = openEditorTab(path, true)
           if (paneId) setEditorJump({ path, match, workbenchId: wb.id, paneId })
         }} />}
+      <ArchiveCommandDialog />
       {canUndoArchive && (
         <div className="archive-undo">
           <span role="status">{archiveUndo.removed

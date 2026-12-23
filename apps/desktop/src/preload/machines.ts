@@ -14,4 +14,10 @@ export const machinesApi: MachinesApi = {
   machineFolders: (machine, path) => ipcRenderer.invoke('machines:folders', machine, path),
   sendFilesThere: (sessionId, attachments, chat) => ipcRenderer.invoke('machines:send-files', sessionId, attachments, chat),
   machineAgent: (machine, vendor, force) => ipcRenderer.invoke('machines:agent', machine, vendor, force),
+  machinePort: (sessionId, address) => ipcRenderer.invoke('machines:port', sessionId, address),
+  onMachinePortRefused: (listener) => {
+    const handler = (_e: IpcRendererEvent, refused: { machine: string; port: number }) => listener(refused)
+    ipcRenderer.on('machines:port-refused', handler)
+    return () => ipcRenderer.removeListener('machines:port-refused', handler)
+  },
 }

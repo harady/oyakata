@@ -381,7 +381,7 @@ jobs:
           $secret = ConvertTo-SecureString -AsPlainText -Force "Aa1!$([guid]::NewGuid())".Substring(0, 24)
           New-LocalUser -Name 'Some One' -Password $secret | Out-Null
           Add-LocalGroupMember -Group Users -Member 'Some One' -ErrorAction SilentlyContinue
-          $one = { param($name, $user) "Host $name", '  HostName 127.0.0.1', "  User `"$user`"", '  IdentityFile ~/.ssh/id_check', '  StrictHostKeyChecking accept-new' }
+          $one = { param($name, $user) "Host $name", '  HostName 127.0.0.1', "  User `"$user`"", '  IdentityFile ~/.ssh/id_check', '  StrictHostKeyChecking accept-new', '  LocalForward 4599 localhost:4599' }
           Set-Content -Encoding ascii "$HOME\.ssh\config" ((& $one far-admin $env:USERNAME) + (& $one far-person 'Some One'))
           Restart-Service sshd
           foreach ($name in 'far-admin', 'far-person') { & ssh -o BatchMode=yes $name whoami; if ($LASTEXITCODE) { exit $LASTEXITCODE } }
@@ -431,6 +431,10 @@ jobs:
         if: '!cancelled()'
         working-directory: apps/desktop
         run: node --import ./e2e/appEnd.mjs e2e/far-folder.e2e.mjs far-person
+      - name: A page served there
+        if: '!cancelled()'
+        working-directory: apps/desktop
+        run: node --import ./e2e/appEnd.mjs e2e/ssh-ports.e2e.mjs far-person
       - name: Keep the pictures
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

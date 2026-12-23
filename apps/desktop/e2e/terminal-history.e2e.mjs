@@ -147,7 +147,10 @@ try {
   // Fewer, and the new shell's clearing of its screen takes what was kept with it.
   const room = Math.max(0, ...[...text.matchAll(/\r(\n+)\x1b\[H/g)].map((m) => m[1].length))
   check('and what was kept moved up by all the rows of the screen', room === rowsShown, `${room} of ${rowsShown}`)
-  check('what the second run printed was written as the app quit: the line, its output and the prompt after', /echo printed-in-between\r?\n(?:[^\n]*\n)*?printed-in-between\r?\n[^\n]*[>$#] ?$/.test(text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')), JSON.stringify(text.slice(-300)))
+  // Without the screen's codes: the colours and modes (CSI), and the notes a shell sends of itself
+  // (OSC, such as the context systemd's profile script tells on Ubuntu).
+  const plain = text.replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\r/g, '')
+  check('what the second run printed was written as the app quit: the line, its output and the prompt after', /echo printed-in-between\n(?:[^\n]*\n)*?printed-in-between\n(?:[ \t]*\n)*[^\n]*[>$#] ?$/.test(plain), JSON.stringify(plain.slice(-300)))
 }
 
 // Third run: what the second printed is there too, not lost behind the first one's full screen.

@@ -17,13 +17,14 @@
 import { execFileHidden } from '../shared/hiddenChild'
 import { BASE_FETCH_MS } from '../shared/worktreeWaits'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { access, copyFile, lstat, mkdir, opendir, readdir, readFile, rm, rmdir } from 'node:fs/promises'
+import { access, copyFile, lstat, mkdir, opendir, readdir, rm, rmdir } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
 import { cleanBranchPrefix, cleanCommitId, cleanStartingPoint, isFolderIn, isHere, isNetworkPath, isWorktreeName, sameFolderIn, worktreeNameFrom, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
 import type { WorkLocation, WorkLocationPlan, CreateWorktreeResult, EmptySubmodule, MakeWorktreeAgainResult, GitHead, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
 import { onItsDrive, realPlace } from './drivePath'
 import { TRUST_FIRST } from './folderTrust'
 import { renameSyncInTime, writeWholeSync } from './fileInPlace'
+import { ignoredOnlyHere } from './ignoredFiles'
 import { LinkHeld, outsideLinks, putLinksBack, takeLinksAway, type OutsideLink } from './outsideLinks'
 import { isInRealDirectory } from './realDirectory'
 import { readingBeforeTrust, readsFiles } from './repoFilters'
@@ -1088,7 +1089,7 @@ const NAMED_FILES = 200
 /**
  * What removing a session's worktree would lose, to ask about first: changes not committed
  * (files changed, or not in git, or that git does not tell of: see unseenWork), what git ignores that is not as in the main folder (a `.env`
- * changed in it, a folder of data only it has), the same of its submodules with their commits and
+ * changed in it, a folder with notes only it has: see ignoredFiles.ts), the same of its submodules with their commits and
  * stashes that are nowhere else, and commits of its branch that are in no other branch (null when
  * that could not be found out: then the branch is kept unless merged).
  */
@@ -1113,6 +1114,7 @@ export async function worktreeState(root: string, path: string, branch: string):
     // Nothing listed would read as nothing to lose, and what git ignores goes without a word.
     if (!status.ok) state.unread = true
     const entries = status.out.split('\0')
+    const ignored: string[] = []
     for (let i = 0; i < entries.length; i++) {
       const entry = entries[i]!
       if (entry.length < 4) continue
@@ -1120,24 +1122,20 @@ export async function worktreeState(root: string, path: string, branch: string):
       const file = entry.slice(3)
       // A rename or copy is followed by the name it had.
       if (code[0] === 'R' || code[0] === 'C') i++
-      if (code !== '!!') {
-        if (state.changes.length < NAMED_FILES) state.changes.push(file)
-        continue
-      }
-      if (state.ignored.length < NAMED_FILES && (await ignoredIsLost(root, path, file))) state.ignored.push(file)
+      if (code === '!!') ignored.push(file)
+      else if (state.changes.length < NAMED_FILES) state.changes.push(file)
     }
     try {
       const work = await submoduleWork(path, await submodulesOf(path))
       // The files say more than the submodule's folder, which git's status names for them.
       const changes = [...state.changes, ...work.changes]
       state.changes = changes.filter((file) => !work.changes.some((c) => c.startsWith(`${file}/`))).slice(0, NAMED_FILES)
-      for (const file of work.ignored) {
-        if (state.ignored.length < NAMED_FILES && (await ignoredIsLost(root, path, file))) state.ignored.push(file)
-      }
       if (work.onlyHere.length) state.submodules = work.onlyHere
       const unseen = await unseenWork(root, path)
       for (const file of unseen.changes) if (state.changes.length < NAMED_FILES && !state.changes.includes(file)) state.changes.push(file)
       if (unseen.detached) state.detached = unseen.detached
+      // Worktrees in it are named already, though git may ignore the folder they are in.
+      state.ignored = (await ignoredOnlyHere(root, path, [...ignored, ...work.ignored], unseen.changes)).slice(0, NAMED_FILES)
     } catch {
       state.unread = true
     }
@@ -1284,36 +1282,6 @@ export async function cleanArchivedWorktree(
     return { removed: true, branchDeleted: gone }
   } finally {
     closing.delete(key)
-  }
-}
-
-/** Whether a folder has anything in it. */
-function hasFiles(folder: string): boolean {
-  try {
-    return readdirSync(folder).length > 0
-  } catch {
-    return false
-  }
-}
-
-/**
- * Whether something git ignores would be lost with the worktree. A folder the main folder has too
- * (packages, built files) is taken to be made again; one only the worktree has, with something in
- * it, is lost. A file is compared.
- */
-async function ignoredIsLost(root: string, path: string, file: string): Promise<boolean> {
-  return file.endsWith('/') ? hasFiles(join(path, file)) && !existsSync(join(root, file)) : !(await sameAsIn(root, path, file))
-}
-
-/** Whether a file of a worktree is the same in the repository's main folder (as copied in). */
-async function sameAsIn(root: string, worktree: string, file: string): Promise<boolean> {
-  try {
-    const a = join(worktree, file)
-    const b = join(root, file)
-    if (!existsSync(b) || statSync(a).size !== statSync(b).size) return false
-    return (await readFile(a)).equals(await readFile(b))
-  } catch {
-    return false
   }
 }
 

@@ -294,6 +294,29 @@ function ChatVideo({ path, alt }: { path: string; alt: string }) {
   )
 }
 
+function WebLink({ href, children }: { href: string | undefined; children?: ReactNode }) {
+  const sessionId = useContext(ChatLocation).origin?.sessionId ?? ''
+  const webAddress = href && /^https?:\/\//i.test(href) ? href : null
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      onClick={webAddress ? (e) => {
+        const open = chatTerminal().openWebLink
+        if (!open) return
+        e.preventDefault()
+        open(webAddress, e.shiftKey, sessionId)
+      } : undefined}
+      onContextMenu={webAddress ? (e) => {
+        if (!chatTerminal().remote) showLinkMenu(e, { kind: 'url', target: webAddress, sessionId })
+      } : undefined}
+    >
+      {children}
+    </a>
+  )
+}
+
 const MARKDOWN: Components = {
   pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
   p: ({ children }) => <p dir="auto">{children}</p>,
@@ -304,25 +327,7 @@ const MARKDOWN: Components = {
   a: ({ href, children }) => {
     const file = fileLinkTarget(href)
     if (file) return <FilePath path={file} position={fileLinkPosition(href)}>{children}</FilePath>
-    const webAddress = href && /^https?:\/\//i.test(href) ? href : null
-    return (
-      <a
-        href={href}
-        target="_blank"
-        rel="noreferrer"
-        onClick={webAddress ? (e) => {
-          const open = chatTerminal().openWebLink
-          if (!open) return
-          e.preventDefault()
-          open(webAddress, e.shiftKey)
-        } : undefined}
-        onContextMenu={webAddress ? (e) => {
-          if (!chatTerminal().remote) showLinkMenu(e, { kind: 'url', target: webAddress, sessionId: '' })
-        } : undefined}
-      >
-        {children}
-      </a>
-    )
+    return <WebLink href={href}>{children}</WebLink>
   },
   span: ({ node: _node, children, ...rest }) => {
     const path = (rest as Record<string, unknown>)['data-path']
