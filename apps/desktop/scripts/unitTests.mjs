@@ -1,6 +1,8 @@
 // Runs one part of the unit tests, for machines that run a part each at the same time (.github/workflows/ci.yml).
 //
-//   node scripts/unitTests.mjs <part> <parts>     such as 1 2
+//   node scripts/unitTests.mjs <part> <parts>     such as 1 3
+//
+// The machine of part 1 also checks the types, tests the packages and builds: it gets fewer files.
 //
 // `pnpm test` runs all of them. Every test file is in exactly one part: one missing below only
 // makes the parts less even.
@@ -34,13 +36,17 @@ const SECONDS = {
   worktreeUnseen: 29,
 }
 
+/** What else part 1's machine does, in the same seconds: about a minute, in which three files run at a time. */
+const REST = { 'the rest': 190 }
+
 const app = join(dirname(fileURLToPath(import.meta.url)), '..')
 
 /** The test files of each part, by path from the app's folder. */
 export function unitTestParts(parts) {
   const names = readdirSync(join(app, 'src')).filter((name) => name.endsWith('.test.ts')).map((name) => name.slice(0, -'.test.ts'.length))
-  const seconds = Object.fromEntries(names.map((name) => [name, SECONDS[name] ?? 1]))
-  return splitChecks(names, parts, seconds).map((part) => part.map((name) => `src/${name}.test.ts`))
+  const seconds = { ...Object.fromEntries(names.map((name) => [name, SECONDS[name] ?? 1])), ...REST }
+  // The longest goes to the first part: that is the rest.
+  return splitChecks(Object.keys(seconds), parts, seconds).map((part) => part.filter((name) => !(name in REST)).map((name) => `src/${name}.test.ts`))
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
