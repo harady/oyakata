@@ -320,13 +320,16 @@ export function codexDefaults(configText: string): AgentDefaults {
   if (isValidOptionValue(model)) out.model = model
   if (isValidOptionValue(effort)) out.efforts = { '*': effort }
   // A permission mode when the sandbox and approval policy set are one of the presets Codex's
-  // /permissions offers (a read-only sandbox lets it change nothing, whatever it asks).
+  // /permissions offers (a read-only sandbox lets it change nothing, whatever it asks). A workspace
+  // with no reviewer named is reviewed by Codex itself from 0.180.0 on, so it is not the preset that
+  // asks unless the person is named.
   const sandbox = profile?.sandbox_mode ?? top.sandbox_mode
   const approval = profile?.approval_policy ?? top.approval_policy
+  const reviewer = profile?.approvals_reviewer ?? top.approvals_reviewer
   const preset =
     sandbox === 'read-only'
       ? 'read-only'
-      : sandbox === 'workspace-write' && approval === 'on-request'
+      : sandbox === 'workspace-write' && approval === 'on-request' && reviewer === 'user'
         ? 'workspace-write'
         : sandbox === 'danger-full-access' && approval === 'never'
           ? 'full-access'
@@ -342,7 +345,7 @@ const TOML_HEADER = new RegExp(String.raw`^\[\s*(${TOML_KEY})\s*\]\s*(?:#.*)?$`)
 const TOML_ARRAY_HEADER = new RegExp(String.raw`^\[\[\s*(${TOML_KEY})\s*\]\]\s*(?:#.*)?$`)
 const TOML_KEY_VALUE = new RegExp(String.raw`^(${TOML_KEY})\s*=\s*(.*)$`)
 /** The settings that choose Codex's permission mode, or which profile's applies. */
-const CODEX_PERMISSION_KEYS = /\b(sandbox_mode|approval_policy|profile)\b/
+const CODEX_PERMISSION_KEYS = /\b(sandbox_mode|approval_policy|approvals_reviewer|profile)\b/
 
 function tomlKeyParts(key: string): string[] {
   return [...key.matchAll(new RegExp(TOML_KEY_PART, 'g'))].map((m) => m[0].replace(/^(["'])([\s\S]*)\1$/, '$2'))
