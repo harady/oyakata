@@ -1,5 +1,6 @@
 import type { RefObject } from 'react'
-import { githubWorkItem, type SessionWorktree, type SessionView, launchToStartAfterReading, startDraft, updateDraft, rememberAccount, rememberStart, rememberWorktree, pullRequestAsked, type AppState, type Session } from '@oyakata/core'
+import { githubWorkItem, type SessionWorktree, type SessionView, launchToStartAfterReading, startDraft, trustFolder, updateDraft, rememberAccount, rememberStart, rememberWorktree, pullRequestAsked, type AppState, type Session } from '@oyakata/core'
+import type { CreateWorktreeResult } from '../../../shared/api'
 import * as terminals from '../terminalPool'
 import type { WorktreeChoiceValue, DraftWorktreeAttempt } from '../newSession'
 import { t } from '../i18n'
@@ -22,7 +23,7 @@ function keyboardToChatWhenShown(sessionId: string, tries = 0): void {
 
 export function createDraftStart(ctx: { stateRef: RefObject<AppState | null>; update: (fn: (s: AppState) => AppState) => void; worktreeAttempts: ReadonlyMap<string, DraftWorktreeAttempt>; keepWorktreeAttempt: (id: string, attempt?: DraftWorktreeAttempt) => void }) {
   const { stateRef, update, worktreeAttempts, keepWorktreeAttempt } = ctx
-  return async (session: Session, message: string, view: SessionView, attachments: DraftWorktreeAttempt['attachments'], useWorktree: boolean, choice?: WorktreeChoiceValue): Promise<string | null> => {
+  return async (session: Session, message: string, view: SessionView, attachments: DraftWorktreeAttempt['attachments'], useWorktree: boolean, choice?: WorktreeChoiceValue, trusted?: string): Promise<string | null> => {
     if (!session.cwd) return null
     // In a worktree of its own: made first, and the session runs there. A failure is said on the page.
     let worktree: (SessionWorktree & { cwd: string }) | undefined
@@ -43,11 +44,17 @@ export function createDraftStart(ctx: { stateRef: RefObject<AppState | null>; up
       if (worktreeAttempts.get(session.id)?.creating) return null
       const attempt = { message, view, attachments, choice, creating: true }
       keepWorktreeAttempt(session.id, attempt)
-      const made = await makeWorktree(stateRef.current?.settings, session.cwd, { vendor: session.vendor, view }, chosen)
-        .catch(() => ({ ok: false, error: 'Could not create the worktree.' } as const))
+      if (trusted) update((s) => trustFolder(s, trusted))
+      const made = await makeWorktree(stateRef.current?.settings, session.cwd, { vendor: session.vendor, view }, { ...chosen, ...(trusted ? { trusted } : {}) })
+        .catch((): CreateWorktreeResult => ({ ok: false, error: 'Could not create the worktree.' }))
       // Closing the draft cancels the launch, even if Git has already begun making the checkout.
       if (!stateRef.current?.sessions.some((s) => s.id === session.id && s.draft)) {
         if (made.ok) for (const tree of [made, ...(made.others ?? [])]) void window.oyakata.removeWorktree(tree.root, tree.path, tree.branch, { dropBranch: true })
+        return null
+      }
+      // Nothing was made: the page asks first whether the repository is trusted.
+      if (!made.ok && made.trust) {
+        keepWorktreeAttempt(session.id, { ...attempt, creating: false, trust: { root: made.trust, folder: session.cwd } })
         return null
       }
       if (!made.ok) {

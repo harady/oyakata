@@ -1,6 +1,7 @@
-// End-to-end check of a scheduled chat in a repository nobody trusted yet, each run in a worktree of
-// its own: the first run waits for the person to trust the folder, no more are started beside it
-// meanwhile, and once the repository is trusted the next run starts without asking. Drives a build of
+// End-to-end check of a scheduled chat in a repository nobody trusted yet: the first run waits for
+// the person to trust the folder, no more are started beside it meanwhile, and once the repository is
+// trusted the next run starts without asking. A task whose runs get a worktree of their own makes none
+// before that, and its run says why. Drives a build of
 // the app with Playwright, hidden like layout.e2e.mjs; the agent is a small stand-in, and the time is
 // not waited for (see scheduled.e2e.mjs).
 //
@@ -45,7 +46,8 @@ const stateFile = join(userData, 'state.json')
 const tasksFile = join(userData, 'scheduled-tasks.json')
 const created = tomorrowAt(9, 30)
 writeFileSync(tasksFile, JSON.stringify({
-  tasks: [{ id: 'sched-1', name: 'Hourly look', enabled: true, schedule: { kind: 'hourly', minute: 0 }, vendor: 'claude', cwd: repository, prompt: 'Look around', worktree: true, createdAt: created }],
+  tasks: [{ id: 'sched-1', name: 'Hourly look', enabled: true, schedule: { kind: 'hourly', minute: 0 }, vendor: 'claude', cwd: repository, prompt: 'Look around', createdAt: created },
+    { id: 'sched-tree', name: 'In a worktree', enabled: true, schedule: { kind: 'manual' }, vendor: 'claude', cwd: repository, prompt: 'Look there', worktree: true, createdAt: created }],
   runs: {},
   checkedAt: { 'sched-1': created },
 }))
@@ -89,6 +91,12 @@ try {
   await page.locator('.sidebar').waitFor({ timeout: 40_000 })
   const rows = page.locator('.sidebar .session', { hasText: 'Hourly look' })
 
+  const trees = () => git('worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree ')).length
+  await page.evaluate(() => window.oyakata.runScheduledTaskNow('sched-tree'))
+  const inTree = () => read(tasksFile).runs['sched-tree'] ?? []
+  check('a run in a worktree of its own makes none before the repository is trusted, and says why', await until(() => inTree()[0]?.status === 'failed') && inTree()[0].detail.includes(`${repository}: This folder is not trusted yet.`) && trees() === 1 && sessions().length === 0,
+    JSON.stringify(inTree()))
+
   await lookAt(tomorrowAt(10, 0, 20))
   check('due, the first run is listed', await until(async () => runs().length === 1 && (await rows.count()) === 1), JSON.stringify(runs()))
   await rows.first().click()
@@ -118,8 +126,10 @@ try {
   // Its turn is over once its prompt is answered.
   await page.waitForTimeout(2000)
   await lookAt(tomorrowAt(12, 0, 20))
-  check('the next run, in a worktree of its own, starts without asking', await until(() => runs().length === before.runs + 1 && given().length === before.given + 1),
+  check('the next run starts without asking', await until(() => runs().length === before.runs + 1 && given().length === before.given + 1),
     `${statuses()}; ${given().length} prompts given; trusted: ${JSON.stringify(read(stateFile).settings.trustedFolders)}`)
+  await page.evaluate(() => window.oyakata.runScheduledTaskNow('sched-tree'))
+  check('and one in a worktree of its own gets it', await until(() => given().length === before.given + 2) && trees() === 2, JSON.stringify(inTree()))
   check('the repository is what was trusted', read(stateFile).settings.trustedFolders?.join() === repository, JSON.stringify(read(stateFile).settings.trustedFolders))
 } finally {
   if (!(await closeApp(app, 'the schedule'))) failed++

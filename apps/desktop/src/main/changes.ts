@@ -10,6 +10,8 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { addedFile, insidePath, isHere, isNetworkPath, parseNumstat, parseUnifiedDiff, type BranchChanges, type BranchFile, type ChangeGroup } from '@oyakata/core'
 import { HUNK_TEXT_MAX, indexedDiff, indexedHunkPatch } from './indexedHunk'
 import { readBoundedFile } from './readBoundedFile'
+import { TRUST_FIRST } from './folderTrust'
+import { ownFiltersBeforeTrust } from './repoFilters'
 import { git } from './worktrees'
 import type { ChangeConflict, ChangeContextRequest, ChangePatch, ComparisonCommit, ConflictVersion, GitOperation, ImageChange, OperationResult, StageChangeResult, StageHunkResult } from '../shared/api'
 
@@ -220,6 +222,7 @@ export async function abortGitOperation(folder: unknown, kind: unknown, token: u
   if (!folderOk(folder) || (kind !== 'merge' && kind !== 'rebase') || typeof token !== 'string') return 'failed'
   const repo = await repoOf(folder)
   if (!repo) return 'failed'
+  if (await ownFiltersBeforeTrust(repo.top)) return 'filtered'
   const filters = await disabledFilters(repo, true)
   if (filters === 'failed') return filters
   const current = await operationOf(repo)
@@ -233,6 +236,7 @@ export async function continueGitOperation(folder: unknown, kind: unknown, token
   if (!folderOk(folder) || (kind !== 'merge' && kind !== 'rebase') || typeof token !== 'string') return 'failed'
   const repo = await repoOf(folder)
   if (!repo) return 'failed'
+  if (await ownFiltersBeforeTrust(repo.top)) return 'filtered'
   const filters = await disabledFilters(repo, true)
   if (filters === 'failed') return filters
   const found = await gitOperation(folder)
@@ -485,7 +489,8 @@ export async function branchChanges(folder: unknown, scope?: unknown, comparison
     uncommitted.push(describeNewFile(path, text))
   }
   const unread = !tracked.ok || (scope !== 'staged' && !untracked) || committed.unread
-  return { uncommitted, ...committed, ...((untracked?.length ?? 0) > NEW_FILES_MAX ? { more: true as const } : {}), ...(unread ? { unread: true as const } : {}) }
+  return { uncommitted, ...committed, ...((untracked?.length ?? 0) > NEW_FILES_MAX ? { more: true as const } : {}), ...(unread ? { unread: true as const } : {}),
+    ...(tracked.partial || tracked.err === TRUST_FIRST ? { untrusted: true as const } : {}) }
 }
 
 const CONTEXT_BATCH = 50
