@@ -251,6 +251,8 @@ export async function replaceFile(file: string, data: Uint8Array, expected: Uint
   } catch (err) {
     await unlink(part).catch(() => {})
     if (err === CHANGED) return 'changed'
+    // Another program has it open, on Windows: it may be written all the same, only not replaced.
+    if (isBusy(err)) return writeOver(file, data, expected)
     throw err
   }
 }

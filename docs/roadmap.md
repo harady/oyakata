@@ -18,7 +18,7 @@ By system first, then by agent. If you hit one that is not here, see [Troublesho
 
 ### WSL and other machines
 
-- A session can run in a folder inside a WSL distribution, or on a computer over SSH (beta). Most of the `oyakata` command, status from hooks in a terminal for agents other than Claude Code, and making, renaming and deleting files in the Files panel are not there yet. See [Working on another machine](another-machine.md#what-does-not-work-there-yet); if you need one of these, open an issue.
+- A session can run in a folder inside a WSL distribution, or on a computer over SSH (beta). Most of the `oyakata` command and status from hooks in a terminal for agents other than Claude Code are not there yet. See [Working on another machine](another-machine.md#what-does-not-work-there-yet); if you need one of these, open an issue.
 
 ### Linux
 
