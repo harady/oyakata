@@ -162,7 +162,7 @@ type PaneProps = {
   onSetupAllow: (sessionId: string) => void
   onQuickCommands: (sessionId: string, at: { x: number; y: number }) => void
   onContinueIn: (session: Session, form: ContinueIn) => void
-  onHandOff: (session: Session, vendor: VendorId) => void
+  onHandOff: (session: Session, vendor: VendorId) => Promise<void>
   commandFor: (vendor: VendorId) => string
   /** Whether an agent is in the new session list (see the settings). */
   shownFor: (vendor: VendorId) => boolean
@@ -506,7 +506,7 @@ export function Pane(props: {
   onSetupAllow: (sessionId: string) => void
   onQuickCommands: (sessionId: string, at: { x: number; y: number }) => void
   onContinueIn: (session: Session, form: ContinueIn) => void
-  onHandOff: (session: Session, vendor: VendorId) => void
+  onHandOff: (session: Session, vendor: VendorId) => Promise<void>
   commandFor: (vendor: VendorId) => string
   /** Whether an agent is in the new session list (see the settings). */
   shownFor: (vendor: VendorId) => boolean
