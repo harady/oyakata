@@ -100,10 +100,11 @@ export function asProgram(command: string, helper?: readonly string[] | null): s
   if (!helper) return plain
   const ours = helper.map((word) => `(Join-Path $env:USERPROFILE ${psString(word)})`).join(' ')
   const answered = `Where-Object { "$_".StartsWith(${psString(FAR_ANSWER)}) } | Select-Object -Last 1`
+  // Read inside the try: in strict mode, which a profile may set, what an answer does not have is an error.
   return [
-    '$started = $null',
-    `try { $started = & ${ours} named ${psString(named[1]!)} 2>$null | ${answered} | ForEach-Object { $_.Substring(${FAR_ANSWER.length}) | ConvertFrom-Json } } catch { }`,
-    `if ($started.file) { $given = @($started.args); & $started.file @given${rest} } else {\n${plain}\n}`,
+    '$startedFile = $null',
+    `try { $started = & ${ours} named ${psString(named[1]!)} 2>$null | ${answered} | ForEach-Object { $_.Substring(${FAR_ANSWER.length}) | ConvertFrom-Json }; $startedArgs = @($started.args); $startedFile = $started.file } catch { }`,
+    `if ($startedFile) { & $startedFile @startedArgs${rest} } else {\n${plain}\n}`,
   ].join('\n')
 }
 

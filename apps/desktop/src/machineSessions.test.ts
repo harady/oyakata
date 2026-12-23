@@ -136,10 +136,10 @@ test('what npm’s command file starts is run in the terminal, as the PATH of th
   writeFileSync(join(late, 'hand.cmd'), '@echo off\r\nset X=1\r\necho by hand %*\r\n')
   writeFileSync(join(work, 'node.bat'), '@echo another\r\n')
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(path|userprofile|nodefaultcurrentdirectoryinexepath)$/i.test(k)))
-  const run = (command: string, helper: string[] = ['node.exe', 'far.js']) => {
+  const run = (command: string, helper: string[] = ['node.exe', 'far.js'], strict = false) => {
     const spawn = machineWindowsTerminal(work.replace(/\\/g, '/'), command, { cols: 80, rows: 24 }, '0.1.29', {}, helper)
     // What a profile would do, which runs first.
-    const profile = `$env:PATH = '${late.replace(/'/g, "''")};' + $env:PATH\n`
+    const profile = `$env:PATH = '${late.replace(/'/g, "''")};' + $env:PATH\n${strict ? 'Set-StrictMode -Version Latest\n' : ''}`
     const script = Buffer.from(profile + Buffer.from(spawn.args.at(-1)!, 'base64').toString('utf16le'), 'utf16le').toString('base64')
     return spawnSync(spawn.file, ['-NoProfile', '-EncodedCommand', script], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...env, USERPROFILE: home, PATH: `${early};${process.env.PATH}` } })
   }
@@ -151,4 +151,8 @@ test('what npm’s command file starts is run in the terminal, as the PATH of th
   assert.equal(run('hand x').stdout.trim(), 'by hand x')
   assert.match(run('nosuchagent').stderr, /nosuchagent/)
   assert.equal(run('hand x', ['gone.exe', 'far.js']).stdout.trim(), 'by hand x')
+  // The same where the profile sets strict mode.
+  assert.match(run('agent', undefined, true).stdout, /late/)
+  assert.equal(run('hand x', undefined, true).stdout.trim(), 'by hand x')
+  assert.equal(run('hand x', ['gone.exe', 'far.js'], true).stdout.trim(), 'by hand x')
 })
