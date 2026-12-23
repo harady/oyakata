@@ -29,57 +29,47 @@ export function commandWords(command: string): string[] {
   return words
 }
 
+/** What a command file starts, relative to its folder: a script for Node, with Node's own options, or a program. */
+export type ShimTarget = { script: string; options?: string[] } | { program: string }
+
 /**
- * What an npm `.cmd` file runs, relative to the file's folder: a script for Node, or a program.
- * Null when the file is not one npm writes (it is then not run without a shell).
+ * What a `.cmd` file starts, when starting that is all it does: npm's and pnpm's for a package's
+ * command, or as plain a one written by hand. Null for any other. A file that does more (runs
+ * something first, sets a variable, starts one of two) cannot be read for its target alone, which
+ * would leave that out: another account's folder it sets, say.
  */
-export function cmdShimTarget(content: string): { script: string } | { program: string } | null {
+export function cmdShimTarget(content: string): ShimTarget | null {
   // The npm launcher bundled with Node names its CLI in a variable.
   if (/^\s*SET "NPM_CLI_JS=%~dp0\\node_modules\\npm\\bin\\npm-cli\.js"\s*$/im.test(content) &&
       /^\s*"%NODE_EXE%" "%NPM_CLI_JS%" %\*\s*$/im.test(content)) {
     return { script: 'node_modules\\npm\\bin\\npm-cli.js' }
   }
-  // npm's files name their target as "%dp0%\…" (or "%~dp0\…" in older ones); node.exe beside
-  // the file is where Node may be, not the target.
-  const targets = [...content.matchAll(/"%~?dp0%?\\([^"%]+)"/g)].map((m) => m[1]!).filter((p) => !/^node(\.exe)?$/i.test(p))
-  return shimTarget(targets[targets.length - 1])
-}
-
-/**
- * As cmdShimTarget, read only when the file is npm's present one as a whole: every line one npm
- * writes, and one that starts its target. A file written by hand can name a script and do more (run
- * something first, set a variable, start something else), which starting the target alone would
- * leave out. For a machine reached over SSH, whose files the person does not see from here.
- */
-export function npmCmdShimTarget(content: string): { script: string } | { program: string } | null {
-  let target: string | undefined
-  for (const raw of content.split(/\r?\n/)) {
-    const line = raw.trim().replace(/\s+/g, ' ')
-    if (!line || NPM_SHIM_LINES.has(line.toLowerCase())) continue
-    const starts = NPM_SHIM_START.exec(line)
-    if (!starts || target !== undefined) return null
-    target = starts[1] ?? starts[2]
+  const targets = new Map<string, ShimTarget>()
+  for (const raw of content.replace(/^\uFEFF/, '').split(/\r?\n/)) {
+    const line = raw.trim().replace(/^@\s*/, '').replace(/\s+/g, ' ')
+    if (!line || SHIM_LINES.has(line.toLowerCase()) || SHIM_NODE_PATH.test(line) || /^(?:rem(?: |$)|::)/i.test(line)) continue
+    const starts = SHIM_START.exec(line)
+    if (!starts) return null
+    const [, node, options = '', path = ''] = starts
+    if (path.includes('..') || !(node ? /\.[cm]?js$/i : /\.exe$/i).test(path)) return null
+    const target = node ? { script: path, ...(options ? { options: options.trim().split(' ') } : {}) } : { program: path }
+    targets.set(JSON.stringify(target).toLowerCase(), target)
   }
-  return shimTarget(target)
+  // pnpm's file starts its script on two lines, with the Node beside it or the one on PATH.
+  return targets.size === 1 ? [...targets.values()][0]! : null
 }
 
-function shimTarget(target: string | undefined): { script: string } | { program: string } | null {
-  // Node beside the file is where Node may be, not the target.
-  if (!target || target.includes('..') || /^node(\.exe)?$/i.test(target)) return null
-  if (/\.(c|m)?js$/i.test(target)) return { script: target }
-  if (/\.exe$/i.test(target)) return { program: target }
-  return null
-}
-
-/** The lines of npm's command files (cmd-shim) besides the one that starts the target, as compared: trimmed, spaces made one, in lower case. */
-const NPM_SHIM_LINES = new Set([
-  '@echo off', 'goto start', ':find_dp0', 'set dp0=%~dp0', 'exit /b', ':start', 'setlocal', 'call :find_dp0',
-  'if exist "%dp0%\\node.exe" (', 'set "_prog=%dp0%\\node.exe"', ') else (', 'set "_prog=node"', 'set pathext=%pathext:;.js;=;%', ')',
-  'endlocal', 'exit /b %errorlevel%',
+/** The lines of npm's and pnpm's command files besides those that start the target, as compared: trimmed, without `@`, spaces made one, in lower case. */
+const SHIM_LINES = new Set([
+  'echo off', 'goto start', ':find_dp0', 'set dp0=%~dp0', 'exit /b', ':start', 'setlocal', 'call :find_dp0',
+  'if exist "%dp0%\\node.exe" (', 'if exist "%~dp0\\node.exe" (', 'set "_prog=%dp0%\\node.exe"', ') else (', 'set "_prog=node"',
+  'set pathext=%pathext:;.js;=;%', ')', 'endlocal', 'exit /b %errorlevel%', 'if not defined node_path (',
 ])
+/** Where pnpm has Node look for packages besides the script's own folders. */
+const SHIM_NODE_PATH = /^set "NODE_PATH=[^"]*"$/i
 
-/** The line of npm's command file that starts its target: a script with Node, or a program. */
-const NPM_SHIM_START = /^(?:endLocal & goto #_undefined_# 2>NUL \|\| title %COMSPEC% & )?"%_prog%" "%dp0%\\([^"%]+)" %\*$|^"%dp0%\\([^"%]+\.exe)" %\*$/i
+/** A line that starts the target with all it was given: a script with Node and its options, or a program. */
+const SHIM_START = /^(?:endLocal & goto #_undefined_# 2>NUL \|\| title %COMSPEC% & )?(?:("%_prog%"|"%(?:dp0%|~dp0)\\node\.exe"|node(?:\.exe)?) ((?:--?[\w.:=/-]+ )*))?"%(?:dp0%\\|~dp0\\?)([^"%]+)" %\*$/i
 
 /**
  * A command line for Windows PowerShell to run as it is typed in the settings. One that starts with
