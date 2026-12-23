@@ -17,6 +17,7 @@ loadAsBuilt({
   './draftAgent': 'export const askAgentOnce = 0, DRAFT_AGENTS = [], isDraftAgent = () => false',
 })
 const { continueGitOperation, gitOperation, setSessionFolders, stageChangeFile } = await import('./main/changes.ts')
+const { clashIn } = await import('./main/conflictMarks.ts')
 const { commitEverything } = await import('./main/changePublish.ts')
 
 const base = mkdtempSync(join(tmpdir(), 'oyakata-conflict-marks-'))
@@ -88,6 +89,37 @@ test('markers staged by anyone are named before a merge or a rebase is carried o
   write('both')
   git(['add', '.'])
   assert.equal(await continueGitOperation(root, 'rebase', step), 'ok')
+})
+
+test('the sides of a clash are named, the other way round in a rebase', async () => {
+  const { root, git, write } = repository('sides', ['a.txt'])
+  const repo = { top: root, gitDir: join(root, '.git') }
+  assert.equal(await clashIn(repo, 'a.txt'), null, 'nothing clashes yet')
+  git(['merge', 'side'], true)
+  assert.deepEqual(await clashIn(repo, 'a.txt'), { head: 'main', own: null })
+  assert.equal(await clashIn(repo, 'docs/guide.md'), null, 'a file that only holds such lines')
+  write('both')
+  assert.deepEqual(await clashIn(repo, 'a.txt'), { head: 'main', own: null }, 'until it is staged')
+  git(['add', '.'])
+  assert.equal(await clashIn(repo, 'a.txt'), null)
+  git(['merge', '--abort'])
+
+  git(['switch', '-q', 'side'])
+  git(['rebase', 'main'], true)
+  assert.deepEqual(await clashIn(repo, 'a.txt'), { head: 'main', own: 'side' })
+  git(['rebase', '--abort'])
+  // Put on a commit no branch is at.
+  git(['branch', '-f', 'main', 'main~1'])
+  git(['rebase', 'main@{1}'], true)
+  assert.deepEqual(await clashIn(repo, 'a.txt'), { head: git(['rev-parse', 'main@{1}']).slice(0, 7), own: 'side' })
+  git(['rebase', '--abort'])
+
+  // Deleted on one side: there are no two texts to choose from.
+  git(['rm', '-q', 'a.txt'])
+  git(['commit', '-q', '-m', 'Gone'])
+  git(['merge', 'main@{1}'], true)
+  assert.notEqual(git(['ls-files', '--unmerged']), '')
+  assert.equal(await clashIn(repo, 'a.txt'), null)
 })
 
 test('a phone does not commit the markers of a stash put back', async () => {

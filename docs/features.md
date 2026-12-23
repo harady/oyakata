@@ -36,7 +36,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 - Choose a project folder or a separate Git worktree to keep changes on different branches apart. See [Git and GitHub](#git-and-github) for setup options.
 - Choose **Folder over SSH or in WSL…** (beta) to work in a folder on another computer, or in a WSL distribution. The agent runs there; see [Working on another machine](another-machine.md).
-- See what changed in a session's folder on another machine in the **Changes** panel (beta), read there with that machine's git; see [See what changed there](another-machine.md#see-what-changed-there).
+- See what changed in a session's folder on another machine in the **Changes** panel (beta), and stage, commit and push it there with that machine's git; see [See what changed there](another-machine.md#see-what-changed-there).
 - Open a `localhost` link of a session over SSH to see the page its server there shows, in your browser here. Oyakata leads a port of this computer to it only once you open the link; see [Open a page served there](another-machine.md#open-a-page-served-there).
 - For a question unrelated to a project, choose **No project**. The session gets a folder under `~/Oyakata/scratch` that stays when you remove the session. Oyakata made it empty, so a chat there starts without asking whether you trust it. If you put files in it before the first message, or replace the folder, the chat asks as in any other folder.
 - To start from a repository that is not on this computer yet, choose **Clone from URL…** and enter an https or ssh address and the folder to put it in. Oyakata clones it and chooses the new folder.
@@ -220,6 +220,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Expand a file to read its diff and mark it viewed to collapse it. A new change to that file clears the mark.
 - Added and removed lines are red and green, or blue and orange for those who do not tell red from green apart (**Diff colors** in Settings).
 - Leave notes on diff lines and send them together to the agent. You can also ask it to resolve a merge conflict.
+- Resolve a conflict yourself with **Compare and resolve** in Changes. The file opens in the editor at the first conflict, with both sides colored and named by their branches. Choose **Use current**, **Use incoming**, or **Use both** at each, or edit the text. Each choice can be undone. Then **Mark as resolved** stages the file. In a rebase, "current" is the branch your commits are put on, and "incoming" is your own. A file deleted on one side has no such choices yet.
 - When the conflicts of a merge or rebase are resolved and staged, **Continue** in Changes carries it on with Git's own commit message. A file that still has conflict markers is asked about before it is staged or committed.
 - Stage, unstage or discard edits, then commit, push and open a pull request from Changes. The main button suggests the next step.
 - With no remotes, **Publish to GitHub** creates a repository under your signed-in GitHub CLI account and pushes the current branch. It defaults to private and keeps `origin` if you need to retry the push.
@@ -303,6 +304,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 - In [Settings → Phone](settings.md#phone), enable access and scan the pairing code; the [phone guide](phone.md) goes through it step by step. Use your Tailscale network or enable the optional relay if configured.
 - Read conversations in the phone's browser or add the page to your home screen. Rename or unpair phones in Settings.
+- **Copy link** under the pairing code opens the same page in the browser of another computer of yours. See [Connect](phone.md#connect).
 - Open **Your turn** to answer a prompt, respond to an item or mark a reply as read. Check the session's file changes and read diffs before answering.
 - The phone lists sessions under a heading for each project once there are two or more.
 - Press and hold a session in the phone's list to pick it, tap others to add them, then **Archive** or **Mark as read** the picked ones. Archiving asks first, as on the computer, and **Undo** brings them back for a few seconds; removing sessions stays on the computer.

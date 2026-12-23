@@ -5,6 +5,7 @@
 // not be linked to it.
 
 import { useSyncExternalStore } from 'react'
+import { seenText } from '@oyakata/core'
 import { t } from './i18n'
 import { createListeners } from './listeners'
 import type { EmptySubmodule } from '../../shared/api'
@@ -78,7 +79,7 @@ export function noteUnlinkedItem(sessionId: string, n: number | null): void {
 }
 
 export const untrustedNote = (roots: readonly string[]): string =>
-  t('Not trusted yet, so no worktree: {folders}. The agent changes what you added from there where it is. To get one next time, start a chat in that folder and trust it.', { folders: roots.join(', ') })
+  t('Not trusted yet, so no worktree: {folders}. The agent changes what you added from there where it is. To get one next time, start a chat in that folder and trust it.', { folders: roots.map(seenText).join(', ') })
 
 type Props = { sessionId: string; onAllow: () => void; onRetry: () => void; onStartAnyway: () => void; onDismiss: () => void }
 

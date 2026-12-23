@@ -36,7 +36,8 @@ const writeInWsl = (path, text) => execFileSync('wsl.exe', ['-d', distribution, 
 const home = inWsl('sh', '-c', 'printf %s "$HOME"')
 const folder = inWsl('mktemp', '-d', `${home}/oyakata-check-XXXXXX`)
 const place = `wsl://${distribution}${folder}`
-changedRepository((name, text) => writeInWsl(`${folder}/${name}`, text), (...args) => execFileSync('wsl.exe', ['-d', distribution, '--exec', 'git', '-C', folder, ...args], { env: wslEnv, windowsHide: true, stdio: ['ignore', 'ignore', 'inherit'] }))
+const gitThere = (...args) => execFileSync('wsl.exe', ['-d', distribution, '--exec', 'git', '-C', folder, ...args], { encoding: 'utf8', env: wslEnv, windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'] })
+changedRepository((name, text) => writeInWsl(`${folder}/${name}`, text), gitThere, `${folder}/.git/pushed.git`)
 
 // The stand-in there, found on the PATH of a login shell (Ubuntu's profile adds ~/.local/bin).
 // It runs on the Node the app sends with its host, as there is none of its own.
@@ -222,7 +223,7 @@ try {
   app = await launch()
   page = await app.firstWindow({ timeout: 30_000 })
   check('opened again, the conversation read there shows', await until(async () => (await page.locator('.pane .chat').first().innerText()).includes(answer), 120_000), (await page.locator('.pane .chat').first().innerText().catch(() => '')).slice(-600))
-  await checkChangesThere(page, check, until)
+  await checkChangesThere(page, check, until, gitThere, { pushes: true })
   // It ends there: its pane offers to start it again, and, Claude Code being only there, says
   // nothing of it missing here.
   const box2 = page.locator('.composer textarea')
