@@ -314,7 +314,7 @@ export const sessions: Readonly<Record<string, string>> = {
     '{machine} にある「{title}」のワークツリーは、ほかのセッションが別のパスから使っているため、削除しません。ワークツリーは残して、セッションだけ削除しますか？ ワークツリーは {path} に残ります。',
   'Oyakata cannot tell whether another session works in the worktree of "{title}" on {machine}, so it is not deleted. Remove the session and keep the worktree? It stays at {path}.':
     '{machine} にある「{title}」のワークツリーは、ほかのセッションが使っているかを確認できないため、削除しません。ワークツリーは残して、セッションだけ削除しますか？ ワークツリーは {path} に残ります。',
-  'Another session works in it, or that cannot be told.': 'ほかのセッションが使っているか、使っているかを確認できません。',
+  'Another session may be working in it, so the worktree was kept.': 'ほかのセッションが使っている可能性があるため、ワークツリーは残しました。',
   'What is at {path} on {machine} is not the worktree Oyakata made for "{title}", so it is not deleted. Remove the session and keep what is there?':
     '{machine} の {path} にあるものは、Oyakata が「{title}」のために作ったワークツリーではないため、削除しません。そこにあるものは残して、セッションだけ削除しますか？',
   'That machine is not connected, or was cut off before the command ended. It may still run there.': '接続先とつながっていないか、コマンドが終わる前に切れました。コマンドはまだ動いているかもしれません。',

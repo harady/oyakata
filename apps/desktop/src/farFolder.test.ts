@@ -262,8 +262,7 @@ test('one that another session there works in is kept, by any path, and when tha
   const all = { discardChanges: true, dropBranch: true }
   for (const [folder, kept] of [[beside, 'used'], [place(at), 'used'], [place(round), 'unsure']] as const) {
     assert.deepEqual(await farWorktreeState(tree, [folder]), { ...none, kept }, folder)
-    const removed = await removeFarWorktree(tree, all, [folder])
-    assert.ok(!removed.ok && removed.reason === 'error', folder)
+    assert.deepEqual(await removeFarWorktree(tree, all, [folder]), { ok: false, reason: 'used' }, folder)
     assert.deepEqual(await checkFarArchived(tree, [folder]), { reason: 'other' }, folder)
     assert.ok(existsSync(join(at, 'a.txt')))
   }

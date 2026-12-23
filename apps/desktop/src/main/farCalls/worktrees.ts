@@ -171,7 +171,7 @@ export const worktreeCalls = {
     // Nothing of it is left but its branch, which may be another's by now.
     if (found === 'gone') return { ok: true, branch: 'kept' }
     // One may have come since its state was told.
-    if (await workedIn(path, used)) return { ok: false, reason: 'error', error: 'Another session works in it, or that cannot be told.' }
+    if (await workedIn(path, used)) return { ok: false, reason: 'used' }
     return removeWorktree(root, path, branch, { discardChanges: options.discardChanges, dropBranch: options.dropBranch, keepBranch: keepBranch === true })
   },
 }
