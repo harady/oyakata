@@ -86,7 +86,8 @@ const until = async (fn, ms = 30_000) => {
 const app = await electron.launch({
   executablePath: createRequire(join(appDir, 'package.json'))('electron'),
   args: [appDir],
-  env: { ...process.env, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_USER_DATA: userData, OYAKATA_E2E_ARCHIVE_TIMEOUT_MS: '15000' },
+  // No repository here is trusted: the repository's own command must be shown first all the same.
+  env: { ...process.env, OYAKATA_TRUST_ALL_FOLDERS: '', OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_USER_DATA: userData, OYAKATA_E2E_ARCHIVE_TIMEOUT_MS: '15000' },
 })
 try {
   const page = await app.firstWindow()
