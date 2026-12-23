@@ -252,6 +252,15 @@ try {
   check('the session is in a worktree there, in the same folder of it', await until(() => session().cwd === `${machine}${tree}/part`), JSON.stringify(session()))
   const row = page.locator('.sidebar .session[data-session-id="s_moves"]')
   check('its row in the sidebar names the machine', await until(async () => (await row.locator('.s-machine').innerText()) === (distribution ?? 'dev-box')), await row.innerText())
+  // The name is put in the row by hand: the machine of this check has a short one.
+  const long = await row.locator('.s-machine').evaluate((el) => {
+    const name = el.textContent
+    el.textContent = 'ubuntu@build-server-01.example.internal'
+    const widths = { title: el.previousElementSibling.getBoundingClientRect().width, machine: el.getBoundingClientRect().width, whole: el.scrollWidth }
+    el.textContent = name
+    return widths
+  })
+  check('a long name of a machine is cut before the title is', long.title >= 50 && long.machine > 0 && long.machine < long.whole, JSON.stringify(long))
   check('its agent goes on there from the file with the conversation', await until(() => starts().length === 2, 60_000), await pane())
   const second = starts()[1]
   const id = session().vendorSessionId
