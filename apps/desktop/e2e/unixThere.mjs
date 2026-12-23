@@ -5,11 +5,16 @@
 import { execFileSync } from 'node:child_process'
 import { chmodSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { userInfo } from 'node:os'
-import { delimiter, dirname, join } from 'node:path'
+import { basename, delimiter, dirname, join } from 'node:path'
 import { tempFolder } from './testData.mjs'
 
 /**
- * Null when there is none to check on.
+ * Null when there is none to check on, having said why.
+ *
+ * `terminal`: the check runs its stand-in in a terminal there. A terminal's shell takes the home the
+ * machine's list of users gives, so on Linux and macOS that is the real one of whoever runs the check: its
+ * files are written to, and an agent of theirs could be started. So only on a machine thrown
+ * away after the run, which says so with OYAKATA_E2E_OWN_HOME=1.
  *
  * - `run(program, ...args)` runs a program there, and gives what it printed;
  * - `write(path, text)` writes a file there that can be run;
@@ -18,11 +23,16 @@ import { tempFolder } from './testData.mjs'
  * - `system` is what `process.platform` is there;
  * - `env` is what the app is started with to reach it, over this process's own environment.
  */
-export function unixThere() {
-  if (process.platform === 'win32') return process.env.OYAKATA_E2E_WSL ? inWsl(process.env.OYAKATA_E2E_WSL) : null
+export function unixThere({ terminal = false } = {}) {
+  const none = (why) => (console.log(`skipped: ${why}`), null)
+  if (process.platform === 'win32') return process.env.OYAKATA_E2E_WSL ? inWsl(process.env.OYAKATA_E2E_WSL) : none('no distribution of WSL named (OYAKATA_E2E_WSL)')
+  const { username, homedir, shell } = userInfo()
+  // Another's startup files are not known here, and without them an agent of the person's own could be found.
+  if (!['bash', 'zsh'].includes(basename(shell ?? ''))) return none('it needs bash or zsh as the shell of whoever runs it')
+  if (terminal && process.env.OYAKATA_E2E_OWN_HOME !== '1') return none('it writes to the home folder: only on a machine thrown away after it (OYAKATA_E2E_OWN_HOME=1)')
   const root = realpathSync(tempFolder('there-'))
   const own = join(root, 'home')
-  const home = join(root, 'there')
+  const home = terminal ? homedir : join(root, 'there')
   const bin = join(root, 'bin')
   for (const folder of [join(own, '.ssh'), home, bin]) mkdirSync(folder, { recursive: true })
   writeFileSync(join(own, '.ssh', 'config'), 'Host dev-box\n  User me\n')
@@ -32,8 +42,7 @@ export function unixThere() {
     writeFileSync(join(home, file), 'PATH=$HOME/.local/bin:$PATH\n')
   }
   // As a server for SSH starts a program: with nothing of this computer's environment.
-  const { username, shell } = userInfo()
-  const env = { HOME: home, USER: username, LOGNAME: username, SHELL: shell || '/bin/sh', PATH: '/usr/bin:/bin:/usr/sbin:/sbin' }
+  const env = { HOME: home, USER: username, LOGNAME: username, SHELL: shell, PATH: '/usr/bin:/bin:/usr/sbin:/sbin' }
   const given = Object.entries(env).map(([name, value]) => `${name}='${value}'`).join(' ')
   writeFileSync(join(bin, 'ssh'), `#!/bin/sh\nfor last; do :; done\ncd '${home}' && exec env -i ${given} /bin/sh -c "$last"\n`, { mode: 0o755 })
   return {

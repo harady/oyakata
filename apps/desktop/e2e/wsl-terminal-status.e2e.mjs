@@ -19,11 +19,8 @@ import { fileURLToPath } from 'node:url'
 import { closeApp, tempFolder } from './testData.mjs'
 import { unixThere } from './unixThere.mjs'
 
-const there = unixThere()
-if (!there) {
-  console.log('skipped: no distribution of WSL named (OYAKATA_E2E_WSL)')
-  process.exit(0)
-}
+const there = unixThere({ terminal: true })
+if (!there) process.exit(0)
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')

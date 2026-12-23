@@ -508,11 +508,16 @@ jobs:
         run: |
           sudo chsh -s /bin/zsh "$USER"
           echo SHELL=/bin/zsh >> "$GITHUB_ENV"
+      # What is run on the other machine by its own shell. CI has no Mac.
+      - name: Run the unit tests of a terminal there
+        working-directory: apps/desktop
+        run: node --experimental-strip-types --no-warnings --test src/machineSessions.test.ts src/farCliThere.test.ts src/farParts.test.ts
       - name: Run the checks
         working-directory: apps/desktop
         env:
           OYAKATA_E2E_TURN: '0'
           OYAKATA_E2E_CHECK_MINUTES: '8'
+          OYAKATA_E2E_OWN_HOME: '1'
           OYAKATA_E2E_AGAIN: '2'
         run: node e2e/run-all.mjs far-host far-folder far-acp-chat far-session-new wsl-chat wsl-codex-chat wsl-terminal-status wsl-cli
       - name: Keep the pictures
