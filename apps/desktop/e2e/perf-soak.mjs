@@ -10,12 +10,14 @@
 // fewer sessions (`--sessions 2 --per-bench 1`) to compare: what grows faster than the number of
 // sessions is what to look at. `--profile-seconds` records where the page's time goes, after each
 // sample, while the work goes on (page-<minutes>.cpuprofile, for the browser's profiler).
+// `--heap-snapshots` writes what the main process holds at each sample (main-<minutes>.heapsnapshot):
+// two of them side by side say what piles up. For a short run: each is tens of MB and holds it up.
 //
 // No real agent is started. It runs for hours, so it takes no turn among the checks (turn.mjs):
 // run it on a computer that has the time. A file named `stop` in the output folder ends it early.
 //
 //   pnpm build && node e2e/perf-soak.mjs [--hours 6] [--sample-seconds 300] [--message-seconds 5] [--out <folder>]
-//     [--sessions 20] [--per-bench 4] [--tabs] [--profile-seconds 0]
+//     [--sessions 20] [--per-bench 4] [--tabs] [--profile-seconds 0] [--heap-snapshots]
 //   node e2e/perf-soak.mjs --report <output folder>     (the table again, from what was written)
 //
 // Sessions fill the workbenches `--per-bench` at a time, half chats then half terminals (as before
@@ -52,6 +54,7 @@ const SESSIONS = Number(option('sessions', '20'))
 const PER_BENCH = Number(option('per-bench', '4'))
 const BENCHES = Math.ceil(SESSIONS / PER_BENCH)
 const TABS = process.argv.includes('--tabs')
+const HEAP_SNAPSHOTS = process.argv.includes('--heap-snapshots')
 const PROFILE_MS = Number(option('profile-seconds', '0')) * 1000
 const out = resolve(option('out', join(appDir, '../..', '.scratch', 'soak')))
 if (!(HOURS > 0 && SAMPLE_MS > 0 && MESSAGE_MS > 0)) throw new Error('Hours and intervals must be above zero.')
@@ -610,6 +613,12 @@ try {
       // Its own process: the one started may be another that starts it (a shell, in one run).
       .then(({ heapMb, pid }) => ({ heapMb, privateMb: privateOf(pid) / 1048576 }))
       .catch(() => undefined)
+    if (HEAP_SNAPSHOTS) {
+      const file = join(out, `main-${Math.round((at - started) / 60_000)}.heapsnapshot`)
+      await app.evaluate((_, path) => void process.getBuiltinModule('node:v8').writeHeapSnapshot(path), file)
+      // Being held up by it is no part of the next sample.
+      await app.evaluate(() => globalThis.soakDelay.reset())
+    }
     const conversations = join(claudeConfig, 'projects', 'soak-project')
     const line = {
       minutes: (at - started) / 60_000,

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { filesHead, gitHubRefusal, parseReviewStanding, reviewArrived, reviewRequest, reviewToSubmit, sameReview, type ReviewToSubmit } from './index.ts'
+import { filesHead, gitHubRefusal, parseReviewStanding, parseUnsureReviews, reviewArrived, reviewRequest, reviewToSubmit, sameReview, type ReviewToSubmit } from './index.ts'
 
 const HEAD = 'c'.repeat(40)
 const review = (o: Partial<ReviewToSubmit> = {}): ReviewToSubmit => ({ verdict: 'comment', body: 'Looks right', comments: [], head: HEAD, ...o })
@@ -38,8 +38,19 @@ test('a review whose answer was lost is known by being new, the person’s own, 
   for (const other of [row({ databaseId: 1 }), row({ author: { login: 'bea' } }), row({ state: 'APPROVED' }), row({ body: 'Else' })]) {
     assert.equal(reviewArrived(unsure, standing([other])), false)
   }
+  // One with no words on the whole is told from a reply written meanwhile by its comments.
+  const onLines = { before: [], review: review({ body: '', comments: [{ path: 'a', line: 1, body: 'Why?' }, { path: 'a', line: 2, body: 'And this?' }] }) }
+  const found = (totalCount: number, body: string) => reviewArrived(onLines, standing([row({ body: '', comments: { totalCount, nodes: [{ body }] } })]))
+  assert.deepEqual([found(2, 'Why?'), found(1, 'Why?'), found(2, 'Thanks')], [true, false, false])
   assert.equal(sameReview(review(), review()), true)
   assert.equal(sameReview(review(), review({ comments: [{ path: 'a', line: 1, body: 'x' }] })), false)
+})
+
+test('the reviews kept in a file are read again, and nothing else is', () => {
+  const kept = { 'repos/o/r/pulls/7': { before: [1, 2], review: review() } }
+  assert.deepEqual(parseUnsureReviews(JSON.parse(JSON.stringify(kept))), kept)
+  assert.deepEqual(parseUnsureReviews({ a: null, b: { before: [], review: {} }, c: { review: review() } }), {})
+  for (const bad of [undefined, null, [], 'x']) assert.deepEqual(parseUnsureReviews(bad), {})
 })
 
 test('a refusal is told in GitHub’s own words', () => {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { createServer, Server } from 'node:net'
+import { createServer, Server, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -72,5 +72,24 @@ test('port selection probes only loopback and gives simultaneous previews distin
     reservations.forEach(({ release }) => release())
     occupied.close()
     await once(occupied, 'close')
+  }
+})
+
+test('a port a server on all addresses answers at is not free', async () => {
+  for (const host of ['0.0.0.0', '::']) {
+    const server = createServer().listen({ port: 0, host })
+    try {
+      await once(server, 'listening')
+      const { port } = server.address() as AddressInfo
+      await assert.rejects(reservePreviewPort(port, false), /port is unavailable/, host)
+      const other = await reservePreviewPort(port, true)
+      other.release()
+      assert.notEqual(other.port, port)
+    } catch (error) {
+      // No IPv6 on this machine.
+      if (host !== '::' || !['EAFNOSUPPORT', 'EADDRNOTAVAIL'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error
+    } finally {
+      server.close()
+    }
   }
 })

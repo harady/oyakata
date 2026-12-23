@@ -54,6 +54,8 @@ const answer = (reviewed = {}) => ({ data: {
     node('web', 133, 'Send attachments first', { isDraft: true }),
     node('web', 140, 'Keep the results', { statusCheckRollup: rollup(run('test', 'FAILURE')) }),
     node('api', 77, 'Refuse old keys', { mergeable: 'CONFLICTING' }),
+    // No conflict, but the rules of its base branch hold it back.
+    node('api', 78, 'Name the keys', { mergeStateStatus: 'BLOCKED' }),
     // The search may still give one merged a moment ago.
     node('api', 70, 'Merged just now', { state: 'MERGED' }),
   ] },
@@ -116,9 +118,10 @@ try {
   const work = await rows('needs-work')
   check('what needs work, of both repositories and one of no session, the last changed first',
     work.length === 3 && /api #77 Refuse old keys Conflicts with its base branch Key change/.test(work[0]) && /api #80 Limit the answers Asks for your review.* @bea/.test(work[1]) && /web #128 Suggest searches sooner Checks failed: test Better search/.test(work[2]), JSON.stringify(work))
-  const waits = await until(async () => /web #140 Keep the results Checks failed: test · Auto-fix is on Result cache/.test((await rows('waiting'))[0] ?? ''))
+  const waits = await until(async () => (await rows('waiting')).some((r) => /web #140 Keep the results Checks failed: test · Auto-fix is on Result cache/.test(r)))
   check('one Auto-fix has yet to ask about waits for it; the one it has asked all it may about is above, for a person', waits && (await rows('needs-work')).some((r) => r.includes('#128')), JSON.stringify([await rows('waiting'), await rows('needs-work')]))
   const ready = await rows('ready')
+  check('one its base branch does not take yet waits, and is not called ready', (await rows('waiting')).some((r) => /api #78 Name the keys Blocked by the rules of its base branch/.test(r)), JSON.stringify(await rows('waiting')))
   check('what can be merged, saying that nobody reviewed it', ready.length === 1 && /web #131 Keep the order of the list Checks passed · not reviewed List order/.test(ready[0]), JSON.stringify(ready))
   check('drafts, folded at first', (await group('draft').count()) === 1 && (await group('draft').getAttribute('open')) === null)
   check('one merged a moment ago is not among them', !(await list.innerText()).includes('Merged just now'))
@@ -142,6 +145,20 @@ try {
   check('merging goes through the same confirmation, and writes nothing before it', writes().length === 0)
   await merge.getByRole('button', { name: 'Create a merge commit' }).click()
   check('then merges it', await until(async () => (await merge.count()) === 0) && writes().at(-1)?.merge === 'repos/example/web/pulls/131' && writes().at(-1)?.head === HEAD, JSON.stringify(writes()))
+
+  // A session's long name leaves room for why its pull request is there, also in a narrow window.
+  const room = await group('needs-work').locator('.items-pick', { hasText: '#77' }).evaluate(async (row) => {
+    const list = row.closest('.items-page')
+    list.style.width = '560px'
+    const owner = row.querySelector('.items-owner')
+    const was = owner.textContent
+    owner.textContent = 'Rework how the search results are kept and put in order'
+    const seen = { said: row.querySelector('.items-said').clientWidth, over: row.scrollWidth - row.clientWidth }
+    owner.textContent = was
+    list.style.width = ''
+    return seen
+  })
+  check('a long name of a session leaves room for the reason', room.said > 40 && room.over <= 0, JSON.stringify(room))
 
   await list.getByRole('radio', { name: /^Items/ }).click()
   check('the items are one press away', await until(async () => (await list.innerText()).includes('No items yet')))

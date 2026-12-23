@@ -201,6 +201,7 @@ export function PullRequestActivityDialog({ root, pr, onClose }: { root: string;
   const tabs = useRef<(HTMLButtonElement | null)[]>([])
   const canReview = pr.state === 'open' || pr.state === 'draft'
   const draft = useReviewDraft(pr.url)
+  const comments = draft.comments.length + draft.writing.filter((u) => !u.of).length
   const [reviewing, setReviewing] = useState(false)
   const sentBefore = useRef(draft.sent)
   const sentReviews = draft.sent - sentBefore.current
@@ -237,7 +238,7 @@ export function PullRequestActivityDialog({ root, pr, onClose }: { root: string;
     <header className="modal-head">
       <h1 id={title}>{t('Pull request #{number}', { number: pr.number })}</h1>
       {canReview && <button type="button" className="mini" aria-expanded={reviewing} onClick={() => setReviewing((on) => !on)}>
-        {draft.comments.length ? t('Write a review ({n})', { n: draft.comments.length }) : t('Write a review')}
+        {comments ? t('Write a review ({n})', { n: comments }) : t('Write a review')}
       </button>}
       <button type="button" className="mini" onClick={() => window.open(pr.url)}>{t('Open on GitHub')}</button>
       <button ref={closeButton} type="button" className="mini" aria-label={t('Close')} title={t('Close')} onClick={close} autoFocus>×</button>

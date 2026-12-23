@@ -1,8 +1,9 @@
 // The person's own review of a pull request, in its view (checks.tsx): comments on lines of the files
 // it changes, a few words on the whole, and what they make of it. Nothing is sent until they press
-// the button under all of it; until then it is kept as a draft, also when the view is closed.
+// the button under all of it; until then it is kept as a draft, with what is still in a comment's box,
+// also when the view is closed.
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { parseUnifiedDiff, REVIEW_COMMENTS_MAX, REVIEW_TEXT_MAX, REVIEW_VERDICTS, reviewHasContent, type DiffLine, type PullRequest, type ReviewVerdict } from '@oyakata/core'
 import type { PullRequestPartsReply, PullRequestReviewView } from '../../shared/api'
 import type { DiffLineNotes } from './chatDiff'
@@ -12,8 +13,13 @@ import { loadJson, saveJson } from './storage'
 
 /** A comment on a line, with the line's words when it was written: how it is known that the line is still the same. */
 interface DraftComment { id: string; path: string; line: number; text: string; body: string }
-interface Draft { verdict: ReviewVerdict; body: string; comments: DraftComment[] }
-const EMPTY: Draft = { verdict: 'comment', body: '', comments: [] }
+/** What is in a comment's box and was not saved: a new comment, or other words for one of the review (`of`). */
+interface Unsaved extends DraftComment { of?: string }
+interface Draft { verdict: ReviewVerdict; body: string; comments: DraftComment[]; unsaved: Unsaved[] }
+const EMPTY: Draft = { verdict: 'comment', body: '', comments: [], unsaved: [] }
+
+/** Whether leaving it out would lose anything: an empty box, or one with the words as they were, holds nothing. */
+const hasWords = ({ comments }: Draft, u: Unsaved): boolean => u.of ? u.body !== comments.find((c) => c.id === u.of)?.body : !!u.body.trim()
 
 const DRAFTS_KEY = 'oyakata.reviewDrafts'
 /** Drafts of this many pull requests are kept; the one longest left goes first. */
@@ -24,28 +30,33 @@ const drafts = (): Record<string, Draft> => {
 }
 function readDraft(url: string): Draft {
   const d = drafts()[url] as Partial<Draft> | undefined
+  const read = <T extends DraftComment>(list: T[] | undefined): T[] =>
+    Array.isArray(list) ? list.filter((c) => typeof c?.id === 'string' && typeof c.path === 'string' && typeof c.line === 'number' && typeof c.text === 'string' && typeof c.body === 'string') : []
+  const comments = read(d?.comments)
   return {
     verdict: REVIEW_VERDICTS.find((v) => v === d?.verdict) ?? 'comment',
     body: typeof d?.body === 'string' ? d.body : '',
-    comments: Array.isArray(d?.comments) ? d.comments.filter((c) => typeof c?.path === 'string' && typeof c.line === 'number' && typeof c.text === 'string' && typeof c.body === 'string') : [],
+    comments,
+    unsaved: read(d?.unsaved).filter((u) => u.of === undefined || comments.some((c) => c.id === u.of)),
   }
 }
 function keepDraft(url: string, draft: Draft): void {
   const { [url]: _was, ...others } = drafts()
-  const empty = !draft.body && !draft.comments.length
-  saveJson(DRAFTS_KEY, Object.fromEntries([...Object.entries(others).slice(empty ? 0 : 1 - MOST_DRAFTS), ...(empty ? [] : [[url, draft]])]))
+  const unsaved = draft.unsaved.filter((u) => hasWords(draft, u))
+  const empty = !draft.body && !draft.comments.length && !unsaved.length
+  saveJson(DRAFTS_KEY, Object.fromEntries([...Object.entries(others).slice(empty ? 0 : 1 - MOST_DRAFTS), ...(empty ? [] : [[url, { ...draft, unsaved }]])]))
 }
 
 /**
  * A pull request's draft in this window, and whether it is on its way. Here and not in the view: one
  * closed and opened again while the review is being sent must not show it as still to send.
  */
-interface Held { draft: Draft; sending: boolean; sent: number; writing: number }
+interface Held { draft: Draft; sending: boolean; sent: number }
 const held = new Map<string, Held>()
 const followers = new Set<() => void>()
 const heldFor = (url: string): Held => {
   let h = held.get(url)
-  if (!h) held.set(url, h = { draft: readDraft(url), sending: false, sent: 0, writing: 0 })
+  if (!h) held.set(url, h = { draft: readDraft(url), sending: false, sent: 0 })
   return h
 }
 function hold(url: string, to: Partial<Held>): void {
@@ -54,6 +65,19 @@ function hold(url: string, to: Partial<Held>): void {
   if (to.draft) keepDraft(url, next.draft)
   for (const follow of followers) follow()
 }
+const changeDraft = (url: string, to: (draft: Draft) => Partial<Draft>): void => {
+  const { draft } = heldFor(url)
+  hold(url, { draft: { ...draft, ...to(draft) } })
+}
+/** Keeps what is in a comment's box as it is written. */
+const keepUnsaved = (url: string, u: Unsaved) => changeDraft(url, ({ unsaved }) =>
+  ({ unsaved: unsaved.some((x) => x.id === u.id) ? unsaved.map((x) => x.id === u.id ? u : x) : [...unsaved, u] }))
+const dropUnsaved = (url: string, id: string) => changeDraft(url, ({ unsaved }) => ({ unsaved: unsaved.filter((u) => u.id !== id) }))
+/** Puts it in the review. */
+const saveUnsaved = (url: string, { of, ...comment }: Unsaved) => changeDraft(url, ({ comments, unsaved }) => ({
+  comments: of ? comments.map((c) => c.id === of ? { ...c, body: comment.body.trim() } : c) : [...comments, { ...comment, body: comment.body.trim() }],
+  unsaved: unsaved.filter((u) => u.id !== comment.id),
+}))
 const follow = (listener: () => void) => {
   followers.add(listener)
   return () => { followers.delete(listener) }
@@ -62,14 +86,15 @@ const follow = (listener: () => void) => {
 function dropSent(url: string, was: Draft): void {
   const { draft, sent } = heldFor(url)
   const comments = draft.comments.filter((c) => !was.comments.some((s) => s.id === c.id && s.body === c.body))
-  hold(url, { draft: { ...EMPTY, body: draft.body === was.body ? '' : draft.body, comments }, sent: sent + 1 })
+  const unsaved = draft.unsaved.filter((u) => !u.of || comments.some((c) => c.id === u.of))
+  hold(url, { draft: { ...EMPTY, body: draft.body === was.body ? '' : draft.body, comments, unsaved }, sent: sent + 1 })
 }
 
 export interface ReviewDraft extends Draft {
   /** It is being sent now. */
   sending: boolean
-  /** A box for a comment is open: what is in it is not in the draft yet. */
-  writing: boolean
+  /** The comments still being written: the review waits for them, or it would go without. */
+  writing: Unsaved[]
   /** How many reviews of this pull request went since the window opened. */
   sent: number
   change: (to: Partial<Draft>) => void
@@ -80,9 +105,8 @@ export interface ReviewDraft extends Draft {
 
 /** The draft of the person's review of this pull request, and what shows of it on the lines of its files. */
 export function useReviewDraft(url: string): ReviewDraft {
-  const { draft, sending, sent, writing: boxes } = useSyncExternalStore(follow, () => heldFor(url))
-  const [writing, setWriting] = useState<{ path: string; line: number }>()
-  const change = (to: Partial<Draft>) => hold(url, { draft: { ...heldFor(url).draft, ...to } })
+  const { draft, sending, sent } = useSyncExternalStore(follow, () => heldFor(url))
+  const change = (to: Partial<Draft>) => changeDraft(url, () => to)
   const send: ReviewDraft['send'] = async (submit) => {
     const was = heldFor(url).draft
     hold(url, { sending: true })
@@ -96,53 +120,81 @@ export function useReviewDraft(url: string): ReviewDraft {
   }
   const notesOn = (path: string): DiffLineNotes => ({
     addLabel: (n) => t('Comment on line {n}', { n }),
-    onAdd: (line) => { if (line.newNo !== undefined) setWriting({ path, line: line.newNo }) },
+    onAdd: ({ newNo: line, text }) => {
+      if (line === undefined || heldFor(url).draft.unsaved.some((u) => !u.of && u.path === path && u.line === line)) return
+      // An empty box moves to the line; one with words in it stays where it is.
+      changeDraft(url, ({ unsaved }) => ({ unsaved: [...unsaved.filter((u) => u.of || u.body.trim()), { id: crypto.randomUUID(), path, line, text, body: '' }] }))
+    },
     under: (line: DiffLine) => {
       const here = draft.comments.filter((c) => c.path === path && c.line === line.newNo)
-      const open = writing?.path === path && writing.line === line.newNo
+      const open = draft.unsaved.find((u) => !u.of && u.path === path && u.line === line.newNo)
       if (line.newNo === undefined || (!here.length && !open)) return null
       return <span className="diff-notes">
-        {here.map((c) => <CommentCard key={c.id} url={url} comment={c} draft={draft} change={change} sending={sending} />)}
-        {open && <CommentBox url={url} label={t('Comment')} placeholder={t('A comment for your review')} saveLabel={t('Add to the review')}
-          onSave={(body) => {
-            change({ comments: [...heldFor(url).draft.comments, { id: crypto.randomUUID(), path, line: line.newNo!, text: line.text, body: body.trim() }] })
-            setWriting(undefined)
-          }}
-          onCancel={() => setWriting(undefined)} />}
+        {here.map((c) => <CommentCard key={c.id} url={url} comment={c} draft={draft} sending={sending} />)}
+        {open && <CommentBox key={open.id} url={url} unsaved={open} />}
       </span>
     },
   })
-  return { ...draft, sending, sent, writing: boxes > 0, change, send, notesOn }
+  return { ...draft, sending, sent, writing: draft.unsaved.filter((u) => hasWords(draft, u)), change, send, notesOn }
 }
 
-/** The box a comment is written in. The review waits while one is open, or it would go without what is in it. */
-function CommentBox({ url, ...box }: { url: string } & ComponentProps<typeof NoteEditor>) {
-  useEffect(() => {
-    hold(url, { writing: heldFor(url).writing + 1 })
-    return () => hold(url, { writing: heldFor(url).writing - 1 })
-  }, [url])
-  return <NoteEditor {...box} />
+/** The box a comment is written in. */
+function CommentBox({ url, unsaved, onDone }: { url: string; unsaved: Unsaved; onDone?: () => void }) {
+  return <NoteEditor initial={unsaved.body} label={t('Comment')} placeholder={t('A comment for your review')} saveLabel={t(unsaved.of ? 'Save' : 'Add to the review')}
+    onChange={(body) => keepUnsaved(url, { ...unsaved, body })}
+    onSave={(body) => {
+      saveUnsaved(url, { ...unsaved, body })
+      onDone?.()
+    }}
+    onCancel={() => {
+      dropUnsaved(url, unsaved.id)
+      onDone?.()
+    }} />
+}
+
+/** What can be done with a comment still being written where its box is not open. */
+function UnsavedButtons({ url, unsaved, sending }: { url: string; unsaved: Unsaved; sending: boolean }) {
+  return <>
+    <button type="button" className="mini" disabled={sending || !unsaved.body.trim()} onClick={() => saveUnsaved(url, unsaved)}>{t(unsaved.of ? 'Save' : 'Add to the review')}</button>
+    <button type="button" className="mini" onClick={() => dropUnsaved(url, unsaved.id)}>{t('Cancel')}</button>
+  </>
+}
+
+/** A new comment still being written, in the form: the file with its box may be closed. */
+function UnsavedCard({ url, unsaved, sending }: { url: string; unsaved: Unsaved; sending: boolean }) {
+  return <span className="diff-note">
+    <span className="diff-note-head">
+      <span className="diff-note-line">{unsaved.path}:{unsaved.line} · {t('Still being written')}</span>
+      <span className="diff-note-tools"><UnsavedButtons url={url} unsaved={unsaved} sending={sending} /></span>
+    </span>
+    {unsaved.text.trim() && <span className="diff-note-quote">{unsaved.text.trim()}</span>}
+    <span className="diff-note-body">{unsaved.body}</span>
+  </span>
 }
 
 /** A comment waiting to go with the review; in the form (`where`) with the line it is on. */
-function CommentCard({ url, comment, draft, change, sending, where, moved }: { url: string; comment: DraftComment; draft: Draft; change: ReviewDraft['change']; sending: boolean; where?: boolean; moved?: boolean }) {
+function CommentCard({ url, comment, draft, sending, where, moved }: { url: string; comment: DraftComment; draft: Draft; sending: boolean; where?: boolean; moved?: boolean }) {
   const [editing, setEditing] = useState(false)
-  if (editing) return <CommentBox url={url} initial={comment.body} label={t('Comment')} placeholder={t('A comment for your review')} saveLabel={t('Save')}
-    onSave={(body) => {
-      change({ comments: draft.comments.map((c) => c.id === comment.id ? { ...c, body: body.trim() } : c) })
-      setEditing(false)
-    }}
-    onCancel={() => setEditing(false)} />
+  const kept = draft.unsaved.find((u) => u.of === comment.id)
+  const unsaved = kept && hasWords(draft, kept) ? kept : undefined
+  // Saved or given up where the same comment shows in the other place: the box here goes too.
+  const had = useRef(false)
+  useEffect(() => {
+    if (had.current && !kept) setEditing(false)
+    had.current = !!kept
+  }, [kept])
+  if (editing && !sending) return <CommentBox url={url} unsaved={kept ?? { ...comment, id: `edit-${comment.id}`, of: comment.id }} onDone={() => setEditing(false)} />
   return <span className="diff-note">
     <span className="diff-note-head">
-      <span className="diff-note-line">{where ? `${comment.path}:${comment.line}` : t('Not sent yet')}</span>
+      <span className="diff-note-line">{where ? `${comment.path}:${comment.line}` : !unsaved && t('Not sent yet')}{where && unsaved && ' · '}{unsaved && t('Still being written')}</span>
       <span className="diff-note-tools">
         <button type="button" className="mini" disabled={sending} onClick={() => setEditing(true)}>{t('Edit')}</button>
-        <button type="button" className="mini" disabled={sending} onClick={() => change({ comments: draft.comments.filter((c) => c.id !== comment.id) })}>{t('Remove')}</button>
+        {unsaved ? <UnsavedButtons url={url} unsaved={unsaved} sending={sending} />
+          : <button type="button" className="mini" disabled={sending} onClick={() => changeDraft(url, ({ comments, unsaved }) => ({ comments: comments.filter((c) => c.id !== comment.id), unsaved: unsaved.filter((u) => u.of !== comment.id) }))}>{t('Remove')}</button>}
       </span>
     </span>
     {where && comment.text.trim() && <span className="diff-note-quote">{comment.text.trim()}</span>}
-    <span className="diff-note-body">{comment.body}</span>
+    <span className="diff-note-body">{(unsaved ?? comment).body}</span>
     {moved && <span className="pr-review-moved">{t('This line has changed since. Remove the comment, or write it again on the new line.')}</span>}
   </span>
 }
@@ -185,9 +237,10 @@ export function ReviewForm({ root, pr, draft, files, onClose, onReadAgain }: {
   const lines = useMemo(() => read && new Map(read.files.map((f) => [f.path,
     new Map(f.patch ? (parseUnifiedDiff(f.patch)?.lines ?? []).flatMap((l) => l.newNo === undefined ? [] : [[l.newNo, l.text] as const]) : [])])), [read])
   const movedIds = new Set(lines ? draft.comments.filter((c) => lines.get(c.path)?.get(c.line) !== c.text).map((c) => c.id) : [])
+  const added = draft.writing.filter((u) => !u.of)
   const own = view?.ok && view.own
   const verdict = own ? 'comment' : draft.verdict
-  const ready = !draft.writing && view?.ok && seen && !newer && !movedIds.size && (!draft.comments.length || !!read) && reviewHasContent({ ...draft, verdict }) && draft.comments.length <= REVIEW_COMMENTS_MAX
+  const ready = !draft.writing.length && view?.ok && seen && !newer && !movedIds.size && (!draft.comments.length || !!read) && reviewHasContent({ ...draft, verdict }) && draft.comments.length <= REVIEW_COMMENTS_MAX
   const send = async () => {
     if (!ready || sending) return
     setError('')
@@ -202,9 +255,10 @@ export function ReviewForm({ root, pr, draft, files, onClose, onReadAgain }: {
     <textarea ref={words} rows={3} dir="auto" maxLength={REVIEW_TEXT_MAX} value={draft.body} disabled={sending}
       aria-label={t('What you think of the whole')} placeholder={t('What you think of the whole')}
       onChange={(event) => draft.change({ body: event.currentTarget.value })} />
-    {draft.comments.length > 0
+    {draft.comments.length > 0 || added.length > 0
       ? <div className="pr-review-comments" role="group" aria-label={t('Comments on lines')}>
-        {draft.comments.map((c) => <CommentCard key={c.id} url={pr.url} comment={c} draft={draft} change={draft.change} sending={sending} where moved={movedIds.has(c.id)} />)}
+        {draft.comments.map((c) => <CommentCard key={c.id} url={pr.url} comment={c} draft={draft} sending={sending} where moved={movedIds.has(c.id)} />)}
+        {added.map((u) => <UnsavedCard key={u.id} url={pr.url} unsaved={u} sending={sending} />)}
       </div>
       : <p className="hint">{t('To comment on a line, open a file under Files changed and press the + beside the line.')}</p>}
     <fieldset className="pr-review-verdict" disabled={sending} aria-label={t('What the review says')}>
@@ -223,7 +277,7 @@ export function ReviewForm({ root, pr, draft, files, onClose, onReadAgain }: {
       <button type="button" className="mini" onClick={onReadAgain}>{t('Try again')}</button>
     </div>}
     <p className="hint" role="status">{!view ? t('Reading the GitHub account…') : view.ok ? t('This will be posted to GitHub as @{login} using gh.', { login: view.login }) : t(view.error)}</p>
-    {draft.writing && !sending && <p className="hint" role="status">{t('A comment is still being written. Save or cancel it to send the review.')}</p>}
+    {draft.writing.length > 0 && !sending && <p className="hint" role="status">{t('A comment is still being written. Save or cancel it to send the review.')}</p>}
     <div className="pr-land-actions">
       <button type="button" className="primary" disabled={!ready || sending} onClick={() => void send()}>{sending ? t('Sending…') : t('Submit review')}</button>
       <button type="button" className="mini" disabled={sending} onClick={onClose}>{t('Close')}</button>

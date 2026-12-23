@@ -3,8 +3,11 @@
 // before it is ever sent again, so a second press cannot make a second review.
 
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
-import { gitHubRefusal, parseReviewStanding, REVIEW_STANDING_QUERY, reviewArrived, reviewRequest, reviewToSubmit, sameReview, type ReviewStanding, type UnsureReview } from '@oyakata/core'
+import { join } from 'node:path'
+import { app } from 'electron'
+import { gitHubRefusal, parseReviewStanding, parseUnsureReviews, REVIEW_STANDING_QUERY, reviewArrived, reviewRequest, reviewToSubmit, sameReview, type ReviewStanding, type UnsureReview } from '@oyakata/core'
 import type { PullRequestReviewSent, PullRequestReviewView } from '../shared/api'
+import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
 import { gh, githubCredential, GITHUB_READ_MESSAGES, reviewResource } from './pullRequests'
 
 type Target = NonNullable<ReturnType<typeof reviewResource>>
@@ -61,8 +64,28 @@ export async function pullRequestReviewView(root: unknown, number: unknown, url:
 }
 
 const sending = new Set<string>()
-/** Reviews whose answer was lost, by pull request: looked for before another is sent. */
-const unsure = new Map<string, UnsureReview>()
+/**
+ * Reviews on their way, and those whose answer was lost, by pull request: looked for before another is
+ * sent. In a file from before each goes: the app may end before it knows what became of one.
+ */
+let unsure: Map<string, UnsureReview> | undefined
+const unsureFile = () => join(app.getPath('userData'), 'unsure-reviews.json')
+/** At most this many are kept; the oldest goes first. */
+const MOST_UNSURE = 30
+const unsureReviews = () => unsure ??= new Map(Object.entries(parseUnsureReviews(readJsonKeepingUnreadable(unsureFile()))))
+
+function setUnsure(pull: string, review: UnsureReview | undefined): void {
+  const all = unsureReviews()
+  if (!all.delete(pull) && !review) return
+  if (review) all.set(pull, review)
+  for (const old of [...all.keys()].slice(0, -MOST_UNSURE)) all.delete(old)
+  try {
+    writeFileInPlaceSync(unsureFile(), JSON.stringify(Object.fromEntries(all)), { backup: false })
+  } catch (err) {
+    console.warn('Oyakata could not note the review being sent:', err)
+  }
+}
+
 const LOOK_AGAIN_MS = 1500
 
 export async function submitPullRequestReview(root: unknown, number: unknown, url: unknown, login: unknown, asked: unknown): Promise<PullRequestReviewSent> {
@@ -81,9 +104,9 @@ export async function submitPullRequestReview(root: unknown, number: unknown, ur
     if (!read.ok) return read
     const now = read.standing
     if (now.login.toLowerCase() !== login.toLowerCase()) return { ok: false, error: 'The GitHub account changed. Reopen this action and try again.' }
-    const lost = unsure.get(key)
+    const lost = unsureReviews().get(key)
     if (lost) {
-      unsure.delete(key)
+      setUnsure(key, undefined)
       if (reviewArrived(lost, now)) return sameReview(lost.review, review) ? { ok: true }
         : { ok: false, error: 'The review you sent before did arrive. Look at it before you send another.' }
     }
@@ -91,19 +114,23 @@ export async function submitPullRequestReview(root: unknown, number: unknown, ur
     if (now.head !== review.head) return { ok: false, error: 'The pull request has new commits. Look at them before you send your review.', moved: true }
     const before = now.reviews.map((r) => r.id)
     const request = reviewRequest(review)
+    setUnsure(key, { before, review })
     const sent = stand ? await standIn(stand, request) : await gh(target.root, ['api', '--hostname', 'github.com', '--method', 'POST', `${target.pull}/reviews`, '--input', '-'],
       4 * 1024 * 1024, false, { token, input: JSON.stringify(request) })
-    if (!sent.failed) return { ok: true }
+    if (!sent.failed) {
+      setUnsure(key, undefined)
+      return { ok: true }
+    }
     if (sent.kind === 'rate-limited' || /HTTP 4\d\d/.test(sent.err)) {
+      setUnsure(key, undefined)
       const said = sent.kind === 'rate-limited' ? '' : gitHubRefusal(sent.out)
       return said ? { ok: false, error: 'GitHub did not take the review: {said}', said } : { ok: false, error: GITHUB_READ_MESSAGES[sent.kind] }
     }
     // No answer: it may be there all the same.
-    unsure.set(key, { before, review })
     await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS))
     const after = await standingOf(target, token)
     if (after.ok && reviewArrived({ before, review }, after.standing)) {
-      unsure.delete(key)
+      setUnsure(key, undefined)
       return { ok: true }
     }
     return { ok: false, error: after.ok ? 'GitHub did not answer, and the review is not there. Try again.' : 'GitHub did not answer, so it is not known whether the review was sent. Trying again looks for it first.' }

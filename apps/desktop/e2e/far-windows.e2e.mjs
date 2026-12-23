@@ -219,8 +219,15 @@ if (hello?.t === 'hello') {
   const third = connection(ready.connect)
   const anew = await third.hello()
   check('a host that is gone is started anew', anew?.t === 'hello' && anew.pid !== hello.pid, JSON.stringify(anew))
+  // Told to stop, it takes a connection while what it ran ends, and goes without a word: another is started.
+  third.say({ t: 'spawn', rid: 1, id: 's1', kind: 'terminal', spawn: { file: 'cmd.exe', args: [], cwd: home, env, cols: 80, rows: 24, statusSource: 'none' } })
+  await until(() => third.find('spawned'))
   third.say({ t: 'stop' })
-  await until(() => third.ended && !running(anew?.pid))
+  const next = connection(ready.connect)
+  const other = await next.hello()
+  check('one that is ending is not waited on, and another is started', other?.t === 'hello' && other.pid !== anew?.pid, JSON.stringify(other))
+  next.say({ t: 'stop' })
+  await until(() => third.ended && next.ended && !running(anew?.pid) && !running(other?.pid))
 
   // A machine the terminal library does not load on.
   const library = join(home, dirname(ready.connect[1]), 'node_modules', 'node-pty', 'prebuilds', `win32-${process.arch}`, 'conpty.node')

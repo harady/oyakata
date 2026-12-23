@@ -2,7 +2,7 @@
 // one waits for: whether something has to be done about it, it can be merged, its agent is at work on
 // it, or it waits for checks or a reviewer. Told by `oyakata pr list`, and shown on the items' page.
 
-import { checksMark, failingChecks, type PullRequestCheck } from './pullRequestChecks.ts'
+import { checksMark, failingChecks, type Mergeable, type PullRequestCheck } from './pullRequestChecks.ts'
 import { STATUS_LABEL, type SessionStatus } from './status.ts'
 
 /** What GitHub says of an open pull request; what is not known is left out. */
@@ -11,8 +11,7 @@ export interface PullRequestStanding {
   title?: string
   /** Undefined when they could not be read; [] when it has none. */
   checks?: readonly PullRequestCheck[]
-  /** Whether its base branch takes it as it is; 'checking' while GitHub works that out. */
-  mergeable?: 'yes' | 'conflict' | 'checking'
+  mergeable?: Mergeable
   /** 'required': the repository wants a review and there is none yet. */
   review?: 'approved' | 'changes' | 'required'
   /** The person signed in is asked to review it. */
@@ -57,6 +56,7 @@ export function pullRequestStands(pr: PullRequestStanding, statuses: readonly (S
     ...(pr.reviewRequested ? [{ text: 'asks for your review' }] : []),
     ...failed,
     ...(pr.mergeable === 'conflict' ? [{ text: 'conflicts with its base branch' }] : []),
+    ...(pr.mergeable === 'behind' ? [{ text: 'behind its base branch' }] : []),
     ...(pr.review === 'changes' ? [{ text: 'changes requested' }] : []),
   ]
   const running: Said[] = !pr.checks ? [{ text: 'its checks could not be read' }] : pending ? [{ text: '{n} of {total} checks running', values: { n: String(pending), total: String(pr.checks.length) } }] : []
@@ -66,6 +66,8 @@ export function pullRequestStands(pr: PullRequestStanding, statuses: readonly (S
     ...(pr.checks && !pr.mergeable ? [{ text: 'whether it can be merged could not be read' }] : []),
     ...(pr.mergeable === 'checking' ? [{ text: 'GitHub is working out whether it can be merged' }] : []),
   ]
+  // The checks still running or the review it waits for are most often what blocks it: said only when nothing else is.
+  if (pr.mergeable === 'blocked' && !wrong.length && !held.length) held.push({ text: 'blocked by the rules of its base branch' })
   const done: Said = { text: checksMark(pr.checks) === 'pass' ? 'checks passed' : 'no checks' }
   const passed: Said[] = [done, { text: pr.review === 'approved' ? 'approved' : 'not reviewed' }]
   const stands = (group: PullRequestGroup, parts: Said[], otherwise: Said[] = []) => {
