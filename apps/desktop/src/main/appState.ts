@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { mkdirSync } from 'node:fs'
 import { mkdir, unlink } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { accountFolders, cleanAccount, draftIds, parseSettings, parseState, savedWorktree, setCustomAgents, validCustomAgents, cleanProjectFolders, viewableFolders, type AppSettings, type Session, type SessionStatus } from '@oyakata/core'
+import { accountFolders, cleanAccount, draftIds, parseSettings, parseState, savedWorktree, stateVerdict, setCustomAgents, validCustomAgents, cleanProjectFolders, viewableFolders, type AppSettings, type Session, type SessionStatus } from '@oyakata/core'
 import { attentionMarks, noteState, withAttention } from './attention'
 import { setSessionFolders } from './changes'
 import { isDiskFull, isUnread, keepBackup, readJsonKeepingUnreadable, renameInTime, renameSyncInTime, writeDone, writeFileInPlaceSync, writeWaits, writeWhole, writeWholeSync } from './fileInPlace'
@@ -62,7 +62,8 @@ export function appState(): unknown {
     let read: unknown = null
     try {
       // A file that is not JSON is put aside (not written over by the next save).
-      read = readJsonKeepingUnreadable(statePath())
+      // One a newer version wrote is left as it is (see stateVerdict), for going back to that version.
+      read = readJsonKeepingUnreadable(statePath(), stateVerdict)
       pagesFromBefore = draftIds(read)
     } catch {
       // Not readable: none (the page starts afresh, and does not end the host's sessions).

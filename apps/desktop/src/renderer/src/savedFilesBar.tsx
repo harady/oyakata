@@ -10,6 +10,7 @@ const SAID: Readonly<Record<SavedFileProblem['what'], string>> = {
   restored: '{names} was damaged. The copy saved just before is in use, and the damaged file was kept beside it.',
   lost: '{names} was damaged and has no earlier copy. The damaged file was kept beside it.',
   held: '{names} could not be read, so it is left as it is and changes to it are not saved. Restart Oyakata to try again.',
+  newer: '{names} was saved by a newer version of Oyakata, so it is left as it is and changes to it are not saved. Update Oyakata to use it again.',
 }
 
 export function SavedFilesBar() {

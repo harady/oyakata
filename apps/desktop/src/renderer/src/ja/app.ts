@@ -237,4 +237,5 @@ export const app: Readonly<Record<string, string>> = {
   '{names} was damaged. The copy saved just before is in use, and the damaged file was kept beside it.': '{names} が壊れていました。直前に保存した控えを使い、壊れたファイルは同じ場所に残しています。',
   '{names} was damaged and has no earlier copy. The damaged file was kept beside it.': '{names} が壊れていて、控えがありませんでした。壊れたファイルは同じ場所に残しています。',
   '{names} could not be read, so it is left as it is and changes to it are not saved. Restart Oyakata to try again.': '{names} を読み込めなかったため、そのままにしています。このファイルへの変更は保存されません。Oyakata を再起動すると読み直します。',
+  '{names} was saved by a newer version of Oyakata, so it is left as it is and changes to it are not saved. Update Oyakata to use it again.': '{names} は新しい版の Oyakata で保存されたため、そのままにしています。このファイルへの変更は保存されません。Oyakata を更新すると、また使えます。',
 }
