@@ -62,7 +62,7 @@ busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedeskt
 
 ## What Oyakata puts there
 
-It makes one folder, `.oyakata` in your home folder, of about 130 MB. It holds Node.js, the program that runs the sessions, and what belongs to those sessions, such as the files you attached. What belongs to a session goes some time after you remove the session in Oyakata. It installs no service and needs no administrator rights. Node.js is downloaded to this computer from nodejs.org, checked, and sent over the same connection: about 60 MB the first time, which takes some four minutes on a line of 2 Mbit/s. An update of Oyakata sends its new parts, and those nothing has used for a month are removed.
+It makes one folder, `.oyakata` in your home folder, of about 130 MB (95 MB on Windows). It holds Node.js, the program that runs the sessions, and what belongs to those sessions, such as the files you attached. What belongs to a session goes some time after you remove the session in Oyakata. It installs no service and needs no administrator rights. Node.js is downloaded to this computer from nodejs.org, checked, and sent over the same connection: about 60 MB the first time, which takes some four minutes on a line of 2 Mbit/s. An update of Oyakata sends its new parts, and those nothing has used for a month are removed.
 
 To remove it:
 
