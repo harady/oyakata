@@ -6,7 +6,7 @@
 // (now, or by GitHub's auto-merge once checks and reviews allow), and ask people to review it.
 
 import { execFileHidden } from '../shared/hiddenChild'
-import { appendFileSync, existsSync, readFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import {
   type ChecksAnswer,
@@ -25,6 +25,9 @@ import {
   MERGE_METHODS,
   mergeMethodOf,
   parseGitHubBudget,
+  COMMENT_MAX,
+  commentArrived,
+  type CommentThere,
   parsePullRequestActivity,
   parsePullRequestChecks,
   parseChecksAnswer,
@@ -373,10 +376,53 @@ function reviewRow(raw: unknown, pull: string): PullRequestReviewComment | null 
 }
 
 /** Fixtures serve the same REST records as gh. Never send a request while the review fixture is active. */
-function reviewFixture(): { login: string; comments: unknown[]; fail?: boolean } | undefined {
+interface ReviewFixture { login: string; comments: unknown[]; fail?: boolean; /** The answer to the next write is lost, after it arrived or before. */ lose?: 'after' | 'before' }
+function reviewFixture(): ReviewFixture | undefined {
   const stand = process.env.OYAKATA_E2E_REVIEW_COMMENTS
   if (stand) return JSON.parse(readFileSync(stand, 'utf8'))
 }
+
+/** A comment sent in the isolated test: written down, and there from then on unless it was lost on its way. */
+function standInWrite(stand: ReviewFixture, asked: ReviewCommentWrite, body: string, pull: string): Awaited<ReturnType<typeof gh>> {
+  const path = process.env.OYAKATA_E2E_REVIEW_COMMENTS!
+  appendFileSync(path + '.writes', JSON.stringify(asked) + '\n')
+  const { lose, ...rest } = stand
+  if (lose !== 'before' && asked.kind === 'reply') {
+    const root = stand.comments.find((c) => (c as { id?: unknown }).id === asked.id) as object
+    rest.comments = [{ ...root, id: Date.now(), in_reply_to_id: asked.id, body, user: { login: stand.login }, reactions: undefined }, ...stand.comments]
+  } else if (lose !== 'before' && asked.kind === 'comment' && process.env.OYAKATA_E2E_PULL_REQUEST_VIEW) {
+    const view = process.env.OYAKATA_E2E_PULL_REQUEST_VIEW
+    const all = JSON.parse(readFileSync(view, 'utf8')) as Record<string, { comments: unknown[] }>
+    all[pull.split('/').pop()!]!.comments.push({ databaseId: Date.now(), author: { login: stand.login }, body, createdAt: new Date().toISOString() })
+    writeFileSync(view, JSON.stringify(all))
+  }
+  writeFileSync(path, JSON.stringify(rest))
+  return lose ? { out: '', err: 'timed out', kind: 'unreachable', failed: true } : { out: '{}', failed: false }
+}
+
+const CONVERSATION_QUERY = 'query($owner:String!,$repo:String!,$number:Int!) { repository(owner:$owner,name:$repo) { pullRequest(number:$number) {' +
+  ' comments(last:50) { nodes { databaseId author { login } body } } } } }'
+
+/** The newest comments there are now where one goes: under the comments on lines, or on the pull request itself. */
+async function commentsThere(target: NonNullable<ReturnType<typeof reviewResource>>, onLines: boolean, stand: ReviewFixture | undefined, token?: string):
+  Promise<{ ok: true; there: CommentThere[] } | { ok: false; error: string }> {
+  const [, owner, repo] = target.repository.split('/')
+  const number = target.pull.split('/').pop()!
+  const read = stand ? { out: onLines ? JSON.stringify(stand.comments) : JSON.stringify((JSON.parse(readFileSync(process.env.OYAKATA_E2E_PULL_REQUEST_VIEW!, 'utf8')) as Record<string, { comments: unknown[] }>)[number]!.comments), failed: false } as const
+    : await gh(target.root, onLines ? ['api', '--hostname', 'github.com', `${target.pull}/comments?per_page=100&sort=created&direction=desc`]
+      : ['api', 'graphql', '--hostname', 'github.com', '-f', `query=${CONVERSATION_QUERY}`, '-f', `owner=${owner}`, '-f', `repo=${repo}`, '-F', `number=${number}`,
+        '--jq', '.data.repository.pullRequest.comments.nodes'], 16 * 1024 * 1024, false, { token })
+  if (read.failed) return { ok: false, error: GITHUB_READ_MESSAGES[read.kind] }
+  const list: unknown = JSON.parse(read.out)
+  if (!Array.isArray(list)) return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+  return { ok: true, there: list.flatMap((raw): CommentThere[] => {
+    const c = raw as { id?: number; databaseId?: number; body?: string; user?: { login?: string }; author?: { login?: string }; in_reply_to_id?: number } | null
+    const id = c?.databaseId ?? c?.id
+    return typeof id === 'number' && typeof c?.body === 'string' ? [{ id, body: c.body, login: (c.author ?? c.user)?.login ?? '', ...(c.in_reply_to_id ? { replyTo: c.in_reply_to_id } : {}) }] : []
+  }) }
+}
+
+const LOOK_AGAIN_MS = 1500
 
 export async function listPullRequestReviewComments(root: unknown, number: unknown): Promise<ReviewCommentResult> {
   const target = reviewResource(root, number)
@@ -412,13 +458,14 @@ export async function pullRequestReviewActor(root: unknown, number: unknown, tok
 export async function writePullRequestReviewComment(root: unknown, number: unknown, request: unknown): Promise<ReviewWriteResult> {
   const target = reviewResource(root, number)
   if (!target || !request || typeof request !== 'object') return { ok: false, error: GITHUB_READ_MESSAGES.failed }
-  const asked = request as Partial<ReviewCommentWrite>
+  const asked = request as ReviewCommentWrite
   if (asked.url !== target.url) return { ok: false, error: 'The pull request changed. Open its menu again.' }
-  if (!Number.isSafeInteger(asked.id) || asked.id! <= 0 || typeof asked.login !== 'string' || !/^[\w-]{1,100}$/.test(asked.login))
+  if ((asked.kind !== 'comment' && (!Number.isSafeInteger(asked.id) || asked.id <= 0)) || typeof asked.login !== 'string' || !/^[\w-]{1,100}$/.test(asked.login))
     return { ok: false, error: GITHUB_READ_MESSAGES.failed }
   const body = 'body' in asked && typeof asked.body === 'string' ? asked.body.trim() : ''
   const reaction = 'reaction' in asked ? asked.reaction : undefined
-  if (asked.kind === 'reply' ? !body || body.length > 8000 : asked.kind !== 'reaction' || !GITHUB_REACTIONS.some((value) => value === reaction)) {
+  const written = asked.kind === 'comment' || asked.kind === 'reply'
+  if (written ? !body || body.length > COMMENT_MAX || !Number.isSafeInteger(asked.above) || asked.above < 0 : asked.kind !== 'reaction' || !GITHUB_REACTIONS.some((value) => value === reaction)) {
     return { ok: false, error: GITHUB_READ_MESSAGES.failed }
   }
   const key = target.pull
@@ -435,25 +482,39 @@ export async function writePullRequestReviewComment(root: unknown, number: unkno
     const actor = await pullRequestReviewActor(root, number, token)
     if (!actor.ok) return actor
     if (actor.login.toLowerCase() !== asked.login.toLowerCase()) return { ok: false, error: 'The GitHub account changed. Reopen this action and try again.' }
-    const comment = `${target.repository}/pulls/comments/${asked.id}`
-    const read = stand ? null : await gh(target.root, ['api', '--hostname', 'github.com', comment], 1024 * 1024, false, { token })
-    if (read?.failed) return { ok: false, error: GITHUB_READ_MESSAGES[read.kind] }
-    const row = reviewRow(stand?.comments.find((record) => (record as { id?: unknown })?.id === asked.id) ??
-      JSON.parse(read?.out ?? 'null'), target.pull)
-    if (!row || row.id !== asked.id || (asked.kind === 'reply' && row.replyTo !== undefined)) {
-      return { ok: false, error: 'This review comment is no longer available.' }
+    let resource = `${target.repository}/issues/${number as number}/comments`
+    if (asked.kind !== 'comment') {
+      const comment = `${target.repository}/pulls/comments/${asked.id}`
+      const read = stand ? null : await gh(target.root, ['api', '--hostname', 'github.com', comment], 1024 * 1024, false, { token })
+      if (read?.failed) return { ok: false, error: GITHUB_READ_MESSAGES[read.kind] }
+      const row = reviewRow(stand?.comments.find((record) => (record as { id?: unknown })?.id === asked.id) ??
+        JSON.parse(read?.out ?? 'null'), target.pull)
+      if (!row || row.id !== asked.id || (asked.kind === 'reply' && row.replyTo !== undefined)) {
+        return { ok: false, error: 'This review comment is no longer available.' }
+      }
+      resource = asked.kind === 'reply' ? `${target.pull}/comments/${asked.id}/replies` : comment + '/reactions'
     }
-    if (stand) {
-      if (stand.fail) return { ok: false, error: GITHUB_READ_MESSAGES.failed }
-      // Keep the request available for the isolated test. Results are read from its fixture.
-      appendFileSync(process.env.OYAKATA_E2E_REVIEW_COMMENTS + '.writes', JSON.stringify(asked) + '\n')
-      return { ok: true }
+    // Sent before and its answer lost, the same words are there already: they are not sent again.
+    const look = async () => {
+      if (asked.kind === 'reaction') return { ok: true, arrived: false } as const
+      const now = await commentsThere(target, asked.kind === 'reply', reviewFixture(), token)
+      return now.ok ? { ok: true, arrived: commentArrived({ login: actor.login, body, above: asked.above, ...(asked.kind === 'reply' ? { replyTo: asked.id } : {}) }, now.there) } as const : now
     }
-    const resource = asked.kind === 'reply' ? `${target.pull}/comments/${asked.id}/replies` : comment + '/reactions'
-    const input = JSON.stringify(asked.kind === 'reply' ? { body } : { content: reaction })
-    const sent = await gh(target.root, ['api', '--hostname', 'github.com', '--method', 'POST', resource, '--input', '-'],
-      1024 * 1024, false, { token, input })
-    return sent.failed ? { ok: false, error: GITHUB_READ_MESSAGES[sent.kind] } : { ok: true }
+    const before = await look()
+    if (!before.ok) return before
+    if (before.arrived) return { ok: true }
+    if (stand?.fail) return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+    const sent = stand ? standInWrite(stand, asked, body, target.pull)
+      : await gh(target.root, ['api', '--hostname', 'github.com', '--method', 'POST', resource, '--input', '-'],
+        1024 * 1024, false, { token, input: JSON.stringify(written ? { body } : { content: reaction }) })
+    if (!sent.failed) return { ok: true }
+    // Refused, or a reaction (GitHub keeps one of each a person, however often it is sent).
+    if (!written || sent.kind === 'rate-limited' || /HTTP 4\d\d/.test(sent.err)) return { ok: false, error: GITHUB_READ_MESSAGES[sent.kind] }
+    // No answer: it may be there all the same.
+    await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS))
+    const after = await look().catch(() => ({ ok: false }) as const)
+    if (after.ok && after.arrived) return { ok: true }
+    return { ok: false, error: after.ok ? 'GitHub did not answer, and the comment is not there. Try again.' : 'GitHub did not answer, so it is not known whether the comment was sent. Trying again looks for it first.' }
   } catch {
     return { ok: false, error: GITHUB_READ_MESSAGES.failed }
   } finally {

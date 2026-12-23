@@ -1,12 +1,13 @@
 // What a phone reads of a session's changes (see mobileChanges.ts in @oyakata/core): read from git
 // as the Changes panel on the computer reads them, so what that does not read (ignored files,
 // anything outside the session's folder) a phone does not get either, nor the lines of a file that
-// Files keeps from it (see mobileFiles.ts there). Nothing is changed from a phone.
+// Files keeps from it (see mobileFiles.ts there). Nothing in the folder is changed here; words the
+// person writes on the pull request go the way the computer's own go (see pullRequests.ts).
 
-import { mobileActivity, mobileChanges, mobileChecks, mobileFileDiff, phonePathHidden, type MobileActivity, type MobileChanges, type MobileChecks, type MobileFileAsk, type MobileFileDiff } from '@oyakata/core'
+import { mobileActivity, mobileChanges, mobileChecks, mobileFileDiff, phonePathHidden, type MobileActivity, type MobileChanges, type MobileChecks, type MobileComment, type MobileFileAsk, type MobileFileDiff } from '@oyakata/core'
 import { branchChanges, changeDiff, checkedOutBranch, repoOf } from './changes'
 import { commitStamp } from './phoneStamp'
-import { heldChecks, pullRequestActivity } from './pullRequests'
+import { heldChecks, listPullRequestReviewComments, pullRequestActivity, pullRequestReviewActor, reviewResource, writePullRequestReviewComment } from './pullRequests'
 
 export type PhoneChangesAnswer = { changes: MobileChanges; checks?: MobileChecks } | { diff: MobileFileDiff | null }
 
@@ -15,8 +16,27 @@ export async function phoneActivity(folder: string | undefined, worktree?: { roo
   const branch = worktree && (await checkedOutBranch(folder))
   const held = worktree && branch ? heldChecks(worktree.root, branch) : undefined
   if (!worktree || !held) return null
-  const read = await pullRequestActivity(worktree.root, held.number)
-  return read.ok ? mobileActivity(held, read.activity) : null
+  const { root } = worktree
+  // Comments on lines, and writing, are for github.com only, as on the computer.
+  const more = reviewResource(root, held.number)
+  const [read, lines, actor] = await Promise.all([
+    pullRequestActivity(root, held.number),
+    more ? listPullRequestReviewComments(root, held.number) : undefined,
+    more ? pullRequestReviewActor(root, held.number) : undefined,
+  ])
+  return read.ok ? mobileActivity(held, read.activity, lines, actor) : null
+}
+
+export type PhoneCommentResult = { ok: true } | { ok: false; error: string }
+
+/** Posts what the person wrote on their phone, while the folder's pull request is still the one they were shown. */
+export async function phoneComment(folder: string | undefined, worktree: { root: string } | undefined, asked: MobileComment): Promise<PhoneCommentResult> {
+  const branch = worktree && (await checkedOutBranch(folder))
+  const held = worktree && branch ? heldChecks(worktree.root, branch) : undefined
+  const target = held?.number === asked.number ? reviewResource(worktree!.root, asked.number) : null
+  if (!target) return { ok: false, error: 'The pull request of this session is not the one shown any more. Refresh and look again.' }
+  const { login, body, above, replyTo } = asked
+  return writePullRequestReviewComment(target.root, asked.number, { login, body, above, url: target.url, ...(replyTo ? { kind: 'reply', id: replyTo } : { kind: 'comment' }) })
 }
 
 /** The changes of a session's folder, or with `file` the diff of that one; a null diff cannot be shown line by line. */

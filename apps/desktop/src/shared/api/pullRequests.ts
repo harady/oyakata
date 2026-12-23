@@ -53,8 +53,14 @@ export interface PullRequestReviewComment {
   bot?: boolean
 }
 
-export type ReviewCommentWrite = { id: number; login: string; url: string } & (
-  { kind: 'reply'; body: string } | { kind: 'reaction'; reaction: typeof GITHUB_REACTIONS[number] }
+/**
+ * One write as this account: a comment on the pull request itself, a reply under a comment on its
+ * lines (`id`), or a reaction to one. `above` is the newest comment the person had been shown when
+ * they first sent these words, by which one whose answer was lost is found (see commentArrived).
+ */
+export type ReviewCommentWrite = { login: string; url: string } & (
+  { kind: 'comment'; body: string; above: number } | { kind: 'reply'; id: number; body: string; above: number } |
+  { kind: 'reaction'; id: number; reaction: typeof GITHUB_REACTIONS[number] }
 )
 
 /** What the window can ask for and is told of pull requests and issues on GitHub. */

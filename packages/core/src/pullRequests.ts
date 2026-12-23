@@ -187,6 +187,8 @@ export interface PullRequestActivity {
   description?: string
   comments: PullRequestActivityRow[]
   reviews: PullRequestActivityRow[]
+  /** GitHub's number of the newest comment; 0 when there is none. */
+  lastComment: number
 }
 
 const ACTIVITY_LIMIT = 30
@@ -199,7 +201,7 @@ export function pullRequestActivityArgs(pr: PullRequest): string[] | null {
   const path = /^\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)\/?$/.exec(url.pathname)
   if (url.protocol !== 'https:' || url.username || url.password || !path || Number(path[3]) !== pr.number) return null
   const query = 'query($owner:String!,$repo:String!,$number:Int!,$limit:Int!) { repository(owner:$owner,name:$repo) { pullRequest(number:$number) {' +
-    ' body comments(last:$limit) { nodes { author { login } body createdAt } }' +
+    ' body comments(last:$limit) { nodes { databaseId author { login } body createdAt } }' +
     ' reviews(last:$limit) { nodes { author { login } body submittedAt state } }' +
     ' } } }'
   // Old entries never cross the network. Trim each returned body in gh too, before stdout reaches the app.
@@ -225,7 +227,8 @@ export function parsePullRequestActivity(json: string): PullRequestActivity | nu
       at: typeof at === 'string' && Number.isFinite(Date.parse(at)) ? at : '', state: state.slice(0, 40) }]
   })
   const description = typeof data.description === 'string' ? data.description.trim().slice(0, ACTIVITY_BODY_LIMIT) : ''
-  return { ...(description ? { description } : {}), comments: rows(data.comments, false), reviews: rows(data.reviews, true) }
+  const ids = data.comments.map((c) => (c as { databaseId?: unknown } | null)?.databaseId).filter((id): id is number => Number.isSafeInteger(id))
+  return { ...(description ? { description } : {}), comments: rows(data.comments, false), reviews: rows(data.reviews, true), lastComment: Math.max(0, ...ids) }
 }
 
 /** How a pull request can be merged, as GitHub names them. */

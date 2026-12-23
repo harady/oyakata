@@ -19,6 +19,7 @@ import { ChatView } from '../chat'
 import { unsentFirstMessage, waitingFirstMessage } from '../firstMessages'
 import { setLanguage, systemLanguage, t } from '../i18n'
 import { loadItem, loadJson, saveItem, saveJson } from '../storage'
+import { COMMENT_DRAFTS_KEY } from './phoneComments'
 import { TurnAnswer } from '../turnAnswer'
 import { ItemAnswer } from '../itemAnswer'
 import { agoText } from '../usage'
@@ -74,6 +75,7 @@ async function pairFromAddress(from: RelayWay | null): Promise<string | null> {
   saveItem(UNHEARD_KEY, null)
   // Perhaps another computer than before: nothing of that one is shown for this one.
   saveItem(SEEN_KEY, null)
+  saveItem(COMMENT_DRAFTS_KEY, null)
   // Only now, so a pairing that fails leaves the one before as it was.
   if (from) keepRelay(from.invite)
   saveToken(token)
@@ -274,6 +276,7 @@ function App() {
     }
     saveToken(null)
     saveItem(SEEN_KEY, null)
+    saveItem(COMMENT_DRAFTS_KEY, null)
     forgetRelay()
     location.reload()
   }

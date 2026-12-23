@@ -36,7 +36,7 @@ function ActivityRows(props: { title: string; empty: string; rows: readonly Pull
 function InlineReviewComments({ root, number, url }: { root: string; number: number; url: string }) {
   const [load, setLoad] = useState(0)
   const [result, setResult] = useState<Awaited<ReturnType<typeof window.oyakata.listPullRequestReviewComments>>>()
-  const [action, setAction] = useState<{ comment: PullRequestReviewComment; kind: 'reply' | 'reaction' }>()
+  const [action, setAction] = useState<{ comment: PullRequestReviewComment; kind: 'reply' | 'reaction'; above: number }>()
   const [actor, setActor] = useState<Awaited<ReturnType<typeof window.oyakata.pullRequestReviewActor>>>()
   const [body, setBody] = useState('')
   const [reaction, setReaction] = useState<ReviewCommentReaction>('+1')
@@ -67,7 +67,7 @@ function InlineReviewComments({ root, number, url }: { root: string; number: num
     setReaction('+1')
     setError('')
     setPosted('')
-    setAction({ comment, kind })
+    setAction({ comment, kind, above: result?.ok ? Math.max(0, ...result.comments.map((c) => c.id)) : 0 })
   }
   const send = async () => {
     if (!action || !actor?.ok || sending) return
@@ -76,7 +76,7 @@ function InlineReviewComments({ root, number, url }: { root: string; number: num
     const target = { url, login: actor.login, id: action.comment.id }
     try {
       const result = await window.oyakata.writePullRequestReviewComment(root, number, action.kind === 'reply'
-        ? { ...target, kind: 'reply', body }
+        ? { ...target, kind: 'reply', body, above: action.above }
         : { ...target, kind: 'reaction', reaction })
       if (!result.ok) {
         setError(result.error)

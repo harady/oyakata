@@ -1,6 +1,6 @@
 // What a session has changed, on the phone's page: a line above its chat says how much, and opens
-// the list of files; a file opens its diff. Only to read, as the Changes panel on the computer
-// shows it (changes.tsx). Both lie over the chat, which stays where it was: looked at before
+// the list of files; a file opens its diff, as the Changes panel on the computer shows it
+// (changes.tsx). Both lie over the chat, which stays where it was: looked at before
 // answering a prompt there, it is one step back.
 //
 // Only the file opened is sent, since the relay carries small pieces (see relay.ts in @oyakata/core).
@@ -12,6 +12,7 @@ import { DiffView } from '../chatDiff'
 import { t } from '../i18n'
 import { agoText } from '../usage'
 import { commitPhoneChanges, phoneHas, readFromComputer } from './bridge'
+import { CommentForm } from './phoneComments'
 import './phoneChanges.css'
 
 /** Asks for a session's changes, or with `file` the diff of that one; undefined when the computer did not answer. */
@@ -200,10 +201,15 @@ function CommitBox(props: { sessionId: string; stamp: string; count: number; onD
 function Checks({ checks, sessionId }: { checks: MobileChecks; sessionId: string }) {
   // Read only when asked: the computer asks GitHub for it.
   const [activity, setActivity] = useState<'idle' | 'reading' | 'failed' | MobileActivity>('idle')
+  const answer = async () => ((await readFromComputer(mobileActivityPath(sessionId)).catch(() => undefined)) as { activity?: MobileActivity | null } | undefined)?.activity
   const read = async () => {
     setActivity('reading')
-    const answer = (await readFromComputer(mobileActivityPath(sessionId)).catch(() => undefined)) as { activity?: MobileActivity | null } | undefined
-    setActivity(answer?.activity ?? 'failed')
+    setActivity((await answer()) ?? 'failed')
+  }
+  // After something was written: what is shown stays when it cannot be read.
+  const readAgain = async () => {
+    const now = await answer()
+    if (now) setActivity(now)
   }
   // How long ago they were read goes on while the screen stays open.
   const [, setTick] = useState(0)
@@ -238,14 +244,16 @@ function Checks({ checks, sessionId }: { checks: MobileChecks; sessionId: string
           {activity === 'failed' && <p role="status">{t('They could not be read from the computer.')}</p>}
         </>
       ) : (
-        <PullRequestWords activity={activity} />
+        <PullRequestWords key={activity.number} activity={activity} sessionId={sessionId} onRead={() => void readAgain()} />
       )}
     </section>
   )
 }
 
 /** A pull request's words as plain text: whatever they say stays text, never a link or markup. */
-function PullRequestWords({ activity }: { activity: MobileActivity }) {
+function PullRequestWords({ activity, sessionId, onRead }: { activity: MobileActivity; sessionId: string; onRead: () => void }) {
+  const write = phoneHas('pr-comment') ? activity.write : undefined
+  const form = (replyTo?: number) => write?.login && <CommentForm sessionId={sessionId} activity={activity} login={write.login} replyTo={replyTo} onRead={onRead} />
   const rows = [
     ...activity.reviews.map((r) => ({ ...r, kind: r.state })),
     ...activity.comments.map((c) => ({ ...c, kind: '' })),
@@ -254,11 +262,29 @@ function PullRequestWords({ activity }: { activity: MobileActivity }) {
     <div className="phone-pr-words">
       {activity.description && <p className="phone-pr-body">{activity.description}</p>}
       {!activity.description && !rows.length && <p>{t('No description, comments or reviews')}</p>}
+      {form()}
+      {write?.error && <p role="status">{t(write.error)}</p>}
       <ul>
         {rows.map((r, i) => (
           <li key={i}>
             <b>{r.author || '?'}</b>{r.kind ? ` · ${r.kind.toLowerCase().replace(/_/g, ' ')}` : ''}{r.at ? ` · ${agoText(Date.parse(r.at), Date.now())}` : ''}
             {r.body && <p className="phone-pr-body">{r.body}</p>}
+          </li>
+        ))}
+      </ul>
+      {(!!activity.threads?.length || activity.threadsError) && <h3>{t('Inline review comments')}</h3>}
+      {activity.threadsError && <p role="status">{t(activity.threadsError)}</p>}
+      <ul>
+        {activity.threads?.map((thread) => (
+          <li key={thread.id}>
+            <code>{thread.path}{thread.line ? `:${thread.line}` : ''}</code>
+            {thread.rows.map((r, i) => (
+              <div key={i}>
+                <b>{r.author || '?'}</b>
+                <p className="phone-pr-body">{r.body}</p>
+              </div>
+            ))}
+            {form(thread.id)}
           </li>
         ))}
       </ul>

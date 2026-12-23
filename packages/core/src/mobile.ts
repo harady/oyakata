@@ -10,6 +10,8 @@
 import { turnSince } from './yourTurn.ts'
 import type { PushSubscriptionInfo } from './webPush.ts'
 import type { PullRequestCheck } from './pullRequestChecks.ts'
+import { mobileThreads, type MobileThread } from './pullRequestComments.ts'
+import type { PullRequestActivity } from './pullRequests.ts'
 import { unknownKeys } from './unknownKeys.ts'
 import { folderName, hasChatView, recentFoldersHere, vendorById, VENDORS, type AppState, type VendorId } from './index.ts'
 import type { SessionStatus } from './status.ts'
@@ -257,7 +259,7 @@ export function mobileItemAsks(items: readonly Item[], titleOf: (sessionId: stri
  * of different versions as a rule when a relay serves the page: add a name here with each new thing
  * a page asks for, and have the page offer it only where phoneFeatures has it.
  */
-export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands', 'terminal-screen', 'terminal-message', 'items-done', 'agent-presence', 'files', 'new-worktree', 'read-files', 'archive', 'commit'] as const
+export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands', 'terminal-screen', 'terminal-message', 'items-done', 'agent-presence', 'files', 'new-worktree', 'read-files', 'archive', 'commit', 'pr-comment'] as const
 
 /** Only the computer adds Enter. A paste must not carry another Enter or a terminal key. */
 export function isMobileTerminalLine(text: unknown): text is string {
@@ -473,6 +475,11 @@ export interface MobileActivity {
   description?: string
   comments: { author: string; body: string; at: string }[]
   reviews: { author: string; body: string; at: string; state: string }[]
+  /** The comments on its lines, or why they could not be read. */
+  threads?: MobileThread[]
+  threadsError?: string
+  /** Who a comment would be posted as (or why none can be), and the newest comments there were. Absent where none can be written. */
+  write?: { login?: string; error?: string; lastComment: number; lastLine: number }
 }
 
 const MOBILE_ACTIVITY_ROWS = 10
@@ -481,14 +488,27 @@ const MOBILE_ACTIVITY_BODY = 1500
 /** Where a phone asks for the pull request of a session's branch to be read. */
 export const mobileActivityPath = (sessionId: string): string => `/api/pr-activity?${new URLSearchParams({ session: sessionId })}`
 
-export function mobileActivity(held: { number: number; url: string }, activity: { description?: string; comments: readonly { author: string; body: string; at: string }[]; reviews: readonly { author: string; body: string; at: string; state: string }[] }): MobileActivity {
-  const cut = (text: string) => (text.length > MOBILE_ACTIVITY_BODY ? `${text.slice(0, MOBILE_ACTIVITY_BODY)}…` : text)
+const cut = (text: string) => (text.length > MOBILE_ACTIVITY_BODY ? `${text.slice(0, MOBILE_ACTIVITY_BODY)}…` : text)
+
+/** `lines` and `actor`: the comments on its lines and the account signed in, each as read (or why not); without an account to ask for, only to read. */
+export function mobileActivity(
+  held: { number: number; url: string },
+  activity: PullRequestActivity,
+  lines?: { ok: true; comments: Parameters<typeof mobileThreads>[0] } | { ok: false; error: string },
+  actor?: { ok: true; login: string } | { ok: false; error: string },
+): MobileActivity {
   return {
     number: held.number,
     url: held.url,
     ...(activity.description ? { description: cut(activity.description) } : {}),
     comments: activity.comments.slice(0, MOBILE_ACTIVITY_ROWS).map((c) => ({ author: c.author, body: cut(c.body), at: c.at })),
     reviews: activity.reviews.slice(0, MOBILE_ACTIVITY_ROWS).map((r) => ({ author: r.author, body: cut(r.body), at: r.at, state: r.state })),
+    ...(!lines ? {} : lines.ok ? { threads: mobileThreads(lines.comments, cut) } : { threadsError: lines.error }),
+    ...(actor ? { write: {
+      ...(actor.ok ? { login: actor.login } : { error: actor.error }),
+      lastComment: activity.lastComment,
+      lastLine: lines?.ok ? Math.max(0, ...lines.comments.map((c) => c.id)) : 0,
+    } } : {}),
   }
 }
 

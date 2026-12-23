@@ -282,6 +282,7 @@ export const common: Readonly<Record<string, string>> = {
   '{n} skipped': '{n} 件は飛ばした',
   'Checks of pull request #{number}': 'プルリクエスト #{number} のチェック',
   'Reply': '返信',
+  Comment: 'コメント',
   'Claude Code was not found.': 'Claude Code が見つかりません。',
   'Claude Code is not signed in.': 'Claude Code にサインインしていません。',
   'Claude Code could not write a draft.': 'Claude Code が下書きを書けませんでした。もう一度お試しください。',

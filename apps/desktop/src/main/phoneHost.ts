@@ -18,7 +18,7 @@ import { listBots } from './bots'
 import { agentInstalled } from './agentPresence'
 import { initMobile, mobileChanged, mobilePaired, mobilePushItem, mobileStatus, startMobile } from './mobile'
 import { initRelay, relayAfterSleep, relayPhonesChanged, relayStatus, setRelay } from './relay'
-import { phoneActivity, phoneChanges } from './phoneChanges'
+import { phoneActivity, phoneChanges, phoneComment } from './phoneChanges'
 import { phoneCommit } from './phoneCommit'
 import { phoneFile, phoneFolder } from './phoneFiles'
 import { writeFoundTerminal, type RecentOutput } from './sessionHost'
@@ -209,6 +209,10 @@ export function startPhone({ phoneTerminal, recentOutput }: {
       prActivity: (sessionId) => {
         const session = sessionById(sessionId)
         return phoneActivity(session?.cwd, session?.worktree)
+      },
+      prComment: async (sessionId, asked) => {
+        const session = sessionById(sessionId)
+        return session && !session.archived && !session.draft ? phoneComment(session.cwd, session.worktree, asked) : { ok: false, error: 'There is no such pull request.' }
       },
       commit: async (sessionId, message, stamp) => {
         const session = sessionById(sessionId)

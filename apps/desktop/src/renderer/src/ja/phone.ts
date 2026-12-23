@@ -2,6 +2,12 @@
 // How it is written: see i18n.ja.ts.
 
 export const phone: Readonly<Record<string, string>> = {
+  'Add a comment': 'コメントを追加',
+  'Send comment': 'コメントを送信',
+  'Comment sent.': 'コメントを送りました。',
+  'The pull request of this session is not the one shown any more. Refresh and look again.': 'このセッションのプルリクエストは、表示中のものから変わりました。更新して、もう一度確かめてください。',
+  'The computer did not answer, so it is not known whether the comment was sent. Trying again looks for it first.':
+    'コンピューターから応答がなく、コメントが送られたか分かりません。もう一度送信すると、届いていないか先に確かめます。',
   'Read the description, comments and reviews': '説明・コメント・レビューを読む',
   'They could not be read from the computer.': 'コンピューターから読み取れませんでした。',
   'No description, comments or reviews': '説明・コメント・レビューはありません',

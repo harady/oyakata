@@ -414,7 +414,6 @@ export const git: Readonly<Record<string, string>> = {
   'To comment on a line, open a file under Files changed and press the + beside the line.': '行にコメントするには、「変更したファイル」でファイルを開き、行の左の＋を押します。',
   'This line has changed since. Remove the comment, or write it again on the new line.': 'この行は、コメントを書いたあとに変わりました。削除するか、新しい行に書き直してください。',
   'What the review says': 'レビューの結果',
-  Comment: 'コメント',
   Approve: '承認',
   'Request changes': '変更を要求',
   'This is your own pull request: GitHub takes only comments on it from you.': '自分のプルリクエストなので、GitHub ではコメントだけを送れます。',
@@ -423,6 +422,9 @@ export const git: Readonly<Record<string, string>> = {
   'GitHub did not take the review: {said}': 'GitHub がレビューを受け付けませんでした：{said}',
   'GitHub did not answer, and the review is not there. Try again.': 'GitHub から返事がなく、レビューも届いていません。もう一度お試しください。',
   'GitHub did not answer, so it is not known whether the review was sent. Trying again looks for it first.': 'GitHub から返事がなく、レビューが届いたか分かりません。もう一度押すと、届いているかを先に確かめます。',
+  'GitHub did not answer, and the comment is not there. Try again.': 'GitHub から応答がなく、コメントは届いていませんでした。もう一度送信してください。',
+  'GitHub did not answer, so it is not known whether the comment was sent. Trying again looks for it first.':
+    'GitHub から応答がなく、コメントが送られたか分かりません。もう一度送信すると、届いていないか先に確かめます。',
   'Reply sent.': '返信を送りました。',
   'Reaction added.': 'リアクションを追加しました。',
   'Reading the GitHub account…': 'GitHub アカウントを確認中…',

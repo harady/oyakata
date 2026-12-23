@@ -2,7 +2,8 @@
 // files changed, and opens the list of them; a file opens its diff, wrapped to the phone, and only
 // that file is sent. A long diff says how much of it is missing. What the computer's Changes panel
 // does not read (an ignored file, one outside the folder) the phone does not get either. The chat
-// stays as it was under them.
+// stays as it was under them. Under the pull request's words the person can add a comment or answer
+// one on a line: it goes once, as the account shown, and is kept on the phone until it is there.
 // Drives a build of the app with Playwright.
 //
 //   pnpm build && node e2e/mobile-changes.e2e.mjs
@@ -13,7 +14,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -62,6 +63,12 @@ writeFileSync(pullView, JSON.stringify({ 7: {
   comments: [{ author: { login: 'alice' }, body: 'Please add a test <img src=x onerror=alert(1)>', createdAt: '2026-12-23T01:00:00Z' }],
   reviews: [{ author: { login: 'bob' }, body: 'Looks fine', submittedAt: '2026-12-23T02:00:00Z', state: 'CHANGES_REQUESTED' }],
 } }))
+// The comments on its lines, a thread of two, and the account signed in; writes are kept beside it.
+const lineComments = join(userData, 'review-comments.json')
+const lineComment = { id: 81, path: 'src/pages/home.ts', line: 2, body: 'Is b used?', user: { login: 'bob' }, pull_request_url: 'https://api.github.com/repos/example/web/pulls/7' }
+writeFileSync(lineComments, JSON.stringify({ login: 'dana', comments: [{ ...lineComment, id: 82, in_reply_to_id: 81, body: 'I wonder too.', user: { login: 'alice' } }, lineComment] }))
+const nextWrite = (o) => writeFileSync(lineComments, JSON.stringify({ ...JSON.parse(readFileSync(lineComments, 'utf8')), ...o }))
+const writes = () => existsSync(lineComments + '.writes') ? readFileSync(lineComments + '.writes', 'utf8').trim().split('\n').map((x) => JSON.parse(x)) : []
 mkdirSync(plain)
 
 // A conversation long enough to scroll, as Claude Code keeps it; its CLI is not started here.
@@ -113,6 +120,7 @@ const app = await electron.launch({
     OYAKATA_E2E_PULL_REQUESTS: pulls,
     OYAKATA_E2E_PULL_REQUEST_CHECKS: pullChecks,
     OYAKATA_E2E_PULL_REQUEST_VIEW: pullView,
+    OYAKATA_E2E_REVIEW_COMMENTS: lineComments,
   },
 })
 const shot = async (name) => {
@@ -199,6 +207,60 @@ try {
     return text.indexOf('bob · changes requested') >= 0 && text.indexOf('bob') < text.indexOf('alice') && text.includes('Please add a test <img src=x onerror=alert(1)>')
   }), (await pr.innerText()).slice(0, 400))
   check('nothing in them is a link or markup', (await pr.locator('.phone-pr-words a, .phone-pr-words img, .phone-pr-words p b').count()) === 0)
+  const thread = pr.locator('li', { hasText: 'Is b used?' })
+  check('the comments on lines are under them by thread, each from its start', (await thread.innerText()).replace(/\s+/g, ' ').startsWith('src/pages/home.ts:2 bob Is b used? alice I wonder too.'), await thread.innerText().catch(() => 'none'))
+  check('a comment or a reply can be written, and nothing approved or merged', (await pr.getByRole('button').allInnerTexts()).join('|') === 'Add a comment|Reply…')
+  await pr.getByRole('button', { name: 'Add a comment' }).click()
+  const box = pr.getByRole('textbox', { name: 'Comment' })
+  const sendIt = pr.getByRole('button', { name: 'Send comment' })
+  check('it says who it is posted as before it is sent, and nothing empty goes', (await pr.innerText()).includes('This will be posted to GitHub as @dana using gh.') && (await sendIt.isDisabled()))
+  await box.fill('Thanks!\nI added one.')
+  await box.scrollIntoViewIfNeeded()
+  await shot('mobile-changes-5-comment.png')
+  check('its buttons take a finger too', (await tooSmall()).length === 0, (await tooSmall()).join(', '))
+  // The computer posts it, but the phone never hears: the words stay, and sent again they are found, not posted twice.
+  await phone.route('**/api/pr-comment', async (route) => {
+    await route.fetch()
+    await route.abort()
+  })
+  await sendIt.click()
+  check('with no answer it says it may have gone', await until(async () => (await pr.innerText()).includes('it is not known whether the comment was sent')), (await pr.innerText()).slice(0, 300))
+  await phone.unroute('**/api/pr-comment')
+  check('and keeps the words', (await box.inputValue()) === 'Thanks!\nI added one.' && writes().length === 1)
+  check('also when the screen is left and opened again', await (async () => {
+    await list.getByRole('button', { name: 'Back' }).click()
+    await until(async () => (await list.count()) === 0)
+    await bar.click()
+    await pr.getByRole('button', { name: 'Read the description, comments and reviews' }).click()
+    return until(async () => (await box.inputValue()) === 'Thanks!\nI added one.')
+  })())
+  await sendIt.click()
+  check('sent again it is found on GitHub and not posted a second time', await until(async () => (await pr.innerText()).includes('Comment sent.')) && writes().length === 1 && writes()[0].kind === 'comment' && writes()[0].login === 'dana', JSON.stringify(writes()))
+  check('and is among the comments once, the newest', await until(async () => (await pr.locator('li', { hasText: 'I added one.' }).count()) === 1) && (await pr.locator('li').allInnerTexts()).findIndex((x) => x.includes('I added one.')) === 2, (await pr.locator('li').allInnerTexts()).join(' | '))
+  // The same words said on purpose once more are another comment.
+  await pr.getByRole('button', { name: 'Add a comment' }).click()
+  await box.fill('Thanks!\nI added one.')
+  await sendIt.click()
+  check('the same words written anew are posted', await until(async () => writes().length === 2))
+  await until(async () => (await pr.innerText()).includes('Comment sent.'))
+  // A reply whose answer from GitHub is lost: looked for by the computer, in both cases.
+  await thread.getByRole('button', { name: 'Reply…' }).click()
+  const reply = thread.getByRole('textbox', { name: 'Reply' })
+  await reply.fill('Yes, on the next page.')
+  nextWrite({ lose: 'before' })
+  await thread.getByRole('button', { name: 'Send reply' }).click()
+  check('a reply GitHub did not get says so, and stays', await until(async () => (await thread.innerText()).includes('GitHub did not answer, and the comment is not there. Try again.')) && (await reply.inputValue()) === 'Yes, on the next page.', await thread.innerText())
+  nextWrite({ lose: 'after' })
+  await thread.getByRole('button', { name: 'Send reply' }).click()
+  check('one it did get counts as sent, under its thread', await until(async () => (await thread.innerText()).includes('Reply sent.') && (await thread.innerText()).includes('Yes, on the next page.')) && writes().at(-1).kind === 'reply' && writes().at(-1).id === 81, await thread.innerText())
+  await shot('mobile-changes-6-replied.png')
+  nextWrite({ login: 'someone-else' })
+  await thread.getByRole('button', { name: 'Reply…' }).click()
+  await reply.fill('One more thing.')
+  const count = writes().length
+  await thread.getByRole('button', { name: 'Send reply' }).click()
+  check('signed in as someone else meanwhile, nothing is posted', await until(async () => (await thread.innerText()).includes('The GitHub account changed.')) && writes().length === count)
+  await reply.fill('')
   // Switched to another branch, or to none, the folder is not the pull request's any more.
   const refreshed = async (gone) => until(async () => {
     await list.getByRole('button', { name: 'Refresh' }).click()
