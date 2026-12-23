@@ -29,7 +29,7 @@ const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
 mkdirSync(shotsDir, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const userData = tempFolder()
-const linux = process.platform === 'linux'
+const linux = process.platform !== 'win32'
 const windowsHost = process.platform === 'win32' ? process.argv[2] : undefined
 if (windowsHost) {
   // A stand-in for Claude Code, as npm installs one, and a folder to work in, both the person's there.

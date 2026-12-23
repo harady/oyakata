@@ -25,7 +25,7 @@ import { closeApp, rootArgs, tempFolder } from './testData.mjs'
 
 const windows = process.platform === 'win32'
 const distribution = windows && !process.argv[2] ? process.env.OYAKATA_E2E_WSL || null : null
-const host = process.platform === 'linux' ? 'dev-box' : windows ? process.argv[2] || distribution : null
+const host = process.platform !== 'win32' ? 'dev-box' : windows ? process.argv[2] || distribution : null
 if (!host) {
   console.log('skipped: it needs Linux, a Windows machine with an SSH server, or WSL')
   process.exit(0)

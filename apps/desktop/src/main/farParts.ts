@@ -40,7 +40,7 @@ export type StartFar = (command: string[]) => FarProgram
 
 export type FarProcessor = 'x64' | 'arm64'
 /** A system and its processor, as Node names its archives. */
-export type FarTarget = `${'linux' | 'win'}-${FarProcessor}`
+export type FarTarget = `${'linux' | 'darwin' | 'win'}-${FarProcessor}`
 
 /**
  * The Node the host runs on there, and the SHA-256 of its archives, as published beside them
@@ -52,6 +52,8 @@ export const FAR_NODE: { version: string; sha256: Record<FarTarget, string> } = 
   sha256: {
     'linux-x64': 'dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937',
     'linux-arm64': 'b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8',
+    'darwin-x64': '584e8ea7a28ae61bd74d550c23883026b6febf7c0def35588a0ff62128875272',
+    'darwin-arm64': 'a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14',
     'win-x64': '97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc',
     'win-arm64': 'e182bd1026a6811c5ef22d8380dcc0bbb78006f752ee911f830f9b418e0da22f',
   },
@@ -111,7 +113,7 @@ export const TAKE_CODE =
   'const f=require("node:fs"),p=require("node:path"),[to,part]=process.argv.slice(1).map((n)=>p.join(require("node:os").homedir(),".oyakata","host",n));' +
   'const s=[];process.stdin.on("data",(d)=>{s.push(d)}).on("end",()=>{' +
   'const files=Object.entries(JSON.parse(require("node:zlib").gunzipSync(Buffer.concat(s))));' +
-  'for(const [name,text] of files){const at=p.join(part,name);f.mkdirSync(p.dirname(at),{recursive:true,mode:0o700});f.writeFileSync(at,Buffer.from(text,"base64"),{mode:0o600})}' +
+  'for(const [name,text] of files){const at=p.join(part,name);f.mkdirSync(p.dirname(at),{recursive:true,mode:0o700});f.writeFileSync(at,Buffer.from(text,"base64"),{mode:name.endsWith("/spawn-helper")?0o700:0o600})}' +
   'if(f.existsSync(to))void f.promises.rm(part,{recursive:true});else f.renameSync(part,to);' +
   'console.log("oyakata done")})'
 
@@ -153,6 +155,7 @@ export function farCode(scripts: string, linuxPtyDir: string, target: FarTarget)
   lib('lib')
   if (windows) for (const part of ['conpty.node', 'conpty_console_list.node']) take(`prebuilds/${target.replace('win', 'win32')}/${part}`)
   else take(`prebuilds/${target}/pty.node`)
+  if (target.startsWith('darwin')) take(`prebuilds/${target}/spawn-helper`)
   const hash = createHash('sha256')
   for (const path of Object.keys(files).sort()) hash.update(`${path}\n${files[path]}\n`)
   const { version } = JSON.parse(readFileSync(join(ptyDir, 'package.json'), 'utf8')) as { version: string }
@@ -293,15 +296,15 @@ export function readLook(said: string): FarMachine | null {
   const [name, machine = ''] = system.trim().split(' ')
   const processor = /^(x86_64|amd64)$/i.test(machine) ? 'x64' : /^(aarch64|arm64)$/i.test(machine) ? 'arm64' : null
   const [tar] = after('oyakata tar: ')
-  const known = name === 'Linux' ? home.startsWith('/') : name === 'Windows' && !!tar
+  const known = name === 'Linux' || name === 'Darwin' ? home.startsWith('/') : name === 'Windows' && !!tar
   if (!known || !processor) throw new FarError('system', system.trim())
   const has = new Set(after('oyakata has: '))
-  return { target: `${name === 'Linux' ? 'linux' : 'win'}-${processor}`, home, ...(tar ? { tar } : {}), known: lines.includes('oyakata was here'), has: (folder) => has.has(folder) }
+  return { target: `${name === 'Linux' ? 'linux' : name === 'Darwin' ? 'darwin' : 'win'}-${processor}`, home, ...(tar ? { tar } : {}), known: lines.includes('oyakata was here'), has: (folder) => has.has(folder) }
 }
 
 export interface FarReady {
   /** What it is, as Node names it (`process.platform` there). */
-  system: 'linux' | 'win32'
+  system: 'linux' | 'darwin' | 'win32'
   /** The program to start there for a connection to the host (see src/host/connect.ts). */
   connect: string[]
   /** The mark of the host it starts. One that ran already may have another. */
@@ -338,7 +341,7 @@ export async function prepareFar(o: {
     const codes = new Map(targets.map((t) => [t, farCode(o.scripts, o.ptyDir, t)]))
     return { codes, folders: [...targets.map(nodeName), ...[...codes.values()].map((c) => c.folder)] }
   }
-  let sent = named(['linux-x64', 'linux-arm64'])
+  let sent = named(['linux-x64', 'linux-arm64', 'darwin-x64', 'darwin-arm64'])
   const look = await runFar(o.start, ['sh', '-c', LOOK, 'sh', ...sent.folders], null, quietMs)
   let machine = readLook(look.said)
   // It answered, and not as a Linux does. 255 is ssh's own word that it did not reach it.
@@ -398,7 +401,7 @@ export async function prepareFar(o: {
     if (sent.code !== 0 || !sent.said.includes('oyakata done')) throw new FarError('send', told(sent))
   }
   return {
-    system: 'linux',
+    system: machine.target.startsWith('darwin') ? 'darwin' : 'linux',
     connect: [`${host}/${node}/node`, `${host}/${code.folder}/connect.js`, o.id],
     fingerprint: code.fingerprint,
     helper: [`${host}/${node}/node`, `${host}/${code.folder}/far.js`],

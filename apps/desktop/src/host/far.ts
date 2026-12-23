@@ -42,7 +42,7 @@ import { pipeline } from 'node:stream/promises'
 import { Worker } from 'node:worker_threads'
 import { readShellEnv } from '../main/loginShellEnv'
 import { killTree } from '../shared/childEnd'
-import { spawnHidden } from '../shared/hiddenChild'
+import { spawnHidden, spawnSyncHidden } from '../shared/hiddenChild'
 import { wordsCommand } from '../main/pipeCommand'
 import type { FarFolderJob } from '../shared/farFolderJobs'
 import { COPIES_FILE, eachLine, FAR_ANSWER, FAR_FOLDERS_MAX, type CopiesUsed, type FarChatJob, type FarCheckJob, type FarChecked, type FarEnvironments, type FarFolders, type FarProgram, type FarProgramJob, type FilesJob } from '../shared/farJobs'
@@ -208,6 +208,7 @@ const PART_MS = 24 * 60 * 60 * 1000
 
 /** What the programs running there were started with, to see which copies they use. Only the person's own can be read. */
 function running(): string {
+  if (process.platform === 'darwin') return spawnSyncHidden('ps', ['-xo', 'args='], { encoding: 'utf8' }).stdout
   let all = ''
   for (const pid of readdirSync('/proc')) {
     if (!/^\d+$/.test(pid)) continue
