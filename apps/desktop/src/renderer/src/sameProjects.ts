@@ -6,14 +6,16 @@ import { projectFolder, projectKey, sameProjects, type SameProjects, type Sessio
 
 const places = new Map<string, string>()
 const asked = new Set<string>()
+/** Those answered for, with a place or without one. */
+const answered = new Set<string>()
 
 /** A folder's real place, if it was asked for before. */
 export const knownPlace = (folder: string): string | undefined => places.get(projectKey(folder, window.oyakata.platform))
 
 const NONE: readonly string[] = []
 
-/** `more`: folders to know the place of too, such as those muted. */
-export function useSameProjects(sessions: readonly Session[], more: readonly string[] = NONE): SameProjects {
+/** `known`: every session's folder was answered for. `more`: folders to know the place of too, such as those muted. */
+export function useSameProjects(sessions: readonly Session[], more: readonly string[] = NONE): { same: SameProjects; known: boolean } {
   const platform = window.oyakata.platform
   const [answers, setAnswers] = useState(0)
   useEffect(() => {
@@ -26,11 +28,16 @@ export function useSameProjects(sessions: readonly Session[], more: readonly str
     for (const key of folders.keys()) asked.add(key)
     void window.oyakata.realPlaces([...folders.values()]).then((found) => {
       ;[...folders.keys()].forEach((key, i) => { if (found[i]) places.set(key, found[i]) })
+    }, () => {}).finally(() => {
+      for (const key of folders.keys()) answered.add(key)
       setAnswers((n) => n + 1)
-    }, () => {})
+    })
   }, [sessions, more, platform])
-  return useMemo(
-    () => sameProjects(sessions.filter((s) => !s.draft), knownPlace, platform),
-    [sessions, platform, answers],
-  )
+  return useMemo(() => {
+    const started = sessions.filter((s) => !s.draft)
+    return {
+      same: sameProjects(started, knownPlace, platform),
+      known: started.every((s) => !projectFolder(s) || answered.has(projectKey(projectFolder(s), platform))),
+    }
+  }, [sessions, platform, answers])
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Session } from './index.ts'
-import { EMPTY_SHELF, archiveProject, parseShelf, projectsComingBack, runningSessions, setProjectPinned, shelfAsListed, shelveGroups, unarchiveProject } from './projectShelf.ts'
+import { EMPTY_SHELF, archiveProject, parseShelf, projectsComingBack, runningSessions, setProjectPinned, shelfAsListed, shelfKeysOf, shelveGroups, unarchiveProject } from './projectShelf.ts'
 
 const session = (id: string): Session => ({ id, vendor: 'claude', cwd: '/work', title: id, createdAt: 1 }) as Session
 const group = (key: string, ...ids: string[]) => ({ key, label: key, detail: `/${key}`, sessions: ids.map(session) })
@@ -109,4 +109,18 @@ test('what was saved under each path of one project holds for the project they a
   // A pin under either path pins it.
   assert.deepEqual(shelfAsListed(setProjectPinned(EMPTY_SHELF, '/data/shop', true), same).pinned, ['/home/me/shop'])
   assert.equal(shelfAsListed(saved, new Map()), saved)
+})
+
+test('a project that a session brings back is off the shelf under all its paths, and stays when the session ends', () => {
+  const same = new Map([['/data/shop', { key: '/home/me/shop', folder: '/home/me/shop' }]])
+  const all = ['1', '2']
+  const saved = ['/home/me/shop', '/data/shop', '/other'].reduce((shelf, path) => archiveProject(shelf, path, all), EMPTY_SHELF)
+  // By path, the one whose session runs again comes back.
+  const back = projectsComingBack([group('/home/me/shop', '1'), group('/data/shop', '2')], saved, any, (id) => (id === '2' ? 'working' : 'not-started'))
+  assert.deepEqual([...back], ['/data/shop'])
+  const next = shelfKeysOf(back, saved, same).reduce(unarchiveProject, saved)
+  assert.deepEqual(Object.keys(next.archived), ['/other'])
+  assert.equal(projectsComingBack([group('/home/me/shop', '1', '2')], shelfAsListed(next, same), any, () => 'exited').size, 0)
+  assert.deepEqual(shelveGroups([group('/home/me/shop', '1', '2')], shelfAsListed(next, same), any).archived, [])
+  assert.deepEqual(shelfKeysOf(new Set(), saved, same), [])
 })

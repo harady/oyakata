@@ -45,6 +45,16 @@ export function shelfAsListed(shelf: ProjectShelf, same: SameProjects): ProjectS
   return { pinned: [...new Set(shelf.pinned.map(listed))], archived }
 }
 
+/**
+ * What is taken off the shelf when projects come back because of a session: every path the project is
+ * archived under, or it would go away again once that session has ended.
+ */
+export function shelfKeysOf(back: ReadonlySet<string>, shelf: ProjectShelf, same: SameProjects): string[] {
+  const listed = (key: string) => same.get(key)?.key ?? key
+  const came = new Set([...back].map(listed))
+  return Object.keys(shelf.archived).filter((key) => came.has(listed(key)))
+}
+
 export function setProjectPinned(shelf: ProjectShelf, key: string, pinned: boolean): ProjectShelf {
   const rest = shelf.pinned.filter((k) => k !== key)
   return { ...shelf, pinned: pinned ? [...rest, key] : rest }

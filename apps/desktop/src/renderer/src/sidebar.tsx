@@ -35,6 +35,7 @@ import {
   setProjectMuted,
   shelfAsListed,
   archiveProject,
+  shelfKeysOf,
   unarchiveProject,
   projectsComingBack,
   shelveGroups,
@@ -308,7 +309,7 @@ function SidebarLists(props: {
   const [inWorkbench, setInWorkbench] = useState<ReadonlyMap<string, number>>(() => new Map())
   const preferences = props.state.settings?.repositoryPreferences
   const mutedFolders = useMemo(() => (preferences ?? []).filter((saved) => saved.muted).map((saved) => saved.folder), [preferences])
-  const same = useSameProjects(props.state.sessions, mutedFolders)
+  const { same, known: sameKnown } = useSameProjects(props.state.sessions, mutedFolders)
   // What was saved of a project is under the path it had then: looked up under each path it has.
   const shelfListed = shelfAsListed(shelf, same)
   const orderListed = [...new Set(projectOrder.map((key) => same.get(key)?.key ?? key))]
@@ -564,13 +565,14 @@ function SidebarLists(props: {
   const back = (from: typeof shelf, sameProjects: typeof same | undefined) => listView.groupBy === 'folder' && Object.keys(from.archived).length
     ? projectsComingBack(groupSessions(listed, DEFAULT_LIST_VIEW, { ...listContext, hideDetached: false, sameProjects }), from, shelvable, statusOf)
     : undefined
-  // Taken off the shelf path by path: one put away under another path, with nothing new in it, stays saved.
+  // Told path by path: one put away under another path before they were one, with nothing new in it, stays saved.
+  // With a session that runs or is new, all the paths are taken off, once it is known which they are.
   const comingBack = back(shelf, undefined)
   const shelved = listView.groupBy === 'folder' ? shelveGroups(groups, shelfListed, shelvable, same.size ? back(shelfListed, same) : comingBack) : null
   if (shelved) groups.splice(0, groups.length, ...shelved.shown)
   const archivedProjects = shelved?.archived ?? []
   useEffect(() => {
-    if (comingBack?.size) changeShelf((latest) => [...comingBack].reduce(unarchiveProject, latest))
+    if (comingBack?.size && sameKnown) changeShelf((latest) => shelfKeysOf(comingBack, latest, same).reduce(unarchiveProject, latest))
   })
   // What the user chose (the view, a pin, a move under another, a session added or removed) shows at once;
   // only the movement that comes of activity (what was last active) waits: while the pointer is on the list,

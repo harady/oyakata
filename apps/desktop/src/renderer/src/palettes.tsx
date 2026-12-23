@@ -450,7 +450,7 @@ export function JumpPalette(props: {
   const filterTrigger = useRef<HTMLButtonElement>(null)
   const projectMenu = useRef<HTMLDivElement>(null)
   const platform = window.oyakata.platform
-  const same = useSameProjects(props.state.sessions)
+  const { same } = useSameProjects(props.state.sessions)
   const { projects, projectByCwd } = useMemo(() => {
     const projects = new Map<string, string>()
     const projectByCwd = new Map<string, string>()

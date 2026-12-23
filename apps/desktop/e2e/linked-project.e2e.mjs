@@ -116,6 +116,15 @@ try {
   assert.deepEqual(await kept(), archived)
   console.log('PASS A project archived under both paths stays archived, and what is saved stays as it was')
 
+  await show({ pinned: [], archived: {} })
+  const row = again.locator('.sidebar .session', { hasText: 'Through the link' })
+  await row.click()
+  assert(await until(async () => /Ready/.test(await again.locator('.pane .xterm-rows').first().innerText().catch(() => ''))), 'The session of the linked project did not start')
+  await show(archived)
+  assert(await until(async () => Object.keys((await kept()).archived).length === 0), `A project with a session that runs is still archived: ${JSON.stringify(await kept())}`)
+  assert.equal(await listed(), 2, 'A project with a session that runs is not in the list')
+  console.log('PASS A session that runs takes the project off the archive under both paths')
+
   await app.close()
   const { settings } = JSON.parse(readFileSync(join(data, 'state.json'), 'utf8'))
   assert.deepEqual({ trustedFolders: settings.trustedFolders, repositoryPreferences: settings.repositoryPreferences }, saved)

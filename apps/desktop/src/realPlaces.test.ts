@@ -21,6 +21,20 @@ test('a drive with a folder that does not answer is asked for no other until it 
   assert.deepEqual(await realPlaces([at('next')], real, 20), [at('real')])
 })
 
+test('two windows that ask at the same time both get the places, each folder being asked for once', async () => {
+  const asked: string[] = []
+  const real = async (folder: string) => {
+    asked.push(folder)
+    await new Promise((done) => setTimeout(done, 5))
+    return at('real')
+  }
+  const folders = [at('one'), at('two'), at('three')]
+  const [first, second] = await Promise.all([realPlaces(folders, real, 1000), realPlaces(folders, real, 1000)])
+  assert.deepEqual(first, folders.map(() => at('real')))
+  assert.deepEqual(second, first)
+  assert.deepEqual(asked, folders)
+})
+
 test('a folder that is gone has no place, and the next one is asked for', async () => {
   const real = (folder: string) => (folder === at('gone') ? Promise.reject(new Error('ENOENT')) : Promise.resolve(folder))
   assert.deepEqual(await realPlaces([at('gone'), at('here')], real, 20), [null, at('here')])
