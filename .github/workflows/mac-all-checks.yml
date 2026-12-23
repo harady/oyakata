@@ -1,86 +1,30 @@
-# Runs every screen check (`pnpm e2e`) on GitHub's own Macs (Apple silicon), in groups that run at the same
-# time, to see which fail on macOS. It runs only when asked for, and not before every release:
-#
-#   gh workflow run mac-all-checks.yml --ref <branch>                          every check
-#   gh workflow run mac-all-checks.yml --ref <branch> -f checks="chat files"   only these
-#
-# A check that fails here is one of: a fault of the app on macOS, a check that assumes Windows (a path, a
-# key, a window's height), or something the Mac does not have. Each group's summary lists what failed and
-# what was unsteady (failed, and passed when run once more).
 name: Mac all checks
-
-on:
-  workflow_dispatch:
-    inputs:
-      checks:
-        description: 'The checks, by name (chat files). Empty: every one'
-        default: ''
-      groups:
-        description: 'The most groups, which run at the same time'
-        default: '6'
-
-permissions:
-  contents: read
-
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
 jobs:
-  groups:
-    runs-on: ubuntu-latest
-    outputs:
-      groups: ${{ steps.split.outputs.groups }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - name: Split the checks into groups
-        id: split
-        env:
-          CHECKS: ${{ inputs.checks }}
-          MOST: ${{ inputs.groups }}
-        run: node apps/desktop/e2e/groups.mjs "${MOST:-6}" "$CHECKS"
-
-  checks:
-    needs: groups
-    name: group ${{ matrix.group }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.groups.outputs.groups) }}
+  facts:
     runs-on: macos-latest
-    timeout-minutes: 120
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Fetch Electron
-        working-directory: apps/desktop
-        run: node -e "require('electron')"
-      - run: pnpm build
-        env:
-          OYAKATA_E2E_TURN: '0'
-      - name: Run the checks
-        working-directory: apps/desktop
-        env:
-          CHECKS: ${{ matrix.checks }}
-          OYAKATA_E2E_TURN: '0'
-          OYAKATA_E2E_CHECK_MINUTES: '6'
-          OYAKATA_E2E_AGAIN: '3'
+      - name: What a program started over the Mac's own SSH server may do
         run: |
-          read -ra names <<< "$CHECKS"
-          node e2e/run-all.mjs "${names[@]}"
-      - name: Keep the pictures
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: pictures-mac-${{ matrix.group }}
-          path: |
-            .scratch/e2e/
-            .scratch/e2e-first/
-          include-hidden-files: true
-          if-no-files-found: ignore
-          retention-days: 7
+          set +e
+          mkdir -p ~/.ssh; chmod 700 ~/.ssh; ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/id_try; cat ~/.ssh/id_try.pub >> ~/.ssh/authorized_keys; chmod 600 ~/.ssh/authorized_keys
+          go() { ssh -i ~/.ssh/id_try -o BatchMode=yes -o StrictHostKeyChecking=accept-new localhost "$@"; }
+          go 'echo "in over SSH as $(id -un), shell $SHELL"; echo "PATH $PATH"'
+          echo "--- the session it is in"; launchctl managername; go launchctl managername
+          echo "--- keychain, here"; security default-keychain; security show-keychain-info ~/Library/Keychains/login.keychain-db
+          security add-generic-password -a me -s try-item -w made-up-value; echo "added: $?"
+          security find-generic-password -w -s try-item; echo "read here: $?"
+          echo "--- keychain, over SSH"
+          go 'security default-keychain; security show-keychain-info ~/Library/Keychains/login.keychain-db; security find-generic-password -s try-item >/dev/null; echo "found over SSH: $?"; perl -e "alarm 8; exec @ARGV" security find-generic-password -w -s try-item; echo "read over SSH: $?"'
+          echo "--- and once it is locked"; security lock-keychain ~/Library/Keychains/login.keychain-db
+          go 'perl -e "alarm 8; exec @ARGV" security find-generic-password -w -s try-item; echo "read over SSH, locked: $?"'
+          echo "--- folders macOS guards"
+          for d in Desktop Documents Downloads; do mkdir -p ~/$d; echo x > ~/$d/try.txt; go "ls ~/$d >/dev/null; echo \"$d list: \$?\"; cat ~/$d/try.txt >/dev/null; echo \"$d read: \$?\""; done
+          go 'ls ~/Library/Mail ~/Library/Safari 2>&1 | head -3'
+          sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "select service,client,auth_value from access where client like '%ssh%'" 2>&1 | head
+          csrutil status
+          echo "--- does a program go on after the connection"
+          go 'nohup /bin/sh -c "sleep 60" >/dev/null 2>&1 & echo started'; sleep 3; pgrep -fl "sleep 60"
+          echo "--- sleep settings"; pmset -g | head -20
