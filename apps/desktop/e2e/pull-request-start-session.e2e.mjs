@@ -50,7 +50,8 @@ const mine = join(data, 'app-mine')
 git(app, 'worktree', 'add', '-q', '-b', 'mine', mine)
 
 const url = (n) => `https://github.com/example/app/pull/${n}`
-const pulls = file('pulls.json', { app: [{ headRefName: 'mine', number: 5, state: 'OPEN', isDraft: false, url: url(5), updatedAt: '2026-11-30T00:00:00Z', title: 'My own' }] })
+const listed = (number, headRefName, title, isCrossRepository = false) => ({ headRefName, number, state: 'OPEN', isDraft: false, url: url(number), updatedAt: '2026-11-30T00:00:00Z', title, isCrossRepository })
+const pulls = file('pulls.json', { app: [listed(5, 'mine', 'My own'), listed(7, 'feature/review-me', 'Review me'), listed(8, 'main', 'From a stranger', true)] })
 const view = file('view.json', {
   7: { number: 7, title: 'Review me', state: 'OPEN', isDraft: false, url: url(7), headRefName: 'feature/review-me', isCrossRepository: false },
   8: { number: 8, title: 'From a stranger', state: 'OPEN', isDraft: false, url: url(8), headRefName: 'main', isCrossRepository: true },
@@ -135,8 +136,8 @@ try {
   await shot('pull-request-start-session.png')
   await start(review).click()
   check('one of no session opens the New session page with a first message about it', await says(url(7)), await message().inputValue().catch(() => 'no page'))
-  const note = draft().locator('.composer-note[role="note"]', { hasText: '#7' })
-  check('it says it starts on the branch of that pull request, with its title', await note.waitFor({ timeout: 10_000 }).then(() => true, () => false) && (await note.innerText()).includes('Review me'), await draft().innerText())
+  const note = () => draft().locator('.composer-note[role="note"]', { hasText: '#7' })
+  check('it says it starts on the branch of that pull request, with its title', await note().waitFor({ timeout: 10_000 }).then(() => true, () => false) && (await note().innerText()).includes('Review me'), await draft().innerText())
   check('the title, which others wrote, is not in the message', !(await message().inputValue()).includes('Review me'))
   check('in a new worktree', (await draft().locator('.worktree-chip').innerText()).includes('New worktree'))
   await shot('pull-request-start-session-page.png')
@@ -144,14 +145,14 @@ try {
   await message().fill(`Look at ${url(7)} for me`)
 
   await start(await openRow(8)).click()
-  check('another one takes a page of its own', await says(url(8)) && sessions().filter((s) => s.draft).length === 2, String(sessions().filter((s) => s.draft).length))
+  check('another one takes a page of its own', await says(url(8)) && await until(() => sessions().filter((s) => s.draft).length === 2), String(sessions().filter((s) => s.draft).length))
 
   // The app closed and opened again: the page is still for its pull request.
   await closeApp(running)
   running = await launch()
   page = await running.firstWindow()
   await start(await openRow(7)).click()
-  check('after the app is opened again, its page is as it was left', await says('Look at') && await note.waitFor({ timeout: 10_000 }).then(() => true, () => false), await draft().innerText())
+  check('after the app is opened again, its page is as it was left', await says('Look at') && await note().waitFor({ timeout: 10_000 }).then(() => true, () => false), await draft().innerText())
 
   const question = (name) => draft().getByRole('alertdialog', { name })
   await inTerminal()
