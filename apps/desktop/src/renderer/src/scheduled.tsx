@@ -9,6 +9,7 @@ import {
   folderName,
   worktreeLabel,
   hasLaunchOptions,
+  lastRunGivenToBot,
   newId,
   nextDue,
   parseCron,
@@ -139,6 +140,8 @@ export function ScheduledPage(props: {
   chosen: string | null
   onChoose: (id: string | null) => void
   onOpenSession: (sessionId: string) => void
+  /** Whether a session is there still, to be opened. */
+  hasSession: (sessionId: string) => boolean
   /** The command an agent starts with (as the settings say), for its models. */
   commandFor: (vendor: VendorId) => string
 }) {
@@ -185,7 +188,7 @@ export function ScheduledPage(props: {
     .filter((folder) => folder && !existingPaths.has(folder))
   const runs = draft ? (list.runs[draft.id] ?? []).slice().reverse() : []
   const botWork = draft?.botId ? bots.find((b) => b.id === draft.botId)?.workSessionId : undefined
-  const lastGiven = runs.find((r) => r.status === 'completed')
+  const lastGiven = botWork && props.hasSession(botWork) ? lastRunGivenToBot(runs) : undefined
   const runLimit = history && history.taskId === draft?.id ? history.limit : RUNS_PER_PAGE
   const isNew = !!draft && !list.tasks.some((x) => x.id === draft.id)
   const query = search.trim().toLocaleLowerCase()
