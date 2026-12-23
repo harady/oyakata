@@ -9,7 +9,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 If you go back to an earlier version, workbench groups are lost (the workbenches stay), and so is pull request news not yet sent to a bot.
 
 ### Added
-- Sessions on another machine, marked **Experimental**: choose **Folder over SSH or in WSL…** on the New session page to work in a folder on a Linux or Windows computer you reach over SSH, or in a WSL distribution. The agent installed there runs there, with its own sign-in. Claude Code and Codex run as a chat or in a terminal, the other agents in a terminal, and files you attach are sent there. See [Working on another machine](docs/another-machine.md) for what it needs and what does not work there yet.
+- Sessions on another machine, in beta: choose **Folder over SSH or in WSL…** on the New session page to work in a folder on a Linux or Windows computer you reach over SSH, or in a WSL distribution. The agent installed there runs there, with its own sign-in. Claude Code and Codex run as a chat or in a terminal, the other agents in a terminal, and files you attach are sent there. See [Working on another machine](docs/another-machine.md) for what it needs and what does not work there yet.
 - **Items** lists the open pull requests of every repository your sessions work in, and those that ask for your review, by what each waits for. Agents get the same list with `oyakata pr list`.
 - **Write a review** in a pull request's view sends your own review, with comments on lines. All of it is shown before you submit it.
 - `oyakata pr link <URL>` shows a pull request of another repository, and how its checks stand, with the session that opened it.

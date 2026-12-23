@@ -8,7 +8,7 @@ Run Claude Code, Codex, Grok Build, Antigravity and other agent CLIs in one wind
 
 *Oyakata* (親方) is Japanese for the master of a workshop: the person who leads a crew of skilled craftsmen and keeps the work moving. In this app, the agents are the craftsmen. You are the oyakata.
 
-> **Status:** early preview (v0.1.24). Windows, macOS and an experimental Linux build.
+> **Status:** v0.2.0. Windows and macOS. Linux is in beta.
 
 [Download for Windows or Linux](https://github.com/harady/oyakata/releases/latest) · [macOS](#macos) · [Features](docs/features.md) · [Troubleshooting](docs/troubleshooting.md)
 
@@ -44,16 +44,16 @@ The full list is in [docs/features.md](docs/features.md).
 | Grok Build | ✓ | ✓ | reported by the agent |
 | Antigravity | ✓ | ✓ | reported in a chat, estimated in a terminal |
 | OpenCode | ✓ | ✓ | reported in a chat, estimated in a terminal |
-| GitHub Copilot CLI | ✓ | ✓ | reported in a chat, estimated in a terminal |
-| Kimi Code (experimental chat) | ✓ | ✓ | reported in a chat, estimated in a terminal |
-| Goose (experimental chat) | ✓ | ✓ | reported in a chat, estimated in a terminal |
-| Cline (experimental chat) | ✓ | ✓ | reported in a chat, estimated in a terminal |
-| Kilo Code (experimental chat) | ✓ | ✓ | reported in a chat, estimated in a terminal |
-| Muse Code (experimental chat) | ✓ | ✓ | reported in a chat, estimated in a terminal |
-| Kiro (experimental chat) | ✓ | ✓ | reported in a chat, estimated in a terminal |
-| Auggie (experimental chat) | ✓ | ✓ | reported in a chat, estimated in a terminal |
-| Droid (experimental chat) | ✓ | ✓ | reported in a chat, estimated in a terminal |
-| Qwen Code (experimental chat) | ✓ | ✓ | reported in a chat, estimated in a terminal |
+| GitHub Copilot CLI (chat in beta) | ✓ | ✓ | reported in a chat, estimated in a terminal |
+| Kimi Code (chat in beta) | ✓ | ✓ | reported in a chat, estimated in a terminal |
+| Goose (chat in beta) | ✓ | ✓ | reported in a chat, estimated in a terminal |
+| Cline (chat in beta) | ✓ | ✓ | reported in a chat, estimated in a terminal |
+| Kilo Code (chat in beta) | ✓ | ✓ | reported in a chat, estimated in a terminal |
+| Muse Code (chat in beta) | ✓ | ✓ | reported in a chat, estimated in a terminal |
+| Kiro (chat in beta) | ✓ | ✓ | reported in a chat, estimated in a terminal |
+| Auggie (chat in beta) | ✓ | ✓ | reported in a chat, estimated in a terminal |
+| Droid (chat in beta) | ✓ | ✓ | reported in a chat, estimated in a terminal |
+| Qwen Code (chat in beta) | ✓ | ✓ | reported in a chat, estimated in a terminal |
 | Other agent CLIs found on your computer (Gemini CLI, Cursor, Aider and more) | ✓ | | estimated from its output |
 | A shell of your choice | ✓ | | |
 
@@ -77,9 +77,9 @@ Oyakata updates itself. When a new version is ready, **Update x.y.z ready · Res
 2. Download `Oyakata-<version>-arm64.dmg` for Apple silicon or `Oyakata-<version>-x64.dmg` for Intel.
 3. Open the disk image and drag **Oyakata** to **Applications**. Install and sign in to an [agent CLI](docs/agents.md), then open Oyakata.
 
-### Linux (experimental)
+### Linux (beta)
 
-The Linux build is tested much less than the Windows one, so expect rough edges.
+In containers, version 0.1.28 was installed and started on Ubuntu, Debian, Fedora, openSUSE and Arch Linux: see [what was checked](docs/install-and-update.md#linux-beta). Other systems may work and have not been checked.
 
 > **On some setups the AppImage runs without the Chromium sandbox,** without saying so, Ubuntu 24.04 with its default settings among them; the .deb and .rpm keep it on. [Read what that means](docs/install-and-update.md#the-sandbox) before you use it.
 
@@ -120,7 +120,7 @@ A release built to send usage counts shares a few daily counts by default, such 
 - [How agents are run](docs/how-agents-run.md): status hooks and resuming conversations
 - [Install and update](docs/install-and-update.md): updates, and installing builds of your own
 - [Troubleshooting](docs/troubleshooting.md): memory, logs and problem reports
-- [Working on another machine](docs/another-machine.md) (experimental): run a session in a folder over SSH or in WSL
+- [Working on another machine](docs/another-machine.md) (beta): run a session in a folder over SSH or in WSL
 - [Using Oyakata with WSL](docs/wsl.md): what works with agents inside a WSL distribution
 - [Privacy](docs/privacy.md): everything the app sends over the network, and what stays on your computer
 - [Usage counts](docs/telemetry.md): what the app counts, and how to turn it off

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mobileActivity } from './mobile.ts'
-import { commentArrived, linesUnder, mobileThreads, parseMobileComment } from './pullRequestComments.ts'
+import { commentArrived, linesUnder, mobileThreads, parseMobileComment, parseResolvedThreads } from './pullRequestComments.ts'
 
 test('words sent are found again only when they are newer than all that was shown', () => {
   const sent = { login: 'me', body: 'Thanks!\nDone.', above: 10 }
@@ -58,4 +58,22 @@ test('the phone is told when it does not get everything', () => {
     assert.equal(got.more, true)
     assert.ok(got.comments.length <= 10 && got.threads!.length <= 10)
   }
+})
+
+test('a thread says when it is resolved, and what is not known is told', () => {
+  const thread = (id: unknown, isResolved: unknown) => ({ isResolved, comments: { nodes: [{ databaseId: id }] } })
+  const resolved = parseResolvedThreads([thread(1, true), thread(2, false), thread(null, true), thread(3, 'yes'), null, { isResolved: true, comments: { nodes: [] } }])
+  assert.deepEqual([...resolved!], [[1, true], [2, false]])
+  assert.equal(parseResolvedThreads(null), null)
+  const row = (id: number, o: object = {}) => ({ id, path: 'a.ts', author: 'bea', body: 'c', ...o })
+  const held = { number: 7, url: 'https://github.com/example/web/pull/7' }
+  const read = { comments: [], reviews: [], lastComment: 0 }
+  const got = (ids: number[], map?: ReadonlyMap<number, boolean>) => mobileActivity(held, read, { ok: true, comments: ids.map((id) => row(id)), resolved: map })
+  assert.deepEqual(got([2, 1], resolved!).threads?.map((t) => [t.id, t.resolved]), [[2, undefined], [1, true]])
+  assert.equal(got([2, 1], resolved!).resolvedUnread, undefined)
+  assert.equal(got([3, 1], resolved!).resolvedUnread, true, 'one GitHub did not name')
+  assert.equal(got([1]).resolvedUnread, true, 'none read')
+  assert.equal(got([]).resolvedUnread, undefined, 'none to know of')
+  // A reply is in the thread of the comment it answers.
+  assert.equal(mobileThreads([row(9, { replyTo: 1 })], (s) => s, resolved!)[0]?.resolved, true)
 })

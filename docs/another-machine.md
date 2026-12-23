@@ -1,6 +1,6 @@
 # Working on another machine
 
-> **Experimental.** This is new, and tried much less than sessions on this computer. What has been checked: terminals, and Claude Code and Codex chats, on Linux (over SSH and in WSL) and on Windows (over SSH). The chats were checked with programs that stand in for the two agents, not yet with the real ones signed in there.
+> **Beta.** Checked so far: terminals, and Claude Code and Codex chats, on Linux (over SSH and in WSL) and on Windows (over SSH). The chats were checked with programs that stand in for the two agents, not yet with the real ones signed in there. What cannot be done there yet is in [What does not work there yet](#what-does-not-work-there-yet).
 
 A session can run in a folder on a computer you reach over SSH, or in a WSL distribution on this one. The agent and its commands run there, and you follow it here like any other session.
 
@@ -15,7 +15,7 @@ A session can run in a folder on a computer you reach over SSH, or in a WSL dist
 ## Choose a folder there
 
 1. On the **New session** page, open the folder list and choose **Folder over SSH or in WSL…**.
-2. Choose a name. The list shows the hosts in your `~/.ssh/config` and your WSL distributions. You can also type an address, as `user@host`. For a port, a key or a jump host, give the computer a name in `~/.ssh/config`.
+2. Choose a name. The list shows the hosts in your `~/.ssh/config` and your WSL distributions, each marked **Running** or **Stopped** when WSL says so. A stopped one starts when you connect to it, which takes some seconds. You can also type an address, as `user@host`. For a port, a key or a jump host, give the computer a name in `~/.ssh/config`.
 3. The first time, Oyakata says what it puts on that machine. Nothing is put there until you agree.
 4. Open folders until you are in the right one, or type its path, and choose **Use this folder**. On a Windows machine, **Up one folder** from a drive lists the drives.
 

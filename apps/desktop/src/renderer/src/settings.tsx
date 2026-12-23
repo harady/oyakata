@@ -1502,7 +1502,7 @@ function ExtraAgentRow(props: { vendor: VendorId; settings: AppSettings | undefi
 
 /**
  * An agent of the person's own that also speaks the Agent Client Protocol: the command line that
- * starts it so (`mytool acp`), which lets it open as a chat. Experimental: the app shows only what
+ * starts it so (`mytool acp`), which lets it open as a chat. In beta: the app shows only what
  * the agent says of itself.
  */
 function ChatCommandField(props: { vendor: VendorId; settings: AppSettings | undefined; update: Update }) {
@@ -1523,7 +1523,7 @@ function ChatCommandField(props: { vendor: VendorId; settings: AppSettings | und
   const id = `agent-acp-${props.vendor}`
   return (
     <div className="agent-acp">
-      <label htmlFor={id}>{t('Chat command (ACP, experimental)')}</label>
+      <label htmlFor={id}>{t('Chat command (ACP, beta)')}</label>
       <input id={id} value={draft} placeholder={t('For example mytool acp')} spellCheck={false} maxLength={512}
         onChange={(e) => setDraft(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === 'Enter' && save()} />
       <p className="hint">{t('For an agent that speaks the Agent Client Protocol: it can then open as a chat. Sign in to it in a terminal first.')}</p>

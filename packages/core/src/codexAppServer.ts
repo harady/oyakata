@@ -97,6 +97,18 @@ const rpcId = (v: unknown): RpcId | undefined => (typeof v === 'number' && Numbe
 const APPROVALS = new Set(['item/commandExecution/requestApproval', 'item/fileChange/requestApproval', 'execCommandApproval', 'applyPatchApproval'])
 const PERMISSIONS_APPROVAL = 'item/permissions/requestApproval'
 
+/**
+ * Whether signing in is what a failed turn needs. A Codex nobody signed in to does not say
+ * `unauthorized`: its service refuses the request, and only the HTTP status says why. Another
+ * provider's 401 is about that provider's own key, which signing in to Codex does not change.
+ */
+function needsSignIn(error: Record<string, unknown>): boolean {
+  const info = error.codexErrorInfo
+  if (info === 'unauthorized') return true
+  const refused = isRecord(info) && Object.values(info).some((why) => isRecord(why) && why.httpStatusCode === 401)
+  return refused && /\burl: (?:https|wss):\/\/(?:api\.openai\.com|chatgpt\.com)\//.test(str(error.message) ?? '')
+}
+
 /** Reads one line from `codex app-server`. Lines the app has no use for give nothing. */
 export function parseCodexServerLine(line: string): CodexServerEvent[] {
   if (!line) return []
@@ -160,7 +172,7 @@ export function parseCodexServerLine(line: string): CodexServerEvent[] {
       const status = turn ? str(turn.status) : undefined
       if (!turnId || !threadId || (status !== 'completed' && status !== 'interrupted' && status !== 'failed')) return []
       const error = turn && isRecord(turn.error) ? str(turn.error.message) : undefined
-      const signInFailed = turn && isRecord(turn.error) && turn.error.codexErrorInfo === 'unauthorized'
+      const signInFailed = turn && isRecord(turn.error) && needsSignIn(turn.error)
       const usageLimit = turn && isRecord(turn.error) && turn.error.codexErrorInfo === 'usageLimitExceeded'
       return [{
         kind: 'turn-end', threadId, turnId, status,

@@ -6,9 +6,9 @@
 // gave, which a finished turn folds into one row. What was read is kept, for the same file, and
 // only what was written since is read the next time.
 
-import { closeSync, fstatSync, openSync, readSync } from 'node:fs'
 import { textWidth, type ChatOutline } from '../shared/chatOutline.ts'
-import { conversationFile, entriesOfLine, type ChatVendor } from './chatRead.ts'
+import { conversationFile, entriesOfLine, openConversation, type ChatVendor } from './chatRead.ts'
+import type { ConversationParts } from './conversationParts.ts'
 
 /** How much of the file is read at a time; other work goes on between pieces. */
 const PIECE = 16 * 1024 * 1024
@@ -124,14 +124,14 @@ function outlineLines(o: Outlining, vendor: ChatVendor, data: Buffer, base: numb
 }
 
 async function readOn(o: Outlining, vendor: ChatVendor, path: string, pieceSize: number): Promise<ChatOutline | null> {
-  let fd: number
+  let file: ConversationParts
   try {
-    fd = openSync(path, 'r')
+    file = openConversation(vendor, path)
   } catch {
     return null
   }
   try {
-    const size = fstatSync(fd).size
+    const size = file.size
     // Shortened (replaced): read again from its start.
     if (size < o.outline.size) Object.assign(o, fresh(), { reading: o.reading })
     // A line not ended at the end of a piece: what came of it so far, or, past what is parsed, its start.
@@ -140,7 +140,7 @@ async function readOn(o: Outlining, vendor: ChatVendor, path: string, pieceSize:
     // Read into the same piece each time (what is kept of it is copied).
     const piece = Buffer.allocUnsafe(Math.min(pieceSize, size - o.outline.size))
     for (let pos = o.outline.size; pos < size; ) {
-      const read = readSync(fd, piece, 0, Math.min(piece.length, size - pos), pos)
+      const read = file.readInto(piece, Math.min(piece.length, size - pos), pos)
       if (!read) break
       const data = piece.subarray(0, read)
       let from = 0
@@ -177,7 +177,7 @@ async function readOn(o: Outlining, vendor: ChatVendor, path: string, pieceSize:
     }
     return o.outline
   } finally {
-    closeSync(fd)
+    file.close()
   }
 }
 

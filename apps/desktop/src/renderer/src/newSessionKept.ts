@@ -10,6 +10,7 @@ import { loadJson, saveJson } from './storage'
 
 const TEXTS_KEY = 'oyakata.newSessionTexts'
 const SCRATCH_KEY = 'oyakata.newSessionScratch'
+const ITEMS_KEY = 'oyakata.newSessionItems'
 
 export interface KeptNewSession {
   attachments: readonly PendingAttachment[]
@@ -46,6 +47,18 @@ export function saveNewSessionScratch(id: string, folder: string): void {
   saveJson(SCRATCH_KEY, { ...readPages(SCRATCH_KEY), [id]: folder })
 }
 
+/** The item a page was opened for (its number): the session is linked to it when it starts. */
+export function newSessionItem(id: string): number | undefined {
+  const n = Number(readPage(ITEMS_KEY, id))
+  return Number.isInteger(n) && n > 0 ? n : undefined
+}
+
+/** Null: it is no longer for an item. */
+export function saveNewSessionItem(id: string, n: number | null): void {
+  const { [id]: _was, ...others } = readPages(ITEMS_KEY)
+  saveJson(ITEMS_KEY, n === null ? others : { ...others, [id]: String(n) })
+}
+
 export function keptNewSession(id: string): KeptNewSession | undefined {
   return pages.get(id)
 }
@@ -57,7 +70,7 @@ export function keepNewSession(id: string, page: KeptNewSession): void {
 /** Forgets the pages started or closed: all but `open`. */
 export function keepOnlyNewSessions(open: ReadonlySet<string>): void {
   for (const id of pages.keys()) if (!open.has(id)) pages.delete(id)
-  for (const key of [TEXTS_KEY, SCRATCH_KEY]) {
+  for (const key of [TEXTS_KEY, SCRATCH_KEY, ITEMS_KEY]) {
     const all = Object.entries(readPages(key))
     const kept = all.filter(([id]) => open.has(id))
     if (kept.length < all.length) saveJson(key, Object.fromEntries(kept))

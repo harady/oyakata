@@ -29,7 +29,7 @@ export const settings: Readonly<Record<string, string>> = {
   Command: 'コマンド',
   'Command, for example mytool --flag': 'コマンド（例：mytool --flag）',
   'Add your own': '自分のエージェントを追加',
-  'Chat command (ACP, experimental)': 'チャットのコマンド（ACP・実験的）',
+  'Chat command (ACP, beta)': 'チャットのコマンド（ACP・ベータ版）',
   'For example mytool acp': '例：mytool acp',
   'For an agent that speaks the Agent Client Protocol: it can then open as a chat. Sign in to it in a terminal first.': 'Agent Client Protocol に対応したエージェントなら、チャットで開けるようになります。先にターミナルでサインインしておいてください。',
   'Agent status hooks': 'エージェントの状態フック',

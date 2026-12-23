@@ -65,6 +65,17 @@ function hold(url: string, to: Partial<Held>): void {
   if (to.draft) keepDraft(url, next.draft)
   for (const follow of followers) follow()
 }
+// Another window changed a draft, or sent it: shown here too. Left as it was, this one's would be kept
+// over it at the next key, or sent a second time. A box open here with nothing in it stays open.
+window.addEventListener('storage', (e) => {
+  if (e.key !== DRAFTS_KEY && e.key !== null) return
+  for (const [url, h] of held) {
+    const read = readDraft(url)
+    const open = h.draft.unsaved.filter((u) => !hasWords(h.draft, u) && !read.unsaved.some((r) => r.id === u.id) && (!u.of || read.comments.some((c) => c.id === u.of)))
+    held.set(url, { ...h, draft: { ...read, unsaved: [...read.unsaved, ...open] } })
+  }
+  for (const follow of followers) follow()
+})
 const changeDraft = (url: string, to: (draft: Draft) => Partial<Draft>): void => {
   const { draft } = heldFor(url)
   hold(url, { draft: { ...draft, ...to(draft) } })

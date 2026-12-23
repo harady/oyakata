@@ -7,8 +7,8 @@ import { execFileHidden } from '../shared/hiddenChild'
 
 export interface WslDistribution {
   name: string
-  /** Running now: one that is not starts first, which takes some seconds. */
-  running: boolean
+  /** Running now: one that is not starts first, which takes some seconds. Null when `wsl.exe` does not say. */
+  running: boolean | null
   /** The one `wsl.exe` starts when given none. */
   isDefault: boolean
 }
@@ -18,9 +18,9 @@ const NOT_FOR_WORK = /^docker-desktop(-data)?$/i
 
 /**
  * Reads `wsl.exe -l -v`: a heading, then a line for each, the default one marked with `*`. Its heading
- * and states may be in the language of Windows, so the columns are read by where they stand. A state
- * other than the English "Running" is taken as not running, which only means a start may take
- * longer than said.
+ * is in the language of Windows, so the columns are read by where they stand. The states are English
+ * in today's `wsl.exe`; any but "Running" and "Stopped" (one being installed, or a word in another
+ * language) is not taken for either.
  */
 export function parseWslList(text: string): WslDistribution[] {
   const out: WslDistribution[] = []
@@ -30,7 +30,7 @@ export function parseWslList(text: string): WslDistribution[] {
     if (!match) continue
     const [, star, name, state, version] = match
     if (version !== '2' || NOT_FOR_WORK.test(name!) || !usableMachineName(name!)) continue
-    out.push({ name: name!, running: /^running$/i.test(state!), isDefault: star === '*' })
+    out.push({ name: name!, running: /^running$/i.test(state!) ? true : /^stopped$/i.test(state!) ? false : null, isDefault: star === '*' })
   }
   return out
 }

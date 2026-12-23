@@ -114,6 +114,8 @@ try {
   assert.equal(await app.box.inputValue(), 'What I was writing', 'the words typed a moment before a crash are in the box again')
   console.log('PASS a half-written message is there after a crash')
 
+  // The box takes no key until the agent runs again, and press() does not wait for that.
+  assert.ok(await until(() => app.box.isEnabled()), 'the agent runs again')
   await app.box.press('Enter')
   await until(() => readFileSync(got, 'utf8').includes('What I was writing'))
   assert.match(readFileSync(got, 'utf8'), /What I was writing/, 'the message reaches the agent')

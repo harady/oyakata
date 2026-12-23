@@ -80,6 +80,21 @@ export function readAgentEndedMark(tail: string, data: string): { seen: boolean;
 }
 
 /**
+ * Whether output draws something to read: what the terminal or a shell sends as a program starts
+ * (ConPTY's modes on Windows, a shell turning bracketed paste on and off) draws nothing, and the
+ * agent has not drawn its screen yet. Counted as drawing, it let a first message go before the
+ * agent read its keys.
+ */
+export function drawsText(data: string): boolean {
+  const plain = data
+    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
+    .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '')
+    .replace(/\x1b[ -/]*[0-~]/g, '')
+    .replace(/[\x00-\x1f\x7f]/g, '')
+  return /\S/.test(plain)
+}
+
+/**
  * The agents `oyakata session new` starts: every agent the new session page offers, in that
  * page's order (the well-known ones, then a shell). Which of them are installed is a separate
  * question (`oyakata agent installed`).

@@ -75,6 +75,8 @@ try {
       return { box: Math.round(r.height), pane: Math.round(pane.height), inside: r.top >= pane.top && below.bottom <= pane.bottom, scrolls: el.scrollHeight > el.clientHeight }
     })
   const grows = async (what, box) => {
+    // A workbench is drawn a little smaller as it comes in: measured once it is in place.
+    await box.evaluate((el) => Promise.allSettled(document.getAnimations().filter((a) => a.effect?.target?.contains(el)).map((a) => a.finished)))
     const empty = (await measure(box)).box
     await box.fill('One line')
     check(`${what}: a short message leaves it as it was`, (await measure(box)).box === empty)
@@ -91,8 +93,11 @@ try {
   await captureWindow(app, join(shotsDir, 'composer-height-one.png'))
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1000, 520))
   await page.waitForFunction(() => innerHeight < 560)
-  const small = await measure(one)
-  check('in a smaller window it follows', Math.abs(small.box - Math.max(200, small.pane / 2)) <= 2 && small.inside, JSON.stringify(small))
+  // It is measured again once the page has seen its new size.
+  let small
+  const follows = () => Math.abs(small.box - Math.max(200, small.pane / 2)) <= 2 && small.inside
+  for (const end = Date.now() + 5000; small = await measure(one), !follows() && Date.now() < end; ) await page.waitForTimeout(50)
+  check('in a smaller window it follows', follows(), JSON.stringify(small))
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1400, 900))
   await page.waitForFunction(() => innerHeight > 800)
   await one.press('Enter')

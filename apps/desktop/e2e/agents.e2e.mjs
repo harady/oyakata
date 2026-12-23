@@ -69,7 +69,7 @@ try {
   const agents = draft.getByRole('radiogroup', { name: 'Agent' })
   const copilot = agents.getByRole('radio', { name: /GitHub Copilot/ })
   check('an agent found here is offered with the others', await copilot.waitFor({ timeout: 20000 }).then(() => true, () => false))
-  check('Copilot is marked experimental in the agent picker', await copilot.getByText('Experimental', { exact: true }).isVisible())
+  check('Copilot says its chat is in beta in the agent picker', await copilot.getByText('Chat in beta', { exact: true }).isVisible())
   const names = await agents.locator('.pi-label').allTextContents()
   check('after the agents known well, before Shell', names.indexOf('GitHub Copilot') > names.indexOf('Antigravity') && names.indexOf('GitHub Copilot') < names.indexOf('Shell'), names.join(','))
   const others = draft.locator('details.other-agents')

@@ -61,7 +61,7 @@ export function CommentForm(props: { sessionId: string; activity: MobileActivity
   return (
     <div className="phone-comment">
       {!open ? (
-        <button type="button" className="phone-new" onClick={() => { setOpen(true); setSaid('') }}>{t(replyTo ? 'Reply…' : 'Add a comment')}</button>
+        <button type="button" className="phone-new" onClick={() => { setOpen(true); setSaid('') }}>{t(draft.text.trim() ? 'Continue writing…' : replyTo ? 'Reply…' : 'Add a comment')}</button>
       ) : (
         <>
           <textarea value={draft.text} rows={3} maxLength={COMMENT_MAX} aria-label={t(replyTo ? 'Reply' : 'Comment')} aria-describedby={who} disabled={busy} onChange={(e) => change({ ...draft, text: e.target.value })} />

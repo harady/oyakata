@@ -13,7 +13,8 @@ import { readBoundedFile } from './readBoundedFile'
 import { TRUST_FIRST } from './folderTrust'
 import { ownFiltersBeforeTrust } from './repoFilters'
 import { git } from './worktrees'
-import type { ChangeConflict, ChangeContextRequest, ChangePatch, ComparisonCommit, ConflictVersion, GitOperation, ImageChange, OperationResult, StageChangeResult, StageHunkResult } from '../shared/api'
+import { clashed, marksToCommit, rememberMeant, withMarks } from './conflictMarks'
+import type { ChangeConflict, ChangeContextRequest, ChangePatch, ComparisonCommit, ConflictVersion, ContinueResult, GitOperation, ImageChange, OperationResult, StageChangeResult, StageHunkResult } from '../shared/api'
 
 /** A repository's folder (its top, or a worktree's) and its git folder. */
 export interface Repo {
@@ -133,7 +134,8 @@ async function disabledFilters(repo: Repo, checkout: boolean): Promise<string[] 
 }
 
 /** Update just the named file in the index, with both sides in the same operation for a rename. */
-export async function stageChangeFile(folder: unknown, stage: unknown, path: unknown, oldPath: unknown): Promise<StageChangeResult> {
+/** `withMarksToo`: the person said to stage it with the conflict markers left in it. */
+export async function stageChangeFile(folder: unknown, stage: unknown, path: unknown, oldPath: unknown, withMarksToo?: unknown): Promise<StageChangeResult> {
   if (!folderOk(folder) || typeof stage !== 'boolean' || !indexPath(path)) return 'failed'
   if (oldPath !== undefined && (!indexPath(oldPath) || oldPath === path)) return 'failed'
   const repo = await repoOf(folder)
@@ -141,8 +143,11 @@ export async function stageChangeFile(folder: unknown, stage: unknown, path: unk
   const paths = oldPath ? [oldPath, path] : [path]
   const filters = stage ? await indexFilterOptions(repo, paths) : []
   if (typeof filters === 'string') return filters
+  const marked = stage && (await clashed(repo)).now.includes(path) && (await withMarks(repo, [path])).length > 0
+  if (marked && withMarksToo !== true) return 'marks'
   const outcome = await gitIn(repo, [...NO_INDEX_HOOKS, ...filters, ...(stage ? ['add'] : ['reset', '--no-refresh']),
     '--', ...paths.map((path) => exactIndexPathspec(path))])
+  if (outcome.ok && marked) await rememberMeant(repo, path)
   return outcome.ok ? 'ok' : 'failed'
 }
 
@@ -231,8 +236,11 @@ export async function abortGitOperation(folder: unknown, kind: unknown, token: u
   return result.ok ? 'ok' : /required filter|external filter/i.test(result.err) ? 'filtered' : 'failed'
 }
 
-/** Carries the merge or rebase on once its conflicts are staged, as `--continue` does in a terminal. */
-export async function continueGitOperation(folder: unknown, kind: unknown, token: unknown): Promise<OperationResult> {
+/**
+ * Carries the merge or rebase on once its conflicts are staged, as `--continue` does in a terminal.
+ * Files staged with conflict markers left are named instead, unless `withMarksToo`.
+ */
+export async function continueGitOperation(folder: unknown, kind: unknown, token: unknown, withMarksToo?: unknown): Promise<ContinueResult> {
   if (!folderOk(folder) || (kind !== 'merge' && kind !== 'rebase') || typeof token !== 'string') return 'failed'
   const repo = await repoOf(folder)
   if (!repo) return 'failed'
@@ -241,6 +249,8 @@ export async function continueGitOperation(folder: unknown, kind: unknown, token
   if (filters === 'failed') return filters
   const found = await gitOperation(folder)
   if (found?.kind !== kind || found.token !== token || found.conflicts.length) return 'stale'
+  const marks = withMarksToo === true ? [] : await marksToCommit(repo)
+  if (marks.length) return { marks }
   // The configured hooks stay, as for a commit, and Git's own message is taken without an editor.
   const result = await git(repo.top, [`--git-dir=${repo.gitDir}`, `--work-tree=${repo.top}`, ...filters, kind, '--continue'],
     120_000, undefined, { localObjectsOnly: true, env: { GIT_EDITOR: 'true' } })

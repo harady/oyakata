@@ -52,5 +52,5 @@ packages/
 ## Platforms
 
 - Windows.
-- Linux, experimental: a .deb, an .rpm and an AppImage for x86_64.
-- macOS 13 or later, less tested than Windows: a disk image each for Apple silicon and Intel.
+- Linux, in beta: a .deb, an .rpm and an AppImage for x86_64.
+- macOS 13 or later: a disk image each for Apple silicon and Intel.

@@ -5,7 +5,8 @@
 // (readPart in chatRead.ts), so a chat can show every turn its scrollbar's thumb is dragged past.
 
 import type { ChatEntry } from '@oyakata/core'
-import { entriesOfLine, readAt, withFile, type ChatVendor } from './chatRead.ts'
+import { entriesOfLine, withFile, type ChatVendor } from './chatRead.ts'
+import type { ConversationParts } from './conversationParts.ts'
 
 /** Where a turn's question and its last reply start in the file; -1: it has none. */
 export type TurnLines = [question: number, reply: number]
@@ -23,9 +24,9 @@ const PICTURE_MARKS = [Buffer.from('"data":"'), Buffer.from(';base64,')]
 const QUOTE = 0x22
 
 /** The line that starts at `at`, without its end; null when it is not whole, or too long. */
-function lineAt(fd: number, at: number, size: number): Buffer | null {
+function lineAt(file: ConversationParts, at: number, size: number): Buffer | null {
   for (let length = FIRST_READ; ; length *= 8) {
-    const data = readAt(fd, at, Math.min(length, size - at, LINE_MAX))
+    const data = file.read(at, Math.min(length, size - at, LINE_MAX))
     const end = data.indexOf(0x0a)
     if (end !== -1) return data.subarray(0, end)
     if (data.length < length) return null
@@ -60,10 +61,10 @@ export function withoutPictures(line: Buffer): Buffer {
 
 /** The question and the last reply of each of `turns`, those that could be read; null when the file is not there. */
 export function readGlimpses(vendor: ChatVendor, vendorSessionId: string, turns: readonly TurnLines[]): ChatEntry[][] | null {
-  return withFile(vendor, vendorSessionId, (fd, size) => {
+  return withFile(vendor, vendorSessionId, (file, size) => {
     const said = (at: number, kind: 'user' | 'text'): ChatEntry[] => {
       if (at < 0 || at >= size) return []
-      const line = lineAt(fd, at, size)
+      const line = lineAt(file, at, size)
       if (!line) return []
       const entries = entriesOfLine(vendor, (line.length > PICTURES_OVER ? withoutPictures(line) : line).toString('utf8'), at).filter((e) => e.kind === kind)
       // The outline's turn starts at its line's last question, and shows its last reply.

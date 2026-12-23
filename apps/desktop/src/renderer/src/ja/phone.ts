@@ -2,6 +2,9 @@
 // How it is written: see i18n.ja.ts.
 
 export const phone: Readonly<Record<string, string>> = {
+  Options: 'オプション',
+  'That agent or folder is not available.': 'そのエージェントまたはフォルダーは使えません。',
+  'That permission mode is not available.': 'その権限モードは使えません。',
   'Add a comment': 'コメントを追加',
   'Send comment': 'コメントを送信',
   'Comment sent.': 'コメントを送りました。',
@@ -128,6 +131,11 @@ export const phone: Readonly<Record<string, string>> = {
   'Commit {n} files as one commit': '{n} 件のファイルを 1 つのコミットにします',
   'Committing…': 'コミット中…',
   'Committed. Push it from the computer.': 'コミットしました。プッシュはコンピューターで行ってください。',
+  'Continue writing…': '続きを書く…',
+  'Resolved': '解決済み',
+  'Image': '画像',
+  'Image: {name}': '画像：{name}',
+  'Which of these are resolved could not be read from GitHub.': 'どれが解決済みかを GitHub から読み込めませんでした。',
   'Not everything is shown here. See the rest on GitHub.': 'ここに表示しているのは一部です。続きは GitHub で確認できます。',
   'There is nothing to commit.': 'コミットする変更がありません。',
   'The changes changed after this list was read. Refresh and look again.': '一覧を読み込んだあとに、変更の内容が変わりました。更新して、もう一度ご確認ください。',

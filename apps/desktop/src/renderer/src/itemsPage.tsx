@@ -4,7 +4,7 @@
 // Beside them, the open pull requests of every repository (see itemsPullRequests.tsx).
 
 import { useEffect, useState } from 'react'
-import { isClosed, sortItems, type Bot, type Item, type ItemOwner, type Session } from '@oyakata/core'
+import { isClosed, ITEM_LIMITS, sortItems, type Bot, type Item, type ItemOwner, type Session } from '@oyakata/core'
 import { t } from './i18n'
 import { useItems } from './items'
 import { ItemAnswer } from './itemAnswer'
@@ -72,6 +72,8 @@ export function ItemsPage(props: {
   sessions: readonly Session[]
   pullRequests: PullRequestsPageProps
   onOpenSession: (sessionId: string) => void
+  /** Opens the New session page for an item: its title and goal as the first message, started by the person. */
+  onStartSession: (item: Item) => void
 }) {
   const items = useItems()
   const bots = useBots()
@@ -131,7 +133,7 @@ export function ItemsPage(props: {
               <ul>
                 {inGroup.map((item) => (
                   <ItemRow key={item.n} item={item} open={opened === item.n} onToggle={() => setOpened(opened === item.n ? null : item.n)}
-                    ownerName={ownerName} byName={byName} bots={bots} sessions={props.sessions} onOpenSession={props.onOpenSession} />
+                    ownerName={ownerName} byName={byName} bots={bots} sessions={props.sessions} onOpenSession={props.onOpenSession} onStartSession={props.onStartSession} />
                 ))}
               </ul>
             </details>
@@ -151,8 +153,10 @@ function ItemRow(props: {
   bots: readonly Bot[]
   sessions: readonly Session[]
   onOpenSession: (sessionId: string) => void
+  onStartSession: (item: Item) => void
 }) {
   const { item } = props
+  const full = item.links.sessions.length + item.links.urls.length >= ITEM_LIMITS.links
   const sessionTitle = (id: string) => props.sessions.find((s) => s.id === id)?.title
   const asker = item.ask ? props.sessions.find((s) => s.id === item.ask!.by) : undefined
   const [error, setError] = useState('')
@@ -233,6 +237,12 @@ function ItemRow(props: {
                 return title ? <button key={id} type="button" className="mini" onClick={() => props.onOpenSession(id)}>{title}</button> : null
               })}
               {item.links.urls.map((url) => <a key={url} href={url} target="_blank" rel="noreferrer">{url}</a>)}
+            </div>
+          )}
+          {/* A suggestion is taken up first, with its own buttons above. */}
+          {!isClosed(item) && !item.suggested && (
+            <div className="items-actions">
+              <button type="button" className="mini" disabled={full} title={full ? t('This item has as many links as it can hold.') : undefined} onClick={() => props.onStartSession(item)}>{t('Start session')}</button>
             </div>
           )}
           <ol className="items-log" aria-label={t('Log')}>

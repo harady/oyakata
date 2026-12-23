@@ -4,7 +4,7 @@ The Windows app can run a session in a folder inside a WSL distribution. There a
 
 ## What works today
 
-### A session in a folder inside WSL (experimental)
+### A session in a folder inside WSL (beta)
 
 On the **New session** page, choose **Folder over SSH or in WSL…** in the folder list, then your distribution and a folder in it. The agent installed in the distribution runs there, with its own sign-in. Claude Code and Codex run as a chat or in a terminal, and the other agents in a terminal. Its sessions can go on while Oyakata restarts to update.
 
@@ -35,7 +35,7 @@ pnpm install
 pnpm dev
 ```
 
-The Linux build is experimental (see the README). Expect rough edges, and note that its settings and sessions are separate from the Windows app's.
+The Linux build is in beta; [What differs from Windows](install-and-update.md#what-differs-from-windows) lists what it does otherwise. Its settings and sessions are separate from the Windows app's.
 
 ## Choosing
 
