@@ -73,17 +73,17 @@ export interface DraftWorktreeAttempt {
   /** The repository to be trusted before the worktree is made, for a session in `folder`. */
   trust?: { root: string; folder: string }
   /** The pull request from a fork to be trusted before that, for a session in `folder`; `root`: the repository just trusted. */
-  trustPullRequest?: { number: number; title: string; url: string; author?: string; folder: string; root?: string }
+  trustPullRequest?: { number: number; title: string; url: string; author?: string; head?: string; changed?: true; folder: string; root?: string }
   message: string
   view: SessionView
   attachments: readonly PendingAttachment[]
   choice?: WorktreeChoiceValue
 }
 
-/** What the person just said they trust: a repository, or the address of a pull request from a fork. */
+/** What the person just said they trust: a repository, or a pull request from a fork at the commit they were asked about. */
 export interface JustTrusted {
   root?: string
-  pullRequest?: string
+  pullRequest?: { url: string; head?: string }
 }
 
 export function NewSessionPage(props: {
@@ -545,11 +545,12 @@ export function NewSessionPage(props: {
         {attempt?.trustPullRequest && attempt.trustPullRequest.folder === session.cwd && worktree && choice.mode === 'pullRequest' && (
           <div className="composer-note folder-trust" role="alertdialog" aria-label={t('Trust this pull request?')}>
             <strong>{t('Do you trust the files in this pull request?')}</strong>
+            {attempt.trustPullRequest.changed && <span>{t('It has changed since you answered.')}</span>}
             {/* Anyone can write a title: what would not be seen in it is spelled out. */}
-            <span>#{attempt.trustPullRequest.number} {seenText(attempt.trustPullRequest.title)}{attempt.trustPullRequest.author && ` · @${attempt.trustPullRequest.author}`}</span>
+            <span>#{attempt.trustPullRequest.number} {seenText(attempt.trustPullRequest.title)}{attempt.trustPullRequest.author && ` · @${attempt.trustPullRequest.author}`}{attempt.trustPullRequest.head && ` · ${attempt.trustPullRequest.head.slice(0, 7)}`}</span>
             <code className="folder-trust-path">{attempt.trustPullRequest.url}</code>
             <span>{t('It comes from a fork. Agents read the instructions on its branch and can run what is in it. Trust it only if you have looked at it or know who wrote it.')}</span>
-            <button type="button" className="primary" disabled={starting} onClick={() => start(attempt.view, { root: attempt.trustPullRequest?.root, pullRequest: attempt.trustPullRequest?.url })}>{t('Trust this pull request')}</button>
+            <button type="button" className="primary" disabled={starting} onClick={() => start(attempt.view, { root: attempt.trustPullRequest?.root, pullRequest: attempt.trustPullRequest })}>{t('Trust this pull request')}</button>
           </div>
         )}
         {failure && (

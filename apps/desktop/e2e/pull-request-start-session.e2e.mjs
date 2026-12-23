@@ -56,11 +56,12 @@ const LONG = 'サインインの画面の説明を直し、長い題名が狭い
 const url = (n) => `https://github.com/example/app/pull/${n}`
 const listed = (number, headRefName, title, isCrossRepository = false) => ({ headRefName, number, state: 'OPEN', isDraft: false, url: url(number), updatedAt: '2026-11-30T00:00:00Z', title, isCrossRepository })
 const pulls = file('pulls.json', { app: [listed(5, 'mine', 'My own'), listed(7, 'feature/review-me', 'Review me'), listed(8, 'main', STRANGE, true)] })
-const view = file('view.json', {
+const pulled = () => ({
   7: { number: 7, title: 'Review me', state: 'OPEN', isDraft: false, url: url(7), headRefName: 'feature/review-me', isCrossRepository: false },
-  9: { number: 9, title: LONG, state: 'OPEN', isDraft: false, url: url(9), headRefName: 'words', isCrossRepository: true, author: { login: 'cal' } },
-  8: { number: 8, title: STRANGE, state: 'OPEN', isDraft: false, url: url(8), headRefName: 'main', isCrossRepository: true, author: { login: 'cal' } },
+  9: { number: 9, title: LONG, state: 'OPEN', isDraft: false, url: url(9), headRefName: 'words', headRefOid: 'c'.repeat(40), isCrossRepository: true, author: { login: 'cal' } },
+  8: { number: 8, title: STRANGE, state: 'OPEN', isDraft: false, url: url(8), headRefName: 'main', headRefOid: git(other, 'rev-parse', 'forked').trim(), isCrossRepository: true, author: { login: 'cal' } },
 })
+const view = file('view.json', pulled())
 const node = (number, title, login) => ({ number, title, url: url(number), state: 'OPEN', isDraft: false, updatedAt: new Date(Date.now() - number * 60_000).toISOString(), author: { login }, mergeable: 'MERGEABLE', reviewDecision: null,
   statusCheckRollup: { contexts: { pageInfo: { hasNextPage: false }, nodes: [{ name: 'test', status: 'COMPLETED', conclusion: 'SUCCESS' }] } } })
 const personal = file('personal.json', { data: { mine: { nodes: [node(5, 'My own', 'me')] }, asked: { nodes: [node(7, 'Review me', 'bea'), node(8, STRANGE, 'cal'), node(9, LONG, 'cal')] } } })
@@ -181,6 +182,17 @@ try {
   await shot('pull-request-start-session-fork.png')
   await start(await openRow(8)).click()
   check('asked for again meanwhile, the same page is shown with its question', await fork.waitFor({ timeout: 10_000 }).then(() => true, () => false) && (await page.locator('.pane .tab-title', { hasText: 'New session' }).count()) === 1)
+  // Pushed to while the question is there: what was asked about is not what would be fetched.
+  const asked = git(other, 'rev-parse', '--short=7', 'forked').trim()
+  check('the question names the commit', (await fork.innerText()).includes(asked), await fork.innerText())
+  writeFileSync(join(other, 'LATER.md'), 'pushed after the question\n')
+  git(other, 'add', 'LATER.md')
+  git(other, 'commit', '-q', '-m', 'later')
+  git(other, 'push', '-q', remote, 'HEAD:refs/pull/8/head')
+  file('view.json', pulled())
+  await fork.getByRole('button', { name: 'Trust this pull request' }).click()
+  check('pushed to since, it is asked about again', await until(async () => (await fork.innerText().catch(() => '')).includes('It has changed since you answered.')) && !(await fork.innerText()).includes(asked) && !branches().includes('pr-8'), await draft().innerText().catch(() => 'no page'))
+  await shot('pull-request-start-session-changed.png')
   await fork.getByRole('button', { name: 'Trust this pull request' }).click()
   check('trusted, it starts on a local branch of its number', await until(() => !!on('pr-8'), 40_000) && existsSync(join(on('pr-8').cwd, 'FORK.md')), JSON.stringify(started()))
 
