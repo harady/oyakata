@@ -1,7 +1,7 @@
 // What the phone's page is given and may ask for, put together from the app's parts, and its start.
 
 import { app, powerMonitor } from 'electron'
-import { mobilePort, ptys, send, sessionFolders, statuses, hiddenWindow, phoneUnsentAt, ui } from './mainContext'
+import { mobilePort, ptys, send, sessionFolders, statuses, hiddenWindow, phoneUnsentAt, ui, waitingForTrust } from './mainContext'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { parseState, mobileSnapshot, mobileItemAsks, mobileItemsDone, mobileItemDone, doneGist, itemAsks, itemsDoneUnseen, botWorkShown, type Item, phoneMayMarkRead, projectFolder, quickCommandsFor, vendorCommand, mobileStartFolder, PHONE_SAYS, PHONE_START_TASK_ID, type MobileSnapshot } from '@oyakata/core'
@@ -81,7 +81,7 @@ function markGitFolders(folders: { path: string; git?: true }[]): void {
 function phoneSnapshot(): MobileSnapshot {
   const state = parseState(appState())
   if (!state) return { sessions: [], language: ui.language, start: { folders: [], agents: [] }, ...PHONE_SAYS }
-  const shown = mobileSnapshot(state, (id) => statuses.get(id)?.status ?? 'not-started', ui.language)
+  const shown = mobileSnapshot(state, (id) => (waitingForTrust.has(id) ? 'needs-approval' : (statuses.get(id)?.status ?? 'not-started')), ui.language)
   markGitFolders(shown.start.folders)
   // A bot's work conversation is listed only while it asks the person's permission: then it is their turn, and its note opens it.
   const botWork = new Set(listBots().flatMap((b) => (b.workSessionId ? [b.workSessionId] : [])))

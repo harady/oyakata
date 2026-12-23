@@ -19,6 +19,9 @@ const userData = tempFolder()
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const work = join(userData, 'work')
 mkdirSync(work)
+// A folder whose project starts its sessions in Plan mode, with an effort of its own.
+const planned = join(userData, 'planned')
+mkdirSync(planned)
 
 let failures = 0
 const check = (name, ok, detail = '') => {
@@ -34,6 +37,14 @@ const until = async (fn, ms = 20_000) => {
   }
   return false
 }
+
+/** A folder as the settings write it (permissionFolderKey in the core). */
+const folderKey = (path) => (/^[A-Za-z]:/.test(path) ? path.replace(/\\/g, '/').toLowerCase() : path)
+// A task saved on the page with its mode left at Default.
+writeFileSync(
+  join(userData, 'scheduled-tasks.json'),
+  JSON.stringify({ tasks: [{ id: 'by-page', name: 'By page', enabled: false, schedule: { kind: 'manual' }, vendor: 'claude', cwd: planned, prompt: 'Look', createdAt: Date.now() }], runs: {} }),
+)
 
 const where = join(userData, 'where.json')
 const standIn = join(userData, 'stand-in.mjs')
@@ -55,7 +66,12 @@ writeFileSync(
     sessions: [{ id: 's_asks', vendor: 'claude', cwd: work, title: 'Caller', createdAt: Date.now(), launch: { permission: 'bypassPermissions' }, chosenPermission: 'bypassPermissions' }, { id: 's_manual', vendor: 'claude', cwd: work, title: 'Asks first', createdAt: Date.now(), launch: { permission: 'manual' }, chosenPermission: 'manual' }],
     workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [0.5, 0.5], children: [{ kind: 'pane', id: 'p', sessionId: 's_asks' }, { kind: 'pane', id: 'p_2', sessionId: 's_manual' }] } }],
     activeWorkbenchId: 'wb',
-    settings: { commands: { claude: `node "${standIn}"` } },
+    settings: {
+      commands: { claude: `node "${standIn}"` },
+      repositoryPreferences: [{ folder: planned, agent: 'claude', launch: { claude: { permission: 'plan', effort: 'low' } } }],
+      // A looser mode a person picked last in a session there: for sessions someone is at, not for a task.
+      rememberedPermissions: { [folderKey(planned)]: { claude: 'acceptEdits' } },
+    },
   }),
 )
 
@@ -114,10 +130,19 @@ try {
     const refused = await asksFirst('schedule', doing, 'By command')
     check(`a session that asks first may not ${doing} it, and is told where the person can`, !refused.ok && /on the Scheduled page$/.test(refused.message) && taskNamed('By command')?.enabled === true, refused.message)
   }
-  const itsOwn = await asksFirst('schedule', 'add', '--name', 'Its own', '--agent', 'claude', '--model', 'sonnet', '--effort', 'low', '--manual', '--prompt', 'Look')
-  check('it may add one of its own', itsOwn.ok && taskNamed('Its own')?.enabled === true && taskNamed('Its own').launch?.model === 'sonnet' && taskNamed('Its own').launch.effort === 'low', itsOwn.message)
+  const itsOwn = await asksFirst('schedule', 'add', '--name', 'Its own', '--agent', 'claude', '--cwd', planned, '--model', 'sonnet', '--manual', '--prompt', 'Look')
+  check('it may add one of its own, with a model the agent has', itsOwn.ok && taskNamed('Its own')?.enabled === true && taskNamed('Its own').launch?.model === 'sonnet', itsOwn.message)
+  check('in the permission mode of the project of its folder', taskNamed('Its own')?.launch?.permission === 'plan', JSON.stringify(taskNamed('Its own')?.launch))
+  const startedThere = await asksFirst('schedule', 'run', 'Its own')
+  const itsSession = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.title === 'Its own')
+  check('its session starts with the effort of that project too', startedThere.ok && (await until(() => itsSession()?.launch?.effort === 'low' && itsSession().launch.permission === 'plan')), `${startedThere.message} ${JSON.stringify(itsSession()?.launch)}`)
   check('pause it', (await asksFirst('schedule', 'pause', 'Its own')).ok && taskNamed('Its own')?.enabled === false)
   check('and remove it', (await asksFirst('schedule', 'remove', 'Its own')).ok && !taskNamed('Its own'))
+
+  await page.locator('.scheduled-item', { hasText: 'By page' }).click()
+  await page.getByRole('button', { name: 'Run now' }).click()
+  const byPage = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.title === 'By page')
+  check('a task with no mode of its own starts in the project’s, not the one last picked there', await until(() => byPage()?.launch?.permission === 'plan'), JSON.stringify(byPage()?.launch))
 
   const removed = await oyakata('schedule', 'remove', 'By command')
   check('remove takes it away', removed.ok && !taskNamed('By command'), removed.message)

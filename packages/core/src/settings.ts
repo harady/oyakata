@@ -745,6 +745,15 @@ function launchWithoutRemembered(settings: AppSettings | undefined, vendor: Vend
   return { ...general, ...own, ...(permission ? { permission } : own.permission ? { permission: general?.permission } : {}) }
 }
 
+/**
+ * The options of a start nobody looks at first (a scheduled task's, a phone's, which shows no mode):
+ * the project's own, then the general default. The mode last picked in the folder is left out: it
+ * was picked for a session someone was at, and would loosen a task made to ask.
+ */
+export function unattendedDefaults(settings: AppSettings | undefined, vendor: VendorId, project: string): LaunchOptions {
+  return withoutForbiddenPermission(settings, launchWithoutRemembered(settings, vendor, project)) ?? {}
+}
+
 /** The options a new session for this agent starts with, before the user changes them. */
 export function newSessionDefaults(settings: AppSettings | undefined, vendor: VendorId, cwd?: string): LaunchOptions {
   const base = launchWithoutRemembered(settings, vendor, cwd)

@@ -1,7 +1,8 @@
 # Installs a coding agent's real CLI on one of GitHub's runners the way its makers say to, starts it as
 # the app would in a chat (its ACP server), and writes down what it answers up to where it asks for a
 # sign-in: its version, its hello (what it can do, how it signs in) and what it says when a session is
-# opened in an empty folder. Nothing is signed in and no key is given. It runs only when asked for:
+# opened in an empty folder. It is also asked for its past conversations as the History tab asks, and what
+# that leaves running or written is noted. Nothing is signed in and no key is given. It runs only when asked for:
 #
 #   gh workflow run agent-cli-check.yml -f agent=opencode
 #   gh workflow run agent-cli-check.yml -f agent=copilot -f os=windows-latest
