@@ -15,6 +15,7 @@ import { machineName } from './farConversations'
 import { FarError, farId, prepareFar, type FarProgress, type FarReady, type StartFar } from './farParts'
 import { farEnv, farProgram, farProgramProblem, keepFarFilesOf, putFarFiles, tidyFar } from './farSession'
 import type { FarFile } from '../shared/farJobs'
+import { noteMachineIdentity } from './machineIdentity'
 import { startOn, type Machine } from './machineStart'
 import { connectToMachine, machineReachedNow, type MachineReached } from './sessionHost'
 
@@ -108,7 +109,12 @@ function noteReached(machine: Machine, far: FarReady): void {
     return
   }
   const start: StartFar = (command) => startOn(machine, command)
-  const r: Reached = { start, far, env: null, asked: farEnv(start, far) }
+  // Whose machine it is comes first: nothing is started there before its environment is known.
+  const asked = farEnv(start, far).then(({ env, word }) => {
+    noteMachineIdentity(key, word)
+    return env
+  })
+  const r: Reached = { start, far, env: null, asked }
   reached.set(key, r)
   r.asked.then(
     (env) => {

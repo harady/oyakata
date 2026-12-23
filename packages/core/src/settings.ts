@@ -1805,6 +1805,15 @@ export function trustFolder(state: AppState, folder: string): AppState {
   return { ...state, settings: { commands: {}, ...state.settings, trustedFolders: [...(state.settings?.trustedFolders ?? []), clean] } }
 }
 
+/** What was trusted on a machine (see machineKey in place.ts) no longer is: another one answers to its name. */
+export function forgetTrustOn(state: AppState, machine: string): AppState {
+  const trusted = state.settings?.trustedFolders ?? []
+  const left = trusted.filter((folder) => machineKey(folder) !== machine)
+  if (left.length === trusted.length) return state
+  const { trustedFolders: _gone, ...settings } = state.settings!
+  return { ...state, settings: left.length ? { ...settings, trustedFolders: left } : settings }
+}
+
 /**
  * The command a shell preset starts. Git Bash's program is the path found on this computer (null
  * when there is none), quoted for the command line; the other presets are as written.

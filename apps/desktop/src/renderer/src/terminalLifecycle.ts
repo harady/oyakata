@@ -1170,6 +1170,11 @@ export function setAddedFolderSaver(save: (sessionId: string, folder: string, ad
   keepAddedFolder = save
 }
 
+/** The settings came from elsewhere, as when another machine answers to a name: for folders on other machines, only what they hold counts from now on. */
+export function trustAsSaved(): void {
+  for (const folder of trustedNow) if (!isHere(folder)) trustedNow.delete(folder)
+}
+
 export function folderTrusted(folder: string): boolean {
   return folderTrustedHere(settingsSource(), folder)
 }
