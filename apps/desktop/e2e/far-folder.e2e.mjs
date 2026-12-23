@@ -192,7 +192,8 @@ try {
     check('the folder is chosen, with its machine named', (await until(async () => (await chosen.getAttribute('aria-checked')) === 'true')) && (await chosen.innerText()).includes(windowsHost), await draft.innerText())
     check('what the agent needs there is said', await until(async () => new RegExp(`Claude is not signed in on ${windowsHost}`).test(await draft.innerText()), 60_000), await draft.innerText())
     const start = draft.locator('button.start')
-    check('it is offered in a terminal, and no chat', (await start.innerText()).includes('Start in the terminal') && (await draft.getByText('Start chat').count()) === 0, await draft.innerText())
+    // Only one way to start: the button does not say which.
+    check('no chat is offered', /^Start\b(?! chat)/.test((await start.innerText()).trim()) && (await draft.getByText(/^Start (?:chat|in the terminal)/).count()) === 0, await draft.innerText())
     await shot('windows-chosen')
     await start.click()
     const text = () => page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent ?? '')
