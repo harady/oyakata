@@ -205,8 +205,9 @@ export function releaseSession(sessionId: string, options: { hooksOnly?: boolean
   }
 }
 
-export function releaseAll(): void {
-  for (const id of [...pending.keys()]) removePending(id, (p) => p.answer(null), false)
+/** Every question is let go, answered with nothing; but those of `staying` sessions are left as leaveAll leaves them. */
+export function releaseAll(staying?: ReadonlySet<string>): void {
+  for (const [id, p] of [...pending]) removePending(id, staying?.has(p.request.sessionId) ? undefined : (item) => item.answer(null), false)
 }
 
 /**
