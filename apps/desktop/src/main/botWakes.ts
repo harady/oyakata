@@ -2,7 +2,7 @@
 // other sessions (reports of the sessions its conversations started, messages sent to them) and its
 // items gone quiet are kept here, in bot-wakes.json, and given to its work conversation together
 // when the core says so; with what it used of the day's wakes, the extra the person gave, and its
-// failed wakes in a row. The person's own words go straight to the conversation with them, as before.
+// failed wakes in a row (a turn it was given that failed is one too). The person's own words go straight to the conversation with them, as before.
 
 import { join } from 'node:path'
 import {
@@ -30,6 +30,7 @@ import {
   type Bot,
   type BotLookAround,
   type BotInboxEntry,
+  type ClaudeStreamEvent,
   type ContextUsage,
   type Item,
   type SessionStatus,
@@ -67,6 +68,12 @@ interface BotKept {
   lookWas?: BotLookAround
 }
 
+interface BotTurn {
+  botId: string
+  /** The scheduled tasks' runs given in it. */
+  runs: { taskId: string; at: number }[]
+}
+
 export interface BotWakeParts {
   bots(): Bot[]
   status(sessionId: string): SessionStatus | undefined
@@ -88,6 +95,8 @@ export interface BotWakeParts {
   inUse(sessionId: string): boolean
   setWorkSession(botId: string, sessionId: string): void
   pause(botId: string): void
+  /** The turn that was given this run of a scheduled task failed. */
+  runFailed?(run: { taskId: string; at: number }, why: string): void
   /** Has the bot look around once (main/lookAround.ts): false when it did not run, the error when the look failed, null when it was cut short (the app going, the bot removed: neither a failure nor a success), else true. */
   look(bot: Bot): Promise<boolean | string | null>
   /** Tidies the bot's memory once (main/memoryTidy.ts): false when it did not run, null when it was cut short, else true. */
@@ -122,6 +131,13 @@ const looking = new Set<string>()
 const tidying = new Set<string>()
 /** Each bot's last work conversation while a new one is made ready in its place: still the bot's, as it goes on if it is in use. */
 const replacing = new Map<string, string>()
+/**
+ * The turns the bots were given and have not ended, by work conversation, oldest first. One whose
+ * end is not heard (the app closed meanwhile, the agent stopped) counts neither way.
+ */
+const turns = new Map<string, BotTurn[]>()
+/** The work conversations whose agent last said its usage limit is reached. */
+const limited = new Set<string>()
 let lastQuietLook = 0
 let timer: ReturnType<typeof setInterval> | undefined
 /** For the soonest time what is kept for a bot has waited enough. */
@@ -333,8 +349,64 @@ export function allowMoreWakesToday(botId: string): void {
   void tick()
 }
 
+/** What the stream of a chat says: how a turn a bot was given ended. */
+export function botTurnEvent(sessionId: string, event: ClaudeStreamEvent): void {
+  if (event.kind === 'rate-limit') {
+    if (event.status === 'rejected') limited.add(sessionId)
+    else limited.delete(sessionId)
+  } else if (event.kind === 'message-start' || event.kind === 'sign-in-failed') limited.delete(sessionId)
+  else if (event.kind === 'turn-end') {
+    const atLimit = event.limited === true || limited.has(sessionId)
+    turnEnded(sessionId, turns.get(sessionId)?.shift(), event.interrupted || (event.isError && atLimit) ? null : !event.isError, event.error)
+  }
+}
+
+/** The same of one in a terminal, by its agent's hooks. A turn stopped there has none, so the newest is the one that ended. */
+export function botTurnHook(sessionId: string, event: { name: string; error?: string }): void {
+  if (event.name !== 'Stop' && event.name !== 'StopFailure') return
+  const turn = turns.get(sessionId)?.at(-1)
+  turns.delete(sessionId)
+  turnEnded(sessionId, turn, event.name === 'Stop' ? true : event.error === 'rate_limit' ? null : false, event.error)
+}
+
+/** `went`: whether it went through; null when it counts neither way (the person stopped it, or its usage limit was reached). */
+function turnEnded(sessionId: string, turn: BotTurn | undefined, went: boolean | null, error?: string): void {
+  if (turns.get(sessionId)?.length === 0) turns.delete(sessionId)
+  if (!turn || went === null || stopped) return
+  const k = kept.get(turn.botId)
+  if (went) {
+    if (!k?.failures) return
+    k.failures = 0
+    save()
+    return
+  }
+  const why = error || 'The turn failed'
+  for (const run of turn.runs) parts?.runFailed?.(run, why)
+  const bot = parts?.bots().find((b) => b.id === turn.botId)
+  if (!k || !bot) return
+  countFailure(bot, k, why, Date.now())
+  save()
+  parts?.changed()
+}
+
+/** A wake failed, or the turn it gave the bot. After BOT_FAILURES_TO_PAUSE in a row the bot is paused, and Your turn says why. */
+function countFailure(bot: Bot, k: BotKept, why: string, now: number): void {
+  k.failures += 1
+  // Paused by the person already: it stays theirs.
+  if (k.failures < BOT_FAILURES_TO_PAUSE || bot.paused) return
+  k.failed = why
+  k.failedAt = now
+  delete k.failedSeen
+  parts?.pause(bot.id)
+}
+
 /** A session's status changed: a bot waiting for its work conversation's turn to end may wake now. */
 export function botWakesStatusChanged(sessionId: string, status: SessionStatus): void {
+  // Its agent stopped: what it was at has no end to hear.
+  if (status === 'exited') {
+    turns.delete(sessionId)
+    limited.delete(sessionId)
+  }
   if (status === 'working' || !parts?.bots().some((b) => b.workSessionId === sessionId)) return
   void tick()
 }
@@ -542,6 +614,8 @@ async function wake(bot: Bot, k: BotKept, now: number): Promise<void> {
   waking.add(bot.id)
   const owed = owedTo(bot.id)
   const message = botWakeMessage([...k.inbox, ...owed])
+  /** Lets go of the turn noted for it, unless it went. */
+  let notGiven: (() => void) | undefined
   try {
     const was = bot.workSessionId ? p.session(bot.workSessionId) : undefined
     // Replaced, the last one is stopped: not while something it started goes on in the background, or a
@@ -558,6 +632,14 @@ async function wake(bot: Bot, k: BotKept, now: number): Promise<void> {
     const status = p.status(sessionId)
     const start = stale || status === undefined || status === 'not-started' || status === 'exited'
     p.delegate(sessionId)
+    // Noted before it goes: a turn that fails at once may end before it is known to have gone.
+    const turn: BotTurn = { botId: bot.id, runs: message.given.flatMap((e) => (e.run ? [e.run] : [])) }
+    turns.set(sessionId, [...(turns.get(sessionId) ?? []), turn])
+    notGiven = () => {
+      const left = (turns.get(sessionId) ?? []).filter((x) => x !== turn)
+      if (left.length) turns.set(sessionId, left)
+      else turns.delete(sessionId)
+    }
     let gave: typeof owed = []
     let result: Awaited<ReturnType<BotWakeParts['start']>>
     if (start) {
@@ -573,29 +655,21 @@ async function wake(bot: Bot, k: BotKept, now: number): Promise<void> {
     }
     // It went, even if the app is going since: kept as given, or the next start would give it again.
     if (result.ok && result.sent) {
+      notGiven = undefined
       if (stale) k.workStartedAt = now
       k.inbox = k.inbox.filter((e) => !message.given.includes(e))
       gave = owed.filter((e) => message.given.includes(e))
       for (const e of gave) given.add(owedKey({ n: e.item, owed: e.at }))
       k.wakes = [...k.wakes, now]
-      k.failures = 0
-      delete k.failed
-      delete k.failedAt
-      delete k.failedSeen
     } else {
       if (stopped) return
-      k.failures += 1
-      if (k.failures >= BOT_FAILURES_TO_PAUSE) {
-        k.failed = result.ok ? 'What came in could not be given to its work conversation.' : result.error
-        k.failedAt = now
-        delete k.failedSeen
-        p.pause(bot.id)
-      }
+      countFailure(bot, k, result.ok ? 'What came in could not be given to its work conversation.' : result.error, now)
     }
     save()
     if (gave.length) p.itemsGiven(gave.map((e) => e.item))
     if (!stopped) p.changed()
   } finally {
+    notGiven?.()
     replacing.delete(bot.id)
     waking.delete(bot.id)
   }

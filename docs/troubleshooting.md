@@ -123,7 +123,7 @@ Your conversations and drafts are never removed to make room.
 
 The **Help** menu is in the ☰ menu at the left of the top bar.
 
-Use **Help → Copy problem report template** to copy the version and build details along with places to describe what happened. Add the steps to reproduce the problem and what you expected. If the problem came up just after an update, include the previous version if you know it.
+**Help → Report a problem…** opens the form for a new issue in your browser, with the version, the build and the versions of your agents filled in. To write it elsewhere, use **Help → Copy problem report template**, which copies the same details along with places to describe what happened. Add the steps to reproduce the problem and what you expected. If the problem came up just after an update, include the previous version if you know it.
 
 **Help → Save diagnostic bundle…** puts one zip file together to attach. It holds:
 
@@ -134,4 +134,4 @@ In the bundle, session and workbench names, your user name, mail addresses, repo
 
 **Help → Open logs folder** opens the logs themselves. In them your home folder is written as `~` and keys are masked, but other folder and project names are not: remove what you do not want to share.
 
-Nothing is sent for you: report the problem in an [issue](https://github.com/harady/oyakata/issues), with what you chose to attach.
+Nothing is sent until you submit the form: report the problem in an [issue](https://github.com/harady/oyakata/issues), with what you chose to attach.

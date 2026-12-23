@@ -19,7 +19,7 @@ const { askFar, askMachine, farFoldersReached, farRepositoriesInside, onFarFolde
 const { serveFolders } = await import('./main/folderServe.ts')
 const { changeActions, changeCalls } = await import('./main/farCalls/changes.ts')
 const { worktreeCalls } = await import('./main/farCalls/worktrees.ts')
-const { createFarWorktree, farStartingPoints, farWorktreeHasChanges, farWorktreeLinks, farWorktreeOf, farWorktreeState, listFarWorktrees, farRepoFile, madeFarWorktree, removeFarWorktree, runFarArchive, startFarWorktrees } = await import('./main/farWorktrees.ts')
+const { createFarWorktree, farStartingPoints, farWorktreeHasChanges, farWorktreeLinks, farWorktreeOf, farWorktreeState, listFarWorktrees, farRepoFile, madeFarWorktree, makeFarWorktreeAgain, missingFarFolders, removeFarWorktree, runFarArchive, startFarWorktrees } = await import('./main/farWorktrees.ts')
 const { registerChangesIpc } = await import('./main/ipc/changesIpc.ts')
 const { eachLine, FAR_ANSWER } = await import('./shared/farJobs.ts')
 type FarProgram = import('./main/farParts.ts').FarProgram
@@ -199,6 +199,45 @@ test('a worktree is made there, and only that one is deleted', async () => {
   assert.ok(own.ok)
   assert.deepEqual(await removeFarWorktree(madeFarWorktree(own.root, own.path, own.branch)!, { discardChanges: false, dropBranch: true }), { ok: true, branch: 'deleted' })
   assert.equal(branches(), 'main,my-try')
+})
+
+test('one taken away there is found gone and made again where it was, known by a new mark', async () => {
+  there = real
+  const root = repository('again')
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+  startFarWorktrees(join(dir, 'again.json'))
+  const own = await createFarWorktree(place(root), { name: 'back' }, undefined)
+  assert.ok(own.ok)
+  const at = join(root, '.claude', 'worktrees', 'back')
+  const tree = { root: own.root, path: own.path, branch: own.branch }
+  const before = madeFarWorktree(own.root, own.path, own.branch)!
+  assert.equal((await missingFarFolders([own.path, place(root)])).length, 0)
+  const refused = await makeFarWorktreeAgain(tree)
+  assert.ok(!refused.ok && /there already/.test(refused.error))
+
+  git('worktree', 'remove', at)
+  assert.deepEqual(await missingFarFolders([own.path, place(root)]), [own.path])
+  // Out of reach nothing new is known, so what was said last holds.
+  there = null
+  made.at(-1)!.cut()
+  await wait()
+  assert.deepEqual(await missingFarFolders([own.path, place(root)]), [own.path])
+  there = real
+  assert.deepEqual(await makeFarWorktreeAgain(tree), { ok: true })
+  assert.equal(readFileSync(join(at, 'a.txt'), 'utf8').trim(), 'one')
+  assert.equal((await missingFarFolders([own.path])).length, 0)
+  const after = madeFarWorktree(own.root, own.path, own.branch)!
+  assert.notEqual(after.mark, before.mark)
+  assert.equal((await farWorktreeState(after)).kept, undefined)
+  // One that was there before its session is not taken for one the app made.
+  git('worktree', 'add', '-q', '-b', 'theirs', join(dir, 'theirs'))
+  git('worktree', 'remove', join(dir, 'theirs'))
+  assert.deepEqual(await makeFarWorktreeAgain({ root: place(root), path: place(join(dir, 'theirs')), branch: 'theirs', existing: true }), { ok: true })
+  assert.equal(madeFarWorktree(place(root), place(join(dir, 'theirs')), 'theirs'), null)
+  git('worktree', 'remove', at)
+  git('branch', '-D', own.branch)
+  const lost = await makeFarWorktreeAgain(tree)
+  assert.ok(!lost.ok && /is not there either/.test(lost.error))
 })
 
 test('one is made on a pull request there, at the commit it was seen at, and its branch stays', async () => {
