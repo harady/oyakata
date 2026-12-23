@@ -18,6 +18,7 @@ import { writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { changedRepository, checkChangesThere } from './farChanges.mjs'
+import { checkFilesThere, nameFileInChat } from './farFiles.mjs'
 import { closeApp, tempFolder } from './testData.mjs'
 
 const distribution = process.platform === 'win32' ? process.env.OYAKATA_E2E_WSL || null : null
@@ -189,6 +190,7 @@ try {
   page = await app.firstWindow({ timeout: 30_000 })
   check('opened again, the conversation read there shows', await until(async () => (await page.locator('.pane .chat').first().innerText()).includes(answer), 120_000), (await page.locator('.pane .chat').first().innerText().catch(() => '')).slice(-600))
   await checkChangesThere(page, check, until)
+  await nameFileInChat(page, check, until)
   // It ends there: its pane offers to start it again, and, Claude Code being only there, says
   // nothing of it missing here.
   const box2 = page.locator('.composer textarea')
@@ -197,6 +199,8 @@ try {
   await box2.press('Enter')
   check('ended, it can be started again', await until(() => page.getByRole('button', { name: 'Restart' }).isVisible(), 60_000), (await page.locator('body').innerText().catch(() => '')).slice(-600))
   check('nothing says Claude Code is not installed', !(await page.locator('body').innerText()).includes('is not installed'))
+  // The machine is still reached: its files can be looked at when the agent has ended.
+  await checkFilesThere(page, check, until, { write: (name, text) => writeInWsl(`${folder}/${name}`, text), place, chat: true })
 } finally {
   check('the app closes by itself', await closeApp(app, 'second'))
   try {

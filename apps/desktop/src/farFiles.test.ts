@@ -8,20 +8,25 @@ import type { WebContents } from 'electron'
 import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt()
-const { farChanged, farEntries, farImage, farNamed, farReached, farSearch, farStatus, farText, isFar, setAskFar, unwatchFar, watchFar } = await import('./main/farFiles.ts')
-type FarAnswer = import('./main/farFiles.ts').FarAnswer
+const { farChanged, farEntries, farImage, farNamed, farReached, farSearch, farStatus, farText, isFar, setAskThere, showsFar, unwatchFar, watchFar } = await import('./main/farFiles.ts')
+const { parsePlace } = await import('@oyakata/core')
+type AskFar = typeof import('./main/farFolder.ts').askFar
 
 const folder = 'ssh://dev-box/home/me/app'
 const windows = 'ssh://pc/C:/Users/me/app'
 const asked: unknown[][] = []
 const answers = (answer: (call: string, ...args: unknown[]) => unknown): void =>
-  setAskFar((machine, call, args) => {
-    asked.push([machine.name, call, ...args])
-    return Promise.resolve({ ok: true, value: answer(call, ...args) } satisfies FarAnswer)
-  })
+  setAskThere(((place, call, args = (path) => [path]) => {
+    const at = parsePlace(place)
+    if (!at?.machine) return Promise.resolve({ ok: false, why: 'failed', message: 'No place' })
+    const given = args(at.path)
+    asked.push([at.machine.name, call, ...given])
+    return Promise.resolve({ ok: true, value: answer(call, ...given) })
+  }) as AskFar)
 beforeEach(() => void (asked.length = 0))
 
-test('before a machine is connected to, that is what is said', async () => {
+test('while a machine is not connected to, that is what is said', async () => {
+  setAskThere(() => Promise.resolve({ ok: false, why: 'apart' }))
   assert.deepEqual(await farEntries(folder, ''), { apart: true })
   assert.deepEqual(await farText(`${folder}/a.ts`), { error: 'apart' })
   assert.equal(await farStatus(folder), null)
@@ -43,6 +48,14 @@ test('a machine is asked by its own paths, and what it finds is named by its pla
   assert.deepEqual(asked, [['dev-box', 'files:list', '/home/me/app', 'src'], ['pc', 'files:find-text', 'C:/Users/me/app', '', 'x']])
 })
 
+test('a folder of no session is not asked about', async (t) => {
+  t.mock.method(console, 'warn', () => undefined)
+  const { askFar } = await import('./main/farFolder.ts')
+  setAskThere(askFar)
+  assert.equal(await farEntries(folder, ''), null)
+  assert.deepEqual(await farText(`${folder}/a.ts`), { error: 'unreadable' })
+})
+
 test('a file a session names opens by its place; its image is read there', async () => {
   answers((call, path) => call === 'files:named' ? (path === 'shot.png' ? '/home/me/app/shot.png' : null) : call === 'files:image' ? 'data:image/png;base64,AA==' : null)
   assert.equal(await farNamed('shot.png', folder), `${folder}/shot.png`)
@@ -54,7 +67,7 @@ test('a file a session names opens by its place; its image is read there', async
 
 test('what failed there is not taken for a lost connection', async (t) => {
   t.mock.method(console, 'warn', () => undefined)
-  setAskFar(() => Promise.resolve({ ok: false, why: 'failed', message: 'x' }))
+  setAskThere(() => Promise.resolve({ ok: false, why: 'failed', message: 'x' }))
   assert.equal(await farEntries(folder, ''), null)
   assert.deepEqual(await farText(`${folder}/a.ts`), { error: 'unreadable' })
 })
@@ -64,6 +77,7 @@ test('a page is told of changes there until it shows the folder no more, and wat
   const told: string[] = []
   const page = Object.assign(new EventEmitter(), { isDestroyed: () => false, send: (_channel: string, at: string) => void told.push(at) }) as unknown as WebContents
   assert.equal(await watchFar(folder, page), true)
+  assert.deepEqual([showsFar({ kind: 'ssh', name: 'dev-box' }), showsFar({ kind: 'wsl', name: 'dev-box' })], [true, false])
   farChanged(folder)
   farChanged(windows)
   assert.deepEqual(told, [folder])

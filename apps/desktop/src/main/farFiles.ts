@@ -7,17 +7,15 @@ import type { WebContents } from 'electron'
 import { isHere, parsePlace, placeText, type FolderApart, type FolderListing, type Machine, type TextFile } from '@oyakata/core'
 import type { FolderTextSearch } from '../shared/api'
 import type { fileCalls } from './farCalls/files'
+import { machineName } from './farConversations'
+import { askFar } from './farFolder'
 
-export type FileCall = keyof typeof fileCalls
-/** `apart`: the app is not connected to that machine now. */
-export type FarAnswer = { ok: true; value: unknown } | { ok: false; why: 'apart' } | { ok: false; why: 'failed'; message: string }
-/** Asks a machine for one of those calls. */
-export type AskFar = (machine: Machine, call: FileCall, args: unknown[]) => Promise<FarAnswer>
+type FileCall = keyof typeof fileCalls
 
-let askFar: AskFar = () => Promise.resolve({ ok: false, why: 'apart' })
-/** How machines are asked, set as the app starts. */
-export function setAskFar(ask: AskFar): void {
-  askFar = ask
+let askThere: typeof askFar = askFar
+/** For a check: a stand-in for the machines. */
+export function setAskThere(ask: typeof askFar): void {
+  askThere = ask
 }
 
 /** Whether a folder or file is on another machine. */
@@ -25,11 +23,10 @@ export const isFar = (place: unknown): place is string => typeof place === 'stri
 
 const APART = Symbol('apart')
 
-/** What a machine answers of a place on it; null when it is no place, or that failed there. */
+/** What a machine answers of a place on it; null when that is in no session's folder, or it failed there. */
 async function ask(place: unknown, call: FileCall, args: (path: string) => unknown[]): Promise<unknown> {
-  const at = typeof place === 'string' ? parsePlace(place) : null
-  if (!at?.machine) return null
-  const answer = await askFar(at.machine, call, args(at.path))
+  if (!isFar(place)) return null
+  const answer = await askThere<unknown>(place, call, args)
   if (answer.ok) return answer.value
   if (answer.why === 'apart') return APART
   // Without what was asked for: a path names what the person works on.
@@ -108,11 +105,13 @@ export function farChanged(folder: string): void {
   for (const page of watched.get(folder) ?? []) if (!page.isDestroyed()) page.send('files:changed', folder)
 }
 
-/** A machine is reached again: what was watched there is no longer, and what is shown may be old. */
+/** Whether pages show folders of a machine. */
+export const showsFar = (machine: Machine): boolean => [...watched.keys()].some((folder) => machineName(parsePlace(folder)!.machine!) === machineName(machine))
+
+/** A machine is reached again, or was cut off: what was watched there is no longer, and what is shown may be old. */
 export async function farReached(machine: Machine): Promise<void> {
   for (const folder of [...watched.keys()]) {
-    const at = parsePlace(folder)!.machine!
-    if (at.kind !== machine.kind || at.name !== machine.name) continue
+    if (machineName(parsePlace(folder)!.machine!) !== machineName(machine)) continue
     await ask(folder, 'files:watch', (path) => [path])
     farChanged(folder)
   }

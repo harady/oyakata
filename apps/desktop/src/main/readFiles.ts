@@ -206,5 +206,6 @@ export async function sessionImage(path: unknown): Promise<string | null> {
 export async function namedFile(path: unknown, folder: unknown): Promise<string | null> {
   if (typeof path !== 'string' || !path || path.length > 1024 || /[\0\r\n]/.test(path) || !folderOk(folder)) return null
   const full = resolve(folder, /^~[\\/]/.test(path) ? join(homedir(), path.slice(2)) : path)
-  return !isNetworkPath(full) && await fileInSession(full, folder) ? full : null
+  // By the folder's own spelling: Windows takes a path in any case, and what is compared later is not.
+  return !isNetworkPath(full) && await fileInSession(full, folder) ? join(folder, relative(folder, full)) : null
 }

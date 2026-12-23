@@ -12,7 +12,8 @@ import { pathToFileURL } from 'node:url'
 import { shell, type IpcMain, type WebContents } from 'electron'
 import { copyName, insidePath, isNetworkPath, isPdfFile, isProtectedFile, runsWhenOpened, type CopiedIn, type SavedFile } from '@oyakata/core'
 import { fileBlame } from './blame'
-import { farDocumentImage, farEntries, farSearch, farStatus, farText, isFar, unwatchFar, watchFar } from './farFiles'
+import { farChanged, farDocumentImage, farEntries, farReached, farSearch, farStatus, farText, isFar, showsFar, unwatchFar, watchFar } from './farFiles'
+import { onFarFolderChanged, onLookAgainFar, setFarWatched } from './farFolder'
 import { writeOver } from './fileInPlace.ts'
 import { changeDiff, folderOk, repoOf, sessionFolderHolding, staysInsideFolder } from './changes'
 import { pastedImageExtension } from './attachments'
@@ -410,6 +411,9 @@ export async function copyIntoFolder(folder: unknown, sub: unknown, sources: unk
 }
 
 export function registerFileIpc(ipcMain: IpcMain): void {
+  onFarFolderChanged(farChanged)
+  onLookAgainFar((machine) => void farReached(machine))
+  setFarWatched(showsFar)
   ipcMain.handle('files:copyIn', (_e, folder: unknown, sub: unknown, sources: unknown) => copyIntoFolder(folder, sub, sources))
   ipcMain.handle('files:document-image', (_e, document: unknown, ref: unknown) => (isFar(document) ? farDocumentImage(document, ref) : documentImage(document, ref)).catch(() => null))
   ipcMain.handle('files:add-image', (_e, document: unknown, source: unknown) => addDocumentImage(document, source).catch(() => null))

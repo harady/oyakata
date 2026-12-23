@@ -4,8 +4,9 @@
 
 import { parentPort } from 'node:worker_threads'
 import { changeCalls } from './farCalls/changes'
+import { fileCalls } from './farCalls/files'
 import { serveFolders, type FarCalls } from './folderServe'
 
 const changes = Object.fromEntries(Object.entries(changeCalls).map(([name, read]) => [name, (_tell: () => void, ...args: unknown[]) => (read as (...given: unknown[]) => unknown)(...args)])) satisfies FarCalls
 
-parentPort!.on('message', serveFolders(changes, (message) => parentPort!.postMessage(message)))
+parentPort!.on('message', serveFolders({ ...changes, ...fileCalls }, (message) => parentPort!.postMessage(message)))

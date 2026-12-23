@@ -24,6 +24,8 @@ interface Shown {
   toldAt: number
 }
 const shown = new Map<string, Shown>()
+/** The folders listed of each, also before it is watched: both are asked at once. */
+const noted = new Map<string, Set<string>>()
 const wholeTree = process.platform !== 'linux'
 
 /** Whether a change in the folder is one the list shows: not git's own files, but its index and branch. */
@@ -59,23 +61,31 @@ function add(folder: string, s: Shown, sub: string): void {
 
 /** Calls `changed` when something shown of `folder` changes, until unwatchShown. False when it cannot be watched. */
 export function watchShown(folder: string, changed: () => void): boolean {
-  unwatchShown(folder)
+  close(folder)
   const s: Shown = { changed, watchers: new Map(), timer: null, toldAt: 0 }
   add(folder, s, '')
   if (!s.watchers.size) return false
   shown.set(folder, s)
   // Its index and branch: what git says of the files changes with them.
-  if (!wholeTree) add(folder, s, '.git')
+  if (!wholeTree) for (const sub of ['.git', ...(noted.get(folder) ?? [])]) add(folder, s, sub)
   return true
 }
 
 /** A folder in it (`sub` from its top, with `/`) is shown now, or holds a file that is. */
 export function noteShown(folder: string, sub: string): void {
+  if (wholeTree) return
+  const subs = noted.get(folder) ?? new Set()
+  if (subs.size < EACH_MAX) noted.set(folder, subs.add(sub))
   const s = shown.get(folder)
-  if (s && !wholeTree) add(folder, s, sub)
+  if (s) add(folder, s, sub)
 }
 
 export function unwatchShown(folder: string): void {
+  noted.delete(folder)
+  close(folder)
+}
+
+function close(folder: string): void {
   const s = shown.get(folder)
   if (!s) return
   shown.delete(folder)
