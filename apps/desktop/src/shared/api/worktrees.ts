@@ -40,7 +40,7 @@ export type CreateWorktreeResult =
 
 /**
  * What removing a session's worktree would lose, to ask about first: files with changes not
- * committed, files git ignores that are not as in the main folder (a changed `.env`), and
+ * committed, files and folders git ignores that hold something the main folder does not (a changed `.env`), and
  * whether its branch has commits that are in no other branch.
  */
 export interface WorktreeState {
