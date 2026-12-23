@@ -20,10 +20,33 @@ export interface PastBodySearch {
   stopped?: 'matches' | 'time'
 }
 
-export type HistoryResponse = { launchParent: string | null } | PastConversationList | PastConversationDetails | PastTranscript | PastConversation | { target: { file: string; vendor: HistoryVendor } | null } | { forgotten: true } | PastBodySearch | null
+/** What `oyakata search` asks for (see cliSearch.ts). */
+export interface PastFind {
+  word: string
+  vendors: readonly HistoryVendor[]
+  /** Only those had in one of these folders; null is everywhere. */
+  folders: readonly string[] | null
+  /** The conversation that asks, left out. */
+  own: { vendor: string; id: string } | null
+  /** How many conversations of this computer, the newest, are looked at. */
+  newest: number
+  /** How many are looked for. */
+  max: number
+}
+
+export interface PastFound {
+  /** Newest first; no snippet for one found by its title or what was asked. */
+  found: { conversation: PastConversation; snippet?: string }[]
+  stopped?: 'matches' | 'time'
+  /** There are older conversations that were not looked at. */
+  older: boolean
+}
+
+export type HistoryResponse = PastFound | { launchParent: string | null } | PastConversationList | PastConversationDetails | PastTranscript | PastConversation | { target: { file: string; vendor: HistoryVendor } | null } | { forgotten: true } | PastBodySearch | null
 export type HistoryRequest =
   | { kind: 'list'; limit: unknown; fresh: unknown; vendors?: unknown }
   | { kind: 'search'; word: string; vendors: unknown }
+  | { kind: 'find'; find: PastFind }
   | { kind: 'details'; file: unknown; vendor: unknown }
   | { kind: 'transcript'; file: unknown; vendor: unknown }
   | { kind: 'removable'; file: unknown; vendor: unknown }
@@ -110,6 +133,12 @@ export async function searchPastConversations(word: unknown, vendors: unknown): 
   if (typeof word !== 'string' || word.trim().length < 2 || word.length > 200) return { matches: [], complete: true }
   const result = await ask({ kind: 'search', word, vendors })
   return result && 'matches' in result ? result : { matches: [], complete: false }
+}
+
+/** Past conversations with words in their title or text, newest first; null when the looking failed. */
+export async function findPastConversations(find: PastFind): Promise<PastFound | null> {
+  const result = await ask({ kind: 'find', find })
+  return result && 'found' in result ? result : null
 }
 
 export async function pastConversationDetails(file: unknown, vendor: unknown): Promise<PastConversationDetails | null> {

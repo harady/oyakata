@@ -26,11 +26,12 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 
 const printArgs = join(userData, 'print-args.mjs')
 const starts = join(userData, 'starts.jsonl')
-writeFileSync(printArgs, `import { appendFileSync } from 'node:fs'
+writeFileSync(printArgs, `import { appendFileSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 const args = process.argv.slice(2)
 const record = (value) => appendFileSync(${JSON.stringify(starts)}, JSON.stringify(value) + '\\n')
 record(args)
+if (process.env.OYAKATA_CLI_URL) writeFileSync(${JSON.stringify(join(userData, 'where-'))} + process.env.OYAKATA_SESSION_ID + '.json', JSON.stringify(process.env.OYAKATA_CLI_URL))
 if (args.includes('stdio') || args.includes('acp')) {
   createInterface({ input: process.stdin }).on('line', (line) => {
     const request = JSON.parse(line)
@@ -324,6 +325,27 @@ try {
   check('and once the text is searched, it no longer says it is searching', await until(page, async () => (await page.locator('.history-search-note', { hasText: 'Searching' }).count()) === 0))
   await search.fill('')
   await shot('history-1-list.png')
+
+  // The same from a session, with `oyakata search`: asked at the session's own address, as the command does.
+  const where = join(userData, 'where-s_held.json')
+  check('the session has the address of the command', await until(page, async () => existsSync(where)))
+  const cliUrl = JSON.parse(readFileSync(where, 'utf8'))
+  const searchFrom = (...args) => fetch(cliUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: 's_held', args: ['search', ...args] }) }).then((r) => r.json())
+  const said = await searchFrom('headings are in order')
+  check('oyakata search finds a conversation of the project by what was said, and says how to read it', said.ok && said.message.startsWith('1 conversation in this session\'s project') && said.message.includes('"Readme tidy"') && said.message.includes('the headings are in order now') && said.message.includes(JSON.stringify(readmeFile)), said.message)
+  const notHere = await searchFrom('join on orders')
+  check('one of another folder is not found, and it says how to look there', notHere.ok && notHere.message.startsWith('No other conversation in this session\'s project') && notHere.message.includes('--all looks in every folder'), notHere.message)
+  const everywhere = await searchFrom('join on orders', '--all')
+  check('with --all it is', everywhere.ok && everywhere.message.includes('Find the slow query in the report'), everywhere.message)
+  const itself = await searchFrom('Held by a session already', '--all')
+  check('the conversation that asks is left out', itself.ok && itself.message.startsWith('No other conversation in any folder'), itself.message)
+  const some = JSON.parse((await searchFrom('Archived example', '--all', '--limit', '3', '--json')).message)
+  check('no more than asked for, and it says there are more', some.conversations.length === 3 && some.complete === false && some.notes.some((n) => n.includes('more than these 3')), JSON.stringify(some))
+  // The panel's search still goes by its own list after a command has looked further.
+  await search.fill('join on orders')
+  check('the History tab searches as before', await until(page, async () => (await titles()).join('|') === 'Find the slow query in the report'))
+  await search.fill('')
+  await until(page, async () => (await rows.count()) >= 30)
 
   const readmeHead = readmeRow.locator('.history-head')
   const copyMenu = page.getByRole('menu', { name: 'Conversation actions' })
