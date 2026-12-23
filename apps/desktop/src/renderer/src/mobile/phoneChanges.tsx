@@ -1,6 +1,6 @@
 // What a session has changed, on the phone's page: a line above its chat says how much, and opens
-// the list of files; a file opens its diff. Only to read, as the Changes panel on the computer
-// shows it (changes.tsx). Both lie over the chat, which stays where it was: looked at before
+// the list of files; a file opens its diff, as the Changes panel on the computer shows it
+// (changes.tsx). Both lie over the chat, which stays where it was: looked at before
 // answering a prompt there, it is one step back.
 //
 // Only the file opened is sent, since the relay carries small pieces (see relay.ts in @oyakata/core).
@@ -10,8 +10,10 @@ import { createPortal } from 'react-dom'
 import { mobileActivityPath, mobileChangesPath, phonePathHidden, type MobileCommitWhy, type BranchFile, type ChangeGroup, type MobileActivity, type MobileChanges, type MobileChecks, type MobileFileAsk, type MobileFileDiff, type MobileSession } from '@oyakata/core'
 import { DiffView } from '../chatDiff'
 import { t } from '../i18n'
+import { reviewStateText } from '../reviewState'
 import { agoText } from '../usage'
 import { commitPhoneChanges, phoneHas, readFromComputer } from './bridge'
+import { CommentForm } from './phoneComments'
 import './phoneChanges.css'
 
 /** Asks for a session's changes, or with `file` the diff of that one; undefined when the computer did not answer. */
@@ -61,6 +63,8 @@ export function PhoneChanges(props: { session: MobileSession }) {
   const [looking, setLooking] = useState(false)
   const [failed, setFailed] = useState(false)
   const [open, setOpen] = useState(false)
+  /** How often the person asked for all to be read again. */
+  const [asked, setAsked] = useState(0)
   const [file, setFile] = useState<MobileFileAsk | null>(null)
   // That the last commit was made, or that no answer came: kept here, as once all is committed the
   // box that asked is gone. Why one failed stays in the box.
@@ -132,13 +136,13 @@ export function PhoneChanges(props: { session: MobileSession }) {
       )}
       {open && (
         <Over title={t('Changes')} detail={props.session.title} inert={!!file} right={
-          <button type="button" className="phone-new" disabled={looking} onClick={() => void look()}>{looking ? t('Refreshing…') : t('Refresh')}</button>
+          <button type="button" className="phone-new" disabled={looking} onClick={() => { setAsked((n) => n + 1); void look() }}>{looking ? t('Refreshing…') : t('Refresh')}</button>
         }>
           <div className="phone-files">
             {changes?.untrusted && <p className="phone-note" role="status">{t('Some changes are not shown until this folder is trusted. Start a chat in it and trust it.')}</p>}
             {(failed || (changes?.unread && !changes.untrusted)) && <p className="phone-note" role="status">{t('The changes could not be read from the computer.')}</p>}
             {changes && !changes.total.files && !changes.unread && !changes.untrusted && <p className="phone-note">{t('No changes')}</p>}
-            {checks && <Checks checks={checks} sessionId={id} />}
+            {checks && <Checks key={checks.number} checks={checks} sessionId={id} asked={asked} />}
             {changes && (['uncommitted', 'committed'] as const).map((group) => (
               <FileGroup key={group} group={group} changes={changes} onOpen={(chosen) => {
                 history.pushState({ changes: id, file: chosen.path }, '')
@@ -217,14 +221,31 @@ function CommitBox(props: { sessionId: string; stamp: string; count: number; not
 }
 
 /** The pull request's checks as the computer last saw them; each not passed opens its page on GitHub. */
-function Checks({ checks, sessionId }: { checks: MobileChecks; sessionId: string }) {
+function Checks({ checks, sessionId, asked }: { checks: MobileChecks; sessionId: string; asked: number }) {
   // Read only when asked: the computer asks GitHub for it.
   const [activity, setActivity] = useState<'idle' | 'reading' | 'failed' | MobileActivity>('idle')
+  const answer = async () => {
+    const read = ((await readFromComputer(mobileActivityPath(sessionId)).catch(() => undefined)) as { activity?: MobileActivity | null } | undefined)?.activity
+    // The folder may be on another pull request by now: its words are not shown under this one's heading, nor answered there.
+    return read?.number === checks.number ? read : undefined
+  }
   const read = async () => {
     setActivity('reading')
-    const answer = (await readFromComputer(mobileActivityPath(sessionId)).catch(() => undefined)) as { activity?: MobileActivity | null } | undefined
-    setActivity(answer?.activity ?? 'failed')
+    setActivity((await answer()) ?? 'failed')
   }
+  // After something was written, or on Refresh once they are shown: what is shown stays when it cannot be read.
+  const [stale, setStale] = useState(false)
+  const readAgain = async () => {
+    const now = await answer()
+    if (now) setActivity(now)
+    setStale(!now)
+  }
+  const seenAsked = useRef(asked)
+  useEffect(() => {
+    if (seenAsked.current === asked) return
+    seenAsked.current = asked
+    if (typeof activity === 'object') void readAgain()
+  })
   // How long ago they were read goes on while the screen stays open.
   const [, setTick] = useState(0)
   useEffect(() => {
@@ -258,14 +279,19 @@ function Checks({ checks, sessionId }: { checks: MobileChecks; sessionId: string
           {activity === 'failed' && <p role="status">{t('They could not be read from the computer.')}</p>}
         </>
       ) : (
-        <PullRequestWords activity={activity} />
+        <>
+          {stale && <p role="status">{t('They could not be read from the computer.')}</p>}
+          <PullRequestWords key={activity.number} activity={activity} sessionId={sessionId} onRead={() => void readAgain()} />
+        </>
       )}
     </section>
   )
 }
 
 /** A pull request's words as plain text: whatever they say stays text, never a link or markup. */
-function PullRequestWords({ activity }: { activity: MobileActivity }) {
+function PullRequestWords({ activity, sessionId, onRead }: { activity: MobileActivity; sessionId: string; onRead: () => void }) {
+  const write = phoneHas('pr-comment') ? activity.write : undefined
+  const form = (replyTo?: number) => write?.login && <CommentForm sessionId={sessionId} activity={activity} login={write.login} replyTo={replyTo} onRead={onRead} />
   const rows = [
     ...activity.reviews.map((r) => ({ ...r, kind: r.state })),
     ...activity.comments.map((c) => ({ ...c, kind: '' })),
@@ -274,14 +300,38 @@ function PullRequestWords({ activity }: { activity: MobileActivity }) {
     <div className="phone-pr-words">
       {activity.description && <p className="phone-pr-body">{activity.description}</p>}
       {!activity.description && !rows.length && <p>{t('No description, comments or reviews')}</p>}
+      {form()}
+      {write?.error && <p role="status">{t(write.error)}</p>}
       <ul>
         {rows.map((r, i) => (
           <li key={i}>
-            <b>{r.author || '?'}</b>{r.kind ? ` · ${r.kind.toLowerCase().replace(/_/g, ' ')}` : ''}{r.at ? ` · ${agoText(Date.parse(r.at), Date.now())}` : ''}
+            <b>{r.author || '?'}</b>{r.kind ? ` · ${reviewStateText(r.kind) ?? r.kind.toLowerCase().replace(/_/g, ' ')}` : ''}{r.at ? ` · ${agoText(Date.parse(r.at), Date.now())}` : ''}
             {r.body && <p className="phone-pr-body">{r.body}</p>}
           </li>
         ))}
       </ul>
+      {(!!activity.threads?.length || activity.threadsError) && <h3>{t('Inline review comments')}</h3>}
+      {activity.threadsError && <p role="status">{t(activity.threadsError)}</p>}
+      <ul>
+        {activity.threads?.map((thread) => (
+          <li key={thread.id}>
+            <code>{thread.path}{thread.line ? `:${thread.line}` : ''}</code>
+            {thread.under && (
+              <pre className="phone-pr-lines">
+                {thread.under.map((line, i) => <span key={i} className={`diff-line${line[0] === '+' ? ' add' : line[0] === '-' ? ' del' : ''}`}>{line}</span>)}
+              </pre>
+            )}
+            {thread.rows.map((r, i) => (
+              <div key={i}>
+                <b>{r.author || '?'}</b>{r.at ? ` · ${agoText(Date.parse(r.at), Date.now())}` : ''}
+                <p className="phone-pr-body">{r.body}</p>
+              </div>
+            ))}
+            {form(thread.id)}
+          </li>
+        ))}
+      </ul>
+      {activity.more && <p><a href={activity.url} target="_blank" rel="noreferrer">{t('Not everything is shown here. See the rest on GitHub.')}</a></p>}
     </div>
   )
 }

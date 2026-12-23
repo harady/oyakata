@@ -2,7 +2,7 @@
 // a session's terminal (see chatTerminal.ts) goes to the app over HTTP, with the phone's token.
 // Only what the chat needs is here; anything else does nothing and gives nothing.
 
-import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type CommandItem, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileCommitWhy, type MobileItemDone, type MobileQuickCommand, type MobileSnapshot, type MobileStart, phoneFeatures, type PhoneFeature, type SessionStatus } from '@oyakata/core'
+import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type CommandItem, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileComment, type MobileCommitWhy, type MobileItemDone, type MobileQuickCommand, type MobileSnapshot, type MobileStart, phoneFeatures, type PhoneFeature, type SessionStatus } from '@oyakata/core'
 import { setChatTerminal } from '../chatTerminal'
 import type { ItemAnswerDone, ItemAnswerGiven } from '../itemAnswer'
 import { addToChatDraft } from '../chatDraft'
@@ -527,6 +527,13 @@ export function installPhoneBridge(): void {
 /** Puts a session away (as Archive does on the computer), or brings it back; whether the computer did. */
 export async function archivePhoneSession(sessionId: string, back = false): Promise<boolean> {
   return phoneHas('archive') && (await post('/api/act', { session: sessionId, act: { kind: back ? 'unarchive' : 'archive' } }))?.ok === true
+}
+
+/** Posts what the person wrote on the pull request of a session's branch. With no answer it may have gone all the same: the computer looks for it when it is sent again. */
+export async function sendPhoneComment(sessionId: string, comment: MobileComment): Promise<{ ok: true } | { ok: false; error: string }> {
+  const r = (await post('/api/pr-comment', { session: sessionId, ...comment })) as { ok?: boolean; error?: string } | null
+  if (r?.ok === true) return { ok: true }
+  return { ok: false, error: r?.error ?? 'The computer did not answer, so it is not known whether the comment was sent. Trying again looks for it first.' }
 }
 
 /** Commits all of a session's changes as one, with the words the person wrote and the stamp of the list they were shown (`changes.stamp`). */

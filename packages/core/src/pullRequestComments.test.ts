@@ -1,0 +1,61 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mobileActivity } from './mobile.ts'
+import { commentArrived, linesUnder, mobileThreads, parseMobileComment } from './pullRequestComments.ts'
+
+test('words sent are found again only when they are newer than all that was shown', () => {
+  const sent = { login: 'me', body: 'Thanks!\nDone.', above: 10 }
+  const there = { id: 11, login: 'Me', body: 'Thanks!\r\nDone.\n' }
+  assert.equal(commentArrived(sent, [there]), true)
+  // The same words said before, by someone else, on a line, or other words are not these.
+  for (const other of [{ ...there, id: 10 }, { ...there, login: 'bea' }, { ...there, replyTo: 4 }, { ...there, body: 'Thanks!' }]) {
+    assert.equal(commentArrived(sent, [other]), false)
+  }
+  assert.equal(commentArrived({ ...sent, replyTo: 4 }, [{ ...there, replyTo: 4 }]), true)
+  assert.equal(commentArrived({ ...sent, replyTo: 4 }, [{ ...there, replyTo: 5 }, there]), false)
+})
+
+test('a comment from a phone is taken only whole', () => {
+  const good = { number: 7, body: ' Fine by me. ', login: 'me', above: 0 }
+  assert.deepEqual(parseMobileComment(good), { number: 7, body: 'Fine by me.', login: 'me', above: 0 })
+  assert.deepEqual(parseMobileComment({ ...good, replyTo: 81, session: 's_1' }), { number: 7, body: 'Fine by me.', login: 'me', above: 0, replyTo: 81 })
+  for (const bad of [null, 'x', { ...good, number: 0 }, { ...good, body: '  ' }, { ...good, body: 'x'.repeat(8001) }, { ...good, body: 'a\0b' },
+    { ...good, login: '../x' }, { ...good, above: -1 }, { ...good, above: undefined }, { ...good, replyTo: 'x' }, { ...good, replyTo: 0 }]) {
+    assert.equal(parseMobileComment(bad), null, JSON.stringify(bad))
+  }
+})
+
+test('comments on lines are shown by thread, each read from its start', () => {
+  const row = (id: number, o: object = {}) => ({ id, path: 'a.ts', line: 3, author: 'bea', body: `c${id}`, ...o })
+  const threads = mobileThreads([row(9, { replyTo: 1 }), row(8, { path: 'b.ts', line: undefined }), row(5, { replyTo: 1 }), row(1)], (s) => s.toUpperCase())
+  assert.deepEqual(threads, [
+    { id: 1, path: 'a.ts', line: 3, rows: ['C1', 'C5', 'C9'].map((body) => ({ author: 'bea', body })) },
+    { id: 8, path: 'b.ts', rows: [{ author: 'bea', body: 'C8' }] },
+  ])
+  // The first comment may be older than those read: the replies still name it.
+  assert.equal(mobileThreads([row(9, { replyTo: 1 })], (s) => s)[0]?.id, 1)
+})
+
+test('a comment on a line comes with the lines it is about', () => {
+  const under = linesUnder('@@ -1,2 +1,6 @@ function\n one\n-two\n+three\r\n+four\n five\n\\ No newline at end of file')
+  assert.deepEqual(under, ['-two', '+three', '+four', ' five'])
+  assert.equal(linesUnder('@@ -1 +1 @@'), undefined)
+  assert.equal(linesUnder('+' + 'x'.repeat(400))?.[0]?.length, 301)
+  const row = (id: number, path: string, o: object = {}) => ({ id, path, author: 'bea', body: 'c', at: '2026-01-01T00:00:00Z', under: ['+b'], ...o })
+  const [thread, secret] = mobileThreads([row(2, 'a.ts', { replyTo: 1, under: ['+later'] }), row(1, 'a.ts'), row(3, '.env')], (s) => s)
+  assert.deepEqual([thread?.under, thread?.rows[0]?.at], [['+b'], '2026-01-01T00:00:00Z'])
+  assert.equal(secret?.under, undefined, 'not of a file a phone does not get')
+})
+
+test('the phone is told when it does not get everything', () => {
+  const at = '2026-01-01T00:00:00Z'
+  const read = (n: number, body = 'c') => ({ comments: Array.from({ length: n }, () => ({ author: 'bea', body, at, state: '' })), reviews: [], lastComment: 0 })
+  const lines = (n: number, more = false) => ({ ok: true as const, more, comments: Array.from({ length: n }, (_, i) => ({ id: i + 1, path: 'a.ts', author: 'bea', body: 'c' })) })
+  const held = { number: 7, url: 'https://github.com/example/web/pull/7' }
+  assert.equal(mobileActivity(held, read(10), lines(10)).more, undefined)
+  for (const [activity, there] of [[read(11), lines(1)], [read(1), lines(11)], [read(1), lines(1, true)], [read(1, 'x'.repeat(1501)), lines(1)]] as const) {
+    const got = mobileActivity(held, activity, there)
+    assert.equal(got.more, true)
+    assert.ok(got.comments.length <= 10 && got.threads!.length <= 10)
+  }
+})

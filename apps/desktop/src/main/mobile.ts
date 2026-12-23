@@ -10,7 +10,7 @@
 // goes when the phone is removed.
 
 import { execFileHidden } from '../shared/hiddenChild.ts'
-import type { PhoneChangesAnswer } from './phoneChanges'
+import type { PhoneChangesAnswer, PhoneCommentResult } from './phoneChanges'
 import type { PhoneCommitResult } from './phoneCommit'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
@@ -33,6 +33,7 @@ import {
   parseMobileAct,
   parseMobileAnswer,
   parseItemAnswer,
+  parseMobileComment,
   parseMobileCommit,
   parseMobileFileAsk,
   parseMobilePathAsk,
@@ -51,6 +52,7 @@ import {
   type MobileAct,
   type MobileFile,
   type MobileActivity,
+  type MobileComment,
   type MobileFileAsk,
   type MobileFolder,
   type MobileSnapshot,
@@ -113,6 +115,8 @@ export interface MobileHooks {
   changes(sessionId: string, file?: MobileFileAsk): Promise<PhoneChangesAnswer>
   /** The description, comments and reviews of the pull request of a session's branch, to read (see phoneChanges.ts). */
   prActivity(sessionId: string): Promise<MobileActivity | null>
+  /** Words the person wrote on that pull request, posted to GitHub as the account they were shown. */
+  prComment(sessionId: string, asked: MobileComment): Promise<PhoneCommentResult>
   /** All that a session's folder has changed, committed as one (see phoneCommit.ts), when it is still what the phone was shown (`stamp`). */
   commit(sessionId: string, message: string, stamp: string): Promise<PhoneCommitResult>
   /** One folder of a session's folder (`path` from its top), or null when it cannot be read; to read only (see phoneFiles.ts). */
@@ -567,6 +571,13 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const sessionId = new URL(req.url ?? '/', 'http://phone').searchParams.get('session') ?? ''
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(sessionId)) return send(res, 400, { error: 'Not something a phone can ask.' })
     return send(res, 200, { activity: await hooks.prActivity(sessionId) })
+  }
+  if (req.method === 'POST' && url === '/api/pr-comment' && hooks) {
+    const body = (await bodyFrom(device, req, 64 * 1024)) as { session?: unknown } | null
+    const sessionId = typeof body?.session === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(body.session) ? body.session : ''
+    const asked = parseMobileComment(body)
+    if (!sessionId || !asked) return send(res, 400, { error: 'Not something a phone can ask.' })
+    return send(res, 200, await hooks.prComment(sessionId, asked))
   }
   // What this phone is called: said by the page each time it opens, and typed by the person in its settings.
   if (req.method === 'POST' && url === '/api/device') {
