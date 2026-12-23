@@ -11,6 +11,8 @@ import { stopWatchingCodexNames } from './codexNames'
 import { stopAllCodexWatches } from './codexSessions'
 import type { DraftAttachments } from './draftAttachments'
 import { endPseudoconsoles, stopHiddenRuns } from './hiddenRun'
+import { appState } from './appState'
+import { processHasChild, runningBeyondHooks } from './quitBusy'
 import { stopKeepAwake } from './keepAwake'
 import { type AppWindow, closesToTray, hiddenWindow, openWindows, ptys, say, statuses } from './mainContext'
 import { stopMobile } from './mobile'
@@ -127,16 +129,23 @@ export function askToQuit(): void {
  * and is answered no while globalThis.oyakataTestMainSayNo is set.
  */
 function askHere(): void {
-  const n = [...statuses.values()].filter((s) => s.source === 'hooks' && (s.status === 'working' || s.status === 'needs-approval' || s.status === 'background')).length
+  const byHooks = [...statuses].filter(([, s]) => s.source === 'hooks' && (s.status === 'working' || s.status === 'needs-approval' || s.status === 'background')).map(([id]) => id)
+  const running = runningOnQuit()
+  const n = new Set([...byHooks, ...running]).size
   if (!n) return quitNow()
   if (quitState.asked) return
   quitState.asked = true
-  const message = say(
-    n === 1
-      ? '1 session is working. Quit anyway? It stops now, and is asked to go on when Oyakata starts again.'
-      : `${n} sessions are working. Quit anyway? They stop now, and are asked to go on when Oyakata starts again.`,
-    `${n} 件のセッションが作業中です。それでも終了しますか？いったん止まり、次に Oyakata を起動したときに、続きを頼みます。`,
-  )
+  const message = running.length
+    ? say(
+      n === 1 ? '1 session is working or running a command. Quit anyway? It stops now.' : `${n} sessions are working or running a command. Quit anyway? They stop now.`,
+      `${n} 件のセッションで、作業かコマンドが動いています。それでも終了しますか？いったん止まります。`,
+    )
+    : say(
+      n === 1
+        ? '1 session is working. Quit anyway? It stops now, and is asked to go on when Oyakata starts again.'
+        : `${n} sessions are working. Quit anyway? They stop now, and are asked to go on when Oyakata starts again.`,
+      `${n} 件のセッションが作業中です。それでも終了しますか？いったん止まり、次に Oyakata を起動したときに、続きを頼みます。`,
+    )
   const answered = (yes: boolean) => {
     quitState.asked = false
     if (yes) quitNow()
@@ -157,6 +166,23 @@ export function forgetQuitQuestion(): void {
   quitAskTimer = null
   quitState.asked = false
 }
+
+/**
+ * Linux: the sessions quitting cuts off besides those whose hooks say they work (see quitBusy.ts).
+ * None elsewhere, where the app asks as it did.
+ */
+export function runningOnQuit(): string[] {
+  if (process.platform !== 'linux') return []
+  const sessions = (appState() as { sessions?: { id?: unknown; vendor?: unknown }[] } | null)?.sessions ?? []
+  const vendors = new Map(sessions.flatMap((s) => (typeof s.id === 'string' && typeof s.vendor === 'string' ? [[s.id, s.vendor] as const] : [])))
+  return runningBeyondHooks({
+    terminals: [...ptys].map(([id, t]) => ({ id, pid: t.pid, machine: t.machine })),
+    vendorOf: (id) => vendors.get(id),
+    statusOf: (id) => statuses.get(id),
+    hasChild: (pid) => processHasChild(pid),
+  })
+}
+ipcMain.handle('app:quit-running', () => runningOnQuit())
 
 // The page is about to ask: the app waits for the answer, and the window, which may be closed
 // to its icon, comes back to show the question.
