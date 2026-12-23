@@ -22,7 +22,7 @@
 .waiting-message .primary.mini { background: var(--accent); color: var(--on-accent); border: 0; font-weight: 700; }
 /* The cards keep their height, and scroll past a part of the screen, unless the agent asks for something below them. */
 .composer:has(> .chat-waiting):not(:has(> :is(.approval, .question-card))) { flex-shrink: 0; }
-.composer > .chat-waiting { max-height: 35dvh; }
+.composer > .chat-waiting { max-height: 35dvh; margin-top: 6px; }
 /* The turn going on, at the end of the conversation: how long, and what the agent is doing now. */
 /* Of a set height: the mark's shapes come from whichever font has each, of different heights, and
    a row that grew and shrank with them moved the whole conversation by a pixel back and forth. */
