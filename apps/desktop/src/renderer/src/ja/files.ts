@@ -97,6 +97,8 @@ export const files: Readonly<Record<string, string>> = {
   'This file is outside the session’s folder.': 'このファイルはセッションのフォルダーの外にあります。',
   'This file is outside the session’s folder, so it cannot be opened here.': 'このファイルはセッションのフォルダーの外にあるので、ここでは開けません。',
   'Show here': 'ここで表示',
+  'Read-only': '読み取り専用',
+  'This file may hold passwords or keys, so it is not shown here.': 'このファイルにはパスワードやキーが含まれている可能性があるため、ここには表示しません。',
   'That folder cannot be written to.': 'このフォルダーには書き込めません。別のフォルダーを選んでください。',
   'This image cannot be shown.': 'この画像は表示できません。',
   'This file cannot be read.': 'このファイルは読めません。',
