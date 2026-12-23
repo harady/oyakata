@@ -306,6 +306,33 @@ try {
   await submit2.click()
   await again.getByText('Review sent.').waitFor()
   check('a review that was on its way as the app closed is looked for, not sent again', sent().length === closing + 1, sent().length - closing)
+
+  // The same pull request in two windows: one draft, and what one sent is not still to send in the other.
+  const opened = app.waitForEvent('window', { timeout: 15_000 })
+  await again.locator('.pane .tab', { hasText: 'Loader work' }).click({ button: 'right' })
+  await again.getByRole('menu', { name: 'Tab', exact: true }).getByText('Move to new window', { exact: true }).click()
+  const other = await opened
+  other.setDefaultTimeout(10_000)
+  await other.locator('.pane .tab').first().waitFor()
+  const inOther = other.locator('.sidebar .session', { hasText: 'Loader work' })
+  await inOther.locator('.s-pr').waitFor({ timeout: 30_000 })
+  await inOther.click({ button: 'right' })
+  await other.getByText('Show pull request', { exact: true }).click()
+  await other.getByRole('button', { name: /^Write a review/ }).click()
+  const formOf = (p) => p.locator('.pr-review')
+  const wordsOf = (p) => formOf(p).getByRole('textbox', { name: 'What you think of the whole' })
+  if (!(await formOf(again).count())) await again.getByRole('button', { name: /^Write a review/ }).click()
+  await wordsOf(again).fill('From the first window')
+  check('what is written in one window shows in the other', await until(async () => (await wordsOf(other).inputValue()) === 'From the first window'), await wordsOf(other).inputValue())
+  await wordsOf(other).fill('From the first window, and the second')
+  check('and the other way', await until(async () => (await wordsOf(again).inputValue()).endsWith('and the second')), await wordsOf(again).inputValue())
+  standing({ headRefOid: SECOND })
+  const submitOf = (p) => formOf(p).getByRole('button', { name: 'Submit review' })
+  await until(() => submitOf(other).isEnabled())
+  const two = sent().length
+  await submitOf(other).click()
+  await other.getByText('Review sent.').waitFor()
+  check('sent in one, it is no longer to send in the other', sent().length === two + 1 && await until(async () => (await wordsOf(again).inputValue()) === '') && await submitOf(again).isDisabled())
 } finally {
   await closeApp(app)
 }
