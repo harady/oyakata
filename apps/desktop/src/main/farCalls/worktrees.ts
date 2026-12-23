@@ -9,7 +9,7 @@ import { existsSync } from 'node:fs'
 import { basename, normalize } from 'node:path'
 import { isFolderIn, type PullRequestToWorkOn } from '@oyakata/core'
 import type { CreateWorktreeResult, MakeWorktreeAgainResult, RemoveWorktreeResult, WorktreeState } from '../../shared/api'
-import { runArchive, type ArchiveEnd, type ArchiveRunning } from '../archiveRun'
+import { archiveRuns, runArchive, type ArchiveEnd } from '../archiveRun'
 import { realChosenPlace } from '../drivePath'
 import { githubNameAt } from '../githubName'
 import { isLocalPath } from '../pathChecks'
@@ -63,7 +63,7 @@ async function archivedAt(tree: MarkedTree, used: readonly unknown[]) {
 }
 
 /** The archive commands running now, by the mark of their worktree. */
-const archiving = new Map<string, ArchiveRunning>()
+const archiving = archiveRuns()
 
 export const worktreeCalls = {
   'worktrees:root': (folder: unknown) => (isLocalPath(folder) ? repositoryRoot(folder) : null),
@@ -114,19 +114,13 @@ export const worktreeCalls = {
   /** The text the app reads its commands for worktrees from (see repoSetup.ts). */
   'worktrees:repo-file': (root: unknown) => (isLocalPath(root) ? readRepoFile(root) : null),
   /** Runs a project's command in a worktree about to be deleted, in that machine's own shell for commands. */
-  'worktrees:archive': async (tree: MarkedTree, command: string, timeoutMs: number): Promise<ArchiveEnd> => {
+  'worktrees:archive': (tree: MarkedTree, command: string, timeoutMs: number): Promise<ArchiveEnd> => archiving.run(tree.mark, async () => {
     const { root, path, mark } = tree
     // There is nothing left to run it for.
     if (!onItsDisks(tree) || (await markedWorktree(root, path, mark)) !== 'there' || !existsSync(path)) return { ok: true }
-    const run = archiving.get(mark) ?? runArchive(command, { cwd: path, env: { ...process.env, OYAKATA_ROOT_PATH: normalize(root), OYAKATA_WORKTREE_PATH: normalize(path), OYAKATA_WORKTREE_NAME: basename(path) }, timeoutMs })
-    archiving.set(mark, run)
-    try {
-      return await run.ended
-    } finally {
-      archiving.delete(mark)
-    }
-  },
-  'worktrees:archive-stop': ({ mark }: MarkedTree) => void archiving.get(mark)?.stop(),
+    return () => runArchive(command, { cwd: path, env: { ...process.env, OYAKATA_ROOT_PATH: normalize(root), OYAKATA_WORKTREE_PATH: normalize(path), OYAKATA_WORKTREE_NAME: basename(path) }, timeoutMs })
+  }),
+  'worktrees:archive-stop': ({ mark }: MarkedTree) => archiving.stop(mark),
   /** Whether an archived session's worktree can go (see checkArchivedWorktree); null when it is gone already. */
   'worktrees:archived': async (tree: MarkedTree, used: unknown[]): Promise<{ head: string } | { reason: CleanupKeptReason } | null> => {
     if (onItsDisks(tree) && (await markedWorktree(tree.root, tree.path, tree.mark)) === 'gone') return null
