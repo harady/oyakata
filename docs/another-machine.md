@@ -39,6 +39,8 @@ The setup command of the project, from the settings or the repository's `oyakata
 
 Removing the session deletes the worktree made for it, with the same questions as here about what would be lost. When Oyakata cannot connect to that machine, you can remove the session alone; the worktree stays there, and Oyakata says where.
 
+When the worktree of a session is no longer there, its pane says so instead of starting elsewhere. **Recreate it** makes the worktree again on that machine, on its branch.
+
 ## See the files there
 
 The **Files** panel lists the files of a session's folder there, with what git there says of each, and follows what the agent changes. A file opens in the editor and a picture in the viewer, from the list, or from a link in the chat or the terminal. They are read on that machine, only inside the session's folder and only while it is connected.
