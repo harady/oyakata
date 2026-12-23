@@ -17,7 +17,7 @@ Your phone does not connect to a server of ours. Oyakata keeps running on your c
 3. Choose **Show a pairing code**. A QR code appears. It works once, and for 10 minutes; five wrong tries end it.
 4. On the phone, scan it with the camera and open the page. The phone gets a token of its own and the code is taken out of the address. Your sessions are listed, the one active most recently first.
 
-To open the page on another computer of yours instead, choose **Copy link** under the QR code and open the link in that computer's browser, within the same 10 minutes. That computer needs Tailscale too, signed in with the same account. Whoever has the link can pair once, so send it only to yourself.
+To open it on another computer of yours instead, choose **Copy link** under the QR code; see [Open it on another computer](#open-it-on-another-computer).
 
 To use the page like an app, add it to the phone's home screen from the browser's menu (**Settings → App** in the page says how for your browser).
 
@@ -41,6 +41,24 @@ Notes pass through the push service of the phone's browser, as [Privacy](privacy
 - **Terminal.** A session with no chat, such as a shell, shows its recent terminal output. Where the computer's Oyakata supports it, **Send** enters one line in the running terminal. A prompt an agent asks only in its terminal is best answered on the computer.
 
 If the connection drops, the page says when it last heard from the computer and tries again; a message that could not be delivered returns to the box.
+
+## Open it on another computer
+
+From a notebook, say, you can go on with the sessions running in the Oyakata at home: read them, send messages, answer permission prompts and start new ones. The agents, their accounts and the files stay on the computer at home, which must be on with Oyakata running.
+
+1. On the computer at home, set the page up as in [Connect](#connect), show a pairing code and choose **Copy link**.
+2. Send the link to yourself. It works once, within 10 minutes, and whoever has it can pair, so give it to nobody else.
+3. In the notebook's Oyakata, choose **View → Open another computer…**, and paste the link. Check the address it shows, then choose **Connect**. (The menu of a right-click on a pane's **+** has it too.)
+
+The notebook needs Tailscale too, signed in with the same account, unless the computer at home uses the relay.
+
+The tab has the name of the computer at home and can sit beside your other tabs. Closing it stops nothing there. Next time, choose the computer by its name in the same place; no new link is needed. A notebook without Oyakata can open the link in its browser instead.
+
+What the tab can do is what the phone's page can do, so [the same limits](#what-it-cannot-do) apply. It stays at that computer's address, opens links in your usual browser and gives no notifications, and the agents on the notebook cannot reach it.
+
+**If you lose the notebook,** open **Settings → Phone** on the computer at home and choose **Remove** beside it under **Paired devices**. It is cut off at once. To disconnect a notebook you still have, choose **Forget** beside the name on the notebook, and **Remove** at home too.
+
+This is not the same as [a folder over SSH](another-machine.md): there, the Oyakata in front of you starts new sessions on the other machine. Here, you see the sessions the other computer's Oyakata already has.
 
 ## Remove a phone, or use another computer
 

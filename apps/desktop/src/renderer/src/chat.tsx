@@ -229,7 +229,7 @@ export function ChatView(props: {
     if ((session.vendor !== 'claude' && session.vendor !== 'codex') || !phoneCan('photos')) return
     const files = picked.filter((file) => {
       const why = withFiles && !isPhotoFile(file) ? mobileFileProblem(file.name, file.size) : null
-      if (why) setFileNote(why === 'big' ? t('{name} is over {size} KB, the most a phone sends.', { name: file.name, size: Math.floor(MOBILE_FILE_BYTES / 1024) }) : t('{name} is a kind of file a phone does not send.', { name: file.name }))
+      if (why) setFileNote(why === 'big' ? t('{name} is over {size} KB, the most that can be sent from here.', { name: file.name, size: Math.floor(MOBILE_FILE_BYTES / 1024) }) : t('{name} is a kind of file a phone does not send.', { name: file.name }))
       return !why
     })
     if (files.length === picked.length) setFileNote('')

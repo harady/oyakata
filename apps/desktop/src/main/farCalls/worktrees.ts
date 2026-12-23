@@ -9,7 +9,7 @@ import { existsSync } from 'node:fs'
 import { basename, normalize } from 'node:path'
 import type { RemoveWorktreeResult, WorktreeState } from '../../shared/api'
 import { runArchive, type ArchiveEnd, type ArchiveRunning } from '../archiveRun'
-import { isFullPath } from '../pathChecks'
+import { isLocalPath } from '../pathChecks'
 import { readRepoFile } from '../repoSetupText'
 import { markedWorktree, markWorktree } from '../worktreeMark'
 import { createWorktree, listWorktrees, removeWorktree, repositoryRoot, sameFolder, startingPoints, worktreeHasChanges, worktreeLinks, worktreeOf, worktreeOptionsFrom, worktreeState } from '../worktrees'
@@ -32,13 +32,13 @@ export interface MarkedTree {
 const archiving = new Map<string, ArchiveRunning>()
 
 export const worktreeCalls = {
-  'worktrees:root': (folder: unknown) => (isFullPath(folder) ? repositoryRoot(folder) : null),
-  'worktrees:list': (folder: unknown) => (isFullPath(folder) ? listWorktrees(folder) : null),
-  'worktrees:of': (folder: unknown) => (isFullPath(folder) ? worktreeOf(folder) : null),
-  'worktrees:from': (folder: unknown, bases: unknown) => (isFullPath(folder) ? startingPoints(folder, baseOf(bases)) : null),
-  'worktrees:has-changes': (root: unknown, path: unknown) => (isFullPath(root) && isFullPath(path) ? worktreeHasChanges(root, path) : false),
+  'worktrees:root': (folder: unknown) => (isLocalPath(folder) ? repositoryRoot(folder) : null),
+  'worktrees:list': (folder: unknown) => (isLocalPath(folder) ? listWorktrees(folder) : null),
+  'worktrees:of': (folder: unknown) => (isLocalPath(folder) ? worktreeOf(folder) : null),
+  'worktrees:from': (folder: unknown, bases: unknown) => (isLocalPath(folder) ? startingPoints(folder, baseOf(bases)) : null),
+  'worktrees:has-changes': (root: unknown, path: unknown) => (isLocalPath(root) && isLocalPath(path) ? worktreeHasChanges(root, path) : false),
   'worktrees:create': async (folder: unknown, options: unknown, bases: unknown) => {
-    if (!isFullPath(folder)) return { ok: false, error: 'No folder' }
+    if (!isLocalPath(folder)) return { ok: false, error: 'No folder' }
     const made = await createWorktree(folder, worktreeOptionsFrom(options), baseOf(bases))
     if (!made.ok) return made
     const mark = await markWorktree(made.path)
@@ -56,7 +56,7 @@ export const worktreeCalls = {
   },
   'worktrees:links': async ({ root, path, mark }: MarkedTree) => ((await markedWorktree(root, path, mark)) === 'there' ? worktreeLinks(path) : []),
   /** The text the app reads its commands for worktrees from (see repoSetup.ts). */
-  'worktrees:repo-file': (root: unknown) => (isFullPath(root) ? readRepoFile(root) : null),
+  'worktrees:repo-file': (root: unknown) => (isLocalPath(root) ? readRepoFile(root) : null),
   /** Runs a project's command in a worktree about to be deleted, in that machine's own shell for commands. */
   'worktrees:archive': async ({ root, path, mark }: MarkedTree, command: string, timeoutMs: number): Promise<ArchiveEnd> => {
     // There is nothing left to run it for.
