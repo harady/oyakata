@@ -13,7 +13,7 @@ import { activateTab, fileTabId, fileTabPath, isFileTab, paneHolding, panesOf, p
 import { hasLaunchOptions, isValidOptionValue, PERMISSION_LEVELS, permissionChoices, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
 import { chatInput } from './chat.ts'
 import { isHere } from './place.ts'
-import type { SessionWorktree } from './worktrees.ts'
+import { cleanStartingPoint, worktreeNameFrom, type SessionWorktree } from './worktrees.ts'
 import type { BranchFile } from './branchChanges.ts'
 import { canStartAsChat, newSessionViewFields, permissionFolderKey, withoutForbiddenPermission } from './settings.ts'
 import { ASK_HELP, parseAsk, type AskRequest } from './ask.ts'
@@ -121,6 +121,9 @@ export interface SessionNewRequest {
   message?: string
   /** `new`, or a worktree of the repository there already, by its folder's name or path. */
   worktree?: string
+  /** With a new worktree: its name, made plain as on the New session page (its branch is that name after the prefix set in the app), and the branch it starts from. */
+  worktreeName?: string
+  worktreeFrom?: string
   /** One of the agent's permission choices, never looser than the caller's (see sessionNewPermission). */
   permission?: string
   /** One of the agent's models, and an effort it takes, as the New session page lists them (see sessionNewLaunch). */
@@ -275,6 +278,8 @@ export const CLI_HELP = [
   '                            a session that never asks, as a shell does',
   '      --view <chat|terminal> How to start it (default: the app setting; a shell and terminal-only agents: terminal)',
   '      --worktree <new|name> A new worktree of the folder\'s repository, or one there already',
+  '      --worktree-name <name> The name of the new worktree and its branch (default: one is chosen)',
+  '      --from <branch>       The branch the new worktree starts from (default: as in the app)',
   '      --model <model>       Its model, and its effort level, as the new session page offers',
   '      --effort <level>      them for the agent (a name it does not have is refused, with the',
   '                            names it has)',
@@ -619,7 +624,7 @@ function parseSessionNote(rest: readonly string[]): CliRequest | CliReply {
   return { kind: 'session-note', note }
 }
 
-const SESSION_NEW_FLAGS = ['agent', 'cwd', 'name', 'message', 'view', 'worktree', 'model', 'effort', 'permission', 'item'] as const
+const SESSION_NEW_FLAGS = ['agent', 'cwd', 'name', 'message', 'view', 'worktree', 'worktree-name', 'from', 'model', 'effort', 'permission', 'item'] as const
 
 /** Reads the options for starting a session from the command line. */
 function parseSessionNew(rest: readonly string[]): SessionNewRequest | CliReply {
@@ -671,6 +676,20 @@ function parseSessionNew(rest: readonly string[]): SessionNewRequest | CliReply 
   if (given.worktree !== undefined) {
     if (!given.worktree.trim() || /[\0\r\n]/.test(given.worktree)) return { ok: false, message: 'oyakata: --worktree needs "new" or the name of a worktree' }
     request.worktree = given.worktree.trim()
+  }
+  for (const flag of ['worktree-name', 'from'] as const) {
+    if (given[flag] !== undefined && request.worktree !== 'new') return { ok: false, message: `oyakata: --${flag} is for a new worktree: give --worktree new too` }
+  }
+  if (given['worktree-name'] !== undefined) {
+    // The page chooses a name when nothing usable is typed; asked for by name, that would be another than asked.
+    const name = worktreeNameFrom(given['worktree-name'])
+    if (!name) return { ok: false, message: 'oyakata: --worktree-name needs a name with letters (a to z) or digits' }
+    request.worktreeName = name
+  }
+  if (given.from !== undefined) {
+    const from = cleanStartingPoint(given.from)
+    if (!from) return { ok: false, message: 'oyakata: --from needs the name of a branch, as in --from main' }
+    request.worktreeFrom = from
   }
   for (const flag of ['model', 'effort'] as const) {
     const value = given[flag]?.trim()

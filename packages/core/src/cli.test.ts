@@ -177,6 +177,13 @@ test('parseCliArgs reads session new, with each option once', () => {
     const r = parseCliArgs(args)
     assert.ok('ok' in r && !r.ok && r.message.includes(words), `${args.join(' ')} → ${JSON.stringify(r)}`)
   }
+  assert.deepEqual(parseCliArgs(['session', 'new', '--agent', 'claude', '--worktree', 'new', '--worktree-name', 'Fix login', '--from=origin/release']), {
+    kind: 'session-new', agent: 'claude', worktree: 'new', worktreeName: 'fix-login', worktreeFrom: 'origin/release',
+  })
+  fails(['session', 'new', '--agent', 'claude', '--worktree-name', 'fix'], 'give --worktree new too')
+  fails(['session', 'new', '--agent', 'claude', '--worktree', 'lane', '--from', 'main'], 'give --worktree new too')
+  fails(['session', 'new', '--agent', 'claude', '--worktree', 'new', '--worktree-name', '\u4fee\u6b63'], '--worktree-name needs a name')
+  for (const from of ['--force', 'main~1', '+x', 'a:b', '']) fails(['session', 'new', '--agent', 'claude', '--worktree', 'new', `--from=${from}`], '--from needs the name of a branch')
   fails(['session', 'new'], '--agent')
   fails(['session', 'new', '--agent', 'not-an-agent'], '--agent')
   assert.deepEqual(parseCliArgs(['session', 'new', '--agent', 'copilot', '--view', 'chat']), { kind: 'session-new', agent: 'copilot', view: 'chat' })

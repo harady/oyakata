@@ -27,6 +27,8 @@ Starts another session as a tab beside this one. `<agent>` is the id of a built-
 | `--message <text>` | Its first message. For a shell, a command it runs. |
 | `--view <chat\|terminal>` | How to start it. Default: the app's setting. A shell and the terminal-only agents start only in a terminal. |
 | `--worktree <new\|name>` | A new worktree of the folder's repository, or one there already (by its folder name or path). |
+| `--worktree-name <name>` | With `--worktree new`: the name of the worktree, made plain as on the New session page (`Fix login` is `fix-login`). Its branch is that name after the [branch prefix](settings.md) (`worktree-fix-login`). A name that is taken starts nothing. Default: one is chosen. |
+| `--from <branch>` | With `--worktree new`: the branch it starts from, such as `main` or `origin/release`. Default: the project's base branch, else the repository's default. |
 | `--model <model>` | Its model: one the New session page lists for that agent, by its ID or alias, such as `opus`. Default: what a new session in that folder's project starts with (see [settings.md](settings.md)). |
 | `--effort <level>` | Its effort level: one that model takes, such as `high`. |
 | `--permission <mode>` | Its permission mode, one of that agent's own. Claude: `manual`, `acceptEdits`, `plan`, `auto`, `bypassPermissions`. Codex: `read-only`, `workspace-write`, `full-access`. Grok Build: `default`, `acceptEdits`, `plan`, `auto`, `bypassPermissions`. Antigravity: `acceptEdits`, `auto`, `plan`, `bypassPermissions`. |
@@ -43,6 +45,7 @@ Rules:
 ```
 oyakata session new --agent claude --cwd ../docs --name "Docs"
 oyakata session new --agent codex --worktree new --name "Login fix" --message "Fix the login redirect" --report
+oyakata session new --agent claude --worktree new --worktree-name login-fix --from release --name "Login fix"
 oyakata session new --agent claude --cwd ssh://build-server/home/me/api --name "Build"
 oyakata session new --agent claude --model opus --effort high --name "Plan" --permission plan
 ```
