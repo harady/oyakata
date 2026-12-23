@@ -1,5 +1,6 @@
 // Sees that the Files panel shows the folder of the session shown, which is on another machine, that
-// its files open to read, and that nothing is offered that changes one or that opens a program here.
+// its files open and are saved there, and that nothing is offered that makes, renames or deletes one
+// or that opens a program here.
 // Used by the checks of each kind of machine, after changedRepository made the folder's repository.
 
 /** Says something of a file to the stand-in for an agent, which says it again: its reply names the file. */
@@ -37,15 +38,22 @@ export async function checkFilesThere(page, check, until, { app, write, place, c
   await side.getByRole('tab', { name: 'Files' }).click()
   check('the files there are listed', await until(async () => (await row('a.txt').isVisible()) && (await row('new.txt').isVisible()), 30_000), await text())
   check('with what git there says of them', await until(async () => (await row('a.txt').locator('.file-mark').innerText()) === 'M' && (await row('new.txt').locator('.file-mark').innerText()) === 'U', 30_000), await text())
-  check('it says whose files they are, to read', /These files are on .+ and are read-only here\./.test(await text()), await text())
+  check('it says whose files they are, and what can be done with them', /These files are on .+\. You can edit them here, but not yet make, rename or delete one\./.test(await text()), await text())
 
   await row('a.txt').dblclick()
   check('a file opens in the editor', await until(async () => /two é/.test(await lines()), 30_000), await editor.innerText().catch(() => 'no editor'))
-  check('which says that it is to read', await editor.getByText(/This file is on .+ and is read-only here\./).isVisible())
+  const onDisk = () => page.evaluate(async (at) => (await window.oyakata.readTextFile(`${at}/a.txt`)).text, place)
   await editor.locator('.view-lines').click()
-  await page.keyboard.type('typed here')
-  await page.waitForTimeout(500)
-  check('what is typed changes nothing', !/typed here/.test(await lines()))
+  await page.keyboard.press('Control+End')
+  await page.keyboard.type('typed here é')
+  check('what is typed is saved there', await until(async () => /^one\ntwo é\nmore\ntyped here é\n?$/.test(await onDisk()), 20_000), JSON.stringify(await onDisk()))
+  const kept = editor.getByText('This file was changed on disk. Your edits are kept here until you choose.')
+  await page.keyboard.type(' and more')
+  write('a.txt', 'the agent wrote this\n')
+  check('what the agent wrote meanwhile is not written over', (await until(() => kept.isVisible(), 30_000)) && (await onDisk()) === 'the agent wrote this\n' && /and more/.test(await lines()), JSON.stringify([await onDisk(), await lines()]))
+  await shot('files-changed')
+  await editor.getByRole('button', { name: 'Keep my edits (overwrite)' }).click()
+  check('until the person says so', (await until(async () => /typed here é and more/.test(await onDisk()), 20_000)) && (await until(async () => !(await kept.isVisible()))), JSON.stringify(await onDisk()))
   await shot('files')
 
   write('a.txt', 'one\ntwo é\nthree\n')
@@ -58,7 +66,7 @@ export async function checkFilesThere(page, check, until, { app, write, place, c
   await menu.waitFor()
   const items = (await menu.locator('.menu-item').allInnerTexts()).map((item) => item.split('\n')[0])
   check('its menu opens it and copies its path', ['Open file', 'Copy path', 'Copy relative path', 'Copy file name'].every((item) => items.includes(item)), items.join())
-  check('and offers nothing that changes it, or that opens it with a program here', !items.some((item) => /^(New|Rename|Move|Open in|Reveal|Copy$|Attach|Save)/.test(item)), items.join())
+  check('and offers nothing that renames or deletes it, or that opens it with a program here', !items.some((item) => /^(New|Rename|Move|Open in|Reveal|Copy$|Attach|Save)/.test(item)), items.join())
   await shot('files-menu')
   await menu.locator('.menu-item').filter({ hasText: /^Copy path$/ }).click()
   const copied = () => app.evaluate(() => globalThis.oyakataTestClipboard)
@@ -95,11 +103,12 @@ export async function checkFilesThere(page, check, until, { app, write, place, c
       above: await window.oyakata.folderEntries(above, ''),
       up: await window.oyakata.folderEntries(at, '..'),
       outside: await window.oyakata.readTextFile(`${above}/other.txt`),
-      written: await window.oyakata.writeTextFile(`${at}/a.txt`, 'x', null, false),
+      written: await window.oyakata.writeTextFile(`${above}/other.txt`, 'x', null, false),
+      stale: await window.oyakata.writeTextFile(`${at}/a.txt`, 'x', 'not what is there', false),
       made: await window.oyakata.createFolderEntry(at, '', 'made.txt', false),
       renamed: await window.oyakata.renameFolderEntry(at, 'a.txt', 'b.txt'),
       gone: await window.oyakata.trashFolderEntry(at, 'a.txt'),
     }
   }, place)
-  check('nothing outside the folder is read, and nothing in it written', refused.above === null && refused.up === null && refused.outside.error === 'unreadable' && refused.written.error === 'failed' && !!refused.made.error && !!refused.renamed.error && refused.gone === false, JSON.stringify(refused))
+  check('nothing outside the folder is read or written, and nothing in it made, renamed or deleted', refused.above === null && refused.up === null && refused.outside.error === 'unreadable' && refused.written.error === 'failed' && refused.stale.error === 'changed' && !!refused.made.error && !!refused.renamed.error && refused.gone === false, JSON.stringify(refused))
 }
