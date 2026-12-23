@@ -5,6 +5,10 @@
 // goes on from, and how many bytes of that belong to it (checked with Codex 0.180.0). That file can
 // be a copy too. Here those bytes come first, then the file's own, so all that finds its way
 // in a conversation by places in its file (chatRead.ts and what uses it) works as with any other.
+//
+// Claude Code writes a copy whole, but only from the last compaction on (checked with 2.1.357). Of one
+// carried here from another machine the rest is in no other record here, so what the file it was
+// carried in has before that comes first (see carriedBefore).
 
 import { closeSync, fstatSync, openSync, readSync } from 'node:fs'
 import { isValidVendorSessionId } from '@oyakata/core'
@@ -60,6 +64,37 @@ function baseIn(fd: number): Omit<Base, 'path'> | null | undefined {
   }
 }
 
+/** How much of a carried file comes before each record that goes on from it, by both paths. */
+const carriedLengths = new Map<string, number>()
+/** Before a record's first message come only short lines of Claude Code's own. */
+const FIRST_MESSAGE_WITHIN = 1024 * 1024
+
+/** Where in the carried file the message is that a record starts with, as copies keep the messages' IDs; undefined while it has none yet. */
+function carriedBefore(own: number, carried: number): number | undefined {
+  const start = Buffer.alloc(FIRST_MESSAGE_WITHIN)
+  const lines = start.subarray(0, readFull(own, start, 0)).toString('utf8').split('\n').slice(0, -1)
+  const first = lines.map(uuidOf).find((uuid) => uuid !== undefined)
+  if (!first) return undefined
+  const all = Buffer.alloc(fstatSync(carried).size)
+  readFull(carried, all, 0)
+  const needle = Buffer.from(`"uuid":${JSON.stringify(first)}`)
+  for (let hit = all.indexOf(needle); hit !== -1; hit = all.indexOf(needle, hit + 1)) {
+    const from = all.lastIndexOf(0x0a, hit) + 1
+    const to = all.indexOf(0x0a, hit)
+    if (uuidOf(all.subarray(from, to === -1 ? undefined : to).toString('utf8')) === first) return from
+  }
+  return 0
+}
+
+function uuidOf(line: string): string | undefined {
+  try {
+    const { uuid } = JSON.parse(line) as { uuid?: unknown }
+    return typeof uuid === 'string' ? uuid : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** A conversation opened to read, by places in it (bytes from its beginning). */
 export class ConversationParts {
   /** The files before its own, the earliest first, with where each starts and ends in the conversation. */
@@ -68,17 +103,38 @@ export class ConversationParts {
   /** Where its own file starts in it: 0 when that holds it all. */
   readonly ownStart: number
 
-  /** Opens it, or throws as `openSync` does. `find`: where the file of a conversation it goes on from is. */
-  constructor(path: string, find?: (id: string) => string | null) {
+  /** Opens it, or throws as `openSync` does. `find`: where the file of a conversation it goes on from is; `carried`: the file it was carried here in. */
+  constructor(path: string, find?: (id: string) => string | null, carried?: string) {
     this.own = openSync(path, 'r')
     const earlier: { fd: number; length: number }[] = []
     if (find) this.follow(path, find, earlier)
+    if (carried) this.goOnFrom(path, carried, earlier)
     let at = 0
     for (const { fd, length } of earlier.reverse()) {
       this.before.push({ fd, start: at, end: at + length })
       at += length
     }
     this.ownStart = at
+  }
+
+  /** Opens the file it was carried in, when that has something before where this one starts. */
+  private goOnFrom(path: string, carried: string, into: { fd: number; length: number }[]): void {
+    let fd: number
+    try {
+      fd = openSync(carried, 'r')
+    } catch {
+      // Taken away since: what Claude Code wrote is all there is.
+      return
+    }
+    const key = `${path}\n${carried}`
+    let length = carriedLengths.get(key)
+    if (length === undefined) {
+      const found = carriedBefore(this.own, fd)
+      length = found ?? 0
+      if (found !== undefined) carriedLengths.set(key, length)
+    }
+    if (length) into.push({ fd, length })
+    else closeSync(fd)
   }
 
   /** Opens what it goes on from. What cannot be found or read is left out, with all before it. */

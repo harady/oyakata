@@ -38,3 +38,21 @@ test('the carried file is read, then the record itself from its start', () => {
   assert.deepEqual(said(readConversation('claude', ID).entries as never), ['before', 'after'])
   assert.equal(readNew(reading).reset, false)
 })
+
+test('a record that starts at a compaction shows what was said before it from the carried file', () => {
+  const id = '0a0b0c0d-1111-4111-8111-000000000002'
+  const boundary = `${JSON.stringify({ parentUuid: null, type: 'system', subtype: 'compact_boundary', content: 'Conversation compacted', uuid: '0a0b0c0d-0000-4000-8000-000000000009' })}\n`
+  const carried = join(base, 'compacted.jsonl')
+  writeFileSync(carried, line('long ago', 1) + boundary + line('since', 3))
+  setCarriedRecords({ [id]: carried })
+  const own = join(base, 'claude', 'projects', '-work-app', `${id}.jsonl`)
+  writeFileSync(own, `${JSON.stringify({ type: 'mode' })}\n${boundary}${line('since', 3)}${line('said there', 4)}`)
+  assert.deepEqual(said(readConversation('claude', id).entries as never), ['long ago', 'since', 'said there'])
+  const reading = newReading('claude', id, 0, folder)
+  assert.deepEqual(said(readNew(reading).entries as never), ['long ago', 'since', 'said there'])
+  writeFileSync(own, line('and more', 5), { flag: 'a' })
+  assert.deepEqual(said(readNew(reading).entries as never), ['and more'])
+  // Without the file it is read as Claude Code wrote it.
+  rmSync(carried)
+  assert.deepEqual(said(readConversation('claude', id).entries as never), ['since', 'said there', 'and more'])
+})

@@ -12,7 +12,7 @@
 
 import { createReadStream, existsSync, readdirSync } from 'node:fs'
 import { open } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { claudeTokensSinceCompaction, claudeWorktreeLine, codexRolloutInfo, isValidVendorSessionId, KEPT_RESULT_CHARS, parseClaudeTranscriptLine, parseCodexRolloutLine, shedEntryDetail, type AgentInfo, type ChatEntry } from '@oyakata/core'
 import type { ChatPart } from '../shared/api'
@@ -172,7 +172,9 @@ function findCodexBase(id: string): string | null {
 
 /** Opens a conversation's file, with what it goes on from; throws when it cannot be opened. */
 export function openConversation(vendor: ChatVendor, path: string): ConversationParts {
-  return new ConversationParts(path, vendor === 'codex' ? findCodexBase : undefined)
+  if (vendor === 'codex') return new ConversationParts(path, findCodexBase)
+  const carried = carriedRecord(basename(path, '.jsonl'))
+  return new ConversationParts(path, undefined, carried && carried !== path ? carried : undefined)
 }
 
 function findConversation(vendor: ChatVendor, vendorSessionId: string): string | null {
