@@ -43,7 +43,7 @@ if (!nodeThere) throw new Error(`No Node in ${hostFolder}: far-windows.e2e.mjs r
 copyFileSync(join(hostFolder, nodeThere, 'node.exe'), join(bin, 'node.exe'))
 writeFileSync(join(bin, 'codex.cmd'), '@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\r\nIF EXIST "%dp0%\\node.exe" (\r\n  SET "_prog=%dp0%\\node.exe"\r\n) ELSE (\r\n  SET "_prog=node"\r\n  SET PATHEXT=%PATHEXT:;.JS;=;%\r\n)\r\n\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\codex.js" %*\r\n')
 writeFileSync(join(bin, 'codex.ps1'), "Write-Output 'not this one'\n")
-writeFileSync(join(bin, 'codex.js'), `const by = require('node:child_process').execFileSync('tasklist', ['/fi', 'PID eq ' + process.ppid, '/fo', 'csv', '/nh'], { encoding: 'utf8' }).split('"')[1]
+writeFileSync(join(bin, 'codex.js'), `const by = require('node:child_process').execFileSync('powershell.exe', ['-NoProfile', '-Command', '(Get-Process -Id ' + process.ppid + ').ProcessName'], { encoding: 'utf8' }).trim()
 require('node:fs').writeFileSync('agent.json', JSON.stringify({ cwd: process.cwd(), by, terminal: process.stdout.isTTY === true, args: process.argv.slice(2) }))
 console.log('stand-in agent here')
 setInterval(() => {}, 1000)
@@ -121,7 +121,7 @@ try {
   check('an agent starts in a terminal there', await until(() => !!agent().cwd, 90_000), shown(await text()))
   check('in the folder, started by PowerShell as a chat starts it, with no cmd between', await until(() => {
     const a = agent()
-    return a.cwd.toLowerCase() === folder.toLowerCase() && a.by.toLowerCase() === 'powershell.exe' && a.terminal
+    return a.cwd.toLowerCase() === folder.toLowerCase() && a.by.toLowerCase() === 'powershell' && a.terminal
   }, 1000), existsSync(join(folder, 'agent.json')) ? readFileSync(join(folder, 'agent.json'), 'utf8') : 'it did not start')
   check('and what it writes shows', await until(async () => (await text()).includes('stand-in agent here')), shown(await text()))
   // Stopped, so nothing holds the folder.
