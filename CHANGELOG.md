@@ -4,6 +4,11 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.31] - 2026-12-23
+
+### Changed
+- A Codex chat asks whether you trust a folder that is new to it before it starts there, as a Claude Code chat does. One started by a scheduled task or a bot waits for your answer too.
+
 ## [0.1.30] - 2026-12-23
 
 If you have updated Codex to 0.180.0 or later, update Oyakata too.
