@@ -44,5 +44,6 @@ export const gitApi: GitApi = {
   changeFilePath: (folder, path) => ipcRenderer.invoke('files:change-path', folder, path),
   changeImages: (folder, group, path, oldPath, scope, comparison) => ipcRenderer.invoke('changes:images', folder, group, path, oldPath, scope, comparison),
   changeConflict: (folder, path) => ipcRenderer.invoke('changes:conflict', folder, path),
+  conflictPlaces: (folder, path) => ipcRenderer.invoke('changes:conflict-places', folder, path),
   changeDiff: (folder, group, path, oldPath, scope, comparison, context) => ipcRenderer.invoke('changes:diff', folder, group, path, oldPath, scope, comparison, context),
 }
