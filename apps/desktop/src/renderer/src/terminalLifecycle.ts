@@ -45,7 +45,7 @@ import {
   type ChatAttachment,
 } from '@oyakata/core'
 import { MACHINE_CONNECTION_LOST, TERMINAL_WINDOW_PREFIX } from '../../shared/api'
-import { t } from './i18n'
+import { dateLocale, t } from './i18n'
 import { whyNotStarted } from './ownWords'
 import { hostReplaceAsk } from './hostReplaceAsk'
 import { noteSignIn, signInStateOf } from './signIn'
@@ -260,7 +260,7 @@ async function restoreHistory(id: string, d: Drawing): Promise<void> {
   if (!history) return
   d.replaying = true
   if (history.size && (d.term.cols !== history.size.cols || d.term.rows !== history.size.rows)) d.term.resize(history.size.cols, history.size.rows)
-  const label = t('Restored output, saved {time}', { time: new Date(history.savedAt).toLocaleString() })
+  const label = t('Restored output, saved {time}', { time: new Date(history.savedAt).toLocaleString(dateLocale()) })
   await new Promise<void>((done) => d.term.write(history.text + terminalHistoryEnd(label), done))
   // Back at the size it starts at, before the screen is moved up.
   if (d.term.cols !== cols || d.term.rows !== rows) d.term.resize(cols, rows)

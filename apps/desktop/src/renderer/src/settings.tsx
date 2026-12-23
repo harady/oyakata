@@ -117,7 +117,7 @@ import {
 import { LaunchOptionFields, SignInNote, useAgentCheck, useAgentUpdate } from './agents'
 import { CopyTextButton } from './chatMarkdown'
 import type { AppInfo, MemorySnapshot, ProjectTools, UpdateStatus } from '../../shared/api'
-import { t, tAt } from './i18n'
+import { dateLocale, t, tAt } from './i18n'
 import { McpServers } from './mcpServers'
 import { InstructionFiles } from './instructionFilesList'
 import { SettingRow, SwitchRow } from './settingRow'
@@ -643,7 +643,7 @@ function UsageDataSetting({ enabled, update }: { enabled: boolean; update: Updat
 function MemorySettings() {
   const [sample, setSample] = useState<MemorySnapshot | null>()
   const [busy, setBusy] = useState(false)
-  const gib = (bytes: number) => (bytes / 1024 ** 3).toLocaleString(undefined, { maximumFractionDigits: 1 })
+  const gib = (bytes: number) => (bytes / 1024 ** 3).toLocaleString(dateLocale(), { maximumFractionDigits: 1 })
   const measure = async () => {
     setBusy(true)
     setSample(await window.oyakata.memorySnapshot().catch(() => null))
@@ -937,7 +937,7 @@ function GitHubBudgetSetting() {
   return <SettingRow {...settingTarget('github-budget')} name={t('GitHub API budget')}
     below={result?.ok ? <ul className="github-budget-rows">
       {result.rows.map((row) => <li key={row.kind}>{t('{kind}: {remaining} of {limit} remaining', { kind: names[row.kind], remaining: row.remaining, limit: row.limit })}
-        {row.reset > 0 && <small>{t('Resets at {time}', { time: new Date(row.reset * 1000).toLocaleString() })}</small>}
+        {row.reset > 0 && <small>{t('Resets at {time}', { time: new Date(row.reset * 1000).toLocaleString(dateLocale()) })}</small>}
       </li>)}
     </ul> : result && <p className="hint" role="status">{t(result.error)}</p>}>
     <button type="button" className="mini" disabled={loading} onClick={() => void load()}>{t(loading ? 'Loading…' : 'Check budget')}</button>
