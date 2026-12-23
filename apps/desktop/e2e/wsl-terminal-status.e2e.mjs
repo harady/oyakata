@@ -76,11 +76,11 @@ await call('Stop')
 setInterval(() => {}, 1000)
 `)
 
-// What this PC keeps under the same names: the session there is shown from what comes from there.
+// The session there is shown from what comes from there.
 const recordHere = join(userData, 'records', 'here.jsonl')
 mkdirSync(join(userData, 'records', 'here', 'subagents'), { recursive: true })
 writeFileSync(recordHere, '')
-writeFileSync(join(userData, 'records', 'here', 'subagents', 'agent-a9.meta.json'), JSON.stringify({ agentType: 'general-purpose', description: 'Kept on this PC', finished: false }))
+writeFileSync(join(userData, 'records', 'here', 'subagents', 'agent-a9.meta.json'), JSON.stringify({ agentType: 'general-purpose', description: 'Described here', finished: false }))
 writeInWsl(`${folder}/record-path.txt`, recordHere)
 
 writeFileSync(join(userData, 'state.json'), JSON.stringify({
@@ -122,7 +122,7 @@ try {
   const subagent = page.locator('.sidebar li.subagent')
   check('a subagent it starts there is listed under it', await until(async () => (await subagent.count()) === 1), await page.locator('.sidebar .sessions').innerText().catch(() => ''))
   await new Promise((r) => setTimeout(r, 4000))
-  check('and it is shown from what comes from there alone', !(await page.locator('.sidebar .sessions').innerText()).includes('Kept on this PC'), await page.locator('.sidebar .sessions').innerText())
+  check('and it is shown from what comes from there alone', !(await page.locator('.sidebar .sessions').innerText()).includes('Described here'), await page.locator('.sidebar .sessions').innerText())
   inWsl('touch', `${folder}/go-on`)
   check('its turn ended, the tab says so', await until(async () => /^Stop 20\d$/m.test(read('hooks.log')) && (await statusOf(page)) !== 'Needs you' && (await statusOf(page)) !== 'Working', 30_000), `${await statusOf(page)} ${read('hooks.log')}`)
 } finally {
