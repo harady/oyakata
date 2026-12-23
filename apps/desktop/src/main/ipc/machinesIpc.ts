@@ -43,7 +43,7 @@ function agentOn(machine: Machine, vendor: VendorId, force: boolean): Promise<Ag
 }
 
 export function registerMachinesIpc(ipcMain: IpcMain): void {
-  ipcMain.handle('machines:list', async (): Promise<MachineList> => ({ wsl: (await wslDistributions()).map((d) => d.name), ssh: sshHosts() }))
+  ipcMain.handle('machines:list', async (): Promise<MachineList> => ({ wsl: (await wslDistributions()).map(({ name, running }) => ({ name, running })), ssh: sshHosts() }))
   ipcMain.handle('machines:connect', async (e, value: unknown, agreed: unknown): Promise<MachineConnected> => {
     const machine = machineIn(value)
     if (!machine) return { ok: false, problem: 'unreachable', message: 'Not a name of a machine' }
