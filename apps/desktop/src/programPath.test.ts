@@ -97,6 +97,9 @@ test('a command run out of sight, and what a launcher of it starts, are those on
   try {
     assert.equal(await ran('tool', { cwd: work, env }), 'from PATH')
     assert.match(await ran('agent', { cwd: work, env }), /^v\d+\./)
+    // Nor through an entry of PATH relative to the folder.
+    const path = Object.keys(env).find((key) => key.toUpperCase() === 'PATH')!
+    assert.equal(await ran('tool', { cwd: work, env: { ...env, [path]: `.;..\\work;${env[path]}` } }), 'from PATH')
     assert.match(await ran('powershell.exe -NoProfile -Command "\'ok\'"', { cwd: work, env }), /^ok$/)
   } finally {
     removeFolderSync(root)

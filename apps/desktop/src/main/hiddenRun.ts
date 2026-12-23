@@ -26,7 +26,7 @@ import { EventEmitter } from 'node:events'
 import { accessSync, constants, mkdirSync, mkdtempSync, statSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { constants as os, homedir, setPriority } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 
 export interface HiddenRun {
   /** What it wrote, as it comes (its errors too, unless kept apart). */
@@ -237,6 +237,18 @@ function ownTempFolder(): string {
   return folder
 }
 
+/**
+ * The variables with which cmd.exe finds programs on PATH only, not in the folder it works in: that
+ * one is not looked in first, nor through an entry of PATH that is relative to it (such as `.`).
+ */
+function startsFromPathOnly(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const own: NodeJS.ProcessEnv = { NoDefaultCurrentDirectoryInExePath: '1', ...env }
+  for (const key of Object.keys(own)) {
+    if (key.toUpperCase() === 'PATH') own[key] = own[key]?.split(';').filter((folder) => isAbsolute(folder.replace(/^"|"$/g, ''))).join(';')
+  }
+  return own
+}
+
 function runInPseudoconsole(commandLine: string, options: HiddenRunOptions): HiddenRun {
   const events = new EventEmitter()
   const name = `\\\\.\\pipe\\oyakata-run-${process.pid}-${randomBytes(6).toString('hex')}`
@@ -338,7 +350,7 @@ function runInPseudoconsole(commandLine: string, options: HiddenRunOptions): Hid
       }
       let env = options.env
       // cmd.exe, and a `.cmd` it runs, otherwise look in the folder they work in before PATH.
-      if (!options.asInTerminal) env = { NoDefaultCurrentDirectoryInExePath: '1', ...(env ?? process.env) }
+      if (!options.asInTerminal) env = startsFromPathOnly(env ?? process.env)
       if (options.stdin !== undefined) {
         inputFolder = mkdtempSync(join(ownTempFolder(), 'oyakata-in-'))
         const file = join(inputFolder, 'input')
