@@ -23,6 +23,7 @@ import { forgetApprovalAgent, holdApproval, noteApprovalAgent, onApprovals, rele
 import { holdSecret, secretFolderName, setupSecrets, sweepSecrets } from './secrets'
 import { browserCommand, requestTab, setupAgentBrowser, browserFolderName, sweepBrowserPictures } from './agentBrowser'
 import { startMadeFolders } from './madeFolders'
+import { forgetRepositoriesOn, startFarRepositories } from './farRepositories'
 import { startFarWorktrees } from './farWorktrees'
 import { startMachineIdentities } from './machineIdentity'
 import { startMadeWorktrees, worktreeOf } from './worktrees'
@@ -279,7 +280,9 @@ app.whenReady().then(async () => {
   setChatImageFolder(join(app.getPath('userData'), 'chat-images'))
   startMadeWorktrees(join(app.getPath('userData'), 'worktrees-made.json'))
   startFarWorktrees(join(app.getPath('userData'), 'worktrees-made-elsewhere.json'))
+  startFarRepositories(join(app.getPath('userData'), 'repositories-agreed.json'))
   startMachineIdentities(join(app.getPath('userData'), 'machines-known.json'), (name) => {
+    forgetRepositoriesOn(name)
     const before = appState() as AppState | null
     const next = before && forgetTrustOn(before, name)
     if (!next || next === before) return
@@ -619,6 +622,7 @@ app.whenReady().then(async () => {
       waits: agentWaits,
       send: sendAppWord,
       changed: () => send('auto-fix:changed'),
+      asks: () => send('auto-fix:asks'),
     })
   onBotRemoved(pullRequestWatchesRemoved)
   onBotRemoved(stopLookAround)

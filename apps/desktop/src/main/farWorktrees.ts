@@ -116,6 +116,13 @@ export async function createFarWorktree(folder: string, options: WorktreeOptions
   return tree
 }
 
+/** What the repository at `root` there is called on GitHub (see githubNameAt); throws while that machine is not connected. */
+export const farGithubName = (root: string): Promise<string | null> => ask<string>(root, 'worktrees:github')
+
+/** As headOfOurs says it, of a repository there. */
+export const farHeadOfOurs = (root: string, head: string): Promise<boolean | undefined> =>
+  ask<boolean>(root, 'worktrees:head-of-ours', head).then((ours) => ours ?? undefined, () => undefined)
+
 /** The text of the oyakata.yaml of a repository there. */
 export const farRepoFile = (root: string): Promise<string | null> => ask<string>(root, 'worktrees:repo-file')
 
