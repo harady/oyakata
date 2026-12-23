@@ -85,7 +85,7 @@ The machine has to be awake: a computer that goes to sleep cannot be reached, an
 - A chat with an agent you added in Settings. It starts in a terminal there.
 - A session there cannot use the `oyakata` command.
 - Only Claude Code reports its status through hooks there, in a chat or a terminal. For other agents in a terminal there, the status comes from what they do and print.
-- Schedules, bots, the phone and `oyakata session new` start sessions on this computer only.
+- `oyakata session new` starts a session there when a session on this computer runs it (see [cli.md](cli.md)). Schedules, bots and the phone start sessions on this computer only.
 - The Files panel shows the files there, but does not save, make, rename or delete one there.
 - A new worktree there goes in the repository's `.claude/worktrees` folder, whatever folder the settings name. **Clean up archived worktrees** lists those on this computer only.
 - The list that `#` opens in a message, of a repository's issues and pull requests, is for folders on this computer.
