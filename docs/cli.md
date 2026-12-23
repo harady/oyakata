@@ -156,6 +156,7 @@ Pauses, resumes or removes a task, or runs it now (without its check).
 A task runs later with nobody asking, so it never lets a session do more than it may:
 
 - A task added by a command keeps a permission mode no looser than that session's.
+- On Windows, `--precheck` also needs a folder the person has trusted.
 - `--precheck`, and a task for a shell or for an agent with no permission mode, are accepted only from a session that never asks.
 - A session runs, resumes, pauses or removes only a task that may do no more than it may. You can pause or remove any task on the Scheduled page.
 - A task for a bot goes by the bot's permission mode, as `session send` to that bot does.

@@ -18,7 +18,7 @@ import { claudeVersion } from './claudeVersion'
 import { codexServerEnded, type CodexServerStart, codexServerStarted } from './codexAppServerSessions'
 import { stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { cancelCodexSideQuestion } from './codexSideQuestion'
-import { folderTrusted, previewTrusted, TRUST_FIRST } from './folderTrust'
+import { folderTrusted, personTrusted, previewTrusted, terminalTrusted, TRUST_FIRST } from './folderTrust'
 import { startsInMadeFolder } from './madeFolders'
 import { foldersRefused, giveFolders } from './givenFolders'
 import { stopWatchingGrok } from './grokWatch'
@@ -42,6 +42,9 @@ import { recordCodexRateLimits } from './usage'
 import { noteTerminalOutput } from './terminalHistory'
 import { terminalOutput } from './viewers'
 import { sameFolder, worktreeForSetup } from './worktrees'
+
+/** Junie's own variable: the folder is trusted for this run. https://junie.jetbrains.com/docs/environment-variables.html */
+const JUNIE_TRUST = 'JUNIE_TRUST_PROJECT'
 
 export function stopCodexProcess(p: Terminal): Promise<boolean> {
   return new Promise((done) => {
@@ -174,6 +177,7 @@ export function createSessionRuntime() {
         ? machineWindowsTerminal(far.path, command, req, app.getVersion(), await machineEnv(far.machine), machineHelper(far.machine), run)
         : machineTerminal(far.path, command, req, app.getVersion(), run)
       const found = adoptOnMachine(far.machine, req.sessionId, spawn.statusSource ?? 'none')
+      if (!found && !req.folderTrusted && !(await terminalTrusted(savedSettings(), req.vendor, req.cwd))) return { ok: false, error: FOLDER_NOT_TRUSTED }
       const p = found ?? (await spawnOnMachine(far.machine, req.sessionId, spawn))
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {
         p.kill()
@@ -364,6 +368,9 @@ export function createSessionRuntime() {
     // its agent would work on other files. Its pane says why, and offers to choose the folder.
     if (!req.cwd || !isHere(req.cwd) || !existsSync(req.cwd)) return { ok: false, error: `The folder is not there: ${req.cwd}` }
     const cwd = req.cwd
+    // Read before anything is waited for, so a stop asked meanwhile counts.
+    const stopped = stops.get(req.sessionId) ?? 0
+    if (!req.folderTrusted && !(await terminalTrusted(savedSettings(), req.vendor, cwd)) && !startsInMadeFolder(cwd)) return { ok: false, error: FOLDER_NOT_TRUSTED }
     noteAgentStarted(req.vendor)
     // Its settings files are written once the old ones have been cleared away, with the addresses
     // of the hooks' endpoint (the session host's, or the app's own).
@@ -379,7 +386,10 @@ export function createSessionRuntime() {
     }
     // The user's own variables for this agent, under the app's (its command, the terminal's).
     const env: Record<string, string> = { ...(req.vendor === 'claude' && folders.length ? CLAUDE_FOLDERS_MEMORY_ENV : {}), ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)), ...terminalEnv(app.getVersion()) }
-    const stopped = stops.get(req.sessionId) ?? 0
+    // Junie asks about the folder itself. Asked about here already, it is told so for this run only:
+    // it keeps nothing, and the shell left open after it is not given this. What the user set stays.
+    const told = req.vendor === 'junie' && env[JUNIE_TRUST] === undefined && process.env[JUNIE_TRUST] === undefined && (req.folderTrusted || (await personTrusted(savedSettings(), cwd))) ? JUNIE_TRUST : undefined
+    if (told) env[told] = 'true'
     if (req.vendor === 'shell' && req.worktreeSetup) {
       const made = await worktreeForSetup(cwd, req.worktreeSetup)
       if (made) {
@@ -408,8 +418,8 @@ export function createSessionRuntime() {
           return { ok: false, error: 'Stopped before it started' }
         }
       }
-      const direct = req.vendor === 'shell' ? null : await withoutShell(command, env)
-      const { file, args } = launch ?? direct ?? shellFor(command, req.vendor === 'shell' ? req.shell : undefined)
+      const direct = req.vendor === 'shell' ? null : await withoutShell(command, env, told)
+      const { file, args } = launch ?? direct ?? shellFor(command, req.vendor === 'shell' ? req.shell : undefined, told)
       const p = await spawnTerminal(req.sessionId, {
         file,
         args,

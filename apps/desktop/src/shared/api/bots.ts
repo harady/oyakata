@@ -70,6 +70,8 @@ export interface BotsApi {
   linkItemSession(n: number, sessionId: string): Promise<{ ok: true } | { ok: false; error: string }>
   /** Dismisses a bot's suggestion. */
   dismissItem(n: number): Promise<{ ok: true } | { ok: false; error: string }>
+  /** The folder the person is asked to trust before a task is saved, if any. */
+  scheduledTaskTrust(task: ScheduledTask): Promise<string | null>
   /** Adds a task or replaces the one with its ID; null when it is not a valid task. */
   /** `editing`: the form of a task that exists is being saved, so whether it is paused stays as it is. */
   saveScheduledTask(task: ScheduledTask, editing?: boolean): Promise<ScheduledTask | null>

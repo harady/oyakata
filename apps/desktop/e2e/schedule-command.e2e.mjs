@@ -68,6 +68,7 @@ writeFileSync(
     activeWorkbenchId: 'wb',
     settings: {
       commands: { claude: `node "${standIn}"` },
+      trustedFolders: [work],
       repositoryPreferences: [{ folder: planned, agent: 'claude', launch: { claude: { permission: 'plan', effort: 'low' } } }],
       // A looser mode a person picked last in a session there: for sessions someone is at, not for a task.
       rememberedPermissions: { [folderKey(planned)]: { claude: 'acceptEdits' } },

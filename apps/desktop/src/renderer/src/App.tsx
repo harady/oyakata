@@ -1199,7 +1199,7 @@ export function App() {
       cwd: itsPages?.size ? undefined : opts.cwd ?? (paneCwd || undefined),
       fallbackCwd,
       // Its own page is shown again also while it asks something or could not make its worktree.
-      preservedDrafts: new Set(itsPages ? state.sessions.filter((s) => s.draft && !itsPages.has(s.id)).map((s) => s.id) : worktreeAttempts.keys()),
+      preservedDrafts: new Set(itsPages ? state.sessions.filter((s) => s.draft && !itsPages.has(s.id)).map((s) => s.id) : [...worktreeAttempts].filter(([, a]) => !a.trust?.terminal).map(([id]) => id)),
       paneId: opts.paneId,
       focusedPaneId: focusedId,
     }
