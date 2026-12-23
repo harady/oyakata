@@ -57,13 +57,19 @@ export function pullRequestRepository(url: string): { owner: string; name: strin
   return m && !/^\.{1,2}$/.test(m[2]!) ? { owner: m[1]!, name: m[2]! } : null
 }
 
+/**
+ * Whether its base branch takes it: 'checking' while GitHub works that out, 'behind' when that branch
+ * wants its latest commits in it first, 'blocked' when another of its rules is not met yet.
+ */
+export type Mergeable = 'yes' | 'conflict' | 'checking' | 'behind' | 'blocked'
+
 export interface ChecksTarget { owner: string; name: string; number: number }
 
 /** What GitHub says of one, in the answer to checksQuestion. */
 export interface ChecksAnswer {
   /** [] when it has none, 'more' when it has more than a question gives. */
   checks: PullRequestCheck[] | 'more'
-  mergeable?: 'yes' | 'conflict' | 'checking'
+  mergeable?: Mergeable
   review?: 'approved' | 'changes' | 'required'
   /** When anything of it last changed, in milliseconds. */
   updatedAt?: number
@@ -73,7 +79,9 @@ export interface ChecksAnswer {
   pullRequest?: PullRequest
 }
 
-const MERGEABLE: Record<string, ChecksAnswer['mergeable']> = { MERGEABLE: 'yes', CONFLICTING: 'conflict', UNKNOWN: 'checking' }
+const MERGEABLE: Record<string, Mergeable> = { MERGEABLE: 'yes', CONFLICTING: 'conflict', UNKNOWN: 'checking' }
+/** One without conflicts can still be held back by the rules of its base branch. */
+const HELD_BACK: Record<string, Mergeable> = { BEHIND: 'behind', BLOCKED: 'blocked' }
 const REVIEWS: Record<string, ChecksAnswer['review']> = { APPROVED: 'approved', CHANGES_REQUESTED: 'changes', REVIEW_REQUIRED: 'required' }
 
 /**
@@ -85,7 +93,7 @@ export function checksQuestion(targets: readonly ChecksTarget[]): string {
   return `query { ${asked.join(' ')} }\n${CHECKS_FRAGMENT}`
 }
 
-const CHECKS_FRAGMENT = `fragment Checks on PullRequest { number title url state isDraft updatedAt author { login } autoMergeRequest { mergeMethod } mergeable reviewDecision statusCheckRollup { contexts(first: ${CHECKS_PER_PULL_REQUEST}) { pageInfo { hasNextPage } nodes {
+const CHECKS_FRAGMENT = `fragment Checks on PullRequest { number title url state isDraft updatedAt author { login } autoMergeRequest { mergeMethod } mergeable mergeStateStatus reviewDecision statusCheckRollup { contexts(first: ${CHECKS_PER_PULL_REQUEST}) { pageInfo { hasNextPage } nodes {
   ... on CheckRun { name status conclusion startedAt detailsUrl checkSuite { workflowRun { event workflow { name } } } }
   ... on StatusContext { context state targetUrl }
 } } } }`
@@ -144,7 +152,8 @@ export function parseChecksAnswer(json: string, targets: readonly ChecksTarget[]
 /** What is said of one, by the fragment both questions ask with. */
 function answerOf(pr: Record<string, unknown> | null): ChecksAnswer | null {
   if (!pr || pr.statusCheckRollup === undefined) return null
-  const mergeable = MERGEABLE[String(pr.mergeable)]
+  const merges = MERGEABLE[String(pr.mergeable)]
+  const mergeable = merges === 'yes' ? HELD_BACK[String(pr.mergeStateStatus)] ?? merges : merges
   const review = REVIEWS[String(pr.reviewDecision)]
   const updatedAt = Date.parse(String(pr.updatedAt ?? ''))
   const login = record(pr.author)?.login

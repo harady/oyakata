@@ -143,7 +143,7 @@ export function gitHubReadError(message: string, code?: string | number, killed?
   if (/auth login|not logged in|bad credentials|authentication|HTTP 401/i.test(message)) return 'authentication'
   if (/HTTP 403|forbidden|resource not accessible/i.test(message)) return 'forbidden'
   if (/HTTP 404|could not resolve to a pullrequest|no pull requests? found/i.test(message)) return 'not-found'
-  if (killed || /timeout|timed out|no such host|connection (?:refused|reset)|network is unreachable/i.test(message)) return 'unreachable'
+  if (killed || /timeout|timed out|no such host|connection (?:refused|reset)|actively refused|network is unreachable|error connecting to|check your internet connection/i.test(message)) return 'unreachable'
   return 'failed'
 }
 
