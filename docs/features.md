@@ -36,6 +36,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 - Choose a project folder or a separate Git worktree to keep changes on different branches apart. See [Git and GitHub](#git-and-github) for setup options.
 - Choose **Folder over SSH or in WSL…** (beta) to work in a folder on another computer, or in a WSL distribution. The agent runs there; see [Working on another machine](another-machine.md).
+- See what changed in a session's folder on another machine in the **Changes** panel (beta), read there with that machine's git; see [See what changed there](another-machine.md#see-what-changed-there).
 - Open a `localhost` link of a session over SSH to see the page its server there shows, in your browser here. Oyakata leads a port of this computer to it only once you open the link; see [Open a page served there](another-machine.md#open-a-page-served-there).
 - For a question unrelated to a project, choose **No project**. The session gets a folder under `~/Oyakata/scratch` that stays when you remove the session. Oyakata made it empty, so a chat there starts without asking whether you trust it. If you put files in it before the first message, or replace the folder, the chat asks as in any other folder.
 - To start from a repository that is not on this computer yet, choose **Clone from URL…** and enter an https or ssh address and the folder to put it in. Oyakata clones it and chooses the new folder.
