@@ -45,8 +45,8 @@ export function WorkLocationDialog({ session, projects, there, sentTo, onSent, o
   const [picked, setPicked] = useState<string[]>([])
   const [asking, setAsking] = useState(false)
   const [refresh, setRefresh] = useState(0)
-  /** Come back: where it is now, and the folder that stays on the other machine. */
-  const [returned, setReturned] = useState<{ cwd: string; stays: string } | null>(null)
+  /** Come back: where it is now, the folder that stays on the other machine, and the one here it once left. */
+  const [returned, setReturned] = useState<{ cwd: string; stays: string; left?: string } | null>(null)
   const others = [...(projects ?? []), ...there, ...picked]
   /** The other machine of a move between two. */
   const machine = parsePlace(back ? session.cwd : target)?.machine
@@ -113,7 +113,7 @@ export function WorkLocationDialog({ session, projects, there, sentTo, onSent, o
     })
     if (result.ok && !result.stays) return onClose()
     setMoving(false)
-    if (result.ok) return setReturned({ cwd: result.cwd, stays: result.stays! })
+    if (result.ok) return setReturned({ cwd: result.cwd, stays: result.stays!, left: result.left })
     setError(result.left ? `${worktreeProblem(result.error, t)} ${result.left}` : result.error)
     setRefresh((n) => n + 1)
     setPlan(null)
@@ -126,6 +126,7 @@ export function WorkLocationDialog({ session, projects, there, sentTo, onSent, o
         <dl>
           <div><dt>{t('Current location')}</dt><dd>{returned.cwd}</dd></div>
           <div><dt>{t('Still on {machine}, as it was', { machine: machineOf(returned.stays)?.name ?? '' })}</dt><dd>{returned.stays}</dd></div>
+          {returned.left && <div><dt>{t('The folder it was in before the move is still on this computer, as it was')}</dt><dd>{returned.left}</dd></div>}
         </dl>
         <footer><button className="primary" autoFocus onClick={onClose}>{t('Close')}</button></footer>
       </dialog>

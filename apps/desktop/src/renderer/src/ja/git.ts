@@ -35,6 +35,7 @@ export const git: Readonly<Record<string, string>> = {
   'Commits not here yet: {n}': 'ここにまだないコミット：{n} 件',
   'The same conversation goes on here in a new worktree. The folder on {machine} and the one the chat left here both stay as they are.': 'このコンピューターの新しいワークツリーで、同じ会話を続けます。{machine} のフォルダーも、ここにある元のフォルダーも、そのまま残ります。',
   'The chat is back on this computer': '会話をこのコンピューターに戻しました',
+  'The folder it was in before the move is still on this computer, as it was': '移す前のフォルダーも、このコンピューターにそのまま残っています',
   'Still on {machine}, as it was': '{machine} にそのまま残っているフォルダー',
   'The record of this conversation was not found there.': '移動元に、この会話の記録が見つかりません。',
   'The folder this chat is in there is not in a Git repository, so it cannot be moved.': 'この会話のフォルダーは Git リポジトリの中にないため、移動できません。',

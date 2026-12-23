@@ -71,8 +71,8 @@ export type MoveProblem =
   | 'apart' | 'no-repository-there' | 'other-repository' | 'ahead' | 'no-agent' | 'signed-out' | 'no-record'
 
 /** `restart`: its agent was stopped for the move, and the page starts it again where the session is now. */
-/** `cwd`: the folder it is in now. `goesOn`: what it is started again from; the page may not have the change to the session yet. `stays`: the checkout on another machine it came back from. `left`: a worktree made for it on another machine that it does not go on in. */
-export type WorkLocationResult = { ok: true; cwd: string; goesOn?: GoesOn; stays?: string; restart?: true } | { ok: false; error: string; left?: string; restart?: true }
+/** `cwd`: the folder it is in now. `goesOn`: what it is started again from; the page may not have the change to the session yet. `stays`: the checkout on another machine it came back from, and `left`: the folder here it once left for it, while that is there. `left`: a worktree made for it on another machine that it does not go on in. */
+export type WorkLocationResult = { ok: true; cwd: string; goesOn?: GoesOn; stays?: string; left?: string; restart?: true } | { ok: false; error: string; left?: string; restart?: true }
 
 /** A submodule left empty in a new worktree: its folder from the worktree's on, and why (git's words). */
 export interface EmptySubmodule {

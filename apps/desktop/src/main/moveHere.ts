@@ -5,6 +5,7 @@
 // for a move the other way (moveTarget.ts).
 
 import { randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { machineKey, parsePlace, placeText, worktreeOptions, type Session } from '@oyakata/core'
 import { FAR_FILE_MAX_BYTES, type MoveProblem, type WorkLocationPlan, type WorkLocationResult } from '../shared/api'
@@ -77,6 +78,7 @@ export async function planHere(session: Moving, target: string): Promise<PlanHer
  */
 export async function moveHere(session: Moving, plan: PlanHere, here: Here, keep: (set: Record<string, unknown>, unset: string[]) => Promise<boolean>): Promise<WorkLocationResult> {
   const { source, known, branch } = here
+  const left = session.movedFrom?.cwd
   const id = randomUUID()
   let done = false
   try {
@@ -98,7 +100,7 @@ export async function moveHere(session: Moving, plan: PlanHere, here: Here, keep
       ['movedFrom', 'existingWorktree', made.keepsBranch ? 'worktree' : 'worktreeOnBranch', 'account', 'addedFolders'],
     )
     return done
-      ? { ok: true, cwd: made.cwd, goesOn: { vendorSessionId: id, carried: got.record }, stays: plan.from.path }
+      ? { ok: true, cwd: made.cwd, goesOn: { vendorSessionId: id, carried: got.record }, stays: plan.from.path, ...(left && existsSync(left) ? { left } : {}) }
       : { ok: false, error: 'The new location could not be saved, so the conversation stays where it was. A worktree made for it is still there:', left: made.path }
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) }

@@ -84,7 +84,7 @@ A chat you moved there can come back, with what was done there. One you began th
 1. Right-click the chat's tab and choose **Change working location…**. The project it left is chosen already; you can choose another folder of the same repository.
 2. Read what is fetched and what is not, and choose **Fetch and move**.
 
-It always comes back to a new worktree. The folder it once left is not touched, even when nothing changed in it since, and the one on the other machine stays as it is too: Oyakata says where it is once the chat is back. When a folder here has the chat's branch checked out, or that branch has commits of its own here, the new worktree gets one with a number after it, such as `fix-login-2`.
+It always comes back to a new worktree. The folder it once left is not touched, even when nothing changed in it since, and the one on the other machine stays as it is too: Oyakata says where both are once the chat is back. When a folder here has the chat's branch checked out, or that branch has commits of its own here, the new worktree gets one with a number after it, such as `fix-login-2`.
 
 The commits that are not here yet come along, and so do the uncommitted changes, still uncommitted. Files Git ignores there do not. The same limits hold as on the way there, with the merge, the submodule and the Git LFS file looked for there. A move that fails takes back what it made here, and the chat goes on there.
 
