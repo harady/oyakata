@@ -1,71 +1,11 @@
-// What the submodules of a worktree hold, and that a worktree with some is taken away without losing it. With real git, in a temporary folder.
+// What the submodules of a worktree hold is told, and kept from going with it. The rest of taking one away: submodulesRemoved.test.ts.
 
 import { strict as assert } from 'node:assert'
-import { execFileSync, spawn } from 'node:child_process'
-import { once } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { after, test } from 'node:test'
-import { loadAsBuilt } from './mainImports.ts'
-
-loadAsBuilt()
-const { checkArchivedWorktree, cleanArchivedWorktree, removeWorktree, worktreeState } = await import('./main/worktrees.ts')
-
-const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'oyakata-submodules-')))
-after(() => rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
-const git = (cwd: string, ...args: string[]) =>
-  execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'protocol.file.allow=always', '-c', 'core.autocrlf=false', ...args], { cwd, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
-const repository = (name: string): string => {
-  const path = join(base, name)
-  mkdirSync(path)
-  git(path, 'init', '-q', '-b', 'main')
-  writeFileSync(join(path, 'file.txt'), 'one\n')
-  writeFileSync(join(path, '.gitignore'), '*.local\n')
-  git(path, 'add', '.')
-  git(path, 'commit', '-qm', 'first')
-  return path
-}
-// A library with one of its own in it, in an app that has a remote.
-const inner = repository('inner')
-const library = repository('library')
-git(library, 'submodule', '--quiet', 'add', inner, 'deep')
-git(library, 'commit', '-qm', 'with inner')
-const root = repository('app')
-git(root, 'submodule', '--quiet', 'add', library, 'libs/one')
-git(root, 'submodule', '--quiet', 'update', '--init', '--recursive')
-git(root, 'commit', '-qm', 'with a library')
-git(base, 'clone', '-q', '--bare', root, 'app.git')
-git(root, 'remote', 'add', 'origin', join(base, 'app.git'))
-git(root, 'fetch', '-q')
-
-let made = 0
-const worktree = (fetched = true) => {
-  const branch = `w${++made}`
-  const path = join(base, branch)
-  git(root, 'worktree', 'add', '-q', '-b', branch, path)
-  if (fetched) git(path, 'submodule', '--quiet', 'update', '--init', '--recursive')
-  return { root, path, branch, lib: join(path, 'libs', 'one') }
-}
-const state = (w: ReturnType<typeof worktree>) => worktreeState(w.root, w.path, w.branch)
-const remove = (w: ReturnType<typeof worktree>, discardChanges = false) => removeWorktree(w.root, w.path, w.branch, { discardChanges })
-/** It is told of, and not taken away unless it is let go. */
-const kept = async (w: ReturnType<typeof worktree>) => {
-  assert.deepEqual(await remove(w), { ok: false, reason: 'changes' })
-  assert.ok(existsSync(join(w.path, '.git')))
-}
-
-test('one with nothing of its own in its submodules is taken away, and the main folder keeps its own', async () => {
-  for (const fetched of [true, false]) {
-    const w = worktree(fetched)
-    assert.deepEqual(await state(w), { changes: [], ignored: [], unmerged: false })
-    assert.deepEqual(await remove(w), { ok: true, branch: 'deleted' })
-    assert.ok(!existsSync(w.path))
-  }
-  assert.equal(git(root, 'status', '--porcelain'), '')
-  assert.equal(git(join(root, 'libs', 'one', 'deep'), 'log', '-1', '--format=%s'), 'first')
-})
+import { test } from 'node:test'
+import { git, kept, remove, root, state, worktree } from './submodulesRepo.ts'
 
 test('files changed, new or ignored in a submodule are named, however deep and whatever its settings say', async () => {
   const w = worktree()
@@ -132,67 +72,4 @@ test('a submodule that cannot be read is not taken for one with nothing in it', 
   assert.equal((await state(w)).unread, true)
   assert.equal((await remove(w)).ok, false)
   assert.ok(existsSync(join(w.lib, 'file.txt')))
-})
-
-test('one git keeps as locked stays, whole, after each try', async () => {
-  const w = worktree()
-  git(root, 'worktree', 'lock', w.path)
-  const kept = await remove(w)
-  assert.equal(kept.ok === false && kept.reason, 'error')
-  assert.equal(git(w.lib, 'status', '--porcelain'), '')
-  git(root, 'worktree', 'unlock', w.path)
-  assert.equal((await remove(w)).ok, true)
-})
-
-test('one whose folder went, but that git could not forget at once, is forgotten on a later try', { skip: process.platform !== 'win32' && 'only Windows keeps a file that is open' }, async () => {
-  const w = worktree()
-  const held = join(git(w.path, 'rev-parse', '--absolute-git-dir'), 'commondir')
-  const holder = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "$f = [IO.File]::Open($env:HELD, 'Open', 'Read', 'Read'); [Console]::Out.WriteLine('held'); Start-Sleep 60"],
-    { env: { ...process.env, HELD: held }, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
-  const ended = once(holder, 'exit')
-  try {
-    await once(holder.stdout, 'data')
-    const removing = remove(w)
-    for (const end = Date.now() + 30_000; existsSync(w.path) && Date.now() < end; ) await new Promise((r) => setTimeout(r, 20))
-    // Held until git has given up on its first try: it tries for a moment itself.
-    await new Promise((r) => setTimeout(r, 700))
-    assert.ok(!existsSync(w.path) && existsSync(held))
-    holder.kill()
-    assert.deepEqual(await removing, { ok: true, branch: 'deleted' })
-    assert.ok(!existsSync(held))
-  } finally {
-    holder.kill()
-    await ended
-  }
-})
-
-test('a link in a submodule goes, not what it leads to', async () => {
-  const elsewhere = join(base, 'elsewhere')
-  mkdirSync(elsewhere)
-  writeFileSync(join(elsewhere, 'keep.txt'), 'keep\n')
-  const w = worktree()
-  symlinkSync(elsewhere, join(w.lib, 'packages.local'), 'junction')
-  assert.equal((await remove(w)).ok, true)
-  assert.ok(!existsSync(w.path))
-  assert.equal(readFileSync(join(elsewhere, 'keep.txt'), 'utf8'), 'keep\n')
-})
-
-test('cleaning up archived ones takes one with submodules, but not what only they have', async () => {
-  const w = worktree()
-  const head = git(w.path, 'rev-parse', 'HEAD')
-  const clean = (also = async () => {}) => cleanArchivedWorktree({ ...w, savedPath: w.path }, head, async () => true, async () => (await also(), []))
-  writeFileSync(join(w.lib, 'run.local'), 'x')
-  assert.deepEqual(await checkArchivedWorktree(w), { reason: 'changes' })
-  await rm(join(w.lib, 'run.local'))
-  // Written while GitHub is asked about its branch.
-  assert.equal((await clean(async () => writeFileSync(join(w.lib, 'late.txt'), 'x'))).removed, false)
-  await rm(join(w.lib, 'late.txt'))
-  git(w.lib, 'branch', 'mine')
-  git(w.lib, 'commit', '-q', '--allow-empty', '-m', 'only here')
-  git(w.lib, 'branch', '-f', 'mine')
-  git(w.lib, 'switch', '-q', '--detach', 'HEAD~1')
-  assert.deepEqual(await checkArchivedWorktree(w), { reason: 'unpushed' })
-  git(w.lib, 'branch', '-qD', 'mine')
-  assert.deepEqual(await clean(), { removed: true, branchDeleted: false })
-  assert.ok(!existsSync(w.path))
 })

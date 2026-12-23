@@ -22,7 +22,6 @@ import {
   newSessionView,
   hasLaunchOptions,
   isFolderIn,
-  isHere,
   pullRequestAsked,
   allVendors,
   setupUrlIn,
@@ -860,8 +859,7 @@ function WorktreeChoice(props: { value: WorktreeChoiceValue; points: StartingPoi
   return (
     <div className="worktree-choice" onMouseDown={(e) => e.stopPropagation()}>
       <div className="wc-mode" role="radiogroup" aria-label={t('Branch for this worktree')}>
-        {/* A pull request is looked up by the gh of this computer, for a folder on it. */}
-        {([undefined, 'branch', ...(props.folder && !isHere(props.folder) ? [] : ['pullRequest' as const])] as const).map((mode) => (
+        {([undefined, 'branch', 'pullRequest'] as const).map((mode) => (
           <button key={mode ?? 'new'} type="button" role="radio" aria-checked={props.value.mode === mode} className={props.value.mode === mode ? 'on' : ''} onClick={() => props.onChange({ ...props.value, mode })}>
             {mode === 'branch' ? t('Existing branch') : mode === 'pullRequest' ? t('Pull request') : t('New branch')}
           </button>

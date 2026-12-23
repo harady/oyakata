@@ -343,7 +343,7 @@ export function createWindow(workbenchId?: string, again?: { place: WindowPlace;
     }
     e.preventDefault()
     if (closesToTray) closeToTray(w)
-    else if (!leaveSessionsOnClose()) askToQuit()
+    else if (!leaveSessionsOnClose(() => !w.isDestroyed() && !quitState.agreed && w.close())) askToQuit()
   })
   // Windows is shutting down or signing out: it is not held up with a question.
   // (Set when it is certain: a shutdown can still be called off after it is asked about.)

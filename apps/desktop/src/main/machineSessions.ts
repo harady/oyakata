@@ -1,10 +1,10 @@
 // A session's terminal on another machine (WSL, or a computer reached over SSH): started by that
 // machine's session host, in the user's own login shell there, as a terminal opened there would be.
 
-import { claudeSettingsArg, parsePlace, terminalEnv, withUserClaudeSettings } from '@oyakata/core'
+import { CLI_BIN_VAR, CLI_RUNTIME_VAR, CLI_SCRIPT, CLI_SCRIPT_NAME, CLI_SESSION_VAR, CLI_URL_VAR, claudeSettingsArg, cliLauncherFiles, parsePlace, terminalEnv, withUserClaudeSettings } from '@oyakata/core'
 import type { HostSpawn } from '../shared/hostProtocol'
 import type { StatusSource } from '../shared/api'
-import { FAR_ANSWER } from '../shared/farJobs'
+import { FAR_ANSWER, type FarFile } from '../shared/farJobs'
 import type { Machine } from './machineStart'
 import { psString } from './farWindows'
 
@@ -76,12 +76,14 @@ export function machineWindowsTerminal(path: string, command: string, size: { co
   // By its full path, where Windows keeps it, whatever PATH says.
   const powershellExe = env.SystemRoot ? `${env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe` : 'powershell.exe'
   const go = `try { Set-Location -LiteralPath ${psString(path)} -ErrorAction Stop } catch { 'The folder is not there: ' + ${psString(path)}; exit 1 }`
+  // PowerShell runs no file without an extension from PATH: the `oyakata` command is a function in it.
+  const cli = env[CLI_BIN_VAR] ? `\nfunction global:oyakata { & $env:${CLI_RUNTIME_VAR} (Join-Path $env:${CLI_BIN_VAR} ${psString(CLI_SCRIPT_NAME)}) @args }` : ''
   const encoded = (script: string) => Buffer.from(script, 'utf16le').toString('base64')
   const run = command.trim()
-  const shell = { file: powershellExe, args: ['-NoLogo', '-NoExit', '-EncodedCommand', encoded(go)] }
+  const shell = { file: powershellExe, args: ['-NoLogo', '-NoExit', '-EncodedCommand', encoded(go + cli)] }
   const statusSource: StatusSource = run ? 'activity' : 'none'
   return {
-    ...(setup ? { file: powershellExe, args: ['-NoLogo', '-EncodedCommand', encoded(`${go}\n${setup.command}`)] } : run ? { file: powershellExe, args: ['-NoLogo', '-EncodedCommand', encoded(`${go}\n${asProgram(run, helper)}`)] } : shell),
+    ...(setup ? { file: powershellExe, args: ['-NoLogo', '-EncodedCommand', encoded(`${go}\n${setup.command}`)] } : run ? { file: powershellExe, args: ['-NoLogo', '-EncodedCommand', encoded(`${go}${cli}\n${asProgram(run, helper)}`)] } : shell),
     // Where the host there starts it, before PowerShell goes to the folder, which may be gone.
     cwd: env.USERPROFILE || env.SystemRoot || 'C:\\',
     env: { ...env, ...setup?.env, ...terminalEnv(appVersion) },
@@ -131,4 +133,48 @@ export function farClaudeSettings(words: readonly string[], ours: Record<string,
   } catch {
     return null
   }
+}
+
+/**
+ * The `oyakata` command's files, put with a session's own on another machine (see putFarFiles): the
+ * launcher for POSIX shells (Git Bash on Windows too) and the script it runs. No path, no token in them.
+ */
+export function farCliFiles(): Record<string, FarFile> {
+  const launcher = cliLauncherFiles().find((f) => f.name === 'oyakata')!
+  return { oyakata: { text: launcher.content, run: true }, [CLI_SCRIPT_NAME]: { text: CLI_SCRIPT } }
+}
+
+/**
+ * The variables a session on another machine runs its `oyakata` command by, as a session here is
+ * given them (see withCliEnv): its address at the host there, with its token, and that host's own
+ * Node to run it. The token is in a variable only, never in a file there. `folder`: the session's
+ * there, holding the files (see farCliFiles); `home`: a Windows machine's home folder, which the
+ * paths of the helper there start from (see ourPath).
+ */
+export function farCliEnv(input: { sessionId: string; url: string; folder: string; helper: readonly string[]; windows: boolean; home?: string }): Record<string, string> | null {
+  const node = input.helper[0]
+  if (!node || (input.windows && !input.home)) return null
+  return {
+    [CLI_SESSION_VAR]: input.sessionId,
+    [CLI_URL_VAR]: input.url,
+    [CLI_RUNTIME_VAR]: input.windows ? `${input.home!.replace(/\\+$/, '')}\\${node}` : node,
+    [CLI_BIN_VAR]: input.windows ? input.folder.replace(/\//g, '\\') : input.folder,
+  }
+}
+
+/**
+ * A command run in a terminal on Linux with the `oyakata` command first on PATH: put there after the
+ * login shell has read the profile, which may set PATH anew. In words sh, bash, zsh and fish all read.
+ */
+export function withFarCliCommand(command: string): string {
+  return command.trim() ? `export PATH="$${CLI_BIN_VAR}:$PATH"; ${command}` : command
+}
+
+/**
+ * `env`, the environment of a machine's programs there, with the folder of the `oyakata` command
+ * first on its PATH (by its key as it is spelled there: Windows's is `Path`).
+ */
+export function withFarCliPath(env: Record<string, string>, bin: string, delimiter = ';'): Record<string, string> {
+  const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? (delimiter === ';' ? 'Path' : 'PATH')
+  return { ...env, [key]: [bin, ...(env[key] ?? '').split(delimiter).filter((p) => p && p !== bin)].join(delimiter) }
 }

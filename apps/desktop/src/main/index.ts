@@ -11,7 +11,7 @@ import { MEDIA_SCHEME } from './mediaPreview'
 import { keepOffOtherComputers } from './otherComputerFiles'
 import { appendFileSync, existsSync, readdirSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
-import { applyStatePatch, createInitialState, diffState, machineKey, placeText, forgetTrustOn, hasChatView, paneHolding, resumePastConversation, savedState, sessionOfConversation, parseState, newId, type MailNotNow, type AppState, type Session, conversationIdFromHook, devDataFolderName, installsUpdatesOnQuit, updateChannelOf, updateModeOf, compactsIdleClaude, isNetworkPath, keepAwakeMode, isWorkbenchColor, sessionsInLayout } from '@oyakata/core'
+import { applyStatePatch, createInitialState, diffState, machineKey, placeText, forgetTrustOn, hasChatView, paneHolding, resumePastConversation, savedState, sessionOfConversation, parseState, newId, type MailNotNow, type AppState, type WindowCliRequest, type Session, conversationIdFromHook, devDataFolderName, installsUpdatesOnQuit, updateChannelOf, updateModeOf, compactsIdleClaude, isNetworkPath, keepAwakeMode, isWorkbenchColor, sessionsInLayout } from '@oyakata/core'
 import { noteSubagentRecord } from './subagentRecords'
 import { logsFolder, startLog } from './appLog'
 import { watchMainThread } from './mainThreadWatch'
@@ -23,12 +23,14 @@ import { forgetApprovalAgent, holdApproval, noteApprovalAgent, onApprovals, rele
 import { holdSecret, secretFolderName, setupSecrets, sweepSecrets } from './secrets'
 import { browserCommand, requestTab, setupAgentBrowser, browserFolderName, sweepBrowserPictures } from './agentBrowser'
 import { startMadeFolders } from './madeFolders'
+import { forgetRepositoriesOn, startFarRepositories } from './farRepositories'
 import { startFarWorktrees } from './farWorktrees'
 import { startMachineIdentities } from './machineIdentity'
 import { onMachineReached } from './machineReady'
 import { forgetCommandsOn } from './repoSetup'
 import { startMadeWorktrees, worktreeOf } from './worktrees'
 import { agentEndedHere, runsHere } from './sessionRuntime'
+import { farSessionCurrent } from './machineIdentity'
 import { cliTokensDir, contextOf, forgetEndedCliTokens, hookSetup, hooksDir, onStatusLine, removeOldGrokHooks, removeQuietly, sessionHooksDir } from './sessionHooks'
 import { HTML_SCHEME } from './htmlPreview'
 import { findPastClaudeConversation } from './history'
@@ -39,7 +41,7 @@ import { startTelemetry } from './telemetry'
 import { proxyFromEnv } from './proxyFromEnv'
 import { startKeepAwake } from './keepAwake'
 import { delegated, noteStatus, startAttention } from './attention'
-import { handleCli, installCli, installGuidePlugin } from './cli'
+import { farCliCommand, handleCli, installCli, installGuidePlugin } from './cli'
 import { inventoryCommand } from './cliInventory'
 import { pullRequestListCommand } from './cliPullRequest'
 import { conversationSearchCommand } from './cliSearch'
@@ -283,7 +285,9 @@ app.whenReady().then(async () => {
   setChatImageFolder(join(app.getPath('userData'), 'chat-images'))
   startMadeWorktrees(join(app.getPath('userData'), 'worktrees-made.json'))
   startFarWorktrees(join(app.getPath('userData'), 'worktrees-made-elsewhere.json'))
+  startFarRepositories(join(app.getPath('userData'), 'repositories-agreed.json'))
   startMachineIdentities(join(app.getPath('userData'), 'machines-known.json'), (name) => {
+    forgetRepositoriesOn(name)
     forgetCommandsOn(name)
     // Before the settings: what a page still holds of its own goes too, also when nothing was saved.
     send('machines:replaced', name)
@@ -324,6 +328,15 @@ app.whenReady().then(async () => {
     const session = sessionById(id)
     return session && !session.draft && !session.archived && !hasChatView(session.vendor) && runningSession(session)?.terminal
   }
+  // A request of the `oyakata` command handed to the window (see handleCli).
+  const askCliWindow = (id: string, sessionId: string, request: WindowCliRequest): boolean => {
+    const target = request.kind === 'file-list' ? windowHoldingSession(parseState(appState()), sessionId)
+      : request.kind === 'open-change' ? openWindows().find((w) => w.shown.has(sessionId)) : undefined
+    const window = target?.win ?? leadWindow()
+    if (!window) return false
+    window.webContents.send('cli:request', id, sessionId, request)
+    return true
+  }
   // What comes to the endpoint for the agents' hooks, the session host's or the app's own.
   const hookHandlers: HookHandlers = {
     event: (event: AgentEvent) => {
@@ -363,32 +376,27 @@ app.whenReady().then(async () => {
       return claudeSessions.has(sessionId) && holdApproval(sessionId, body, reply, gone, { viaStream: isStreamSession(sessionId) })
     },
     statusLine: onStatusLine,
-    cli: (payload, caller) =>
-      handleCli(
-        payload,
-        caller,
-        runsHere,
-        (id, sessionId, request) => {
-          const target = request.kind === 'file-list' ? windowHoldingSession(parseState(appState()), sessionId)
-            : request.kind === 'open-change' ? openWindows().find((w) => w.shown.has(sessionId)) : undefined
-          const window = target?.win ?? leadWindow()
-          if (!window) return false
-          window.webContents.send('cli:request', id, sessionId, request)
-          return true
-        },
-        agentEndedHere,
-        (id) => sessionFolders.get(id) ?? (foundTerminal(id) ? sessionById(id)?.cwd : undefined),
-        sessionsCommand,
-        sessionStarted,
-        (seconds) => startProfile(seconds, logsFolder(), () => BrowserWindow.getAllWindows().map((w) => w.webContents)),
-        (request, home, from) => inventoryCommand(request, parseState(appState()), home, from, runningSession),
-        holdSecret,
-        browserCommand,
-        (request) => terminalReadCommand(request, parseState(appState()), runningSession, recentOutput, hostReads),
-        (json) => pullRequestListCommand(parseState(appState()), (id) => (runsHere(id) ? (statuses.get(id)?.status ?? 'running') : undefined), json),
-        (id, request, home) => conversationSearchCommand(parseState(appState()), id, request, home),
-        (place, vendor) => farSessionFolder(place, vendor, parseState(appState()), askedOfMachine),
-      ),
+    cli: (payload, caller, machine) =>
+      machine
+        ? farCliCommand(payload, caller, machine, { runsHere, ask: askCliWindow, agentEnded: agentEndedHere, sessions: sessionsCommand, state: () => parseState(appState()) ?? null, current: farSessionCurrent })
+        : handleCli(
+            payload,
+            caller,
+            runsHere,
+            askCliWindow,
+            agentEndedHere,
+            (id) => sessionFolders.get(id) ?? (foundTerminal(id) ? sessionById(id)?.cwd : undefined),
+            sessionsCommand,
+            sessionStarted,
+            (seconds) => startProfile(seconds, logsFolder(), () => BrowserWindow.getAllWindows().map((w) => w.webContents)),
+            (request, home, from) => inventoryCommand(request, parseState(appState()), home, from, runningSession),
+            holdSecret,
+            browserCommand,
+            (request) => terminalReadCommand(request, parseState(appState()), runningSession, recentOutput, hostReads),
+            (json) => pullRequestListCommand(parseState(appState()), (id) => (runsHere(id) ? (statuses.get(id)?.status ?? 'running') : undefined), json),
+            (id, request, home) => conversationSearchCommand(parseState(appState()), id, request, home),
+            (place, vendor) => farSessionFolder(place, vendor, parseState(appState()), askedOfMachine),
+          ),
   }
   startSessionMail(
     {
@@ -624,6 +632,7 @@ app.whenReady().then(async () => {
       waits: agentWaits,
       send: sendAppWord,
       changed: () => send('auto-fix:changed'),
+      asks: () => send('auto-fix:asks'),
     })
   onBotRemoved(pullRequestWatchesRemoved)
   onBotRemoved(stopLookAround)

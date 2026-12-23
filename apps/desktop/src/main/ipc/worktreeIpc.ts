@@ -4,14 +4,16 @@ import { dirname, isAbsolute, normalize } from 'node:path'
 import { archivedWorktreesToRemove, cleanupDays, isFolderIn, parsePlace, parseState, repositoryPreference, withWorktreesMadeWith, worktreeOptions, worktreesToDelete, worktreeToDelete, type OtherWorktree } from '@oyakata/core'
 import { appState, savedSettings } from '../appState'
 import { archiveCommandOf, runArchiveCommand, stopArchiveCommand } from '../archiveCommand'
-import { realPlace } from '../drivePath'
+import { realChosenPlace } from '../drivePath'
 import { isFar } from '../farFiles'
 import { showsElsewhere } from '../farPages'
-import { createFarWorktree, farStartingPoints, farWorktreeHasChanges, farWorktreeLinks, farWorktreeOf, farWorktreeState, listFarWorktrees, madeFarWorktree, removeFarWorktree } from '../farWorktrees'
+import { repositoryToAgree } from '../farRepositories'
+import { createFarWorktree, farRepositoryRoot, farStartingPoints, farWorktreeHasChanges, farWorktreeLinks, farWorktreeOf, farWorktreeState, listFarWorktrees, madeFarWorktree, removeFarWorktree } from '../farWorktrees'
 import { programOnPath } from '../hiddenRun'
 import { takeLoginShellEnv } from '../loginShellEnv'
 import { allowRepoSetup, readRepoSetup } from '../repoSetup'
 import { reachForFolder } from '../machineReady'
+import { realPlaces } from '../realPlaces'
 import { ending, ptys, starting } from '../mainContext'
 import { mergedPullRequestHeads, viewPullRequest } from '../pullRequests'
 import { isFullPath, isLocalPath } from '../pathChecks'
@@ -38,9 +40,18 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
     const trusted = (options as { trusted?: unknown } | undefined)?.trusted
     if (isFar(folder)) {
       const chosen = worktreeOptionsFrom(options)
-      if (chosen.pullRequest !== undefined) return { ok: false, error: 'A pull request is worked on in a folder on this computer.' }
       try {
-        return (await worktreeNeedsTrust(folder, typeof trusted === 'string' ? trusted : undefined)) ?? (await createFarWorktree(folder, chosen, savedSettings()))
+        const untrusted = await worktreeNeedsTrust(folder, typeof trusted === 'string' ? trusted : undefined)
+        if (untrusted) return untrusted
+        if (chosen.pullRequest === undefined) return await createFarWorktree(folder, chosen, savedSettings())
+        const found = await viewPullRequest(folder, chosen.pullRequest)
+        if (!found.ok) return found
+        const { trustedPullRequest, agreed } = options as { trustedPullRequest?: unknown; agreed?: unknown }
+        const unknown = pullRequestNeedsTrust(found.pullRequest, trustedPullRequest)
+        if (unknown) return unknown
+        // Its branch and commit are told to that machine: only of a repository the person agreed to.
+        const agree = repositoryToAgree((await farRepositoryRoot(folder)) ?? folder, found.pullRequest.url, agreed)
+        return agree ? { ok: false, error: 'The pull request could not be read.', ...(agree.repository ? { agree } : {}) } : await createFarWorktree(folder, chosen, savedSettings(), found.pullRequest)
       } catch (e) {
         return { ok: false, error: e instanceof Error ? e.message : String(e) }
       }
@@ -79,6 +90,7 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
   ipcMain.handle('worktree:from', read((folder) => startingPoints(folder, preferredWorktreeBase), (folder) => farStartingPoints(folder, savedSettings())))
   // A pull request named by a number, its page or `gh pr checkout`: as GitHub has it, to show before a worktree is made on it.
   ipcMain.handle('worktree:pull-request', (_e, folder: unknown, text: unknown) => viewPullRequest(folder, text))
+  ipcMain.handle('folder:real-places', (_e, folders: unknown) => realPlaces((Array.isArray(folders) ? folders : []).map((folder) => (isLocalPath(folder) ? folder : null))))
   ipcMain.handle('worktree:of', async (e, folder: unknown) => {
     const found = await read(worktreeOf, farWorktreeOf)(e, folder)
     return found && withWorktreesMadeWith(found, parseState(appState())?.sessions ?? [])
@@ -99,7 +111,7 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
     const folders = new Set(state.sessions.flatMap((s) => s.worktree ? [s.cwd, s.worktree.path] : [s.cwd]))
     for (const tree of due) folders.add(tree.root)
     const physical = new Map(await Promise.all([...folders].filter(isLocalPath).map(async (path) =>
-      [path, await realPlace(path).catch(() => null)] as const)))
+      [path, await realChosenPlace(path).catch(() => null)] as const)))
     const sessions = state.sessions.map((s) => ({
       ...s, cwd: physical.get(s.cwd) ?? s.cwd,
       worktree: s.worktree && { ...s.worktree, path: physical.get(s.worktree.path) ?? s.worktree.path },
@@ -124,7 +136,7 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
     for (const { root, path, branch } of others) {
       if (!isLocalPath(root) || !isLocalPath(path)) return null
       if (!existsSync(path)) continue
-      const [realRoot, realPath] = await Promise.all([root, path].map((p) => realPlace(p).catch(() => null)))
+      const [realRoot, realPath] = await Promise.all([root, path].map((p) => realChosenPlace(p).catch(() => null)))
       if (!realRoot || !realPath || !isLocalPath(realRoot) || !isLocalPath(realPath) || !matchesCheckoutLocation(root, path, realRoot, realPath)) return null
       // Another session works in it, by another name of the folder.
       if (elsewhere.some((cwd) => isFolderIn(cwd, realPath))) return null
@@ -160,7 +172,6 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
     }
     return { ready, kept }
   }
-  ipcMain.handle('worktree:cleanup-preview', async () => (await cleanupReport(cleanupDays(undefined))).ready)
   ipcMain.handle('worktree:cleanup-report', async (_e, days: unknown) => ({ ...(await cleanupReport(cleanupDays(days))), records: await readCleanupRecords() }))
   ipcMain.handle('worktree:cleanup', async (_e, id: unknown, head: unknown, daysAsked?: unknown) => {
     if (typeof id !== 'string' || typeof head !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head)) return false

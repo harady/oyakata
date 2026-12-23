@@ -8,10 +8,10 @@
 // those are looked into and deleted, each with the mark it carries there (worktreeMark.ts).
 
 import { readFileSync } from 'node:fs'
-import { machineKey, parsePlace, placePlatform, placeText, projectKey, type AppSettings, type Machine, type SessionWorktree } from '@oyakata/core'
+import { machineKey, parsePlace, placePlatform, placeText, projectKey, type AppSettings, type Machine, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
 import type { CreateWorktreeResult, RemoveWorktreeResult, StartingPoints, WorktreeList, WorktreeState } from '../shared/api'
 import type { ArchiveRunning } from './archiveRun'
-import type { Bases, MarkedTree, worktreeCalls } from './farCalls/worktrees'
+import type { Bases, MarkedTree, PullRequestThere, worktreeCalls } from './farCalls/worktrees'
 import { askMachine } from './farFolder'
 import { renameSyncInTime, writeWholeSync } from './fileInPlace'
 import type { WorktreeOptions } from './worktrees'
@@ -106,11 +106,13 @@ export async function farWorktreeHasChanges(root: string, path: string): Promise
 
 /**
  * Makes one in the repository of `folder` there. Always in the repository's own folder for
- * worktrees: the folder of the settings is one of this computer.
+ * worktrees: the folder of the settings is one of this computer. `pr`: on the branch of this pull
+ * request, which the person agreed that machine may be told of (see farRepositories.ts).
  */
-export async function createFarWorktree(folder: string, options: WorktreeOptions, settings: AppSettings | undefined): Promise<CreateWorktreeResult> {
-  const { folder: _here, ...asked } = options
-  const answer = await askMachine<Exclude<CreateWorktreeResult, { ok: true }> | (Extract<CreateWorktreeResult, { ok: true }> & { mark: string })>(folder, 'worktrees:create', (path) => [path, asked, basesFor(folder, settings)])
+export async function createFarWorktree(folder: string, options: WorktreeOptions, settings: AppSettings | undefined, pr?: PullRequestToWorkOn): Promise<CreateWorktreeResult> {
+  const { folder: _here, pullRequest: _asked, ...asked } = options
+  const told: PullRequestThere | undefined = pr && { number: pr.number, branch: pr.branch, fork: pr.fork, repo: pr.repo, head: pr.head }
+  const answer = await askMachine<Exclude<CreateWorktreeResult, { ok: true }> | (Extract<CreateWorktreeResult, { ok: true }> & { mark: string })>(folder, told ? 'worktrees:create-for-pull-request' : 'worktrees:create', (path) => [path, asked, told ?? basesFor(folder, settings)])
   if (!answer.ok) return { ok: false, error: answer.why === 'apart' ? CUT_OFF : answer.message }
   if (!answer.value.ok) return answer.value
   const { mark, ...rest } = answer.value
@@ -119,6 +121,13 @@ export async function createFarWorktree(folder: string, options: WorktreeOptions
   setMade([...made.filter((m) => !samePlace(m.path, tree.path)), { root: tree.root, path: tree.path, branch: tree.branch, mark, ...(tree.keepsBranch ? { keepBranch: true as const } : {}) }])
   return tree
 }
+
+/** What the repository at `root` there is called on GitHub (see githubNameAt); throws while that machine is not connected. */
+export const farGithubName = (root: string): Promise<string | null> => ask<string>(root, 'worktrees:github')
+
+/** As headOfOurs says it, of a repository there. */
+export const farHeadOfOurs = (root: string, head: string): Promise<boolean | undefined> =>
+  ask<boolean>(root, 'worktrees:head-of-ours', head).then((ours) => ours ?? undefined, () => undefined)
 
 /** The text of the oyakata.yaml of a repository there. */
 export const farRepoFile = (root: string): Promise<string | null> => ask<string>(root, 'worktrees:repo-file')

@@ -381,6 +381,7 @@ export const git: Readonly<Record<string, string>> = {
   'There is no such GitHub repository.': 'その GitHub リポジトリを見つけられませんでした。',
   'Choose a branch other than the default branch for a pull request.': 'プルリクエストの作成元にはデフォルトブランチ以外を選んでください。',
   'Push this branch to origin before creating its pull request.': 'プルリクエストを作る前にこのブランチを origin にプッシュしてください。',
+  'Origin is another repository now. Reopen this action and try again.': 'origin が別のリポジトリに変わりました。この操作を開き直してください。',
   'The default branch changed. Reopen this action and try again.': 'デフォルトブランチが変わりました。この操作を開き直してください。',
   'The branch or its changes changed. Review the current state and try again.': 'ブランチまたは変更の内容が変わりました。確認してからもう一度お試しください。',
   'Open a local Git branch to use these actions.': 'この操作を使うには、ローカルの Git ブランチを開いてください。',
@@ -524,6 +525,10 @@ export const git: Readonly<Record<string, string>> = {
   'not reviewed': 'レビューなし',
   'Auto-fix is on': '「自動で直す」がオン',
   'Open the pull request': 'プルリクエストを開く',
+  'Send what GitHub says of {repository} to {machine}?': '{repository} について GitHub が返した内容を、{machine} に送りますか？',
+  '{machine} says that this folder is of that repository: {path}': '{machine} は、このフォルダーがそのリポジトリのものだと答えています：{path}',
+  'Until now it was {repository}.': 'これまでは {repository} でした。',
+  'The branches, checks, logs and comments of its pull requests are then given to that machine, also when the repository is private.': 'プルリクエストのブランチ、チェックとそのログ、コメントが、その機械に渡ります。非公開のリポジトリでも同じです。',
   'There is no such pull request.': 'そのプルリクエストはありません。',
   'Its checks could not be read.': 'チェックを読み取れませんでした。接続を確認して、もう一度お試しください。',
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, type RefObject } from 'react'
 import { newSessionView, newId, folderName, type SessionWorktree, newSessionDefaults, launchToStartAfterReading, addStartedSession, archiveSession, PHONE_START_TASK_ID, sessionsInLayout, type ScheduledTask, type AppState, projectMuted, projectFolder, runsChatOnly, unattendedDefaults, isHere, toldPermission } from '@oyakata/core'
 import type { BotWorkStart, EmptySubmodule } from '../../../shared/api'
+import { knownPlace } from '../sameProjects'
 import * as terminals from '../terminalPool'
 import { startProblem } from '../missingAgent'
 import { t } from '../i18n'
@@ -152,7 +153,7 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
     terminals.startHidden(session)
     if (task.id === PHONE_START_TASK_ID) terminals.sendForPhone(session.id, task.prompt, { vendor: task.vendor, attachments: [], source: 'phone' })
     else terminals.sendWhenReady(session.id, task.prompt, undefined, { vendor: task.vendor, attachments: [], source: 'schedule' })
-    if (!document.hasFocus() && task.id !== PHONE_START_TASK_ID && !projectMuted((stateRef.current ?? current).settings, session, window.oyakata.platform)) {
+    if (!document.hasFocus() && task.id !== PHONE_START_TASK_ID && !projectMuted((stateRef.current ?? current).settings, session, window.oyakata.platform, knownPlace)) {
       window.oyakata.notify({ sessionId: session.id, title: t('Scheduled: {name}', { name: task.name }), body: t('Started in {folder}', { folder: folderName(cwd) }) })
     }
     return { ok: true, sessionId: session.id }

@@ -269,7 +269,7 @@ import { useCliRequests } from './appHooks/useCliRequests'
 import { useAgentNames } from './appHooks/useAgentNames'
 import { useStateSync } from './appHooks/useStateSync'
 import { SavedFilesBar } from './savedFilesBar'
-import { useAutoFix } from './autoFix'
+import { agreesToRepository, useAutoFix, useAutoFixQuestions } from './autoFix'
 import { useCiResultWatch } from './ciResults'
 import { ArchiveCommandDialog } from './archiveCommandDialog'
 import { createSessionRemoval, type SessionUndo } from './appHooks/sessionRemoval'
@@ -498,6 +498,19 @@ export function App() {
   }, [toShow, state])
   // A New session page whose tab or pane was closed leaves nothing behind.
   const update = useCallback((fn: (s: AppState) => AppState) => setState((s) => (s ? pruneDrafts(fn(s)) : s)), [])
+  // Folders just trusted that are links (see where they are sent, below).
+  const trustedLinks = useRef(new Set<string>())
+  /** The person trusts a folder: it is kept, with where it really is when a link leads there. */
+  const trustAnswered = useCallback(async (folder: string): Promise<void> => {
+    // Kept at once, for what starts with it; where it is a moment later.
+    update((s) => trustFolder(s, folder))
+    const place = await window.oyakata.realFolder(folder).catch(() => null)
+    if (place) update((s) => {
+      const next = trustFolder(s, folder, place)
+      if (next.settings?.trustedPlaces?.[folder]) trustedLinks.current.add(folder)
+      return next
+    })
+  }, [update])
   // The tab of another window, made for it, is dragged: it can be dropped here as one of this window's.
   useEffect(() => window.oyakata.onTabDragged((tab) =>
     setDrag((now) => (tab ? { sessionId: tab.sessionId, fromPaneId: null, fromWorkbenchId: tab.workbenchId } : now?.fromWorkbenchId ? null : now))), [])
@@ -591,8 +604,11 @@ export function App() {
   // Given to the agent only now, with the state sent to the app first (it is sent a moment later
   // otherwise): there, the folder is the session's and trusted as the agent starts again.
   const changedFolders = useRef(new Map<string, string | undefined>())
+  // A link just trusted too: the app looks from then on where it leads.
   useEffect(() => {
-    if (changedFolders.current.size) sendStateNow()
+    if (changedFolders.current.size || trustedLinks.current.size) sendStateNow()
+    for (const folder of trustedLinks.current) terminals.linkTrustSaved(folder)
+    trustedLinks.current.clear()
     for (const [id, added] of changedFolders.current) {
       const session = state?.sessions.find((s) => s.id === id)
       if (session) terminals.giveChangedFolders(session, added)
@@ -611,7 +627,7 @@ export function App() {
       ),
     )
     terminals.setSettingsSource(() => stateRef.current?.settings)
-    terminals.setFolderTrustSaver((folder) => update((s) => trustFolder(s, folder)))
+    terminals.setFolderTrustSaver(trustAnswered)
     terminals.setSessionsSource(() => stateRef.current?.sessions ?? [])
     terminals.setAddedFolderSaver((id, folder, add) => {
       changedFolders.current.set(id, add ? folder : undefined)
@@ -844,6 +860,7 @@ export function App() {
   const [autoFixIds, setAutoFixIds] = useState<ReadonlySet<string>>(new Set())
   useCiResultWatch(state?.sessions, pullRequestOf, checksOf)
   useAutoFix({ on: autoFixIds, setOn: setAutoFixIds, sessions: state?.sessions, pullRequestOf })
+  useAutoFixQuestions()
   // For the side panel: a session's folder may hold repositories and be in none.
   const besidePane = state?.sessions.find((s) => s.id === activePane?.sessionId && !s.draft)
   const besideStatus = besidePane ? (statuses[besidePane.id] ?? terminals.statusOf(besidePane.id)) : 'idle'
@@ -1697,7 +1714,12 @@ export function App() {
   const fixChecks = async (s: Session, of?: RepositoryPullRequest): Promise<string | null> => {
     const pr = of ? of.pr : pullRequestOf(s)
     if (!pr || !s.worktree) return t('There is no pull request.')
-    const made = await window.oyakata.fixChecksText(of?.root ?? s.worktree.root, pr.number)
+    const root = of?.root ?? s.worktree.root
+    let made = await window.oyakata.fixChecksText(root, pr.number)
+    if (!made.ok && made.agree) {
+      if (!agreesToRepository(made.agree)) return null
+      made = await window.oyakata.fixChecksText(root, pr.number, made.agree.repository)
+    }
     if (!made.ok) return t(made.error)
     return draftForAgent(s, of ? aboutFolder(s, of.path, made.text) : made.text)
   }
@@ -2236,7 +2258,7 @@ export function App() {
       {openElsewhere && <OpenElsewhereDialog conversation={openElsewhere.conversation} onClose={() => setOpenElsewhere(null)}
         onContinue={(copy) => void resumeConversation(openElsewhere.conversation, openElsewhere.view, copy ? 'copy' : 'itself')} />}
       {workLocationSession && <WorkLocationDialog session={workLocationSession} projects={projectsToMoveTo(workLocationSession, state.sessions, bots, window.oyakata.platform)}
-        onTrust={(folder) => update((s) => trustFolder(s, folder))} onClose={() => setWorkLocationSession(null)} onRestart={async (cwd) => {
+        onTrust={trustAnswered} onClose={() => setWorkLocationSession(null)} onRestart={async (cwd) => {
         const now = stateRef.current?.sessions.find((s) => s.id === workLocationSession.id)
         if (now && !now.archived) await terminals.continueInChat({ ...now, cwd })
       }} />}

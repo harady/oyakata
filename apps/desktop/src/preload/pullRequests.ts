@@ -27,7 +27,7 @@ export const pullRequestsApi: PullRequestsApi = {
   projectPullRequests: (folder, again) => ipcRenderer.invoke('github:pull-requests', folder, again),
   githubBudget: () => ipcRenderer.invoke('github:budget'),
   pullRequestCheckLog: (root, number, link) => ipcRenderer.invoke('pr:check-log', root, number, link),
-  fixChecksText: (root, number) => ipcRenderer.invoke('pr:fix-checks', root, number),
+  fixChecksText: (root, number, agreed) => ipcRenderer.invoke('pr:fix-checks', root, number, agreed),
   autoFixOn: (sessionId, root, number) => ipcRenderer.invoke('auto-fix:on', sessionId, root, number),
   autoFixOff: (sessionId) => ipcRenderer.invoke('auto-fix:off', sessionId),
   autoFixSessions: () => ipcRenderer.invoke('auto-fix:sessions'),
@@ -35,6 +35,13 @@ export const pullRequestsApi: PullRequestsApi = {
     const handler = () => listener()
     ipcRenderer.on('auto-fix:changed', handler)
     return () => ipcRenderer.removeListener('auto-fix:changed', handler)
+  },
+  takeAutoFixQuestion: () => ipcRenderer.invoke('auto-fix:question'),
+  answerAutoFixQuestion: (sessionId, yes) => ipcRenderer.invoke('auto-fix:answer', sessionId, yes),
+  onAutoFixQuestion: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('auto-fix:asks', handler)
+    return () => ipcRenderer.removeListener('auto-fix:asks', handler)
   },
   openPullRequest: (root, branch) => ipcRenderer.invoke('pr:open', root, branch),
 }

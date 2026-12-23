@@ -1,18 +1,20 @@
 // What a session host left running says right after its greeting reaches the app, though both arrive
 // together (the app is busy as it opens): a session that began to work in that moment shows as
-// working. And when that host goes by itself, the sessions it ran, not shown yet, show as ended.
+// working. A terminal it starts only after the app stopped waiting for it is ended, not left to run
+// unseen, unless its session was started again. And when that host goes by itself, the sessions it
+// ran, not shown yet, show as ended.
 // Drives a build of the app with Playwright, hidden like layout.e2e.mjs.
 //
 //   pnpm build && node e2e/host-greeting.e2e.mjs
 //
 // The host is a stand-in, a process of its own: it answers the app's hello with its greeting and
-// the change of status in one piece, runs nothing (the shell in front stays starting), and ends when
-// asked to.
+// the change of status in one piece, runs nothing, answers the starts of the two shells in front only
+// when told to, and ends when asked to.
 import { _electron as electron } from 'playwright-core'
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { closeApp, rootArgs, tempFolder } from './testData.mjs'
@@ -37,11 +39,15 @@ const until = async (fn, ms = 15_000) => {
 
 const pipe = process.platform === 'win32' ? `\\\\.\\pipe\\oyakata-e2e-greeting-${process.pid}` : join(userData, 'stand-in.sock')
 const listening = join(userData, 'listening')
+const answerFile = join(userData, 'answer')
+const heardFile = join(userData, 'heard.txt')
+const heard = () => (existsSync(heardFile) ? readFileSync(heardFile, 'utf8').split('\n').filter(Boolean) : [])
 const standIn = join(userData, 'stand-in-host.mjs')
 writeFileSync(
   standIn,
   `import { createServer } from 'node:net'
-import { writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, writeFileSync } from 'node:fs'
+const first = new Map()
 const line = (m) => JSON.stringify(m) + '\\n'
 const session = { id: 's_behind', pid: process.pid }
 const cut = { id: 's_cut_😀', pid: process.pid }
@@ -61,6 +67,23 @@ createServer((socket) => {
         socket.write(said.subarray(0, at))
         setTimeout(() => socket.write(said.subarray(at)), 500)
       }
+      if (m.t === 'spawn' || m.t === 'kill') appendFileSync(${JSON.stringify(heardFile)}, m.t + ' ' + m.id + '\\n')
+      const started = (rid) => socket.write(line({ t: 'spawned', rid, ok: true, pid: process.pid }))
+      if (m.t === 'spawn' && first.has(m.id)) {
+        // Started again: the first is answered now, late, then this one.
+        started(first.get(m.id))
+        started(m.rid)
+        socket.write(line({ t: 'status', id: m.id, pid: process.pid, status: 'waiting', source: 'none' }))
+      } else if (m.t === 'spawn') {
+        first.set(m.id, m.rid)
+        if (m.id === 's_front') {
+          const wait = setInterval(() => {
+            if (!existsSync(${JSON.stringify(answerFile)})) return
+            clearInterval(wait)
+            started(m.rid)
+          }, 200)
+        }
+      }
       if (m.t === 'stop') process.exit(0)
     }
   })
@@ -77,11 +100,12 @@ writeFileSync(
     chosenPermissions: true,
     activeWorkbenchId: 'wb_front',
     workbenches: [
-      { id: 'wb_front', name: 'Front', layout: { kind: 'pane', id: 'p_1', sessionId: 's_front' } },
+      { id: 'wb_front', name: 'Front', layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [50, 50], children: [{ kind: 'pane', id: 'p_1', sessionId: 's_front' }, { kind: 'pane', id: 'p_3', sessionId: 's_again' }] } },
       { id: 'wb_behind', name: 'Behind', layout: { kind: 'pane', id: 'p_2', sessionId: 's_behind', tabs: ['s_behind', 's_cut_😀'] } },
     ],
     sessions: [
       { id: 's_front', vendor: 'shell', cwd: work, title: 'In front', createdAt: 1 },
+      { id: 's_again', vendor: 'shell', cwd: work, title: 'Started again', createdAt: 4 },
       { id: 's_behind', vendor: 'claude', cwd: work, title: 'Not shown yet', createdAt: 2, view: 'terminal' },
       { id: 's_cut_😀', vendor: 'claude', cwd: work, title: 'Cut in two', createdAt: 3, view: 'terminal' },
     ],
@@ -99,6 +123,15 @@ try {
   const status = (title = 'Not shown yet') => page.locator('.sidebar .session', { hasText: title }).first().locator('.status').getAttribute('title')
   check('a status said right after the greeting is shown', await until(async () => (await status()) === 'Working'), String(await status()))
   check('and one whose line was cut inside a character by the end of that piece', await until(async () => (await status('Cut in two')) === 'Working'), String(await status('Cut in two')))
+
+  const pane = (title) => page.locator('.pane', { hasText: title }).first()
+  const gaveUp = (title) => until(async () => (await pane(title).innerText()).includes('did not start'), 30_000)
+  check('the app stops waiting for terminals the host does not start', (await gaveUp('In front')) && (await gaveUp('Started again')), heard().join())
+  writeFileSync(answerFile, '')
+  check('one it starts after all is ended', await until(() => heard().includes('kill s_front')), heard().join())
+  await pane('Started again').getByRole('button', { name: 'Restart', exact: true }).click()
+  check('one started again meanwhile runs on', (await until(async () => (await status('Started again')) !== 'Exited' && heard().filter((h) => h === 'spawn s_again').length === 2)) && (await new Promise((r) => setTimeout(r, 1500)), !heard().includes('kill s_again')), `${heard()} ${await status('Started again')}`)
+
   host.kill()
   check('once the host has gone by itself, the session shows as ended', await until(async () => (await status()) === 'Exited'), String(await status()))
 } finally {

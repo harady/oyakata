@@ -12,6 +12,7 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { captureWindow } from './captureWindow.mjs'
 import { closeApp, tempFolder } from './testData.mjs'
 import { shortenMainWaits } from './testClock.mjs'
 
@@ -128,15 +129,7 @@ const launch = (fixturePath = fixture, agyVersion = '1.1.11') => electron.launch
 })
 let app = await launch()
 const page = await app.firstWindow()
-const shot = async (name) => {
-  const b64 = await app.evaluate(async ({ BrowserWindow }) => {
-    const wc = BrowserWindow.getAllWindows()[0].webContents
-    wc.invalidate()
-    await new Promise((r) => setTimeout(r, 400))
-    return (await wc.capturePage()).toPNG().toString('base64')
-  })
-  writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
-}
+const shot = (name) => captureWindow(app, join(shotsDir, name))
 // The words as seen: parts are spaced by CSS, so each innermost element's text is joined with a space here.
 const text = (locator) =>
   locator.evaluate((el) => {
