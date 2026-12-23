@@ -3,9 +3,10 @@
 // reads one here. Which calls it takes is the tables in farCalls; farFolder.ts asks them.
 
 import { parentPort } from 'node:worker_threads'
-import { changeCalls } from './farCalls/changes'
+import { changeActions, changeCalls } from './farCalls/changes'
+import { fileCalls } from './farCalls/files'
 import { serveFolders, type FarCalls } from './folderServe'
 
-const changes = Object.fromEntries(Object.entries(changeCalls).map(([name, read]) => [name, (_tell: () => void, ...args: unknown[]) => (read as (...given: unknown[]) => unknown)(...args)])) satisfies FarCalls
+const changes = Object.fromEntries(Object.entries({ ...changeCalls, ...changeActions }).map(([name, call]) => [name, (_tell: () => void, ...args: unknown[]) => (call as (...given: unknown[]) => unknown)(...args)])) satisfies FarCalls
 
-parentPort!.on('message', serveFolders(changes, (message) => parentPort!.postMessage(message)))
+parentPort!.on('message', serveFolders({ ...changes, ...fileCalls }, (message) => parentPort!.postMessage(message)))

@@ -11,6 +11,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import { ATTACH_EVENT, CHAT_IMAGE_TAKEN_EVENT, chatTakesFiles, dragChatImage } from './attachments'
 import { addToChatDraft } from './chatDraft'
 import { chatTerminal, LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
+import { farFile } from './farFile'
 import { SHOW_IMAGE_EVENT, type ShownImage } from './files'
 import { t } from './i18n'
 import { marksMessage, renderMarked, type ImageMark } from './imageMarks'
@@ -358,7 +359,7 @@ export function ImageViewer() {
                     if (!file) return
                     const link: TerminalLink = { kind: 'file', target: file, sessionId: image.sessionId ?? '', ...(image.cwd ? { cwd: image.cwd } : {}) }
                     const save = () => void window.oyakata.saveCopy(file, image.cwd).then((why) => why && alert(t(why)))
-                    window.dispatchEvent(new CustomEvent(LINK_MENU_EVENT, { detail: { link, x, y, fileActions: [{ label: 'Save as…', run: save }] } }))
+                    window.dispatchEvent(new CustomEvent(LINK_MENU_EVENT, { detail: { link, x, y, fileActions: farFile(file, image.cwd) ? [] : [{ label: 'Save as…', run: save }] } }))
                   }
                   // A picture of the chat: the file it was read from while that still holds the same picture, else the app's own copy.
                   if (image.inChat) void window.oyakata.chatImagePath(image.url, image.source, image.readAt).catch(() => null).then(show)
@@ -466,7 +467,8 @@ export function ImageViewer() {
               </button>
             )}
             {/* A pasted image has no file of its own to open; one a tool gave has (the app keeps it). */}
-            {(!image.inChat || image.url.startsWith('oyakata-image:')) && (
+            {/* Nor can a program here open a file of another machine. */}
+            {(image.inChat ? image.url.startsWith('oyakata-image:') : !farFile(image.path, image.cwd)) && (
               <button
                 onClick={() => {
                   void (image.inChat ? window.oyakata.openChatImage(image.url) : window.oyakata.openFile(image.path, image.cwd))

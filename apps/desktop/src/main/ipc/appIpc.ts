@@ -25,7 +25,9 @@ import { currentClaudeNames } from '../claudeNames'
 import { cliAnswered } from '../cli'
 import { registerWorkLocationIpc } from '../workLocation'
 import { currentCodexNames } from '../codexNames'
-import { discoveredCommands, findFileContents, folderFiles, imagePreview } from '../composerSources'
+import { discoveredCommands, findFileContents, folderFiles } from '../composerSources'
+import { farImage, farNamed, isFar } from '../farFiles'
+import { imagePreview } from '../imagePreview'
 import { acpCommandNames, acpCommands } from '../acpSessions'
 import { streamCommands } from '../claudeStreamSessions'
 import type { DraftAttachments } from '../draftAttachments'
@@ -70,7 +72,7 @@ import { startUsageReading, stopUsageReading, usageBreakdownNow } from '../usage
 import { addViewer, chatsShownChanged, inFront, readWorkbench, setTurnShown } from '../viewers'
 import { badge, copyToClipboard, foldLater, foldState, openWantedWindows, openWorkbenchWindow, pagesUp, pointerOutside, runMenuAction, setMenuBar, settingsOnLoad, settleWindows, shownElsewhere, showNotification, showOnLoad, showWindow, showWorkbenchIn, stateFor, tellTabDragged, trayWords } from '../windowManager'
 import { playSound } from '../notificationSound'
-import { gitHead, madeFrom, missingFolders } from '../worktrees'
+import { madeFrom, missingFolders } from '../worktrees'
 import { accountFolder, registerAgentCheckIpc } from './agentCheckIpc'
 import { registerBrowserIpc } from './browserIpc'
 import { registerChangesIpc } from './changesIpc'
@@ -457,6 +459,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('attachment:preview', (_e, path: unknown) => (typeof path === 'string' ? imagePreview(path) : null))
   // Whether a file a terminal names is there, so only real files get a link. Folders do not count.
   ipcMain.handle('file:exists', async (_e, path: unknown, cwd: unknown) => {
+    if (isFar(cwd)) return (await farNamed(path, cwd)) !== null
     const full = sessionPath(path, cwd)
     if (!full) return false
     try {
@@ -469,6 +472,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   // An image the chat names, to show in the app: a data URL, or null when it is not there,
   // not an image the app shows, or too large (it is then opened as any other file).
   ipcMain.handle('file:image', (_e, path: unknown, cwd: unknown) => {
+    if (isFar(path) || isFar(cwd)) return farImage(path, cwd)
     const full = sessionPath(path, cwd)
     return full ? imagePreview(full) : null
   })
@@ -491,7 +495,6 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     }
   })
   registerHistoryIpc(ipcMain)
-  ipcMain.handle('folder:head', (_e, folder: unknown) => (isLocalPath(folder) ? gitHead(folder) : null))
   ipcMain.handle('folder:missing', (_e, folders: unknown) =>
     Array.isArray(folders) ? missingFolders(folders.filter(isFullPath).slice(0, 500)) : [],
   )
@@ -513,7 +516,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   // The code editors installed here, to open a file or a session's folder in.
   ipcMain.handle('editors:list', () => installedEditors(hiddenWindow).map(({ id, label }) => ({ id, label })))
   ipcMain.handle('file:pdf', (_e, path: unknown, cwd: unknown) => sessionPdfUrl(sessionPath(path, cwd)))
-  ipcMain.handle('file:chat-editor-path', (_e, path: unknown, cwd: unknown) => chatEditorPath(sessionPath(path, cwd), cwd))
+  ipcMain.handle('file:chat-editor-path', (_e, path: unknown, cwd: unknown) => (isFar(path) || isFar(cwd) ? farNamed(path, cwd) : chatEditorPath(sessionPath(path, cwd), cwd)))
   ipcMain.handle('file:open', async (_e, path: unknown, cwd: unknown, how: unknown, at: unknown) => {
     const full = sessionPath(path, cwd)
     if (!full) return 'No file'

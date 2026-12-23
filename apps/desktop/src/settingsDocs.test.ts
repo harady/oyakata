@@ -142,6 +142,7 @@ test('each saved setting is in the document, or listed here as not on the settin
     'quickCommands', // saved from the Quick commands menu
     'editorWordWrap', // Alt+Z in the editor
     'shortcutKeys', // the keyboard shortcuts dialog (docs/keyboard-shortcuts.md)
+    'otherComputers', // remembered from Open another computer… (docs/phone.md)
     'workbenchSort', // chosen from the Workbenches heading in the sidebar (docs/workbenches.md)
   ]
   const saved = between(read('../../../packages/core/src/settings.ts'), 'export interface AppSettings {', '\n}\n')

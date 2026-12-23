@@ -13,10 +13,12 @@ import type { BranchChanges } from '@oyakata/core'
 import { loadAsBuilt } from './mainImports.ts'
 import type { FarFolderMessage, FarFolderRequest } from './shared/farFolderJobs.ts'
 
-loadAsBuilt()
+// The draft an agent writes needs the running app.
+loadAsBuilt({ '../changesDraft': 'export const draftChangesText = () => null' })
 const { askFar, farFoldersReached, farRepositoriesInside, onFarFolderChanged, onLookAgainFar, setFarFolders, setStartFarFolder, startFarFolder } = await import('./main/farFolder.ts')
 const { serveFolders } = await import('./main/folderServe.ts')
-const { changeCalls } = await import('./main/farCalls/changes.ts')
+const { changeActions, changeCalls } = await import('./main/farCalls/changes.ts')
+const { registerChangesIpc } = await import('./main/ipc/changesIpc.ts')
 const { eachLine, FAR_ANSWER } = await import('./shared/farJobs.ts')
 type FarProgram = import('./main/farParts.ts').FarProgram
 type Serve = (request: FarFolderRequest) => void
@@ -68,7 +70,7 @@ setStartFarFolder((machine) => {
   made.push(one)
   return startFarFolder(() => one.program, { helper: ['node', 'far.js'] }, { HOME: '/home/me' })
 })
-const real = (say: (message: FarFolderMessage) => void) => serveFolders(Object.fromEntries(Object.entries(changeCalls).map(([name, read]) => [name, (_tell, ...args) => (read as (...given: unknown[]) => unknown)(...args)])) as Parameters<typeof serveFolders>[0], say)
+const real = (say: (message: FarFolderMessage) => void) => serveFolders(Object.fromEntries(Object.entries({ ...changeCalls, ...changeActions }).map(([name, call]) => [name, (_tell, ...args) => (call as (...given: unknown[]) => unknown)(...args)])) as Parameters<typeof serveFolders>[0], say)
 
 beforeEach(() => {
   setFarFolders([], [])
@@ -110,7 +112,7 @@ test('only a folder of a session there is asked about, and only what can be aske
     assert.deepEqual(await askFar(folder, 'changes:list'), { ok: false, why: 'failed', message: 'Not in a folder of a session' })
   }
   assert.equal(made.length, 0)
-  const refused = await askFar(place(root), 'changes:discard', (path) => [path, 'a.txt', false])
+  const refused = await askFar(place(root), 'changes:publish-repository', (path) => [path, '', {}])
   assert.ok(!refused.ok && refused.why === 'failed')
   // Were the app to ask about another folder all the same, or for a path that leaves this one, it is refused there.
   const said: FarFolderMessage[] = []
@@ -201,4 +203,36 @@ test('a folder that is watched tells of its changes, by its place', async () => 
   change()
   await wait()
   assert.deepEqual(changed, [place('/home/me/app')])
+})
+
+test('what the page asks for is done there, once, and a cut says that it may have been', async () => {
+  const handlers = new Map<string, (e: unknown, ...args: unknown[]) => Promise<unknown>>()
+  registerChangesIpc({ handle: (name: string, handler: never) => handlers.set(name, handler) } as never)
+  const page = { once: () => {}, send: () => {} }
+  const invoke = (name: string, ...args: unknown[]) => handlers.get(name)!({ sender: page }, ...args)
+  const root = repository('acted')
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8', windowsHide: true }).trim()
+  git('config', 'user.name', 't')
+  git('config', 'user.email', 't@example.com')
+  there = real
+  setFarFolders([place(root)], [])
+  assert.equal(await invoke('changes:stage', place(root), true, 'a.txt', undefined, false), 'ok')
+  const state = (await invoke('changes:publish-state', place(root), 'commit')) as { commitRevision: string; staged: string[] }
+  assert.deepEqual(state.staged, ['a.txt'])
+  assert.deepEqual(await invoke('changes:commit', place(root), state.commitRevision, 'From here'), { ok: true })
+  assert.equal(git('log', '-1', '--format=%s'), 'From here')
+  // Asked for again with what was shown before, it is not done twice.
+  assert.equal(((await invoke('changes:commit', place(root), state.commitRevision, 'From here')) as { ok: boolean }).ok, false)
+  // An agent at work there is known by its folder there; one here, or on another machine, is not in the way.
+  const other = place(root).replace('box', 'other')
+  assert.deepEqual(await invoke('changes:switch', place(root), 'two', true, [place(root), root], false), { ok: false, error: 'agents-at-work' })
+  assert.deepEqual(await invoke('changes:switch', place(root), 'two', true, [root, other], false), { ok: true })
+  assert.deepEqual(await invoke('folder:head', place(root)), { branch: 'two' })
+  assert.equal(git('symbolic-ref', '--short', 'HEAD'), 'two')
+
+  const cut = invoke('changes:push', place(root), 'x') as Promise<{ ok: boolean; error: string }>
+  made.at(-1)!.cut()
+  const answer = await cut
+  assert.equal(answer.ok, false)
+  assert.match(answer.error, /was cut off before it answered/)
 })

@@ -1,22 +1,26 @@
 import { createHash } from 'node:crypto'
 import { lstat } from 'node:fs/promises'
 import { basename, isAbsolute, join } from 'node:path'
-import { draftPrompt, gitFailureLines, parseCommitDraft, parsePullRequestDraft, type DraftKind, vendorEnv } from '@oyakata/core'
+import { gitFailureLines } from '@oyakata/core'
 import { folderOk, gitIn, repoOf, type Repo } from './changes'
 import { marksInFolder } from './conflictMarks'
 import { git, repositoryRoot, sameFolder, type GitResult } from './worktrees'
 import { createGitHubPullRequest, createGitHubRepository, prepareGitHubPullRequest, repositoryOwner } from './pullRequests'
-import { savedSettings, sessionById } from './appState'
-import { folderTrusted, TRUST_FIRST } from './folderTrust'
+import { TRUST_FIRST } from './folderTrust'
 import { ownFiltersBeforeTrust } from './repoFilters'
-import { askAgentOnce, DRAFT_AGENTS, isDraftAgent } from './draftAgent'
-import type { ChangesPublishState, ChangesTextDraftResult, CheckoutBranches, SwitchBranchResult, HistoryChange, PublishResult, PullRequestDraft, PullRequestDraftResult, RepositoryDraft, RepositoryDraftResult } from '../shared/api'
+import type { ChangesPublishState, CheckoutBranches, SwitchBranchResult, HistoryChange, PublishResult, PullRequestDraft, PullRequestDraftResult, RepositoryDraft, RepositoryDraftResult } from '../shared/api'
 
 const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 const active = new Set<string>()
-const failed = (error: string): { ok: false; error: string } => ({ ok: false, error })
-const stale = () => failed('The branch or its changes changed. Review the current state and try again.')
-const hash = (...fields: (string | null)[]) => createHash('sha256').update(JSON.stringify(fields)).digest('hex')
+export const failed = (error: string): { ok: false; error: string } => ({ ok: false, error })
+export const stale = () => failed('The branch or its changes changed. Review the current state and try again.')
+export const hash = (...fields: (string | null)[]) => createHash('sha256').update(JSON.stringify(fields)).digest('hex')
+
+/** Git's own words, to go with the app's sentence. */
+const detailOf = (output: string): { detail?: string } => {
+  const detail = gitFailureLines(output)
+  return detail ? { detail } : {}
+}
 
 /** Commands that take files from disk through their filters, or put them there. */
 const FILTERS_FILES = new Set(['add', 'commit', 'merge', 'switch'])
@@ -38,8 +42,13 @@ async function headOf(repo: Repo): Promise<{ branch: string; oid: string } | nul
 }
 
 async function stagedOf(repo: Repo) {
+  const out = await readStaged(repo)
+  return 'failure' in out ? null : out
+}
+
+async function readStaged(repo: Repo): Promise<{ fingerprint: string; files: string[] } | { failure: string }> {
   const out = await gitIn(repo, ['diff', '--cached', '--raw', '--no-abbrev', '--no-renames', '--no-ext-diff', '--no-textconv', '-z', '--'])
-  if (!out.ok) return null
+  if (!out.ok) return { failure: out.err }
   const fields = out.out.split('\0')
   return { fingerprint: out.out, files: fields.filter((_, i) => i % 2 === 1) }
 }
@@ -95,7 +104,7 @@ async function originOf(repo: Repo) {
   return endpoint ? { raw, fetchRaw: fetchOk ? fetchRaw : null, ...endpoint } : null
 }
 
-async function snapshot(repo: Repo) {
+export async function snapshot(repo: Repo) {
   const [head, index, origin, occupied] = await Promise.all([headOf(repo), stagedOf(repo), originOf(repo), writeInProgress(repo)])
   if (!head) return null
   const revision = hash(repo.top, head.branch, head.oid, origin?.raw ?? null, origin?.fetchRaw ?? null)
@@ -223,7 +232,7 @@ export async function githubRepositoryOf(folder: unknown): Promise<string | null
   return (repo && (await originOf(repo))?.github) ?? null
 }
 
-async function inCheckout<T>(folder: unknown, work: (repo: Repo) => Promise<T>): Promise<T | { ok: false; error: string }> {
+export async function inCheckout<T>(folder: unknown, work: (repo: Repo) => Promise<T>): Promise<T | { ok: false; error: string }> {
   const repo = folderOk(folder) ? await repoOf(folder) : null
   if (!repo) return failed('There is no Git checkout for this session.')
   const key = process.platform === 'win32' ? repo.gitDir.toLowerCase() : repo.gitDir
@@ -259,9 +268,10 @@ export function commitEverything(folder: unknown, message: unknown, paths: reado
     if (await marksInFolder(repo, paths)) return failed('A file still has conflict markers, so nothing was committed. Resolve them, or commit the file as it is, on the computer.')
     // Only the files that were looked at, each as itself: a file written since is not taken in unseen.
     const staged = await writeGit(repo, ['add', '-A', '--', ...paths.map((p) => `:(top,literal)${p}`)])
-    if (!staged.ok) return failed(staged.err === TRUST_FIRST ? TRUST_FIRST : 'Git could not stage the changes.')
-    const index = await stagedOf(repo)
-    if (!index || index.files.length !== new Set(index.files).size || index.files.some((f) => !paths.includes(f)) || paths.some((p) => !index.files.includes(p))) {
+    if (!staged.ok) return staged.err === TRUST_FIRST ? failed(TRUST_FIRST) : { ...failed('Git could not stage the changes.'), ...detailOf(staged.err) }
+    const index = await readStaged(repo)
+    if ('failure' in index) return { ...failed('Git could not read what is staged, so nothing was committed. Try again.'), ...detailOf(index.failure) }
+    if (index.files.length !== new Set(index.files).size || index.files.some((f) => !paths.includes(f)) || paths.some((p) => !index.files.includes(p))) {
       return failed('What is staged is not what was shown, so nothing was committed. Look at the changes on the computer.')
     }
     return commitIndex(repo, message, false)
@@ -489,56 +499,5 @@ export function publishChangesPullRequest(folder: unknown, revision: unknown, dr
     const state = await snapshot(repo)
     if (!state?.origin?.github || !state.head.oid || state.revision !== revision) return stale()
     return createGitHubPullRequest(repo.top, state.origin.github, state.head.branch, state.head.oid, input as PullRequestDraft)
-  })
-}
-
-/**
- * A draft of the commit message, or of the pull request's title and description, written by the
- * session's agent (Claude Code or Codex) from the changes it would commit or send. It is
- * only text for the person to read and edit; nothing is committed or posted.
- */
-export function draftChangesText(folder: unknown, revision: unknown, kind: unknown, sessionId: unknown, base: unknown): Promise<ChangesTextDraftResult> {
-  if ((kind !== 'commit' && kind !== 'pr') || typeof sessionId !== 'string' || typeof revision !== 'string') return Promise.resolve(failed('A draft could not be written.'))
-  const what: DraftKind = kind
-  const session = sessionById(sessionId)
-  const agent = session?.vendor
-  if (!isDraftAgent(agent)) return Promise.resolve(failed('Drafts are written by Claude Code or Codex only.'))
-  if (what === 'pr' && (typeof base !== 'string' || !/^[\w][\w./-]{0,199}$/.test(base) || base.includes('..'))) return Promise.resolve(failed('A draft could not be written.'))
-  return inCheckout(folder, async (repo): Promise<ChangesTextDraftResult> => {
-    // The agent runs in the checkout, with what the checkout sets up for it.
-    if (!(await folderTrusted(savedSettings(), agent, repo.top, vendorEnv(savedSettings(), agent, session?.account)))) return failed(TRUST_FIRST)
-    const state = await snapshot(repo)
-    if (!state) return stale()
-    const input = { kind: what, branch: state.head.branch, stat: '', diff: '', commits: undefined as string[] | undefined }
-    if (what === 'commit') {
-      if (!state.index?.files.length || hash(state.revision, state.index.fingerprint) !== revision) return stale()
-      const [stat, diff] = await Promise.all([
-        gitIn(repo, ['diff', '--cached', '--stat', '--no-ext-diff', '--no-textconv']),
-        gitIn(repo, ['diff', '--cached', '--no-ext-diff', '--no-textconv', '--no-color']),
-      ])
-      if (!stat.ok || !diff.ok) return failed('Git could not read the changes.')
-      input.stat = stat.out
-      input.diff = diff.out
-    } else {
-      if (state.revision !== revision) return stale()
-      const range = `origin/${base as string}`
-      const [stat, diff, log] = await Promise.all([
-        gitIn(repo, ['diff', '--stat', '--no-ext-diff', '--no-textconv', `${range}...HEAD`, '--']),
-        gitIn(repo, ['diff', '--no-ext-diff', '--no-textconv', '--no-color', `${range}...HEAD`, '--']),
-        gitIn(repo, ['log', '--format=%s', '-n', '30', `${range}..HEAD`, '--']),
-      ])
-      if (!stat.ok || !diff.ok) return failed('Git could not read the changes.')
-      input.stat = stat.out
-      input.diff = diff.out
-      input.commits = log.ok ? log.out.split('\n').filter(Boolean) : undefined
-    }
-    const answer = await askAgentOnce(agent, draftPrompt(input), repo.top)
-    if (!answer.ok) return failed(answer.error)
-    if (what === 'commit') {
-      const message = parseCommitDraft(answer.text)
-      return message ? { ok: true, message } : failed(`${DRAFT_AGENTS[agent]} did not give a draft.`)
-    }
-    const pr = parsePullRequestDraft(answer.text)
-    return pr ? { ok: true, title: pr.title, body: pr.body } : failed(`${DRAFT_AGENTS[agent]} did not give a draft.`)
   })
 }

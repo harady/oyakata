@@ -239,6 +239,9 @@ try {
     })
     writeFileSync(join(shotsDir, 'mobile-1-settings.png'), Buffer.from(png, 'base64'))
   }
+  await modal.getByRole('button', { name: 'Copy link' }).click()
+  check('the same code is copied as a link, for another computer', await until(async () => (await app.evaluate(() => globalThis.oyakataTestClipboard)) === qrText))
+  check('and it says so', await until(async () => (await modal.getByRole('button', { name: 'Copied', exact: true }).count()) === 1))
   check('a wrong code pairs nothing', (await ask('/api/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: 'not-the-code-at-all', name: 'Someone' }) })).status === 403)
 
   // The phone: a window of its size, with no bridge to the app, opens the address with the code.
@@ -258,6 +261,9 @@ try {
   check('the code is taken out of the address', !(await phone.evaluate(() => location.hash)).includes('pair'))
   check('the code works once', (await ask('/api/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'Again' }) })).status === 403)
   check('the computer lists the phone paired', await until(async () => (await modal.locator('.mobile-devices li').count()) === 1))
+  // The window that stands in for the phone says it is a computer's browser.
+  const system = { win32: 'Windows', darwin: 'Mac', linux: 'Linux' }[process.platform]
+  check('and calls one on a computer by its system, not a phone', (await modal.locator('.mobile-devices .md-name').innerText()).startsWith(system), await modal.locator('.mobile-devices .md-name').innerText())
   {
     // A second phone leaves by itself; the first goes on.
     const second = await modal.evaluate(() => window.oyakata.mobilePair())

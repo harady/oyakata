@@ -102,26 +102,32 @@ diff --git a/lib/windowsPtyAgent.js b/lib/windowsPtyAgent.js
 index a358ffb177357e177661033c1b092f9c9d0e5f5a..4a031dd522756fd331c0cc5d9429f0943216b20d 100644
 --- a/lib/windowsPtyAgent.js
 +++ b/lib/windowsPtyAgent.js
-@@ -181,7 +181,7 @@ var WindowsPtyAgent = /** @class */ (function () {
+@@ -181,15 +181,21 @@ var WindowsPtyAgent = /** @class */ (function () {
      WindowsPtyAgent.prototype._getConsoleProcessList = function () {
          var _this = this;
          return new Promise(function (resolve) {
 -            var agent = child_process_1.fork(path.join(__dirname, 'conpty_console_list_agent'), [_this._innerPid.toString()]);
++            // A shell that has ended is not asked about: another program may have its number by now.
++            if (_this._exitCode !== undefined) {
++                resolve([]);
++                return;
++            }
 +            var agent = child_process_1.fork(path.join(__dirname, 'conpty_console_list_agent'), [_this._innerPid.toString()], { windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
              agent.on('message', function (message) {
                  clearTimeout(timeout);
-                 resolve(message.consoleProcessList);
-@@ -189,7 +189,8 @@ var WindowsPtyAgent = /** @class */ (function () {
+-                resolve(message.consoleProcessList);
++                // Nor ended by its number when it has ended since; the programs left in it are.
++                resolve(message.consoleProcessList.filter(function (pid) { return pid !== _this._innerPid || _this._exitCode === undefined; }));
+             });
              var timeout = setTimeout(function () {
                  // Something went wrong, just send back the shell PID
                  agent.kill();
 -                resolve([_this._innerPid]);
-+                // One that has ended is left alone: another program may have its number by now.
 +                resolve(_this._exitCode === undefined ? [_this._innerPid] : []);
              }, 5000);
          });
      };
-@@ -243,6 +244,11 @@ var WindowsPtyAgent = /** @class */ (function () {
+@@ -243,6 +249,11 @@ var WindowsPtyAgent = /** @class */ (function () {
          this._inSocket.readable = false;
          this._outSocket.readable = false;
          this._outSocket.destroy();
