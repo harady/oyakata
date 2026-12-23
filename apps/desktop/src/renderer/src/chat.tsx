@@ -485,6 +485,7 @@ export function ChatView(props: {
         onDiscardAttachments={discard}
         attachmentsLoading={attachmentsLoading}
         photoNote={photoNote}
+        photoLost={remote && onPhone.failed}
         attachmentsError={attachmentsError}
         attachmentsTooLarge={attachmentsTooLarge}
         onShowTerminal={showTerminal}

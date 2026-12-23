@@ -340,7 +340,6 @@ export function cleanPullRequestTrigger(value: unknown): ScheduledTask['pullRequ
   return { number: v.number as number, ...(signals.length ? { signals } : {}) }
 }
 
-/** A task as saved or as the page gave it, checked; null when it is not one. */
 // The keys of a task this version reads: the others are kept as they were (see unknownKeys). Held to
 // the type: one missing fails to compile.
 const TASK_KEY_LIST = ['id', 'name', 'enabled', 'schedule', 'vendor', 'cwd', 'prompt', 'launch', 'worktree', 'background', 'botId', 'reuseSession', 'continueSessionId', 'precheck', 'catchUpMinutes', 'pullRequest', 'createdAt'] as const satisfies readonly (keyof ScheduledTask)[]
@@ -348,6 +347,7 @@ const everyTaskKey: Exclude<keyof ScheduledTask, (typeof TASK_KEY_LIST)[number]>
 void everyTaskKey
 const TASK_KEYS: ReadonlySet<string> = new Set(TASK_KEY_LIST)
 
+/** A task as saved or as the page gave it, checked; null when it is not one. */
 export function parseTask(value: unknown): ScheduledTask | null {
   const t = value as Record<string, unknown> | null
   if (!t || typeof t !== 'object') return null
