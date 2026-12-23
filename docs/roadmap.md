@@ -18,7 +18,7 @@ By system first, then by agent. If you hit one that is not here, see [Troublesho
 
 ### WSL and other machines
 
-- A session can run in a folder inside a WSL distribution, or on a computer over SSH (beta). The `oyakata` command, status from hooks in a terminal, side chats, chats with an agent you added in Settings, the Files panel, and committing from the Changes panel are not there yet. See [Working on another machine](another-machine.md#what-does-not-work-there-yet); if you need one of these, open an issue.
+- A session can run in a folder inside a WSL distribution, or on a computer over SSH (beta). The `oyakata` command, status from hooks in a terminal, side chats, chats with an agent you added in Settings, changing files from the Files panel, and worktrees and pull requests are not there yet. See [Working on another machine](another-machine.md#what-does-not-work-there-yet); if you need one of these, open an issue.
 
 ### Linux
 
