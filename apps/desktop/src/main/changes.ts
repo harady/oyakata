@@ -3,12 +3,13 @@
 // Reading changes leaves the repository alone. Explicit stage and unstage actions update its
 // index. Only folders of the app's own sessions are looked at.
 
-import { lstat, readFile, realpath, stat, unlink } from 'node:fs/promises'
+import { lstat, readFile, stat, unlink } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { addedFile, insidePath, isHere, isNetworkPath, parseNumstat, parseUnifiedDiff, type BranchChanges, type BranchFile, type ChangeGroup } from '@oyakata/core'
 import { HUNK_TEXT_MAX, indexedDiff, indexedHunkPatch } from './indexedHunk'
+import { realInside } from './drivePath'
 import { readBoundedFile } from './readBoundedFile'
 import { TRUST_FIRST } from './folderTrust'
 import { ownFiltersBeforeTrust } from './repoFilters'
@@ -166,8 +167,7 @@ export async function discardChangeFile(folder: unknown, path: unknown, untracke
     const selector = exactIndexPathspec(path)
     if (untracked) {
       if (!metadata || (!metadata.isFile() && !metadata.isSymbolicLink())) return 'stale'
-      const root = await realpath(repo.top)
-      const parent = await realpath(dirname(file))
+      const [root, parent] = await realInside(repo.top, dirname(file))
       if (!sameFolder(parent, resolve(root, dirname(path)))) return 'stale'
       const current = await newFiles(repo, selector)
       if (!current?.includes(path)) return 'stale'
@@ -403,10 +403,11 @@ async function newFileText(root: string, path: string): Promise<string | 'binary
   const file = join(root, path)
   try {
     // Never through a link: it could point anywhere.
+    await realInside(root, dirname(file))
     const found = await lstat(file)
     if (!found.isFile() || found.size > NEW_FILE_MAX) return null
-    const real = await realpath(file)
-    const inside = relative(await realpath(root), real)
+    const [top, real] = await realInside(root, file)
+    const inside = relative(top, real)
     if (!inside || !staysInsideFolder(inside)) return null
     const data = await readFile(real)
     return data.includes(0) ? 'binary' : data.toString('utf8')
@@ -668,10 +669,11 @@ async function workingSide(repo: Repo, folder: string, path: string, max: number
   if (!listed.ok || !listed.out.split('\0').includes(path)) return null
   const file = join(repo.top, path)
   try {
+    await realInside(folder, dirname(file))
     const info = await lstat(file)
     if (!info.isFile() || info.size > max) return 'unavailable'
-    const real = await realpath(file)
-    if (!insidePath(toSlash(relative(await realpath(folder), real)))) return 'unavailable'
+    const [root, real] = await realInside(folder, file)
+    if (!insidePath(toSlash(relative(root, real)))) return 'unavailable'
     const data = await readBoundedFile(real, max)
     return data === null ? 'unavailable' : data.toString('base64')
   } catch (e) {

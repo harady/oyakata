@@ -28,6 +28,7 @@ import { currentCodexNames } from '../codexNames'
 import { discoveredCommands, findFileContents, folderFiles } from '../composerSources'
 import { farImage, farNamed, isFar } from '../farFiles'
 import { imagePreview } from '../imagePreview'
+import { localImage } from '../readFiles'
 import { acpCommandNames, acpCommands } from '../acpSessions'
 import { streamCommands } from '../claudeStreamSessions'
 import type { DraftAttachments } from '../draftAttachments'
@@ -459,7 +460,9 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('attachment:save', (_e, data: unknown, mime: unknown) => saveAttachment(app.getPath('userData'), data, mime))
   registerDraftAttachmentsIpc(ipcMain, draftAttachments)
   registerBrowserIpc(ipcMain)
-  ipcMain.handle('attachment:preview', (_e, path: unknown) => (typeof path === 'string' ? imagePreview(path) : null))
+  // One the person picked may be on another computer: the dialog went there already.
+  const picked = new Set<string>()
+  ipcMain.handle('attachment:preview', (_e, path: unknown) => (typeof path === 'string' && picked.has(path) ? imagePreview(path) : localImage(path)))
   // Whether a file a terminal names is there, so only real files get a link. Folders do not count.
   ipcMain.handle('file:exists', async (_e, path: unknown, cwd: unknown) => {
     if (isFar(cwd)) return (await farNamed(path, cwd)) !== null
@@ -477,7 +480,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('file:image', (_e, path: unknown, cwd: unknown) => {
     if (isFar(path) || isFar(cwd)) return farImage(path, cwd)
     const full = sessionPath(path, cwd)
-    return full ? imagePreview(full) : null
+    return full ? localImage(full) : null
   })
   // A small picture of an image the chat names, for a hover; only inside the session's folder (see imagePeek).
   ipcMain.handle('file:image-peek', (_e, path: unknown, cwd: unknown) => imagePeek(sessionPath(path, cwd), cwd))
@@ -555,7 +558,9 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     const w = BrowserWindow.fromWebContents(e.sender)
     if (!w) return []
     const result = await dialog.showOpenDialog(w, { properties: ['openFile', 'multiSelections'] })
-    return result.canceled ? [] : result.filePaths
+    if (result.canceled) return []
+    for (const path of result.filePaths) picked.add(path)
+    return result.filePaths
   })
   // The chat box's pickers: an agent's commands and skills (those a chat with no terminal said it
   // takes, then those on disk), and a folder's files.

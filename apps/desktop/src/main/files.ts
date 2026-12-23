@@ -18,7 +18,7 @@ import { onFarFolderChanged, onLookAgainFar, setFarWatched } from './farFolder'
 import { writeOver } from './fileInPlace.ts'
 import { changeDiff, folderOk, repoOf, sessionFolderHolding, staysInsideFolder } from './changes'
 import { pastedImageExtension } from './attachments'
-import { onItsDrive } from './drivePath'
+import { onItsDrive, realInside } from './drivePath'
 import { isFullPath } from './pathChecks'
 import { BOM, documentImage, fileInSession, folderEntries, folderStatus, readImageFile, readOutsideImage, readTextFile, searchFolderText, sessionSubfolder, type SessionSubfolder } from './readFiles'
 import { isSameEntry } from './sameFile'
@@ -148,7 +148,7 @@ async function goneFileInSession(path: unknown): Promise<string | null> {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') return null
   }
   try {
-    const [root, parent] = await Promise.all([realpath(folder), realpath(dirname(path))])
+    const [root, parent] = await realInside(folder, dirname(path))
     const inside = relative(root, parent)
     if (inside && !staysInsideFolder(inside)) return null
     return (await stat(parent)).isDirectory() ? join(parent, basename(path)) : null
@@ -407,7 +407,7 @@ export async function copyIntoFolder(folder: unknown, sub: unknown, sources: unk
   let dest: string
   try {
     // The real folder must be inside the session's: a link on the way could point anywhere.
-    const [root, real] = await Promise.all([realpath(folder), realpath(join(folder, sub))])
+    const [root, real] = await realInside(folder, join(folder, sub))
     const inside = relative(root, real)
     if (!staysInsideFolder(inside) || !(await stat(real)).isDirectory()) return null
     dest = real

@@ -11,7 +11,7 @@ import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt()
 const { setSessionFolders } = await import('./main/changes.ts')
-const { documentImage, folderEntries, folderStatus, namedFile, readImageFile, readOutsideImage, readTextFile, searchFolderText, sessionImage } = await import('./main/readFiles.ts')
+const { documentImage, folderEntries, folderStatus, localImage, namedFile, readImageFile, readOutsideImage, readTextFile, searchFolderText, sessionImage } = await import('./main/readFiles.ts')
 const { noteShown, unwatchShown, watchShown } = await import('./main/shownFolders.ts')
 
 const base = mkdtempSync(join(tmpdir(), 'oyakata-read-files-'))
@@ -130,8 +130,10 @@ test('an image outside the folders is given when it is asked for, by what is in 
   assert.equal(await shown(put('a.jpg', Buffer.from([255, 216, 255, 224]))), 'image/jpeg')
   assert.equal(await shown(put('a.webp', 'RIFF....WEBPVP8 ')), 'image/webp')
   assert.equal(await shown(put('a.svg', '\ufeff<?xml version="1.0"?>\n<!-- one --><!-- two -->\n<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "x">\n<svg xmlns="http://www.w3.org/2000/svg"/>')), 'image/svg+xml')
+  // A picture under another picture's ending is one all the same.
+  assert.equal(await shown(put('gif.png', 'GIF89a......')), 'image/png')
   // Named as an image, and none by what is in it; a name of no image; not there, a folder, or no local path.
-  for (const path of [put('text.png', 'a password'), put('text.svg', 'a password <svg>'), put('page.svg', '<html><svg></svg></html>'), put('gif.png', 'GIF89a......'), join(outside, 'secret.txt'), join(outside, 'gone.png'), outside, 'a.png', '//server/share/a.png', '\\\\server\\share\\a.png', null]) {
+  for (const path of [put('text.png', 'a password'), put('text.svg', 'a password <svg>'), put('page.svg', '<html><svg></svg></html>'), join(outside, 'secret.txt'), join(outside, 'gone.png'), outside, 'a.png', '//server/share/a.png', '\\\\server\\share\\a.png', null]) {
     assert.equal(await shown(path), 'unreadable', String(path))
   }
   assert.equal(await shown(put('large.png', Buffer.concat([png, Buffer.alloc(8 * 1024 * 1024)]))), 'large')
@@ -177,4 +179,30 @@ test('nothing of Electron’s is loaded by it, nor by what it loads', () => {
   }
   look(join(import.meta.dirname, 'main', 'readFiles.ts'))
   assert.ok(seen.size > 3)
+})
+
+test('a link in the folder to another computer reads as outside it', { skip: process.platform !== 'win32' }, async (t) => {
+  // Refused where it leads, so nothing need be there.
+  for (const name of ['far.txt', 'far.png']) {
+    try {
+      symlinkSync(`\\\\127.0.0.1\\oyakata-none\\${name}`, join(root, name), 'file')
+    } catch {
+      return t.diagnostic('No file link can be made here')
+    }
+  }
+  assert.deepEqual(await readTextFile(join(root, 'far.txt')), { error: 'outside' })
+  assert.deepEqual(await readImageFile(join(root, 'far.png')), { error: 'outside' })
+  assert.equal(await localImage(join(root, 'far.png')), null)
+})
+
+test('an image the chat names is shown also under another picture’s ending, and nothing else is', async () => {
+  const at = (name: string) => join(outside, name)
+  writeFileSync(at('photo.png'), Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]))
+  writeFileSync(at('notes.png'), 'not a picture')
+  writeFileSync(at('notes.svg'), '<p>not a drawing</p>')
+  assert.match((await localImage(at('photo.png')))!, /^data:image\/png;base64,/)
+  assert.equal(await localImage(at('notes.png')), null)
+  assert.equal(await localImage(at('notes.svg')), null)
+  assert.equal(await localImage('//other/share/photo.png'), null)
+  assert.equal(await localImage(undefined), null)
 })
