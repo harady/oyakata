@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -12,7 +12,7 @@ import { loadAsBuilt } from './mainImports.ts'
 import { FAR_FOLDERS_MAX } from './shared/farJobs.ts'
 
 loadAsBuilt()
-const { farAgents, farEnv, farFolders, keepFarFilesOf, putFarFiles, sessionEnvOf } = await import('./main/farSession.ts')
+const { farAgents, farEnv, farFolders, keepFarFilesOf, putFarFiles, sessionEnvOf, tidyFar } = await import('./main/farSession.ts')
 type StartFar = import('./main/farParts.ts').StartFar
 
 /** The helper as it is written, started by the Node the tests run on. */
@@ -77,6 +77,29 @@ test('a folder there is told with those in it, or why it is not', async () => {
     assert.deepEqual(await farFolders(start, { helper }, join(home, 'file')), { problem: 'missing' })
   } finally {
     rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('copies nothing has used for a month are removed there, and no other', { skip: process.platform !== 'linux' && 'for a Linux, which tells what runs', timeout: 30_000 }, async () => {
+  const host = join(mkdtempSync(join(tmpdir(), 'oyakata-far-tidy-')), 'host')
+  const days = (n: number): Date => new Date(Date.now() - n * 24 * 60 * 60 * 1000)
+  const made = { 'node-v24.0.0-linux-x64': 90, 'node-v22.0.0-linux-x64': 90, 'code-aaaa': 90, 'code-bbbb': 90, 'code-cccc': 90, 'code-dddd': 20, 'code-eeee.part-1234': 2, 'code-ffff.part-1234': 0, 'my-own': 90 }
+  for (const [name, age] of Object.entries(made)) {
+    mkdirSync(join(host, name), { recursive: true })
+    writeFileSync(join(host, name, 'x.js'), 'setInterval(() => {}, 1000)')
+    utimesSync(join(host, name), days(age), days(age))
+  }
+  // Another computer's Oyakata still runs its own.
+  const runs = spawn(process.execPath, [join(host, 'code-cccc', 'x.js')], { stdio: 'ignore' })
+  const start: StartFar = ([, , ...args]) => here()([...helper, ...args])
+  try {
+    const removed = await tidyFar(start, { helper: [`${host}/node-v24.0.0-linux-x64/node`, `${host}/code-aaaa/far.js`] })
+    assert.deepEqual(removed.sort(), ['code-bbbb', 'code-eeee.part-1234', 'node-v22.0.0-linux-x64'])
+    assert.deepEqual(readdirSync(host).sort(), ['code-aaaa', 'code-cccc', 'code-dddd', 'code-ffff.part-1234', 'my-own', 'node-v24.0.0-linux-x64'])
+    assert.ok(statSync(join(host, 'code-aaaa')).mtimeMs > days(1).getTime())
+  } finally {
+    runs.kill()
+    rmSync(join(host, '..'), { recursive: true, force: true })
   }
 })
 
