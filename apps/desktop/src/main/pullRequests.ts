@@ -71,7 +71,7 @@ import {
 } from '@oyakata/core'
 import { isFar } from './farFiles'
 import { farRepositoryName, repositoryToAgree } from './farRepositories'
-import { farHeadOfOurs } from './farWorktrees'
+import { farHeadOfOurs, farRepositoryRoot } from './farWorktrees'
 import { isFullPath, isLocalPath } from './pathChecks'
 import { git, repositoryRoot, SAFE_GIT_ENV } from './worktrees'
 import { headOfOurs, type WatchRead } from './pullRequestWatches'
@@ -263,17 +263,29 @@ async function viewOf(root: string, n: number): Promise<{ json: string } | { err
   return { error: GITHUB_READ_MESSAGES[result.kind] }
 }
 
+/** The repository a folder is in, here or on another machine; or why there is none. */
+async function repositoryOf(folder: unknown): Promise<{ root: string } | { error: string }> {
+  if (!isLocalPath(folder) && !isFar(folder)) return { error: 'There is no folder.' }
+  try {
+    const root = await (isFar(folder) ? farRepositoryRoot(folder) : repositoryRoot(folder))
+    return root ? { root } : { error: 'The folder is not in a git repository.' }
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) }
+  }
+}
+
 /**
  * The pull request a person names (its number, its page, or `gh pr checkout <n>`), in the
  * repository of a folder, as GitHub has it: to show before a worktree is made on it, and to make it.
  */
 export async function viewPullRequest(folder: unknown, text: unknown): Promise<{ ok: true; pullRequest: PullRequestToWorkOn } | { ok: false; error: string }> {
-  if (!isFullPath(folder)) return { ok: false, error: 'There is no folder.' }
+  if (!isFullPath(folder) && !isFar(folder)) return { ok: false, error: 'There is no folder.' }
   const asked = pullRequestAsked(text)
   if (!asked) return { ok: false, error: 'Enter a pull request number (#42) or URL.' }
-  const root = await repositoryRoot(folder)
-  if (!root) return { ok: false, error: 'The folder is not in a git repository.' }
-  const got = await viewOf(root, asked.number)
+  const of = isFar(folder) ? await repositoryOf(folder) : { root: await repositoryRoot(folder) }
+  if ('error' in of) return { ok: false, error: of.error }
+  if (!of.root) return { ok: false, error: 'The folder is not in a git repository.' }
+  const got = await viewOf(of.root, asked.number)
   if ('error' in got) return { ok: false, error: got.error }
   const pullRequest = parsePullRequestView(got.json)
   if (!pullRequest) return { ok: false, error: 'The pull request could not be read.' }
@@ -1028,9 +1040,9 @@ const ISSUE_LIMIT = 50
 
 /** Fetch a bounded list only when its project menu is used. */
 export async function githubIssues(folder: unknown): Promise<{ ok: true; issues: GitHubIssue[] } | { ok: false; error: string }> {
-  if (!isLocalPath(folder)) return { ok: false, error: 'There is no folder.' }
-  const root = await repositoryRoot(folder)
-  if (!root) return { ok: false, error: 'The folder is not in a git repository.' }
+  const of = await repositoryOf(folder)
+  if ('error' in of) return { ok: false, error: of.error }
+  const { root } = of
   try {
     const fixture = process.env.OYAKATA_E2E_GITHUB_ISSUES
     const result = fixture
@@ -1121,9 +1133,9 @@ let signedInLogin: Promise<string> | undefined
  * call, which brings each one's checks along. Nothing reads it on a timer.
  */
 export async function projectPullRequests(folder: unknown, again: unknown): Promise<ProjectPullRequestsReply> {
-  if (!isLocalPath(folder)) return { ok: false, error: 'There is no folder.' }
-  const root = await repositoryRoot(folder)
-  if (!root) return { ok: false, error: 'The folder is not in a git repository.' }
+  const of = await repositoryOf(folder)
+  if ('error' in of) return { ok: false, error: of.error }
+  const { root } = of
   // Opened again soon, the list is the one just read; reading again asks GitHub anew.
   const had = projectPullsRead.get(root)
   if (again !== true && had && Date.now() - had.at < PROJECT_PULLS_FRESH_MS) return had.reply

@@ -18,7 +18,7 @@ export function agreesToRepository({ repository, machine, path, before }: Reposi
     '',
     t('{machine} says that this folder is of that repository: {path}', { machine, path }),
     ...(before ? [t('Until now it was {repository}.', { repository: before })] : []),
-    t('Its checks, their logs and its comments go to the agent there, also when the repository is private.'),
+    t('The branches, checks, logs and comments of its pull requests are then given to that machine, also when the repository is private.'),
   ].join('\n'))
 }
 
