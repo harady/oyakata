@@ -524,6 +524,10 @@ export const git: Readonly<Record<string, string>> = {
   'not reviewed': 'レビューなし',
   'Auto-fix is on': '「自動で直す」がオン',
   'Open the pull request': 'プルリクエストを開く',
+  'Send what GitHub says of {repository} to {machine}?': '{repository} について GitHub が返した内容を、{machine} に送りますか？',
+  '{machine} says that this folder is of that repository: {path}': '{machine} は、このフォルダーがそのリポジトリのものだと答えています：{path}',
+  'Until now it was {repository}.': 'これまでは {repository} でした。',
+  'Its checks, their logs and its comments go to the agent there, also when the repository is private.': 'チェックとそのログ、コメントが、その機械のエージェントに渡ります。非公開のリポジトリでも同じです。',
   'There is no such pull request.': 'そのプルリクエストはありません。',
   'Its checks could not be read.': 'チェックを読み取れませんでした。接続を確認して、もう一度お試しください。',
 }

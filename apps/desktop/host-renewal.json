@@ -1,7 +1,7 @@
 {
   "renewal": 2,
-  "why": "The host's own script is the one of 0.2.2. What changed is in the app: it also looks in ~/.local/bin for an agent's program. The running sessions stay as they are.",
-  "script": "a9051869d0327b49",
-  "terminalLibrary": "1.1.0, patch 18151dfd08c5191c, Windows part npm:node-pty@1.2.0-beta.13",
+  "why": "What a host does is the same, but for one fix on Windows: closing a terminal no longer uses the number of a shell that has ended (14 of 7,736 closes did, on busy machines). That is rare, and another program must have got the number in that moment to be harmed. Raising the number would end every plain terminal and all that runs in the background for everyone. The app asks nothing of a running host that it does not know: worktrees, changes and files on another machine are read by a program of their own, and quitting sends the stop it always did.",
+  "script": "d3a3625176326239",
+  "terminalLibrary": "1.1.0, patch 778e30e9e6b047fa, Windows part npm:node-pty@1.2.0-beta.13",
   "electron": "45.6.1"
 }

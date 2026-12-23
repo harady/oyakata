@@ -9,10 +9,12 @@ import { existsSync } from 'node:fs'
 import { basename, normalize } from 'node:path'
 import type { RemoveWorktreeResult, WorktreeState } from '../../shared/api'
 import { runArchive, type ArchiveEnd, type ArchiveRunning } from '../archiveRun'
+import { githubNameAt } from '../githubName'
 import { isLocalPath } from '../pathChecks'
+import { headOfOurs } from '../pullRequestWatches'
 import { readRepoFile } from '../repoSetupText'
 import { markedWorktree, markWorktree } from '../worktreeMark'
-import { createWorktree, listWorktrees, removeWorktree, repositoryRoot, sameFolder, startingPoints, worktreeHasChanges, worktreeLinks, worktreeOf, worktreeOptionsFrom, worktreeState } from '../worktrees'
+import { createWorktree, git, listWorktrees, removeWorktree, repositoryRoot, sameFolder, startingPoints, worktreeHasChanges, worktreeLinks, worktreeOf, worktreeOptionsFrom, worktreeState } from '../worktrees'
 
 /** The branches the person set for repositories there to start from, each with its repository. */
 export type Bases = [root: string, base: string][]
@@ -59,6 +61,11 @@ export const worktreeCalls = {
     return found === 'gone' ? none : worktreeState(root, path, branch)
   },
   'worktrees:links': async (tree: MarkedTree) => (onItsDisks(tree) && (await markedWorktree(tree.root, tree.path, tree.mark)) === 'there' ? worktreeLinks(tree.path) : []),
+  /** Its name on GitHub, which is all that gh here is told of it (see farRepositories.ts). */
+  'worktrees:github': (root: unknown) => (isLocalPath(root) ? githubNameAt(root) : null),
+  /** Whether a pull request's head is work of that machine (see headOfOurs); null when that cannot be told. */
+  'worktrees:head-of-ours': async (root: unknown, head: unknown) =>
+    (isLocalPath(root) && typeof head === 'string' ? ((await headOfOurs((args) => git(root, args, 10_000, undefined, { optional: true }), head)) ?? null) : null),
   /** The text the app reads its commands for worktrees from (see repoSetup.ts). */
   'worktrees:repo-file': (root: unknown) => (isLocalPath(root) ? readRepoFile(root) : null),
   /** Runs a project's command in a worktree about to be deleted, in that machine's own shell for commands. */

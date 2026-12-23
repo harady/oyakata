@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Session } from './index.ts'
-import { EMPTY_SHELF, archiveProject, parseShelf, projectsComingBack, runningSessions, setProjectPinned, shelveGroups, unarchiveProject } from './projectShelf.ts'
+import { EMPTY_SHELF, archiveProject, parseShelf, projectsComingBack, runningSessions, setProjectPinned, shelfAsListed, shelfKeysOf, shelveGroups, unarchiveProject } from './projectShelf.ts'
 
 const session = (id: string): Session => ({ id, vendor: 'claude', cwd: '/work', title: id, createdAt: 1 }) as Session
 const group = (key: string, ...ids: string[]) => ({ key, label: key, detail: `/${key}`, sessions: ids.map(session) })
@@ -94,4 +94,33 @@ test('what was saved is read back, and nonsense is dropped', () => {
   assert.deepEqual(parseShelf(null), EMPTY_SHELF)
   assert.deepEqual(parseShelf('x'), EMPTY_SHELF)
   assert.deepEqual(parseShelf({ pinned: ['a', 3, '', 'a'], archived: { b: ['1', 2], c: 'x', '': ['1'] } }), { pinned: ['a'], archived: { b: ['1'] } })
+})
+
+test('what was saved under each path of one project holds for the project they are listed as', () => {
+  const same = new Map([['/data/shop', { key: '/home/me/shop', folder: '/home/me/shop' }]])
+  const saved = archiveProject(archiveProject(EMPTY_SHELF, '/home/me/shop', ['1']), '/data/shop', ['2'])
+  const groups = [group('/home/me/shop', '1', '2'), group('other', '3')]
+  const back = projectsComingBack(groups, shelfAsListed(saved, same), any, () => 'not-started')
+  assert.equal(back.size, 0)
+  assert.deepEqual(shelveGroups(groups, shelfAsListed(saved, same), any, back).archived.map((g) => g.key), ['/home/me/shop'])
+  // Archived under one path only, it is listed: the other's sessions were never put away.
+  const half = archiveProject(EMPTY_SHELF, '/data/shop', ['2'])
+  assert.deepEqual([...projectsComingBack(groups, shelfAsListed(half, same), any, () => 'not-started')], ['/home/me/shop'])
+  // A pin under either path pins it.
+  assert.deepEqual(shelfAsListed(setProjectPinned(EMPTY_SHELF, '/data/shop', true), same).pinned, ['/home/me/shop'])
+  assert.equal(shelfAsListed(saved, new Map()), saved)
+})
+
+test('a project that a session brings back is off the shelf under all its paths, and stays when the session ends', () => {
+  const same = new Map([['/data/shop', { key: '/home/me/shop', folder: '/home/me/shop' }]])
+  const all = ['1', '2']
+  const saved = ['/home/me/shop', '/data/shop', '/other'].reduce((shelf, path) => archiveProject(shelf, path, all), EMPTY_SHELF)
+  // By path, the one whose session runs again comes back.
+  const back = projectsComingBack([group('/home/me/shop', '1'), group('/data/shop', '2')], saved, any, (id) => (id === '2' ? 'working' : 'not-started'))
+  assert.deepEqual([...back], ['/data/shop'])
+  const next = shelfKeysOf(back, saved, same).reduce(unarchiveProject, saved)
+  assert.deepEqual(Object.keys(next.archived), ['/other'])
+  assert.equal(projectsComingBack([group('/home/me/shop', '1', '2')], shelfAsListed(next, same), any, () => 'exited').size, 0)
+  assert.deepEqual(shelveGroups([group('/home/me/shop', '1', '2')], shelfAsListed(next, same), any).archived, [])
+  assert.deepEqual(shelfKeysOf(new Set(), saved, same), [])
 })

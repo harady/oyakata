@@ -16,7 +16,7 @@ import { clashIn } from './conflictMarks'
 import { farChanged, farDocumentImage, farEntries, farImageFile, farReached, farSearch, farStatus, farText, isFar, showsFar, unwatchFar, watchFar } from './farFiles'
 import { onFarFolderChanged, onLookAgainFar, setFarWatched } from './farFolder'
 import { writeOver } from './fileInPlace.ts'
-import { changeDiff, folderOk, repoOf, sessionFolderHolding, staysInsideFolder } from './changes'
+import { asSessionNames, changeDiff, folderOk, repoOf, sessionFolderHolding, staysInsideFolder } from './changes'
 import { pastedImageExtension } from './attachments'
 import { onItsDrive } from './drivePath'
 import { isFullPath } from './pathChecks'
@@ -320,8 +320,9 @@ export async function addDocumentImage(document: unknown, source: unknown): Prom
 }
 
 /** A local PDF in a session's folder, to open in the sandboxed browser. */
-export async function sessionPdfUrl(path: string | null): Promise<string | null> {
-  if (!path || !isPdfFile(path)) return null
+export async function sessionPdfUrl(named: string | null): Promise<string | null> {
+  if (!named || !isPdfFile(named)) return null
+  const path = await asSessionNames(named)
   const found = await fileInSession(path)
   const real = found && await onItsDrive(path, found)
   if (!real || isNetworkPath(real) || !isPdfFile(real)) return null
@@ -342,7 +343,7 @@ export async function sessionPdfUrl(path: string | null): Promise<string | null>
 /** A file the chat names and the editor can read within the chat's own session folder. */
 export async function chatEditorPath(path: string | null, folder: unknown): Promise<string | null> {
   if (!path || typeof folder !== 'string' || !isAbsolute(path)) return null
-  const full = resolve(path)
+  const full = await asSessionNames(resolve(path), folder)
   return 'error' in await readTextFile(full, folder) ? null : full
 }
 

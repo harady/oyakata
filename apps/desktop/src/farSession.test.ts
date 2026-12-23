@@ -36,9 +36,29 @@ test('startup files that never end are given up, and the plain environment taken
   const home = mkdtempSync(join(tmpdir(), 'oyakata-far-home-'))
   try {
     for (const name of ['.bash_profile', '.zprofile', '.profile']) writeFileSync(join(home, name), 'sleep 300\n')
-    const env = await farEnv(here({ PATH: process.env.PATH, HOME: home, NOTE: 'plain' }), { helper }, 1000)
+    const { env } = await farEnv(here({ PATH: process.env.PATH, HOME: home, NOTE: 'plain' }), { helper, data: join(home, 'data') }, 1000)
     assert.equal(env.NOTE, 'plain')
     assert.equal(env.HOME, home)
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('a machine says a word of its own, the same each time, and one set up anew another', { timeout: 60_000 }, async () => {
+  const home = mkdtempSync(join(tmpdir(), 'oyakata-far-word-'))
+  const data = join(home, '.oyakata', 'data', 'one')
+  const word = async (folder = data): Promise<string | null> => (await farEnv(here(), { helper, data: folder }, 1000)).word
+  try {
+    const first = await word()
+    assert.match(first ?? '', /^[0-9a-f-]{36}$/)
+    assert.equal(await word(), first)
+    rmSync(join(home, '.oyakata'), { recursive: true })
+    const second = await word()
+    assert.match(second ?? '', /^[0-9a-f-]{36}$/)
+    assert.notEqual(second, first)
+    // Where nothing can be kept, it has none.
+    writeFileSync(join(home, 'a-file'), '')
+    assert.equal(await word(join(home, 'a-file')), null)
   } finally {
     rmSync(home, { recursive: true, force: true })
   }

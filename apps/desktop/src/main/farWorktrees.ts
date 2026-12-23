@@ -97,7 +97,11 @@ export async function farStartingPoints(folder: string, settings: AppSettings | 
 }
 
 export async function farWorktreeHasChanges(root: string, path: string): Promise<boolean> {
-  return machineKey(root) === machineKey(path) && (await ask<boolean>(root, 'worktrees:has-changes', pathOf(path))) === true
+  if (machineKey(root) !== machineKey(path)) return false
+  const dirty = await ask<boolean>(root, 'worktrees:has-changes', pathOf(path))
+  // Not told is not clean, as for one on this computer (worktreeHasChanges in worktrees.ts).
+  if (dirty === null) throw new Error('That machine could not read the changes.')
+  return dirty
 }
 
 /**
@@ -115,6 +119,13 @@ export async function createFarWorktree(folder: string, options: WorktreeOptions
   setMade([...made.filter((m) => !samePlace(m.path, tree.path)), { root: tree.root, path: tree.path, branch: tree.branch, mark, ...(tree.keepsBranch ? { keepBranch: true as const } : {}) }])
   return tree
 }
+
+/** What the repository at `root` there is called on GitHub (see githubNameAt); throws while that machine is not connected. */
+export const farGithubName = (root: string): Promise<string | null> => ask<string>(root, 'worktrees:github')
+
+/** As headOfOurs says it, of a repository there. */
+export const farHeadOfOurs = (root: string, head: string): Promise<boolean | undefined> =>
+  ask<boolean>(root, 'worktrees:head-of-ours', head).then((ours) => ours ?? undefined, () => undefined)
 
 /** The text of the oyakata.yaml of a repository there. */
 export const farRepoFile = (root: string): Promise<string | null> => ask<string>(root, 'worktrees:repo-file')

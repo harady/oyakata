@@ -198,7 +198,9 @@ try {
     const guest = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.session !== session.fromPartition('persist:oyakata-browser'))
     if (!guest) throw new Error('no page of another computer')
     // A page still loading answers only once it has: said, rather than waited for without end.
-    return Promise.race([guest.executeJavaScript(js, true), new Promise((_, no) => setTimeout(() => no(new Error(`no answer from ${guest.getURL()} (loading: ${guest.isLoading()})`)), 5_000))])
+    let late
+    return Promise.race([guest.executeJavaScript(js, true), new Promise((_, no) => { late = setTimeout(() => no(new Error(guest.isDestroyed() ? 'the page is gone' : `no answer from ${guest.getURL()} (loading: ${guest.isLoading()})`)), 5_000) })])
+      .finally(() => clearTimeout(late))
   }, js)
   const text = () => inTab('document.body.innerText').catch((e) => `no text: ${e.message}`)
   const picture = async (name) => writeFileSync(join(shotsDir, name), Buffer.from(await book.evaluate(async ({ BrowserWindow }) => {
@@ -248,10 +250,38 @@ try {
   }
   await say('hello from the notebook')
   check('a message is sent and answered', await until(async () => (await text()).includes('Echo: hello from the notebook'), 30_000), (await text()).slice(-300))
+  // At home nobody looks at that session: what is done there is news.
+  await homePage.getByRole('button', { name: 'New workbench' }).click()
   await say('write notes.txt')
   check('a permission is asked for', await until(async () => (await inTab("document.querySelectorAll('.phone-chat .approval button').length")) > 0, 30_000))
   await picture('other-computer-2-approval.png')
+
+  // ---- What waits there is told here ----
+  const tabCount = () => page.locator('.web-tab .wb-badge').allInnerTexts().then((all) => all.join())
+  const benchCount = () => page.locator('.workbench').first().locator('.wb-badge').allInnerTexts().then((all) => all.join())
+  await page.getByRole('tab', { name: /Own/ }).click()
+  check('its tab says that a permission waits there', await until(async () => (await tabCount()) === '! 1' && (await benchCount()) === '! 1'), `${await tabCount()} ${await benchCount()}`)
+  check('its name is kept without the count', bookState().settings.otherComputers?.[0]?.name === name && bookState().browserPages?.find((p) => p.computer)?.title === name)
+  await inTab('void (window.stillThere = true)')
+  await page.getByRole('button', { name: 'New workbench' }).click()
+  await until(async () => (await page.locator('.web-tab').count()) === 0)
+  await new Promise((r) => setTimeout(r, 1000))
+  check('so does its workbench while another is shown', (await benchCount()) === '! 1', await benchCount())
+  await picture('other-computer-5-waiting.png')
   await inTab("[...document.querySelectorAll('.phone-chat .approval button')].find((b) => /^(Allow|Yes)/.test(b.innerText.trim())).click()")
+  check('answered, the permission is no longer counted', await until(async () => !(await benchCount()).includes('!')), await benchCount())
+  check('what is done there is counted as waiting', await until(async () => (await benchCount()) === '✓ 1', 20_000), await benchCount())
+  await homePage.getByRole('button', { name: 'Settings' }).click()
+  await settings.locator('.settings-nav').getByRole('button', { name: 'Phone' }).click()
+  const onPhone = settings.getByRole('checkbox', { name: 'Open Oyakata on the phone' })
+  await onPhone.uncheck()
+  check('cut off, nothing old is counted', await until(async () => (await benchCount()) === '', 20_000), await benchCount())
+  await onPhone.check()
+  check('and it is counted again once it is back', await until(async () => (await benchCount()) === '✓ 1', 40_000), await benchCount())
+  await homePage.keyboard.press('Escape')
+  await page.locator('.workbench').first().click()
+  await page.locator('.web-tab', { hasText: name }).click()
+  check('its page was not loaded again', (await inTab('window.stillThere')) === true)
   check('answered in the tab, the agent goes on', await until(async () => (await text()).includes('Decision for notes.txt: allow'), 30_000), (await text()).slice(-300))
   check('its text can be copied', (await inTab("navigator.clipboard.writeText('copied').then(() => 'yes', (e) => e.message)")) === 'yes')
 
@@ -375,6 +405,7 @@ try {
   await until(async () => (await inTab("document.querySelectorAll('.phone-session').length")) === 2, 30_000)
   await page.locator('.web-tab', { hasText: name }).getByRole('button', { name: /^Close tab/ }).click()
   await until(() => !bookState().browserPages?.some((p) => p.computer))
+  check('its tab closed, no page of it is left', await until(() => book.evaluate(({ webContents, session }, partition) => !webContents.getAllWebContents().some((w) => w.session === session.fromPartition(partition)), partition)))
   await closeApp(book, 'notebook')
   // As after 19 others were opened since.
   const full = bookState()

@@ -8,7 +8,7 @@ import { TERMINAL_WINDOW_PREFIX } from '../shared/api'
 import { aboutFacts, showAbout } from './about'
 import { logsFolder } from './appLog'
 import { appState, savedSettings } from './appState'
-import { type AttentionNote, seen } from './attention'
+import type { AttentionNote } from './attention'
 import { guardWebviews } from './browser'
 import { acpUnwatchPage } from './acpSessions'
 import { unwatchChatsOf } from './chatWatch'
@@ -22,7 +22,7 @@ import { writePageStorageNow } from './pageStorage'
 import { askToQuit, confirmDiscardFileEdits, finishFileSaves, forgetQuitQuestion, leaveSessionsOnClose, quitNow, quitState, writeAsSessionEnds } from './quit'
 import { quitHeld } from './quitHold'
 import { tellFromTray, type TrayWords } from './tray'
-import { chatsShownChanged, dropViewer, inFront, readWorkbench } from './viewers'
+import { chatsShownChanged, dropViewer, readOnReturn, readTerminalWindow, readWorkbench } from './viewers'
 import { withDot } from './windowMark'
 import { keepWindowPlace, type KeptEntry, keptWindowsAway, windowGone, windowPlacesChanged } from './windowPlace'
 
@@ -283,7 +283,8 @@ export function createWindow(workbenchId?: string, again?: { place: WindowPlace;
       readWorkbench(me)
       if (!w.isDestroyed() && !w.isVisible() && !terminalWindows.size) foldLater()
     })
-    const seenInWindow = () => { if (inFront(child)) seen([id]) }
+    const seenInWindow = () => readTerminalWindow(child, id)
+    readOnReturn(child, seenInWindow)
     for (const event of ['focus', 'show', 'restore'] as const) child.on(event as 'focus', seenInWindow)
     if (hiddenWindow) child.showInactive()
     seenInWindow()
@@ -359,6 +360,7 @@ export function createWindow(workbenchId?: string, again?: { place: WindowPlace;
 
   // In front again, what it shows is read.
   for (const event of ['focus', 'show', 'restore'] as const) w.on(event as 'focus', () => readWorkbench(me))
+  readOnReturn(w, () => readWorkbench(me))
 
   w.on('closed', () => {
     appWindows.delete(me.pageId)

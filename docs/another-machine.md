@@ -33,6 +33,8 @@ If the agent is not installed or not signed in there, the page says so and offer
 
 For a folder in a Git repository there, the worktree menu of the New session page lists the repository's worktrees on that machine, and **New worktree** makes one with that machine's git, on a new branch or on one that is there. It asks first whether you trust the repository.
 
+What you trust counts for that machine. When another one answers to the same name after Oyakata has started again, such as one set up anew, Oyakata asks about its folders again, and about the commands its repositories carry.
+
 The setup command of the project, from the settings or the repository's `oyakata.yaml`, runs in the new worktree in your own shell on that machine, and the archive command runs there before the worktree is deleted. One that the repository carries is shown and asked about first, as here.
 
 Removing the session deletes the worktree made for it, with the same questions as here about what would be lost. When Oyakata cannot connect to that machine, you can remove the session alone; the worktree stays there, and Oyakata says where.
@@ -49,7 +51,13 @@ The **Changes** panel shows what changed in a session's folder there, as it does
 
 Stage, discard, commit, push, pull and switch branches from the panel too. They are done on that machine, with its git, its hooks and the sign-in that git has there. If the connection is lost before the answer comes, Oyakata says so and does not repeat it: look at the changes again first.
 
-Pull requests, publishing to GitHub and drafts of a message by an agent are not in the panel for a folder there yet.
+Creating a pull request, publishing to GitHub and drafts of a message by an agent are not in the panel for a folder there yet.
+
+## See its pull requests
+
+A session in a worktree there shows the pull request of its branch, with its checks and comments, as one here does. You can merge or close it, review it, and link another one to the session. All of this is done from this computer, with the `gh` you signed in to here: that machine is only asked which repository its folder is of, and needs neither `gh` nor a sign-in to GitHub.
+
+**Fix failing checks** and **Auto-fix** give the agent there what GitHub says of the pull request. The first time, Oyakata names the repository and asks whether that may go to that machine. It asks again when the folder there turns out to be of another repository, and sends nothing until you answer.
 
 ## Open a page served there
 
@@ -92,7 +100,7 @@ On Linux and in WSL, the agent a terminal runs has the command, and the commands
 - Schedules, bots, the phone and `oyakata session new` start sessions on this computer only.
 - The Files panel shows the files there, but does not save, make, rename or delete one there.
 - A new worktree there goes in the repository's `.claude/worktrees` folder, whatever folder the settings name. **Clean up archived worktrees** lists those on this computer only.
-- Pull requests are for folders on this computer.
+- A new worktree there cannot start from a pull request, and the lists of a repository's issues and pull requests are for folders on this computer.
 
 ## When it cannot connect
 
