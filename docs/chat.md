@@ -71,6 +71,19 @@ To keep a Claude Code or Codex chat's work apart after it has begun, right-click
 - What the chat watches with `oyakata session watch`, and what watches it, goes on after the move.
 - Claude Code's rewind leaves files from before the move as they are. The chat tells you when it does.
 
+## Move a chat to another project
+
+When a Claude Code or Codex chat was started in the wrong project, the same menu item moves it: right-click its tab, choose **Change working location…**, and pick the project under **Other projects**, or **Other folder…** for a folder not in the list.
+
+- The same conversation goes on in the folder you picked, with that folder's instructions.
+- Files stay where they are, and so do changes you have not committed. A worktree made for the chat stays too.
+- If you have not said that you trust the folder, you are asked first. Nothing moves until you answer.
+- Wait until the agent has finished, background work included.
+- The permission mode stays the same.
+- To go back, move the chat again and pick the folder it was in.
+
+A bot's conversations, a chat on another machine and a session shown in a terminal cannot be moved.
+
 ## What differs between agents
 
 | | Claude Code | Codex | Grok Build, Antigravity, OpenCode, GitHub Copilot CLI |
