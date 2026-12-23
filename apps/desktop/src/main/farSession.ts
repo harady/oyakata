@@ -24,7 +24,7 @@ async function ask(start: StartFar, far: Pick<FarReady, 'helper'>, job: string[]
 const LEAVE = ['TERM', 'SSH_CONNECTION', 'SSH_CLIENT', 'SSH_TTY', 'SSH_ORIGINAL_COMMAND', 'WSL_INTEROP', 'WSL_UTF8']
 
 /** What of the environments there is a session's: the person's shell's, or the plain one when that could not be had. */
-export function sessionEnvOf({ plain, shell }: FarEnvironments): Record<string, string> {
+export function sessionEnvOf({ plain, shell }: Pick<FarEnvironments, 'plain' | 'shell'>): Record<string, string> {
   const env = { ...(shell ?? plain) }
   // An SSH agent passed on with the connection goes with it; one the startup files set stays.
   if (plain.SSH_CONNECTION && env.SSH_AUTH_SOCK === plain.SSH_AUTH_SOCK) delete env.SSH_AUTH_SOCK
@@ -37,10 +37,12 @@ const SHELL_MS = 20_000
 
 /**
  * The environment the person's programs have on a machine, for a session's program started there
- * without a shell. Startup files can take seconds: asked for once for each connection.
+ * without a shell. Startup files can take seconds: asked for once for each connection. With it comes
+ * the machine's own word (see machineIdentity.ts).
  */
-export async function farEnv(start: StartFar, far: Pick<FarReady, 'helper'>, shellMs = SHELL_MS): Promise<Record<string, string>> {
-  return sessionEnvOf((await ask(start, far, ['env', String(shellMs)], undefined, shellMs + QUIET_MS)) as FarEnvironments)
+export async function farEnv(start: StartFar, far: Pick<FarReady, 'helper' | 'data'>, shellMs = SHELL_MS): Promise<{ env: Record<string, string>; word: string | null }> {
+  const said = (await ask(start, far, ['env', String(shellMs), far.data], undefined, shellMs + QUIET_MS)) as FarEnvironments
+  return { env: sessionEnvOf(said), word: said.word }
 }
 
 /** An agent's own check has this long there, as here (see agentCheck.ts). */

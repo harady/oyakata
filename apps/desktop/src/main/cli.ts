@@ -37,6 +37,7 @@ import {
 import { installWindowsLauncher } from '../shared/windowsLauncher'
 import { START_WAIT_MS } from '../shared/worktreeWaits'
 import { runAsk } from './ask'
+import { asSessionNames } from './changes'
 import { inspectWorktrees } from './cliWorktrees'
 import { prepareFileCommand } from './cliFiles'
 import { scheduleCommand } from './cliSchedule'
@@ -227,7 +228,7 @@ export function handleCli(
     if (!isAbsolute(parsed.file) && !from) return Promise.resolve({ ok: false, message: 'oyakata: give the file as a full path' })
     const file = isAbsolute(parsed.file) ? resolve(parsed.file) : resolve(from!, parsed.file)
     if (isNetworkPath(file)) return Promise.resolve({ ok: false, message: 'oyakata: the file cannot be on the network' })
-    return isFile(file).then((there) => (there ? fromWindow({ ...parsed, file }) : { ok: false, message: `oyakata: not a file that is there: ${file}` }))
+    return isFile(file).then(async (there) => (there ? fromWindow({ ...parsed, file: await asSessionNames(file) }) : { ok: false, message: `oyakata: not a file that is there: ${file}` }))
   }
   if (parsed.kind === 'session-new' && parsed.cwd !== undefined) {
     // A folder given as it is typed in a shell: from where the command runs. It must be there.

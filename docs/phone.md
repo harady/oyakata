@@ -23,7 +23,7 @@ To use the page like an app, add it to the phone's home screen from the browser'
 
 ## Get a note when an agent needs you
 
-In the page, open **Settings** (the gear), and turn on **Notify this phone when an agent finishes or needs you**. Allow notifications when the browser asks. A note is sent only for what the computer would notify you about while nobody is looking at it there, and tapping it opens that session. Turn off **Show what it is about** to keep the details off the lock screen.
+In the page, open **Settings** (the gear), and turn on **Notify this phone when an agent finishes or needs you**. Allow notifications when the browser asks. A note is sent only for what the computer would notify you about while nobody is looking at it there, and tapping it opens that session. With the session open in front, you count as away once the computer's screen is locked, or its mouse and keyboard have not been touched for three minutes. Turn off **Show what it is about** to keep the details off the lock screen.
 
 On an iPhone, notes arrive only once the page is on the Home Screen; open it from there, then turn the switch on. If you refused notifications for the page, it says they are blocked: allow them in the browser's settings for this site.
 

@@ -33,6 +33,8 @@ If the agent is not installed or not signed in there, the page says so and offer
 
 For a folder in a Git repository there, the worktree menu of the New session page lists the repository's worktrees on that machine, and **New worktree** makes one with that machine's git, on a new branch or on one that is there. It asks first whether you trust the repository.
 
+What you trust counts for that machine. When another one answers to the same name after Oyakata has started again, such as one set up anew, Oyakata asks about its folders again, and about the commands its repositories carry.
+
 The setup command of the project, from the settings or the repository's `oyakata.yaml`, runs in the new worktree in your own shell on that machine, and the archive command runs there before the worktree is deleted. One that the repository carries is shown and asked about first, as here.
 
 Removing the session deletes the worktree made for it, with the same questions as here about what would be lost. When Oyakata cannot connect to that machine, you can remove the session alone; the worktree stays there, and Oyakata says where.
