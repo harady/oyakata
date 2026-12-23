@@ -217,6 +217,7 @@ try {
   await page.locator('.tab-menu').getByText('Change working location…').click()
   const dialog = page.locator('.work-location')
   await dialog.locator('select').waitFor()
+  check('a session of this computer names no machine', (await page.locator('.sidebar .session[data-session-id="s_moves"] .s-machine').count()) === 0)
   const options = await dialog.locator('optgroup[label="A new worktree on another machine"] option').allInnerTexts()
   check('the project there is among the destinations, with its machine', options.length === 1 && options[0].includes(distribution ?? 'dev-box'), options.join())
   await dialog.locator('select').selectOption(place)
@@ -249,6 +250,8 @@ try {
   check('the dialog closes once it is there', await until(async () => (await dialog.count()) === 0, 120_000), await dialog.innerText().catch(() => ''))
   const tree = `${there}/.claude/worktrees/fix-login`
   check('the session is in a worktree there, in the same folder of it', await until(() => session().cwd === `${machine}${tree}/part`), JSON.stringify(session()))
+  const row = page.locator('.sidebar .session[data-session-id="s_moves"]')
+  check('its row in the sidebar names the machine', await until(async () => (await row.locator('.s-machine').innerText()) === (distribution ?? 'dev-box')), await row.innerText())
   check('its agent goes on there from the file with the conversation', await until(() => starts().length === 2, 60_000), await pane())
   const second = starts()[1]
   const id = session().vendorSessionId
@@ -268,6 +271,7 @@ try {
   check('and shows the conversation', await until(async () => (await chat()).includes('Answered before the move'), 60_000), await pane())
   await say('hello there')
   check('what is said there is answered there', await until(async () => (await chat()).includes('Got it: hello there on linux'), 60_000), await pane())
+  check('the message sent is in the conversation once, and no longer shown as being sent', await until(async () => (await page.locator('.chat-sent-card').count()) === 0 && (await chat()).split('hello there').length === 3, 15_000), await pane())
   const once = (all) => ['Answered before the move', 'Answered after compacting'].every((text) => all.split(text).length === 2)
   check('with what came before it, once, also from before it was compacted', await until(async () => once(await chat())), await pane())
 

@@ -5,11 +5,14 @@ import { folderName, parsePlace } from '@oyakata/core'
 import type { MoveProblem, MoveSends } from '../../shared/api'
 import { t } from './i18n'
 
-/** A project there as the list of destinations names it. */
-export function placeName(folder: string): string {
+/** The other machine a folder is on, by its name and how it is reached; null for one of this computer. */
+export function machineOf(folder: string): { name: string; label: string } | null {
   const machine = parsePlace(folder)?.machine
-  return `${folderName(folder)} · ${machine ? `${machine.name} (${machine.kind === 'wsl' ? 'WSL' : 'SSH'})` : folder}`
+  return machine ? { name: machine.name, label: `${machine.name} (${machine.kind === 'wsl' ? 'WSL' : 'SSH'})` } : null
 }
+
+/** A project there as the list of destinations names it. */
+export const placeName = (folder: string): string => `${folderName(folder)} · ${machineOf(folder)?.label ?? folder}`
 
 const size = (bytes: number): string => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`)
 

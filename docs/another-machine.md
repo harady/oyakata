@@ -57,7 +57,7 @@ What is not sent: files Git ignores, such as `.env` (one that was committed once
 
 A move that fails takes back what it made and sent there, and the chat goes on here. When the connection is cut at that moment, what was sent is removed there after a later start of Oyakata that reaches the machine.
 
-The chat goes on in a new worktree there, on the branch of the same name. When a folder there has that branch checked out, it gets one with a number after it. The tab and the title stay, and nothing here is changed: the folder, its changes and the conversation's record stay as they are.
+The chat goes on in a new worktree there, on the branch of the same name. When a folder there has that branch checked out, it gets one with a number after it. The tab, the title and the row in the sidebar stay, and the row names the machine, as that of every session on another machine does. Nothing here is changed: the folder, its changes and the conversation's record stay as they are.
 
 It is not moved, and Oyakata says why, when:
 
