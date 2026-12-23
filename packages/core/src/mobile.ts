@@ -11,7 +11,7 @@ import { turnSince } from './yourTurn.ts'
 import type { PushSubscriptionInfo } from './webPush.ts'
 import type { PullRequestCheck } from './pullRequestChecks.ts'
 import { mobileThreads, type MobileThread } from './pullRequestComments.ts'
-import type { PullRequestActivity } from './pullRequests.ts'
+import type { PullRequestActivity, PullRequestState } from './pullRequests.ts'
 import { unknownKeys } from './unknownKeys.ts'
 import { folderName, hasChatView, recentFoldersHere, vendorById, VENDORS, type AppState, type VendorId } from './index.ts'
 import type { SessionStatus } from './status.ts'
@@ -456,6 +456,14 @@ export interface MobileChecks {
   skipped: number
   /** Failed, cancelled and running ones, as GitHub's list is sorted (see parsePullRequestChecks). */
   listed: { name: string; state: 'fail' | 'cancelled' | 'pending'; link?: string }[]
+}
+
+/** The pull request of the branch a session's folder is on, whether or not it has checks. */
+export interface MobilePull {
+  number: number
+  url: string
+  title?: string
+  state?: PullRequestState
 }
 
 export function mobileChecks(held: { number: number; url: string; at: number; checks: readonly PullRequestCheck[] }): MobileChecks {

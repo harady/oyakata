@@ -7,10 +7,10 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { mobileActivityPath, mobileChangesPath, phonePathHidden, type MobileCommitWhy, type BranchFile, type ChangeGroup, type MobileActivity, type MobileChanges, type MobileChecks, type MobileFileAsk, type MobileFileDiff, type MobileSession } from '@oyakata/core'
+import { mobileActivityPath, mobileChangesPath, phonePathHidden, type MobileCommitWhy, type BranchFile, type ChangeGroup, type MobileActivity, type MobileChanges, type MobileChecks, type MobileFileAsk, type MobileFileDiff, type MobilePull, type MobileSession } from '@oyakata/core'
 import { DiffView } from '../chatDiff'
 import { t } from '../i18n'
-import { reviewStateText } from '../reviewState'
+import { PULL_REQUEST_STATE_LABEL, reviewStateText } from '../reviewState'
 import { agoText } from '../usage'
 import { commitPhoneChanges, phoneHas, readFromComputer } from './bridge'
 import { CommentForm } from './phoneComments'
@@ -18,7 +18,7 @@ import './phoneChanges.css'
 
 /** Asks for a session's changes, or with `file` the diff of that one; undefined when the computer did not answer. */
 const ask = (sessionId: string, file?: MobileFileAsk) =>
-  readFromComputer(mobileChangesPath(sessionId, file)) as Promise<{ changes?: MobileChanges; checks?: MobileChecks; diff?: MobileFileDiff | null } | undefined>
+  readFromComputer(mobileChangesPath(sessionId, file)) as Promise<{ changes?: MobileChanges; pull?: MobilePull; checks?: MobileChecks; diff?: MobileFileDiff | null } | undefined>
 
 /** How many of these screens are open over the chat now. */
 let screens = 0
@@ -55,11 +55,12 @@ export function Over(props: { title: string; detail?: string; right?: ReactNode;
   )
 }
 
-/** The line above a session's chat, with what it opens. Nothing while the folder has no changes (or is in no repository). */
+/** The line above a session's chat, with what it opens. Nothing while the folder has no changes and its branch no open pull request (or it is in no repository). */
 export function PhoneChanges(props: { session: MobileSession }) {
   const { id, status } = props.session
   const [changes, setChanges] = useState<MobileChanges | null>(null)
   const [checks, setChecks] = useState<MobileChecks>()
+  const [pull, setPull] = useState<MobilePull>()
   const [looking, setLooking] = useState(false)
   const [failed, setFailed] = useState(false)
   const [open, setOpen] = useState(false)
@@ -87,6 +88,8 @@ export function PhoneChanges(props: { session: MobileSession }) {
       if (answer?.changes) {
         setChanges(answer.changes)
         setChecks(answer.checks)
+        // An older computer names it only with its checks.
+        setPull(answer.pull ?? answer.checks)
       }
       setFailed(!answer?.changes)
     } while (now.again)
@@ -119,18 +122,21 @@ export function PhoneChanges(props: { session: MobileSession }) {
     return () => window.removeEventListener('popstate', back)
   }, [open, file])
 
-  if (!open && !changes?.total.files) return null
+  const files = changes?.total.files ?? 0
+  // With no file changed, one still open is worth the line; one merged or closed is only named inside.
+  const named = !files && pull && pull.state !== 'merged' && pull.state !== 'closed' ? pull : undefined
+  if (!open && !files && !named) return null
   return (
     <>
-      {!!changes?.total.files && (
+      {changes && (!!files || named) && (
         <button type="button" className="phone-changes" onClick={() => {
           history.pushState({ changes: id }, '')
           setOpen(true)
           setCommitSaid('')
           void look()
         }}>
-          <span>{t(changes.total.files === 1 ? '1 changed file' : '{n} changed files', { n: changes.total.files })}</span>
-          <LineCounts {...changes.total} />
+          <span>{named ? t('Pull request #{number}', { number: String(named.number) }) : t(files === 1 ? '1 changed file' : '{n} changed files', { n: files })}</span>
+          {!!files && <LineCounts {...changes.total} />}
           <span className="phone-changes-open" aria-hidden="true">›</span>
         </button>
       )}
@@ -141,8 +147,8 @@ export function PhoneChanges(props: { session: MobileSession }) {
           <div className="phone-files">
             {changes?.untrusted && <p className="phone-note" role="status">{t('Some changes are not shown until this folder is trusted. Start a chat in it and trust it.')}</p>}
             {(failed || (changes?.unread && !changes.untrusted)) && <p className="phone-note" role="status">{t('The changes could not be read from the computer.')}</p>}
+            {pull && <PullRequest key={pull.number} pull={pull} checks={checks} sessionId={id} asked={asked} />}
             {changes && !changes.total.files && !changes.unread && !changes.untrusted && <p className="phone-note">{t('No changes')}</p>}
-            {checks && <Checks key={checks.number} checks={checks} sessionId={id} asked={asked} />}
             {changes && (['uncommitted', 'committed'] as const).map((group) => (
               <FileGroup key={group} group={group} changes={changes} onOpen={(chosen) => {
                 history.pushState({ changes: id, file: chosen.path }, '')
@@ -220,14 +226,14 @@ function CommitBox(props: { sessionId: string; stamp: string; count: number; not
   )
 }
 
-/** The pull request's checks as the computer last saw them; each not passed opens its page on GitHub. */
-function Checks({ checks, sessionId, asked }: { checks: MobileChecks; sessionId: string; asked: number }) {
+/** The branch's pull request: its checks, if it has any, as the computer last saw them (each not passed opens its page on GitHub), and its words. */
+function PullRequest({ pull, checks, sessionId, asked }: { pull: MobilePull; checks?: MobileChecks; sessionId: string; asked: number }) {
   // Read only when asked: the computer asks GitHub for it.
   const [activity, setActivity] = useState<'idle' | 'reading' | 'failed' | MobileActivity>('idle')
   const answer = async () => {
     const read = ((await readFromComputer(mobileActivityPath(sessionId)).catch(() => undefined)) as { activity?: MobileActivity | null } | undefined)?.activity
     // The folder may be on another pull request by now: its words are not shown under this one's heading, nor answered there.
-    return read?.number === checks.number ? read : undefined
+    return read?.number === pull.number ? read : undefined
   }
   const read = async () => {
     setActivity('reading')
@@ -252,25 +258,30 @@ function Checks({ checks, sessionId, asked }: { checks: MobileChecks; sessionId:
     const timer = setInterval(() => setTick((n) => n + 1), 30_000)
     return () => clearInterval(timer)
   }, [])
-  const summary = ([
+  const summary = checks && ([
     [checks.failed, '{n} failed'],
     [checks.running, '{n} running'],
     [checks.passed, '{n} passed'],
     [checks.skipped, '{n} skipped'],
   ] as const).flatMap(([n, words]) => (n ? [t(words, { n })] : [])).join(', ')
-  const title = t('Checks of pull request #{number}', { number: String(checks.number) })
+  const title = t(checks ? 'Checks of pull request #{number}' : 'Pull request #{number}', { number: String(pull.number) })
   return (
     <section className="phone-checks" aria-label={title}>
-      <h2 className="phone-heading"><a href={checks.url} target="_blank" rel="noreferrer">{title}</a></h2>
-      <p>{summary} · {agoText(checks.at, Date.now())}</p>
-      <ul>
-        {checks.listed.map((c, i) => (
-          <li key={`${c.name}\n${i}`} className={`check-${c.state}`}>
-            <span className="check-icon" aria-hidden="true">{c.state === 'pending' ? '●' : '✕'}</span>
-            {c.link ? <a href={c.link} target="_blank" rel="noreferrer">{c.name}</a> : <span>{c.name}</span>}
-          </li>
-        ))}
-      </ul>
+      {pull.title && <p className="phone-pr-title"><b>{pull.title}</b>{pull.state && <> <small>{t(PULL_REQUEST_STATE_LABEL[pull.state])}</small></>}</p>}
+      <h2 className="phone-heading"><a href={pull.url} target="_blank" rel="noreferrer">{title}</a></h2>
+      {checks && (
+        <>
+          <p>{summary} · {agoText(checks.at, Date.now())}</p>
+          <ul>
+            {checks.listed.map((c, i) => (
+              <li key={`${c.name}\n${i}`} className={`check-${c.state}`}>
+                <span className="check-icon" aria-hidden="true">{c.state === 'pending' ? '●' : '✕'}</span>
+                {c.link ? <a href={c.link} target="_blank" rel="noreferrer">{c.name}</a> : <span>{c.name}</span>}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       {activity === 'idle' || activity === 'reading' || activity === 'failed' ? (
         <>
           <button type="button" className="phone-new" disabled={activity === 'reading'} onClick={() => void read()}>

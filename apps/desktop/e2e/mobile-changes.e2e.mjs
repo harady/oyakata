@@ -50,7 +50,8 @@ const plain = join(userData, 'plain')
 // Its branch has an open pull request, as a stand-in list says, with one check of each kind.
 const pulls = join(userData, 'pulls.json')
 writeFileSync(pulls, JSON.stringify([{ number: 7, title: 'Home page', state: 'OPEN', isDraft: false, url: 'https://github.com/example/web/pull/7', headRefName: 'feature/page', baseRefName: 'main' },
-  { number: 8, title: 'Another page', state: 'OPEN', isDraft: false, url: 'https://github.com/example/web/pull/8', headRefName: 'feature/another', baseRefName: 'main' }]))
+  { number: 8, title: 'Another page', state: 'MERGED', isDraft: false, url: 'https://github.com/example/web/pull/8', headRefName: 'feature/another', baseRefName: 'main' },
+  { number: 9, title: 'Nothing changed', state: 'OPEN', isDraft: true, url: 'https://github.com/example/web/pull/9', headRefName: 'feature/still', baseRefName: 'main' }]))
 const pullChecks = join(userData, 'checks.json')
 writeFileSync(pullChecks, JSON.stringify({ 7: [
   { name: 'build', bucket: 'pass' },
@@ -63,7 +64,7 @@ writeFileSync(pullView, JSON.stringify({ 7: {
   description: 'Adds the home page.\nSee <b>notes</b> [link](https://example.com).',
   comments: [{ author: { login: 'alice' }, body: 'Please add a test <img src=x onerror=alert(1)>', createdAt: '2026-12-23T01:00:00Z' }],
   reviews: [{ author: { login: 'bob' }, body: 'Looks fine', submittedAt: '2026-12-23T02:00:00Z', state: 'CHANGES_REQUESTED' }],
-}, 8: { description: 'Adds another page.', comments: [], reviews: [] } }))
+}, 8: { description: 'Adds another page.', comments: [], reviews: [] }, 9: { description: '', comments: [{ author: { login: 'alice' }, body: 'Is this one still needed?', createdAt: '2026-12-23T01:00:00Z' }], reviews: [] } }))
 // The comments on its lines, a thread of two, and the account signed in; writes are kept beside it.
 const lineComments = join(userData, 'review-comments.json')
 const lineComment = { id: 81, path: 'src/pages/home.ts', line: 2, body: 'Is b used?', created_at: new Date(Date.now() - 2 * 3_600_000).toISOString(), diff_hunk: '@@ -0,0 +1,2 @@\n+export const a = 1\n+export const b = 2', user: { login: 'bob' }, pull_request_url: 'https://api.github.com/repos/example/web/pulls/7' }
@@ -71,6 +72,13 @@ writeFileSync(lineComments, JSON.stringify({ login: 'dana', comments: [{ ...line
 const nextWrite = (o) => writeFileSync(lineComments, JSON.stringify({ ...JSON.parse(readFileSync(lineComments, 'utf8')), ...o }))
 const writes = () => existsSync(lineComments + '.writes') ? readFileSync(lineComments + '.writes', 'utf8').trim().split('\n').map((x) => JSON.parse(x)) : []
 mkdirSync(plain)
+// A folder with nothing changed, on a branch whose pull request has no checks.
+const still = join(userData, 'still')
+mkdirSync(still)
+const inStill = (...args) => execFileSync('git', ['-c', 'core.fsmonitor=false', '-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd: still, windowsHide: true, stdio: 'ignore' })
+inStill('init', '-q', '-b', 'main')
+inStill('commit', '-q', '--allow-empty', '-m', 'first')
+inStill('switch', '-q', '-c', 'feature/still')
 
 // A conversation long enough to scroll, as Claude Code keeps it; its CLI is not started here.
 const claudeHome = join(userData, 'claude-home')
@@ -91,6 +99,7 @@ writeFileSync(
     sessions: [
       { id: 's_page', vendor: 'claude', cwd: repo, title: 'Home page', createdAt: 1, lastActiveAt: RECENT + 30, vendorSessionId: conversation, worktree: { root: repo, path: repo, branch: 'feature/page' } },
       { id: 's_plain', vendor: 'shell', cwd: plain, title: 'No repository', createdAt: 2, lastActiveAt: RECENT + 20 },
+      { id: 's_still', vendor: 'shell', cwd: still, title: 'Still', createdAt: 3, lastActiveAt: RECENT + 10, worktree: { root: still, path: still, branch: 'feature/still' } },
     ],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } }],
     activeWorkbenchId: 'wb_main',
@@ -198,6 +207,7 @@ try {
     if ((await pr.count()) === 0) await list.getByRole('button', { name: 'Refresh' }).click()
     return (await pr.innerText()).includes('1 failed, 1 running, 1 passed')
   }, 30_000), (await list.innerText()).replace(/\s+/g, ' ').slice(0, 300))
+  check('at the top, its title and that it is open', (await pr.innerText()).replace(/\s+/g, ' ').startsWith('Home page Open for review Checks of pull request #7'), (await pr.innerText()).slice(0, 100))
   check('those not passed are named, the failed one a link to its page', (await pr.locator('li').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim()).join(' | ') === '✕ screen checks | ● unit tests' && (await pr.getByRole('link', { name: 'screen checks' }).getAttribute('href')) === 'https://github.com/example/web/actions/runs/1/job/2')
   check('nothing to merge or run again: only the button that reads its words', (await pr.getByRole('button').allInnerTexts()).join('|') === 'Read the description, comments and reviews')
   // Read when asked, as plain text, the newest first.
@@ -276,6 +286,23 @@ try {
   git('switch', '-q', '-c', 'feature/another')
   await sendIt.click()
   check('the folder being on another pull request meanwhile, nothing is posted', await until(async () => (await pr.innerText()).includes('is not the one shown any more')) && writes().length === count && (await box.inputValue()) === 'Only for number seven.', (await pr.innerText()).slice(0, 300))
+  const other = list.getByRole('region', { name: 'pull request #8' })
+  await until(async () => {
+    if ((await other.count()) === 0) await list.getByRole('button', { name: 'Refresh' }).click()
+    return (await other.count()) === 1
+  }, 30_000)
+  check('at the top, its title and how it stands: the other one, merged', (await other.innerText()).replace(/\s+/g, ' ').startsWith('Another page Merged Pull request #8'), (await other.innerText()).slice(0, 100))
+  await other.getByRole('button', { name: 'Read the description, comments and reviews' }).click()
+  const addOther = other.getByRole('button', { name: 'Add a comment' })
+  check('words left for one pull request are not in the box of another', await until(async () => (await addOther.count()) === 1) && (await other.getByRole('textbox').count()) === 0, (await list.innerText()).slice(0, 300))
+  await addOther.click()
+  await other.getByRole('textbox', { name: 'Comment' }).fill('For number eight.')
+  await other.getByRole('button', { name: 'Cancel' }).click()
+  check('put away, the button says there are words to go on with', (await other.getByRole('button', { name: 'Continue writing…' }).count()) === 1)
+  await other.getByRole('button', { name: 'Continue writing…' }).click()
+  await other.getByRole('button', { name: 'Send comment' }).click()
+  check('one written on that goes there', await until(async () => writes().length === count + 1) && writes().at(-1).url === 'https://github.com/example/web/pull/8' && writes().at(-1).body === 'For number eight.', JSON.stringify(writes().at(-1)))
+  await until(async () => (await other.innerText()).includes('Comment sent.'))
   // Asked straight from the computer, as a page gone wrong might: another pull request's number, or a comment of another.
   const phoneToken = await phone.evaluate(() => localStorage.getItem('oyakata-phone-token'))
   const post = async (o) => (await fetch(`${base}/api/pr-comment`, { method: 'POST', headers: { authorization: `Bearer ${phoneToken}`, 'content-type': 'application/json' }, body: JSON.stringify({ session: 's_page', number: 7, login: 'dana', body: 'Straight.', above: 0, ...o }) })).json()
@@ -283,9 +310,15 @@ try {
   git('switch', '-q', 'feature/page')
   nextWrite({ comments: [...JSON.parse(readFileSync(lineComments, 'utf8')).comments, { ...lineComment, id: 91, pull_request_url: 'https://api.github.com/repos/example/web/pulls/9' }] })
   const astray = await post({ replyTo: 91 })
-  check('nor does another pull request’s number, or a reply to a comment of another, post anything', !wrong.ok && !astray.ok && writes().length === count, JSON.stringify([wrong, astray, writes().length]))
+  check('nor does another pull request’s number, or a reply to a comment of another, post anything', !wrong.ok && !astray.ok && writes().length === count + 1, JSON.stringify([wrong, astray, writes().length]))
   const twice = await Promise.all([post({}), post({})])
-  check('sent twice at the same moment it is posted once', twice.some((r) => r.ok) && writes().length === count + 1 && writes().at(-1).url.endsWith('/pull/7'), JSON.stringify([twice, writes().length]))
+  check('sent twice at the same moment it is posted once', twice.some((r) => r.ok) && writes().length === count + 2 && writes().at(-1).url.endsWith('/pull/7'), JSON.stringify([twice, writes().length]))
+  await until(async () => {
+    if ((await pr.count()) === 0) await list.getByRole('button', { name: 'Refresh' }).click()
+    return (await pr.count()) === 1
+  }, 30_000)
+  await pr.getByRole('button', { name: 'Read the description, comments and reviews' }).click()
+  await until(async () => (await box.inputValue()) === 'Only for number seven.')
   // Somebody answers meanwhile: Refresh reads what was said again, and leaves what is being written.
   check('not everything being there is not said while it is', !(await pr.innerText()).includes('Not everything is shown here.'))
   const view = JSON.parse(readFileSync(pullView, 'utf8'))
@@ -377,6 +410,7 @@ try {
   await phone.locator('.phone-comment > .phone-new').first().click()
   await said.locator('textarea').first().fill('ありがとうございます。テストを足しました。')
   await said.locator('textarea').first().scrollIntoViewIfNeeded()
+  await phone.locator('.phone-files').evaluate((el) => { el.scrollTop = 0 })
   await shot('mobile-changes-8-ja-comment.png')
   await said.locator('textarea').first().fill('')
   await said.locator('h3').scrollIntoViewIfNeeded()
@@ -395,6 +429,26 @@ try {
   await phone.route('**/api/terminal**', (route) => route.abort())
   check('with no answer from the computer it says no more than that', await until(async () => (await phone.locator('.phone-terminal .phone-note').innerText()).trim() === 'This terminal is unavailable.'), await phone.locator('.phone-terminal').innerText())
   await phone.unroute('**/api/terminal**')
+
+  // A pull request with no checks, in a folder with nothing changed, is there to read and answer too.
+  await phone.goBack().catch(() => {})
+  await phone.locator('.phone-session', { hasText: 'Still' }).click()
+  check('with no file changed, the line above names the pull request', await until(async () => {
+    const shown = (await bar.count()) === 1 && (await bar.innerText()).replace(/\s+/g, ' ').trim().startsWith('Pull request #9')
+    // Asked again, as when the page is come back to, until the computer has read it.
+    if (!shown) await phone.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    return shown
+  }, 30_000), await bar.innerText().catch(() => 'none'))
+  await bar.click()
+  const bare = list.getByRole('region', { name: 'Pull request #9' })
+  check('with no checks it says nothing of them', await until(async () => (await bare.count()) === 1) && !/passed|failed|running/.test(await bare.innerText()) && (await bare.locator('li').count()) === 0 && (await bare.innerText()).replace(/\s+/g, ' ').startsWith('Nothing changed Draft Pull request #9'), await list.innerText())
+  await bare.getByRole('button', { name: 'Read the description, comments and reviews' }).click()
+  check('what was said there is read', await until(async () => (await bare.innerText()).includes('Is this one still needed?')), await bare.innerText())
+  await bare.getByRole('button', { name: 'Add a comment' }).click()
+  await bare.getByRole('textbox', { name: 'Comment' }).fill('Yes, keep it.')
+  await bare.getByRole('button', { name: 'Send comment' }).click()
+  check('and answered', await until(async () => (await bare.innerText()).includes('Comment sent.')) && writes().at(-1).url === 'https://github.com/example/web/pull/9' && writes().at(-1).body === 'Yes, keep it.', JSON.stringify(writes().at(-1)))
+  await shot('mobile-changes-7-no-checks.png')
 
   // What the page never asks for, asked all the same.
   const token = await phone.evaluate(() => localStorage.getItem('oyakata-phone-token'))
