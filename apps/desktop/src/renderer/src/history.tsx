@@ -5,7 +5,7 @@
 
 import { type CSSProperties, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { folderName, HISTORY_VENDORS, nestPastConversations, pastConversationIn, pastConversationMatches, planLaunch, vendorById, type HistoryVendor, type PastConversation, type PastConversationDetails, type PastTranscript, type VendorId } from '@oyakata/core'
+import { folderName, HISTORY_VENDORS, nestPastConversations, pastConversationIn, pastConversationMatches, pastHasRecord, planLaunch, vendorById, type HistoryVendor, type PastConversation, type PastConversationDetails, type PastTranscript, type VendorId } from '@oyakata/core'
 import { AgentMark } from './agentMark'
 import { ChipMenu, MenuItem, MenuList, menuKeys } from './agents'
 import { t } from './i18n'
@@ -95,6 +95,9 @@ export function HistoryView(props: {
         .pastConversations(limit, fresh, vendors)
         .then((l) => n === asked.current && setList(l))
         .finally(() => n === asked.current && setLoading(false))
+        // Then the agents that are asked for theirs, whose answer takes a moment longer.
+        .then(() => window.oyakata.askPastConversations(vendors, fresh))
+        .then((changed) => changed && n === asked.current ? window.oyakata.pastConversations(limit, false, vendors).then((l) => n === asked.current && setList(l)) : false)
     },
     [limit, vendors],
   )
@@ -363,6 +366,7 @@ function HistoryMenu(props: {
           <button type="button" className="menu-item" role="menuitem" onClick={() => copy(resume.command)}>{t('Copy resume command')}</button>
         )}
         <button type="button" className="menu-item" role="menuitem" onClick={() => copy(c.id)}>{t('Copy conversation ID')}</button>
+        {pastHasRecord(c) && <>
         <button type="button" className="menu-item" role="menuitem" onClick={() => copy(c.file)}>{t('Copy transcript path')}</button>
         <button type="button" className="menu-item" role="menuitem" onClick={() => { close(false); props.openTranscript() }}>
           {t('Open transcript')}
@@ -371,6 +375,7 @@ function HistoryMenu(props: {
           close(true)
           void window.oyakata.openFile(c.file, undefined, 'reveal').then((why) => { if (why) window.alert(t(why)) })
         }}>{t('Reveal transcript')}</button>
+        </>}
         {props.deleteConversation && (
           <button type="button" className="menu-item" role="menuitem" onClick={() => { close(false); props.deleteConversation?.() }}>
             {t(props.trashes ? 'Move conversation to Trash…' : 'Delete conversation permanently…')}
@@ -448,13 +453,15 @@ function HistoryTranscriptDialog({ conversation, onClose }: { conversation: Past
 function HistoryDetails(props: { c: PastConversation; inApp: boolean; onResume: () => void }) {
   const { c } = props
   const [details, setDetails] = useState<PastConversationDetails | null>()
+  const recorded = pastHasRecord(c)
   useEffect(() => {
+    if (!recorded) return
     let live = true
     void window.oyakata.pastConversationDetails(c.file, c.vendor).then((d) => live && setDetails(d))
     return () => {
       live = false
     }
-  }, [c.file, c.vendor])
+  }, [c.file, c.vendor, recorded])
   const agent = vendorById(c.vendor).label
   const gone = details?.folderThere === false
   return (
@@ -462,7 +469,9 @@ function HistoryDetails(props: { c: PastConversation; inApp: boolean; onResume: 
       <p className="history-folder" title={c.cwd}>
         {c.cwd}
       </p>
-      {details === undefined ? (
+      {!recorded ? (
+        <p className="history-note">{t('{agent} keeps this conversation. Resume it to read it.', { agent })}</p>
+      ) : details === undefined ? (
         <p className="history-note">{t('Reading…')}</p>
       ) : details === null ? (
         <p className="history-note">{t('The conversation could not be read.')}</p>

@@ -76,7 +76,7 @@ interface StreamSession {
 const sessions = new Map<string, StreamSession>()
 
 /** Events the page follows: the reply being written, the end of a turn, what the agent runs with, limits. */
-const PAGE_EVENTS = new Set<ClaudeStreamEvent['kind']>(['init', 'message-start', 'text-delta', 'turn-end', 'rate-limit', 'sign-in-failed', 'prompt-suggestion', 'commands'])
+const PAGE_EVENTS = new Set<ClaudeStreamEvent['kind']>(['init', 'message-start', 'text-delta', 'turn-end', 'rate-limit', 'retrying', 'sign-in-failed', 'prompt-suggestion', 'commands'])
 
 const IMAGE_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' }
 

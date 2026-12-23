@@ -197,7 +197,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 ### Branches and worktrees
 
-- Start in an existing worktree or create one on a new branch, an existing branch or a pull request branch. If fetching the base fails, Oyakata warns you when it uses an earlier copy.
+- Start in an existing worktree or create one on a new branch, an existing branch or a pull request branch. If fetching the base fails, Oyakata warns you when it uses an earlier copy. A worktree is checked out on every core of the machine, which makes it much faster on a large repository (a hundred thousand files took about 15 seconds instead of 26 on a hosted Windows machine); if you set `checkout.workers` in your Git configuration, your value is used.
 - Right-click a Claude Code or Codex chat's tab and choose **Change working location…** to continue the same conversation in an existing worktree or back in the repository's own folder. Both folders must be on the same commit with no uncommitted changes (see [Move a chat to a worktree](chat.md#move-a-chat-to-a-worktree)).
 - Add other folders to a project, such as the repository of its server, and the agents that start in it can read and change them too; a new worktree is made in each repository, side by side when they are in one folder. See [Other folders of a project](settings.md#other-folders-of-a-project).
 - Define a setup command for new worktrees in the project settings. Oyakata asks before running one supplied by a repository's `oyakata.yaml`.
@@ -317,6 +317,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - If Claude Code or Codex has no record of a conversation, its pane says so and offers **New conversation** in the same tab.
 - Use **Run agents at low priority** to give your other work priority. On Windows, **Keep processors free for using the computer** limits which processors agents can use.
 - If sessions stop responding, **Restart session host** in the Resource manager restarts all sessions it runs. The rest of the app stays open.
+- A full disk leaves saved files, and a file saved from the editor, as they were. A line under the top bar says that changes are not being saved, and they are saved once there is room, with no restart.
 - A crash or a power cut while saving loses at most the last change. A damaged saved file is replaced by the copy saved before it and is kept beside it, and one that cannot be read is left as it is; a line under the top bar says which.
 
 ## Usage and settings

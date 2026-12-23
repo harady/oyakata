@@ -79,6 +79,12 @@ const api: OyakataApi = {
   setOpenAtLogin: (on) => ipcRenderer.invoke('login:set-open', on),
   loadState: () => ipcRenderer.invoke('state:load'),
   savedFileProblems: () => ipcRenderer.invoke('state:saved-file-problems'),
+  diskFull: () => ipcRenderer.invoke('state:disk-full'),
+  onDiskFull: (listener) => {
+    const handler = (_e: unknown, full: boolean) => listener(full)
+    ipcRenderer.on('disk:full', handler)
+    return () => ipcRenderer.removeListener('disk:full', handler)
+  },
   newPagesFromBefore: () => ipcRenderer.invoke('state:new-pages-before'),
   rememberModel: (vendor, model) => ipcRenderer.send('settings:remember-model', vendor, model),
   firstRun: () => ipcRenderer.invoke('first-run:get'),
@@ -203,6 +209,7 @@ const api: OyakataApi = {
   projectPreviews: (folder) => ipcRenderer.invoke('preview:configurations', folder),
   pastConversations: (limit, fresh, vendors) => ipcRenderer.invoke('history:list', limit, fresh, vendors),
   recentAgentFolders: () => ipcRenderer.invoke('history:folders'),
+  askPastConversations: (vendors, fresh) => ipcRenderer.invoke('history:ask', vendors, fresh),
   searchPastConversations: (word, vendors) => ipcRenderer.invoke('history:search', word, vendors),
   pastConversationDetails: (file, vendor) => ipcRenderer.invoke('history:details', file, vendor),
   deletePastConversation: (file, vendor) => ipcRenderer.invoke('history:delete', file, vendor),

@@ -32,6 +32,9 @@ const inWsl = (...args) => execFileSync('wsl.exe', ['-d', distribution, '--', ..
 const home = inWsl('sh', '-c', 'printf %s "$HOME"')
 const folder = inWsl('mktemp', '-d', `${home}/oyakata-check-XXXXXX`)
 const place = `wsl://${distribution}${folder}`
+const folderName = folder.split('/').pop()
+// The end of a prompt of bash's, after the folder.
+const PROMPT_END = '\x24'
 writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2,
   chosenPermissions: true,
@@ -70,7 +73,9 @@ try {
   }
   // The first time, Node and the host are sent there: some minutes on a slow network.
   check('a terminal shows in the pane', await until(() => page.locator('.pane .xterm').count().then((n) => n > 0), 60_000))
-  await page.waitForTimeout(3000)
+  // Typed before its shell is up, a line is lost: typed once its prompt names the folder.
+  const ready = () => until(async () => (await text()).includes(folderName + PROMPT_END), 240_000)
+  check('the shell there is ready', await ready(), (await text()).slice(-400))
   await type('echo "AT=$(pwd)|$(uname -s)|$(id -un)|$((6*7))=END"')
   const said = async () => /AT=([^|]*)\|([^|]*)\|([^|]*)\|42=END/.exec(await text())
   check('it is a shell in WSL, in the folder, as the user, that answers', await until(async () => {
@@ -87,8 +92,13 @@ try {
   app = await launch()
   page = await app.firstWindow({ timeout: 30_000 })
   check('opened again, the terminal shows', await until(() => page.locator('.pane .xterm').count().then((n) => n > 0), 60_000))
-  await page.waitForTimeout(2000)
-  await type('echo "AGAIN=$$=END"')
+  check('the shell there is ready again', await ready(), (await text()).slice(-400))
+  // What it printed shows before the app is joined to it again: a line typed meanwhile is lost,
+  // and typed again till the shell answers.
+  for (let tries = 0; tries < 4; tries++) {
+    await type('echo "AGAIN=$$=END"')
+    if (await until(async () => /AGAIN=\d+=END/.test(await text()), 15_000)) break
+  }
   check('it is the same shell, taken up where it ran on', await until(async () => new RegExp(`AGAIN=${self}=END`).test(await text()), 60_000), `SELF=${self} ${(await text()).slice(-400)}`)
 } finally {
   check('the app closes by itself', await closeApp(app, 'second'))

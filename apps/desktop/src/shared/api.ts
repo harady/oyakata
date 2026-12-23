@@ -343,6 +343,9 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   loadState(): Promise<unknown>
   /** Saved files found damaged or unreadable, to be said once the window has its state. */
   savedFileProblems(): Promise<SavedFileProblem[]>
+  /** Whether something Oyakata keeps is waiting for room on the disk, and each change of that. */
+  diskFull(): Promise<boolean>
+  onDiskFull(listener: (full: boolean) => void): () => void
   /** The New session pages in the state that an earlier run of the app left. */
   newPagesFromBefore(): Promise<string[]>
   rememberModel(vendor: VendorId, model: string): void
@@ -419,6 +422,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
    * whether there are older ones. A list found lately is given again unless `fresh`.
    */
   pastConversations(limit: number, fresh?: boolean, vendors?: readonly HistoryVendor[]): Promise<{ conversations: PastConversation[]; more: boolean }>
+  /** Starts the agents that keep their own conversations to ask for them; true when `pastConversations` now has other ones. */
+  askPastConversations(vendors: readonly HistoryVendor[], fresh?: boolean): Promise<boolean>
   /** The folders the agents' recent conversations began in that are still there, newest first (up to 8; read only). */
   recentAgentFolders(): Promise<string[]>
   /**

@@ -29,7 +29,13 @@ export function saveAttachment(userData: string, data: unknown, mime: unknown): 
   mkdirSync(dir, { recursive: true })
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '').replace('T', '-')
   const file = join(dir, `pasted-${stamp}-${randomBytes(3).toString('hex')}.${ext}`)
-  writeFileSync(file, data)
+  try {
+    writeFileSync(file, data)
+  } catch (err) {
+    // Half an image is not left behind (a full disk).
+    rmSync(file, { force: true })
+    throw err
+  }
   return file
 }
 
@@ -46,7 +52,8 @@ export function saveFileAttachment(userData: string, data: unknown, safeName: st
   const file = join(dir, `phone-${stamp}-${randomBytes(3).toString('hex')}-${safeName}`)
   try {
     writeFileSync(file, data, { flag: 'wx' })
-  } catch {
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'EEXIST') rmSync(file, { force: true })
     return null
   }
   return file

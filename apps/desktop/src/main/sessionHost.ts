@@ -1099,11 +1099,6 @@ export async function spawnTerminal(id: string, spawn: HostSpawn): Promise<Termi
 }
 
 /**
- * Starts a terminal, or a process spoken to in JSON lines (`pipe`), in the session host of another
- * machine, reached already (see connectToMachine). `spawn` is as that machine runs it: its paths,
- * its programs. Never here instead: a session of that machine runs there or not at all.
- */
-/**
  * Takes up a terminal another machine's host ran for session `id` before this app came (closed and
  * started again meanwhile); null when it runs none for it. What it printed lately comes first.
  */
@@ -1112,6 +1107,11 @@ export function adoptOnMachine(machine: Machine, id: string, source: StatusSourc
   return c && !c.closed ? (c.adopt(id, source)?.terminal ?? null) : null
 }
 
+/**
+ * Starts a terminal, or a process spoken to in JSON lines (`pipe`), in the session host of another
+ * machine, reached already (see connectToMachine). `spawn` is as that machine runs it: its paths,
+ * its programs. Never here instead: a session of that machine runs there or not at all.
+ */
 export function spawnOnMachine(machine: Machine, id: string, spawn: HostSpawn, kind: HostProcessKind = 'terminal'): Promise<Terminal> {
   const c = machineHosts.get(`${machine.kind}:${machine.name}`)
   if (!c || c.closed) return Promise.reject(new Error(`The session host on ${machine.name} is not reached`))
