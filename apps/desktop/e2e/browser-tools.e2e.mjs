@@ -142,8 +142,12 @@ try {
   check('declining refuses the agent', refused.ok === false, JSON.stringify(refused))
   check('and the card and the mark are gone', await until(async () => !(await card.isVisible()) && (await page.locator('.st-needs-approval').count()) === 0, 10000))
 
+  // Two calls at once (an agent may make its tool calls together): the second waits for the person's
+  // answer too, and the two make one tab, not two.
   const opened = call('open', address)
+  const openedToo = call('open', address)
   check('the card comes again', await until(async () => card.isVisible(), 20000))
+  check('only one card asks for the two calls', (await card.count()) === 1)
   // "Your turn" shows the same card, and it is allowed from there.
   await page.locator('.sidebar .side-turn').click()
   const box = page.getByRole('dialog', { name: 'Your turn' })
@@ -153,7 +157,10 @@ try {
   const open = await opened
   await page.keyboard.press('Escape')
   check('the page opens in a tab', open.ok === true && open.message.includes(address), JSON.stringify(open))
+  const second = await openedToo
+  check('the call made together waits for the answer, and is let through with it', second.ok === true, JSON.stringify(second))
   check('a tab of the browser shows', await until(async () => (await page.locator('webview').count()) > 0, 10000))
+  check('the two calls made one tab', (await page.locator('webview').count()) === 1, String(await page.locator('webview').count()))
 
   const snap = await call('snapshot')
   check('the page is read as text', snap.ok && snap.message.includes('Sign up'), snap.message)
