@@ -59,6 +59,8 @@
 .menu-list { display: flex; flex-direction: column; }
 .tab-menu.quick-commands-menu { width: 360px; max-height: calc(100vh - 16px); overflow: auto; }
 .quick-commands-head { padding: 6px 8px; font-size: 12px; font-weight: 600; }
+.preview-trust { display: flex; padding: 4px 8px 8px; font-size: 12px; line-height: 1.5; }
+.preview-trust-command { overflow-wrap: anywhere; white-space: pre-wrap; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); user-select: text; }
 .quick-command-row { display: flex; align-items: center; gap: 4px; padding-right: 4px; }
 .quick-command-row .menu-item { min-width: 0; flex: 1; }
 .quick-command-row .mi-detail { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
