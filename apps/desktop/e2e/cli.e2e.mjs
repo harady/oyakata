@@ -179,6 +179,11 @@ writeFileSync(
   }),
 )
 
+// What GitHub says of a pull request in another repository.
+const linkedPull = 'https://github.com/example/api/pull/30'
+const linkedPulls = join(userData, 'linked-pulls.json')
+writeFileSync(linkedPulls, JSON.stringify({ [linkedPull]: { number: 30, title: 'Keys', url: linkedPull, state: 'OPEN', isDraft: false, mergeable: 'MERGEABLE', reviewDecision: null, statusCheckRollup: null } }))
+
 let failed = 0
 const check = (name, ok, detail = '') => {
   if (!ok) failed++
@@ -201,7 +206,7 @@ const desktopEnv = Object.fromEntries(Object.entries(process.env).filter(([key])
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...desktopEnv, [pathKey]: `${askBin}${delimiter}${process.env[pathKey] ?? ''}`, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeDir },
+  env: { ...desktopEnv, [pathKey]: `${askBin}${delimiter}${process.env[pathKey] ?? ''}`, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_E2E_LINKED_PULL_REQUESTS: linkedPulls, CLAUDE_CONFIG_DIR: claudeDir },
 })
 const page = await app.firstWindow()
 const terminalText = () => page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent ?? '')
@@ -248,6 +253,16 @@ try {
   check('a note reaches the app as typed, line breaks and the marks of cmd included', await waitForSaved(() => saved().sessions[0].note === 'A&ver\nsecond %OS% a>b | c'), JSON.stringify(saved().sessions[0].note))
   await run('oyakata session note --clear')
   await waitForText(/Took the note away/)
+
+  // A pull request of another repository: kept once GitHub has said it is there.
+  await run(`oyakata pr link ${linkedPull}/files`)
+  check('a pull request is linked to the session by its address', await waitForSaved(() => saved().sessions[0].pullRequestLinks?.join() === linkedPull, 15_000), (await terminalText()).slice(-300))
+  await run('oyakata pr list')
+  check('and listed with it', await waitForText(/example\/api#30 +"Keys" +no checks, not reviewed/), (await terminalText()).slice(-300))
+  await run('oyakata pr link https://github.com/example/api/pull/31')
+  check('one GitHub does not tell of is refused', (await waitForText(/example\/api#31 could not be read/)) && saved().sessions[0].pullRequestLinks.length === 1, (await terminalText()).slice(-300))
+  await run(`oyakata pr unlink ${linkedPull}`)
+  check('and unlinked again', await waitForSaved(() => saved().sessions[0].pullRequestLinks === undefined), JSON.stringify(saved().sessions[0].pullRequestLinks))
 
   await run('oyakata session rename')
   check('a missing name is explained', await waitForText(/give the new name/))
