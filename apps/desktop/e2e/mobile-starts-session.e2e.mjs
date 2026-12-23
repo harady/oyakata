@@ -317,7 +317,7 @@ try {
   rmSync(askedInput, { force: true })
   writeFileSync(join(claudeHome, 'ask-trust'), '1')
   const conversations = join(claudeHome, 'projects', 'e2e-project')
-  const scheduledGot = () => readdirSync(conversations).some((name) => readFileSync(join(conversations, name), 'utf8').includes('"content":"scheduled words"'))
+  const scheduledGot = async () => readdirSync(conversations).some((name) => readFileSync(join(conversations, name), 'utf8').includes('"content":"scheduled words"'))
   await page.evaluate(() => window.oyakata.runScheduledTaskNow('sched-terminal'))
   check('a scheduled run in a terminal does not give its prompt while the agent asks about the folder', !(await until(scheduledGot, 7_000)) && !existsSync(askedInput), existsSync(askedInput) ? JSON.stringify(readFileSync(askedInput, 'utf8')) : '')
   check('and gives it once the question is closed', await until(scheduledGot, 40_000) && !existsSync(askedInput))
