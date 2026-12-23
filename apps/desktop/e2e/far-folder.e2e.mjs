@@ -31,6 +31,7 @@ if (windowsHost) {
   // A stand-in for Claude Code, as npm installs one, and a folder to work in, both the person's there.
   // Packed in letters, as the app sends its scripts: that server's shell may be cmd or PowerShell.
   const script = `
+    $ProgressPreference = 'SilentlyContinue'
     $tools = Join-Path $env:USERPROFILE 'npm tools'
     $null = New-Item -ItemType Directory -Force $tools, (Join-Path $env:USERPROFILE "it's an app\\.git")
     Set-Content -Encoding ascii (Join-Path $tools 'claude.cmd') '@ECHO off', 'SETLOCAL', 'SET dp0=%~dp0', 'SET "_prog=node"', '"%_prog%"  "%dp0%\\cli.js" %*'

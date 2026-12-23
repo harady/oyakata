@@ -398,7 +398,7 @@ jobs:
       - name: A terminal there, as an administrator
         if: '!cancelled()'
         working-directory: apps/desktop
-        run: node e2e/ssh-windows-terminal.e2e.mjs far-admin
+        run: node --import ./e2e/appEnd.mjs e2e/ssh-windows-terminal.e2e.mjs far-admin
       - name: As an ordinary user, with PowerShell
         if: '!cancelled()'
         working-directory: apps/desktop
@@ -410,11 +410,11 @@ jobs:
       - name: A terminal there, as an ordinary user
         if: '!cancelled()'
         working-directory: apps/desktop
-        run: node e2e/ssh-windows-terminal.e2e.mjs far-person
+        run: node --import ./e2e/appEnd.mjs e2e/ssh-windows-terminal.e2e.mjs far-person
       - name: A folder there, chosen on the screen
         if: '!cancelled()'
         working-directory: apps/desktop
-        run: node e2e/far-folder.e2e.mjs far-person
+        run: node --import ./e2e/appEnd.mjs e2e/far-folder.e2e.mjs far-person
       - name: Keep the pictures
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
