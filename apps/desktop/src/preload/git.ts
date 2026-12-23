@@ -17,6 +17,11 @@ export const gitApi: GitApi = {
   gitMissing: () => ipcRenderer.invoke('git:missing'),
   gitHead: (folder) => ipcRenderer.invoke('folder:head', folder),
   repositoriesInside: (folders) => ipcRenderer.invoke('changes:repositories', folders),
+  onFoldersElsewhere: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('changes:look-again', handler)
+    return () => ipcRenderer.removeListener('changes:look-again', handler)
+  },
   branchChanges: (folder, scope, comparison) => ipcRenderer.invoke('changes:list', folder, scope, comparison),
   comparisonBranches: (folder) => ipcRenderer.invoke('changes:branches', folder),
   checkoutBranches: (folder) => ipcRenderer.invoke('changes:checkout-branches', folder),

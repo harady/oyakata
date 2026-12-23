@@ -130,7 +130,7 @@ export function farCode(scripts: string, linuxPtyDir: string, target: FarTarget)
   // As the build leaves the two (see farTerminalLibrary in electron.vite.config.ts).
   const ptyDir = windows ? `${linuxPtyDir}-win32` : linuxPtyDir
   const files: Record<string, string> = {}
-  for (const script of ['host.js', 'connect.js', 'far.js', 'chat-worker.js']) {
+  for (const script of ['host.js', 'connect.js', 'far.js', 'chat-worker.js', 'folder-worker.js']) {
     const own = hostScriptFiles(join(scripts, script))
     if (!own.length) throw new Error(`No ${script} to send`)
     for (const file of own) {
@@ -318,7 +318,7 @@ export interface FarReady {
  */
 export async function prepareFar(o: {
   start: StartFar
-  /** The folder of the built scripts (host.js, connect.js, far.js, chat-worker.js). */
+  /** The folder of the built scripts (host.js, connect.js, far.js, chat-worker.js, folder-worker.js). */
   scripts: string
   /** The terminal library for a Linux; that for Windows is beside it. */
   ptyDir: string
