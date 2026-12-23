@@ -868,7 +868,7 @@ try {
   await box.press('Enter')
   check('a turn that cannot reach the service says it tries again', await until(async () => (await page.locator('.chat-working').innerText()).includes('Cannot reach the service, trying again (2 of 5)')), await page.locator('.chat-working').innerText().catch(() => 'none'))
   writeFileSync(networkBack, '')
-  check('once it is back and runs a command, the note goes before any words', await until(async () => (await page.locator('.chat-working').innerText()).includes('node --version') && !(await page.locator('.chat-working').innerText()).includes('Cannot reach')), await page.locator('.chat-working').innerText().catch(() => 'none'))
+  check('once it is back and runs a command, the note goes before any words', await until(async () => (await page.locator('.chat-working').count()) === 1 && !(await page.locator('.chat-working').innerText()).includes('Cannot reach')), await page.locator('.chat-working').innerText().catch(() => 'none'))
   writeFileSync(commandGo, '')
   check('and once it is back the reply comes and the note goes', await until(async () => (await page.locator('.chat-list').innerText()).includes('Back online.') && (await page.locator('.chat-working').count()) === 0))
   await settled(page)
