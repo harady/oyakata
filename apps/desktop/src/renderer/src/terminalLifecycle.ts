@@ -8,6 +8,7 @@ import {
   windowsShellPreset,
   folderToTrust,
   folderTrustedHere,
+  trustedWithoutLook,
   isNewSessionFolder,
   FOLDER_NOT_TRUSTED,
   otherProjectFolders,
@@ -394,7 +395,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     fastMode: session.vendor === 'claude' ? session.launch?.fast : undefined,
     shell,
     projectPreview: preview?.preview,
-    ...(preview?.trusted || (session.vendor !== 'shell' && (folderTrustedHere(settingsSource(), session.cwd) || insideAny(trustedNow, session.cwd))) ? { folderTrusted: true } : {}),
+    ...(preview?.trusted || (session.vendor !== 'shell' && saidTrusted(session.cwd)) ? { folderTrusted: true } : {}),
     worktreeSetup: setupShell?.worktree,
     setupCommand: setupShell?.command,
     env: { ...how.env, ...setupEnv.get(session.id) },
@@ -481,7 +482,7 @@ async function startStream(session: Session, e: Entry): Promise<void> {
     fastMode: session.launch?.fast,
     stream: plan.start,
     freshStart: !plan.resumed,
-    folderTrusted: folderTrustedHere(settingsSource(), session.cwd) || insideAny(trustedNow, session.cwd),
+    folderTrusted: saidTrusted(session.cwd),
     ...(replacingHost.delete(session.id) ? { replaceHost: true } : {}),
   })
   if (res.ok) {
@@ -1159,11 +1160,11 @@ function forgetWorking(id: string): void {
 }
 
 /** Folders trusted just now, before the saved settings show it. */
-const trustedNow = new Set<string>()
-let saveFolderTrust: (folder: string) => void = () => {}
+const trustedNow = new Map<string, string>()
+let saveFolderTrust: (folder: string) => Promise<void> = async () => {}
 
 /** Tells the pool how to keep a folder the user trusted. */
-export function setFolderTrustSaver(save: (folder: string) => void): void {
+export function setFolderTrustSaver(save: (folder: string) => Promise<void>): void {
   saveFolderTrust = save
 }
 
@@ -1174,16 +1175,25 @@ export function setAddedFolderSaver(save: (sessionId: string, folder: string, ad
   keepAddedFolder = save
 }
 
+/** A trusted folder that is a link is in the saved settings now: where it leads is looked at from here on, at each start. */
+export function linkTrustSaved(folder: string): void {
+  for (const [cwd, answered] of trustedNow) if (answered === folder) trustedNow.delete(cwd)
+}
+
+/** Whether a start may say its folder is trusted; not for one that is a link, which the main process looks at. */
+const saidTrusted = (cwd: string): boolean => trustedWithoutLook(settingsSource(), cwd) || insideAny(trustedNow.keys(), cwd)
+
+/** Whether a folder may be added with no question: a link is asked about, as it may lead elsewhere by now. */
 export function folderTrusted(folder: string): boolean {
-  return folderTrustedHere(settingsSource(), folder)
+  return trustedWithoutLook(settingsSource(), folder)
 }
 
 /** Adds a folder the user picked to a session. Its agent gets it once that is saved (see giveChangedFolders). */
 export function addFolder(session: Session, folder: string): boolean {
   // One of the project's that was not trusted yet is not given so far: trusting it here changes that.
   if (folderTrusted(folder) && !isNewSessionFolder(settingsSource(), session, folder)) return false
-  saveFolderTrust(folder)
-  keepAddedFolder(session.id, folder, true)
+  // Added once the trust is kept with where it leads: the app gives the agent no other.
+  void saveFolderTrust(folder).then(() => keepAddedFolder(session.id, folder, true))
   return true
 }
 
@@ -1219,10 +1229,11 @@ export function trustFolderAndStart(session: Session): void {
 
 /** The user trusts a folder: it is kept, and `asked` (whose card said so) and the chats that wait for that folder start. */
 export function trustFolderHere(folder: string, asked?: Session): void {
-  saveFolderTrust(folder)
+  void saveFolderTrust(folder)
+  trustedNow.set(folder, folder)
   const waiting = sessionsSource().filter((s) => s.id !== asked?.id && untrusted.has(s.id) && insideAny([folder], folderToTrust(s)))
   for (const s of [...(asked ? [asked] : []), ...waiting]) {
-    trustedNow.add(s.cwd)
+    trustedNow.set(s.cwd, folder)
     untrusted.delete(s.id)
     // Told now: what it said while it waited reads as an approval once the card is gone.
     setStatus(s.id, 'not-started')

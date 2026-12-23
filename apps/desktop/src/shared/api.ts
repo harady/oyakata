@@ -430,6 +430,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
    */
   onOwnedTerminals(listener: (sessionIds: string[]) => void): () => void
   pickFolder(): Promise<string | null>
+  /** Where a folder of this computer really is, its links followed; null when that cannot be said. */
+  realFolder(folder: string): Promise<string | null>
   /** Makes a folder of its own for a session started without a project. */
   createScratchFolder(): Promise<string>
   /** Asks for files to attach; empty when none were chosen. */

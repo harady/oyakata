@@ -2,9 +2,10 @@
 // in the core), and what the page is told of them.
 
 import { statSync } from 'node:fs'
-import { folderTrustedHere, foldersToGive, withoutFolders, type GivenFolders } from '@oyakata/core'
+import { foldersToGive, withoutFolders, type GivenFolders } from '@oyakata/core'
 import type { SpawnRequest } from '../shared/api'
 import { savedSettings } from './appState'
+import { trustedHereNow } from './folderTrust'
 import { send } from './mainContext'
 import { madeFrom } from './worktrees'
 
@@ -32,7 +33,7 @@ export function giveFolders(req: Pick<SpawnRequest, 'sessionId' | 'folders'>, ta
   const asked = Array.isArray(req.folders) ? req.folders : []
   const settings = savedSettings()
   // A worktree the app made of a trusted folder is as trusted, wherever the settings put it.
-  const sorted = foldersToGive(asked, { trusted: (folder) => folderTrustedHere(settings, folder) || folderTrustedHere(settings, madeFrom(folder) ?? ''), there: isFolder })
+  const sorted = foldersToGive(asked, { trusted: (folder) => trustedHereNow(settings, folder) || trustedHereNow(settings, madeFrom(folder) ?? ''), there: isFolder })
   const folders = takes ? sorted : withoutFolders(sorted)
   keep(req.sessionId, folders)
   return folders.given

@@ -8,7 +8,7 @@ import type { CreateWorktreeResult } from '../shared/api'
 import { appState } from './appState'
 import { isFar } from './farFiles'
 import { farRepositoryRoot, samePlace } from './farWorktrees'
-import { folderTrusted, recordAt, TRUST_FIRST } from './folderTrust'
+import { folderTrusted, recordAt, TRUST_FIRST, trustedHere } from './folderTrust'
 import { repositoryRoot, sameFolder } from './worktrees'
 
 /**
@@ -62,7 +62,8 @@ export async function othersForWorktrees(folder: string, asked: unknown): Promis
   const untrusted: string[] = []
   // A folder in the session's own repository is in its worktree.
   const own = (await repositoryRoot(folder)) ?? undefined
-  for (const other of (Array.isArray(asked) ? cleanProjectFolders(asked) ?? [] : []).filter((f) => folderTrustedHere(settings, f))) {
+  for (const other of Array.isArray(asked) ? cleanProjectFolders(asked) ?? [] : []) {
+    if (!(await trustedHere(settings, other))) continue
     const root = (await worktreeNeedsTrust(other, own))?.trust
     if (!root) others.push(other)
     else if (!untrusted.some((u) => sameFolder(u, root))) untrusted.push(root)

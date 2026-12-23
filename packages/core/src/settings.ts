@@ -328,6 +328,11 @@ export interface AppSettings {
   worktreeFolder?: string
   /** Folders the user trusted for chats here, beyond those Claude Code already trusts. */
   trustedFolders?: string[]
+  /**
+   * For those of them reached through a link (a junction, a symbolic link), the place each led to
+   * when the user answered: led elsewhere since, it is asked about again.
+   */
+  trustedPlaces?: Record<string, string>
   /** What new worktrees' branches start with. Unset: `worktree-`. */
   branchPrefix?: string
   /** Each project's command to run in its new worktrees, by project (see worktreeSetup.ts). */
@@ -1527,6 +1532,7 @@ const SETTINGS_KEYS = [
   'terminalYenBackslash',
   'theme',
   'trustedFolders',
+  'trustedPlaces',
   'updateChannel',
   'updateFolder',
   'updateMode',
@@ -1606,6 +1612,12 @@ export function parseSettings(raw: unknown): AppSettings {
   if (Array.isArray(r.trustedFolders)) {
     const trusted = [...new Set(r.trustedFolders.map(cleanFolder).filter((f): f is string => !!f))].slice(0, 500)
     if (trusted.length > 0) settings.trustedFolders = trusted
+    const places = r.trustedPlaces && typeof r.trustedPlaces === 'object' ? (r.trustedPlaces as Record<string, unknown>) : {}
+    const led = trusted.flatMap((folder) => {
+      const place = Object.hasOwn(places, folder) ? cleanFolder(places[folder]) : undefined
+      return place ? [[folder, place] as const] : []
+    })
+    if (led.length > 0) settings.trustedPlaces = Object.fromEntries(led)
   }
   const branchPrefix = cleanBranchPrefix(r.branchPrefix)
   if (branchPrefix !== undefined && branchPrefix !== DEFAULT_BRANCH_PREFIX) settings.branchPrefix = branchPrefix
@@ -1748,6 +1760,16 @@ export function folderTrustedHere(settings: AppSettings | undefined, folder: str
   return (settings?.trustedFolders ?? []).some((trusted) => insideTrusted(folder, trusted))
 }
 
+/** The folders trusted here that hold `folder`, as they are written. */
+export function trustedAround(settings: AppSettings | undefined, folder: string): string[] {
+  return (settings?.trustedFolders ?? []).filter((trusted) => insideTrusted(folder, trusted))
+}
+
+/** Whether that can be said with no look at the disk: one of them is no link (see trustedPlaces). */
+export function trustedWithoutLook(settings: AppSettings | undefined, folder: string): boolean {
+  return trustedAround(settings, folder).some((trusted) => !settings?.trustedPlaces?.[trusted])
+}
+
 /**
  * Whether Claude Code's own record (its `.claude.json`, read as text) says the user trusted this
  * folder or a folder it is in. Only read, never written.
@@ -1803,11 +1825,23 @@ export const FOLDER_NOT_TRUSTED = 'The folder is not trusted yet'
  */
 export const SKIPPING_NOT_ALLOWED = 'Claude Code’s command starts it in Bypass permissions, which Settings do not allow. Check the command for Claude Code in Settings → Agents.'
 
-/** Marks a folder as trusted for chats here. */
-export function trustFolder(state: AppState, folder: string): AppState {
+/**
+ * Marks a folder as trusted for chats here. `place`: where it really is, which is trusted too when a
+ * link leads there, as what works in it may name it either way. Not known, what was kept of it stays.
+ */
+export function trustFolder(state: AppState, folder: string, place?: string | null): AppState {
   const clean = cleanFolder(folder)
-  if (!clean || folderTrustedHere(state.settings, clean)) return state
-  return { ...state, settings: { commands: {}, ...state.settings, trustedFolders: [...(state.settings?.trustedFolders ?? []), clean] } }
+  if (!clean) return state
+  const real = cleanFolder(place)
+  if (real ? trustKey(real) === trustKey(clean) && trustedWithoutLook(state.settings, clean) : folderTrustedHere(state.settings, clean)) return state
+  const led = real && trustKey(real) !== trustKey(clean) ? real : undefined
+  const known = state.settings?.trustedFolders ?? []
+  const { [clean]: before, ...others } = state.settings?.trustedPlaces ?? {}
+  const trustedFolders = [...new Set([...known, clean, ...(led && !folderTrustedHere(state.settings, led) ? [led] : [])])]
+  if (before === led && trustedFolders.length === known.length) return state
+  const places = led ? { ...others, [clean]: led } : others
+  const { trustedPlaces: _, ...settings } = state.settings ?? { commands: {} }
+  return { ...state, settings: { ...settings, trustedFolders, ...(Object.keys(places).length > 0 ? { trustedPlaces: places } : {}) } }
 }
 
 /**
