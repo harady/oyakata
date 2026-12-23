@@ -74,7 +74,9 @@ exe=/opt/Oyakata/oyakata
 if [ $form != appimage ]; then
   [ -x $exe ] || fail "no program at $exe"
   if ldd $exe | grep "not found"; then fail "the package does not name these among what it needs"; fi
-  ls -l /usr/bin/oyakata /usr/share/applications/*yakata* 2>&1 | head
+  ls -l /opt/Oyakata/chrome-sandbox /usr/bin/oyakata /usr/share/applications/*yakata* 2>&1 | head
+  grep -E " / | /opt " /proc/mounts | head -3
+  sysctl kernel.unprivileged_userns_clone kernel.apparmor_restrict_unprivileged_userns user.max_user_namespaces 2>&1 | head -3
   ls /etc/apparmor.d 2>/dev/null | grep -i oyakata || echo "(no AppArmor profile here)"
 fi
 

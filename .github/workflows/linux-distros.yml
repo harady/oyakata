@@ -55,6 +55,8 @@ jobs:
           esac
           mkdir -p "$RUNNER_TEMP/pkg"
           gh release download "v$VERSION" --repo harady/oyakata --pattern "$pattern" --dir "$RUNNER_TEMP/pkg"
+      - name: Let the sandbox make namespaces on this machine, as it is made for the run and thrown away
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Install, start, use and remove it on ${{ matrix.image }}
         run: bash scripts/linux-distro-check.sh "${{ matrix.form }}" "${{ matrix.image }}" "$RUNNER_TEMP/pkg" "$RUNNER_TEMP/pictures"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
