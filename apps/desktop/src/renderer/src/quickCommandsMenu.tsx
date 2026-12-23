@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { cleanCommandPreviewUrl, cleanQuickCommand, QUICK_COMMAND_MAX, QUICK_COMMAND_NAME_MAX, type QuickCommand } from '@oyakata/core'
 import type { ProjectPreview, ProjectPreviews } from '../../shared/api'
+import { FolderTrustPath } from './folderTrustPath'
 import { t } from './i18n'
 import { useInWindow, useMenuDismiss } from './popup'
 
@@ -113,7 +114,7 @@ export function QuickCommandsMenu(props: {
       ) : asking && previews.trust ? (
         <div className="folder-trust preview-trust" role="alertdialog" aria-label={t('Trust this folder?')}>
           <strong>{t('Do you trust the files in this folder?')}</strong>
-          <code className="folder-trust-path">{previews.trust}</code>
+          <FolderTrustPath folder={previews.trust} />
           <span>{t('Agents read the instructions in this folder and can run what is in it. Trust it only if you know where it came from.')}</span>
           <span>{t('This preview runs:')}</span>
           <code className="preview-trust-command">{asking.command}</code>

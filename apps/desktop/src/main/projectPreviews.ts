@@ -3,6 +3,7 @@ import { realpath, stat } from 'node:fs/promises'
 import { connect, createServer } from 'node:net'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import JSON5 from 'json5'
+import { seenText } from '@oyakata/core'
 import { realPlace } from './drivePath.ts'
 import { readBoundedFile } from './readBoundedFile.ts'
 import type { ProjectPreview } from '../shared/api'
@@ -77,16 +78,13 @@ async function readLaunches(root: string): Promise<PreviewLaunch[]> {
   return parseLaunchFile(bytes.toString('utf8'))
 }
 
-/** What a reader would not see, or would take for something else: controls, marks that turn the text around, blanks other than a space, and spaces in a row. */
-const UNSEEN = /(?! )[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]| {3,}/gu
-const seen = (value: string): string => value.replace(UNSEEN, (found) => [...found].map((c) => `\\u{${c.codePointAt(0)!.toString(16)}}`).join(''))
-const word = (value: string): string => /^[\w@%+=:,./\\~-]+$/.test(value) ? value : `"${seen(value.replace(/"/g, '\\"'))}"`
+const word = (value: string): string => /^[\w@%+=:,./\\~-]+$/.test(value) ? value : `"${seenText(value.replace(/"/g, '\\"'))}"`
 
 export async function projectPreviews(root: string): Promise<ProjectPreview[]> {
   return (await readLaunches(root)).map(({ id, name, executable, args, env, directory }) => ({
     id, name, executable,
     command: [...Object.entries(env).map(([key, value]) => `${key}=${word(value)}`), word(executable), ...args.map(word)].join(' '),
-    ...(/^(\.|\$\{workspaceFolder\})[\\/]?$/.test(directory) ? {} : { folder: seen(directory) }),
+    ...(/^(\.|\$\{workspaceFolder\})[\\/]?$/.test(directory) ? {} : { folder: seenText(directory) }),
   }))
 }
 

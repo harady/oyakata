@@ -53,6 +53,7 @@ import { FarFolder, farFolderLabel } from './farFolder'
 import { useHalfPane } from './halfPane'
 import { useMissingGitHint } from './gitHead'
 import { nameInside, useRepositoriesInside } from './appHooks/useRepositoriesInside'
+import { FolderTrustPath } from './folderTrustPath'
 import { currentLanguage, t } from './i18n'
 import { useSendWithModifierEnter } from './sendKeyChoice'
 import { MissingAgentNote, useMissingAgent, missingMessage } from './missingAgent'
@@ -518,7 +519,7 @@ export function NewSessionPage(props: {
         {attempt?.trust && attempt.trust.folder === session.cwd && worktree && (
           <div className="composer-note folder-trust" role="alertdialog" aria-label={t('Trust this folder?')}>
             <strong>{t('Do you trust the files in this folder?')}</strong>
-            <code className="folder-trust-path">{attempt.trust.root}</code>
+            <FolderTrustPath folder={attempt.trust.root} />
             <span>{t('Agents read the instructions in this folder and can run what is in it. Trust it only if you know where it came from.')}</span>
             <button type="button" className="primary" disabled={starting} onClick={() => start(attempt.view, attempt.trust?.root)}>{t('Trust this folder')}</button>
           </div>
