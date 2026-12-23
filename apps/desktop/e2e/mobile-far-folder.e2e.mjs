@@ -139,11 +139,11 @@ try {
   const start = form.locator('.phone-start')
   const said = form.locator('.warn')
   await start.click()
-  check('out of reach, the phone says so', await until(async () => (await said.innerText()) === 'The computer that folder is on could not be reached. Nothing was started.', 60_000), await form.innerText())
+  check('out of reach, the phone says so, with the machine’s name', await until(async () => (await said.innerText()) === 'Could not connect to dev-box. Nothing was started.', 60_000), await form.innerText())
   await shot(app, 'apart')
   rmSync(down)
   await start.click()
-  check('nothing is put on one that has nothing of the app’s yet', await until(async () => (await said.innerText()).startsWith('Connect to that computer from the New session page'), 60_000), await form.innerText())
+  check('nothing is put on one that has nothing of the app’s yet', await until(async () => (await said.innerText()).startsWith('Connect to dev-box from the New session page'), 60_000), await form.innerText())
   check('and no session was made', saved().sessions.length === 3, JSON.stringify(saved().sessions))
 
   const connected = await page.evaluate(() => window.oyakata.connectMachine({ kind: 'ssh', name: 'dev-box' }, true))

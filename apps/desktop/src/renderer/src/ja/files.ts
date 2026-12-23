@@ -3,9 +3,15 @@
 
 export const files: Readonly<Record<string, string>> = {
   'Save as…': '名前を付けて保存…',
-  'These files are on {machine} and are read-only here.': '{machine} のファイルです。ここでは読み取り専用です。',
+  'These files are on {machine}.': '{machine} のファイルです。',
+  'That machine is not connected, or was cut off before it answered. Look at the files again before you repeat this.': '接続先とつながっていないか、返事の前に接続が切れました。操作が済んでいる場合もあるので、もう一度行う前にファイルを確認してください。',
+  'That machine is not connected, or was cut off before it answered. Some or all of it may be deleted already: look at the files again first.': '接続先とつながっていないか、返事の前に接続が切れました。一部またはすべてが削除されている可能性があります。先にファイルを確認してください。',
+  'Delete permanently…': '完全に削除…',
+  'Delete “{name}” from {machine}?': '{machine} の「{name}」を削除しますか？',
+  'Delete the folder “{name}” and everything in it from {machine}?': '{machine} のフォルダー「{name}」と中のものすべてを削除しますか？',
+  'The entry could not be deleted. Some of it may be gone.': '削除できませんでした。一部は削除されている可能性があります。',
   'Not connected to {machine}. Open or restart a session there to connect.': '{machine} に未接続です。接続するには、そこのセッションを開くか、再起動してください。',
-  'This file is on {machine} and is read-only here. To change it, ask the agent or use a terminal there.': '{machine} のファイルです。ここでは読み取り専用です。変更するには、エージェントに頼むか、そこのターミナルを使ってください。',
+  'Not connected to {machine}. Your edits are kept here.': '{machine} に未接続です。編集内容はここに残っています。',
   'The file is not in the session’s folder on that machine, or the machine is not connected.': 'ファイルが接続先のセッションのフォルダーにないか、接続先とつながっていません。',
   'The files could not be copied here.': 'ここにはコピーできませんでした。',
   'Not copied: {names}': 'コピーしなかったもの：{names}',

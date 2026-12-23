@@ -97,6 +97,10 @@ export type ClaudeStreamEvent =
       outputTokens?: number
       /** The context window of the model the turn ran on, when it says. */
       contextWindow?: number
+      /** Why it failed, as the agent said it. */
+      error?: string
+      /** It failed as a request was refused for its rate or usage limit. */
+      limited?: true
     }
   | {
       kind: 'rate-limit'
@@ -351,6 +355,9 @@ function turnEnd(o: Record<string, unknown>): ClaudeStreamEvent {
     interrupted,
     subtype,
   }
+  const said = event.isError ? str(o.result)?.replace(/\s+/g, ' ').trim().slice(0, 300) : undefined
+  if (said) event.error = said
+  if (event.isError && o.api_error_status === 429) event.limited = true
   const sessionId = str(o.session_id)
   if (sessionId) event.sessionId = sessionId
   const stopReason = str(o.stop_reason)
@@ -487,6 +494,8 @@ export interface ClaudeStreamStart {
    * `forkAt` when it is given, rather than in that conversation itself.
    */
   forkSession?: { at?: string }
+  /** The file with `resume`'s conversation, for as long as it has no record there of its own (see Session.carried and claudeCarriedStart). */
+  carried?: string
   options?: LaunchOptions
   /** Has it write what it thinks as a summary, which its conversation file keeps (see claudeShowsThinking). */
   showThinking?: boolean
@@ -784,6 +793,12 @@ export function usesClaudeStream(session: Pick<Session, 'vendor' | 'chatOnly'>):
   return session.vendor === 'claude' && session.chatOnly === true
 }
 
+/** How one with a carried conversation starts while that has no record of its own there: in a copy of the file, under the ID it has already. */
+export function claudeCarriedStart(start: ClaudeStreamStart & { carried: string }): ClaudeStreamStart {
+  const { carried, resume, ...rest } = start
+  return { ...rest, resume: carried, forkSession: start.forkSession ?? {}, ...(start.sessionId ?? resume ? { sessionId: start.sessionId ?? resume } : {}) }
+}
+
 /**
  * How a stream-mode session starts: continuing its conversation, or a new one with an ID given
  * now (so the conversation is known before its first hook reports it).
@@ -793,12 +808,13 @@ export function claudeStreamPlan(session: Session, newId: string): { start: Clau
   // One cleared here is not resumed, and is kept until the new one's first hook names it (see markCleared).
   if (session.clearedAt) return { start: options ? { options } : {}, resumed: false }
   const id = isValidVendorSessionId(session.vendorSessionId) ? session.vendorSessionId : undefined
-  if (id) return { start: { resume: id, ...(options ? { options } : {}) }, resumed: true }
+  const carried = session.carried ? { carried: session.carried } : {}
+  if (id) return { start: { resume: id, ...carried, ...(options ? { options } : {}) }, resumed: true }
   if (!isValidVendorSessionId(newId)) return { start: options ? { options } : {}, resumed: false }
   // Taken back to before one of its messages (see rewindConversation): a copy, given its ID now.
   if (session.vendor === 'claude' && isValidVendorSessionId(session.forkOf)) {
     const forkSession = isValidVendorSessionId(session.forkAt) ? { at: session.forkAt } : {}
-    return { start: { resume: session.forkOf, forkSession, sessionId: newId, ...(options ? { options } : {}) }, resumed: false, assignedId: newId }
+    return { start: { resume: session.forkOf, forkSession, sessionId: newId, ...carried, ...(options ? { options } : {}) }, resumed: false, assignedId: newId }
   }
   return { start: { sessionId: newId, ...(options ? { options } : {}) }, resumed: false, assignedId: newId }
 }

@@ -138,6 +138,7 @@ test('each saved setting is in the document, or listed here as not on the settin
     'recentModels', // remembered from the model menu
     'rememberedPermissions', // remembered from the permission chip, per folder
     'rememberedWorktrees', // remembered when a session starts, per folder
+    'conversationMachines', // noted when a conversation is moved to a machine
     'trustedFolders', // answered when a chat asks to trust a folder
     'trustedPlaces', // kept with that answer
     'quickCommands', // saved from the Quick commands menu

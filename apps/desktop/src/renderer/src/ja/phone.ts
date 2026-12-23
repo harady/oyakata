@@ -5,11 +5,11 @@ export const phone: Readonly<Record<string, string>> = {
   Options: 'オプション',
   'That agent or folder is not available.': 'そのエージェントまたはフォルダーは使えません。',
   'That permission mode is not available.': 'その権限モードは使えません。',
-  'Connect to that computer from the New session page of Oyakata on your computer first. Nothing was started.':
-    '先にパソコンの Oyakata の「新しいセッション」から、そのコンピューターに接続してください。何も開始していません。',
-  'The computer that folder is on could not be reached. Nothing was started.': 'そのフォルダーがあるコンピューターに接続できませんでした。何も開始していません。',
-  'That folder could not be opened on its computer. Nothing was started.': 'そのフォルダーを、先のコンピューターで開けませんでした。何も開始していません。',
-  'That agent was not found on the computer the folder is on. Nothing was started.': 'フォルダーがあるコンピューターに、そのエージェントが見つかりませんでした。何も開始していません。',
+  'Connect to {machine} from the New session page of Oyakata on your computer first. Nothing was started.':
+    '先にパソコンの Oyakata の「新しいセッション」から、{machine} に接続してください。何も開始していません。',
+  'Could not connect to {machine}. Nothing was started.': '{machine} に接続できませんでした。何も開始していません。',
+  'That folder could not be opened on {machine}. Nothing was started.': '{machine} でそのフォルダーを開けませんでした。何も開始していません。',
+  'That agent was not found on {machine}. Nothing was started.': '{machine} にそのエージェントが見つかりませんでした。何も開始していません。',
   'That is not available for a folder on another computer.': 'ほかのコンピューターのフォルダーでは使えません。',
   'That folder is not trusted any more. Open it on your computer first. Nothing was started.': 'そのフォルダーは、いまは信頼されていません。先にパソコンで開いてください。何も開始していません。',
   'Add a comment': 'コメントを追加',

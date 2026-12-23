@@ -10,9 +10,10 @@
 // A full disk fails the write and leaves the file as it was. What could not be written is kept and
 // tried again a little later, for as long as something waits, and the window says so meanwhile.
 
-import { open, rename, unlink, type FileHandle } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { access, chmod, chown, constants, open, readFile, rename, stat, unlink, type FileHandle } from 'node:fs/promises'
 import { closeSync, copyFileSync, existsSync, fsyncSync, linkSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
-import { basename } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import type { SavedFileProblem } from '@oyakata/core'
 
 /** Whether a failed rename is one a moment later may not meet. */
@@ -212,6 +213,48 @@ async function putBack(handle: FileHandle, before: Uint8Array, written: Uint8Arr
   const over = before.subarray(0, written.length)
   for (let at = 0; at < over.length; ) at += await writeSome(handle, over.subarray(at), at)
   if ((await handle.stat()).size > before.length) await handle.truncate(before.length)
+}
+
+/** Thrown out of a rename that is not to be done after all. */
+const CHANGED = Symbol('changed')
+
+/**
+ * As writeOver, for a save that may be stopped at any point, as on another machine whose connection
+ * is lost: the text is written under another name beside the file and put in its place whole, right
+ * after one more look at what is there. The new file gets the rights of the old one. Where that would
+ * take something from the file (it has other names, or is someone else's) or the folder takes no
+ * new file, it is written over where it is.
+ */
+export async function replaceFile(file: string, data: Uint8Array, expected: Uint8Array | null, doRename: (from: string, to: string) => Promise<void> = rename): Promise<'written' | 'changed'> {
+  const found = await stat(file)
+  // A rename would replace even a file that may not be written.
+  await access(file, constants.W_OK)
+  if (found.nlink > 1 || (process.getuid && found.uid !== process.getuid())) return writeOver(file, data, expected)
+  const asExpected = async (): Promise<boolean> => !expected || same(await readFile(file), expected)
+  if (!(await asExpected())) return 'changed'
+  const part = join(dirname(file), `.${basename(file).slice(0, 40)}.${randomUUID().slice(0, 8)}.oyakata-part`)
+  try {
+    try {
+      await writeWhole(part, data, 0o600)
+      if (process.getuid && (await stat(part)).gid !== found.gid) await chown(part, found.uid, found.gid)
+      await chmod(part, found.mode & 0o7777)
+    } catch (err) {
+      if (isDiskFull(err)) throw err
+      await unlink(part).catch(() => {})
+      return await writeOver(file, data, expected)
+    }
+    await renameInTime(part, file, undefined, async (from, to) => {
+      if (!(await asExpected())) throw CHANGED
+      await doRename(from, to)
+    })
+    return 'written'
+  } catch (err) {
+    await unlink(part).catch(() => {})
+    if (err === CHANGED) return 'changed'
+    // Another program has it open, on Windows: it may be written all the same, only not replaced.
+    if (isBusy(err)) return writeOver(file, data, expected)
+    throw err
+  }
 }
 
 const backupOf = (file: string): string => `${file}.bak`

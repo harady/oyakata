@@ -19,7 +19,7 @@ register(
   }
 }`),
 )
-const { removeScheduledTask, saveScheduledTask, scheduledTasks, startScheduledTasks, stopScheduledTasks } = await import('./main/scheduledTasks.ts')
+const { botRunFailed, removeScheduledTask, runScheduledTaskNow, saveScheduledTask, scheduledTasks, startScheduledTasks, stopScheduledTasks } = await import('./main/scheduledTasks.ts')
 
 test('what a newer version saved in the scheduled tasks is written back as it was', () => {
   const dir = mkdtempSync(join(tmpdir(), 'oyakata-stk-'))
@@ -48,6 +48,26 @@ test('what a newer version saved in the scheduled tasks is written back as it wa
     // One removed here goes, with what it did not know.
     removeScheduledTask('t1')
     assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).tasks.map((t: { id: string }) => t.id), ['t2'])
+  } finally {
+    stopScheduledTasks()
+  }
+})
+
+test('a run given to a bot is recorded as failed once its turn failed', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-stk-'))
+  let given: { taskId: string; at: number } | undefined
+  startScheduledTasks(dir, async () => ({ ok: false, error: 'not here' }), () => false, () => {}, (_bot, _name, _prompt, run) => ((given = run), true))
+  try {
+    saveScheduledTask({ id: 't1', name: 'Look', enabled: true, schedule: { kind: 'manual' }, vendor: 'claude', cwd: dir, prompt: 'Look', botId: 'bot_a', createdAt: 1 })
+    await runScheduledTaskNow('t1')
+    const last = () => scheduledTasks().runs.t1?.at(-1)
+    assert.equal(last()?.status, 'completed')
+    botRunFailed({ taskId: 't1', at: given!.at + 1 }, 'Another')
+    botRunFailed({ taskId: 'gone', at: 1 }, 'Another')
+    assert.equal(last()?.status, 'completed')
+    botRunFailed(given!, 'Not logged in')
+    assert.equal(last()?.status, 'failed')
+    assert.equal(last()?.detail, 'Given to the bot: Not logged in')
   } finally {
     stopScheduledTasks()
   }

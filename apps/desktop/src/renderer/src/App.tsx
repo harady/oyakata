@@ -13,6 +13,7 @@ import {
   shellLaunch,
   windowsShellPreset,
   trustFolder,
+  noteConversationSent,
   addSessionFolder,
   removeSessionFolder,
   otherProjectFolders,
@@ -206,7 +207,7 @@ import { OtherComputerDialog } from './otherComputer'
 import { landKeyboardInWindow, moveFocusArea } from './focusAreas'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
 import { OpenElsewhereDialog } from './openElsewhere'
-import { projectsToMoveTo, WorkLocationDialog } from './workLocation'
+import { machinesToMoveTo, projectsToMoveTo, WorkLocationDialog } from './workLocation'
 import { startProblem } from './missingAgent'
 import { BotDialog, botsPausedByFailures, useBots, useBotWakes } from './bots'
 import { OPEN_CHIP_EVENT, setSkippingAllowed } from './agents'
@@ -498,7 +499,7 @@ export function App() {
   }, [toShow, state])
   // A New session page whose tab or pane was closed leaves nothing behind.
   const update = useCallback((fn: (s: AppState) => AppState) => setState((s) => (s ? pruneDrafts(fn(s)) : s)), [])
-  // Folders just trusted that are links (see where they are sent, below).
+  // Folders just trusted whose place is known (see where they are sent, below).
   const trustedLinks = useRef(new Set<string>())
   /** The person trusts a folder: it is kept, with where it really is when a link leads there. */
   const trustAnswered = useCallback(async (folder: string): Promise<void> => {
@@ -533,7 +534,7 @@ export function App() {
       }),
     [update],
   )
-  const { folderGone, setGoneFolders } = useGoneFolders(state)
+  const { folderGone, folderBack } = useGoneFolders(state)
   const { setPulls, pullRequestOf, pullRequestsOf, checksOf, checksAt, readChecks } = usePullRequests(state, stateRef)
   const { linkedPullRequestsOf, linkedPullRequestsAreOver, unreadLinksOf } = useLinkedPullRequests(state, pullRequestOf, pullRequestsOf)
   // Each session's status, as where it runs keeps it. What a change calls for (unread, the
@@ -604,7 +605,7 @@ export function App() {
   // Given to the agent only now, with the state sent to the app first (it is sent a moment later
   // otherwise): there, the folder is the session's and trusted as the agent starts again.
   const changedFolders = useRef(new Map<string, string | undefined>())
-  // A link just trusted too: the app looks from then on where it leads.
+  // A folder just trusted too: the app looks from then on where it leads.
   useEffect(() => {
     if (changedFolders.current.size || trustedLinks.current.size) sendStateNow()
     for (const folder of trustedLinks.current) terminals.linkTrustSaved(folder)
@@ -1423,11 +1424,7 @@ export function App() {
       noteEmptySubmodules(session.id, made.emptySubmodules)
       setUpWorktree(stateRef, update, session.id, tree)
       // Its folder is back: the session starts again, as for any folder that comes back.
-      setGoneFolders((before) => {
-        const next = new Set(before)
-        next.delete(sessionFolder(session))
-        return next
-      })
+      folderBack(sessionFolder(session))
       return null
     },
     onMoveFolder: (session: Session) =>
@@ -2261,6 +2258,7 @@ export function App() {
       {openElsewhere && <OpenElsewhereDialog conversation={openElsewhere.conversation} onClose={() => setOpenElsewhere(null)}
         onContinue={(copy) => void resumeConversation(openElsewhere.conversation, openElsewhere.view, copy ? 'copy' : 'itself')} />}
       {workLocationSession && <WorkLocationDialog session={workLocationSession} projects={projectsToMoveTo(workLocationSession, state.sessions, bots, window.oyakata.platform)}
+        there={machinesToMoveTo(workLocationSession, state.sessions, bots, window.oyakata.platform)} sentTo={state.settings?.conversationMachines ?? []} onSent={(machine) => update((s) => noteConversationSent(s, machine))}
         onTrust={trustAnswered} onClose={() => setWorkLocationSession(null)} onRestart={async (cwd) => {
         const now = stateRef.current?.sessions.find((s) => s.id === workLocationSession.id)
         if (now && !now.archived) await terminals.continueInChat({ ...now, cwd })

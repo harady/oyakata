@@ -74,6 +74,24 @@ function StreamingText({ text }: { text: string }) {
   return <div ref={block} className="chat-streaming"><MessageText text={text} copy={!chatTerminal().remote} streaming /></div>
 }
 
+/** Gives a message box the keyboard: at once, or, while its agent is starting, as soon as it can be written in, unless something else was pressed or got it by then. */
+function focusOnceEnabled(box: HTMLTextAreaElement): void {
+  if (!box.disabled) return box.focus()
+  const enabled = new MutationObserver(() => {
+    if (box.disabled) return
+    stop()
+    if (document.activeElement === document.body) box.focus()
+  })
+  const stop = () => {
+    enabled.disconnect()
+    window.removeEventListener('pointerdown', stop, true)
+    window.removeEventListener('focusin', stop, true)
+  }
+  enabled.observe(box, { attributes: true, attributeFilter: ['disabled'] })
+  window.addEventListener('pointerdown', stop, true)
+  window.addEventListener('focusin', stop, true)
+}
+
 export function ChatView(props: {
   session: Session
   agentMissing?: boolean
@@ -415,7 +433,8 @@ export function ChatView(props: {
           setFound(null)
           matchShown.current = null
           props.onCloseSearch?.()
-          chatRef.current?.querySelector<HTMLTextAreaElement>('.composer-box textarea')?.focus()
+          const box = chatRef.current?.querySelector<HTMLTextAreaElement>('.composer-box textarea')
+          if (box) focusOnceEnabled(box)
         }} />
       ) : null}
       <ChatPeek ref={peekRef} end={listEnd} />

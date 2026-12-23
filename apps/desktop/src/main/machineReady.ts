@@ -16,6 +16,7 @@ import { machineName } from './farConversations'
 import { FarError, farId, prepareFar, type FarProgress, type FarReady, type StartFar } from './farParts'
 import { farEnv, farProgram, farProgramProblem, keepFarFilesOf, putFarFiles, tidyFar } from './farSession'
 import type { FarFile } from '../shared/farJobs'
+import { movingSessions } from './mainContext'
 import { noteMachineIdentity } from './machineIdentity'
 import { startOn, type Machine } from './machineStart'
 import { connectToMachine, keepOnlyOnMachine, machineReachedNow, type MachineReached } from './sessionHost'
@@ -59,6 +60,12 @@ export function machineParts(machine: Machine, o: { agreed?: boolean; progress?:
   return asked
 }
 
+/** The clearing under way on each machine. */
+const clearing = new Map<string, Promise<unknown>>()
+
+/** Waits for the clearing of sessions' files under way there: it may not know of a session about to come. */
+export const filesCleared = async (machine: Machine): Promise<void> => void (await clearing.get(machineName(machine))?.catch(() => {}))
+
 /** Removes the files there (settings, attached files) of the sessions removed in the app. Not when its state could not be read: that names none. */
 async function keepSessionFiles(machine: Machine, start: StartFar, far: FarReady): Promise<void> {
   const state = stateNamingSessions()
@@ -68,7 +75,10 @@ async function keepSessionFiles(machine: Machine, start: StartFar, far: FarReady
     const on = parsePlace(s.cwd)?.machine
     return on && machineName(on) === key
   })
-  await keepFarFilesOf(start, far, there.map((s) => s.id))
+  // What a session on its way there was sent is there before the session is.
+  const clear = keepFarFilesOf(start, far, [...there.map((s) => s.id), ...movingSessions.keys()])
+  clearing.set(key, clear)
+  await clear.finally(() => clearing.delete(key))
 }
 
 /** What a machine reached gives its sessions besides its host: how to start there, and the environment there. */

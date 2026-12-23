@@ -69,7 +69,7 @@ const IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i
 /** `onOpen` opens a file as a tab: only looked at, or (`keep`, a double press) kept open. */
 export function FileTree(props: { folder: string; onOpen: (path: string, keep: boolean, position?: FileLinkPosition) => void }) {
   const { folder } = props
-  // On another machine the files are there to read: nothing is written, moved or dropped in.
+  // On another machine nothing is dropped in, and what is deleted is not in the trash.
   const machine = parsePlace(folder)?.machine ?? null
   const [apart, setApart] = useState(false)
   const [listings, setListings] = useState<ReadonlyMap<string, FolderListing | null>>(new Map())
@@ -235,12 +235,12 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
     const at = segment && row ? { ...row, path: segment.path, name: segment.name, parts: [segment] } : row
     const sub = dropTarget(at)
     const item = (kind: FileTreeAction, label: string) => ({ label, run: () => setAction({ kind, sub, from }) })
-    const fileActions = machine ? [] : [item('file', 'New file…'), item('folder', 'New folder…')]
+    const fileActions = [item('file', 'New file…'), item('folder', 'New folder…')]
     if (!at || at.folder) fileActions.push(item('search', 'Find in folder…'))
-    // On an entry: its own name and its removal, to the trash (never for good), as the file managers do.
-    if (at && !machine) {
+    // On an entry: its own name and its removal, to the trash (never for good here), as the file managers do.
+    if (at) {
       const own = (kind: FileTreeAction, label: string) => ({ label, run: () => setAction({ kind, sub, from, target: { path: at.path, name: at.name, folder: at.folder } }) })
-      fileActions.push(own('rename', 'Rename…'), own('delete', 'Move to trash…'))
+      fileActions.push(own('rename', 'Rename…'), own('delete', machine ? 'Delete permanently…' : 'Move to trash…'))
     }
     const link: terminals.TerminalLink = { kind: 'file', target: at ? joinPath(folder, at.path) : folder, sessionId: '', cwd: folder }
     window.dispatchEvent(new CustomEvent(terminals.LINK_MENU_EVENT, { detail: { link, x: e.clientX, y: e.clientY, fileActions } }))
@@ -352,7 +352,7 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
   )
   return (
     <>
-      {cutOff || (machine && <p className="changes-note">{t('These files are on {machine} and are read-only here.', { machine: machine.name })}</p>)}
+      {cutOff || (machine && <p className="changes-note">{t('These files are on {machine}.', { machine: machine.name })}</p>)}
       {tree}
       {action && <FileTreeDialog action={action.kind} folder={folder} sub={action.sub} target={action.target} onRenamed={(from) => {
         // A folder renamed or gone is no longer open under its old name (nor what was opened inside it).

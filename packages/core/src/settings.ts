@@ -329,10 +329,12 @@ export interface AppSettings {
   /** Folders the user trusted for chats here, beyond those Claude Code already trusts. */
   trustedFolders?: string[]
   /**
-   * For those of them reached through a link (a junction, a symbolic link), the place each led to
-   * when the user answered: led elsewhere since, it is asked about again.
+   * Where each of them really is, as far as is known: another place through a link (a junction, a
+   * symbolic link), else the folder itself. Once it is somewhere else, it is asked about again.
    */
   trustedPlaces?: Record<string, string>
+  /** Machines (see machineKey in place.ts) a conversation was sent to, once the person had read what goes with it. */
+  conversationMachines?: string[]
   /** What new worktrees' branches start with. Unset: `worktree-`. */
   branchPrefix?: string
   /** Each project's command to run in its new worktrees, by project (see worktreeSetup.ts). */
@@ -1489,6 +1491,7 @@ const SETTINGS_KEYS = [
   'cleanBrowserUserAgent',
   'commands',
   'compactIdleClaude',
+  'conversationMachines',
   'customAgents',
   'defaultSessionView',
   'defaultVendor',
@@ -1627,6 +1630,10 @@ export function parseSettings(raw: unknown): AppSettings {
       return place ? [[folder, place] as const] : []
     })
     if (led.length > 0) settings.trustedPlaces = Object.fromEntries(led)
+  }
+  if (Array.isArray(r.conversationMachines)) {
+    const machines = [...new Set(r.conversationMachines.filter((m): m is string => typeof m === 'string' && /^(?:ssh|wsl):[^\0\r\n]{1,255}$/.test(m)))].slice(0, 100)
+    if (machines.length > 0) settings.conversationMachines = machines
   }
   const branchPrefix = cleanBranchPrefix(r.branchPrefix)
   if (branchPrefix !== undefined && branchPrefix !== DEFAULT_BRANCH_PREFIX) settings.branchPrefix = branchPrefix
@@ -1774,9 +1781,12 @@ export function trustedAround(settings: AppSettings | undefined, folder: string)
   return (settings?.trustedFolders ?? []).filter((trusted) => insideTrusted(folder, trusted))
 }
 
-/** Whether that can be said with no look at the disk: one of them is no link (see trustedPlaces). */
+/** Whether one of them is no link as far as is known (see trustedPlaces): for what need not be asked, as a start looks for itself. */
 export function trustedWithoutLook(settings: AppSettings | undefined, folder: string): boolean {
-  return trustedAround(settings, folder).some((trusted) => !settings?.trustedPlaces?.[trusted])
+  return trustedAround(settings, folder).some((trusted) => {
+    const place = settings?.trustedPlaces?.[trusted]
+    return !place || trustKey(place) === trustKey(trusted)
+  })
 }
 
 /**
@@ -1842,19 +1852,37 @@ export function trustFolder(state: AppState, folder: string, place?: string | nu
   const clean = cleanFolder(folder)
   if (!clean) return state
   const real = cleanFolder(place)
-  if (real ? trustKey(real) === trustKey(clean) && trustedWithoutLook(state.settings, clean) : folderTrustedHere(state.settings, clean)) return state
-  const led = real && trustKey(real) !== trustKey(clean) ? real : undefined
   const known = state.settings?.trustedFolders ?? []
+  const led = real && trustKey(real) !== trustKey(clean) ? real : undefined
+  // One in a folder trusted already needs no entry of its own, unless a link leads to it.
+  if (real ? !led && !known.includes(clean) && trustedWithoutLook(state.settings, clean) : folderTrustedHere(state.settings, clean)) return state
   const { [clean]: before, ...others } = state.settings?.trustedPlaces ?? {}
   const trustedFolders = [...new Set([...known, clean, ...(led && !folderTrustedHere(state.settings, led) ? [led] : [])])]
-  if (before === led && trustedFolders.length === known.length) return state
-  const places = led ? { ...others, [clean]: led } : others
+  if (before === real && trustedFolders.length === known.length) return state
+  const places = real ? { ...others, [clean]: real } : others
   const { trustedPlaces: _, ...settings } = state.settings ?? { commands: {} }
   return { ...state, settings: { ...settings, trustedFolders, ...(Object.keys(places).length > 0 ? { trustedPlaces: places } : {}) } }
 }
 
+/** Conversations go to this machine: what goes with one is not told again. */
+export function noteConversationSent(state: AppState, machine: string): AppState {
+  const known = state.settings?.conversationMachines ?? []
+  return known.includes(machine) ? state : { ...state, settings: { commands: {}, ...state.settings, conversationMachines: [...known, machine] } }
+}
+
+/** Keeps where a trusted folder really is, once. The place is not trusted for that. */
+export function notePlaceOfTrusted(state: AppState, folder: string, place: string): AppState {
+  const real = cleanFolder(place)
+  if (!real || !state.settings?.trustedFolders?.includes(folder) || state.settings.trustedPlaces?.[folder]) return state
+  return { ...state, settings: { ...state.settings, trustedPlaces: { ...state.settings.trustedPlaces, [folder]: real } } }
+}
+
 /** What was trusted on a machine (see machineKey in place.ts) no longer is: another one answers to its name. */
-export function forgetTrustOn(state: AppState, machine: string): AppState {
+export function forgetTrustOn(before: AppState, machine: string): AppState {
+  const sentTo = before.settings?.conversationMachines
+  const { conversationMachines: _all, ...others } = before.settings ?? { commands: {} }
+  const stillSent = sentTo?.filter((name) => name !== machine) ?? []
+  const state = stillSent.length === (sentTo?.length ?? 0) ? before : { ...before, settings: stillSent.length ? { ...others, conversationMachines: stillSent } : others }
   const trusted = state.settings?.trustedFolders ?? []
   const left = trusted.filter((folder) => !isOnMachine(folder, machine))
   if (left.length === trusted.length) return state

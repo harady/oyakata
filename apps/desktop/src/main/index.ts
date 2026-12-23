@@ -52,10 +52,10 @@ import { agentWaits, sendAppWord, mailCompacting, mailNotTaken, mailOnItsWay, ma
 import { watchClaudeNames } from './claudeNames'
 import { watchCodexNames } from './codexNames'
 import { codexTurnEnded, startUsage, usageOf } from './usage'
-import { endPullRequestWait, scheduledMachineReached, scheduledTaskExists, startScheduledTasks, wakeTaskForPullRequest } from './scheduledTasks'
+import { botRunFailed, endPullRequestWait, scheduledMachineReached, scheduledTaskExists, startScheduledTasks, wakeTaskForPullRequest } from './scheduledTasks'
 import { allItems, cancelBotItems, itemsSessionStartedWork, keptItemsGiven, onItemsChanged, startItems } from './items'
 import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBotLooking } from './bots'
-import { botWakesRemoved, startBotWakes, tellBot } from './botWakes'
+import { botTurnHook, botWakesRemoved, startBotWakes, tellBot } from './botWakes'
 import { pullRequestWatchesRemoved, startPullRequestWatches } from './pullRequestWatching'
 import { taskWatcher } from './pullRequestWatches'
 import { lookAroundOnce, stopLookAround } from './lookAround'
@@ -93,6 +93,7 @@ import {
   workingNow,
   sessionAccountFolder,
   stateNamingSessions,
+  runsElsewhere,
 } from './appState'
 import { hostHome, setUpSessionHost } from './hostStart'
 import { itemsChangedForPhones, noteItemsToldBefore, startPhone } from './phoneHost'
@@ -339,13 +340,15 @@ app.whenReady().then(async () => {
   }
   // What comes to the endpoint for the agents' hooks, the session host's or the app's own.
   const hookHandlers: HookHandlers = {
-    event: (event: AgentEvent) => {
+    event: (event: AgentEvent, machine?: string) => {
       // Codex: once a hook names the conversation, the session-file search is not needed.
       if (conversationIdFromHook(event)) stopWatchingCodexSession(event.sessionId)
       // The session moved on, so a prompt still open in the chat was answered in the terminal.
       if (event.sessionId && SETTLING_EVENTS.has(event.name)) releaseSession(event.sessionId, { hooksOnly: true })
       if (event.name === 'Stop' && codexSessions.has(event.sessionId)) codexTurnEnded(sessionAccountFolder(event.sessionId))
       send('agent:event', event)
+      // A chat's turns are told by its stream (see sessionRuntime.ts).
+      if (event.sessionId && !event.agentId && !isStreamSession(event.sessionId) && !isCodexServerSession(event.sessionId)) botTurnHook(event.sessionId, event)
       if (event.name === 'PreCompact' && event.sessionId && !event.agentId) mailCompacting(event.sessionId)
       if (event.sessionId) ptys.get(event.sessionId)?.statusHook(event)
       if (event.sessionId && (event.name === 'Stop' || event.name === 'StopFailure')) streamStillAsks(event.sessionId)
@@ -361,7 +364,8 @@ app.whenReady().then(async () => {
         watchedSubagents.delete(event.sessionId)
         forgetApprovalAgent(event.sessionId)
       }
-      if (event.name === 'SubagentStart' && event.sessionId && event.agentId && event.transcriptPath) {
+      // The record named is on the machine the session runs on.
+      if (event.name === 'SubagentStart' && event.sessionId && event.agentId && event.transcriptPath && !machine && !runsElsewhere(event.sessionId)) {
         noteSubagentStarted(event.sessionId, event.agentId, event.transcriptPath)
         noteSubagentRecord(event.sessionId, event.agentId, event.transcriptPath)
         void describeSubagent(event.sessionId, event.agentId, event.transcriptPath)
@@ -615,6 +619,7 @@ app.whenReady().then(async () => {
     inUse: (id) => mailOnItsWay(id) || !!(appState() as AppState | null)?.workbenches.some((w) => sessionsInLayout(w.layout).includes(id)),
     setWorkSession: setBotWorkSession,
     pause: pauseBot,
+    runFailed: botRunFailed,
     stopLooking: stopBotLooking,
     look: lookAroundOnce,
     tidy: tidyMemoryOnce,
@@ -641,7 +646,7 @@ app.whenReady().then(async () => {
   // Each page is told when the tasks or their runs change.
   startScheduledTasks(app.getPath('userData'), startScheduledRun, (sessionId) => workingNow.has(sessionId), () => {
     send('scheduled:changed')
-  }, (botId, taskName, prompt) => tellBot(botId, { kind: 'schedule', fromTitle: taskName, text: prompt }),
+  }, (botId, taskName, prompt, run) => tellBot(botId, { kind: 'schedule', fromTitle: taskName, text: prompt, run }),
   (taskId) => pullRequestWatchesRemoved(taskWatcher(taskId)), (sessionId) => waitingForTrust.has(sessionId), async (task) => {
     const found = await farSessionFolder(task.cwd, task.vendor, parseState(appState()), askedOfMachine)
     return 'error' in found ? { why: found.error.replace(/^oyakata: /, ''), apart: found.why === 'apart' } : null

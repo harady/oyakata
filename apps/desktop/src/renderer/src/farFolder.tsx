@@ -21,7 +21,8 @@ export function typedMachine(text: string): Machine | null {
   return usableMachineName(name) ? { kind: 'ssh', name } : null
 }
 
-function problemText(name: string, p: Problem): string {
+/** Why a machine could not be connected to, in the app's language. */
+export function machineProblemText(name: string, p: Problem): string {
   if (p.problem === 'system') return t('Sessions run on Linux and Windows (x64 or arm64) only for now. {name} is {system}.', { name, system: p.message })
   if (p.problem === 'download') return t('What {name} needs could not be downloaded: {error}', { name, error: p.message })
   if (p.problem === 'send') return t('Oyakata could not put its parts on {name}: {error}', { name, error: p.message })
@@ -138,7 +139,7 @@ export function FarFolder(props: {
             onKeyDown={keys(() => connect(false))}
           />
           {typed.trim() && !machine && <p className="hint clone-problem" role="status">{t('That is not an SSH address. For a port or a key, give it a name in ~/.ssh/config.')}</p>}
-          {problem && <p className="hint clone-error" role="alert">{problemText(name, problem)}</p>}
+          {problem && <p className="hint clone-error" role="alert">{machineProblemText(name, problem)}</p>}
           <div className="clone-actions">
             {problem?.problem === 'unreachable' && machine?.kind === 'ssh' ? (
               <>

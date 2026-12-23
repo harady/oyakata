@@ -60,8 +60,8 @@ let isWorking: (sessionId: string) => boolean = () => false
 let waitsForTrust: (sessionId: string) => boolean = () => false
 /** Whether a run's session is still at it, so the task's next run is not started beside it. */
 const isGoingOn = (sessionId: string) => isWorking(sessionId) || waitsForTrust(sessionId)
-/** Gives a bot a task's prompt, as what came in for it; false when there is no such bot. */
-let giveBot: (botId: string, taskName: string, prompt: string) => boolean = () => false
+/** Gives a bot a task's prompt, as what came in for it (`run`: the run it is, see botRunFailed); false when there is no such bot. */
+let giveBot: (botId: string, taskName: string, prompt: string, run: { taskId: string; at: number }) => boolean = () => false
 let changed: () => void = () => {}
 /** Told when a task that waited for a pull request no longer does (removed, or changed to another pull request). */
 let triggerDropped: (taskId: string) => void = () => {}
@@ -377,6 +377,14 @@ function checkFailure(task: ScheduledTask): Promise<string | null> {
   })
 }
 
+/** The turn a bot was given a task's run in failed: the run is recorded so, with why. */
+export function botRunFailed(run: { taskId: string; at: number }, why: string): void {
+  const runs = saved.runs[run.taskId]
+  if (!runs?.some((r) => r.at === run.at && r.status === 'completed')) return
+  saved.runs[run.taskId] = runs.map((r) => (r.at === run.at && r.status === 'completed' ? { ...r, status: 'failed', detail: `Given to the bot: ${why}` } : r))
+  save()
+}
+
 /** Runs a task, counted as at work from here until the run is recorded. */
 async function run(task: ScheduledTask, dueAt: number, check = false, trigger?: string): Promise<ScheduledRun | null> {
   starting.add(task.id)
@@ -407,10 +415,11 @@ async function start(task: ScheduledTask, dueAt: number, check = false, trigger?
   }
   // A task for a bot starts no session: the bot is given the prompt, and wakes as for anything that comes in for it.
   if (task.botId) {
-    const given = giveBot(task.botId, task.name, task.prompt)
+    const at = Date.now()
+    const given = giveBot(task.botId, task.name, task.prompt, { taskId: task.id, at })
     const record: ScheduledRun = given
-      ? { taskId: task.id, dueAt, at: Date.now(), status: 'completed', detail: trigger ? `Given to the bot: ${trigger}` : 'Given to the bot', ...(check || trigger ? {} : { manual: true }) }
-      : { taskId: task.id, dueAt, at: Date.now(), status: 'failed', detail: 'The bot is not there any more' }
+      ? { taskId: task.id, dueAt, at, status: 'completed', detail: trigger ? `Given to the bot: ${trigger}` : 'Given to the bot', ...(check || trigger ? {} : { manual: true }) }
+      : { taskId: task.id, dueAt, at, status: 'failed', detail: 'The bot is not there any more' }
     if (saved.tasks.some((x) => x.id === task.id)) saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [record])
     return record
   }

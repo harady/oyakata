@@ -111,9 +111,10 @@ interface TerminalExit {
 
 /** What the app does with what comes to the hooks' endpoint (as hookServer.ts takes them). */
 export interface HookHandlers {
-  event: (event: AgentEvent) => void
+  /** `machine`: the one it came from, when not this computer (see HostConnection.machine). */
+  event: (event: AgentEvent, machine?: string) => void
   permission: PermissionHolder
-  statusLine: (payload: unknown, sessionId: string) => void
+  statusLine: (payload: unknown, sessionId: string, machine?: string) => void
   /** `machine`: the one (as machineKey in @oyakata/core names it) the session runs on, when not this computer. */
   cli: (payload: unknown, sessionId: string, machine?: string) => Promise<CliReply>
 }
@@ -505,10 +506,10 @@ class HostConnection {
         return
       }
       case 'hook-event':
-        if (m.event && typeof m.event === 'object' && this.runs(m.event.sessionId)) hookHandlers?.event(m.event)
+        if (m.event && typeof m.event === 'object' && this.runs(m.event.sessionId)) hookHandlers?.event(m.event, this.machine ?? undefined)
         return
       case 'status-line':
-        if (this.runs(m.sessionId)) hookHandlers?.statusLine(m.payload, typeof m.sessionId === 'string' ? m.sessionId : '')
+        if (this.runs(m.sessionId)) hookHandlers?.statusLine(m.payload, typeof m.sessionId === 'string' ? m.sessionId : '', this.machine ?? undefined)
         return
       case 'hook-permission': {
         const rid = m.rid
@@ -1193,6 +1194,12 @@ export function adoptOnMachine(machine: Machine, id: string, source: StatusSourc
   const terminal = c && !c.closed ? (c.adopt(id, source)?.terminal ?? null) : null
   if (terminal) sessionsThere.set(id, 'running')
   return terminal
+}
+
+/** Whether the host on `machine`, reached, runs a terminal for session `id` that this app has not taken up. */
+export function runsOnMachine(machine: Machine, id: string): boolean {
+  const c = machineHosts.get(`${machine.kind}:${machine.name}`)
+  return !!c && !c.closed && c.found.has(id)
 }
 
 /**

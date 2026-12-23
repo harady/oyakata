@@ -227,6 +227,8 @@ test('a message found to have gone is taken out of the draft it was put in, and 
 })
 
 test('the computer says whether one may go, to a paired phone', async (t) => {
+  // The clock stands still but where it is moved on here: how long the requests take is not looked at.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
   const dir = mkdtempSync(join(tmpdir(), 'oyakata-waits-'))
   let asking = false
   initMobile({
@@ -249,12 +251,12 @@ test('the computer says whether one may go, to a paired phone', async (t) => {
     return res.ok ? await res.json() : res.status
   }
   const may = (token = phone) => ask('/api/message-waited', { session: 's_waits', ago: 0, seen: 0 }, token)
-  await new Promise((r) => setTimeout(r, 5))
+  t.mock.timers.tick(5)
   assert.deepEqual(await may(), { go: true })
   asking = true
   assert.deepEqual(await may(), { go: false, why: 'asking' })
   asking = false
-  await new Promise((r) => setTimeout(r, 2500))
+  t.mock.timers.tick(2500)
   await ask('/api/act', { session: 's_waits', act: { kind: 'message', text: 'Mine' } })
   const seen = { session: 's_waits', ago: 0, seen: 2000 }
   assert.deepEqual([await ask('/api/message-waited', seen), await ask('/api/message-waited', seen, other)], [{ go: true }, { go: false, why: 'other' }])

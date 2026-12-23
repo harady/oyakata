@@ -107,12 +107,13 @@ async function phoneStartOptions(asked: string, folder: string): Promise<MobileS
   }
 }
 
+/** Said on the phone, in its language, with the machine's name: it says which one to turn on or connect to. */
 const STOPPED_THERE: Record<FarStop, string> = {
   unknown: 'That agent or folder is not available.',
-  connect: 'Connect to that computer from the New session page of Oyakata on your computer first. Nothing was started.',
-  apart: 'The computer that folder is on could not be reached. Nothing was started.',
-  folder: 'That folder could not be opened on its computer. Nothing was started.',
-  agent: 'That agent was not found on the computer the folder is on. Nothing was started.',
+  connect: 'Connect to {machine} from the New session page of Oyakata on your computer first. Nothing was started.',
+  apart: 'Could not connect to {machine}. Nothing was started.',
+  folder: 'That folder could not be opened on {machine}. Nothing was started.',
+  agent: 'That agent was not found on {machine}. Nothing was started.',
 }
 
 /** Reaches the machine of `cwd` for a start a phone asks for: why nothing can start there, or null. It does not wait for one out of reach. */
@@ -223,7 +224,7 @@ export function startPhone({ phoneTerminal, recentOutput }: {
         const cwd = state ? mobileStartFolder(state, start) : null
         if (state && cwd && !isHere(cwd)) {
           const stopped = await stoppedThere(state, cwd, start)
-          if (stopped) return { ok: false, error: stopped }
+          if (stopped) return { ok: false, error: stopped, machine: parsePlace(cwd)!.machine!.name }
           // Its folder may be trusted no longer: another machine answered, or the person took it back meanwhile.
           state = parseState(appState())
           if (!state || mobileStartFolder(state, start) !== cwd) return { ok: false, error: 'That folder is not trusted any more. Open it on your computer first. Nothing was started.' }

@@ -27,9 +27,10 @@ export interface ChangePatch extends RecordedPatch {
   revealed?: RecordedPatch['lines']
 }
 
-export type CreateFolderEntryReply = { path: string } | { error: 'name' | 'exists' | 'unavailable' | 'protected' }
+/** `apart`: the folder is on another machine that is not reached, or was cut off before it said whether it was done. */
+export type CreateFolderEntryReply = { path: string } | { error: 'name' | 'exists' | 'unavailable' | 'protected' | 'apart' }
 
-export type RenameFolderEntryReply = { path: string } | { error: 'name' | 'exists' | 'unavailable' | 'protected' }
+export type RenameFolderEntryReply = CreateFolderEntryReply
 
 export interface FolderTextMatch {
   path: string
@@ -99,6 +100,8 @@ export interface FilesApi {
   renameFolderEntry(folder: string, path: string, name: string): Promise<RenameFolderEntryReply>
   /** Moves the entry at `path` to the trash; false when it could not. */
   trashFolderEntry(folder: string, path: string): Promise<boolean>
+  /** Deletes the entry at `path` of a folder on another machine for good; `apart` as in CreateFolderEntryReply. */
+  deleteFarEntry(folder: string, path: string): Promise<'deleted' | 'failed' | 'apart'>
   searchFolderText(folder: string, sub: string, query: string): Promise<FolderTextSearch | null>
   /**
    * Saves it, only when its text is still `expected` (as last saved or read; null overwrites all the same).

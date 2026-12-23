@@ -505,17 +505,34 @@ test('a folder trusted through a link is kept with the place it leads to, which 
   // Its place not known, what was kept stays: it is not taken for a folder that is no link.
   assert.equal(trustFolder(first, 'C:\\link\\app'), first)
   assert.equal(trustFolder(first, 'C:\\link\\app', null), first)
-  // A folder of its own by now.
-  assert.equal(trustFolder(first, 'C:\\link\\app', 'C:\\link\\app').settings?.trustedPlaces, undefined)
+  // A folder of its own by now: kept as its own place, with no question for it.
+  const own = trustFolder(first, 'C:\\link\\app', 'C:\\link\\app')
+  assert.deepEqual(own.settings?.trustedPlaces, { 'C:\\link\\app': 'C:\\link\\app' })
+  assert.equal(trustedWithoutLook(own.settings, 'C:\\link\\app\\src'), true)
   // Asked again once it led elsewhere.
   const second = trustFolder(first, 'C:\\link\\app', 'C:\\other')
   assert.deepEqual(second.settings?.trustedPlaces, { 'C:\\link\\app': 'C:\\other' })
   // No link: as before, in whatever case it is written.
   const plain = trustFolder(createInitialState(), 'C:\\Work', 'c:\\work\\')
   assert.deepEqual(plain.settings?.trustedFolders, ['C:\\Work'])
-  assert.equal(plain.settings?.trustedPlaces, undefined)
+  assert.deepEqual(plain.settings?.trustedPlaces, { 'C:\\Work': 'c:\\work\\' })
+  assert.equal(trustedWithoutLook(plain.settings, 'C:\\Work'), true)
+  assert.equal(trustFolder(plain, 'C:\\Work', 'c:\\work\\'), plain)
+  // In one trusted already: no entry of its own.
+  assert.equal(trustFolder(plain, 'C:\\Work\\app', 'C:\\Work\\app'), plain)
   // A place with no folder it belongs to is dropped.
   assert.equal(parseSettings({ trustedFolders: ['C:\\a'], trustedPlaces: { 'C:\\b': 'C:\\c', 'C:\\a': 4 } }).trustedPlaces, undefined)
+})
+
+test('where a trusted folder is is kept once, and is not trusted for that', async () => {
+  const { folderTrustedHere, notePlaceOfTrusted, trustFolder } = await import('./settings.ts')
+  const before = trustFolder(createInitialState(), 'C:\\link\\app')
+  const noted = notePlaceOfTrusted(before, 'C:\\link\\app', 'C:\\real\\app')
+  assert.deepEqual(noted.settings?.trustedPlaces, { 'C:\\link\\app': 'C:\\real\\app' })
+  assert.deepEqual(noted.settings?.trustedFolders, ['C:\\link\\app'])
+  assert.equal(folderTrustedHere(noted.settings, 'C:\\real\\app'), false)
+  assert.equal(notePlaceOfTrusted(noted, 'C:\\link\\app', 'C:\\other'), noted)
+  assert.equal(notePlaceOfTrusted(before, 'C:\\else', 'C:\\else'), before)
 })
 
 test('the Git Bash shell preset starts the path found, quoted, and falls back to the plain name', async () => {

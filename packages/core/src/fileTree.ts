@@ -23,8 +23,9 @@ export type TextFile = { text: string; mtimeMs: number; bom?: true } | { error: 
 export type ImageFile = { url?: string; mtimeMs?: number } | { error: 'large' | 'outside' | 'unreadable' | 'apart' }
 
 /** A file saved (its new time on disk), or not: changed on disk since it was read, or it failed. */
-/** `missing`: the file is no longer on disk, and is written anew only when asked to (with no text expected there). */
-export type SavedFile = { mtimeMs: number } | { error: 'changed'; mtimeMs: number } | { error: 'missing' } | { error: 'failed' }
+/** `missing`: the file is no longer on disk, and is written anew only when asked to (with no text expected there).
+ * `apart`: it is on another machine that is not reached, or was cut off before it said whether it was saved. */
+export type SavedFile = { mtimeMs: number } | { error: 'changed'; mtimeMs: number } | { error: 'missing' } | { error: 'failed' } | { error: 'apart' }
 
 /** One folder's rows; `more` when it has more than the list shows. */
 export interface FolderListing {
