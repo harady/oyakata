@@ -332,6 +332,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   onQuitAsked(listener: () => void): () => void
   /** The page is about to ask the user: the app waits, and the window (closed, maybe) is shown first. */
   quitAsking(): Promise<void>
+  /** Linux: the sessions quitting cuts off besides those whose hooks say they work (a shell running a command, an agent read by its activity that prints). None elsewhere. */
+  runningOnQuit(): Promise<string[]>
   /** Whether to quit. */
   answerQuit(answer: boolean): void
   /** Checks for an update now. The result arrives through onUpdateStatus. */
