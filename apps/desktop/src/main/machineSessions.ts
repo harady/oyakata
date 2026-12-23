@@ -29,6 +29,12 @@ export const LOGIN_SHELL = [
   'exec "$SHELL" -l',
 ].join('\n')
 
+/** The setup command of a new worktree, with the variables it is told of the worktree by. */
+export interface MachineSetup {
+  command: string
+  env: Record<string, string>
+}
+
 /** Where the programs it needs before the profile has run are, on any Linux. */
 const PLAIN_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 
@@ -42,14 +48,15 @@ export function machinePlace(place: string): { machine: Machine; path: string } 
  * How the host there starts a session's terminal in `path`: `command` in the user's login shell
  * there, or that shell alone when it is empty. After an agent ends by itself, a shell is left in
  * its terminal, as here (a host that cannot, of an earlier version, ends the terminal instead).
+ * `setup`: a command to run in their place, whose end is the terminal's.
  */
-export function machineTerminal(path: string, command: string, size: { cols: number; rows: number }, appVersion: string): HostSpawn {
+export function machineTerminal(path: string, command: string, size: { cols: number; rows: number }, appVersion: string, setup?: MachineSetup): HostSpawn {
   const login = (run: string) => ({ file: '/bin/sh', args: ['-c', LOGIN_SHELL, 'sh', path, run] })
   const statusSource: StatusSource = command.trim() ? 'activity' : 'none'
   return {
-    ...login(command.trim()),
+    ...login(setup?.command ?? command.trim()),
     cwd: '/',
-    env: { PATH: PLAIN_PATH, LANG: 'C.UTF-8', ...terminalEnv(appVersion) },
+    env: { PATH: PLAIN_PATH, LANG: 'C.UTF-8', ...setup?.env, ...terminalEnv(appVersion) },
     cols: Math.max(size.cols, 2),
     rows: Math.max(size.rows, 2),
     statusSource,
@@ -63,8 +70,9 @@ export function machineTerminal(path: string, command: string, size: { cols: num
  * empty; a shell is left after an agent ends by itself, as on Linux. The host gives a terminal only
  * the variables it is sent: `env` is that machine's own (see machineEnv). The folder is gone to by
  * PowerShell, which says so when it is not there. `helper`: the app's own program there (see asProgram).
+ * `setup` as for machineTerminal, run as it is written.
  */
-export function machineWindowsTerminal(path: string, command: string, size: { cols: number; rows: number }, appVersion: string, env: Record<string, string>, helper?: readonly string[] | null): HostSpawn {
+export function machineWindowsTerminal(path: string, command: string, size: { cols: number; rows: number }, appVersion: string, env: Record<string, string>, helper?: readonly string[] | null, setup?: MachineSetup): HostSpawn {
   // By its full path, where Windows keeps it, whatever PATH says.
   const powershellExe = env.SystemRoot ? `${env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe` : 'powershell.exe'
   const go = `try { Set-Location -LiteralPath ${psString(path)} -ErrorAction Stop } catch { 'The folder is not there: ' + ${psString(path)}; exit 1 }`
@@ -73,10 +81,10 @@ export function machineWindowsTerminal(path: string, command: string, size: { co
   const shell = { file: powershellExe, args: ['-NoLogo', '-NoExit', '-EncodedCommand', encoded(go)] }
   const statusSource: StatusSource = run ? 'activity' : 'none'
   return {
-    ...(run ? { file: powershellExe, args: ['-NoLogo', '-EncodedCommand', encoded(`${go}\n${asProgram(run, helper)}`)] } : shell),
+    ...(setup ? { file: powershellExe, args: ['-NoLogo', '-EncodedCommand', encoded(`${go}\n${setup.command}`)] } : run ? { file: powershellExe, args: ['-NoLogo', '-EncodedCommand', encoded(`${go}\n${asProgram(run, helper)}`)] } : shell),
     // Where the host there starts it, before PowerShell goes to the folder, which may be gone.
     cwd: env.USERPROFILE || env.SystemRoot || 'C:\\',
-    env: { ...env, ...terminalEnv(appVersion) },
+    env: { ...env, ...setup?.env, ...terminalEnv(appVersion) },
     cols: Math.max(size.cols, 2),
     rows: Math.max(size.rows, 2),
     statusSource,

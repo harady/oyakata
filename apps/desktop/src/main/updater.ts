@@ -37,12 +37,13 @@
 
 import { app, net, powerMonitor } from 'electron'
 import type { AppUpdater } from 'electron-updater'
-import { createReadStream, readFileSync, statSync, watch, type FSWatcher } from 'node:fs'
+import { createReadStream, readFileSync, statSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { isLocalHost, type UpdateChannel, type UpdateMode } from '@oyakata/core'
 import type { UpdateStatus } from '../shared/api'
+import { keepWatching } from './folderWatch'
 import { updateFileAsked } from './updateFolderFiles'
 import { verifyUpdateSignature } from './updateSignature'
 import { findLatest, GITHUB, githubStandIn, releaseFiles, releasesAddress, updateChannelFile, updateFileName, type LatestFound } from './updateSource'
@@ -68,7 +69,7 @@ let recheck = false
 /** A check under way (the status may not say so: one ready stays offered while it runs). */
 let checking: 'manual' | 'automatic' | 'discard' | undefined
 const discarding = () => checking === 'discard'
-let watcher: { watcher: FSWatcher; folder: string } | null = null
+let watcher: { watcher: { close: () => void }; folder: string } | null = null
 let watchTimer: ReturnType<typeof setTimeout> | undefined
 let builtIn: string | null | undefined
 /** electron-updater's, once loaded (see loadUpdater). */
@@ -124,15 +125,14 @@ function watchFolder(dir: string | undefined): void {
   watcher = null
   if (!dir) return
   try {
-    const w = watch(dir, (_event, name) => {
-      if (name && String(name).toLowerCase() !== 'latest.yml') return
+    // Taken away and not back yet, it is still checked by the timer.
+    const w = keepWatching(dir, {}, (name) => {
+      if (name && name.toLowerCase() !== 'latest.yml') return
       // `latest.yml` is written last, after the installer; wait for it to settle.
       clearTimeout(watchTimer)
       watchTimer = setTimeout(() => void checkForUpdates(true), 2000)
-    })
-    w.on('error', () => {
-      w.close()
-      if (watcher?.watcher === w) watcher = null
+    }, (lookedFor) => {
+      if (!lookedFor) watcher = null
     })
     watcher = { watcher: w, folder: dir }
   } catch {

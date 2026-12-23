@@ -1,7 +1,7 @@
 // What the phone's page is given and may ask for, put together from the app's parts, and its start.
 
 import { app, powerMonitor } from 'electron'
-import { mobilePort, ptys, send, sessionFolders, statuses, hiddenWindow, phoneUnsentAt, ui, waitingForTrust } from './mainContext'
+import { mobilePort, PHONE_ACT_MS, ptys, send, sessionFolders, statuses, hiddenWindow, phoneUnsentAt, ui, waitingForTrust } from './mainContext'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { parseState, mobileSnapshot, mobileItemAsks, mobileItemsDone, mobileItemDone, doneGist, itemAsks, itemsDoneUnseen, botWorkShown, type Item, phoneMayMarkRead, projectFolder, quickCommandsFor, vendorCommand, mobileStartFolder, mobileStartOptions, phonePermissions, launchToStart, unattendedDefaults, repositoryPreference, cleanStartingPoint, PHONE_SAYS, PHONE_START_TASK_ID, type MobileSnapshot, type MobileStartOptions, type VendorId } from '@oyakata/core'
@@ -179,7 +179,7 @@ export function startPhone({ phoneTerminal, recentOutput }: {
       // A message to a session that is not running (ended, or not started since the app opened) starts it.
       act: (sessionId, act) => {
         const status = statuses.get(sessionId)?.status ?? 'not-started'
-        return phoneAct(sessionId, act.kind === 'message' && (status === 'not-started' || status === 'exited') ? { ...act, start: true } : act)
+        return actInWindow(sessionId, act.kind === 'message' && (status === 'not-started' || status === 'exited') ? { ...act, start: true } : act, PHONE_ACT_MS)
       },
       itemSeen: (n, at) => seeKeptItem(n, at),
       itemDone: (n, at) => mobileItemDone(allItems(), n, at),

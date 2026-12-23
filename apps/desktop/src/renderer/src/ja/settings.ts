@@ -10,7 +10,7 @@ export const settings: Readonly<Record<string, string>> = {
   'Import': 'インポート',
   'Import…': 'インポート…',
   'Backup': 'バックアップ',
-  'New computer': '新しいパソコン',
+  'New computer': '新しいコンピューター',
   'Saves your settings, and the names, colors, groups and order of your workbenches, as one file. Keys, commands, accounts, conversations and folder locations are left out. The branch prefix is included.':
     '設定と、ワークベンチの名前・色・グループ・並びを 1 つのファイルに保存します。鍵・コマンド・アカウント・会話・フォルダーの場所は入りません。ブランチプレフィックスは入ります。',
   'Reads a file you exported. You see what will change first.': 'エクスポートしたファイルを読み込みます。変わるものを先に確かめられます。',
@@ -29,7 +29,7 @@ export const settings: Readonly<Record<string, string>> = {
   'Settings in this file that cannot be imported here: {n}. They are skipped.': 'このファイルには、ここではインポートできない設定が {n} 件あります。飛ばします。',
   'Your settings as they are now are saved to a separate file first. Import that file to put them back.': 'いまの設定は、先に別のファイルへ保存します。それをインポートすれば、設定を元に戻せます。',
   'The workbenches you have stay. Commands and environment variables are not in the file: enter them again in Settings.': 'いまあるワークベンチは、そのまま残ります。起動コマンドと環境変数は、このファイルに入っていません。設定で入れ直してください。',
-  'A copy of your settings could not be saved, so nothing was changed.': 'いまの設定の控えを保存できなかったため、何も変えていません。',
+  'A copy of your settings could not be saved, so nothing was changed.': 'いまの設定のバックアップを保存できなかったため、何も変えていません。',
   'Imported terminal themes': 'インポートしたターミナルのテーマ',
   'Blinking terminal cursor': 'ターミナルのカーソルの点滅',
   'Wrap long lines in the editor': 'エディターで長い行を折り返す',

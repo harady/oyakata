@@ -44,10 +44,10 @@ export const phone: Readonly<Record<string, string>> = {
   'A QR code to scan with the phone’s camera, once, within 10 minutes. It opens the page through the relay.':
     'スマートフォンのカメラで読む QR です。使えるのは 1 回、10 分以内です。中継を通してページを開きます。',
   'Connect to the relay or serve it over Tailscale first.': '先に中継に接続するか、Tailscale で公開してください。',
-  'Paired devices': 'ペアリング済みの機器',
+  'Paired devices': 'ペアリング済みのデバイス',
   'To open it on another computer of yours, choose View → Open another computer… in its Oyakata and paste this link. Whoever has the link can pair once, so send it only to yourself.':
     'ご自分の別のコンピューターで開くときは、そのコンピューターの Oyakata で「表示」→「別のコンピューターを開く…」を選び、このリンクを貼り付けてください。リンクを知っている人は 1 回ペアリングできるので、自分以外には送らないでください。',
-  'A device was removed, but that could not be saved yet. Oyakata keeps trying; until it is saved, leave the app open.': '機器を削除しましたが、まだ保存できていません。保存できるまで繰り返します。それまでアプリを終了しないでください。',
+  'A device was removed, but that could not be saved yet. Oyakata keeps trying; until it is saved, leave the app open.': 'デバイスを削除しましたが、まだ保存できていません。保存できるまで繰り返します。それまでアプリを終了しないでください。',
   'Paired {date}': '{date} にペアリング',
   'last seen {date}': '最後は {date}',
   'Tailscale is not installed. Install it on this computer and on the phone, signed in with the same account.':
@@ -58,7 +58,7 @@ export const phone: Readonly<Record<string, string>> = {
   'Served in your tailnet at': 'tailnet 内で公開中：',
   'Stop serving': '公開を停止',
   'Serve over Tailscale': 'Tailscale で公開',
-  'Only the devices in your tailnet reach it, never the internet.': '届くのは tailnet の中の機器だけです。インターネットには出しません。',
+  'Only the devices in your tailnet reach it, never the internet.': '届くのは tailnet の中のデバイスだけです。インターネットには出しません。',
   'Scan it with the phone’s camera, and open the page. It works once, for {minutes} more minutes.':
     'スマートフォンのカメラで読み、ページを開いてください。使えるのは 1 回、あと {minutes} 分です。',
   'Pairing code': 'ペアリングコード',
@@ -90,12 +90,12 @@ export const phone: Readonly<Record<string, string>> = {
   'Install it from the browser’s menu: Add to Home screen.': 'ブラウザーのメニューの「ホーム画面に追加」からインストールできます。',
   'This phone': 'このスマートフォン',
   'Name of this phone': 'このスマートフォンの名前',
-  'Name of this device': 'この機器の名前',
+  'Name of this device': 'このデバイスの名前',
   'Each browser that pairs is listed on its own.': 'ペアリングはブラウザーごとに一覧に出ます。',
   'Connected computer': '接続中のコンピューター',
-  'This device': 'この機器',
-  'Unpair this device': 'この機器のペアリングを解除',
-  'Unpair this device? To use it again, open a new link from the other computer.': 'この機器のペアリングを解除しますか？ もう一度使うには、別のコンピューターでコピーした新しいリンクを開いてください。',
+  'This device': 'このデバイス',
+  'Unpair this device': 'このデバイスのペアリングを解除',
+  'Unpair this device? To use it again, open a new link from the other computer.': 'このデバイスのペアリングを解除しますか？ もう一度使うには、別のコンピューターでコピーした新しいリンクを開いてください。',
   'The other computer did not hear that this device left. Remove it there too: Settings → Phone.': '解除が別のコンピューターに届きませんでした。そのコンピューターの「設定」→「スマートフォン」でも削除してください。',
   'This computer is offline.': 'このコンピューターがオフラインです。',
   'Check its network connection.': 'ネットワークの接続を確認してください。',

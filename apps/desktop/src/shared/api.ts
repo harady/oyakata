@@ -145,6 +145,8 @@ export interface SpawnRequest {
   projectPreview?: string
   /** The worktree a setup shell is preparing. */
   worktreeSetup?: SessionWorktree
+  /** On another machine: the setup command itself, which runs in the person's own shell there. */
+  setupCommand?: string
   /**
    * Take up the terminal a session host left running for this session (see `adoptable`) instead of
    * starting one; the reply is not ok when there is none any more.
