@@ -2,13 +2,17 @@
 // has there, and files of its own, such as the settings that give an agent the addresses of that
 // host's hooks. Done there by a helper sent with the host (src/host/far.ts).
 
+import { randomBytes } from 'node:crypto'
+import { createReadStream } from 'node:fs'
+import { posix } from 'node:path'
+import type { Readable } from 'node:stream'
 import { agentReadiness, parseSignIn, signInCheckArgs, vendorById, type AgentReadiness, type VendorId } from '@oyakata/core'
 import { FAR_ANSWER, type FarChecked, type FarCheckJob, type FarEnvironments, type FarFile, type FarFolders, type FilesJob } from '../shared/farJobs'
 import { QUIET_MS, runFar, told, type FarReady, type StartFar } from './farParts'
 
 /** Has the helper there do one of its jobs, and gives its answer. */
-async function ask(start: StartFar, far: Pick<FarReady, 'helper'>, job: string[], body: unknown, quietMs: number): Promise<unknown> {
-  const r = await runFar(start, [...far.helper, ...job], body === undefined ? null : [JSON.stringify(body)], quietMs)
+async function ask(start: StartFar, far: Pick<FarReady, 'helper'>, job: string[], body: unknown, quietMs: number, input: Readable | null = null): Promise<unknown> {
+  const r = await runFar(start, [...far.helper, ...job], input ?? (body === undefined ? null : [JSON.stringify(body)]), quietMs)
   const line = r.said.split('\n').findLast((l) => l.startsWith(FAR_ANSWER))
   if (r.code !== 0 || !line) throw new Error(told(r))
   return JSON.parse(line.slice(FAR_ANSWER.length))
@@ -63,12 +67,31 @@ export async function farFolders(start: StartFar, far: Pick<FarReady, 'helper'>,
 type FarHome = Pick<FarReady, 'helper' | 'data'>
 const PLAIN_NAME = /^\w[\w.-]*$/
 
+/**
+ * Removes the copies of the host and of Node there that nothing has used for a month: each update of the app
+ * leaves one. Those this app uses are marked as used now.
+ */
+export async function tidyFar(start: StartFar, far: Pick<FarReady, 'helper'>, quietMs = QUIET_MS): Promise<string[]> {
+  const own = far.helper.slice(0, 2).map((program) => posix.dirname(program))
+  return (await ask(start, far, ['tidy', posix.dirname(own[0]!), ...own.map((folder) => posix.basename(folder))], undefined, quietMs)) as string[]
+}
+
 /** Writes a session's files on a machine, open to their user only, and gives the folder they are in there. */
 export async function putFarFiles(start: StartFar, far: FarHome, sessionId: string, files: Record<string, FarFile>, quietMs = QUIET_MS): Promise<string> {
   for (const name of [sessionId, ...Object.keys(files)]) if (!PLAIN_NAME.test(name)) throw new Error(`Not a file's name: ${name}`)
   const folder = `${far.data}/sessions`
   await ask(start, far, ['files', folder], { put: { id: sessionId, files } } satisfies FilesJob, quietMs)
   return `${folder}/${sessionId}`
+}
+
+/**
+ * Sends a file of this computer to a machine, for a session there, and gives its path there. In a
+ * folder of its own, so that one of the same name sent before stays as it is.
+ */
+export async function putFarFile(start: StartFar, far: FarHome, sessionId: string, file: { path: string; name: string; bytes: number }, quietMs = QUIET_MS): Promise<string> {
+  if (!PLAIN_NAME.test(sessionId)) throw new Error(`Not a file's name: ${sessionId}`)
+  const folder = `${far.data}/sessions/${sessionId}/attached-${randomBytes(4).toString('hex')}`
+  return (await ask(start, far, ['file', folder, Buffer.from(file.name).toString('base64url'), String(file.bytes)], undefined, quietMs, createReadStream(file.path))) as string
 }
 
 /** Removes the files there of every session but these: those that ended while the app was away too. */

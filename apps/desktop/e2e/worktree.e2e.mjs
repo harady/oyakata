@@ -550,6 +550,18 @@ try {
     check('confirmed deletion removes the remaining folder', cleared.ok && !existsSync(leftover.path))
   }
 
+  // Git that cannot read a worktree does not make it clean: what goes with it is marked unread.
+  const unreadable = await page.evaluate((root) => window.oyakata.createWorktree(root, { name: 'unreadable' }), repo)
+  if (!unreadable.ok) throw Error(unreadable.error)
+  const unreadableIndex = resolve(unreadable.path, git(unreadable.path, 'rev-parse', '--git-path', 'index'))
+  const goodIndex = readFileSync(unreadableIndex)
+  writeFileSync(unreadableIndex, 'not an index')
+  check('before a worktree goes, what it would lose is marked unread', (await remaining(unreadable)).unread === true, JSON.stringify(await remaining(unreadable)))
+  check('and it is not taken for one with nothing changed',
+    await page.evaluate(({ root, path }) => window.oyakata.worktreeHasChanges(root, path).then(() => false, () => true), unreadable))
+  writeFileSync(unreadableIndex, goodIndex)
+  await page.evaluate(({ root, path, branch }) => window.oyakata.removeWorktree(root, path, branch), unreadable)
+
   // A turn can start after the confirmation, while the sleep request is still being delivered.
   await page.locator('.pane .tab', { hasText: 'Handed work' }).click()
   const location = page.locator('.pane .pane-location')

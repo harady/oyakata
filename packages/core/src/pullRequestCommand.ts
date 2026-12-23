@@ -10,7 +10,15 @@ export type PullRequestWatchRequest =
   | { kind: 'pr-watch'; action: 'unwatch'; number: number; repo?: string }
   | { kind: 'pr-watch'; action: 'list' }
 
+/** `oyakata pr list`: the open pull requests of the app's sessions (see pullRequestList.ts). Any session may ask. */
+export interface PullRequestListRequest {
+  kind: 'pr-list'
+  json: boolean
+}
+
 export const PULL_REQUEST_HELP = [
+  '  pr list [--json]          The open pull requests of the app\'s sessions, in all repositories, by what',
+  '                            each waits for: work, a merge, its agent, or checks and reviewers',
   '  pr watch <number|URL> [--for <span>] [--on checks,review,merged]',
   `                            A bot\'s conversation only: be woken when the pull request\'s checks fail,`,
   '                            someone reviews or comments, or it is merged or closed. --for is a span',
@@ -22,9 +30,10 @@ export const PULL_REQUEST_HELP = [
 const refuse = (message: string): CliReply => ({ ok: false, message: `oyakata: ${message}` })
 
 /** Reads `oyakata pr <args>`. */
-export function parsePullRequestCommand(action: string | undefined, rest: readonly string[]): PullRequestWatchRequest | CliReply {
+export function parsePullRequestCommand(action: string | undefined, rest: readonly string[]): PullRequestWatchRequest | PullRequestListRequest | CliReply {
+  if (action === 'list') return rest.length > 1 || (rest.length === 1 && rest[0] !== '--json') ? refuse('pr list takes only --json') : { kind: 'pr-list', json: rest.length === 1 }
   if (action === 'watching') return rest.length ? refuse('pr watching takes no words') : { kind: 'pr-watch', action: 'list' }
-  if (action !== 'watch' && action !== 'unwatch') return refuse('use pr watch, unwatch or watching')
+  if (action !== 'watch' && action !== 'unwatch') return refuse('use pr list, watch, unwatch or watching')
   const words: string[] = []
   let span: string | undefined
   let on: string | undefined

@@ -9,6 +9,7 @@ import type { ChatOutline } from './chatOutline'
 import type { BotsApi } from './api/bots'
 import type { PhoneApi } from './api/phone'
 import type { GitApi } from './api/git'
+import type { MachinesApi } from './api/machines'
 import type { PullRequestsApi } from './api/pullRequests'
 import type { WorktreesApi } from './api/worktrees'
 import type { FilesApi } from './api/files'
@@ -22,6 +23,7 @@ export type * from './api/files'
 export type * from './api/worktrees'
 export type * from './api/pullRequests'
 export type * from './api/git'
+export type * from './api/machines'
 export type * from './api/phone'
 export type * from './api/bots'
 
@@ -87,7 +89,13 @@ export interface ProjectPreview {
   executable: string
 }
 
-export type SpawnReply = { ok: true; statusSource: StatusSource; previewUrl?: string } | { ok: false; error: string }
+/** Why a session on another machine ended: the connection to the session host there went (the machine stopped, the network went). */
+export const MACHINE_CONNECTION_LOST = 'The connection to its machine was lost'
+
+export type SpawnReply =
+  | { ok: true; statusSource: StatusSource; previewUrl?: string }
+  /** `replacing`: the session host on another machine is of an earlier version, and replacing it ends the sessions it runs there. */
+  | { ok: false; error: string; replacing?: { machine: string; sessions: number } }
 
 export interface SpawnRequest {
   /** Starting a fresh agent conversation, as opposed to restoring one. */
@@ -97,6 +105,8 @@ export interface SpawnRequest {
   cwd: string
   /** A Claude chat: the user already trusted this folder here (Claude Code's own record is read in the main process). */
   folderTrusted?: boolean
+  /** On another machine: its session host, of an earlier version, is replaced first, the sessions it runs ending (the person agreed). */
+  replaceHost?: boolean
   /** The other folders of its project, for its agent to work in too. Those not there, or not trusted, are left out. */
   folders?: string[]
   /** Command to start inside the user's shell. Empty starts a plain shell. */
@@ -135,6 +145,8 @@ export interface SpawnRequest {
 }
 
 export const DRAFT_ATTACHMENT_MAX_BYTES = 20 * 1024 * 1024
+/** The largest file given to an agent on another machine: it is sent whole before the message goes. */
+export const FAR_FILE_MAX_BYTES = 100 * 1024 * 1024
 
 /** How long a History search in the text of past conversations may read, and how many conversations it finds at most. */
 export const BODY_SEARCH_SECONDS = 15
@@ -272,7 +284,7 @@ export interface SessionAnnouncement {
   reason: import('@oyakata/core').Attention
 }
 
-export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, PhoneApi, PullRequestsApi, UsageApi, WorktreesApi {
+export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, MachinesApi, PhoneApi, PullRequestsApi, UsageApi, WorktreesApi {
   projectTools(folder: string): Promise<ProjectTools | null>
   /** The instruction files and memory of a session's folder: those there, and the project's that can be made. */
   instructionFiles(folder: string): Promise<InstructionFile[] | null>

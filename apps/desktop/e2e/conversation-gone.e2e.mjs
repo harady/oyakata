@@ -139,6 +139,9 @@ const CASES = [
   { id: 's_unreadable_terminal', vendor: 'claude', title: 'Unreadable terminal' },
   { id: 's_unreadable_chat', vendor: 'codex', title: 'Unreadable chat', chat: true },
   { id: 's_elsewhere_chat', vendor: 'claude', title: 'Elsewhere chat', chat: true },
+  // Started and never written to: no record was ever made, so there is nothing to resume.
+  { id: 's_unsaid_claude_chat', vendor: 'claude', title: 'Never written to, Claude', chat: true, unsaid: true },
+  { id: 's_unsaid_codex_chat', vendor: 'codex', title: 'Never written to, Codex', chat: true, unsaid: true },
 ].map((c, i) => ({ ...c, conversation: conversation(i + 1) }))
 const byId = (id) => CASES.find((c) => c.id === id).conversation
 const claudeRecords = join(claudeHome, 'projects', 'e2e-project')
@@ -155,7 +158,7 @@ writeFileSync(
   JSON.stringify({
     version: 2,
     chosenPermissions: true,
-    sessions: CASES.map((c, i) => ({ id: c.id, vendor: c.vendor, cwd: folder, title: c.title, createdAt: i + 1, vendorSessionId: c.conversation, ...(c.chat ? { view: 'chat', chatOnly: true } : { view: 'terminal' }) })),
+    sessions: CASES.map((c, i) => ({ id: c.id, vendor: c.vendor, cwd: folder, title: c.title, createdAt: i + 1, ...(c.unsaid ? {} : { lastActiveAt: i + 1 }), vendorSessionId: c.conversation, ...(c.chat ? { view: 'chat', chatOnly: true } : { view: 'terminal' }) })),
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_0', sessionId: CASES[0].id, tabs: CASES.map((c) => c.id) } }],
     activeWorkbenchId: 'wb_main',
     settings: {
@@ -197,6 +200,16 @@ try {
     await tab.waitFor({ timeout: 40000 })
     // Pressed again, the tab shown already would be renamed.
     if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click()
+    if (c.unsaid) {
+      check(`${c.title}: it starts anew, not resuming a conversation that was never written`, await until(() => starts(c.id).length === 1 && starts(c.id)[0].resumed === null, 40000), JSON.stringify(starts(c.id)))
+      await page.waitForTimeout(2000)
+      await shot(c.id)
+      check(`${c.title}: and stays running, with nothing said`, starts(c.id).length === 1 && (await bar.count()) === 0 && (await stopped.count()) === 0, JSON.stringify(starts(c.id)))
+      // Claude Code is given the same ID again; Codex names the thread it starts.
+      if (c.vendor === 'claude') check(`${c.title}: under the ID it had`, saved(c.id).vendorSessionId === c.conversation, JSON.stringify(saved(c.id)))
+      else check(`${c.title}: under the ID Codex gave it`, await until(() => !!saved(c.id).vendorSessionId && saved(c.id).vendorSessionId !== c.conversation), JSON.stringify(saved(c.id)))
+      continue
+    }
     check(`${c.title}: the agent ends without its conversation`, await until(async () => starts(c.id).length === 1 && starts(c.id)[0].resumed === c.conversation && (await stopped.count()) === 1, 40000), JSON.stringify(starts(c.id)))
     if (!c.gone) {
       await page.waitForTimeout(4000)

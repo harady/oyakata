@@ -58,8 +58,19 @@ export function answerBrowserAccess(id: unknown, allow: unknown): boolean {
   return true
 }
 
+/** The question a session's card asks now: a call made together with the one that asked waits for the same answer. */
+const asking = new Map<string, Promise<boolean>>()
+
 function askPerson(sessionId: string): Promise<boolean> {
-  for (const p of pending.values()) if (p.request.sessionId === sessionId) return Promise.resolve(false)
+  const now = asking.get(sessionId)
+  if (now) return now
+  const answer = ask(sessionId)
+  asking.set(sessionId, answer)
+  void answer.then(() => asking.delete(sessionId))
+  return answer
+}
+
+function ask(sessionId: string): Promise<boolean> {
   const id = randomBytes(8).toString('hex')
   const request: BrowserAccessRequest = { id, sessionId, expiresAt: Date.now() + BROWSER_ACCESS_WAIT_MS }
   return new Promise((resolve) => {
@@ -197,6 +208,18 @@ function jsonOf(text: unknown): Record<string, unknown> | null {
   }
 }
 
+/** What a session's calls made together are held to: one after another, on its one tab. */
+const lines = new Map<string, Promise<unknown>>()
+/** The longest a call holds its place: a page that never answers must not stop the calls after it. */
+const CALL_MS = Number(process.env.OYAKATA_BROWSER_CALL_MS) > 0 ? Number(process.env.OYAKATA_BROWSER_CALL_MS) : 60_000
+
+function within(call: Promise<CliReply>): Promise<CliReply> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => resolve(fail('The page did not answer in time. Open an address again with browser_open.')), CALL_MS)
+    call.then(resolve, reject).finally(() => clearTimeout(timer))
+  })
+}
+
 /** `oyakata browser <verb>`: run for the session's agent, on its one tab. */
 export async function browserCommand(sessionId: string, command: BrowserCommand): Promise<CliReply> {
   if (!setup) return fail('oyakata: the browser tools are not available')
@@ -204,6 +227,21 @@ export async function browserCommand(sessionId: string, command: BrowserCommand)
     if (command.verb !== 'open') return fail('The person has not allowed a browser tab in this chat yet: start with browser_open.')
     if (!(await askPerson(sessionId))) return fail('The person did not allow a browser tab in this chat. Go on without it, or say what you needed it for.')
   }
+  // An agent may make several calls at once: two would each open a tab, and mark and unmark it over each other.
+  const before = lines.get(sessionId) ?? Promise.resolve()
+  const run = before.then(() => within(work(sessionId, command)))
+  const after = run.catch(() => {})
+  lines.set(sessionId, after)
+  void after.then(() => {
+    if (lines.get(sessionId) === after) lines.delete(sessionId)
+  })
+  return run
+}
+
+async function work(sessionId: string, command: BrowserCommand): Promise<CliReply> {
+  if (!setup) return fail('oyakata: the browser tools are not available')
+  // The session ended while this call waited its turn.
+  if (!allowed.has(sessionId)) return fail('The person has not allowed a browser tab in this chat yet: start with browser_open.')
   let page = pageOf(sessionId)
   if (command.verb === 'open') {
     if (page) {
@@ -256,6 +294,8 @@ export function releaseBrowser(sessionId: string): void {
   for (const p of [...pending.values()]) if (p.request.sessionId === sessionId) p.finish(false)
   allowed.delete(sessionId)
   tabs.delete(sessionId)
+  // Should it be started again, its calls do not wait behind one of before.
+  lines.delete(sessionId)
   touched.delete(sessionId)
   const m = marks.get(sessionId)
   if (m?.timer) clearTimeout(m.timer)

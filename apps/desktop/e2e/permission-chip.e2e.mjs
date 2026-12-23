@@ -139,6 +139,10 @@ await run('refused', '--dangerously-skip-permissions', { allowSkippingPermission
   check('its command never ran, and nothing can be sent', pid() === 0 && (await box.isDisabled()), starts())
   check('the chat says which command to check', await until(async () => (await page.getByText('Check the command for Claude Code in Settings → Agents').count()) > 0))
   check('the chip explains it', /Settings do not allow/.test((await chip.getAttribute('title')) ?? ''))
+  // The end of the process is taken in after that: the reason stays with a session that reads as exited.
+  check('the session reads as exited', await until(async () => await page.locator('.sidebar .st-exited').count() > 0))
+  check('once it has exited, the chip still says why it was stopped',
+    (await chip.innerText()) === 'Stopped: bypass permissions not allowed' && /Settings do not allow/.test((await chip.getAttribute('title')) ?? ''), await chip.innerText())
   await captureWindow(app, join(shotsDir, 'permission-chip-refused.png'))
 })
 

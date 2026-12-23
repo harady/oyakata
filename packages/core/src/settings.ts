@@ -10,7 +10,7 @@
 import type { AppState, Session, SessionView, VendorId } from './index.ts'
 import { VENDORS, hasChatView, isCustomAgentId, validCustomAgents, vendorById, type CustomAgent } from './index.ts'
 import { acpAgentArgs } from './acpAgents.ts'
-import { machineKey } from './place.ts'
+import { isHere, machineKey } from './place.ts'
 import { cleanLaunchOptions, hasLaunchOptions, isValidOptionValue, permissionChoices, PERMISSION_LEVELS, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
 import { accountEnv, cleanAccounts, hasAccounts, type AccountVendor, type VendorAccount } from './accounts.ts'
 import { cleanBranchPrefix, DEFAULT_BRANCH_PREFIX } from './worktrees.ts'
@@ -1382,6 +1382,16 @@ export function parseEnvLines(text: unknown): Record<string, string> {
 /** The environment variables a vendor's sessions start with, from settings, and those of the account chosen. */
 export function vendorEnv(settings: AppSettings | undefined, vendor: VendorId, account?: VendorAccount): Record<string, string> {
   return vendor === 'shell' ? {} : { ...parseEnvLines(settings?.agentEnv?.[vendor]), ...accountEnv(vendor, account?.folder) }
+}
+
+/**
+ * The command and the variables a session's agent starts with. On another machine they are that
+ * machine's own: the command set here may be a path of this computer, the account a folder of it,
+ * and a variable may hold a key the person gave to this computer only.
+ */
+export function vendorStart(settings: AppSettings | undefined, session: Pick<Session, 'vendor' | 'cwd' | 'account'>): { command: string; env: Record<string, string> } {
+  const { vendor, cwd, account } = session
+  return isHere(cwd) ? { command: vendorCommand(settings, vendor), env: vendorEnv(settings, vendor, account) } : { command: vendorCommand(undefined, vendor), env: {} }
 }
 
 /** Whether an agent is in the new session list (see AppSettings.hiddenAgents). */

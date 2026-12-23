@@ -12,6 +12,7 @@ import fs from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import inspector from 'node:inspector'
 import { join } from 'node:path'
+import { pruneProfileFolders } from './profileFolders'
 
 interface Profile {
   nodes: { id: number; callFrame: { functionName: string; url: string; lineNumber: number } }[]
@@ -313,6 +314,7 @@ export function startProfile(seconds: number, logsFolder: string, pages: () => W
       } catch {
         // The logs folder could not be written; nothing else to do.
       }
+      pruneProfileFolders(logsFolder)
     }
   })()
   return { ok: true, message: `Measuring for ${seconds} s. The result will be in ${folder} (summary.txt), with CPU profiles to open in a browser's developer tools.` }

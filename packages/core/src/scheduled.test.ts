@@ -126,3 +126,10 @@ test('a task keeps its pull request trigger only when it is a number, with the s
   for (const bad of [{ number: 0 }, { number: 1.5 }, { number: '4' }, 'x', null]) assert.equal(parseTask({ ...base, pullRequest: bad })?.pullRequest, undefined)
   assert.equal(parseTask({ ...base, vendor: 'shell', pullRequest: { number: 9 } })?.pullRequest, undefined)
 })
+
+test('a task due every minute, back after more than a week, still runs for the latest minute', () => {
+  const now = new Date(2027, 0, 20, 12, 0, 30).getTime()
+  const every = { id: 't', enabled: true, schedule: { kind: 'cron' as const, expression: '* * * * *' }, catchUpMinutes: 5 }
+  const decision = decideDue(every, now - 10 * 24 * 60 * 60_000, now, false)
+  assert.equal(decision.run, new Date(2027, 0, 20, 12, 0).getTime())
+})

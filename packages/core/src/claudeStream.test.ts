@@ -513,6 +513,8 @@ test('the agent rests until it goes on, writes again or ends its turn', () => {
   assert.deepEqual(retrying, { blocks: [], retrying: { attempt: 2, max: 10 } })
   assert.deepEqual(reduceStreamingReply(retrying, { kind: 'text-delta', index: 0, text: 'Hi' }), { blocks: [{ index: 0, text: 'Hi' }] })
   assert.deepEqual(reduceStreamingReply(retrying, { kind: 'message-start' }), { blocks: [] })
+  assert.deepEqual(reduceStreamingReply(retrying, { kind: 'retried' }), NO_STREAMING_REPLY)
+  assert.deepEqual(reduceStreamingReply(NO_STREAMING_REPLY, { kind: 'retried' }), NO_STREAMING_REPLY)
   assert.deepEqual(reduceStreamingReply(retrying, { kind: 'turn-end', isError: true, interrupted: false, subtype: 'error' } as never), NO_STREAMING_REPLY)
   const resting = reduceStreamingReply(NO_STREAMING_REPLY, { kind: 'resting', on: true, durationMs: 600000 })
   assert.deepEqual(resting, { blocks: [], resting: { durationMs: 600000 } })

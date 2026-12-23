@@ -19,6 +19,7 @@ import {
   placeName,
   aboutFolder,
   isFolderIn,
+  isHere,
   viewableFolders,
   type WindowsShellPreset,
   quickCommandsFor,
@@ -162,6 +163,7 @@ import {
   openDraft,
   pruneDrafts,
   recentFolders,
+  recentFoldersHere,
   updateDraft,
   followUpsOf,
   sendsWithModifierEnter,
@@ -1233,6 +1235,7 @@ export function App() {
     onOpenSession: (id: string) => showSessionRef.current(id),
     sessionsById,
     folders,
+    scheduledFolders: recentFoldersHere(state.sessions),
     onNewHere: (paneId: string) => openNew({ paneId }),
     onNewLike: (paneId: string, s: Session) => openNew({ paneId, cwd: s.cwd || undefined, vendor: s.vendor }),
     onAskAgent: (s: Session, message: string) => draftForAgent(s, message),
@@ -1286,7 +1289,9 @@ export function App() {
     onDraftCancel: (session: Session) => update((s) => removeSession(s, session.id)),
     // A step of setting the agent up, in a terminal tab beside the page: typed, never entered.
     onDraftSetup: async (session: Session, step: SetupStep) => {
-      const line = setupLine(session.vendor, step, window.oyakata.platform, vendorCommand(stateRef.current?.settings, session.vendor))
+      // On another machine the terminal is there, by the agent's usual name: a command set in the settings is of this computer.
+      const there = session.cwd !== '' && !isHere(session.cwd)
+      const line = setupLine(session.vendor, step, there ? 'linux' : window.oyakata.platform, there ? vendorById(session.vendor).command : vendorCommand(stateRef.current?.settings, session.vendor))
       if (!line) return
       const cwd = session.cwd || (await window.oyakata.homeFolder())
       const id = newId('s')
@@ -1294,9 +1299,17 @@ export function App() {
       const titles = { install: t('Install {agent}', { agent }), 'sign-in': t('Sign in to {agent}', { agent }), update: t('Update {agent}', { agent }) }
       const title = titles[step]
       // The Windows installers are PowerShell commands, whatever shell is set.
-      const windowsShell = step === 'install' && window.oyakata.platform === 'win32' ? ('powershell' as const) : undefined
+      const windowsShell = step === 'install' && !there && window.oyakata.platform === 'win32' ? ('powershell' as const) : undefined
       terminals.startShellWithAccount(id, session)
       update((s) => shellBeside(s, session.id, { id, title, cwd, windowsShell, asTab: true })?.state ?? s)
+      terminals.typeWhenReady(id, line)
+      setTimeout(() => terminals.focusSession(id), 0)
+    },
+    // A command to reach another machine, in a terminal tab beside the page: typed, never entered.
+    onDraftTerminal: async (session: Session, title: string, line: string) => {
+      const id = newId('s')
+      const cwd = await window.oyakata.homeFolder()
+      update((s) => shellBeside(s, session.id, { id, title, cwd, asTab: true })?.state ?? s)
       terminals.typeWhenReady(id, line)
       setTimeout(() => terminals.focusSession(id), 0)
     },
@@ -1760,7 +1773,7 @@ export function App() {
   const newBotConversation = async (id: string) => {
     const bot = bots.find((b) => b.id === id)
     if (!bot) return
-    const problem = await startProblem(stateRef.current?.settings, bot.vendor)
+    const problem = await startProblem(stateRef.current?.settings, bot.vendor, bot.folder)
     if (problem) return window.alert(problem)
     const last = stateRef.current?.sessions.find((s) => s.id === bot.homeSessionId && !s.archived)
     if (last && ['working', 'needs-approval'].includes(sessionStatus(last.id)) &&

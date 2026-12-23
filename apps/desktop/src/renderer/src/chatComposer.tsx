@@ -43,6 +43,7 @@ import { useBrowserAccess } from './browserAccess'
 import { AttachmentList, type PendingAttachment } from './attachments'
 import { ChatLocation } from './chatContexts'
 import { openFile } from './files'
+import { useFilesThere } from './filesThere'
 import { ApprovalCard, PlanCard, QuestionCard, TaskPanel, TerminalModelChoice, useTerminalSelector } from './chatCards'
 import { CHAT_DRAFT_EVENT, draftCaret, draftReply, draftText, isDraftQueueing, isReplyLocked, saveDraftReply, saveDraftText, setDraftCaret, setDraftQueueing, setDraftSending, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
 import { CopyTextButton, MessageText } from './chatMarkdown'
@@ -445,6 +446,7 @@ export function Composer(props: {
   const chatAt = useContext(ChatLocation)
   // What Claude Code predicts is sent next: shown faintly in the empty box, taken with Tab or →.
   const predicted = usePromptSuggestion(session.id)
+  const filesGoing = useFilesThere(session.id)
   const suggestion = predicted && !text && running && status !== 'working' && !attachments.length ? predicted : ''
   const hasMessage = Boolean(text.trim()) || attachments.length > 0 || props.attachmentsLoading
   // A chat with no terminal takes the folder as it runs; a terminal is given the command, in an empty box.
@@ -1030,7 +1032,8 @@ export function Composer(props: {
         </div>
       )}
       {startsIt && !waitingFirstMessage(session.id) && <div className="composer-note" role="status">{t('{agent} is not running. Your message starts it again.', { agent: label })}</div>}
-      {((failed && running) || firstUnsent) && <div className="composer-note ask">{t('The message could not be sent. Try again in a moment.')}</div>}
+      {filesGoing.to && <div className="composer-note" role="status">{t('Sending the files to {machine}…', { machine: filesGoing.to })}</div>}
+      {((failed && running) || firstUnsent) && <div className="composer-note ask">{filesGoing.refused ?? t('The message could not be sent. Try again in a moment.')}</div>}
       {goal && <GoalRow goal={goal} actions={goalActions} editing={editingGoal} onEditing={setEditingGoal} disabled={!running} />}
       {goalError && <div className="composer-note ask" role="alert">{t(goalError)}</div>}
       {(plan || showChecklist) && <TaskPanel plan={plan} todos={showChecklist ? checklist : []} latest={!!plan || session.vendor === 'codex'} />}

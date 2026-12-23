@@ -13,12 +13,12 @@
 // Node is not in the app's installer: it is downloaded from nodejs.org, the first time a machine needs
 // it, and checked here against the mark kept below before any of it is sent.
 //
-// Copies no host uses any more are left there for now: whether one does is not known from here, as
-// another computer's Oyakata may have its own host on the same machine.
+// Copies nothing uses any more are removed there (see tidyFar in farSession.ts).
 
 import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream, createWriteStream, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, sep } from 'node:path'
+import { gzipSync } from 'node:zlib'
 import { Readable, Transform, type Writable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { hostFingerprint, hostScriptFiles, ptyScriptsMark, runtimeLabel } from '../shared/hostFingerprint'
@@ -100,11 +100,11 @@ export const TAKE_NODE =
   'if [ $s = 0 ] && [ -d "$1" ]; then rm -r "$2"; elif [ $s = 0 ]; then mv "$2" "$1" || s=1; fi; ' +
   'if [ $s = 0 ]; then echo "oyakata done"; else rm -rf "$2"; fi; exit $s'
 
-/** Takes the code from its input, for Node: the folder's name, and a name for it until it is whole. */
+/** Takes the code, packed, from its input, for Node: the folder's name, and a name for it until it is whole. */
 export const TAKE_CODE =
   'const f=require("node:fs"),p=require("node:path"),[to,part]=process.argv.slice(1).map((n)=>p.join(require("node:os").homedir(),".oyakata","host",n));' +
-  'let s="";process.stdin.setEncoding("utf8").on("data",(d)=>{s+=d}).on("end",()=>{' +
-  'const files=Object.entries(JSON.parse(s));' +
+  'const s=[];process.stdin.on("data",(d)=>{s.push(d)}).on("end",()=>{' +
+  'const files=Object.entries(JSON.parse(require("node:zlib").gunzipSync(Buffer.concat(s))));' +
   'for(const [name,text] of files){const at=p.join(part,name);f.mkdirSync(p.dirname(at),{recursive:true,mode:0o700});f.writeFileSync(at,Buffer.from(text,"base64"),{mode:0o600})}' +
   'if(f.existsSync(to))void f.promises.rm(part,{recursive:true});else f.renameSync(part,to);' +
   'console.log("oyakata done")})'
@@ -221,29 +221,36 @@ export async function nodeArchive(processor: FarProcessor, cache: string, get: G
 
 /** The machine has this long to answer, and to go on taking what it is sent. */
 export const QUIET_MS = 60_000
+/**
+ * What was handed to the connection is not there yet: some of it waits on this computer, about 2 MB with
+ * ssh. This much is allowed for, on the slowest line that is still of use (a phone's, once it is held back).
+ * A line that is cut is told by ssh itself, much sooner.
+ */
+const ON_ITS_WAY = 4 * 1024 * 1024
+const SLOWEST_BYTES_A_MS = 8
 /** The most of what a program said that is kept: its end. A person's whole environment fits. */
 const KEPT_CHARS = 512 * 1024
 
 /** Runs a program there to its end, with `body` as its input, and gives what it said. `taken`: how much of it has gone. */
-export async function runFar(start: StartFar, command: string[], body: Iterable<string> | Readable | null, quietMs: number, taken?: (done: number) => void): Promise<{ code: number | null; said: string; wrong: string }> {
+export async function runFar(start: StartFar, command: string[], body: Iterable<string | Buffer> | Readable | null, quietMs: number, taken?: (done: number) => void): Promise<{ code: number | null; said: string; wrong: string }> {
   const program = start(command)
   let said = ''
   let wrong = ''
   let quiet = false
   let timer: NodeJS.Timeout | undefined
-  const heard = (): void => {
+  const heard = (given = 0): void => {
     clearTimeout(timer)
     timer = setTimeout(() => {
       quiet = true
       program.stop()
-    }, quietMs)
+    }, quietMs + Math.min(given, ON_ITS_WAY) / SLOWEST_BYTES_A_MS)
   }
   heard()
   program.output.setEncoding('utf8').on('data', (text: string) => (said = (said + text).slice(-KEPT_CHARS)))
   program.errors.setEncoding('utf8').on('data', (text: string) => (wrong = (wrong + text).slice(-KEPT_CHARS)))
   const source = body && (body instanceof Readable ? body : Readable.from(body))
   // Why it stopped taking its input is told by how it ends.
-  const given = source ? pipeline(source, counted((done) => (heard(), taken?.(done))), program.input).catch(() => {}) : Promise.resolve(void program.input.on('error', () => {}).end())
+  const given = source ? pipeline(source, counted((done) => (heard(done), taken?.(done))), program.input).catch(() => {}) : Promise.resolve(void program.input.on('error', () => {}).end())
   const { code, why } = await program.ended
   clearTimeout(timer)
   source?.destroy()
@@ -329,7 +336,7 @@ export async function prepareFar(o: {
     if (sent.code !== 0 || !sent.said.includes('oyakata done')) throw new FarError('send', told(sent))
   }
   if (!machine.has(code.folder)) {
-    const sent = await runFar(o.start, [`${host}/${node}/node`, '-e', TAKE_CODE, code.folder, part(code.folder)], [JSON.stringify(code.files)], quietMs)
+    const sent = await runFar(o.start, [`${host}/${node}/node`, '-e', TAKE_CODE, code.folder, part(code.folder)], [gzipSync(JSON.stringify(code.files))], quietMs)
     if (sent.code !== 0 || !sent.said.includes('oyakata done')) throw new FarError('send', told(sent))
   }
   return {

@@ -2,6 +2,9 @@
 // How it is written: see i18n.ja.ts.
 
 export const phone: Readonly<Record<string, string>> = {
+  'Read the description, comments and reviews': '説明・コメント・レビューを読む',
+  'They could not be read from the computer.': 'コンピューターから読み取れませんでした。',
+  'No description, comments or reviews': '説明・コメント・レビューはありません',
   'This terminal is unavailable. Open it on the computer to use it.': 'このターミナルは使用できません。コンピューターで開くと使えます。',
   'This terminal has ended. Restart it on the computer.': 'このターミナルは終了しました。コンピューターで再起動してください。',
   'Send not confirmed. Check the terminal before sending again.': '送信を確認できませんでした。もう一度送信する前にターミナルを確認してください。',
@@ -55,11 +58,11 @@ export const phone: Readonly<Record<string, string>> = {
   'This phone is offline.': 'スマートフォンがオフラインです。',
   'Check your Wi-Fi or mobile data connection.': 'Wi-Fi またはモバイルデータ通信の接続を確認してください。',
   'Check your internet connection and the relay address.': 'インターネット接続と中継のアドレスを確認してください。',
-  'The computer is not connected to the relay.': 'コンピューターが中継に接続されていません。コンピューターで Oyakata が動いているか確かめてください。',
+  'The computer is not connected to the relay.': 'コンピューターが中継に未接続です。Oyakata が動いているか確かめてください。',
   'Wake the computer and open Oyakata.': 'コンピューターのスリープを解除して、Oyakata を開いてください。',
-  'Connected to the relay, but the computer did not answer.': '中継に接続しましたが、コンピューターから応答がありません。コンピューターで Oyakata が動いているか確かめてください。',
+  'Connected to the relay, but the computer did not answer.': '中継に接続しましたが、応答がありません。Oyakata が動いているか確かめてください。',
   'Check the computer’s internet connection and open Oyakata.': 'コンピューターのインターネット接続を確認して、Oyakata を開いてください。',
-  'Oyakata on the computer is not responding.': 'コンピューターの Oyakata が応答していません。コンピューターで Oyakata を開き直してください。',
+  'Oyakata on the computer is not responding.': 'コンピューターの Oyakata が応答していません。Oyakata を開き直してください。',
   'Check Settings → Phone on the computer and try again.': 'コンピューターで「設定」→「スマートフォン」を確認して、もう一度お試しください。',
   'Could not pair this phone.': 'このスマートフォンをペアリングできませんでした。コンピューターの QR をもう一度読み取ってください。',
   'Scan a new pairing code on the computer.': 'コンピューターに新しいペアリング用の QR コードを表示して、読み取ってください。',
