@@ -49,6 +49,7 @@ const finishFirstCompaction = join(userData, 'finish-first-compaction')
 const finishFailedCompaction = join(userData, 'finish-failed-compaction')
 const finishLimit = join(userData, 'finish-limit')
 const networkBack = join(userData, 'network-back')
+const commandGo = join(userData, 'command-go')
 const finishHello = join(userData, 'finish-hello')
 const finishOrdinaryCompactPrompt = join(userData, 'finish-ordinary-compact-prompt')
 const finishRecordedChanges = join(userData, 'finish-recorded-changes')
@@ -274,6 +275,9 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         // As Codex says a request failed and it will try again, until the network is back.
         out({ method: 'error', params: { threadId, turnId: turn, willRetry: true, error: { message: 'Reconnecting... 2/5', codexErrorInfo: 'other', additionalDetails: null } } })
         await waitForSignal(${JSON.stringify(networkBack)})
+        // Back, it runs a command before it writes a word.
+        out({ method: 'item/started', params: { threadId, turnId: turn, item: { type: 'commandExecution', id: 'exec-net', processId: 'p-net', source: 'agent', command: 'node --version', commandActions: [{ type: 'unknown', command: 'node --version' }], status: 'inProgress', cwd: process.cwd(), aggregatedOutput: null, exitCode: null, durationMs: null } } })
+        await waitForSignal(${JSON.stringify(commandGo)})
         await reply('Back online.')
       } else if (text === 'hit limit') {
         await waitForSignal(${JSON.stringify(finishLimit)})
@@ -864,6 +868,8 @@ try {
   await box.press('Enter')
   check('a turn that cannot reach the service says it tries again', await until(async () => (await page.locator('.chat-working').innerText()).includes('Cannot reach the service, trying again (2 of 5)')), await page.locator('.chat-working').innerText().catch(() => 'none'))
   writeFileSync(networkBack, '')
+  check('once it is back and runs a command, the note goes before any words', await until(async () => (await page.locator('.chat-working').innerText()).includes('node --version') && !(await page.locator('.chat-working').innerText()).includes('Cannot reach')), await page.locator('.chat-working').innerText().catch(() => 'none'))
+  writeFileSync(commandGo, '')
   check('and once it is back the reply comes and the note goes', await until(async () => (await page.locator('.chat-list').innerText()).includes('Back online.') && (await page.locator('.chat-working').count()) === 0))
   await settled(page)
 
