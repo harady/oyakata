@@ -15,6 +15,7 @@ import { ChipMenu, MenuItem, MenuList, menuKeys } from './agents'
 import { BrowserDownloads } from './browserDownloads'
 import { BrowserSiteDataDialog } from './browserSiteData'
 import { browserPartition } from '../../shared/browserProfile'
+import { computerPartition } from '../../shared/otherComputer'
 import { t } from './i18n'
 import { CANCEL_PICK_SCRIPT, PICK_SCRIPT, type PickResult } from './pagePick'
 import { createListeners } from './listeners'
@@ -102,6 +103,11 @@ const views = new Map<string, WebviewElement>()
 const ready = new Set<string>()
 // An address can be confirmed before its webview is ready to load it.
 const pendingAddressLoads = new Map<string, (view: WebviewElement) => void>()
+/** The pairing link another computer's page is to load, by page: in memory only, until its document is there. */
+const computerLinks = new Map<string, string>()
+/** How often each was given one: its page is made again for each. */
+const computerLoads = new Map<string, number>()
+const computerListeners = createListeners()
 const navs = new Map<string, PageNav>()
 const listeners = createListeners()
 const changed = listeners.tell
@@ -212,7 +218,7 @@ function followZoom(pageId: string, zoom: number): void {
 }
 
 /** Steps this page's own zoom (null: back to the zoom pages start at). */
-function stepPageZoom(pageId: string, step: 1 | -1 | null): void {
+export function stepPageZoom(pageId: string, step: 1 | -1 | null): void {
   const view = views.get(pageId)
   if (!view || !ready.has(pageId)) return
   const now = ownZoom(pageId)
@@ -366,6 +372,13 @@ function browserUserAgent(clean: boolean): string {
 
 type Rect = { left: number; top: number; width: number; height: number }
 
+/** Loads a pairing link in another computer's page (its tab open already, or about to be). */
+export function pairComputerPage(pageId: string, link: string): void {
+  computerLinks.set(pageId, link)
+  computerLoads.set(pageId, (computerLoads.get(pageId) ?? 0) + 1)
+  computerListeners.tell()
+}
+
 /** The profile a page uses: its own while it is still in the list, else the built-in one (undefined). */
 export function profileOf(page: BrowserPage, profiles: readonly BrowserProfile[] | undefined): string | undefined {
   return page.profile && profiles?.some((p) => p.id === page.profile) ? page.profile : undefined
@@ -417,10 +430,18 @@ export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?:
     for (const id of viewportSizes.keys()) if (!open.has(id)) viewportSizes.delete(id)
     for (const id of pendingAddressLoads.keys()) if (!open.has(id)) pendingAddressLoads.delete(id)
   }, [props.openPages])
+  useEffect(() => {
+    if (!computerLoads.size) return
+    const open = new Set(props.openPages?.map((page) => page.id))
+    for (const id of computerLoads.keys()) if (!open.has(id)) {
+      computerLoads.delete(id)
+      computerLinks.delete(id)
+    }
+  }, [props.openPages])
   return (
     <div className="web-layer">
       {props.pages.map((p) => (
-        <PageFrame key={p.id} page={p} idleHours={props.idleHours ?? DEFAULT_BROWSER_IDLE_HOURS} partition={browserPartition(profileOf(p, props.profiles))} rect={rects.get(p.id) ?? null} defaultZoom={startZoom} cleanUserAgent={props.cleanUserAgent} onChange={props.onChange} />
+        <PageFrame key={p.id} page={p} idleHours={p.computer ? 0 : props.idleHours ?? DEFAULT_BROWSER_IDLE_HOURS} partition={p.computer ? computerPartition(p.computer) : browserPartition(profileOf(p, props.profiles))} rect={rects.get(p.id) ?? null} defaultZoom={startZoom} cleanUserAgent={props.cleanUserAgent && !p.computer} onChange={props.onChange} />
       ))}
     </div>
   )
@@ -492,6 +513,7 @@ function PageFrame(props: FrameProps & { idleHours: number }) {
 function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) {
   const { page } = props
   const viewport = useViewportSize(page.id)
+  const load = useSyncExternalStore(computerListeners.subscribe, () => computerLoads.get(page.id) ?? 0)
   const nav = useNav(page.id)
   const shrink = useShrinks(browserOrigin(nav.url))
   const onChange = useRef(props.onChange)
@@ -548,6 +570,7 @@ function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) 
         view.setUserAgent(browserUserAgent(cleanUserAgent.current))
       }
       ready.add(id)
+      computerLinks.delete(id)
       update()
       const loadAddress = pendingAddressLoads.get(id)
       pendingAddressLoads.delete(id)
@@ -587,7 +610,7 @@ function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) 
       void view.executeJavaScript(`window.scrollTo({left:${position.x},top:${position.y},behavior:'instant'})`).catch(() => {})
     }, { once: true })
     // A local PDF opens where it was read (its zoom and place), as the reader's open parameters say.
-    view.src = pdfViewAddress(page.url, page.pdfView) || 'about:blank'
+    view.src = computerLinks.get(id) ?? (pdfViewAddress(page.url, page.pdfView) || 'about:blank')
     navs.set(id, { ...NO_NAV, url: page.url, title: page.title ?? '' })
     box.appendChild(view)
     views.set(id, view)
@@ -603,7 +626,7 @@ function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) 
     // Made once for the page: its address changing (it went somewhere) does not load it again.
     // Another profile makes it again, loading where the page is.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page.id, props.partition])
+  }, [page.id, props.partition, load])
   useLayoutEffect(() => {
     const view = views.get(page.id)
     if (view && ready.has(page.id)) view.setUserAgent(browserUserAgent(props.cleanUserAgent))
@@ -1200,6 +1223,8 @@ export function BrowserDownloadShelf(props: { pageId: string }) {
 
 /** A page's tab title: its title, else where it is, else a new tab. */
 export function pageTabTitle(page: BrowserPage | undefined, nav?: PageNav): string {
+  // Another computer's page: the name kept for it, never its address with a pairing code.
+  if (page?.computer) return page.title || page.url
   const url = nav?.url || page?.url || ''
   // A page with no title of its own is given its address as one: that is no title.
   const title = [nav?.title, page?.title].find((t) => t && t !== url && t !== 'about:blank')

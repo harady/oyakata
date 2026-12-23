@@ -160,6 +160,7 @@ export const common: Readonly<Record<string, string>> = {
   'Close pane': 'ペインを閉じる',
   'Make the panes the same size': 'ペインを等間隔にそろえる',
   Cancel: 'キャンセル',
+  Connect: '接続',
   'Stop this conversation and start a new one in the same folder': 'この会話を止めて、同じフォルダーで新しい会話を始めます',
   New: '新規',
   'Empty pane': '空のペイン',

@@ -330,7 +330,6 @@ export const sessions: Readonly<Record<string, string>> = {
   'Agent options': 'エージェントの操作',
   'Set as default': 'デフォルトとして設定',
   'A folder of its own, for a short talk': '短い相談用の、専用のフォルダー',
-  Connect: '接続',
   'Connect to': '接続先',
   'Connect to {name}': '{name} に接続',
   'Connecting to {name}…': '{name} に接続中…',

@@ -6,7 +6,7 @@
 import { answerPhoneItem, archivePhoneSession, installPhoneBridge, markItemSeen, readItemDone, markTurnRead, phoneFetch, phoneHas, phoneLink, readFromComputer, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, sendTerminalLine, setPhoneFeatures, setPhoneRelay, setPhoneStatuses, setPhoneToken, startPhoneSession, takeApprovalEvent, watchPhoneLink } from './bridge'
 import { pause, tryNow } from './linkWatch'
 import { forgetRelay, keepRelay, RelayLink, relayInviteFromPage, RelayUnreached, type LinkFailure, type RelayWay } from './relayLink'
-import { closeNotes, onNoteTapped, refreshPush, showTurnBadge, tidyItemNotes, tidyNotes, turnPushOff } from './pagePush'
+import { closeNotes, inAppTab, onNoteTapped, refreshPush, showTurnBadge, tidyItemNotes, tidyNotes, turnPushOff } from './pagePush'
 import { PhoneSettings, PushOffer } from './phoneSettings'
 import { ownPhoneName, tellPhoneName } from './phoneName'
 import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -160,6 +160,8 @@ function App() {
             const old = phoneMismatch(snapshot)
             if (old) return setPhase({ kind: 'mismatch', old })
             setLanguage(snapshot.language)
+            // The tab of another computer's Oyakata is named after this one.
+            if (inAppTab && snapshot.computer?.name) document.title = snapshot.computer.name
             // Drawn again should the app turn out to do more than it says.
             void setPhoneFeatures(snapshot, first).then((more) => more && setPhase((p) => ({ ...p })))
             first = false
@@ -406,7 +408,7 @@ function App() {
         <div className="phone-note">
           {phase.failure && <LinkLost failure={phase.failure} shown={false} linkShown={false} />}
           {loadItem(UNHEARD_KEY) === '1' && <p className="warn">{t('The computer did not hear that this phone left. Remove it there too: Settings, Phone.')}</p>}
-          {phase.failure !== 'pairing' && <p>{t('This phone is not paired. On the computer, open Oyakata, Settings, Phone, and scan the pairing code shown there.')}</p>}
+          {phase.failure !== 'pairing' && <p>{inAppTab ? t('This tab is not paired. On the other computer, open Settings → Phone and copy a new link, then choose Open another computer… here.') : t('This phone is not paired. On the computer, open Oyakata, Settings, Phone, and scan the pairing code shown there.')}</p>}
         </div>
       )}
       {phase.kind === 'live' && phase.snapshot && <PushOffer onShown={setOfferingPush} />}

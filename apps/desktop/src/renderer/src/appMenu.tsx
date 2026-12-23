@@ -27,6 +27,7 @@ export function AppMenu(props: {
   onQuickOpen?: () => void
   onFindFileContents?: () => void
   onSwitchBrowser: () => void
+  onOtherComputer: () => void
   onShortcuts: () => void
   onSessionResources: () => void
   onSettings: () => void
@@ -71,6 +72,7 @@ export function AppMenu(props: {
         // A tab of the app's browser, in the pane in use, to type an address in.
         { label: t('New browser tab'), run: () => openInBrowser('') },
         { label: t('Switch to the browser or back'), run: props.onSwitchBrowser },
+        { label: t('Open another computer…'), run: props.onOtherComputer },
         { label: t('Agent activity…'), run: props.onAgentActivity },
         { label: t('Resource manager…'), run: props.onSessionResources },
         'separator',

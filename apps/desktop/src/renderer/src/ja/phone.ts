@@ -99,6 +99,8 @@ export const phone: Readonly<Record<string, string>> = {
   'It could not be started.': '始められませんでした。',
   'Start a session on the computer first; its folder shows here.': 'まずコンピューターでセッションを始めてください。そのフォルダーがここに出ます。',
   'Pairing…': 'ペアリング中…',
+  'This tab is not paired. On the other computer, open Settings → Phone and copy a new link, then choose Open another computer… here.':
+    'このタブはペアリングされていません。別のコンピューターで「設定」→「スマートフォン」を開いて新しいリンクをコピーし、ここで「別のコンピューターを開く…」を選んでください。',
   'This phone is not paired. On the computer, open Oyakata, Settings, Phone, and scan the pairing code shown there.':
     'このスマートフォンはまだペアリングされていません。コンピューターの Oyakata で「設定 → スマートフォン」を開き、出てくる QR を読んでください。',
   'This link is for another computer. This phone is paired with {computer}.': 'このリンクは別のコンピューターのものです。このスマートフォンは {computer} とペアリングされています。',

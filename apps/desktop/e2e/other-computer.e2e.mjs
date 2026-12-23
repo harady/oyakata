@@ -1,0 +1,350 @@
+// End-to-end check of another computer opened in a tab, with two copies of the app: "home" serves the
+// page it serves a phone, and "notebook" opens it from a pairing link. Its sessions are read,
+// written to and answered there; the tab stays at that computer's address, has no bridge to the
+// app and is out of reach of the notebook's own agents; removed at home, it is cut off at once.
+// Drives a build of the app with Playwright.
+//
+//   pnpm build && node e2e/other-computer.e2e.mjs
+//
+// Runs hidden like layout.e2e.mjs, and serves on this computer only.
+
+import { _electron as electron } from 'playwright-core'
+import { createServer } from 'node:http'
+import { createRequire } from 'node:module'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { delimiter, dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { tempFolder } from './testData.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const shotsDir = join(appDir, '../..', '.scratch', 'e2e')
+mkdirSync(shotsDir, { recursive: true })
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : `  ${detail}`}`)
+}
+const until = async (fn, timeout = 15_000) => {
+  for (const end = Date.now() + timeout; Date.now() < end; await new Promise((r) => setTimeout(r, 150))) if (await Promise.resolve().then(fn).catch(() => false)) return true
+  return false
+}
+
+// ---- Home -------------------------------------------------------------------------------
+
+const homeData = tempFolder()
+const homeWork = join(homeData, 'web')
+mkdirSync(homeWork)
+const claudeHome = join(homeData, 'claude-home')
+mkdirSync(join(claudeHome, 'projects', 'e2e-project'), { recursive: true })
+const port = 20000 + Math.floor(Math.random() * 20000)
+const origin = `http://127.0.0.1:${port}`
+
+// A stand-in for Claude Code: it writes its record of the conversation as Claude Code does, says
+// each message back, and asks for permission (with the app's hook) when told to write a file.
+const agent = join(homeData, 'stand-in-claude.mjs')
+writeFileSync(
+  agent,
+  `import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+const args = process.argv.slice(2)
+if (args[0] === 'auth' || args.includes('--version')) {
+  console.log(args[0] === 'auth' ? '{"loggedIn":true}' : '2.1.0 (Claude Code)')
+  process.exit(0)
+}
+const arg = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
+const id = arg('--resume') ?? arg('--session-id') ?? 'none'
+const hooks = arg('--settings') ? JSON.parse(readFileSync(arg('--settings'), 'utf8')).hooks ?? {} : {}
+const post = (name, body = {}) => {
+  const url = hooks[name]?.[0]?.hooks?.[0]?.url
+  return url ? fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: id, ...body }) }) : Promise.resolve(null)
+}
+const file = join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'e2e-project', id + '.jsonl')
+let n = Date.now()
+const line = (o) => appendFileSync(file, JSON.stringify({ uuid: 'x' + ++n, timestamp: new Date().toISOString(), ...o }) + '\\n')
+const say = (text) => line({ type: 'assistant', message: { content: [{ type: 'text', text }] } })
+if (!existsSync(file)) {
+  writeFileSync(file, '')
+  say('Hello from the agent')
+}
+process.stdout.write('\\x1b[?2004h' + 'stand-in agent ready\\r\\n')
+void post('SessionStart')
+process.stdin.setRawMode?.(true)
+let buf = ''
+process.stdin.on('data', (d) => {
+  buf += d.toString()
+  let at
+  while ((at = buf.search(/\\r/)) >= 0) {
+    const text = buf.slice(0, at).replace(/\\x1b\\[20[01]~/g, '').trim()
+    buf = buf.slice(at + 1)
+    if (!text) continue
+    if (text === 'quit') process.exit(0)
+    void (async () => {
+      await post('UserPromptSubmit', { prompt: text })
+      line({ type: 'user', message: { role: 'user', content: text } })
+      const write = /^write (\\S+)$/.exec(text)
+      if (write) {
+        const child = { agent_id: 'notes-helper', agent_type: 'Notes helper' }
+        const res = await post('PermissionRequest', { tool_name: 'Write', tool_input: { file_path: write[1], content: 'hello' }, ...child })
+        const reply = res ? await res.text() : ''
+        const d = reply ? JSON.parse(reply).hookSpecificOutput?.decision : undefined
+        say('Decision for ' + write[1] + ': ' + (d ? d.behavior : 'none') + (d?.message ? ' — ' + d.message : ''))
+      } else {
+        // A real agent answers after the person's line, not in the same instant.
+        await new Promise((done) => setTimeout(done, 300))
+        say('Echo: ' + text)
+      }
+      await post('Stop')
+    })()
+  }
+})
+`,
+)
+const now = Date.now() - 60_000
+writeFileSync(join(homeData, 'state.json'), JSON.stringify({
+  version: 2,
+  chosenPermissions: true,
+  sessions: [
+    { id: 's_build', vendor: 'claude', cwd: homeWork, title: 'Build', createdAt: 1, lastActiveAt: now + 2, vendorSessionId: 'b1b2b3b4-c5c6-4d7d-8e8e-f9f9f9f9f9f9' },
+    { id: 's_docs', vendor: 'shell', cwd: homeWork, title: 'Docs', createdAt: 2, lastActiveAt: now },
+  ],
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } }],
+  activeWorkbenchId: 'wb_main',
+  settings: { commands: { codex: 'oyakata-test-missing-codex', claude: `node '${agent}'` } },
+}))
+
+// ---- Notebook, with an agent of its own that may use the browser ------------------------
+
+const bookData = tempFolder()
+const bookWork = join(bookData, 'work')
+mkdirSync(bookWork)
+const bookLog = join(bookData, 'started.json')
+const bookClaude = join(bookData, 'claude-config')
+const own = '33333333-4444-4555-8666-777777777777'
+mkdirSync(join(bookClaude, 'projects', 'work'), { recursive: true })
+writeFileSync(join(bookClaude, 'projects', 'work', `${own}.jsonl`), JSON.stringify({ type: 'user', uuid: 'u0', message: { role: 'user', content: 'Earlier question' } }) + '\n')
+writeFileSync(join(bookData, 'fake-claude.mjs'), `import { writeFileSync } from 'node:fs'
+const args = process.argv.slice(2)
+if (args[0] === '--version') {
+  console.log('2.1.333 (Claude Code)')
+  process.exit(0)
+}
+if (!args.includes('-p')) {
+  console.log(JSON.stringify({ loggedIn: true }))
+  process.exit(0)
+}
+writeFileSync(${JSON.stringify(bookLog)}, JSON.stringify({ url: process.env.OYAKATA_CLI_URL, session: process.env.OYAKATA_SESSION_ID }))
+process.stdin.resume()
+`)
+writeFileSync(
+  join(bookData, process.platform === 'win32' ? 'claude.cmd' : 'claude'),
+  process.platform === 'win32' ? '@ECHO off\r\nSET dp0=%~dp0\r\nnode "%dp0%\\fake-claude.mjs" %*\r\n' : `#!/bin/sh\nexec node '${join(bookData, 'fake-claude.mjs')}' "$@"\n`,
+  { mode: 0o755 },
+)
+writeFileSync(join(bookData, 'state.json'), JSON.stringify({
+  version: 2,
+  chosenPermissions: true,
+  sessions: [{ id: 's_own', vendor: 'claude', cwd: bookWork, title: 'Own', createdAt: 1, view: 'chat', chatOnly: true, vendorSessionId: own }],
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_own' } }],
+  activeWorkbenchId: 'wb_main',
+  settings: { commands: { claude: 'claude' } },
+}))
+const bookState = () => JSON.parse(readFileSync(join(bookData, 'state.json'), 'utf8'))
+
+// Somewhere else, which nothing in the tab may reach.
+const reached = []
+const elsewhere = createServer((req, res) => {
+  reached.push(req.url)
+  res.setHeader('content-type', 'text/html')
+  res.end('<title>Elsewhere</title>')
+}).listen(0, '127.0.0.1')
+await new Promise((r) => elsewhere.once('listening', r))
+const away = `http://127.0.0.1:${elsewhere.address().port}`
+
+const start = (userData, env) => electron.launch({
+  executablePath: electronPath,
+  args: [appDir],
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '0', ...env },
+})
+const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
+const startBook = () => start(bookData, { CLAUDE_CONFIG_DIR: bookClaude, [pathKey]: bookData + delimiter + (process.env[pathKey] ?? '') })
+
+const home = await start(homeData, {
+  OYAKATA_MOBILE_PORT: String(port),
+  CLAUDE_CONFIG_DIR: claudeHome,
+  OYAKATA_TEST_TAILSCALE: JSON.stringify({ installed: true, running: true, host: 'desk.example.ts.net', ownerLogin: 'owner@example.com', httpsReady: true }),
+})
+let book
+try {
+  const homePage = await home.firstWindow()
+  await homePage.waitForSelector('.sidebar')
+  await homePage.getByRole('button', { name: 'Settings' }).click()
+  const settings = homePage.locator('.modal.settings')
+  await settings.locator('.settings-nav').getByRole('button', { name: 'Phone' }).click()
+  await settings.getByRole('checkbox', { name: 'Open Oyakata on the phone' }).check()
+  check('home serves its page', await until(async () => (await fetch(origin)).status === 200))
+  const newLink = async () => `${origin}/#pair=${(await homePage.evaluate(() => window.oyakata.mobilePair())).code}`
+  await homePage.keyboard.press('Escape')
+  await homePage.locator('.sidebar .session', { hasText: 'Build' }).click()
+
+  book = await startBook()
+  let page = await book.firstWindow()
+  await page.waitForSelector('.chat', { timeout: 40_000 })
+  page.setDefaultTimeout(10_000)
+
+  /** The other computer's page, told by where it is and by not being one of the browser's. */
+  const inTab = (js) => book.evaluate(({ webContents, session }, js) => {
+    const guest = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.session !== session.fromPartition('persist:oyakata-browser'))
+    if (!guest) throw new Error('no page of another computer')
+    return guest.executeJavaScript(js, true)
+  }, js)
+  const text = () => inTab('document.body.innerText').catch((e) => `no text: ${e.message}`)
+  const picture = async (name) => writeFileSync(join(shotsDir, name), Buffer.from(await book.evaluate(async ({ BrowserWindow }) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents
+    wc.invalidate()
+    await new Promise((r) => setTimeout(r, 500))
+    return (await wc.capturePage()).toPNG().toString('base64')
+  }), 'base64'))
+
+  // ---- Opening ----
+  const dialog = page.locator('dialog.other-computer')
+  const openDialog = async () => {
+    await page.locator('.pane .tab-new').first().click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Open another computer…' }).click()
+    await dialog.waitFor()
+  }
+  await openDialog()
+  const field = dialog.getByLabel('Link from the other computer')
+  const connect = dialog.getByRole('button', { name: 'Connect' })
+  for (const wrong of [away, 'http://desk.example.com/#pair=abc', `${origin}/`, 'https://desk.example.ts.net@elsewhere.example/#pair=abc']) {
+    await field.fill(wrong)
+    check(`refused: ${wrong.replace(/:\d+/, '')}`, (await connect.isDisabled()) && (await dialog.getByRole('alert').isVisible()))
+  }
+  const link = await newLink()
+  const code = link.split('=')[1]
+  await field.fill(link)
+  check('the address is shown before anything opens', (await dialog.getByRole('status').innerText()).includes(origin) && !(await dialog.getByRole('status').innerText()).includes(code) && (await page.locator('webview').count()) === 0)
+  await picture('other-computer-1-dialog.png')
+  await connect.click()
+  check('it pairs, and lists the sessions there', await until(async () => (await inTab("document.querySelectorAll('.phone-session').length")) === 2, 30_000), (await text()).slice(0, 300))
+  const name = await inTab('document.title')
+  check("the tab has that computer's name", name !== 'Oyakata' && await until(async () => (await page.locator('.web-tab .tab-title').innerText()) === name), name)
+  check('with none of the browser\'s tools', (await page.locator('.web-bar').count()) === 0)
+  check('neither notes nor installing is offered there', (await inTab("document.querySelectorAll('.phone-offer').length")) === 0)
+  check('the code is kept nowhere', await until(() => bookState().settings.otherComputers?.[0]?.name === name) && !readFileSync(join(bookData, 'state.json'), 'utf8').includes(code), JSON.stringify(bookState().settings.otherComputers))
+
+  // ---- Working there ----
+  await inTab("[...document.querySelectorAll('.phone-session')].find((e) => e.innerText.includes('Build')).click()")
+  check('a session opens as its chat', await until(async () => (await text()).includes('Hello from the agent'), 30_000), (await text()).slice(-300))
+  const say = async (words) => {
+    await inTab("document.querySelector('.phone-chat textarea').focus()")
+    await book.evaluate(async ({ webContents, session }, words) => {
+      const guest = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.session !== session.fromPartition('persist:oyakata-browser'))
+      await guest.insertText(words)
+      for (const type of ['rawKeyDown', 'char', 'keyUp']) guest.sendInputEvent({ type, keyCode: type === 'char' ? '\r' : 'Return' })
+    }, words)
+  }
+  await say('hello from the notebook')
+  check('a message is sent and answered', await until(async () => (await text()).includes('Echo: hello from the notebook'), 30_000), (await text()).slice(-300))
+  await say('write notes.txt')
+  check('a permission is asked for', await until(async () => (await inTab("document.querySelectorAll('.phone-chat .approval button').length")) > 0, 30_000))
+  await picture('other-computer-2-approval.png')
+  await inTab("[...document.querySelectorAll('.phone-chat .approval button')].find((b) => /^(Allow|Yes)/.test(b.innerText.trim())).click()")
+  check('answered in the tab, the agent goes on', await until(async () => (await text()).includes('Decision for notes.txt: allow'), 30_000), (await text()).slice(-300))
+  check('its text can be copied', (await inTab("navigator.clipboard.writeText('copied').then(() => 'yes', (e) => e.message)")) === 'yes')
+
+  // ---- What it may not do ----
+  check('it has no bridge to this app, and no Node', (await inTab("(async () => [await window.oyakata.loadState(), typeof require, typeof process].join())()")) === ',undefined,undefined')
+  for (const permission of ['camera', 'microphone', 'geolocation', 'notifications']) check(`${permission} is refused`, (await inTab(`navigator.permissions.query({ name: '${permission}' }).then((p) => p.state)`)) === 'denied')
+  await inTab(`location.href = '${away}/moved'`).catch(() => {})
+  await inTab(`(() => { const a = document.createElement('a'); a.href = '${away}/linked'; document.body.append(a); a.click(); a.remove() })()`).catch(() => {})
+  await new Promise((r) => setTimeout(r, 1000))
+  check('it does not go to another address', (await inTab('location.origin')) === origin && reached.length === 0, `${await inTab('location.href')} ${reached}`)
+  // The session's own rule, without the page's content policy or the navigation events: a load the app itself is made to ask for.
+  await page.evaluate((to) => document.querySelector('webview').loadURL(to).catch(() => {}), `${away}/loaded`)
+  check('not even when the app loads one in it', reached.length === 0, String(reached))
+  await page.evaluate((to) => document.querySelector('webview').loadURL(to).catch(() => {}), `${origin}/`)
+  check('loaded again, it is still paired', await until(async () => (await inTab("document.querySelectorAll('.phone-session, .phone-chat').length")) > 0, 20_000), (await text()).slice(0, 300))
+  await inTab(`void window.open('${away}/outside')`)
+  check('a link out opens in the usual browser', await until(async () => String(await book.evaluate(() => globalThis.oyakataTestOpened)).includes('/outside')) && (await page.locator('webview').count()) === 1)
+  const partition = await page.evaluate(() => document.querySelector('webview').getAttribute('partition'))
+  const attachWith = (src) => page.evaluate(async ({ partition, src }) => {
+    const view = document.createElement('webview')
+    view.setAttribute('partition', partition)
+    let made = false
+    view.addEventListener('did-attach', () => { made = true })
+    view.src = src
+    document.body.append(view)
+    await new Promise((r) => setTimeout(r, 1500))
+    view.remove()
+    return made
+  }, { partition, src })
+  check("its storage is given to no other address", (await attachWith(`${away}/attached`)) === false && reached.length === 0, String(reached))
+
+  // ---- The agents here ----
+  const guest = await page.evaluate(() => document.querySelector('webview').getWebContentsId())
+  check('no picture of it is given', (await page.evaluate((id) => window.oyakata.picturePagePart(id, { x: 0, y: 0, width: 50, height: 50 }), guest)) === null)
+  check('nor is it one of the browser\'s pages', (await page.evaluate(([id, at]) => window.oyakata.clearBrowserSiteData(id, at, true), [guest, origin])) === 'site-changed')
+  check("this computer's agent is started", await until(() => existsSync(bookLog), 30_000))
+  const started = JSON.parse(readFileSync(bookLog, 'utf8'))
+  const browser = (...args) => fetch(started.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: started.session, args: ['browser', ...args], cwd: bookWork }) }).then((r) => r.json())
+  await page.getByRole('tab', { name: /Own/ }).click()
+  const asked = browser('open', `${origin}/`)
+  await page.locator('.secret-card').getByRole('button', { name: 'Allow in this chat' }).click({ timeout: 20_000 })
+  const opened = await asked
+  check('an agent opening the same address gets a page of its own', opened.ok === true, JSON.stringify(opened))
+  let seen = ''
+  check('which is not paired, and shows no session', await until(async () => /not paired|ペアリングされていません/.test(seen = (await browser('snapshot')).message), 20_000) && !seen.includes('Build') && !seen.includes('hello from the notebook'), seen.slice(0, 400))
+  await page.locator('.web-tab', { hasText: name }).click()
+
+  // ---- After a restart of the notebook ----
+  await until(() => bookState().browserPages?.some((p) => p.computer))
+  await book.close()
+  book = await startBook()
+  page = await book.firstWindow()
+  await page.waitForSelector('.sidebar')
+  page.setDefaultTimeout(10_000)
+  await page.locator('.web-tab', { hasText: name }).click()
+  check('after a restart it opens again, still paired', await until(async () => (await inTab("document.querySelectorAll('.phone-session, .phone-chat').length")) > 0, 30_000), (await text()).slice(0, 300))
+
+  // ---- Removed at home ----
+  await homePage.getByRole('button', { name: 'Settings' }).click()
+  await settings.locator('.settings-nav').getByRole('button', { name: 'Phone' }).click()
+  const from = Date.now()
+  await settings.locator('.mobile-devices li').getByRole('button', { name: 'Remove' }).click()
+  const cut = await until(async () => (await text()).includes('not paired'), 5_000)
+  check('removed at home, it is cut off at once', cut, `${Date.now() - from} ms; ${(await text()).slice(0, 200)}`)
+  await homePage.keyboard.press('Escape')
+
+  // ---- Paired again in the same tab, then forgotten here ----
+  const again = page.locator('dialog.other-computer')
+  await page.locator('.pane .tab-new').first().click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Open another computer…' }).click()
+  check('it is in the list by its name', (await again.locator('.other-computer-open').innerText()).includes(name))
+  await picture('other-computer-3-list.png')
+  await again.getByLabel('Link from the other computer').fill(await newLink())
+  await again.getByRole('button', { name: 'Connect' }).click()
+  check('a new link pairs again in the tab that is open', await until(async () => (await inTab("document.querySelectorAll('.phone-session').length")) === 2, 30_000) && (await page.locator('.web-tab', { hasText: name }).count()) === 1, (await text()).slice(0, 300))
+  await page.locator('.pane .tab-new').first().click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Open another computer…' }).click()
+  page.once('dialog', (d) => void d.accept())
+  await again.getByRole('button', { name: `Forget ${name}` }).click()
+  check('forgotten, its tab closes and it leaves the list', await until(async () => (await page.locator('.web-tab', { hasText: name }).count()) === 0 && (await again.locator('.other-computer-open').count()) === 0))
+  const kept = await page.evaluate(async ({ partition, src }) => {
+    const view = document.createElement('webview')
+    view.setAttribute('partition', partition)
+    view.src = src
+    document.querySelector('dialog.other-computer').append(view)
+    await new Promise((r) => view.addEventListener('dom-ready', r, { once: true }))
+    return view.executeJavaScript("localStorage.getItem('oyakata-phone-token')")
+  }, { partition, src: `${origin}/` })
+  check('and its key is gone from this computer', kept === null, String(kept))
+  check('nothing in it ever reached another address', reached.length === 0, String(reached))
+} finally {
+  await book?.close().catch(() => {})
+  await home.close().catch(() => {})
+  elsewhere.close()
+}
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)
