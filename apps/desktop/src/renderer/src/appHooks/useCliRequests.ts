@@ -140,7 +140,10 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     let untrusted: string[] | undefined
     if (request.worktree === 'new') {
       const settings = stateRef.current?.settings
-      const made = await makeWorktree(settings, cwd, { vendor, view: newSessionView(settings, vendor, request.view) })
+      const made = await makeWorktree(settings, cwd, { vendor, view: newSessionView(settings, vendor, request.view) }, {
+        ...(request.worktreeName ? { name: request.worktreeName } : {}),
+        ...(request.worktreeFrom ? { from: request.worktreeFrom } : {}),
+      })
       if (!made.ok) return { ok: false, message: `oyakata: the worktree could not be made: ${whyNotMade(made)}` }
       worktree = worktreeMade(made)
       cwd = made.cwd
