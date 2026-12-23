@@ -11,6 +11,7 @@ import { basename } from 'node:path'
 import {
   type ChecksAnswer,
   type GithubReference,
+  type LinkedPullRequest,
   type ListedPullRequest,
   type Session,
   type SessionStatus,
@@ -30,6 +31,8 @@ import {
   checksQuestion,
   CHECKS_MOST,
   CHECKS_PER_QUESTION,
+  pullRequestAddress,
+  pullRequestName,
   pullRequestRepository,
   checksStillShown,
   parsePullRequestCommits,
@@ -1044,7 +1047,7 @@ async function readProjectPullRequests(root: string): Promise<ProjectPullRequest
 }
 
 /** A pull request's checks as gh reports them; null when they cannot be read (no gh, offline), [] when it has none. */
-function readChecks(root: string, n: number): Promise<PullRequestCheck[] | null> {
+function readChecks(root: string | undefined, n: number | string): Promise<PullRequestCheck[] | null> {
   // The checks drive a stand-in: a file of each pull request's checks, by number, read anew each time.
   const stand = process.env.OYAKATA_E2E_PULL_REQUEST_CHECKS
   if (stand) {
@@ -1077,6 +1080,8 @@ async function readChecksTogether(wanted: readonly { root: string; number: numbe
   const alone: { root: string; number: number }[] = []
   const together: { root: string; number: number; owner: string; name: string }[] = []
   for (const w of wanted) {
+    // Said again only by an answer of now.
+    mergeRead.delete(checksKey(w.root, w.number))
     const url = Object.values(found.get(w.root) ?? {}).find((pr) => pr.number === w.number)?.url
     const repo = url && !process.env.OYAKATA_E2E_PULL_REQUEST_CHECKS ? pullRequestRepository(url) : null
     if (repo) together.push({ ...w, ...repo })
@@ -1151,12 +1156,54 @@ export async function pullRequestChecks(items: unknown): Promise<Record<string, 
   return out
 }
 
+/** What was last read of the pull requests sessions are linked to by address, by address in small letters. */
+const linkedRead = new Map<string, { at: number; read: LinkedPullRequest }>()
+/** One look at a time: the next one finds what the last one read. */
+let linkedReading: Promise<unknown> = Promise.resolve()
+
+/**
+ * The pull requests at these addresses on github.com with their checks, by address in small letters. One
+ * read in the last few seconds, or merged, is not asked for again. One that cannot be read now is told as
+ * it was last read, without its checks once those are old; one never read is left out.
+ */
+export function linkedPullRequests(urls: unknown): Promise<Record<string, LinkedPullRequest>> {
+  const wanted = [...new Set((Array.isArray(urls) ? urls : []).flatMap((u) => pullRequestAddress(u)?.toLowerCase() ?? []))].slice(0, CHECKS_MOST)
+  const look = linkedReading.then(() => readLinked(wanted.filter((url) => {
+    const had = linkedRead.get(url)
+    return !had || (had.read.pullRequest.state !== 'merged' && Date.now() - had.at >= CHECKS_FRESH_MS)
+  })))
+  linkedReading = look.catch(() => {})
+  return look.then(() => Object.fromEntries(wanted.flatMap((url) => {
+    const had = linkedRead.get(url)
+    return had ? [[url, checksStillShown(had.at, Date.now()) || had.read.pullRequest.state === 'merged' ? had.read : { ...had.read, checks: undefined }]] : []
+  })))
+}
+
+async function readLinked(urls: readonly string[]): Promise<void> {
+  const targets = urls.map((url) => ({ url, ...pullRequestRepository(url)!, number: Number(url.slice(url.lastIndexOf('/') + 1)) }))
+  const parts = Array.from({ length: Math.ceil(targets.length / CHECKS_PER_QUESTION) }, (_, i) => targets.slice(i * CHECKS_PER_QUESTION, (i + 1) * CHECKS_PER_QUESTION))
+  await Promise.all(parts.map(async (part) => {
+    // The checks drive a stand-in: a file of what GitHub says of each, by address, read anew each time.
+    const stand = process.env.OYAKATA_E2E_LINKED_PULL_REQUESTS
+    const said = stand ? (JSON.parse(readFileSync(stand, 'utf8')) as Record<string, unknown>) : undefined
+    const out = said ? JSON.stringify({ data: Object.fromEntries(part.map((t, i) => [`p${i}`, { pullRequest: said[t.url] ?? null }])) })
+      : (await gh(undefined, ['api', '--hostname', 'github.com', 'graphql', '-f', `query=${checksQuestion(part)}`], 16 * 1024 * 1024)).out
+    const answers = parseChecksAnswer(out, part) ?? []
+    await Promise.all(part.map(async ({ url }, i) => {
+      const answer = answers[i]
+      if (!answer?.pullRequest) return
+      const checks = answer.checks === 'more' ? ((await readChecks(undefined, url)) ?? undefined) : answer.checks
+      linkedRead.set(url, { at: Date.now(), read: { ...answer, pullRequest: answer.pullRequest, checks } })
+    }))
+  }))
+}
+
 /** The list of a repository's pull requests is asked for again no sooner than this for `oyakata pr list`. */
 const LISTED_FRESH_MS = 60_000
 
 /**
- * The open pull requests of these sessions' branches with what each stands at, one for each however many
- * sessions work on it; and the repositories GitHub told nothing of.
+ * The open pull requests of these sessions, of their branches or linked to them, with what each stands at:
+ * one for each however many sessions work on it; and the repositories GitHub told nothing of.
  */
 export async function pullRequestsOfSessions(sessions: readonly Session[], statusOf: (sessionId: string) => SessionStatus | undefined): Promise<{ list: ListedPullRequest[]; unread: string[] }> {
   const trees = sessions.flatMap((session) => {
@@ -1164,6 +1211,8 @@ export async function pullRequestsOfSessions(sessions: readonly Session[], statu
     return own?.branch ? [own, ...(own.others ?? [])].map(({ root, branch }) => ({ root, branch, session })) : []
   }).filter((t) => isFullPath(t.root) && t.branch)
   const roots = [...new Set(trees.map((t) => t.root))]
+  const linking = sessions.filter((s) => !s.draft && !s.archived && s.pullRequestLinks)
+  const linkedNow = linkedPullRequests(linking.flatMap((s) => s.pullRequestLinks!))
   const old = roots.filter((root) => Date.now() - (lookedAt.get(root) ?? 0) >= LISTED_FRESH_MS)
   const links = trees.flatMap(({ root, branch, session }) => (session.worktree?.pullRequest && root === session.worktree.root ? [{ root, branch, number: session.worktree.pullRequest }] : []))
   if (old.length) await pullRequestsOf(old, links)
@@ -1177,12 +1226,25 @@ export async function pullRequestsOfSessions(sessions: readonly Session[], statu
     listed.sessions.push({ id: session.id, name: session.title, status: statusOf(session.id) })
   }
   const checks = await pullRequestChecks([...byKey.values()].map(({ root, number }) => ({ root, number })))
-  const list = [...byKey.values()].map(({ root, ...pr }) => {
+  const list: ListedPullRequest[] = [...byKey.values()].map(({ root, ...pr }) => {
     const key = checksKey(root, pr.number)
     const more = mergeRead.get(key)
     return { ...pr, checks: checks[key], mergeable: more?.mergeable, review: more?.review ?? pr.review }
   })
-  return { list, unread: roots.filter((root) => failedAt.has(root) || !found.has(root)).map((root) => basename(root)) }
+  const linked = await linkedNow
+  const unreadLinks = new Set<string>()
+  for (const session of linking) {
+    for (const url of session.pullRequestLinks!) {
+      const read = linked[url.toLowerCase()]
+      if (!read) unreadLinks.add(pullRequestName(url))
+      const pr = read?.pullRequest
+      if (!read || !pr || (pr.state !== 'open' && pr.state !== 'draft')) continue
+      let listed = list.find((l) => l.url.toLowerCase() === pr.url.toLowerCase())
+      if (!listed) list.push(listed = { number: pr.number, url: pr.url, title: pr.title, draft: pr.state === 'draft', checks: read.checks, mergeable: read.mergeable, review: read.review, sessions: [] })
+      if (!listed.sessions.some((s) => s.id === session.id)) listed.sessions.push({ id: session.id, name: session.title, status: statusOf(session.id) })
+    }
+  }
+  return { list, unread: roots.filter((root) => failedAt.has(root) || !found.has(root)).map((root) => basename(root)).concat([...unreadLinks]) }
 }
 
 /** How a failing GitHub Actions job's log ends; '' when it cannot be read. */

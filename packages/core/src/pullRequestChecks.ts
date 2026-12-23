@@ -2,6 +2,8 @@
 // asks its agent to fix the failing ones. The app only reads them: it never runs, reruns or
 // changes a check.
 
+import { parsePullRequestNumbers, type PullRequest } from './pullRequests.ts'
+
 /** A check's state, as gh sorts them. */
 export type CheckState = 'pass' | 'fail' | 'pending' | 'skipped' | 'cancelled'
 
@@ -63,6 +65,8 @@ export interface ChecksAnswer {
   checks: PullRequestCheck[] | 'more'
   mergeable?: 'yes' | 'conflict' | 'checking'
   review?: 'approved' | 'changes' | 'required'
+  /** The pull request itself, for one the app knows only by its address. */
+  pullRequest?: PullRequest
 }
 
 const MERGEABLE: Record<string, ChecksAnswer['mergeable']> = { MERGEABLE: 'yes', CONFLICTING: 'conflict', UNKNOWN: 'checking' }
@@ -75,7 +79,7 @@ const REVIEWS: Record<string, ChecksAnswer['review']> = { APPROVED: 'approved', 
 export function checksQuestion(targets: readonly ChecksTarget[]): string {
   const asked = targets.map((t, i) => `p${i}: repository(owner: ${JSON.stringify(t.owner)}, name: ${JSON.stringify(t.name)}) { pullRequest(number: ${t.number}) { ...Checks } }`)
   return `query { ${asked.join(' ')} }
-fragment Checks on PullRequest { mergeable reviewDecision statusCheckRollup { contexts(first: ${CHECKS_PER_PULL_REQUEST}) { pageInfo { hasNextPage } nodes {
+fragment Checks on PullRequest { number title url state isDraft autoMergeRequest { mergeMethod } mergeable reviewDecision statusCheckRollup { contexts(first: ${CHECKS_PER_PULL_REQUEST}) { pageInfo { hasNextPage } nodes {
   ... on CheckRun { name status conclusion startedAt detailsUrl checkSuite { workflowRun { event workflow { name } } } }
   ... on StatusContext { context state targetUrl }
 } } } }`
@@ -98,7 +102,9 @@ export function parseChecksAnswer(json: string, targets: readonly ChecksTarget[]
     if (!pr || pr.statusCheckRollup === undefined) return null
     const mergeable = MERGEABLE[String(pr.mergeable)]
     const review = REVIEWS[String(pr.reviewDecision)]
-    const more = { ...(mergeable ? { mergeable } : {}), ...(review ? { review } : {}) }
+    // Read as those of a list are, where each comes with its branch.
+    const pullRequest = Object.values(parsePullRequestNumbers(JSON.stringify([{ ...pr, headRefName: '-' }])))[0]
+    const more = { ...(mergeable ? { mergeable } : {}), ...(review ? { review } : {}), ...(pullRequest ? { pullRequest } : {}) }
     if (pr.statusCheckRollup === null) return { checks: [], ...more }
     const contexts = record(record(pr.statusCheckRollup)?.contexts)
     if (!Array.isArray(contexts?.nodes)) return null
