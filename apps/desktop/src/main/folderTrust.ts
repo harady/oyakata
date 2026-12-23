@@ -2,10 +2,11 @@
 // screen (a chat, a draft, a side question) has no question of its own, so everything that runs one
 // that way asks here first.
 
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, normalize } from 'node:path'
-import { asksTrustForTerminal, claudeTrustsFolder, codexKnowsFolder, folderTrustedHere, isHere, runsUnseenCommand, type AppSettings, type ScheduledTask, type VendorId } from '@oyakata/core'
+import { asksTrustForTerminal, claudeTrustsFolder, codexKnowsFolder, folderTrustedHere, isHere, runsUnseenCommand, type AppSettings, type ScheduledTask, trustedAround, type VendorId } from '@oyakata/core'
+import { realPlace } from './drivePath'
 import { mayStartInMadeFolder, startedInMadeFolder } from './madeFolders'
 import { git, madeFrom, repositoryRoot, repositoryWithCheckout, sameFolder } from './worktrees'
 
@@ -20,6 +21,33 @@ export const recordAt = (file: string): string | undefined => {
   }
 }
 
+/** Whether a folder trusted here still leads where it did when the person answered (see trustedPlaces). */
+async function leadsThere(settings: AppSettings | undefined, trusted: string): Promise<boolean> {
+  const place = settings?.trustedPlaces?.[trusted]
+  if (!place) return true
+  const [now, then] = await Promise.all([trusted, place].map((path) => realPlace(path).catch(() => null)))
+  return !!now && !!then && sameFolder(now, then)
+}
+
+/** Whether the person trusted this folder, or a folder it is in, here: a link led elsewhere since does not count. */
+export async function trustedHere(settings: AppSettings | undefined, folder: string): Promise<boolean> {
+  for (const trusted of trustedAround(settings, folder)) if (await leadsThere(settings, trusted)) return true
+  return false
+}
+
+/** The same, with no wait: for what is decided as an agent starts. */
+export function trustedHereNow(settings: AppSettings | undefined, folder: string): boolean {
+  return trustedAround(settings, folder).some((trusted) => {
+    const place = settings?.trustedPlaces?.[trusted]
+    if (!place) return true
+    try {
+      return sameFolder(realpathSync.native(trusted), realpathSync.native(place))
+    } catch {
+      return false
+    }
+  })
+}
+
 /**
  * Whether the person trusted `folder` for `vendor` (one of them, when several are given): here, or
  * in the agent's own record (only read), which `env` may place elsewhere. A worktree is trusted as
@@ -32,8 +60,8 @@ export async function folderTrusted(settings: AppSettings | undefined, vendor: V
   const vendors: readonly VendorId[] = typeof vendor === 'string' ? [vendor] : vendor
   // Codex is not asked again about a folder it was told not to trust, but that is no trust for the others.
   const only = typeof vendor === 'string' ? undefined : 'trusted'
-  const trusts = (folders: string[]): boolean => {
-    if (folders.some((f) => folderTrustedHere(settings, f))) return true
+  const trusts = async (folders: string[]): Promise<boolean> => {
+    for (const f of folders) if (await trustedHere(settings, f)) return true
     if (vendors.includes('claude')) {
       const record = recordAt(join(env.CLAUDE_CONFIG_DIR || process.env.CLAUDE_CONFIG_DIR || homedir(), '.claude.json'))
       if (folders.some((f) => claudeTrustsFolder(record, f))) return true
@@ -42,9 +70,9 @@ export async function folderTrusted(settings: AppSettings | undefined, vendor: V
   }
   // The app's own record of the worktrees it made: the repository, though git no longer says it.
   const origin = madeFrom(folder)
-  if (trusts(origin ? [folder, origin] : [folder])) return true
+  if (await trusts(origin ? [folder, origin] : [folder])) return true
   const root = await repositoryWithCheckout(folder)
-  return root !== null && trusts([root])
+  return root !== null && (await trusts([root]))
 }
 
 let settingsNow: AppSettings | undefined
@@ -55,7 +83,8 @@ const asking = new Map<string, Promise<boolean>>()
 
 /** Told the app's settings each time they change, before anything is read with them. */
 export function noteTrustSettings(settings: AppSettings | undefined): void {
-  if (JSON.stringify(settings?.trustedFolders) !== JSON.stringify(settingsNow?.trustedFolders)) {
+  const told = (s: AppSettings | undefined) => JSON.stringify([s?.trustedFolders, s?.trustedPlaces])
+  if (told(settings) !== told(settingsNow)) {
     trustedRepositories.clear()
     asking.clear()
   }
@@ -79,9 +108,9 @@ export async function terminalTrusted(settings: AppSettings | undefined, vendor:
  * worktree of: no agent's own record counts, nor a folder that needed no answer.
  */
 export async function personTrusted(settings: AppSettings | undefined, folder: string): Promise<boolean> {
-  if (folderTrustedHere(settings, folder) || folderTrustedHere(settings, madeFrom(folder) ?? '')) return true
+  if ((await trustedHere(settings, folder)) || (await trustedHere(settings, madeFrom(folder) ?? ''))) return true
   const root = await repositoryWithCheckout(folder)
-  return root !== null && folderTrustedHere(settings, root)
+  return root !== null && (await trustedHere(settings, root))
 }
 
 /**
@@ -127,13 +156,14 @@ export async function repositoryTrusted(folder: string): Promise<boolean> {
     if (await folderTrusted(settings, ['claude', 'codex'], folder)) return true
     const around = await git(folder, ['rev-parse', '--path-format=absolute', '--show-toplevel', '--show-superproject-working-tree'], 10_000)
     const [top, outer] = around.ok ? around.out.split(/\r?\n/).filter(Boolean).map((path) => normalize(path)) : []
-    if (top && (settings?.trustedFolders ?? []).some((f) => inCheckoutAt(top, f))) return true
+    if (top) for (const f of settings?.trustedFolders ?? []) if (inCheckoutAt(top, f) && (await leadsThere(settings, f))) return true
     return outer !== undefined && repositoryTrusted(outer)
   }
   const answer = known().then((found) => {
     if (asking.get(folder) === answer) {
       asking.delete(folder)
-      if (found) trustedRepositories.add(folder)
+      // One reached through a link is looked at each time: the link may be led elsewhere.
+      if (found && !trustedAround(settings, folder).some((f) => settings?.trustedPlaces?.[f])) trustedRepositories.add(folder)
     }
     return found
   })

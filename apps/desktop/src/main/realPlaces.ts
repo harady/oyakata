@@ -13,6 +13,16 @@ const stuck = new Set<string>()
 /** A folder's real place if it was asked for before. */
 export const knownPlace = (folder: string): string | undefined => known.get(folder)
 
+const askedFor = new Set<string>()
+
+/** Asks, once each, for the places not asked for yet (for a list that is made here, without a window); `onKnown` when one was told. */
+export function askPlaces(folders: Iterable<string>, onKnown: () => void, real?: (folder: string) => Promise<string>): void {
+  const unasked = [...new Set(folders)].filter((folder) => !askedFor.has(folder))
+  if (!unasked.length) return
+  for (const folder of unasked) askedFor.add(folder)
+  void realPlaces(unasked, real).then((places) => { if (places.some((place) => place !== null)) onKnown() })
+}
+
 /**
  * The real place of each folder; null where it cannot be told (given as null: a folder on another machine).
  * One at a time, and none on a drive while one there is past its time: each holds one of the few threads

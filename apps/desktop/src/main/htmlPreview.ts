@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, open, readdir, realpath, stat, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, open, readdir, stat, unlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { app, session, type IpcMain, type WebContents } from 'electron'
 import { insidePath } from '@oyakata/core'
 import { changeSides, folderOk, sessionFolderHolding } from './changes'
+import { realInside } from './drivePath'
 import { keepWatching } from './folderWatch'
 import type { ChangePreviews, ChangePreviewSide } from '../shared/api'
 
@@ -68,7 +69,7 @@ async function grantPreview(owner: WebContents, path: unknown) {
   if (typeof path !== 'string' || !/\.html?$/i.test(path)) return null
   const folder = isFigure(path) ? figuresFolder() : sessionFolderHolding(path)
   if (!folder) return null
-  const [root, document] = await Promise.all([realpath(folder), realpath(path)])
+  const [root, document] = await realInside(folder, path)
   if (!insidePath(resourcePath(root, document)) || !/\.html?$/i.test(document) || owner.isDestroyed()) return null
   const documentStat = await stat(document)
   if (!documentStat.isFile() || documentStat.size > MAX_BYTES || owner.isDestroyed()) return null
@@ -124,8 +125,7 @@ async function serve(request: Request): Promise<Response> {
   const path = decodeURIComponent(url.pathname.slice(1))
   if (!insidePath(path) || /[:\\]/.test(path)) return new Response(null, { status: 403 })
   if (grant.held && path === grant.held.name) return pageResponse(new Uint8Array(grant.held.data), 'text/html')
-  const root = await realpath(grant.folder)
-  const real = await realpath(resolve(root, path))
+  const [root, real] = await realInside(grant.folder, resolve(grant.folder, path))
   if (!insidePath(resourcePath(root, real))) return new Response(null, { status: 403 })
   const type = real === grant.document ? 'text/html' : assets[extname(real).toLowerCase()]
   if (!type) return new Response(null, { status: 403 })

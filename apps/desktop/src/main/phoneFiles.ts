@@ -3,9 +3,10 @@
 // a link on the way (the real paths are compared), and a link itself is not listed. Secrets and keys
 // are neither listed nor read, and a large file is given from its start.
 
-import { open, readdir, realpath, stat } from 'node:fs/promises'
+import { open, readdir, stat } from 'node:fs/promises'
 import { basename, isAbsolute, join, relative, sep } from 'node:path'
 import { isNetworkPath, MOBILE_FILE_IMAGE_BYTES, MOBILE_FILE_TEXT_BYTES, MOBILE_FOLDER_MOST, phoneImageType, phoneNameHidden, phonePathHidden, type MobileFile, type MobileFolder } from '@oyakata/core'
+import { realInside } from './drivePath'
 import { readBoundedFile } from './readBoundedFile'
 
 /** Whether a path relative to a folder stays in it (empty: the folder itself). */
@@ -15,7 +16,7 @@ const stays = (inside: string): boolean => inside !== '..' && !inside.startsWith
 async function within(root: string, path: string): Promise<{ real: string; inside: string } | null> {
   if (!isAbsolute(root) || isNetworkPath(root)) return null
   try {
-    const [top, real] = await Promise.all([realpath(root), realpath(join(root, path))])
+    const [top, real] = await realInside(root, join(root, path))
     const inside = relative(top, real)
     return stays(inside) ? { real, inside } : null
   } catch {

@@ -55,7 +55,7 @@ export async function checkWorktreesThere(page, check, until, { userData, reposi
     const field = page.getByRole('textbox', { name: 'Worktree name' })
     await field.fill(name)
     check('it starts from a branch of that repository', await until(async () => (await page.locator('.wc-branches').innerText()).includes('fix')), await page.locator('.wc-branches').innerText())
-    check('and is not offered for a pull request', (await page.locator('.wc-mode').getByRole('radio').allInnerTexts()).join() === 'New branch,Existing branch', await page.locator('.wc-mode').innerText())
+    check('or it is made on a branch or a pull request', (await page.locator('.wc-mode').getByRole('radio').allInnerTexts()).join() === 'New branch,Existing branch,Pull request', await page.locator('.wc-mode').innerText())
     if (name === 'try-it') await shot('new-worktree')
     await page.keyboard.press('Escape')
     await startShell()
@@ -76,8 +76,9 @@ export async function checkWorktreesThere(page, check, until, { userData, reposi
   await shot('setup')
   await bar.click()
   check('and runs in the worktree there', await until(() => exists(`${first.path}/set-up.txt`), 60_000))
-  // Its terminal goes once it has succeeded: until then it works in the worktree too.
-  const alone = (name) => until(() => saved().sessions.filter((s) => !s.draft && s.cwd === place(made(name).path)).length === 1, 60_000)
+  // Its terminal goes once it has succeeded: until then it works in the worktree too. Looked for on the
+  // screen as well: a command that is quick may be done before the app has saved that there is one.
+  const alone = (name) => until(async () => (await page.locator('.sidebar .session', { hasText: `Setup: worktree-${name}` }).count()) === 0 && saved().sessions.filter((s) => !s.draft && s.cwd === place(made(name).path)).length === 1, 60_000)
   check('its terminal goes when it is done', await alone('try-it'), JSON.stringify(saved().sessions.map((s) => [s.title, s.cwd])))
 
   // What the page asked since the last removal began; it says yes by itself, unless told not to.

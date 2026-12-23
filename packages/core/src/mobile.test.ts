@@ -264,6 +264,24 @@ test('the phone names each session\'s project: a worktree under its repository, 
   assert.equal(named('Four')?.projectName, 'api')
 })
 
+test('a project opened through a link and directly is one on the phone, named as in the sidebar', () => {
+  let state: AppState = createInitialState()
+  for (const [title, cwd] of [['One', '/home/me/shop'], ['Two', '/data/shop'], ['Three', '/old/shop']] as const) state = addSession(state, { vendor: 'claude', cwd, title }).state
+  // The one that names the project was put away: it still does. The newest is worked in last.
+  state = { ...state, sessions: state.sessions.map((s, i) => ({ ...s, createdAt: i + 1, lastActiveAt: i + 1 })) }
+  const list = (now: AppState, of?: (folder: string) => string | undefined) => phoneProjectGroups(mobileSnapshot(now, () => 'running', 'en', undefined, of && { of, platform: 'linux' }).sessions)?.map((g) => [g.name, g.sessions.map((s) => s.title)])
+  const places: Record<string, string> = { '/home/me/shop': '/data/shop', '/data/shop': '/data/shop', '/old/shop': '/old/shop' }
+  assert.deepEqual(list(state, (f) => places[f]), [['old/shop', ['Three']], ['me/shop', ['Two', 'One']]])
+  const away = { ...state, sessions: state.sessions.map((s) => (s.title === 'One' ? { ...s, archived: true as const } : s)) }
+  assert.deepEqual(list(away, (f) => places[f]), [['old/shop', ['Three']], ['me/shop', ['Two']]])
+  // Not known (yet): each path is its own, as before.
+  assert.equal(list(state, () => undefined)?.length, 3)
+  assert.equal(list(state)?.length, 3)
+  // The folders a session may be started in stay the paths they were opened by.
+  const start = mobileSnapshot(state, () => 'running', 'en', undefined, { of: (f) => places[f], platform: 'linux' }).start.folders.map((f) => f.path)
+  assert.deepEqual([...start].sort(), ['/data/shop', '/home/me/shop', '/old/shop'])
+})
+
 test('the phone lists by project only when there are several, with the sessions in the order they come', () => {
   let state: AppState = createInitialState()
   state = addSession(state, { vendor: 'claude', cwd: '/work/app', title: 'One' }).state

@@ -2479,10 +2479,13 @@ try {
   const clearBubble = await page.locator('.chat .chat-list .chat-user', { hasText: '/clear' }).boundingBox()
   check('the line saying so is under the /clear', !!clearedBox && !!clearBubble && clearedBox.y >= clearBubble.y + clearBubble.height - 1, JSON.stringify({ clearedBox, clearBubble }))
   await shot('chat-cleared.png')
+  check('and it is saved as cleared', await soon(() => !!saved().sessions[0].clearedAt, 10_000))
   // /resume back to it: the conversation is shown again, not left empty.
   await clearBox.fill('resume the cleared one')
   await clearBox.press('Enter')
   check('/resume after /clear brings the conversation back', await page.waitForFunction(() => document.querySelectorAll('.chat .chat-list .md').length > 0 && ![...document.querySelectorAll('.chat .chat-list .chat-compaction')].some((e) => e.textContent.startsWith('Context cleared')), null, { timeout: 10_000 }).then(() => true, () => false), await clearedShown())
+  // Shown a moment before it is saved: closed in between, the app would start a new conversation next.
+  check('and it is saved as the conversation to resume', await soon(() => !saved().sessions[0].clearedAt, 10_000))
   await app.close()
   const unhookedFrom = renames().length
   app = await launch({ OYAKATA_STATUS_SOURCE: 'activity' })

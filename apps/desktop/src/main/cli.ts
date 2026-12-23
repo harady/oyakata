@@ -21,6 +21,7 @@ import {
   sessionNameTakenRefusal,
   machineKey,
   type AppState,
+  isHere,
   isNetworkPath,
   parseCliArgs,
   type CliReply,
@@ -124,6 +125,8 @@ export function handleCli(
   listPullRequests: (json: boolean) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
   /** `oyakata search` (see cliSearch.ts). */
   searchConversations: (sessionId: string, request: ConversationSearchRequest, home: string | undefined) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
+  /** The folder `oyakata session new --cwd` names on another machine, or why nothing starts in it (see farSessionFolder.ts). */
+  farFolder: (place: string, vendor: SessionNewRequest['agent']) => Promise<{ folder: string } | { error: string }> = async () => ({ error: 'oyakata: --cwd cannot be on another machine' }),
 ): Promise<CliReply> {
   const body = (payload ?? {}) as { session?: unknown; args?: unknown; cwd?: unknown }
   if (!sessionId || !isSession(sessionId)) return Promise.resolve({ ok: false, message: 'oyakata: this session is not running in the app' })
@@ -234,6 +237,10 @@ export function handleCli(
     const file = isAbsolute(parsed.file) ? resolve(parsed.file) : resolve(from!, parsed.file)
     if (isNetworkPath(file)) return Promise.resolve({ ok: false, message: 'oyakata: the file cannot be on the network' })
     return isFile(file).then(async (there) => (there ? fromWindow({ ...parsed, file: await asSessionNames(file) }) : { ok: false, message: `oyakata: not a file that is there: ${file}` }))
+  }
+  if (parsed.kind === 'session-new' && parsed.cwd !== undefined && !isHere(parsed.cwd)) {
+    // Asked of that machine alone: such a text is no path of this computer.
+    return farFolder(parsed.cwd, parsed.agent).then((found) => ('error' in found ? { ok: false, message: found.error } : fromWindow({ ...parsed, cwd: found.folder })))
   }
   if (parsed.kind === 'session-new' && parsed.cwd !== undefined) {
     // A folder given as it is typed in a shell: from where the command runs. It must be there.
