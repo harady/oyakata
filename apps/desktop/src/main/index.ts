@@ -10,7 +10,6 @@ import { CHAT_IMAGE_SCHEME, pruneChatImages, serveChatImage, setChatImageFolder 
 import { MEDIA_SCHEME } from './mediaPreview'
 import { keepOffOtherComputers } from './otherComputerFiles'
 import { appendFileSync, existsSync, readdirSync } from 'node:fs'
-import { stat } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { applyStatePatch, createInitialState, diffState, forgetTrustOn, hasChatView, paneHolding, resumePastConversation, savedState, sessionOfConversation, parseState, newId, type MailNotNow, type AppState, type WindowCliRequest, type Session, conversationIdFromHook, devDataFolderName, installsUpdatesOnQuit, updateChannelOf, updateModeOf, compactsIdleClaude, isNetworkPath, keepAwakeMode, isWorkbenchColor, sessionsInLayout } from '@oyakata/core'
 import { noteSubagentRecord } from './subagentRecords'
@@ -36,7 +35,7 @@ import { cliTokensDir, contextOf, forgetEndedCliTokens, hookSetup, hooksDir, onS
 import { HTML_SCHEME } from './htmlPreview'
 import { findPastClaudeConversation } from './history'
 import { checkedClaudeResumeId, claudeConversationInUse, claudeResumeArg } from './claudeResume'
-import { folderLaunchArg } from './folderLaunch'
+import { folderLaunchArg, whatIsAt } from './folderLaunch'
 import { stopWatchingCodexSession } from './codexSessions'
 import { startHookServer } from '../host/hookServer'
 import { startTelemetry } from './telemetry'
@@ -279,14 +278,13 @@ async function drainClaudeResumeRequests(): Promise<void> {
 async function drainFolderRequests(): Promise<void> {
   if (!desktopStarted) return
   for (let folder = folderRequests.shift(); folder !== undefined; folder = folderRequests.shift()) {
-    // Never looked for across the network: a share that does not answer would hold it.
-    if (!isAbsolute(folder) || isNetworkPath(folder)) {
-      resumeProblem('Only a folder on this computer can be opened this way. Choose others on the New session page.', 'この方法で開けるのは、このコンピューターのフォルダーだけです。ほかの場所は「新しいセッション」の画面で選んでください。')
+    const found = isAbsolute(folder) ? await whatIsAt(folder) : 'network'
+    if (found === 'network') {
+      resumeProblem('Only a folder on this computer can be opened this way. Choose others on the New session page.', 'この方法で開けるのは、このコンピューターのフォルダーだけです。ほかの場所は「新しいセッション」のページで選んでください。')
       continue
     }
-    const found = await stat(folder).catch(() => null)
-    if (!found?.isDirectory()) {
-      resumeProblem(found ? `This is not a folder: ${folder}` : `The folder is not there: ${folder}`, found ? `フォルダーではありません：${folder}` : `フォルダーがありません：${folder}`)
+    if (found !== 'folder') {
+      resumeProblem(found === 'missing' ? `The folder is not there: ${folder}` : `This is not a folder: ${folder}`, found === 'missing' ? `フォルダーがありません：${folder}` : `フォルダーではありません：${folder}`)
       continue
     }
     showWindow()

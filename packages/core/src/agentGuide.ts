@@ -192,7 +192,9 @@ contents are returned.
     oyakata open <file or folder>
 
 Opens the file in the app as a tab beside this session. What is on screen does not change, and the
-window is not brought forward: the person finds it when they look. The file must exist.
+window is not brought forward: the person finds it when they look. A folder opens the New session page with that folder chosen, in
+the same way: it lists no files, and nothing starts until the person sends a message there. The file
+or folder must exist.
 
     oyakata file diff src/index.ts
     oyakata file diff src/index.ts --staged

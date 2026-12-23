@@ -9,7 +9,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -123,7 +123,13 @@ try {
   check('a folder that is not there is said so', await until(async () => (await problems()).some((m) => m.startsWith('The folder is not there') && m.includes('nowhere'))), await seen())
   await openWith(file)
   check('a file is said to be no folder', await until(async () => (await problems()).some((m) => m.startsWith('This is not a folder') && m.includes('notes.txt'))), await seen())
-  check('and neither opens a page', (await pages()).length === before && (await shown()) === near, await seen())
+  // The name is nobody's. That it is not looked for first is in folderLaunch.test.ts.
+  const share = windows ? '\\\\oyakata-nobody.invalid\\share\\folder' : '//oyakata-nobody.invalid/share/folder'
+  if (windows) {
+    await openWith(share)
+    check('a folder on the network is refused', await until(async () => (await problems()).some((m) => m.startsWith('Only a folder on this computer'))), await seen())
+  }
+  check('and none of them opens a page', (await pages()).length === before && (await shown()) === near, await seen())
   check('nothing was started by any of it', starts().length === 1, JSON.stringify(starts()))
 
   // An agent's command: a tab behind what is on screen.
@@ -132,6 +138,12 @@ try {
   check('oyakata open <folder> in an agent’s session says the page is opened', await until(() => JSON.parse(readFileSync(answer, 'utf8')).ok === true), existsSync(answer) ? readFileSync(answer, 'utf8') : 'no answer')
   check('its page is there', await until(async () => (await pages()).some((s) => s.cwd === byAgent)), await seen())
   check('and what is on screen stays', (await page.locator('.pane .tab.on').innerText()).includes('Agent') && !(await page.locator('.new-page:visible').count()), await page.locator('.pane .tab.on').innerText())
+
+  if (windows) {
+    rmSync(answer)
+    writeFileSync(cue, JSON.stringify(['open', share]))
+    check('oyakata open refuses one on the network too', await until(() => /cannot be on the network/.test(readFileSync(answer, 'utf8'))), existsSync(answer) ? readFileSync(answer, 'utf8') : 'no answer')
+  }
 
   // Typed by a person in the shell on screen.
   await page.locator('.pane .tab-title', { hasText: /^Shell$/ }).click()

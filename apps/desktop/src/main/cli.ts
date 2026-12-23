@@ -46,7 +46,7 @@ import { installWindowsLauncher } from '../shared/windowsLauncher'
 import { START_WAIT_MS } from '../shared/worktreeWaits'
 import { runAsk } from './ask'
 import { asSessionNames } from './changes'
-import { typedPath } from './folderLaunch'
+import { typedPath, whatIsAt } from './folderLaunch'
 import { inspectWorktrees } from './cliWorktrees'
 import { prepareFileCommand } from './cliFiles'
 import { scheduleCommand } from './cliSchedule'
@@ -239,10 +239,10 @@ export function handleCli(
     if (!file) return Promise.resolve({ ok: false, message: 'oyakata: give the file or folder as a full path' })
     const wsl = wslFolderOf(file)
     if (wsl) return Promise.resolve({ ok: false, message: 'oyakata: a file or folder in WSL cannot be opened from here' })
-    if (isNetworkPath(file)) return Promise.resolve({ ok: false, message: 'oyakata: the file or folder cannot be on the network' })
-    return isFile(file).then(async (there) => {
-      if (there) return fromWindow({ ...parsed, file: await asSessionNames(file) })
-      return (await isFolder(file)) ? fromWindow({ ...parsed, file, folder: true }) : { ok: false, message: `oyakata: not a file or folder that is there: ${file}` }
+    return whatIsAt(file).then(async (found) => {
+      if (found === 'network') return { ok: false, message: 'oyakata: the file or folder cannot be on the network' }
+      if (found === 'file') return fromWindow({ ...parsed, file: await asSessionNames(file) })
+      return found === 'folder' ? fromWindow({ ...parsed, file, folder: true }) : { ok: false, message: `oyakata: not a file or folder that is there: ${file}` }
     })
   }
   if (parsed.kind === 'session-new' && parsed.cwd !== undefined && !isHere(parsed.cwd)) {
@@ -341,15 +341,6 @@ async function readMessageFile(file: string): Promise<string | CliReply> {
     return checkedMessage(await readFile(file, 'utf8'))
   } catch {
     return { ok: false, message: `oyakata: the file cannot be read: ${file}` }
-  }
-}
-
-/** Whether a path is a file that is there. */
-async function isFile(path: string): Promise<boolean> {
-  try {
-    return (await stat(path)).isFile()
-  } catch {
-    return false
   }
 }
 
