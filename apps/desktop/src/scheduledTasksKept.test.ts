@@ -27,7 +27,9 @@ test('what a newer version saved in the scheduled tasks is written back as it wa
   const known = { id: 't1', name: 'Known', enabled: false, schedule: { kind: 'manual' }, vendor: 'claude', cwd: dir, prompt: 'Look', createdAt: 1, fromLater: { a: 1 } }
   const ofLaterKind = { id: 't2', name: 'Later', enabled: true, schedule: { kind: 'when-the-moon-is-full' }, vendor: 'claude', cwd: dir, prompt: 'Look', createdAt: 2 }
   const runs = { t1: [{ at: 1 }], t2: [{ at: 2 }] }
-  writeFileSync(file, JSON.stringify({ tasks: [known, ofLaterKind], runs, checkedAt: { t2: 5 }, waiting: {}, laterKey: true }))
+  // One not read with the ID of one read is not written back beside it.
+  const sameId = { ...ofLaterKind, id: 't1' }
+  writeFileSync(file, JSON.stringify({ tasks: [known, ofLaterKind, sameId], runs, checkedAt: { t2: 5 }, waiting: {}, laterKey: true }))
   startScheduledTasks(dir, async () => ({ ok: false, error: 'not here' }), () => false, () => {})
   try {
     // Only what it reads is shown.
@@ -41,6 +43,7 @@ test('what a newer version saved in the scheduled tasks is written back as it wa
     assert.equal(written.checkedAt.t2, 5)
     const t1 = written.tasks.find((t: { id: string }) => t.id === 't1')
     assert.equal(t1.name, 'Renamed')
+    assert.equal(written.tasks.filter((t: { id: string }) => t.id === 't1').length, 1)
     assert.deepEqual(t1.fromLater, { a: 1 })
     // One removed here goes, with what it did not know.
     removeScheduledTask('t1')
