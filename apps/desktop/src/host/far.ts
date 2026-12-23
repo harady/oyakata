@@ -12,6 +12,8 @@
 //                               home folder unless it is given one
 //   node far.js check           runs commands that only read (FarCheckJob, on its input) and tells
 //                               what each printed: whether an agent is there and signed in
+//   node far.js program         makes a command (FarProgramJob, on its input) the program that
+//                               starts it without a shell, as pipeCommand.ts does here (FarProgram)
 //   node far.js tidy <folder> <name>...  removes the copies in that folder that nothing uses any
 //                               more: not those named, which are the app's now
 //   node far.js chat            reads conversations there for the chat, until its input ends: runs
@@ -20,7 +22,7 @@
 // The answer is one line marked as its own (farAnswer): a sign-in script may print others before it.
 // `chat` gives one for each message of the worker's. What goes wrong is told on the error output, and it ends with 1.
 
-import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { createWriteStream, existsSync, mkdirSync, opendirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { homedir, userInfo } from 'node:os'
 import { basename, join, resolve } from 'node:path'
@@ -30,7 +32,7 @@ import { readShellEnv } from '../main/loginShellEnv'
 import { killTree } from '../shared/childEnd'
 import { spawnHidden } from '../shared/hiddenChild'
 import { wordsCommand } from '../main/pipeCommand'
-import { COPIES_FILE, eachLine, FAR_ANSWER, FAR_FOLDERS_MAX, type CopiesUsed, type FarChatJob, type FarCheckJob, type FarChecked, type FarEnvironments, type FarFolders, type FilesJob } from '../shared/farJobs'
+import { COPIES_FILE, eachLine, FAR_ANSWER, FAR_FOLDERS_MAX, type CopiesUsed, type FarChatJob, type FarCheckJob, type FarChecked, type FarEnvironments, type FarFolders, type FarProgram, type FarProgramJob, type FilesJob } from '../shared/farJobs'
 
 function answer(value: unknown): void {
   process.stdout.write(`\n${FAR_ANSWER}${JSON.stringify(value)}\n`)
@@ -124,10 +126,23 @@ function checkOne(command: string[], env: Record<string, string>, ms: number): P
   })
 }
 
+async function program(): Promise<FarProgram> {
+  const { words, env } = JSON.parse(await input()) as FarProgramJob
+  try {
+    // A file written by hand is not read for what it starts: what else it does would be left out.
+    return wordsCommand(words, env, process.platform, true)
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
 async function check(): Promise<Record<string, FarChecked>> {
   const { env, commands, ms } = JSON.parse(await input()) as FarCheckJob
   return Object.fromEntries(await Promise.all(Object.entries(commands).map(async ([name, command]) => [name, await checkOne(command, env, ms)] as const)))
 }
+
+/** Those Windows itself makes and hides, which Node does not tell from others. */
+const HIDDEN_ON_WINDOWS = /^(?:\$.*|AppData|ProgramData|System Volume Information)$/i
 
 function folders(at: string): FarFolders {
   const isFolder = (path: string): boolean => {
@@ -137,17 +152,31 @@ function folders(at: string): FarFolders {
       return false
     }
   }
+  // Windows keeps links under old names of its folders (`Application Data`), which nobody may list.
+  const opens = (path: string): boolean => {
+    try {
+      opendirSync(path).closeSync()
+      return true
+    } catch {
+      return false
+    }
+  }
   const isGit = (path: string): boolean => existsSync(join(path, '.git'))
+  const windows = process.platform === 'win32'
+  if (windows && at === '/') {
+    const drives = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map((letter) => `${letter}:`).filter((drive) => isFolder(`${drive}\\`))
+    return { path: '/', folders: drives.map((name) => ({ name, git: false })), git: false, drives: true }
+  }
   try {
     // Whole, and without the links on the way: what is chosen is compared by its path later.
     // (A drive alone would be the folder it was last left in.)
     const path = realpathSync(resolve(homedir(), at.replace(/^~(?=[\\/]|$)/, homedir).replace(/^[a-z]:$/i, '$&/')))
     const names = readdirSync(path, { withFileTypes: true })
-      .filter((e) => !e.name.startsWith('.') && (e.isDirectory() || (e.isSymbolicLink() && isFolder(join(path, e.name)))))
+      .filter((e) => !e.name.startsWith('.') && !(windows && HIDDEN_ON_WINDOWS.test(e.name)) && (e.isDirectory() || (e.isSymbolicLink() && (windows ? opens : isFolder)(join(path, e.name)))))
       .map((e) => e.name)
       .sort((a, b) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' }))
     const more = names.length - FAR_FOLDERS_MAX
-    return { path: process.platform === 'win32' ? path.replaceAll('\\', '/') : path, folders: names.slice(0, FAR_FOLDERS_MAX).map((name) => ({ name, git: isGit(join(path, name)) })), ...(more > 0 ? { more } : {}), git: isGit(path) }
+    return { path: windows ? path.replaceAll('\\', '/') : path, folders: names.slice(0, FAR_FOLDERS_MAX).map((name) => ({ name, git: isGit(join(path, name)) })), ...(more > 0 ? { more } : {}), git: isGit(path) }
   } catch (err) {
     return { problem: /^(EACCES|EPERM)$/.test((err as NodeJS.ErrnoException).code ?? '') ? 'denied' : 'missing' }
   }
@@ -239,6 +268,7 @@ async function main([job, what = '', ...more]: string[]): Promise<void> {
   else if (job === 'file' && what && more.length === 2) answer(await file(what, Buffer.from(more[0]!, 'base64url').toString(), Number(more[1])))
   else if (job === 'folders') answer(folders(what))
   else if (job === 'check') answer(await check())
+  else if (job === 'program') answer(await program())
   else if (job === 'tidy' && what) answer(await tidy(what, more))
   else if (job === 'chat') await chat()
   else throw new Error('far.js is given one of its jobs')

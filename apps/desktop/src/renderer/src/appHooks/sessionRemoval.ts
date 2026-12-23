@@ -100,16 +100,22 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
     }
     // Submodules with commits or stashes that would go too, among the files under a key no file has.
     const onlyHere = new Map<string, string>()
+    // So do commits on no branch; the worktree's repository is what names it.
+    const detached = new Map<string, string>()
     const askChanges = async (files: string[]) => {
       if (!files.length) {
         alert(t('The worktree could not be deleted: {error}', { error: t('The changes could not be read from the computer.') }))
         return false
       }
-      const changes = files.filter((file) => !onlyHere.has(file))
+      const changes = files.filter((file) => !onlyHere.has(file) && !detached.has(file))
       const submodules = files.filter((file) => onlyHere.has(file)).map((file) => onlyHere.get(file)!)
+      const commits = files.filter((file) => detached.has(file)).map((file) => detached.get(file)!)
       const question = [
         ...(changes.length ? [t('The worktree of "{title}" has changes that are not committed ({files}). Delete them too?', { title: session.title, files: fileList(changes) })] : []),
         ...(submodules.length ? [t('Submodules in the worktree of "{title}" have commits or stashes that are nowhere else ({submodules}). Delete them too?', { title: session.title, submodules: fileList(submodules) })] : []),
+        ...(commits.length ? [first.length > 1
+          ? t('The worktree of "{title}" has commits that are on no branch in {folders}. Delete them too?', { title: session.title, folders: commits.join(', ') })
+          : t('The worktree of "{title}" has commits that are on no branch. Delete them too?', { title: session.title })] : []),
       ].join('\n\n')
       // A link git does not ignore is a change too.
       const links = await linksNote(first)
@@ -124,7 +130,10 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
         onlyHere.set(key, named(submodule))
         return key
       })
-      return { tree, files: [...[...found.changes, ...found.ignored].map(named), ...submodules], unmerged: found.unmerged, unread: found.unread, repositoryGone: found.repositoryGone }
+      // By the latest one: a commit made since it was asked is asked about again.
+      const commits = found.detached ? [`detached:\0${tree.path}\0${found.detached}`] : []
+      for (const key of commits) detached.set(key, folderName(tree.root))
+      return { tree, files: [...[...found.changes, ...found.ignored].map(named), ...submodules, ...commits], unmerged: found.unmerged, unread: found.unread, repositoryGone: found.repositoryGone }
     }))
     // What would be lost cannot be told: nothing is deleted.
     const unread = (found: Awaited<ReturnType<typeof look>>) => {

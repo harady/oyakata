@@ -28,8 +28,8 @@ import { previewProjectRoot } from './pathChecks'
 import { pipeCommand, wordsCommand } from './pipeCommand'
 import { projectPreviewLaunch, reservePreviewPort } from './projectPreviews'
 import { adoptOnMachine, adoptTerminal, endFound, foundTerminal, hostHookKeys, machineHookKeys, spawnOnMachine, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
-import { farClaudeSettings, machinePlace, machineTerminal } from './machineSessions'
-import { machineEnv, putMachineFiles, readyMachine } from './machineReady'
+import { farClaudeSettings, machinePlace, machineTerminal, machineWindowsTerminal } from './machineSessions'
+import { machineEnv, machineProgram, machineSystem, putMachineFiles, readyMachine } from './machineReady'
 import { hookEndpoints } from '../host/hookServer'
 import type { Machine } from './machineStart'
 import { mailSessionStopped, mailStatusChanged } from './sessionMail'
@@ -60,6 +60,9 @@ export function stopCodexProcess(p: Terminal): Promise<boolean> {
 async function foldersToTrust(cwd: string): Promise<string[]> {
   return [cwd, await repositoryRoot(cwd), madeFrom(cwd)].filter((f): f is string => !!f)
 }
+
+/** A Codex chat is not started on a Windows machine yet: its terminal is. */
+const NOT_A_CHAT_ON_WINDOWS = 'A Codex chat does not run on a Windows machine yet. Start Codex in a terminal there instead.'
 
 export function createSessionRuntime() {
   /**
@@ -164,7 +167,11 @@ export function createSessionRuntime() {
     if (unreached) return unreached
     if ((stops.get(req.sessionId) ?? 0) !== stopped) return { ok: false, error: 'Stopped before it started' }
     try {
-      const spawn = machineTerminal(far.path, req.vendor === 'shell' ? '' : req.command, req, app.getVersion())
+      const command = req.vendor === 'shell' ? '' : req.command
+      // Known once it is reached: a Windows machine runs it in PowerShell, with its own variables.
+      const spawn = machineSystem(far.machine) === 'win32'
+        ? machineWindowsTerminal(far.path, command, req, app.getVersion(), await machineEnv(far.machine))
+        : machineTerminal(far.path, command, req, app.getVersion())
       const found = adoptOnMachine(far.machine, req.sessionId, spawn.statusSource ?? 'none')
       const p = found ?? (await spawnOnMachine(far.machine, req.sessionId, spawn))
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {
@@ -199,6 +206,8 @@ export function createSessionRuntime() {
     if (unreached) return unreached
     try {
       const env = await machineEnv(far.machine)
+      // Started without a shell: on Windows, what npm's `.cmd` starts is found there.
+      const program = await machineProgram(far.machine, words)
       // Without the host's hooks there (an older host), its status is told by what it does.
       const keys = machineHookKeys(far.machine)
       let settingsFile: string | undefined
@@ -214,7 +223,7 @@ export function createSessionRuntime() {
       const p = await spawnOnMachine(
         far.machine,
         req.sessionId,
-        { file: words[0]!, args: [...words.slice(1), ...streamArgs], cols: 0, rows: 0, cwd: far.path, env: { ...env, ...userEnv(req.env), ...CLAUDE_FILE_CHECKPOINTS_ENV }, statusSource },
+        { file: program.file, args: [...program.args, ...streamArgs], cols: 0, rows: 0, cwd: far.path, env: { ...env, ...userEnv(req.env), ...CLAUDE_FILE_CHECKPOINTS_ENV }, statusSource },
         'pipe',
       )
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {
@@ -243,6 +252,7 @@ export function createSessionRuntime() {
     const stopped = stops.get(req.sessionId) ?? 0
     const unreached = await reachFor(far.machine, req.replaceHost === true)
     if (unreached) return unreached
+    if (machineSystem(far.machine) === 'win32') return { ok: false, error: NOT_A_CHAT_ON_WINDOWS }
     try {
       // The one its host there runs for it still (the app was closed meanwhile) is taken up, as a
       // terminal there is: its thread goes on (see retainedCodexThread), with what it asked asked again.

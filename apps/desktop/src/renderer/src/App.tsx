@@ -20,6 +20,7 @@ import {
   aboutFolder,
   isFolderIn,
   isHere,
+  placePlatform,
   viewableFolders,
   type WindowsShellPreset,
   quickCommandsFor,
@@ -176,7 +177,10 @@ import {
   type DropSide,
   type LayoutNode,
   type ChatAttachment,
+  type MergeMethod,
   type PullRequest,
+  repositoryPreference,
+  setRepositoryPreference,
   type Session,
   type Workbench,
   type SessionStatus,
@@ -1203,6 +1207,10 @@ export function App() {
     })
   }
 
+  // One of a session, of its branch or linked to it: the items' page has something to show then.
+  const isOpen = (pr: PullRequest | undefined) => pr?.state === 'open' || pr?.state === 'draft'
+  const hasOpenPullRequest = state.sessions.some((s) => !s.draft && !s.archived &&
+    (isOpen(pullRequestOf(s)) || pullRequestsOf(s).some((o) => isOpen(o.pr)) || linkedPullRequestsOf(s).some((l) => isOpen(l.pullRequest))))
   const paneProps = {
     commandPreviewsFor: (sessionId: string, paneId: string) => {
       const previews = commandPreviews.filter((preview) => preview.sessionId === sessionId && preview.workbenchId === wb.id)
@@ -1239,6 +1247,15 @@ export function App() {
     scheduledChosen,
     onChooseScheduled: setScheduledChosen,
     onOpenSession: (id: string) => showSessionRef.current(id),
+    itemsPullRequests: {
+      known: hasOpenPullRequest,
+      statusOf: (id: string) => statuses[id] ?? terminals.statusOf(id),
+      autoFixOn: (id: string) => autoFixIds.has(id),
+      onFix: (s: Session, url: string) => fixChecks(s, pullRequestsOf(s).find((o) => o.pr?.url === url)),
+      mergeMethodOf: (root: string) => repositoryPreference(state.settings, root, window.oyakata.platform)?.mergeMethod,
+      onMergeMethod: (root: string, mergeMethod: MergeMethod) => update((s) => setRepositoryPreference(s, root, { mergeMethod }, window.oyakata.platform)),
+      onChanged: (root: string, branch: string, was: PullRequest, now: PullRequest) => changePullRequest(root, branch, was, now),
+    },
     sessionsById,
     folders,
     scheduledFolders: recentFoldersHere(state.sessions),
@@ -1297,7 +1314,7 @@ export function App() {
     onDraftSetup: async (session: Session, step: SetupStep) => {
       // On another machine the terminal is there, by the agent's usual name: a command set in the settings is of this computer.
       const there = session.cwd !== '' && !isHere(session.cwd)
-      const line = setupLine(session.vendor, step, there ? 'linux' : window.oyakata.platform, there ? vendorById(session.vendor).command : vendorCommand(stateRef.current?.settings, session.vendor))
+      const line = setupLine(session.vendor, step, placePlatform(session.cwd, window.oyakata.platform), there ? vendorById(session.vendor).command : vendorCommand(stateRef.current?.settings, session.vendor))
       if (!line) return
       const cwd = session.cwd || (await window.oyakata.homeFolder())
       const id = newId('s')
@@ -2009,6 +2026,7 @@ export function App() {
             onNew={(cwd) => openNew({ cwd })}
             onScheduled={openScheduled}
             onItems={openItems}
+            hasOpenPullRequest={hasOpenPullRequest}
             turns={turnCount}
             onYourTurn={() => setOverlay('turn')}
             shownSessionIds={new Set(panesOf(wb.layout).flatMap((p) => (p.sessionId ? [p.sessionId] : [])))}

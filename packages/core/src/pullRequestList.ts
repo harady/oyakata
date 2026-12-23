@@ -1,8 +1,8 @@
 // The open pull requests of the app's sessions, whatever repositories they are in, sorted by what each
 // one waits for: whether something has to be done about it, it can be merged, its agent is at work on
-// it, or it waits for checks or a reviewer. Told by `oyakata pr list`.
+// it, or it waits for checks or a reviewer. Told by `oyakata pr list`, and shown on the items' page.
 
-import { checksMark, failingChecks, type PullRequestCheck } from './pullRequestChecks.ts'
+import { checksMark, failingChecks, type Mergeable, type PullRequestCheck } from './pullRequestChecks.ts'
 import { STATUS_LABEL, type SessionStatus } from './status.ts'
 
 /** What GitHub says of an open pull request; what is not known is left out. */
@@ -11,11 +11,22 @@ export interface PullRequestStanding {
   title?: string
   /** Undefined when they could not be read; [] when it has none. */
   checks?: readonly PullRequestCheck[]
-  /** Whether its base branch takes it as it is; 'checking' while GitHub works that out. */
-  mergeable?: 'yes' | 'conflict' | 'checking'
+  mergeable?: Mergeable
   /** 'required': the repository wants a review and there is none yet. */
   review?: 'approved' | 'changes' | 'required'
+  /** The person signed in is asked to review it. */
+  reviewRequested?: boolean
+  /** The app is still to ask its session to fix the checks that fail (Auto-fix; see autoFixWillAsk). */
+  autoFix?: boolean
 }
+
+/** A part of why it is in its group: words the window translates, with what goes in them. */
+export interface Said {
+  text: string
+  values?: Record<string, string>
+}
+
+const inWords = ({ text, values }: Said) => text.replace(/\{(\w+)\}/g, (whole, name: string) => values?.[name] ?? whole)
 
 export type PullRequestGroup = 'needs-work' | 'ready' | 'working' | 'waiting' | 'draft'
 
@@ -35,35 +46,52 @@ const atWork = (status: SessionStatus | undefined) => status === 'working' || st
  * waits for: that may be what the agent is on. "Ready to merge" says whether anyone reviewed it: where
  * no review is required, GitHub lets one be merged that nobody has looked at.
  */
-export function pullRequestStands(pr: PullRequestStanding, statuses: readonly (SessionStatus | undefined)[]): { group: PullRequestGroup; why: string } {
+export function pullRequestStands(pr: PullRequestStanding, statuses: readonly (SessionStatus | undefined)[]): { group: PullRequestGroup; why: string; said: Said[] } {
   const failing = pr.checks ? failingChecks(pr.checks) : []
   const pending = (pr.checks ?? []).filter((c) => c.state === 'pending').length
-  const wrong = [
-    ...(failing.length ? [`checks failed: ${failing.slice(0, 3).map((c) => c.name).join(', ')}${failing.length > 3 ? ` and ${failing.length - 3} more` : ''}`] : []),
-    ...(pr.mergeable === 'conflict' ? ['conflicts with its base branch'] : []),
-    ...(pr.review === 'changes' ? ['changes requested'] : []),
+  const names = failing.slice(0, 3).map((c) => c.name).join(', ')
+  const failed: Said[] = !failing.length ? []
+    : failing.length > 3 ? [{ text: 'checks failed: {names} and {n} more', values: { names, n: String(failing.length - 3) } }] : [{ text: 'checks failed: {names}', values: { names } }]
+  const wrong: Said[] = [
+    ...(pr.reviewRequested ? [{ text: 'asks for your review' }] : []),
+    ...failed,
+    ...(pr.mergeable === 'conflict' ? [{ text: 'conflicts with its base branch' }] : []),
+    ...(pr.mergeable === 'behind' ? [{ text: 'behind its base branch' }] : []),
+    ...(pr.review === 'changes' ? [{ text: 'changes requested' }] : []),
   ]
-  const running = !pr.checks ? ['its checks could not be read'] : pending ? [`${pending} of ${pr.checks.length} checks running`] : []
-  const held = [
+  const running: Said[] = !pr.checks ? [{ text: 'its checks could not be read' }] : pending ? [{ text: '{n} of {total} checks running', values: { n: String(pending), total: String(pr.checks.length) } }] : []
+  const held: Said[] = [
     ...running,
-    ...(pr.review === 'required' ? ['waits for a review'] : []),
-    ...(pr.checks && !pr.mergeable ? ['whether it can be merged could not be read'] : []),
-    ...(pr.mergeable === 'checking' ? ['GitHub is working out whether it can be merged'] : []),
+    ...(pr.review === 'required' && !pr.reviewRequested ? [{ text: 'waits for a review' }] : []),
+    ...(pr.checks && !pr.mergeable ? [{ text: 'whether it can be merged could not be read' }] : []),
+    ...(pr.mergeable === 'checking' ? [{ text: 'GitHub is working out whether it can be merged' }] : []),
   ]
-  const why = (parts: string[], otherwise: string) => parts.join('; ') || otherwise
-  const done = checksMark(pr.checks) === 'pass' ? 'checks passed' : 'no checks'
-  const passed = `${done}, ${pr.review === 'approved' ? 'approved' : 'not reviewed'}`
-  if (statuses.some(atWork)) return { group: 'working', why: why([...wrong, ...held], passed) }
-  if (pr.draft) return { group: 'draft', why: why([...wrong, ...running], done) }
-  if (wrong.length) return { group: 'needs-work', why: why([...wrong, ...held], '') }
-  if (held.length) return { group: 'waiting', why: why(held, '') }
-  return { group: 'ready', why: passed }
+  // The checks still running or the review it waits for are most often what blocks it: said only when nothing else is.
+  if (pr.mergeable === 'blocked' && !wrong.length && !held.length) held.push({ text: 'blocked by the rules of its base branch' })
+  const done: Said = { text: checksMark(pr.checks) === 'pass' ? 'checks passed' : 'no checks' }
+  const passed: Said[] = [done, { text: pr.review === 'approved' ? 'approved' : 'not reviewed' }]
+  const stands = (group: PullRequestGroup, parts: Said[], otherwise: Said[] = []) => {
+    const said = parts.length ? parts : otherwise
+    return { group, said, why: said.map(inWords).join(parts.length ? '; ' : ', ') }
+  }
+  if (statuses.some(atWork)) return stands('working', [...wrong, ...held], passed)
+  if (pr.draft && !pr.reviewRequested) return stands('draft', [...wrong, ...running], [done])
+  // Only the checks fail, and its session is told of those by the app at its next look.
+  if (pr.autoFix && failed.length && wrong.length === failed.length) return stands('waiting', [...failed, { text: 'Auto-fix is on' }, ...held])
+  if (wrong.length) return stands('needs-work', [...wrong, ...held])
+  if (held.length) return stands('waiting', held)
+  return stands('ready', [], passed)
 }
 
 export interface ListedPullRequest extends PullRequestStanding {
   number: number
   url: string
-  /** The sessions whose branch it is of. */
+  updatedAt?: number
+  /** The repository's main folder and the branch it is of, where a session works on that branch. */
+  at?: { root: string; branch: string }
+  /** Who opened it (their GitHub login), for one of no session. */
+  author?: string
+  /** The sessions it is of: of their branch, or linked to them. */
   sessions: { id: string; name: string; status: SessionStatus | undefined }[]
 }
 

@@ -4,12 +4,15 @@
 // said, and a shell starts in that folder there. Hidden like layout.e2e.mjs.
 //
 // The other machine is this one, with another home folder, behind a stand-in for `ssh` that runs
-// what it is given in a shell here: on Linux only, as what runs there is for Linux. Elsewhere it
-// sees that the panel opens and refuses what is no address. Node is downloaded from nodejs.org.
+// what it is given in a shell here, on Linux. On Windows it is one with an SSH server, whose name is
+// given. Without either it sees that the panel opens and refuses what is no address. Node is
+// downloaded from nodejs.org.
 //
 //   pnpm build && pnpm e2e far-folder
+//   node e2e/far-folder.e2e.mjs <host>     on Windows
 
 import { _electron as electron } from 'playwright-core'
+import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { delimiter, dirname, join, resolve } from 'node:path'
@@ -23,6 +26,23 @@ mkdirSync(shotsDir, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const userData = tempFolder()
 const linux = process.platform === 'linux'
+const windowsHost = process.platform === 'win32' ? process.argv[2] : undefined
+if (windowsHost) {
+  // A stand-in for Claude Code, as npm installs one, and a folder to work in, both the person's there.
+  // No script of PowerShell's may run for them, as Windows is set at first (its servers are not).
+  // Packed in letters, as the app sends its scripts: that server's shell may be cmd or PowerShell.
+  const script = `
+    $ProgressPreference = 'SilentlyContinue'
+    $tools = Join-Path $env:USERPROFILE 'npm tools'
+    $null = New-Item -ItemType Directory -Force $tools, (Join-Path $env:USERPROFILE "it's an app\\.git")
+    Set-Content -Encoding ascii (Join-Path $tools 'claude.cmd') '@ECHO off', 'SETLOCAL', 'SET dp0=%~dp0', 'SET "_prog=node"', '"%_prog%"  "%dp0%\\cli.js" %*'
+    Set-Content -Encoding ascii (Join-Path $tools 'cli.js') 'if (process.argv[2] === "auth") console.log(JSON.stringify({ loggedIn: false }))', 'else { console.log("AT=" + process.cwd() + "=END"); process.stdin.resume() }'
+    Set-Content -Encoding ascii (Join-Path $tools 'claude.ps1') '"The script ran"'
+    Set-Content -Encoding ascii (Join-Path $tools 'claude') '#!/bin/sh'
+    [Environment]::SetEnvironmentVariable('Path', $tools, 'User')
+    Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy Restricted -Force`
+  execFileSync('ssh', ['-o', 'BatchMode=yes', windowsHost, 'powershell', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { windowsHide: true, stdio: ['ignore', 'inherit', 'inherit'] })
+}
 const root = tempFolder('far-folder-')
 const home = join(root, 'home')
 const there = join(root, 'there')
@@ -135,8 +155,56 @@ try {
     await page.keyboard.press('Enter')
     check('a shell runs in that folder there', await until(async () => /AT=my app=42=END/.test(await text()), 60_000), (await text()).slice(-400))
     await shot('running')
+  } else if (windowsHost) {
+    await panel.getByRole('radio', { name: new RegExp(`^${windowsHost}`) }).click()
+    await connect.click()
+    const path = panel.getByLabel(`Folder on ${windowsHost}`)
+    const agree = panel.getByRole('button', { name: 'Put them there and connect' })
+    // Another check may have put them there before.
+    await until(async () => (await agree.isVisible()) || (await path.isVisible()), 60_000)
+    if (await agree.isVisible()) await agree.click()
+    check('the folders of the home there are shown', await until(async () => /^[A-Z]:\/Users\/[^/]+$/.test(await path.inputValue()), 180_000), await panel.innerText())
+    const homeThere = await path.inputValue()
+    check('without what Windows hides in it', (await panel.getByRole('button', { name: /^(AppData|Application Data|Cookies)$/ }).count()) === 0 && (await panel.getByRole('button', { name: /^Documents$/ }).isVisible()), await panel.innerText())
+    await shot('windows-home')
+    const up = panel.getByRole('button', { name: 'Up one folder' })
+    const use = panel.getByRole('button', { name: 'Use this folder' })
+    const at = async (folder) => until(async () => (await path.inputValue()) === folder)
+    await up.click()
+    check('the folder above opens', await at('C:/Users'), await path.inputValue())
+    await up.click()
+    check('and the drive above that', await at('C:/'), await path.inputValue())
+    await up.click()
+    check('above a drive are the drives, and none to work in', (await at('/')) && (await panel.getByRole('button', { name: /^C:$/ }).isVisible()) && (await up.count()) === 0 && (await use.isDisabled()), await panel.innerText())
+    await shot('windows-drives')
+    await panel.getByRole('button', { name: /^C:$/ }).click()
+    check('a drive opens', await at('C:/'), await path.inputValue())
+    await panel.getByRole('button', { name: /^Users$/ }).click()
+    check('a folder in it opens', await at('C:/Users'), await path.inputValue())
+    await path.fill('C:\\Users\\Public')
+    await path.press('Enter')
+    // Open to those signed in at the machine itself, and to administrators.
+    check('one that is not the person\'s to open says so', await until(async () => /cannot be opened/.test(await panel.locator('.clone-error').innerText())), await panel.innerText())
+    await path.fill(`${homeThere}/Documents`.replaceAll('/', '\\'))
+    await path.press('Enter')
+    check('a path typed as Windows writes it is opened', await at(`${homeThere}/Documents`), await panel.innerText())
+    await up.click()
+    await at(homeThere)
+    await panel.getByRole('button', { name: /^it's an app/ }).click()
+    check('a folder with a quote in its name opens', await at(`${homeThere}/it's an app`), await path.inputValue())
+    await use.click()
+    const chosen = draft.getByRole('radio', { name: /^it's an app/ })
+    check('the folder is chosen, with its machine named', (await until(async () => (await chosen.getAttribute('aria-checked')) === 'true')) && (await chosen.innerText()).includes(windowsHost), await draft.innerText())
+    check('what the agent needs there is said', await until(async () => new RegExp(`Claude is not signed in on ${windowsHost}`).test(await draft.innerText()), 60_000), await draft.innerText())
+    // Claude Code runs there as a chat too: this check goes on in its terminal.
+    check('a chat is offered, and the terminal', (await draft.getByText(/^Start chat/).count()) > 0 && (await draft.getByText(/^Start in the terminal/).count()) > 0, await draft.innerText())
+    await shot('windows-chosen')
+    await draft.getByRole('button', { name: /^Start in the terminal/ }).click()
+    const text = () => page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent ?? '')
+    check('the agent installed there runs in that folder', await until(async () => (await text()).replaceAll('\\', '/').toLowerCase().includes(`at=${homeThere}/it's an app=end`.toLowerCase()), 120_000), (await text()).slice(-600))
+    await shot('windows-running')
   } else {
-    console.log('The rest is checked on Linux only.')
+    console.log('The rest is checked on Linux, or with a Windows machine that has an SSH server.')
   }
 } finally {
   check('the app closes by itself', await closeApp(app))

@@ -4,8 +4,9 @@ A session can run in a folder on a computer you reach over SSH, or in a WSL dist
 
 ## What you need
 
-- Linux on the other machine (x64 or arm64). macOS and Windows are not supported there yet.
+- Linux or Windows on the other machine (x64 or arm64). macOS is not supported there yet.
 - For SSH: a connection that works in a terminal of yours, as `ssh name`. Oyakata uses your own `ssh` and its settings, and never asks for, keeps or sees a password or a key.
+- For a Windows machine: its OpenSSH server, set up as in [For a Windows machine](#for-a-windows-machine) below.
 - For WSL: a WSL 2 distribution whose first setup is done.
 - Your agent (`claude`, `codex` and so on) installed and signed in on that machine. Its account and settings there are used. The command, variables and account set for it in Oyakata's settings are for this computer, and are not sent there.
 
@@ -14,15 +15,25 @@ A session can run in a folder on a computer you reach over SSH, or in a WSL dist
 1. On the **New session** page, open the folder list and choose **Folder over SSH or in WSL…**.
 2. Choose a name. The list shows the hosts in your `~/.ssh/config` and your WSL distributions. You can also type an address, as `user@host`. For a port, a key or a jump host, give the computer a name in `~/.ssh/config`.
 3. The first time, Oyakata says what it puts on that machine. Nothing is put there until you agree.
-4. Open folders until you are in the right one, or type its path, and choose **Use this folder**.
+4. Open folders until you are in the right one, or type its path, and choose **Use this folder**. On a Windows machine, **Up one folder** from a drive lists the drives.
 
 The folder is in the list of recent ones the next time, with the machine's name.
 
-Claude Code and Codex run there as a chat or in a terminal. The other agents start in a terminal there. Before a chat starts in a folder there for the first time, Oyakata asks whether you trust it.
+Claude Code and Codex run there as a chat or in a terminal. On Windows, Codex runs in a terminal only for now. The other agents start in a terminal there. Before a chat starts in a folder there for the first time, Oyakata asks whether you trust it.
 
 Files and pictures you attach to a message, or drop on the terminal, are sent to that machine first, and the agent is given the path they have there. A file can be up to 100 MB; a folder cannot be sent.
 
 If the agent is not installed or not signed in there, the page says so and offers a terminal on that machine with the command typed. You press Enter.
+
+## For a Windows machine
+
+Windows has an SSH server of its own, which is off until you turn it on. An administrator of that machine does this once:
+
+1. Install **OpenSSH Server** and start its service, as in [Microsoft's guide](https://learn.microsoft.com/windows-server/administration/openssh/openssh_install_firstuse). Set the service to start automatically, or it is off after a restart.
+2. Put your public key there. For an ordinary user it goes in `.ssh\authorized_keys` in their home folder. For an administrator it goes in `C:\ProgramData\ssh\administrators_authorized_keys` instead; see [Microsoft's guide to keys](https://learn.microsoft.com/windows-server/administration/openssh/openssh_keymanagement).
+3. From this computer, run `ssh user@host` once in a terminal. When it opens without asking for a password, Oyakata can connect too.
+
+The machine has to be awake: a computer that goes to sleep cannot be reached, and its sessions stand still until it wakes.
 
 ## What does not work there yet
 
@@ -41,7 +52,7 @@ The session's pane says that the connection to that machine was lost. **Restart*
 
 ## When sessions there end with the connection
 
-Sessions run on when the connection is cut, except on a machine set to end all a person's programs when they sign out. Most Linux distributions are not set so. To see, run this there:
+Sessions run on when the connection is cut, except on a machine set to end all a person's programs when they sign out. Windows and most Linux distributions are not set so. To see it on Linux, run this there:
 
 ```bash
 busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager KillUserProcesses
@@ -51,7 +62,7 @@ busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedeskt
 
 ## What Oyakata puts there
 
-It makes one folder, `~/.oyakata`, of about 130 MB. It holds Node.js, the program that runs the sessions, and what belongs to those sessions, such as the files you attached. What belongs to a session goes some time after you remove the session in Oyakata. It installs no service and needs no administrator rights. Node.js is downloaded to this computer from nodejs.org, checked, and sent over the same connection: about 60 MB the first time, which takes some four minutes on a line of 2 Mbit/s. An update of Oyakata sends its new parts, and those nothing has used for a month are removed.
+It makes one folder, `.oyakata` in your home folder, of about 130 MB (95 MB on Windows). It holds Node.js, the program that runs the sessions, and what belongs to those sessions, such as the files you attached. What belongs to a session goes some time after you remove the session in Oyakata. It installs no service and needs no administrator rights. Node.js is downloaded to this computer from nodejs.org, checked, and sent over the same connection: about 60 MB the first time, which takes some four minutes on a line of 2 Mbit/s. An update of Oyakata sends its new parts, and those nothing has used for a month are removed.
 
 To remove it:
 

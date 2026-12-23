@@ -22,6 +22,7 @@ import {
   MOBILE_MAX_PHOTOS,
   sendWhileWorking,
   takesMessagesInTurn,
+  saysOpenElsewhere,
   usesAcp,
   usesCodexAppServer,
   vendorById,
@@ -200,6 +201,7 @@ export function Composer(props: {
     })
   }, [session.id])
   const stoppedError = running ? undefined : chatTerminal().exitError(session.id)
+  const openElsewhere = !!stoppedError && saysOpenElsewhere(session.vendor, stoppedError)
   const approval = approvals.useApproval(session.id, status === 'needs-approval')
   const justAnswered = approvals.useJustAnswered(session.id)
   const secretRequest = useSecretRequest(session.id)
@@ -1035,11 +1037,13 @@ export function Composer(props: {
         <div className="composer-note composer-stopped" role="status">
           <span>
             <span aria-hidden="true">■ </span>
-            {t(status === 'exited' && !chatTerminal().remote
-              ? '{agent} is not running. Click Restart above the chat.'
-              : '{agent} is not running', { agent: label })}
+            {t(openElsewhere
+              ? 'This conversation is open somewhere else, such as in another app or a terminal. Close it there, then click Restart above the chat.'
+              : status === 'exited' && !chatTerminal().remote
+                ? '{agent} is not running. Click Restart above the chat.'
+                : '{agent} is not running', { agent: label })}
           </span>
-          {stoppedError && <pre className="composer-error">{t(stoppedError)}</pre>}
+          {stoppedError && !openElsewhere && <pre className="composer-error">{t(stoppedError)}</pre>}
         </div>
       )}
       {startsIt && !waitingFirstMessage(session.id) && <div className="composer-note" role="status">{t('{agent} is not running. Your message starts it again.', { agent: label })}</div>}

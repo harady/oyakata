@@ -330,8 +330,6 @@ export async function prepareFar(o: {
   progress?: FarProgress
   /** False: a machine nothing was ever put on is left as it is, and told by a FarError ('first'). */
   agreed?: boolean
-  /** Whether a Windows machine is made ready too; else it is told by a FarError ('system'). */
-  windows?: boolean
   quietMs?: number
 }): Promise<FarReady> {
   const quietMs = o.quietMs ?? QUIET_MS
@@ -350,7 +348,6 @@ export async function prepareFar(o: {
   }
   if (!machine) throw new FarError('unreachable', told(look))
   const windows = machine.target.startsWith('win')
-  if (windows && !o.windows) throw new FarError('system', 'Windows')
   if (o.agreed === false && !machine.known) throw new FarError('first', 'Nothing was put there yet')
   const node = nodeName(machine.target)
   const code = sent.codes.get(machine.target)!
