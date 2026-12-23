@@ -14,7 +14,8 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { appendFileSync, existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { userInfo } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
@@ -50,7 +51,7 @@ if (windowsHost) {
 function onWindows(script) {
   return execFileSync('ssh', ['-o', 'BatchMode=yes', windowsHost, 'powershell', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(`$ProgressPreference = 'SilentlyContinue'\n${script}`, 'utf16le').toString('base64')], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'] }).trim()
 }
-const root = tempFolder('far-folder-')
+const root = realpathSync(tempFolder('far-folder-'))
 const home = join(root, 'home')
 const there = join(root, 'there')
 const bin = join(root, 'bin')
@@ -168,6 +169,11 @@ try {
     await page.keyboard.type('echo "AT=$(basename "$PWD")=$((6*7))=END"')
     await page.keyboard.press('Enter')
     check('a shell runs in that folder there', await until(async () => /AT=my app=42=END/.test(await text()), 60_000), (await text()).slice(-400))
+    // Found in the machine's own list of users, not in what the stand-in for ssh was given.
+    await page.keyboard.type('echo "HOME=$HOME=$SHELL=END"')
+    await page.keyboard.press('Enter')
+    const own = userInfo()
+    check('it is the person’s own shell, with their home', await until(async () => (await text()).includes(`HOME=${own.homedir}=${own.shell}=END`), 30_000), (await text()).slice(-400))
     await shot('running')
     await checkChangesThere(page, check, until, gitIn(join(there, 'work', 'my app')), { shot, pushes: true })
     // Its connection is cut, and none can be made for a while.
