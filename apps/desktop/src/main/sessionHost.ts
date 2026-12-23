@@ -1222,11 +1222,26 @@ export async function adoptTerminal(id: string, source: StatusSource): Promise<{
 
 /**
  * Ends a session's terminal a host left running runs, not taken up yet (a tab no window has
- * drawn): one of a workbench put to sleep, say. Nothing when there is none.
+ * drawn): one of a workbench put to sleep, say. Nothing when there is none. One on another machine
+ * is left when the session is only to start `again`: it is taken up then (see adoptOnMachine).
  */
-export function endFound(id: string): void {
-  const c = connection && !connection.closed ? connection : null
-  if (!c?.found.has(id)) return
+export function endFound(id: string, again = false): void {
+  if (connection && !connection.closed) endFoundOn(connection, id)
+  if (!again) for (const c of machineHosts.values()) endFoundOn(c, id)
+}
+
+/**
+ * Of the terminals the host on `machine`, reached, ran before the app came, ends those of any session
+ * but `ids`: removed while the machine was not reached. The host there runs this app's sessions only.
+ */
+export function keepOnlyOnMachine(machine: Machine, ids: readonly string[]): void {
+  const c = machineHosts.get(`${machine.kind}:${machine.name}`)
+  const wanted = new Set(ids)
+  if (c) for (const id of [...c.found.keys()]) if (!wanted.has(id)) endFoundOn(c, id)
+}
+
+function endFoundOn(c: HostConnection, id: string): void {
+  if (c.closed || !c.found.has(id)) return
   c.found.delete(id)
   c.send({ t: 'kill', id })
   // Its exit, which comes later, is no longer matched to it: said here.
