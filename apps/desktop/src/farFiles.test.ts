@@ -82,12 +82,15 @@ test('what failed there is not taken for a lost connection', async (t) => {
 
 test('a folder shown while its machine was away is watched once it answers', async () => {
   setAskThere(() => Promise.resolve({ ok: false, why: 'apart' }))
-  const page = Object.assign(new EventEmitter(), { isDestroyed: () => false, send: () => undefined }) as unknown as WebContents
+  const told: string[] = []
+  const page = Object.assign(new EventEmitter(), { isDestroyed: () => false, send: (_channel: string, at: string) => void told.push(at) }) as unknown as WebContents
   assert.equal(await watchFar(folder, page), false)
   answers((call) => call === 'files:watch' || { entries: [] })
   await farEntries(folder, '')
   await farEntries(folder, 'src')
   assert.deepEqual(asked.map(([, call]) => call), ['files:list', 'files:watch', 'files:list'])
+  // Once: what else shows the folder looks again too.
+  assert.deepEqual(told, [folder])
   unwatchFar(folder, page)
 })
 

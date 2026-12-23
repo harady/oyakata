@@ -40,8 +40,9 @@ const orNull = <T>(value: unknown): T | null => (value === APART ? null : (value
 
 export async function farEntries(folder: unknown, sub: unknown): Promise<FolderListing | FolderApart | null> {
   const listing = await ask(folder, 'files:list', (path) => [path, sub])
-  // Reached again by this question itself: what is shown is to be followed again too.
-  if (listing !== APART && watched.has(folder as string) && !followed.has(folder as string)) void follow(folder as string)
+  // Reached again by this question itself: what is shown is to be followed again too, and looked at
+  // again by the others that show it, such as an editor with text to save.
+  if (listing !== APART && watched.has(folder as string) && !followed.has(folder as string)) void follow(folder as string).then((on) => on && farChanged(folder as string))
   return listing === APART ? { apart: true } : (listing as FolderListing | null)
 }
 
