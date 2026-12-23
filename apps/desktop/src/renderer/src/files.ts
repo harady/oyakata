@@ -226,6 +226,11 @@ export function useEditors(): readonly EditorChoice[] {
   return list
 }
 
+/** Whether the editors installed here are known: `useEditors` is empty until then. */
+export function editorsKnownYet(): boolean {
+  return editorsKnown !== null
+}
+
 /** The system's file manager, by its own name. */
 export function fileManagerName(): string {
   const platform = window.oyakata.platform
