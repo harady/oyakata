@@ -4,8 +4,9 @@
 // among the agents started in turn (see startTurn).
 
 import { appendFileSync, readFileSync } from 'node:fs'
-import { cpus, freemem, totalmem } from 'node:os'
+import { cpus, totalmem } from 'node:os'
 import { cpuBusy, GO_ON_GAP_MS, mayGoOn, mayStart, type SystemRoom } from '@oyakata/core'
+import { freeMemory } from './freeMemory'
 
 /** The sessions ready and waiting for their turn, in every window: whether a window shows it, when last asked about. */
 const waiting = new Map<string, { shown: boolean; askedAt: number; since: number; toldAt: number }>()
@@ -38,7 +39,7 @@ export async function readSystemRoom(): Promise<SystemRoom | null> {
   }
   const before = cpus()
   await new Promise((done) => setTimeout(done, 500))
-  return { freeMB: Math.round(freemem() / 2 ** 20), totalMB: Math.round(totalmem() / 2 ** 20), busy: cpuBusy(before, cpus()) }
+  return { freeMB: Math.round(freeMemory() / 2 ** 20), totalMB: Math.round(totalmem() / 2 ** 20), busy: cpuBusy(before, cpus()) }
 }
 
 /**
