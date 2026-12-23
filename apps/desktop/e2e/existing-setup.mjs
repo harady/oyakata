@@ -367,7 +367,8 @@ for (const agent of agents) {
       await side.getByRole('radio', { name: 'All' }).click()
       const row = rows.filter({ hasText: agent === 'claude' ? first : 'Ferry plans', hasNotText: '(fork)' }).first()
       note(`Oyakata: the other program's ${agent} conversation is in History, by its name`, await visible(row, 30000))
-      await row.locator('.history-head').click()
+      const head = row.locator('.history-head')
+      if (await head.getAttribute('aria-expanded') !== 'true') await head.click()
       await row.getByRole('button', { name: 'Resume' }).click()
     }
     const body = async (message) => {
@@ -385,7 +386,7 @@ for (const agent of agents) {
     const inOyakata = `Paint the ${agent} ferry green`
     await say(inOyakata)
     await reached(`Oyakata, a copy of the ${agent} conversation`, agent, inOyakata, [first])
-    await wait(2500)
+    note(`Oyakata: the copy of the ${agent} conversation shows what was said before`, await visible(pane.getByText(`Heard: ${first}`, { exact: true }).first()))
     await shot(`copy-${agent}`)
     const copy = await until(() => state().sessions.filter((s) => s.vendor === agent && s.vendorSessionId && s.vendorSessionId !== original).sort((a, b) => b.createdAt - a.createdAt)[0]?.vendorSessionId, 'The copy has no ID', 30)
     Object.assign(made, { [`${agent} original`]: original, [`${agent} copy`]: copy })
