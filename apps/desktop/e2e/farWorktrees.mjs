@@ -8,9 +8,9 @@ import { questionsOf } from './dialogs.mjs'
 /**
  * `repository`: its folder there, with a worktree of the branch `fix` at `tree`. `place`: a folder there, as the app names it.
  * `pick`: chooses the repository's folder on the New session page. `exists`, `write` and `branches` look at that machine.
- * `cut`: has it out of reach from then on, until what it gives is called.
+ * `takeAway`: has git there remove a worktree. `cut`: has it out of reach from then on, until what it gives is called.
  */
-export async function checkWorktreesThere(page, check, until, { userData, repository, tree, place, pick, exists, write, branches, cut, shot }) {
+export async function checkWorktreesThere(page, check, until, { userData, repository, tree, place, pick, exists, write, branches, takeAway, cut, shot }) {
   const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
   const draft = page.locator('.new-page')
   const chip = draft.locator('.worktree-chip')
@@ -80,6 +80,25 @@ export async function checkWorktreesThere(page, check, until, { userData, reposi
   // screen as well: a command that is quick may be done before the app has saved that there is one.
   const alone = (name) => until(async () => (await page.locator('.sidebar .session', { hasText: `Setup: worktree-${name}` }).count()) === 0 && saved().sessions.filter((s) => !s.draft && s.cwd === place(made(name).path)).length === 1, 60_000)
   check('its terminal goes when it is done', await alone('try-it'), JSON.stringify(saved().sessions.map((s) => [s.title, s.cwd])))
+
+  // Taken away there outside the app, once nothing runs in it.
+  const row = page.locator(`.sidebar .session[data-session-id="${first.session().id}"]`)
+  await row.click({ position: { x: 30, y: 12 } })
+  const pane = page.locator('.pane').first()
+  await until(async () => {
+    await pane.locator('.xterm').click()
+    await page.keyboard.type('exit')
+    await page.keyboard.press('Enter')
+    return until(async () => (await row.innerText()).includes('Exited'), 5000)
+  }, 60_000)
+  check('git there removes it', await until(() => takeAway(first.path) || !exists(first.path), 30_000))
+  await pane.getByRole('button', { name: 'Restart', exact: true }).first().click()
+  check('its session does not start without it, and its pane says why', await until(() => pane.locator('.pane-gone').isVisible(), 60_000), await pane.innerText())
+  await shot('gone')
+  await pane.getByRole('button', { name: 'Recreate it' }).click()
+  check('it is made again there, with its setup command', await until(() => exists(`${first.path}/a.txt`) && exists(`${first.path}/set-up.txt`), 90_000), await pane.innerText())
+  check('and the session starts in it', await until(async () => !(await pane.locator('.pane-gone').isVisible()) && !/Exited|Worktree gone/.test(await row.innerText()), 60_000), await row.innerText())
+  await alone('try-it')
 
   // What the page asked since the last removal began; it says yes by itself, unless told not to.
   const questions = questionsOf(page)

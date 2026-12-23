@@ -27,6 +27,8 @@ import { registerWorkLocationIpc } from '../workLocation'
 import { currentCodexNames } from '../codexNames'
 import { discoveredCommands, findFileContents, folderFiles } from '../composerSources'
 import { farImage, farNamed, isFar } from '../farFiles'
+import { showsElsewhere } from '../farPages'
+import { missingFarFolders } from '../farWorktrees'
 import { imagePreview } from '../imagePreview'
 import { localImage } from '../readFiles'
 import { acpCommandNames, acpCommands } from '../acpSessions'
@@ -514,9 +516,15 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('terminal:trust', (_e, vendor: unknown, folder: unknown, worktree: unknown) =>
     typeof vendor === 'string' && typeof folder === 'string' ? terminalAsksAbout(vendor as VendorId, folder, worktree === true) : null)
   registerHistoryIpc(ipcMain)
-  ipcMain.handle('folder:missing', (_e, folders: unknown) =>
-    Array.isArray(folders) ? missingFolders(folders.filter(isFullPath).slice(0, 500)) : [],
-  )
+  ipcMain.handle('folder:missing', async (e, folders: unknown) => {
+    if (!Array.isArray(folders)) return []
+    const asked = folders.slice(0, 500)
+    // Of those on another machine only sessions' worktrees, which can be made again there.
+    const far = asked.filter(isFar)
+    const trees = far.length ? new Set(parseState(appState())?.sessions.map((s) => s.worktree?.path)) : null
+    if (far.length) showsElsewhere(e.sender)
+    return (await Promise.all([missingFolders(asked.filter(isFullPath)), missingFarFolders(far.filter((folder) => trees?.has(folder)))])).flat()
+  })
   // Opens a file a session names (a file the chat lists, a link in a terminal) in the app the
   // system has for it. A file that would run when opened (a program, a script, a shortcut) is
   // only shown in its folder: a link in a program's output must never start a program.

@@ -233,6 +233,7 @@ try {
       pick: (page) => page.getByRole('radio', { name: /^my app/ }).click(),
       exists: existsSync,
       write: (path, text = 'mine') => appendFileSync(path, `${text}\n`),
+      takeAway: (path) => void gitIn(work)('worktree', 'remove', '--force', path),
       branches: () => gitIn(work)('branch', '--format=%(refname:short)').trim().split('\n'),
       cut: () => {
         writeFileSync(join(root, 'down'), '')
@@ -319,6 +320,7 @@ try {
       },
       exists: (path) => onWindows(`Test-Path '${path}'`) === 'True',
       write: (path, text = 'mine') => onWindows(`Add-Content -Encoding ascii '${path}' '${text}'`),
+      takeAway: (path) => void onWindows(`git -C '${work}' worktree remove --force '${path}'`),
       branches: () => onWindows(`git -C '${work}' branch '--format=%(refname:short)'`).split(/\r?\n/),
     })
   } else {
