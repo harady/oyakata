@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
-import { allowsSkippingPermissions, isPlaceIn, CLAUDE_FOLDERS_MEMORY_ENV, claudeWordsSkipPermissions, folderArgs, quoteShellArg, terminalTakesFolders, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeHookSettings, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, FOLDER_NOT_TRUSTED, folderTrustedHere, isHere, isClaudeProgram, isCustomAgentId, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, worktreeLabel, type ClaudeStreamEvent } from '@oyakata/core'
+import { allowsSkippingPermissions, asksTrustForTerminal, isPlaceIn, CLAUDE_FOLDERS_MEMORY_ENV, claudeWordsSkipPermissions, folderArgs, quoteShellArg, terminalTakesFolders, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeHookSettings, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, FOLDER_NOT_TRUSTED, folderTrustedHere, isHere, isClaudeProgram, isCustomAgentId, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, worktreeLabel, type ClaudeStreamEvent } from '@oyakata/core'
 import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { noteAgentStarted } from './agentsStarted'
 import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
@@ -164,6 +164,7 @@ export function createSessionRuntime() {
     // Read as it would start there, as a chat's is.
     if (req.vendor !== 'shell' && req.command.trim() && startForbidden(req, commandWords(req.command), req.cwd)) return { ok: false, error: SKIPPING_NOT_ALLOWED }
     const stopped = stops.get(req.sessionId) ?? 0
+    const stillTrusted = trustThere(far.machine)
     const unreached = await reachFor(far.machine, req.replaceHost === true)
     if (unreached) return unreached
     if ((stops.get(req.sessionId) ?? 0) !== stopped) return { ok: false, error: 'Stopped before it started' }
@@ -175,10 +176,15 @@ export function createSessionRuntime() {
       const { root, path } = setup ? pathsThere(setup) : { root: '', path: '' }
       const run = setup ? { command: req.setupCommand!, env: { OYAKATA_ROOT_PATH: root, OYAKATA_WORKTREE_PATH: path, OYAKATA_WORKTREE_NAME: worktreeLabel(setup) } } : undefined
       // Known once it is reached: a Windows machine runs it in PowerShell, with its own variables.
-      const spawn = machineSystem(far.machine) === 'win32'
-        ? machineWindowsTerminal(far.path, command, req, app.getVersion(), await machineEnv(far.machine), machineHelper(far.machine), run)
+      const windows = machineSystem(far.machine) === 'win32'
+      // What runs on the person's trust waits till that machine has said who it is.
+      const onTrust = !!run || (!!command.trim() && asksTrustForTerminal(req.vendor))
+      const env = windows || onTrust ? await machineEnv(far.machine) : {}
+      const spawn = windows
+        ? machineWindowsTerminal(far.path, command, req, app.getVersion(), env, machineHelper(far.machine), run)
         : machineTerminal(far.path, command, req, app.getVersion(), run)
       const found = adoptOnMachine(far.machine, req.sessionId, spawn.statusSource ?? 'none')
+      if (!found && onTrust && !stillTrusted()) return { ok: false, error: run ? `${far.machine.name}: another machine answers to this name now, so the setup command was not run.` : FOLDER_NOT_TRUSTED }
       if (!found && !req.folderTrusted && !(await terminalTrusted(savedSettings(), req.vendor, req.cwd))) return { ok: false, error: FOLDER_NOT_TRUSTED }
       const p = found ?? (await spawnOnMachine(far.machine, req.sessionId, spawn))
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {

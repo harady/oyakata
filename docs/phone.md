@@ -40,7 +40,9 @@ Notes pass through the push service of the phone's browser, as [Privacy](privacy
 - **Start.** **New session** starts one: choose an agent, a folder you used lately and a first message. In a folder that is in a Git repository, **New worktree** starts it in a worktree of its own. **Options** has the model, effort and permissions, and the branch a new worktree starts from; what you leave alone is as on the computer. A mode that never asks is offered only if the computer's settings allow it.
 - **Terminal.** A session with no chat, such as a shell, shows its recent terminal output. Where the computer's Oyakata supports it, **Send** enters one line in the running terminal. A prompt an agent asks only in its terminal is best answered on the computer.
 
-If the connection drops, the page says when it last heard from the computer and tries again; a message that could not be delivered returns to the box. If only the answer was lost and the message had arrived, it is taken out of the box again once the computer is reached, so it is not sent twice.
+If the connection drops, the page says when it last heard from the computer and tries again.
+
+What you write meanwhile waits in a card over the message box and is sent, in order, once the computer is reached with the page open. A card stays, says why and waits for you to tap **Send** when the message was written over 30 minutes ago, something else was sent to the session since you last saw it, the agent is waiting for your answer, or it cannot be told whether the message had arrived. You can edit or remove a waiting message, and the list of sessions says which have some. If the page is closed or reloaded first, what waited is put back in the message box and not sent. Commands, and messages with photos or files, do not wait: send them once reconnected.
 
 ## Open it on another computer
 

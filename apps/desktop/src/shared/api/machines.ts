@@ -50,6 +50,8 @@ export interface MachinesApi {
   machineAgent(machine: Machine, vendor: VendorId, force?: boolean): Promise<AgentReadiness | null>
   /** Leads a port of this computer to the one a link of a session names on its machine. For a link the person opens. */
   machinePort(sessionId: string, address: string): Promise<PortHere>
+  /** Another machine answers to this name (see machineKey): what the person trusted there no longer holds. */
+  onMachineReplaced(listener: (machine: string) => void): () => void
   /** A page was asked for through such a port, and that machine's SSH server lets none through. */
   onMachinePortRefused(listener: (refused: { machine: string; port: number }) => void): () => void
 }

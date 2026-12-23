@@ -22,6 +22,7 @@ import {
   planLaunch,
   isSessionConversationId,
   isHere,
+  isOnMachine,
   placePlatform,
   isValidVendorSessionId,
   runsChatOnly,
@@ -1174,9 +1175,9 @@ export function setAddedFolderSaver(save: (sessionId: string, folder: string, ad
   keepAddedFolder = save
 }
 
-/** The settings came from elsewhere, as when another machine answers to a name: for folders on other machines, only what they hold counts from now on. */
-export function trustAsSaved(): void {
-  for (const folder of trustedNow) if (!isHere(folder)) trustedNow.delete(folder)
+/** Another machine answers to a name: folders trusted on the one before are asked about again. */
+export function forgetTrustedOn(machine: string): void {
+  for (const folder of trustedNow) if (isOnMachine(folder, machine)) trustedNow.delete(folder)
 }
 
 export function folderTrusted(folder: string): boolean {
