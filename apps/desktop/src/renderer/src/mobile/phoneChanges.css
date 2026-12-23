@@ -51,6 +51,7 @@
 /* Written by people, drawn from its Markdown: its lists and headings are its own, not this screen's. */
 .phone-pr-body { --chat-text: 14px; margin: 2px 0 0; font-size: 14px; overflow-wrap: anywhere; }
 .phone-pr-body p { margin: 0 0 8px; }
+.phone-pr-words > .phone-pr-body { margin-bottom: 12px; }
 .phone-pr-body ul { list-style: disc; margin: 0 0 8px; padding: 0 0 0 22px; }
 .phone-pr-body ol { padding-left: 22px; }
 .phone-pr-body li { display: list-item; padding: 0; border: 0; }

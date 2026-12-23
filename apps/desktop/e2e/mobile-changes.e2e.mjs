@@ -62,7 +62,7 @@ writeFileSync(pullChecks, JSON.stringify({ 7: [
 const pullView = join(userData, 'pr-view.json')
 writeFileSync(pullView, JSON.stringify({ 7: {
   description: 'Adds the home page.\nSee <b>notes</b> [link](https://example.com).',
-  comments: [{ author: { login: 'alice' }, body: 'Please **add** a test <img src=x onerror=alert(1)>\n![the page](https://example.com/shot.png)\n\n- [our notes](docs/notes.md)\n- [github.com](https://example.com/elsewhere)', createdAt: '2026-12-23T01:00:00Z' }],
+  comments: [{ author: { login: 'alice' }, body: 'Please **add** a test <img src=x onerror=alert(1)>\n![the page](https://example.com/shot.png)\n\n- [our notes](docs/notes.md)\n- [github.com](https://example.com/elsewhere)\n\nSuch as this, with `b` in it:\n\n```ts\ntest('b', () => equal(b, 2))\n```', createdAt: '2026-12-23T01:00:00Z' }],
   reviews: [{ author: { login: 'bob' }, body: 'Looks fine', submittedAt: '2026-12-23T02:00:00Z', state: 'CHANGES_REQUESTED' }],
 }, 8: { description: 'Adds another page.', comments: [], reviews: [] }, 9: { description: '', comments: [{ author: { login: 'alice' }, body: 'Is this one still needed?', createdAt: '2026-12-23T01:00:00Z' }], reviews: [] } }))
 // The comments on its lines, a thread of two, and the account signed in; writes are kept beside it.
@@ -222,7 +222,7 @@ try {
   const links = await pr.locator('.phone-pr-words a').evaluateAll((all) => all.map((a) => [a.getAttribute('href'), a.target, a.rel].join(' ')).join(' | '))
   check('a picture is a link to it, and only an address on the web is a link', links === 'https://example.com _blank noreferrer | https://example.com/shot.png _blank noreferrer | https://example.com/elsewhere _blank noreferrer' && (await pr.locator('.phone-pr-words img, .phone-pr-words p b').count()) === 0, links)
   check('and nothing was fetched from elsewhere to show them', elsewhere.length === 0, elsewhere.join())
-  check('its Markdown is drawn', (await pr.locator('.phone-pr-words strong').innerText()) === 'add' && (await pr.locator('.phone-pr-body li').count()) === 2)
+  check('its Markdown is drawn', (await pr.locator('.phone-pr-words strong').innerText()) === 'add' && (await pr.locator('.phone-pr-body li').count()) === 2 && (await pr.locator('.phone-pr-body pre code').innerText()).trim() === "test('b', () => equal(b, 2))")
   const thread = pr.locator('li', { hasText: 'Is b used?' })
   check('the comments on lines are under them by thread, each with its lines and from its start', (await thread.innerText()).replace(/\s+/g, ' ').replace(/ · 2 h ago/g, ' (then)').startsWith('src/pages/home.ts:2 +export const a = 1 +export const b = 2 bob (then) Is b used? alice (then) I wonder too.'), await thread.innerText().catch(() => 'none'))
   check('a comment or a reply can be written, and nothing approved or merged', (await pr.getByRole('button').allInnerTexts()).join('|') === 'Reply…|Add a comment')
@@ -436,6 +436,8 @@ try {
   await shot('mobile-changes-8-ja-comment.png')
   await add.locator('textarea').fill('')
   await add.locator('.phone-new').last().click()
+  await said.locator('li', { hasText: 'Please add a test' }).evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  await shot('mobile-changes-10-ja-markdown.png')
   await said.locator('h3').scrollIntoViewIfNeeded()
   await said.locator('h3').evaluate((el) => el.scrollIntoView({ block: 'start' }))
   await shot('mobile-changes-9-ja-lines.png')
