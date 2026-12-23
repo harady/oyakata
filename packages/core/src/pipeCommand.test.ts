@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cmdShimTarget, codexGuideConfig, commandWords, powershellLine, powershellWords, quoteShellArg } from './index.ts'
+import { cmdShimTarget, codexGuideConfig, npmCmdShimTarget, commandWords, powershellLine, powershellWords, quoteShellArg } from './index.ts'
 
 test('splits a command into its words, as a shell does', () => {
   assert.deepEqual(commandWords('claude'), ['claude'])
@@ -49,6 +49,23 @@ test('a command file that is not npm’s, or points outside its folder, is not r
   assert.equal(cmdShimTarget('@echo off\r\nclaude.exe %*\r\n'), null)
   assert.equal(cmdShimTarget('"%dp0%\\..\\other\\cli.js" %*'), null)
   assert.equal(cmdShimTarget('"%dp0%\\node.exe" %*'), null)
+})
+
+test('for another machine, a command file is read only when it is npm’s as a whole', () => {
+  assert.deepEqual(npmCmdShimTarget(NODE_SHIM), cmdShimTarget(NODE_SHIM))
+  assert.deepEqual(npmCmdShimTarget(EXE_SHIM), cmdShimTarget(EXE_SHIM))
+  const start = '"%_prog%"  "%dp0%\\cli.js" %*'
+  const head = '@ECHO off\r\nSET dp0=%~dp0\r\nSET "_prog=node"\r\n'
+  assert.deepEqual(npmCmdShimTarget(head + start + '\r\n'), { script: 'cli.js' })
+  // It runs something first,
+  assert.equal(npmCmdShimTarget(head + 'node "%~dp0\\setup.js"\r\n' + start + '\r\n'), null)
+  // names in a remark what it no longer starts,
+  assert.equal(npmCmdShimTarget(head + start + '\r\nrem "%_prog%"  "%dp0%\\old.js" %*\r\n'), null)
+  assert.equal(npmCmdShimTarget(head + 'rem ' + start + '\r\n"%dp0%\\new.exe" %*\r\n'), null)
+  // or sets what its agent reads.
+  assert.equal(npmCmdShimTarget(head + 'SET CLAUDE_CONFIG_DIR=%~dp0\\config\r\n' + start + '\r\n'), null)
+  // Two that start something: which goes is not known.
+  assert.equal(npmCmdShimTarget(head + start + '\r\n' + start + '\r\n'), null)
 })
 
 test('a command line read as PowerShell passes it to a program, for the plain part of its language', () => {
