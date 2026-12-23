@@ -542,6 +542,9 @@ class HostConnection {
   }
 
   /** The host went: whatever it ran has ended, and whatever was asked of it will not come. */
+  /** Whether the app let go of the host, to run on with its terminals. */
+  private left = false
+
   private close(): void {
     if (this.closed) return
     this.closed = true
@@ -551,7 +554,9 @@ class HostConnection {
     }
     this.asked.clear()
     for (const done of [...this.reading.values()]) done(null)
-    for (const terminal of this.running.values()) terminal.end(-1)
+    // Left to run on (see leave), its terminals have not ended: ending them here would clear away
+    // what their running agents still use (their settings files, say).
+    if (!this.left) for (const terminal of this.running.values()) terminal.end(-1)
     this.running.clear()
     const untaken = [...this.found.keys()]
     this.found.clear()
@@ -569,6 +574,7 @@ class HostConnection {
   /** Sends a last message and closes the pipe once it has gone out (or after `ms`). */
   leave(message: ToHost, ms: number): Promise<void> {
     if (this.closed) return Promise.resolve()
+    this.left = true
     return new Promise((done) => {
       const timer = setTimeout(() => {
         this.socket.destroy()
