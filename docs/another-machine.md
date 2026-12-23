@@ -21,6 +21,8 @@ To see the sessions the Oyakata on another computer already has, open that compu
 3. The first time, Oyakata says what it puts on that machine. Nothing is put there until you agree.
 4. Open folders until you are in the right one, or type its path, and choose **Use this folder**. On a Windows machine, **Up one folder** from a drive lists the drives.
 
+A folder in WSL can also be given by its path as Windows writes it, such as `\\wsl.localhost\Ubuntu\home\me\app`: choose it with **Choose a folder…** on the New session page, or type it where the SSH address or the folder's path goes. Oyakata does not start a stopped distribution for that until you press **Connect**. One that WSL does not have, or that is of WSL 1, is refused.
+
 The folder is in the list of recent ones the next time, with the machine's name.
 
 The agents that run as a chat on this computer run there as a chat too, or in a terminal; the others, and an agent you added in Settings, start in a terminal there. On a Windows machine, a chat runs an agent installed with npm, with pnpm or with its own installer; one started by a command file that does more than start it (written by hand, say) starts in a terminal there. Before a chat starts in a folder there for the first time, Oyakata asks whether you trust it.

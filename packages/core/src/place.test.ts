@@ -1,10 +1,21 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isHere, isPlaceIn, machineKey, parsePlace, placePlatform, placeText, usableMachineName } from './place.ts'
+import { isHere, isPlaceIn, machineKey, parsePlace, placePlatform, placeText, usableMachineName, wslFolderOf } from './place.ts'
 import { isFolderIn } from './worktrees.ts'
 import { folderTrustedHere } from './settings.ts'
 import { usableProjectFolder } from './repositoryPreferences.ts'
 import { isNetworkPath } from './terminalLinks.ts'
+
+test('a folder in WSL is known by its path as Windows writes it', () => {
+  const at = (path: string) => { const found = wslFolderOf(path); return found && placeText(found.machine, found.path) }
+  assert.equal(at('\\\\wsl.localhost\\Ubuntu\\home\\me\\my app'), 'wsl://Ubuntu/home/me/my app')
+  assert.equal(at('\\\\wsl$\\Ubuntu-24.04\\srv\\'), 'wsl://Ubuntu-24.04/srv')
+  assert.equal(at('//WSL.LOCALHOST/Ubuntu/home'), 'wsl://Ubuntu/home')
+  assert.equal(at('\\\\?\\UNC\\wsl.localhost\\Ubuntu\\home'), 'wsl://Ubuntu/home')
+  assert.equal(at('\\\\wsl.localhost\\Ubuntu'), 'wsl://Ubuntu/')
+  assert.equal(at('\\\\wsl.localhost\\Ubuntu\\mnt\\c\\work'), 'wsl://Ubuntu/mnt/c/work')
+  for (const other of ['C:\\work', '/home/me', 'wsl://Ubuntu/home', '\\\\host\\share', '\\\\wsl.localhost', '\\\\wsl.localhost.example.com\\Ubuntu\\x', '\\\\wsl.localhost\\-d\\x', '\\\\wsl.localhost\\Ubuntu\\..\\x']) assert.equal(at(other), null, other)
+})
 
 test('a plain path is this computer, as it always was', () => {
   for (const path of ['C:\\work\\app', '/home/me/app', 'D:/x']) {
