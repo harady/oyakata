@@ -31,7 +31,7 @@ import { MACHINE_CONNECTION_LOST, type AgentEvent, type StatusSource, type Termi
 import type { PermissionHolder } from '../host/hookServer'
 import { hostFingerprint, ptyVersion, runtimeLabel } from '../shared/hostFingerprint'
 import { whyReplaced } from '../shared/hostRenewal'
-import { CLI_FROM_MACHINE, openMachineHost, type Replacing } from './machineHost'
+import { openMachineHost, type Replacing } from './machineHost'
 import type { Machine } from './machineStart'
 import { holdOpen } from './wslHold'
 import { copyHostFiles, copyOf, hostPipePath, pruneHostFiles, pruneHostSockets, runtimeFolder, type HostRuntime } from './hostFiles'
@@ -114,7 +114,8 @@ export interface HookHandlers {
   event: (event: AgentEvent) => void
   permission: PermissionHolder
   statusLine: (payload: unknown, sessionId: string) => void
-  cli: (payload: unknown, sessionId: string) => Promise<CliReply>
+  /** `machine`: the one (as machineKey in @oyakata/core names it) the session runs on, when not this computer. */
+  cli: (payload: unknown, sessionId: string, machine?: string) => Promise<CliReply>
 }
 
 let hookHandlers: HookHandlers | null = null
@@ -532,12 +533,12 @@ class HostConnection {
       }
       case 'cli': {
         const rid = m.rid
-        // Not from another machine yet: what a session there may ask for is not decided.
-        if (this.machine) {
-          this.send({ t: 'cli-answer', rid, reply: { ok: false, message: CLI_FROM_MACHINE } })
+        // From another machine, only for a session this connection runs: answered as from there (see farCli.ts in @oyakata/core).
+        if (this.machine && !(typeof m.sessionId === 'string' && this.runs(m.sessionId))) {
+          this.send({ t: 'cli-answer', rid, reply: { ok: false, message: 'oyakata: this session is not running in the app' } })
           return
         }
-        const asked = hookHandlers && typeof m.sessionId === 'string' ? hookHandlers.cli(m.payload, m.sessionId) : Promise.resolve<CliReply>({ ok: false, message: 'oyakata: the app cannot take this request' })
+        const asked = hookHandlers && typeof m.sessionId === 'string' ? hookHandlers.cli(m.payload, m.sessionId, this.machine ?? undefined) : Promise.resolve<CliReply>({ ok: false, message: 'oyakata: the app cannot take this request' })
         void asked
           .catch((err: unknown): CliReply => ({ ok: false, message: `oyakata: ${err instanceof Error ? err.message : String(err)}` }))
           .then((reply) => this.send({ t: 'cli-answer', rid, reply }))

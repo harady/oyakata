@@ -16,6 +16,11 @@ import {
   SESSION_SEND_FILE_MAX_BYTES,
   checkedMessage,
   cliLauncherFiles,
+  farCliArgs,
+  FAR_CLI_NAME_TAKEN,
+  sessionNameTakenRefusal,
+  machineKey,
+  type AppState,
   isHere,
   isNetworkPath,
   parseCliArgs,
@@ -247,6 +252,42 @@ export function handleCli(
     return isFolder(folder).then((there) => (there ? fromWindow({ ...parsed, cwd: folder }) : { ok: false, message: `oyakata: the folder is not there: ${folder}` }))
   }
   return fromWindow(parsed)
+}
+
+/**
+ * Answers the `oyakata` command in a session on another machine (`machine`, as machineKey names
+ * it), from the connection that runs it: only what farCliArgs lets through, about the sessions on
+ * that machine only. Nothing it names is looked for here: no folder, no file.
+ */
+export function farCliCommand(
+  payload: unknown,
+  sessionId: string,
+  machine: string,
+  parts: {
+    runsHere: (sessionId: string) => boolean
+    ask: (id: string, sessionId: string, request: WindowCliRequest) => boolean
+    agentEnded: (sessionId: string) => boolean
+    sessions: (sessionId: string, request: Parameters<NonNullable<Parameters<typeof handleCli>[6]>>[1], onMachine: string) => Promise<CliReply>
+    state: () => AppState | null
+    /** Whether the machine that answers to its name now is the one the session was started on (see farSessionCurrent). */
+    current: (sessionId: string, machine: string) => boolean
+  },
+): Promise<CliReply> {
+  const body = (payload ?? {}) as { session?: unknown; args?: unknown }
+  // On that machine, as the app has it: else not one a session there may speak for.
+  const caller = parts.state()?.sessions.find((s) => s.id === sessionId)
+  if (!caller || machineKey(caller.cwd) !== machine || !parts.current(sessionId, machine)) return Promise.resolve({ ok: false, message: 'oyakata: this session is not running in the app' })
+  const read = farCliArgs(Array.isArray(body.args) ? body.args : [])
+  if ('ok' in read) return Promise.resolve(read)
+  // A name another session has, wherever it is, is refused, as here; without saying which, or where.
+  if (read.request.kind === 'session-rename') {
+    const state = parts.state()
+    if (state && sessionNameTakenRefusal(state, sessionId, read.request.name)) return Promise.resolve({ ok: false, message: FAR_CLI_NAME_TAKEN })
+  }
+  return handleCli({ session: body.session, args: read.args }, sessionId, parts.runsHere, parts.ask, parts.agentEnded, () => undefined, (id, request) => parts.sessions(id, request, machine)).then((reply) =>
+    // Taken meanwhile: the window says by whom, which is not for there.
+    !reply.ok && reply.message.startsWith('oyakata: another session is named') ? { ok: false, message: FAR_CLI_NAME_TAKEN } : reply,
+  )
 }
 
 /**
