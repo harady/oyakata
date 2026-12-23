@@ -118,6 +118,7 @@ check('readable by the user alone', process.platform === 'win32' || (statSync(ke
 writeFileSync(join(historyDir, 's_gone.json'), JSON.stringify({ text: 'old', savedAt: 1 }))
 
 // Second run: a new shell, under what the first printed.
+let rowsShown = 0
 app = await launch()
 try {
   const page = await app.firstWindow({ timeout: 20_000 })
@@ -130,6 +131,7 @@ try {
   check('what it printed before is above it, with a line saying so', at >= 0 && top.indexOf(LABEL, at) > at, top.slice(-400))
   check('drawn once', top.split(LABEL).length === 2, top.slice(-400))
   check('what was kept for a session that is gone is removed', await until(() => !existsSync(join(historyDir, 's_gone.json'))))
+  rowsShown = await page.locator('.pane .xterm-rows > div').count()
   await page.locator('.pane .xterm').first().click()
   await page.keyboard.type(`echo ${MARK2}\r`)
   check('the new shell prints a line', await until(async () => (await screen()).split(MARK2).length > 2), (await screen()).slice(-200))
@@ -139,7 +141,12 @@ try {
 // What the second run kept, read from the file: if the third run lacks something, this says whether
 // it was not written (the main process) or not drawn again (the page).
 {
-  const text = existsSync(kept) ? JSON.parse(readFileSync(kept, 'utf8')).text : ''
+  const file = existsSync(kept) ? JSON.parse(readFileSync(kept, 'utf8')) : {}
+  const text = file.text ?? ''
+  check('with the size it was printed at', rowsShown > 0 && file.size?.rows === rowsShown, `${JSON.stringify(file.size)}, ${rowsShown} rows shown`)
+  // Fewer, and the new shell's clearing of its screen takes what was kept with it.
+  const room = Math.max(0, ...[...text.matchAll(/\r(\n+)\x1b\[H/g)].map((m) => m[1].length))
+  check('and what was kept moved up by all the rows of the screen', room === rowsShown, `${room} of ${rowsShown}`)
   check('what the second run printed was written as the app quit: the line, its output and the prompt after', /echo printed-in-between\r?\n(?:[^\n]*\n)*?printed-in-between\r?\n[^\n]*[>$#] ?$/.test(text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')), JSON.stringify(text.slice(-300)))
 }
 
