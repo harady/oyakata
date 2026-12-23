@@ -4,15 +4,17 @@
 
 import { randomBytes } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { posix } from 'node:path'
+import { posix, win32 } from 'node:path'
 import type { Readable } from 'node:stream'
 import { agentReadiness, parseSignIn, signInCheckArgs, vendorById, type AgentReadiness, type VendorId } from '@oyakata/core'
 import { FAR_ANSWER, type FarChecked, type FarCheckJob, type FarEnvironments, type FarFile, type FarFolders, type FilesJob } from '../shared/farJobs'
+import { isWindowsProgram, windowsWord } from './farWindows'
 import { QUIET_MS, runFar, told, type FarReady, type StartFar } from './farParts'
 
 /** Has the helper there do one of its jobs, and gives its answer. */
 async function ask(start: StartFar, far: Pick<FarReady, 'helper'>, job: string[], body: unknown, quietMs: number, input: Readable | null = null): Promise<unknown> {
-  const r = await runFar(start, [...far.helper, ...job], input ?? (body === undefined ? null : [JSON.stringify(body)]), quietMs)
+  const words = isWindowsProgram(far.helper[0]!) ? job.map(windowsWord) : job
+  const r = await runFar(start, [...far.helper, ...words], input ?? (body === undefined ? null : [JSON.stringify(body)]), quietMs)
   const line = r.said.split('\n').findLast((l) => l.startsWith(FAR_ANSWER))
   if (r.code !== 0 || !line) throw new Error(told(r))
   return JSON.parse(line.slice(FAR_ANSWER.length))
@@ -72,8 +74,9 @@ const PLAIN_NAME = /^\w[\w.-]*$/
  * leaves one. Those this app uses are marked as used now.
  */
 export async function tidyFar(start: StartFar, far: Pick<FarReady, 'helper'>, quietMs = QUIET_MS): Promise<string[]> {
-  const own = far.helper.slice(0, 2).map((program) => posix.dirname(program))
-  return (await ask(start, far, ['tidy', posix.dirname(own[0]!), ...own.map((folder) => posix.basename(folder))], undefined, quietMs)) as string[]
+  const { dirname, basename } = isWindowsProgram(far.helper[0]!) ? win32 : posix
+  const own = far.helper.slice(0, 2).map((program) => dirname(program))
+  return (await ask(start, far, ['tidy', dirname(own[0]!), ...own.map((folder) => basename(folder))], undefined, quietMs)) as string[]
 }
 
 /** Writes a session's files on a machine, open to their user only, and gives the folder they are in there. */
