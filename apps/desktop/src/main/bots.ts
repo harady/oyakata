@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'nod
 import { join } from 'node:path'
 import { botAgentsFile, BOT_CLAUDE_FILE, botFolderName, BOT_MEMORY_FILE, botOfSessionIn, changeBot, cleanBotDraft, isBotId, newBot, newId, parseBot, unknownKeys, type Bot, type WorkbenchColor } from '@oyakata/core'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace.ts'
+import { keepMade } from './madeFolders.ts'
 
 export type BotReply = { ok: true; bot: Bot } | { ok: false; error: string }
 
@@ -90,6 +91,9 @@ function isFolder(path: string): boolean {
   }
 }
 
+/** What Oyakata puts in a bot's folder. */
+const BOT_FILES = ['AGENTS.md', 'CLAUDE.md', 'MEMORY.md', 'memory']
+
 /**
  * Writes the files Oyakata keeps in a bot's folder: its role (AGENTS.md, CLAUDE.md) each time,
  * and its memory only while there is none, since that is the bot's to write.
@@ -118,6 +122,10 @@ export function createBot(raw: unknown): BotReply {
   const folder = join(root, botFolderName(checked.draft.name, taken))
   const bot = newBot(checked.draft, { id: newId('bot'), folder, workbenchId: newId('wb'), homeSessionId: newId('s'), now: Date.now() }, [...bots, ...colorsInUse().map((color) => ({ color }))])
   try {
+    mkdirSync(root, { recursive: true })
+    // Fails when it is there already: only a folder made here is kept as the app's own.
+    mkdirSync(folder)
+    keepMade(folder, BOT_FILES)
     writeBotFiles(bot)
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) }

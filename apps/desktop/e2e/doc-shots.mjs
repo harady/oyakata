@@ -84,7 +84,7 @@ console.log('codex-cli 0.173.0')
 `
 
 /** The app on a temporary data folder of its own, with these sessions and workbenches. */
-async function withApp({ sessions, workbenches, size }, take) {
+async function withApp({ sessions, workbenches, size, settings = {} }, take) {
   const userData = tempFolder('doc-shots-')
   const claudeConfig = join(userData, 'claude-config')
   const project = join(userData, 'projects', 'frontend')
@@ -114,7 +114,7 @@ async function withApp({ sessions, workbenches, size }, take) {
     workbenches,
     activeWorkbenchId: workbenches[0].id,
     // A command that is not on any computer shows its agent as not installed.
-    settings: { commands: { claude: command('fake-claude.mjs'), codex: command('fake-codex.mjs'), grok: 'sample-not-installed', antigravity: 'sample-not-installed' } },
+    settings: { ...settings, commands: { claude: command('fake-claude.mjs'), codex: command('fake-codex.mjs'), grok: 'sample-not-installed', antigravity: 'sample-not-installed' } },
   }))
 
   const app = await electron.launch({
@@ -225,6 +225,27 @@ try {
     await until('what the agents are', async () => (await page.getByText('Not signed in').count()) > 0 && (await page.getByText('Not installed').count()) >= 2)
     await atRest(page)
     await shot('getting-started-new-session.png')
+  })
+
+  // The agents guide: a program of one's own in the settings, with the form that added it under it.
+  await withApp({
+    size: WINDOW,
+    sessions: [{ id: 's_one', title: 'Readme', ask: 'Tidy up the readme.', answer: 'Done: the headings are in order now.' }],
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: pane('p1', 's_one') }],
+    settings: { customAgents: [{ id: 'custom-mytool', label: 'Mytool', command: 'mytool --flag', acp: 'mytool acp' }] },
+  }, async (page, shot) => {
+    await until('the chat', async () => (await page.getByText('headings are in order').count()) > 0)
+    await page.getByRole('button', { name: 'Settings' }).click()
+    const modal = page.locator('.modal.settings')
+    await modal.locator('.settings-nav button', { hasText: 'Agents' }).click()
+    const others = modal.locator('details.other-agents')
+    await others.locator('summary[data-setting="other-agents"]').click()
+    const row = others.locator('.agent-row', { hasText: 'Mytool' })
+    await until('that it is not on this computer', async () => (await row.getByText('Not installed').count()) > 0)
+    const add = others.getByRole('button', { name: 'Add your own', exact: true })
+    await add.scrollIntoViewIfNeeded()
+    await atRest(page)
+    await shot('agent-add-your-own.png', await around(page, [row, add, others.getByRole('button', { name: 'Check again', exact: true })], 8))
   })
 
   // The chat guide: a message waiting in the queue, and a long paste kept as a file.

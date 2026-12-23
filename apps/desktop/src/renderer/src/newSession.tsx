@@ -22,15 +22,18 @@ import {
   newSessionView,
   hasLaunchOptions,
   isFolderIn,
+  isHere,
   pullRequestAsked,
   allVendors,
   setupUrlIn,
   vendorById,
   vendorProgram,
+  seenText,
   worktreeNameFrom,
   type AgentReadiness,
   type LaunchOptions,
   type Machine,
+  isCustomAgentId,
   parsePlace,
   placePlatform,
   type PullRequestToWorkOn,
@@ -53,25 +56,35 @@ import { FarFolder, farFolderLabel } from './farFolder'
 import { useHalfPane } from './halfPane'
 import { useMissingGitHint } from './gitHead'
 import { nameInside, useRepositoriesInside } from './appHooks/useRepositoriesInside'
+import { FolderTrustPath } from './folderTrustPath'
 import { currentLanguage, t } from './i18n'
 import { useSendWithModifierEnter } from './sendKeyChoice'
 import { MissingAgentNote, useMissingAgent, missingMessage } from './missingAgent'
 
 /** No lookup: a chat that starts the same program as the terminal is looked for once, as the terminal. */
 const noLookup = async (): Promise<boolean> => false
-import { keepNewSession, keptNewSession, newSessionScratch, newSessionText, saveNewSessionScratch, saveNewSessionText } from './newSessionKept'
+import { keepNewSession, keptNewSession, newSessionItem, newSessionPullRequest, newSessionScratch, newSessionText, saveNewSessionItem, saveNewSessionScratch, saveNewSessionText } from './newSessionKept'
+import { useItems } from './items'
 import { untrustedNote } from './worktreeSetupBar'
-import type { WorktreeList } from '../../shared/api'
+import type { StartingPoints, WorktreeList } from '../../shared/api'
 
 export interface DraftWorktreeAttempt {
   creating: boolean
   error?: string
   /** The repository to be trusted before the worktree is made, for a session in `folder`. */
   trust?: { root: string; folder: string }
+  /** The pull request from a fork to be trusted before that, for a session in `folder`; `root`: the repository just trusted. */
+  trustPullRequest?: { number: number; title: string; url: string; author?: string; head?: string; changed?: true; folder: string; root?: string }
   message: string
   view: SessionView
   attachments: readonly PendingAttachment[]
   choice?: WorktreeChoiceValue
+}
+
+/** What the person just said they trust: a repository, or a pull request from a fork at the commit they were asked about. */
+export interface JustTrusted {
+  root?: string
+  pullRequest?: { url: string; head?: string }
 }
 
 export function NewSessionPage(props: {
@@ -96,7 +109,7 @@ export function NewSessionPage(props: {
   accounts: readonly VendorAccount[]
   onPickAccount: (account: VendorAccount | null) => void
   /** Starts the session; resolves to why it could not (its worktree could not be made), or null. */
-  onStart: (message: string, view: SessionView, attachments: readonly PendingAttachment[], useWorktree: boolean, choice?: WorktreeChoiceValue, trusted?: string) => Promise<string | null>
+  onStart: (message: string, view: SessionView, attachments: readonly PendingAttachment[], useWorktree: boolean, choice?: WorktreeChoiceValue, trusted?: JustTrusted) => Promise<string | null>
   onToggleWorktree: (on: boolean) => void
   onSetup: (step: SetupStep) => void
   /** Opens a terminal beside the page with a command typed, which the person enters. */
@@ -137,8 +150,8 @@ export function NewSessionPage(props: {
   const place = session.cwd ? parsePlace(session.cwd) : null
   const there = place?.machine ?? null
   const windowsThere = !!there && placePlatform(session.cwd, '') === 'win32'
-  // On another machine only Claude Code and Codex run as a chat yet; the others start in a terminal there.
-  const chat = canStartAsChat(session.vendor) && (!there || session.vendor === 'claude' || session.vendor === 'codex')
+  // An agent added in the settings is a command of this computer: on another machine it starts in a terminal only.
+  const chat = canStartAsChat(session.vendor) && (!there || !isCustomAgentId(session.vendor))
   const primaryView = chat ? newSessionView(undefined, session.vendor, props.defaultView(session.vendor)) : 'terminal'
   const alternateView = primaryView === 'chat' ? 'terminal' : 'chat'
   // A chat may start another program than the terminal (an agent of one's own with a chat command):
@@ -174,6 +187,9 @@ export function NewSessionPage(props: {
     setTextShown(value)
     saveNewSessionText(session.id, value)
   }
+  // Opened from an item: the session is linked to it when it starts (see draftStart.ts).
+  const [itemNumber, setItemNumber] = useState(() => newSessionItem(session.id))
+  const item = useItems().find((i) => i.n === itemNumber)
   const ref = useRef<HTMLTextAreaElement>(null)
   const label = vendorById(session.vendor).label
   const viewLabel = (view: SessionView) => view === 'chat' ? t('Start chat') : t('Start in the terminal')
@@ -208,17 +224,39 @@ export function NewSessionPage(props: {
   // A worktree is offered for a folder in a git repository: a new one, or one there already
   // (undefined while that is being found out, null outside git).
   const [trees, setTrees] = useState<WorktreeList | null | undefined>(undefined)
+  // The folder's machine is not connected, so they are not known: 'connecting' once the person has it connected here.
+  const [apart, setApart] = useState<boolean | 'connecting'>(false)
   const listed = useRef(0)
   const listTrees = useCallback((cwd: string | undefined, clear: boolean) => {
     const asked = ++listed.current
-    if (clear) setTrees(cwd ? undefined : null)
-    if (cwd) void window.oyakata.listWorktrees(cwd).then((list) => asked === listed.current && setTrees(list))
+    if (clear) {
+      setTrees(cwd ? undefined : null)
+      setApart(false)
+    }
+    if (cwd) void window.oyakata.listWorktrees(cwd).then((list) => {
+      if (asked !== listed.current) return
+      setTrees(list)
+      setApart(false)
+    }, () => asked === listed.current && setApart((was) => was || true))
   }, [])
   useEffect(() => listTrees(session.cwd, true), [session.cwd, listTrees])
+  const elsewhere = !!there
+  useEffect(() => (elsewhere ? window.oyakata.onFoldersElsewhere(() => listTrees(session.cwd, false)) : undefined), [elsewhere, session.cwd, listTrees])
+  const connectThere = async (machine: Machine) => {
+    setApart('connecting')
+    const answer = await window.oyakata.connectMachine(machine, false).catch(() => null)
+    setApart((was) => was && true)
+    // What it needs, or why it cannot be reached, is said where a machine is chosen.
+    if (answer?.ok) listTrees(session.cwd, false)
+    else setPicksFar(true)
+  }
   // A new worktree's name and starting point, as chosen in its menu (unset: chosen for it).
   // One chosen for another folder, or before a name was asked for, is not taken up again.
   const leftChoice = left?.cwd === session.cwd && left.worktreeDraft === props.worktreeDraft ? left.choice : undefined
-  const [choice, setChoice] = useState<WorktreeChoiceValue>(leftChoice ?? attempt?.choice ?? { name: props.worktreeDraft?.name ?? '', from: '' })
+  // Opened from a pull request: on its branch, while it is in that repository.
+  const [forPullRequest] = useState(() => newSessionPullRequest(session.id))
+  const pullRequestChoice: WorktreeChoiceValue | undefined = forPullRequest && forPullRequest.root === session.cwd ? { name: '', from: '', mode: 'pullRequest', pullRequest: forPullRequest.url } : undefined
+  const [choice, setChoice] = useState<WorktreeChoiceValue>(leftChoice ?? attempt?.choice ?? pullRequestChoice ?? { name: props.worktreeDraft?.name ?? '', from: '' })
   const seededChoice = useRef(props.worktreeDraft)
   const [points, setPoints] = useState<StartingPoints | null>(null)
   const choiceFolder = useRef(session.cwd)
@@ -238,7 +276,7 @@ export function NewSessionPage(props: {
     [session.id, attachments, choice, session.cwd, props.worktreeDraft],
   )
   const listPoints = () => {
-    if (session.cwd) void window.oyakata.worktreeStartingPoints(session.cwd).then(setPoints)
+    if (session.cwd) void window.oyakata.worktreeStartingPoints(session.cwd).then(setPoints, () => undefined)
   }
   const repository = trees === undefined ? undefined : (trees?.root ?? null)
   const gitHint = useMissingGitHint(!!session.cwd && !there && repository === null)
@@ -251,6 +289,7 @@ export function NewSessionPage(props: {
   useEffect(() => {
     if (repository === null && useWorktree) onToggleWorktree(false)
   }, [repository, useWorktree, onToggleWorktree])
+  const onPullRequest = worktree && choice.mode === 'pullRequest' && choice.pullRequest === forPullRequest?.url ? forPullRequest : undefined
   // The worktree there already that the chosen folder is in, if any.
   const inTree = !worktree && session.cwd ? trees?.worktrees.find((w) => isFolderIn(session.cwd, w.path)) : undefined
   // A worktree's folder is listed as its repository's main folder (the worktree itself is chosen
@@ -296,7 +335,7 @@ export function NewSessionPage(props: {
 
   // A new worktree asked for, and whether the folder is in git still being found out: starting waits.
   const checking = Boolean(session.useWorktree) && repository === undefined
-  const start = (view: SessionView, trusted?: string) => {
+  const start = (view: SessionView, trusted?: JustTrusted) => {
     if (!folderReady || starting || attempt?.creating) return
     if (checking || (loading && !shell)) return setQueued(view)
     setFailed(null)
@@ -483,7 +522,7 @@ export function NewSessionPage(props: {
                 <span className="pi-text">
                   <span className="pi-label">{farFolderLabel()}</span>
                 </span>
-                <span className="pi-hint">{t('Experimental')}</span>
+                <span className="pi-hint">{t('Beta')}</span>
               </button>
               {picksFar && (
                 <FarFolder
@@ -498,7 +537,7 @@ export function NewSessionPage(props: {
               )}
             </div>
             {/* Beside the choice it is about; an agent that is not here has its own guidance above, so the two do not compete. */}
-            {!shell && shownFolder && <OtherFolders folder={shownFolder} folders={props.otherFoldersOf(shownFolder)} agent={label} givable={primaryView !== 'chat' || chatTakesFolders(session.vendor)} worktree={worktree} ownBranch={!choice.mode} />}
+            {!shell && shownFolder && <OtherFolders folder={shownFolder} folders={props.otherFoldersOf(shownFolder)} agent={label} givable={primaryView !== 'chat' || chatTakesFolders(session.vendor)} worktree={worktree && !there} ownBranch={!choice.mode} />}
             {there && !shell && <FarAgentNote key={`${there.kind}:${there.name} ${session.vendor}`} machine={there} system={windowsThere ? 'win32' : 'linux'} vendor={session.vendor} onSetup={props.onSetup} />}
             {!folderReady && !missing && !picksFar && <p className="new-note" role="note">{t('Choose a folder to start in.')}</p>}
           </section>
@@ -518,9 +557,20 @@ export function NewSessionPage(props: {
         {attempt?.trust && attempt.trust.folder === session.cwd && worktree && (
           <div className="composer-note folder-trust" role="alertdialog" aria-label={t('Trust this folder?')}>
             <strong>{t('Do you trust the files in this folder?')}</strong>
-            <code className="folder-trust-path">{attempt.trust.root}</code>
+            <FolderTrustPath folder={attempt.trust.root} />
             <span>{t('Agents read the instructions in this folder and can run what is in it. Trust it only if you know where it came from.')}</span>
-            <button type="button" className="primary" disabled={starting} onClick={() => start(attempt.view, attempt.trust?.root)}>{t('Trust this folder')}</button>
+            <button type="button" className="primary" disabled={starting} onClick={() => start(attempt.view, { root: attempt.trust?.root })}>{t('Trust this folder')}</button>
+          </div>
+        )}
+        {attempt?.trustPullRequest && attempt.trustPullRequest.folder === session.cwd && worktree && choice.mode === 'pullRequest' && (
+          <div className="composer-note folder-trust" role="alertdialog" aria-label={t('Trust this pull request?')}>
+            <strong>{t('Do you trust the files in this pull request?')}</strong>
+            {attempt.trustPullRequest.changed && <span>{t('It has changed since you answered.')}</span>}
+            {/* Anyone can write a title: what would not be seen in it is spelled out. */}
+            <span>#{attempt.trustPullRequest.number} {seenText(attempt.trustPullRequest.title)}{attempt.trustPullRequest.author && ` · @${attempt.trustPullRequest.author}`}{attempt.trustPullRequest.head && ` · ${attempt.trustPullRequest.head.slice(0, 7)}`}</span>
+            <code className="folder-trust-path">{attempt.trustPullRequest.url}</code>
+            <span>{t('It comes from a fork. Agents read the instructions on its branch and can run what is in it. Trust it only if you have looked at it or know who wrote it.')}</span>
+            <button type="button" className="primary" disabled={starting} onClick={() => start(attempt.view, { root: attempt.trustPullRequest?.root, pullRequest: attempt.trustPullRequest })}>{t('Trust this pull request')}</button>
           </div>
         )}
         {failure && (
@@ -529,6 +579,21 @@ export function NewSessionPage(props: {
             {attempt?.error && worktree && (
               <button className="mini" disabled={starting} onClick={() => start(attempt.view)}>{t('Retry')}</button>
             )}
+          </div>
+        )}
+        {item && (
+          <div className="composer-note" role="note">
+            <span>{t('Will be linked to item #{n}: {title}', { n: item.n, title: item.title })}</span>
+            <button type="button" className="mini" onClick={() => {
+              saveNewSessionItem(session.id, null)
+              setItemNumber(undefined)
+              ref.current?.focus()
+            }}>{t('Do not link')}</button>
+          </div>
+        )}
+        {onPullRequest && (
+          <div className="composer-note" role="note">
+            <span>{t('Starts in a new worktree on the branch of pull request #{n}: {title}', { n: onPullRequest.number, title: seenText(onPullRequest.title) })}</span>
           </div>
         )}
         <ApiKeyNote text={text} onChange={(value) => { setText(value); ref.current?.focus() }} />
@@ -599,7 +664,7 @@ export function NewSessionPage(props: {
             <ChipMenu
               scrolls
               className={`worktree-chip ${worktree || inTree ? 'on' : ''}`}
-              disabled={(!repository && !(repository === null && inside.length)) || starting}
+              disabled={(!repository && !(repository === null && inside.length) && !(there && apart)) || starting}
               title={gitHint ?? (repository === null && !inside.length ? t('A worktree needs a folder in a git repository') : t('Worktree'))}
               label={
                 <>
@@ -612,7 +677,17 @@ export function NewSessionPage(props: {
               }}
             >
               {(close) =>
-                repository === null && inside.length ? (
+                there && !trees ? (
+                  <MenuList>
+                    <p className="hint worktree-elsewhere" role="note">{t('Not connected to {machine}, so its worktrees are not known.', { machine: there.name })}</p>
+                    <MenuItem
+                      label={apart === 'connecting' ? t('Connecting…') : t('Connect')}
+                      unavailable={apart === 'connecting'}
+                      digit={1}
+                      onPick={() => void connectThere(there)}
+                    />
+                  </MenuList>
+                ) : repository === null && inside.length ? (
                   <MenuList>
                     <p className="hint worktree-elsewhere" role="note">
                       {t('{folder} is in no git repository, so it gets no worktree. Start in one of its repositories instead. To use the others too, first add them to that one in Settings > Repository preferences > Other folders.', { folder: folderName(session.cwd) })}
@@ -748,7 +823,6 @@ export interface WorktreeChoiceValue {
   pullRequest?: string
   githubLink?: string
 }
-type StartingPoints = { default: string | null; branches: string[]; inUse: string[] }
 /** The branches listed to start from, at most: more are found by searching. */
 const LISTED_BRANCHES = 30
 
@@ -790,7 +864,8 @@ function WorktreeChoice(props: { value: WorktreeChoiceValue; points: StartingPoi
   return (
     <div className="worktree-choice" onMouseDown={(e) => e.stopPropagation()}>
       <div className="wc-mode" role="radiogroup" aria-label={t('Branch for this worktree')}>
-        {([undefined, 'branch', 'pullRequest'] as const).map((mode) => (
+        {/* A pull request is looked up by the gh of this computer, for a folder on it. */}
+        {([undefined, 'branch', ...(props.folder && !isHere(props.folder) ? [] : ['pullRequest' as const])] as const).map((mode) => (
           <button key={mode ?? 'new'} type="button" role="radio" aria-checked={props.value.mode === mode} className={props.value.mode === mode ? 'on' : ''} onClick={() => props.onChange({ ...props.value, mode })}>
             {mode === 'branch' ? t('Existing branch') : mode === 'pullRequest' ? t('Pull request') : t('New branch')}
           </button>
@@ -890,7 +965,7 @@ function PullRequestChoice(props: { folder: string | undefined; text: string; on
         ) : result.ok ? (
           <>
             <p className="wc-pr-title">
-              #{result.pullRequest.number} {result.pullRequest.title}
+              #{result.pullRequest.number} {seenText(result.pullRequest.title)}
             </p>
             <p className="wc-hint">
               {t(PULL_REQUEST_STATES[result.pullRequest.state])} ·{' '}
@@ -1196,7 +1271,7 @@ function AgentOption(props: { vendor: VendorId; command: string; account?: strin
       <AgentMark vendor={props.vendor} size={16} />
       <span className="pi-text">
         <span className="pi-label">{props.vendor === 'shell' ? t('Shell') : v.label}</span>
-        {(v.experimentalChat || v.acp) && <span className="pi-hint">{t('Experimental')}</span>}
+        {(v.experimentalChat || v.acp) && <span className="pi-hint">{t('Chat in beta')}</span>}
         {note && <span className="pi-hint">{note}</span>}
       </span>
       {props.isDefault && <span className="pi-hint">{t('Default')}</span>}

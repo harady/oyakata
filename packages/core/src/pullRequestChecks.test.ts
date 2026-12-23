@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { actionsJobOf, checksMark, checksQuestion, checksStillShown, CHECKS_KEPT_MS, ciResultAfter, failingChecks, fixChecksMessage, logTail, parseChecksAnswer, parsePersonalAnswer, parsePullRequestChecks, parsePullRequests, personalQuestion, pullRequestRepository } from './index.ts'
+import { actionsJobOf, checksMark, checksQuestion, checksStillShown, CHECKS_KEPT_MS, ciResultAfter, failingChecks, fixChecksMessage, logTail, parseChecksAnswer, parsePersonalAnswer, personalAnswerCut, parsePullRequestChecks, parsePullRequests, personalQuestion, pullRequestRepository } from './index.ts'
 
 test('a pull request’s checks are read from gh, failing and running ones first', () => {
   const json = JSON.stringify([
@@ -147,4 +147,8 @@ test("the person's own open pull requests, and those that ask for their review, 
   const merges = (more: object) => parsePersonalAnswer(JSON.stringify({ data: { mine: { nodes: [node(9, more)] }, asked: { nodes: [] } } }))?.[0]?.mergeable
   assert.deepEqual([merges({ mergeStateStatus: 'BLOCKED' }), merges({ mergeStateStatus: 'BEHIND' }), merges({ mergeStateStatus: 'UNSTABLE' }), merges({ mergeable: 'CONFLICTING', mergeStateStatus: 'BLOCKED' })], ['blocked', 'behind', 'yes', 'conflict'])
   for (const none of ['', '{"data":null}', '{"data":{"mine":{"nodes":[]}}}']) assert.equal(parsePersonalAnswer(none), null)
+  // More than were asked for is told of, of either kind.
+  assert.match(question, /asked: search\(.*\) \{ issueCount nodes/)
+  const counts = (mine: number, asked: number) => personalAnswerCut(JSON.stringify({ data: { mine: { issueCount: mine, nodes: [] }, asked: { issueCount: asked, nodes: [] } } }))
+  assert.deepEqual([counts(50, 0), counts(51, 0), counts(0, 51), personalAnswerCut('{"data":null}'), personalAnswerCut('')], [false, true, true, false, false])
 })

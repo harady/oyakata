@@ -1,5 +1,5 @@
 import { app, type IpcMain, type WebContents } from 'electron'
-import { acpAgentArgs, acpAnnouncesOptions, acpCommandLine, acpCopiesForTerminal, acpForksChat, acpLiveConfigIds, acpLiveModes, type ChatAttachment, cleanCodexGoalChange, cleanCodexTurnOverrides, cleanStartingPoint, isValidOptionValue, parseState, vendorCommand, vendorEnv } from '@oyakata/core'
+import { acpAgentArgs, acpAnnouncesOptions, acpCommandLine, acpCopiesForTerminal, acpForksChat, acpLiveConfigIds, acpLiveModes, type ChatAttachment, cleanCodexGoalChange, cleanCodexTurnOverrides, cleanStartingPoint, isHere, isValidOptionValue, parseState, vendorCommand, vendorEnv } from '@oyakata/core'
 import type { AcpSideQuestion, ClaudeSideQuestion, CodexSideQuestion } from '../../shared/api'
 import { folderTrusted } from '../folderTrust'
 import { copyAcpConversation } from '../acpCopy'
@@ -129,7 +129,7 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     const state = parseState(appState())
     const session = state?.sessions.find(s => s.id === req.sessionId)
     const args = session && acpForksChat(session.vendor) ? acpAgentArgs(session.vendor) : null
-    if (!session || !args || session.draft || session.archived || !session.cwd || session.vendorSessionId !== req.conversationId) return { ok: false, error: 'not-ready' }
+    if (!session || !args || session.draft || session.archived || !session.cwd || !isHere(session.cwd) || session.vendorSessionId !== req.conversationId) return { ok: false, error: 'not-ready' }
     const command = vendorCommand(state?.settings, session.vendor)
     const env = { ...process.env, ...vendorEnv(state?.settings, session.vendor, session.account) }
     if (!(await folderTrusted(state?.settings, session.vendor, session.cwd, env))) return { ok: false, error: 'untrusted' }
@@ -150,7 +150,7 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
   ipcMain.handle('acp:copy-conversation', async (_e, sessionId: unknown) => {
     const state = parseState(appState())
     const session = state?.sessions.find(s => s.id === sessionId)
-    if (!session || !acpCopiesForTerminal(session.vendor) || !session.chatOnly || !session.cwd || !session.vendorSessionId) return null
+    if (!session || !acpCopiesForTerminal(session.vendor) || !session.chatOnly || !session.cwd || !isHere(session.cwd) || !session.vendorSessionId) return null
     const line = acpCommandLine(session.vendor, vendorCommand(state?.settings, session.vendor))
     if (!line) return null
     const env = { ...process.env, ...line.env, ...vendorEnv(state?.settings, session.vendor, session.account) }

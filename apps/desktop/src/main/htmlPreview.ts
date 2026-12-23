@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { watch } from 'node:fs'
 import { mkdir, open, readdir, realpath, stat, unlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { app, session, type IpcMain, type WebContents } from 'electron'
 import { insidePath } from '@oyakata/core'
 import { changeSides, folderOk, sessionFolderHolding } from './changes'
+import { keepWatching } from './folderWatch'
 import type { ChangePreviews, ChangePreviewSide } from '../shared/api'
 
 export const HTML_SCHEME = 'oyakata-preview'
@@ -33,15 +33,14 @@ export function isPreviewAddress(url: string): boolean {
 /** Watches only the open document (through its folder, by name, so editors that replace the file are seen) and tells the page to reload once writes settle. */
 function watchDocument(token: string, owner: WebContents, document: string): () => void {
   let timer: NodeJS.Timeout | undefined
-  let watcher: ReturnType<typeof watch> | undefined
+  let watcher: { close: () => void } | undefined
   const name = basename(document)
   try {
-    watcher = watch(dirname(document), { persistent: false }, (_event, changed) => {
-      if (changed && changed.toString() !== name) return
+    watcher = keepWatching(dirname(document), { persistent: false }, (changed) => {
+      if (changed && changed !== name) return
       clearTimeout(timer)
       timer = setTimeout(() => { if (!owner.isDestroyed()) owner.send('html-preview:changed', token) }, RELOAD_DELAY_MS)
     })
-    watcher.on('error', () => {})
   } catch { /* the preview still works without live reload */ }
   return () => { clearTimeout(timer); watcher?.close() }
 }

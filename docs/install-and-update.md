@@ -14,12 +14,14 @@ Settings → General → **Updates** shows your version and has **Check for upda
 
 ## macOS
 
-The macOS build is tested much less than the Windows one. It needs macOS 13 or later. [Releases](https://github.com/harady/oyakata/releases/latest) has a disk image for each kind of Mac (**About This Mac** in the Apple menu names yours: a **Chip** is Apple silicon, a **Processor** is Intel):
+Oyakata needs macOS 13 or later. [Releases](https://github.com/harady/oyakata/releases/latest) has a disk image for each kind of Mac (**About This Mac** in the Apple menu names yours: a **Chip** is Apple silicon, a **Processor** is Intel):
 
 - **Apple silicon**: `Oyakata-<version>-arm64.dmg`
 - **Intel**: `Oyakata-<version>-x64.dmg`
 
 Open the disk image, drag **Oyakata** to **Applications**, and open it from there. The app is signed with a Developer ID certificate and notarized by Apple. The first time, macOS asks whether you want to open it, and says that Apple checked it for malicious software and found none: choose **Open**.
+
+When 0.1.23 was published, its disk image for Apple silicon was installed and opened on one of GitHub's Macs. The app built from the source of that day passed the checks of its start, a terminal, a chat with a stand-in for Claude Code, and sessions that run on through a restart there. When 0.2.1 was published, its disk images for Apple silicon and for Intel were each installed and opened on one of GitHub's Macs, and chats with Codex, with a stand-in for its model, were held there.
 
 It updates itself from GitHub Releases as on Windows: **Update x.y.z ready · Restart** appears in the top bar, and the update is installed when you press the button or when you quit Oyakata completely. Your sessions run on through the restart here too.
 
@@ -27,9 +29,11 @@ Closing the window leaves Oyakata running by its icon in the menu bar. To stop i
 
 To remove Oyakata, quit it completely and move it from **Applications** to the Trash. Your sessions, settings and logs stay in `~/Library/Application Support/Oyakata`; delete that folder to remove them too.
 
-## Linux (experimental)
+<a id="linux-experimental"></a>
 
-The Linux build is tested much less than the Windows one. [Releases](https://github.com/harady/oyakata/releases/latest) has it for x86_64 in three forms:
+## Linux (beta)
+
+[Releases](https://github.com/harady/oyakata/releases/latest) has the Linux build for x86_64 in three forms. [What differs from Windows](#what-differs-from-windows) is below.
 
 - **.deb**, for Debian, Ubuntu and the systems built on them: `sudo apt install ./Oyakata-<version>-amd64.deb`
 - **.rpm**, for Fedora, openSUSE and their kin: `sudo dnf install ./Oyakata-<version>-x86_64.rpm` (on openSUSE, `sudo zypper install --allow-unsigned-rpm ./Oyakata-<version>-x86_64.rpm`: the file is not signed, and zypper refuses it otherwise)
@@ -37,7 +41,7 @@ The Linux build is tested much less than the Windows one. [Releases](https://git
 
 On an Arm computer (aarch64), the .deb and .rpm are `Oyakata-<version>-arm64.deb` and `Oyakata-<version>-aarch64.rpm`, and update from their own file. There is no AppImage for Arm yet.
 
-When 0.1.28 was published, it was installed, started and given a command in its terminal on a fresh Ubuntu 22.04 and 24.04 and Debian 12 (the .deb), Fedora, openSUSE Leap 15.6 and Tumbleweed (the .rpm), and Ubuntu 24.04 and Arch Linux (the AppImage), each in a container under a virtual screen. Other systems may work and have not been tried.
+When 0.1.28 was published, it was installed, started and given a command in its terminal on a fresh Ubuntu 22.04 and 24.04 and Debian 12 (the .deb), Fedora, openSUSE Leap 15.6 and Tumbleweed (the .rpm), and Ubuntu 24.04 and Arch Linux (the AppImage), each in a container under a virtual screen. Other systems may work and have not been checked.
 
 The packages install Oyakata to `/opt/Oyakata`, with a menu entry and the `oyakata` command. Where you can, choose a package over the AppImage: it keeps [the sandbox](#the-sandbox) on.
 
@@ -58,3 +62,27 @@ Then neither is sandboxed. If that matters to you, install the .deb or .rpm inst
 ## Going back to an earlier version
 
 Install the earlier version over the newer one; your data folder stays. Through 1.x, going back one minor release (from 1.3.x to any 1.2.x) keeps your sessions, workbenches and settings, along with what the newer version added to them, so updating again finds them as they were. A version that does not keep what it does not know yet drops those additions as it saves. It also drops the bots, scheduled tasks and items it cannot read. A paired phone that a version cannot read is never kept, so a phone removed there stays removed. If the newer version saved its state in a form the earlier one cannot read, the earlier one leaves that state as it is and says so under the top bar. It then saves nothing to it.
+
+## Moving to a new computer
+
+Oyakata keeps what you set up on the computer it runs on, and does not sync it. Take your settings and workbenches along as a file:
+
+1. On the old computer, open **Settings → General → Settings file** and choose **Export…**.
+2. Copy the file to the new computer.
+3. There, choose **Import…** in the same place. You see what will change before anything does.
+
+[Settings file](settings.md#settings-file) lists what the file has and leaves out. The rest you set up again:
+
+| What | On the new computer |
+| --- | --- |
+| Settings, and the names, colors, groups and order of workbenches | In the file. |
+| Commands, environment variables, added agents, accounts, trusted folders, permission modes and other settings that hold a secret or a folder, or loosen a guard | Not in the file. Set them up again. |
+| The list of sessions | Not there. |
+| Bots, with their roles and memory | Not there. Make them again; each bot's notes are in its folder (`bots/<name>` in Oyakata's data folder) on the old computer. |
+| Scheduled tasks | Not there. Add them again. |
+| Paired devices | Pair each phone again: see [Use another computer](phone.md#remove-a-phone-or-use-another-computer). |
+| Agents and their sign-ins | Install each agent and sign in with it again: see [Getting started](getting-started.md#2-install-an-agent-and-sign-in). |
+| Conversations | Agents such as Claude Code and Codex keep them in their own folders on the old computer. Oyakata does not move them. |
+| Your projects | Clone or copy them yourself. Before you let the old computer go, push the commits you want to keep, those in worktrees too. |
+
+Reinstalling Oyakata on the same computer is different: its data folder stays, so all of this is still there.

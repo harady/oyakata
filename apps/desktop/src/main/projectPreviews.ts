@@ -3,6 +3,7 @@ import { realpath, stat } from 'node:fs/promises'
 import { connect, createServer } from 'node:net'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import JSON5 from 'json5'
+import { seenText } from '@oyakata/core'
 import { realPlace } from './drivePath.ts'
 import { readBoundedFile } from './readBoundedFile.ts'
 import type { ProjectPreview } from '../shared/api'
@@ -10,7 +11,7 @@ import type { ProjectPreview } from '../shared/api'
 const LAUNCH_FILE = '.claude/launch.json'
 const MAX_LAUNCH_BYTES = 64 * 1024
 
-interface PreviewLaunch extends ProjectPreview {
+interface PreviewLaunch extends Omit<ProjectPreview, 'command' | 'folder'> {
   args: string[]
   directory: string
   env: Record<string, string>
@@ -77,8 +78,14 @@ async function readLaunches(root: string): Promise<PreviewLaunch[]> {
   return parseLaunchFile(bytes.toString('utf8'))
 }
 
+const word = (value: string): string => /^[\w@%+=:,./\\~-]+$/.test(value) ? value : `"${seenText(value.replace(/"/g, '\\"'))}"`
+
 export async function projectPreviews(root: string): Promise<ProjectPreview[]> {
-  return (await readLaunches(root)).map(({ id, name, executable }) => ({ id, name, executable }))
+  return (await readLaunches(root)).map(({ id, name, executable, args, env, directory }) => ({
+    id, name, executable,
+    command: [...Object.entries(env).map(([key, value]) => `${key}=${word(value)}`), word(executable), ...args.map(word)].join(' '),
+    ...(/^(\.|\$\{workspaceFolder\})[\\/]?$/.test(directory) ? {} : { folder: seenText(directory) }),
+  }))
 }
 
 export async function projectPreviewLaunch(root: string, id: string) {

@@ -2,6 +2,7 @@ import { folderName, isEmojiText, STATUS_LABEL, STATUS_SHORT_LABEL, type PullReq
 import * as terminals from './terminalPool'
 import { STATUS_ICON } from './agentMark'
 import { t } from './i18n'
+import { PULL_REQUEST_STATE_LABEL } from './reviewState'
 import { useWorkingMark } from './spin'
 
 /** On a folded group: a mark when one of its sessions needs the user, so folding never hides that. */
@@ -63,8 +64,6 @@ export function StatusBadge(props: { status: SessionStatus; short?: boolean }) {
     </span>
   )
 }
-
-export const PULL_REQUEST_STATE_LABEL: Record<PullRequest['state'], string> = { open: 'Open for review', draft: 'Draft', merged: 'Merged', closed: 'Closed' }
 
 const PULL_REQUEST_REVIEW_LABEL: Record<NonNullable<PullRequest['review']>, string> = { approved: 'Approved', changes: 'Changes requested' }
 

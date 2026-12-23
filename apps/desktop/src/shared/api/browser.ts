@@ -41,6 +41,8 @@ export interface BrowserApi {
   actOnBrowserDownload(guestId: number, id: string, action: BrowserDownloadAction): Promise<boolean>
   /** Electron can clear these data types only for all time, across browser profiles. */
   clearBrowserStorage(range: 'all', types: BrowserStorageType[]): Promise<BrowserSiteDataResult>
+  /** Removes all another computer's page kept here, its key among it (see otherComputer.ts). */
+  forgetComputer(id: string): Promise<boolean>
   /** Removes all a browser profile kept (it was removed from the settings). */
   forgetBrowserProfile(profile: string): Promise<boolean>
   clearBrowserSiteData(guestId: number, origin: string, cookies: boolean): Promise<BrowserSiteDataResult>

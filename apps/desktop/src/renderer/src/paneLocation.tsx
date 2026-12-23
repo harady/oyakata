@@ -5,7 +5,7 @@
 // The branch is read when useGitHead reads it, and again when the pane gets the focus.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
-import { folderName, worktreeLabel, type FolderLeftOutWhy } from '@oyakata/core'
+import { folderName, isHere, worktreeLabel, type FolderLeftOutWhy } from '@oyakata/core'
 import type { SessionWorktree } from '@oyakata/core'
 import { BranchIcon } from './agentMark'
 import { MenuItem, MenuList, menuKeys, useAgentInfo } from './agents'
@@ -70,9 +70,13 @@ export function PaneLocation(props: {
   // Asked beside the branch, not after it, so both show at once.
   useEffect(() => {
     let live = true
-    void window.oyakata.worktreeOf(folder).then((tree) => live && setFound({ folder, tree }), () => {})
+    const look = () => void window.oyakata.worktreeOf(folder).then((tree) => live && setFound({ folder, tree }), () => {})
+    look()
+    // On another machine, not known before it is connected: nothing is said of it until then.
+    const stop = isHere(folder) ? undefined : window.oyakata.onFoldersElsewhere(look)
     return () => {
       live = false
+      stop?.()
     }
   }, [folder])
   const tree = head && found?.folder === folder ? found.tree : undefined

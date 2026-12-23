@@ -15,10 +15,12 @@ export interface UpdateIpcDeps {
   quitAfterFileSaves: (quit: () => void) => void
   restartOnceEnded: (ending: Promise<unknown>, restart: () => void) => void
   hostStays: () => void
+  /** The hosts of other machines stay, with their sessions, for the new version to take up. */
+  farHostsStay: () => void
   HOST_END_WAIT_MS: number
 }
 
-export function registerUpdateIpc(ipcMain: IpcMain, { quitAfterFileSaves, restartOnceEnded, hostStays, HOST_END_WAIT_MS }: UpdateIpcDeps): void {
+export function registerUpdateIpc(ipcMain: IpcMain, { quitAfterFileSaves, restartOnceEnded, hostStays, farHostsStay, HOST_END_WAIT_MS }: UpdateIpcDeps): void {
   ipcMain.handle('update:status', () => updateStatus())
   // Whether restarting to update cuts no session off: the session host runs apart from the app's files.
   ipcMain.handle('update:keepsSessions', () => sessionHostOutlivesUpdate())
@@ -27,6 +29,8 @@ export function registerUpdateIpc(ipcMain: IpcMain, { quitAfterFileSaves, restar
     quitAfterFileSaves(() => {
       // Before the sessions are let go: what is held for them waits for the new version.
       keepMailForNextStart()
+      // An update changes nothing on other machines: their hosts run on, whatever this one's does.
+      farHostsStay()
       // The session host runs apart from the app's files: it stays, with its sessions, and the
       // new version takes them up. Otherwise it runs from the app's files, and ends before the
       // installer starts.

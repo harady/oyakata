@@ -4,12 +4,61 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-24
+
+### Fixed
+- On a Mac, Claude Code, Antigravity, GitHub Copilot, Goose and Droid are found when installed with their own installers. They were shown as **Not installed**, and a session with them could not be started.
+
+## [0.2.2] - 2026-12-23
+
+### Changed
+- Starting from a fork's pull request asks whether you trust its files.
+
+## [0.2.1] - 2026-12-23
+
+If you go back to an earlier version, archive commands set in the settings are lost.
+
+### Added
+- An archive command for a project (**Settings → New sessions**), which runs in a worktree before it is deleted, to stop a container for example. If it fails, the worktree is kept and you decide. A repository can carry one in `oyakata.yaml`; it is shown before it first runs.
+- Opening a `localhost` link in a session over SSH shows the page its server there serves, in your browser here.
+- `oyakata search "<words>"` lets an agent find past conversations by what was said in them.
+- **Start session** on an open item opens the New session page with its title and goal as the first message, and links the session to it.
+- Phone: **Options** in New session has the model, effort, permissions and the branch a new worktree starts from.
+- Phone: comment on a pull request and reply to comments on its lines.
+- A new worktree gets the submodules your main folder uses.
+- Each WSL distribution in the list to pick one from says **Running** or **Stopped**.
+
+### Changed
+- Removing a session names the ignored files that only its worktree has before they are deleted with it.
+- Picking a project's preview in a folder you have not trusted yet asks about the folder first, and shows the whole command.
+- A file that still has conflict markers is asked about before it is staged or committed.
+- A chat with no project starts at once in the folder made for it, without asking whether you trust that empty folder.
+- Phone: a session that waits for its folder to be trusted says so. A pull request is shown whether or not it has checks, with its title and state at the top, its comments drawn as Markdown and its resolved threads marked.
+- When uninstalling on Windows cannot go on, it says so and offers **Retry**. If the program's file cannot be removed, the entry in the list of installed apps stays, to uninstall it with again.
+- On Linux, quitting also asks when a shell runs a command.
+- What was called experimental is now called beta, and the guides say what was checked and what does not work yet.
+
+### Fixed
+- A copy of a Codex conversation shows what was said before it was copied.
+- A session's first message waits until the agent has drawn its screen, and while a question is open there.
+- A new worktree starts from the branch you picked, whatever characters its name has.
+- Searching past conversations finds what was said, not folder names and IDs kept beside it.
+- An agent in a terminal on a Windows computer over SSH starts the same way as a chat there.
+- A first Codex chat that is not signed in offers **Sign in**.
+- A folder added to a session reaches the agent that is started again for it.
+- A file that clashes in a merge is listed once among the unstaged changes.
+- The draft of a review stays one when its pull request is open in two windows.
+- The pull requests page says when it does not list them all.
+- The pane says when a session could not be linked to its item.
+- Phone: the note that a commit was made stays once nothing is left to commit.
+- Quitting stops the usage and version readings that still run.
+
 ## [0.2.0] - 2026-12-23
 
 If you go back to an earlier version, workbench groups are lost (the workbenches stay), and so is pull request news not yet sent to a bot.
 
 ### Added
-- Sessions on another machine, marked **Experimental**: choose **Folder over SSH or in WSL…** on the New session page to work in a folder on a Linux or Windows computer you reach over SSH, or in a WSL distribution. The agent installed there runs there, with its own sign-in. Claude Code and Codex run as a chat or in a terminal, the other agents in a terminal, and files you attach are sent there. See [Working on another machine](docs/another-machine.md) for what it needs and what does not work there yet.
+- Sessions on another machine, in beta: choose **Folder over SSH or in WSL…** on the New session page to work in a folder on a Linux or Windows computer you reach over SSH, or in a WSL distribution. The agent installed there runs there, with its own sign-in. Claude Code and Codex run as a chat or in a terminal, the other agents in a terminal, and files you attach are sent there. See [Working on another machine](docs/another-machine.md) for what it needs and what does not work there yet.
 - **Items** lists the open pull requests of every repository your sessions work in, and those that ask for your review, by what each waits for. Agents get the same list with `oyakata pr list`.
 - **Write a review** in a pull request's view sends your own review, with comments on lines. All of it is shown before you submit it.
 - `oyakata pr link <URL>` shows a pull request of another repository, and how its checks stand, with the session that opened it.
@@ -19,7 +68,7 @@ If you go back to an earlier version, workbench groups are lost (the workbenches
 - A chat with Codex says when it cannot reach the service and is trying again.
 
 ### Changed
-- Oyakata asks whether you trust a repository before it makes a new worktree in it.
+- Oyakata asks whether you trust a repository before it makes a new worktree in it, unless you have already trusted it or a folder it is in.
 - Until a folder is trusted, its changes are compared as the files are on disk. Once you trust it, the list is read again as Git reads it.
 - In a folder not trusted yet, drafts, side chats, rewinding files and the list of MCP servers say so and how to trust it. So do committing and switching the branch, in a repository that needs it.
 - Oyakata asks before it goes on with a conversation another program has open, and says why when Codex refuses one open elsewhere.
@@ -52,13 +101,13 @@ If you go back to an earlier version, workbench groups are lost (the workbenches
 ## [0.1.32] - 2026-12-23
 
 ### Changed
-- Every agent's chat asks whether you trust a folder that is new to it before it starts there. The answer is for the folder, not for the agent: the other chats waiting for it in the window start too.
+- Every agent's chat asks whether you trust a folder before it starts there, unless you have already trusted it, a folder it is in, or the repository it is a worktree of. The answer is for the folder, not for the agent: the other chats waiting for it in the window start too.
 - A chat that waits for that answer is shown as needing you, in the sidebar and on the phone, and notifies as an approval does.
 
 ## [0.1.31] - 2026-12-23
 
 ### Changed
-- A Codex chat asks whether you trust a folder that is new to it before it starts there, as a Claude Code chat does. One started by a scheduled task or a bot waits for your answer too.
+- A Codex chat asks whether you trust a folder before it starts there, as a Claude Code chat does, unless you have already trusted it, a folder it is in, or the repository it is a worktree of. One started by a scheduled task or a bot waits for your answer too.
 
 ## [0.1.30] - 2026-12-23
 

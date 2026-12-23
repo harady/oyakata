@@ -133,9 +133,15 @@ try {
     (await detail.getByRole('button', { name: 'Fix failing checks' }).count()) === 1 && (await detail.getByRole('button', { name: 'Merge…' }).count()) === 0, await detail.innerText())
   await shoot(app, 'items-pull-requests-open.png')
 
-  writeFileSync(personal, JSON.stringify(answer({ reviewDecision: 'APPROVED' })))
+  check('nothing is said of more while all are listed', !(await list.innerText()).includes('There are more on GitHub'))
+  const many = answer({ reviewDecision: 'APPROVED' })
+  many.data.mine.issueCount = 73
+  writeFileSync(personal, JSON.stringify(many))
   await list.getByRole('button', { name: 'Refresh' }).click()
   check('refreshed, it says what GitHub says now', await until(async () => /Checks passed · approved/.test((await rows('ready'))[0] ?? '')), JSON.stringify(await rows('ready')))
+
+  check('and that GitHub has more than are read', (await list.innerText()).includes('only the 50 last changed'), await list.innerText())
+  await shoot(app, 'items-pull-requests-more.png')
 
   await group('ready').locator('.items-pick').click()
   await group('ready').getByRole('button', { name: 'Merge…' }).click()

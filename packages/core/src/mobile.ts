@@ -11,16 +11,17 @@ import { turnSince } from './yourTurn.ts'
 import type { PushSubscriptionInfo } from './webPush.ts'
 import type { PullRequestCheck } from './pullRequestChecks.ts'
 import { mobileThreads, type MobileThread } from './pullRequestComments.ts'
-import type { PullRequestActivity } from './pullRequests.ts'
+import type { PullRequestActivity, PullRequestState } from './pullRequests.ts'
 import { unknownKeys } from './unknownKeys.ts'
 import { folderName, hasChatView, recentFoldersHere, vendorById, VENDORS, type AppState, type VendorId } from './index.ts'
 import type { SessionStatus } from './status.ts'
 import { isScratchFolder, NO_PROJECT_KEY, projectKey } from './projects.ts'
-import { folderToTrust, projectFolder } from './worktrees.ts'
+import { cleanStartingPoint, folderToTrust, projectFolder } from './worktrees.ts'
 import { itemAsks, itemsDoneUnseen, type Item } from './items.ts'
 import type { KeyStep } from './agentPrompts.ts'
 import { DENIAL_REASON_MAX, type ApprovalAnswer } from './approval.ts'
 import type { ChatAttachment } from './chat.ts'
+import { isValidOptionValue, type LaunchOptions } from './launch.ts'
 
 /** The port the app serves the phone's page on, on this computer only (a build in development uses the next one). */
 export const MOBILE_PORT = 7832
@@ -261,7 +262,7 @@ export function mobileItemAsks(items: readonly Item[], titleOf: (sessionId: stri
  * of different versions as a rule when a relay serves the page: add a name here with each new thing
  * a page asks for, and have the page offer it only where phoneFeatures has it.
  */
-export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands', 'terminal-screen', 'terminal-message', 'items-done', 'agent-presence', 'files', 'new-worktree', 'read-files', 'archive', 'commit', 'pr-comment'] as const
+export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands', 'terminal-screen', 'terminal-message', 'items-done', 'agent-presence', 'files', 'new-worktree', 'read-files', 'archive', 'commit', 'pr-comment', 'start-options', 'message-once'] as const
 
 /** Only the computer adds Enter. A paste must not carry another Enter or a terminal key. */
 export function isMobileTerminalLine(text: unknown): text is string {
@@ -309,13 +310,42 @@ export interface MobileStart {
   prompt: string
   /** In a new worktree of the folder's repository, named and branched as the app does for a new session. */
   worktree?: true
+  /** The branch that worktree starts from, when not the one it would. */
+  from?: string
+  /** What was chosen of the model, effort and permission mode (see mobileStart.ts); the rest is as the app starts it. */
+  launch?: Pick<LaunchOptions, 'model' | 'effort' | 'permission'>
+}
+
+/** What a phone chose of the options, or null when any of it is not such a choice: it is refused, never started with less than was asked. */
+function startLaunch(raw: unknown): MobileStart['launch'] | null {
+  if (raw === undefined) return {}
+  if (!raw || typeof raw !== 'object') return null
+  const chosen = raw as Record<string, unknown>
+  const launch: NonNullable<MobileStart['launch']> = {}
+  for (const key of ['model', 'effort', 'permission'] as const) {
+    const value = chosen[key]
+    if (value === undefined) continue
+    if (!isValidOptionValue(value)) return null
+    launch[key] = value
+  }
+  return launch
 }
 
 export function parseMobileStart(raw: unknown): MobileStart | null {
   const a = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
   if (!a || typeof a.vendor !== 'string' || typeof a.folder !== 'string' || typeof a.prompt !== 'string') return null
   if (!a.vendor || a.folder.length > 1000 || !a.prompt.trim() || a.prompt.length > 100_000) return null
-  return { vendor: a.vendor as VendorId, folder: a.folder, prompt: a.prompt, ...(a.worktree === true ? { worktree: true as const } : {}) }
+  const launch = startLaunch(a.launch)
+  const from = a.worktree === true && a.from !== undefined ? cleanStartingPoint(a.from) : undefined
+  if (!launch || (a.worktree === true && a.from !== undefined && !from)) return null
+  return {
+    vendor: a.vendor as VendorId,
+    folder: a.folder,
+    prompt: a.prompt,
+    ...(a.worktree === true ? { worktree: true as const } : {}),
+    ...(from ? { from } : {}),
+    ...(Object.keys(launch).length ? { launch } : {}),
+  }
 }
 
 function startChoices(state: AppState): MobileStartChoices {
@@ -458,6 +488,14 @@ export interface MobileChecks {
   listed: { name: string; state: 'fail' | 'cancelled' | 'pending'; link?: string }[]
 }
 
+/** The pull request of the branch a session's folder is on, whether or not it has checks. */
+export interface MobilePull {
+  number: number
+  url: string
+  title?: string
+  state?: PullRequestState
+}
+
 export function mobileChecks(held: { number: number; url: string; at: number; checks: readonly PullRequestCheck[] }): MobileChecks {
   const { number, url, at, checks } = held
   const count = (...states: PullRequestCheck['state'][]) => checks.filter((c) => states.includes(c.state)).length
@@ -475,7 +513,7 @@ export function mobileChecks(held: { number: number; url: string; at: number; ch
   }
 }
 
-/** What a phone reads of a pull request: its description and the latest comments and reviews, as plain text, newest first. */
+/** What a phone reads of a pull request: its description and the latest comments and reviews, as written (Markdown), newest first. */
 export interface MobileActivity {
   number: number
   url: string
@@ -485,6 +523,8 @@ export interface MobileActivity {
   /** The comments on its lines, or why they could not be read. */
   threads?: MobileThread[]
   threadsError?: string
+  /** Of some of those threads it is not known whether they are resolved. */
+  resolvedUnread?: true
   /** Not all there is was read or sent: older comments, or the end of a long one. */
   more?: boolean
   /** Who a comment would be posted as (or why none can be), and the newest comments there were. Absent where none can be written. */
@@ -501,7 +541,7 @@ export const mobileActivityPath = (sessionId: string): string => `/api/pr-activi
 export function mobileActivity(
   held: { number: number; url: string },
   activity: PullRequestActivity,
-  lines?: { ok: true; more?: boolean; comments: Parameters<typeof mobileThreads>[0] } | { ok: false; error: string },
+  lines?: { ok: true; more?: boolean; comments: Parameters<typeof mobileThreads>[0]; resolved?: ReadonlyMap<number, boolean> } | { ok: false; error: string },
   actor?: { ok: true; login: string } | { ok: false; error: string },
 ): MobileActivity {
   let short = false
@@ -510,14 +550,15 @@ export function mobileActivity(
     short = true
     return `${text.slice(0, MOBILE_ACTIVITY_BODY)}…`
   }
-  const threads = lines?.ok ? mobileThreads(lines.comments, cut) : []
+  const threads = lines?.ok ? mobileThreads(lines.comments, cut, lines.resolved) : []
+  const threadsSent = threads.slice(0, MOBILE_ACTIVITY_ROWS)
   const answer: MobileActivity = {
     number: held.number,
     url: held.url,
     ...(activity.description ? { description: cut(activity.description) } : {}),
     comments: activity.comments.slice(0, MOBILE_ACTIVITY_ROWS).map((c) => ({ author: c.author, body: cut(c.body), at: c.at })),
     reviews: activity.reviews.slice(0, MOBILE_ACTIVITY_ROWS).map((r) => ({ author: r.author, body: cut(r.body), at: r.at, state: r.state })),
-    ...(!lines ? {} : lines.ok ? { threads: threads.slice(0, MOBILE_ACTIVITY_ROWS) } : { threadsError: lines.error }),
+    ...(!lines ? {} : lines.ok ? { threads: threadsSent, ...(threadsSent.some((thread) => !lines.resolved?.has(thread.id)) ? { resolvedUnread: true as const } : {}) } : { threadsError: lines.error }),
     ...(actor ? { write: {
       ...(actor.ok ? { login: actor.login } : { error: actor.error }),
       lastComment: activity.lastComment,

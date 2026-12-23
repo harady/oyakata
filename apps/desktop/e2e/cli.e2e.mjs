@@ -68,7 +68,10 @@ const claudeFile = (o, sessionId = CONVERSATION, pid = 4242) =>
   writeFileSync(join(claudeDir, 'sessions', `${pid}.json`), JSON.stringify({ pid, sessionId, cwd: repo, updatedAt: Date.now(), ...o }))
 
 // A stand-in for Claude Code, for a session `oyakata session new` starts: it draws a prompt
-// (or, in a folder named "trust", asks whether to trust it, as Claude Code does in a new folder)
+// (or, in a folder named "trust", asks whether to trust it, as Claude Code does in a new folder;
+// in "trust-ruled-1" or "-2", under a rule, its arrow on that choice, as Claude Code 2.1.357 does;
+// in "-3", drawn anew a while later; in one named "silent", draws nothing readable, only the codes a
+// program sends as it starts)
 // and writes down what it is sent, in its folder.
 const standIn = join(userData, 'stand-in.mjs')
 writeFileSync(
@@ -92,7 +95,16 @@ if (args.includes('-p')) {
   })
 } else {
 let asking = basename(process.cwd()).startsWith('trust')
-process.stdout.write('\\x1b[?2004h' + (asking ? ' Do you trust the files in this folder?\\r\\n\\r\\n ❯ 1. Yes, proceed\\r\\n   2. No, exit\\r\\n\\r\\n Enter to confirm · Esc to cancel\\r\\n' : 'stand-in ready\\r\\n> '))
+const silent = basename(process.cwd()).startsWith('silent')
+const ruled = /^trust-ruled-(\\d)/.exec(basename(process.cwd()))?.[1]
+const arrow = (n) => ((ruled === '3' ? '1' : ruled) === n ? '❯' : ' ')
+// "trust-ruled-3": a while after the question is drawn, its lines are wiped (what was written under
+// them stays) and drawn again a few seconds later, as a terminal can draw a screen anew.
+if (ruled === '3') setTimeout(() => {
+  process.stdout.write('\\x1b[H' + '\\x1b[2K\\r\\n'.repeat(10))
+  setTimeout(() => process.stdout.write('\\x1b[H─'.repeat(1) + '─'.repeat(59) + '\\r\\n Trust this folder?\\r\\n\\r\\n ❯ First choice\\r\\n   Second choice\\r\\n\\r\\n enter to confirm · esc to cancel\\r\\n'), 3000)
+}, 2500)
+process.stdout.write('\\x1b[?2004h' + (silent ? '\\x1b[?2004l\\r\\x1b[?25l' : ruled ? '─'.repeat(60) + '\\r\\n Trust this folder?\\r\\n ' + process.cwd() + '\\r\\n\\r\\n Files here can run code without asking.\\r\\n\\r\\n ' + arrow('1') + ' First choice\\r\\n ' + arrow('2') + ' Second choice\\r\\n\\r\\n enter to confirm · esc to cancel\\r\\n' : asking ? ' Do you trust the files in this folder?\\r\\n\\r\\n ❯ 1. Yes, proceed\\r\\n   2. No, exit\\r\\n\\r\\n Enter to confirm · Esc to cancel\\r\\n' : 'stand-in ready\\r\\n> '))
 process.stdin.setRawMode?.(true)
 process.stdin.setEncoding('utf8')
 process.stdin.on('data', (d) => {
@@ -584,6 +596,47 @@ try {
   check('sent together, none starts once 3 started in the minute', started === 0 && asked.every((r) => /started 3 sessions in the last minute/.test(r.message)), JSON.stringify(asked))
   await longerThanSaving()
   check('and none is made', !saved().sessions.some((s) => s.title.startsWith('Together')))
+  // A session starts at most 3 sessions a minute, counted by the real time: those below wait it out.
+  await new Promise((r) => setTimeout(r, 61_000))
+  // An agent that never draws anything readable (only the codes a program sends as it starts) is
+  // not taken as ready: the first message is not typed into it, and once the wait runs out, its
+  // terminal says the message was not sent, so it is not lost unseen.
+  const silentDir = join(userData, 'silent')
+  mkdirSync(silentDir)
+  await page.locator('.pane .tab', { hasText: 'Clicked away' }).click()
+  await run(`oyakata session new --agent claude --view terminal --cwd "${silentDir}" --name Silent --message "Not into a blank screen"`)
+  if (!(await waitForText(/Started "Silent"/))) console.log(`NOT STARTED Silent: ${JSON.stringify((await terminalText()).slice(-400))} tabs=${JSON.stringify(await page.locator('.pane .tab').allInnerTexts())}`)
+  await page.locator('.pane .tab', { hasText: 'Silent' }).click()
+  await page.clock.runFor(10_000)
+  const silentInput = receivedIn(silentDir)
+  check('a first message waits while the agent has drawn nothing readable', !silentInput(), JSON.stringify(silentInput()))
+  await page.clock.runFor(85_000)
+  check('given up at the limit, its terminal says the first message was not sent', await waitForText(/could not send the first message/), (await terminalText()).slice(-300))
+  await page.waitForTimeout(1_000)
+  check('and it was never typed in', !silentInput(), JSON.stringify(silentInput()))
+  // A session starts at most 3 sessions a minute: the ones below wait it out again.
+  await new Promise((r) => setTimeout(r, 61_000))
+  // Claude Code's question drawn under a rule of its own, whichever choice its arrow is on: the
+  // first message waits for it too, nothing typed in, and goes once the question is answered.
+  for (const choice of ['1', '2', '3']) {
+    const ruledDir = join(userData, `trust-ruled-${choice}`)
+    mkdirSync(ruledDir)
+    await page.locator('.pane .tab', { hasText: 'Clicked away' }).click()
+    await run(`oyakata session new --agent claude --view terminal --cwd "${ruledDir}" --name Ruled${choice} --message "After the answer ${choice}"`)
+    if (!(await waitForText(new RegExp(`Started "Ruled${choice}"`)))) console.log(`NOT STARTED Ruled${choice}: ${JSON.stringify((await terminalText()).slice(-400))} tabs=${JSON.stringify(await page.locator('.pane .tab').allInnerTexts())}`)
+    await page.locator('.pane .tab', { hasText: `Ruled${choice}` }).click()
+    const ruledWaits = await waitForText(/sends the first message once this is answered/)
+    // Drawn anew, its screen shows nothing of the question for a while: that is not it closing.
+    if (choice === '3') await page.waitForTimeout(4_500)
+    await page.clock.runFor(8_000)
+    const ruledInput = receivedIn(ruledDir)
+    check(`a first message waits while the question under a rule is open, arrow on choice ${choice}`, ruledWaits && !ruledInput(), `${JSON.stringify(ruledInput())} ${(await terminalText()).slice(-300)}`)
+    await page.locator('.pane .xterm').click()
+    await page.keyboard.press('Enter')
+    await waitForSaved(() => ruledInput().includes('\r'))
+    await page.clock.runFor(5_000)
+    check(`and goes once it is answered, arrow on choice ${choice}`, await waitForSaved(() => ruledInput().includes(`After the answer ${choice}`)), JSON.stringify(ruledInput()))
+  }
 
   // An agent that has ended leaves its shell open, marked as no longer the agent's: a command run
   // there starts nothing looser than asking, though a person let the agent never ask.

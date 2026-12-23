@@ -8,8 +8,8 @@ export type { FarFolders }
 
 /** Those there are to pick from. */
 export interface MachineList {
-  /** The distributions of WSL 2; none elsewhere than on Windows. */
-  wsl: string[]
+  /** The distributions of WSL 2; none elsewhere than on Windows. `running` as the list was read; null when not known. */
+  wsl: { name: string; running: boolean | null }[]
   /** The names in the person's own settings for ssh. */
   ssh: string[]
 }

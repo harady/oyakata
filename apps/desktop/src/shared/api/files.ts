@@ -1,6 +1,7 @@
 // The part of the bridge (see ../api.ts) that is about files and folders, and their previews.
 
-import type { CopiedIn, FolderListing, RecordedPatch, SavedFile, TextFile } from '@oyakata/core'
+import type { CopiedIn, FolderApart, FolderListing, RecordedPatch, SavedFile, TextFile } from '@oyakata/core'
+import type { FileConflict } from './git'
 
 export interface FileContentMatch {
   path: string
@@ -64,7 +65,7 @@ export interface FilesApi {
   /** Of these folders, the ones that are not there. */
   missingFolders(folders: string[]): Promise<string[]>
   /** One folder of a session's folder (`sub` from its top, '' for the top); null when it cannot be read. */
-  folderEntries(folder: string, sub: string): Promise<FolderListing | null>
+  folderEntries(folder: string, sub: string): Promise<FolderListing | FolderApart | null>
   /** Copies files and folders dropped from the file manager into a folder of a session's folder, writing over nothing; null when it is not one. */
   copyIntoFolder(folder: string, sub: string, sources: string[]): Promise<CopiedIn | null>
   /** What git says of a session's folder's files (see parseFileMarks); null outside git. */
@@ -84,6 +85,8 @@ export interface FilesApi {
   /** Puts a dropped or pasted image beside a Markdown file; the link to it from there, or null. */
   addDocumentImage(document: string, source: { path: string } | { data: Uint8Array; mime: string }): Promise<string | null>
   readTextFile(path: string): Promise<TextFile>
+  /** What the two sides are of a file Git still calls unmerged; null for any other file. */
+  fileConflict(path: string): Promise<FileConflict | null>
   fileEditorDiff(path: string): Promise<ChangePatch | null>
   /** Who last changed each line of a file; null where it is not said (outside Git, too large, filtered). */
   fileEditorBlame(path: string): Promise<import('@oyakata/core').BlameRow[] | null>

@@ -50,6 +50,7 @@ import { AcpSessionOptions, SessionOptionsChips } from './agents'
 import { PaneLocation } from './paneLocation'
 import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark } from './agentMark'
+import { OtherComputerPage } from './otherComputer'
 import { BrowserBar, BrowserDownloadShelf, BrowserSlot, profileOf, usePageAudible, usePageTabTitle } from './browser'
 import { AnnotateButton, PageNotesTray, togglePagePick, type PageNotesActions } from './pageNotes'
 import { PageDrawing, startPageDrawing } from './pageDrawing'
@@ -70,7 +71,7 @@ import { LoginEndingBar, SignInBar } from './signIn'
 import { UsageLimitBar } from './usageLimit'
 import { WorktreeSetupBar } from './worktreeSetupBar'
 import { ClockIcon, ListIcon, PinIcon, PlusIcon, TabStatus } from './badges'
-import type { DraftWorktreeAttempt } from './newSession'
+import type { DraftWorktreeAttempt, JustTrusted } from './newSession'
 import { showsChat } from './appHelpers'
 import { Divider } from './chrome'
 import { DRAG_TYPE, type ContinueIn, type DragSource, type NewTabSearch, type PaneMenuTarget } from './appTypes'
@@ -87,6 +88,7 @@ type PaneProps = {
   onOpenSession: (id: string) => void
   /** What the items' page needs for the pull requests on it. */
   itemsPullRequests: PullRequestsPageProps
+  onStartItemSession: Parameters<typeof ItemsPage>[0]['onStartSession']
   folders: string[]
   /** Those a schedule can start in: this computer's. */
   scheduledFolders: string[]
@@ -110,7 +112,7 @@ type PaneProps = {
   onDraftAccount: (session: Session, account: VendorAccount | null) => void
   accountsFor: (vendor: VendorId) => readonly VendorAccount[]
   /** Starts a draft; resolves to why it could not (making its worktree failed), or null. */
-  onDraftStart: (session: Session, message: string, view: SessionView, attachments: DraftWorktreeAttempt['attachments'], useWorktree: boolean, choice?: WorktreeChoiceValue, trusted?: string) => Promise<string | null>
+  onDraftStart: (session: Session, message: string, view: SessionView, attachments: DraftWorktreeAttempt['attachments'], useWorktree: boolean, choice?: WorktreeChoiceValue, trusted?: JustTrusted) => Promise<string | null>
   onDraftWorktree: (session: Session, on: boolean) => void
   onDraftCancel: (session: Session) => void
   /** Opens a terminal with the command that installs the draft's agent, or signs in to it. */
@@ -201,6 +203,7 @@ type PaneProps = {
   onBrowserProfile: (pageId: string, profile: string | undefined) => void
   onVisitBrowserAddress: (address: string) => void
   onNewBrowserTab: (paneId: string) => void
+  onOtherComputer: (paneId: string) => void
   pageNotes: PageNotesActions
 }
 
@@ -229,7 +232,7 @@ export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: 
           shownPage={node.sessionId && isWebTab(node.sessionId) && props.pagesById.has(webTabPage(node.sessionId)) ? node.sessionId : null}
           shownScheduled={!!node.sessionId && isScheduledTab(node.sessionId)}
           shownItems={!!node.sessionId && isItemsTab(node.sessionId)}
-          items={{ sessions: [...props.sessionsById.values()], onOpenSession: props.onOpenSession, pullRequests: props.itemsPullRequests }}
+          items={{ sessions: [...props.sessionsById.values()], onOpenSession: props.onOpenSession, onStartSession: props.onStartItemSession, pullRequests: props.itemsPullRequests }}
           scheduled={{ folders: props.scheduledFolders, chosen: props.scheduledChosen, onChoose: props.onChooseScheduled, onOpenSession: props.onOpenSession, commandFor: props.commandFor }}
           pagesById={props.pagesById}
           recentLocalPages={props.recentLocalPages}
@@ -238,6 +241,7 @@ export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: 
           onBrowserProfile={props.onBrowserProfile}
           onVisitBrowserAddress={props.onVisitBrowserAddress}
           onNewBrowserTab={props.onNewBrowserTab}
+          onOtherComputer={props.onOtherComputer}
           pageNotes={props.pageNotes}
           previewFiles={props.previewFiles}
           onKeepFile={props.onKeepFile}
@@ -539,6 +543,7 @@ export function Pane(props: {
   onBrowserProfile: (pageId: string, profile: string | undefined) => void
   onVisitBrowserAddress: (address: string) => void
   onNewBrowserTab: (paneId: string) => void
+  onOtherComputer: (paneId: string) => void
   /** Where notes on parts of a page can go, and how (see pageNotes.tsx). */
   pageNotes: PageNotesActions
   previewFiles: ReadonlySet<string>
@@ -982,6 +987,7 @@ export function Pane(props: {
             ? () => props.onOpenShell(session.id)
             : props.onNewShellDraft },
           { label: t('New browser tab'), run: () => props.onNewBrowserTab(props.paneId) },
+          { label: t('Open another computer…'), run: () => props.onOtherComputer(props.paneId) },
         ]} />}
       {moreMenu && <PaneActionsMenu target={moreMenu} label={t('Pane options')} onClose={closeMoreMenu} actions={moreActions} />}
       {paneMenu && auxiliaryTab && auxiliaryIndex >= 0 && <PaneActionsMenu target={paneMenu} label={t('Tab actions')} onClose={closePaneMenu}
@@ -1043,6 +1049,8 @@ export function Pane(props: {
               onReference={props.referenceFile(fileTabPath(shownFile))}
               onEdited={() => props.onKeepFile(shownFile)}
             />
+          ) : shownPage && props.pagesById.get(webTabPage(shownPage))?.computer ? (
+            <OtherComputerPage key={shownPage} pageId={webTabPage(shownPage)} />
           ) : shownPage ? (
             <div className="web-body">
               <BrowserBar
@@ -1309,7 +1317,7 @@ function TabEnd({ pinned, title, hint, onClose }: { pinned: boolean; title: stri
     onClick={(e) => { e.stopPropagation(); onClose() }}>×</button>
 }
 
-/** A page's tab: a globe (while it makes sound or is muted, a speaker that turns its sound off or on), and its title as the page says. */
+/** A page's tab: a globe, or a screen for another computer (while it makes sound or is muted, a speaker that turns its sound off or on), and its title as the page says. */
 function PageTab(props: { id: string; page: BrowserPage | undefined; on: boolean; pinned: boolean; dropBefore: boolean; onActivate: () => void; onMute: (muted: boolean) => void; onClose: () => void; menuEvents: Pick<React.HTMLAttributes<HTMLDivElement>, 'onContextMenu' | 'onKeyDown'> }) {
   const title = usePageTabTitle(props.page)
   const audible = usePageAudible(props.page?.id ?? '')
@@ -1342,8 +1350,12 @@ function PageTab(props: { id: string; page: BrowserPage | undefined; on: boolean
         </button>
       ) : (
         <svg className="file-tab-icon" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-          <circle cx="6" cy="6" r="4.5" fill="none" stroke="currentColor" />
-          <path d="M1.5 6h9M6 1.5c-1.6 1.4-1.6 7.6 0 9M6 1.5c1.6 1.4 1.6 7.6 0 9" fill="none" stroke="currentColor" />
+          {props.page?.computer
+            ? <path d="M1.5 2.5h9v5.5h-9zM4 10.5h4M6 8v2.5" fill="none" stroke="currentColor" />
+            : <>
+              <circle cx="6" cy="6" r="4.5" fill="none" stroke="currentColor" />
+              <path d="M1.5 6h9M6 1.5c-1.6 1.4-1.6 7.6 0 9M6 1.5c1.6 1.4 1.6 7.6 0 9" fill="none" stroke="currentColor" />
+            </>}
         </svg>
       )}
       <span className="tab-title">{title}</span>

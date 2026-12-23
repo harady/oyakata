@@ -3,7 +3,7 @@
 // review. Read when the page is shown, never by itself.
 
 import { basename } from 'node:path'
-import { autoFixWillAsk, parseState, pullRequestRepository, type ListedPullRequest } from '@oyakata/core'
+import { autoFixWillAsk, parseState, pullRequestRepository, SEARCHED_MOST, type ListedPullRequest } from '@oyakata/core'
 import type { PullRequestsOverview } from '../shared/api'
 import { appState } from './appState'
 import { githubRepositoryOf } from './changePublish'
@@ -44,10 +44,18 @@ async function read(again: boolean): Promise<PullRequestsOverview> {
   const named = await Promise.all(roots.map(nameOf))
   // Where its pull requests are is not always where it is pushed to (a fork), so those found count too.
   const repositories = new Map<string, string>()
-  for (const name of named) if (name) repositories.set(name.toLowerCase(), name)
+  /** The main folder here of each repository: the first, when it is here more than once. */
+  const rootOf = new Map<string, string>()
+  for (const [i, name] of named.entries()) if (name) {
+    repositories.set(name.toLowerCase(), name)
+    if (!rootOf.has(name.toLowerCase())) rootOf.set(name.toLowerCase(), roots[i]!)
+  }
   for (const pr of list) {
     const at = pullRequestRepository(pr.url)
-    if (at) repositories.set(`${at.owner}/${at.name}`.toLowerCase(), `${at.owner}/${at.name}`)
+    if (!at) continue
+    const name = `${at.owner}/${at.name}`
+    repositories.set(name.toLowerCase(), name)
+    if (pr.at && !rootOf.has(name.toLowerCase())) rootOf.set(name.toLowerCase(), pr.at.root)
   }
   const personal = await personalPullRequests([...repositories.values()])
   const byUrl = new Map<string, ListedPullRequest>(list.map((pr) => [pr.url.toLowerCase(), pr]))
@@ -56,8 +64,10 @@ async function read(again: boolean): Promise<PullRequestsOverview> {
     if (pullRequest.state !== 'open' && pullRequest.state !== 'draft') continue
     const key = pullRequest.url.toLowerCase()
     const had = byUrl.get(key)
+    const at = pullRequestRepository(pullRequest.url)
     // Read a moment later than the sessions' own, so what it says of one counts.
     byUrl.set(key, {
+      root: at ? rootOf.get(`${at.owner}/${at.name}`.toLowerCase()) : undefined,
       ...(had ?? { number: pullRequest.number, url: pullRequest.url, sessions: [], author: said.author }),
       title: pullRequest.title ?? had?.title, draft: pullRequest.state === 'draft', reviewRequested, updatedAt: said.updatedAt,
       checks: said.checks ?? had?.checks, mergeable: said.mergeable ?? had?.mergeable, review: said.review ?? had?.review,
@@ -67,6 +77,7 @@ async function read(again: boolean): Promise<PullRequestsOverview> {
   const watches = pullRequestWatches()?.all() ?? []
   const willAsk = (pr: ListedPullRequest) => watches.some((w) => w.number === pr.number && w.root === pr.at?.root && pr.sessions.some((s) => w.by === sessionWatcher(s.id)) && autoFixWillAsk(w.memory, pr.checks))
   // A repository that is not on GitHub has none to read: that is no failure.
-  const elsewhere = new Set(unreadRoots.filter((root) => !names.get(root)).map((root) => basename(root)))
-  return { list: [...byUrl.values()].map((pr) => (willAsk(pr) ? { ...pr, autoFix: true } : pr)), unread: unread.filter((name) => !elsewhere.has(name)), ...(personal.error ? { error: personal.error } : {}) }
+  // By its folder, not by the folder's name, which another repository may have too.
+  const notRead = [...unreadRoots.filter((root) => names.get(root)).map((root) => basename(root)), ...unread.slice(unreadRoots.length)]
+  return { list: [...byUrl.values()].map((pr) => (willAsk(pr) ? { ...pr, autoFix: true } : pr)), unread: notRead, ...(personal.cut ? { cut: SEARCHED_MOST } : {}), ...(personal.error ? { error: personal.error } : {}) }
 }

@@ -6,6 +6,7 @@ import { MenuItem, MenuList } from './agents'
 import { openFileWith, useEditors } from './files'
 import { t } from './i18n'
 import { openInBrowser } from './browserOpen'
+import { farFile } from './farFile'
 import { farLinkText, openFromSession } from './farLinks'
 import { fileAddress, folderName, insidePath } from '@oyakata/core'
 import * as terminals from './terminalPool'
@@ -144,11 +145,14 @@ export function TerminalLinkMenu(props: {
     fn()
   }
   // What the app's browser opens of it: a web page's address, or an HTML file (made absolute from where it was printed).
-  const absolute = /^([a-z]:[\\/]|[\\/])/i.test(link.target) ? link.target : `${(link.cwd ?? '').replace(/[\\/]+$/, '')}/${link.target}`
-  const inApp = isUrl ? (/^https?:\/\//i.test(link.target) ? link.target : null) : /\.html?$/i.test(link.target) ? fileAddress(absolute) : null
-  const paths = isUrl ? null : pathsOf(absolute, link.cwd)
-  const previewable = paths?.relative && insidePath(paths.relative) && /\.html?$/i.test(absolute)
-  const chat = paths && props.chatSession && chatTakesFiles(props.chatSession) ? props.chatSession : null
+  const far = isUrl ? null : farFile(link.target, link.cwd)
+  const absolute = far?.place ?? (/^([a-z]:[\\/]|[\\/])/i.test(link.target) ? link.target : `${(link.cwd ?? '').replace(/[\\/]+$/, '')}/${link.target}`)
+  const inApp = isUrl ? (/^https?:\/\//i.test(link.target) ? link.target : null) : !far && /\.html?$/i.test(link.target) ? fileAddress(absolute) : null
+  const paths = isUrl ? null : { ...pathsOf(absolute, link.cwd), ...(far ? { full: far.path } : {}) }
+  const previewable = !far && paths?.relative && insidePath(paths.relative) && /\.html?$/i.test(absolute)
+  // A file of another machine is opened here to read, and no program of this computer is given it.
+  const here = !isUrl && !far
+  const chat = here && paths && props.chatSession && chatTakesFiles(props.chatSession) ? props.chatSession : null
   return (
     <div
       className="options-menu tab-menu link-menu"
@@ -163,14 +167,14 @@ export function TerminalLinkMenu(props: {
         {/* A web page, or an HTML file: in the app's browser too, beside the session. */}
         {previewable && <MenuItem label={t('Open preview to the side')} onPick={pick(() => props.onPreviewHtml(absolute))} />}
         {inApp && <MenuItem label={t('Open in Oyakata')} onPick={pick(() => openFromSession(inApp, link.sessionId, props.onOpenBrowser ?? openInBrowser))} />}
-        {!isUrl && editors.map((editor) => (
+        {here && editors.map((editor) => (
           <MenuItem key={editor.id} label={t('Open in {editor}', { editor: editor.label })} onPick={pick(() => void openFileWith(link.target, link.cwd, `editor:${editor.id}`, link.position).then(sayWhy))} />
         ))}
-        {!isUrl && <MenuItem label={revealLabel()} onPick={pick(() => void openFileWith(link.target, link.cwd, 'reveal').then(sayWhy))} />}
+        {here && <MenuItem label={revealLabel()} onPick={pick(() => void openFileWith(link.target, link.cwd, 'reveal').then(sayWhy))} />}
         {/* To the agent: the file in the chat's message box, as if dropped on it. */}
         {chat && paths && <MenuItem label={t('Attach to chat')} onPick={pick(() => window.dispatchEvent(new CustomEvent(ATTACH_EVENT, { detail: { sessionId: chat, paths: [paths.full] } })))} />}
         {/* The file itself, to paste in the file manager; beside it, its path as text. */}
-        {!isUrl && <MenuItem label={t('Copy')} detail={t('The file itself, to paste')} onPick={pick(() => void window.oyakata.copyFile(link.target).then(sayWhy))} />}
+        {here && <MenuItem label={t('Copy')} detail={t('The file itself, to paste')} onPick={pick(() => void window.oyakata.copyFile(link.target).then(sayWhy))} />}
         {paths ? (
           <>
             <MenuItem label={t('Copy path')} onPick={pick(() => window.oyakata.copyText(paths.full))} />

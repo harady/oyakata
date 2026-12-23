@@ -1,8 +1,10 @@
 # Working on another machine
 
-> **Experimental.** This is new, and tried much less than sessions on this computer. What has been checked: terminals, and Claude Code and Codex chats, on Linux (over SSH and in WSL) and on Windows (over SSH). The chats were checked with programs that stand in for the two agents, not yet with the real ones signed in there.
+> **Beta.** Checked so far: terminals, and Claude Code and Codex chats, on Linux (over SSH and in WSL) and on Windows (over SSH); and chats of an agent that speaks the Agent Client Protocol (ACP), in the same places. The chats were checked with programs that stand in for the agents, and once with a real OpenCode, on Linux over SSH and in WSL; not yet with a real Claude Code or Codex signed in there. What cannot be done there yet is in [What does not work there yet](#what-does-not-work-there-yet).
 
 A session can run in a folder on a computer you reach over SSH, or in a WSL distribution on this one. The agent and its commands run there, and you follow it here like any other session.
+
+To see the sessions the Oyakata on another computer already has, open that computer in a tab instead: see [Open it on another computer](phone.md#open-it-on-another-computer).
 
 ## What you need
 
@@ -15,17 +17,37 @@ A session can run in a folder on a computer you reach over SSH, or in a WSL dist
 ## Choose a folder there
 
 1. On the **New session** page, open the folder list and choose **Folder over SSH or in WSL…**.
-2. Choose a name. The list shows the hosts in your `~/.ssh/config` and your WSL distributions. You can also type an address, as `user@host`. For a port, a key or a jump host, give the computer a name in `~/.ssh/config`.
+2. Choose a name. The list shows the hosts in your `~/.ssh/config` and your WSL distributions, each marked **Running** or **Stopped** when WSL says so. A stopped one starts when you connect to it, which takes some seconds. You can also type an address, as `user@host`. For a port, a key or a jump host, give the computer a name in `~/.ssh/config`.
 3. The first time, Oyakata says what it puts on that machine. Nothing is put there until you agree.
 4. Open folders until you are in the right one, or type its path, and choose **Use this folder**. On a Windows machine, **Up one folder** from a drive lists the drives.
 
 The folder is in the list of recent ones the next time, with the machine's name.
 
-Claude Code and Codex run there as a chat or in a terminal. The other agents start in a terminal there. On a Windows machine, a chat runs an agent installed with npm, with pnpm or with its own installer; one started by a command file that does more than start it (written by hand, say) starts in a terminal there. Before a chat starts in a folder there for the first time, Oyakata asks whether you trust it.
+The agents that run as a chat on this computer run there as a chat too, or in a terminal; the others, and an agent you added in Settings, start in a terminal there. On a Windows machine, a chat runs an agent installed with npm, with pnpm or with its own installer; one started by a command file that does more than start it (written by hand, say) starts in a terminal there. Before a chat starts in a folder there for the first time, Oyakata asks whether you trust it.
 
 Files and pictures you attach to a message, or drop on the terminal, are sent to that machine first, and the agent is given the path they have there. A file can be up to 100 MB; a folder cannot be sent.
 
 If the agent is not installed or not signed in there, the page says so and offers a terminal on that machine with the command typed. You press Enter.
+
+## Work in a worktree there
+
+For a folder in a Git repository there, the worktree menu of the New session page lists the repository's worktrees on that machine, and **New worktree** makes one with that machine's git, on a new branch or on one that is there. It asks first whether you trust the repository.
+
+Removing the session deletes the worktree made for it, with the same questions as here about what would be lost. When Oyakata cannot connect to that machine, you can remove the session alone; the worktree stays there, and Oyakata says where.
+
+## See the files there
+
+The **Files** panel lists the files of a session's folder there, with what git there says of each, and follows what the agent changes. A file opens in the editor and a picture in the viewer, from the list, or from a link in the chat or the terminal. They are read on that machine, only inside the session's folder and only while it is connected.
+
+They are only shown for now: to change one, ask the agent, or use a terminal there. PDF, sound and video files, and previews of web pages, are not shown.
+
+## See what changed there
+
+The **Changes** panel shows what changed in a session's folder there, as it does for one here: the files, their diffs and images, and the comparison with a branch or a commit. A note on a line goes to the agent there. The changes are read on that machine, with the git installed there, and only while it is connected.
+
+Stage, discard, commit, push, pull and switch branches from the panel too. They are done on that machine, with its git, its hooks and the sign-in that git has there. If the connection is lost before the answer comes, Oyakata says so and does not repeat it: look at the changes again first.
+
+Pull requests, publishing to GitHub and drafts of a message by an agent are not in the panel for a folder there yet.
 
 ## Open a page served there
 
@@ -49,10 +71,14 @@ The machine has to be awake: a computer that goes to sleep cannot be reached, an
 
 ## What does not work there yet
 
+- A side chat, with any agent, and **Continue in terminal** for Antigravity and OpenCode. They use a copy of the conversation made on this computer.
+- A chat with an agent you added in Settings. It starts in a terminal there.
 - A session there cannot use the `oyakata` command.
 - Only a Claude Code chat reports its status through hooks. For a terminal there, the status comes from what it does and prints.
 - Schedules, bots, the phone and `oyakata session new` start sessions on this computer only.
-- The Files and Changes panels, worktrees and pull requests are for folders on this computer.
+- The Files panel shows the files there, but does not save, make, rename or delete one there.
+- A new worktree there goes in the repository's `.claude/worktrees` folder, whatever folder the settings name. Its setup and archive commands do not run there, and **Clean up archived worktrees** lists those on this computer only.
+- Pull requests are for folders on this computer.
 
 ## When it cannot connect
 
@@ -60,7 +86,7 @@ The page shows what `ssh` answered. **Try it in a terminal** opens a terminal wi
 
 ## When the connection is lost
 
-The session's pane says that the connection to that machine was lost. **Restart** connects again. A terminal that still runs there is taken up where it is, and a chat goes on with its conversation.
+The session's pane says that the connection to that machine was lost. **Restart** connects again. A terminal that still runs there is taken up where it is, and a chat goes on with its conversation. A session you remove meanwhile ends there the next time Oyakata connects to that machine.
 
 ## When sessions there end with the connection
 

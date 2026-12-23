@@ -394,6 +394,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     fastMode: session.vendor === 'claude' ? session.launch?.fast : undefined,
     shell,
     projectPreview: preview?.preview,
+    ...(preview?.trusted ? { folderTrusted: true } : {}),
     worktreeSetup: setupShell?.worktree,
     env: { ...how.env, ...setupEnv.get(session.id) },
   })
@@ -818,7 +819,7 @@ export function startAgainAfterHostRestart(ids: readonly string[], working: read
 /** The shells that run a setup command in place of a shell. */
 type SetupShell = { file: string; args: string[]; worktree: SessionWorktree }
 const setupShells = new Map<string, SetupShell>()
-type CommandShell = { file: string; args: string[] } | { preview: string; onStarted: (url: string) => void }
+type CommandShell = { file: string; args: string[] } | { preview: string; trusted?: true; onStarted: (url: string) => void }
 const commandShells = new Map<string, CommandShell>()
 const setupDoneListeners = new Set<(shellId: string) => void>()
 
@@ -1208,12 +1209,18 @@ const insideAny = (trusted: Iterable<string>, folder: string): boolean => folder
 
 /** The user trusts the chat's folder: it is kept, and the chat starts, with the others that wait for the same folder. */
 export function trustFolderAndStart(session: Session): void {
-  const folder = folderToTrust(session)
+  trustFolderHere(folderToTrust(session), session)
+}
+
+/** The user trusts a folder: it is kept, and `asked` (whose card said so) and the chats that wait for that folder start. */
+export function trustFolderHere(folder: string, asked?: Session): void {
   saveFolderTrust(folder)
-  const waiting = sessionsSource().filter((s) => s.id !== session.id && untrusted.has(s.id) && insideAny([folder], folderToTrust(s)))
-  for (const s of [session, ...waiting]) {
+  const waiting = sessionsSource().filter((s) => s.id !== asked?.id && untrusted.has(s.id) && insideAny([folder], folderToTrust(s)))
+  for (const s of [...(asked ? [asked] : []), ...waiting]) {
     trustedNow.add(s.cwd)
     untrusted.delete(s.id)
+    // Told now: what it said while it waited reads as an approval once the card is gone.
+    setStatus(s.id, 'not-started')
     restart(s)
   }
 }

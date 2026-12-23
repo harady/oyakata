@@ -42,6 +42,8 @@ export interface ScheduledTask {
   launch?: LaunchOptions
   /** Each run in a new git worktree of the folder's repository. */
   worktree?: boolean
+  /** Set for a start a phone asks for, never saved: the branch that worktree starts from. */
+  worktreeFrom?: string
   /** A shell task run by the app itself, with no tab or session: its history says whether it completed or failed, and its last line. */
   background?: boolean
   /**
@@ -342,7 +344,7 @@ export function cleanPullRequestTrigger(value: unknown): ScheduledTask['pullRequ
 
 // The keys of a task this version reads: the others are kept as they were (see unknownKeys). Held to
 // the type: one missing fails to compile.
-const TASK_KEY_LIST = ['id', 'name', 'enabled', 'schedule', 'vendor', 'cwd', 'prompt', 'launch', 'worktree', 'background', 'botId', 'reuseSession', 'continueSessionId', 'precheck', 'catchUpMinutes', 'pullRequest', 'createdAt'] as const satisfies readonly (keyof ScheduledTask)[]
+const TASK_KEY_LIST = ['id', 'name', 'enabled', 'schedule', 'vendor', 'cwd', 'prompt', 'launch', 'worktree', 'worktreeFrom', 'background', 'botId', 'reuseSession', 'continueSessionId', 'precheck', 'catchUpMinutes', 'pullRequest', 'createdAt'] as const satisfies readonly (keyof ScheduledTask)[]
 const everyTaskKey: Exclude<keyof ScheduledTask, (typeof TASK_KEY_LIST)[number]> extends never ? true : never = true
 void everyTaskKey
 const TASK_KEYS: ReadonlySet<string> = new Set(TASK_KEY_LIST)

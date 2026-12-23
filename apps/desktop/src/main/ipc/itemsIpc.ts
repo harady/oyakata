@@ -8,7 +8,8 @@ import { allItems, answerKeptItem, changeSavedItem, itemAnswerSent, itemSessions
  * the item first; the window then gives it to the session that asked, as the person's words, and
  * says whether that went (`items:answer-sent`), which goes in the item's log. An item done for the
  * person is shown until they have seen it (`items:seen`). A suggestion from a bot looking around
- * is taken up (`items:take`: its bot is given it, as what comes in for it) or dismissed.
+ * is taken up (`items:take`: its bot is given it, as what comes in for it) or dismissed. A session
+ * the person starts from an item is linked to it (`items:link-session`).
  */
 export function registerItemsIpc(ipcMain: IpcMain): void {
   ipcMain.handle('items:list', () => allItems())
@@ -19,6 +20,11 @@ export function registerItemsIpc(ipcMain: IpcMain): void {
   ipcMain.on('items:seen', (_e, n: unknown, closedAt: unknown) => seeKeptItem(n, closedAt))
   ipcMain.handle('items:take', (_e, n: unknown) => takeSuggestion(n))
   ipcMain.handle('items:assign', (_e, n: unknown, to: unknown, anyway: unknown) => assignItem(n, to, anyway === true))
+  ipcMain.handle('items:link-session', (_e, n: unknown, sessionId: unknown) => {
+    if (typeof n !== 'number' || typeof sessionId !== 'string' || !sessionId) return { ok: false, error: 'There is no such item.' }
+    const result = changeSavedItem(n, { kind: 'link', sessions: [sessionId], urls: [] }, 'person')
+    return result.ok ? { ok: true } : { ok: false, error: result.error }
+  })
   ipcMain.handle('items:dismiss', (_e, n: unknown) => {
     const item = allItems().find((i) => i.n === n)
     if (!item?.suggested) return { ok: false, error: 'It is no longer a suggestion.' }

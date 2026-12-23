@@ -4,9 +4,9 @@ The Windows app can run a session in a folder inside a WSL distribution. There a
 
 ## What works today
 
-### A session in a folder inside WSL (experimental)
+### A session in a folder inside WSL (beta)
 
-On the **New session** page, choose **Folder over SSH or in WSL…** in the folder list, then your distribution and a folder in it. The agent installed in the distribution runs there, with its own sign-in. Claude Code and Codex run as a chat or in a terminal, and the other agents in a terminal. Its sessions can go on while Oyakata restarts to update.
+On the **New session** page, choose **Folder over SSH or in WSL…** in the folder list, then your distribution and a folder in it. The agent installed in the distribution runs there, with its own sign-in. The agents that run as a chat on Windows run there as a chat too, or in a terminal; the others run in a terminal. Its sessions can go on while Oyakata restarts to update.
 
 It needs a WSL 2 distribution whose first setup is done. [Working on another machine](another-machine.md) says how to choose the folder, what Oyakata puts there and what does not work yet.
 
@@ -35,7 +35,7 @@ pnpm install
 pnpm dev
 ```
 
-The Linux build is experimental (see the README). Expect rough edges, and note that its settings and sessions are separate from the Windows app's.
+The Linux build is in beta; [What differs from Windows](install-and-update.md#what-differs-from-windows) lists what it does otherwise. Its settings and sessions are separate from the Windows app's.
 
 ## Choosing
 
@@ -48,4 +48,4 @@ The Linux build is experimental (see the README). Expect rough edges, and note t
 
 ## Not supported yet
 
-For a session in a folder inside WSL, the `oyakata` command, status from hooks in a terminal, chats with agents other than Claude Code and Codex, and the Files and Changes panels are not built. If you need one, open an issue and say which distribution and agent you use.
+For a session in a folder inside WSL, [What does not work there yet](another-machine.md#what-does-not-work-there-yet) lists what is missing, such as the `oyakata` command, side chats and pull requests. If you need one, open an issue and say which distribution and agent you use.

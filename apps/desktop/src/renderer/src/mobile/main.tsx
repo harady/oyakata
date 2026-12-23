@@ -3,10 +3,10 @@
 // a pairing code (`#pair=…` in the address, from the QR code in Settings → Phone), it keeps the
 // token it gets for it and sends it with every request; it never uses cookies.
 
-import { answerPhoneItem, archivePhoneSession, installPhoneBridge, markItemSeen, readItemDone, markTurnRead, phoneFetch, phoneHas, phoneLink, readFromComputer, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, sendTerminalLine, setPhoneFeatures, setPhoneRelay, setPhoneStatuses, setPhoneToken, startPhoneSession, takeApprovalEvent, watchPhoneLink } from './bridge'
+import { answerPhoneItem, archivePhoneSession, installPhoneBridge, markItemSeen, readItemDone, markTurnRead, phoneFetch, phoneHas, phoneLink, readFromComputer, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, sendTerminalLine, setPhoneFeatures, setPhoneRelay, setPhoneStatuses, setPhoneToken, forgetPhoneMessages, settlePhoneMessages, startPhoneSession, takeApprovalEvent, watchPhoneLink } from './bridge'
 import { pause, tryNow } from './linkWatch'
 import { forgetRelay, keepRelay, RelayLink, relayInviteFromPage, RelayUnreached, type LinkFailure, type RelayWay } from './relayLink'
-import { closeNotes, onNoteTapped, refreshPush, showTurnBadge, tidyItemNotes, tidyNotes, turnPushOff } from './pagePush'
+import { closeNotes, inAppTab, onNoteTapped, refreshPush, showTurnBadge, tidyItemNotes, tidyNotes, turnPushOff } from './pagePush'
 import { PhoneSettings, PushOffer } from './phoneSettings'
 import { ownPhoneName, tellPhoneName } from './phoneName'
 import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -26,6 +26,7 @@ import { ItemAnswer } from '../itemAnswer'
 import { agoText } from '../usage'
 import { PhoneChanges, phoneChangesShown } from './phoneChanges'
 import { PhoneFiles } from './phoneFolder'
+import { chosenToSend, NOTHING_CHOSEN, PhoneStartOptions } from './phoneStartOptions'
 import { dismissInstall, installApp, installDismissed, installWay, onInstallChanged } from './pageInstall'
 import '../styles.css'
 import './mobile.css'
@@ -77,6 +78,7 @@ async function pairFromAddress(from: RelayWay | null): Promise<string | null> {
   // Perhaps another computer than before: nothing of that one is shown for this one.
   saveItem(SEEN_KEY, null)
   saveItem(COMMENT_DRAFTS_KEY, null)
+  forgetPhoneMessages()
   // Only now, so a pairing that fails leaves the one before as it was.
   if (from) keepRelay(from.invite)
   saveToken(token)
@@ -143,6 +145,7 @@ function App() {
           if (res.status === 401) {
             saveToken(null)
             saveItem(SEEN_KEY, null)
+            forgetPhoneMessages()
             forgetRelay()
             setPhase({ kind: 'unpaired' })
             return
@@ -159,9 +162,12 @@ function App() {
             const old = phoneMismatch(snapshot)
             if (old) return setPhase({ kind: 'mismatch', old })
             setLanguage(snapshot.language)
+            // The tab of another computer's Oyakata is named after this one.
+            if (inAppTab && snapshot.computer?.name) document.title = snapshot.computer.name
             // Drawn again should the app turn out to do more than it says.
             void setPhoneFeatures(snapshot, first).then((more) => more && setPhase((p) => ({ ...p })))
             first = false
+            settlePhoneMessages()
             setPhoneStatuses(snapshot.sessions)
             latest.current = { sessions: snapshot.sessions, items: waitingItems(snapshot), at: Date.now() }
             tidyNotes(snapshot.sessions, Date.now())
@@ -278,6 +284,7 @@ function App() {
     saveToken(null)
     saveItem(SEEN_KEY, null)
     saveItem(COMMENT_DRAFTS_KEY, null)
+    forgetPhoneMessages()
     forgetRelay()
     location.reload()
   }
@@ -404,8 +411,8 @@ function App() {
       {phase.kind === 'unpaired' && (
         <div className="phone-note">
           {phase.failure && <LinkLost failure={phase.failure} shown={false} linkShown={false} />}
-          {loadItem(UNHEARD_KEY) === '1' && <p className="warn">{t('The computer did not hear that this phone left. Remove it there too: Settings, Phone.')}</p>}
-          {phase.failure !== 'pairing' && <p>{t('This phone is not paired. On the computer, open Oyakata, Settings, Phone, and scan the pairing code shown there.')}</p>}
+          {loadItem(UNHEARD_KEY) === '1' && <p className="warn">{inAppTab ? t('The other computer did not hear that this device left. Remove it there too: Settings → Phone.') : t('The computer did not hear that this phone left. Remove it there too: Settings, Phone.')}</p>}
+          {phase.failure !== 'pairing' && <p>{inAppTab ? t('This tab is not paired. On the other computer, open Settings → Phone and copy a new link, then choose View → Open another computer… here.') : t('This phone is not paired. On the computer, open Oyakata, Settings, Phone, and scan the pairing code shown there.')}</p>}
         </div>
       )}
       {phase.kind === 'live' && phase.snapshot && <PushOffer onShown={setOfferingPush} />}
@@ -458,7 +465,7 @@ function seenAt(at: number): string {
 
 /** A short explanation and one action. Only use local text, even on the first pairing attempt. */
 function connectionAdvice(stage?: LinkFailure): [string, string?] {
-  if (!navigator.onLine) return [t('This phone is offline.'), t('Check your Wi-Fi or mobile data connection.')]
+  if (!navigator.onLine) return inAppTab ? [t('This computer is offline.'), t('Check its network connection.')] : [t('This phone is offline.'), t('Check your Wi-Fi or mobile data connection.')]
   switch (stage) {
     case 'relay':
       return [t('The relay could not be reached.'), t('Check your internet connection and the relay address.')]
@@ -471,7 +478,7 @@ function connectionAdvice(stage?: LinkFailure): [string, string?] {
     case 'busy':
       return [t('The relay is too busy for this computer now.')]
     case 'pairing':
-      return [t('Could not pair this phone.'), t('Scan a new pairing code on the computer.')]
+      return inAppTab ? [t('Could not pair with the other computer.'), t('Copy a new link there and open it here.')] : [t('Could not pair this phone.'), t('Scan a new pairing code on the computer.')]
     default:
       return ['']
   }
@@ -854,7 +861,7 @@ async function missingOnComputer(vendor: MobileSession['vendor']): Promise<boole
 /**
  * Starts a session from the phone, in the smallest way: an agent, one of the folders last worked in,
  * and the first message. The rest (model, permission, branch) is what a new session has on the
- * computer by default: the app starts it as it starts a scheduled run.
+ * computer by default, unless chosen under Options: the app starts it as it starts a scheduled run.
  */
 function NewSession(props: { off: boolean; choices: MobileStartChoices; link: React.ReactNode; onBack: () => void; onStarted: (id: string) => void }) {
   const { agents, folders } = props.choices
@@ -863,6 +870,7 @@ function NewSession(props: { off: boolean; choices: MobileStartChoices; link: Re
   const [prompt, setPrompt] = useState('')
   // In a new worktree: offered for a folder in a Git repository, off at first.
   const [fresh, setFresh] = useState(false)
+  const [options, setOptions] = useState(NOTHING_CHOSEN)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const chosen = agents.find((a) => a.id === vendor)?.id
@@ -872,10 +880,10 @@ function NewSession(props: { off: boolean; choices: MobileStartChoices; link: Re
   const start = async () => {
     setBusy(true)
     setError('')
-    const result = await startPhoneSession({ vendor: vendor as (typeof agents)[number]['id'], folder, prompt, ...(worktree ? { worktree: true as const } : {}) })
+    const result = await startPhoneSession({ vendor: vendor as (typeof agents)[number]['id'], folder, prompt, ...(worktree ? { worktree: true as const } : {}), ...chosenToSend(options, worktree) })
     setBusy(false)
     if (result.ok) props.onStarted(result.sessionId)
-    else setError(result.error || t('It could not be started.'))
+    else setError(t(result.error || 'It could not be started.'))
   }
   return (
     <div className="phone">
@@ -887,12 +895,12 @@ function NewSession(props: { off: boolean; choices: MobileStartChoices; link: Re
       {folders.length === 0 ? <p className="phone-note">{t('Start a session on the computer first; its folder shows here.')}</p> : (
         <form className="phone-new-form" onSubmit={(e) => { e.preventDefault(); if (ready) void start() }}>
           <label>{t('Agent')}
-            <select value={vendor} onChange={(e) => { setVendor(e.currentTarget.value as typeof vendor); setError('') }}>
+            <select value={vendor} onChange={(e) => { setVendor(e.currentTarget.value as typeof vendor); setError(''); setOptions({ ...NOTHING_CHOSEN, from: options.from }) }}>
               {agents.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
             </select>
           </label>
           <label>{t('Folder')}
-            <select value={folder} onChange={(e) => setFolder(e.currentTarget.value)}>
+            <select value={folder} onChange={(e) => { setFolder(e.currentTarget.value); setOptions({ ...options, from: '' }) }}>
               {folders.map((f) => <option key={f.path} value={f.path}>{f.name}</option>)}
             </select>
           </label>
@@ -908,6 +916,7 @@ function NewSession(props: { off: boolean; choices: MobileStartChoices; link: Re
             <ApiKeyNote text={prompt} onChange={setPrompt} />
             <textarea id="phone-first-message" rows={5} value={prompt} onChange={(e) => setPrompt(e.currentTarget.value)} />
           </div>
+          {phoneHas('start-options') && chosen && <PhoneStartOptions vendor={chosen} folder={folder} worktree={worktree} chosen={options} onChange={(next) => { setOptions(next); setError('') }} />}
           {agent.missing && chosen ? <MissingAgentNote vendor={chosen} onCheck={() => void agent.check()} /> : error && <p className="warn" role="status">{error}</p>}
           <button type="submit" className="phone-start" disabled={!ready}>{busy ? t('Starting…') : t('Start')}</button>
         </form>
@@ -1066,8 +1075,9 @@ const theme = () => document.documentElement.setAttribute('data-theme', dark.mat
 theme()
 dark.addEventListener('change', theme)
 
-// Keeps the page's files, to open it with no network (see public/mobile-sw.js).
-if ('serviceWorker' in navigator && window.isSecureContext) void navigator.serviceWorker.register('/mobile-sw.js', { scope: '/' }).catch(() => {})
+// Keeps the page's files, to open it with no network (see public/mobile-sw.js). Not in a tab of the app: it needs
+// neither that nor notes, and with two tabs opening at once a worker now and then never started, nor did its page.
+if (!inAppTab && 'serviceWorker' in navigator && window.isSecureContext) void navigator.serviceWorker.register('/mobile-sw.js', { scope: '/' }).catch(() => {})
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

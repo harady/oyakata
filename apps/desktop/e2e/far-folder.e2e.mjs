@@ -1,7 +1,7 @@
 // End-to-end check of "Folder over SSH or in WSL…" in the New session page's folder list: a machine
 // is picked by the name the ssh settings give it, one that cannot be reached says why, nothing is
 // put on a machine before the person agrees, a folder there is picked, what the agent needs there is
-// said, and a shell starts in that folder there. Hidden like layout.e2e.mjs.
+// said, a shell starts in that folder there, and its files and what changed in it are shown. Hidden like layout.e2e.mjs.
 //
 // The other machine is this one, with another home folder, behind a stand-in for `ssh` that runs
 // what it is given in a shell here, on Linux. On Windows it is one with an SSH server, whose name is
@@ -14,10 +14,13 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
+import { changedRepository, checkChangesThere, gitIn } from './farChanges.mjs'
+import { checkFilesThere } from './farFiles.mjs'
+import { checkWorktreesThere } from './farWorktrees.mjs'
 import { closeApp, rootArgs, tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -30,9 +33,7 @@ const windowsHost = process.platform === 'win32' ? process.argv[2] : undefined
 if (windowsHost) {
   // A stand-in for Claude Code, as npm installs one, and a folder to work in, both the person's there.
   // No script of PowerShell's may run for them, as Windows is set at first (its servers are not).
-  // Packed in letters, as the app sends its scripts: that server's shell may be cmd or PowerShell.
   const script = `
-    $ProgressPreference = 'SilentlyContinue'
     $tools = Join-Path $env:USERPROFILE 'npm tools'
     $null = New-Item -ItemType Directory -Force $tools, (Join-Path $env:USERPROFILE "it's an app\\.git")
     Set-Content -Encoding ascii (Join-Path $tools 'claude.cmd') '@ECHO off', 'SETLOCAL', 'SET dp0=%~dp0', 'SET "_prog=node"', '"%_prog%"  "%dp0%\\cli.js" %*'
@@ -41,22 +42,28 @@ if (windowsHost) {
     Set-Content -Encoding ascii (Join-Path $tools 'claude') '#!/bin/sh'
     [Environment]::SetEnvironmentVariable('Path', $tools, 'User')
     Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy Restricted -Force`
-  execFileSync('ssh', ['-o', 'BatchMode=yes', windowsHost, 'powershell', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { windowsHide: true, stdio: ['ignore', 'inherit', 'inherit'] })
+  onWindows(script)
+}
+/** Runs a script on that Windows machine: what it prints. Packed in letters, as the app sends its scripts: that server's shell may be cmd or PowerShell. */
+function onWindows(script) {
+  return execFileSync('ssh', ['-o', 'BatchMode=yes', windowsHost, 'powershell', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(`$ProgressPreference = 'SilentlyContinue'\n${script}`, 'utf16le').toString('base64')], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'] }).trim()
 }
 const root = tempFolder('far-folder-')
 const home = join(root, 'home')
 const there = join(root, 'there')
 const bin = join(root, 'bin')
-for (const folder of [join(home, '.ssh'), join(there, 'work', 'my app', '.git'), join(there, 'work', 'docs'), join(there, 'bin'), bin]) mkdirSync(folder, { recursive: true })
+for (const folder of [join(home, '.ssh'), join(there, 'work', 'my app'), join(there, 'work', 'docs'), join(there, 'bin'), bin]) mkdirSync(folder, { recursive: true })
+if (linux) changedRepository((name, text) => writeFileSync(join(there, 'work', 'my app', name), text), gitIn(join(there, 'work', 'my app')), join(there, 'pushed.git'))
 writeFileSync(join(home, '.ssh', 'config'), 'Host dev-box away\n  User me\nHost *.example.com\n  User other\n')
 writeFileSync(join(there, '.bashrc'), 'PATH=$HOME/bin:$PATH\n')
 writeFileSync(join(there, '.bash_profile'), '. ~/.bashrc\n')
-writeFileSync(join(there, 'bin', 'claude'), '#!/bin/sh\necho "{\\"loggedIn\\": false}"\n', { mode: 0o755 })
+writeFileSync(join(there, 'bin', 'claude'), '#!/bin/sh\nif [ "$1" = auth ]; then echo "{\\"loggedIn\\": false}"; else exec cat; fi\n', { mode: 0o755 })
 writeFileSync(
   join(bin, 'ssh'),
   `#!/bin/sh
 for last; do before=$name; name=$last; done
 if [ "$before" = away ]; then echo "ssh: connect to host away port 22: Connection refused" >&2; exit 255; fi
+if [ -e '${root}/down' ]; then echo "ssh: connect to host dev-box port 22: Network is unreachable" >&2; exit 255; fi
 export HOME='${there}'
 cd && exec /bin/sh -c "$last"
 `,
@@ -102,7 +109,7 @@ try {
   await draft.getByRole('radio', { name: /^Claude/ }).click()
   const entry = draft.getByRole('button', { name: /^Folder over SSH/ })
   check('the panel is not there until asked for', (await draft.locator('.far-folder').count()) === 0)
-  check('the entry says it is experimental', (await entry.innerText()).includes('Experimental'))
+  check('the entry says it is in beta', (await entry.innerText()).includes('Beta'))
   await entry.click()
   const panel = draft.locator('.far-folder')
   const address = panel.getByLabel('SSH address')
@@ -156,6 +163,69 @@ try {
     await page.keyboard.press('Enter')
     check('a shell runs in that folder there', await until(async () => /AT=my app=42=END/.test(await text()), 60_000), (await text()).slice(-400))
     await shot('running')
+    await checkChangesThere(page, check, until, gitIn(join(there, 'work', 'my app')), { shot, pushes: true })
+    // Its connection is cut, and none can be made for a while.
+    const side = page.locator('.right-side')
+    writeFileSync(join(root, 'down'), '')
+    execFileSync('pkill', ['-f', 'far\\.js.{1,3}folder'])
+    check('cut off, the panel says so', await until(async () => /That machine is not connected/.test(await side.innerText()), 30_000), await side.innerText())
+    await shot('cut-off')
+    rmSync(join(root, 'down'))
+    // Looked at again as when the window comes back, which is at most every few seconds.
+    check('and shows the changes once it can be reached', await until(async () => {
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      return (await side.locator('.changes-file-row').count()) > 0
+    }, 30_000), await side.innerText())
+    const work = join(there, 'work', 'my app')
+    const place = `ssh://dev-box${work}`
+    await checkFilesThere(page, check, until, { app, write: (name, text) => {
+      mkdirSync(dirname(join(work, name)), { recursive: true })
+      writeFileSync(join(work, name), text)
+    }, place, shot })
+    // A folder of very many files, and a link that leads out of the session's folder.
+    mkdirSync(join(work, 'many'))
+    for (let i = 0; i < 30_000; i++) writeFileSync(join(work, 'many', `file-${i}.txt`), '')
+    writeFileSync(join(there, 'work', 'docs', 'secret.txt'), 'not in the folder')
+    symlinkSync(join(there, 'work', 'docs'), join(work, 'way-out'))
+    const files = page.locator('.right-side')
+    const linked = files.locator('[data-path="way-out"]')
+    check('a link is shown as one', await until(async () => /Link/.test(await linked.innerText()), 30_000))
+    const through = await page.evaluate(async (at) => [await window.oyakata.folderEntries(at, 'way-out'), await window.oyakata.readTextFile(`${at}/way-out/secret.txt`), await window.oyakata.fileExists('way-out/secret.txt', at)], place)
+    check('and nothing is read through it', JSON.stringify(through) === '[null,{"error":"unreadable"},false]', JSON.stringify(through))
+    const began = Date.now()
+    await files.locator('[data-path="many"]').click()
+    check('a folder of 30,000 files opens, and says that there are more', await until(async () => (await files.locator('[data-path="many/…"]').count()) === 1, 30_000))
+    console.log(`     it took ${Date.now() - began} ms`)
+    await files.locator('[data-path="many"]').click()
+
+    // The connection is cut with the files shown: they stay in view, and are followed again after it.
+    const apart = files.getByText(/^Not connected to dev-box\./)
+    writeFileSync(join(root, 'down'), '')
+    execFileSync('pkill', ['-f', 'far\\.js.{1,3}folder'])
+    check('cut off, the Files panel says so and keeps what it shows', (await until(() => apart.isVisible(), 30_000)) && (await files.locator('[data-path="a.txt"]').isVisible()), (await files.innerText()).slice(0, 600))
+    await shot('files-cut-off')
+    rmSync(join(root, 'down'))
+    check('which goes once it can be reached', await until(async () => {
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      return !(await apart.isVisible())
+    }, 30_000), (await files.innerText()).slice(0, 600))
+    writeFileSync(join(work, 'after-the-cut.txt'), '')
+    check('and a file made after that shows', await until(() => files.locator('[data-path="after-the-cut.txt"]').isVisible(), 30_000), (await files.innerText()).slice(0, 600))
+
+    const tree = join(there, 'work', 'the fix')
+    gitIn(work)('worktree', 'add', '-q', '-b', 'fix', tree)
+    await checkWorktreesThere(page, check, until, {
+      userData, repository: work, tree, place: (path) => `ssh://dev-box${path}`, shot,
+      pick: (page) => page.getByRole('radio', { name: /^my app/ }).click(),
+      exists: existsSync,
+      write: (path) => appendFileSync(path, 'mine\n'),
+      branches: () => gitIn(work)('branch', '--format=%(refname:short)').trim().split('\n'),
+      cut: () => {
+        writeFileSync(join(root, 'down'), '')
+        execFileSync('pkill', ['-f', 'far\\.js.{1,3}folder'])
+        return () => rmSync(join(root, 'down'))
+      },
+    })
   } else if (windowsHost) {
     await panel.getByRole('radio', { name: new RegExp(`^${windowsHost}`) }).click()
     await connect.click()
@@ -204,9 +274,51 @@ try {
     const text = () => page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent ?? '')
     check('the agent installed there runs in that folder', await until(async () => (await text()).replaceAll('\\', '/').toLowerCase().includes(`at=${homeThere}/it's an app=end`.toLowerCase()), 120_000), (await text()).slice(-600))
     await shot('windows-running')
+
+    const work = `${homeThere}/work/my app`
+    const tree = `${homeThere}/work/the fix`
+    console.log(onWindows(`
+      $null = New-Item -ItemType Directory -Force '${work}'
+      Set-Location '${work}'
+      git init -q -b main
+      Set-Content -Encoding ascii a.txt 'one'
+      git add a.txt
+      git -c user.name=t -c user.email=t@example.com commit -qm first
+      git worktree add -q -b fix '${tree}'
+      git worktree list`))
+    await checkWorktreesThere(page, check, until, {
+      userData, repository: work, tree, place: (path) => `ssh://${windowsHost}/${path}`, shot,
+      pick: async (page) => {
+        const known = page.getByRole('radio', { name: /^my app/ })
+        if (await known.isVisible()) return known.click()
+        await entry.click()
+        await panel.getByRole('radio', { name: new RegExp(`^${windowsHost}`) }).click()
+        await connect.click()
+        await until(async () => (await path.inputValue()) === homeThere, 60_000)
+        await path.fill(work)
+        await path.press('Enter')
+        await until(() => use.isEnabled())
+        await use.click()
+      },
+      exists: (path) => onWindows(`Test-Path '${path}'`) === 'True',
+      write: (path) => onWindows(`Add-Content -Encoding ascii '${path}' 'mine'`),
+      branches: () => onWindows(`git -C '${work}' branch '--format=%(refname:short)'`).split(/\r?\n/),
+    })
   } else {
     console.log('The rest is checked on Linux, or with a Windows machine that has an SSH server.')
   }
+
+  // Which distributions of WSL there are is made up here: no machine of the checks has any.
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('machines:list')
+    ipcMain.handle('machines:list', () => ({ wsl: [{ name: 'Ubuntu', running: true }, { name: 'Debian', running: false }, { name: 'Fedora', running: null }], ssh: ['build-box'] }))
+  })
+  if (await panel.isVisible()) await panel.getByRole('button', { name: 'Cancel' }).click()
+  else await page.getByRole('button', { name: 'New session', exact: true }).click()
+  await entry.click()
+  const rows = async () => (await panel.getByRole('radio').allInnerTexts()).map((row) => row.split(/\s*\n\s*/).join(' '))
+  check('a distribution of WSL says whether it runs, and nothing when that is not known', await until(async () => (await rows()).join() === 'Ubuntu WSL Running,Debian WSL Stopped,Fedora WSL,build-box SSH'), (await rows()).join())
+  await shot('wsl')
 } finally {
   check('the app closes by itself', await closeApp(app))
 }

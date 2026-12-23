@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, normalize } from 'node:path'
 import { claudeTrustsFolder, codexKnowsFolder, folderTrustedHere, type AppSettings, type VendorId } from '@oyakata/core'
+import { startedInMadeFolder } from './madeFolders'
 import { git, madeFrom, repositoryWithCheckout, sameFolder } from './worktrees'
 
 /** What is said, in place of running an agent, in a folder not trusted yet. */
@@ -22,11 +23,12 @@ export const recordAt = (file: string): string | undefined => {
 /**
  * Whether the person trusted `folder` for `vendor` (one of them, when several are given): here, or
  * in the agent's own record (only read), which `env` may place elsewhere. A worktree is trusted as
- * its repository is, when the repository has it on its list.
+ * its repository is, when the repository has it on its list. The folder the app made for a session
+ * with no project needs no answer (see madeFolders.ts).
  */
 export async function folderTrusted(settings: AppSettings | undefined, vendor: VendorId | readonly VendorId[], folder: string, env: NodeJS.ProcessEnv = {}): Promise<boolean> {
   // Checks start agents in folders they just made: they set this (testData.mjs).
-  if (process.env.OYAKATA_TRUST_ALL_FOLDERS === '1') return true
+  if (process.env.OYAKATA_TRUST_ALL_FOLDERS === '1' || startedInMadeFolder(folder)) return true
   const vendors: readonly VendorId[] = typeof vendor === 'string' ? [vendor] : vendor
   // Codex is not asked again about a folder it was told not to trust, but that is no trust for the others.
   const only = typeof vendor === 'string' ? undefined : 'trusted'
@@ -60,6 +62,12 @@ export function noteTrustSettings(settings: AppSettings | undefined): void {
   settingsNow = settings
 }
 
+/**
+ * Whether a preview written in the project at `root` may run: the person trusted that folder, for
+ * any agent. One folder of it trusted is not all of it.
+ */
+export const previewTrusted = (root: string): Promise<boolean> => folderTrusted(settingsNow, ['claude', 'codex'], root)
+
 /** Whether `folder` is in the checkout at `top`, and in no other inside it. */
 function inCheckoutAt(top: string, folder: string): boolean {
   if (!folderTrustedHere({ commands: {}, trustedFolders: [top] }, folder)) return false
@@ -74,6 +82,8 @@ function inCheckoutAt(top: string, folder: string): boolean {
  * repository it is in.
  */
 export async function repositoryTrusted(folder: string): Promise<boolean> {
+  // Not kept with the others, which are known by their place: this looks at the folder that is there.
+  if (startedInMadeFolder(folder)) return true
   if (process.env.OYAKATA_TRUST_ALL_FOLDERS === '1' || trustedRepositories.has(folder)) return true
   const before = asking.get(folder)
   if (before) return before

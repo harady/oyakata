@@ -3,7 +3,7 @@
 // that file is sent. A long diff says how much of it is missing. What the computer's Changes panel
 // does not read (an ignored file, one outside the folder) the phone does not get either. The chat
 // stays as it was under them. Under the pull request's words the person can add a comment or answer
-// one on a line: it goes once, as the account shown, and is kept on the phone until it is there.
+// one on a line (which says when it is resolved): it goes once, as the account shown, and is kept on the phone until it is there.
 // Drives a build of the app with Playwright.
 //
 //   pnpm build && node e2e/mobile-changes.e2e.mjs
@@ -50,20 +50,21 @@ const plain = join(userData, 'plain')
 // Its branch has an open pull request, as a stand-in list says, with one check of each kind.
 const pulls = join(userData, 'pulls.json')
 writeFileSync(pulls, JSON.stringify([{ number: 7, title: 'Home page', state: 'OPEN', isDraft: false, url: 'https://github.com/example/web/pull/7', headRefName: 'feature/page', baseRefName: 'main' },
-  { number: 8, title: 'Another page', state: 'OPEN', isDraft: false, url: 'https://github.com/example/web/pull/8', headRefName: 'feature/another', baseRefName: 'main' }]))
+  { number: 8, title: 'Another page', state: 'MERGED', isDraft: false, url: 'https://github.com/example/web/pull/8', headRefName: 'feature/another', baseRefName: 'main' },
+  { number: 9, title: 'Nothing changed', state: 'OPEN', isDraft: true, url: 'https://github.com/example/web/pull/9', headRefName: 'feature/still', baseRefName: 'main' }]))
 const pullChecks = join(userData, 'checks.json')
 writeFileSync(pullChecks, JSON.stringify({ 7: [
   { name: 'build', bucket: 'pass' },
   { name: 'screen checks', bucket: 'fail', link: 'https://github.com/example/web/actions/runs/1/job/2' },
   { name: 'unit tests', bucket: 'pending' },
 ], 8: [{ name: 'build', bucket: 'pass' }] }))
-// What it says on its page: a description, a comment and a review, one of them with markup that must stay text.
+// What it says on its page: a description, a comment and a review, one of them with HTML that must stay text, and a picture that must not be fetched.
 const pullView = join(userData, 'pr-view.json')
 writeFileSync(pullView, JSON.stringify({ 7: {
   description: 'Adds the home page.\nSee <b>notes</b> [link](https://example.com).',
-  comments: [{ author: { login: 'alice' }, body: 'Please add a test <img src=x onerror=alert(1)>', createdAt: '2026-12-23T01:00:00Z' }],
+  comments: [{ author: { login: 'alice' }, body: 'Please **add** a test <img src=x onerror=alert(1)>\n![the page](https://example.com/shot.png)\n\n- [our notes](docs/notes.md)\n- [github.com](https://example.com/elsewhere)\n\nSuch as this, with `b` in it:\n\n```ts\ntest("b", () => equal(b, 2))\n```', createdAt: '2026-12-23T01:00:00Z' }],
   reviews: [{ author: { login: 'bob' }, body: 'Looks fine', submittedAt: '2026-12-23T02:00:00Z', state: 'CHANGES_REQUESTED' }],
-}, 8: { description: 'Adds another page.', comments: [], reviews: [] } }))
+}, 8: { description: 'Adds another page.', comments: [], reviews: [] }, 9: { description: '', comments: [{ author: { login: 'alice' }, body: 'Is this one still needed?', createdAt: '2026-12-23T01:00:00Z' }], reviews: [] } }))
 // The comments on its lines, a thread of two, and the account signed in; writes are kept beside it.
 const lineComments = join(userData, 'review-comments.json')
 const lineComment = { id: 81, path: 'src/pages/home.ts', line: 2, body: 'Is b used?', created_at: new Date(Date.now() - 2 * 3_600_000).toISOString(), diff_hunk: '@@ -0,0 +1,2 @@\n+export const a = 1\n+export const b = 2', user: { login: 'bob' }, pull_request_url: 'https://api.github.com/repos/example/web/pulls/7' }
@@ -71,6 +72,13 @@ writeFileSync(lineComments, JSON.stringify({ login: 'dana', comments: [{ ...line
 const nextWrite = (o) => writeFileSync(lineComments, JSON.stringify({ ...JSON.parse(readFileSync(lineComments, 'utf8')), ...o }))
 const writes = () => existsSync(lineComments + '.writes') ? readFileSync(lineComments + '.writes', 'utf8').trim().split('\n').map((x) => JSON.parse(x)) : []
 mkdirSync(plain)
+// A folder with nothing changed, on a branch whose pull request has no checks.
+const still = join(userData, 'still')
+mkdirSync(still)
+const inStill = (...args) => execFileSync('git', ['-c', 'core.fsmonitor=false', '-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd: still, windowsHide: true, stdio: 'ignore' })
+inStill('init', '-q', '-b', 'main')
+inStill('commit', '-q', '--allow-empty', '-m', 'first')
+inStill('switch', '-q', '-c', 'feature/still')
 
 // A conversation long enough to scroll, as Claude Code keeps it; its CLI is not started here.
 const claudeHome = join(userData, 'claude-home')
@@ -91,6 +99,7 @@ writeFileSync(
     sessions: [
       { id: 's_page', vendor: 'claude', cwd: repo, title: 'Home page', createdAt: 1, lastActiveAt: RECENT + 30, vendorSessionId: conversation, worktree: { root: repo, path: repo, branch: 'feature/page' } },
       { id: 's_plain', vendor: 'shell', cwd: plain, title: 'No repository', createdAt: 2, lastActiveAt: RECENT + 20 },
+      { id: 's_still', vendor: 'shell', cwd: still, title: 'Still', createdAt: 3, lastActiveAt: RECENT + 10, worktree: { root: still, path: still, branch: 'feature/still' } },
     ],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } }],
     activeWorkbenchId: 'wb_main',
@@ -146,8 +155,10 @@ try {
   }, `${base}/#pair=${code}`)
   const phone = await opened
   const asked = []
+  const elsewhere = []
   phone.on('request', (r) => {
     const url = new URL(r.url())
+    if (/^https?:$/.test(url.protocol) && url.origin !== base) elsewhere.push(r.url())
     if (url.pathname === '/api/changes') asked.push(url.searchParams.get('path') ?? '(list)')
   })
   await phone.waitForLoadState('domcontentloaded')
@@ -198,19 +209,23 @@ try {
     if ((await pr.count()) === 0) await list.getByRole('button', { name: 'Refresh' }).click()
     return (await pr.innerText()).includes('1 failed, 1 running, 1 passed')
   }, 30_000), (await list.innerText()).replace(/\s+/g, ' ').slice(0, 300))
+  check('at the top, its title and that it is open', (await pr.innerText()).replace(/\s+/g, ' ').startsWith('Home page Open for review Checks of pull request #7'), (await pr.innerText()).slice(0, 100))
   check('those not passed are named, the failed one a link to its page', (await pr.locator('li').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim()).join(' | ') === '✕ screen checks | ● unit tests' && (await pr.getByRole('link', { name: 'screen checks' }).getAttribute('href')) === 'https://github.com/example/web/actions/runs/1/job/2')
   check('nothing to merge or run again: only the button that reads its words', (await pr.getByRole('button').allInnerTexts()).join('|') === 'Read the description, comments and reviews')
-  // Read when asked, as plain text, the newest first.
+  // Read when asked, the newest first.
   await pr.getByRole('button', { name: 'Read the description, comments and reviews' }).click()
-  check('its description is read as text', await until(async () => (await pr.innerText()).includes('Adds the home page.') && (await pr.innerText()).includes('<b>notes</b> [link](https://example.com).')), (await pr.innerText()).slice(0, 300))
+  check('its description is read: HTML in it stays text, and a link says where it leads', await until(async () => (await pr.innerText()).includes('Adds the home page.\nSee <b>notes</b> link (example.com).')), (await pr.innerText()).slice(0, 300))
   check('with the review first, then the comment', await until(async () => {
     const text = (await pr.innerText()).replace(/\s+/g, ' ')
-    return text.indexOf('bob · Changes requested') >= 0 && text.indexOf('bob') < text.indexOf('alice') && text.includes('Please add a test <img src=x onerror=alert(1)>')
+    return text.indexOf('bob · Changes requested') >= 0 && text.indexOf('bob') < text.indexOf('alice') && text.includes('Please add a test <img src=x onerror=alert(1)> Image: the page (example.com/shot.png) our notes github.com (example.com/elsewhere)')
   }), (await pr.innerText()).slice(0, 400))
-  check('nothing in them is a link or markup', (await pr.locator('.phone-pr-words a, .phone-pr-words img, .phone-pr-words p b').count()) === 0)
+  const links = await pr.locator('.phone-pr-words a').evaluateAll((all) => all.map((a) => [a.getAttribute('href'), a.target, a.rel].join(' ')).join(' | '))
+  check('a picture is a link to it, and only an address on the web is a link', links === 'https://example.com _blank noreferrer | https://example.com/shot.png _blank noreferrer | https://example.com/elsewhere _blank noreferrer' && (await pr.locator('.phone-pr-words img, .phone-pr-words p b').count()) === 0, links)
+  check('and nothing was fetched from elsewhere to show them', elsewhere.length === 0, elsewhere.join())
+  check('its Markdown is drawn', (await pr.locator('.phone-pr-words strong').innerText()) === 'add' && (await pr.locator('.phone-pr-body li').count()) === 2 && (await pr.locator('.phone-pr-body pre code').innerText()).trim() === 'test("b", () => equal(b, 2))')
   const thread = pr.locator('li', { hasText: 'Is b used?' })
   check('the comments on lines are under them by thread, each with its lines and from its start', (await thread.innerText()).replace(/\s+/g, ' ').replace(/ · 2 h ago/g, ' (then)').startsWith('src/pages/home.ts:2 +export const a = 1 +export const b = 2 bob (then) Is b used? alice (then) I wonder too.'), await thread.innerText().catch(() => 'none'))
-  check('a comment or a reply can be written, and nothing approved or merged', (await pr.getByRole('button').allInnerTexts()).join('|') === 'Add a comment|Reply…')
+  check('a comment or a reply can be written, and nothing approved or merged', (await pr.getByRole('button').allInnerTexts()).join('|') === 'Reply…|Add a comment')
   await pr.getByRole('button', { name: 'Add a comment' }).click()
   const box = pr.getByRole('textbox', { name: 'Comment' })
   const sendIt = pr.getByRole('button', { name: 'Send comment' })
@@ -276,6 +291,23 @@ try {
   git('switch', '-q', '-c', 'feature/another')
   await sendIt.click()
   check('the folder being on another pull request meanwhile, nothing is posted', await until(async () => (await pr.innerText()).includes('is not the one shown any more')) && writes().length === count && (await box.inputValue()) === 'Only for number seven.', (await pr.innerText()).slice(0, 300))
+  const other = list.getByRole('region', { name: 'pull request #8' })
+  await until(async () => {
+    if ((await other.count()) === 0) await list.getByRole('button', { name: 'Refresh' }).click()
+    return (await other.count()) === 1
+  }, 30_000)
+  check('at the top, its title and how it stands: the other one, merged', (await other.innerText()).replace(/\s+/g, ' ').startsWith('Another page Merged Pull request #8'), (await other.innerText()).slice(0, 100))
+  await other.getByRole('button', { name: 'Read the description, comments and reviews' }).click()
+  const addOther = other.getByRole('button', { name: 'Add a comment' })
+  check('words left for one pull request are not in the box of another', await until(async () => (await addOther.count()) === 1) && (await other.getByRole('textbox').count()) === 0, (await list.innerText()).slice(0, 300))
+  await addOther.click()
+  await other.getByRole('textbox', { name: 'Comment' }).fill('For number eight.')
+  await other.getByRole('button', { name: 'Cancel' }).click()
+  check('put away, the button says there are words to go on with', (await other.getByRole('button', { name: 'Continue writing…' }).count()) === 1)
+  await other.getByRole('button', { name: 'Continue writing…' }).click()
+  await other.getByRole('button', { name: 'Send comment' }).click()
+  check('one written on that goes there', await until(async () => writes().length === count + 1) && writes().at(-1).url === 'https://github.com/example/web/pull/8' && writes().at(-1).body === 'For number eight.', JSON.stringify(writes().at(-1)))
+  await until(async () => (await other.innerText()).includes('Comment sent.'))
   // Asked straight from the computer, as a page gone wrong might: another pull request's number, or a comment of another.
   const phoneToken = await phone.evaluate(() => localStorage.getItem('oyakata-phone-token'))
   const post = async (o) => (await fetch(`${base}/api/pr-comment`, { method: 'POST', headers: { authorization: `Bearer ${phoneToken}`, 'content-type': 'application/json' }, body: JSON.stringify({ session: 's_page', number: 7, login: 'dana', body: 'Straight.', above: 0, ...o }) })).json()
@@ -283,16 +315,39 @@ try {
   git('switch', '-q', 'feature/page')
   nextWrite({ comments: [...JSON.parse(readFileSync(lineComments, 'utf8')).comments, { ...lineComment, id: 91, pull_request_url: 'https://api.github.com/repos/example/web/pulls/9' }] })
   const astray = await post({ replyTo: 91 })
-  check('nor does another pull request’s number, or a reply to a comment of another, post anything', !wrong.ok && !astray.ok && writes().length === count, JSON.stringify([wrong, astray, writes().length]))
+  check('nor does another pull request’s number, or a reply to a comment of another, post anything', !wrong.ok && !astray.ok && writes().length === count + 1, JSON.stringify([wrong, astray, writes().length]))
   const twice = await Promise.all([post({}), post({})])
-  check('sent twice at the same moment it is posted once', twice.some((r) => r.ok) && writes().length === count + 1 && writes().at(-1).url.endsWith('/pull/7'), JSON.stringify([twice, writes().length]))
+  check('sent twice at the same moment it is posted once', twice.some((r) => r.ok) && writes().length === count + 2 && writes().at(-1).url.endsWith('/pull/7'), JSON.stringify([twice, writes().length]))
+  await until(async () => {
+    if ((await pr.count()) === 0) await list.getByRole('button', { name: 'Refresh' }).click()
+    return (await pr.count()) === 1
+  }, 30_000)
+  await pr.getByRole('button', { name: 'Read the description, comments and reviews' }).click()
+  await until(async () => (await box.inputValue()) === 'Only for number seven.')
   // Somebody answers meanwhile: Refresh reads what was said again, and leaves what is being written.
   check('not everything being there is not said while it is', !(await pr.innerText()).includes('Not everything is shown here.'))
+  check('nor is a thread said to be resolved that is not', !/resolved/i.test(await pr.innerText()))
+  nextWrite({ resolved: [81] })
   const view = JSON.parse(readFileSync(pullView, 'utf8'))
   view[7].comments.push({ author: { login: 'alice' }, body: `Later words. ${'I went through the other pages as well, and they look right to me. '.repeat(30)}`, createdAt: '2026-12-23T00:30:00Z' })
   writeFileSync(pullView, JSON.stringify(view))
   await list.getByRole('button', { name: 'Refresh' }).click()
   check('refreshed, what was said meanwhile is there, and the words being written stay', await until(async () => (await pr.innerText()).includes('Later words.')) && (await box.inputValue()) === 'Only for number seven.')
+  check('a thread resolved meanwhile says so', await until(async () => (await thread.innerText()).replace(/\s+/g, ' ').startsWith('src/pages/home.ts:2 Resolved ')), (await thread.innerText()).slice(0, 80))
+  await phone.locator('.phone-files').evaluate((el) => { el.scrollTop = 0 })
+  const foot = await box.evaluate((el) => ({ top: el.getBoundingClientRect().top, bottom: el.getBoundingClientRect().bottom, screen: window.innerHeight, more: el.closest('.phone-files').scrollHeight, edge: !!document.elementFromPoint(40, window.innerHeight - 3)?.closest('.phone-pr-add') }))
+  check('the box to add a comment is at the foot of the screen, with more to read below', foot.top > foot.screen / 2 && foot.bottom < foot.screen && foot.more > foot.screen * 1.5 && foot.edge, JSON.stringify(foot))
+  await thread.getByRole('button', { name: 'Reply…' }).click()
+  await reply.evaluate((el) => el.scrollIntoView({ block: 'end' }))
+  check('it is never over a reply being written', await reply.evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    return [r.top + 5, r.bottom - 5].every((y) => document.elementFromPoint(r.left + 40, y) === el)
+  }))
+  await thread.getByRole('button', { name: 'Cancel' }).click()
+  nextWrite({ resolved: 'fail' })
+  await list.getByRole('button', { name: 'Refresh' }).click()
+  check('when that cannot be read it is said, and the comments are there', await until(async () => (await pr.innerText()).includes('Which of these are resolved could not be read from GitHub.')) && (await thread.count()) === 1)
+  nextWrite({ resolved: [81] })
   check('a comment cut short says where the rest is', (await pr.getByRole('link', { name: 'Not everything is shown here. See the rest on GitHub.' }).getAttribute('href')) === 'https://github.com/example/web/pull/7')
   // Switched to another branch, or to none, the folder is not the pull request's any more.
   const refreshed = async (gone) => until(async () => {
@@ -374,11 +429,15 @@ try {
   await words.click()
   const said = phone.locator('.phone-pr-words')
   check('in Japanese a review’s state is too', await until(async () => (await said.innerText()).includes('bob · 変更要求')) && !/changes requested/i.test(await said.innerText()), (await said.innerText().catch(() => 'none')).slice(0, 300))
-  await phone.locator('.phone-comment > .phone-new').first().click()
-  await said.locator('textarea').first().fill('ありがとうございます。テストを足しました。')
-  await said.locator('textarea').first().scrollIntoViewIfNeeded()
+  const add = said.locator('.phone-pr-add')
+  await add.locator('.phone-new').click()
+  await add.locator('textarea').fill('ありがとうございます。テストを足しました。')
+  await phone.locator('.phone-files').evaluate((el) => { el.scrollTop = 0 })
   await shot('mobile-changes-8-ja-comment.png')
-  await said.locator('textarea').first().fill('')
+  await add.locator('textarea').fill('')
+  await add.locator('.phone-new').last().click()
+  await said.locator('li', { hasText: 'Please add a test' }).evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  await shot('mobile-changes-10-ja-markdown.png')
   await said.locator('h3').scrollIntoViewIfNeeded()
   await said.locator('h3').evaluate((el) => el.scrollIntoView({ block: 'start' }))
   await shot('mobile-changes-9-ja-lines.png')
@@ -395,6 +454,26 @@ try {
   await phone.route('**/api/terminal**', (route) => route.abort())
   check('with no answer from the computer it says no more than that', await until(async () => (await phone.locator('.phone-terminal .phone-note').innerText()).trim() === 'This terminal is unavailable.'), await phone.locator('.phone-terminal').innerText())
   await phone.unroute('**/api/terminal**')
+
+  // A pull request with no checks, in a folder with nothing changed, is there to read and answer too.
+  await phone.goBack().catch(() => {})
+  await phone.locator('.phone-session', { hasText: 'Still' }).click()
+  check('with no file changed, the line above names the pull request', await until(async () => {
+    const shown = (await bar.count()) === 1 && (await bar.innerText()).replace(/\s+/g, ' ').trim().startsWith('Pull request #9')
+    // Asked again, as when the page is come back to, until the computer has read it.
+    if (!shown) await phone.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    return shown
+  }, 30_000), await bar.innerText().catch(() => 'none'))
+  await bar.click()
+  const bare = list.getByRole('region', { name: 'Pull request #9' })
+  check('with no checks it says nothing of them', await until(async () => (await bare.count()) === 1) && !/passed|failed|running/.test(await bare.innerText()) && (await bare.locator('li').count()) === 0 && (await bare.innerText()).replace(/\s+/g, ' ').startsWith('Nothing changed Draft Pull request #9'), await list.innerText())
+  await bare.getByRole('button', { name: 'Read the description, comments and reviews' }).click()
+  check('what was said there is read', await until(async () => (await bare.innerText()).includes('Is this one still needed?')), await bare.innerText())
+  await bare.getByRole('button', { name: 'Add a comment' }).click()
+  await bare.getByRole('textbox', { name: 'Comment' }).fill('Yes, keep it.')
+  await bare.getByRole('button', { name: 'Send comment' }).click()
+  check('and answered', await until(async () => (await bare.innerText()).includes('Comment sent.')) && writes().at(-1).url === 'https://github.com/example/web/pull/9' && writes().at(-1).body === 'Yes, keep it.', JSON.stringify(writes().at(-1)))
+  await shot('mobile-changes-7-no-checks.png')
 
   // What the page never asks for, asked all the same.
   const token = await phone.evaluate(() => localStorage.getItem('oyakata-phone-token'))

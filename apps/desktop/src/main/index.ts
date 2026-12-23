@@ -5,6 +5,7 @@ import { APP_HOST, APP_SCHEME } from './ipcSender'
 // It counts the window's calls to every handler set up after it.
 import { startProfile } from './debugProfile'
 import { registerIpc } from './ipc/appIpc'
+import { lookForPageStorage } from './pageStorage'
 import { CHAT_IMAGE_SCHEME, pruneChatImages, serveChatImage, setChatImageFolder } from './chatImages'
 import { MEDIA_SCHEME } from './mediaPreview'
 import { keepOffOtherComputers } from './otherComputerFiles'
@@ -21,6 +22,8 @@ import { actInWindow, INTO_TURN_ACT_MS, phoneAct, startBotWork, startScheduledRu
 import { forgetApprovalAgent, holdApproval, noteApprovalAgent, onApprovals, releaseSession, SETTLING_EVENTS } from './approvals'
 import { holdSecret, secretFolderName, setupSecrets, sweepSecrets } from './secrets'
 import { browserCommand, requestTab, setupAgentBrowser, browserFolderName, sweepBrowserPictures } from './agentBrowser'
+import { startMadeFolders } from './madeFolders'
+import { startFarWorktrees } from './farWorktrees'
 import { startMadeWorktrees, worktreeOf } from './worktrees'
 import { agentEndedHere, runsHere } from './sessionRuntime'
 import { cliTokensDir, contextOf, forgetEndedCliTokens, hookSetup, hooksDir, onStatusLine, removeOldGrokHooks, removeQuietly, sessionHooksDir } from './sessionHooks'
@@ -122,6 +125,7 @@ if (envProxy) {
     callback(login.username, login.password)
   })
 }
+lookForPageStorage()
 const draftAttachments = new DraftAttachments(app.getPath('userData'))
 const launchResume = claudeResumeArg(process.argv.slice(process.defaultApp ? 2 : 1))
 const isFirstInstance = app.requestSingleInstanceLock(launchResume ? { claudeResume: launchResume.id ?? '' } : {})
@@ -272,6 +276,8 @@ app.whenReady().then(async () => {
   await Promise.race([loginShellEnv, new Promise((r) => setTimeout(r, LOGIN_SHELL_WAIT_MS))])
   setChatImageFolder(join(app.getPath('userData'), 'chat-images'))
   startMadeWorktrees(join(app.getPath('userData'), 'worktrees-made.json'))
+  startFarWorktrees(join(app.getPath('userData'), 'worktrees-made-elsewhere.json'))
+  startMadeFolders(join(app.getPath('userData'), 'folders-made.json'))
   protocol.registerSource(APP_SCHEME, {
     routes: [{ match: { host: APP_HOST }, source: { type: 'directory', root: join(__dirname, '../renderer'), index: '' } }],
   })

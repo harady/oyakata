@@ -9,7 +9,7 @@ import { folderName, type AppState, type Session, type VendorId } from './index.
 import { cleanProjectFolders } from './repositoryPreferences.ts'
 import { folderTrustedHere, projectPreference, type AppSettings } from './settings.ts'
 import { isFolderIn, projectFolder, sameFolderIn } from './worktrees.ts'
-import { isHere } from './place.ts'
+import { machineKey } from './place.ts'
 
 type Place = Pick<Session, 'cwd' | 'worktree' | 'addedFolders'>
 
@@ -94,10 +94,10 @@ function changeSessionFolders(state: AppState, id: string, change: (folders: str
 
 /**
  * The folders whose files and changes a session's side panel can show: its own, then its project's
- * others. Only this computer's: another machine's (see place.ts) are not read from here.
+ * others. Only those on the machine the session is on (see place.ts).
  */
 export function viewableFolders(settings: AppSettings | undefined, session: Place): string[] {
-  return [session.cwd, ...foldersOf(settings, session, (folder) => folderTrustedHere(settings, folder))].filter(isHere)
+  return [session.cwd, ...foldersOf(settings, session, (folder) => folderTrustedHere(settings, folder))].filter((folder) => machineKey(folder) !== null && machineKey(folder) === machineKey(session.cwd))
 }
 
 /** A message for an agent about files of `folder`, which says where they are when that is not where it works. */

@@ -22,11 +22,13 @@
 //                               waits until its input ends, once it has answered: a port led here
 //                               lasts as long (see src/main/farPorts.ts). For each line it is sent, it
 //                               tells whether a server still answers there
+//   node far.js folder          reads the sessions' folders there for the app's panels, until its input
+//                               ends: runs the folder worker sent with it (FarFolderJob, then its requests)
 //   node far.js chat            reads conversations there for the chat, until its input ends: runs
 //                               the chat worker sent with it (FarChatJob, then its requests)
 //
 // The answer is one line marked as its own (farAnswer): a sign-in script may print others before it.
-// `chat` gives one for each message of the worker's. What goes wrong is told on the error output, and it ends with 1.
+// `chat` and `folder` give one for each message of the worker's. What goes wrong is told on the error output, and it ends with 1.
 
 import { createWriteStream, existsSync, mkdirSync, opendirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
@@ -39,10 +41,13 @@ import { readShellEnv } from '../main/loginShellEnv'
 import { killTree } from '../shared/childEnd'
 import { spawnHidden } from '../shared/hiddenChild'
 import { wordsCommand } from '../main/pipeCommand'
+import type { FarFolderJob } from '../shared/farFolderJobs'
 import { COPIES_FILE, eachLine, FAR_ANSWER, FAR_FOLDERS_MAX, type CopiesUsed, type FarChatJob, type FarCheckJob, type FarChecked, type FarEnvironments, type FarFolders, type FarProgram, type FarProgramJob, type FilesJob } from '../shared/farJobs'
 
+/** In ASCII: PowerShell reads what a program prints in the code page of its console. */
 function answer(value: unknown): void {
-  process.stdout.write(`\n${FAR_ANSWER}${JSON.stringify(value)}\n`)
+  const text = JSON.stringify(value).replace(/[\u0080-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
+  process.stdout.write(`\n${FAR_ANSWER}${text}\n`)
 }
 
 function ownShell(): string {
@@ -133,14 +138,18 @@ function checkOne(command: string[], env: Record<string, string>, ms: number): P
   })
 }
 
-async function program(): Promise<FarProgram> {
-  const { words, env } = JSON.parse(await input()) as FarProgramJob
+function programOf(words: string[], env: NodeJS.ProcessEnv): FarProgram {
   try {
     // A file written by hand is not read for what it starts: what else it does would be left out.
     return wordsCommand(words, env)
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) }
   }
+}
+
+async function program(): Promise<FarProgram> {
+  const { words, env } = JSON.parse(await input()) as FarProgramJob
+  return programOf(words, env)
 }
 
 async function check(): Promise<Record<string, FarChecked>> {
@@ -244,18 +253,20 @@ async function tidy(at: string, own: string[]): Promise<string[]> {
   return unused
 }
 
-/** Ends with the connection: its input ends when that is cut, and writing to it fails. */
-function chat(): Promise<void> {
+/**
+ * Runs a worker sent with this program, and passes on each line it is given and each message it
+ * says. `started` gets the first line. Ends with the connection: its input ends when that is cut,
+ * and writing to it fails.
+ */
+function runWorker(started: (line: string) => Worker): Promise<void> {
   return new Promise((done, failed) => {
     let worker: Worker | null = null
     const read = eachLine((line) => {
       if (worker) return worker.postMessage(JSON.parse(line))
-      const { images, machine, homes } = JSON.parse(line) as FarChatJob
-      worker = new Worker(join(__dirname, 'chat-worker.js'), { env: { ...process.env, ...homes } })
+      worker = started(line)
       worker.on('message', answer)
       worker.on('error', failed)
-      worker.on('exit', (code) => failed(new Error(`the chat worker ended with ${code}`)))
-      worker.postMessage({ kind: 'images', folder: images, machine })
+      worker.on('exit', (code) => failed(new Error(`the worker ended with ${code}`)))
     })
     process.stdin.on('data', (chunk: Buffer) => {
       try {
@@ -268,6 +279,15 @@ function chat(): Promise<void> {
     process.stdout.on('error', () => done())
   })
 }
+
+const chat = (): Promise<void> => runWorker((line) => {
+  const { images, machine, homes } = JSON.parse(line) as FarChatJob
+  const worker = new Worker(join(__dirname, 'chat-worker.js'), { env: { ...process.env, ...homes } })
+  worker.postMessage({ kind: 'images', folder: images, machine })
+  return worker
+})
+
+const folder = (): Promise<void> => runWorker((line) => new Worker(join(__dirname, 'folder-worker.js'), { env: (JSON.parse(line) as FarFolderJob).env }))
 
 /** Whether a server here takes a connection at this address. */
 function serves(port: number, address: string): Promise<boolean> {
@@ -296,8 +316,11 @@ async function main([job, what = '', ...more]: string[]): Promise<void> {
   else if (job === 'folders') answer(folders(what))
   else if (job === 'check') answer(await check())
   else if (job === 'program') answer(await program())
+  // Asked by the PowerShell of a terminal (see asProgram in src/main/machineSessions.ts), with its own environment.
+  else if (job === 'named' && what) answer(programOf([what], process.env))
   else if (job === 'tidy' && what) answer(await tidy(what, more))
   else if (job === 'chat') await chat()
+  else if (job === 'folder') await folder()
   else if (job === 'port') answer(await servedAt(Number(what)))
   else if (job === 'wait' && more.length === 1) {
     answer(true)
@@ -315,8 +338,8 @@ main(jobWords)
     process.exitCode = 1
   })
   .then(() => {
-    // The chat worker keeps the program running otherwise, and so may what a check left. The other
-    // jobs end once all is written.
-    if (process.argv[2] === 'chat') process.exit()
+    // A worker keeps the program running otherwise, and so may what a check left. The other jobs end
+    // once all is written.
+    if (process.argv[2] === 'chat' || process.argv[2] === 'folder') process.exit()
     if (process.argv[2] === 'check') process.stdout.write('', () => process.exit())
   })

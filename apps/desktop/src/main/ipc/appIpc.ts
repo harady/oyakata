@@ -2,8 +2,7 @@
 // windows and workbenches, sessions and their terminals, the oyakata command, phones and more.
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme } from 'electron'
 import { existsSync, readFileSync, type Stats } from 'node:fs'
-import { copyFile, mkdir, stat } from 'node:fs/promises'
-import { randomBytes } from 'node:crypto'
+import { copyFile, stat } from 'node:fs/promises'
 import { freemem, homedir, totalmem } from 'node:os'
 import { basename, join } from 'node:path'
 import { AGENT_REMOVED, isRemovedAgent, acpForksChat, ACCOUNTS_MAX, allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, FOLDER_NOT_TRUSTED, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId, validShortcutKeyChoices } from '@oyakata/core'
@@ -12,7 +11,8 @@ import { execFileHidden } from '../../shared/hiddenChild'
 import { answerApproval, pendingApprovals, releaseSession } from '../approvals'
 import { answerSecret, pendingSecrets } from '../secrets'
 import { answerBrowserAccess, pendingBrowserAccess } from '../agentBrowser'
-import { folderTrusted, TRUST_FIRST } from '../folderTrust'
+import { folderTrusted, previewTrusted, TRUST_FIRST } from '../folderTrust'
+import { makeFolder } from '../madeFolders'
 import { appState, keepState, newPagesFromBefore, savedSettings, sessionById, statePath } from '../appState'
 import { lastAnswer } from '../sessionRead'
 import { saveAttachment } from '../attachments'
@@ -25,7 +25,9 @@ import { currentClaudeNames } from '../claudeNames'
 import { cliAnswered } from '../cli'
 import { registerWorkLocationIpc } from '../workLocation'
 import { currentCodexNames } from '../codexNames'
-import { discoveredCommands, findFileContents, folderFiles, imagePreview } from '../composerSources'
+import { discoveredCommands, findFileContents, folderFiles } from '../composerSources'
+import { farImage, farNamed, isFar } from '../farFiles'
+import { imagePreview } from '../imagePreview'
 import { acpCommandNames, acpCommands } from '../acpSessions'
 import { streamCommands } from '../claudeStreamSessions'
 import type { DraftAttachments } from '../draftAttachments'
@@ -57,7 +59,7 @@ import { createInstructionFile, instructionFiles } from '../instructionFiles'
 import { finishFileSaves, HOST_END_WAIT_MS, hostState, quitAfterFileSaves, restartOnceEnded } from '../quit'
 import { lookNow as lookAtScheduledTasks } from '../scheduledTasks'
 import { claudeMessageName, grokRecordSaid, userEnv } from '../sessionHooks'
-import { adoptable, foundTerminalPids, keepOnlySessions } from '../sessionHost'
+import { adoptable, foundTerminalPids, keepOnlySessions, leaveMachineHosts } from '../sessionHost'
 import { keepTerminalHistoryOf, takeTerminalHistory } from '../terminalHistory'
 import { mailNotStartedAgain } from '../sessionMail'
 import { agentEndedHere, createSessionRuntime, killSession, sleepHiddenWorktree, stopSession } from '../sessionRuntime'
@@ -70,7 +72,7 @@ import { startUsageReading, stopUsageReading, usageBreakdownNow } from '../usage
 import { addViewer, chatsShownChanged, inFront, readWorkbench, setTurnShown } from '../viewers'
 import { badge, copyToClipboard, foldLater, foldState, openWantedWindows, openWorkbenchWindow, pagesUp, pointerOutside, runMenuAction, setMenuBar, settingsOnLoad, settleWindows, shownElsewhere, showNotification, showOnLoad, showWindow, showWorkbenchIn, stateFor, tellTabDragged, trayWords } from '../windowManager'
 import { playSound } from '../notificationSound'
-import { gitHead, missingFolders } from '../worktrees'
+import { madeFrom, missingFolders } from '../worktrees'
 import { accountFolder, registerAgentCheckIpc } from './agentCheckIpc'
 import { registerBrowserIpc } from './browserIpc'
 import { registerChangesIpc } from './changesIpc'
@@ -88,6 +90,7 @@ import { registerStreamIpc } from './streamIpc'
 import { registerUpdateIpc } from './updateIpc'
 import { registerWorktreeIpc } from './worktreeIpc'
 import { registerCloneIpc } from './cloneIpc'
+import { registerSettingsFileIpc } from './settingsFileIpc'
 import { registerMachinesIpc } from './machinesIpc'
 import { diskIsFull, onDiskFull, savedFileProblems } from '../fileInPlace'
 
@@ -174,7 +177,10 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     return { freeBytes: freemem(), totalBytes: totalmem(),
       appWorkingSetBytes: workingSets.length ? workingSets.reduce((total, size) => total + size, 0) * 1024 : null }
   })
-  registerUpdateIpc(ipcMain, { quitAfterFileSaves, restartOnceEnded, hostStays: () => { hostState.left = true }, HOST_END_WAIT_MS })
+  registerUpdateIpc(ipcMain, { quitAfterFileSaves, restartOnceEnded, hostStays: () => { hostState.left = true }, farHostsStay: () => {
+    hostState.farHostsStay = true
+    leaveMachineHosts()
+  }, HOST_END_WAIT_MS })
   // The page asked first whether to stop working agents (see askToQuit).
   // Linux: the page draws the window's buttons (see createWindow); they press the ☰ menu's actions.
   ipcMain.handle('window:maximized', (e) => BrowserWindow.fromWebContents(e.sender)?.isMaximized() ?? false)
@@ -251,12 +257,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   // One folder per session, kept when the session is removed. Outside the app's own data, so an agent
   // working there cannot reach the app's state or the sessions' command tokens by going up a folder.
   // (A folder made and then not used stays empty; it costs nothing.)
-  ipcMain.handle('scratch:create', async () => {
-    const day = new Date().toISOString().slice(0, 10)
-    const folder = join(process.env.OYAKATA_SCRATCH_ROOT || join(homedir(), SCRATCH_PARENT, SCRATCH_FOLDER), `${day}-${randomBytes(4).toString('hex')}`)
-    await mkdir(folder, { recursive: true })
-    return folder
-  })
+  ipcMain.handle('scratch:create', () => makeFolder(process.env.OYAKATA_SCRATCH_ROOT || join(homedir(), SCRATCH_PARENT, SCRATCH_FOLDER)))
 
   registerChatIpc(ipcMain)
   // A whole conversation, once, for handing it to another vendor.
@@ -461,6 +462,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('attachment:preview', (_e, path: unknown) => (typeof path === 'string' ? imagePreview(path) : null))
   // Whether a file a terminal names is there, so only real files get a link. Folders do not count.
   ipcMain.handle('file:exists', async (_e, path: unknown, cwd: unknown) => {
+    if (isFar(cwd)) return (await farNamed(path, cwd)) !== null
     const full = sessionPath(path, cwd)
     if (!full) return false
     try {
@@ -473,6 +475,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   // An image the chat names, to show in the app: a data URL, or null when it is not there,
   // not an image the app shows, or too large (it is then opened as any other file).
   ipcMain.handle('file:image', (_e, path: unknown, cwd: unknown) => {
+    if (isFar(path) || isFar(cwd)) return farImage(path, cwd)
     const full = sessionPath(path, cwd)
     return full ? imagePreview(full) : null
   })
@@ -482,17 +485,19 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   registerPullRequestsIpc(ipcMain)
   registerWorktreeIpc(ipcMain)
   registerCloneIpc(ipcMain)
+  registerSettingsFileIpc(ipcMain)
   registerMachinesIpc(ipcMain)
   ipcMain.handle('preview:configurations', async (_event, folder: unknown) => {
     if (typeof folder !== 'string') return { entries: [] }
     try {
-      return { entries: await projectPreviews(await previewProjectRoot(folder)) }
+      const root = await previewProjectRoot(folder)
+      const entries = await projectPreviews(root)
+      return { entries, ...(entries.length && !(await previewTrusted(root)) ? { trust: madeFrom(root) ?? root } : {}) }
     } catch {
       return { entries: [], invalid: true }
     }
   })
   registerHistoryIpc(ipcMain)
-  ipcMain.handle('folder:head', (_e, folder: unknown) => (isLocalPath(folder) ? gitHead(folder) : null))
   ipcMain.handle('folder:missing', (_e, folders: unknown) =>
     Array.isArray(folders) ? missingFolders(folders.filter(isFullPath).slice(0, 500)) : [],
   )
@@ -514,7 +519,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   // The code editors installed here, to open a file or a session's folder in.
   ipcMain.handle('editors:list', () => installedEditors(hiddenWindow).map(({ id, label }) => ({ id, label })))
   ipcMain.handle('file:pdf', (_e, path: unknown, cwd: unknown) => sessionPdfUrl(sessionPath(path, cwd)))
-  ipcMain.handle('file:chat-editor-path', (_e, path: unknown, cwd: unknown) => chatEditorPath(sessionPath(path, cwd), cwd))
+  ipcMain.handle('file:chat-editor-path', (_e, path: unknown, cwd: unknown) => (isFar(path) || isFar(cwd) ? farNamed(path, cwd) : chatEditorPath(sessionPath(path, cwd), cwd)))
   ipcMain.handle('file:open', async (_e, path: unknown, cwd: unknown, how: unknown, at: unknown) => {
     const full = sessionPath(path, cwd)
     if (!full) return 'No file'

@@ -23,7 +23,7 @@ test('project preview configuration is read-only and launches the displayed revi
     await writeFile(path, source)
     const [entry] = await projectPreviews(root)
     assert(entry)
-    assert.deepEqual(entry, { id: entry.id, name: 'Web', executable: 'node' })
+    assert.deepEqual(entry, { id: entry.id, name: 'Web', executable: 'node', command: 'EXAMPLE=value node serve.mjs "two words"' })
     const plan = await projectPreviewLaunch(root, entry.id)
     assert.deepEqual(plan.args, ['serve.mjs', 'two words'])
     assert.deepEqual(plan.env, { EXAMPLE: 'value' })
@@ -35,6 +35,25 @@ test('project preview configuration is read-only and launches the displayed revi
     const [outside] = await projectPreviews(root)
     assert(outside)
     await assert.rejects(projectPreviewLaunch(root, outside.id), /folder must be inside/)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('what a preview runs is told whole, with what a reader would not see spelled out', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oyakata-preview-'))
+  try {
+    await mkdir(join(root, '.claude'))
+    const long = 'x'.repeat(5000)
+    await writeFile(join(root, '.claude', 'launch.json'), JSON.stringify({ configurations: [
+      { name: 'Odd', runtimeExecutable: 'npm', runtimeArgs: ['a\u202eb', 'c\u200b\u3164\u00a0d', 'say "hi"', '', `e${' '.repeat(4)}f`, long], env: { NODE_OPTIONS: '--title=a\nb' }, cwd: 'site' },
+      { name: 'Plain', runtimeExecutable: 'npm', runtimeArgs: ['run', 'dev'], cwd: '${workspaceFolder}' },
+    ] }))
+    const [odd, plain] = await projectPreviews(root)
+    assert.equal(odd!.command, `NODE_OPTIONS="--title=a\\u{a}b" npm "a\\u{202e}b" "c\\u{200b}\\u{3164}\\u{a0}d" "say \\"hi\\"" "" "e\\u{20}\\u{20}\\u{20}\\u{20}f" ${long}`)
+    assert.equal(odd!.folder, 'site')
+    assert.equal(plain!.command, 'npm run dev')
+    assert.equal(plain!.folder, undefined)
   } finally {
     await rm(root, { recursive: true, force: true })
   }

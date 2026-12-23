@@ -12,7 +12,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { closeApp, tempFolder } from './testData.mjs'
@@ -21,9 +21,11 @@ const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
 const shotsDir = join(repo, '.scratch', 'e2e')
 mkdirSync(shotsDir, { recursive: true })
-const userData = tempFolder()
+const userData = realpathSync(tempFolder())
 const claudeConfig = join(userData, 'claude-config')
-const strange = join(userData, 'strange')
+// Its name holds a mark that turns the text around: the question spells it out.
+const strange = join(userData, 'str\u202eange')
+const strangeSeen = join(userData, 'str') + '\\u{202e}ange'
 const known = join(userData, 'known')
 for (const dir of [claudeConfig, strange, known, join(userData, 'tmp')]) mkdirSync(dir, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
@@ -117,18 +119,26 @@ let { app, page } = await launch()
 try {
   const card = page.getByRole('alertdialog', { name: 'Trust this folder?' })
   check('an untrusted folder asks before the chat starts', await until(() => card.isVisible()))
-  check('the card names the folder', (await card.innerText()).includes(strange))
+  check('the card names the folder', (await card.innerText()).includes(strangeSeen), await card.innerText())
   await shot(app, 'chat-folder-trust.png')
   await page.waitForTimeout(1500)
   check('nothing is started while it waits', launches().length === 0, JSON.stringify(launches()))
   // Not started yet, rather than ended: the card is the way on.
   check('while it waits nothing says it ended', (await page.locator('.st-exited, .ts-exited').count()) === 0, await page.locator('.sidebar').innerText())
   check('and nothing offers a Restart', (await page.getByRole('button', { name: 'Restart', exact: true }).count()) === 0)
+  // Every word the pane shows from here on, however short.
+  await page.evaluate(() => {
+    window.said = ''
+    const pane = document.querySelector('.pane')
+    new MutationObserver(() => { window.said += pane.innerText }).observe(pane, { childList: true, subtree: true, characterData: true })
+  })
   await card.getByRole('button', { name: 'Trust this folder' }).click()
   check('trusting starts the chat in that folder', await until(() => launches().some((l) => l.args.includes('stream-json'))), JSON.stringify(launches()))
   const first = launches().find((l) => l.args.includes('stream-json'))
   check('a chat that never started begins a new conversation, not a resume of one nobody made', !!first && first.args.includes('--session-id') && !first.args.includes('--resume'), JSON.stringify(first))
   check('the card goes away', await until(async () => !(await card.isVisible())))
+  await page.waitForTimeout(1000)
+  check('and nothing says an approval is waited for once it is trusted', !(await page.evaluate(() => window.said)).includes('waiting for approval'))
   check('the folder is kept as trusted', await until(() => saved().settings?.trustedFolders?.includes(strange)), JSON.stringify(saved().settings))
   check('Claude Code’s own record is left alone', !existsSync(join(claudeConfig, '.claude.json')))
 } finally {
@@ -403,6 +413,81 @@ try {
   check('and are still listed', await listed().isVisible())
 } finally {
   await closed('changes after trust')
+}
+
+// No project: the app makes an empty folder for the session, so nobody is asked about it, then or
+// when the app is started again. Another folder in its place is asked about.
+const scratchRoot = join(userData, 'Oyakata', 'scratch')
+process.env.OYAKATA_SCRATCH_ROOT = scratchRoot
+seed(known)
+writeFileSync(join(userData, 'state.json'), JSON.stringify({ ...saved(), sessions: [], workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } }] }))
+rmSync(argsLog, { force: true })
+rmSync(inputLog, { force: true })
+const startsInMade = () => launches().filter((l) => l.args.includes('stream-json') && l.cwd.toLowerCase().includes('scratch')).length
+let made
+;({ app, page } = await launch())
+try {
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
+  const form = page.locator('.new-page')
+  await form.getByRole('radio', { name: /^No project/ }).click()
+  await until(() => readdirSync(scratchRoot).length === 1)
+  made = join(scratchRoot, readdirSync(scratchRoot)[0])
+  await form.locator('textarea').fill('a short talk')
+  await form.locator('textarea').press('Enter')
+  check('with no project the first message reaches the agent', await until(() => readFileSync(inputLog, 'utf8').includes('a short talk')), JSON.stringify(launches()))
+  check('and nobody is asked about the folder made for it', (await page.getByRole('alertdialog', { name: 'Trust this folder?' }).count()) === 0 && startsInMade() === 1)
+  await shot(app, 'chat-no-project-no-question.png')
+  check('no folder is added to those trusted', !(saved().settings?.trustedFolders ?? []).some((f) => f.includes('scratch')), JSON.stringify(saved().settings))
+} finally {
+  await closed('no project')
+}
+writeFileSync(join(made, 'made-by-the-agent.txt'), 'x')
+;({ app, page } = await launch())
+try {
+  const started = await startedOnOpen(() => startsInMade() === 2)
+  check('nor when the app is started again, with files made there', started.ok, started.detail)
+} finally {
+  await closed('no project again')
+}
+rmSync(made, { recursive: true })
+mkdirSync(made)
+;({ app, page } = await launch())
+try {
+  check('another folder in its place is asked about', await until(() => page.getByRole('alertdialog', { name: 'Trust this folder?' }).isVisible(), START_ON_OPEN_MS))
+  check('and nothing is started in it meanwhile', startsInMade() === 2, JSON.stringify(launches()))
+} finally {
+  await closed('another folder in its place')
+}
+
+// A bot: the app makes its folder and writes the files in it, so nobody is asked about it either.
+// Another folder in its place is asked about, though it holds the same files.
+seed(known)
+writeFileSync(join(userData, 'state.json'), JSON.stringify({ ...saved(), sessions: [], workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } }] }))
+rmSync(argsLog, { force: true })
+const botFolder = join(userData, 'bots', 'news')
+const startsInBot = () => launches().filter((l) => l.args.includes('stream-json') && l.cwd.toLowerCase() === botFolder.toLowerCase()).length
+;({ app, page } = await launch())
+try {
+  await page.locator('.side-section.bots .bots-new').click()
+  const dialog = page.locator('dialog.create-bot')
+  await dialog.getByLabel('Name').fill('News')
+  await dialog.locator('footer button.primary').click()
+  const started = await startedOnOpen(() => startsInBot() === 1)
+  check('a new bot starts in the folder made for it', started.ok, started.detail)
+  check('and nobody is asked about that folder', (await page.getByRole('alertdialog', { name: 'Trust this folder?' }).count()) === 0)
+  await shot(app, 'bot-no-question.png')
+} finally {
+  await closed('a bot')
+}
+cpSync(botFolder, join(userData, 'copied'), { recursive: true })
+rmSync(botFolder, { recursive: true })
+cpSync(join(userData, 'copied'), botFolder, { recursive: true })
+;({ app, page } = await launch())
+try {
+  check('a copy of it in its place is asked about', await until(() => page.getByRole('alertdialog', { name: 'Trust this folder?' }).first().isVisible(), START_ON_OPEN_MS))
+  check('and the bot is not started in it meanwhile', startsInBot() === 1, JSON.stringify(launches()))
+} finally {
+  await closed('a copy in the place of a bot’s folder')
 }
 
 console.log(failed ? `${failed} FAILED` : 'all passed')

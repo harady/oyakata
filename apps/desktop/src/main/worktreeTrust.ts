@@ -3,9 +3,11 @@
 
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { cleanProjectFolders, codexKnowsFolder, folderTrustedHere, parseState } from '@oyakata/core'
+import { cleanProjectFolders, codexKnowsFolder, folderTrustedHere, parseState, type PullRequestToWorkOn } from '@oyakata/core'
 import type { CreateWorktreeResult } from '../shared/api'
 import { appState } from './appState'
+import { isFar } from './farFiles'
+import { farRepositoryRoot, samePlace } from './farWorktrees'
 import { folderTrusted, recordAt, TRUST_FIRST } from './folderTrust'
 import { repositoryRoot, sameFolder } from './worktrees'
 
@@ -13,17 +15,40 @@ import { repositoryRoot, sameFolder } from './worktrees'
  * Why no worktree is made in the repository of `folder` yet; null when one may be. `trusted`: the
  * repository the person just said they trust, before the saved settings show it. One trusted for any
  * agent will do. So will one the app has a session's worktree of, which it
- * made before it asked: a scheduled task there goes on with nobody to answer.
+ * made before it asked: a scheduled task there goes on with nobody to answer. On another machine only
+ * what the person said in this app counts, as for a chat there, and it is asked for there, so this
+ * throws while that machine is not connected.
  */
 export async function worktreeNeedsTrust(folder: string, trusted?: string): Promise<Extract<CreateWorktreeResult, { ok: false }> | null> {
+  const state = parseState(appState())
+  if (isFar(folder)) {
+    const there = await farRepositoryRoot(folder)
+    return !there || (trusted && samePlace(trusted, there)) || folderTrustedHere(state?.settings, there) ? null : { ok: false, error: TRUST_FIRST, trust: there }
+  }
   const root = await repositoryRoot(folder)
   if (!root || (trusted && sameFolder(trusted, root))) return null
-  const state = parseState(appState())
   if (state?.sessions.some((s) => s.worktree && !s.worktree.existing && [s.worktree, ...(s.worktree.others ?? [])].some((tree) => sameFolder(tree.root, root)))) return null
   if (await folderTrusted(state?.settings, 'claude', root)) return null
   // Codex starts in a folder it was told not to trust, so only a folder it trusts counts here.
   if (codexKnowsFolder(recordAt(join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'config.toml')), [root], 'trusted')) return null
   return { ok: false, error: TRUST_FIRST, trust: root }
+}
+
+/**
+ * Why no worktree is made on a pull request yet; null when one may be. A worktree is trusted as its
+ * repository is, and who may push there wrote what is on its branches; what comes from a fork,
+ * anyone wrote. `trusted`: the one the person just said they trust, by its address and the commit it
+ * was at when they were asked: with another commit, they are asked again.
+ */
+export function pullRequestNeedsTrust(pr: PullRequestToWorkOn, trusted: unknown): Extract<CreateWorktreeResult, { ok: false }> | null {
+  // Checks that ask nothing of folders ask nothing here either (testData.mjs).
+  const { url, head } = (trusted && typeof trusted === 'object' ? trusted : {}) as { url?: unknown; head?: unknown }
+  const same = url === pr.url
+  if (!pr.fork || process.env.OYAKATA_TRUST_ALL_FOLDERS === '1') return null
+  // Without its commit there is nothing an answer could hold for.
+  if (!pr.head) return { ok: false, error: 'The pull request could not be read.' }
+  if (same && head === pr.head) return null
+  return { ok: false, error: 'This pull request comes from a fork and is not trusted yet.', trustPullRequest: { number: pr.number, title: pr.title, url: pr.url, ...(pr.author ? { author: pr.author } : {}), head: pr.head, ...(same ? { changed: true as const } : {}) } }
 }
 
 /**

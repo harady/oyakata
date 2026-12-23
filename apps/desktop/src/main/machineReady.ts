@@ -1,6 +1,7 @@
 // Another machine made ready for sessions: what its host needs sent there (see farParts.ts), then
 // the host there reached (see connectToMachine in sessionHost.ts). Once for each machine while the
 // app runs: what was sent stays there, and a connection lost is made again with the same command.
+// When that fails, the next try looks at what is there first: the machine may have been made anew.
 // A machine reached can also read its conversations there (see chatWatch.ts): its chat worker is
 // started with the environment of the person's programs there, asked for once a connection.
 
@@ -10,12 +11,13 @@ import { parsePlace } from '@oyakata/core'
 import { stateNamingSessions } from './appState'
 import { setStartFarWorker, chatMachineReached } from './chatWatch'
 import { startFarChat } from './farChat'
+import { farFoldersReached, setStartFarFolder, startFarFolder } from './farFolder'
 import { machineName } from './farConversations'
 import { FarError, farId, prepareFar, type FarProgress, type FarReady, type StartFar } from './farParts'
 import { farEnv, farProgram, farProgramProblem, keepFarFilesOf, putFarFiles, tidyFar } from './farSession'
 import type { FarFile } from '../shared/farJobs'
 import { startOn, type Machine } from './machineStart'
-import { connectToMachine, machineReachedNow, type MachineReached } from './sessionHost'
+import { connectToMachine, keepOnlyOnMachine, machineReachedNow, type MachineReached } from './sessionHost'
 
 const ready = new Map<string, Promise<FarReady>>()
 /** What earlier versions left there is looked at once what the person waits for is done. */
@@ -85,13 +87,25 @@ setStartFarWorker((machine) => {
   return r?.env && machineReachedNow(machine) ? startFarChat(r.start, r.far, machine, r.env) : null
 })
 
+// So is its folder worker, for the panels that show a session's folder there.
+setStartFarFolder((machine) => {
+  const r = reached.get(machineName(machine))
+  return r?.env && machineReachedNow(machine) ? startFarFolder(r.start, r.far, r.env) : null
+})
+
+/** What waited for `machine` to be reached goes on: its chats, and the panels that show folders there. */
+function readOn(machine: Machine): void {
+  chatMachineReached(machine)
+  farFoldersReached(machine)
+}
+
 /** Notes `machine` reached; its chats are read on once its environment is known (asked for again when the last ask failed). */
 function noteReached(machine: Machine, far: FarReady): void {
   const key = machineName(machine)
   const known = reached.get(key)
   // Asked already: told once it is known.
   if (known?.far === far) {
-    if (known.env) chatMachineReached(machine)
+    if (known.env) readOn(machine)
     return
   }
   const start: StartFar = (command) => startOn(machine, command)
@@ -101,7 +115,7 @@ function noteReached(machine: Machine, far: FarReady): void {
     (env) => {
       if (reached.get(key) !== r) return
       r.env = env
-      chatMachineReached(machine)
+      readOn(machine)
     },
     (err: unknown) => {
       if (reached.get(key) === r) reached.delete(key)
@@ -112,6 +126,9 @@ function noteReached(machine: Machine, far: FarReady): void {
 
 /** What `machine`, reached (see readyMachine), is: how a program is started there goes by it. */
 export const machineSystem = (machine: Machine): FarReady['system'] | null => reached.get(machineName(machine))?.far.system ?? null
+
+/** The program that does the app's other jobs on `machine`, reached, or null (see FarReady.helper). */
+export const machineHelper = (machine: Machine): readonly string[] | null => reached.get(machineName(machine))?.far.helper ?? null
 
 /**
  * The environment of the person's programs on `machine`, reached (see readyMachine): for a session's
@@ -135,6 +152,21 @@ export async function machineProgram(machine: Machine, words: readonly string[])
   return got
 }
 
+/**
+ * Reaches `machine` for something the person asked of a folder there, when it is not. Nothing is put
+ * on one that has nothing of the app's yet. Whether it is reached now.
+ */
+export async function reachForFolder(machine: Machine): Promise<boolean> {
+  try {
+    await machineParts(machine, { agreed: false })
+    if (!(await readyMachine(machine)).ok) return false
+    await machineEnv(machine)
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** Writes a session's files on `machine`, reached (see readyMachine), and gives the folder they are in there. */
 export function putMachineFiles(machine: Machine, sessionId: string, files: Record<string, FarFile>): Promise<string> {
   const r = reached.get(machineName(machine))
@@ -147,12 +179,18 @@ export function putMachineFiles(machine: Machine, sessionId: string, files: Reco
  */
 export async function readyMachine(machine: Machine, replace = false): Promise<MachineReached> {
   let far: FarReady
+  const parts = machineParts(machine)
   try {
-    far = await machineParts(machine)
+    far = await parts
   } catch (e) {
     return { ok: false, error: e instanceof FarError || e instanceof Error ? e.message : String(e) }
   }
   const answer = await connectToMachine(machine, far.connect, { fingerprint: far.fingerprint, replace })
-  if (answer.ok) noteReached(machine, far)
+  if (answer.ok) {
+    noteReached(machine, far)
+    // Its state not read names no session: none is ended then.
+    const state = stateNamingSessions()
+    if (state) keepOnlyOnMachine(machine, state.sessions.map((s) => s.id))
+  } else if (!answer.replacing && ready.get(machineName(machine)) === parts) ready.delete(machineName(machine))
   return answer
 }

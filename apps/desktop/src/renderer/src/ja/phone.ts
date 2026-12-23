@@ -2,6 +2,9 @@
 // How it is written: see i18n.ja.ts.
 
 export const phone: Readonly<Record<string, string>> = {
+  Options: 'オプション',
+  'That agent or folder is not available.': 'そのエージェントまたはフォルダーは使えません。',
+  'That permission mode is not available.': 'その権限モードは使えません。',
   'Add a comment': 'コメントを追加',
   'Send comment': 'コメントを送信',
   'Comment sent.': 'コメントを送りました。',
@@ -41,8 +44,10 @@ export const phone: Readonly<Record<string, string>> = {
   'A QR code to scan with the phone’s camera, once, within 10 minutes. It opens the page through the relay.':
     'スマートフォンのカメラで読む QR です。使えるのは 1 回、10 分以内です。中継を通してページを開きます。',
   'Connect to the relay or serve it over Tailscale first.': '先に中継に接続するか、Tailscale で公開してください。',
-  'Paired phones': 'ペアリング済みのスマートフォン',
-  'A phone was removed, but that could not be saved yet. Oyakata keeps trying; until it is saved, leave the app open.': 'スマートフォンを削除しましたが、まだ保存できていません。保存できるまで繰り返します。それまでアプリを終了しないでください。',
+  'Paired devices': 'ペアリング済みの機器',
+  'To open it on another computer of yours, choose View → Open another computer… in its Oyakata and paste this link. Whoever has the link can pair once, so send it only to yourself.':
+    'ご自分の別のコンピューターで開くときは、そのコンピューターの Oyakata で「表示」→「別のコンピューターを開く…」を選び、このリンクを貼り付けてください。リンクを知っている人は 1 回ペアリングできるので、自分以外には送らないでください。',
+  'A device was removed, but that could not be saved yet. Oyakata keeps trying; until it is saved, leave the app open.': '機器を削除しましたが、まだ保存できていません。保存できるまで繰り返します。それまでアプリを終了しないでください。',
   'Paired {date}': '{date} にペアリング',
   'last seen {date}': '最後は {date}',
   'Tailscale is not installed. Install it on this computer and on the phone, signed in with the same account.':
@@ -85,8 +90,17 @@ export const phone: Readonly<Record<string, string>> = {
   'Install it from the browser’s menu: Add to Home screen.': 'ブラウザーのメニューの「ホーム画面に追加」からインストールできます。',
   'This phone': 'このスマートフォン',
   'Name of this phone': 'このスマートフォンの名前',
-  'Each browser a phone pairs with is listed on its own.': 'ペアリングはブラウザーごとに一覧に出ます。',
+  'Name of this device': 'この機器の名前',
+  'Each browser that pairs is listed on its own.': 'ペアリングはブラウザーごとに一覧に出ます。',
   'Connected computer': '接続中のコンピューター',
+  'This device': 'この機器',
+  'Unpair this device': 'この機器のペアリングを解除',
+  'Unpair this device? To use it again, open a new link from the other computer.': 'この機器のペアリングを解除しますか？ もう一度使うには、別のコンピューターでコピーした新しいリンクを開いてください。',
+  'The other computer did not hear that this device left. Remove it there too: Settings → Phone.': '解除が別のコンピューターに届きませんでした。そのコンピューターの「設定」→「スマートフォン」でも削除してください。',
+  'This computer is offline.': 'このコンピューターがオフラインです。',
+  'Check its network connection.': 'ネットワークの接続を確認してください。',
+  'Could not pair with the other computer.': '別のコンピューターとペアリングできませんでした。',
+  'Copy a new link there and open it here.': 'そのコンピューターで新しいリンクをコピーし、ここで開いてください。',
   'Unpair this phone': 'このスマートフォンのペアリングを解除',
   'The computer did not hear that this phone left. Remove it there too: Settings, Phone.': '解除がコンピューターに届きませんでした。コンピューターの「設定」→「スマートフォン」でも削除してください。',
   'Unpair this phone? To use it again, scan a new pairing code on the computer.': 'このスマートフォンのペアリングを解除しますか？ もう一度使うには、コンピューターの新しいペアリング QR コードを読み取ってください。',
@@ -96,6 +110,8 @@ export const phone: Readonly<Record<string, string>> = {
   'It could not be started.': '始められませんでした。',
   'Start a session on the computer first; its folder shows here.': 'まずコンピューターでセッションを始めてください。そのフォルダーがここに出ます。',
   'Pairing…': 'ペアリング中…',
+  'This tab is not paired. On the other computer, open Settings → Phone and copy a new link, then choose View → Open another computer… here.':
+    'このタブはペアリングされていません。別のコンピューターで「設定」→「スマートフォン」を開いて新しいリンクをコピーし、ここで「表示」→「別のコンピューターを開く…」を選んでください。',
   'This phone is not paired. On the computer, open Oyakata, Settings, Phone, and scan the pairing code shown there.':
     'このスマートフォンはまだペアリングされていません。コンピューターの Oyakata で「設定 → スマートフォン」を開き、出てくる QR を読んでください。',
   'This link is for another computer. This phone is paired with {computer}.': 'このリンクは別のコンピューターのものです。このスマートフォンは {computer} とペアリングされています。',
@@ -128,6 +144,11 @@ export const phone: Readonly<Record<string, string>> = {
   'Commit {n} files as one commit': '{n} 件のファイルを 1 つのコミットにします',
   'Committing…': 'コミット中…',
   'Committed. Push it from the computer.': 'コミットしました。プッシュはコンピューターで行ってください。',
+  'Continue writing…': '続きを書く…',
+  'Resolved': '解決済み',
+  'Image': '画像',
+  'Image: {name}': '画像：{name}',
+  'Which of these are resolved could not be read from GitHub.': 'どれが解決済みかを GitHub から読み込めませんでした。',
   'Not everything is shown here. See the rest on GitHub.': 'ここに表示しているのは一部です。続きは GitHub で確認できます。',
   'There is nothing to commit.': 'コミットする変更がありません。',
   'The changes changed after this list was read. Refresh and look again.': '一覧を読み込んだあとに、変更の内容が変わりました。更新して、もう一度ご確認ください。',
@@ -135,4 +156,8 @@ export const phone: Readonly<Record<string, string>> = {
   'A changed file looks like a secret or a key. Commit on the computer.': '変更の中に、シークレットやキーのようなファイルがあります。コンピューターでコミットしてください。',
   'Git could not make the commit.': 'Git でコミットできませんでした。コンピューターで状態を確認してください。',
   'No answer came from the computer, so it is not known whether the commit was made. The list shows what is left to commit.': 'コンピューターから返事がなかったため、コミットできたかどうか分かりません。まだコミットしていない変更は一覧で確認できます。',
+  'Port {port} is in use (another Oyakata?)': 'ポート {port} は使用中です（別の Oyakata かもしれません）',
+  'The phone page is not open.': 'スマホのページが開いていません。',
+  'Tailscale already serves other things on its HTTPS ports.': 'Tailscale の HTTPS のポートは、すべてほかの用途で使われています。',
+  'tailscale serve failed.': 'tailscale serve に失敗しました。',
 }

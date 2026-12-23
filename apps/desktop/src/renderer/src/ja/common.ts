@@ -128,6 +128,7 @@ export const common: Readonly<Record<string, string>> = {
   'Try again': '再試行',
   'No folder': 'フォルダーなし',
   'More files are not shown': 'ほかのファイルは表示していません',
+  'That machine is not connected. The changes are shown once a session there is.': '接続先とつながっていません。接続先のセッションが接続すると、変更点が表示されます。',
   'The changes could not be read from the computer.': 'コンピューターから変更点を読み込めませんでした。もう一度お試しください。',
   Modified: '変更',
   Added: '追加',
@@ -160,6 +161,7 @@ export const common: Readonly<Record<string, string>> = {
   'Close pane': 'ペインを閉じる',
   'Make the panes the same size': 'ペインを等間隔にそろえる',
   Cancel: 'キャンセル',
+  Connect: '接続',
   'Stop this conversation and start a new one in the same folder': 'この会話を止めて、同じフォルダーで新しい会話を始めます',
   New: '新規',
   'Empty pane': '空のペイン',
@@ -310,4 +312,5 @@ export const common: Readonly<Record<string, string>> = {
   Bot: 'ボット',
   'The answer could not be sent. Try again.': '回答を送信できませんでした。もう一度お試しください。',
   Dismiss: '閉じる',
+  'Copy link': 'リンクをコピー',
 }

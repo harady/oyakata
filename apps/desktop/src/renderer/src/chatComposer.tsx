@@ -3,6 +3,7 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent, type MutableRefObject } from 'react'
 import {
   acpForksChat,
+  isHere,
   keysForPlatform,
   appendChatQuote,
   codexGoalCommand,
@@ -57,6 +58,7 @@ import { isCompacting, useCompacting } from './compacting'
 import { PhotoButton, PickerList, PlusMenu, usePicker } from './composerPicker'
 import { draftFiles, sendWithAttachments } from './draftAttachments'
 import { useHalfPane } from './halfPane'
+import { FolderTrustPath } from './folderTrustPath'
 import { FolderTrustWait } from './folderTrustWait'
 import { t } from './i18n'
 import { noteAddedFolder } from './addedFolders'
@@ -240,8 +242,10 @@ export function Composer(props: {
   // terminal it answers on its own screen.
   const claudeChatSide = session.vendor === 'claude' && runsChatOnly(session) && !!askCodexSideQuestion
   const acpSide = usesAcp(session) && acpForksChat(session.vendor) && !!askCodexSideQuestion && !!session.vendorSessionId
-  const localSide = (session.vendor === 'codex' && !!askCodexSideQuestion) || claudeChatSide || acpSide
-  const codexSideDraft = localSide && (claudeChatSide || acpSide ? /^\/btw(?:\s+([\s\S]*))?$/ : /^\/(?:side|btw)(?:\s+([\s\S]*))?$/).exec(text.trim())
+  const hasSide = (session.vendor === 'codex' && !!askCodexSideQuestion) || claudeChatSide || acpSide
+  // It is asked in a copy of the conversation run on this computer.
+  const localSide = hasSide && isHere(session.cwd)
+  const codexSideDraft = hasSide && (claudeChatSide || acpSide ? /^\/btw(?:\s+([\s\S]*))?$/ : /^\/(?:side|btw)(?:\s+([\s\S]*))?$/).exec(text.trim())
   const claudeSideDraft = session.vendor === 'claude' && !claudeChatSide && /^\/btw(?:\s|$)/.test(text.trim())
   // /mcp in a Claude chat with no terminal shows how its MCP servers stand, over the box; with a terminal
   // the agent opens its own screen.
@@ -412,6 +416,7 @@ export function Composer(props: {
       const value = draftText(session.id)
       typedInBox(session.id)
       setTextState(value)
+      if (update.sent) setFailed(false)
       if (update.clearAttachments || update.wordsOnly) return
       const caret = update.caret ?? value.length
       pickerCaretAt(caret)
@@ -593,6 +598,10 @@ export function Composer(props: {
     }
     if ((codexSideDraft || claudeSideDraft) && (attachments.length || props.attachmentsLoading)) {
       setSideError('Side chats take text only. Remove attachments, then send it again.')
+      return false
+    }
+    if (codexSideDraft && !localSide) {
+      setSideError('Side chat is not available on another machine yet.')
       return false
     }
     if (codexSideDraft) {
@@ -1023,7 +1032,7 @@ export function Composer(props: {
       {askFolder && (
         <div className="composer-note folder-trust" role="alertdialog" aria-label={t('Trust this folder?')}>
           <strong>{t('Do you trust the files in this folder?')}</strong>
-          <code className="folder-trust-path">{askFolder}</code>
+          <FolderTrustPath folder={askFolder} />
           <span>{t('Agents read the instructions in this folder and can run what is in it. Trust it only if you know where it came from.')}</span>
           <span className="folder-trust-answers">
             <button type="button" onClick={() => setAskFolder(undefined)}>{t('Cancel')}</button>
@@ -1034,7 +1043,7 @@ export function Composer(props: {
       {!running && chatTerminal().needsFolderTrust?.(session.id) && (
         <div className="composer-note folder-trust" role="alertdialog" aria-label={t('Trust this folder?')}>
           <strong>{t('Do you trust the files in this folder?')}</strong>
-          <code className="folder-trust-path">{folderToTrust(session)}</code>
+          <FolderTrustPath folder={folderToTrust(session)} />
           <span>{t('{agent} can run commands and tools set up in this folder (hooks and MCP servers). Trust it only if you know where it came from.', { agent: label })}</span>
           <button type="button" className="primary" onClick={() => chatTerminal().trustFolderAndStart?.(session)}>{t('Trust this folder')}</button>
         </div>

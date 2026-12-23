@@ -20,6 +20,7 @@ import {
   SESSION_NEW_AGENTS,
   sessionNewPermission,
   readAgentEndedMark,
+  drawsText,
   AGENT_ENDED_MARK,
   sessionNewRefusal,
   sessionPermissionLevel,
@@ -239,6 +240,13 @@ test('a session never starts one looser than itself', () => {
   const half = readAgentEndedMark('', `done${AGENT_ENDED_MARK.slice(0, 9)}`)
   assert.deepEqual([half.seen, readAgentEndedMark(half.tail, `${AGENT_ENDED_MARK.slice(9)}PS> `).seen], [false, true])
   assert.equal(readAgentEndedMark('', '\x1b]52741;agent\x07').seen, false)
+  // What a terminal or a shell sends as a program starts draws nothing; the agent's screen does.
+  assert.equal(drawsText('\x1b[?9001h\x1b[?1004h'), false)
+  assert.equal(drawsText('\x1b[?2004l\r\x1b[?2004h\x1b[?2004l\r\r\n'), false)
+  assert.equal(drawsText('\x1b]0;claude\x07\x1b[?25l\x1b[2J\x1b[H'), false)
+  assert.equal(drawsText('\x1b(B\x1b=\x1b]633;A\x1b\\'), false)
+  assert.equal(drawsText('\x1b[1m> \x1b[0m'), true)
+  assert.equal(drawsText('\x1b[38;5;174m╭───╮\x1b[39m'), true)
   // Where the agent has ended (its shell), no more than asking first, nor than the agent might.
   assert.ok('error' in sessionNewPermission(claude('bypassPermissions'), { agent: 'claude', permission: 'acceptEdits', callerEnded: true }, {}))
   assert.deepEqual(sessionNewPermission(claude('bypassPermissions'), { agent: 'claude', callerEnded: true }, {}), { permission: 'manual' })

@@ -79,3 +79,19 @@ for (const first of [true, false]) {
     await closeApp(app)
   }
 }
+
+// A new installation has nothing to bring across: no hidden page is opened to look for it.
+const fresh = await electron.launch({ executablePath, args: [appDir], env: { ...env, OYAKATA_USER_DATA: tempFolder() } })
+try {
+  const page = await fresh.firstWindow()
+  await page.locator('.sidebar').waitFor({ timeout: 30_000 })
+  await fresh.evaluate(({ app }) => {
+    globalThis.pagesMade = 0
+    app.on('web-contents-created', () => { globalThis.pagesMade++ })
+  })
+  assert.deepEqual(await page.evaluate(() => window.oyakata.previousPageStorage()), [])
+  assert.equal(await fresh.evaluate(() => globalThis.pagesMade), 0)
+  console.log('PASS a new installation opens no page to look for earlier storage')
+} finally {
+  await closeApp(fresh)
+}

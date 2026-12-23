@@ -1,9 +1,11 @@
 // What the panes of a session say of its new worktree. Its setup command: waited for before the
 // agent starts, or failed (the command runs in a terminal beside the session). And that it starts
 // from an older copy of its base branch, which could not be fetched, or with submodules left empty;
-// or that another repository of its project got none.
+// or that another repository of its project got none. Also that a session started from an item could
+// not be linked to it.
 
 import { useSyncExternalStore } from 'react'
+import { seenText } from '@oyakata/core'
 import { t } from './i18n'
 import { createListeners } from './listeners'
 import type { EmptySubmodule } from '../../shared/api'
@@ -67,8 +69,17 @@ export function noteUntrusted(sessionId: string, roots: readonly string[] | null
   tell()
 }
 
+/** The item each session was started from and could not be linked to (its number), until closed. Not saved. */
+const unlinkedItems = new Map<string, number>()
+
+export function noteUnlinkedItem(sessionId: string, n: number | null): void {
+  if (n !== null) unlinkedItems.set(sessionId, n)
+  else if (!unlinkedItems.delete(sessionId)) return
+  tell()
+}
+
 export const untrustedNote = (roots: readonly string[]): string =>
-  t('Not trusted yet, so no worktree: {folders}. The agent changes what you added from there where it is. To get one next time, start a chat in that folder and trust it.', { folders: roots.join(', ') })
+  t('Not trusted yet, so no worktree: {folders}. The agent changes what you added from there where it is. To get one next time, start a chat in that folder and trust it.', { folders: roots.map(seenText).join(', ') })
 
 type Props = { sessionId: string; onAllow: () => void; onRetry: () => void; onStartAnyway: () => void; onDismiss: () => void }
 
@@ -76,8 +87,17 @@ export function WorktreeSetupBar(props: Props) {
   const older = useSyncExternalStore(subscribe, () => olderBases.get(props.sessionId))
   const empty = useSyncExternalStore(subscribe, () => emptySubmodules.get(props.sessionId))
   const untrusted = useSyncExternalStore(subscribe, () => untrustedOnes.get(props.sessionId))
+  const unlinked = useSyncExternalStore(subscribe, () => unlinkedItems.get(props.sessionId))
   return (
     <>
+      {unlinked !== undefined && (
+        <div className="sign-in-bar" role="status">
+          <span>{t('This session could not be linked to item #{n}.', { n: unlinked })}</span>
+          <button className="mini" aria-label={t('Close')} title={t('Close')} onClick={() => noteUnlinkedItem(props.sessionId, null)}>
+            ×
+          </button>
+        </div>
+      )}
       {older && (
         <div className="sign-in-bar signed-in" role="status">
           <span>{t('Could not fetch {branch}: the worktree starts from the copy fetched earlier.', { branch: older })}</span>

@@ -100,6 +100,22 @@ const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
 }
 const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
+/** What `read` gives once it gives something, for up to ten seconds; '' when it has not. */
+const onceThere = async (read) => {
+  for (const end = Date.now() + 10_000; ; await new Promise((r) => setTimeout(r, 100))) {
+    const found = await read()
+    if (found || Date.now() >= end) return found || ''
+  }
+}
+/** The last line of the app's log with `text` in it, once written whole. */
+const logLine = (text) => onceThere(() => readFileSync(join(userData, 'logs', 'main.log'), 'utf8').split('\n').slice(0, -1).filter((l) => l.includes(text)).pop())
+/** Whether what is saved comes to be as asked: a change is written a moment after it is made, later on a busy computer. False when it has not within ten seconds. */
+const savedWhen = async (is) => {
+  for (const end = Date.now() + 10_000; ; await new Promise((r) => setTimeout(r, 100))) {
+    if (is(saved())) return true
+    if (Date.now() >= end) return false
+  }
+}
 
 const app = await electron.launch({
   executablePath: electronPath,
@@ -148,8 +164,7 @@ try {
   await agyRow.locator('.agent-command').press('Enter')
   await page.waitForFunction(() => document.body.textContent.includes('agy-not-installed-here was not found'), null, { timeout: 30_000 })
   check('a command that does not exist is reported as not found', true)
-  await page.waitForTimeout(500)
-  check('the command is saved', saved().settings.commands.antigravity === 'agy-not-installed-here')
+  check('the command is saved', await savedWhen((s) => s.settings.commands.antigravity === 'agy-not-installed-here'), JSON.stringify(saved().settings.commands))
   await shot('launch-1-settings.png')
   await page.keyboard.press('Escape')
   check('Escape closes settings', (await page.locator('.modal').count()) === 0)
@@ -302,8 +317,7 @@ try {
   check('the command line has --model opus --effort high', at >= 0 && lines[at + 1] === 'opus' && lines[at + 2] === '--effort' && lines[at + 3] === 'high', lines.slice(at, at + 4).join(' '))
   const pm = lines.indexOf('--permission-mode')
   check('the command line has --permission-mode acceptEdits', pm >= 0 && lines[pm + 1] === 'acceptEdits')
-  await page.waitForTimeout(500)
-  check('the session keeps its options', JSON.stringify(saved().sessions[0].launch) === JSON.stringify({ model: 'opus', effort: 'high', permission: 'acceptEdits' }))
+  check('the session keeps its options', await savedWhen((s) => JSON.stringify(s.sessions[0]?.launch) === JSON.stringify({ model: 'opus', effort: 'high', permission: 'acceptEdits' })), JSON.stringify(saved().sessions[0]?.launch))
   await shot('launch-2-session.png')
 
   // The model chip: a list of models, with Effort as a submenu. Picking applies at once.
@@ -356,8 +370,7 @@ try {
   await page.locator('.options-menu .menu-item', { hasText: 'Sonnet' }).waitFor()
   await page.keyboard.press('3')
   check('pressing 3 picks the third model', (await modelChip.innerText()) === 'Sonnet 5.5 · max', await modelChip.innerText())
-  await page.waitForTimeout(500)
-  check('the new options are saved', JSON.stringify(saved().sessions[0].launch) === JSON.stringify({ model: 'sonnet', effort: 'max', permission: 'plan' }))
+  check('the new options are saved', await savedWhen((s) => JSON.stringify(s.sessions[0]?.launch) === JSON.stringify({ model: 'sonnet', effort: 'max', permission: 'plan' })), JSON.stringify(saved().sessions[0]?.launch))
 
   // A short window: the model list scrolls inside the menu and nothing is cut off at the top; a submenu is not clipped.
   const tall = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize())
@@ -427,8 +440,7 @@ try {
   check('it opens as a new tab of the full pane', (await page.locator('.pane').first().locator('.tab').count()) === 2)
   await page.locator('.pane').first().getByRole('button', { name: 'Cancel' }).click()
   check('Cancel closes the page', (await page.locator('.new-page').count()) === 0)
-  await page.waitForTimeout(500)
-  check('and leaves nothing behind', saved().sessions.length === 1 && (await page.locator('.pane .tab').count()) === 1)
+  check('and leaves nothing behind', await savedWhen((s) => s.sessions.length === 1) && (await page.locator('.pane .tab').count()) === 1)
 
   // A mode picked on the running session's chip is what the next new session in its folder offers.
   await permChip.click()
@@ -447,8 +459,8 @@ try {
   await box.press('Enter')
   await waitForLine('first-message-ok')
   check('the first message is sent once the session has started', true)
-  await page.waitForTimeout(500)
-  check('the mode picked in the session is remembered for its folder only', JSON.stringify(Object.values(saved().settings.rememberedPermissions ?? {})) === JSON.stringify([{ claude: 'auto' }]) && saved().settings.newSessionDefaults?.claude?.permission === 'acceptEdits', JSON.stringify(saved().settings))
+  await savedWhen((s) => s.sessions.some((x) => x.vendor === 'shell' && !x.draft))
+  check('the mode picked in the session is remembered for its folder only', await savedWhen((s) => JSON.stringify(Object.values(s.settings.rememberedPermissions ?? {})) === JSON.stringify([{ claude: 'auto' }]) && s.settings.newSessionDefaults?.claude?.permission === 'acceptEdits'), JSON.stringify(saved().settings))
   const started = saved().sessions.find((x) => x.vendor === 'shell')
   check('the title comes from the first message', started?.title === 'echo first-message-ok', started?.title)
   check('a started session is listed in the sidebar', (await page.locator('.sidebar .session').count()) === 2)
@@ -476,7 +488,7 @@ try {
 
   // About: the facts only, one a line, ready to copy into a bug report.
   await page.evaluate(() => window.oyakata.menuAction('about'))
-  const about = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestAbout ?? ''))
+  const about = await onceThere(() => app.evaluate(() => globalThis.oyakataTestAbout ?? ''))
   const names = about.split('\n').slice(1).map((l) => l.split(':')[0])
   check(
     'About lists the version, commit (when built in its own repository), date, runtimes, system and license',
@@ -502,7 +514,7 @@ try {
   await page.locator('.app-menu-button').click()
   await page.getByRole('menuitem', { name: 'Help' }).click()
   await page.locator('.app-menu-sub').getByRole('menuitem', { name: 'Open logs folder' }).click()
-  const opened = await page.waitForTimeout(300).then(() => app.evaluate(() => globalThis.oyakataTestOpened ?? ''))
+  const opened = await onceThere(() => app.evaluate(() => globalThis.oyakataTestOpened ?? ''))
   check('Open logs folder opens the logs in the app’s data folder', opened === join(userData, 'logs'), opened)
   await page.locator('.app-menu-button').click()
   await page.getByRole('menuitem', { name: 'Help' }).click()
@@ -527,8 +539,7 @@ try {
   await app.evaluate(() =>
     console.error('Failed: env k3y-in-the-env, token %s, at http://127.0.0.1:5000/hook/%s?event=Stop, password=hunter2!', 'f'.repeat(64), 'a1b2c3d4e5f6a7b8c9d0'),
   )
-  await page.waitForTimeout(500)
-  const tail = readFileSync(join(userData, 'logs', 'main.log'), 'utf8').split('\n').filter((l) => l.includes('Failed: env')).pop() ?? ''
+  const tail = await logLine('Failed: env')
   check(
     'nothing secret is written to it (a key from the environment, a token, a secret address, a password)',
     tail.includes('Failed: env') && !/k3y-in-the-env|f{64}|a1b2c3d4e5f6a7b8c9d0|hunter2/.test(tail) && tail.includes('http://127.0.0.1:5000/hook/'),
@@ -536,8 +547,7 @@ try {
   )
   // The home folder's path holds the user's name: written as ~.
   await app.evaluate((_electron, path) => console.error('Cannot open %s', path), join(homedir(), 'private-folder'))
-  await page.waitForTimeout(500)
-  const homed = readFileSync(join(userData, 'logs', 'main.log'), 'utf8').split('\n').filter((l) => l.includes('Cannot open')).pop() ?? ''
+  const homed = await logLine('Cannot open')
   check('the home folder is written as ~ there', homed.includes('Cannot open ~') && !homed.includes(homedir()), homed)
   // Bounded while the app runs: past 1 MB it is put aside and a new one begun.
   await app.evaluate(() => {

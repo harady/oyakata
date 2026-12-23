@@ -96,6 +96,17 @@ test('a turn its usage limit ended says so, with which limit and when it resets'
   assert.deepEqual(codexLimitReset({ primary: { usedPercent: 100 } }, undefined, now), {})
 })
 
+test('a turn refused because nobody is signed in says so', () => {
+  const failed = (codexErrorInfo: unknown, url = 'https://api.openai.com/v1/responses') =>
+    (one(JSON.stringify({ method: 'turn/completed', params: { threadId: 't-1', turn: { id: 'u-5', status: 'failed', error: { message: `unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: ${url}, cf-ray: x`, codexErrorInfo } } } })) as { signInFailed?: true }).signInFailed
+  assert.equal(failed('unauthorized'), true)
+  // As codex-cli 0.177.3 ends the first turn of a Codex that was never signed in to.
+  assert.equal(failed({ httpConnectionFailed: { httpStatusCode: 401 } }), true)
+  assert.equal(failed({ httpConnectionFailed: { httpStatusCode: 503 } }), undefined)
+  assert.equal(failed({ httpConnectionFailed: { httpStatusCode: 401 } }, 'http://127.0.0.1:8080/v1/responses'), undefined)
+  assert.equal(failed('other'), undefined)
+})
+
 test('a subagent’s turn is told apart, and leaves the status alone', () => {
   // As codex-cli 0.173.0 sends them: a subagent's turn names the turn it came from.
   const started = one('{"method":"turn/started","params":{"threadId":"t-2","turn":{"id":"a-1","rootTurnId":"u-1","status":"inProgress"}}}')

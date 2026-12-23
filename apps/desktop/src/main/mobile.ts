@@ -58,10 +58,12 @@ import {
   type MobileSnapshot,
   type MobileItemDone,
   type MobileStart,
+  type MobileStartOptions,
   type PushSubscriptionInfo,
 } from '@oyakata/core'
 import type { MobileDevice, MobilePairing, MobileStatus, TailscaleState } from '../shared/api'
 import { isUnread, readJsonKeepingUnreadable, renameSyncInTime, writeWholeSync } from './fileInPlace.ts'
+import { isMessageId, PhoneMessagesOnce } from './phoneMessagesOnce.ts'
 import { pastedImageExtension, saveAttachment, saveFileAttachment } from './attachments.ts'
 
 type Device = StoredMobileDevice
@@ -81,8 +83,8 @@ export interface MobileHooks {
   /** Some tool calls of a session's conversation in full, with their results. */
   chatDetail(sessionId: string, conversation: string, toolIds: string[]): Promise<ChatEntry[]>
   unwatchChat(key: string): void
-  /** Does in a session's terminal what the phone asked (see MobileAct); whether it was done. */
-  act(sessionId: string, act: MobileAct): Promise<boolean>
+  /** Does in a session's terminal what the phone asked (see MobileAct); whether it was done, or 'unsure'. */
+  act(sessionId: string, act: MobileAct): Promise<boolean | 'unsure'>
   /** Takes a finished turn off "Your turn", as Mark as read does on the computer; false when it is not the one the phone saw (`since`). */
   markRead(sessionId: string, since: number): boolean
   /** The person has seen that item n, done for them, is done: the ending done at `at`. */
@@ -90,6 +92,8 @@ export interface MobileHooks {
   /** Item n, done for the person and not yet seen (and, given `at`, still that ending), how it ended in full; null when it is not. */
   itemDone(n: number, at?: number): MobileItemDone | null
   agentMissing(vendor: MobileStart['vendor']): Promise<boolean>
+  /** What a phone may choose for a new session of an agent in one of the folders it is listed; null when it is not such a one. */
+  startOptions(vendor: string, folder: string): Promise<MobileStartOptions | null>
   /** Starts a new session as a phone asked (see MobileStart); the id of the session, or why not. */
   startSession(start: MobileStart): Promise<{ ok: true; sessionId: string } | { ok: false; error: string }>
   pendingApprovals(): ApprovalRequest[]
@@ -183,6 +187,9 @@ function findPhotos(ids: readonly string[]): { path: string; image: boolean }[] 
   }
   return found
 }
+
+/** The phones' messages, so that each goes once. */
+let messagesOnce = new PhoneMessagesOnce()
 
 const hash = (text: string) => createHash('sha256').update(text).digest()
 const token = () => randomBytes(32).toString('base64url')
@@ -522,6 +529,11 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     if (!vendor) return send(res, 400, { error: 'That agent or folder is not available.' })
     return send(res, 200, { missing: await hooks.agentMissing(vendor) })
   }
+  if (req.method === 'GET' && url === '/api/start-options' && hooks) {
+    const asked = new URL(req.url ?? '/', 'http://phone').searchParams
+    const options = await hooks.startOptions(asked.get('vendor') ?? '', asked.get('folder') ?? '')
+    return options ? send(res, 200, options) : send(res, 400, { error: 'That agent or folder is not available.' })
+  }
   if (req.method === 'GET' && url === '/api/last' && hooks) {
     const sessionId = new URL(req.url ?? '/', 'http://phone').searchParams.get('session') ?? ''
     // Only its end is shown (see turnAnswer.tsx), so only its end is sent.
@@ -682,21 +694,39 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     return send(res, 200, { ok: true, id })
   }
   if (req.method === 'POST' && url === '/api/act' && hooks) {
-    const body = (await bodyFrom(device, req, 256 * 1024)) as { session?: unknown; act?: unknown } | null
+    const body = (await bodyFrom(device, req, 256 * 1024)) as { session?: unknown; act?: unknown; id?: unknown } | null
     const sessionId = typeof body?.session === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(body.session) ? body.session : ''
     const asked = parseMobileAct(body?.act)
-    if (!sessionId || !asked) return send(res, 400, { error: 'Not something a phone can ask.' })
-    let act: MobileAct = asked
-    if (asked.kind === 'message' && asked.photos?.length) {
-      // The photos it names are the files the app saved; one that is gone (kept an hour) is not sent without it.
-      const attachments = findPhotos(asked.photos)
-      if (!attachments) return send(res, 200, { ok: false, error: 'A photo is gone. Send it again.' })
-      act = { kind: 'message', text: asked.text, attachments }
+    const id = body?.id
+    if (!sessionId || !asked || (id !== undefined && (!isMessageId(id) || asked.kind !== 'message'))) return send(res, 400, { error: 'Not something a phone can ask.' })
+    const { act: doAct } = hooks
+    let photoGone = false
+    const doIt = async (): Promise<boolean | 'unsure'> => {
+      let act: MobileAct = asked
+      if (asked.kind === 'message' && asked.photos?.length) {
+        // The photos it names are the files the app saved; one that is gone (kept an hour) is not sent without it.
+        const attachments = findPhotos(asked.photos)
+        if (!attachments) {
+          photoGone = true
+          return false
+        }
+        act = { kind: 'message', text: asked.text, attachments }
+      }
+      const done = await doAct(sessionId, act)
+      // Sent: the photos are the message's now. Not sent, they are kept, so sending again is the same message.
+      if (done === true && asked.kind === 'message') for (const photo of asked.photos ?? []) photos.delete(photo)
+      return done
     }
-    const done = await hooks.act(sessionId, act)
-    // Sent: the photos are the message's now. Not sent, they are kept, so sending again is the same message.
-    if (done && asked.kind === 'message') for (const id of asked.photos ?? []) photos.delete(id)
-    return send(res, 200, { ok: done })
+    // A page from before messages had an ID sends none: done as it comes.
+    const done = id === undefined ? await doIt() : await messagesOnce.send(device.id, id, sessionId, doIt)
+    if (photoGone) return send(res, 200, { ok: false, error: 'A photo is gone. Send it again.' })
+    return send(res, 200, { ok: done === true || done === 'sent', ...(done === 'unsure' ? { unsure: true } : {}) })
+  }
+  // What became of a message whose answer did not reach the phone; one that has not come is not taken any more.
+  if (req.method === 'POST' && url === '/api/message-settle' && hooks) {
+    const body = (await bodyFrom(device, req)) as { session?: unknown; id?: unknown; ago?: unknown } | null
+    if (typeof body?.session !== 'string' || !isMessageId(body.id) || typeof body.ago !== 'number' || !(body.ago >= 0)) return send(res, 400, { error: 'Not something a phone can ask.' })
+    return send(res, 200, { outcome: await messagesOnce.settle(device.id, body.id, body.session, body.ago, device.createdAt) })
   }
   if (req.method === 'POST' && url === '/api/read' && hooks) {
     const body = (await bodyFrom(device, req)) as { session?: unknown; since?: unknown } | null
@@ -776,6 +806,7 @@ export function initMobile(options: {
 }): void {
   testTailscale = options.testTailscale ? { state: options.testTailscale, serving: false } : null
   devicesFile = join(options.userData, 'mobile-devices.json')
+  messagesOnce = new PhoneMessagesOnce()
   pushKeysFile = join(options.userData, 'mobile-push.json')
   pushKeys = null
   pageDir = options.pageDir
@@ -952,6 +983,7 @@ export function renameMobileDevice(id: string, name: string): void {
 /** Unpairs a phone: its token stops working at once, and its open stream ends. */
 export function removeMobileDevice(id: string): void {
   devices = devices.filter((d) => d.id !== id)
+  messagesOnce.removed(id)
   saveRemoval()
   for (const stream of [...streams]) {
     if (stream.deviceId !== id) continue

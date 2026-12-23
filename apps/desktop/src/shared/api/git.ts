@@ -9,9 +9,10 @@ import type { ChangePatch } from '../api'
  */
 export type GitHead = { branch: string } | { detached: true; commit: string; at: string | null }
 
-export type StageChangeResult = 'ok' | 'filtered' | 'failed'
+/** `marks`: it clashed and still has conflict markers, so it was not staged. */
+export type StageChangeResult = 'ok' | 'filtered' | 'failed' | 'marks'
 
-export type StageHunkResult = StageChangeResult | 'stale' | 'too-large'
+export type StageHunkResult = Exclude<StageChangeResult, 'marks'> | 'stale' | 'too-large'
 
 export interface ChangeContextRequest {
   revision: string
@@ -40,6 +41,19 @@ export interface ChangeConflict {
   current: ConflictVersion
   incoming: ConflictVersion
 }
+
+/** A file Git still calls unmerged, as it is staged (`folder`, `file`), and what its sides are. */
+export interface FileConflict {
+  folder: string
+  file: string
+  /** What "HEAD" stands for in its markers: the branch here or, in a rebase, the one the commits are put on. */
+  head: string | null
+  /** In a rebase, the branch whose commits come in. */
+  own: string | null
+}
+
+/** The places left to choose in, in a file that clashed: how many, and the line of the first. */
+export interface ConflictPlaces { path: string; count: number; line: number }
 
 /** Offered only inside the corresponding dialog. The revision binds the exact tips under review. */
 export type HistoryChange =
@@ -90,6 +104,8 @@ export type SwitchBranchResult = { ok: true } | { ok: false; error: string; deta
 export type PublishResult = { ok: true; url?: string } | { ok: false; error: string; detail?: string; repositoryCreated?: true | 'unknown' }
 
 export type OperationResult = 'ok' | 'failed' | 'filtered' | 'stale'
+/** `marks`: these files are staged with conflict markers left in them, so it was not carried on. */
+export type ContinueResult = OperationResult | { marks: string[] }
 
 export interface GitOperation { kind: 'merge' | 'rebase'; token: string; conflicts: string[] }
 
@@ -111,6 +127,8 @@ export interface GitApi {
   gitHead(folder: string): Promise<GitHead | null>
   /** The repositories in each of these folders that is in none itself, by the folder. */
   repositoriesInside(folders: string[]): Promise<Record<string, string[]>>
+  /** Told when folders on another machine should be looked at again: it was connected, or cut off. */
+  onFoldersElsewhere(listener: () => void): () => void
   /** Working changes and commits since the usual base, or just the chosen committed comparison. */
   branchChanges(folder: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison): Promise<BranchChanges>
   /** Local branches of the session's repository available for comparison. */
@@ -143,9 +161,9 @@ export interface GitApi {
   /** Discard a file's uncommitted changes. */
   discardChangeFile(folder: string, path: string, untracked: boolean): Promise<OperationResult>
   gitOperation(folder: string): Promise<GitOperation | null>
-  continueGitOperation(folder: string, kind: GitOperation['kind'], token: string): Promise<OperationResult>
+  continueGitOperation(folder: string, kind: GitOperation['kind'], token: string, withMarks?: boolean): Promise<ContinueResult>
   abortGitOperation(folder: string, kind: GitOperation['kind'], token: string): Promise<OperationResult>
-  stageChangeFile(folder: string, stage: boolean, path: string, oldPath?: string): Promise<StageChangeResult>
+  stageChangeFile(folder: string, stage: boolean, path: string, oldPath?: string, withMarks?: boolean): Promise<StageChangeResult>
   /** Stage one unstaged hunk, or unstage one staged hunk from the displayed revision. */
   stageDiffHunk(folder: string, scope: 'staged' | 'unstaged', path: string, revision: string, hunk: number): Promise<StageHunkResult>
   /** The pages before and after a changed HTML file, or 'unchanged' when they are still `known`. */
@@ -156,6 +174,7 @@ export interface GitApi {
   /** The two image versions for one file in this changes view. */
   changeImages(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison): Promise<ImageChange | null>
   changeConflict(folder: string, path: string): Promise<ChangeConflict | null>
+  conflictPlaces(folder: string, path: string): Promise<ConflictPlaces | null>
   /** One file's change in one of those groups, as lines; null when it cannot be shown line by line. */
   changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison, context?: ChangeContextRequest): Promise<ChangePatch | null>
 }
