@@ -59,7 +59,7 @@ import { MissingAgentNote, useMissingAgent, missingMessage } from './missingAgen
 
 /** No lookup: a chat that starts the same program as the terminal is looked for once, as the terminal. */
 const noLookup = async (): Promise<boolean> => false
-import { keepNewSession, keptNewSession, newSessionItem, newSessionScratch, newSessionText, saveNewSessionItem, saveNewSessionScratch, saveNewSessionText } from './newSessionKept'
+import { keepNewSession, keptNewSession, newSessionItem, newSessionPullRequest, newSessionScratch, newSessionText, saveNewSessionItem, saveNewSessionScratch, saveNewSessionText } from './newSessionKept'
 import { useItems } from './items'
 import { untrustedNote } from './worktreeSetupBar'
 import type { WorktreeList } from '../../shared/api'
@@ -69,10 +69,18 @@ export interface DraftWorktreeAttempt {
   error?: string
   /** The repository to be trusted before the worktree is made, for a session in `folder`. */
   trust?: { root: string; folder: string }
+  /** The pull request from a fork to be trusted before that, for a session in `folder`; `root`: the repository just trusted. */
+  trustPullRequest?: { number: number; title: string; url: string; folder: string; root?: string }
   message: string
   view: SessionView
   attachments: readonly PendingAttachment[]
   choice?: WorktreeChoiceValue
+}
+
+/** What the person just said they trust: a repository, or the address of a pull request from a fork. */
+export interface JustTrusted {
+  root?: string
+  pullRequest?: string
 }
 
 export function NewSessionPage(props: {
@@ -97,7 +105,7 @@ export function NewSessionPage(props: {
   accounts: readonly VendorAccount[]
   onPickAccount: (account: VendorAccount | null) => void
   /** Starts the session; resolves to why it could not (its worktree could not be made), or null. */
-  onStart: (message: string, view: SessionView, attachments: readonly PendingAttachment[], useWorktree: boolean, choice?: WorktreeChoiceValue, trusted?: string) => Promise<string | null>
+  onStart: (message: string, view: SessionView, attachments: readonly PendingAttachment[], useWorktree: boolean, choice?: WorktreeChoiceValue, trusted?: JustTrusted) => Promise<string | null>
   onToggleWorktree: (on: boolean) => void
   onSetup: (step: SetupStep) => void
   /** Opens a terminal beside the page with a command typed, which the person enters. */
@@ -222,7 +230,10 @@ export function NewSessionPage(props: {
   // A new worktree's name and starting point, as chosen in its menu (unset: chosen for it).
   // One chosen for another folder, or before a name was asked for, is not taken up again.
   const leftChoice = left?.cwd === session.cwd && left.worktreeDraft === props.worktreeDraft ? left.choice : undefined
-  const [choice, setChoice] = useState<WorktreeChoiceValue>(leftChoice ?? attempt?.choice ?? { name: props.worktreeDraft?.name ?? '', from: '' })
+  // Opened from a pull request: on its branch, while it is in that repository.
+  const [forPullRequest] = useState(() => newSessionPullRequest(session.id))
+  const pullRequestChoice: WorktreeChoiceValue | undefined = forPullRequest && forPullRequest.root === session.cwd ? { name: '', from: '', mode: 'pullRequest', pullRequest: forPullRequest.url } : undefined
+  const [choice, setChoice] = useState<WorktreeChoiceValue>(leftChoice ?? attempt?.choice ?? pullRequestChoice ?? { name: props.worktreeDraft?.name ?? '', from: '' })
   const seededChoice = useRef(props.worktreeDraft)
   const [points, setPoints] = useState<StartingPoints | null>(null)
   const choiceFolder = useRef(session.cwd)
@@ -255,6 +266,7 @@ export function NewSessionPage(props: {
   useEffect(() => {
     if (repository === null && useWorktree) onToggleWorktree(false)
   }, [repository, useWorktree, onToggleWorktree])
+  const onPullRequest = worktree && choice.mode === 'pullRequest' && choice.pullRequest === forPullRequest?.url ? forPullRequest : undefined
   // The worktree there already that the chosen folder is in, if any.
   const inTree = !worktree && session.cwd ? trees?.worktrees.find((w) => isFolderIn(session.cwd, w.path)) : undefined
   // A worktree's folder is listed as its repository's main folder (the worktree itself is chosen
@@ -300,7 +312,7 @@ export function NewSessionPage(props: {
 
   // A new worktree asked for, and whether the folder is in git still being found out: starting waits.
   const checking = Boolean(session.useWorktree) && repository === undefined
-  const start = (view: SessionView, trusted?: string) => {
+  const start = (view: SessionView, trusted?: JustTrusted) => {
     if (!folderReady || starting || attempt?.creating) return
     if (checking || (loading && !shell)) return setQueued(view)
     setFailed(null)
@@ -524,7 +536,16 @@ export function NewSessionPage(props: {
             <strong>{t('Do you trust the files in this folder?')}</strong>
             <code className="folder-trust-path">{attempt.trust.root}</code>
             <span>{t('Agents read the instructions in this folder and can run what is in it. Trust it only if you know where it came from.')}</span>
-            <button type="button" className="primary" disabled={starting} onClick={() => start(attempt.view, attempt.trust?.root)}>{t('Trust this folder')}</button>
+            <button type="button" className="primary" disabled={starting} onClick={() => start(attempt.view, { root: attempt.trust?.root })}>{t('Trust this folder')}</button>
+          </div>
+        )}
+        {attempt?.trustPullRequest && attempt.trustPullRequest.folder === session.cwd && worktree && choice.mode === 'pullRequest' && (
+          <div className="composer-note folder-trust" role="alertdialog" aria-label={t('Trust this pull request?')}>
+            <strong>{t('Do you trust the files in this pull request?')}</strong>
+            <span>#{attempt.trustPullRequest.number} {attempt.trustPullRequest.title}</span>
+            <code className="folder-trust-path">{attempt.trustPullRequest.url}</code>
+            <span>{t('It comes from a fork. Agents read the instructions on its branch and can run what is in it. Trust it only if you have looked at it or know who wrote it.')}</span>
+            <button type="button" className="primary" disabled={starting} onClick={() => start(attempt.view, { root: attempt.trustPullRequest?.root, pullRequest: attempt.trustPullRequest?.url })}>{t('Trust this pull request')}</button>
           </div>
         )}
         {failure && (
@@ -543,6 +564,11 @@ export function NewSessionPage(props: {
               setItemNumber(undefined)
               ref.current?.focus()
             }}>{t('Do not link')}</button>
+          </div>
+        )}
+        {onPullRequest && (
+          <div className="composer-note" role="note">
+            <span>{t('Starts in a new worktree on the branch of pull request #{n}: {title}', { n: onPullRequest.number, title: onPullRequest.title })}</span>
           </div>
         )}
         <ApiKeyNote text={text} onChange={(value) => { setText(value); ref.current?.focus() }} />

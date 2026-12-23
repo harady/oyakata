@@ -70,7 +70,7 @@ import { LoginEndingBar, SignInBar } from './signIn'
 import { UsageLimitBar } from './usageLimit'
 import { WorktreeSetupBar } from './worktreeSetupBar'
 import { ClockIcon, ListIcon, PinIcon, PlusIcon, TabStatus } from './badges'
-import type { DraftWorktreeAttempt } from './newSession'
+import type { DraftWorktreeAttempt, JustTrusted } from './newSession'
 import { showsChat } from './appHelpers'
 import { Divider } from './chrome'
 import { DRAG_TYPE, type ContinueIn, type DragSource, type NewTabSearch, type PaneMenuTarget } from './appTypes'
@@ -111,7 +111,7 @@ type PaneProps = {
   onDraftAccount: (session: Session, account: VendorAccount | null) => void
   accountsFor: (vendor: VendorId) => readonly VendorAccount[]
   /** Starts a draft; resolves to why it could not (making its worktree failed), or null. */
-  onDraftStart: (session: Session, message: string, view: SessionView, attachments: DraftWorktreeAttempt['attachments'], useWorktree: boolean, choice?: WorktreeChoiceValue, trusted?: string) => Promise<string | null>
+  onDraftStart: (session: Session, message: string, view: SessionView, attachments: DraftWorktreeAttempt['attachments'], useWorktree: boolean, choice?: WorktreeChoiceValue, trusted?: JustTrusted) => Promise<string | null>
   onDraftWorktree: (session: Session, on: boolean) => void
   onDraftCancel: (session: Session) => void
   /** Opens a terminal with the command that installs the draft's agent, or signs in to it. */
