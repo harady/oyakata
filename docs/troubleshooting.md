@@ -42,7 +42,7 @@ An agent that cannot be found is marked **Not installed**. The line under the li
 3. If Oyakata was open during the install, select **Check again** in **Settings → Agents**. If the program is still not found, choose **Quit completely** (closing the window is not enough) and start Oyakata again.
 4. If the program lives somewhere else, or has a different name on your computer, set its command in **Settings → Agents**. Use the full path or the name your terminal finds.
 
-On macOS and Linux, an app opened from the Finder, the Dock, Spotlight or a desktop's menu may be given a shorter `PATH` than a terminal has. Oyakata asks your login shell for its `PATH` when it starts (it waits up to 10 seconds), and looks in `~/.local/bin` too, where most agents' own installers put the program. So a program added only where that shell does not look, or that the shell takes longer than that to find, can be missed: set the program's full path in **Settings → Agents**.
+On macOS and Linux, an app opened from the Finder, the Dock, Spotlight or a desktop's menu may be given a shorter `PATH` than a terminal has. Oyakata asks your login shell for its `PATH` when it starts (it waits up to 10 seconds), and looks in `~/.local/bin` too, where most agents' own installers put the program, and in the folders Kilo Code's and MiMo Code's use. So a program added only where that shell does not look, or that the shell takes longer than that to find, can be missed: set the program's full path in **Settings → Agents**.
 
 If the command runs in your terminal but the app still says it was not found, check that the command in Settings → Agents is the one you ran, and that it does not need a shell alias, which the app does not read.
 

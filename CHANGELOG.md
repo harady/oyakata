@@ -4,6 +4,11 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-24
+
+### Fixed
+- On a Mac, Claude Code, Antigravity, GitHub Copilot, Goose and Droid are found when installed with their own installers. They were shown as **Not installed**, and a session with them could not be started.
+
 ## [0.2.2] - 2026-12-23
 
 ### Changed
@@ -63,7 +68,7 @@ If you go back to an earlier version, workbench groups are lost (the workbenches
 - A chat with Codex says when it cannot reach the service and is trying again.
 
 ### Changed
-- Oyakata asks whether you trust a repository before it makes a new worktree in it.
+- Oyakata asks whether you trust a repository before it makes a new worktree in it, unless you have already trusted it or a folder it is in.
 - Until a folder is trusted, its changes are compared as the files are on disk. Once you trust it, the list is read again as Git reads it.
 - In a folder not trusted yet, drafts, side chats, rewinding files and the list of MCP servers say so and how to trust it. So do committing and switching the branch, in a repository that needs it.
 - Oyakata asks before it goes on with a conversation another program has open, and says why when Codex refuses one open elsewhere.
@@ -96,13 +101,13 @@ If you go back to an earlier version, workbench groups are lost (the workbenches
 ## [0.1.32] - 2026-12-23
 
 ### Changed
-- Every agent's chat asks whether you trust a folder that is new to it before it starts there. The answer is for the folder, not for the agent: the other chats waiting for it in the window start too.
+- Every agent's chat asks whether you trust a folder before it starts there, unless you have already trusted it, a folder it is in, or the repository it is a worktree of. The answer is for the folder, not for the agent: the other chats waiting for it in the window start too.
 - A chat that waits for that answer is shown as needing you, in the sidebar and on the phone, and notifies as an approval does.
 
 ## [0.1.31] - 2026-12-23
 
 ### Changed
-- A Codex chat asks whether you trust a folder that is new to it before it starts there, as a Claude Code chat does. One started by a scheduled task or a bot waits for your answer too.
+- A Codex chat asks whether you trust a folder before it starts there, as a Claude Code chat does, unless you have already trusted it, a folder it is in, or the repository it is a worktree of. One started by a scheduled task or a bot waits for your answer too.
 
 ## [0.1.30] - 2026-12-23
 

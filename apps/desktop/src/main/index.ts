@@ -26,6 +26,7 @@ import { startMadeFolders } from './madeFolders'
 import { forgetRepositoriesOn, startFarRepositories } from './farRepositories'
 import { startFarWorktrees } from './farWorktrees'
 import { startMachineIdentities } from './machineIdentity'
+import { forgetCommandsOn } from './repoSetup'
 import { startMadeWorktrees, worktreeOf } from './worktrees'
 import { agentEndedHere, runsHere } from './sessionRuntime'
 import { cliTokensDir, contextOf, forgetEndedCliTokens, hookSetup, hooksDir, onStatusLine, removeOldGrokHooks, removeQuietly, sessionHooksDir } from './sessionHooks'
@@ -283,6 +284,7 @@ app.whenReady().then(async () => {
   startFarRepositories(join(app.getPath('userData'), 'repositories-agreed.json'))
   startMachineIdentities(join(app.getPath('userData'), 'machines-known.json'), (name) => {
     forgetRepositoriesOn(name)
+    forgetCommandsOn(name)
     const before = appState() as AppState | null
     const next = before && forgetTrustOn(before, name)
     if (!next || next === before) return
