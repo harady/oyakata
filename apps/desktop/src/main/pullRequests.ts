@@ -35,6 +35,7 @@ import {
   parsePullRequestChecks,
   parseChecksAnswer,
   parsePersonalAnswer,
+  personalAnswerCut,
   personalQuestion,
   checksQuestion,
   CHECKS_MOST,
@@ -1291,22 +1292,24 @@ export type PersonalPullRequest = Omit<ChecksAnswer, 'checks' | 'pullRequest'> &
 
 /**
  * The open pull requests of these repositories on github.com (`owner/name`) that the person signed in
- * opened, or is asked to review; why not all of them could be read, when so.
+ * opened, or is asked to review; why not all of them could be read, when so. `cut`: there are more, not changed as lately.
  */
-export async function personalPullRequests(repositories: readonly string[]): Promise<{ list: PersonalPullRequest[]; error?: string }> {
+export async function personalPullRequests(repositories: readonly string[]): Promise<{ list: PersonalPullRequest[]; cut: boolean; error?: string }> {
   const parts = Array.from({ length: Math.ceil(repositories.length / REPOSITORIES_PER_QUESTION) }, (_, i) => repositories.slice(i * REPOSITORIES_PER_QUESTION, (i + 1) * REPOSITORIES_PER_QUESTION))
   let error: string | undefined
+  let cut = false
   const read = await Promise.all(parts.map(async (part) => {
     // The checks drive a stand-in: a file of GitHub's answer, read anew each time.
     const stand = process.env.OYAKATA_E2E_PERSONAL_PULL_REQUESTS
     const r = stand ? { out: readFileSync(stand, 'utf8'), failed: false } as const
       : await gh(undefined, ['api', '--hostname', 'github.com', 'graphql', '-f', `query=${personalQuestion(part)}`], 16 * 1024 * 1024)
     const answers = parsePersonalAnswer(r.out)
+    cut ||= personalAnswerCut(r.out)
     if (!answers) error ??= GITHUB_READ_MESSAGES[r.failed ? r.kind : 'failed']
     return Promise.all((answers ?? []).map(async (a): Promise<PersonalPullRequest> =>
       ({ ...a, checks: a.checks === 'more' ? ((await readChecks(undefined, a.pullRequest.url)) ?? undefined) : a.checks })))
   }))
-  return { list: read.flat(), ...(error ? { error } : {}) }
+  return { list: read.flat(), cut, ...(error ? { error } : {}) }
 }
 
 /** The list of a repository's pull requests is asked for again no sooner than this for `oyakata pr list`. */

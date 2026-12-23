@@ -478,6 +478,7 @@ export const git: Readonly<Record<string, string>> = {
   'Ready to merge': 'マージ可能',
   'No session': 'セッションなし',
   'Merge…': 'マージ…',
+  'There are more on GitHub: only the {n} last changed of those you opened, and of those that ask for your review, are read.': 'GitHub にはほかにもあります。自分が開いたものと、レビューを頼まれているものを、更新の新しい順に {n} 件ずつ読み取っています。',
   'Could not be read: {names}': '読み取れませんでした：{names}',
   'asks for your review': 'あなたへのレビュー依頼',
   'checks failed: {names}': 'チェック失敗：{names}',
