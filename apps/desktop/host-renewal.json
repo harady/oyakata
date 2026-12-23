@@ -1,7 +1,7 @@
 {
   "renewal": 2,
-  "why": "The host takes a session's token in a header too, for Claude Code in a terminal on another machine, and says so in its greeting. The app does without where a running host does not say it: chats there use the address they had, and a terminal there tells no status until its host is replaced. Nothing a running session holds is lost or let in, so replacing the hosts would only end plain terminals and background work.",
-  "script": "c74a6b6336e5c49d",
+  "why": "What a host does and what it says to the app are the same as in 0.2.5. Of the files it shares with the app, functions it never calls were taken out (#846), and a turn's end carries two optional fields only the app reads (#868). The rest that changed in its files is not used by it, so running sessions stay in the hosts they are in.",
+  "script": "f45ec037531213ae",
   "terminalLibrary": "1.1.0, patch 778e30e9e6b047fa, Windows part npm:node-pty@1.2.0-beta.13",
   "electron": "45.6.1"
 }

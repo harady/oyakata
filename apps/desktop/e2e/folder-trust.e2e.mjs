@@ -217,14 +217,20 @@ try {
   const card = page.getByRole('alertdialog', { name: 'Trust this folder?' })
   await card.getByText(noAgent, { exact: true }).waitFor()
   rmSync(removable)
+  await page.clock.install()
   await card.getByRole('button', { name: 'Trust this folder' }).click()
-  const lost = page.locator('.chat-sent-card', { hasText: 'Not delivered?' })
-  check('the undelivered card keeps the first message after trusting', await until(async () =>
-    await lost.isVisible() && await lost.locator('.chat-sent-text').innerText() === message, 45_000)) // a first message is given 30 s before it counts as not delivered
   const setup = page.locator('.setup-ask', { hasText: 'is not installed here' })
   const error = page.locator('.composer-error')
   check('the failed start shows setup guidance or a reason', await until(async () =>
     await setup.getByRole('link', { name: 'Setup guide' }).isVisible() || (await error.isVisible() && !!(await error.innerText()).trim())))
+  // A first message is given 30 s before it counts as not delivered.
+  const lost = page.locator('.chat-sent-card', { hasText: 'Not delivered?' })
+  const early = await lost.isVisible()
+  for (let passed = 0; passed < 45 && !(await lost.isVisible()); passed += 5) {
+    await page.clock.fastForward(5_000)
+    await page.waitForTimeout(100)
+  }
+  check('the undelivered card keeps the first message after trusting', !early && await lost.isVisible() && await lost.locator('.chat-sent-text').innerText() === message)
   await shot(app, 'chat-folder-trust-missing-agent.png')
 } finally {
   await closed('no agent')

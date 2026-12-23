@@ -137,7 +137,12 @@ export function conversationIdFromHook(event: AgentHookEvent & { vendorSessionId
  */
 export function markCleared(state: AppState, sessionId: string, at: number): AppState {
   if (!state.sessions.some((s) => s.id === sessionId && s.vendor === 'claude' && s.vendorSessionId && !s.clearedAt)) return state
-  return { ...state, sessions: state.sessions.map((s) => (s.id === sessionId ? { ...s, clearedAt: at } : s)) }
+  return { ...state, sessions: state.sessions.map((s) => {
+    if (s.id !== sessionId) return s
+    // Nothing is left there to go on with.
+    const { limitWait: _wait, ...rest } = s
+    return { ...rest, clearedAt: at }
+  }) }
 }
 
 /** Goes back to the conversation a session cleared: started again, it resumes it. */
@@ -173,6 +178,8 @@ export function setVendorSessionId(state: AppState, sessionId: string, vendorSes
     if (s.vendor === 'codex') delete next.forkAt
     // The conversation it leaves is remembered: another one may have been launched from it.
     if (isValidVendorSessionId(s.vendorSessionId) && s.vendorSessionId !== vendorSessionId) {
+      // The one its limit stopped is not the one it has now.
+      delete next.limitWait
       next.earlierVendorSessionIds = [...(s.earlierVendorSessionIds ?? []).filter((v) => v !== s.vendorSessionId && v !== vendorSessionId), s.vendorSessionId].slice(-20)
     }
     if (vendorSessionId === null) delete next.vendorSessionId

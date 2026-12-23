@@ -54,6 +54,15 @@ const { join } = require('node:path')
 const args = process.argv.slice(2)
 appendFileSync('started.log', JSON.stringify(args) + '\\n')
 const value = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined)
+if (args.includes('--no-session-persistence')) {
+  // A side question: it answers once, in the copy it was given, and leaves no record.
+  let question = ''
+  process.stdin.setEncoding('utf8').on('data', (d) => { question += d }).on('end', () => {
+    console.log(JSON.stringify({ type: 'result', is_error: false, result: 'Side answer: ' + question.trim().split('\\n').pop() + ' | ' + process.cwd() + ' | ' + (process.env.USERNAME ?? '-') }))
+    process.exit(0)
+  })
+  return
+}
 const id = value('--session-id') ?? value('--resume') ?? 'none'
 const dir = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects', 'e2e-project')
 mkdirSync(dir, { recursive: true })
@@ -198,6 +207,15 @@ try {
   check('and it waits until answered', readThere('asked.log').trim() === '' && (await cardone.isVisible()), readThere('asked.log'))
   await cardone.getByRole('button', { name: 'Yes', exact: true }).click()
   check('answered, it goes on', await until(async () => readThere('asked.log').includes('ask-one allow') && (await page.locator('.pane .chat').first().innerText()).includes('Answered: ask-one allow'), 60_000), readThere('asked.log'))
+  // Asked beside the conversation, in letters of another language: a copy there answers.
+  await box.fill('/btw which file, été or 夏?')
+  await box.press('Enter')
+  const side = page.locator('section.side-question')
+  check('a side question is answered there, in the folder, as the user', await until(async () => (await side.innerText()).toLowerCase().includes(`Side answer: which file, été or 夏? | ${folder} | ${user}`.toLowerCase()), 60_000), await side.innerText().catch(() => 'no panel'))
+  const asides = () => read('started.log').split('\n').filter((line) => line.includes('--no-session-persistence')).map((line) => JSON.parse(line))
+  check('from a copy of the conversation, with no tools', asides().length === 1 && asides()[0].includes('--fork-session') && asides()[0][asides()[0].indexOf('--tools') + 1] === '', JSON.stringify(asides()))
+  check('and the conversation goes on without it', !(await page.locator('.pane .chat-list').first().innerText()).includes('Side answer'))
+  await side.getByRole('button', { name: 'Close side chat' }).click()
   check('nothing says Claude Code is not installed', !(await page.locator('body').innerText()).includes('is not installed'))
 
   await nameFileInChat(page, check, until)

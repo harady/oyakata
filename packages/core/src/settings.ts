@@ -363,6 +363,8 @@ export interface AppSettings {
   installUpdatesOnQuit?: false
   /** Compact a large Claude Code conversation resting near an hour (see compactsAtRest). Missing means yes; only `false` is stored. */
   compactIdleClaude?: false
+  /** A chat its usage limit stops goes on by itself once that is lifted (see limitWait.ts). Off unless turned on. */
+  continueLimitedChats?: true
   /** A Claude Code chat offers its predicted next message in the empty box. Missing means yes; only `false` is stored. */
   claudePromptSuggestions?: false
   /**
@@ -447,6 +449,11 @@ export function installsUpdatesOnQuit(settings: AppSettings | undefined): boolea
 /** Whether a large Claude Code conversation resting near an hour is compacted (on unless turned off). */
 export function compactsIdleClaude(settings: AppSettings | undefined): boolean {
   return settings?.compactIdleClaude !== false
+}
+
+/** Whether every chat its usage limit stops goes on by itself once that is lifted (off unless turned on). */
+export function continuesLimitedChats(settings: AppSettings | undefined): boolean {
+  return settings?.continueLimitedChats === true
 }
 
 /** Whether a Claude Code chat offers the next message it predicts (on unless turned off). */
@@ -997,6 +1004,7 @@ export function updateSettings(
     updateChannel?: UpdateChannel
     updateMode?: UpdateMode
     compactIdleClaude?: boolean
+    continueLimitedChats?: boolean
     claudePromptSuggestions?: boolean
     followUps?: FollowUps
     sendWithModifierEnter?: boolean
@@ -1156,6 +1164,10 @@ export function updateSettings(
   if ('compactIdleClaude' in patch) {
     if (patch.compactIdleClaude === false) next.compactIdleClaude = false
     else delete next.compactIdleClaude
+  }
+  if ('continueLimitedChats' in patch) {
+    if (patch.continueLimitedChats === true) next.continueLimitedChats = true
+    else delete next.continueLimitedChats
   }
   if ('claudePromptSuggestions' in patch) {
     if (patch.claudePromptSuggestions === false) next.claudePromptSuggestions = false
@@ -1491,6 +1503,7 @@ const SETTINGS_KEYS = [
   'cleanBrowserUserAgent',
   'commands',
   'compactIdleClaude',
+  'continueLimitedChats',
   'conversationMachines',
   'customAgents',
   'defaultSessionView',
@@ -1613,6 +1626,7 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.updateChannel === 'latest') settings.updateChannel = 'latest'
   if (r.updateMode === 'notify' || r.updateMode === 'off') settings.updateMode = r.updateMode
   if (r.compactIdleClaude === false) settings.compactIdleClaude = false
+  if (r.continueLimitedChats === true) settings.continueLimitedChats = true
   if (r.claudePromptSuggestions === false) settings.claudePromptSuggestions = false
   if (r.followUps === 'agent' || r.followUps === 'queue' || r.followUps === 'steer') settings.followUps = r.followUps
   if (r.lowerAgentPriority === false) settings.lowerAgentPriority = false
@@ -1837,6 +1851,12 @@ export function codexKnowsFolder(configToml: string | undefined, folders: readon
 
 /** What a chat's start answers when the folder is not trusted yet (the page asks the user). */
 export const FOLDER_NOT_TRUSTED = 'The folder is not trusted yet'
+
+/**
+ * What a start on another machine answers when the command of an agent added in the settings has an
+ * API key in it: the command is all that is sent there of what the person wrote for this computer.
+ */
+export const KEY_IN_COMMAND = 'The command of this agent has an API key in it, which Oyakata does not send to another machine. Take it out in Settings → Agents, and set the key on that machine.'
 
 /**
  * What a Claude Code start answers when its command (its flags, or a `--settings` it names) would

@@ -21,7 +21,7 @@ import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer } from 'node:net'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { parsePs, PS_ARGS } from './processList.mjs'
@@ -36,8 +36,13 @@ process.env.OYAKATA_TRUST_ALL_FOLDERS = '1'
 
 const OWNER_FILE = '.e2e-owner'
 const PREFIX = 'oyakata-e2e-'
-/** The computer's temporary folder, where checks make theirs (taken before a check moves its own). */
-const BASE = tmpdir()
+/**
+ * The computer's temporary folder, where checks make theirs (taken before a check moves its own), by its
+ * real name: on a Mac it is reached through a link (/var is /private/var), and what a check compares would
+ * have two names. A check of a folder reached through a link makes that link itself. A Mac's is /tmp:
+ * its own for the person is so long that a socket in a check's folder passes the 104 bytes one may have.
+ */
+const BASE = realpathSync(process.platform === 'darwin' ? '/tmp' : tmpdir())
 const mine = []
 // The OS closes these connections when the check dies, even on a forced exit.
 // Loopback works across platforms and survives a test removing its data folder.

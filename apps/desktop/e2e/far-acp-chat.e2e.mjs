@@ -2,8 +2,8 @@
 // whose folder is there (ssh://<host>/..., wsl://<name>/...) runs `agy acp` there, in that folder; what is sent
 // reaches it and its answer shows, a permission it asks for is answered, a turn is stopped, files
 // are sent there and named by their paths there, and nothing it is told holds a path of this
-// computer. Then the app closes and, opened again, goes on with the same conversation. Hidden like
-// layout.e2e.mjs.
+// computer. Then the app closes and, opened again, goes on with the same conversation. An agent added
+// in the settings runs there the same way, without what is set for it here. Hidden like layout.e2e.mjs.
 //
 // The machine is this one, so what the stand-in for the agent writes there is read here. On Linux it
 // has another home folder, behind a stand-in for `ssh` that runs what it is given in a shell here
@@ -43,6 +43,7 @@ const COPY = '0a0b0c0d-3333-7333-8333-944455566677'
 // Speaks ACP the way `agy acp` does. It keeps its history in the folder it runs in, and takes no pictures.
 const agent = `const { appendFileSync, existsSync, readFileSync, writeFileSync } = require('node:fs')
 appendFileSync('started.log', JSON.stringify(process.argv.slice(2)) + '\\n')
+if (process.env.OWN_SECRET) appendFileSync('secret.log', process.env.OWN_SECRET)
 if (process.argv[2] !== 'acp') { console.log('1.5.25'); process.exit(0) }
 const out = (o) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\\n')
 let sessionId = '${SESSION}'
@@ -77,6 +78,12 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
       held = null
     } else if (m.method === 'session/prompt') {
       const text = m.params.prompt.filter((p) => p.type === 'text').map((p) => p.text).join('').split('\\n').pop()
+      // A copy made and asked in one run is that of a side question: the conversation is another.
+      if (m.params.sessionId !== sessionId) {
+        out({ method: 'session/update', params: { sessionId: m.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Beside it: ' + text + ' | ' + process.cwd() + ' | ' + process.platform } } } })
+        out({ id: m.id, result: { stopReason: 'end_turn' } })
+        continue
+      }
       remember('user', text)
       if (text === 'run') {
         asking = m.id
@@ -250,7 +257,15 @@ try {
   await idle()
 
   await say('/btw what is this?')
-  check('a side chat, which is run on this computer, says that it is not to be had there', await until(async () => (await page.locator('.composer').innerText()).includes('Side chat is not available on another machine yet.')), await shown())
+  const side = page.locator('section.side-question')
+  const besides = answer('what is this?').replace('got it:', 'beside it:')
+  check('a side question is answered by a copy of the conversation there', await until(async () => (await side.innerText()).toLowerCase().includes(besides), 60_000), await shown())
+  const copied = sent().find((m) => m.method === 'session/fork')
+  check('made in the folder there', copied?.params.sessionId === SESSION && slashed(copied.params.cwd).toLowerCase() === slashed(folder).toLowerCase(), JSON.stringify(copied))
+  check('which changes nothing there', sent().some((m) => m.method === 'session/set_mode' && m.params.sessionId === COPY && m.params.modeId === 'plan'))
+  check('and the conversation goes on without it', !read('history.json').includes('what is this?') && !(await said()).includes('beside it:'), read('history.json').slice(-600))
+  await captureWindow(app, join(shotsDir, 'far-acp-chat-side.png')).catch(() => {})
+  await side.getByRole('button', { name: 'Close side chat' }).click()
   await box.fill('')
 
   const all = read('sent.log')
@@ -273,8 +288,9 @@ try {
   check('in the same session', sent().filter((m) => m.method === 'session/prompt').at(-1)?.params.sessionId === SESSION)
   await idle()
 
+  const sentBefore = sent().length
   await say('/fork')
-  check('/fork copies the conversation there', await until(() => sent().some((m) => m.method === 'session/fork' && m.params.sessionId === SESSION && slashed(m.params.cwd).toLowerCase() === slashed(folder).toLowerCase()), 60_000), read('sent.log').slice(-600))
+  check('/fork copies the conversation there', await until(() => sent().slice(sentBefore).some((m) => m.method === 'session/fork' && m.params.sessionId === SESSION && slashed(m.params.cwd).toLowerCase() === slashed(folder).toLowerCase()), 60_000), read('sent.log').slice(-600))
   check('and opens the copy', await until(() => sent().some((m) => m.method === 'session/load' && m.params.sessionId === COPY), 60_000), read('sent.log').slice(-600))
 
   await page.locator('.tab', { hasText: 'Antigravity there' }).first().click({ button: 'right' })
@@ -321,6 +337,42 @@ try {
   check('a terminal is asked about too on another machine, before its command runs there', (await until(async () => (await trust().count()) === 1, 120_000)) && !(await ran()), await shown())
   await trust().click()
   check('and a yes runs it', await until(ran, 120_000), await shown())
+
+  // Agents added in the settings: one whose program is there, one whose is not, and one with a key in its command.
+  check('the app closes by itself', await closeApp(app, 'fifth'))
+  const own = JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
+  const key = ['sk', 'ant', 'api03', 'Ab1cD2eF3gH4iJ5kL6mN7oP8qR9sT0uV1wX2yZ3aB4cD5eF6'].join('-')
+  own.settings.customAgents = [
+    { id: 'custom-mytool', label: 'My tool', command: 'a-tool-of-this-computer', acp: 'agy acp --own' },
+    { id: 'custom-gone', label: 'Gone', command: 'no-such-tool', acp: 'no-such-tool acp' },
+    { id: 'custom-keyed', label: 'Keyed', command: 'agy', acp: `agy acp --key ${key}` },
+  ]
+  own.settings.agentEnv = { 'custom-mytool': 'OWN_SECRET=kept-here' }
+  own.sessions.push(...['gone', 'keyed'].map((name, i) => ({ id: `s_${name}`, vendor: `custom-${name}`, cwd: place, title: name, createdAt: 3 + i, view: 'chat', chatOnly: true })))
+  own.workbenches = [{ id: 'wb_main', name: 'Main', layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [0.5, 0.5], children: ['gone', 'keyed'].map((name) => ({ kind: 'pane', id: `p_${name}`, sessionId: `s_${name}` })) } }]
+  own.activeWorkbenchId = 'wb_main'
+  writeFileSync(join(userData, 'state.json'), JSON.stringify(own))
+  app = await launch()
+  page = await app.firstWindow({ timeout: 40_000 })
+  const errors = async () => (await page.locator('.composer-error').allInnerTexts()).join('\n')
+  check('one whose program is not there says so', await until(async () => (await errors()).includes(`no-such-tool was not found on ${distribution ?? host}`), 120_000), await errors())
+  check('one with an API key in its command is not started there, and says why', await until(async () => (await errors()).includes('has an API key in it'), 60_000) && !read('started.log').includes('--key'), await errors())
+  await captureWindow(app, join(shotsDir, 'far-acp-chat-own-refused.png')).catch(() => {})
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
+  const draft = page.locator('.new-page')
+  await draft.waitFor()
+  await draft.locator('[aria-label="Folder"] .pick-item', { hasText: distribution ?? host }).first().click()
+  await draft.locator('details.other-agents summary').click()
+  await draft.locator('details.other-agents').getByRole('button', { name: /My tool/ }).click()
+  const start = draft.getByRole('button', { name: /^Start chat/ })
+  check('one whose program is only there can be started as a chat', await until(() => start.isEnabled(), 30_000), await draft.innerText())
+  await captureWindow(app, join(shotsDir, 'far-acp-chat-own-new.png')).catch(() => {})
+  await draft.locator('textarea').first().fill('hello from my tool')
+  await start.click()
+  const chats = async () => (await page.locator('.pane .chat-list').allInnerTexts()).join('\n').toLowerCase()
+  check('it runs there by its chat command, and answers', await until(async () => (await chats()).includes(answer('hello from my tool')), 120_000) && read('started.log').includes('["acp","--own"]'), `${await chats()} ${read('started.log')}`)
+  check('what is set for it here does not go there', read('secret.log') === '' && !read('sent.log').includes('kept-here'), read('secret.log'))
+  await captureWindow(app, join(shotsDir, 'far-acp-chat-own.png')).catch(() => {})
 } finally {
   check('the app closes by itself', await closeApp(app, 'last'))
   restore()

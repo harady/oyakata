@@ -21,9 +21,13 @@ To see the sessions the Oyakata on another computer already has, open that compu
 3. The first time, Oyakata says what it puts on that machine. Nothing is put there until you agree.
 4. Open folders until you are in the right one, or type its path, and choose **Use this folder**. On a Windows machine, **Up one folder** from a drive lists the drives.
 
+A folder in WSL can also be given by its path as Windows writes it, such as `\\wsl.localhost\Ubuntu\home\me\app`: choose it with **Choose a folder…** on the New session page, or type it where the SSH address or the folder's path goes. Oyakata does not start a stopped distribution for that until you press **Connect**. One that WSL does not have, or that is of WSL 1, is refused.
+
 The folder is in the list of recent ones the next time, with the machine's name.
 
-The agents that run as a chat on this computer run there as a chat too, or in a terminal; the others, and an agent you added in Settings, start in a terminal there. On a Windows machine, a chat runs an agent installed with npm, with pnpm or with its own installer; one started by a command file that does more than start it (written by hand, say) starts in a terminal there. Before a chat starts in a folder there for the first time, Oyakata asks whether you trust it.
+The agents that run as a chat on this computer run there as a chat too, or in a terminal; the others start in a terminal there. On a Windows machine, a chat runs an agent installed with npm, with pnpm or with its own installer; one started by a command file that does more than start it (written by hand, say) starts in a terminal there. Before a chat starts in a folder there for the first time, Oyakata asks whether you trust it.
+
+An agent you added in Settings runs there by the same command, or by its **Chat command** as a chat, so its program has to be on that machine. The environment variables set for an agent in Settings stay on this computer: set those it needs on that machine. A command in which Oyakata recognizes an API key is not sent, and the session says so.
 
 Files and pictures you attach to a message, or drop on the terminal, are sent to that machine first, and the agent is given the path they have there. A file can be up to 100 MB; a folder cannot be sent.
 
@@ -131,11 +135,10 @@ On Linux and in WSL, the agent a terminal runs has the command, and the commands
 
 ## What does not work there yet
 
-- A side chat, with any agent, and **Continue in terminal** for Antigravity and OpenCode. They use a copy of the conversation made on this computer.
-- A chat with an agent you added in Settings. It starts in a terminal there.
+- **Continue in terminal** for Antigravity and OpenCode. It uses a copy of the conversation made on this computer.
 - A session there cannot read a conversation: `oyakata session read` and `oyakata session send --wait` are refused there.
-- Of the chats there, only Claude Code has the `oyakata` command. On Linux and in WSL, a shell started on its own there does not have it, and on Windows, a program a PowerShell starts (as Codex runs its commands) does not find it.
-- Only Claude Code reports its status through hooks there, in a chat or a terminal. For other agents in a terminal there, the status comes from what they do and print.
+- Of the chats there, Claude Code has the `oyakata` command, and Codex has it on Linux and in WSL. On Linux and in WSL, a shell started on its own there does not have it, and on Windows, a program a PowerShell starts (as Codex runs its commands) does not find it. Where the profile sets `PATH` anew (as Debian's does), a login shell there finds it as `"$OYAKATA_CLI_BIN/oyakata"`.
+- Only Claude Code and Codex report their status through hooks there: Claude Code in a chat or a terminal, Codex in a terminal. For other agents in a terminal there, the status comes from what they do and print.
 - `oyakata session new` starts a session there when a session on this computer runs it (see [cli.md](cli.md)). Schedules and bots start sessions on this computer only.
 - A phone starts a session only in a folder there that you trusted and used before, and not in a new worktree. If the computer cannot be reached then, nothing is started and the phone says so.
 - Files dragged from this computer cannot be dropped into the Files panel there.

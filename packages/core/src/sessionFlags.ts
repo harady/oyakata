@@ -58,7 +58,7 @@ export function archiveSession(state: AppState, id: string, now = Date.now()): A
   const next = updateSession(state, id, (s) => {
     const put = withTurnAt(withFlag(withFlag(withFlag(withFlag(s, 'archived', true), 'pinned', false), 'unread', false), 'unreadForAgent', false), undefined)
     if (put === s) return s
-    const { personReply: _reply, personPending: _pending, ...rest } = put
+    const { personReply: _reply, personPending: _pending, limitWait: _wait, ...rest } = put
     return { ...rest, archivedAt: now }
   })
   if (next === state) return state

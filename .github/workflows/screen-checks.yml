@@ -333,7 +333,7 @@ jobs:
           OYAKATA_E2E_CHECK_MINUTES: '8'
           OYAKATA_E2E_AGAIN: '2'
           OYAKATA_E2E_WSL: Ubuntu-24.04
-        run: node e2e/run-all.mjs wsl-terminal wsl-chat wsl-codex-chat far-acp-chat wsl-terminal-status wsl-cli move-to-machine
+        run: node e2e/run-all.mjs wsl-terminal wsl-chat wsl-codex-chat far-acp-chat wsl-terminal-status wsl-cli wsl-folder move-to-machine wsl-codex-status
       - name: Keep the pictures
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -415,6 +415,10 @@ jobs:
         if: '!cancelled()'
         working-directory: apps/desktop
         run: node --import ./e2e/appEnd.mjs e2e/ssh-windows-terminal-status.e2e.mjs far-admin
+      - name: The status of Codex in a terminal there, as an administrator
+        if: '!cancelled()'
+        working-directory: apps/desktop
+        run: node --import ./e2e/appEnd.mjs e2e/ssh-windows-codex-status.e2e.mjs far-admin
       - name: The oyakata command in sessions there, as an administrator
         if: '!cancelled()'
         working-directory: apps/desktop

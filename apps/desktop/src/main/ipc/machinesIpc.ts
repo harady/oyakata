@@ -6,7 +6,7 @@ import { farPortOf, hasLaunchOptions, MACHINE_KINDS, parsePlace, parseState, usa
 import type { FilesThere, MachineConnected, MachineList, MachineProgress, PortHere } from '../../shared/api'
 import { acpTakesPictures } from '../acpSessions'
 import { appState } from '../appState'
-import { sentAsPicture } from '../claudeStreamSessions'
+import { sentAsPicture } from '../attachedPicture'
 import { filesThere } from '../farAttachments'
 import { machineName } from '../farConversations'
 import { FarError } from '../farParts'

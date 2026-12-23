@@ -5,6 +5,7 @@ import { agreesToRepository } from '../autoFix'
 import * as terminals from '../terminalPool'
 import type { WorktreeChoiceValue, DraftWorktreeAttempt, JustTrusted } from '../newSession'
 import { t } from '../i18n'
+import { worktreeProblem } from '../ownWords'
 import { makeWorktree, worktreeMade } from './newWorktree'
 import { setUpWorktree } from './setUpWorktree'
 import { newSessionItem, newSessionPullRequest } from '../newSessionKept'
@@ -83,7 +84,7 @@ export function createDraftStart(ctx: { stateRef: RefObject<AppState | null>; up
         return null
       }
       if (!made.ok) {
-        const error = t(made.error)
+        const error = worktreeProblem(made.error, t)
         keepWorktreeAttempt(session.id, { ...attempt, creating: false, error })
         return error
       }

@@ -18,6 +18,8 @@ import { farEnv, farProgram, farProgramProblem, keepFarFilesOf, putFarFiles, tid
 import type { FarFile } from '../shared/farJobs'
 import { movingSessions } from './mainContext'
 import { noteMachineIdentity } from './machineIdentity'
+import { sideProgramThere } from './sideProgram'
+import type { StartPiped } from '../shared/pipedProgram'
 import { startOn, type Machine } from './machineStart'
 import { connectToMachine, keepOnlyOnMachine, machineReachedNow, type MachineReached } from './sessionHost'
 
@@ -165,14 +167,26 @@ export function machineEnv(machine: Machine): Promise<Record<string, string>> {
 /**
  * The program that starts `words` on `machine`, reached, without a shell, and what it is given: on
  * Windows the `.cmd` npm writes is read there for what it starts (see pipeCommand.ts). Throws with why not.
+ * `look`: elsewhere too it is looked for first, to say so when it is not there.
  */
-export async function machineProgram(machine: Machine, words: readonly string[]): Promise<{ file: string; args: string[] }> {
+export async function machineProgram(machine: Machine, words: readonly string[], look = false): Promise<{ file: string; args: string[] }> {
   const r = reached.get(machineName(machine))
   if (!r) throw new Error(`${machine.name} is not reached`)
-  if (r.far.system !== 'win32') return { file: words[0]!, args: words.slice(1) }
+  if (r.far.system !== 'win32' && !look) return { file: words[0]!, args: words.slice(1) }
   const got = await farProgram(r.start, r.far, words, await r.asked)
-  if ('error' in got) throw new Error(farProgramProblem(words, got.error))
+  if ('error' in got) throw new Error(got.error === `${words[0]} was not found` ? `${words[0]} was not found on ${machine.name}. Install it there, then restart this session.` : farProgramProblem(words, got.error))
   return got
+}
+
+/**
+ * How `command` runs in `cwd` on `machine` beside the sessions there, spoken to from here (see
+ * sideProgram.ts), with the environment of the person's programs; null while it is not reached.
+ */
+export async function machineSide(machine: Machine, command: string, cwd: string): Promise<StartPiped | null> {
+  const r = reached.get(machineName(machine))
+  if (!r || !machineReachedNow(machine)) return null
+  const env = await r.asked.catch(() => null)
+  return env && sideProgramThere(r.start, r.far, command, cwd, env)
 }
 
 /**

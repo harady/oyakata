@@ -81,6 +81,18 @@ export function placeText(machine: Machine | null, path: string): string {
 }
 
 /**
+ * The folder in WSL that a path as Windows writes it names (`\\wsl.localhost\Ubuntu\home\me`, or
+ * `\\wsl$\…`): the distribution, as written there, and the path in it. Null for any other path. Only
+ * the text is read: looking at such a path would start the distribution.
+ */
+export function wslFolderOf(path: string): Place & { machine: Machine } | null {
+  const match = /^[\\/]{2}(?:\?[\\/]UNC[\\/])?wsl(?:\.localhost|\$)[\\/]([^\\/]+)(.*)$/i.exec(path.trim())
+  if (!match || !usableMachineName(match[1]!)) return null
+  const place = parsePlace(placeText({ kind: 'wsl', name: match[1]! }, match[2]!.replace(/[\\/]+$/, '') || '/'))
+  return place?.machine ? { machine: place.machine, path: place.path } : null
+}
+
+/**
  * The system a place's machine runs, as Node names it: `here` for this computer. Another machine's
  * is told by its paths: a drive letter, or a network folder's two slashes, is Windows.
  */

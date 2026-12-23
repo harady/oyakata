@@ -7,7 +7,8 @@ export const usage: Readonly<Record<string, string>> = {
   'The app will continue then.': 'リセットされたら、自動で続行します。',
   'Continue when it resets': 'リセットされたら続行',
   'Do not continue automatically': '自動で続行しない',
-  '5-hour': '5 時間',
+  // With a space before the number: it comes right after a Japanese word.
+  '5-hour': ' 5 時間',
   'Shows after a reply': '返事のあとに出ます',
   '{state}. {why}': '{state}。{why}',
   'Grok did not say its usage.': 'Grok が使用量を返しませんでした。',
