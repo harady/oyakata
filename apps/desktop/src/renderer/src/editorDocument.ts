@@ -308,6 +308,8 @@ export class EditorDocument {
     this.known = text
     this.savedVersion = unsure.at
     this.dirty = this.model.getAlternativeVersionId() !== unsure.at
+    // Taken back to what was there before, say: the disk has what was typed then.
+    this.schedule()
   }
 
   private async write(text: string, at: number, overwrite: boolean, anew = false) {
@@ -363,6 +365,12 @@ export class EditorDocument {
       const read = await window.oyakata.readTextFile(this.path)
       if ('error' in read) {
         if (take) this.problem = read.error === 'apart' ? 'apart' : 'unreadable'
+        // Its machine is reached again, and the file is not there or not text any more: a save says which.
+        else if (this.problem === 'apart' && read.error !== 'apart') {
+          this.unsure = null
+          this.problem = null
+          this.schedule()
+        }
         return
       }
       if (take && this.version !== version) return

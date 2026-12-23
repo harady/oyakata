@@ -1,19 +1,26 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { parsePlace } from '@oyakata/core'
 import type { FolderTextMatch, FolderTextSearch } from '../../shared/api'
 import { t } from './i18n'
 
 export type FileTreeAction = 'file' | 'folder' | 'search' | 'rename' | 'delete'
 const TITLES = { file: 'New file', folder: 'New folder', search: 'Find in folder', rename: 'Rename', delete: 'Move to trash' } as const
+/** Whether it was done there is not known: it may have been, just before. */
+const CUT_OFF = 'That machine is not connected, or was cut off before it answered. Look at the files again before you repeat this.'
+/** The machine there finishes what it was given for a moment longer, so how much is gone is not known. */
+const CUT_OFF_DELETING = 'That machine is not connected, or was cut off before it answered. Some or all of it may be deleted already: look at the files again first.'
 const RENAME_ERRORS = {
   name: 'Enter a valid file or folder name.',
   exists: 'An entry with this name already exists.',
   unavailable: 'The entry could not be renamed.',
+  apart: CUT_OFF,
   protected: 'This file changes how the agent runs and cannot be given this name.',
 } as const
 const CREATE_ERRORS = {
   name: 'Enter a valid file or folder name.',
   exists: 'An entry with this name already exists.',
   unavailable: 'The entry could not be created in this folder.',
+  apart: CUT_OFF,
   protected: 'This file changes how the agent runs and cannot be created here.',
 } as const
 
@@ -21,7 +28,7 @@ export function FileTreeDialog(props: {
   action: FileTreeAction
   folder: string
   sub: string
-  /** Rename and move to the trash: the entry, its path from the folder's top and its name. */
+  /** Rename and move to the trash (on another machine, delete for good): the entry, its path from the folder's top and its name. */
   target?: { path: string; name: string; folder: boolean }
   onClose: () => void
   onCreated: (path: string) => void
@@ -37,6 +44,10 @@ export function FileTreeDialog(props: {
   const [result, setResult] = useState<FolderTextSearch>()
   const searching = props.action === 'search'
   const trashing = props.action === 'delete'
+  // The trash is this computer's: on another machine an entry is deleted for good, and it says so.
+  const machine = parsePlace(props.folder)?.machine?.name
+  const forGood = trashing && !!machine
+  const deleteFailed = forGood ? 'The entry could not be deleted. Some of it may be gone.' : 'The entry could not be moved to the trash.'
   const renaming = props.action === 'rename'
   const box = useRef<HTMLInputElement>(null)
   useEffect(() => {
@@ -71,10 +82,11 @@ export function FileTreeDialog(props: {
         const target = props.target
         if (!target) throw new Error('no target')
         if (trashing) {
-          if (await window.oyakata.trashFolderEntry(props.folder, target.path)) {
+          const done = forGood ? await window.oyakata.deleteFarEntry(props.folder, target.path) : await window.oyakata.trashFolderEntry(props.folder, target.path) ? 'deleted' : 'failed'
+          if (done === 'deleted') {
             close()
             props.onTrashed(target.path)
-          } else setError(t('The entry could not be moved to the trash.'))
+          } else setError(t(done === 'apart' ? CUT_OFF_DELETING : deleteFailed))
         } else {
           const renamed = await window.oyakata.renameFolderEntry(props.folder, target.path, input)
           if ('error' in renamed) setError(t(RENAME_ERRORS[renamed.error]))
@@ -92,7 +104,7 @@ export function FileTreeDialog(props: {
         }
       }
     } catch {
-      setError(t(searching ? 'This folder could not be searched.' : trashing ? 'The entry could not be moved to the trash.' : renaming ? RENAME_ERRORS.unavailable : CREATE_ERRORS.unavailable))
+      setError(t(searching ? 'This folder could not be searched.' : trashing ? deleteFailed : renaming ? RENAME_ERRORS.unavailable : CREATE_ERRORS.unavailable))
     } finally {
       setBusy(false)
     }
@@ -105,14 +117,15 @@ export function FileTreeDialog(props: {
     onCancel={(event) => { event.preventDefault(); if (!busy) close() }}
   >
     <header className="modal-head">
-      <h1 id={title}>{t(TITLES[props.action])}</h1>
+      <h1 id={title}>{t(forGood ? 'Delete permanently' : TITLES[props.action])}</h1>
       <button type="button" className="mini" aria-label={t('Close')} title={t('Close')} disabled={busy} onClick={close}>×</button>
     </header>
     <p className="hint" title={props.folder}>{props.sub || props.folder}</p>
     <form className="file-tree-form" onSubmit={(event) => void submit(event)}>
       {trashing ? <>
-        <p>{t(props.target?.folder ? 'Move the folder “{name}” and everything in it to the trash?' : 'Move “{name}” to the trash?', { name: props.target?.name ?? '' })}</p>
-        <button type="submit" className="primary" autoFocus disabled={busy}>{t('Move to trash')}</button>
+        {forGood ? <p>{t(props.target?.folder ? 'Delete the folder “{name}” and everything in it from {machine}?' : 'Delete “{name}” from {machine}?', { name: props.target?.name ?? '', machine })} {t('This cannot be undone.')}</p>
+          : <p>{t(props.target?.folder ? 'Move the folder “{name}” and everything in it to the trash?' : 'Move “{name}” to the trash?', { name: props.target?.name ?? '' })}</p>}
+        <button type="submit" className="primary" autoFocus={!forGood} disabled={busy}>{t(forGood ? 'Delete permanently' : 'Move to trash')}</button>
       </> : <>
         <input ref={box} autoFocus aria-label={label} placeholder={label} value={input} disabled={busy} maxLength={searching ? 200 : 255}
           onChange={(event) => setInput(event.currentTarget.value)} />

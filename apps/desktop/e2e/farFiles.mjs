@@ -1,6 +1,6 @@
 // Sees that the Files panel shows the folder of the session shown, which is on another machine, that
-// its files open and are saved there, and that nothing is offered that makes, renames or deletes one
-// or that opens a program here.
+// its files open and are saved, made, renamed and deleted there, and that nothing is offered that
+// opens a program here.
 // Used by the checks of each kind of machine, after changedRepository made the folder's repository.
 
 /** Says something of a file to the stand-in for an agent, which says it again: its reply names the file. */
@@ -38,7 +38,7 @@ export async function checkFilesThere(page, check, until, { app, write, place, c
   await side.getByRole('tab', { name: 'Files' }).click()
   check('the files there are listed', await until(async () => (await row('a.txt').isVisible()) && (await row('new.txt').isVisible()), 30_000), await text())
   check('with what git there says of them', await until(async () => (await row('a.txt').locator('.file-mark').innerText()) === 'M' && (await row('new.txt').locator('.file-mark').innerText()) === 'U', 30_000), await text())
-  check('it says whose files they are, and what can be done with them', /These files are on .+\. You can edit them here, but not yet make, rename or delete one\./.test(await text()), await text())
+  check('it says whose files they are', /These files are on .+\./.test(await text()), await text())
 
   await row('a.txt').dblclick()
   check('a file opens in the editor', await until(async () => /two é/.test(await lines()), 30_000), await editor.innerText().catch(() => 'no editor'))
@@ -66,11 +66,56 @@ export async function checkFilesThere(page, check, until, { app, write, place, c
   await menu.waitFor()
   const items = (await menu.locator('.menu-item').allInnerTexts()).map((item) => item.split('\n')[0])
   check('its menu opens it and copies its path', ['Open file', 'Copy path', 'Copy relative path', 'Copy file name'].every((item) => items.includes(item)), items.join())
-  check('and offers nothing that renames or deletes it, or that opens it with a program here', !items.some((item) => /^(New|Rename|Move|Open in|Reveal|Copy$|Attach|Save)/.test(item)), items.join())
+  check('and offers nothing that opens it with a program here, nor a trash there', !items.some((item) => /^(Move|Open in|Reveal|Copy$|Attach|Save)/.test(item)), items.join())
   await shot('files-menu')
   await menu.locator('.menu-item').filter({ hasText: /^Copy path$/ }).click()
   const copied = () => app.evaluate(() => globalThis.oyakataTestClipboard)
   check('the path copied is the one it has there', await until(async () => (await copied()) === `${place.replace(/^[a-z]+:\/\/[^/]+/, '').replace(/^\/(?=[A-Z]:)/, '')}/a.txt`), await copied())
+
+  // A folder is made, then a file in it, which gets another name, and both are deleted.
+  const choose = async (path, label) => {
+    await row(path).click({ button: 'right' })
+    await menu.locator('.menu-item').filter({ hasText: new RegExp(`^${label}…`) }).click()
+  }
+  const dialog = page.locator('.file-tree-dialog')
+  const name = async (text) => {
+    await dialog.locator('input').fill(text)
+    await dialog.locator('input').press('Enter')
+  }
+  const isThere = (sub, wanted) => page.evaluate(async ([at, sub, wanted]) => !!(await window.oyakata.folderEntries(at, sub))?.entries.some((e) => e.name === wanted), [place, sub, wanted])
+  await choose('docs', 'New folder')
+  await name('drafts')
+  check('a folder is made there', (await until(() => row('docs/drafts').isVisible(), 30_000)) && (await isThere('docs', 'drafts')), await text())
+  await choose('docs/drafts', 'New file')
+  await name('first.txt')
+  check('and a file in it, which opens', (await until(() => row('docs/drafts/first.txt').isVisible(), 30_000)) && (await until(() => page.locator('.pane').getByText('first.txt').first().isVisible())) && (await isThere('docs/drafts', 'first.txt')), await text())
+  await choose('docs/drafts/first.txt', 'Rename')
+  await name('second.txt')
+  check('it gets another name there', (await until(() => row('docs/drafts/second.txt').isVisible(), 30_000)) && !(await isThere('docs/drafts', 'first.txt')), await text())
+  // Deleted, or given another name, before what was typed in it is saved.
+  const gone = editor.getByText('This file was deleted on disk. Your edits are kept here.')
+  for (const [what, take] of [['renamed', (at) => window.oyakata.renameFolderEntry(at, 'docs/drafts/second.txt', 'third.txt')], ['deleted', (at) => window.oyakata.deleteFarEntry(at, 'docs/drafts/third.txt')]]) {
+    const path = what === 'renamed' ? 'docs/drafts/second.txt' : 'docs/drafts/third.txt'
+    await row(path).dblclick({ timeout: 30_000 })
+    await until(async () => (await page.locator('.pane').getByText(path.split('/').at(-1)).count()) > 0 && (await lines()).trim() === '', 30_000)
+    await editor.locator('.view-lines').click()
+    await page.keyboard.type(`typed before it was ${what}`)
+    await page.evaluate(take, place)
+    check(`what is typed in a file that is ${what} meanwhile is kept, and it says so`, (await until(() => gone.isVisible(), 30_000)) && (await lines()).includes(`typed before it was ${what}`), await editor.innerText())
+    if (what === 'renamed') {
+      check('the file under its new name has none of it', (await page.evaluate(async (at) => (await window.oyakata.readTextFile(`${at}/docs/drafts/third.txt`)).text, place)) === '')
+    }
+    await editor.getByRole('button', { name: 'Save it again' }).click()
+    check('and it is saved anew when asked', await until(async () => (await page.evaluate(async ([at, path]) => (await window.oyakata.readTextFile(`${at}/${path}`)).text, [place, path])) === `typed before it was ${what}`, 20_000))
+  }
+  await choose('docs/drafts', 'Delete permanently')
+  check('deleting says that it is for good, and from which machine', /everything in it from .+\? This cannot be undone\./.test(await dialog.innerText()), await dialog.innerText())
+  await shot('files-delete')
+  await page.keyboard.press('Enter')
+  check('Enter as it opens closes it, and nothing is deleted', (await until(async () => (await dialog.count()) === 0)) && await isThere('docs/drafts', 'second.txt'))
+  await choose('docs/drafts', 'Delete permanently')
+  await dialog.getByRole('button', { name: 'Delete permanently' }).click()
+  check('and it is deleted with what is in it', (await until(async () => (await row('docs/drafts').count()) === 0, 30_000)) && !(await isThere('docs', 'drafts')), await text())
 
   await row('picture.svg').click()
   const viewer = page.locator('.image-viewer')
@@ -87,7 +132,7 @@ export async function checkFilesThere(page, check, until, { app, write, place, c
   await row('large.png').click()
   check('one the viewer does not take says so in the editor', await until(() => editor.getByText('This file is too large to open here.').isVisible(), 30_000), await page.locator('.pane').first().innerText().catch(() => ''))
 
-  await row('docs').click()
+  // Opened already, by the folder made in it.
   await row('docs/guide.md').click({ timeout: 30_000 })
   await page.getByRole('button', { name: 'Preview', exact: true }).click({ timeout: 10_000 }).catch(() => {})
   await page.locator('.file-preview').getByRole('link', { name: 'the first file' }).click({ timeout: 30_000 })
@@ -105,10 +150,12 @@ export async function checkFilesThere(page, check, until, { app, write, place, c
       outside: await window.oyakata.readTextFile(`${above}/other.txt`),
       written: await window.oyakata.writeTextFile(`${above}/other.txt`, 'x', null, false),
       stale: await window.oyakata.writeTextFile(`${at}/a.txt`, 'x', 'not what is there', false),
-      made: await window.oyakata.createFolderEntry(at, '', 'made.txt', false),
-      renamed: await window.oyakata.renameFolderEntry(at, 'a.txt', 'b.txt'),
-      gone: await window.oyakata.trashFolderEntry(at, 'a.txt'),
+      made: await window.oyakata.createFolderEntry(at, '..', 'made.txt', false),
+      renamed: await window.oyakata.renameFolderEntry(at, '../other.txt', 'b.txt'),
+      gone: await window.oyakata.deleteFarEntry(at, '../other.txt'),
+      top: await window.oyakata.deleteFarEntry(at, ''),
+      trashed: await window.oyakata.trashFolderEntry(at, 'a.txt'),
     }
   }, place)
-  check('nothing outside the folder is read or written, and nothing in it made, renamed or deleted', refused.above === null && refused.up === null && refused.outside.error === 'unreadable' && refused.written.error === 'failed' && refused.stale.error === 'changed' && !!refused.made.error && !!refused.renamed.error && refused.gone === false, JSON.stringify(refused))
+  check('nothing outside the folder is read, written, made, renamed or deleted, nor the folder itself', refused.above === null && refused.up === null && refused.outside.error === 'unreadable' && refused.written.error === 'failed' && refused.stale.error === 'changed' && !!refused.made.error && !!refused.renamed.error && refused.gone === 'failed' && refused.top === 'failed' && refused.trashed === false, JSON.stringify(refused))
 }

@@ -79,7 +79,7 @@ The **Files** panel lists the files of a session's folder there, with what git t
 
 Edit a text file as you would one here: it is saved on that machine, by itself or with Ctrl+S. If the agent changed the file meanwhile, nothing is written until you choose which text to keep. If the connection is lost, your edits stay in the editor; once that machine is connected again, Oyakata looks at the file there before it saves them.
 
-Making, renaming and deleting files is not in the panel yet: ask the agent, or use a terminal there. An image cannot be dropped into a Markdown file there. PDF, sound and video files, and previews of web pages, are not shown.
+Right-click the list to make, rename or delete a file or folder, as here. What you delete there is gone for good: it does not go to a trash, and Oyakata says so before it asks. Files cannot be dropped into the list there, nor images into a Markdown file. PDF, sound and video files, and previews of web pages, are not shown.
 
 ## See what changed there
 
@@ -137,7 +137,7 @@ On Linux and in WSL, the agent a terminal runs has the command, and the commands
 - Of the chats there, only Claude Code has the `oyakata` command. On Linux and in WSL, a shell started on its own there does not have it, and on Windows, a program a PowerShell starts (as Codex runs its commands) does not find it.
 - Only Claude Code reports its status through hooks there, in a chat or a terminal. For other agents in a terminal there, the status comes from what they do and print.
 - `oyakata session new` starts a session there when a session on this computer runs it (see [cli.md](cli.md)). Schedules, bots and the phone start sessions on this computer only.
-- The Files panel shows and saves the files there, but does not make, rename or delete one.
+- Files dragged from this computer cannot be dropped into the Files panel there.
 - A new worktree there goes in the repository's `.claude/worktrees` folder, whatever folder the settings name.
 - The list that `#` opens in a message, of a repository's issues and pull requests, is for folders on this computer.
 
