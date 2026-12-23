@@ -16,9 +16,9 @@ By system first, then by agent. If you hit one that is not here, see [Troublesho
 - The sign-in check runs through `cmd.exe` and gives up after 20 seconds.
 - In a terminal session, Claude Code's model, effort, fast mode and context chips come from its status line, which needs a POSIX shell (Git Bash, which Claude Code needs too). Without one, the chips show what the session started with. A chat gets the model and the context from the agent's own events; effort and fast mode are what it started with.
 
-### Windows with WSL
+### WSL and other machines
 
-- A session can run in a folder inside a WSL distribution, or on a computer over SSH. Its hooks and the `oyakata` command, chats with agents other than Claude Code, and the Files and Changes panels are not there yet. See [Working on another machine](another-machine.md); if you need one of these, open an issue.
+- A session can run in a folder inside a WSL distribution, or on a computer over SSH (experimental). The `oyakata` command, status from hooks in a terminal, chats with agents other than Claude Code and Codex, and the Files and Changes panels are not there yet. See [Working on another machine](another-machine.md); if you need one of these, open an issue.
 
 ### Linux
 

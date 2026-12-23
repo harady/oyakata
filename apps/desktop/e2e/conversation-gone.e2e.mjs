@@ -116,7 +116,10 @@ if (args.includes('app-server')) {
       out({ id: m.id, error: { code: -32600, message: 'no rollout found for thread id ' + m.params.threadId } })
     } else if (m.method === 'thread/resume' && existsSync(join(day, m.params.threadId + '.open'))) {
       began(m.params.threadId)
-      out({ id: m.id, error: { code: -32600, message: 'failed to initialize thread persistence: thread-store conflict: thread ' + m.params.threadId + ' already has an active writer' } })
+      out({ id: m.id, error: { code: -32600, message: 'thread ' + m.params.threadId + ' already has an active writer' } })
+    } else if (m.method === 'thread/fork') {
+      began('copy of ' + m.params.threadId)
+      answer({ thread: { id: randomUUID(), cwd: m.params.cwd }, model: 'stand-in', sandbox: { type: 'workspaceWrite' }, approvalPolicy: 'on-request' })
     } else if (m.method === 'thread/start' || m.method === 'thread/resume') {
       began(m.params.threadId)
       answer({ thread: { id: m.params.threadId ?? randomUUID(), cwd: m.params.cwd }, model: 'stand-in', sandbox: { type: 'workspaceWrite' }, approvalPolicy: 'on-request' })
@@ -133,7 +136,7 @@ if (args.includes('app-server')) {
 `,
 )
 
-const conversation = (n) => `5a1e0000-0000-4000-8000-00000000000${n}`
+const conversation = (n) => `5a1e0000-0000-4000-8000-${String(n).padStart(12, '0')}`
 // The last ones have their record after all: one the agent could not read, and one in another account's folder.
 const CASES = [
   { id: 's_claude_terminal', vendor: 'claude', title: 'Claude terminal', gone: true },
@@ -144,6 +147,7 @@ const CASES = [
   { id: 's_unreadable_chat', vendor: 'codex', title: 'Unreadable chat', chat: true },
   { id: 's_elsewhere_chat', vendor: 'claude', title: 'Elsewhere chat', chat: true },
   { id: 's_open_chat', vendor: 'codex', title: 'Open in another program', chat: true, open: true },
+  { id: 's_copied_chat', vendor: 'codex', title: 'Gone on in a copy', chat: true, open: true, copied: true },
   // Started and never written to: no record was ever made, so there is nothing to resume.
   { id: 's_unsaid_claude_chat', vendor: 'claude', title: 'Never written to, Claude', chat: true, unsaid: true },
   { id: 's_unsaid_codex_chat', vendor: 'codex', title: 'Never written to, Codex', chat: true, unsaid: true },
@@ -155,9 +159,11 @@ writeFileSync(join(claudeRecords, `${byId('s_unreadable_terminal')}.jsonl`), '')
 writeFileSync(join(claudeRecords, `${byId('s_unreadable_terminal')}.denied`), '')
 writeFileSync(join(codexRecords, `rollout-2026-11-30T09-00-00-${byId('s_unreadable_chat')}.jsonl`), '')
 writeFileSync(join(codexRecords, `${byId('s_unreadable_chat')}.denied`), '')
-writeFileSync(join(codexRecords, `rollout-2026-11-30T10-00-00-${byId('s_open_chat')}.jsonl`), '')
-const openMark = join(codexRecords, `${byId('s_open_chat')}.open`)
-writeFileSync(openMark, '')
+const openMark = (id) => join(codexRecords, `${byId(id)}.open`)
+for (const id of ['s_open_chat', 's_copied_chat']) {
+  writeFileSync(join(codexRecords, `rollout-2026-11-30T10-00-00-${byId(id)}.jsonl`), '')
+  writeFileSync(openMark(id), '')
+}
 writeFileSync(join(otherAccount, 'projects', 'e2e-project', `${byId('s_elsewhere_chat')}.jsonl`), '')
 
 const quoted = (file) => (process.platform === 'win32' ? `node "${file}"` : `node '${file}'`)
@@ -227,7 +233,14 @@ try {
       check(`${c.title}: it says so, and what to do`, told && said.includes('Close it there, then click Restart'), said)
       check(`${c.title}: without Codex's own log`, !said.includes('active writer') && (await note.locator('.composer-error').count()) === 0, said)
       check(`${c.title}: and not that there is no record`, (await bar.count()) === 0)
-      rmSync(openMark)
+      if (c.copied) {
+        await note.getByRole('button', { name: 'Continue in a copy' }).click()
+        check(`${c.title}: a copy goes on in the same tab, the original left open there`, await until(() => starts(c.id).length === 2 && starts(c.id)[1].resumed === 'copy of ' + c.conversation) &&
+          await until(() => page.locator('.composer textarea').isEnabled()) && await until(() => !!saved(c.id).vendorSessionId && saved(c.id).vendorSessionId !== c.conversation), JSON.stringify([starts(c.id), saved(c.id)]))
+        check(`${c.title}: named as a copy`, saved(c.id).title === `${c.title} (fork)`, saved(c.id).title)
+        continue
+      }
+      rmSync(openMark(c.id))
       await stopped.click()
       check(`${c.title}: closed there, Restart goes on with the same conversation`, await until(() => starts(c.id).length === 2 && starts(c.id)[1].resumed === c.conversation) && await until(() => page.locator('.composer textarea').isEnabled()), JSON.stringify(starts(c.id)))
       check(`${c.title}: and the note goes`, await until(async () => (await note.count()) === 0))

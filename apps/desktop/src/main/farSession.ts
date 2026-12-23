@@ -68,7 +68,7 @@ export async function farProgram(start: StartFar, far: Pick<FarReady, 'helper'>,
 
 /**
  * Why a chat there did not start, from why its command could not be made a program: one that is
- * there but needs a shell (a script other than npm's, say) still runs in a terminal there.
+ * there but needs a shell (a command file written by hand, say) still runs in a terminal there.
  */
 export function farProgramProblem(words: readonly string[], error: string): string {
   return error === `${words[0]} was not found` ? error : `${error}. Start it in a terminal there instead, where PowerShell starts it.`

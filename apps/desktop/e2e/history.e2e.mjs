@@ -521,6 +521,59 @@ try {
     saved().sessions.some((session) => session.vendor === 'opencode' && session.vendorSessionId === 'ses_historyPlan1' && session.cwd === app)))
   await search2.fill('')
 
+  // Left open in another program, with what Claude Code keeps of its live sessions: asked about first.
+  const liveSessions = join(claudeHome, 'sessions')
+  mkdirSync(liveSessions, { recursive: true })
+  const openIn = (pid, sessionId, startedAt = Date.now()) => {
+    const file = join(liveSessions, `${pid}.json`)
+    writeFileSync(file, JSON.stringify({ pid, sessionId, startedAt }))
+    return file
+  }
+  const elsewhere = page.locator('dialog.open-elsewhere')
+  const sessionsOf = (id) => saved().sessions.filter((session) => session.vendorSessionId === id || session.forkOf === id)
+  const argsWith = (id) => launches().filter((args) => Array.isArray(args) && args[args.indexOf('--resume') + 1] === id)
+  const resumeFromHistory = async (title) => {
+    await search2.fill(title)
+    const row = rows.filter({ hasText: title })
+    await row.first().waitFor()
+    if (!(await row.first().getByRole('button', { name: 'Resume', exact: true }).count())) await row.first().locator('.history-head').click()
+    await row.first().getByRole('button', { name: 'Resume', exact: true }).click()
+  }
+  const openId = '12121212-1212-4212-8212-000000000001'
+  const bothId = '12121212-1212-4212-8212-000000000002'
+  const leftId = '12121212-1212-4212-8212-000000000003'
+  claudeFile(openId, app, [user(openId, app, 'Plan the harbor tour', 'o1'), agent(openId, app, 'Three stops.', 'o2')])
+  claudeFile(bothId, app, [user(bothId, app, 'Count the lanterns', 'o3'), agent(bothId, app, 'Twelve.', 'o4')])
+  claudeFile(leftId, app, [user(leftId, app, 'Sort the postcards', 'o5'), agent(leftId, app, 'Sorted.', 'o6')])
+  await page.getByRole('button', { name: 'Refresh', exact: true }).first().click()
+  let live = openIn(process.pid, openId)
+  await resumeFromHistory('Plan the harbor tour')
+  check('a conversation open in another program is asked about before going on with it', await until(page, () => elsewhere.isVisible()) && !sessionsOf(openId).length && !argsWith(openId).length)
+  check('it says how to go on with the original', (await elsewhere.innerText()).includes('To go on with the original, close it there first.'))
+  await shot('history-6-open-elsewhere.png')
+  check('going on in a copy is what Enter does', await elsewhere.getByRole('button', { name: 'Continue in a copy' }).evaluate((button) => button === document.activeElement))
+  await elsewhere.getByRole('button', { name: 'Cancel' }).click()
+  check('cancelling starts nothing', !(await elsewhere.count()) && !sessionsOf(openId).length && !argsWith(openId).length)
+  await resumeFromHistory('Plan the harbor tour')
+  await elsewhere.waitFor()
+  await page.keyboard.press('Enter')
+  check('a copy is a session of its own, that forks the conversation', await until(page, () => argsWith(openId).length === 1 && argsWith(openId)[0].includes('--fork-session')) &&
+    // Started, it goes by the ID of the copy.
+    await until(page, () => saved().sessions.some((session) => session.title === 'Plan the harbor tour (fork)' && argsWith(openId)[0].includes(session.vendorSessionId))) && !saved().sessions.some((session) => session.vendorSessionId === openId), JSON.stringify([argsWith(openId), saved().sessions]))
+  live = openIn(process.pid, bothId)
+  await resumeFromHistory('Count the lanterns')
+  await elsewhere.getByRole('button', { name: 'Continue anyway' }).click()
+  check('going on anyway resumes the conversation itself', await until(page, () => argsWith(bothId).length === 1 && !argsWith(bothId)[0].includes('--fork-session') && saved().sessions.some((session) => session.vendorSessionId === bothId)), JSON.stringify(argsWith(bothId)))
+  rmSync(live)
+  // Left by a program that was killed: one whose number is now another's, and one whose number is nobody's.
+  live = openIn(process.pid, leftId, Date.now() - 24 * 3_600_000)
+  const nobody = openIn(99_999_999, leftId)
+  await resumeFromHistory('Sort the postcards')
+  check('a record left behind asks nothing', await until(page, () => argsWith(leftId).length === 1 && saved().sessions.some((session) => session.vendorSessionId === leftId)) && !(await elsewhere.count()), JSON.stringify(argsWith(leftId)))
+  rmSync(live)
+  rmSync(nobody)
+  await search2.fill('')
+
   const outsideId = 'dca8ae18-6bf7-48d6-a9a8-38bf62fd076b'
   claudeFile(outsideId, app, [user(outsideId, app, 'Resume me from the shell', 'resume1')])
   const records = join(claudeHome, 'sessions')
@@ -535,13 +588,14 @@ try {
   check('a shell launch refuses a conversation still open outside the app', await until(page, async () =>
     (await electronApp.evaluate(() => globalThis.oyakataTestResumeProblems ?? [])).some((message) => message.includes('other terminal'))) &&
     !saved().sessions.some((session) => session.vendorSessionId === outsideId))
-  rmSync(liveRecord)
+  // From here on, one left by a killed program, whose number is another's now.
+  writeFileSync(liveRecord, JSON.stringify({ sessionId: outsideId, pid: process.pid, startedAt: Date.now() - 24 * 3_600_000 }))
   await page.getByRole('button', { name: 'New session', exact: true }).click()
   check('a new session draft has reached the running app', await until(page, () => page.evaluate(async () =>
     (await window.oyakata.loadState())?.sessions.some((session) => session.draft))))
   await askDesktop()
   const launchesOf = (id) => launches().filter((args) => Array.isArray(args) && args.includes('--resume') && args[args.indexOf('--resume') + 1] === id)
-  check('a shell launch opens the same local conversation, using its existing ID', await until(page, async () =>
+  check('a shell launch opens the same local conversation past a record left behind, using its existing ID', await until(page, async () =>
     saved().sessions.some((session) => session.vendorSessionId === outsideId) && launchesOf(outsideId).length === 1 &&
     (await page.locator('.pane .tab.on').innerText()).includes('Resume me from the shell')))
   check('opening a conversation from the shell leaves the other draft in its tab', await page.evaluate(async () =>

@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import { codexInitializeLines, codexRequestLine, codexServerDeclineLine, codexUserInput, isValidVendorSessionId, JsonLineSplitter } from '@oyakata/core'
 import type { CodexSideQuestion, CodexSideReply } from '../shared/api'
+import { killTree } from '../shared/childEnd'
 import { spawnHidden } from '../shared/hiddenChild'
 import { startAsSession } from '../shared/sessionPriority'
 import { pipeCommand } from './pipeCommand'
@@ -58,9 +59,9 @@ export async function askCodexSideQuestion(
   const timeout = setTimeout(() => stop.abort(), timeoutMs)
 
   try {
-    const { file, args } = pipeCommand(command || 'codex', env)
+    const { file, args } = pipeCommand(command || 'codex', env, { args: ['app-server'], cwd })
     // As a session's agent is: below normal priority unless turned off (see sessionPriority.ts).
-    const child = startAsSession(() => spawnHidden(file, [...args, 'app-server'], { cwd, env }))
+    const child = startAsSession(() => spawnHidden(file, args, { cwd, env }))
     const lines = new JsonLineSplitter()
     let nextId = 2
     let forkId: string | undefined
@@ -161,7 +162,7 @@ export async function askCodexSideQuestion(
       child.stdin?.end()
       // EOF lets Codex discard the ephemeral thread. Bound the wait even if the CLI is stuck.
       await delay(500, undefined, { ref: false })
-      if (child.exitCode === null && child.signalCode === null) child.kill()
+      if (child.exitCode === null && child.signalCode === null) killTree(child)
     }
   } catch {
     return { ok: false, error: 'failed' }

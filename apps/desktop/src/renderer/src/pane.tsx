@@ -110,7 +110,7 @@ type PaneProps = {
   onDraftAccount: (session: Session, account: VendorAccount | null) => void
   accountsFor: (vendor: VendorId) => readonly VendorAccount[]
   /** Starts a draft; resolves to why it could not (making its worktree failed), or null. */
-  onDraftStart: (session: Session, message: string, view: SessionView, attachments: DraftWorktreeAttempt['attachments'], useWorktree: boolean, choice?: WorktreeChoiceValue) => Promise<string | null>
+  onDraftStart: (session: Session, message: string, view: SessionView, attachments: DraftWorktreeAttempt['attachments'], useWorktree: boolean, choice?: WorktreeChoiceValue, trusted?: string) => Promise<string | null>
   onDraftWorktree: (session: Session, on: boolean) => void
   onDraftCancel: (session: Session) => void
   /** Opens a terminal with the command that installs the draft's agent, or signs in to it. */
@@ -142,6 +142,8 @@ type PaneProps = {
   onMaximize: (paneId: string | null) => void
   onResize: (splitId: string, index: number, delta: number, other: number) => void
   onStartFresh: (session: Session) => void
+  /** Goes on, in the same tab, in a copy of a conversation another program has open. */
+  onContinueInCopy: (session: Session) => void
   /** Takes a chat back to before one of its messages (see rewindConversation), that message put back in its box. */
   onRewind: (session: Session, req: RewindRequest) => Promise<string | null>
   onUndoClear: (session: Session) => void
@@ -280,6 +282,7 @@ export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: 
           onNewShellDraft={() => props.onNewShellDraft(node.id)}
           draft={props}
           onStartFresh={props.onStartFresh}
+          onContinueInCopy={props.onContinueInCopy}
           onSignIn={props.onSignIn}
           onRewind={props.onRewind}
           onUndoClear={props.onUndoClear}
@@ -483,6 +486,8 @@ export function Pane(props: {
   onNewShellDraft: () => void
   draft: DraftActions
   onStartFresh: (session: Session) => void
+  /** Goes on, in the same tab, in a copy of a conversation another program has open. */
+  onContinueInCopy: (session: Session) => void
   /** Takes a chat back to before one of its messages (see rewindConversation), that message put back in its box. */
   onRewind: (session: Session, req: RewindRequest) => Promise<string | null>
   onUndoClear: (session: Session) => void
@@ -1105,7 +1110,7 @@ export function Pane(props: {
               onOptions={(launch) => props.draft.onDraftOptions(session, launch)}
               accounts={props.draft.accountsFor(session.vendor)}
               onPickAccount={(account) => props.draft.onDraftAccount(session, account)}
-              onStart={(message, view, attachments, useWorktree, choice) => props.draft.onDraftStart(session, message, view, attachments, useWorktree, choice)}
+              onStart={(message, view, attachments, useWorktree, choice, trusted) => props.draft.onDraftStart(session, message, view, attachments, useWorktree, choice, trusted)}
               onToggleWorktree={(on) => props.draft.onDraftWorktree(session, on)}
               onSetup={(step) => props.draft.onDraftSetup(session, step)}
               onTerminal={(title, line) => props.draft.onDraftTerminal(session, title, line)}
@@ -1202,6 +1207,7 @@ export function Pane(props: {
                 status={props.status}
                 agentMissing={agent.missing}
                 conversationGone={conversationGone}
+                onContinueInCopy={() => props.onContinueInCopy(session)}
                 commandPreviews={props.commandPreviews}
                 searchRequest={props.searchRequest}
                 onCloseSearch={props.onCloseSearch}

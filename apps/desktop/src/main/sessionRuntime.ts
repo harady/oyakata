@@ -1,9 +1,8 @@
 import { app } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
-import { allowsSkippingPermissions, CLAUDE_FOLDERS_MEMORY_ENV, claudeWordsSkipPermissions, folderArgs, quoteShellArg, terminalTakesFolders, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeHookSettings, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, claudeTrustsFolder, codexKnowsFolder, FOLDER_NOT_TRUSTED, folderTrustedHere, isHere, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, worktreeLabel, type ClaudeStreamEvent } from '@oyakata/core'
+import { allowsSkippingPermissions, CLAUDE_FOLDERS_MEMORY_ENV, claudeWordsSkipPermissions, folderArgs, quoteShellArg, terminalTakesFolders, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeHookSettings, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, FOLDER_NOT_TRUSTED, folderTrustedHere, isHere, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, worktreeLabel, type ClaudeStreamEvent } from '@oyakata/core'
 import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { noteAgentStarted } from './agentsStarted'
 import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
@@ -19,6 +18,7 @@ import { claudeVersion } from './claudeVersion'
 import { codexServerEnded, type CodexServerStart, codexServerStarted } from './codexAppServerSessions'
 import { stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { cancelCodexSideQuestion } from './codexSideQuestion'
+import { folderTrusted } from './folderTrust'
 import { foldersRefused, giveFolders } from './givenFolders'
 import { stopWatchingGrok } from './grokWatch'
 import { sessionEndedForKeepAwake } from './keepAwake'
@@ -33,13 +33,13 @@ import { machineEnv, machineProgram, machineSystem, putMachineFiles, readyMachin
 import { hookEndpoints } from '../host/hookServer'
 import type { Machine } from './machineStart'
 import { mailSessionStopped, mailStatusChanged } from './sessionMail'
-import { AGENT_VENDORS, codexGuidePointer, hookSetup, lastContext, lastStatusLine, onStatusLine, readText, removeHookSettings, sessionEnvWithCli, sessionHooksDir, userEnv, withAgentGuide, withStatusHooks } from './sessionHooks'
+import { AGENT_VENDORS, codexGuidePointer, hookSetup, lastContext, lastStatusLine, onStatusLine, removeHookSettings, sessionEnvWithCli, sessionHooksDir, userEnv, withAgentGuide, withStatusHooks } from './sessionHooks'
 import { quitState } from './quit'
 import { shellFor, withoutShell } from './shellLaunch'
 import { recordCodexRateLimits } from './usage'
 import { noteTerminalOutput } from './terminalHistory'
 import { terminalOutput } from './viewers'
-import { madeFrom, repositoryRoot, sameFolder, worktreeForSetup } from './worktrees'
+import { sameFolder, worktreeForSetup } from './worktrees'
 
 export function stopCodexProcess(p: Terminal): Promise<boolean> {
   return new Promise((done) => {
@@ -53,17 +53,6 @@ export function stopCodexProcess(p: Terminal): Promise<boolean> {
 }
 
 /** Starts sessions, or takes them up from the session host, and follows them to their end. */
-/**
- * The folders whose trust counts for a chat in `cwd`: itself, and its repository's main folder, so
- * a worktree is trusted as its repository is.
- */
-async function foldersToTrust(cwd: string): Promise<string[]> {
-  return [cwd, await repositoryRoot(cwd), madeFrom(cwd)].filter((f): f is string => !!f)
-}
-
-/** A Codex chat is not started on a Windows machine yet: its terminal is. */
-const NOT_A_CHAT_ON_WINDOWS = 'A Codex chat does not run on a Windows machine yet. Start Codex in a terminal there instead.'
-
 export function createSessionRuntime() {
   /**
    * An earlier version of the app cleared away the settings files of sessions it left running:
@@ -252,7 +241,6 @@ export function createSessionRuntime() {
     const stopped = stops.get(req.sessionId) ?? 0
     const unreached = await reachFor(far.machine, req.replaceHost === true)
     if (unreached) return unreached
-    if (machineSystem(far.machine) === 'win32') return { ok: false, error: NOT_A_CHAT_ON_WINDOWS }
     try {
       // The one its host there runs for it still (the app was closed meanwhile) is taken up, as a
       // terminal there is: its thread goes on (see retainedCodexThread), with what it asked asked again.
@@ -266,11 +254,13 @@ export function createSessionRuntime() {
         return { ok: true, statusSource: 'hooks' }
       }
       const env = await machineEnv(far.machine)
+      // Started without a shell: on Windows, what npm's `.cmd` starts is found there.
+      const program = await machineProgram(far.machine, words)
       if ((stops.get(req.sessionId) ?? 0) !== stopped) return { ok: false, error: 'Stopped before it started' }
       const p = await spawnOnMachine(
         far.machine,
         req.sessionId,
-        { file: words[0]!, args: [...words.slice(1), 'app-server'], cols: 0, rows: 0, cwd: far.path, env: { ...env, ...userEnv(req.env) }, statusSource: 'hooks', protocol: 'codex-app-server' },
+        { file: program.file, args: [...program.args, 'app-server'], cols: 0, rows: 0, cwd: far.path, env: { ...env, ...userEnv(req.env) }, statusSource: 'hooks', protocol: 'codex-app-server' },
         'pipe',
       )
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {
@@ -404,24 +394,18 @@ export function createSessionRuntime() {
     // Run as `claude -p`, Claude Code asks nothing before the folder's hooks and MCP servers run.
     // So the folder is asked about first: it starts once Claude Code's own record (only read) or
     // the user here says it is trusted.
-    // Checks start chats in folders they just made: they set OYAKATA_TRUST_ALL_FOLDERS (testData.mjs).
-    // A worktree the app made outside its repository is trusted as the repository is.
-    const claudeJson = () => readText(join(userEnv(req.env).CLAUDE_CONFIG_DIR || process.env.CLAUDE_CONFIG_DIR || homedir(), '.claude.json')) ?? undefined
-    const origin = madeFrom(req.cwd)
-    const trusted = req.folderTrusted || claudeTrustsFolder(claudeJson(), req.cwd) || (origin !== null && (folderTrustedHere(savedSettings(), origin) || claudeTrustsFolder(claudeJson(), origin)))
-    if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !trusted) {
-      return { ok: false, error: FOLDER_NOT_TRUSTED }
-    }
+    // Read before anything is waited for, so a stop asked meanwhile counts.
+    const stopped = stops.get(req.sessionId) ?? 0
+    if (!req.folderTrusted && !(await folderTrusted(savedSettings(), 'claude', req.cwd, userEnv(req.env)))) return { ok: false, error: FOLDER_NOT_TRUSTED }
     const base = req.command.trim() || 'claude'
     const folders = giveFolders(req, true)
     const { statusSource, settingsFile, mcpConfigFile } = withStatusHooks({ ...req, command: base })
     const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)) }
-    const stopped = stops.get(req.sessionId) ?? 0
     try {
-      const { file, args } = pipeCommand(base, env)
+      const program = pipeCommand(base, env, { args: [], cwd: req.cwd })
       // Its thoughts written out where it can (an older Claude Code refuses the option). Only
       // Claude Code itself is asked: a command of the user's own runs only as the session.
-      const version = isClaudeProgram(base) ? await claudeVersion(file, args, env, req.cwd) : null
+      const version = isClaudeProgram(base) ? await claudeVersion(program.file, program.args, env, req.cwd) : null
       const showThinking = claudeShowsThinking(version)
       // The next message it predicts, unless turned off in Settings (an older one refuses the option).
       const promptSuggestions = suggestsPrompts(savedSettings()) && claudeOffersSuggestions(version)
@@ -434,8 +418,7 @@ export function createSessionRuntime() {
         return { ok: false, error: SKIPPING_NOT_ALLOWED }
       }
       const p = await spawnPipe(req.sessionId, {
-        file,
-        args: [...args, ...streamArgs],
+        ...pipeCommand(base, env, { args: streamArgs, cwd: req.cwd }),
         cols: 0,
         rows: 0,
         cwd: req.cwd,
@@ -471,18 +454,10 @@ export function createSessionRuntime() {
     const stopped = stops.get(req.sessionId) ?? 0
     // `codex app-server` does not ask about a folder as Codex's terminal does, so the folder is asked
     // about first: it starts once Codex's own record (only read) or the user here knows it.
-    if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !req.folderTrusted) {
-      const folders = await foldersToTrust(req.cwd)
-      const home = userEnv(req.env).CODEX_HOME || process.env.CODEX_HOME || join(homedir(), '.codex')
-      if (!folders.some((f) => folderTrustedHere(savedSettings(), f)) && !codexKnowsFolder(readText(join(home, 'config.toml')) ?? undefined, folders)) {
-        return { ok: false, error: FOLDER_NOT_TRUSTED }
-      }
-    }
+    if (!req.folderTrusted && !(await folderTrusted(savedSettings(), 'codex', req.cwd, userEnv(req.env)))) return { ok: false, error: FOLDER_NOT_TRUSTED }
     try {
-      const { file, args } = pipeCommand(base, env)
       const p = await spawnPipe(req.sessionId, {
-        file,
-        args: [...args, 'app-server'],
+        ...pipeCommand(base, env, { args: ['app-server'], cwd: req.cwd }),
         cols: 0,
         rows: 0,
         cwd: req.cwd,
@@ -527,14 +502,10 @@ export function createSessionRuntime() {
     // Read before anything is waited for, so a stop asked meanwhile counts.
     const stopped = stops.get(req.sessionId) ?? 0
     // Asked about in the same way for every agent, whatever its own ACP server does.
-    if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !req.folderTrusted) {
-      if (!(await foldersToTrust(req.cwd)).some((f) => folderTrustedHere(savedSettings(), f))) return { ok: false, error: FOLDER_NOT_TRUSTED }
-    }
+    if (!req.folderTrusted && !(await folderTrusted(savedSettings(), req.vendor, req.cwd))) return { ok: false, error: FOLDER_NOT_TRUSTED }
     try {
-      const { file, args } = pipeCommand(line.command, env)
       const p = await spawnPipe(req.sessionId, {
-        file,
-        args: [...args, ...line.args],
+        ...pipeCommand(line.command, env, { args: line.args, cwd: req.cwd }),
         cols: 0,
         rows: 0,
         cwd: req.cwd,

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { activeWorkbench, createInitialState, findPane, parseState as parseStateOnly, savedState, setCustomAgents, StateFollower, validCustomAgents, withoutDrafts, type AppState } from '@oyakata/core'
 import type { ConversationVisits } from '../conversationVisits'
+import { refreshAllChanges } from '../changes'
 import { restoreChatViews } from '../chatViewState'
 import { newSessionText } from '../newSessionKept'
 import { STATE_SEND_MS } from '../appHelpers'
@@ -20,6 +21,8 @@ export function useStateSync(state: AppState | null, setState: Dispatch<SetState
   // windows make come from it (see core's StateFollower). A page loaded after one was folded (its
   // window closed to its icon a while) first takes back where each chat was being read.
   const follower = useRef<StateFollower<unknown> | null>(null)
+  /** The trusted folders as the main process last had them from here (undefined for none). */
+  const trustSent = useRef<string | undefined | null>(null)
   // The workbenches other windows show: choosing one brings that window to the front.
   const [elsewhere, setElsewhere] = useState<ReadonlySet<string>>(new Set())
   useEffect(() => {
@@ -72,6 +75,10 @@ export function useStateSync(state: AppState | null, setState: Dispatch<SetState
     const timer = setTimeout(() => {
       const out = follower.current?.sending(savedState(state))
       if (out) window.oyakata.sendStatePatch(out.n, out.patch)
+      // After the patch, so they are read with the trust just given.
+      const trusted = JSON.stringify(state.settings?.trustedFolders)
+      if (trustSent.current !== null && trustSent.current !== trusted) refreshAllChanges()
+      trustSent.current = trusted
     }, STATE_SEND_MS)
     return () => clearTimeout(timer)
   }, [state])

@@ -131,8 +131,9 @@ export function PhoneChanges(props: { session: MobileSession }) {
           <button type="button" className="phone-new" disabled={looking} onClick={() => void look()}>{looking ? t('Refreshing…') : t('Refresh')}</button>
         }>
           <div className="phone-files">
-            {(failed || changes?.unread) && <p className="phone-note" role="status">{t('The changes could not be read from the computer.')}</p>}
-            {changes && !changes.total.files && !changes.unread && <p className="phone-note">{t('No changes')}</p>}
+            {changes?.untrusted && <p className="phone-note" role="status">{t('Some changes are not shown until this folder is trusted. Start a chat in it and trust it.')}</p>}
+            {(failed || (changes?.unread && !changes.untrusted)) && <p className="phone-note" role="status">{t('The changes could not be read from the computer.')}</p>}
+            {changes && !changes.total.files && !changes.unread && !changes.untrusted && <p className="phone-note">{t('No changes')}</p>}
             {checks && <Checks checks={checks} sessionId={id} />}
             {changes && (['uncommitted', 'committed'] as const).map((group) => (
               <FileGroup key={group} group={group} changes={changes} onOpen={(chosen) => {

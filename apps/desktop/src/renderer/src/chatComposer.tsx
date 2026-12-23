@@ -127,6 +127,8 @@ export function Composer(props: {
   agentMissing?: boolean
   /** The pane says that the conversation has no record and starts a new one: Restart would not help. */
   conversationGone?: boolean
+  /** Goes on in a copy of the conversation, which another program has open. */
+  onContinueInCopy?: () => void
   session: Session
   status: SessionStatus
   sent: readonly SentMessage[]
@@ -1038,11 +1040,12 @@ export function Composer(props: {
           <span>
             <span aria-hidden="true">■ </span>
             {t(openElsewhere
-              ? 'This conversation is open somewhere else, such as in another app or a terminal. Close it there, then click Restart above the chat.'
+              ? 'This conversation is open somewhere else, such as in another app or a terminal. Close it there, then click Restart above the chat, or continue in a copy.'
               : status === 'exited' && !chatTerminal().remote
                 ? '{agent} is not running. Click Restart above the chat.'
                 : '{agent} is not running', { agent: label })}
           </span>
+          {openElsewhere && props.onContinueInCopy && <button type="button" className="primary" onClick={props.onContinueInCopy}>{t('Continue in a copy')}</button>}
           {stoppedError && !openElsewhere && <pre className="composer-error">{t(stoppedError)}</pre>}
         </div>
       )}
@@ -1189,6 +1192,7 @@ export function Composer(props: {
           {sideReply && !sideReply.ok && (
             <p role="alert">{t(sideReply.error === 'not-ready'
               ? (session.vendor === 'claude' ? 'Wait for Claude Code to save the conversation, then ask again.' : 'Wait for Codex to save the conversation, then ask again.')
+              : sideReply.error === 'untrusted' ? 'This folder is not trusted yet. Start a chat in it and trust it first.'
               : sideReply.error === 'stopped' ? 'The side chat stopped.'
                 : 'Could not answer in side chat.')}</p>
           )}
