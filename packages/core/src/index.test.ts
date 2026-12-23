@@ -12,6 +12,7 @@ import {
   openDraft,
   pruneDrafts,
   recentFolders,
+  recentFoldersHere,
   startDraft,
   titleFromMessage,
   updateDraft,
@@ -318,5 +319,9 @@ test('recent folders: most recently used first, each once, drafts left out', () 
   ])
   assert.deepEqual(trees, ['/w/app', '/w/api', '/w/web'])
   assert.deepEqual(recentFolders([s('i', 'C:\\w\\app\\.claude\\worktrees\\sub2', 1)]), ['C:\\w\\app'])
+  // One on another machine is there to pick again, but not for what only starts sessions here.
+  const both = [s('j', 'ssh://dev-box/work/app', 2), s('k', '/work/app', 1)]
+  assert.deepEqual(recentFolders(both), ['ssh://dev-box/work/app', '/work/app'])
+  assert.deepEqual(recentFoldersHere(both), ['/work/app'])
   assert.equal(titleFromMessage('x'.repeat(80)).length, 60)
 })

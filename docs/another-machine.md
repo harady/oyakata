@@ -25,6 +25,7 @@ If the agent is not installed or not signed in there, the page says so and offer
 ## What does not work there yet
 
 - A session there cannot use the `oyakata` command, and hooks do not report its status: the status comes from what the session does and prints.
+- Schedules, bots, the phone and `oyakata session new` start sessions on this computer only.
 - The Files and Changes panels, worktrees and pull requests are for folders on this computer.
 
 ## When it cannot connect
