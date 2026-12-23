@@ -33,6 +33,18 @@ test('an agent runs in the login shell there, which is left after it; a shell al
   assert.deepEqual([shell.cols, shell.rows], [2, 2])
 })
 
+test('a setup command runs in place of a shell, and nothing is left after it', () => {
+  const setup = { command: 'pnpm install\npnpm build', env: { OYAKATA_WORKTREE_NAME: 'fix' } }
+  const linux = machineTerminal('/home/me/web', '', { cols: 80, rows: 24 }, '1', setup)
+  assert.deepEqual(linux.args.slice(2), ['sh', '/home/me/web', 'pnpm install\npnpm build'])
+  assert.deepEqual([linux.env.OYAKATA_WORKTREE_NAME, linux.then, linux.statusSource], ['fix', undefined, 'none'])
+  const windows = machineWindowsTerminal('C:/work/web', '', { cols: 80, rows: 24 }, '1', { USERPROFILE: 'C:\\Users\\me' }, null, setup)
+  const script = Buffer.from(windows.args.at(-1)!, 'base64').toString('utf16le')
+  assert.ok(script.endsWith('\npnpm install\npnpm build'), script)
+  assert.equal(windows.args.includes('-NoExit'), false)
+  assert.deepEqual([windows.env.OYAKATA_WORKTREE_NAME, windows.then], ['fix', undefined])
+})
+
 test('the login shell finds the home and the folder from nothing but PATH', { skip: process.platform !== 'linux' }, () => {
   const folder = realpathSync.native(mkdtempSync(join(tmpdir(), 'oyakata-login-')))
   const run = (path: string, command: string) => execFileSync('/bin/sh', ['-c', LOGIN_SHELL, 'sh', path, command], {

@@ -32,6 +32,7 @@ import {
   acpAnnouncesOptions,
   rewindConversation,
   STATUS_LABEL,
+  folderToTrust,
   vendorById,
   type AppState,
   type DropSide,
@@ -44,6 +45,7 @@ import {
   isHere,
 } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
+import { FolderTrustQuestion, trustWords } from './folderTrustPath'
 import * as terminals from './terminalPool'
 import { PaneTabStrip, sharedTitlePrefixes } from './paneTabStrip'
 import { AcpSessionOptions, SessionOptionsChips } from './agents'
@@ -1228,6 +1230,9 @@ export function Pane(props: {
                 openSessionNamed={props.openSessionNamed}
               />}
             </div>
+          )}
+          {!isDraft && !gone && !chat && terminals.needsFolderTrust(session.id) && (
+            <FolderTrustQuestion folder={folderToTrust(session)} words={trustWords(session.vendor)} onTrust={() => terminals.trustFolderAndStart(session)} />
           )}
           {!isDraft && !gone && session.vendor !== 'shell' && (
             <footer className="pane-foot">

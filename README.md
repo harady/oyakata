@@ -18,6 +18,12 @@ Run Claude Code, Codex, Grok Build, Antigravity and other agent CLIs in one wind
 
 A single job can span agents, projects and worktrees. In Oyakata, put the sessions it needs side by side and save that layout as a named workbench. Switch workbenches in one click while your agents keep running.
 
+## Start from where you are
+
+- **Your conversations.** Open the ones you already have in the Claude Code and Codex CLIs, and carry on.
+- **Your setup.** `CLAUDE.md`, `AGENTS.md`, MCP servers, skills, hooks and permissions work as they are.
+- **If you stop using Oyakata,** your conversations and settings stay where they were.
+
 ## What you get
 
 - **Your agents, your subscriptions.** Oyakata runs the official CLIs you've installed and signed in to. It never asks for an API key.
@@ -93,7 +99,7 @@ chmod +x Oyakata-*-x86_64.AppImage && ./Oyakata-*-x86_64.AppImage   # requires F
 
 If the AppImage asks for FUSE, [install FUSE 2](https://docs.appimage.org/user-guide/troubleshooting/fuse.html) (`sudo apt install libfuse2t64` on Ubuntu 24.04 and 26.04). If Japanese text appears as boxes, [install a Japanese font](docs/troubleshooting.md#on-linux-the-app-does-not-start-or-shows-boxes-for-japanese).
 
-Install and sign in to an agent CLI as above. On Linux, **closing the last window quits Oyakata** and stops its agents and shells. See [what differs on Linux](docs/install-and-update.md#what-differs-from-windows).
+Install and sign in to an agent CLI as above. On Linux, **closing the last window ends Oyakata and leaves its sessions running**; **Quit completely** in the **⋯** menu stops them. See [what differs on Linux](docs/install-and-update.md#what-differs-from-windows).
 
 ## Getting started
 

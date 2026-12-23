@@ -168,7 +168,7 @@ try {
     const side = page.locator('.right-side')
     writeFileSync(join(root, 'down'), '')
     execFileSync('pkill', ['-f', 'far\\.js.{1,3}folder'])
-    check('cut off, the panel says so', await until(async () => /That machine is not connected/.test(await side.innerText()), 30_000), await side.innerText())
+    check('cut off, the panel says so, and how to connect', await until(async () => /Not connected to dev-box\. Open or restart a session there/.test(await side.innerText()), 30_000), await side.innerText())
     await shot('cut-off')
     rmSync(join(root, 'down'))
     // Looked at again as when the window comes back, which is at most every few seconds.
@@ -218,7 +218,7 @@ try {
       userData, repository: work, tree, place: (path) => `ssh://dev-box${path}`, shot,
       pick: (page) => page.getByRole('radio', { name: /^my app/ }).click(),
       exists: existsSync,
-      write: (path) => appendFileSync(path, 'mine\n'),
+      write: (path, text = 'mine') => appendFileSync(path, `${text}\n`),
       branches: () => gitIn(work)('branch', '--format=%(refname:short)').trim().split('\n'),
       cut: () => {
         writeFileSync(join(root, 'down'), '')
@@ -301,7 +301,7 @@ try {
         await use.click()
       },
       exists: (path) => onWindows(`Test-Path '${path}'`) === 'True',
-      write: (path) => onWindows(`Add-Content -Encoding ascii '${path}' 'mine'`),
+      write: (path, text = 'mine') => onWindows(`Add-Content -Encoding ascii '${path}' '${text}'`),
       branches: () => onWindows(`git -C '${work}' branch '--format=%(refname:short)'`).split(/\r?\n/),
     })
   } else {

@@ -5,7 +5,7 @@
 // Like the changes (changes.ts), only the folders of the app's own sessions are looked at, a
 // folder is never read through a link, and git runs from outside the folder.
 
-import { constants, watch, type FSWatcher } from 'node:fs'
+import { constants } from 'node:fs'
 import { copyFile, cp, lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -22,6 +22,7 @@ import { onItsDrive } from './drivePath'
 import { isFullPath } from './pathChecks'
 import { BOM, documentImage, fileInSession, folderEntries, folderStatus, readImageFile, readOutsideImage, readTextFile, searchFolderText, sessionSubfolder, type SessionSubfolder } from './readFiles'
 import { isSameEntry } from './sameFile'
+import { keepWatching } from './folderWatch'
 import { changeShows, GAP_MS, SETTLE_MS } from './shownFolders'
 import type { ConflictPlaces, CreateFolderEntryReply, FileConflict, RenameFolderEntryReply } from '../shared/api'
 
@@ -35,7 +36,9 @@ export function localFileRunsWhenOpened(path: string, mode: number): boolean {
 const WATCHES_MAX = 16
 
 interface Watch {
-  watcher: FSWatcher
+  watcher: { close: () => void }
+  /** Of the repository's git folder, where that is not in the folder: a worktree's, or that of a folder inside a repository. */
+  git?: { close: () => void }
   /** The pages that asked, each told when something changes. */
   pages: Set<WebContents>
   timer: ReturnType<typeof setTimeout> | null
@@ -52,12 +55,33 @@ function tell(folder: string): void {
   for (const page of w.pages) if (!page.isDestroyed()) page.send('files:changed', folder)
 }
 
+function tellSoon(folder: string, w: Watch): void {
+  // One telling on its way takes this change too.
+  if (w.timer) return
+  w.timer = setTimeout(() => tell(folder), Math.max(SETTLE_MS, w.toldAt + GAP_MS - Date.now()))
+}
+
+/** Hears of what is staged and checked out also where git keeps that outside the folder. */
+async function watchGitFolder(folder: string, w: Watch): Promise<void> {
+  const repo = await repoOf(folder)
+  // A worktree's file names its git folder, and may name one on another computer: that is not reached for.
+  if (!repo || insidePath(relative(folder, repo.gitDir)) || isNetworkPath(repo.gitDir) || watches.get(folder) !== w) return
+  try {
+    w.git = keepWatching(repo.gitDir, { persistent: false }, (name) => {
+      if (name === null || name === 'index' || name === 'HEAD') tellSoon(folder, w)
+    })
+  } catch {
+    // No such folder: the files themselves are still watched.
+  }
+}
+
 function drop(folder: string, page: WebContents): void {
   const w = watches.get(folder)
   if (!w) return
   w.pages.delete(page)
   if (w.pages.size) return
   w.watcher.close()
+  w.git?.close()
   if (w.timer) clearTimeout(w.timer)
   watches.delete(folder)
 }
@@ -80,26 +104,24 @@ export function watchFolder(folder: unknown, page: WebContents): boolean {
     return true
   }
   if (watches.size >= WATCHES_MAX) return false
-  let watcher: FSWatcher
+  const changed = (name: string | null) => {
+    if (changeShows(name)) tellSoon(folder, w)
+  }
+  let watcher: Watch['watcher']
   try {
     // The system tells of the changes (no looking every so often), in the whole folder.
-    watcher = watch(folder, { recursive: true, persistent: false })
+    // Taken away, it is told once more: the list shows it is gone.
+    watcher = keepWatching(folder, { recursive: true, persistent: false }, changed, (lookedFor) => {
+      if (lookedFor) return changed(null)
+      tell(folder)
+      for (const p of [...w.pages]) drop(folder, p)
+    })
   } catch {
     return false
   }
   const w: Watch = { watcher, pages: new Set([page]), timer: null, toldAt: 0 }
   watches.set(folder, w)
-  watcher.on('change', (_kind, name) => {
-    if (!changeShows(typeof name === 'string' ? name : null)) return
-    // One telling on its way takes this change too.
-    if (w.timer) return
-    w.timer = setTimeout(() => tell(folder), Math.max(SETTLE_MS, w.toldAt + GAP_MS - Date.now()))
-  })
-  // The folder taken away: told once more (the list shows it is gone), then no longer watched.
-  watcher.on('error', () => {
-    tell(folder)
-    for (const p of [...w.pages]) drop(folder, p)
-  })
+  void watchGitFolder(folder, w)
   return true
 }
 

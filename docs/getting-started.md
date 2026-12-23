@@ -44,13 +44,13 @@ When you choose an agent that cannot start yet, a line under the list says what 
 
 ## 4. Send your first message
 
-Type what you want done in the box at the bottom, then press **Start chat** (Enter with the default settings). For an agent without a chat in Oyakata, the button says **Start** and opens its terminal. You can leave the box empty and talk once the session opens. The first time a chat starts in a folder you have not trusted yet, it asks **Do you trust the files in this folder?** and your message waits until you answer. A new worktree asks the same before it is made. **Start in the terminal** (Ctrl+Enter) opens the agent's own terminal instead of the chat; [Using the chat](chat.md#move-between-chat-and-terminal) says how to move between the two later.
+Type what you want done in the box at the bottom, then press **Start chat** (Enter with the default settings). For an agent without a chat in Oyakata, the button says **Start** and opens its terminal. You can leave the box empty and talk once the session opens. The first time a chat starts in a folder you have not trusted yet, it asks **Do you trust the files in this folder?** and your message waits until you answer. A new worktree asks the same before it is made, and so does a terminal of Qwen Code, OpenCode, Kilo, Goose, Crush, Aider, Junie, Auggie, Amp, MiniMax Code or an agent you added before it starts. **Start in the terminal** (Ctrl+Enter) opens the agent's own terminal instead of the chat; [Using the chat](chat.md#move-between-chat-and-terminal) says how to move between the two later.
 
 If you chose **Terminal** in **Settings → New sessions → Start sessions in**, the two shortcuts swap. With **Settings → General → Send messages with** turned on, Ctrl+Enter starts the default view and Ctrl+Alt+Enter starts the other. Enter adds a new line.
 
 The chips at the bottom right of the pane show the model, effort and permission mode the agent runs with. Select one to change it.
 
-A session stays running when you close its tab or the window. The icon in the notification area (on macOS, in the menu bar) keeps Oyakata alive; **Quit completely** ends it. (On Linux, closing the window quits Oyakata.)
+A session stays running when you close its tab or the window. The icon in the notification area (on macOS, in the menu bar) keeps Oyakata alive; **Quit completely** ends it. (On Linux, closing the last window ends Oyakata and leaves its sessions running; **Quit completely** in the **⋯** menu stops them.)
 
 ## 5. What to read next
 

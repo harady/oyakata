@@ -27,6 +27,7 @@ import {
 import { appState, savedSettings, sessionById } from './appState'
 import { listBots } from './bots'
 import { checkAgent, defaultPermission } from './agentCheck'
+import { taskAsksAbout } from './folderTrust'
 import { readWatchedPullRequests } from './pullRequests'
 import { pullRequestWatches } from './pullRequestWatching'
 import { taskWatcher } from './pullRequestWatches'
@@ -130,6 +131,9 @@ async function add(sessionId: string, request: ScheduleAddRequest, ended: boolea
   }
   const permission = scheduleAddPermission(caller, { agent: request.agent, prompt, permission: request.permission, precheck: request.precheck })
   if ('error' in permission) return { ok: false, message: permission.error }
+  // Nobody is asked here: the person trusts the folder first.
+  const asks = await taskAsksAbout({ vendor: request.agent, precheck: request.precheck, schedule: request.schedule, pullRequest: request.pullRequest, cwd: folder })
+  if (asks) return { ok: false, message: `oyakata: ${asks} is not trusted yet, so a task with a check is not added there. Ask the person to start a chat in it and trust it first.` }
   const wrong = await launchRefusal(request, folder, caller.defaults)
   if (wrong) return { ok: false, message: wrong }
   const limit = counted(sessionId)

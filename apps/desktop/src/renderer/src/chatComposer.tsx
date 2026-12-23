@@ -58,7 +58,7 @@ import { isCompacting, useCompacting } from './compacting'
 import { PhotoButton, PickerList, PlusMenu, usePicker } from './composerPicker'
 import { draftFiles, sendWithAttachments } from './draftAttachments'
 import { useHalfPane } from './halfPane'
-import { FolderTrustPath } from './folderTrustPath'
+import { FolderTrustPath, FolderTrustQuestion, trustWords } from './folderTrustPath'
 import { FolderTrustWait } from './folderTrustWait'
 import { t } from './i18n'
 import { noteAddedFolder } from './addedFolders'
@@ -416,6 +416,7 @@ export function Composer(props: {
       const value = draftText(session.id)
       typedInBox(session.id)
       setTextState(value)
+      if (update.sent) setFailed(false)
       if (update.clearAttachments || update.wordsOnly) return
       const caret = update.caret ?? value.length
       pickerCaretAt(caret)
@@ -1040,12 +1041,7 @@ export function Composer(props: {
         </div>
       )}
       {!running && chatTerminal().needsFolderTrust?.(session.id) && (
-        <div className="composer-note folder-trust" role="alertdialog" aria-label={t('Trust this folder?')}>
-          <strong>{t('Do you trust the files in this folder?')}</strong>
-          <FolderTrustPath folder={folderToTrust(session)} />
-          <span>{t('{agent} can run commands and tools set up in this folder (hooks and MCP servers). Trust it only if you know where it came from.', { agent: label })}</span>
-          <button type="button" className="primary" onClick={() => chatTerminal().trustFolderAndStart?.(session)}>{t('Trust this folder')}</button>
-        </div>
+        <FolderTrustQuestion folder={folderToTrust(session)} words={trustWords(session.vendor)} onTrust={() => chatTerminal().trustFolderAndStart?.(session)} />
       )}
       {!props.agentMissing && !props.conversationGone && !running && status !== 'not-started' && !chatTerminal().needsFolderTrust?.(session.id) && (
         <div className="composer-note composer-stopped" role="status">

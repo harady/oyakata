@@ -4,8 +4,8 @@
 // the folders that were listed, or hold a file that was opened, are watched there. Windows and
 // macOS watch a whole folder as one.
 
-import { watch, type FSWatcher } from 'node:fs'
 import { join, sep } from 'node:path'
+import { keepWatching } from './folderWatch.ts'
 
 /** A change is told this long after it, with the ones coming meanwhile. */
 export const SETTLE_MS = 250
@@ -19,7 +19,7 @@ const EACH_MAX = 300
 
 interface Shown {
   changed: () => void
-  watchers: Map<string, FSWatcher>
+  watchers: Map<string, { close: () => void }>
   timer: ReturnType<typeof setTimeout> | null
   toldAt: number
 }
@@ -37,26 +37,22 @@ export function changeShows(name: string | null): boolean {
 
 function add(folder: string, s: Shown, sub: string): void {
   if (s.watchers.has(sub) || s.watchers.size >= EACH_MAX) return
-  let watcher: FSWatcher
-  try {
-    watcher = watch(join(folder, sub), { recursive: wholeTree, persistent: false })
-  } catch {
-    return
-  }
-  s.watchers.set(sub, watcher)
-  watcher.on('change', (_kind, name) => {
-    if (!changeShows(typeof name === 'string' ? (sub ? `${sub}/${name}` : name) : null) || s.timer) return
+  const changed = (name: string | null) => {
+    if (!changeShows(name && sub ? `${sub}/${name}` : name) || s.timer) return
     s.timer = setTimeout(() => {
       s.timer = null
       s.toldAt = Date.now()
       s.changed()
     }, Math.max(SETTLE_MS, s.toldAt + GAP_MS - Date.now()))
-  })
-  // Taken away: listed again, it is watched again.
-  watcher.on('error', () => {
-    watcher.close()
-    if (s.watchers.get(sub) === watcher) s.watchers.delete(sub)
-  })
+  }
+  try {
+    s.watchers.set(sub, keepWatching(join(folder, sub), { recursive: wholeTree, persistent: false }, changed, (lookedFor) => {
+      if (!lookedFor) s.watchers.delete(sub)
+      changed(null)
+    }))
+  } catch {
+    // Not there, or not to be watched: listed again, it is tried again.
+  }
 }
 
 /** Calls `changed` when something shown of `folder` changes, until unwatchShown. False when it cannot be watched. */

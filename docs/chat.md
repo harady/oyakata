@@ -84,6 +84,17 @@ When a Claude Code or Codex chat was started in the wrong project, the same menu
 
 A bot's conversations, a chat on another machine and a session shown in a terminal cannot be moved.
 
+## Resolve a merge conflict
+
+When a merge or a rebase stops at a conflict, the **Changes** panel marks the files. Choose **Ask agent to resolve conflicts** to leave it to the agent, or resolve them yourself:
+
+1. Choose **Compare and resolve** beside the file. It opens in the editor at the first conflict, with both sides colored and named by their branches.
+2. At each conflict, choose **Use current**, **Use incoming** or **Use both**, or edit the text. Each choice can be undone.
+3. When none is left, choose **Mark as resolved**, which stages the file.
+4. When all files are done, choose **Continue merge** or **Continue rebase** in Changes.
+
+In a rebase, "current" is the branch your commits are put on, and "incoming" is your own. A file deleted on one side has no such choices yet.
+
 ## What differs between agents
 
 | | Claude Code | Codex | Grok Build, Antigravity, OpenCode, GitHub Copilot CLI |

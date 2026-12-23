@@ -33,6 +33,8 @@ If the agent is not installed or not signed in there, the page says so and offer
 
 For a folder in a Git repository there, the worktree menu of the New session page lists the repository's worktrees on that machine, and **New worktree** makes one with that machine's git, on a new branch or on one that is there. It asks first whether you trust the repository.
 
+The setup command of the project, from the settings or the repository's `oyakata.yaml`, runs in the new worktree in your own shell on that machine, and the archive command runs there before the worktree is deleted. One that the repository carries is shown and asked about first, as here.
+
 Removing the session deletes the worktree made for it, with the same questions as here about what would be lost. When Oyakata cannot connect to that machine, you can remove the session alone; the worktree stays there, and Oyakata says where.
 
 ## See the files there
@@ -77,7 +79,7 @@ The machine has to be awake: a computer that goes to sleep cannot be reached, an
 - Only a Claude Code chat reports its status through hooks. For a terminal there, the status comes from what it does and prints.
 - Schedules, bots, the phone and `oyakata session new` start sessions on this computer only.
 - The Files panel shows the files there, but does not save, make, rename or delete one there.
-- A new worktree there goes in the repository's `.claude/worktrees` folder, whatever folder the settings name. Its setup and archive commands do not run there, and **Clean up archived worktrees** lists those on this computer only.
+- A new worktree there goes in the repository's `.claude/worktrees` folder, whatever folder the settings name. **Clean up archived worktrees** lists those on this computer only.
 - Pull requests are for folders on this computer.
 
 ## When it cannot connect

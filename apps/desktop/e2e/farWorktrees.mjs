@@ -65,9 +65,20 @@ export async function checkWorktreesThere(page, check, until, { userData, reposi
   const trust = draft.getByRole('button', { name: 'Trust this folder' })
   check('it is asked first whether the repository is trusted', (await until(() => trust.isVisible(), 30_000)) && !exists(first.path), await draft.innerText().catch(() => ''))
   await shot('trust')
+  // What the repository asks for in a new worktree, and before one is deleted.
+  write(`${repository}/oyakata.yaml`, 'scripts: { setup: "echo ready > set-up.txt", archive: "echo bye > ../said.txt" }')
   await trust.click()
   check('the session starts in a worktree made there', await until(() => first.session()?.cwd === place(first.path) && first.session().worktree.root === place(repository), 120_000), JSON.stringify(saved().sessions.map((s) => [s.cwd, s.worktree])))
   check('with its folder and branch', exists(first.path) && branches().includes('worktree-try-it'), branches().join())
+
+  const bar = page.locator('.pane').getByRole('button', { name: 'Run it', exact: true })
+  check('the setup command of the repository there is asked about first', (await until(() => bar.isVisible(), 60_000)) && !exists(`${first.path}/set-up.txt`), await page.locator('.pane').first().innerText())
+  await shot('setup')
+  await bar.click()
+  check('and runs in the worktree there', await until(() => exists(`${first.path}/set-up.txt`), 60_000))
+  // Its terminal goes once it has succeeded: until then it works in the worktree too.
+  const alone = (name) => until(() => saved().sessions.filter((s) => !s.draft && s.cwd === place(made(name).path)).length === 1, 60_000)
+  check('its terminal goes when it is done', await alone('try-it'), JSON.stringify(saved().sessions.map((s) => [s.title, s.cwd])))
 
   // What the page asked since the last removal began; it says yes by itself, unless told not to.
   const questions = questionsOf(page)
@@ -83,13 +94,19 @@ export async function checkWorktreesThere(page, check, until, { userData, reposi
   check('removing the session asks about what is not committed there, and a no keeps it', (await until(async () => /note\.txt/.test(await asked()), 60_000)) && !!first.session() && exists(`${first.path}/note.txt`), await asked())
   await questions.sayNoTo(null)
   await remove(first.session())
+  const command = page.getByRole('button', { name: 'Run it', exact: true })
+  check('the archive command is asked about too', await until(() => command.isVisible(), 60_000), await asked())
+  await shot('archive')
+  await command.click()
   check('a yes deletes the worktree there, and its branch', (await until(() => !first.session(), 90_000)) && (await until(() => !exists(first.path))) && !branches().includes('worktree-try-it'), `${await asked()} ${branches().join()}`)
+  check('after the command ran in it', exists(`${repository}/.claude/worktrees/said.txt`))
   check('and nothing of the one that was there', exists(tree) && branches().includes('fix'), branches().join())
 
   if (cut) {
     const second = made('kept-there')
     await makeOne('kept-there')
     check('a repository trusted once is not asked about again', await until(() => second.session()?.cwd === place(second.path), 120_000), await draft.innerText().catch(() => ''))
+    check('nor a command allowed once', (await until(() => exists(`${second.path}/set-up.txt`), 60_000)) && (await alone('kept-there')), await page.locator('.pane').first().innerText())
     const restore = cut()
     await remove(second.session())
     check('out of reach, the session can go without the worktree, and where it stays is said', (await until(() => !second.session(), 90_000)) && (await questions.asked()).some((q) => q.includes(second.path) && /keep the worktree/.test(q)), await asked())

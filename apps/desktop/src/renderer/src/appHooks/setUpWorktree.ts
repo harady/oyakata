@@ -9,8 +9,6 @@ type Update = (fn: (s: AppState) => AppState) => void
 // that works there (see terminals.runSetup). The one typed in the settings is used when there is
 // one; else the repository's own (oyakata.yaml), once the person has seen and allowed it.
 export function setUpWorktree(stateRef: RefObject<AppState | null>, update: Update, sessionId: string, tree: SessionWorktree, from?: string) {
-  // On another machine no command is run for it yet.
-  if (!isHere(tree.root)) return
   const settings = stateRef.current?.settings
   const setup = worktreeSetup(settings, from ? [tree.root, from] : [tree.root], window.oyakata.platform)
   if (setup) return runInShell(stateRef, update, sessionId, tree, setup.command, setup.wait === true)
@@ -30,6 +28,7 @@ export function setUpWorktree(stateRef: RefObject<AppState | null>, update: Upda
 function runInShell(stateRef: RefObject<AppState | null>, update: Update, sessionId: string, tree: SessionWorktree, command: string, wait: boolean) {
   const shellId = newId('s')
   const launch = setupLaunch(command, window.oyakata.platform, shellLaunch(stateRef.current?.settings))
-  terminals.runSetup(sessionId, shellId, { ...launch, worktree: tree }, wait)
+  // On another machine the shell chosen for this one says nothing: it runs in the person's own there.
+  terminals.runSetup(sessionId, shellId, { ...launch, worktree: tree, ...(isHere(tree.root) ? {} : { command }) }, wait)
   update((s) => shellBeside(s, sessionId, { title: t('Setup: {branch}', { branch: tree.branch }), id: shellId })?.state ?? s)
 }
