@@ -15,9 +15,12 @@ export interface FolderEntry {
 
 /**
  * A file read to edit: its text and its time on disk, or why it was not (not text, too large, or
- * not a file of a session's folder that can be read; `apart`: it is on a machine not connected to).
+ * a file that cannot be read; `outside`: it is in no session's folder; `apart`: it is on a machine not connected to).
  */
-export type TextFile = { text: string; mtimeMs: number; bom?: true } | { error: 'binary' | 'encoding' | 'large' | 'unreadable' | 'apart' }
+export type TextFile = { text: string; mtimeMs: number; bom?: true } | { error: 'binary' | 'encoding' | 'large' | 'outside' | 'unreadable' | 'apart' }
+
+/** An image file to show, as a data URL with its time on disk (no `url`: it is still the one known), or why not. */
+export type ImageFile = { url?: string; mtimeMs?: number } | { error: 'large' | 'outside' | 'unreadable' | 'apart' }
 
 /** A file saved (its new time on disk), or not: changed on disk since it was read, or it failed. */
 /** `missing`: the file is no longer on disk, and is written anew only when asked to (with no text expected there). */

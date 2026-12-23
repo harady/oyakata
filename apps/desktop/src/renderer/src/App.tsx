@@ -234,6 +234,7 @@ import { UsageBar } from './usage'
 import { firstScreen } from './firstScreen'
 import { buildHandoff, waitForTurnEnd } from './handoff'
 import { startAgentRenames } from './agentRename'
+import { forgetClosedImages } from './imageFile'
 import { ImageViewer } from './imageViewer'
 import { MediaViewer } from './mediaViewer'
 import { RequestedChangeContext } from './requestedChange'
@@ -583,6 +584,7 @@ export function App() {
     if (!workbenchesNow) return
     const kept = closedPages.current
     const tabs = [...new Set(workbenchesNow.flatMap((w) => panesOf(w.layout).flatMap(tabsOf)))]
+    forgetClosedImages(tabs)
     const closed = closedTabs(kept.seen, tabs, kept.pages)
     if (closed.length) kept.list = rememberClosedTabs(kept.list, closed)
     kept.seen = tabs

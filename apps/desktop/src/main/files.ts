@@ -13,14 +13,14 @@ import { shell, type IpcMain, type WebContents } from 'electron'
 import { copyName, insidePath, isNetworkPath, isPdfFile, isProtectedFile, readConflicts, runsWhenOpened, type CopiedIn, type SavedFile } from '@oyakata/core'
 import { fileBlame } from './blame'
 import { clashIn } from './conflictMarks'
-import { farChanged, farDocumentImage, farEntries, farReached, farSearch, farStatus, farText, isFar, showsFar, unwatchFar, watchFar } from './farFiles'
+import { farChanged, farDocumentImage, farEntries, farImageFile, farReached, farSearch, farStatus, farText, isFar, showsFar, unwatchFar, watchFar } from './farFiles'
 import { onFarFolderChanged, onLookAgainFar, setFarWatched } from './farFolder'
 import { writeOver } from './fileInPlace.ts'
 import { changeDiff, folderOk, repoOf, sessionFolderHolding, staysInsideFolder } from './changes'
 import { pastedImageExtension } from './attachments'
 import { onItsDrive } from './drivePath'
 import { isFullPath } from './pathChecks'
-import { BOM, documentImage, fileInSession, folderEntries, folderStatus, readTextFile, searchFolderText, sessionSubfolder, type SessionSubfolder } from './readFiles'
+import { BOM, documentImage, fileInSession, folderEntries, folderStatus, readImageFile, readOutsideImage, readTextFile, searchFolderText, sessionSubfolder, type SessionSubfolder } from './readFiles'
 import { isSameEntry } from './sameFile'
 import { keepWatching } from './folderWatch'
 import { changeShows, GAP_MS, SETTLE_MS } from './shownFolders'
@@ -466,6 +466,8 @@ export function registerFileIpc(ipcMain: IpcMain): void {
   ipcMain.handle('files:document-image', (_e, document: unknown, ref: unknown) => (isFar(document) ? farDocumentImage(document, ref) : documentImage(document, ref)).catch(() => null))
   ipcMain.handle('files:add-image', (_e, document: unknown, source: unknown) => addDocumentImage(document, source).catch(() => null))
   ipcMain.handle('files:read', (_e, path: unknown) => (isFar(path) ? farText(path) : readTextFile(path)))
+  ipcMain.handle('files:read-image', (_e, path: unknown, known: unknown) => (isFar(path) ? farImageFile(path) : readImageFile(path, known)))
+  ipcMain.handle('files:read-outside-image', (_e, path: unknown) => readOutsideImage(path))
   ipcMain.handle('files:change-path', (_e, folder: unknown, path: unknown) => changeFilePath(folder, path))
   ipcMain.handle('files:editor-diff', (_e, path) => fileEditorDiff(path))
   ipcMain.handle('files:conflict', (_e, path) => fileConflict(path))
