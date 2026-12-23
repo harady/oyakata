@@ -3,7 +3,7 @@
 
 export const phone: Readonly<Record<string, string>> = {
   'Read the description, comments and reviews': '説明・コメント・レビューを読む',
-  'They could not be read from the computer.': 'コンピュータから読み取れませんでした。',
+  'They could not be read from the computer.': 'コンピューターから読み取れませんでした。',
   'No description, comments or reviews': '説明・コメント・レビューはありません',
   'This terminal is unavailable. Open it on the computer to use it.': 'このターミナルは使用できません。コンピューターで開くと使えます。',
   'This terminal has ended. Restart it on the computer.': 'このターミナルは終了しました。コンピューターで再起動してください。',

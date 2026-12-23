@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
-import { allowsSkippingPermissions, CLAUDE_FOLDERS_MEMORY_ENV, claudeWordsSkipPermissions, folderArgs, quoteShellArg, terminalTakesFolders, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, claudeTrustsFolder, FOLDER_NOT_TRUSTED, folderTrustedHere, isHere, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, worktreeLabel, type ClaudeStreamEvent } from '@oyakata/core'
+import { allowsSkippingPermissions, CLAUDE_FOLDERS_MEMORY_ENV, claudeWordsSkipPermissions, folderArgs, quoteShellArg, terminalTakesFolders, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeHookSettings, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, claudeTrustsFolder, FOLDER_NOT_TRUSTED, folderTrustedHere, isHere, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, worktreeLabel, type ClaudeStreamEvent } from '@oyakata/core'
 import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { noteAgentStarted } from './agentsStarted'
 import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
@@ -27,12 +27,13 @@ import { mobileChanged } from './mobile'
 import { previewProjectRoot } from './pathChecks'
 import { pipeCommand, wordsCommand } from './pipeCommand'
 import { projectPreviewLaunch, reservePreviewPort } from './projectPreviews'
-import { adoptOnMachine, adoptTerminal, endFound, foundTerminal, hostHookKeys, spawnOnMachine, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
-import { machinePlace, machineTerminal } from './machineSessions'
-import { machineEnv, readyMachine } from './machineReady'
+import { adoptOnMachine, adoptTerminal, endFound, foundTerminal, hostHookKeys, machineHookKeys, spawnOnMachine, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
+import { farClaudeSettings, machinePlace, machineTerminal } from './machineSessions'
+import { machineEnv, putMachineFiles, readyMachine } from './machineReady'
+import { hookEndpoints } from '../host/hookServer'
 import type { Machine } from './machineStart'
 import { mailSessionStopped, mailStatusChanged } from './sessionMail'
-import { AGENT_VENDORS, codexGuidePointer, hookSetup, lastContext, lastStatusLine, onStatusLine, readText, removeHookSettings, sessionEnvWithCli, userEnv, withAgentGuide, withStatusHooks } from './sessionHooks'
+import { AGENT_VENDORS, codexGuidePointer, hookSetup, lastContext, lastStatusLine, onStatusLine, readText, removeHookSettings, sessionEnvWithCli, sessionHooksDir, userEnv, withAgentGuide, withStatusHooks } from './sessionHooks'
 import { quitState } from './quit'
 import { shellFor, withoutShell } from './shellLaunch'
 import { recordCodexRateLimits } from './usage'
@@ -53,6 +54,22 @@ export function stopCodexProcess(p: Terminal): Promise<boolean> {
 
 /** Starts sessions, or takes them up from the session host, and follows them to their end. */
 export function createSessionRuntime() {
+  /**
+   * An earlier version of the app cleared away the settings files of sessions it left running:
+   * written again, as a running agent's status line and hooks run scripts there.
+   */
+  async function restoreHookSettings(req: SpawnRequest, viaHost: boolean): Promise<void> {
+    // A Codex chat has no such files.
+    if (!viaHost || !(req.vendor === 'claude' || (req.vendor === 'codex' && !req.stream))) return
+    if (existsSync(sessionHooksDir(req.sessionId))) return
+    await hookSetup.oldSettingsCleared
+    try {
+      withStatusHooks({ ...req, command: req.command.trim() || req.vendor })
+    } catch (err) {
+      console.warn(`Oyakata could not write the settings of ${req.sessionId} again:`, err)
+    }
+  }
+
   /** Takes up the terminal a session host left running for the session, as it runs. */
   async function adoptSession(req: SpawnRequest): Promise<SpawnReply> {
     const stopped = stops.get(req.sessionId) ?? 0
@@ -62,6 +79,7 @@ export function createSessionRuntime() {
     const got = await adoptTerminal(req.sessionId, fallbackSource)
     if (!got) return { ok: false, error: 'The session is not running any more' }
     const statusSource = got.source
+    await restoreHookSettings(req, viaHost)
     if (req.stream && req.vendor === 'codex' && (!got.cwd || !sameFolder(got.cwd, req.cwd))) {
       await stopCodexProcess(got.terminal)
       return { ok: false, error: 'The saved conversation is in a different folder' }
@@ -147,8 +165,8 @@ export function createSessionRuntime() {
 
   /**
    * A chat on another machine: Claude Code, run there in its stream mode, with the environment the
-   * person's programs have there. Its status is told by what it does: its hooks would post to the
-   * host there, which does not take them yet. Its conversation is read there (see chatWatch.ts).
+   * person's programs have there. Its hooks post to the host there, which passes them on: its
+   * settings file with their addresses is written there. Its conversation is read there (see chatWatch.ts).
    */
   async function startStreamOnMachine(req: SpawnRequest, far: { machine: Machine; path: string }): Promise<SpawnReply> {
     if (!req.stream) return { ok: false, error: 'Not started as a chat' }
@@ -158,26 +176,37 @@ export function createSessionRuntime() {
     const words = commandWords(req.command.trim() || 'claude')
     // Nothing that holds a path of this computer (settings, MCP, the guide), nor what only some
     // versions take: its version there is not asked.
-    const streamArgs = claudeStreamArgs({ ...req.stream, showThinking: false, promptSuggestions: false })
-    if (startForbidden(req, [...words, ...streamArgs], req.cwd)) return { ok: false, error: SKIPPING_NOT_ALLOWED }
+    const plainArgs = claudeStreamArgs({ ...req.stream, showThinking: false, promptSuggestions: false })
+    if (startForbidden(req, [...words, ...plainArgs], req.cwd)) return { ok: false, error: SKIPPING_NOT_ALLOWED }
     const stopped = stops.get(req.sessionId) ?? 0
     const unreached = await reachFor(far.machine)
     if (unreached) return { ok: false, error: unreached }
     try {
       const env = await machineEnv(far.machine)
+      // Without the host's hooks there (an older host), its status is told by what it does.
+      const keys = machineHookKeys(far.machine)
+      let settingsFile: string | undefined
+      if (keys) {
+        const ours: Record<string, unknown> = claudeHookSettings(hookEndpoints(keys).endpointFor(req.sessionId))
+        if (req.fastMode !== undefined) ours.fastMode = req.fastMode
+        const settings = farClaudeSettings(words, ours)
+        if (settings) settingsFile = `${await putMachineFiles(far.machine, req.sessionId, { 'claude-settings.json': { text: JSON.stringify(settings, null, 2) } })}/claude-settings.json`
+      }
+      const statusSource: StatusSource = settingsFile ? 'hooks' : 'activity'
+      const streamArgs = settingsFile ? claudeStreamArgs({ ...req.stream, settingsFile, showThinking: false, promptSuggestions: false }) : plainArgs
       if ((stops.get(req.sessionId) ?? 0) !== stopped) return { ok: false, error: 'Stopped before it started' }
       const p = await spawnOnMachine(
         far.machine,
         req.sessionId,
-        { file: words[0]!, args: [...words.slice(1), ...streamArgs], cols: 0, rows: 0, cwd: far.path, env: { ...env, ...userEnv(req.env), ...CLAUDE_FILE_CHECKPOINTS_ENV }, statusSource: 'activity' },
+        { file: words[0]!, args: [...words.slice(1), ...streamArgs], cols: 0, rows: 0, cwd: far.path, env: { ...env, ...userEnv(req.env), ...CLAUDE_FILE_CHECKPOINTS_ENV }, statusSource },
         'pipe',
       )
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {
         p.kill()
         return { ok: false, error: 'Stopped before it started' }
       }
-      runTerminal(req, p, 'activity')
-      return { ok: true, statusSource: 'activity' }
+      runTerminal(req, p, statusSource)
+      return { ok: true, statusSource }
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }

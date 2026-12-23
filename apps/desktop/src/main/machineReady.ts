@@ -10,11 +10,14 @@ import { setStartFarWorker, chatMachineReached } from './chatWatch'
 import { startFarChat } from './farChat'
 import { machineName } from './farConversations'
 import { FarError, farId, prepareFar, type FarProgress, type FarReady, type StartFar } from './farParts'
-import { farEnv } from './farSession'
+import { farEnv, putFarFiles, tidyFar } from './farSession'
+import type { FarFile } from '../shared/farJobs'
 import { startOn, type Machine } from './machineStart'
 import { connectToMachine, machineReachedNow, type MachineReached } from './sessionHost'
 
 const ready = new Map<string, Promise<FarReady>>()
+/** What earlier versions left there is looked at once what the person waits for is done. */
+const TIDY_AFTER_MS = 60_000
 /** Those that have all they need, as far as this run of the app knows. */
 const have = new Set<string>()
 
@@ -40,7 +43,11 @@ export function machineParts(machine: Machine, o: { agreed?: boolean; progress?:
   })
   ready.set(key, asked)
   asked.then(
-    () => have.add(key),
+    (far) => {
+      have.add(key)
+      const tidy = (): Promise<unknown> => tidyFar((command) => startOn(machine, command), far).catch((e: unknown) => console.warn(`Old copies on another machine (${machine.kind}) were not looked at: ${e instanceof Error ? e.message : String(e)}`))
+      setTimeout(tidy, TIDY_AFTER_MS).unref()
+    },
     () => ready.get(key) === asked && ready.delete(key),
   )
   return asked
@@ -95,6 +102,12 @@ function noteReached(machine: Machine, far: FarReady): void {
 export function machineEnv(machine: Machine): Promise<Record<string, string>> {
   const r = reached.get(machineName(machine))
   return r ? r.asked : Promise.reject(new Error(`${machine.name} is not reached`))
+}
+
+/** Writes a session's files on `machine`, reached (see readyMachine), and gives the folder they are in there. */
+export function putMachineFiles(machine: Machine, sessionId: string, files: Record<string, FarFile>): Promise<string> {
+  const r = reached.get(machineName(machine))
+  return r ? putFarFiles(r.start, r.far, sessionId, files) : Promise.reject(new Error(`${machine.name} is not reached`))
 }
 
 /**
