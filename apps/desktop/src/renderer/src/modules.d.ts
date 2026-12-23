@@ -10,3 +10,4 @@ declare module '*?worker' {
 declare module 'monaco-editor/basic-languages/monaco.contribution'
 declare module 'monaco-editor/editor/standalone/browser/quickAccess/standaloneGotoLineQuickAccess'
 declare module 'monaco-editor/editor/contrib/contextmenu/browser/contextmenu'
+declare module 'monaco-editor/editor/contrib/wordOperations/browser/wordOperations'
