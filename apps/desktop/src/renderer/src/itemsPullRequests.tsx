@@ -1,0 +1,184 @@
+// The open pull requests of every repository the app's sessions work in, on the items' page: in groups
+// by what each waits for (see pullRequestList.ts in the core), the ones something has to be done about
+// first. One opens to what can be done about it here.
+
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { checksMark, PULL_REQUEST_GROUPS, pullRequestRepository, pullRequestStands, type ListedPullRequest, type MergeMethod, type PullRequest, type Said, type Session, type SessionStatus } from '@oyakata/core'
+import type { PullRequestsOverview } from '../../shared/api'
+import { CHECKS_RUNNING_LOOK_MS, PULL_REQUEST_LOOK_MS } from './appHelpers'
+import { CheckRows } from './checks'
+import { t } from './i18n'
+import { PullRequestMergeDialog } from './pullRequestLand'
+import { agoText } from './usage'
+
+/** What the page needs of the window for them. */
+export interface PullRequestsPageProps {
+  /** Whether any session here has an open one: the page then opens on them when there are no items. */
+  known: boolean
+  statusOf: (sessionId: string) => SessionStatus
+  autoFixOn: (sessionId: string) => boolean
+  /** Puts the request to fix its failing checks in the session's message box; why not, or null. */
+  onFix: (session: Session, url: string) => Promise<string | null>
+  mergeMethodOf: (root: string) => MergeMethod | undefined
+  onMergeMethod: (root: string, method: MergeMethod) => void
+  onChanged: (root: string, branch: string, was: PullRequest, now: PullRequest) => void
+}
+
+/** What was last read, kept so the page shown again has it at once. */
+let kept: { at: number; overview: PullRequestsOverview } | undefined
+
+/** Read when shown, every two minutes (every minute while checks run) and when the window comes back; never while hidden. */
+export function useOverview(shown: boolean): { overview: PullRequestsOverview | undefined; at: number; reading: boolean; again: () => void; failed: boolean } {
+  const [, redraw] = useState(0)
+  const [reading, setReading] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const live = useRef(false)
+  const read = useCallback((again: boolean) => {
+    setReading(true)
+    void window.oyakata.pullRequestsOverview(again).then(
+      (overview) => { kept = { at: Date.now(), overview }; if (live.current) setFailed(false) },
+      () => { if (live.current) setFailed(true) },
+    ).finally(() => {
+      if (!live.current) return
+      setReading(false)
+      redraw((n) => n + 1)
+    })
+  }, [])
+  useEffect(() => {
+    if (!shown) return
+    live.current = true
+    let last = 0
+    const look = () => {
+      const running = kept?.overview.list.some((pr) => checksMark(pr.checks) === 'pending')
+      if (document.hidden || Date.now() - last < (running ? CHECKS_RUNNING_LOOK_MS : PULL_REQUEST_LOOK_MS) - 1000) return
+      last = Date.now()
+      read(false)
+    }
+    look()
+    const timer = setInterval(look, CHECKS_RUNNING_LOOK_MS)
+    window.addEventListener('focus', look)
+    document.addEventListener('visibilitychange', look)
+    return () => {
+      live.current = false
+      clearInterval(timer)
+      window.removeEventListener('focus', look)
+      document.removeEventListener('visibilitychange', look)
+    }
+  }, [shown, read])
+  return { overview: kept?.overview, at: kept?.at ?? 0, reading, failed, again: () => read(true) }
+}
+
+/** The groups' names here: "Working", as a session is said to be. */
+const LABEL: Partial<Record<string, string>> = { working: 'Working' }
+const MARK = { pass: '✓', fail: '✕', pending: '●' } as const
+
+/** Why it is where it is, in the window's language, its first letter large. */
+function saidText(said: readonly Said[]): string {
+  const text = said.map((s) => t(s.text, s.values)).join(' · ')
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
+export function PullRequestGroups(props: PullRequestsPageProps & {
+  overview: ReturnType<typeof useOverview>
+  sessions: readonly Session[]
+  onOpenSession: (sessionId: string) => void
+}) {
+  const { overview, failed, reading, again } = props.overview
+  const [opened, setOpened] = useState<string | null>(null)
+  const [merging, setMerging] = useState<ListedPullRequest | null>(null)
+  if (!overview) return <p className="items-empty" role="status">{t(failed ? 'The GitHub request failed.' : 'Loading…')}</p>
+  // As the sessions are now, not as they were when it was read; one removed or put away since is left out.
+  const rows = overview.list.map((pr) => {
+    const sessions = pr.sessions.flatMap((s) => props.sessions.find((x) => x.id === s.id && !x.archived) ?? [])
+    const autoFix = sessions.some((s) => props.autoFixOn(s.id))
+    return { pr, sessions, ...pullRequestStands({ ...pr, autoFix }, sessions.map((s) => props.statusOf(s.id))) }
+  }).sort((a, b) => (b.pr.updatedAt ?? 0) - (a.pr.updatedAt ?? 0))
+  return <>
+    {overview.error && <p className="items-empty" role="status">{t(overview.error)}</p>}
+    {overview.unread.length > 0 && !overview.error && <p className="items-empty" role="status">{t('Could not be read: {names}', { names: overview.unread.join(', ') })}</p>}
+    {failed && <p className="items-empty" role="status">{t('The GitHub request failed.')}</p>}
+    {!rows.length && !overview.error && !failed && <p className="items-empty">{t(reading ? 'Loading…' : 'No open pull requests.')}</p>}
+    {PULL_REQUEST_GROUPS.map((group) => {
+      const inGroup = rows.filter((r) => r.group === group.key)
+      if (!inGroup.length) return null
+      return (
+        <details key={group.key} className="items-group" data-group={group.key} open={group.key !== 'draft'}>
+          <summary>{t(LABEL[group.key] ?? group.label)} <span className="items-count">{inGroup.length}</span></summary>
+          <ul>
+            {inGroup.map((r) => (
+              <Row key={r.pr.url} pr={r.pr} sessions={r.sessions} said={r.said} mayMerge={r.group === 'ready'}
+                open={opened === r.pr.url} onToggle={() => setOpened(opened === r.pr.url ? null : r.pr.url)}
+                onOpenSession={props.onOpenSession} onFix={props.onFix} onMerge={() => setMerging(r.pr)} />
+            ))}
+          </ul>
+        </details>
+      )
+    })}
+    {merging?.at && (
+      <PullRequestMergeDialog root={merging.at.root} branch={merging.at.branch} pr={asPullRequest(merging)} onClose={() => setMerging(null)}
+        method={props.mergeMethodOf(merging.at.root)}
+        onMethodChange={(method) => props.onMergeMethod(merging.at!.root, method)}
+        onChanged={(now) => {
+          props.onChanged(merging.at!.root, merging.at!.branch, asPullRequest(merging), now)
+          again()
+        }} />
+    )}
+  </>
+}
+
+const asPullRequest = (pr: ListedPullRequest): PullRequest => ({ number: pr.number, url: pr.url, state: pr.draft ? 'draft' : 'open', ...(pr.title ? { title: pr.title } : {}) })
+
+function Row(props: {
+  pr: ListedPullRequest
+  sessions: readonly Session[]
+  said: readonly Said[]
+  mayMerge: boolean
+  open: boolean
+  onToggle: () => void
+  onOpenSession: (sessionId: string) => void
+  onFix: PullRequestsPageProps['onFix']
+  onMerge: () => void
+}) {
+  const { pr, sessions } = props
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const mark = checksMark(pr.checks)
+  const at = pullRequestRepository(pr.url)
+  const session = sessions[0]
+  const fix = async () => {
+    if (busy || !session) return
+    setBusy(true)
+    const why = await props.onFix(session, pr.url).catch(() => t('The GitHub request failed.'))
+    setBusy(false)
+    setError(why ?? '')
+    // The request waits in its message box, to be looked at and sent there.
+    if (!why) props.onOpenSession(session.id)
+  }
+  const checks = (pr.checks ?? []).filter((c) => c.state === 'fail' || c.state === 'pending')
+  return (
+    <li className={`items-row ${props.open ? 'open' : ''}`}>
+      <button type="button" className="items-pick" aria-expanded={props.open} onClick={props.onToggle}>
+        <span className={`items-check ${mark ? `checks-${mark}` : ''}`} aria-hidden>{mark ? MARK[mark] : ''}</span>
+        <span className="item-mark" title={at ? `${at.owner}/${at.name}` : undefined}>{at?.name} #{pr.number}</span>
+        <span className="items-title">{pr.title}</span>
+        <span className="items-said">{saidText(props.said)}</span>
+        <span className="items-owner">{sessions.length ? sessions.map((s) => s.title).join(', ') : pr.author ? `@${pr.author}` : t('No session')}</span>
+        {pr.updatedAt !== undefined && <time className="items-at" title={new Date(pr.updatedAt).toLocaleString()}>{agoText(pr.updatedAt, Date.now())}</time>}
+      </button>
+      {props.open && (
+        <div className="items-detail">
+          {checks.length > 0 && <CheckRows root={pr.at?.root} number={pr.number} checks={checks} />}
+          {error && <p role="alert" className="create-bot-error">{error}</p>}
+          <div className="items-actions">
+            <button type="button" className="mini" onClick={() => window.open(pr.url)}>{t('Open on GitHub')}</button>
+            {sessions.map((s) => (
+              <button key={s.id} type="button" className="mini" title={s.title} onClick={() => props.onOpenSession(s.id)}>{sessions.length > 1 ? s.title : t('Open session')}</button>
+            ))}
+            {mark === 'fail' && session && pr.at && <button type="button" className={props.mayMerge ? 'mini' : 'primary'} disabled={busy} onClick={() => void fix()}>{t('Fix failing checks')}</button>}
+            {props.mayMerge && pr.at && <button type="button" className="primary" onClick={props.onMerge}>{t('Merge…')}</button>}
+          </div>
+        </div>
+      )}
+    </li>
+  )
+}

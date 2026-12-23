@@ -85,6 +85,8 @@ export interface ListedPullRequest extends PullRequestStanding {
   number: number
   url: string
   updatedAt?: number
+  /** The repository's main folder and the branch it is of, where a session works on that branch. */
+  at?: { root: string; branch: string }
   /** Who opened it (their GitHub login), for one of no session. */
   author?: string
   /** The sessions it is of: of their branch, or linked to them. */

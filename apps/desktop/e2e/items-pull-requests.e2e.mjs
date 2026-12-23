@@ -1,0 +1,159 @@
+// End-to-end check of the pull requests on the items' page: those of every repository sessions work in,
+// in groups by what each waits for, and what can be done about one there. Drives a build with Playwright.
+//
+//   pnpm build && pnpm e2e items-pull-requests
+//
+// gh is stood in for by files; the agents are a stand-in that only draws a prompt.
+
+import { _electron as electron } from 'playwright-core'
+import { execFileSync } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { tempFolder } from './testData.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const shotsDir = join(appDir, '../..', '.scratch', 'e2e')
+mkdirSync(shotsDir, { recursive: true })
+const data = tempFolder()
+const file = (name, value) => {
+  const path = join(data, name)
+  writeFileSync(path, typeof value === 'string' ? value : JSON.stringify(value))
+  return path
+}
+
+// Two repositories, each with worktrees on branches that have an open pull request.
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd, encoding: 'utf8' })
+const worktrees = {}
+for (const [name, branches] of [['web', ['search', 'order', 'draft']], ['api', ['keys']]]) {
+  const root = join(data, name)
+  mkdirSync(root)
+  git(root, 'init', '-q', '-b', 'main')
+  git(root, 'remote', 'add', 'origin', `https://github.com/example/${name}.git`)
+  git(root, 'commit', '-q', '--allow-empty', '-m', 'first')
+  for (const branch of branches) {
+    const path = join(data, `${name}-${branch}`)
+    git(root, 'worktree', 'add', '-q', '-b', branch, path)
+    worktrees[branch] = { root, path, branch }
+  }
+}
+const url = (repo, n) => `https://github.com/example/${repo}/pull/${n}`
+const listed = (repo, number, headRefName, title, more = {}) => ({ headRefName, number, state: 'OPEN', isDraft: false, url: url(repo, number), updatedAt: '2026-11-30T00:00:00Z', title, ...more })
+const pulls = file('pulls.json', {
+  web: [listed('web', 128, 'search', 'Suggest searches sooner'), listed('web', 131, 'order', 'Keep the order of the list'), listed('web', 133, 'draft', 'Send attachments first', { isDraft: true })],
+  api: [listed('api', 77, 'keys', 'Refuse old keys')],
+})
+const run = (name, conclusion) => ({ name, status: 'COMPLETED', conclusion })
+const rollup = (...nodes) => ({ contexts: { pageInfo: { hasNextPage: false }, nodes } })
+const node = (repo, number, title, more = {}) => ({ number, title, url: url(repo, number), state: 'OPEN', isDraft: false, updatedAt: new Date(Date.now() - number * 60_000).toISOString(), author: { login: 'me' }, mergeable: 'MERGEABLE', reviewDecision: null, statusCheckRollup: rollup(run('test', 'SUCCESS')), ...more })
+const answer = (reviewed = {}) => ({ data: {
+  mine: { nodes: [
+    node('web', 128, 'Suggest searches sooner', { statusCheckRollup: rollup(run('test', 'FAILURE'), run('lint', 'SUCCESS')) }),
+    node('web', 131, 'Keep the order of the list', reviewed),
+    node('web', 133, 'Send attachments first', { isDraft: true }),
+    node('api', 77, 'Refuse old keys', { mergeable: 'CONFLICTING' }),
+    // The search may still give one merged a moment ago.
+    node('api', 70, 'Merged just now', { state: 'MERGED' }),
+  ] },
+  asked: { nodes: [node('api', 80, 'Limit the answers', { author: { login: 'bea' }, reviewDecision: 'REVIEW_REQUIRED' })] },
+} })
+const personal = file('personal.json', answer())
+const HEAD = 'c'.repeat(40)
+const land = file('land.json', { login: 'me', repo: { allow_squash_merge: true, allow_merge_commit: true, allow_rebase_merge: false },
+  pull: { number: 131, state: 'open', merged: false, draft: false, title: 'Keep the order of the list', mergeable_state: 'clean', head: { sha: HEAD }, user: { login: 'me' } } })
+const fake = file('fake-agent.mjs', "process.stdout.write('stand-in ready\\r\\n> ')\nsetInterval(() => {}, 1000)\n")
+const session = (id, title, tree) => ({ id, vendor: 'claude', cwd: tree.path, title, createdAt: 1, view: 'terminal', existingWorktree: tree })
+file('state.json', {
+  version: 2,
+  sessions: [session('s_search', 'Better search', worktrees.search), session('s_order', 'List order', worktrees.order), session('s_draft', 'Attachments', worktrees.draft), session('s_keys', 'Key change', worktrees.keys)],
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_order' } }],
+  activeWorkbenchId: 'wb_main',
+  settings: { commands: { claude: `node "${fake}"` } },
+})
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
+}
+const until = async (fn, ms = 20_000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 200))) if (await fn()) return true
+  return false
+}
+const launch = (language) => electron.launch({
+  executablePath: createRequire(join(appDir, 'package.json'))('electron'),
+  args: [appDir],
+  env: {
+    ...process.env, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: language, CLAUDE_CONFIG_DIR: join(data, 'claude-home'),
+    OYAKATA_E2E_PULL_REQUESTS: pulls, OYAKATA_E2E_PULL_REQUEST_CHECKS: file('checks.json', {}), OYAKATA_E2E_PERSONAL_PULL_REQUESTS: personal, OYAKATA_E2E_PULL_REQUEST_LAND: land,
+    OYAKATA_E2E_CHECK_LOGS: file('logs.json', {}),
+  },
+})
+const shoot = async (app, name) => writeFileSync(join(shotsDir, name), Buffer.from(await app.evaluate(async ({ BrowserWindow }) => {
+  const wc = BrowserWindow.getAllWindows()[0].webContents
+  wc.invalidate()
+  await new Promise((r) => setTimeout(r, 400))
+  return (await wc.capturePage()).toPNG().toString('base64')
+}), 'base64'))
+
+let app = await launch('en')
+try {
+  const page = await app.firstWindow()
+  await page.locator('.sidebar').waitFor({ timeout: 40_000 })
+  const entry = page.locator('.sidebar .side-nav', { hasText: 'Items' })
+  check('with no item yet, the page is offered as soon as a session has an open pull request', await until(async () => (await entry.count()) === 1, 30_000))
+  await entry.click()
+  const list = page.locator('.items-page')
+  const group = (key) => list.locator(`.items-group[data-group="${key}"]`)
+  const rows = async (key) => (await group(key).locator('.items-row').allInnerTexts()).map((text) => text.replace(/\s+/g, ' ').trim())
+  check('it opens on the pull requests', await until(async () => (await group('needs-work').count()) === 1), await list.innerText())
+  const work = await rows('needs-work')
+  check('what needs work, of both repositories and one of no session, the last changed first',
+    work.length === 3 && /api #77 Refuse old keys Conflicts with its base branch Key change/.test(work[0]) && /api #80 Limit the answers Asks for your review.* @bea/.test(work[1]) && /web #128 Suggest searches sooner Checks failed: test Better search/.test(work[2]), JSON.stringify(work))
+  const ready = await rows('ready')
+  check('what can be merged, saying that nobody reviewed it', ready.length === 1 && /web #131 Keep the order of the list Checks passed · not reviewed List order/.test(ready[0]), JSON.stringify(ready))
+  check('drafts, folded at first', (await group('draft').count()) === 1 && (await group('draft').getAttribute('open')) === null)
+  check('one merged a moment ago is not among them', !(await list.innerText()).includes('Merged just now'))
+  await shoot(app, 'items-pull-requests.png')
+
+  await group('needs-work').locator('.items-pick', { hasText: '#128' }).click()
+  const detail = group('needs-work').locator('.items-detail')
+  check('one opens to its failing check and what can be done', (await detail.innerText()).includes('test') && (await detail.getByRole('button', { name: 'Open on GitHub' }).count()) === 1 &&
+    (await detail.getByRole('button', { name: 'Fix failing checks' }).count()) === 1 && (await detail.getByRole('button', { name: 'Merge…' }).count()) === 0, await detail.innerText())
+  await shoot(app, 'items-pull-requests-open.png')
+
+  writeFileSync(personal, JSON.stringify(answer({ reviewDecision: 'APPROVED' })))
+  await list.getByRole('button', { name: 'Refresh' }).click()
+  check('refreshed, it says what GitHub says now', await until(async () => /Checks passed · approved/.test((await rows('ready'))[0] ?? '')), JSON.stringify(await rows('ready')))
+
+  await group('ready').locator('.items-pick').click()
+  await group('ready').getByRole('button', { name: 'Merge…' }).click()
+  const merge = page.getByRole('dialog', { name: 'Merge pull request #131' })
+  await merge.getByRole('button', { name: 'Create a merge commit' }).waitFor()
+  const writes = () => (existsSync(land + '.writes') ? readFileSync(land + '.writes', 'utf8').trim().split('\n').map(JSON.parse) : [])
+  check('merging goes through the same confirmation, and writes nothing before it', writes().length === 0)
+  await merge.getByRole('button', { name: 'Create a merge commit' }).click()
+  check('then merges it', await until(async () => (await merge.count()) === 0) && writes().at(-1)?.merge === 'repos/example/web/pulls/131' && writes().at(-1)?.head === HEAD, JSON.stringify(writes()))
+
+  await list.getByRole('radio', { name: /^Items/ }).click()
+  check('the items are one press away', await until(async () => (await list.innerText()).includes('No items yet')))
+  await list.getByRole('radio', { name: /^Pull requests/ }).click()
+  await group('needs-work').locator('.items-pick', { hasText: '#77' }).click()
+  await group('needs-work').getByRole('button', { name: 'Open session' }).click()
+  check('its session opens', await until(async () => (await page.locator('.pane .tab-title', { hasText: 'Key change' }).count()) === 1))
+  await app.close()
+
+  // In Japanese too, the reasons as well.
+  writeFileSync(personal, JSON.stringify(answer()))
+  app = await launch('ja')
+  const again = await app.firstWindow()
+  await again.locator('.sidebar .side-nav', { hasText: '案件' }).click({ timeout: 40_000 })
+  const text = () => again.locator('.items-page').innerText()
+  check('in Japanese, the groups and the reasons are', await until(async () => /対応が必要/.test(await text()) && /チェック失敗：test/.test(await text()) && /あなたへのレビュー依頼/.test(await text())), await text())
+  await shoot(app, 'items-pull-requests-ja.png')
+} finally {
+  await app.close().catch(() => {})
+}
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)
