@@ -115,12 +115,15 @@ function useChanges(folder: string, scope: UncommittedScope = 'all'): BranchChan
 }
 
 /** Looks again at every folder shown: what was read before a folder was trusted is not kept. */
-export function refreshAllChanges(): void {
+export function refreshAllChanges(which: (folder: string) => boolean = () => true): void {
   for (const key of readers.keys()) {
     const [folder, scope] = key.split('\0') as [string, UncommittedScope]
-    refreshChanges(folder, 0, scope)
+    if (which(folder)) refreshChanges(folder, 0, scope)
   }
 }
+
+/** Looks again at those on another machine, once it is connected or cut off. */
+export const refreshChangesElsewhere = (): void => refreshAllChanges((folder) => !isHere(folder))
 
 /** Looks again when the window comes back, and when `trigger` changes (an agent's turn started or ended). */
 function useLookAgain(folder: string, trigger: unknown, onReturn?: () => void): void {
@@ -147,6 +150,13 @@ function useLookAgain(folder: string, trigger: unknown, onReturn?: () => void): 
 }
 
 // ---- The pieces --------------------------------------------------------------------------------
+
+/** Why a folder's changes are not shown, or not all of them. */
+function WhyUnread({ changes }: { changes: BranchChanges }) {
+  if (changes.untrusted) return <p className="changes-note" role="status">{t('Some changes are not shown until this folder is trusted. Start a chat in it and trust it.')}</p>
+  if (changes.apart) return <p className="changes-note" role="status">{t('That machine is not connected. The changes are shown once a session there is.')}</p>
+  return changes.unread ? <p className="changes-note" role="alert">{t('The changes could not be read from the computer.')}</p> : null
+}
 
 /** Says a folder is still being read, once that has taken a moment. */
 function ReadingChanges() {
@@ -194,6 +204,8 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
   const requestOptions = useCallback(() => setOptionsRequest((request) => request + 1), [])
   const [compared, setCompared] = useState<{ folder: string; comparison: ChangesComparison; changes: BranchChanges }>()
   const { folder, reviewSessionId } = props
+  // On another machine, changes are only looked at: what changes them, and opens the files, is for folders here.
+  const here = isHere(folder)
   const requestedChange = useContext(RequestedChangeContext)?.request
   const lastTurn = !!reviewSessionId && turnScope === reviewSessionId
   const comparison = choice?.folder === folder ? choice.comparison : undefined
@@ -245,7 +257,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
       })
     }, () => {})
     return () => { live = false }
-  }, [folder, props.busy, optionsRequest])
+  }, [folder, props.busy, optionsRequest, all.apart])
   useEffect(() => {
     if (!comparison) return
     let live = true
@@ -352,7 +364,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
   }, [changes.uncommitted, selectedFile])
   const reading = changes === NONE
   const empty = !reading && !comparison && !uncommitted.length && !changes.committed.length
-  const gitHint = useMissingGitHint(empty && !changes.base && !lastTurn)
+  const gitHint = useMissingGitHint(here && empty && !changes.base && !lastTurn)
   const notes = lastTurn ? undefined : props.notes
   const comparePicker = (reviewSessionId || branches.length > 0 || commits.length > 0) && (
     <label className="changes-review">
@@ -416,10 +428,10 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
       )}
       {reviewSessionId ? comparePicker : null}
       {lastTurn ? <LastTurnChanges key={reviewSessionId + ':' + folder} sessionId={reviewSessionId} folder={folder} busy={props.busy} /> : <>
-        <BranchSwitch key={'branch:' + folder} folder={folder} busy={props.busy} working={props.workingFolders}
-          onSwitched={() => { refreshChanges(folder); requestOptions() }} />
+        {here && <BranchSwitch key={'branch:' + folder} folder={folder} busy={props.busy} working={props.workingFolders}
+          onSwitched={() => { refreshChanges(folder); requestOptions() }} />}
         <ChangesTotal folder={folder} />
-        {(branches.length > 0 || commits.length > 0 || all.uncommitted.length > 0) && <ChangesPublish key={folder}
+        {here && (branches.length > 0 || commits.length > 0 || all.uncommitted.length > 0) && <ChangesPublish key={folder}
           folder={folder} draftSessionId={props.draftSessionId} refresh={all} onAskAgent={props.onAskAgent} disabled={indexPending} onChanged={() => { refreshChanges(folder); requestOptions() }} />}
         {props.notes && <NotesBar notes={props.notes} />}
         {operation && <div className="changes-git-operation">
@@ -429,12 +441,12 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
               const message = props.onAskToResolve?.(operation.conflicts)
               setOperationError(message ? { folder, message } : undefined)
             }}>{t('Ask agent to resolve conflicts')}</button>}
-          {operation.conflicts.length === 0 && <button type="button" className="mini" disabled={indexPending} onClick={() => void carryOn(operation)}>
+          {here && operation.conflicts.length === 0 && <button type="button" className="mini" disabled={indexPending} onClick={() => void carryOn(operation)}>
             {t(operation.kind === 'merge' ? 'Continue merge' : 'Continue rebase')}
           </button>}
-          <button type="button" className="mini" disabled={indexPending} onClick={() => void abort(operation)}>
+          {here && <button type="button" className="mini" disabled={indexPending} onClick={() => void abort(operation)}>
             {t(operation.kind === 'merge' ? 'Abort merge…' : 'Abort rebase…')}
-          </button>
+          </button>}
         </div>}
         {operationError?.folder === folder && <p className="changes-note" role="alert">{operationError.message}</p>}
         <label className="changes-review">
@@ -447,15 +459,14 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
         </label>
         {reading && <ReadingChanges key={folder + ':' + scope} />}
         {empty && (gitHint || !(changes.unread || changes.untrusted)) && <p className="changes-none" role="status">{gitHint ?? t('No changes')}</p>}
-        {changes.untrusted && !gitHint && <p className="changes-note" role="status">{t('Some changes are not shown until this folder is trusted. Start a chat in it and trust it.')}</p>}
-        {changes.unread && !changes.untrusted && !gitHint && <p className="changes-note" role="alert">{t('The changes could not be read from the computer.')}</p>}
+        {!gitHint && <WhyUnread changes={changes} />}
         {indexError?.folder === folder && indexError.scope === scope && <p className="changes-note" role="alert">{indexError.message}</p>}
         <ChangeGroupList key={scope} folder={props.folder} group="uncommitted" scope={scope} title={title} files={uncommitted} more={changes.more}
           notes={scope === 'all' ? props.notes : undefined}
           conflicts={operation?.conflicts}
-          onOpenFile={props.onOpenFile}
-          onPreviewHtml={scope === 'all' ? props.onPreviewHtml : undefined}
-          indexAction={scope === 'all' ? undefined : {
+          onOpenFile={here ? props.onOpenFile : undefined}
+          onPreviewHtml={here && scope === 'all' ? props.onPreviewHtml : undefined}
+          indexAction={!here || scope === 'all' ? undefined : {
             stage: scope === 'unstaged', pending: indexPending, run: updateIndex,
             discard: scope === 'unstaged' ? discard : undefined,
           }} />
@@ -475,7 +486,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
             committed.base ? t('Committed on this branch (since {base})', { base: committed.base }) : t('Committed on this branch')}
           files={committed.committed}
           notes={comparison ? undefined : props.notes}
-          onOpenFile={props.onOpenFile}
+          onOpenFile={here ? props.onOpenFile : undefined}
         />}
         {/* No remote's default branch nor a local main to count from, or a shallow clone without it. */}
         {!reading && !gitHint && !comparison && !changes.base && !changes.unread && <p className="changes-note">{t('What the branch committed cannot be told: no base branch to compare with was found')}</p>}
@@ -496,15 +507,16 @@ export function AllChanges(props: { folders: readonly { path: string; name: stri
 function FolderChanges(props: { folder: string; name: string; busy: boolean; onFolder: (folder: string) => void; onOpenFile: (path: string, keep: boolean) => void }) {
   const { folder } = props
   const changes = useChanges(folder)
+  const open = isHere(folder) ? props.onOpenFile : undefined
   useLookAgain(folder, props.busy)
   return (
     <section className="changes-place" aria-label={props.name}>
       <h2><button type="button" title={t('Show only {folder}', { folder })} onClick={() => props.onFolder(folder)}>{props.name}</button></h2>
       <ChangesTotal folder={folder} />
-      {changes === NONE ? <ReadingChanges /> : changes.untrusted ? <p className="changes-note" role="status">{t('Some changes are not shown until this folder is trusted. Start a chat in it and trust it.')}</p> : changes.unread ? <p className="changes-note" role="alert">{t('The changes could not be read from the computer.')}</p>
+      {changes === NONE ? <ReadingChanges /> : changes.untrusted || changes.unread ? <WhyUnread changes={changes} />
         : !changes.uncommitted.length && !changes.committed.length && <p className="changes-none" role="status">{t('No changes')}</p>}
-      <ChangeGroupList folder={folder} group="uncommitted" title={t('Not committed')} files={changes.uncommitted} more={changes.more} onOpenFile={props.onOpenFile} />
-      <ChangeGroupList folder={folder} group="committed" title={changes.base ? t('Committed on this branch (since {base})', { base: changes.base }) : t('Committed on this branch')} files={changes.committed} onOpenFile={props.onOpenFile} />
+      <ChangeGroupList folder={folder} group="uncommitted" title={t('Not committed')} files={changes.uncommitted} more={changes.more} onOpenFile={open} />
+      <ChangeGroupList folder={folder} group="committed" title={changes.base ? t('Committed on this branch (since {base})', { base: changes.base }) : t('Committed on this branch')} files={changes.committed} onOpenFile={open} />
     </section>
   )
 }
@@ -790,7 +802,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   const { file, notes, indexAction, recorded, onOpenFile, onPreviewHtml } = props
   const image = recorded === undefined && /\.(png|jpe?g)$/i.test(file.path) && Boolean(file.binary || file.uncounted)
   const canOpen = !!onOpenFile
-  const html = recorded === undefined && /\.html?$/i.test(file.path)
+  const html = recorded === undefined && isHere(props.folder) && /\.html?$/i.test(file.path)
   const [asPages, setAsPages] = useState(false)
   const requested = 'cliPreviewOnly' in file
   const action = requested && file.cliPreviewOnly === true ? undefined : indexAction
@@ -804,9 +816,9 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
     showRequested()
   }, [showRequested])
   const [ignoreTrim, setIgnoreTrim] = useState(false)
-  // Where its two sides are left to choose from, in the editor. None on another machine: nothing is edited there.
+  // Where its two sides are left to choose from, in the editor (another machine's files are not opened to edit).
   const [places, setPlaces] = useState<ConflictPlaces | null>(null)
-  const canResolve = !!props.conflicted && canOpen && isHere(props.folder)
+  const canResolve = !!props.conflicted && canOpen
   useEffect(() => {
     if (!canResolve) return setPlaces(null)
     let live = true

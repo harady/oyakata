@@ -127,6 +127,8 @@ export interface GitApi {
   gitHead(folder: string): Promise<GitHead | null>
   /** The repositories in each of these folders that is in none itself, by the folder. */
   repositoriesInside(folders: string[]): Promise<Record<string, string[]>>
+  /** Told when folders on another machine should be looked at again: it was connected, or cut off. */
+  onFoldersElsewhere(listener: () => void): () => void
   /** Working changes and commits since the usual base, or just the chosen committed comparison. */
   branchChanges(folder: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison): Promise<BranchChanges>
   /** Local branches of the session's repository available for comparison. */
