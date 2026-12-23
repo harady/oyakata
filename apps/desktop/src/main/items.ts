@@ -4,7 +4,7 @@
 
 import { appendFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { changeItem, isClosed, itemAnswerMessage, itemsGiven, itemsToMoveAside, itemsWorkStarted, parseItemAnswer, nextItemNumber, parseItem, type Item, type ItemActor, type ItemChange, type ItemChangeResult } from '@oyakata/core'
+import { changeItem, isClosed, itemAnswerMessage, itemsGiven, itemsToMoveAside, itemsWorkStarted, parseItemAnswer, nextItemNumber, parseItem, unknownKeys, type Item, type ItemActor, type ItemChange, type ItemChangeResult } from '@oyakata/core'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace.ts'
 
 /** How many closed items stay in items.json, the latest closed first. */
@@ -22,20 +22,41 @@ const listeners = new Set<(items: readonly Item[]) => void>()
 /** Whether a session is at work now (a linked one still working keeps an item from being done). */
 let working: (sessionId: string) => boolean = () => false
 
+/**
+ * What the file holds that this version cannot read: items a newer version saved in a form it does
+ * not (one of a state it does not know, say), and other keys of the file. Written back as they were,
+ * for going back to that version, and not shown. Their numbers are not given again.
+ */
+let notRead: { items: unknown[]; keys: Record<string, unknown> } = { items: [], keys: {} }
+const FILE_KEYS: ReadonlySet<string> = new Set(['lastN', 'items'] satisfies (keyof Saved)[])
+
+/** The file's text: with what it held that this version did not read, as it was. */
+function fileText(s: Saved): string {
+  return JSON.stringify({ ...notRead.keys, ...s, items: [...s.items, ...notRead.items] })
+}
+
 function load(): Saved {
   const raw = readJsonKeepingUnreadable(file) as Partial<Saved> | null
-  const items = (Array.isArray(raw?.items) ? raw.items : []).flatMap((i) => {
+  const all: unknown[] = Array.isArray(raw?.items) ? raw.items : []
+  const items = all.flatMap((i) => {
     const item = parseItem(i)
     return item ? [item] : []
   })
+  const numberOf = (i: unknown): number | undefined => {
+    const n = (i as { n?: unknown } | null)?.n
+    return typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : undefined
+  }
+  const others = all.filter((i) => !parseItem(i) && numberOf(i) !== undefined)
+  notRead = { items: others, keys: raw && typeof raw === 'object' ? unknownKeys(raw, FILE_KEYS) : {} }
   const lastN = typeof raw?.lastN === 'number' && Number.isInteger(raw.lastN) ? raw.lastN : 0
-  return { lastN: Math.max(lastN, ...items.map((i) => i.n)), items }
+  return { lastN: Math.max(lastN, ...items.map((i) => i.n), ...others.map((i) => numberOf(i)!)), items }
 }
 
 /** Starts keeping the items of `dataDir`. */
 export function startItems(dataDir: string, isWorking: typeof working): void {
   working = isWorking
   file = join(dataDir, 'items.json')
+  notRead = { items: [], keys: {} }
   saved = existsSync(file) ? load() : { lastN: 0, items: [] }
 }
 
@@ -68,7 +89,7 @@ function save(items: Item[]): void {
   const kept = moved.size ? items.filter((i) => !moved.has(i)) : items
   saved = { lastN: Math.max(saved.lastN, ...items.map((i) => i.n)), items: kept }
   try {
-    writeFileInPlaceSync(file, JSON.stringify(saved))
+    writeFileInPlaceSync(file, fileText(saved))
   } catch (err) {
     console.warn('Oyakata could not save the items:', err)
   }
@@ -134,7 +155,7 @@ export function changeSavedItem(n: number, change: ItemChange, actor: ItemActor)
   // Old closed items are moved aside with the next change.
   const next: Saved = { lastN: saved.lastN, items: result.items }
   try {
-    writeFileInPlaceSync(file, JSON.stringify(next))
+    writeFileInPlaceSync(file, fileText(next))
   } catch (err) {
     console.warn('Oyakata could not save the items:', err)
     return { ok: false, error: 'It could not be saved.' }
