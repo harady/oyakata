@@ -64,6 +64,7 @@ import {
 import type { MobileDevice, MobilePairing, MobileStatus, TailscaleState } from '../shared/api'
 import { isUnread, readJsonKeepingUnreadable, renameSyncInTime, writeWholeSync } from './fileInPlace.ts'
 import { isMessageId, PhoneMessagesOnce } from './phoneMessagesOnce.ts'
+import { messagesFrom } from './messagesFrom.ts'
 import { pastedImageExtension, saveAttachment, saveFileAttachment } from './attachments.ts'
 
 type Device = StoredMobileDevice
@@ -85,6 +86,8 @@ export interface MobileHooks {
   unwatchChat(key: string): void
   /** Does in a session's terminal what the phone asked (see MobileAct); whether it was done, or 'unsure'. */
   act(sessionId: string, act: MobileAct): Promise<boolean | 'unsure'>
+  /** Whether the session waits for the person (a permission, a question, its folder's trust). */
+  asksPerson(sessionId: string): boolean
   /** Takes a finished turn off "Your turn", as Mark as read does on the computer; false when it is not the one the phone saw (`since`). */
   markRead(sessionId: string, since: number): boolean
   /** The person has seen that item n, done for them, is done: the ending done at `at`. */
@@ -712,6 +715,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         }
         act = { kind: 'message', text: asked.text, attachments }
       }
+      if (act.kind === 'message') messagesFrom.fromPhone(sessionId, device.id)
       const done = await doAct(sessionId, act)
       // Sent: the photos are the message's now. Not sent, they are kept, so sending again is the same message.
       if (done === true && asked.kind === 'message') for (const photo of asked.photos ?? []) photos.delete(photo)
@@ -727,6 +731,13 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const body = (await bodyFrom(device, req)) as { session?: unknown; id?: unknown; ago?: unknown } | null
     if (typeof body?.session !== 'string' || !isMessageId(body.id) || typeof body.ago !== 'number' || !(body.ago >= 0)) return send(res, 400, { error: 'Not something a phone can ask.' })
     return send(res, 200, { outcome: await messagesOnce.settle(device.id, body.id, body.session, body.ago, device.createdAt) })
+  }
+  // Whether a message the phone kept while it was away may go by itself now, or why the person is to look first.
+  if (req.method === 'POST' && url === '/api/message-waited' && hooks) {
+    const body = (await bodyFrom(device, req)) as { session?: unknown; ago?: unknown; seen?: unknown } | null
+    if (typeof body?.session !== 'string' || typeof body.ago !== 'number' || !(body.ago >= 0) || typeof body.seen !== 'number' || !(body.seen >= 0)) return send(res, 400, { error: 'Not something a phone can ask.' })
+    const why = messagesFrom.mayGo(body.session, device.id, body.ago, body.seen, hooks.asksPerson(body.session))
+    return send(res, 200, why ? { go: false, why } : { go: true })
   }
   if (req.method === 'POST' && url === '/api/read' && hooks) {
     const body = (await bodyFrom(device, req)) as { session?: unknown; since?: unknown } | null

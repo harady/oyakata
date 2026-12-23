@@ -88,6 +88,7 @@ function phoneSide(over: { can?: boolean; send?: MessageAnswer[]; settle?: (Mess
     settle: async (m) => (settled.push(m.id), answers.settle.shift() ?? 'lost'),
     load: () => kept,
     save: (open) => (kept = JSON.parse(JSON.stringify(open))),
+    settled: () => false,
     arrived: (m) => arrived.push(m.text),
   })
   return { messages, sends, arrived, settled, answers, kept: () => kept as OpenMessage[] }

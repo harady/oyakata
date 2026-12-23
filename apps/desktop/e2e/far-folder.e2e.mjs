@@ -193,7 +193,7 @@ try {
     const linked = files.locator('[data-path="way-out"]')
     check('a link is shown as one', await until(async () => /Link/.test(await linked.innerText()), 30_000))
     const through = await page.evaluate(async (at) => [await window.oyakata.folderEntries(at, 'way-out'), await window.oyakata.readTextFile(`${at}/way-out/secret.txt`), await window.oyakata.fileExists('way-out/secret.txt', at)], place)
-    check('and nothing is read through it', JSON.stringify(through) === '[null,{"error":"unreadable"},false]', JSON.stringify(through))
+    check('and nothing is read through it', JSON.stringify(through) === '[null,{"error":"outside"},false]', JSON.stringify(through))
     const began = Date.now()
     await files.locator('[data-path="many"]').click()
     check('a folder of 30,000 files opens, and says that there are more', await until(async () => (await files.locator('[data-path="many/…"]').count()) === 1, 30_000))

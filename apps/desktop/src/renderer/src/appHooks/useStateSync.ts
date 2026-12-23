@@ -6,7 +6,7 @@ import { restoreChatViews } from '../chatViewState'
 import { HEAD_CHANGED_EVENT } from '../gitHead'
 import { newSessionText } from '../newSessionKept'
 import { STATE_SEND_MS } from '../appHelpers'
-import { trustAsSaved } from '../terminalPool'
+import { forgetTrustedOn } from '../terminalPool'
 
 /**
  * Reads the state, the agents added in the settings known first: a session of one of them that
@@ -56,7 +56,6 @@ export function useStateSync(state: AppState | null, setState: Dispatch<SetState
   useEffect(() => {
     const offApplied = window.oyakata.onStateApplied((n) => follower.current?.applied(n))
     const offPatched = window.oyakata.onStatePatched((patch, n) => {
-      if (patch.set?.settings) trustAsSaved()
       // Worked out once, though React may ask again for the same state.
       let done: { from: AppState; to: AppState } | null = null
       setState((s) => {
@@ -73,6 +72,7 @@ export function useStateSync(state: AppState | null, setState: Dispatch<SetState
       offPatched()
     }
   }, [])
+  useEffect(() => window.oyakata.onMachineReplaced(forgetTrustedOn), [])
   useEffect(() => window.oyakata.onFoldersElsewhere(() => {
     refreshChangesElsewhere()
     window.dispatchEvent(new Event(HEAD_CHANGED_EVENT))
