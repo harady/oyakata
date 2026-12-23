@@ -39,8 +39,7 @@ function usePublishState(folder: string, refresh: unknown, again: number) {
   }, [folder, refresh, again, looked])
   const current = state?.folder === folder ? state.state : null
   const branch = current?.branch
-  // GitHub is asked with this computer's gh, for a repository here.
-  const asks = isHere(folder) && !!current && !current.dirty && current.ahead === 0 && current.behind === 0 && !!current.github && !current.isDefault
+  const asks = !!current && !current.dirty && current.ahead === 0 && current.behind === 0 && !!current.github && !current.isDefault
   useEffect(() => {
     if (!asks || !branch) return
     let live = true
@@ -107,7 +106,7 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
       {state?.origin && next !== 'pull' && <button type="button" className="mini" data-publish-pull disabled={disabled || pulling} onClick={() => void pull()}>
         {t(pulling ? 'Working…' : NEXT_LABEL.pull)}
       </button>}
-      {(isHere(folder) ? ['commit', state?.noRemotes ? 'repository' : 'push', 'pr'] as const : ['commit', 'push'] as const).map((entry) => (
+      {(isHere(folder) ? ['commit', state?.noRemotes ? 'repository' : 'push', 'pr'] as const : ['commit', 'push', 'pr'] as const).map((entry) => (
         <button key={entry} data-publish-action={entry} type="button" className="mini" disabled={disabled}
           onClick={() => { setDone(undefined); setPullError(undefined); setAction(entry) }}>{t(TEXT[entry].open)}</button>
       ))}
@@ -312,7 +311,7 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
       </>}
       {state && action === 'pr' && draft && <>
         <p>{t('This will be posted to GitHub as @{login} using gh.', { login: draft.login })}</p>
-        <p>{t('From {branch} into {base} in {repository}', { branch: state.branch, base: draft.base, repository: state.github ?? '' })}</p>
+        <p>{t('From {branch} into {base} in {repository}', { branch: state.branch, base: draft.base, repository: draft.repository })}</p>
         {draftButton}
         <label>{t('Pull request title')}
           <input autoFocus value={draft.title} disabled={busy || drafting} maxLength={256}

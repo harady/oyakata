@@ -51,7 +51,9 @@ The **Changes** panel shows what changed in a session's folder there, as it does
 
 Stage, discard, commit, push, pull and switch branches from the panel too. They are done on that machine, with its git, its hooks and the sign-in that git has there. If the connection is lost before the answer comes, Oyakata says so and does not repeat it: look at the changes again first.
 
-Creating a pull request, publishing to GitHub and drafts of a message by an agent are not in the panel for a folder there yet.
+**Create pull request** is made on GitHub from this computer, with the `gh` you signed in to here; push the branch first. The dialog names the repository it goes to, and it is made in no other.
+
+Publishing a new repository to GitHub and drafts of a message by an agent are not in the panel for a folder there yet.
 
 ## See its pull requests
 
