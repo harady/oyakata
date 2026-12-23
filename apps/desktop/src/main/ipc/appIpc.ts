@@ -638,13 +638,19 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     }
     // Taken up from the session host, it is drawn from what it printed lately.
     addViewer(req.sessionId, e.sender.id, !!req.adopt)
-    const start = (): Promise<SpawnReply> => {
-      if (req.adopt) return adoptSession(req)
-      // A bot's conversation reads its role and memory from its folder as it starts: written now.
-      botSessionStarting(req.sessionId)
-      // Never a plain shell under the tab of an agent that is gone.
-      if (isRemovedAgent(req.vendor)) return Promise.resolve({ ok: false, error: AGENT_REMOVED })
-      return req.stream ? startStream(req) : startTerminal(req)
+    const start = async (): Promise<SpawnReply> => {
+      try {
+        if (req.adopt) return await adoptSession(req)
+        // A bot's conversation reads its role and memory from its folder as it starts: written now.
+        botSessionStarting(req.sessionId)
+        // Never a plain shell under the tab of an agent that is gone.
+        if (isRemovedAgent(req.vendor)) return { ok: false, error: AGENT_REMOVED }
+        return await (req.stream ? startStream(req) : startTerminal(req))
+      } catch (err) {
+        // Its files could not be written (no room on the disk, say): told as any start that failed,
+        // or its tab would say it is starting for good.
+        return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      }
     }
     // Its last run told to stop and not ended yet: started once that has, never beside it (its
     // files may be being put back meanwhile).
