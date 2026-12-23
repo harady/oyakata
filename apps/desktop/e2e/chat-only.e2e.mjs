@@ -1442,6 +1442,8 @@ try {
   // Reply to a message of one's own: what goes to the agent quotes it over the words typed.
   await until(async () => (await page.locator('.composer .stop').count()) === 0)
   const answered = page.locator('.chat-user').last()
+  // The message just stopped may not be the last one shown yet: read too early, it was the one before it.
+  await until(async () => (await answered.locator('.chat-user-text').innerText()).trim() === 'slow')
   const answeredText = (await answered.locator('.chat-user-text').innerText()).trim()
   await answered.hover()
   await answered.getByRole('button', { name: 'Reply', exact: true }).click()
