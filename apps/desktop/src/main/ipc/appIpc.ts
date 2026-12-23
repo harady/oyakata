@@ -59,7 +59,7 @@ import { createInstructionFile, instructionFiles } from '../instructionFiles'
 import { finishFileSaves, HOST_END_WAIT_MS, hostState, quitAfterFileSaves, restartOnceEnded } from '../quit'
 import { lookNow as lookAtScheduledTasks } from '../scheduledTasks'
 import { claudeMessageName, grokRecordSaid, userEnv } from '../sessionHooks'
-import { adoptable, foundTerminalPids, keepOnlySessions } from '../sessionHost'
+import { adoptable, foundTerminalPids, keepOnlySessions, leaveMachineHosts } from '../sessionHost'
 import { keepTerminalHistoryOf, takeTerminalHistory } from '../terminalHistory'
 import { mailNotStartedAgain } from '../sessionMail'
 import { agentEndedHere, createSessionRuntime, killSession, sleepHiddenWorktree, stopSession } from '../sessionRuntime'
@@ -177,7 +177,10 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     return { freeBytes: freemem(), totalBytes: totalmem(),
       appWorkingSetBytes: workingSets.length ? workingSets.reduce((total, size) => total + size, 0) * 1024 : null }
   })
-  registerUpdateIpc(ipcMain, { quitAfterFileSaves, restartOnceEnded, hostStays: () => { hostState.left = true }, HOST_END_WAIT_MS })
+  registerUpdateIpc(ipcMain, { quitAfterFileSaves, restartOnceEnded, hostStays: () => { hostState.left = true }, farHostsStay: () => {
+    hostState.farHostsStay = true
+    leaveMachineHosts()
+  }, HOST_END_WAIT_MS })
   // The page asked first whether to stop working agents (see askToQuit).
   // Linux: the page draws the window's buttons (see createWindow); they press the ☰ menu's actions.
   ipcMain.handle('window:maximized', (e) => BrowserWindow.fromWebContents(e.sender)?.isMaximized() ?? false)

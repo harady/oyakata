@@ -1,8 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { join } from 'node:path'
-import { applyShellEnv, mergePath, parseShellEnv, readShellEnv, withInstallersFolder } from './main/loginShellEnv.ts'
+import { applyShellEnv, mergePath, parseShellEnv, readShellEnv, withInstallersFolders } from './main/loginShellEnv.ts'
 
 const MARK = '_OYAKATA_SHELL_ENV_'
 
@@ -46,13 +45,13 @@ test('the shell’s folders come first, then the others, each once', () => {
   assert.equal(mergePath('/a::/b', undefined), '/a:/b')
 })
 
-test('the folder the agents’ installers use is looked in last, and stays when the shell’s PATH comes', { skip: process.platform === 'win32' && 'not on Windows' }, () => {
-  const installers = join('/Users/a', '.local', 'bin')
-  assert.equal(withInstallersFolder('/usr/bin:/bin', '/Users/a'), `/usr/bin:/bin:${installers}`)
-  assert.equal(withInstallersFolder(`${installers}:/usr/bin`, '/Users/a'), `${installers}:/usr/bin`)
-  const target: Record<string, string | undefined> = { PATH: withInstallersFolder('/usr/bin', '/Users/a') }
+test('the folders the agents’ installers use are looked in last, and stay when the shell’s PATH comes', { skip: process.platform === 'win32' && 'not on Windows' }, () => {
+  const [local, others] = ['/Users/a/.local/bin', '/Users/a/.kilo/bin:/Users/a/.mimocode/bin']
+  assert.equal(withInstallersFolders('/usr/bin:/bin', '/Users/a'), `/usr/bin:/bin:${local}:${others}`)
+  assert.equal(withInstallersFolders(`${local}:/usr/bin`, '/Users/a'), `${local}:/usr/bin:${others}`)
+  const target: Record<string, string | undefined> = { PATH: withInstallersFolders('/usr/bin', '/Users/a') }
   applyShellEnv({ PATH: '/opt/homebrew/bin:/usr/bin' }, target)
-  assert.equal(target.PATH, `/opt/homebrew/bin:/usr/bin:${installers}`)
+  assert.equal(target.PATH, `/opt/homebrew/bin:/usr/bin:${local}:${others}`)
 })
 
 test('a PATH read again brings the version managers\' values with it, as the first reading does', () => {

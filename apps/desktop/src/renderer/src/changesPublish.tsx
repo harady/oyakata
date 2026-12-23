@@ -54,9 +54,11 @@ function usePublishState(folder: string, refresh: unknown, again: number) {
   return { state: current, pullRequest: known ? (pullRequest.exists ? 'exists' as const : 'none' as const) : 'unknown' as const }
 }
 
-export function ChangesPublish({ folder, disabled, onChanged, draftSessionId, refresh, onAskAgent }: {
+export function ChangesPublish({ folder, disabled, inOperation, onChanged, draftSessionId, refresh, onAskAgent }: {
   folder: string
   disabled: boolean
+  /** Whether a merge or a rebase is under way: it is carried on with its own button, not with a commit. */
+  inOperation: boolean
   onChanged: () => void
   draftSessionId?: string
   /** Anything that changes when the folder's changes do, to read the checkout's state again. */
@@ -70,7 +72,7 @@ export function ChangesPublish({ folder, disabled, onChanged, draftSessionId, re
   const [pulling, setPulling] = useState(false)
   const [pullError, setPullError] = useState<{ error: string; detail?: string }>()
   const { state, pullRequest } = usePublishState(folder, refresh, again)
-  const next = state ? nextStep({ dirty: state.dirty, ahead: state.ahead, behind: state.behind, published: !!state.origin,
+  const next = state ? nextStep({ inOperation, dirty: state.dirty, ahead: state.ahead, behind: state.behind, published: !!state.origin,
     github: !!state.github, isDefault: state.isDefault }, pullRequest) : null
   const pull = async () => {
     if (!state || pulling) return
@@ -118,7 +120,7 @@ export function ChangesPublish({ folder, disabled, onChanged, draftSessionId, re
       <p>{t(pullError.error)}</p>
       {pullError.detail && <pre>{pullError.detail}</pre>}
     </div>}
-    {action && <PublishDialog key={folder} folder={folder} action={action} draftSessionId={draftSessionId} onAskAgent={onAskAgent} onClose={() => {
+    {action && <PublishDialog key={folder} folder={folder} action={action} inOperation={inOperation} draftSessionId={draftSessionId} onAskAgent={onAskAgent} onClose={() => {
       close()
       // Creating origin can succeed even if the first push fails.
       if (action === 'repository') setAgain((n) => n + 1)
@@ -131,9 +133,10 @@ export function ChangesPublish({ folder, disabled, onChanged, draftSessionId, re
   </>
 }
 
-function PublishDialog({ folder, action, draftSessionId, onAskAgent, onClose, onDone }: {
+function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent, onClose, onDone }: {
   folder: string
   action: PublishAction
+  inOperation: boolean
   draftSessionId?: string
   onAskAgent?: (message: string) => string | null
   onClose: () => void
@@ -180,7 +183,7 @@ function PublishDialog({ folder, action, draftSessionId, onAskAgent, onClose, on
         } else if (action === 'push' && !current.origin) {
           setError('Set one push destination for origin first.')
         } else if (action === 'commit' && !current.commitRevision && !current.history) {
-          setError(current.staged.length ? 'Finish the current Git operation before committing.' : 'Stage the changes you want to commit first.')
+          setError(inOperation || current.staged.length ? 'Finish the current Git operation before committing.' : 'Stage the changes you want to commit first.')
         }
       } catch {
         if (live) setError('The Git operation failed.')
