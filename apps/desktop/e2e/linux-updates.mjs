@@ -45,20 +45,27 @@ const program = () => form === 'appimage' ? join(dirname(older), readdirSync(dir
 function running() {
   return readdirSync('/proc').filter((pid) => /^\d+$/.test(pid)).filter((pid) => {
     try {
-      const [file, ...args] = readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0')
-      return /\/(opt\/Oyakata|\.mount_[^/]+)\/oyakata$/.test(file) && !args.some((arg) => /^--type=|\.[cm]?js$/.test(arg)) && !readFileSync(`/proc/${pid}/environ`, 'utf8').includes('ELECTRON_RUN_AS_NODE=1')
+      // Chromium writes its own line anew, with spaces between.
+      const [file, ...args] = readFileSync(`/proc/${pid}/cmdline`, 'utf8').split(/[\0 ]/)
+      return /\/(opt\/Oyakata|\.mount_[^/]+)\/oyakata$/.test(file) && !args.some((arg) => /^--type=|\.[cm]?js$/.test(arg))
     } catch {
       return false
     }
   })
 }
 
+const listRunning = () => console.log('Running:', spawnSyncHidden('ps', ['-eo', 'pid,ppid,user,stat,wchan:20,args'], { encoding: 'utf8' }).stdout.split('\n').filter((line) => /yakata|Xvfb/.test(line)).map((line) => line.slice(0, 260)).join('\n'))
+
 async function open() {
   const app = spawnHidden(program(), ['--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1'], { env, stdio: ['ignore', 'pipe', 'pipe'] })
   let log = ''
   for (const out of [app.stdout, app.stderr]) out.on('data', (chunk) => { log = (log + chunk).slice(-65536) })
   const port = () => log.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/)?.[1]
-  await until(port, `The app did not open: ${log.slice(-1500)}`, 90)
+  await until(port, 'The app did not open', 90).catch((error) => {
+    console.log('Program said:', log.slice(-4000), app.exitCode, app.signalCode)
+    listRunning()
+    throw error
+  })
   const browser = await chromium.connectOverCDP('http://127.0.0.1:' + port())
   const context = browser.contexts()[0]
   let page
@@ -117,7 +124,7 @@ try {
 } catch (error) {
   await shoot(first.page, 'failed')
   console.log('Program said:', first.log().slice(-4000))
-  console.log('Running:', spawnSyncHidden('ps', ['-eo', 'pid,ppid,stat,lstart,args'], { encoding: 'utf8' }).stdout.split('\n').filter((line) => !/\]$/.test(line)).map((line) => line.slice(0, 260)).join('\n'))
+  listRunning()
   throw error
 } finally {
   await first.browser.close().catch(() => {})
