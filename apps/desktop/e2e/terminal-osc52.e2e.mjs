@@ -47,8 +47,9 @@ writeFileSync(
     sessions: [
       { id: 's_1', vendor: 'shell', cwd: work, title: 'Shell', createdAt: 1 },
       { id: 's_2', vendor: 'aider', cwd: work, title: 'Agent', createdAt: 2 },
+      { id: 's_3', vendor: 'shell', cwd: work, title: 'Beside', createdAt: 3 },
     ],
-    workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [1, 1], children: [{ kind: 'pane', id: 'p', sessionId: 's_1' }, { kind: 'pane', id: 'p_2', sessionId: 's_2' }] } }],
+    workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [1, 1], children: [{ kind: 'pane', id: 'p', sessionId: 's_1' }, { kind: 'pane', id: 'p_2', sessionId: 's_2', tabs: ['s_2', 's_3'] }] } }],
     activeWorkbenchId: 'wb',
     settings: { commands: { aider: `node '${keys}'` } },
   }),
@@ -110,6 +111,22 @@ try {
   await page.keyboard.press('Alt+Enter')
   await until(async () => (await sent(1)).length >= 3, 5_000)
   check('and Alt+Enter itself is the same', JSON.stringify(await sent(1)) === JSON.stringify(['1b0d', '0d', '1b0d']), JSON.stringify(await sent(1)))
+  // Its tab is left while words are being put together with an input method (the app shows another
+  // by itself, so the keyboard is not moved first): back there, nothing is being put together any more.
+  const cdp = await page.context().newCDPSession(page)
+  await agent.click()
+  await cdp.send('Input.imeSetComposition', { text: 'にほ', selectionStart: 2, selectionEnd: 2 })
+  const showTab = (name) => page.evaluate((title) => [...document.querySelectorAll('.pane .tab')].find((tab) => tab.textContent.includes(title)).click(), name)
+  await showTab('Beside')
+  await sleep(500)
+  await showTab('Agent')
+  await sleep(500)
+  await agent.click()
+  const soFar = (await sent(1)).length
+  await page.keyboard.press('Shift+Enter')
+  await until(async () => (await sent(1)).length > soFar, 5_000)
+  await sleep(500)
+  check('Shift+Enter is a new line again after its tab was left with words half put together', (await sent(1)).at(-1) === '1b0d', JSON.stringify(await sent(1)))
   // The agent ends and leaves a shell in the same pane: the session keeps its vendor, but its status is
   // exited, and Shift+Enter there is an Enter again.
   await page.keyboard.type('q')

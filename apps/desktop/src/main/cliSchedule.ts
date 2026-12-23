@@ -3,6 +3,7 @@
 
 import {
   allowsSkippingPermissions,
+  botSendPermission,
   findScheduledTask,
   newId,
   projectFolder,
@@ -24,6 +25,7 @@ import {
   WATCH_LONGEST_MS,
 } from '@oyakata/core'
 import { appState, savedSettings, sessionById } from './appState'
+import { listBots } from './bots'
 import { checkAgent, defaultPermission } from './agentCheck'
 import { readWatchedPullRequests } from './pullRequests'
 import { pullRequestWatches } from './pullRequestWatching'
@@ -44,16 +46,22 @@ function counted(by: string): string | null {
   return null
 }
 
-async function callerFor(sessionId: string, ended: boolean, vendor: VendorId, cwd: string): Promise<ScheduleCaller | null> {
+async function callerFor(sessionId: string, ended: boolean, vendor: VendorId, cwd: string, botId?: string): Promise<ScheduleCaller | null> {
   const asking = sessionById(sessionId)
   if (!asking) return null
+  const givenTo = botId ? listBots().find((b) => b.id === botId) : undefined
+  const its = givenTo?.homeSessionId ? sessionById(givenTo.homeSessionId) : undefined
+  const botDefault = givenTo ? await defaultPermission(givenTo.vendor, givenTo.folder, its?.account?.folder) : undefined
   const [caller, started, tree] = await Promise.all([defaultPermission(asking.vendor, asking.cwd, asking.account?.folder), defaultPermission(vendor, cwd), worktreeOf(cwd)])
   const project = projectFolder({ cwd, worktree: tree ?? undefined })
   // Taken after the wait, so a setting changed meanwhile counts.
   const state = parseState(appState())
   const session = state?.sessions.find((s) => s.id === sessionId)
   if (!state || !session) return null
-  return { session, ended, defaults: unattendedDefaults(state.settings, vendor, project), agentDefaults: { caller, started }, allowSkipping: allowsSkippingPermissions(state.settings) }
+  const bot = givenTo && listBots().find((b) => b.id === givenTo.id)
+  const conversation = bot && state.sessions.find((s) => s.id === bot.homeSessionId)
+  const sendToBot = bot ? botSendPermission(state, session, conversation ?? { vendor: bot.vendor, launch: bot.launch, title: bot.name }, bot, ended, { caller, bot: botDefault }) : undefined
+  return { session, ended, sendToBot, defaults: unattendedDefaults(state.settings, vendor, project), agentDefaults: { caller, started }, allowSkipping: allowsSkippingPermissions(state.settings) }
 }
 
 /** Tasks that wait for a pull request at one time: each is read every couple of minutes while it waits. */
@@ -68,7 +76,7 @@ export async function scheduleCommand(sessionId: string, request: ScheduleReques
   if (request.action === 'add') return add(sessionId, request, ended, folder, prompt)
   const found = findScheduledTask(tasks, request.task)
   if ('error' in found) return { ok: false, message: found.error }
-  const caller = await callerFor(sessionId, ended, found.vendor, found.cwd)
+  const caller = await callerFor(sessionId, ended, found.vendor, found.cwd, found.botId)
   if (!caller) return GONE
   // As it is now: removed or changed while the settings were read.
   const task = scheduledTasks().tasks.find((t) => t.id === found.id)
@@ -91,6 +99,8 @@ export async function scheduleCommand(sessionId: string, request: ScheduleReques
   if (limit) return { ok: false, message: limit }
   const run = await runScheduledTaskNow(task.id)
   if (run?.status === 'started') return { ok: true, message: run.sessionId ? `Started "${task.name}" (session ${run.sessionId})` : `Started "${task.name}" in the background` }
+  // A task for a bot starts nothing: the bot has its prompt now.
+  if (run?.status === 'completed' && task.botId) return { ok: true, message: `Gave the prompt of "${task.name}" to its bot` }
   if (run?.status === 'skipped-running') return { ok: false, message: `oyakata: not started: the previous run of "${task.name}" is still going` }
   return { ok: false, message: `oyakata: "${task.name}" could not be started${run?.detail ? `: ${run.detail}` : ''}` }
 }

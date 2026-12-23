@@ -42,6 +42,7 @@ import {
   setupLine,
   acpCommandLine,
 } from '@oyakata/core'
+import { ApiKeyNote } from './apiKeyNote'
 import { ChipMenu, MenuItem, MenuList, SessionOptionsChips, useAgentCheck, useAgentUpdate } from './agents'
 import { AgentMark, BranchIcon } from './agentMark'
 import { openFile } from './files'
@@ -516,6 +517,7 @@ export function NewSessionPage(props: {
             )}
           </div>
         )}
+        <ApiKeyNote text={text} onChange={(value) => { setText(value); ref.current?.focus() }} />
         <div className="composer-box">
           {/* Only pictures open here: a tab for a file would take this page's place, and what is typed with it. */}
           <AttachmentList attachments={files} onRemove={remove} onOpen={(a) => openFile(a.path)} canOpen={(a) => a.image || namedImage(a)} />

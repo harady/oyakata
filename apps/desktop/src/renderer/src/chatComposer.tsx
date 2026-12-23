@@ -36,6 +36,7 @@ import {
 } from '@oyakata/core'
 import { DRAFT_ATTACHMENT_MAX_BYTES, type CodexFollowUpEdit, type CodexSideReply } from '../../shared/api'
 import * as approvals from './approvals'
+import { ApiKeyNote } from './apiKeyNote'
 import { SecretCard } from './secretCard'
 import { useSecretRequest } from './secrets'
 import { BrowserAccessCard } from './browserAccessCard'
@@ -150,6 +151,8 @@ export function Composer(props: {
   attachmentsError: boolean
   /** On a phone: why a photo was left out (see chat.tsx), when one was. */
   photoNote?: string
+  /** On a phone: a photo or file could not be sent to the computer. */
+  photoLost?: boolean
   /** A pasted file was left out for being too large to attach. */
   attachmentsTooLarge: boolean
   /** Files dropped or pasted that are still being read; sending waits for them. */
@@ -549,6 +552,8 @@ export function Composer(props: {
   useEffect(() => {
     if (!sendQueued || props.attachmentsLoading || queueing) return
     setSendQueued(false)
+    // One of its files is not there after all, as the note over the box says: the person sends it without, or not.
+    if (props.attachmentsError || props.attachmentsTooLarge || props.photoLost) return
     void submit(submittedChord.current)
   })
   // Whether the message waiting for its files was sent with Ctrl+Enter.
@@ -1125,6 +1130,7 @@ export function Composer(props: {
             )}
             <button type="button" className="mini" aria-label={t('Close side chat')} title={t('Close side chat')} onClick={closeSide}>×</button>
           </header>
+          <ApiKeyNote text={sideText} onChange={(value) => { setSideText(value); sideBox.current?.focus() }} />
           <form onSubmit={(event) => { event.preventDefault(); void askSide(sideText) }}>
             <textarea
               ref={sideBox}
@@ -1178,6 +1184,7 @@ export function Composer(props: {
           )}
         </section>
       )}
+      <ApiKeyNote text={text} onChange={(value) => { setText(value); ref.current?.focus() }} />
       <div className="composer-box">
         <PickerList picker={picker} />
         {reply && (
