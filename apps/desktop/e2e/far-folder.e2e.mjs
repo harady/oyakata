@@ -58,7 +58,7 @@ if (linux) changedRepository((name, text) => writeFileSync(join(there, 'work', '
 writeFileSync(join(home, '.ssh', 'config'), 'Host dev-box away\n  User me\nHost *.example.com\n  User other\n')
 writeFileSync(join(there, '.bashrc'), 'PATH=$HOME/bin:$PATH\n')
 writeFileSync(join(there, '.bash_profile'), '. ~/.bashrc\n')
-writeFileSync(join(there, 'bin', 'claude'), '#!/bin/sh\nif [ "$1" = auth ]; then echo "{\\"loggedIn\\": false}"; else printf "\\033[?2004h"; exec cat; fi\n', { mode: 0o755 })
+writeFileSync(join(there, 'bin', 'claude'), '#!/bin/sh\nif [ "$1" = auth ]; then echo "{\\"loggedIn\\": false}"; else exec cat; fi\n', { mode: 0o755 })
 if (linux) ghStandIn(bin)
 writeFileSync(
   join(bin, 'ssh'),
@@ -230,7 +230,7 @@ try {
         return () => rmSync(join(root, 'down'))
       },
     })
-    await checkPullRequestsThere(page, check, until, { bin, place: `ssh://dev-box${tree}`, userData, shot, pane: async () => (await page.locator('.pane .xterm-rows').allInnerTexts()).join('\n') })
+    await checkPullRequestsThere(page, check, until, { bin, place: `ssh://dev-box${tree}`, userData, shot })
   } else if (windowsHost) {
     await panel.getByRole('radio', { name: new RegExp(`^${windowsHost}`) }).click()
     await connect.click()

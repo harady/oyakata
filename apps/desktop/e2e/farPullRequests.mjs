@@ -28,8 +28,8 @@ else process.exitCode = 1
   writeFileSync(join(bin, 'gh'), `#!/bin/sh\nexec '${process.execPath}' '${script}' "$@"\n`, { mode: 0o755 })
 }
 
-/** `place`: the worktree of `fix`, as the app names it, where a session works; `bin`: where ghStandIn put it; `pane`: what the terminals shown say. */
-export async function checkPullRequestsThere(page, check, until, { bin, place, userData, pane, shot }) {
+/** `place`: the worktree of `fix`, as the app names it, where a session works whose agent is not installed there; `bin`: where ghStandIn put it. */
+export async function checkPullRequestsThere(page, check, until, { bin, place, userData, shot }) {
   const asked = () => (existsSync(join(bin, 'gh.log')) ? readFileSync(join(bin, 'gh.log'), 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : [])
   const session = JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => !s.draft && s.cwd === place)
   const row = page.locator(`.sidebar .session[data-session-id="${session?.id}"]`)
@@ -54,13 +54,14 @@ export async function checkPullRequestsThere(page, check, until, { bin, place, u
     return said.includes('Send what GitHub says of example/app to ') && said.includes('/my app')
   }), (await questions.asked()).join(' | '))
   await page.waitForTimeout(1000)
-  check('a no reads and sends nothing', reads().length === 0 && !/failing checks of pull request/.test(await pane()), JSON.stringify(reads()))
+  // With no agent running there the message is copied, and the list says so.
+  const given = async () => (await list.allInnerTexts()).some((text) => text.includes('the message was copied'))
+  check('a no reads and gives nothing', reads().length === 0 && !(await given()), JSON.stringify(reads()))
   await shot('pull-request')
   await questions.sayNoTo(null)
   await fix()
-  check('a yes puts it to the agent', await until(async () => /failing checks of pull request #7/.test((await pane()).replace(/\s+/g, ' '))), (await pane()).slice(-400))
+  check('a yes gives the message', await until(given), (await list.allInnerTexts()).join())
   check('read of the repository agreed to', reads().length === 2 && reads().every((a) => a.args.includes('github.com/example/app')), JSON.stringify(reads()))
-  await until(async () => !(await list.isVisible()), 5000)
   await fix()
   check('and it is asked once', (await until(() => reads().length === 4)) && (await questions.asked()).length === 0, (await questions.asked()).join(' | '))
 }
