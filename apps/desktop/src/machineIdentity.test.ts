@@ -44,6 +44,8 @@ test('only what was trusted on that machine is forgotten', () => {
   const now = forgetTrustOn(state, 'ssh:box')
   assert.deepEqual(['/work', 'ssh://box/work', 'ssh://box2/work', 'wsl://box/work'].map((folder) => folderTrustedHere(now.settings, folder)), [true, false, true, true])
   assert.equal(forgetTrustOn(now, 'ssh:box'), now)
+  // Whichever way its name is written.
+  assert.equal(folderTrustedHere(forgetTrustOn(trustFolder(createInitialState(), 'ssh://Box/work'), 'ssh:box').settings, 'ssh://Box/work'), false)
   assert.equal('trustedFolders' in (forgetTrustOn(trustFolder(createInitialState(), 'ssh://box/work'), 'ssh:box').settings ?? {}), false)
 })
 

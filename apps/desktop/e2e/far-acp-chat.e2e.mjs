@@ -297,12 +297,29 @@ try {
   }
   let before = await openAgain('second')
   check('on the same machine, a folder trusted is not asked about again', await until(() => loads() > before, 120_000) && (await trust().count()) === 0, await shown())
-  writeThere(`${homeThere}/.oyakata/data/${readFileSync(join(userData, 'far-id'), 'utf8').trim()}/machine-word`, '00000000-0000-4000-8000-000000000000\n')
+  const word = `${homeThere}/.oyakata/data/${readFileSync(join(userData, 'far-id'), 'utf8').trim()}/machine-word`
+  writeThere(word, '00000000-0000-4000-8000-000000000000\n')
   before = await openAgain('third')
   check('on another by the same name it is, before anything runs there', (await until(async () => (await trust().count()) === 1, 120_000)) && loads() === before, await shown())
   await captureWindow(app, join(shotsDir, 'far-acp-chat-trust.png')).catch(() => {})
   await trust().click()
   check('and a yes starts it', await until(() => loads() > before, 120_000), await shown())
+
+  // A terminal that is the first to reach another machine waits for its word too. Its agent is one whose folder the app asks about.
+  check('the app closes by itself', await closeApp(app, 'fourth'))
+  const state = JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
+  state.sessions.push({ id: 's_term', vendor: 'goose', cwd: place, title: 'Terminal there', createdAt: 2, view: 'terminal' })
+  state.workbenches = [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_term' } }]
+  state.activeWorkbenchId = 'wb_main'
+  state.settings.commands = { ...state.settings.commands, goose: 'echo ran > terminal.log' }
+  writeFileSync(join(userData, 'state.json'), JSON.stringify(state))
+  check('the folder is trusted by now', state.settings.trustedFolders?.includes(place), JSON.stringify(state.settings.trustedFolders))
+  writeThere(word, '00000000-0000-4000-8000-000000000001\n')
+  app = await launch(asks)
+  page = await app.firstWindow({ timeout: 40_000 })
+  check('a terminal is asked about too on another machine, before its command runs there', (await until(async () => (await trust().count()) === 1, 120_000)) && read('terminal.log') === '', await shown())
+  await trust().click()
+  check('and a yes runs it', await until(() => /ran/.test(read('terminal.log').replaceAll('\0', '')), 120_000), await shown())
 } finally {
   check('the app closes by itself', await closeApp(app, 'last'))
   restore()

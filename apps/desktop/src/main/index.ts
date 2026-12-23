@@ -282,6 +282,8 @@ app.whenReady().then(async () => {
   startFarWorktrees(join(app.getPath('userData'), 'worktrees-made-elsewhere.json'))
   startMachineIdentities(join(app.getPath('userData'), 'machines-known.json'), (name) => {
     forgetCommandsOn(name)
+    // Before the settings: what a page still holds of its own goes too, also when nothing was saved.
+    send('machines:replaced', name)
     const before = appState() as AppState | null
     const next = before && forgetTrustOn(before, name)
     if (!next || next === before) return

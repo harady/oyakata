@@ -98,7 +98,7 @@ export function machineKey(place: string): string | null {
 
 /** Whether a place, or its key in a list of folders (see projectKey), is on the machine of this machineKey. */
 export function isOnMachine(place: string, machine: string): boolean {
-  // The key of a folder on a machine with Windows is in small letters.
+  // The key of a folder on a machine with Windows is in small letters, and a name may be typed in any.
   return machineKey(place)?.toLowerCase() === machine.toLowerCase()
 }
 
