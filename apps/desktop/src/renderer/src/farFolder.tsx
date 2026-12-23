@@ -22,7 +22,7 @@ export function typedMachine(text: string): Machine | null {
 }
 
 function problemText(name: string, p: Problem): string {
-  if (p.problem === 'system') return t('Sessions run on Linux, macOS and Windows (x64 or arm64) only for now. {name} is {system}.', { name, system: p.message })
+  if (p.problem === 'system') return t('Sessions run on Linux and Windows (x64 or arm64) only for now. {name} is {system}.', { name, system: p.message })
   if (p.problem === 'download') return t('What {name} needs could not be downloaded: {error}', { name, error: p.message })
   if (p.problem === 'send') return t('Oyakata could not put its parts on {name}: {error}', { name, error: p.message })
   if (p.problem === 'runtime') return t('Oyakata’s parts do not run on {name}: {error}', { name, error: p.message })

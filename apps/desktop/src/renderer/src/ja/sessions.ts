@@ -378,7 +378,7 @@ export const sessions: Readonly<Record<string, string>> = {
   'Use this folder': 'このフォルダーを使う',
   'There is no such folder.': 'フォルダーがありません。',
   'That folder cannot be opened.': 'このフォルダーを開く権限がありません。',
-  'Sessions run on Linux, macOS and Windows (x64 or arm64) only for now. {name} is {system}.': '今のところ、使えるのは Linux・macOS・Windows（x64・arm64）だけです。{name} は {system} です。',
+  'Sessions run on Linux and Windows (x64 or arm64) only for now. {name} is {system}.': '今のところ、使えるのは Linux と Windows（x64・arm64）だけです。{name} は {system} です。',
   'What {name} needs could not be downloaded: {error}': '{name} に必要なファイルをダウンロードできませんでした：{error}',
   'Oyakata could not put its parts on {name}: {error}': '{name} に必要なファイルをインストールできませんでした：{error}',
   'Oyakata’s parts do not run on {name}: {error}': '{name} では Oyakata が動きません：{error}',
