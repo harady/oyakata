@@ -12,6 +12,7 @@ import { loadAsBuilt } from './mainImports.ts'
 loadAsBuilt()
 const { setSessionFolders } = await import('./main/changes.ts')
 const { documentImage, folderEntries, folderStatus, localImage, namedFile, readImageFile, readOutsideImage, readTextFile, searchFolderText, sessionImage } = await import('./main/readFiles.ts')
+const { findFileContents } = await import('./main/composerSources.ts')
 const { noteShown, unwatchShown, watchShown } = await import('./main/shownFolders.ts')
 
 const base = mkdtempSync(join(tmpdir(), 'oyakata-read-files-'))
@@ -205,4 +206,13 @@ test('an image the chat names is shown also under another picture’s ending, an
   assert.equal(await localImage(at('notes.svg')), null)
   assert.equal(await localImage('//other/share/photo.png'), null)
   assert.equal(await localImage(undefined), null)
+})
+
+test('words are found in the folder’s files, and not through a link that leads out', async (t) => {
+  mkdirSync(join(root, 'deep', 'er'), { recursive: true })
+  for (const name of ['one.txt', 'two.txt']) writeFileSync(join(root, 'deep', 'er', name), 'a findable line\n')
+  writeFileSync(join(outside, 'three.txt'), 'a findable line\n')
+  link(t, outside, join(root, 'deep', 'out'), 'junction')
+  const found = await findFileContents(root, 'findable')
+  assert.deepEqual(found.matches.map((m) => m.path).sort(), ['deep/er/one.txt', 'deep/er/two.txt'])
 })
