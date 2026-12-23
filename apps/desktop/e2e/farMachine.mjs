@@ -20,7 +20,7 @@ export const LINK = `link() { case "$(uname -s)" in MINGW*|MSYS*) powershell.exe
 /**
  * - `machine` and `place(path)`: as the app names it, and a folder there.
  * - `bash(script, ...args)`: runs a script there as its user, on Windows with the shell git brings; what it prints.
- * - `lines(app)`: the processes that connect that app to it.
+ * - `lines(app)`: the processes that connect that app to it; none once it is closed.
  * - `cut(app)`: ends those and has it out of reach, until what it gives is called.
  */
 export function farMachine(windowsHost) {
@@ -32,7 +32,11 @@ export function farMachine(windowsHost) {
 
   const name = distribution ?? windowsHost
   const kind = distribution ? 'wsl' : 'ssh'
-  const lines = (app) => run('powershell', ['-NoProfile', '-Command', `Get-CimInstance Win32_Process -Filter "ParentProcessId=${app.process().pid} and Name='${kind}.exe'" | Where-Object CommandLine -Match 'oyakata' | ForEach-Object ProcessId`]).split(/\s+/).filter(Boolean).map(Number)
+  const lines = async (app) => {
+    // Its own number: what Playwright starts is a shell around it.
+    const pid = await app.evaluate(() => process.pid).catch(() => null)
+    return pid === null ? [] : run('powershell', ['-NoProfile', '-Command', `Get-CimInstance Win32_Process -Filter "ParentProcessId=${pid} and Name='${kind}.exe'" | Where-Object CommandLine -Match 'oyakata' | ForEach-Object ProcessId`]).split(/\s+/).filter(Boolean).map(Number)
+  }
   return {
     machine: { kind, name },
     place: (path) => `${kind}://${name}${path.startsWith('/') ? '' : '/'}${path}`,
@@ -53,7 +57,9 @@ export function farMachine(windowsHost) {
         globalThis.reached = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot }
         Object.assign(process.env, { PATH: nowhere, SystemRoot: nowhere })
       }, nowhere)
-      for (const pid of lines(app)) process.kill(pid)
+      const connected = await lines(app)
+      if (!connected.length) throw new Error('nothing connects the app to that machine')
+      for (const pid of connected) process.kill(pid)
       return () => app.evaluate(() => void Object.assign(process.env, globalThis.reached))
     },
   }
@@ -66,7 +72,7 @@ function standIn() {
   writeFileSync(join(home, '.ssh', 'config'), 'Host dev-box\n  User me\n')
   writeFileSync(join(bin, 'ssh'), `#!/bin/sh\nfor last; do :; done\nif [ -e '${down}' ]; then echo "ssh: connect to host dev-box port 22: Network is unreachable" >&2; exit 255; fi\nexport HOME='${there}'\ncd && exec /bin/sh -c "$last"\n`, { mode: 0o755 })
   /** What runs on that machine for the app. */
-  const lines = (_app, word = '') => readdirSync('/proc').filter((id) => /^\d+$/.test(id)).map(Number).filter((pid) => {
+  const lines = async (_app, word = '') => readdirSync('/proc').filter((id) => /^\d+$/.test(id)).map(Number).filter((pid) => {
     try {
       const line = readFileSync(`/proc/${pid}/cmdline`, 'utf8')
       return line.includes(`${there}/.oyakata/`) && line.includes(word)
@@ -82,7 +88,7 @@ function standIn() {
     lines,
     async cut() {
       writeFileSync(down, '')
-      for (const pid of lines(null, 'far.js')) process.kill(pid, 'SIGKILL')
+      for (const pid of await lines(null, 'far.js')) process.kill(pid, 'SIGKILL')
       return () => rmSync(down)
     },
   }

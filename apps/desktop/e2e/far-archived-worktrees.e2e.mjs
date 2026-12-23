@@ -48,10 +48,11 @@ mkdir -p "$1/work/app" "$1/outside/sub"
 echo mine > "$1/outside/sub/keep.txt"
 cd "$1/work/app"
 git init -q -b main
+# A link of the repository's own to a folder elsewhere keeps a worktree on Windows: a small file there.
+case "$(uname -s)" in MINGW*|MSYS*) git config core.symlinks false ;; esac
 echo '# app' > README.md
 echo 'data/' > .gitignore
 git add .
-# A link the repository itself has: a link where the system makes them, else a small file.
 git update-index --add --cacheinfo "120000,$(printf %s "$1/outside" | git hash-object -w --stdin),way-out"
 git commit -q -m first
 git checkout -q -- .
@@ -116,7 +117,7 @@ try {
   const put = await page.evaluate((machine) => window.oyakata.connectMachine(machine, true), far.machine)
   check('the machine is connected to once', put.ok, JSON.stringify(put))
   check('the app closes by itself', await closeApp(app, 'first'))
-  await until(() => far.lines(app).length === 0)
+  await until(async () => (await far.lines(app)).length === 0)
 
   app = await launch()
   page = await app.firstWindow({ timeout: 40_000 })
@@ -129,15 +130,15 @@ try {
   const text = () => dialog.innerText()
   const apart = dialog.getByText(`Not connected to ${name}. Archived worktrees there: ${NAMES.length}.`)
   check('a machine that is not connected is named, with how many are there', await until(() => apart.isVisible(), 30_000), await text())
-  check('and is not connected to by itself', far.lines(app).length === 0, far.lines(app).join())
+  check('and is not connected to by itself', (await far.lines(app)).length === 0)
   await shot('apart')
   const connect = dialog.getByRole('button', { name: 'Connect', exact: true })
   await connect.click()
   const choose = (name) => dialog.getByRole('checkbox', { name: new RegExp(`^${name} `) })
+  await dialog.locator('summary', { hasText: /^Kept: / }).click({ timeout: 60_000 })
   check('connected to, those that can go are listed', await until(async () => (await choose('went-in').count()) === 1, 60_000) && (await dialog.getByRole('checkbox').count()) === 3, await text())
   check('each with its machine, branch and path there', (await text()).includes(`${name} · worktree-second · ${trees.second}`), await text())
   check('and whether its branch goes too', (await dialog.getByText('Its pull request was merged: the branch is deleted too.').count()) === 1, await text())
-  await dialog.getByText('Kept: 5', { exact: true }).click()
   const keeps = async (reason, tree) => (await text()).includes(`${reason} · ${name} · worktree-${tree}`)
   check('what is in the others keeps them', await keeps('Has changes not committed', 'changed') && await keeps('Has commits not pushed to a remote', 'ahead'), await text())
   check('and a link to a folder elsewhere, also where git ignores it', await keeps('Has changes not committed', 'linked'), await text())
