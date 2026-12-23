@@ -94,6 +94,7 @@ const IN_FILE = {
   accounts: false,
   lastAccounts: false,
   trustedFolders: false,
+  conversationMachines: false,
   worktreeFolder: false,
   updateFolder: false,
   rememberedPermissions: false,

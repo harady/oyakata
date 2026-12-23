@@ -328,6 +328,8 @@ export interface AppSettings {
   worktreeFolder?: string
   /** Folders the user trusted for chats here, beyond those Claude Code already trusts. */
   trustedFolders?: string[]
+  /** Machines (see machineKey in place.ts) a conversation was sent to, once the person had read what goes with it. */
+  conversationMachines?: string[]
   /** What new worktrees' branches start with. Unset: `worktree-`. */
   branchPrefix?: string
   /** Each project's command to run in its new worktrees, by project (see worktreeSetup.ts). */
@@ -1607,6 +1609,10 @@ export function parseSettings(raw: unknown): AppSettings {
     const trusted = [...new Set(r.trustedFolders.map(cleanFolder).filter((f): f is string => !!f))].slice(0, 500)
     if (trusted.length > 0) settings.trustedFolders = trusted
   }
+  if (Array.isArray(r.conversationMachines)) {
+    const machines = [...new Set(r.conversationMachines.filter((m): m is string => typeof m === 'string' && /^(?:ssh|wsl):[^\0\r\n]{1,255}$/.test(m)))].slice(0, 100)
+    if (machines.length > 0) settings.conversationMachines = machines
+  }
   const branchPrefix = cleanBranchPrefix(r.branchPrefix)
   if (branchPrefix !== undefined && branchPrefix !== DEFAULT_BRANCH_PREFIX) settings.branchPrefix = branchPrefix
   const worktreeSetups = parseWorktreeSetups(r.worktreeSetups)
@@ -1810,8 +1816,18 @@ export function trustFolder(state: AppState, folder: string): AppState {
   return { ...state, settings: { commands: {}, ...state.settings, trustedFolders: [...(state.settings?.trustedFolders ?? []), clean] } }
 }
 
+/** Conversations go to this machine: what goes with one is not told again. */
+export function noteConversationSent(state: AppState, machine: string): AppState {
+  const known = state.settings?.conversationMachines ?? []
+  return known.includes(machine) ? state : { ...state, settings: { commands: {}, ...state.settings, conversationMachines: [...known, machine] } }
+}
+
 /** What was trusted on a machine (see machineKey in place.ts) no longer is: another one answers to its name. */
-export function forgetTrustOn(state: AppState, machine: string): AppState {
+export function forgetTrustOn(before: AppState, machine: string): AppState {
+  const sentTo = before.settings?.conversationMachines
+  const { conversationMachines: _all, ...others } = before.settings ?? { commands: {} }
+  const stillSent = sentTo?.filter((name) => name !== machine) ?? []
+  const state = stillSent.length === (sentTo?.length ?? 0) ? before : { ...before, settings: stillSent.length ? { ...others, conversationMachines: stillSent } : others }
   const trusted = state.settings?.trustedFolders ?? []
   const left = trusted.filter((folder) => !isOnMachine(folder, machine))
   if (left.length === trusted.length) return state
