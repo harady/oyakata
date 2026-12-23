@@ -76,6 +76,7 @@ test('the words core and the main process hand to a screen have a Japanese trans
     ...said('./main/agentCheck.ts', /detail: '([^'\n]+)'/g),
     ...said('./main/mobile.ts', /error: (?:r\.err\.trim\(\) \|\| )?'((?:The phone page|Tailscale|tailscale) [^'\n]+)'/g),
     ...said('./main/hostRestart.ts', /error: '([^'\n]+)'/g),
+    ...said('./main/changePublish.ts', /failed\('([^'\n]+)'\)/g),
   ]
   assert.deepEqual([...new Set(texts.filter((text) => !(text in ja)))].sort(), [])
 })
