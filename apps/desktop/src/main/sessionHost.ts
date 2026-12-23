@@ -1174,7 +1174,9 @@ export function machineReachedNow(machine: Machine): boolean {
  */
 export function adoptOnMachine(machine: Machine, id: string, source: StatusSource): Terminal | null {
   const c = machineHosts.get(`${machine.kind}:${machine.name}`)
-  return c && !c.closed ? (c.adopt(id, source)?.terminal ?? null) : null
+  const terminal = c && !c.closed ? (c.adopt(id, source)?.terminal ?? null) : null
+  if (terminal) sessionsThere.set(id, 'running')
+  return terminal
 }
 
 /**
@@ -1186,6 +1188,7 @@ export function spawnOnMachine(machine: Machine, id: string, spawn: HostSpawn, k
   const c = machineHosts.get(`${machine.kind}:${machine.name}`)
   if (machinesLeft) return Promise.reject(new Error('Oyakata is quitting'))
   if (!c || c.closed) return Promise.reject(new Error(`The session host on ${machine.name} is not reached`))
+  sessionsThere.set(id, 'running')
   return c.spawn(id, spawn, kind)
 }
 
@@ -1265,11 +1268,39 @@ export async function adoptTerminal(id: string, source: StatusSource): Promise<{
 
 /**
  * Ends a session's terminal a host left running runs, not taken up yet (a tab no window has
- * drawn): one of a workbench put to sleep, say. Nothing when there is none.
+ * drawn): one of a workbench put to sleep, say. Nothing when there is none. One on another machine
+ * is left when the session is only to start `again`: it is taken up then (see adoptOnMachine).
  */
-export function endFound(id: string): void {
-  const c = connection && !connection.closed ? connection : null
-  if (!c?.found.has(id)) return
+export function endFound(id: string, again = false): void {
+  if (connection && !connection.closed) endFoundOn(connection, id)
+  if (again) return
+  sessionsThere.set(id, 'removed')
+  for (const c of machineHosts.values()) endFoundOn(c, id)
+}
+
+/** What this run of the app did last with a session: had it run on another machine, or ended it. */
+const sessionsThere = new Map<string, 'running' | 'removed'>()
+
+/**
+ * Of the terminals the host on `machine`, reached, ran before it was reached, ends those whose session
+ * was removed meanwhile: ended in this run of the app, or not among `ids`, the sessions the app has
+ * (none given says nothing). One this run had running there is kept though it is not among them yet:
+ * the connection may have gone before it was. The host there runs this app's sessions only (see farId).
+ */
+export function keepOnlyOnMachine(machine: Machine, ids: readonly string[]): void {
+  const c = machineHosts.get(`${machine.kind}:${machine.name}`)
+  const removed = (id: string): boolean => {
+    const last = sessionsThere.get(id)
+    return last ? last === 'removed' : ids.length > 0 && !ids.includes(id)
+  }
+  if (!c || c.closed) return
+  const gone = [...c.found.keys()].filter(removed)
+  for (const id of gone) endFoundOn(c, id)
+  if (gone.length) console.warn(`Ended ${gone.length} terminal(s) on ${machine.kind}:${machine.name} whose sessions were removed`)
+}
+
+function endFoundOn(c: HostConnection, id: string): void {
+  if (c.closed || !c.found.has(id)) return
   c.found.delete(id)
   c.send({ t: 'kill', id })
   // Its exit, which comes later, is no longer matched to it: said here.
