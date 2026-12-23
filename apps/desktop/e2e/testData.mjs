@@ -446,13 +446,13 @@ export function giveCue(file, what) {
  * left with (its windows, the processes under it) and ends it by its ID, with all it started.
  * Returns whether it closed by itself.
  * `leaves`: it leaves something running on purpose, which keeps the app's output open here (what
- * keeps WSL up: see src/main/wslHold.ts). Once the app has ended, its output is let go of.
+ * keeps WSL up: see src/main/wslHold.ts). Once the app has ended, its streams are let go of.
  */
 export async function closeApp(app, label = 'app', limitMs = 30_000, { leaves = false } = {}) {
   let timer
   const main = app.process()
   if (leaves) {
-    const letGo = () => [main.stdout, main.stderr].forEach((stream) => stream?.destroy())
+    const letGo = () => main.stdio.forEach((stream) => stream?.destroy())
     if (main.exitCode !== null || main.signalCode !== null) letGo()
     else main.once('exit', letGo)
   }
