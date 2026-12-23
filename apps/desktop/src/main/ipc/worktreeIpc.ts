@@ -18,7 +18,7 @@ import { isFullPath, isLocalPath } from '../pathChecks'
 import { foundTerminal } from '../sessionHost'
 import { addCleanupRecord, readCleanupRecords } from '../worktreeCleanupLog'
 import { submodulesEnd } from '../worktreeSubmodules'
-import { othersForWorktrees, worktreeNeedsTrust } from '../worktreeTrust'
+import { othersForWorktrees, pullRequestNeedsTrust, worktreeNeedsTrust } from '../worktreeTrust'
 import { checkArchivedWorktree, cleanArchivedWorktree, createWorktreeForPullRequest, createWorktrees, inRepository, listWorktrees, madeWorktree, makeWorktreeAgain, matchesCheckoutLocation, removeWorktree, repositoryRoot, startingPoints, worktreeHasChanges, worktreeLinks, worktreeOf, worktreeOptionsFrom, worktreesTogether, worktreeState } from '../worktrees'
 
 export function registerWorktreeIpc(ipcMain: IpcMain): void {
@@ -56,7 +56,9 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
     }
     // On a pull request's branch: looked up here again, as GitHub has it now (the page's copy is not trusted).
     const found = await viewPullRequest(folder, chosen.pullRequest)
-    return found.ok ? createWorktreeForPullRequest(folder, found.pullRequest, chosen) : found
+    if (!found.ok) return found
+    const unknown = pullRequestNeedsTrust(found.pullRequest, (options as { trustedPullRequest?: unknown }).trustedPullRequest)
+    return unknown ?? createWorktreeForPullRequest(folder, found.pullRequest, chosen)
   })
   ipcMain.handle('worktree:together', async (_e, folder: unknown, asked: unknown) => {
     if (!isFullPath(folder)) return { base: null, apart: [], noTree: [], untrusted: [] }

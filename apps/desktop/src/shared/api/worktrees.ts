@@ -58,7 +58,8 @@ export type CreateWorktreeResult =
   /** `untrusted`: the other folders' repositories that got none, as the person did not say they trust them. */
   | { ok: true; root: string; path: string; branch: string; cwd: string; copied: string[]; keepsBranch?: true; olderBase?: string; emptySubmodules?: EmptySubmodule[]; others?: { root: string; path: string; branch: string }[]; name?: string; untrusted?: string[] }
   /** `trust`: the repository the person has to say they trust before one is made in it. */
-  | { ok: false; error: string; trust?: string }
+  /** `trustPullRequest`: the same of a pull request from a fork: trust in the repository says nothing of what is on its branch. `changed`: it has another commit than the one just trusted. */
+  | { ok: false; error: string; trust?: string; trustPullRequest?: { number: number; title: string; url: string; author?: string; head?: string; changed?: true } }
 
 /**
  * What removing a session's worktree would lose, to ask about first: files with changes not
@@ -153,7 +154,7 @@ export interface WorktreesApi {
    */
   worktreesTogether(folder: string, others: string[]): Promise<{ base: string | null; apart: string[]; noTree: string[]; untrusted: string[] }>
   /** `trusted`: the repository the person just said they trust. */
-  createWorktree(folder: string, options?: { trusted?: string; folder?: string; branchPrefix?: string; name?: string; from?: string; commit?: string; branch?: string; pullRequest?: string; others?: string[] }): Promise<CreateWorktreeResult>
+  createWorktree(folder: string, options?: { trusted?: string; trustedPullRequest?: { url: string; head?: string }; folder?: string; branchPrefix?: string; name?: string; from?: string; commit?: string; branch?: string; pullRequest?: string; others?: string[] }): Promise<CreateWorktreeResult>
   worktreeStartingPoints(folder: string): Promise<StartingPoints | null>
   /** A GitHub pull request named by its number or its page, in the repository of a folder, as GitHub has it (through gh). */
   worktreePullRequest(folder: string, text: string): Promise<{ ok: true; pullRequest: PullRequestToWorkOn } | { ok: false; error: string }>

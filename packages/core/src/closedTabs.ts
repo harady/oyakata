@@ -6,12 +6,14 @@ export interface ClosedTab {
   id: string
   url?: string
   profile?: string
+  /** Another computer's page: its ID. */
+  computer?: string
 }
 
 /** The most closed tabs kept. */
 export const CLOSED_TABS_MAX = 20
 
-const keyOf = (tab: ClosedTab): string => tab.url ?? tab.id
+const keyOf = (tab: ClosedTab): string => tab.computer ?? tab.url ?? tab.id
 
 /**
  * The tabs that were in `before` and are in none of `after`, in the order they were shown, to open
@@ -33,7 +35,7 @@ export function closedTabs(
       continue
     }
     const page = pages?.find((p) => p.id === webTabPage(id))
-    if (page?.url && page.url !== 'about:blank') out.push({ id, url: page.url, ...(page.profile ? { profile: page.profile } : {}) })
+    if (page?.url && page.url !== 'about:blank') out.push({ id, url: page.url, ...(page.profile ? { profile: page.profile } : {}), ...(page.computer ? { computer: page.computer } : {}) })
   }
   return out
 }
