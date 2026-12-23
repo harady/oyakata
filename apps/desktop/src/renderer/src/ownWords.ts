@@ -22,8 +22,104 @@ export function requestDetail(request: { toolName: string; summary: string; deta
     .join('\n')
 }
 
-/** What a scheduled run's history says about it: the app's own count of missed times, else as recorded. */
-export function runDetail(detail: string, t: Translate): string {
-  const missed = /^(\d+) times missed up to this one$/.exec(detail)
-  return missed ? t('{count} times missed up to this one', { count: missed[1]! }) : detail
+/**
+ * The forms of the lines the app keeps in a history, in English, as the words of a text with places
+ * in it: `{name}` stands for what a person, an agent or the system said, which stays as it is.
+ */
+type Form = readonly [RegExp, string]
+
+const formOf = (forms: readonly Form[], line: string, t: Translate): string | null => {
+  for (const [form, text] of forms) {
+    const found = form.exec(line)
+    if (found) return t(text, found.groups)
+  }
+  return null
 }
+
+/** What a scheduled run's history says of how it went (see main/scheduledTasks.ts and useScheduledStarts.ts). A command's last line may follow how it ended. */
+export const RUN_FORMS: readonly Form[] = [
+  [/^(?<count>\d+) times missed up to this one$/, '{count} times missed up to this one'],
+  [/^The folder is not there: (?<folder>[^]+)$/, 'The folder is not there: {folder}'],
+  [/^The bot's folder is not there: (?<folder>[^]+)$/, "The bot's folder is not there: {folder}"],
+  [/^Given to the bot$/, 'Given to the bot'],
+  [/^Given to the bot: (?<what>[^]+)$/, 'Given to the bot: {what}'],
+  [/^The bot is not there any more$/, 'The bot is not there any more'],
+  [/^The bot is gone$/, 'The bot is gone'],
+  [/^The app is still loading$/, 'The app is still loading'],
+  [/^It was not started in time$/, 'It was not started in time'],
+  [/^Its last work conversation is in use$/, 'Its last work conversation is in use'],
+]
+const RUN_ENDINGS: readonly Form[] = [
+  [/^did not end in (?<n>\d+) minutes$/, 'did not end in {n} minutes'],
+  [/^did not end in (?<n>\d+) seconds$/, 'did not end in {n} seconds'],
+  [/^could not start$/, 'could not start'],
+  [/^exit code (?<code>-?\d+)$/, 'exit code {code}'],
+]
+
+/** What a scheduled run's history says about it, in the app's own words where they are the app's, else as recorded. */
+export function runDetail(detail: string, t: Translate): string {
+  const whole = formOf(RUN_FORMS, detail, t)
+  if (whole !== null) return whole
+  const colon = detail.indexOf(': ')
+  const ending = formOf(RUN_ENDINGS, colon < 0 ? detail : detail.slice(0, colon), t)
+  return ending === null ? detail : colon < 0 ? ending : `${ending}${detail.slice(colon)}`
+}
+
+/** What an item's log says (see core's items.ts and main/items.ts). A note in an agent's own words is in none of these forms. */
+export const ITEM_LOG_FORMS: readonly Form[] = [
+  [/^Added$/, 'Added'],
+  [/^Suggested$/, 'Suggested'],
+  [/^Taken up by the person$/, 'Taken up'],
+  [/^Canceled: Dismissed$/, 'Passed on'],
+  [/^Canceled: the bot was removed$/, 'Canceled: the bot was removed'],
+  [/^Canceled: (?<why>[^]+)$/, 'Canceled: {why}'],
+  [/^In progress$/, 'In progress'],
+  [/^In progress: a session it links to started work$/, 'In progress: a session it links to started work'],
+  [/^Planned$/, 'Planned'],
+  [/^Opened again$/, 'Opened again'],
+  [/^Waiting: (?<what>[^]+)$/, 'Waiting: {what}'],
+  [/^Asked: (?<question>[^]+)$/, 'Asked: {question}'],
+  [/^Answered: (?<answer>[^]+)$/, 'Answered: {answer}'],
+  [/^The open question was dropped: (?<question>[^]+)$/, 'The open question was dropped: {question}'],
+  [/^Moved to the person$/, 'Moved to the person'],
+  [/^Moved to (?<name>[^]+)$/, 'Moved to {name}'],
+  [/^Linked (?<links>[^]+)$/, 'Linked {links}'],
+  [/^Done$/, 'Done'],
+  [/^Done \(forced: (?<why>[^]+?)\): (?<result>[^]+)$/, 'Done (forced: {why}): {result}'],
+  [/^Done \(forced: (?<why>[^]+?)\)$/, 'Done (forced: {why})'],
+  [/^Done: (?<result>[^]+)$/, 'Done: {result}'],
+  [/^The answer was sent to the session that asked$/, 'The answer was sent to the session that asked'],
+  [/^The answer could not be sent to the session that asked; it is kept here$/, 'The answer could not be sent to the session that asked; it is kept here'],
+  [/^The session that asked was not running; it was started to take the answer$/, 'The session that asked was not running; it was started to take the answer'],
+]
+
+const PHONE_PAGE_FORMS: readonly Form[] = [[/^Port (?<port>\d+) is in use \(another Oyakata\?\)$/, 'Port {port} is in use (another Oyakata?)']]
+
+/** Why the phone's page is not open (see main/mobile.ts), else as the system said it. */
+export const phonePageProblem = (error: string, t: Translate): string => formOf(PHONE_PAGE_FORMS, error, t) ?? error
+
+/** Whether an answer was sent: said in the answer's own line, after it. */
+export const ITEM_ANSWER_ENDS: Readonly<Record<string, string>> = {
+  'The answer was sent to the session that asked': '(sent to the session that asked)',
+  'The answer could not be sent to the session that asked; it is kept here': '(it could not be sent to the session that asked)',
+  'The session that asked was not running; it was started to take the answer': '(the session that asked was started to take it)',
+}
+
+/** An item's log as shown, newest first: the app's own words translated, an answer and whether it was sent in one line. */
+export function itemLogLines(log: readonly { at: number; by: string; what: string }[], t: Translate): { at: number; by: string; what: string }[] {
+  const lines: { at: number; by: string; what: string }[] = []
+  let answer = false
+  for (const entry of log) {
+    const last = lines.at(-1)
+    if (last && answer && Object.hasOwn(ITEM_ANSWER_ENDS, entry.what)) {
+      last.what += ` ${t(ITEM_ANSWER_ENDS[entry.what]!)}`
+      continue
+    }
+    answer = entry.what.startsWith('Answered: ')
+    lines.push({ ...entry, what: formOf(ITEM_LOG_FORMS, entry.what, t) ?? entry.what })
+  }
+  return lines.reverse()
+}
+
+/** Every text the forms above are shown as, for the test for missing translations. */
+export const HISTORY_TEXTS: readonly string[] = [...[...RUN_FORMS, ...RUN_ENDINGS, ...ITEM_LOG_FORMS, ...PHONE_PAGE_FORMS].map(([, text]) => text), ...Object.values(ITEM_ANSWER_ENDS)]

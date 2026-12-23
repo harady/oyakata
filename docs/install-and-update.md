@@ -65,11 +65,19 @@ Install the earlier version over the newer one; your data folder stays. Through 
 
 ## Moving to a new computer
 
-Oyakata keeps what you set up on the computer it runs on. It does not sync it, and has no export or import, so on a new computer you start afresh:
+Oyakata keeps what you set up on the computer it runs on, and does not sync it. Take your settings and workbenches along as a file:
+
+1. On the old computer, open **Settings → General → Settings file** and choose **Export…**.
+2. Copy the file to the new computer.
+3. There, choose **Import…** in the same place. You see what will change before anything does.
+
+[Settings file](settings.md#settings-file) lists what the file has and leaves out. The rest you set up again:
 
 | What | On the new computer |
 | --- | --- |
-| Settings, workbenches and the list of sessions | Not there. Set them up again. |
+| Settings, and the names, colors, groups and order of workbenches | In the file. |
+| Commands, environment variables, added agents, accounts, trusted folders, permission modes and other settings that hold a secret or a folder, or loosen a guard | Not in the file. Set them up again. |
+| The list of sessions | Not there. |
 | Bots, with their roles and memory | Not there. Make them again; each bot's notes are in its folder (`bots/<name>` in Oyakata's data folder) on the old computer. |
 | Scheduled tasks | Not there. Add them again. |
 | Paired phones | Pair each phone again: see [Use another computer](phone.md#remove-a-phone-or-use-another-computer). |

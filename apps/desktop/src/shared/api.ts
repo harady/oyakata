@@ -13,6 +13,7 @@ import type { MachinesApi } from './api/machines'
 import type { PullRequestsApi } from './api/pullRequests'
 import type { WorktreesApi } from './api/worktrees'
 import type { FilesApi } from './api/files'
+import type { SettingsFileApi } from './api/settingsFile'
 import type { BrowserApi } from './api/browser'
 import type { UsageApi } from './api/usage'
 
@@ -20,6 +21,7 @@ import type { UsageApi } from './api/usage'
 export type * from './api/usage'
 export type * from './api/browser'
 export type * from './api/files'
+export type * from './api/settingsFile'
 export type * from './api/worktrees'
 export type * from './api/pullRequests'
 export type * from './api/git'
@@ -87,6 +89,17 @@ export interface ProjectPreview {
   id: string
   name: string
   executable: string
+  /** All it runs, with the variables it sets, as the person reads it before trusting the folder: nothing in it is hidden or left out. */
+  command: string
+  /** The folder in the project it runs in, when that is not the project's own. */
+  folder?: string
+}
+
+/** A folder's previews. `trust`: the project's folder, which the person has not trusted yet: asked before one starts. */
+export interface ProjectPreviews {
+  entries: ProjectPreview[]
+  invalid?: true
+  trust?: string
 }
 
 /** Why a session on another machine ended: the connection to the session host there went (the machine stopped, the network went). */
@@ -103,7 +116,7 @@ export interface SpawnRequest {
   sessionId: string
   vendor: VendorId
   cwd: string
-  /** A Claude chat: the user already trusted this folder here (Claude Code's own record is read in the main process). */
+  /** A Claude chat, or a project's preview: the user already trusted this folder here (Claude Code's own record is read in the main process). */
   folderTrusted?: boolean
   /** On another machine: its session host, of an earlier version, is replaced first, the sessions it runs ending (the person agreed). */
   replaceHost?: boolean
@@ -286,7 +299,7 @@ export interface SessionAnnouncement {
   reason: import('@oyakata/core').Attention
 }
 
-export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, MachinesApi, PhoneApi, PullRequestsApi, UsageApi, WorktreesApi {
+export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, MachinesApi, PhoneApi, PullRequestsApi, SettingsFileApi, UsageApi, WorktreesApi {
   projectTools(folder: string): Promise<ProjectTools | null>
   /** The instruction files and memory of a session's folder: those there, and the project's that can be made. */
   instructionFiles(folder: string): Promise<InstructionFile[] | null>
@@ -430,7 +443,7 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   chatImagePath(image: string, source?: string, readAt?: number): Promise<string | null>
   /** The address of an image a Grok Build reply names (`images/<name>`) in its conversation; null when it holds none of that name. */
   grokImageNamed(conversation: string, name: string): Promise<string | null>
-  projectPreviews(folder: string): Promise<{ entries: ProjectPreview[]; invalid?: true }>
+  projectPreviews(folder: string): Promise<ProjectPreviews>
   /**
    * The newest past conversations of the agents (Claude Code, Codex), from their own files, and
    * whether there are older ones. A list found lately is given again unless `fresh`.

@@ -18,6 +18,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFi
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { changedRepository, checkChangesThere, gitIn } from './farChanges.mjs'
 import { closeApp, tempFolder } from './testData.mjs'
 
 const host = process.platform === 'win32' ? process.argv[2] || null : null
@@ -37,6 +38,7 @@ const user = there('$env:USERNAME')
 const folder = join(home, `oyakata it's ${Date.now().toString(36)}`)
 const bin = join(folder, 'bin')
 mkdirSync(bin, { recursive: true })
+changedRepository((name, text) => writeFileSync(join(folder, name), text), gitIn(folder))
 const hostFolder = join(home, '.oyakata', 'host')
 const nodeThere = readdirSync(hostFolder).find((name) => name.startsWith('node-v') && existsSync(join(hostFolder, name, 'node.exe')))
 if (!nodeThere) throw new Error(`No Node in ${hostFolder}: far-windows.e2e.mjs runs first`)
@@ -203,6 +205,7 @@ try {
   check('and it still waits until answered', readThere('asked.log').trim() === 'ask-one allow' && (await cardtwo.isVisible()), readThere('asked.log'))
   await cardtwo.getByRole('button', { name: 'Yes', exact: true }).click()
   check('answered again, it goes on', await until(async () => readThere('asked.log').includes('ask-two allow') && (await page.locator('.pane .chat').first().innerText()).includes('Answered: ask-two allow'), 60_000), readThere('asked.log'))
+  await checkChangesThere(page, check, until)
 } finally {
   check('the app closes by itself', await closeApp(app, 'second'))
   there(`[Environment]::SetEnvironmentVariable('Path', ${pathBefore ? psText(pathBefore) : '$null'}, 'User')`)
