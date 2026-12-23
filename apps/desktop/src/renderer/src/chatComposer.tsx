@@ -36,6 +36,7 @@ import {
 } from '@oyakata/core'
 import { DRAFT_ATTACHMENT_MAX_BYTES, type CodexFollowUpEdit, type CodexSideReply } from '../../shared/api'
 import * as approvals from './approvals'
+import { ApiKeyNote } from './apiKeyNote'
 import { SecretCard } from './secretCard'
 import { useSecretRequest } from './secrets'
 import { BrowserAccessCard } from './browserAccessCard'
@@ -1125,6 +1126,7 @@ export function Composer(props: {
             )}
             <button type="button" className="mini" aria-label={t('Close side chat')} title={t('Close side chat')} onClick={closeSide}>×</button>
           </header>
+          <ApiKeyNote text={sideText} onChange={(value) => { setSideText(value); sideBox.current?.focus() }} />
           <form onSubmit={(event) => { event.preventDefault(); void askSide(sideText) }}>
             <textarea
               ref={sideBox}
@@ -1178,6 +1180,7 @@ export function Composer(props: {
           )}
         </section>
       )}
+      <ApiKeyNote text={text} onChange={(value) => { setText(value); ref.current?.focus() }} />
       <div className="composer-box">
         <PickerList picker={picker} />
         {reply && (
