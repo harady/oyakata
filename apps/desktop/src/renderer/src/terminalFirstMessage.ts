@@ -13,6 +13,8 @@ export const READY_AFTER_QUIET_MS = 1500
 export const PROMPT_SETTLE_MS = 300
 /** Give up on a first message if the agent is not ready by then. */
 export const FIRST_MESSAGE_TIMEOUT_MS = 90_000
+/** The lines this writes into a terminal itself, in the language shown. */
+const ownLines = () => new Set([`[${t('Oyakata sends the first message once this is answered')}]`, `[${t('Oyakata did not send the first message: the session was typed in after the question was answered')}]`])
 
 /**
  * Whether a session ended and will take no message. One started again still says exited until
@@ -112,7 +114,11 @@ export function sendWhenReady(
       if (!e || !d?.opened || replaying(d) || e.status === 'not-started' || !m.lastOutputAt) return
       // The terminal's own start-up output (before the shell has started the agent, which can
       // take seconds) leaves the screen blank: nothing is ready until something is drawn.
-      if (!screenLines(sessionId).some((line) => line.trim())) return
+      // Oyakata's own lines in it are not the agent's: a screen with nothing else is blank too. (The
+      // terminal can draw the agent's screen anew around them, leaving a moment where only they show.)
+      const own = ownLines()
+      const agentScreen = screenLines(sessionId).filter((line) => !own.has(line.trim()))
+      if (!agentScreen.some((line) => line.trim())) return
       // Claude Code's empty input box on screen: it takes the message after a short settle. Its
       // footer and status line go on changing for seconds after it has drawn the box, so waiting
       // for the screen to be still kept the message back that long. Anything else on screen (a
@@ -123,7 +129,7 @@ export function sendWhenReady(
       // clock stops meanwhile), and the terminal says so once. Looked at on every round, so
       // the moment it closes is known.
       if (m.toldWaiting || now - m.lastOutputAt >= quiet) {
-        if (selectorOpen(screenLines(sessionId))) {
+        if (selectorOpen(agentScreen)) {
           m.since = now
           m.selectorClosedAt = undefined
           if (!m.toldWaiting) {
@@ -132,7 +138,11 @@ export function sendWhenReady(
           }
           return
         }
-        if (m.toldWaiting) m.selectorClosedAt ??= now
+        // Seen closed on two rounds in a row: a screen read once as closed may be one being drawn anew.
+        if (m.toldWaiting && m.selectorClosedAt === undefined) {
+          m.selectorClosedAt = now
+          return
+        }
       }
       // Answered: it goes only once the agent waits at its prompt, and only if no one has typed
       // there since (then the person is using the session, and the message is dropped, said so).

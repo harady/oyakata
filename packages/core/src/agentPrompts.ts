@@ -241,6 +241,10 @@ export function selectorOpen(lines: readonly string[]): boolean {
   const bottom = lines.filter((l) => l.trim()).slice(-8)
   // A screen that ends so has no input box under it, whatever rules it draws above.
   if (ONLY_ESC.test(bottom.at(-1) ?? '') || bottom.slice(-2).some((l) => WAITS_ON_LINE.test(l))) return true
+  // A selector drawn under a rule of its own, as Claude Code 2.1.357 asks whether to trust a folder:
+  // the rule is not the input box's, as no prompt comes right after it and there is no box.
+  const rule = bottom.findLastIndex((l) => INPUT_RULE.test(l))
+  if (rule >= 0 && !PROMPT.test(bottom[rule + 1] ?? '') && !inputBoxShown(apartFromRules(bottom)) && bottom.slice(rule + 1).slice(-2).some((l) => l.includes('·') && SELECTOR_KEY.test(l))) return true
   if (bottom.some((l) => INPUT_RULE.test(l)) || inputBoxShown(apartFromRules(bottom))) return false
   return bottom.slice(-4).some((l) => l.includes('·') && SELECTOR_KEY.test(l))
 }
