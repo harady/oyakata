@@ -136,7 +136,7 @@ if (args.includes('app-server')) {
 `,
 )
 
-const conversation = (n) => `5a1e0000-0000-4000-8000-00000000000${n}`
+const conversation = (n) => `5a1e0000-0000-4000-8000-${String(n).padStart(12, '0')}`
 // The last ones have their record after all: one the agent could not read, and one in another account's folder.
 const CASES = [
   { id: 's_claude_terminal', vendor: 'claude', title: 'Claude terminal', gone: true },

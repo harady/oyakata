@@ -557,17 +557,18 @@ try {
   await elsewhere.waitFor()
   await page.keyboard.press('Enter')
   check('a copy is a session of its own, that forks the conversation', await until(page, () => argsWith(openId).length === 1 && argsWith(openId)[0].includes('--fork-session')) &&
-    await until(page, () => sessionsOf(openId).length === 1 && sessionsOf(openId)[0].title === 'Plan the harbor tour (fork)' && sessionsOf(openId)[0].vendorSessionId !== openId), JSON.stringify([argsWith(openId), sessionsOf(openId)]))
+    // Started, it goes by the ID of the copy.
+    await until(page, () => saved().sessions.some((session) => session.title === 'Plan the harbor tour (fork)' && argsWith(openId)[0].includes(session.vendorSessionId))) && !saved().sessions.some((session) => session.vendorSessionId === openId), JSON.stringify([argsWith(openId), saved().sessions]))
   live = openIn(process.pid, bothId)
   await resumeFromHistory('Count the lanterns')
   await elsewhere.getByRole('button', { name: 'Continue anyway' }).click()
-  check('going on anyway resumes the conversation itself', await until(page, () => argsWith(bothId).length === 1 && !argsWith(bothId)[0].includes('--fork-session') && sessionsOf(bothId)[0]?.vendorSessionId === bothId), JSON.stringify(argsWith(bothId)))
+  check('going on anyway resumes the conversation itself', await until(page, () => argsWith(bothId).length === 1 && !argsWith(bothId)[0].includes('--fork-session') && saved().sessions.some((session) => session.vendorSessionId === bothId)), JSON.stringify(argsWith(bothId)))
   rmSync(live)
   // Left by a program that was killed: one whose number is now another's, and one whose number is nobody's.
   live = openIn(process.pid, leftId, Date.now() - 24 * 3_600_000)
   const nobody = openIn(99_999_999, leftId)
   await resumeFromHistory('Sort the postcards')
-  check('a record left behind asks nothing', await until(page, () => argsWith(leftId).length === 1) && !(await elsewhere.count()) && sessionsOf(leftId)[0]?.vendorSessionId === leftId, JSON.stringify(argsWith(leftId)))
+  check('a record left behind asks nothing', await until(page, () => argsWith(leftId).length === 1 && saved().sessions.some((session) => session.vendorSessionId === leftId)) && !(await elsewhere.count()), JSON.stringify(argsWith(leftId)))
   rmSync(live)
   rmSync(nobody)
   await search2.fill('')
