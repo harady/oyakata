@@ -114,6 +114,23 @@ try {
   await checkHiddenOnMac(first, 'first window')
   // The app's page runs in a sandboxed process: its preload uses only the electron module, so a page that went wrong could not reach Node.
   check('the app page runs sandboxed, isolated and without Node', await app.evaluate(({ BrowserWindow }) => { const p = BrowserWindow.getAllWindows()[0].webContents.getLastWebPreferences(); return p.sandbox === true && p.contextIsolation === true && !p.nodeIntegration }))
+  // A monitor unplugged while the app runs: a window left where no screen shows it comes back to the
+  // main one; one a screen still shows stays. The screens are a list given here (the real ones are not touched).
+  {
+    const main = { x: 0, y: 0, width: 1920, height: 1040 }
+    const right = { x: 1920, y: 0, width: 2560, height: 1400 }
+    const boundsAfter = (screens, at) => app.evaluate(({ BrowserWindow }, { screens, at }) => {
+      const w = BrowserWindow.getAllWindows()[0]
+      w.setBounds(at)
+      globalThis.oyakataBringWindowsIntoReach(screens)
+      return w.getBounds()
+    }, { screens, at })
+    const stays = await boundsAfter([main, right], { x: 2100, y: 100, width: 1200, height: 800 })
+    check('a window a screen still shows is left where it is', stays.x === 2100 && stays.y === 100, JSON.stringify(stays))
+    const moved = await boundsAfter([main], { x: 2100, y: 100, width: 1200, height: 800 })
+    check('one on the screen that was unplugged comes back to the main one', moved.x >= 0 && moved.x + moved.width <= 1920 && moved.y >= 0 && moved.y + moved.height <= 1040, JSON.stringify(moved))
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ x: -32000, y: -32000, width: 1400, height: 900 }))
+  }
   // The main process listens only to the app's page, in the top frame of one of its windows: a
   // window with the app's preload that the app did not make, showing another page, is answered
   // with an error, and what it sends reaches no handler.

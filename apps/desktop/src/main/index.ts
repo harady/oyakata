@@ -49,7 +49,7 @@ import { taskWatcher } from './pullRequestWatches'
 import { lookAroundOnce, stopLookAround } from './lookAround'
 import { stopMemoryTidy, tidyMemoryOnce } from './memoryTidy'
 import { mobileApproval, mobilePush } from './mobile'
-import { keepWindowsAway, windowsToOpen } from './windowPlace'
+import { bringWindowsIntoReach, keepWindowsAway, keepWindowsReachable, windowsToOpen } from './windowPlace'
 import { OPENED_AT_LOGIN_ARG, openedAtLogin } from './openAtLogin'
 import { startTray } from './tray'
 import { startUpdater } from './updater'
@@ -611,6 +611,9 @@ app.whenReady().then(async () => {
     console.log('Opened at login: by the icon, with no window until asked')
     keepWindowsAway(windowsToOpen())
   } else for (const k of windowsToOpen()) createWindow(k.workbenchId, { place: k })
+  // A test run's windows sit far off screen on purpose: it only offers a way to try this.
+  if (hiddenWindow) (globalThis as { oyakataBringWindowsIntoReach?: typeof bringWindowsIntoReach }).oyakataBringWindowsIntoReach = bringWindowsIntoReach
+  else keepWindowsReachable()
   if (closesToTray) {
     void startTray({ title: baseWindowTitle, open: showWindow, quit: () => app.quit() }, hiddenWindow)
   }
