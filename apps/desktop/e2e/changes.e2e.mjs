@@ -824,7 +824,7 @@ try {
   await nestedDiff.waitFor()
   await nestedFolder.locator('summary').click()
   check('a changed folder can collapse without discarding its loaded diff', !await nestedRow.isVisible())
-  await uncommitted.getByRole('button', { name: /a\.txt/ }).press(command('Control+f'))
+  await uncommitted.getByRole('button', { name: /^a\.txt/ }).press(command('Control+f'))
   await find.fill('nested review text')
   check('find reopens the folders for a result in a loaded diff',
     await until(page, async () => await nestedDiff.locator('mark').isVisible()))

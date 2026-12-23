@@ -4,7 +4,7 @@
 // (diffNotes.tsx); the notes are sent together from the bar above the changes.
 
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { changeLineBreakdown, changeTotals, isHere, type BranchChanges, type BranchFile, type ChangeGroup, type DiffLine, type DiffNote, type RecordedPatch, type UncommittedScope } from '@oyakata/core'
+import { changeLineBreakdown, changeTotals, isHere, type BranchChanges, type BranchFile, type ChangeGroup, type DiffLine, type DiffNote, type FileLinkPosition, type RecordedPatch, type UncommittedScope } from '@oyakata/core'
 import { DiffView } from './chatDiff'
 import { NoteCard, NoteEditor, NotesBar, type ChangesNotes } from './diffNotes'
 import { useMissingGitHint } from './gitHead'
@@ -20,7 +20,7 @@ import { withoutTrimChanges } from './diffWhitespace'
 import { createListeners } from './listeners'
 import { loadJson, saveJson } from './storage'
 import { readMarks, stillViewed, viewedKey, viewedLinesHash, viewedSignature, withMark, type ViewedMark, type ViewedMarks } from './changesViewed'
-import type { ChangeConflict, ChangePatch, ChangesComparison, CodexReviewResult, CodexTurnDiff, ComparisonCommit, GitOperation, ImageChange } from '../../shared/api'
+import type { ChangeConflict, ChangePatch, ChangesComparison, CodexReviewResult, CodexTurnDiff, ComparisonCommit, ConflictPlaces, GitOperation, ImageChange } from '../../shared/api'
 
 // ---- The changes of each folder, shared by its chip and its frame --------------------------
 
@@ -204,7 +204,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
   const requestOptions = useCallback(() => setOptionsRequest((request) => request + 1), [])
   const [compared, setCompared] = useState<{ folder: string; comparison: ChangesComparison; changes: BranchChanges }>()
   const { folder, reviewSessionId } = props
-  // On another machine, changes are only looked at: what changes them, and opens the files, is for folders here.
+  // On another machine, files are not opened, and drafts by an agent and what is done on GitHub are left out.
   const here = isHere(folder)
   const requestedChange = useContext(RequestedChangeContext)?.request
   const lastTurn = !!reviewSessionId && turnScope === reviewSessionId
@@ -428,11 +428,11 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
       )}
       {reviewSessionId ? comparePicker : null}
       {lastTurn ? <LastTurnChanges key={reviewSessionId + ':' + folder} sessionId={reviewSessionId} folder={folder} busy={props.busy} /> : <>
-        {here && <BranchSwitch key={'branch:' + folder} folder={folder} busy={props.busy} working={props.workingFolders}
-          onSwitched={() => { refreshChanges(folder); requestOptions() }} />}
+        <BranchSwitch key={'branch:' + folder} folder={folder} busy={props.busy} working={props.workingFolders}
+          onSwitched={() => { refreshChanges(folder); requestOptions() }} />
         <ChangesTotal folder={folder} />
-        {here && (branches.length > 0 || commits.length > 0 || all.uncommitted.length > 0) && <ChangesPublish key={folder}
-          folder={folder} draftSessionId={props.draftSessionId} refresh={all} onAskAgent={props.onAskAgent} disabled={indexPending} onChanged={() => { refreshChanges(folder); requestOptions() }} />}
+        {!all.apart && (branches.length > 0 || commits.length > 0 || all.uncommitted.length > 0) && <ChangesPublish key={folder}
+          folder={folder} draftSessionId={here ? props.draftSessionId : undefined} refresh={all} onAskAgent={props.onAskAgent} disabled={indexPending} onChanged={() => { refreshChanges(folder); requestOptions() }} />}
         {props.notes && <NotesBar notes={props.notes} />}
         {operation && <div className="changes-git-operation">
           <span>{t(operation.kind === 'merge' ? 'Merge in progress' : 'Rebase in progress')}</span>
@@ -441,12 +441,12 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
               const message = props.onAskToResolve?.(operation.conflicts)
               setOperationError(message ? { folder, message } : undefined)
             }}>{t('Ask agent to resolve conflicts')}</button>}
-          {here && operation.conflicts.length === 0 && <button type="button" className="mini" disabled={indexPending} onClick={() => void carryOn(operation)}>
+          {operation.conflicts.length === 0 && <button type="button" className="mini" disabled={indexPending} onClick={() => void carryOn(operation)}>
             {t(operation.kind === 'merge' ? 'Continue merge' : 'Continue rebase')}
           </button>}
-          {here && <button type="button" className="mini" disabled={indexPending} onClick={() => void abort(operation)}>
+          <button type="button" className="mini" disabled={indexPending} onClick={() => void abort(operation)}>
             {t(operation.kind === 'merge' ? 'Abort merge…' : 'Abort rebase…')}
-          </button>}
+          </button>
         </div>}
         {operationError?.folder === folder && <p className="changes-note" role="alert">{operationError.message}</p>}
         <label className="changes-review">
@@ -463,11 +463,12 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
         {indexError?.folder === folder && indexError.scope === scope && <p className="changes-note" role="alert">{indexError.message}</p>}
         <ChangeGroupList key={scope} folder={props.folder} group="uncommitted" scope={scope} title={title} files={uncommitted} more={changes.more}
           notes={scope === 'all' ? props.notes : undefined}
+          conflicts={operation?.conflicts}
           onOpenFile={here ? props.onOpenFile : undefined}
           onPreviewHtml={here && scope === 'all' ? props.onPreviewHtml : undefined}
-          indexAction={!here || scope === 'all' ? undefined : {
+          indexAction={scope === 'all' ? undefined : {
             stage: scope === 'unstaged', pending: indexPending, run: updateIndex,
-            discard: scope === 'unstaged' ? discard : undefined, conflicts: operation?.conflicts,
+            discard: scope === 'unstaged' ? discard : undefined,
           }} />
         {!reviewSessionId && comparePicker}
         {comparison && !committed && <p className="changes-note" role="status">{t('Loading…')}</p>}
@@ -626,7 +627,6 @@ type IndexAction = {
   pending: boolean
   run: (file: BranchFile, hunk?: SelectedHunk) => void
   discard?: (file: BranchFile) => Promise<void>
-  conflicts?: readonly string[]
 }
 
 function hunkControls(file: BranchFile, diff: ChangePatch, action: IndexAction): ReadonlyMap<number, ReactNode> | undefined {
@@ -716,7 +716,7 @@ function ChangedTreeRows({ node, fileRow }: { node: ChangedFolder; fileRow: (fil
   </>
 }
 
-function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; title: string; files: readonly BranchFile[]; more?: boolean; notes?: ChangesNotes; indexAction?: IndexAction; patches?: ReadonlyMap<string, RecordedPatch | null>; operations?: ReadonlyMap<string, TurnDiffOperation>; onOpenFile?: (path: string, keep: boolean) => void; onPreviewHtml?: (path: string) => void }) {
+function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; title: string; files: readonly BranchFile[]; more?: boolean; notes?: ChangesNotes; indexAction?: IndexAction; conflicts?: readonly string[]; patches?: ReadonlyMap<string, RecordedPatch | null>; operations?: ReadonlyMap<string, TurnDiffOperation>; onOpenFile?: (path: string, keep: boolean, position?: FileLinkPosition) => void; onPreviewHtml?: (path: string) => void }) {
   const tree = useMemo(() => changedTree(props.files), [props.files])
   const marks = useViewedMarks()
   const viewedCount = props.files.filter((f) => stillViewed(marks[viewedKey(props.folder, props.group, f)], f)).length
@@ -729,7 +729,7 @@ function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: Un
       </h3>
       <ul>
         <ChangedTreeRows node={tree} fileRow={(f) => (
-          <ChangedFileRow key={JSON.stringify([props.folder, f.oldPath, f.path])} folder={props.folder} group={props.group} scope={props.scope} comparison={props.comparison} file={f} notes={props.notes} indexAction={props.indexAction}
+          <ChangedFileRow key={JSON.stringify([props.folder, f.oldPath, f.path])} folder={props.folder} group={props.group} scope={props.scope} comparison={props.comparison} file={f} notes={props.notes} indexAction={props.indexAction} conflicted={props.conflicts?.includes(f.path)}
             recorded={props.patches ? props.patches.get(f.path) ?? null : undefined} operation={props.operations?.get(f.path)}
             onOpenFile={props.onOpenFile} onPreviewHtml={props.onPreviewHtml} />
         )} />
@@ -789,7 +789,7 @@ function ConflictVersions({ versions }: { versions: ChangeConflict }) {
     <h4>{t('Merge conflict')}</h4>
     {(['base', 'current', 'incoming'] as const).map((side) => {
       const version = versions[side]
-      return <details key={side} open>
+      return <details key={side}>
         <summary>{t(CONFLICT_LABELS[side])}</summary>
         {typeof version === 'object' ? <pre>{version.text}</pre> :
           <p>{t(version === 'absent' ? 'File absent in this version' : 'Version unavailable')}</p>}
@@ -798,7 +798,7 @@ function ConflictVersions({ versions }: { versions: ChangeConflict }) {
   </section>
 }
 
-function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; file: BranchFile; notes?: ChangesNotes; indexAction?: IndexAction; recorded?: RecordedPatch | null; operation?: TurnDiffOperation; onOpenFile?: (path: string, keep: boolean) => void; onPreviewHtml?: (path: string) => void }) {
+function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; file: BranchFile; notes?: ChangesNotes; indexAction?: IndexAction; conflicted?: boolean; recorded?: RecordedPatch | null; operation?: TurnDiffOperation; onOpenFile?: (path: string, keep: boolean, position?: FileLinkPosition) => void; onPreviewHtml?: (path: string) => void }) {
   const { file, notes, indexAction, recorded, onOpenFile, onPreviewHtml } = props
   const image = recorded === undefined && /\.(png|jpe?g)$/i.test(file.path) && Boolean(file.binary || file.uncounted)
   const canOpen = !!onOpenFile
@@ -816,6 +816,16 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
     showRequested()
   }, [showRequested])
   const [ignoreTrim, setIgnoreTrim] = useState(false)
+  // Where its two sides are left to choose from, in the editor (another machine's files are not opened to edit).
+  const [places, setPlaces] = useState<ConflictPlaces | null>(null)
+  const canResolve = !!props.conflicted && canOpen
+  useEffect(() => {
+    if (!canResolve) return setPlaces(null)
+    let live = true
+    const settle = (found: ConflictPlaces | null) => { if (live) setPlaces(found) }
+    void window.oyakata.conflictPlaces(props.folder, file.path).then(settle, () => settle(null))
+    return () => { live = false }
+  }, [canResolve, props.folder, file])
   const row = useRef<HTMLLIElement>(null)
   const [openPath, setOpenPath] = useState<string | null>(null)
   useEffect(() => {
@@ -935,7 +945,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   useLayoutEffect(() => { setShown(false) }, [collapseVersion])
   const name = file.path.split('/').pop() || file.path
   const dir = file.path.slice(0, file.path.length - name.length)
-  const canDiscard = action?.discard && !file.oldPath && !action.conflicts?.includes(file.path)
+  const canDiscard = action?.discard && !file.oldPath && !props.conflicted
   const actionLabel = action && t(action.stage ? 'Stage {file}' : 'Unstage {file}', { file: file.path })
   return (
     <li className={`changes-file ${shown ? 'open' : ''}${viewed ? ' viewed' : ''}`} ref={row}>
@@ -948,6 +958,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
           {dir && <span className="changes-dir">{dir}</span>}
           {(file.untracked || file.created) && <span className="changes-tag">{t('New')}</span>}
           {file.oldPath && !props.operation && <span className="changes-tag">{t('Moved')}</span>}
+          {places && <span className="changes-tag">{t(places.count === 1 ? '1 conflict' : '{n} conflicts', { n: places.count })}</span>}
           {fileNotes.length > 0 && <span className="changes-tag notes">{t(fileNotes.length === 1 ? '1 note' : '{n} notes', { n: fileNotes.length })}</span>}
           <span className="changes-nums">
             {props.operation ? t(props.operation) : file.uncounted ? (
@@ -977,6 +988,8 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
             </svg>
           </button>}
       </div>
+      {places && <button type="button" className="mini changes-resolve" aria-label={t('Compare and resolve {file}', { file: file.path })}
+        onClick={() => onOpenFile?.(places.path, true, { line: places.line, column: 1 })}>{t('Compare and resolve')}</button>}
       {shown && conflict?.file === file && <ConflictVersions versions={conflict.versions} />}
       {shown && image && <ImageComparison folder={props.folder} group={props.group} scope={props.scope} comparison={props.comparison} file={file} />}
       {shown && html && (

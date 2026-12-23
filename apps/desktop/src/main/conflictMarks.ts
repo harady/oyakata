@@ -2,7 +2,10 @@
 // commits it so. Only files that clashed in what is going on now are looked at: one that holds
 // such lines for another reason (a guide about them, a test's data) is not asked about.
 
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { gitIn, type Repo } from './changes'
+import type { FileConflict } from '../shared/api'
 
 /** A line Git writes around the two sides. Its `=======` alone also underlines a title, so it is not enough. */
 const MARK = '^(<{7,}|>{7,}|[|]{7,})([[:space:]]|$)'
@@ -66,4 +69,30 @@ export async function marksInFolder(repo: Repo, paths: readonly string[]): Promi
   const marked = await withMarks(repo, staged.filter((path) => paths.includes(path)))
   const committed = new Set(await withMarks(repo, marked, 'committed'))
   return marked.some((path) => !committed.has(path))
+}
+
+const linesOf = (out: string): string[] => out.split(/\r?\n/).filter(Boolean)
+
+/**
+ * What the two sides are of a file that Git still calls unmerged, with both there to choose from
+ * (one deleted on a side has no markers); null for any other file.
+ *
+ * In a rebase the sides are the other way round from what one expects: "HEAD" is what the commits
+ * are put on, and what comes in is one's own. So what HEAD stands for is named.
+ */
+export async function clashIn(repo: Repo, path: string): Promise<Pick<FileConflict, 'head' | 'own'> | null> {
+  const listed = await gitIn(repo, ['ls-files', '--unmerged', '-z', '--', `:(top,literal)${path}`])
+  const stages = listed.ok ? listed.out.split('\0').filter((row) => row.slice(row.indexOf('\t') + 1) === path).map((row) => row.slice(0, row.indexOf('\t')).at(-1)) : []
+  if (!stages.includes('2') || !stages.includes('3')) return null
+  const read = (file: string) => readFile(join(repo.gitDir, file), 'utf8').then((text) => text.trim(), () => '')
+  for (const dir of ['rebase-merge', 'rebase-apply']) {
+    const onto = await read(dir + '/onto')
+    if (!/^[0-9a-f]{40,64}$/.test(onto)) continue
+    const own = /^refs\/heads\/(.+)$/.exec(await read(dir + '/head-name'))?.[1] ?? null
+    const found = await gitIn(repo, ['for-each-ref', '--points-at', onto, '--format=%(refname)', 'refs/heads', 'refs/remotes'])
+    const names = (found.ok ? linesOf(found.out) : []).map((ref) => ref.replace(/^refs\/(?:heads|remotes)\//, '')).filter((name) => name !== own && !name.endsWith('/HEAD'))
+    return { head: names[0] ?? onto.slice(0, 7), own }
+  }
+  const branch = await gitIn(repo, ['symbolic-ref', '--quiet', '--short', 'HEAD'])
+  return { head: branch.ok ? branch.out.trim() || null : null, own: null }
 }
