@@ -150,8 +150,9 @@ jobs:
         timeout-minutes: 10
       - if: ${{ !matrix.part }}
         run: pnpm typecheck
+      # All but the app, and the root, whose own test runs every package.
       - if: ${{ !matrix.part }}
-        run: pnpm -r --filter "!@oyakata/desktop" test
+        run: pnpm -r --filter "!@oyakata/desktop" --filter "!oyakata" test
         timeout-minutes: 10
       - if: ${{ !matrix.part }}
         run: pnpm build
