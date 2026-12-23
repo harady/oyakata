@@ -37,8 +37,11 @@ const stopped = () => {
   }
 }
 let folder = '/home/me/my app'
+let made = null
 if (distribution) {
-  folder = `${wsl('-d', distribution, '--exec', 'mktemp', '-d', '/tmp/oyakata-check-XXXXXX')}/my app`
+  // Not in /tmp, which is emptied when the distribution starts again.
+  made = wsl('-d', distribution, '--exec', 'sh', '-c', 'mktemp -d "$HOME/oyakata-check-XXXXXX"')
+  folder = `${made}/my app`
   wsl('-d', distribution, '--exec', 'mkdir', '-p', folder)
   if (process.env.CI) wsl('--terminate', distribution)
 }
@@ -128,6 +131,7 @@ try {
   }
 } finally {
   await closeApp(app)
+  if (made) wsl('-d', distribution, '--exec', 'rm', '-r', made)
 }
 console.log(failed ? `\n${failed} check(s) failed` : '\nAll passed')
 process.exit(failed ? 1 : 0)
