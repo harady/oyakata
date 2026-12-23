@@ -14,7 +14,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { appendFileSync, existsSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { userInfo } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -211,16 +211,25 @@ try {
     await files.locator('[data-path="many"]').click()
 
     // The connection is cut with the files shown: they stay in view, and are followed again after it.
+    await files.locator('[data-path="a.txt"]').dblclick()
+    const editor = page.locator('.pane .file-editor')
+    await until(async () => /three/.test(await editor.locator('.view-lines').innerText()), 30_000)
     const apart = files.getByText(/^Not connected to dev-box\./)
     writeFileSync(join(root, 'down'), '')
     execFileSync('pkill', ['-f', 'far\\.js.{1,3}folder'])
     check('cut off, the Files panel says so and keeps what it shows', (await until(() => apart.isVisible(), 30_000)) && (await files.locator('[data-path="a.txt"]').isVisible()), (await files.innerText()).slice(0, 600))
+    await editor.locator('.view-lines').click()
+    await page.keyboard.press('Control+End')
+    await page.keyboard.type('typed while cut off')
+    check('what is typed then is kept, and it says why it is not saved', (await until(() => editor.getByText('Not connected to dev-box. Your edits are kept here.').isVisible(), 30_000)) && !/while cut off/.test(readFileSync(join(work, 'a.txt'), 'utf8')), await editor.innerText())
     await shot('files-cut-off')
     rmSync(join(root, 'down'))
     check('which goes once it can be reached', await until(async () => {
       await page.evaluate(() => window.dispatchEvent(new Event('focus')))
       return !(await apart.isVisible())
     }, 30_000), (await files.innerText()).slice(0, 600))
+    check('and what was typed is saved then', (await until(() => /three\ntyped while cut off/.test(readFileSync(join(work, 'a.txt'), 'utf8')), 30_000)) && (await until(async () => !(await editor.getByText(/^Not connected to/).isVisible()))), readFileSync(join(work, 'a.txt'), 'utf8'))
+    check('with nothing left beside it', !readdirSync(work).some((name) => name.includes('.oyakata-part')), readdirSync(work).join())
     writeFileSync(join(work, 'after-the-cut.txt'), '')
     check('and a file made after that shows', await until(() => files.locator('[data-path="after-the-cut.txt"]').isVisible(), 30_000), (await files.innerText()).slice(0, 600))
 
@@ -233,6 +242,7 @@ try {
       pick: (page) => page.getByRole('radio', { name: /^my app/ }).click(),
       exists: existsSync,
       write: (path, text = 'mine') => appendFileSync(path, `${text}\n`),
+      takeAway: (path) => void gitIn(work)('worktree', 'remove', '--force', path),
       branches: () => gitIn(work)('branch', '--format=%(refname:short)').trim().split('\n'),
       cut: () => {
         writeFileSync(join(root, 'down'), '')
@@ -319,6 +329,7 @@ try {
       },
       exists: (path) => onWindows(`Test-Path '${path}'`) === 'True',
       write: (path, text = 'mine') => onWindows(`Add-Content -Encoding ascii '${path}' '${text}'`),
+      takeAway: (path) => void onWindows(`git -C '${work}' worktree remove --force '${path}'`),
       branches: () => onWindows(`git -C '${work}' branch '--format=%(refname:short)'`).split(/\r?\n/),
     })
   } else {
