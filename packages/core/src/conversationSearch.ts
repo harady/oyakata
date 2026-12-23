@@ -3,6 +3,7 @@
 // process looks (see cliSearch.ts), as the History tab's search does.
 
 import type { CliReply } from './cli.ts'
+import { firstValues, readFlags } from './flags.ts'
 import { HISTORY_VENDORS, isHistoryVendor, type HistoryVendor, type PastConversation } from './history.ts'
 import type { VendorId } from './index.ts'
 import { vendorById } from './vendors.ts'
@@ -39,29 +40,17 @@ const EXAMPLE = 'as in: oyakata search "release notes"'
 
 /** Reads the words after `oyakata search`. */
 export function parseConversationSearch(rest: readonly string[]): ConversationSearchRequest | CliReply {
-  const words: string[] = []
-  const given = new Map<string, string>()
-  for (let i = 0; i < rest.length; i++) {
-    const word = rest[i]!
-    // After --, everything is looked for (words that start with -- themselves).
-    if (word === '--') {
-      words.push(...rest.slice(i + 1))
-      break
-    }
-    if (!word.startsWith('--')) {
-      words.push(word)
-      continue
-    }
-    const eq = word.indexOf('=')
-    const flag = eq >= 0 ? word.slice(2, eq) : word.slice(2)
-    const alone = flag === 'all' || flag === 'json'
-    if (!alone && flag !== 'agent' && flag !== 'limit') return refuse(`unknown option "--${flag}" for search (put -- before words that start with --), ${EXAMPLE}`)
-    if (given.has(flag)) return refuse(`give --${flag} once`)
-    if (alone && eq >= 0) return refuse(`--${flag} takes no value`)
-    const value = alone ? '' : eq >= 0 ? word.slice(eq + 1) : rest[++i]
-    if (value === undefined) return refuse(`--${flag} needs a value`)
-    given.set(flag, value)
-  }
+  // After --, everything is looked for (words that start with -- themselves).
+  const read = readFlags(rest, { valued: ['agent', 'limit'], bare: ['all', 'json'], twiceFirst: true, bareTakesNoValue: true }, {
+    unknown: (flag) => `oyakata: unknown option "--${flag}" for search (put -- before words that start with --), ${EXAMPLE}`,
+    noValue: (flag) => `oyakata: --${flag} needs a value`,
+    twice: (flag) => `oyakata: give --${flag} once`,
+    takesNoValue: (flag) => `oyakata: --${flag} takes no value`,
+  })
+  if ('ok' in read) return read
+  const { words, flags } = read
+  const given = new Map(Object.entries(firstValues(read.values)))
+  for (const flag of flags) given.set(flag, '')
   const text = words.join(' ').trim()
   if (!text) return refuse(`give the words to look for, ${EXAMPLE}`)
   if (text.length < CONVERSATION_SEARCH_WORDS.min || text.length > CONVERSATION_SEARCH_WORDS.max) {

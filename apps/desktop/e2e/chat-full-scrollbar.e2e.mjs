@@ -211,11 +211,15 @@ try {
   // staying under the pointer, and on its turn there once let go.
   const box = await list.boundingBox()
   const x = box.x + box.width - 6
+  // On the thumb at the end of its groove: over the arrow Windows draws below it, and on a Mac, which
+  // draws none, no higher than the 18 pixels the thumb has there.
+  const thumbFromEnd = process.platform === 'darwin' ? 10 : 24
+  const atThumb = box.y + box.height - thumbFromEnd
   // Still being dragged, far at every move: at each frame painted, the turns at the thumb's place are
   // on the screen (read without the rest of their part, and drawn over the list), not empty room.
-  await page.mouse.move(x, box.y + box.height - 24)
+  await page.mouse.move(x, atThumb)
   await page.mouse.down()
-  await dragThumb(page, x, box.y + box.height - 24, box.y + box.height * 0.6, 8)
+  await dragThumb(page, x, atThumb, box.y + box.height * 0.6, 8)
   await settled()
   let withRows = 0
   let furthest = 0
@@ -238,9 +242,9 @@ try {
   await page.getByRole('button', { name: 'Jump to the latest' }).click()
   await list.getByText(`Answer ${TURNS - 1},`).waitFor({ timeout: 30_000 })
   await settled()
-  await page.mouse.move(x, box.y + box.height - 24)
+  await page.mouse.move(x, atThumb)
   await page.mouse.down()
-  await dragThumb(page, x, box.y + box.height - 24, box.y + box.height * 0.5, 8)
+  await dragThumb(page, x, atThumb, box.y + box.height * 0.5, 8)
   await settled(600)
   const under = await geometry()
   await page.mouse.up()
@@ -302,11 +306,11 @@ try {
     if (await latest.count()) await latest.click()
     await list.getByText(`Answer ${TURNS - 1},`).waitFor({ timeout: 30_000 })
     await settled()
-    await page.mouse.move(x, box.y + box.height - 24)
+    await page.mouse.move(x, atThumb)
     await page.mouse.down()
     // A step at a time, so that a part is asked for on the way.
     for (let i = 1; i <= 8; i++) {
-      await page.mouse.move(x, box.y + box.height - 24 - (box.height / 2 - 24) * (i / 8))
+      await page.mouse.move(x, atThumb - (box.height / 2 - thumbFromEnd) * (i / 8))
       await nextFrame(page)
       await page.waitForTimeout(60)
     }

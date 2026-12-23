@@ -253,7 +253,9 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
       paged = await geometry()
     }
     console.log(`${name}: presses on the track go ${pages.join(', ')} px up, of a view of ${paged.view}`)
-    assert.ok(pages.every((px) => px !== null && Math.abs(px / paged.view - 0.875) < 0.05), 'a press on the track goes a page')
+    // A page is seven eighths of the view; on a Mac, all but 40 pixels of it where that is more.
+    const aPage = Math.max(paged.view * 0.875, process.platform === 'darwin' ? paged.view - 40 : 0)
+    assert.ok(pages.every((px) => px !== null && Math.abs(px - aPage) < paged.view * 0.05), 'a press on the track goes a page')
     // Let go: the block read is kept in place again as before (scrolled by a wheel, it goes on).
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
     await page.mouse.wheel(0, -300)
