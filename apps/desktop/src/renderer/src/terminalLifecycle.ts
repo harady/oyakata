@@ -1176,15 +1176,15 @@ export function forgetTrustedOn(machine: string): void {
   for (const folder of trustedNow.keys()) if (isOnMachine(folder, machine)) trustedNow.delete(folder)
 }
 
-/** A trusted folder that is a link is in the saved settings now: where it leads is looked at from here on, at each start. */
+/** A trusted folder is in the saved settings now, with its place: where it leads is looked at from here on, at each start. */
 export function linkTrustSaved(folder: string): void {
   for (const [cwd, answered] of trustedNow) if (answered === folder) trustedNow.delete(cwd)
 }
 
-/** Whether a start may say its folder is trusted; not for one that is a link, which the main process looks at. */
-const saidTrusted = (cwd: string): boolean => trustedWithoutLook(settingsSource(), cwd) || insideAny(trustedNow.keys(), cwd)
+/** Whether a start may say its folder is trusted: of one on this computer the main process looks where it is by now. */
+const saidTrusted = (cwd: string): boolean => (!isHere(cwd) && folderTrustedHere(settingsSource(), cwd)) || insideAny(trustedNow.keys(), cwd)
 
-/** Whether a folder may be added with no question: a link is asked about, as it may lead elsewhere by now. */
+/** Whether a folder may be added with no question: one known to be a link is asked about, as it may lead elsewhere by now. */
 export function folderTrusted(folder: string): boolean {
   return trustedWithoutLook(settingsSource(), folder)
 }
