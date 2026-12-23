@@ -84,6 +84,8 @@ export const ITEM_LOG_FORMS: readonly Form[] = [
   [/^Moved to the person$/, 'Moved to the person'],
   [/^Moved to (?<name>[^]+)$/, 'Moved to {name}'],
   [/^Linked (?<links>[^]+)$/, 'Linked {links}'],
+  [/^Comes after #(?<n>\d+)$/, 'Comes after #{n}'],
+  [/^Comes after no other item$/, 'Comes after no other item'],
   [/^Done$/, 'Done'],
   [/^Done \(forced: (?<why>[^]+?)\): (?<result>[^]+)$/, 'Done (forced: {why}): {result}'],
   [/^Done \(forced: (?<why>[^]+?)\)$/, 'Done (forced: {why})'],

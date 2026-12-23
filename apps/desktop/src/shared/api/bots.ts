@@ -66,7 +66,13 @@ export interface BotsApi {
   takeItem(n: number): Promise<{ ok: true } | { ok: false; error: string }>
   /** Moves an item to a bot (its ID) or to the person ('person'). While its owner is at work it is not moved unless `anyway`: `busy` names them. */
   assignItem(n: number, to: string, anyway?: boolean): Promise<{ ok: true } | { ok: false; error: string; busy?: string }>
-  /** Links a session the person starts from an item to it. */
+  /** Adds an item of the person's own; `after`: the item it comes after, or null. Its number. */
+  addItem(title: string, goal: string, after: number | null): Promise<{ ok: true; n: number } | { ok: false; error: string }>
+  /** Which item it comes after, or none (null). */
+  setItemAfter(n: number, after: number | null): Promise<{ ok: true } | { ok: false; error: string }>
+  /** The person marks it done. While a session it links to is at work it is not, unless `anyway` (`busy`). */
+  finishItem(n: number, anyway?: boolean): Promise<{ ok: true } | { ok: false; error: string; busy?: true }>
+  /** Links a session the person starts from an item to it; the item is that session's to move when nobody else has it. */
   linkItemSession(n: number, sessionId: string): Promise<{ ok: true } | { ok: false; error: string }>
   /** Dismisses a bot's suggestion. */
   dismissItem(n: number): Promise<{ ok: true } | { ok: false; error: string }>

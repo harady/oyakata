@@ -11,12 +11,14 @@ export type ItemRequest =
   | { kind: 'item'; action: 'change'; n: number; change: ItemChange; links?: string[]; until?: string }
 
 export const ITEM_HELP = [
-  '  item add "<title>" [--goal "<what done is>"] [--link <session|URL>]...',
-  '                            Add an item: a piece of work the person cares about, owned by this session',
+  '  item add "<title>" [--goal "<what done is>"] [--after <n>] [--link <session|URL>]...',
+  '                            Add an item: a piece of work the person cares about, owned by this session;',
+  '                            --after: the item it comes after (nothing starts by itself)',
   '  item list [--all] [--json] The open items (--all: the closed ones too)',
   '  item show <n> [--json]    One item, with its question, links and log',
   '  item set <n> --active | --planned | --waiting "<what it waits for>" [--until <when>]',
   '                            Move an item; <when> is a date and time, or 30m, 2h, 3d from now',
+  '  item set <n> --after <n>|none  The item it comes after; none for no other',
   '  item ask <n> "<question>" --choice "<choice>" --choice "<choice>"... [--recommend <number>] [--detail "<text>"]',
   '                            Ask the person a question, with 2 to 6 choices; it shows',
   '                            in Your turn, and the answer comes to this session as a message',
@@ -65,6 +67,11 @@ function itemNumber(word: string | undefined, action: string): number | CliReply
   return n >= 1 ? n : refuse(`give the item's number, as in: oyakata item ${action} 12`)
 }
 
+/** The number `--after` gives. */
+function afterNumber(word: string): number | CliReply {
+  return /^#?[1-9]\d{0,8}$/.test(word) ? Number(word.replace('#', '')) : refuse('--after gives the number of the item it comes after, as in --after 5')
+}
+
 /** Reads `oyakata item <args>`. */
 export function parseItemCommand(action: string | undefined, rest: readonly string[]): ItemRequest | CliReply {
   if (action === 'list') {
@@ -81,19 +88,27 @@ export function parseItemCommand(action: string | undefined, rest: readonly stri
     return typeof n === 'number' ? { kind: 'item', action: 'show', n, json: read.flags.has('json') } : n
   }
   if (action === 'add') {
-    const read = readOptions(rest, ['goal', 'link'], [], ['link'])
+    const read = readOptions(rest, ['goal', 'after', 'link'], [], ['link'])
     if ('ok' in read) return read
     if (read.words.length !== 1) return refuse('give the title as one quoted text, as in: oyakata item add "Release 1.2" --goal "Published on the site"')
-    return { kind: 'item', action: 'change', n: 0, change: { kind: 'add', title: read.words[0]!, ...(read.values.goal ? { goal: read.values.goal[0] } : {}) }, ...(read.values.link ? { links: read.values.link } : {}) }
+    const after = read.values.after ? afterNumber(read.values.after[0]!) : undefined
+    if (typeof after === 'object') return after
+    return { kind: 'item', action: 'change', n: 0, change: { kind: 'add', title: read.words[0]!, ...(read.values.goal ? { goal: read.values.goal[0] } : {}), ...(after !== undefined ? { after } : {}) }, ...(read.values.link ? { links: read.values.link } : {}) }
   }
   if (action === 'set') {
-    const read = readOptions(rest, ['waiting', 'until'], ['active', 'planned'])
+    const read = readOptions(rest, ['waiting', 'until', 'after'], ['active', 'planned'])
     if ('ok' in read) return read
     const n = itemNumber(read.words[0], 'set')
     if (typeof n !== 'number') return n
-    if (read.words.length !== 1) return refuse(`give the item and one of --active, --planned or --waiting "<what it waits for>"`)
+    if (read.words.length !== 1) return refuse(`give the item and one of --active, --planned, --waiting "<what it waits for>" or --after <n>`)
+    if (read.values.after) {
+      if (read.flags.size || read.values.waiting || read.values.until) return refuse('give --after by itself')
+      const word = read.values.after[0]!
+      const after = word === 'none' ? null : afterNumber(word)
+      return after !== null && typeof after === 'object' ? after : { kind: 'item', action: 'change', n, change: { kind: 'after', after } }
+    }
     const chosen = [read.flags.has('active'), read.flags.has('planned'), !!read.values.waiting].filter(Boolean).length
-    if (chosen !== 1) return refuse(`give one of --active, --planned or --waiting "<what it waits for>"`)
+    if (chosen !== 1) return refuse(`give one of --active, --planned, --waiting "<what it waits for>" or --after <n>`)
     if (read.values.until && !read.values.waiting) return refuse('--until goes with --waiting')
     if (read.values.waiting) {
       const until = read.values.until?.[0]

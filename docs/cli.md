@@ -168,10 +168,11 @@ An item is a piece of work you care about that outlives one turn. You see them u
 
 | Command | What it does |
 | --- | --- |
-| `oyakata item add "<title>" [--goal "<text>"] [--link <session\|URL>]...` | Adds an item, owned by this session. |
+| `oyakata item add "<title>" [--goal "<text>"] [--after <n>] [--link <session\|URL>]...` | Adds an item, owned by this session. `--after` names the one item it comes after; nothing starts by itself. |
 | `oyakata item list [--all] [--json]` | Lists the open items; with `--all`, the closed ones too. |
 | `oyakata item show <n> [--json]` | Shows one item with its question, links and log. |
 | `oyakata item set <n> --active\|--planned\|--waiting "<what>" [--until <when>]` | Moves an item. `<when>` is a date and time, or a span from now such as `2h` or `3d`. |
+| `oyakata item set <n> --after <n>\|none` | Says which item a planned or waiting one comes after, or that it comes after none. |
 | `oyakata item ask <n> "<question>" --choice "<choice>" --choice "<choice>"... [--recommend <number>] [--detail "<text>"]` | Asks you a question with 2 to 6 choices, with more about it in `--detail`. The answer comes to this session as a message. |
 | `oyakata item note <n> "<text>"` | Adds a line to its log. |
 | `oyakata item link <n> <session\|URL>...` | Links sessions or addresses to it. |
