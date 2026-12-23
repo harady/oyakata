@@ -31,6 +31,8 @@ export interface BranchChanges {
   base: string | null
   /** More new files than are listed. */
   more?: true
+  /** Git (or the folder) could not be read: an empty or short list says nothing about what changed. */
+  unread?: true
 }
 
 /** Which of the two groups a file's change is in. */

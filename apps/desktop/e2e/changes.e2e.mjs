@@ -897,6 +897,33 @@ try {
     (await frame.count()) ? await frame.textContent() : 'no frame',
   )
   await shot('changes-2-repository.png')
+  // Git that cannot read is not a folder with nothing changed: the list says so, and nothing that
+  // decides what may be lost takes it for clean.
+  const indexOf = (folder) => resolve(folder, git(folder, 'rev-parse', '--git-path', 'index'))
+  const kept = [repo, tree].map((folder) => [indexOf(folder), readFileSync(indexOf(folder))])
+  const lookNow = async () => {
+    await advancePageTime(page, 5_500)
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  }
+  const unread = frame.getByRole('alert').filter({ hasText: 'The changes could not be read from the computer.' })
+  try {
+    for (const [index] of kept) writeFileSync(index, 'not an index')
+    await lookNow()
+    check('a folder git cannot read says so, not that nothing changed',
+      await until(page, async () => await unread.count() === 1) && await frame.getByText('No changes', { exact: true }).count() === 0, await frame.textContent())
+    await shot('changes-unread.png')
+    const told = await page.evaluate(async ([root, path]) => ({
+      lost: (await window.oyakata.worktreeState(root, path, 'feature')).unread === true,
+      clean: await window.oyakata.worktreeHasChanges(root, path).then((dirty) => !dirty, () => false),
+      next: await window.oyakata.changesPublishState(root),
+    }), [repo, tree])
+    check('before a worktree goes, what it would lose is marked unread', told.lost, JSON.stringify(told))
+    check('it is not taken for clean, and no next step is guessed', !told.clean && told.next === null, JSON.stringify(told))
+  } finally {
+    for (const [index, bytes] of kept) writeFileSync(index, bytes)
+  }
+  await lookNow()
+  check('the list comes back once git can read again', await until(page, async () => await unread.count() === 0 && await frame.locator('.changes-name').count() > 0), await frame.textContent())
   const worktreeImage = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNQSFjwHwAD5AIge4YO3AAAAABJRU5ErkJggg=='
   writeFileSync(join(tree, 'icon.png'), Buffer.from(worktreeImage, 'base64'))
   await page.locator('.pane .tab', { hasText: 'In the worktree' }).click()
