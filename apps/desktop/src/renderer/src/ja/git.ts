@@ -410,6 +410,7 @@ export const git: Readonly<Record<string, string>> = {
   'A comment for your review': 'この行へのコメント',
   'Add to the review': 'レビューに追加',
   'Not sent yet': '未送信',
+  'Still being written': '書きかけ',
   'To comment on a line, open a file under Files changed and press the + beside the line.': '行にコメントするには、「変更したファイル」でファイルを開き、行の左の＋を押します。',
   'This line has changed since. Remove the comment, or write it again on the new line.': 'この行は、コメントを書いたあとに変わりました。削除するか、新しい行に書き直してください。',
   'What the review says': 'レビューの結果',

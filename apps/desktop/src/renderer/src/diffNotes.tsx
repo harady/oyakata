@@ -32,7 +32,7 @@ export interface ChangesNotes {
 }
 
 /** The box a note is written in. Ctrl+Enter keeps it; Esc leaves it (and never reaches a terminal). */
-export function NoteEditor(props: { initial?: string; saveLabel: string; label?: string; placeholder?: string; onSave: (body: string) => void; onCancel: () => void }) {
+export function NoteEditor(props: { initial?: string; saveLabel: string; label?: string; placeholder?: string; onChange?: (body: string) => void; onSave: (body: string) => void; onCancel: () => void }) {
   const [body, setBody] = useState(props.initial ?? '')
   const ref = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
@@ -53,7 +53,10 @@ export function NoteEditor(props: { initial?: string; saveLabel: string; label?:
   }
   return (
     <span className="diff-note editing">
-      <textarea ref={ref} value={body} rows={3} placeholder={props.placeholder ?? t('A note for the agent')} aria-label={props.label ?? t('Note')} onChange={(e) => setBody(e.target.value)} onKeyDown={keys} />
+      <textarea ref={ref} value={body} rows={3} placeholder={props.placeholder ?? t('A note for the agent')} aria-label={props.label ?? t('Note')} onChange={(e) => {
+        setBody(e.target.value)
+        props.onChange?.(e.target.value)
+      }} onKeyDown={keys} />
       <span className="diff-note-actions">
         <button type="button" className="primary" disabled={!body.trim()} title={`${props.saveLabel} (${keysForPlatform('Ctrl+Enter')})`} onClick={() => props.onSave(body)}>
           {props.saveLabel}
