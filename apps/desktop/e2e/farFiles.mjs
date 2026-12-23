@@ -16,7 +16,7 @@ const fileLinks = (page) => page.locator('.pane .chat .file-link').filter({ hasT
 /** `write`: a file in the folder there, in a folder of it made when it is not there yet. `place`: the folder, as the app names it. */
 export async function checkFilesThere(page, check, until, { app, write, place, chat = false, shot = async () => {} }) {
   write('picture.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="teal"/></svg>\n')
-  write('large.png', 'not one the viewer takes\n'.repeat(250_000))
+  write('large.png', 'not one the viewer takes\n'.repeat(360_000))
   write('docs/guide.md', 'See [the first file](../a.txt).\n')
   write('binary.dat', 'a\0b')
   write('long.log', 'a line of a log\n'.repeat(350_000))
