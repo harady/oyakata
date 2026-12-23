@@ -1132,7 +1132,9 @@ export function machineReachedNow(machine: Machine): boolean {
  */
 export function adoptOnMachine(machine: Machine, id: string, source: StatusSource): Terminal | null {
   const c = machineHosts.get(`${machine.kind}:${machine.name}`)
-  return c && !c.closed ? (c.adopt(id, source)?.terminal ?? null) : null
+  const terminal = c && !c.closed ? (c.adopt(id, source)?.terminal ?? null) : null
+  if (terminal) sessionsThere.set(id, 'running')
+  return terminal
 }
 
 /**
@@ -1143,6 +1145,7 @@ export function adoptOnMachine(machine: Machine, id: string, source: StatusSourc
 export function spawnOnMachine(machine: Machine, id: string, spawn: HostSpawn, kind: HostProcessKind = 'terminal'): Promise<Terminal> {
   const c = machineHosts.get(`${machine.kind}:${machine.name}`)
   if (!c || c.closed) return Promise.reject(new Error(`The session host on ${machine.name} is not reached`))
+  sessionsThere.set(id, 'running')
   return c.spawn(id, spawn, kind)
 }
 
@@ -1227,17 +1230,27 @@ export async function adoptTerminal(id: string, source: StatusSource): Promise<{
  */
 export function endFound(id: string, again = false): void {
   if (connection && !connection.closed) endFoundOn(connection, id)
-  if (!again) for (const c of machineHosts.values()) endFoundOn(c, id)
+  if (again) return
+  sessionsThere.set(id, 'removed')
+  for (const c of machineHosts.values()) endFoundOn(c, id)
 }
 
+/** What this run of the app did last with a session: had it run on another machine, or ended it. */
+const sessionsThere = new Map<string, 'running' | 'removed'>()
+
 /**
- * Of the terminals the host on `machine`, reached, ran before the app came, ends those of any session
- * but `ids`: removed while the machine was not reached. The host there runs this app's sessions only.
+ * Of the terminals the host on `machine`, reached, ran before it was reached, ends those whose session
+ * was removed meanwhile: ended in this run of the app, or not among `ids`, the sessions the app has
+ * (none given says nothing). One this run had running there is kept though it is not among them yet:
+ * the connection may have gone before it was. The host there runs this app's sessions only (see farId).
  */
 export function keepOnlyOnMachine(machine: Machine, ids: readonly string[]): void {
   const c = machineHosts.get(`${machine.kind}:${machine.name}`)
-  const wanted = new Set(ids)
-  if (c) for (const id of [...c.found.keys()]) if (!wanted.has(id)) endFoundOn(c, id)
+  const removed = (id: string): boolean => {
+    const last = sessionsThere.get(id)
+    return last ? last === 'removed' : ids.length > 0 && !ids.includes(id)
+  }
+  if (c) for (const id of [...c.found.keys()]) if (removed(id)) endFoundOn(c, id)
 }
 
 function endFoundOn(c: HostConnection, id: string): void {

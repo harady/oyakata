@@ -1,6 +1,7 @@
 // End-to-end check of the sessions left running on another machine: closed, the app leaves them
 // running there; opened again, it takes up those it still has, and ends those removed meanwhile,
-// before or after their machine is reached. A machine whose parts are gone (made anew under the
+// before or after their machine is reached. One started since the app opened runs on through a cut
+// connection, though the app's saved state does not name it yet. A machine whose parts are gone (made anew under the
 // same name, say) gets them again. Hidden like layout.e2e.mjs.
 //
 // The other machine is this one, with another home folder, behind a stand-in for `ssh` that runs
@@ -29,7 +30,8 @@ const home = join(root, 'home')
 const there = join(root, 'there')
 const bin = join(root, 'bin')
 const NAMES = ['kept', 'behind', 'gone']
-for (const folder of [join(home, '.ssh'), bin, ...NAMES.map((name) => join(there, name))]) mkdirSync(folder, { recursive: true })
+const NEW = 'new'
+for (const folder of [join(home, '.ssh'), bin, ...[...NAMES, NEW].map((name) => join(there, name))]) mkdirSync(folder, { recursive: true })
 writeFileSync(join(home, '.ssh', 'config'), 'Host dev-box\n  User me\n')
 writeFileSync(join(bin, 'ssh'), `#!/bin/sh\nfor last; do :; done\nexport HOME='${there}'\ncd && exec /bin/sh -c "$last"\n`, { mode: 0o755 })
 const env = { ...process.env, HOME: home, PATH: `${bin}${delimiter}${process.env.PATH}`, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '1' }
@@ -78,8 +80,16 @@ const shellIn = (name) => readdirSync('/proc').filter((id) => /^\d+$/.test(id)).
     return false
   }
 })
-const said = () => JSON.stringify(Object.fromEntries(NAMES.map((name) => [name, shellIn(name) ?? null])))
+const said = () => JSON.stringify(Object.fromEntries([...NAMES, NEW].map((name) => [name, shellIn(name) ?? null])))
 const launch = () => electron.launch({ executablePath: electronPath, args: [appDir, ...rootArgs], env })
+/** The connections to that machine's session host. */
+const connections = () => readdirSync('/proc').filter((id) => /^\d+$/.test(id)).map(Number).filter((pid) => {
+  try {
+    return readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes(`${there}/.oyakata/host/`) && readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('connect.js') && runs(pid)
+  } catch {
+    return false
+  }
+})
 /** The session host there, by the note it leaves. */
 const hostThere = () => {
   const data = join(there, '.oyakata', 'data')
@@ -106,15 +116,31 @@ try {
   check('one removed before it was taken up ends there', await until(() => !runs(first.behind)), said())
   check('and the one shown runs on', runs(first.kept), said())
 
-  // The machine is made anew: its host is gone, and all that was put there.
-  process.kill(hostThere(), 'SIGKILL')
   const pane1 = page.locator('.pane').first()
-  check('the connection going is told', await until(async () => (await pane1.innerText()).includes('was lost'), 30_000), (await pane1.innerText()).slice(-400))
-  renameSync(join(there, '.oyakata'), join(there, 'put-away'))
+  const text = () => page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent ?? '')
+  const lost = () => until(async () => ((await text()).match(/was lost/g) ?? []).length > 0, 30_000)
   const again = async () => {
     const button = page.getByRole('button', { name: 'Restart', exact: true }).first()
     if (await button.isVisible()) await button.click()
   }
+
+  // One started now, which the app's list of sessions never names: as when the connection goes at once.
+  const started = await page.evaluate((cwd) => window.oyakata.spawn({ sessionId: 's_new', vendor: 'shell', cwd, command: '', cols: 80, rows: 24 }), session(NEW).cwd)
+  check('a session starts there', started.ok && (await until(() => shellIn(NEW))), JSON.stringify(started))
+  const fresh = shellIn(NEW)
+  for (const pid of connections()) process.kill(pid, 'SIGKILL')
+  check('the connection going is told', await lost(), (await text()).slice(-400))
+  await again()
+  check('it is made again', await until(() => connections().length > 0, 30_000))
+  // Long enough for what is ended on reaching it to have ended.
+  await page.waitForTimeout(3000)
+  check('the one started meanwhile runs on', runs(fresh), said())
+  check('and so does the one shown', runs(first.kept) && shellIn('kept') === first.kept, said())
+
+  // The machine is made anew: its host is gone, and all that was put there.
+  process.kill(hostThere(), 'SIGKILL')
+  check('the connection going is told again', await lost(), (await text()).slice(-400))
+  renameSync(join(there, '.oyakata'), join(there, 'put-away'))
   await again()
   await page.waitForTimeout(3000)
   if (!existsSync(join(there, '.oyakata', 'host'))) await again()
