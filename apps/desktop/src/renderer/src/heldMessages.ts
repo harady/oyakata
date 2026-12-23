@@ -132,7 +132,21 @@ export function noteWorking(sessionId: string, working: boolean): void {
 /** Both the chat and the window watching a hidden tab may see the turn end. */
 export function releaseHeld(sessionId: string, status: SessionStatus): void {
   if (paused.has(sessionId) || !heldOf(sessionId).length) return
+  // One asked for by hand (firstOnlyUntil) goes all the same.
+  if (changing.has(sessionId) && !firstOnlyUntil.has(sessionId)) return
   if (status === 'waiting' || status === 'background' || status === 'quiet' || status === 'running') void sendHeld(sessionId)
+}
+
+/** Sessions one of whose kept messages is being changed: the turn's end hands none over until that is done. */
+const changing = new Set<string>()
+
+/** Keeps a session's messages back while one is changed; the returned function ends that. */
+export function keepWhileChanging(sessionId: string): () => void {
+  changing.add(sessionId)
+  return () => {
+    changing.delete(sessionId)
+    releaseHeld(sessionId, chatTerminal().statusOf(sessionId))
+  }
 }
 
 /** Sessions on their way to another folder: they take no message meanwhile, so none is handed over. */
