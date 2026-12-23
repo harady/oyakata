@@ -3,7 +3,12 @@
 
 export const files: Readonly<Record<string, string>> = {
   'Save as…': '名前を付けて保存…',
-  'These files are on {machine}. You can edit them here, but not yet make, rename or delete one.': '{machine} のファイルです。ここで編集できます。作成・名前の変更・削除は、まだここではできません。',
+  'These files are on {machine}.': '{machine} のファイルです。',
+  'That machine is not connected, or was cut off before it answered. Look at the files again before you repeat this.': '接続先とつながっていないか、返事の前に接続が切れました。操作が済んでいる場合もあるので、もう一度行う前にファイルを確認してください。',
+  'Delete permanently…': '完全に削除…',
+  'Delete “{name}” from {machine}?': '{machine} の「{name}」を削除しますか？',
+  'Delete the folder “{name}” and everything in it from {machine}?': '{machine} のフォルダー「{name}」と中のものすべてを削除しますか？',
+  'The entry could not be deleted. Some of it may be gone.': '削除できませんでした。一部は削除されている可能性があります。',
   'Not connected to {machine}. Open or restart a session there to connect.': '{machine} に未接続です。接続するには、そこのセッションを開くか、再起動してください。',
   'Not connected to {machine}. Your edits are kept here.': '{machine} に未接続です。編集内容はここに残っています。',
   'The file is not in the session’s folder on that machine, or the machine is not connected.': 'ファイルが接続先のセッションのフォルダーにないか、接続先とつながっていません。',
