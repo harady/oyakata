@@ -108,6 +108,7 @@ const IN_FILE = {
   recentModels: false,
   browserProfiles: false,
   browserProfile: false,
+  otherComputers: false,
 } as const satisfies Record<keyof AppSettings, boolean>
 
 export type SettingsFileKey = { [K in keyof typeof IN_FILE]: (typeof IN_FILE)[K] extends true ? K : never }[keyof typeof IN_FILE]
