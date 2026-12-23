@@ -2,7 +2,6 @@
 // submodulesRemoved.test.ts. With real git, in a temporary folder that goes when the tests end.
 
 import { strict as assert } from 'node:assert'
-import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -12,11 +11,15 @@ import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt()
 const { removeWorktree, worktreeState } = await import('./main/worktrees.ts')
+const { spawnSyncHidden } = await import('./shared/hiddenChild.ts')
 
 export const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'oyakata-submodules-')))
 after(() => rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
-export const git = (cwd: string, ...args: string[]) =>
-  execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'protocol.file.allow=always', '-c', 'core.autocrlf=false', ...args], { cwd, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+export const git = (cwd: string, ...args: string[]): string => {
+  const ran = spawnSyncHidden('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'protocol.file.allow=always', '-c', 'core.autocrlf=false', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  assert.equal(ran.status, 0, `git ${args.join(' ')}: ${ran.error ?? ran.stderr}`)
+  return String(ran.stdout).trim()
+}
 const repository = (name: string): string => {
   const path = join(base, name)
   mkdirSync(path)
