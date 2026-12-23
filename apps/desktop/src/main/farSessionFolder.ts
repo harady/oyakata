@@ -4,7 +4,7 @@
 import { isOnMachine, machineKey, parsePlace, placeText, vendorById, type AgentReadiness, type AppState, type Machine, type VendorId } from '@oyakata/core'
 import type { FarFolders } from '../shared/farJobs'
 
-/** What is asked of the machine (see farSessionFolderOf in index.ts). */
+/** What is asked of the machine (see farSessionParts.ts). */
 export interface FarFolderParts {
   /** Reaches it, putting nothing on one that has nothing of the app's yet: why it could not, or null. */
   reach: (machine: Machine) => Promise<{ problem: 'first' | 'sessions' | 'other'; message: string } | null>
