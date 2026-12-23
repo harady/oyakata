@@ -4,6 +4,36 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-24
+
+### Added
+- **On another machine over SSH**, a session's **Changes** panel shows what changed in its folder and lets you stage, commit, push, pull and switch branches there. The **Files** panel opens its files to read.
+- Start a session in a worktree on another machine: one that is there, or a new one. The project's setup and archive commands run there too, and a worktree Oyakata made is deleted with its session.
+- The agents that speak ACP run as chats on another machine too, as Claude Code and Codex do.
+- **Open another computer…** (right-click a pane's **+**, or **View**) opens the Oyakata of another computer in a tab, with the link from **Copy link** in its phone settings.
+- Resolve merge conflicts in the editor: **Compare and resolve** in **Changes**, then **Use current**, **Use incoming** or **Use both**, and **Mark as resolved**.
+- **Settings → General → Settings file** takes your settings and workbenches to another computer as a file. Commands and anything that may hold a secret stay out.
+- Move a Claude Code or Codex chat to another project and go on with the same conversation.
+- Images open in a tab: PNG, JPEG, GIF, WebP and SVG. One outside the session's folder is shown when you choose **Show here**.
+- **Start session** on a pull request no session works on opens the New session page for it.
+
+### Changed
+- Linux: closing the last window leaves the sessions running, and they are there when Oyakata starts again. **⋯ → File → Quit completely** stops them.
+- The terminal of an agent that does not ask about a folder by itself asks whether you trust it before it starts. On Windows, so does saving a scheduled task that runs in the background or has a check before each run.
+- Quitting completely ends the sessions on other machines too. An update leaves them running.
+- A new bot starts without a question about the folder Oyakata made for it.
+- A long **History** list shows faster, and a new installation's first window opens sooner.
+- The histories of items, bots and scheduled tasks are shown in your language.
+
+### Fixed
+- Phone: a message is sent once, also when the connection is lost before the answer.
+- On a Mac, Kilo Code and MiMo Code are found when installed with their own installers.
+- Removing a session on another machine ends it there, also when the connection was lost.
+- Windows: closing a terminal whose shell has ended no longer looks for that shell by its old number.
+- **Changes** follows what is staged in a worktree and the number of conflicts left, and no other step is offered first while a merge or a rebase is under way.
+- A commit that could not be made because Git could not be read says so.
+- The app no longer keeps watching a folder that was deleted.
+
 ## [0.2.3] - 2026-12-24
 
 ### Fixed
