@@ -123,6 +123,11 @@ async function saveChanged(): Promise<void> {
         // Quitting meanwhile wrote it anew: this one, older, is not put in place.
         if (closed || kept.get(sessionId) !== k) await unlink(part).catch(() => {})
         else await rename(part, fileOf(sessionId))
+      } catch (err) {
+        // Tried again with the next look, and what was saved before stays.
+        k.changed = true
+        await unlink(part).catch(() => {})
+        throw err
       } finally {
         k.writing = false
       }

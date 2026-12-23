@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { isUnread, readJsonKeepingUnreadable, renameInTime, renameSyncInTime, savedFileProblems, writeFileInPlaceSync } from './main/fileInPlace.ts'
+import { diskIsFull, isUnread, onDiskFull, readJsonKeepingUnreadable, renameInTime, renameSyncInTime, savedFileProblems, tryWaiting, writeDone, writeFileInPlaceSync, writeOver, writeWaits } from './main/fileInPlace.ts'
 
 const busy = (): Error => Object.assign(new Error('busy'), { code: 'EPERM' })
 
@@ -185,5 +185,59 @@ for (let n = 0; ; n++) {
     assert.equal(existsSync(`${file}.unreadable`), false)
   } finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+const full = (): Error => Object.assign(new Error('full'), { code: 'ENOSPC' })
+
+test('a file written over keeps its old text when the disk is full', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-full-'))
+  try {
+    const file = join(dir, 'a.txt')
+    writeFileSync(file, 'what was there')
+    // Some of the new part goes in, then there is no more room.
+    let calls = 0
+    await assert.rejects(
+      writeOver(file, Buffer.from('a much longer text than what was there before'), async (handle, data, position) => {
+        if (calls++) throw full()
+        return (await handle.write(data, 0, 3, position)).bytesWritten
+      }),
+      { code: 'ENOSPC' },
+    )
+    assert.equal(readFileSync(file, 'utf8'), 'what was there')
+    await writeOver(file, Buffer.from('a much longer text than what was there before'))
+    assert.equal(readFileSync(file, 'utf8'), 'a much longer text than what was there before')
+    await writeOver(file, Buffer.from('short'))
+    assert.equal(readFileSync(file, 'utf8'), 'short')
+    await writeOver(file, Buffer.alloc(0))
+    assert.equal(readFileSync(file, 'utf8'), '')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('what finds the disk full waits for room, told once, until it is written', () => {
+  const said: boolean[] = []
+  const stop = onDiskFull((now) => said.push(now))
+  let room = false
+  try {
+    const again = (file: string) => () => {
+      if (!room) throw full()
+      writeDone(file)
+    }
+    writeWaits('one', again('one'))
+    writeWaits('two', again('two'))
+    writeWaits('one', again('one'))
+    tryWaiting()
+    assert.deepEqual(said, [true])
+    assert.equal(diskIsFull(), true)
+    room = true
+    tryWaiting()
+    assert.deepEqual(said, [true, false])
+    assert.equal(diskIsFull(), false)
+  } finally {
+    writeDone('one')
+    writeDone('two')
+    stop()
   }
 })

@@ -37,6 +37,10 @@ let out: WriteStream | null = null
 let written = 0
 let file = ''
 let turning = false
+/** When writing the log last failed; 0 while it has not. */
+let failedAt = 0
+/** How long after a failure the log is opened again. */
+const REOPEN_MS = 60_000
 /** Lines written while the log is being turned over, for the new one. */
 let held: string[] = []
 const secrets = new Set<string>()
@@ -53,8 +57,12 @@ export function hideInLog(secret: string | undefined): void {
 
 function open(): void {
   out = createWriteStream(file, { flags: 'a' })
-  // A log that cannot be written is not worth stopping the app for.
-  out.on('error', () => (out = null))
+  // A log that cannot be written is not worth stopping the app for. It is opened again a while
+  // later: a disk that was full may have room by then.
+  out.on('error', () => {
+    out = null
+    failedAt = Date.now()
+  })
 }
 
 /** The name of the nth log put aside (1 is the newest). */
@@ -102,6 +110,10 @@ function put(line: string): void {
 }
 
 function write(level: string, args: unknown[]): void {
+  if (!out && !turning && failedAt && Date.now() - failedAt > REOPEN_MS) {
+    failedAt = 0
+    open()
+  }
   if (!out && !turning) return
   let text = format(...args)
   for (const secret of secrets) text = text.split(secret).join('[hidden]')

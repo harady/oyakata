@@ -6,8 +6,11 @@
 // for a moment: a virus scanner, a backup, anything reading it. Left at that, the change stays
 // unwritten until the next one, or is lost when there is no next one. So a busy file is tried
 // again a few times, a little later each time. Only on a failure: nothing runs in the background.
+//
+// A full disk fails the write and leaves the file as it was. What could not be written is kept and
+// tried again a little later, for as long as something waits, and the window says so meanwhile.
 
-import { open, rename, unlink } from 'node:fs/promises'
+import { open, rename, unlink, type FileHandle } from 'node:fs/promises'
 import { closeSync, copyFileSync, existsSync, fsyncSync, linkSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import type { SavedFileProblem } from '@oyakata/core'
@@ -15,6 +18,58 @@ import type { SavedFileProblem } from '@oyakata/core'
 /** Whether a failed rename is one a moment later may not meet. */
 export function isBusy(err: unknown): boolean {
   return ['EPERM', 'EACCES', 'EBUSY'].includes((err as NodeJS.ErrnoException | null)?.code ?? '')
+}
+
+/** Whether a failed write found no room on the disk (or in the person's share of it). */
+export function isDiskFull(err: unknown): boolean {
+  return ['ENOSPC', 'EDQUOT'].includes((err as NodeJS.ErrnoException | null)?.code ?? '')
+}
+
+/** How often what found the disk full is tried again. */
+const ROOM_LOOK_MS = 5000
+/** The files waiting for room, each with how it is written again. */
+const waiting = new Map<string, () => void>()
+const roomListeners = new Set<(full: boolean) => void>()
+let roomTimer: ReturnType<typeof setInterval> | undefined
+
+/** Whether something the app keeps is waiting for room on the disk. */
+export function diskIsFull(): boolean {
+  return waiting.size > 0
+}
+
+/** Tells `listener` when something first waits for room, and when nothing does any more. */
+export function onDiskFull(listener: (full: boolean) => void): () => void {
+  roomListeners.add(listener)
+  return () => roomListeners.delete(listener)
+}
+
+/** `file` found the disk full: `again` is called until the file is written (see writeDone). */
+export function writeWaits(file: string, again: () => void): void {
+  const first = waiting.size === 0
+  waiting.set(file, again)
+  if (!first) return
+  roomTimer = setInterval(tryWaiting, ROOM_LOOK_MS)
+  roomTimer.unref?.()
+  for (const listener of roomListeners) listener(true)
+}
+
+/** `file` was written, or is not to be any more. */
+export function writeDone(file: string): void {
+  if (!waiting.delete(file) || waiting.size) return
+  clearInterval(roomTimer)
+  for (const listener of roomListeners) listener(false)
+}
+
+/** Tries what waits for room once more. */
+export function tryWaiting(): void {
+  for (const [file, again] of [...waiting]) {
+    try {
+      again()
+    } catch (err) {
+      // Still no room: it waits on. Any other failure will not be mended by waiting.
+      if (!isDiskFull(err)) writeDone(file)
+    }
+  }
 }
 
 /** How many times a busy file is tried again: the waits add up to about 2.5 seconds. */
@@ -91,6 +146,38 @@ export async function writeWhole(file: string, content: string | Uint8Array, mod
   }
 }
 
+type Write = (handle: FileHandle, data: Uint8Array, position: number) => Promise<number>
+
+const writeSome: Write = async (handle, data, position) => (await handle.write(data, 0, data.length, position)).bytesWritten
+
+/**
+ * Writes over a file where it is, for one that is the person's own (its rights and its other names
+ * stay). Unlike a plain write, which empties the file first, a full disk leaves it as it was: what
+ * makes it longer is written first, and only then what is already there.
+ */
+export async function writeOver(file: string, data: Uint8Array, write: Write = writeSome): Promise<void> {
+  const handle = await open(file, 'r+')
+  const writeAt = async (from: number, to: number): Promise<void> => {
+    for (let at = from; at < to; ) at += await write(handle, data.subarray(at, to), at)
+  }
+  try {
+    const before = (await handle.stat()).size
+    if (data.length > before) {
+      try {
+        await writeAt(before, data.length)
+        await handle.datasync()
+      } catch (err) {
+        await handle.truncate(before).catch(() => {})
+        throw err
+      }
+    }
+    await writeAt(0, Math.min(before, data.length))
+    await handle.truncate(data.length)
+  } finally {
+    await handle.close()
+  }
+}
+
 const backupOf = (file: string): string => `${file}.bak`
 
 /**
@@ -133,24 +220,29 @@ function noteProblem(file: string, what: SavedFileProblem['what'], detail: strin
  * Writes a small file so that a crash, a power cut or a full disk never leaves half of it: the text
  * goes to a file of its own name first, and that one is put in place only when it is whole.
  * `backup: false` for one that must not come back once something was taken out of it, or is only a
- * cache (which need not be flushed either).
+ * cache (which need not be flushed either). `retry: false` for one that others write too, which
+ * an older text must not be put over later.
  */
-export function writeFileInPlaceSync(file: string, text: string, { backup = true, flush = true }: { backup?: boolean; flush?: boolean } = {}): void {
+export function writeFileInPlaceSync(file: string, text: string, options: { backup?: boolean; flush?: boolean; retry?: boolean; mode?: number } = {}): void {
+  const { backup = true, flush = true, retry = true, mode } = options
   if (unread.has(file)) throw new Error(`Not written over, as it could not be read: ${file}`)
   const part = `${file}.tmp`
   try {
-    if (flush) writeWholeSync(part, text)
-    else writeFileSync(part, text, 'utf8')
+    if (flush) writeWholeSync(part, text, mode)
+    else writeFileSync(part, text, { encoding: 'utf8', mode })
   } catch (err) {
     try {
       unlinkSync(part)
     } catch {
       // Not there.
     }
+    if (retry && isDiskFull(err)) writeWaits(file, () => writeFileInPlaceSync(file, text, options))
+    else writeDone(file)
     throw err
   }
   if (backup) keepBackup(file)
   renameSyncInTime(part, file)
+  writeDone(file)
 }
 
 const parse = (text: string): { data: unknown } | null => {

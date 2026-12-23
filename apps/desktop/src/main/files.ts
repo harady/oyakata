@@ -12,6 +12,7 @@ import { pathToFileURL } from 'node:url'
 import { shell, type IpcMain, type WebContents } from 'electron'
 import { copyName, insidePath, isNetworkPath, isPdfFile, isProtectedFile, runsWhenOpened, sortEntries, type CopiedIn, type FolderEntry, type FolderListing, type SavedFile, type TextFile } from '@oyakata/core'
 import { fileBlame } from './blame'
+import { writeOver } from './fileInPlace.ts'
 import { changeDiff, folderOk, gitIn, repoOf, sessionFolderHolding, staysInsideFolder } from './changes'
 import { pastedImageExtension } from './attachments'
 import { isFullPath } from './pathChecks'
@@ -518,7 +519,7 @@ export async function writeTextFile(path: unknown, text: unknown, expected: unkn
       const now = await readFile(real)
       if (!now.equals(Buffer.from(bom === true ? BOM + expected : expected, 'utf8'))) return { error: 'changed', mtimeMs: (await stat(real)).mtimeMs }
     }
-    await writeFile(real, bom === true ? BOM + text : text, 'utf8')
+    await writeOver(real, Buffer.from(bom === true ? BOM + text : text, 'utf8'))
     return { mtimeMs: (await stat(real)).mtimeMs }
   } catch {
     return { error: 'failed' }

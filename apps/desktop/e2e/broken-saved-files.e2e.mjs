@@ -47,6 +47,13 @@ try {
   const lines = await page.locator('.saved-files-bar span').allInnerTexts()
   check('a line says which file has no earlier copy', lines.some((l) => l.includes('state.json') && l.includes('no earlier copy')), lines.join(' | '))
   check('a line says which file was taken from its copy', lines.some((l) => l.includes('scheduled-tasks.json') && l.includes('copy saved just before')), lines.join(' | '))
+  // A full disk is told by the main process (here without filling one): one line, gone with room.
+  const tell = (full) => app.evaluate(({ BrowserWindow }, full) => BrowserWindow.getAllWindows()[0].webContents.send('disk:full', full), full)
+  const fullLine = page.locator('.saved-files-bar span', { hasText: 'The disk is full' })
+  await tell(true)
+  check('a full disk is said', await fullLine.waitFor({ timeout: 10000 }).then(() => true, () => false))
+  await tell(false)
+  check('and no longer once there is room', await fullLine.waitFor({ state: 'detached', timeout: 10000 }).then(() => true, () => false))
   // Make the app write its state again, as it does after any change.
   await page.evaluate(() => window.oyakata.listScheduledTasks?.()).catch(() => {})
   await page.waitForTimeout(500)
