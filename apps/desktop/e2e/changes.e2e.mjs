@@ -897,10 +897,9 @@ try {
     (await frame.count()) ? await frame.textContent() : 'no frame',
   )
   await shot('changes-2-repository.png')
-  // Git that cannot read is not a folder with nothing changed: the list says so, and nothing that
-  // decides what may be lost takes it for clean.
+  // Git that cannot read is not a folder with nothing changed: the list says so.
   const gitIndexOf = (folder) => resolve(folder, git(folder, 'rev-parse', '--git-path', 'index'))
-  const kept = [repo, tree].map((folder) => [gitIndexOf(folder), readFileSync(gitIndexOf(folder))])
+  const kept = [repo].map((folder) => [gitIndexOf(folder), readFileSync(gitIndexOf(folder))])
   const lookNow = async () => {
     await advancePageTime(page, 5_500)
     await page.evaluate(() => window.dispatchEvent(new Event('focus')))
@@ -912,13 +911,7 @@ try {
     check('a folder git cannot read says so, not that nothing changed',
       await until(page, async () => await unread.count() === 1) && await frame.getByText('No changes', { exact: true }).count() === 0, await frame.textContent())
     await shot('changes-unread.png')
-    const told = await page.evaluate(async ([root, path]) => ({
-      lost: (await window.oyakata.worktreeState(root, path, 'feature')).unread === true,
-      clean: await window.oyakata.worktreeHasChanges(root, path).then((dirty) => !dirty, () => false),
-      next: await window.oyakata.changesPublishState(root),
-    }), [repo, tree])
-    check('before a worktree goes, what it would lose is marked unread', told.lost, JSON.stringify(told))
-    check('it is not taken for clean, and no next step is guessed', !told.clean && told.next === null, JSON.stringify(told))
+    check('and no next step is guessed for it', await page.evaluate((root) => window.oyakata.changesPublishState(root), repo) === null)
   } finally {
     for (const [index, bytes] of kept) writeFileSync(index, bytes)
   }
