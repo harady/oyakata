@@ -40,7 +40,8 @@ async function visit(check) {
     await until(port, 'The installed app did not open', 90)
     browser = await chromium.connectOverCDP('http://127.0.0.1:' + port())
     const context = browser.contexts()[0]
-    page = context.pages()[0] ?? await context.waitForEvent('page')
+    // A first start can open a hidden page (previous.html) that closes again on its own. Wait for the window's own page.
+    await until(() => (page = context.pages().find((one) => !/^$|^about:blank$|\/previous\.html$/.test(one.url()))), 'The window did not open')
     page.setDefaultTimeout(30_000)
     await page.locator('.sidebar').waitFor()
     await check(page)
