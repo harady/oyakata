@@ -23,6 +23,7 @@ import {
   planLaunch,
   isSessionConversationId,
   isHere,
+  isOnMachine,
   placePlatform,
   isValidVendorSessionId,
   runsChatOnly,
@@ -1173,6 +1174,11 @@ let keepAddedFolder: (sessionId: string, folder: string, add: boolean) => void =
 /** Tells the pool how to keep a folder added to a session, or one taken away. */
 export function setAddedFolderSaver(save: (sessionId: string, folder: string, add: boolean) => void): void {
   keepAddedFolder = save
+}
+
+/** Another machine answers to a name: folders trusted on the one before are asked about again. */
+export function forgetTrustedOn(machine: string): void {
+  for (const folder of trustedNow.keys()) if (isOnMachine(folder, machine)) trustedNow.delete(folder)
 }
 
 /** A trusted folder that is a link is in the saved settings now: where it leads is looked at from here on, at each start. */

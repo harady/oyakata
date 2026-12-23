@@ -20,11 +20,12 @@ import { repositoryRoot, sameFolder } from './worktrees'
  * throws while that machine is not connected.
  */
 export async function worktreeNeedsTrust(folder: string, trusted?: string): Promise<Extract<CreateWorktreeResult, { ok: false }> | null> {
-  const state = parseState(appState())
   if (isFar(folder)) {
     const there = await farRepositoryRoot(folder)
-    return !there || (trusted && samePlace(trusted, there)) || folderTrustedHere(state?.settings, there) ? null : { ok: false, error: TRUST_FIRST, trust: there }
+    // Read once that machine has answered: what is trusted there may have changed with it (see machineIdentity.ts).
+    return !there || (trusted && samePlace(trusted, there)) || folderTrustedHere(parseState(appState())?.settings, there) ? null : { ok: false, error: TRUST_FIRST, trust: there }
   }
+  const state = parseState(appState())
   const root = await repositoryRoot(folder)
   if (!root || (trusted && sameFolder(trusted, root))) return null
   if (state?.sessions.some((s) => s.worktree && !s.worktree.existing && [s.worktree, ...(s.worktree.others ?? [])].some((tree) => sameFolder(tree.root, root)))) return null

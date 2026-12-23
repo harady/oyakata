@@ -6,9 +6,10 @@
 import { lstat, readFile, realpath, stat, unlink } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { addedFile, insidePath, isHere, isNetworkPath, parseNumstat, parseUnifiedDiff, type BranchChanges, type BranchFile, type ChangeGroup } from '@oyakata/core'
 import { HUNK_TEXT_MAX, indexedDiff, indexedHunkPatch } from './indexedHunk'
+import { realPlace } from './drivePath'
 import { readBoundedFile } from './readBoundedFile'
 import { TRUST_FIRST } from './folderTrust'
 import { ownFiltersBeforeTrust } from './repoFilters'
@@ -96,6 +97,24 @@ export function sessionFolderHolding(path: string): string | null {
     return rel !== '' && staysInsideFolder(rel)
   })
   return inside.sort((a, b) => b.length - a.length)[0] ?? null
+}
+
+/**
+ * A file as its session names it. A shell or an agent may name a session's folder by where it really
+ * is, when it was opened through a link; the app goes by the name it was opened with. `path` itself
+ * when it is in no session's folder either way. `only`: the one session's folder it may be in.
+ */
+export async function asSessionNames(path: string, only?: string): Promise<string> {
+  if (only === undefined ? sessionFolderHolding(path) : staysInsideFolder(relative(only, path))) return path
+  // Its folder only: a file that is a link itself keeps its name, and is looked at as one when it is read.
+  const real = await realPlace(dirname(path)).catch(() => null)
+  if (!real) return path
+  const named = await Promise.all((only === undefined ? sessionFolders : [only]).map(async (folder) => {
+    const root = await realPlace(folder).catch(() => null)
+    const inside = root === null ? null : relative(root, real)
+    return inside !== null && staysInsideFolder(inside) ? { depth: root!.length, path: join(folder, inside, basename(path)) } : null
+  }))
+  return named.filter((n) => n !== null).sort((a, b) => b.depth - a.depth)[0]?.path ?? path
 }
 
 /** Whether a folder is one the app may read changes of: a session's own, or a repository found in it, on this computer. */

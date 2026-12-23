@@ -1,9 +1,10 @@
 // What the windows' pages draw and show: the terminals each page draws (and which page looks
 // after each), and the sessions the person can see, read as they are.
-import { BrowserWindow } from 'electron'
+import { BrowserWindow, powerMonitor } from 'electron'
 import type { TerminalSize } from '../shared/api'
 import { setChatsShown } from './approvals'
 import { seen } from './attention'
+import { AWAY_SECONDS, isAway } from './away'
 import { type AppWindow, appWindows, hiddenWindow, openWindows, terminalSizes, terminalWindows, viewers } from './mainContext'
 
 /** A page draws a session's terminal: from now on (live), or anew from what it printed lately. */
@@ -68,6 +69,41 @@ export function inFront(w: BrowserWindow): boolean {
   return !w.isDestroyed() && w.isVisible() && !w.isMinimized() && (hiddenWindow || w.isFocused())
 }
 
+/** When the person last used a window of the app; starting it counts. */
+let lastInput = Date.now()
+/** Something in front was left unread as the person was away: read once they are back (see readOnReturn). */
+let leftUnread = false
+
+/** Whether the person is away from the computer (see away.ts). A test run says so itself: the computer it runs on may be left alone for hours. */
+function away(): boolean {
+  if (hiddenWindow) return (globalThis as { oyakataTestAway?: boolean }).oyakataTestAway === true
+  return isAway({ state: powerMonitor.getSystemIdleState(AWAY_SECONDS), idleSeconds: powerMonitor.getSystemIdleTime(), sinceInputMs: Date.now() - lastInput })
+}
+
+/** Whether the person looks at the window: in front, and they are at the computer. */
+function lookedAt(w: BrowserWindow): boolean {
+  if (!inFront(w)) return false
+  if (!away()) return true
+  leftUnread = true
+  return false
+}
+
+/** Whether the person can see the session now: in a window they look at. */
+export function sessionLookedAt(id: string): boolean {
+  const terminal = terminalWindows.get(id)
+  return (terminal !== undefined && lookedAt(terminal.win)) || openWindows().some((w) => workbenchShowsSession(w, id) && lookedAt(w.win))
+}
+
+/** Each use of a window (a key, the mouse over it): what it shows is read if it was left unread for them being away. */
+export function readOnReturn(w: BrowserWindow, read: () => void): void {
+  w.webContents.on('input-event', () => {
+    lastInput = Date.now()
+    if (!leftUnread || !inFront(w)) return
+    leftUnread = false
+    read()
+  })
+}
+
 /** The windows whose page shows Your turn now. */
 const turnShown = new Set<BrowserWindow>()
 
@@ -92,7 +128,12 @@ export function workbenchShowsSession(w: AppWindow, id: string): boolean {
 }
 
 export function readWorkbench(w: AppWindow): void {
-  if (inFront(w.win)) seen([...w.shown].filter((id) => workbenchShowsSession(w, id)))
+  if (lookedAt(w.win)) seen([...w.shown].filter((id) => workbenchShowsSession(w, id)))
+}
+
+/** A session's terminal in a window of its own: read, when the person looks at it. */
+export function readTerminalWindow(w: BrowserWindow, id: string): void {
+  if (lookedAt(w)) seen([id])
 }
 
 /** The sessions shown as chats in any window (Codex's prompts wait for a chat; see setChatsShown). */

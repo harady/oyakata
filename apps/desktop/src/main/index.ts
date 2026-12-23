@@ -11,7 +11,7 @@ import { MEDIA_SCHEME } from './mediaPreview'
 import { keepOffOtherComputers } from './otherComputerFiles'
 import { appendFileSync, existsSync, readdirSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
-import { applyStatePatch, createInitialState, diffState, hasChatView, paneHolding, resumePastConversation, savedState, sessionOfConversation, parseState, newId, type MailNotNow, type AppState, type Session, conversationIdFromHook, devDataFolderName, installsUpdatesOnQuit, updateChannelOf, updateModeOf, compactsIdleClaude, isNetworkPath, keepAwakeMode, isWorkbenchColor, sessionsInLayout } from '@oyakata/core'
+import { applyStatePatch, createInitialState, diffState, forgetTrustOn, hasChatView, paneHolding, resumePastConversation, savedState, sessionOfConversation, parseState, newId, type MailNotNow, type AppState, type Session, conversationIdFromHook, devDataFolderName, installsUpdatesOnQuit, updateChannelOf, updateModeOf, compactsIdleClaude, isNetworkPath, keepAwakeMode, isWorkbenchColor, sessionsInLayout } from '@oyakata/core'
 import { noteSubagentRecord } from './subagentRecords'
 import { logsFolder, startLog } from './appLog'
 import { watchMainThread } from './mainThreadWatch'
@@ -24,6 +24,8 @@ import { holdSecret, secretFolderName, setupSecrets, sweepSecrets } from './secr
 import { browserCommand, requestTab, setupAgentBrowser, browserFolderName, sweepBrowserPictures } from './agentBrowser'
 import { startMadeFolders } from './madeFolders'
 import { startFarWorktrees } from './farWorktrees'
+import { startMachineIdentities } from './machineIdentity'
+import { forgetCommandsOn } from './repoSetup'
 import { startMadeWorktrees, worktreeOf } from './worktrees'
 import { agentEndedHere, runsHere } from './sessionRuntime'
 import { cliTokensDir, contextOf, forgetEndedCliTokens, hookSetup, hooksDir, onStatusLine, removeOldGrokHooks, removeQuietly, sessionHooksDir } from './sessionHooks'
@@ -69,8 +71,8 @@ import {
   codexServerTurnUnderWay,
   isCodexServerSession,
 } from './codexAppServerSessions'
-import { claudeSessions, codexSessions, leadWindow, movingSessions, exitedSessions, openWindows, ptys, send, sendStatePatch, sessionFolders, statuses, terminalWindows, unconfirmedCodex, isDevBuild, productName, baseWindowTitle, hiddenWindow, closesToTray, PHONE_ACT_MS, say, ui, waitingForTrust } from './mainContext'
-import { inFront, workbenchShowsSession, turnInFront } from './viewers'
+import { claudeSessions, codexSessions, leadWindow, movingSessions, exitedSessions, openWindows, ptys, send, sendStatePatch, sessionFolders, statuses, unconfirmedCodex, isDevBuild, productName, baseWindowTitle, hiddenWindow, closesToTray, PHONE_ACT_MS, say, ui, waitingForTrust } from './mainContext'
+import { inFront, sessionLookedAt, turnInFront } from './viewers'
 import { playChosenSound } from './notificationSound'
 import { createWindow, showNotification, showSessionWhenUp, showWindow } from './windowManager'
 import { registerQuitCleanup } from './quit'
@@ -81,6 +83,7 @@ import {
   noteWorking,
   onWorkStarted,
   savedSettings,
+  writeStateNow,
   sessionById,
   workingNow,
   sessionAccountFolder,
@@ -277,6 +280,17 @@ app.whenReady().then(async () => {
   setChatImageFolder(join(app.getPath('userData'), 'chat-images'))
   startMadeWorktrees(join(app.getPath('userData'), 'worktrees-made.json'))
   startFarWorktrees(join(app.getPath('userData'), 'worktrees-made-elsewhere.json'))
+  startMachineIdentities(join(app.getPath('userData'), 'machines-known.json'), (name) => {
+    forgetCommandsOn(name)
+    // Before the settings: what a page still holds of its own goes too, also when nothing was saved.
+    send('machines:replaced', name)
+    const before = appState() as AppState | null
+    const next = before && forgetTrustOn(before, name)
+    if (!next || next === before) return
+    keepState(next)
+    writeStateNow()
+    sendStatePatch({ set: { settings: next.settings } })
+  })
   startMadeFolders(join(app.getPath('userData'), 'folders-made.json'))
   protocol.registerSource(APP_SCHEME, {
     routes: [{ match: { host: APP_HOST }, source: { type: 'directory', root: join(__dirname, '../renderer'), index: '' } }],
@@ -523,10 +537,7 @@ app.whenReady().then(async () => {
     }
   })
   startAttention({
-    looking: (id) => {
-      const terminal = terminalWindows.get(id)
-      return (terminal !== undefined && inFront(terminal.win)) || openWindows().some((w) => workbenchShowsSession(w, id) && inFront(w.win))
-    },
+    looking: sessionLookedAt,
     notify: showNotification,
     turnShown: turnInFront,
     announce: (changes) => {

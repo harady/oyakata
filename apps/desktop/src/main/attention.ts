@@ -3,7 +3,8 @@
 //   - a session that finished its turn or needs the person, while they looked elsewhere, is
 //     unread, and the computer says so (as the settings say, each session at most once in a few
 //     seconds). A finished turn only calls for the person when they submitted input to it.
-//   - a session the person can see (shown in the window, with the window in front) is read;
+//   - a session the person can see (shown in the window, with the window in front, and them not away
+//     from the computer) is read;
 //   - each session's last activity (a prompt, a reply, a request), for the lists' order.
 // The window shows the marks and says what it shows. They stay in the app's state (state.json),
 // as before: whatever writes it (the window, or this when no window does), they are written as
@@ -56,7 +57,7 @@ export const delegated = new DelegatedTurns()
 let known = false
 
 let hooks: {
-  /** Whether the person can see the session now (shown, with the window in front). */
+  /** Whether the person can see the session now (shown, with the window in front, and at the computer). */
   looking: (sessionId: string) => boolean
   notify: (note: AttentionNote) => void
   /** Whether the person has Your turn open in a window in front: an item's question is in sight there. */

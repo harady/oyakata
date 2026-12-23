@@ -147,7 +147,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 - Check the tab or sidebar to see who is working, needs approval or is waiting for you. When an agent reports no status, Oyakata [estimates it from terminal activity](how-agents-run.md).
 - Expand a session's subagents to see what each one did.
-- If an agent needs you or finishes while you're elsewhere, you get a notification and the session turns bold.
+- If an agent needs you or finishes while you're elsewhere, or away from the computer, you get a notification and the session turns bold.
 - To quiet one project, right-click its heading and choose **Mute notifications**. Its sessions send no notification, sound or phone alert; they still turn bold and show in **Your turn**.
 - Under **Settings → General → Notifications**, choose the **Notification sound** and its volume, or keep your computer's own.
 
@@ -309,7 +309,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 - In [Settings → Phone](settings.md#phone), enable access and scan the pairing code; the [phone guide](phone.md) goes through it step by step. Use your Tailscale network or enable the optional relay if configured.
 - Read conversations in the phone's browser or add the page to your home screen. Rename or unpair phones in Settings.
-- **View → Open another computer…** shows the sessions of the Oyakata on another computer of yours in a tab, to read, send to and answer. Copy the link for it with **Copy link** under that computer's pairing code; see [Open it on another computer](phone.md#open-it-on-another-computer).
+- **View → Open another computer…** shows the sessions of the Oyakata on another computer of yours in a tab, to read, send to and answer, and counts on the tab and its workbench what waits for you there. Copy the link for it with **Copy link** under that computer's pairing code; see [Open it on another computer](phone.md#open-it-on-another-computer).
 - Open **Your turn** to answer a prompt, respond to an item or mark a reply as read. Check the session's file changes and read diffs before answering.
 - The phone lists sessions under a heading for each project once there are two or more.
 - Press and hold a session in the phone's list to pick it, tap others to add them, then **Archive** or **Mark as read** the picked ones. Archiving asks first, as on the computer, and **Undo** brings them back for a few seconds; removing sessions stays on the computer.

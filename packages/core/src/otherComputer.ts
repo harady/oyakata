@@ -2,6 +2,8 @@
 // Settings → Phone there), reached at an address of its own. A computer is known by an ID made from
 // that address alone, so the tab's storage can be tied to it and nothing else.
 
+import type { AttentionSummary } from './status.ts'
+
 import { parseRelayInvite } from './relay.ts'
 
 export interface OtherComputer {
@@ -15,6 +17,18 @@ export const OTHER_COMPUTERS_MAX = 20
 /** The most read back: more than are kept, since one whose key could not be removed yet stays in the list. */
 const READ_MAX = 100
 const NAME_MAX = 60
+
+/** The title of another computer's page: how many there wait for the person ("(!1 ✓2) Name"), then its name. */
+export function otherComputerTitle(name: string, { needsApproval, waiting }: AttentionSummary): string {
+  const counts = [needsApproval > 0 && `!${needsApproval}`, waiting > 0 && `✓${waiting}`].filter(Boolean).join(' ')
+  return counts ? `(${counts}) ${name}` : name
+}
+
+/** The two apart again. An older app says only its name. */
+export function readOtherComputerTitle(title: string): { name: string } & AttentionSummary {
+  const [, , asks, , done, name] = /^\((!(\d{1,4}))? ?(✓(\d{1,4}))?\) (.+)$/s.exec(title) ?? []
+  return name && (asks || done) ? { name, needsApproval: Number(asks ?? 0), waiting: Number(done ?? 0) } : { name: title, needsApproval: 0, waiting: 0 }
+}
 
 // The scheme, the host and the port, then the computer's own ID where a relay stands between
 // (several computers can be behind one address).

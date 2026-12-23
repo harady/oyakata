@@ -23,7 +23,7 @@ To use the page like an app, add it to the phone's home screen from the browser'
 
 ## Get a note when an agent needs you
 
-In the page, open **Settings** (the gear), and turn on **Notify this phone when an agent finishes or needs you**. Allow notifications when the browser asks. A note is sent only for what the computer would notify you about while nobody is looking at it there, and tapping it opens that session. Turn off **Show what it is about** to keep the details off the lock screen.
+In the page, open **Settings** (the gear), and turn on **Notify this phone when an agent finishes or needs you**. Allow notifications when the browser asks. A note is sent only for what the computer would notify you about while nobody is looking at it there, and tapping it opens that session. With the session open in front, you count as away once the computer's screen is locked, or its mouse and keyboard have not been touched for three minutes. Turn off **Show what it is about** to keep the details off the lock screen.
 
 On an iPhone, notes arrive only once the page is on the Home Screen; open it from there, then turn the switch on. If you refused notifications for the page, it says they are blocked: allow them in the browser's settings for this site.
 
@@ -55,6 +55,8 @@ From a notebook, say, you can go on with the sessions running in the Oyakata at 
 The notebook needs Tailscale too, signed in with the same account, unless the computer at home uses the relay.
 
 The tab has the name of the computer at home and can sit beside your other tabs. Closing it stops nothing there. Next time, choose the computer by its name in the same place; no new link is needed. A notebook without Oyakata can open the link in its browser instead.
+
+**What waits for you there** is counted on the tab, and on its workbench in the sidebar, as for the sessions of this computer: **!** for those that need your approval, **✓** for those done and waiting. Another workbench may be in front; as long as the tab is open, it stays connected. While that computer cannot be reached, nothing is counted, and a closed tab or a sleeping workbench counts nothing. Both computers need a version of Oyakata that has this. Something done in a session that is in front on the computer at home counts as seen there.
 
 What the tab can do is what the phone's page can do, so [the same limits](#what-it-cannot-do) apply. It stays at that computer's address, opens links in your usual browser and gives no notifications, and the agents on the notebook cannot reach it.
 

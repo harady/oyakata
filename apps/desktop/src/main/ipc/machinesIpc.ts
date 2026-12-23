@@ -35,7 +35,7 @@ function agentOn(machine: Machine, vendor: VendorId, force: boolean): Promise<Ag
   const start = (command: string[]) => startOn(machine, command)
   const asked = machineParts(machine)
     // The environment too is read again: an agent just installed may have added its folder to PATH.
-    .then(async (far) => (await farAgents(start, far, await farEnv(start, far), [vendor]))[vendor] ?? 'unknown')
+    .then(async (far) => (await farAgents(start, far, (await farEnv(start, far)).env, [vendor]))[vendor] ?? 'unknown')
     .catch((): AgentReadiness => 'unknown')
   agents.set(key, asked)
   // Only what will stay so is kept: one missing, not signed in or not answering may be put right meanwhile.
