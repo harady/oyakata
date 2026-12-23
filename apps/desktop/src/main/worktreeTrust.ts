@@ -36,8 +36,11 @@ export function pullRequestNeedsTrust(pr: PullRequestToWorkOn, trusted: unknown)
   // Checks that ask nothing of folders ask nothing here either (testData.mjs).
   const { url, head } = (trusted && typeof trusted === 'object' ? trusted : {}) as { url?: unknown; head?: unknown }
   const same = url === pr.url
-  if (!pr.fork || (same && head !== undefined && head === pr.head) || process.env.OYAKATA_TRUST_ALL_FOLDERS === '1') return null
-  return { ok: false, error: 'This pull request comes from a fork and is not trusted yet.', trustPullRequest: { number: pr.number, title: pr.title, url: pr.url, ...(pr.author ? { author: pr.author } : {}), ...(pr.head ? { head: pr.head } : {}), ...(same ? { changed: true as const } : {}) } }
+  if (!pr.fork || process.env.OYAKATA_TRUST_ALL_FOLDERS === '1') return null
+  // Without its commit there is nothing an answer could hold for.
+  if (!pr.head) return { ok: false, error: 'The pull request could not be read.' }
+  if (same && head === pr.head) return null
+  return { ok: false, error: 'This pull request comes from a fork and is not trusted yet.', trustPullRequest: { number: pr.number, title: pr.title, url: pr.url, ...(pr.author ? { author: pr.author } : {}), head: pr.head, ...(same ? { changed: true as const } : {}) } }
 }
 
 /**

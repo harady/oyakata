@@ -24,7 +24,7 @@ test('one from a fork is asked about, until the person trusts that very one', ()
 test('one with another commit than the one asked about is asked about again', () => {
   assert.equal(pullRequestNeedsTrust(pr(true), { url, head: B })?.trustPullRequest?.changed, true)
   assert.ok(pullRequestNeedsTrust(pr(true), { url }))
-  assert.ok(pullRequestNeedsTrust({ ...pr(true), head: undefined }, { url }))
+  assert.deepEqual(pullRequestNeedsTrust({ ...pr(true), head: undefined }, { url }), { ok: false, error: 'The pull request could not be read.' })
 })
 
 test('one from a branch of the repository is as trusted as the repository', () => {
