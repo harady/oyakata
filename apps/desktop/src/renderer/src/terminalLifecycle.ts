@@ -6,6 +6,7 @@ import { Terminal } from '@xterm/xterm'
 import {
   shellLaunch,
   windowsShellPreset,
+  folderToTrust,
   folderTrustedHere,
   isNewSessionFolder,
   FOLDER_NOT_TRUSTED,
@@ -1207,10 +1208,11 @@ const insideAny = (trusted: Iterable<string>, folder: string): boolean => folder
 
 /** The user trusts the chat's folder: it is kept, and the chat starts, with the others that wait for the same folder. */
 export function trustFolderAndStart(session: Session): void {
-  trustedNow.add(session.cwd)
-  saveFolderTrust(session.cwd)
-  const waiting = sessionsSource().filter((s) => s.id !== session.id && untrusted.has(s.id) && insideAny([session.cwd], s.cwd))
+  const folder = folderToTrust(session)
+  saveFolderTrust(folder)
+  const waiting = sessionsSource().filter((s) => s.id !== session.id && untrusted.has(s.id) && insideAny([folder], folderToTrust(s)))
   for (const s of [session, ...waiting]) {
+    trustedNow.add(s.cwd)
     untrusted.delete(s.id)
     restart(s)
   }

@@ -1,12 +1,14 @@
 // The items' page, a tab like the scheduled tasks' page: every item in groups by state (the ones
 // that need the person first), filtered by the bot that owns them. An item opens to its goal, its
 // question (answered there, with the same part as in Your turn), its answer, its links and its log.
+// Beside them, the open pull requests of every repository (see itemsPullRequests.tsx).
 
 import { useEffect, useState } from 'react'
 import { isClosed, sortItems, type Bot, type Item, type ItemOwner, type Session } from '@oyakata/core'
 import { t } from './i18n'
 import { useItems } from './items'
 import { ItemAnswer } from './itemAnswer'
+import { PullRequestGroups, useOverview, type PullRequestsPageProps } from './itemsPullRequests'
 import { answerOnComputer } from './yourTurn'
 
 type Group = { key: string; label: string; open: boolean; has: (item: Item) => boolean }
@@ -63,14 +65,26 @@ function logLines(log: Item['log']): { at: number; by: string; what: string }[] 
   return lines.reverse()
 }
 
+/** Which of the two was last shown; kept for the page shown again. */
+let lastView: 'items' | 'pull-requests' | undefined
+
 export function ItemsPage(props: {
   sessions: readonly Session[]
+  pullRequests: PullRequestsPageProps
   onOpenSession: (sessionId: string) => void
 }) {
   const items = useItems()
   const bots = useBots()
   const [bot, setBot] = useState<string>('')
   const [opened, setOpened] = useState<number | null>(null)
+  const [chosenView, setChosenView] = useState(lastView)
+  const view = chosenView ?? (items.length === 0 && props.pullRequests.known ? 'pull-requests' : 'items')
+  const choose = (next: 'items' | 'pull-requests') => {
+    lastView = next
+    setChosenView(next)
+  }
+  const overview = useOverview(view === 'pull-requests')
+  const openItems = items.filter((i) => !isClosed(i)).length
   const sessionTitle = (id: string) => props.sessions.find((s) => s.id === id)?.title
   const ownerName = (owner: ItemOwner) =>
     owner === 'person' ? t('You') : 'bot' in owner ? (bots.find((b) => b.id === owner.bot)?.name ?? t('A removed bot')) : (sessionTitle(owner.session) ?? t('A closed session'))
@@ -85,14 +99,25 @@ export function ItemsPage(props: {
     <div className="items-page">
       <div className="items-head">
         <h1>{t('Items')}</h1>
-        {owning.length > 0 && (
+        <div className="segmented" role="radiogroup" aria-label={t('What to show')}>
+          <button type="button" role="radio" aria-checked={view === 'items'} className={view === 'items' ? 'on' : ''} onClick={() => choose('items')}>
+            {t('Items')}{openItems > 0 && <span className="items-count">{openItems}</span>}
+          </button>
+          <button type="button" role="radio" aria-checked={view === 'pull-requests'} className={view === 'pull-requests' ? 'on' : ''} onClick={() => choose('pull-requests')}>
+            {t('Pull requests')}{!!overview.overview?.list.length && <span className="items-count">{overview.overview.list.length}</span>}
+          </button>
+        </div>
+        {view === 'pull-requests' && <button type="button" className="mini items-again" disabled={overview.reading} onClick={overview.again}>{t('Refresh')}</button>}
+        {view === 'items' && owning.length > 0 && (
           <select aria-label={t('Bot')} value={chosen} onChange={(e) => setBot(e.target.value)}>
             <option value="">{t('All')}</option>
             {owning.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
           </select>
         )}
       </div>
-      {shown.length === 0 ? (
+      {view === 'pull-requests' ? (
+        <PullRequestGroups {...props.pullRequests} overview={overview} sessions={props.sessions} onOpenSession={props.onOpenSession} />
+      ) : shown.length === 0 ? (
         <p className="items-empty">{t('No items yet. An agent keeps work you care about here with oyakata item, and asks you about it in Your turn.')}</p>
       ) : (
         GROUPS.map((group) => {

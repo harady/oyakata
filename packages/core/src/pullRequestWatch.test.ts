@@ -4,6 +4,7 @@ import { AUTO_FIX_LIMIT, failureKey, type AutoFixComment } from './pullRequestAu
 import { fixChecksMessage } from './pullRequestChecks.ts'
 import {
   autoFixSent,
+  autoFixWillAsk,
   foldFlush,
   foldOffer,
   lookAtAutoFix,
@@ -236,6 +237,18 @@ test('auto-fix: a pull request that ended ends it, and it is not read before the
   assert.equal(mem.started, false)
   assert.equal(lookAtAutoFix(mem, afSnap({ state: 'merged' })).end, 'ended')
   assert.equal(lookAtAutoFix(mem, afSnap()).end, 'ended')
+})
+
+test('auto-fix: a failure it asked about already, or one past its limit, waits for a person', () => {
+  const mem = newWatchMemory()
+  assert.equal(autoFixWillAsk(mem, []), false)
+  assert.equal(autoFixWillAsk(mem, afFail('1')), true)
+  autoFixSent(mem, { kind: 'checks', key: failureKey(afFail('1')) })
+  assert.equal(autoFixWillAsk(mem, afFail('1')), false)
+  // A fix that fails anew is another failure, until all it may send is sent.
+  assert.equal(autoFixWillAsk(mem, afFail('2')), true)
+  mem.fixWakes = AUTO_FIX_LIMIT
+  assert.equal(autoFixWillAsk(mem, afFail('2')), false)
 })
 
 test('a message with the checks fenced marks the log as what others wrote', () => {

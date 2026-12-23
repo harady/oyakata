@@ -290,6 +290,7 @@ export const sessions: Readonly<Record<string, string>> = {
   'Could not create the worktree.': 'ワークツリーを作成できませんでした。開始点にするブランチがあるか、フォルダーを作れる場所かを確かめて、もう一度お試しください。',
   'Could not create the worktree: {error}': 'ワークツリーを作成できませんでした：{error}',
   'The worktree of "{title}" has changes that are not committed ({files}). Delete them too?': '「{title}」のワークツリーに、コミットしていない変更があります（{files}）。それも削除しますか？',
+  'Submodules in the worktree of "{title}" have commits or stashes that are nowhere else ({submodules}). Delete them too?': '「{title}」のワークツリーのサブモジュールに、ほかのどこにも無いコミットかスタッシュがあります（{submodules}）。それも削除しますか？',
   'The worktree could not be deleted: {error}': 'ワークツリーを削除できませんでした：{error} そのフォルダーを開いているアプリを閉じてから、もう一度お試しください。',
   'The worktree was not deleted. {path} is a link to a folder outside it and could not be removed, and deleting the worktree would delete what is in that folder too.':
     'ワークツリーは削除していません。{path} はワークツリーの外のフォルダーへのリンクで、外せませんでした。このまま削除すると、リンク先のフォルダーの中身も消えてしまいます。',

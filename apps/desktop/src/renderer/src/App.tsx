@@ -138,6 +138,7 @@ import {
   type LaunchOptions,
   panesOf,
   removeSession,
+  newSessionView,
   moveSession,
   removeWorkbench,
   renameSession,
@@ -176,7 +177,10 @@ import {
   type DropSide,
   type LayoutNode,
   type ChatAttachment,
+  type MergeMethod,
   type PullRequest,
+  repositoryPreference,
+  setRepositoryPreference,
   type Session,
   type Workbench,
   type SessionStatus,
@@ -230,6 +234,7 @@ import type { DraftWorktreeAttempt } from './newSession'
 import { keepOnlyNewSessions } from './newSessionKept'
 import { useAppearance } from './appearance'
 import { setFollowUps } from './followUpsChoice'
+import { anyFirstMessageWaiting } from './firstMessages'
 import { setSendWithModifierEnter } from './sendKeyChoice'
 import { useArchiveFinishedPullRequests } from './archiveFinished'
 import { askToRemove, canStopCommandPreview, closeFileTabs, countBadge, sessionFolder, showsChat, wakesOnOpen, type CommandPreview } from './appHelpers'
@@ -377,7 +382,7 @@ export function App() {
     chats: keptChatViews(),
     visits: visits.snapshot(),
     focusedPaneId,
-  })), [focusedPaneId, visits])
+  }, anyFirstMessageWaiting())), [focusedPaneId, visits])
   // The session being searched (Ctrl+F); `n` counts the requests, to put the keyboard back in the box.
   const [search, setSearch] = useState<{ sessionId: string; n: number } | null>(null)
   const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number; terminalSessionId?: string; fromChat?: boolean; fileActions?: readonly { label: string; run: () => void }[] } | null>(null)
@@ -1201,6 +1206,10 @@ export function App() {
     })
   }
 
+  // One of a session, of its branch or linked to it: the items' page has something to show then.
+  const isOpen = (pr: PullRequest | undefined) => pr?.state === 'open' || pr?.state === 'draft'
+  const hasOpenPullRequest = state.sessions.some((s) => !s.draft && !s.archived &&
+    (isOpen(pullRequestOf(s)) || pullRequestsOf(s).some((o) => isOpen(o.pr)) || linkedPullRequestsOf(s).some((l) => isOpen(l.pullRequest))))
   const paneProps = {
     commandPreviewsFor: (sessionId: string, paneId: string) => {
       const previews = commandPreviews.filter((preview) => preview.sessionId === sessionId && preview.workbenchId === wb.id)
@@ -1237,6 +1246,15 @@ export function App() {
     scheduledChosen,
     onChooseScheduled: setScheduledChosen,
     onOpenSession: (id: string) => showSessionRef.current(id),
+    itemsPullRequests: {
+      known: hasOpenPullRequest,
+      statusOf: (id: string) => statuses[id] ?? terminals.statusOf(id),
+      autoFixOn: (id: string) => autoFixIds.has(id),
+      onFix: (s: Session, url: string) => fixChecks(s, pullRequestsOf(s).find((o) => o.pr?.url === url)),
+      mergeMethodOf: (root: string) => repositoryPreference(state.settings, root, window.oyakata.platform)?.mergeMethod,
+      onMergeMethod: (root: string, mergeMethod: MergeMethod) => update((s) => setRepositoryPreference(s, root, { mergeMethod }, window.oyakata.platform)),
+      onChanged: (root: string, branch: string, was: PullRequest, now: PullRequest) => changePullRequest(root, branch, was, now),
+    },
     sessionsById,
     folders,
     scheduledFolders: recentFoldersHere(state.sessions),
@@ -1777,7 +1795,7 @@ export function App() {
   const newBotConversation = async (id: string) => {
     const bot = bots.find((b) => b.id === id)
     if (!bot) return
-    const problem = await startProblem(stateRef.current?.settings, bot.vendor, bot.folder)
+    const problem = await startProblem(stateRef.current?.settings, bot.vendor, bot.folder, newSessionView(stateRef.current?.settings, bot.vendor, 'chat'))
     if (problem) return window.alert(problem)
     const last = stateRef.current?.sessions.find((s) => s.id === bot.homeSessionId && !s.archived)
     if (last && ['working', 'needs-approval'].includes(sessionStatus(last.id)) &&
@@ -2007,6 +2025,7 @@ export function App() {
             onNew={(cwd) => openNew({ cwd })}
             onScheduled={openScheduled}
             onItems={openItems}
+            hasOpenPullRequest={hasOpenPullRequest}
             turns={turnCount}
             onYourTurn={() => setOverlay('turn')}
             shownSessionIds={new Set(panesOf(wb.layout).flatMap((p) => (p.sessionId ? [p.sessionId] : [])))}

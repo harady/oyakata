@@ -192,7 +192,8 @@ export function createSessionRuntime() {
    */
   async function startStreamOnMachine(req: SpawnRequest, far: { machine: Machine; path: string }): Promise<SpawnReply> {
     if (!req.stream) return { ok: false, error: 'Not started as a chat' }
-    if (req.vendor !== 'claude') return { ok: false, error: 'Only Claude Code runs as a chat on another machine yet. Start this agent in a terminal there instead.' }
+    if (req.vendor === 'codex') return startCodexServerOnMachine(req, far)
+    if (req.vendor !== 'claude') return { ok: false, error: 'Only Claude Code and Codex run as a chat on another machine yet. Start this agent in a terminal there instead.' }
     // Claude Code's own record of the folders trusted is there, and not read: the folder is asked about here.
     if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !req.folderTrusted && !folderTrustedHere(savedSettings(), req.cwd)) return { ok: false, error: FOLDER_NOT_TRUSTED }
     const words = commandWords(req.command.trim() || 'claude')
@@ -233,6 +234,71 @@ export function createSessionRuntime() {
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
+  }
+
+  /**
+   * A Codex chat on another machine: `codex app-server` run there, spoken to from here as one here
+   * is (see startCodexServer), with the environment the person's programs have there. Its
+   * conversation is read there (see chatWatch.ts). Nothing that holds a path of this computer is
+   * given: no folders to write in, and no guide.
+   */
+  async function startCodexServerOnMachine(req: SpawnRequest, far: { machine: Machine; path: string }): Promise<SpawnReply> {
+    const wrong = codexStreamProblem(req)
+    if (wrong) return wrong
+    // Codex's own record of the folders it knows is there, and not read: the folder is asked about here.
+    if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !req.folderTrusted && !folderTrustedHere(savedSettings(), req.cwd)) return { ok: false, error: FOLDER_NOT_TRUSTED }
+    const words = commandWords(req.command.trim() || 'codex')
+    const stopped = stops.get(req.sessionId) ?? 0
+    const unreached = await reachFor(far.machine, req.replaceHost === true)
+    if (unreached) return unreached
+    if (machineSystem(far.machine) === 'win32') return { ok: false, error: NOT_A_CHAT_ON_WINDOWS }
+    try {
+      // The one its host there runs for it still (the app was closed meanwhile) is taken up, as a
+      // terminal there is: its thread goes on (see retainedCodexThread), with what it asked asked again.
+      const found = adoptOnMachine(far.machine, req.sessionId, 'hooks')
+      if (found) {
+        if ((stops.get(req.sessionId) ?? 0) !== stopped) {
+          found.kill()
+          return { ok: false, error: 'Stopped before it started' }
+        }
+        runTerminal({ ...req, adopt: true }, found, 'hooks')
+        return { ok: true, statusSource: 'hooks' }
+      }
+      const env = await machineEnv(far.machine)
+      if ((stops.get(req.sessionId) ?? 0) !== stopped) return { ok: false, error: 'Stopped before it started' }
+      const p = await spawnOnMachine(
+        far.machine,
+        req.sessionId,
+        { file: words[0]!, args: [...words.slice(1), 'app-server'], cols: 0, rows: 0, cwd: far.path, env: { ...env, ...userEnv(req.env) }, statusSource: 'hooks', protocol: 'codex-app-server' },
+        'pipe',
+      )
+      if ((stops.get(req.sessionId) ?? 0) !== stopped) {
+        p.kill()
+        return { ok: false, error: 'Stopped before it started' }
+      }
+      unconfirmedCodex.delete(req.sessionId)
+      runTerminal(req, p, 'hooks', {
+        cwd: far.path,
+        ...(req.stream?.options ? { options: req.stream.options } : {}),
+        ...(req.stream?.resume ? { resume: req.stream.resume } : {}),
+        ...(req.stream?.fork ? { fork: req.stream.fork } : {}),
+        ...(req.stream?.beforeTurn ? { beforeTurn: req.stream.beforeTurn } : {}),
+        version: app.getVersion(),
+        far: true,
+      })
+      return { ok: true, statusSource: 'hooks' }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  }
+
+  /** Why a Codex chat cannot start as asked: a conversation to fork or a turn to rewind to that is not one. */
+  function codexStreamProblem(req: SpawnRequest): { ok: false; error: string } | null {
+    const fork = req.stream?.fork
+    if (fork !== undefined && !isValidVendorSessionId(fork)) return { ok: false, error: 'Invalid conversation to fork' }
+    const beforeTurn = req.stream?.beforeTurn
+    if (beforeTurn !== undefined && (!fork || req.stream?.resume || !isValidVendorSessionId(beforeTurn))) return { ok: false, error: 'Invalid turn to rewind to' }
+    return null
   }
 
   /** Starts a session's terminal (see sessionHost.ts). */
@@ -395,14 +461,10 @@ export function createSessionRuntime() {
    */
   async function startCodexServer(req: SpawnRequest, ready?: (error?: string) => void): Promise<SpawnReply> {
     const base = req.command.trim() || 'codex'
+    const wrong = codexStreamProblem(req)
+    if (wrong) return wrong
     const fork = req.stream?.fork
-    if (fork !== undefined && !isValidVendorSessionId(fork)) {
-      return { ok: false, error: 'Invalid conversation to fork' }
-    }
     const beforeTurn = req.stream?.beforeTurn
-    if (beforeTurn !== undefined && (!fork || req.stream?.resume || !isValidVendorSessionId(beforeTurn))) {
-      return { ok: false, error: 'Invalid turn to rewind to' }
-    }
     const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)) }
     // Read before anything is waited for, so a stop asked meanwhile counts.
     const stopped = stops.get(req.sessionId) ?? 0
@@ -498,11 +560,13 @@ export function createSessionRuntime() {
   /** Why a Codex session's app-server was let go of, to say with its end. */
   const codexFailures = new Map<string, string>()
 
-  function retainedCodexThread(req: SpawnRequest): { id: string; cwd: string } | undefined {
+  function retainedCodexThread(req: SpawnRequest): { id: string; cwd: string; far?: true } | undefined {
     if (!req.adopt) return undefined
     const saved = sessionById(req.sessionId)
     if (!saved || !sameFolder(saved.cwd, req.cwd) || !isValidVendorSessionId(saved.vendorSessionId)) return undefined
-    return { id: saved.vendorSessionId, cwd: req.cwd }
+    // On another machine, Codex knows the folder by its path there.
+    const far = machinePlace(req.cwd)
+    return far ? { id: saved.vendorSessionId, cwd: far.path, far: true } : { id: saved.vendorSessionId, cwd: req.cwd }
   }
 
   /**
