@@ -61,9 +61,13 @@ test('a list read after the shell has ended ends the programs left in it, not th
   })
   const start = async (line: string) => {
     const term = pty.spawn(process.env.ComSpec || 'cmd.exe', line, { cols: 80, rows: 24 })
-    const exit = new Promise<void>((done) => term.onExit(() => done()))
     await new Promise<void>((done) => term.onData(() => done()))
-    return { term, exit }
+    // onExit may come first: closing the terminal is enough for it, while the shell still runs.
+    const agent = (term as unknown as { _agent: { exitCode: number | undefined } })._agent
+    const ended = async () => {
+      while (agent.exitCode === undefined) await new Promise((done) => setTimeout(done, 10))
+    }
+    return { term, ended }
   }
   // Stands for a program that outlives the terminal.
   const left = spawnHidden(process.execPath, ['-e', 'setInterval(() => {}, 1000)'])
@@ -71,7 +75,7 @@ test('a list read after the shell has ended ends the programs left in it, not th
 
   const late = await start('/d /k ver')
   late.term.kill()
-  await late.exit
+  await late.ended()
   asked[0]!.emit('message', { consoleProcessList: [late.term.pid, left.pid] })
   await new Promise((done) => setImmediate(done))
   assert.deepEqual(told, [left.pid], 'the program left is ended, the shell that ended is not')
@@ -83,11 +87,11 @@ test('a list read after the shell has ended ends the programs left in it, not th
   asked[1]!.emit('message', { consoleProcessList: [inTime.term.pid, left.pid] })
   await new Promise((done) => setImmediate(done))
   assert.deepEqual(told, [inTime.term.pid, left.pid])
-  await inTime.exit
+  await inTime.ended()
 
   // One that ended before it was closed is not asked about: its number may be another program's by now.
   const over = await start('/d /c ver')
-  await over.exit
+  await over.ended()
   over.term.kill()
   assert.equal(asked.length, 2)
   assert.doesNotThrow(() => kill(left.pid!, 0))
