@@ -9,9 +9,10 @@ import type { ChangePatch } from '../api'
  */
 export type GitHead = { branch: string } | { detached: true; commit: string; at: string | null }
 
-export type StageChangeResult = 'ok' | 'filtered' | 'failed'
+/** `marks`: it clashed and still has conflict markers, so it was not staged. */
+export type StageChangeResult = 'ok' | 'filtered' | 'failed' | 'marks'
 
-export type StageHunkResult = StageChangeResult | 'stale' | 'too-large'
+export type StageHunkResult = Exclude<StageChangeResult, 'marks'> | 'stale' | 'too-large'
 
 export interface ChangeContextRequest {
   revision: string
@@ -90,6 +91,8 @@ export type SwitchBranchResult = { ok: true } | { ok: false; error: string; deta
 export type PublishResult = { ok: true; url?: string } | { ok: false; error: string; detail?: string; repositoryCreated?: true | 'unknown' }
 
 export type OperationResult = 'ok' | 'failed' | 'filtered' | 'stale'
+/** `marks`: these files are staged with conflict markers left in them, so it was not carried on. */
+export type ContinueResult = OperationResult | { marks: string[] }
 
 export interface GitOperation { kind: 'merge' | 'rebase'; token: string; conflicts: string[] }
 
@@ -143,9 +146,9 @@ export interface GitApi {
   /** Discard a file's uncommitted changes. */
   discardChangeFile(folder: string, path: string, untracked: boolean): Promise<OperationResult>
   gitOperation(folder: string): Promise<GitOperation | null>
-  continueGitOperation(folder: string, kind: GitOperation['kind'], token: string): Promise<OperationResult>
+  continueGitOperation(folder: string, kind: GitOperation['kind'], token: string, withMarks?: boolean): Promise<ContinueResult>
   abortGitOperation(folder: string, kind: GitOperation['kind'], token: string): Promise<OperationResult>
-  stageChangeFile(folder: string, stage: boolean, path: string, oldPath?: string): Promise<StageChangeResult>
+  stageChangeFile(folder: string, stage: boolean, path: string, oldPath?: string, withMarks?: boolean): Promise<StageChangeResult>
   /** Stage one unstaged hunk, or unstage one staged hunk from the displayed revision. */
   stageDiffHunk(folder: string, scope: 'staged' | 'unstaged', path: string, revision: string, hunk: number): Promise<StageHunkResult>
   /** The pages before and after a changed HTML file, or 'unchanged' when they are still `known`. */
