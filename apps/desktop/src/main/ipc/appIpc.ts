@@ -622,7 +622,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
       // A bot's conversation reads its role and memory from its folder as it starts: written now.
       botSessionStarting(req.sessionId)
       // Never a plain shell under the tab of an agent that is gone.
-      if (isRemovedAgent(req.vendor)) return { ok: false, error: AGENT_REMOVED }
+      if (isRemovedAgent(req.vendor)) return Promise.resolve({ ok: false, error: AGENT_REMOVED })
       return req.stream ? startStream(req) : startTerminal(req)
     }
     // Its last run told to stop and not ended yet: started once that has, never beside it (its
