@@ -22,6 +22,17 @@ export function sessionHookPath(kind: HookKind, token: string, sessionId: string
   return `/${kind}/${token}?session=${encodeURIComponent(sessionId)}`
 }
 
+/**
+ * The variable a session on another machine is given its hooks' token in: its settings file there
+ * names it, and holds no token (see claudeHookSettings), and its hooks send it in a header.
+ */
+export const HOOK_TOKEN_VAR = 'OYAKATA_HOOK_TOKEN'
+
+/** The path and query for one session's endpoint of a kind, its token sent in a header (see readHookPath). */
+export function sessionHeaderHookPath(kind: HookKind, sessionId: string): string {
+  return `/${kind}?session=${encodeURIComponent(sessionId)}`
+}
+
 /** The path of the endpoint shared by all sessions (hooks only; it names no session). */
 export function sharedHookPath(sharedKey: string): string {
   return `/hook/${sharedKey}`
@@ -41,7 +52,15 @@ export function readHookPath(
   token: (kind: HookKind, sessionId: string) => string,
   same: (a: string, b: string) => boolean,
   formerCli?: (sessionId: string, key: string) => boolean,
+  /** The request's Authorization header: `Bearer <token>` stands for the token in the path, for a session's endpoint only. */
+  authorization?: string,
 ): { kind: HookKind; sessionId: string } | null {
+  const byHeader = /^\/([a-z]+)$/.exec(pathname)
+  if (byHeader) {
+    const sent = /^Bearer ([0-9a-f]+)$/.exec(authorization ?? '')
+    if (!sent || !query.get('session')) return null
+    pathname = `/${byHeader[1]}/${sent[1]}`
+  }
   const m = /^\/([a-z]+)\/([0-9a-f]+)$/.exec(pathname)
   if (!m || !KINDS.has(m[1]!)) return null
   const kind = m[1] as HookKind
