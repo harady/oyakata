@@ -168,8 +168,11 @@ jobs:
         run: node scripts/host-changes.mjs --must
       - if: steps.chosen.outputs.run == 'true'
         run: pnpm typecheck
+        # Each limit below is several times the longest the step has taken: it ends one that hangs, not a slow one.
+        timeout-minutes: 10
       - if: steps.chosen.outputs.run == 'true'
         run: pnpm test
+        timeout-minutes: 15
       # node-pty has no prebuilt binary for Linux. It uses Node-API, so one built against this
       # Node also loads in Electron.
       - name: Build the terminal library for Linux
@@ -237,6 +240,7 @@ jobs:
             echo "version=$(node -p "require('./apps/desktop/package.json').version")"
           } >> "$GITHUB_OUTPUT"
       - name: Build Windows to be signed
+        timeout-minutes: 20
         if: steps.signpath.outputs.on == 'true'
         working-directory: apps/desktop
         env:
@@ -295,6 +299,7 @@ jobs:
           wait-for-completion-timeout-in-seconds: 7200
           output-artifact-directory: ${{ runner.temp }}/signing/app-signed
       - name: Make the installer again from the signed programs
+        timeout-minutes: 20
         if: steps.signpath.outputs.on == 'true' && steps.signpath.outputs.app == 'true'
         working-directory: apps/desktop
         env:
@@ -363,6 +368,7 @@ jobs:
           gh release upload $env:TAG "dist/$name" "dist/$name.blockmap" dist/latest.yml --clobber
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Build and publish
+        timeout-minutes: 20
         if: steps.chosen.outputs.run == 'true' && needs.draft.outputs.publish == 'true' && steps.signpath.outputs.on != 'true' && matrix.system == 'windows'
         run: pnpm --filter @oyakata/desktop ${{ matrix.script }}
         env:
@@ -376,6 +382,8 @@ jobs:
       # notarization credential is missing, and forceCodeSigning if the certificate cannot be used:
       # never released unsigned or un-notarized. Both architectures, dmg and zip, and latest-mac.yml.
       - name: Build, sign, notarize and publish macOS
+        # Longer than the others: Apple can take its time to notarize.
+        timeout-minutes: 60
         if: steps.chosen.outputs.run == 'true' && needs.draft.outputs.publish == 'true' && matrix.system == 'macos'
         run: pnpm --filter @oyakata/desktop ${{ matrix.script }}
         env:
@@ -389,6 +397,7 @@ jobs:
       # Named apart from the x64 installer, which keeps its name, and listed in latest-arm64.yml
       # rather than latest.yml. Outside a release it only builds, as below.
       - name: Build and publish Windows on Arm
+        timeout-minutes: 20
         if: steps.chosen.outputs.run == 'true' && matrix.system == 'windows-arm64'
         working-directory: apps/desktop
         env:
@@ -401,10 +410,12 @@ jobs:
           pnpm exec electron-builder --win --arm64 --publish $env:PUBLISH '-c.win.artifactName=Oyakata-Setup-${version}-arm64.${ext}' '-c.publish.channel=latest-arm64'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Build only
+        timeout-minutes: 30
         if: steps.chosen.outputs.run == 'true' && needs.draft.outputs.publish != 'true' && matrix.system != 'windows-arm64'
         run: pnpm --filter @oyakata/desktop ${{ matrix.script == 'release' && 'dist' || (matrix.system == 'macos' && 'dist:mac' || (matrix.system == 'linux-arm64' && 'dist:linux:arm64' || 'dist:linux')) }}
       # A release's Linux files are built here and published by a step of their own, below, once started.
       - name: Build the Linux files for a release
+        timeout-minutes: 25
         if: steps.chosen.outputs.run == 'true' && needs.draft.outputs.publish == 'true' && startsWith(matrix.system, 'linux')
         run: pnpm --filter @oyakata/desktop ${{ matrix.system == 'linux-arm64' && 'dist:linux:arm64' || 'dist:linux' }}
         env:
@@ -413,6 +424,7 @@ jobs:
       # releases v0.1.4 to v0.1.20 did not start on Ubuntu 24.04 and nobody saw it. Built here with nothing
       # published, they are added to the draft only when all three show their first screen.
       - name: Start the Linux files on older systems
+        timeout-minutes: 15
         if: steps.chosen.outputs.run == 'true' && startsWith(matrix.system, 'linux')
         run: bash scripts/linux-start-check.sh apps/desktop/dist "${{ runner.temp }}/start-check"
       - name: Keep the pictures of the start
