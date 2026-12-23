@@ -226,6 +226,23 @@ try {
   check('Esc closes it', await until(page, async () => (await search.count()) === 0))
   check('and gives the keyboard back to the terminal', await page.evaluate(() => document.activeElement?.closest('.xterm') !== null))
 
+  // More matches than are counted: the last one is past the count, and is not said to be number 0.
+  await page.keyboard.type(process.platform === 'win32' ? 'for /l %i in (1,1,1200) do @echo many%i\r' : 'i=0; while [ $i -lt 1200 ]; do i=$((i+1)); echo many$i; done\r')
+  check('the shell prints many lines', await until(page, async () => (await rows()).includes('many1200'), 30_000))
+  await page.keyboard.press(command('Control+KeyF'))
+  await search.waitFor({ timeout: 5000 })
+  await page.keyboard.type('many')
+  const counted = () => search.locator('.ts-count').innerText()
+  await until(page, async () => /1000/.test(await counted()))
+  await page.keyboard.press('Shift+Enter')
+  await page.waitForTimeout(500)
+  const first = await counted()
+  await page.keyboard.press('Shift+Enter')
+  await page.waitForTimeout(500)
+  check('matches past the counted ones are said to be more', first === '1000+' && (await counted()) === '1000+', JSON.stringify([first, await counted()]))
+  await page.keyboard.press('Escape')
+  await until(page, async () => (await search.count()) === 0)
+
   // The terminal says what it is to the programs in it.
   // (This terminal runs cmd on Windows.)
   await page.keyboard.type(process.platform === 'win32' ? 'echo ENV=%TERM_PROGRAM%/%FORCE_HYPERLINK%/%COLORTERM%=END\r' : 'echo "ENV=$TERM_PROGRAM/$FORCE_HYPERLINK/$COLORTERM=END"\r')
