@@ -166,6 +166,7 @@ writeFileSync(fakeClaude, `import { appendFileSync, mkdirSync, readFileSync } fr
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
+if (args[0] === 'auth') { console.log(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', apiProvider: 'firstParty' })); process.exit(0) }
 if (args.length === 1 && args[0] === '--version') { console.log('2.1.333 (Claude Code)'); process.exit(0) }
 if (!args.includes('-p')) setInterval(() => {}, 1000)
 const value = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined)
@@ -186,7 +187,7 @@ const hook = (name) => {
   return url ? fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: id, transcript_path: file }) }).catch(() => {}) : Promise.resolve()
 }
 const out = (o) => process.stdout.write(JSON.stringify({ session_id: id, ...o }) + '\\n')
-out({ type: 'system', subtype: 'init', model: 'claude-sample', permissionMode: 'default', slash_commands: [] })
+out({ type: 'system', subtype: 'init', model: 'claude-opus-5-6', permissionMode: 'default', slash_commands: [] })
 const listPatch = ${JSON.stringify(listPatch)}
 const listTest = ${JSON.stringify(listTest)}
 const words = ${JSON.stringify(words)}
@@ -201,7 +202,7 @@ const say = (text) => {
   out({ type: 'stream_event', event: { type: 'message_start', message: { id: m } } })
   out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } } })
   record({ type: 'assistant', uuid: 'a' + n, message: { id: m, role: 'assistant', content: [{ type: 'text', text }] } })
-  out({ type: 'assistant', parent_tool_use_id: null, message: { id: m, model: 'claude-sample', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, cache_read_input_tokens: 41000, output_tokens: 90 } } })
+  out({ type: 'assistant', parent_tool_use_id: null, message: { id: m, model: 'claude-opus-5-6', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, cache_read_input_tokens: 41000, output_tokens: 90 } } })
 }
 let turns = 0
 let rest = ''
@@ -225,7 +226,7 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
       say(words.apiDone)
       const now = Math.floor(Date.now() / 1000)
       out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'seven_day', resetsAt: now + 4 * 86400, unifiedWindows: { five_hour: { utilization: 0.18, resetsAt: now + 3 * 3600 }, seven_day: { utilization: 0.42, resetsAt: now + 4 * 86400 } } } })
-      out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed', modelUsage: { 'claude-sample': { contextWindow: 200000 } } })
+      out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed', modelUsage: { 'claude-opus-5-6': { contextWindow: 200000 } } })
       await hook('Stop')
     } else {
       tool('Read', { file_path: 'src/orders/count.ts' }, 'export function countOrders() { … }')
@@ -266,13 +267,13 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     else if (m.method === 'account/rateLimits/read') send({ id: m.id, result: { rateLimits: { limitId: 'codex', primary: { usedPercent: 27, windowDurationMins: 10080, resetsAt: Math.floor(Date.now() / 1000) + 5 * 86400 }, secondary: null } } })
     else if (m.method === 'thread/start' || m.method === 'thread/resume') {
       record({ id: threadId, cwd: m.params.cwd, originator: 'codex_cli_rs', cli_version: '0.173.0' }, 'session_meta')
-      send({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd }, model: 'gpt-sample', sandbox: { type: 'workspaceWrite' }, approvalPolicy: 'on-request' } })
+      send({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd }, model: 'gpt-6.2-sol', sandbox: { type: 'workspaceWrite' }, approvalPolicy: 'on-request' } })
     } else if (m.method === 'turn/start') {
       turn = randomUUID()
       const text = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
       send({ id: m.id, result: { turn: { id: turn, status: 'inProgress' } } })
       send({ method: 'turn/started', params: { threadId, turn: { id: turn, rootTurnId: turn, status: 'inProgress' } } })
-      record({ type: 'turn_context', turn_id: turn, model: 'gpt-sample' }, 'turn_context')
+      record({ type: 'turn_context', turn_id: turn, model: 'gpt-6.2-sol' }, 'turn_context')
       record({ type: 'task_started', turn_id: turn }, 'event_msg')
       record({ type: 'message', role: 'user', id: 'u-' + turn, content: [{ type: 'input_text', text }] })
       record({ type: 'function_call', name: 'shell', call_id: 'c1', arguments: JSON.stringify({ command: ['rg', '-n', 'loadOrders', 'src'] }) })
@@ -348,6 +349,12 @@ const state = {
   settings: { ...(theme === 'dark' ? { theme: 'dark' } : {}), commands: { claude: command(fakeClaude), codex: command(fakeCodex), grok: command(fakeGrok) } },
 }
 writeFileSync(join(userData, 'state.json'), JSON.stringify(state))
+// The lists the two agents keep of their models, so that a chat names its model as it does for a person.
+const catalogs = join(claudeConfig, 'cache', 'model-catalog')
+mkdirSync(catalogs, { recursive: true })
+mkdirSync(codexHome, { recursive: true })
+writeFileSync(join(catalogs, 'sample-cc.json'), JSON.stringify({ catalog: { config: { models: [{ id: 'claude-opus-5-6', name: 'Opus 5.6', section: 'main' }], provider_alias_targets: { opus: { default: 'claude-opus-5-6' } } } } }))
+writeFileSync(join(codexHome, 'models_cache.json'), JSON.stringify({ models: [{ slug: 'gpt-6.2-sol', display_name: 'GPT-6.2-Sol', visibility: 'list', priority: 1 }] }))
 
 const until = async (fn, ms = 20_000) => {
   const end = Date.now() + ms
