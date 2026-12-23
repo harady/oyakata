@@ -114,16 +114,14 @@ try {
     const refused = await asksFirst('schedule', doing, 'By command')
     check(`a session that asks first may not ${doing} it, and is told where the person can`, !refused.ok && /on the Scheduled page$/.test(refused.message) && taskNamed('By command')?.enabled === true, refused.message)
   }
-  const itsOwn = await asksFirst('schedule', 'add', '--name', 'Its own', '--agent', 'claude', '--manual', '--prompt', 'Look')
+  const itsOwn = await asksFirst('schedule', 'add', '--name', 'Its own', '--agent', 'claude', '--cwd', planned, '--manual', '--prompt', 'Look')
   check('it may add one of its own', itsOwn.ok && taskNamed('Its own')?.enabled === true, itsOwn.message)
+  check('in the permission mode of the project of its folder', taskNamed('Its own')?.launch?.permission === 'plan', JSON.stringify(taskNamed('Its own')?.launch))
+  const startedThere = await asksFirst('schedule', 'run', 'Its own')
+  const itsSession = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.title === 'Its own')
+  check('its session starts with the effort of that project too', startedThere.ok && (await until(() => itsSession()?.launch?.effort === 'low' && itsSession().launch.permission === 'plan')), `${startedThere.message} ${JSON.stringify(itsSession()?.launch)}`)
   check('pause it', (await asksFirst('schedule', 'pause', 'Its own')).ok && taskNamed('Its own')?.enabled === false)
   check('and remove it', (await asksFirst('schedule', 'remove', 'Its own')).ok && !taskNamed('Its own'))
-
-  const inProject = await oyakata('schedule', 'add', '--name', 'In a project', '--agent', 'claude', '--cwd', planned, '--manual', '--prompt', 'Look')
-  check('a task takes the permission mode of the project of its folder', inProject.ok && taskNamed('In a project')?.launch?.permission === 'plan', `${inProject.message} ${JSON.stringify(taskNamed('In a project')?.launch)}`)
-  const startedThere = await oyakata('schedule', 'run', 'In a project')
-  const itsSession = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.title === 'In a project')
-  check('and its session starts with the effort of that project', startedThere.ok && (await until(() => itsSession()?.launch?.effort === 'low' && itsSession().launch.permission === 'plan')), `${startedThere.message} ${JSON.stringify(itsSession()?.launch)}`)
 
   const removed = await oyakata('schedule', 'remove', 'By command')
   check('remove takes it away', removed.ok && !taskNamed('By command'), removed.message)

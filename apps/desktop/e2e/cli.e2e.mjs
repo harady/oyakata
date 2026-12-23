@@ -432,13 +432,14 @@ try {
   // Another session started from this one: a tab beside it, unread, started at once (its first
   // message reaches it), while this one stays shown.
   await run(`oyakata session new --agent claude --cwd "${helperDir}" --name Helper --model sonnet --message "Read the notes"`)
-  check('session new says it started the session, with the model asked for and the effort of the project', await waitForText(/Started "Helper" \(Claude, Sonnet \(latest\), low, Ask permissions\) in /), (await terminalText()).slice(-300))
+  check('session new says it started the session, with the model asked for', await waitForText(/Started "Helper" \(Claude, Sonnet \(latest\), Ask permissions\) in /), (await terminalText()).slice(-300))
   const helperTab = page.locator('.pane .tab', { hasText: 'Helper' })
   check('it opens as a tab beside this one, which stays shown', (await helperTab.count()) === 1 && (await page.locator('.pane .tab.on .tab-title').innerText()) === 'Clicked away', await page.locator('.pane header').first().innerText())
   check('it stands out as unread', (await page.locator('.sidebar .session.unread', { hasText: 'Helper' }).count()) === 1)
   await waitForSaved(() => saved().sessions.some((s) => s.title === 'Helper'))
   const helper = saved().sessions.find((s) => s.title === 'Helper')
   check('saying who started it, and asking first as chosen', helper?.startedBy === 'Clicked away' && helper.cwd === helperDir && helper.chosenPermission === 'manual', JSON.stringify(helper))
+  check('with the effort of the project of its folder, as none was asked for', helper?.launch?.effort === 'low' && helper.launch.model === 'sonnet', JSON.stringify(helper?.launch))
   const starter = saved().sessions.find((s) => s.title === 'Clicked away')
   check('and which one, by its ID', !!starter && helper?.startedById === starter.id, JSON.stringify(helper))
   check('a session started by one in the same folder is listed right under it, a step in', await page.evaluate(() => {
