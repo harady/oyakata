@@ -137,9 +137,6 @@ const state = async () => `${(await text()).slice(-300)} | ${JSON.stringify(awai
 
 // A dialog says why a port could not be made.
 const told = async () => (await questionsOf(page).asked()).map((q) => (typeof q === 'string' ? q : JSON.stringify(q))).join(' / ')
-/** The processes an app ended from outside left, and who has a connection by `port`. */
-const left = (main, port) => execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command',
-  `Get-CimInstance Win32_Process -Filter "ParentProcessId=${main}" | ForEach-Object { "$($_.ProcessId) $($_.Name) $(($_.CommandLine -split ' --type=')[1])".Substring(0, [Math]::Min(120, "$($_.ProcessId) $($_.Name) $(($_.CommandLine -split ' --type=')[1])".Length)) }; netstat -ano | Select-String ':${port} '`], { encoding: 'utf8', windowsHide: true }).trim()
 try {
   check('a terminal shows in the pane', await open())
   const ready = () => until(async () => (await text()).includes(`${home.split('\\').pop()}>`), 240_000)
@@ -174,16 +171,10 @@ try {
   const again = await shown('page one')
   const port3 = Number(new URL(again ?? 'http://x:1').port)
   check('the link opens again', port3 > 1 && port3 !== page1, `${again} ${await state()}`)
-  // As a crash ends it: nothing of the app has a say in what it leaves.
-  const main = app.process().pid
-  app.process().kill('SIGKILL')
-  if (!(await until(() => !listening(port3).length, 10_000))) {
-    // ssh stays while a page is connected by it, and Electron's own processes may outlive the main one.
-    const kept = left(main, port3)
-    console.log(`left 10 s after the app was ended:\n${kept}`)
-    for (const [, pid] of kept.matchAll(/^(\d+) electron\.exe/gm)) try { process.kill(Number(pid)) } catch { /* Gone meanwhile. */ }
-  }
-  check('the port goes with an app that crashed, once nothing of it is left', await until(() => !listening(port3).length, 10_000), left(main, port3))
+  // As a crash ends it: nothing of the app has a say in what it leaves. By its own number: on
+  // Windows, app.process() is the shell Playwright starts it through.
+  process.kill(await app.evaluate(() => process.pid))
+  check('the port goes with an app that crashed', await until(() => !listening(port3).length, 10_000), listening(port3).join())
 } catch (error) {
   check('the check ran to its end', false, error?.stack ?? String(error))
   await closeApp(app, 'failed', 30_000, { leaves: true }).catch(() => {})
