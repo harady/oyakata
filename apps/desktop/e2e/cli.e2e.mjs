@@ -518,7 +518,7 @@ try {
     mkdirSync(ruledDir)
     await page.locator('.pane .tab', { hasText: 'Clicked away' }).click()
     await run(`oyakata session new --agent claude --view terminal --cwd "${ruledDir}" --name Ruled${choice} --message "After the answer ${choice}"`)
-    await waitForText(new RegExp(`Started "Ruled${choice}"`))
+    if (!(await waitForText(new RegExp(`Started "Ruled${choice}"`)))) console.log(`NOT STARTED Ruled${choice}: ${JSON.stringify((await terminalText()).slice(-400))} tabs=${JSON.stringify(await page.locator('.pane .tab').allInnerTexts())}`)
     await page.locator('.pane .tab', { hasText: `Ruled${choice}` }).click()
     const ruledWaits = await waitForText(/sends the first message once this is answered/)
     await page.clock.runFor(8_000)
