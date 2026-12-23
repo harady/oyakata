@@ -2,16 +2,17 @@
 // themselves. Where resuming it fails, in a terminal and in a chat, for Claude Code and for Codex,
 // the pane says that there is no record of it and starts a new one in the same tab. It does not say
 // so while the record is there after all (the agent could not read it, or it is in another account's
-// folder), although the agent's own words are the same. Hidden like layout.e2e.mjs.
+// folder), although the agent's own words are the same. A chat that Codex refuses because another
+// program has it open says that instead. Hidden like layout.e2e.mjs.
 //
 // No real agent is started: the stand-ins below say what the real CLIs say (checked with Claude
-// Code 2.1.353 and Codex 0.177.3), and the conversations are made up.
+// Code 2.1.353, and Codex 0.177.3 and 0.180.0), and the conversations are made up.
 //
 //   pnpm build && node e2e/conversation-gone.e2e.mjs
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
@@ -113,6 +114,9 @@ if (args.includes('app-server')) {
     else if (m.method === 'thread/resume' && !has(day, m.params.threadId)) {
       began(m.params.threadId)
       out({ id: m.id, error: { code: -32600, message: 'no rollout found for thread id ' + m.params.threadId } })
+    } else if (m.method === 'thread/resume' && existsSync(join(day, m.params.threadId + '.open'))) {
+      began(m.params.threadId)
+      out({ id: m.id, error: { code: -32603, message: 'failed to initialize thread persistence: thread-store conflict: thread ' + m.params.threadId + ' already has an active writer' } })
     } else if (m.method === 'thread/start' || m.method === 'thread/resume') {
       began(m.params.threadId)
       answer({ thread: { id: m.params.threadId ?? randomUUID(), cwd: m.params.cwd }, model: 'stand-in', sandbox: { type: 'workspaceWrite' }, approvalPolicy: 'on-request' })
@@ -139,6 +143,7 @@ const CASES = [
   { id: 's_unreadable_terminal', vendor: 'claude', title: 'Unreadable terminal' },
   { id: 's_unreadable_chat', vendor: 'codex', title: 'Unreadable chat', chat: true },
   { id: 's_elsewhere_chat', vendor: 'claude', title: 'Elsewhere chat', chat: true },
+  { id: 's_open_chat', vendor: 'codex', title: 'Open in another program', chat: true, open: true },
   // Started and never written to: no record was ever made, so there is nothing to resume.
   { id: 's_unsaid_claude_chat', vendor: 'claude', title: 'Never written to, Claude', chat: true, unsaid: true },
   { id: 's_unsaid_codex_chat', vendor: 'codex', title: 'Never written to, Codex', chat: true, unsaid: true },
@@ -150,6 +155,9 @@ writeFileSync(join(claudeRecords, `${byId('s_unreadable_terminal')}.jsonl`), '')
 writeFileSync(join(claudeRecords, `${byId('s_unreadable_terminal')}.denied`), '')
 writeFileSync(join(codexRecords, `rollout-2026-11-30T09-00-00-${byId('s_unreadable_chat')}.jsonl`), '')
 writeFileSync(join(codexRecords, `${byId('s_unreadable_chat')}.denied`), '')
+writeFileSync(join(codexRecords, `rollout-2026-11-30T10-00-00-${byId('s_open_chat')}.jsonl`), '')
+const openMark = join(codexRecords, `${byId('s_open_chat')}.open`)
+writeFileSync(openMark, '')
 writeFileSync(join(otherAccount, 'projects', 'e2e-project', `${byId('s_elsewhere_chat')}.jsonl`), '')
 
 const quoted = (file) => (process.platform === 'win32' ? `node "${file}"` : `node '${file}'`)
@@ -211,6 +219,20 @@ try {
       continue
     }
     check(`${c.title}: the agent ends without its conversation`, await until(async () => starts(c.id).length === 1 && starts(c.id)[0].resumed === c.conversation && (await stopped.count()) === 1, 40000), JSON.stringify(starts(c.id)))
+    if (c.open) {
+      const note = page.locator('.composer-stopped')
+      const told = await until(async () => (await note.innerText({ timeout: 1000 })).includes('This conversation is open somewhere else'), 10000)
+      await shot(c.id)
+      const said = (await note.allInnerTexts()).join()
+      check(`${c.title}: it says so, and what to do`, told && said.includes('Close it there, then click Restart'), said)
+      check(`${c.title}: without Codex's own log`, !said.includes('active writer') && (await note.locator('.composer-error').count()) === 0, said)
+      check(`${c.title}: and not that there is no record`, (await bar.count()) === 0)
+      rmSync(openMark)
+      await stopped.click()
+      check(`${c.title}: closed there, Restart goes on with the same conversation`, await until(() => starts(c.id).length === 2 && starts(c.id)[1].resumed === c.conversation) && await until(() => page.locator('.composer textarea').isEnabled()), JSON.stringify(starts(c.id)))
+      check(`${c.title}: and the note goes`, await until(async () => (await note.count()) === 0))
+      continue
+    }
     if (!c.gone) {
       await page.waitForTimeout(4000)
       await shot(c.id)
