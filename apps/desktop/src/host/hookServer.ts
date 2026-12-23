@@ -16,7 +16,7 @@ import { readFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
-import { cliTokensFileName, hookTokenInput, isLocalHost, parseClaudeHookPayload, readHookPath, sessionHookPath, sharedHookPath, type CliReply, type HookKind } from '@oyakata/core'
+import { cliTokensFileName, hookTokenInput, isLocalHost, parseClaudeHookPayload, readHookPath, sessionHeaderHookPath, sessionHookPath, sharedHookPath, type CliReply, type HookKind } from '@oyakata/core'
 import type { AgentEvent } from '../shared/api'
 
 const MAX_BODY = 1024 * 1024
@@ -26,6 +26,8 @@ export interface HookKeys {
   port: number
   secret: string
   sharedKey: string
+  /** It takes a session's token in a header too (see readHookPath); hosts before that do not say so. */
+  byHeader?: boolean
 }
 
 export interface HookServer {
@@ -37,6 +39,10 @@ export interface HookServer {
   usageEndpoint(sessionId: string): string
   /** The URL a session's `oyakata` command posts to. */
   cliEndpoint(sessionId: string): string
+  /** The URL a session's hooks post to with their token in a header (see headerTokenFor), not in the URL. */
+  headerEndpointFor(sessionId: string): string
+  /** The token a session's hooks send in that header. */
+  headerTokenFor(sessionId: string): string
   close(): void
 }
 
@@ -89,6 +95,8 @@ export function hookEndpoints(keys: HookKeys, close: () => void = () => {}): Hoo
     usageEndpoint: (sessionId) => `${base}${sessionHookPath('usage', tokenFrom(keys.secret, 'usage', sessionId), sessionId)}`,
     cliEndpoint: (sessionId) => `${base}${sessionHookPath('cli', tokenFrom(keys.secret, 'cli', sessionId), sessionId)}`,
     endpointFor: (sessionId) => `${base}${sessionHookPath('hook', tokenFrom(keys.secret, 'hook', sessionId), sessionId)}`,
+    headerEndpointFor: (sessionId) => `${base}${sessionHeaderHookPath('hook', sessionId)}`,
+    headerTokenFor: (sessionId) => tokenFrom(keys.secret, 'hook', sessionId),
     close,
   }
 }
@@ -126,7 +134,7 @@ export async function startHookServer(
       return
     }
     const url = addressAsked(req.url)
-    const who = url && req.method === 'POST' ? readHookPath(url.pathname, url.searchParams, sharedKey, token, same, former) : null
+    const who = url && req.method === 'POST' ? readHookPath(url.pathname, url.searchParams, sharedKey, token, same, former, req.headers.authorization) : null
     if (!url || !who) {
       res.writeHead(404).end()
       return

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
-import { hookTokenInput, readHookPath, sessionHookPath, sharedHookPath, type HookKind } from './index.ts'
+import { claudeHookSettings, HOOK_TOKEN_VAR, hookTokenInput, readHookPath, sessionHeaderHookPath, sessionHookPath, sharedHookPath, type HookKind } from './index.ts'
 
 const SECRET = '0123456789abcdef0123456789abcdef'
 const SHARED = 'fedcba9876543210fedcba9876543210'
@@ -25,6 +25,37 @@ test('a session speaks only with its own token, for one kind of endpoint', () =>
   // Neither key works as a session's token.
   assert.equal(read(sessionHookPath('cli', SHARED, 's_a')), null)
   assert.equal(read(sessionHookPath('cli', SECRET, 's_a')), null)
+})
+
+test('a session on another machine sends its token in a header, and speaks only with its own', () => {
+  const withHeader = (path: string, authorization?: string) => {
+    const url = new URL(path, 'http://127.0.0.1')
+    return readHookPath(url.pathname, url.searchParams, SHARED, token, same, undefined, authorization)
+  }
+  const path = sessionHeaderHookPath('hook', 's_a')
+  assert.ok(!path.includes(token('hook', 's_a')))
+  assert.deepEqual(withHeader(path, `Bearer ${token('hook', 's_a')}`), { kind: 'hook', sessionId: 's_a' })
+  // Another session's token, sent in this one's name.
+  assert.equal(withHeader(path, `Bearer ${token('hook', 's_b')}`), null)
+  // A Claude Code that does not fill in the variable sends its name: refused, and it tells no status.
+  assert.equal(withHeader(path, `Bearer ${HOOK_TOKEN_VAR}`), null)
+  assert.equal(withHeader(path), null)
+  // Neither key, nor the shared endpoint, by a header.
+  assert.equal(withHeader(path, `Bearer ${SECRET}`), null)
+  assert.equal(withHeader('/hook', `Bearer ${SHARED}`), null)
+  // A token in the path and one in a header: the path's holds, as before.
+  assert.equal(withHeader(sessionHookPath('hook', token('hook', 's_b'), 's_a'), `Bearer ${token('hook', 's_a')}`), null)
+})
+
+test('settings that send the token in a header hold only the name of its variable', () => {
+  const settings = claudeHookSettings(`http://127.0.0.1:1${sessionHeaderHookPath('hook', 's_a')}`, true, HOOK_TOKEN_VAR)
+  const all = Object.values(settings.hooks).flatMap((entries) => (entries as { hooks: Record<string, unknown>[] }[]).flatMap((e) => e.hooks))
+  assert.ok(all.length > 0)
+  for (const hook of all) {
+    assert.deepEqual(hook.headers, { Authorization: `Bearer ${HOOK_TOKEN_VAR}` })
+    assert.deepEqual(hook.allowedEnvVars, [HOOK_TOKEN_VAR])
+    assert.match(String(hook.url), /^http:\/\/127\.0\.0\.1:1\/hook\?session=s_a&event=\w+$/)
+  }
 })
 
 test('a token the session was given before the app started again works only for its command, and only as that session', () => {

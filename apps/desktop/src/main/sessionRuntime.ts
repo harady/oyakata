@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
-import { allowsSkippingPermissions, CLAUDE_FOLDERS_MEMORY_ENV, claudeWordsSkipPermissions, folderArgs, quoteShellArg, terminalTakesFolders, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeHookSettings, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, FOLDER_NOT_TRUSTED, folderTrustedHere, isHere, isClaudeProgram, isCustomAgentId, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, worktreeLabel, type ClaudeStreamEvent } from '@oyakata/core'
+import { allowsSkippingPermissions, CLAUDE_FOLDERS_MEMORY_ENV, claudeWordsSkipPermissions, folderArgs, quoteShellArg, terminalTakesFolders, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeHookSettings, HOOK_TOKEN_VAR, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, FOLDER_NOT_TRUSTED, folderTrustedHere, isHere, isClaudeProgram, isCustomAgentId, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, worktreeLabel, type ClaudeStreamEvent } from '@oyakata/core'
 import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { noteAgentStarted } from './agentsStarted'
 import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
@@ -150,9 +150,26 @@ export function createSessionRuntime() {
   }
 
   /**
+   * The hooks of a Claude Code session on another machine, by a host that takes their token in a
+   * header: the settings there name only the variable it is in (HOOK_TOKEN_VAR), whose value the
+   * session is given; null without such a host. A host of an earlier version takes the token only in
+   * the URL, which a terminal's settings are not given: it tells no status then.
+   */
+  function farHooks(machine: Machine, sessionId: string): { settings: Record<string, unknown>; env: Record<string, string> } | null {
+    const keys = machineHookKeys(machine)
+    if (!keys?.byHeader) return null
+    const endpoints = hookEndpoints(keys)
+    return {
+      settings: claudeHookSettings(endpoints.headerEndpointFor(sessionId), true, HOOK_TOKEN_VAR),
+      env: { [HOOK_TOKEN_VAR]: endpoints.headerTokenFor(sessionId) },
+    }
+  }
+
+  /**
    * Starts a session's terminal on another machine, in its session host there (see machineSessions.ts):
    * the one its host runs for it still, if any; else a new one, in the user's login shell there.
-   * Hooks are not set up there yet: its status is read from what it prints.
+   * Claude Code is given its hooks there, by a host that takes them (see farHooks); else, and for
+   * other agents, its status is read from what it prints.
    */
   async function startOnMachine(req: SpawnRequest, far: { machine: Machine; path: string }): Promise<SpawnReply> {
     // Read as it would start there, as a chat's is.
@@ -162,11 +179,21 @@ export function createSessionRuntime() {
     if (unreached) return unreached
     if ((stops.get(req.sessionId) ?? 0) !== stopped) return { ok: false, error: 'Stopped before it started' }
     try {
-      const command = req.vendor === 'shell' ? '' : req.command
+      let command = req.vendor === 'shell' ? '' : req.command
+      const windows = machineSystem(far.machine) === 'win32'
+      // Its hooks' settings, written there, joined with those its command gives (see farClaudeSettings).
+      const hooks = req.vendor === 'claude' && command.trim() ? farHooks(far.machine, req.sessionId) : null
+      const ours = hooks ? { ...hooks.settings, ...(req.fastMode !== undefined ? { fastMode: req.fastMode } : {}) } : null
+      const settings = ours ? farClaudeSettings(commandWords(command), ours) : null
+      if (settings) {
+        const folder = await putMachineFiles(far.machine, req.sessionId, { 'claude-settings.json': { text: JSON.stringify(settings, null, 2) } })
+        command = `${command} --settings ${quoteShellArg(`${folder}/claude-settings.json`, windows ? 'win32' : 'linux')}`
+      }
       // Known once it is reached: a Windows machine runs it in PowerShell, with its own variables.
-      const spawn = machineSystem(far.machine) === 'win32'
+      const made = windows
         ? machineWindowsTerminal(far.path, command, req, app.getVersion(), await machineEnv(far.machine), machineHelper(far.machine))
         : machineTerminal(far.path, command, req, app.getVersion())
+      const spawn = settings && hooks ? { ...made, env: { ...made.env, ...hooks.env }, statusSource: 'hooks' as const } : made
       const found = adoptOnMachine(far.machine, req.sessionId, spawn.statusSource ?? 'none')
       const p = found ?? (await spawnOnMachine(far.machine, req.sessionId, spawn))
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {
@@ -206,9 +233,11 @@ export function createSessionRuntime() {
       const program = await machineProgram(far.machine, words)
       // Without the host's hooks there (an older host), its status is told by what it does.
       const keys = machineHookKeys(far.machine)
+      // By a host that takes it so, its hooks' token is in a variable, not in the file there.
+      const hooks = farHooks(far.machine, req.sessionId)
       let settingsFile: string | undefined
       if (keys) {
-        const ours: Record<string, unknown> = claudeHookSettings(hookEndpoints(keys).endpointFor(req.sessionId))
+        const ours: Record<string, unknown> = hooks?.settings ?? claudeHookSettings(hookEndpoints(keys).endpointFor(req.sessionId))
         if (req.fastMode !== undefined) ours.fastMode = req.fastMode
         const settings = farClaudeSettings(words, ours)
         if (settings) settingsFile = `${await putMachineFiles(far.machine, req.sessionId, { 'claude-settings.json': { text: JSON.stringify(settings, null, 2) } })}/claude-settings.json`
@@ -219,7 +248,7 @@ export function createSessionRuntime() {
       const p = await spawnOnMachine(
         far.machine,
         req.sessionId,
-        { file: program.file, args: [...program.args, ...streamArgs], cols: 0, rows: 0, cwd: far.path, env: { ...env, ...userEnv(req.env), ...CLAUDE_FILE_CHECKPOINTS_ENV }, statusSource },
+        { file: program.file, args: [...program.args, ...streamArgs], cols: 0, rows: 0, cwd: far.path, env: { ...env, ...userEnv(req.env), ...CLAUDE_FILE_CHECKPOINTS_ENV, ...(settingsFile && hooks ? hooks.env : {}) }, statusSource },
         'pipe',
       )
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {
