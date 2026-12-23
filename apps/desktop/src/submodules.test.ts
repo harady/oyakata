@@ -133,6 +133,16 @@ test('a submodule that cannot be read is not taken for one with nothing in it', 
   assert.ok(existsSync(join(w.lib, 'file.txt')))
 })
 
+test('one git keeps as locked stays, whole, after each try', async () => {
+  const w = worktree()
+  git(root, 'worktree', 'lock', w.path)
+  const kept = await remove(w)
+  assert.equal(kept.ok === false && kept.reason, 'error')
+  assert.equal(git(w.lib, 'status', '--porcelain'), '')
+  git(root, 'worktree', 'unlock', w.path)
+  assert.equal((await remove(w)).ok, true)
+})
+
 test('a link in a submodule goes, not what it leads to', async () => {
   const elsewhere = join(base, 'elsewhere')
   mkdirSync(elsewhere)

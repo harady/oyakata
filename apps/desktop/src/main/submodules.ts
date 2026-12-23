@@ -81,7 +81,8 @@ export async function submodulesOf(worktree: string): Promise<Submodule[]> {
 /**
  * What would go with the submodules. A commit counts when no remote-tracking branch has it, also one
  * on a detached HEAD, which is how git leaves a submodule. Tags are not counted: a remote's tags are
- * often on no branch. Throws when it cannot be found out.
+ * often on no branch. Nor is one that only the reflog has, as after `git submodule update` moved on
+ * from a commit made on a detached HEAD. Throws when it cannot be found out.
  */
 export async function submoduleWork(worktree: string, submodules: readonly Submodule[]): Promise<SubmoduleWork> {
   const work: SubmoduleWork = { changes: [], ignored: [], onlyHere: [] }

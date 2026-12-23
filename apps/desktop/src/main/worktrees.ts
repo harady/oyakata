@@ -1283,26 +1283,33 @@ async function deleteFolder(path: string, maxRetries: number, retryDelay: number
 }
 
 /**
+ * Whether git needs force to delete a worktree with nothing to lose: it does when it has submodules.
+ * What git would then not look for itself, and what only the submodules have, is looked for here.
+ */
+async function needsForce(path: string): Promise<{ ok: true; force: boolean } | Extract<RemoveWorktreeResult, { ok: false }>> {
+  try {
+    const submodules = await submodulesOf(path)
+    if (!submodules.length) return { ok: true, force: false }
+    const work = await submoduleWork(path, submodules)
+    const status = await git(path, ['status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=none'], 60_000)
+    if (!status.ok) return { ok: false, reason: 'error', error: status.err.trim() }
+    if (status.out || work.changes.length || work.onlyHere.length) return { ok: false, reason: 'changes' }
+    return { ok: true, force: true }
+  } catch (e) {
+    return { ok: false, reason: 'error', error: e instanceof Error ? e.message : String(e) }
+  }
+}
+
+/**
  * Has git delete a worktree, the links in it that lead elsewhere taken away first: git would delete
  * what they lead to (see outsideLinks.ts). A link that cannot be taken away stops it, with nothing deleted.
- * Git deletes one with submodules only by force: then what git would have looked for, and what only the
- * submodules have, is looked for here.
  */
 async function removeByGit(root: string, path: string, discardChanges: boolean): Promise<{ ok: true } | Extract<RemoveWorktreeResult, { ok: false }>> {
   let force = discardChanges
   if (!discardChanges) {
-    try {
-      const submodules = await submodulesOf(path)
-      if (submodules.length) {
-        const work = await submoduleWork(path, submodules)
-        const status = await git(path, ['status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=none'], 60_000)
-        if (!status.ok) return { ok: false, reason: 'error', error: status.err.trim() }
-        if (status.out || work.changes.length || work.onlyHere.length) return { ok: false, reason: 'changes' }
-        force = true
-      }
-    } catch (e) {
-      return { ok: false, reason: 'error', error: e instanceof Error ? e.message : String(e) }
-    }
+    const needed = await needsForce(path)
+    if (!needed.ok) return needed
+    force = needed.force
   }
   let links: OutsideLink[] = []
   if (process.platform === 'win32') {
@@ -1332,6 +1339,14 @@ async function removeByGit(root: string, path: string, discardChanges: boolean):
       return changes ? { ok: false, reason: 'changes' } : { ok: false, reason: 'error', error: removed.err.trim() }
     }
     await sleep(1000)
+    // With force git does not look for changes itself: something may have been written meanwhile.
+    if (force && !discardChanges) {
+      const still = await needsForce(path)
+      if (!still.ok) {
+        await putLinksBack(links)
+        return still
+      }
+    }
   }
 }
 
