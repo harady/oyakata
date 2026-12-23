@@ -163,6 +163,9 @@ try {
   check('it stays muted when the app starts again', await until(async () =>
     (await label('Music page')) === 'Unmute tab' && (await isMuted(music)) === true))
 
+  // In the first half second a page that comes up can take the focus from the window, and a click on a menu just opened is lost.
+  await until(() => app.evaluate(({ webContents }) => webContents.getAllWebContents().filter((w) => w.getType() === 'webview').every((w) => !w.isLoading())))
+  await win.waitForTimeout(1000)
   await fromMenu('Music page', 'Unmute tab')
   check('its menu unmutes it, and a tab with no sound has no mark', await until(async () =>
     (await isMuted(music)) === false && (await label('Music page')) === null), JSON.stringify({ muted: await isMuted(music), mark: await label('Music page'), saved: saved().browserPages }))
