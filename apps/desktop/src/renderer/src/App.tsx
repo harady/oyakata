@@ -241,7 +241,8 @@ import { hasFileEdits, setEditorFinalNewline, setEditorFormatter } from './edito
 import { formattingChanges } from './editorFormat'
 import { EditorJumpContext, setEditorLook, type EditorJump } from './fileEditor'
 import type { DraftWorktreeAttempt } from './newSession'
-import { keepOnlyNewSessions, newSessionItem, saveNewSessionItem, saveNewSessionText } from './newSessionKept'
+import { pullRequestTask } from './itemsPullRequests'
+import { keepOnlyNewSessions, newSessionItem, newSessionPullRequest, saveNewSessionItem, saveNewSessionPullRequest, saveNewSessionText, type NewSessionPullRequest } from './newSessionKept'
 import { useAppearance } from './appearance'
 import { setFollowUps } from './followUpsChoice'
 import { anyFirstMessageWaiting } from './firstMessages'
@@ -1181,21 +1182,23 @@ export function App() {
    * where openDraft puts it. The folder is the one asked for, else the pane's
    * own session's folder, else the most recent one.
    */
-  const openNew = (opts: { paneId?: string; cwd?: string; worktreeName?: string; existingWorktree?: boolean; vendor?: VendorId; item?: Item } = {}) => {
+  const openNew = (opts: { paneId?: string; cwd?: string; worktreeName?: string; existingWorktree?: boolean; vendor?: VendorId; item?: Item; pullRequest?: NewSessionPullRequest } = {}) => {
     const fromPane = opts.paneId ? findPane(wb.layout, opts.paneId) : null
     const paneCwd = fromPane?.sessionId ? sessionsById.get(fromPane.sessionId)?.cwd : undefined
     const fallbackCwd = recentFolders(state.sessions)[0]
     // The project's own default agent, when it has one, before the general one.
     const vendor = opts.vendor ?? defaultVendor(state.settings, opts.cwd ?? (paneCwd || fallbackCwd))
-    // For an item: its own page, never one open for something else. The page already open for it is shown again as it was left.
-    const { item } = opts
-    const itemPages = item ? new Set(sessionsInLayout(wb.layout).filter((id) => sessionsById.get(id)?.draft && newSessionItem(id) === item.n)) : null
+    // For an item or a pull request: its own page, never one open for something else. The page already open for it is shown again as it was left.
+    const { item, pullRequest } = opts
+    const itsOwn = item ? (id: string) => newSessionItem(id) === item.n : pullRequest ? (id: string) => newSessionPullRequest(id)?.url === pullRequest.url : null
+    const itsPages = itsOwn ? new Set(sessionsInLayout(wb.layout).filter((id) => sessionsById.get(id)?.draft && itsOwn(id))) : null
     const input = {
       vendor,
       launch: newSessionDefaults(state.settings, vendor, opts.cwd ?? (paneCwd || fallbackCwd)),
-      cwd: itemPages?.size ? undefined : opts.cwd ?? (paneCwd || undefined),
+      cwd: itsPages?.size ? undefined : opts.cwd ?? (paneCwd || undefined),
       fallbackCwd,
-      preservedDrafts: new Set([...worktreeAttempts.keys(), ...(itemPages ? state.sessions.filter((s) => s.draft && !itemPages.has(s.id)).map((s) => s.id) : [])]),
+      // Its own page is shown again also while it asks something or could not make its worktree.
+      preservedDrafts: new Set(itsPages ? state.sessions.filter((s) => s.draft && !itsPages.has(s.id)).map((s) => s.id) : worktreeAttempts.keys()),
       paneId: opts.paneId,
       focusedPaneId: focusedId,
     }
@@ -1206,6 +1209,10 @@ export function App() {
       // A shell would run it.
       if (vendor !== 'shell') saveNewSessionText(id, item.goal ? `${item.title}\n\n${item.goal}` : item.title)
     }
+    if (pullRequest && opened.session.id === id) {
+      saveNewSessionPullRequest(id, pullRequest)
+      if (vendor !== 'shell') saveNewSessionText(id, pullRequestTask(pullRequest))
+    }
     const worktreeName = opts.worktreeName
     if (worktreeName) setWorktreeDraft({ id: opened.session.id, name: worktreeName })
     else if (opts.existingWorktree) setWorktreeDraft((draft) => draft?.id === opened.session.id ? undefined : draft)
@@ -1214,7 +1221,7 @@ export function App() {
       if (worktreeName || opts.existingWorktree) return updateDraft(draft.state, draft.session.id, { useWorktree: !!worktreeName })
       // A new page for a folder the last session started in a worktree of its own in has the worktree on again (one already open keeps what it has).
       const folder = draft.session.cwd
-      return draft.session.id === id && folder && worktreeRemembered(s.settings, folder) ? updateDraft(draft.state, draft.session.id, { useWorktree: true }) : draft.state
+      return draft.session.id === id && folder && (pullRequest || worktreeRemembered(s.settings, folder)) ? updateDraft(draft.state, draft.session.id, { useWorktree: true }) : draft.state
     })
     const holder = paneHolding(activeWorkbench(opened.state).layout, opened.session.id)
     if (holder) setFocusedPaneId(holder.id)
@@ -1280,6 +1287,7 @@ export function App() {
       openNew({ item, cwd: last && (last.worktree?.root ?? last.cwd) })
     },
     itemsPullRequests: {
+      onStartSession: (pullRequest: NewSessionPullRequest): void => openNew({ pullRequest, cwd: pullRequest.root }),
       known: hasOpenPullRequest,
       statusOf: (id: string) => statuses[id] ?? terminals.statusOf(id),
       autoFixOn: (id: string) => autoFixIds.has(id),
