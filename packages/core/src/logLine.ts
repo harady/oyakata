@@ -3,16 +3,18 @@
 // the secret part of an address, and any long unbroken run of letters and digits (a token, a
 // key, a hash) are masked; and a line is cut short, so the text of a file or a conversation an
 // error message happens to hold does not fill the log. The home folder is written as `~`.
-// Two things a report is traced by stay in part: the start of a commit's hash or a session's ID, and
-// the number of a run, a pull request or an issue on GitHub, without its repository's name.
+// Two things a report is traced by stay in part: the start of a commit's hash or a session's ID, where
+// the words right before it say that is what it is, and the number of a run, a pull request or an issue on GitHub, without its repository's name.
 
 /** Longest line kept; the rest is cut, and said so. */
 export const LOG_LINE_MAX = 2000
 
 const MASK = '[hidden]'
 
-/** A commit's or a file's hash (40 or 64 hex digits) or a UUID: its first eight say which one, and what is left out is too long to guess. */
-const ID = /(?<![A-Za-z0-9+/_=-])([0-9a-f]{8})(?:[0-9a-f]{32}|[0-9a-f]{56}|-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?![A-Za-z0-9+/_=-])/gi
+/** What says, right before a value, that it is a commit or a conversation's ID. Not "session_id=": a cookie is written so. */
+const ID_NAMED = String.raw`(?<![A-Za-z])(?:(?:commit|revision|HEAD|object|tree)(?:\s{0,3}[:=]\s{0,3}|\s{1,3})|(?:session|thread|conversation|turn)[ _-]?id\\?["']?(?:\s{0,3}:\s{0,3}|\s{1,3})|(?:session|thread|conversation|turn|resume)\s{1,3})\\?["'(]?`
+/** A hash (40 or 64 hex digits) or a UUID so named: its first eight say which one, and what is left out is too long to guess. */
+const ID = new RegExp(String.raw`(?<=${ID_NAMED})([0-9a-f]{8})(?:[0-9a-f]{32}|[0-9a-f]{56}|-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?![A-Za-z0-9+/_=@-])`, 'gi')
 /** A run, a pull request or an issue on GitHub, up to its number. */
 const GITHUB_NUMBER = /https:\/\/github\.com\/(?:<repo>|[\w.-]+\/[\w.-]+)\/((?:actions\/runs|pull|issues)\/\d{1,15}(?:\/job\/\d{1,15})?)(?![\w%+=-])/g
 
