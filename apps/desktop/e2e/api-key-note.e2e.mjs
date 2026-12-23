@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
+import { command } from './commandKey.mjs'
 import { closeApp, tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -100,7 +101,7 @@ try {
   await captureWindow(app, join(shotsDir, 'api-key-note-chat.png'))
   await removes('a chat', note, box)
   check('a chat: the box has the keyboard again', await box.evaluate((el) => el === document.activeElement))
-  await page.keyboard.press('Control+;')
+  await page.keyboard.press(command('Control+;'))
   const side = pane.locator('.side-question')
   await side.waitFor()
   note = await tells('a side chat', side, side.locator('textarea'))

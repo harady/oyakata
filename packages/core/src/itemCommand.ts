@@ -2,6 +2,7 @@
 // main process keeps the items, checks who may change what, and answers.
 
 import type { CliReply } from './cli.ts'
+import { readFlags, type ReadFlags } from './flags.ts'
 import type { ItemChange } from './items.ts'
 
 export type ItemRequest =
@@ -29,35 +30,12 @@ export const ITEM_HELP = [
 const refuse = (message: string): CliReply => ({ ok: false, message: `oyakata: ${message}` })
 
 /** The options given, and the words that are not options; a flag with no value takes the next word. */
-function readOptions(rest: readonly string[], valued: readonly string[], bare: readonly string[], many: readonly string[] = []):
-  { values: Record<string, string[]>; flags: Set<string>; words: string[] } | CliReply {
-  const values: Record<string, string[]> = {}
-  const flags = new Set<string>()
-  const words: string[] = []
-  for (let i = 0; i < rest.length; i++) {
-    const word = rest[i]!
-    if (word === '--') {
-      words.push(...rest.slice(i + 1))
-      break
-    }
-    if (!word.startsWith('--')) {
-      words.push(word)
-      continue
-    }
-    const eq = word.indexOf('=')
-    const flag = eq >= 0 ? word.slice(2, eq) : word.slice(2)
-    if (bare.includes(flag) && eq < 0) {
-      if (flags.has(flag)) return refuse(`give --${flag} once`)
-      flags.add(flag)
-      continue
-    }
-    if (!valued.includes(flag)) return refuse(`unknown option "--${flag}"; see oyakata help`)
-    const value = eq >= 0 ? word.slice(eq + 1) : rest[++i]
-    if (value === undefined) return refuse(`--${flag} needs a value`)
-    if (values[flag] && !many.includes(flag)) return refuse(`give --${flag} once`)
-    ;(values[flag] ??= []).push(value)
-  }
-  return { values, flags, words }
+function readOptions(rest: readonly string[], valued: readonly string[], bare: readonly string[], many: readonly string[] = []): ReadFlags | CliReply {
+  return readFlags(rest, { valued, bare, many }, {
+    unknown: (flag) => `oyakata: unknown option "--${flag}"; see oyakata help`,
+    noValue: (flag) => `oyakata: --${flag} needs a value`,
+    twice: (flag) => `oyakata: give --${flag} once`,
+  })
 }
 
 function itemNumber(word: string | undefined, action: string): number | CliReply {

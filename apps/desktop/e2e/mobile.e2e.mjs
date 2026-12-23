@@ -878,7 +878,7 @@ try {
   check('marked read for an ending other than the one shown, it stays unseen', olderEnding.ok === false && summary()?.doneUnseen === true, JSON.stringify(olderEnding))
   // Marked read right after the screenshot and while other rows may move: it goes.
   await doneRow.getByRole('button', { name: 'Mark as read' }).click()
-  check('marked read on the phone, it leaves "Your turn" and is seen on the computer', await until(async () => (await doneRow.count()) === 0 && !summary()?.doneUnseen), (await doneRow.innerText().catch(() => 'no row')) + ' ' + JSON.stringify(summary()?.log.slice(-2)))
+  check('marked read on the phone, it leaves "Your turn" and is seen on the computer', await until(async () => (await doneRow.count()) === 0 && !summary()?.doneUnseen), (await doneRow.innerText({ timeout: 500 }).catch(() => 'no row')) + ' ' + JSON.stringify(summary()?.log.slice(-2)))
   // Another, its note shown on the phone, marked read on the computer: its note goes.
   const notesN = Number((await asHelper('item', 'add', 'Tidy the notes')).message?.match(/item (\d+)/)?.[1])
   await asHelper('item', 'done', String(notesN), '--result', 'Tidied')
@@ -954,7 +954,7 @@ try {
   await new Promise((r) => setTimeout(r, 300))
   await phone.evaluate(() => window.seenGates.send.open())
   await until(() => phone.evaluate(() => window.seenAnswered === 2))
-  check('marked read, its row goes though its note was tapped', await until(async () => (await lastRow.count()) === 0), await lastRow.innerText().catch(() => 'no row'))
+  check('marked read, its row goes though its note was tapped', await until(async () => (await lastRow.count()) === 0), await lastRow.innerText({ timeout: 500 }).catch(() => 'no row'))
   await lastDone('Batch 100, fifth time')
   check('a note tapped before the list has its newer ending opens that once it comes', await until(() => lastIs('Batch 100, fifth time'), 20_000), await lastRow.innerText().catch(() => 'no row'))
   check('marked read on the computer, its note on the phone goes', await until(async () => !(await phone.evaluate((n) => window.notesShown.some((x) => x.data.item === n), notesN)), 20_000))
