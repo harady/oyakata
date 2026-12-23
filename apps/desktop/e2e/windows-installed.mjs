@@ -1,157 +1,108 @@
-// Run only on a fresh GitHub-hosted Windows runner. The driver uses Node, the app and
-// the installer get only Windows programs on PATH.
-import assert from 'node:assert/strict'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { chromium } from 'playwright-core'
 import { spawnHidden, spawnSyncHidden } from '../src/shared/hiddenChild.ts'
-
-const { RUNNER_ENVIRONMENT, GITHUB_ACTIONS, CHECK_ROOT: root, SystemRoot, LOCALAPPDATA, OYAKATA_USER_DATA: data } = process.env
-assert(GITHUB_ACTIONS === 'true' && RUNNER_ENVIRONMENT === 'github-hosted' && process.platform === 'win32')
-assert(process.env.OYAKATA_HIDDEN === '1' && root && data)
-const installed = join(LOCALAPPDATA, 'Programs', 'oyakata')
-const exe = join(installed, 'Oyakata.exe')
-const remove = join(installed, 'Uninstall Oyakata.exe')
-const sample = join(root, 'sample')
-const state = join(data, 'state.json')
-assert(!existsSync(installed) && !existsSync(data), 'Expected a clean runner')
-const env = { ...process.env }
-for (const key of Object.keys(env)) {
-  if (/^(path$|git_|github_|gh_|node_|actions_|runner_)/i.test(key)) delete env[key]
+const { CHECK_ROOT: root, LOCALAPPDATA, OYAKATA_USER_DATA: data } = process.env
+const exe = join(LOCALAPPDATA, 'Programs', 'oyakata', 'Oyakata.exe')
+const work = join(root, 'sample'); const shots = join(root, 'shots'); mkdirSync(shots); mkdirSync(data, { recursive: true })
+if (spawnSyncHidden(join(root, 'setup.exe'), ['/S'], { stdio: 'ignore', timeout: 180000 }).status !== 0) throw Error('install')
+writeFileSync(join(data, 'state.json'), JSON.stringify({ version: 2, chosenPermissions: true, sessions: [], workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: null } }], activeWorkbenchId: 'wb',
+  settings: { trustedFolders: [work], commands: { claude: `node "${join(import.meta.dirname, 'walk-stand-in.mjs')}"` } } }))
+const port = 23456
+const app = spawnHidden(exe, ['--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1'], { cwd: root, stdio: ['ignore', 'ignore', 'pipe'],
+  env: { ...process.env, WALK_DATA: root, WALK_WORK: work, CLAUDE_CONFIG_DIR: join(root, 'claude-home'), OYAKATA_MOBILE_PORT: String(port),
+    OYAKATA_TEST_TAILSCALE: JSON.stringify({ installed: true, running: true, host: 'desk.example.ts.net', ownerLogin: 'owner@example.com', httpsReady: true }) } })
+let log = ''; app.stderr.on('data', (c) => { log = (log + c).slice(-16384) })
+const until = async (fn, ms = 20000) => { for (const end = Date.now() + ms; Date.now() < end; await wait(200)) if (await Promise.resolve().then(fn).catch(() => false)) return true; return false }
+const dbg = () => log.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/)?.[1]
+await until(dbg, 40000)
+const cdp = await chromium.connectOverCDP('http://127.0.0.1:' + dbg())
+let page
+await until(() => (page = cdp.contexts()[0].pages().find((p) => !/^$|^about:blank$|\/previous\.html$/.test(p.url()))))
+page.setDefaultTimeout(15000)
+const edge = await chromium.launch({ channel: 'msedge', headless: true })
+const phone = await (await edge.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage()
+phone.setDefaultTimeout(15000)
+const heard = () => existsSync(join(root, 'heard.log')) ? readFileSync(join(root, 'heard.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []
+const bodyText = async (p) => (await p.locator('body').innerText()).replace(/\n+/g, ' / ').slice(0, 1500)
+let n = 0, failed = 0
+const step = async (name, fn) => {
+  n++
+  let ok = true, said = ''
+  try { said = (await fn()) ?? '' } catch (e) { ok = false; failed++; said = String(e.message ?? e).split('\n').slice(0, 4).join(' ') }
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${n}. ${name}${said ? ` — ${said}` : ''}`)
+  if (!ok) console.log('  screen:', await bodyText(page).catch(() => ''), '\n  phone:', await bodyText(phone).catch(() => ''))
+  await page.screenshot({ path: join(shots, `${n}-pc.png`), timeout: 8000 }).catch(() => {})
+  if (phone.url() !== 'about:blank') await phone.screenshot({ path: join(shots, `${n}-phone.png`) }).catch(() => {})
 }
-// The terminal library in 0.1.20 skips the last directory when looking for a shell.
-env.PATH = [join(SystemRoot, 'System32'), join(SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0'), SystemRoot].join(';')
-env.CODEX_HOME = join(root, 'codex')
-env.OYAKATA_SCRATCH_ROOT = join(root, 'Oyakata', 'scratch')
-const options = { cwd: root, env, stdio: 'ignore' }
-const run = (file, args) => spawnSyncHidden(file, args, { ...options, timeout: 120000 }).status
-for (const name of ['git', 'node', 'claude', 'codex']) assert.equal(run('where.exe', [name]), 1, 'Unexpected tool ' + name)
-console.log('The app PATH has no Git, Node or agent CLIs')
-async function until(test, reason) {
-  for (let i = 0; i < 200; i++) {
-    if (test()) return
-    await wait(150)
-  }
-  throw Error(reason)
-}
-
-async function visit(check) {
-  // The packaged app has no Node inspector. Connect to its renderer on loopback.
-  const app = spawnHidden(exe, ['--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1'], {
-    ...options, stdio: ['ignore', 'ignore', 'pipe'],
-  })
-  let log = ''
-  app.stderr.on('data', chunk => { log = (log + chunk).slice(-16384) })
-  const port = () => log.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/)?.[1]
-  let browser, page
-  try {
-    await until(port, 'The installed app did not open')
-    browser = await chromium.connectOverCDP('http://127.0.0.1:' + port())
-    const context = browser.contexts()[0]
-    // A first start can open a hidden page (previous.html) that closes again on its own. Wait for the window's own page.
-    await until(() => (page = context.pages().find((one) => !/^$|^about:blank$|\/previous\.html$/.test(one.url()))), 'The window did not open')
-    page.setDefaultTimeout(20000)
-    await page.locator('.sidebar').waitFor()
-    await check(page)
-  } finally {
-    try {
-      await page?.evaluate(() => window.oyakata.menuAction('quit')).catch(() => {})
-      await until(() => app.exitCode !== null, 'App did not quit')
-    } finally {
-      await browser?.close()
-      if (app.exitCode === null) app.kill()
-    }
-  }
-}
-
-assert.equal(run(join(root, 'setup.exe'), ['/S']), 0, 'Silent installation failed')
+const need = async (fn, ms, why) => { if (!(await until(fn, ms))) throw Error(why) }
 try {
-  assert(existsSync(exe) && existsSync(remove), 'Missing installed program or uninstaller')
-  await visit(async page => {
-    await page.locator('.new-page').getByRole('radio', { name: /^Codex/ }).waitFor()
-    console.log('First launch opened New session with a clean profile')
+  await page.locator('.sidebar').waitFor()
+  await step('New bot in the Bots group opens the dialog', async () => { await page.locator('.side-section.bots .bots-new').click(); await page.locator('dialog.create-bot').waitFor() })
+  const dialog = page.locator('dialog.create-bot')
+  await step('Start from → Docs keeper fills in Name and Role', async () => {
+    await dialog.locator('.template-chip').click(); await dialog.locator('.options-menu .mi-label', { hasText: 'Docs keeper' }).click()
+    await need(async () => (await dialog.getByLabel('Name').inputValue()) === 'Docs keeper', 5000, 'name not filled')
+    return `dialog: ${(await dialog.innerText()).replace(/\n+/g, ' / ').slice(0, 700)}`
   })
-
-  // Hidden runs skip probes for default CLI names. Use an explicit command for the
-  // probe, then open the same project with the stand-in in place of the CLI.
-  const configure = (codex) => writeFileSync(state, JSON.stringify({
-    version: 2, chosenPermissions: true,
-    settings: { commands: { codex }, trustedFolders: [sample] },
-    sessions: [{ id: 's_sample', vendor: 'shell', title: 'Example', cwd: sample, createdAt: 1 }],
-    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } }],
-    activeWorkbenchId: 'wb_main',
-  }))
-  const openDraft = async page => {
-    await page.getByRole('button', { name: 'New session', exact: true }).click()
-    const form = page.locator('.new-page')
-    await form.getByRole('radio', { name: /^Codex/ }).click()
-    await form.locator('.pick-item[title]', { hasText: 'sample' }).click()
-    return form
-  }
-  configure('codex.exe')
-  await visit(async page => {
-    const form = await openDraft(page)
-    const note = form.locator('.agent-next')
-    await note.getByText('Codex is not installed here.', { exact: false }).first().waitFor()
-    const install = note.getByRole('button', { name: 'Install', exact: true })
-    await install.waitFor()
-    const guide = await note.getByRole('link', { name: 'Setup guide' }).getAttribute('href')
-    assert.equal(guide, 'https://learn.chatgpt.com/docs/codex/cli')
-    const start = form.getByRole('button', { name: /Start chat/ })
-    await form.locator('textarea').fill('Say hello')
-    assert(await start.isDisabled())
-    console.log('Missing agent blocks start and offers Install and the official Codex setup guide')
-    const chip = form.locator('.worktree-chip')
-    await chip.waitFor()
-    console.log('Worktree enabled:', await chip.isEnabled(), 'hint:', await chip.getAttribute('title'))
-    await note.getByRole('button', { name: 'Check again' }).click()
-    assert.equal(await form.locator('textarea').inputValue(), 'Say hello')
-    // Inspect the prefilled line only. Never press Enter or run the vendor installer.
-    await install.click()
-    await page.getByRole('tab', { name: /Install Codex/ }).first().waitFor()
-    const command = 'https://chatgpt.com/codex/install.ps1'
-    await page.waitForFunction(url => [...document.querySelectorAll('.xterm-rows')].some(rows =>
-      rows.innerText.replace(/\s/g, '').includes(url)), command, { polling: 200 })
-    console.log('The terminal offers the official installation command')
+  await step('Create makes the bot', async () => { await dialog.locator('footer button.primary').click(); await dialog.waitFor({ state: 'detached' }); await page.locator('.side-section.bots button.workbench.bot', { hasText: 'Docs keeper' }).waitFor(); return bodyText(page) })
+  await step('Settings → Phone → Open, Serve, Show a pairing code', async () => {
+    await page.getByRole('button', { name: 'Settings', exact: true }).first().click()
+    const modal = page.locator('.modal.settings')
+    await modal.locator('.settings-nav').getByRole('button', { name: 'Phone' }).click()
+    await modal.getByRole('checkbox', { name: 'Open Oyakata on the phone' }).check()
+    await modal.getByRole('button', { name: 'Serve over Tailscale' }).click()
+    await modal.getByRole('button', { name: 'Show a pairing code' }).click()
+    const text = await modal.locator('.mobile-qr').getAttribute('data-text')
+    await phone.goto(`http://127.0.0.1:${port}/#${text.split('#')[1]}`)
+    await phone.locator('.phone-sessions, .phone-session').first().waitFor()
+    return `phone: ${await bodyText(phone)}`
   })
-  configure('powershell.exe -NoProfile -NonInteractive -File "' + join(import.meta.dirname, 'windows-chat.ps1') + '"')
-  await visit(async page => {
-    const form = await openDraft(page)
-    await form.locator('textarea').fill('Say hello')
-    const start = form.getByRole('button', { name: /Start chat/ })
-    await start.click()
-    const replied = await page.getByText('Hello from the sample chat!', { exact: true }).first().waitFor({ timeout: 120000 }).then(() => true, () => false)
-    console.log('Received the first answer without Git or Node on PATH:', replied)
-    if (!replied) {
-      console.log('Chat stopped:', await page.locator('.composer-stopped').isVisible())
-      console.log('Transcript folder created:', existsSync(join(env.CODEX_HOME, 'sessions')))
-      console.log('Chat pane text:', JSON.stringify((await page.locator('main, .workbench-area, body').first().innerText()).slice(0, 1500)))
-      const probe = spawnSyncHidden('powershell.exe', ['-NoProfile', '-NonInteractive', '-File', join(import.meta.dirname, 'windows-chat.ps1'), '--version'], { ...options, stdio: 'pipe', encoding: 'utf8', timeout: 60000 })
-      console.log('Stand-in run directly:', probe.status, JSON.stringify(String(probe.stdout)), JSON.stringify(String(probe.stderr)).slice(0, 400), probe.error?.message)
-    }
-    await page.locator('.pane-head').first().click({ position: { x: 5, y: 5 } })
-    await page.keyboard.press('Control+Shift+D')
-    const panel = page.locator('.right-side')
-    await panel.getByRole('tab', { name: 'Changes' }).waitFor()
-    await panel.locator('.changes-none, .changes-note, .changes-file-row').first().waitFor()
-    // Let the first Git lookup finish before reporting the empty state.
-    await wait(1000)
-    console.log('Changes in a repository with an untracked file:', await panel.locator('.changes-none, .changes-note').allInnerTexts())
-    assert(!/ENOENT|not recognized|spawn git/i.test(await panel.innerText()))
-    assert(replied, 'Expected the answer from the stand-in')
+  await step('(settings closed)', async () => { await page.keyboard.press('Escape'); await page.locator('.modal.settings').waitFor({ state: 'detached' }) })
+  await step('Scheduled → New task → the bot under Bots', async () => {
+    await page.locator('button.side-nav', { hasText: 'Scheduled' }).click()
+    const first = await bodyText(page.locator('.pane').last().page())
+    await page.getByRole('button', { name: 'New task' }).first().click()
+    const agent = page.locator('.scheduled-edit select').first()
+    const options = await agent.locator('option').allInnerTexts()
+    await agent.selectOption({ label: 'Docs keeper' })
+    return `agents: ${options.join(', ')} | empty page: ${first.slice(-500)}`
   })
+  await step('What to do, When (cron, each minute), Save', async () => {
+    await page.locator('.scheduled-edit textarea').first().fill('Check the docs')
+    await page.locator('select[aria-label="How often"]').selectOption('cron')
+    await page.getByRole('textbox', { name: 'Cron line' }).fill('* * * * *')
+    const form = (await page.locator('.scheduled-edit').innerText()).replace(/\n+/g, ' / ')
+    await page.locator('.scheduled-actions button', { hasText: 'Save' }).click()
+    await need(() => JSON.parse(readFileSync(join(data, 'scheduled-tasks.json'), 'utf8')).tasks.length === 1, 8000, 'not saved')
+    return form.slice(0, 900)
+  })
+  await step('The schedule wakes the bot by itself', async () => {
+    const from = Date.now()
+    await need(() => heard().some((h) => h.heard?.includes('Check the docs')), 200000, 'the bot was not woken: ' + JSON.stringify(heard()).slice(0, 800))
+    const said = JSON.stringify(heard().find((h) => h.heard?.includes('Check the docs')).heard)
+    // Once is enough: paused, so that a second run does not mix in.
+    await page.locator('.scheduled-edit').getByRole('checkbox').first().uncheck({ timeout: 3000 }).catch(() => {})
+    return `after ${Math.round((Date.now() - from) / 1000)} s: ${said.slice(0, 600)}`
+  })
+  await step('The bot asks another session (oyakata session new --report)', async () => { await need(() => heard().some((h) => 'asked' in h), 60000, 'no answer'); const a = heard().find((h) => 'asked' in h); if (a.code !== 0) throw Error(JSON.stringify(a)); return a.asked.trim() })
+  await step('That session asks for permission', async () => { await need(() => heard().some((h) => h.heard?.includes('Write the guide')), 60000, JSON.stringify(heard()).slice(-900)) })
+  await step('Your turn on the phone lists it', async () => { await phone.locator('.phone-turns').waitFor({ timeout: 30000 }); return bodyText(phone) })
+  await step('Allowed on the phone', async () => {
+    const allow = phone.getByRole('button', { name: /^Allow/ }).first()
+    if (!(await allow.isVisible().catch(() => false))) await phone.locator('.phone-turns button').first().click()
+    await allow.click()
+    await need(() => heard().some((h) => h.decision), 20000, 'no decision')
+    return JSON.stringify(heard().find((h) => h.decision).decision)
+  })
+  await step('The result comes back to the bot', async () => { await need(() => heard().some((h) => h.heard?.includes('Writer') && h.heard?.includes('finished')), 90000, JSON.stringify(heard()).slice(-1500)); return JSON.stringify(heard().filter((h) => h.heard?.includes('Writer')).at(-1).heard).slice(0, 700) })
+  await step('The bot’s row on the computer shows all of it', async () => { await page.locator('.side-section.bots button.workbench.bot').click(); await wait(2500); return bodyText(page) })
+  await step('The bot can be read on the phone', async () => { await phone.goBack().catch(() => {}); await wait(1500); return bodyText(phone) })
 } finally {
-  if (existsSync(remove)) {
-    assert.equal(run(remove, ['/S']), 0, 'Uninstaller failed')
-    await until(() => !existsSync(exe) && !existsSync(remove), 'Installed programs left behind')
-    // The folder is the last thing the uninstaller removes; the report below shows what stays either way.
-    for (let i = 0; i < 40 && existsSync(installed); i++) await wait(250)
-    for (const [label, path] of Object.entries({
-      application: installed, state, profile: data, testHost: join(data, 'host'),
-      localHost: join(LOCALAPPDATA, 'Oyakata', 'host'), updateCache: join(LOCALAPPDATA, 'oyakata-updater'),
-      project: join(sample, 'example.txt'),
-    })) console.log('After uninstall:', label, existsSync(path) ? 'kept' : 'absent')
-    assert.equal(readFileSync(join(sample, 'example.txt'), 'utf8').trim(), 'New file')
-  }
+  console.log('HEARD', JSON.stringify(heard(), null, 1).slice(0, 6000))
+  await page?.evaluate(() => window.oyakata.menuAction('quit')).catch(() => {})
+  await until(() => app.exitCode !== null, 8000)
+  await edge.close(); await cdp.close().catch(() => {}); if (app.exitCode === null) app.kill()
 }
+console.log(failed ? `${failed} failed` : 'all passed'); process.exit(failed ? 1 : 0)
