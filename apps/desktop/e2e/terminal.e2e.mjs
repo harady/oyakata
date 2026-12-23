@@ -625,6 +625,27 @@ try {
   await page.keyboard.type('ended\r')
   check('once the agent has ended, its context count is no longer shown', await until(page, async () => (await contextChip.count()) === 0, 10_000), String(await contextChip.count()))
 
+  // More matches than are counted: the last one is past the count, and is not said to be number 0.
+  await page.locator('.pane .tab', { hasText: 'A shell' }).click()
+  await page.locator('.pane .pane-body:not(.hidden) .xterm').first().click()
+  // Clears what earlier keys left on its input line (see below).
+  await page.keyboard.press(process.platform === 'win32' ? 'Escape' : 'Control+U')
+  await page.keyboard.type(process.platform === 'win32' ? 'for /l %i in (1,1,1200) do @echo many%i\r' : 'i=0; while [ $i -lt 1200 ]; do i=$((i+1)); echo many$i; done\r')
+  check('the shell prints many lines', await until(page, async () => (await rows()).includes('many1200'), 30_000))
+  await page.keyboard.press(command('Control+KeyF'))
+  await search.waitFor({ timeout: 5000 })
+  await page.keyboard.type('many')
+  const counted = () => search.locator('.ts-count').innerText()
+  await until(page, async () => /1000/.test(await counted()))
+  await page.keyboard.press('Shift+Enter')
+  await page.waitForTimeout(500)
+  const first = await counted()
+  await page.keyboard.press('Shift+Enter')
+  await page.waitForTimeout(500)
+  check('matches past the counted ones are said to be more', first === '1000+' && (await counted()) === '1000+', JSON.stringify([first, await counted()]))
+  await page.keyboard.press('Escape')
+  await until(page, async () => (await search.count()) === 0)
+
   // Last, because the preview takes a pane of its own and that changes the terminals' size.
   // An HTML file in the session's folder is previewed beside it by Ctrl+click.
   await page.locator('.pane .tab', { hasText: 'A shell' }).click()

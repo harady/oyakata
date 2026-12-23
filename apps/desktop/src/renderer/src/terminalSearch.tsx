@@ -11,6 +11,9 @@ import * as terminals from './terminalPool'
 import { ATTACH_EVENT, chatTakesFiles } from './attachments'
 import { useInWindow, useMenuDismiss } from './popup'
 
+/** The search counts no further than this (its default limit of marked matches), and gives no number to one past it. */
+const COUNTED_MAX = 1000
+
 /**
  * A search box over a session's terminal, at its top right. Typing finds as you go, marking
  * every match; Enter and Shift+Enter go to the next and previous one, Esc closes it.
@@ -52,7 +55,8 @@ export function TerminalSearch(props: { sessionId: string; focusRequest: number;
       terminals.find(sessionId, query, { caseSensitive, regex }, e.shiftKey ? -1 : 1)
     }
   }
-  const count = !query ? '' : !results || results.count === 0 ? t('No results') : `${results.index + 1} / ${results.count}`
+  const total = results && results.count >= COUNTED_MAX ? `${COUNTED_MAX}+` : results?.count
+  const count = !query ? '' : !results || results.count === 0 ? t('No results') : results.index < 0 ? total : `${results.index + 1} / ${total}`
   return (
     <div className="terminal-search" role="search" onMouseDown={(e) => e.stopPropagation()}>
       <input
