@@ -90,7 +90,7 @@ try {
   const asWindows = (name, path, host = 'wsl.localhost') => `\\\\${host}\\${name}${path.replaceAll('/', '\\')}`
 
   await choose(asWindows('No-Such-Linux', '/home/me'))
-  check('a distribution that is not there is refused, with why', await until(async () => /no distribution named No-Such-Linux/.test(await card.getByRole('alert').innerText())), await card.innerText())
+  check('a distribution that is not there is refused, with why', await until(async () => /no WSL 2 distribution named No-Such-Linux/.test(await card.getByRole('alert').innerText())), await card.innerText())
   check('and nothing is chosen', (await chosen()) === '', await chosen())
 
   const idle = distribution && process.env.CI ? distribution : stopped()[0]

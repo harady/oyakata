@@ -32,7 +32,7 @@ export async function wslFolder(path: string): Promise<WslFolder | string | null
   return one ? { machine: { kind: 'wsl', name: one.name }, path: found.path, running: one.running } : found.machine.name
 }
 
-export const notInWslText = (name: string): string => t('WSL has no distribution named {name} that a session can run in. It must be of WSL 2.', { name })
+export const notInWslText = (name: string): string => t('WSL has no WSL 2 distribution named {name}.', { name })
 
 /** What the entry in the list is called: WSL is only on Windows. */
 export const farFolderLabel = (): string => (window.oyakata.platform === 'win32' ? t('Folder over SSH or in WSL…') : t('Folder over SSH…'))
