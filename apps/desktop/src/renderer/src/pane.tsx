@@ -142,6 +142,8 @@ type PaneProps = {
   onMaximize: (paneId: string | null) => void
   onResize: (splitId: string, index: number, delta: number, other: number) => void
   onStartFresh: (session: Session) => void
+  /** Goes on, in the same tab, in a copy of a conversation another program has open. */
+  onContinueInCopy: (session: Session) => void
   /** Takes a chat back to before one of its messages (see rewindConversation), that message put back in its box. */
   onRewind: (session: Session, req: RewindRequest) => Promise<string | null>
   onUndoClear: (session: Session) => void
@@ -280,6 +282,7 @@ export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: 
           onNewShellDraft={() => props.onNewShellDraft(node.id)}
           draft={props}
           onStartFresh={props.onStartFresh}
+          onContinueInCopy={props.onContinueInCopy}
           onSignIn={props.onSignIn}
           onRewind={props.onRewind}
           onUndoClear={props.onUndoClear}
@@ -483,6 +486,8 @@ export function Pane(props: {
   onNewShellDraft: () => void
   draft: DraftActions
   onStartFresh: (session: Session) => void
+  /** Goes on, in the same tab, in a copy of a conversation another program has open. */
+  onContinueInCopy: (session: Session) => void
   /** Takes a chat back to before one of its messages (see rewindConversation), that message put back in its box. */
   onRewind: (session: Session, req: RewindRequest) => Promise<string | null>
   onUndoClear: (session: Session) => void
@@ -1202,6 +1207,7 @@ export function Pane(props: {
                 status={props.status}
                 agentMissing={agent.missing}
                 conversationGone={conversationGone}
+                onContinueInCopy={() => props.onContinueInCopy(session)}
                 commandPreviews={props.commandPreviews}
                 searchRequest={props.searchRequest}
                 onCloseSearch={props.onCloseSearch}

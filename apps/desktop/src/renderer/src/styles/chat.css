@@ -241,7 +241,8 @@
 .composer-stopped { flex-direction: column; align-items: stretch; gap: 4px; }
 .folder-trust { flex-direction: column; align-items: stretch; gap: 6px; }
 .folder-trust-path { overflow-wrap: anywhere; opacity: 0.85; }
-.folder-trust button { align-self: flex-start; }
+.folder-trust button, .composer-stopped button { align-self: flex-start; }
+.open-elsewhere-choice { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 10px 0; }
 .composer-error { margin: 0; max-height: 120px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* A permission prompt answered from the chat. */
 .approval { border: 1px solid var(--ask); border-left-width: 4px; border-radius: 8px; background: var(--panel); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
