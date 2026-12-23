@@ -4,6 +4,7 @@
 
 import { isImageFile, isPdfFile, type ChatAttachment, type FileLinkPosition } from '@oyakata/core'
 import { useEffect, useState } from 'react'
+import { farFile } from './farFile'
 import { t } from './i18n'
 import { mediaType } from '../../shared/mediaType'
 
@@ -66,7 +67,8 @@ export interface ChatFileOrigin {
 
 export interface OpenChatEditor {
   editorPath: string
-  origin: ChatFileOrigin
+  /** None for one a terminal names: it opens in the pane in use. */
+  origin?: ChatFileOrigin
   position?: FileLinkPosition
 }
 
@@ -123,6 +125,7 @@ export async function openPdf(path: string, cwd?: string): Promise<boolean> {
  * system picks. A relative path is taken from the session's folder.
  */
 export async function openFile(path: string, cwd?: string, origin?: ChatFileOrigin, position?: FileLinkPosition): Promise<string> {
+  if (farFile(path, cwd)) return openFarFile(path, cwd, origin, position)
   if (showMedia(path, cwd, origin?.sessionId)) return ''
   if (isPdfFile(path) && await openPdf(path, cwd)) return ''
   if (VIEWABLE_IMAGE.test(path)) {
@@ -140,6 +143,21 @@ export async function openFile(path: string, cwd?: string, origin?: ChatFileOrig
     }
   }
   return window.oyakata.openFile(path, cwd)
+}
+
+/** A file on another machine: an image in the viewer, any other in the editor, to read. No program of this computer can open it. */
+async function openFarFile(path: string, cwd?: string, origin?: ChatFileOrigin, position?: FileLinkPosition): Promise<string> {
+  if (VIEWABLE_IMAGE.test(path)) {
+    const url = await window.oyakata.imageFile(path, cwd).catch(() => null)
+    if (url) {
+      window.dispatchEvent(new CustomEvent<ShownImage>(SHOW_IMAGE_EVENT, { detail: { path, cwd, url, ...(origin ? { sessionId: origin.sessionId } : {}) } }))
+      return ''
+    }
+  }
+  const editorPath = await window.oyakata.chatEditorPath(path, cwd ?? '').catch(() => null)
+  if (!editorPath) return 'The file is not in the session’s folder on that machine, or the machine is not connected.'
+  window.dispatchEvent(new CustomEvent<OpenChatEditor>(OPEN_CHAT_EDITOR_EVENT, { detail: { editorPath, origin, position } }))
+  return ''
 }
 
 /** Answers to "is this file there?" for the chat, each kept a while so a reply asks once. */

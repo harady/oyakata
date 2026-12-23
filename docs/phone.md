@@ -17,6 +17,8 @@ Your phone does not connect to a server of ours. Oyakata keeps running on your c
 3. Choose **Show a pairing code**. A QR code appears. It works once, and for 10 minutes; five wrong tries end it.
 4. On the phone, scan it with the camera and open the page. The phone gets a token of its own and the code is taken out of the address. Your sessions are listed, the one active most recently first.
 
+To open the page on another computer of yours instead, choose **Copy link** under the QR code and open the link in that computer's browser, within the same 10 minutes. That computer needs Tailscale too, signed in with the same account. Whoever has the link can pair once, so send it only to yourself.
+
 To use the page like an app, add it to the phone's home screen from the browser's menu (**Settings → App** in the page says how for your browser).
 
 ## Get a note when an agent needs you
@@ -42,7 +44,7 @@ If the connection drops, the page says when it last heard from the computer and 
 
 ## Remove a phone, or use another computer
 
-- To end a phone's access, open **Settings → Phone** on the computer and choose **Remove** beside it under **Paired phones**; it can no longer get in at once. You can **Rename** a phone there too. On the phone, **Settings → Unpair this phone** does the same from its side.
+- To end a phone's access, open **Settings → Phone** on the computer and choose **Remove** beside it under **Paired devices**; it can no longer get in at once. You can **Rename** a phone there too. On the phone, **Settings → Unpair this phone** does the same from its side.
 - To use the phone with another computer, set that computer up as above and scan its pairing code. The page asks first, because a link for another computer is not the one this phone is paired with: **Pair with the other computer** switches, **Stay with the current computer** keeps things as they were. Only switch for a computer you know. To come back, scan a new code on the first one.
 
 ## What it cannot do

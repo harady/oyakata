@@ -1,7 +1,7 @@
 // End-to-end check of "Folder over SSH or in WSL…" in the New session page's folder list: a machine
 // is picked by the name the ssh settings give it, one that cannot be reached says why, nothing is
 // put on a machine before the person agrees, a folder there is picked, what the agent needs there is
-// said, and a shell starts in that folder there. Hidden like layout.e2e.mjs.
+// said, a shell starts in that folder there, and its files and what changed in it are shown. Hidden like layout.e2e.mjs.
 //
 // The other machine is this one, with another home folder, behind a stand-in for `ssh` that runs
 // what it is given in a shell here, on Linux. On Windows it is one with an SSH server, whose name is
@@ -14,10 +14,12 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
+import { changedRepository, checkChangesThere, gitIn } from './farChanges.mjs'
+import { checkFilesThere } from './farFiles.mjs'
 import { closeApp, rootArgs, tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -47,7 +49,8 @@ const root = tempFolder('far-folder-')
 const home = join(root, 'home')
 const there = join(root, 'there')
 const bin = join(root, 'bin')
-for (const folder of [join(home, '.ssh'), join(there, 'work', 'my app', '.git'), join(there, 'work', 'docs'), join(there, 'bin'), bin]) mkdirSync(folder, { recursive: true })
+for (const folder of [join(home, '.ssh'), join(there, 'work', 'my app'), join(there, 'work', 'docs'), join(there, 'bin'), bin]) mkdirSync(folder, { recursive: true })
+if (linux) changedRepository((name, text) => writeFileSync(join(there, 'work', 'my app', name), text), gitIn(join(there, 'work', 'my app')), join(there, 'pushed.git'))
 writeFileSync(join(home, '.ssh', 'config'), 'Host dev-box away\n  User me\nHost *.example.com\n  User other\n')
 writeFileSync(join(there, '.bashrc'), 'PATH=$HOME/bin:$PATH\n')
 writeFileSync(join(there, '.bash_profile'), '. ~/.bashrc\n')
@@ -57,6 +60,7 @@ writeFileSync(
   `#!/bin/sh
 for last; do before=$name; name=$last; done
 if [ "$before" = away ]; then echo "ssh: connect to host away port 22: Connection refused" >&2; exit 255; fi
+if [ -e '${root}/down' ]; then echo "ssh: connect to host dev-box port 22: Network is unreachable" >&2; exit 255; fi
 export HOME='${there}'
 cd && exec /bin/sh -c "$last"
 `,
@@ -156,6 +160,54 @@ try {
     await page.keyboard.press('Enter')
     check('a shell runs in that folder there', await until(async () => /AT=my app=42=END/.test(await text()), 60_000), (await text()).slice(-400))
     await shot('running')
+    await checkChangesThere(page, check, until, gitIn(join(there, 'work', 'my app')), { shot, pushes: true })
+    // Its connection is cut, and none can be made for a while.
+    const side = page.locator('.right-side')
+    writeFileSync(join(root, 'down'), '')
+    execFileSync('pkill', ['-f', 'far\\.js.{1,3}folder'])
+    check('cut off, the panel says so', await until(async () => /That machine is not connected/.test(await side.innerText()), 30_000), await side.innerText())
+    await shot('cut-off')
+    rmSync(join(root, 'down'))
+    // Looked at again as when the window comes back, which is at most every few seconds.
+    check('and shows the changes once it can be reached', await until(async () => {
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      return (await side.locator('.changes-file-row').count()) > 0
+    }, 30_000), await side.innerText())
+    const work = join(there, 'work', 'my app')
+    const place = `ssh://dev-box${work}`
+    await checkFilesThere(page, check, until, { app, write: (name, text) => {
+      mkdirSync(dirname(join(work, name)), { recursive: true })
+      writeFileSync(join(work, name), text)
+    }, place, shot })
+    // A folder of very many files, and a link that leads out of the session's folder.
+    mkdirSync(join(work, 'many'))
+    for (let i = 0; i < 30_000; i++) writeFileSync(join(work, 'many', `file-${i}.txt`), '')
+    writeFileSync(join(there, 'work', 'docs', 'secret.txt'), 'not in the folder')
+    symlinkSync(join(there, 'work', 'docs'), join(work, 'way-out'))
+    const files = page.locator('.right-side')
+    const linked = files.locator('[data-path="way-out"]')
+    check('a link is shown as one', await until(async () => /Link/.test(await linked.innerText()), 30_000))
+    const through = await page.evaluate(async (at) => [await window.oyakata.folderEntries(at, 'way-out'), await window.oyakata.readTextFile(`${at}/way-out/secret.txt`), await window.oyakata.fileExists('way-out/secret.txt', at)], place)
+    check('and nothing is read through it', JSON.stringify(through) === '[null,{"error":"unreadable"},false]', JSON.stringify(through))
+    const began = Date.now()
+    await files.locator('[data-path="many"]').click()
+    check('a folder of 30,000 files opens, and says that there are more', await until(async () => (await files.locator('[data-path="many/…"]').count()) === 1, 30_000))
+    console.log(`     it took ${Date.now() - began} ms`)
+    await files.locator('[data-path="many"]').click()
+
+    // The connection is cut with the files shown: they stay in view, and are followed again after it.
+    const apart = files.getByText(/^Not connected to dev-box\./)
+    writeFileSync(join(root, 'down'), '')
+    execFileSync('pkill', ['-f', 'far\\.js.{1,3}folder'])
+    check('cut off, the Files panel says so and keeps what it shows', (await until(() => apart.isVisible(), 30_000)) && (await files.locator('[data-path="a.txt"]').isVisible()), (await files.innerText()).slice(0, 600))
+    await shot('files-cut-off')
+    rmSync(join(root, 'down'))
+    check('which goes once it can be reached', await until(async () => {
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      return !(await apart.isVisible())
+    }, 30_000), (await files.innerText()).slice(0, 600))
+    writeFileSync(join(work, 'after-the-cut.txt'), '')
+    check('and a file made after that shows', await until(() => files.locator('[data-path="after-the-cut.txt"]').isVisible(), 30_000), (await files.innerText()).slice(0, 600))
   } else if (windowsHost) {
     await panel.getByRole('radio', { name: new RegExp(`^${windowsHost}`) }).click()
     await connect.click()

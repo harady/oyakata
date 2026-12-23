@@ -31,6 +31,7 @@ import {
   type AgentReadiness,
   type LaunchOptions,
   type Machine,
+  isCustomAgentId,
   parsePlace,
   placePlatform,
   type PullRequestToWorkOn,
@@ -53,6 +54,7 @@ import { FarFolder, farFolderLabel } from './farFolder'
 import { useHalfPane } from './halfPane'
 import { useMissingGitHint } from './gitHead'
 import { nameInside, useRepositoriesInside } from './appHooks/useRepositoriesInside'
+import { FolderTrustPath } from './folderTrustPath'
 import { currentLanguage, t } from './i18n'
 import { useSendWithModifierEnter } from './sendKeyChoice'
 import { MissingAgentNote, useMissingAgent, missingMessage } from './missingAgent'
@@ -138,8 +140,8 @@ export function NewSessionPage(props: {
   const place = session.cwd ? parsePlace(session.cwd) : null
   const there = place?.machine ?? null
   const windowsThere = !!there && placePlatform(session.cwd, '') === 'win32'
-  // On another machine only Claude Code and Codex run as a chat yet; the others start in a terminal there.
-  const chat = canStartAsChat(session.vendor) && (!there || session.vendor === 'claude' || session.vendor === 'codex')
+  // An agent added in the settings is a command of this computer: on another machine it starts in a terminal only.
+  const chat = canStartAsChat(session.vendor) && (!there || !isCustomAgentId(session.vendor))
   const primaryView = chat ? newSessionView(undefined, session.vendor, props.defaultView(session.vendor)) : 'terminal'
   const alternateView = primaryView === 'chat' ? 'terminal' : 'chat'
   // A chat may start another program than the terminal (an agent of one's own with a chat command):
@@ -522,7 +524,7 @@ export function NewSessionPage(props: {
         {attempt?.trust && attempt.trust.folder === session.cwd && worktree && (
           <div className="composer-note folder-trust" role="alertdialog" aria-label={t('Trust this folder?')}>
             <strong>{t('Do you trust the files in this folder?')}</strong>
-            <code className="folder-trust-path">{attempt.trust.root}</code>
+            <FolderTrustPath folder={attempt.trust.root} />
             <span>{t('Agents read the instructions in this folder and can run what is in it. Trust it only if you know where it came from.')}</span>
             <button type="button" className="primary" disabled={starting} onClick={() => start(attempt.view, attempt.trust?.root)}>{t('Trust this folder')}</button>
           </div>

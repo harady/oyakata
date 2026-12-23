@@ -15,9 +15,9 @@ export interface FolderEntry {
 
 /**
  * A file read to edit: its text and its time on disk, or why it was not (not text, too large, or
- * not a file of a session's folder that can be read).
+ * not a file of a session's folder that can be read; `apart`: it is on a machine not connected to).
  */
-export type TextFile = { text: string; mtimeMs: number; bom?: true } | { error: 'binary' | 'encoding' | 'large' | 'unreadable' }
+export type TextFile = { text: string; mtimeMs: number; bom?: true } | { error: 'binary' | 'encoding' | 'large' | 'unreadable' | 'apart' }
 
 /** A file saved (its new time on disk), or not: changed on disk since it was read, or it failed. */
 /** `missing`: the file is no longer on disk, and is written anew only when asked to (with no text expected there). */
@@ -27,6 +27,11 @@ export type SavedFile = { mtimeMs: number } | { error: 'changed'; mtimeMs: numbe
 export interface FolderListing {
   entries: FolderEntry[]
   more?: true
+}
+
+/** The folder is on another machine, which the app is not connected to now. */
+export interface FolderApart {
+  apart: true
 }
 
 /** The marks of a folder's files, read from git once, to look up for each row. */

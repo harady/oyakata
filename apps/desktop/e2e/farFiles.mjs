@@ -1,0 +1,105 @@
+// Sees that the Files panel shows the folder of the session shown, which is on another machine, that
+// its files open to read, and that nothing is offered that changes one or that opens a program here.
+// Used by the checks of each kind of machine, after changedRepository made the folder's repository.
+
+/** Says something of a file to the stand-in for an agent, which says it again: its reply names the file. */
+export async function nameFileInChat(page, check, until) {
+  const box = page.locator('.composer textarea')
+  await until(() => box.isEnabled(), 60_000)
+  await box.fill('look at `./a.txt` and `./none.txt`')
+  await box.press('Enter')
+  check('a file there that a reply names is a link', await until(async () => (await fileLinks(page).count()) > 0, 60_000), (await page.locator('.pane .chat').first().innerText().catch(() => '')).slice(-600))
+  check('one that is not there is none', (await page.locator('.pane .chat .file-link').filter({ hasText: 'none.txt' }).count()) === 0)
+}
+const fileLinks = (page) => page.locator('.pane .chat .file-link').filter({ hasText: 'a.txt' })
+
+/** `write`: a file in the folder there, in a folder of it made when it is not there yet. `place`: the folder, as the app names it. */
+export async function checkFilesThere(page, check, until, { app, write, place, chat = false, shot = async () => {} }) {
+  // Committed by now in the check of the changes there (farChanges.mjs), so changed once more.
+  write('a.txt', 'one\ntwo é\nmore\n')
+  write('picture.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="teal"/></svg>\n')
+  write('large.png', 'not one the viewer takes\n'.repeat(360_000))
+  write('docs/guide.md', 'See [the first file](../a.txt).\n')
+  write('binary.dat', 'a\0b')
+  write('long.log', 'a line of a log\n'.repeat(350_000))
+  const side = page.locator('.right-side')
+  const editor = page.locator('.pane .file-editor')
+  const lines = async () => (await editor.locator('.view-lines').innerText()).replace(/\u00a0/g, ' ')
+  const row = (path) => side.locator(`[data-path="${path}"]`)
+  const text = async () => (await side.innerText().catch(() => '')).slice(0, 800)
+
+  if (chat) {
+    check('the link is there in the conversation as it is read again', await until(async () => (await fileLinks(page).count()) > 0, 60_000), (await page.locator('.pane .chat').first().innerText().catch(() => '')).slice(-600))
+    await fileLinks(page).last().click()
+    check('the link opens the file in the editor', await until(async () => /two é/.test(await lines()), 30_000), (await page.locator('.pane').first().innerText().catch(() => '')).slice(0, 600))
+  }
+  if (!(await side.isVisible())) await page.locator('.side-toggle').click()
+  await side.getByRole('tab', { name: 'Files' }).click()
+  check('the files there are listed', await until(async () => (await row('a.txt').isVisible()) && (await row('new.txt').isVisible()), 30_000), await text())
+  check('with what git there says of them', await until(async () => (await row('a.txt').locator('.file-mark').innerText()) === 'M' && (await row('new.txt').locator('.file-mark').innerText()) === 'U', 30_000), await text())
+  check('it says whose files they are, to read', /These files are on .+ and are read-only here\./.test(await text()), await text())
+
+  await row('a.txt').dblclick()
+  check('a file opens in the editor', await until(async () => /two é/.test(await lines()), 30_000), await editor.innerText().catch(() => 'no editor'))
+  check('which says that it is to read', await editor.getByText(/This file is on .+ and is read-only here\./).isVisible())
+  await editor.locator('.view-lines').click()
+  await page.keyboard.type('typed here')
+  await page.waitForTimeout(500)
+  check('what is typed changes nothing', !/typed here/.test(await lines()))
+  await shot('files')
+
+  write('a.txt', 'one\ntwo é\nthree\n')
+  write('later.txt', 'made after the list was read\n')
+  check('a file made there meanwhile shows', await until(() => row('later.txt').isVisible(), 30_000), await text())
+  check('and the open one shows what was written', await until(async () => /three/.test(await lines()), 30_000), await lines().catch(() => ''))
+
+  await row('a.txt').click({ button: 'right' })
+  const menu = page.locator('.link-menu')
+  await menu.waitFor()
+  const items = (await menu.locator('.menu-item').allInnerTexts()).map((item) => item.split('\n')[0])
+  check('its menu opens it and copies its path', ['Open file', 'Copy path', 'Copy relative path', 'Copy file name'].every((item) => items.includes(item)), items.join())
+  check('and offers nothing that changes it, or that opens it with a program here', !items.some((item) => /^(New|Rename|Move|Open in|Reveal|Copy$|Attach|Save)/.test(item)), items.join())
+  await shot('files-menu')
+  await menu.locator('.menu-item').filter({ hasText: /^Copy path$/ }).click()
+  const copied = () => app.evaluate(() => globalThis.oyakataTestClipboard)
+  check('the path copied is the one it has there', await until(async () => (await copied()) === `${place.replace(/^[a-z]+:\/\/[^/]+/, '').replace(/^\/(?=[A-Z]:)/, '')}/a.txt`), await copied())
+
+  await row('picture.svg').click()
+  const viewer = page.locator('.image-viewer')
+  check('a picture shows in the viewer', await until(async () => (await viewer.locator('img').evaluateAll((all) => all.some((img) => img.naturalWidth === 40))), 30_000))
+  check('with no program here offered for it', (await viewer.getByText('Open in another app').count()) === 0)
+  await viewer.locator('img').last().click({ button: 'right' })
+  await menu.waitFor()
+  const offered = await menu.innerText()
+  check('nor saving a copy from its menu', /Copy path/.test(offered) && !/Save as/.test(offered), offered)
+  await page.keyboard.press('Escape')
+  await until(async () => (await menu.count()) === 0)
+  await page.keyboard.press('Escape')
+  await until(async () => (await viewer.count()) === 0)
+  await row('large.png').click()
+  check('one the viewer does not take says so in the editor', await until(() => editor.getByText('This file is too large to open here.').isVisible(), 30_000), await page.locator('.pane').first().innerText().catch(() => ''))
+
+  await row('docs').click()
+  await row('docs/guide.md').click({ timeout: 30_000 })
+  await page.getByRole('button', { name: 'Preview', exact: true }).click({ timeout: 10_000 }).catch(() => {})
+  await page.locator('.file-preview').getByRole('link', { name: 'the first file' }).click({ timeout: 30_000 })
+  check('a link in the preview of a document in a folder below opens the file it names', await until(async () => /three/.test(await lines()), 30_000), await page.locator('.pane').first().innerText().catch(() => ''))
+  await row('binary.dat').click()
+  check('one that is not text says so', await until(() => editor.getByText('This file is not text.').isVisible(), 30_000), await editor.innerText().catch(() => 'no editor'))
+  await row('long.log').click()
+  check('nor does a very large one open', await until(() => editor.getByText('This file is too large to open here.').isVisible(), 30_000), await editor.innerText().catch(() => 'no editor'))
+
+  const refused = await page.evaluate(async (at) => {
+    const above = at.slice(0, at.lastIndexOf('/'))
+    return {
+      above: await window.oyakata.folderEntries(above, ''),
+      up: await window.oyakata.folderEntries(at, '..'),
+      outside: await window.oyakata.readTextFile(`${above}/other.txt`),
+      written: await window.oyakata.writeTextFile(`${at}/a.txt`, 'x', null, false),
+      made: await window.oyakata.createFolderEntry(at, '', 'made.txt', false),
+      renamed: await window.oyakata.renameFolderEntry(at, 'a.txt', 'b.txt'),
+      gone: await window.oyakata.trashFolderEntry(at, 'a.txt'),
+    }
+  }, place)
+  check('nothing outside the folder is read, and nothing in it written', refused.above === null && refused.up === null && refused.outside.error === 'unreadable' && refused.written.error === 'failed' && !!refused.made.error && !!refused.renamed.error && refused.gone === false, JSON.stringify(refused))
+}
