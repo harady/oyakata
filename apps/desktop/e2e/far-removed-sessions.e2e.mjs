@@ -148,10 +148,13 @@ try {
 } finally {
   check('the app closes by itself', await closeApp(app, 'second', 30_000, { leaves: true }))
   try {
-    process.kill(hostThere(), 'SIGTERM')
+    const host = hostThere()
+    process.kill(host, 'SIGTERM')
+    await until(() => !runs(host))
   } catch {
     // It ended.
   }
+  check('its connections there end', await until(() => connections().length === 0), connections().join())
 }
 console.log(failed ? `${failed} FAILED` : 'all passed')
 process.exit(failed ? 1 : 0)
