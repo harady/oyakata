@@ -18,7 +18,7 @@ import { lastAnswer } from '../sessionRead'
 import { saveAttachment } from '../attachments'
 import { clearUnread, notePrompt, noteStatus, setUnread, turnEndedAt } from '../attention'
 import { chatImageFile, chatImagePath, grokImageNamed } from '../chatImages'
-import { readCodexInfo } from '../chatWatch'
+import { codexInfoOf } from '../chatWatch'
 import { codexServerPermissions } from '../codexAppServerSessions'
 import { claudeAiTitle } from '../claudeAiTitle'
 import { currentClaudeNames } from '../claudeNames'
@@ -279,7 +279,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     if (typeof threadId !== 'string') return null
     const live = typeof sessionId === 'string' ? codexServerPermissions(sessionId, threadId) : undefined
     if (live?.codexActivePermission) return live
-    return readCodexInfo(threadId)
+    return codexInfoOf(threadId)
   })
 
   // The window frame, scroll bars and native menus follow the Theme setting.

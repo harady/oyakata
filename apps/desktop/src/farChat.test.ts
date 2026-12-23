@@ -10,7 +10,7 @@ import { test } from 'node:test'
 import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt()
-const { chatMachineReached, readConversation, readToolDetail, refreshChatFolders, setStartFarWorker, unwatchAllChats, watchChat } = await import('./main/chatWatch.ts')
+const { chatMachineReached, codexInfoOf, readConversation, readToolDetail, refreshChatFolders, setStartFarWorker, unwatchAllChats, watchChat } = await import('./main/chatWatch.ts')
 const { machineOfConversation, noteFarConversations } = await import('./main/farConversations.ts')
 const { serveChatImage, chatImageFile, setChatImageFolder } = await import('./main/chatImages.ts')
 const { eachLine, FAR_ANSWER } = await import('./shared/farJobs.ts')
@@ -129,6 +129,20 @@ test('of the images a machine names, only its own are taken', async () => {
   s.say(result([own, 'oyakata-image://chat/a.png', 'oyakata-image://far/ssh%3Aother/chat/a.png', 'https://example.com/a.png', 7, data]))
   await wait()
   assert.deepEqual(got, [result([own, data])])
+})
+
+test('the model of a Codex conversation on another machine is read there', async () => {
+  const s = standIn()
+  setStartFarWorker(() => s.program)
+  const thread = '0b6b4bd8-3a41-4a3c-9a5e-0d3a5f0c1a77'
+  noteFarConversations([{ cwd: 'ssh://codex-box/home/me/app', vendorSessionId: thread }])
+  const info = codexInfoOf(thread)
+  chatMachineReached({ kind: 'ssh', name: 'codex-box' })
+  await wait()
+  const ask = s.asked.find((r) => r.kind === 'info') as Extract<Request, { kind: 'info' }>
+  assert.equal(ask.vendorSessionId, thread)
+  s.say({ kind: 'reply', id: ask.id, result: { model: 'a-model' } })
+  assert.deepEqual(await info, { model: 'a-model' })
 })
 
 test('a chat opened over and over waits, also when the worker starts for something else', async () => {

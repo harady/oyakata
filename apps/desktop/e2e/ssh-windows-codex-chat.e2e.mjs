@@ -93,6 +93,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
       out({ id: m.id, result: { turn: { id: turn, status: 'inProgress' } } })
       out({ method: 'turn/started', params: { threadId, turn: { id: turn, status: 'inProgress' } } })
       line('event_msg', { type: 'task_started', turn_id: turn })
+      line('turn_context', { turn_id: turn, model: 'stand-in' })
       line('response_item', { type: 'message', role: 'user', id: 'u-' + turn, content: [{ type: 'input_text', text: said }] })
       const text = 'Got it: ' + said + ' | ' + process.cwd() + ' | ' + process.platform + ' | ' + (process.env.USERNAME ?? '-')
       const item = 'msg_' + process.pid + '_' + n
@@ -159,6 +160,7 @@ try {
   await box.fill('hello there')
   await box.press('Enter')
   check('it runs there, in the folder, as the user, and answers', await until(async () => (await said()).includes(answer('hello there')), 60_000), (await said().catch(() => '')).slice(-600))
+  check('the model it says it runs with is shown', await until(async () => /stand-in/i.test(await page.locator('.composer').innerText()), 30_000), await page.locator('.composer').innerText())
   // Asked beside the conversation: a copy there answers, which is kept nowhere.
   await box.fill('/side which file was it?')
   await box.press('Enter')
