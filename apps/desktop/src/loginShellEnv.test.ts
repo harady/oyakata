@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { applyShellEnv, mergePath, parseShellEnv, readShellEnv } from './main/loginShellEnv.ts'
+import { join } from 'node:path'
+import { applyShellEnv, mergePath, parseShellEnv, readShellEnv, withInstallersFolder } from './main/loginShellEnv.ts'
 
 const MARK = '_OYAKATA_SHELL_ENV_'
 
@@ -43,6 +44,15 @@ test('a shell that cannot start gives nothing', async () => {
 test('the shell’s folders come first, then the others, each once', () => {
   assert.equal(mergePath('/opt/homebrew/bin:/usr/bin:/bin', '/usr/bin:/bin:/usr/sbin:/sbin'), '/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin')
   assert.equal(mergePath('/a::/b', undefined), '/a:/b')
+})
+
+test('the folder the agents’ installers use is looked in last, and stays when the shell’s PATH comes', { skip: process.platform === 'win32' && 'not on Windows' }, () => {
+  const installers = join('/Users/a', '.local', 'bin')
+  assert.equal(withInstallersFolder('/usr/bin:/bin', '/Users/a'), `/usr/bin:/bin:${installers}`)
+  assert.equal(withInstallersFolder(`${installers}:/usr/bin`, '/Users/a'), `${installers}:/usr/bin`)
+  const target: Record<string, string | undefined> = { PATH: withInstallersFolder('/usr/bin', '/Users/a') }
+  applyShellEnv({ PATH: '/opt/homebrew/bin:/usr/bin' }, target)
+  assert.equal(target.PATH, `/opt/homebrew/bin:/usr/bin:${installers}`)
 })
 
 test('a PATH read again brings the version managers\' values with it, as the first reading does', () => {

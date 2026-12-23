@@ -28,6 +28,8 @@ export interface MarkedTree {
   keepBranch?: true
 }
 
+const onItsDisks = ({ root, path }: MarkedTree): boolean => isLocalPath(root) && isLocalPath(path)
+
 /** The archive commands running now, by the mark of their worktree. */
 const archiving = new Map<string, ArchiveRunning>()
 
@@ -47,20 +49,23 @@ export const worktreeCalls = {
     await removeWorktree(made.root, made.path, made.branch, { discardChanges: true, dropBranch: true, keepBranch: made.keepsBranch === true })
     return { ok: false, error: 'The worktree could not be written to.' }
   },
-  'worktrees:state': async ({ root, path, branch, mark }: MarkedTree): Promise<WorktreeState> => {
+  'worktrees:state': async (tree: MarkedTree): Promise<WorktreeState> => {
+    const { root, path, branch, mark } = tree
     const none: WorktreeState = { changes: [], ignored: [], unmerged: null }
+    if (!onItsDisks(tree)) return { ...none, kept: 'other' }
     if (!existsSync(root)) return { ...none, repositoryGone: { folderLeft: existsSync(path) } }
     const found = await markedWorktree(root, path, mark)
     if (found === 'other') return { ...none, kept: 'other' }
     return found === 'gone' ? none : worktreeState(root, path, branch)
   },
-  'worktrees:links': async ({ root, path, mark }: MarkedTree) => ((await markedWorktree(root, path, mark)) === 'there' ? worktreeLinks(path) : []),
+  'worktrees:links': async (tree: MarkedTree) => (onItsDisks(tree) && (await markedWorktree(tree.root, tree.path, tree.mark)) === 'there' ? worktreeLinks(tree.path) : []),
   /** The text the app reads its commands for worktrees from (see repoSetup.ts). */
   'worktrees:repo-file': (root: unknown) => (isLocalPath(root) ? readRepoFile(root) : null),
   /** Runs a project's command in a worktree about to be deleted, in that machine's own shell for commands. */
-  'worktrees:archive': async ({ root, path, mark }: MarkedTree, command: string, timeoutMs: number): Promise<ArchiveEnd> => {
+  'worktrees:archive': async (tree: MarkedTree, command: string, timeoutMs: number): Promise<ArchiveEnd> => {
+    const { root, path, mark } = tree
     // There is nothing left to run it for.
-    if ((await markedWorktree(root, path, mark)) !== 'there' || !existsSync(path)) return { ok: true }
+    if (!onItsDisks(tree) || (await markedWorktree(root, path, mark)) !== 'there' || !existsSync(path)) return { ok: true }
     const run = archiving.get(mark) ?? runArchive(command, { cwd: path, env: { ...process.env, OYAKATA_ROOT_PATH: normalize(root), OYAKATA_WORKTREE_PATH: normalize(path), OYAKATA_WORKTREE_NAME: basename(path) }, timeoutMs })
     archiving.set(mark, run)
     try {
@@ -70,7 +75,9 @@ export const worktreeCalls = {
     }
   },
   'worktrees:archive-stop': ({ mark }: MarkedTree) => void archiving.get(mark)?.stop(),
-  'worktrees:remove': async ({ root, path, branch, mark, keepBranch }: MarkedTree, options: { discardChanges: boolean; dropBranch: boolean }): Promise<RemoveWorktreeResult> => {
+  'worktrees:remove': async (tree: MarkedTree, options: { discardChanges: boolean; dropBranch: boolean }): Promise<RemoveWorktreeResult> => {
+    const { root, path, branch, mark, keepBranch } = tree
+    if (!onItsDisks(tree)) return { ok: false, reason: 'error', error: 'What is there now is not the worktree Oyakata made.' }
     if (!existsSync(root)) return { ok: false, reason: 'error', error: 'The repository is not there.' }
     const found = await markedWorktree(root, path, mark)
     if (found === 'other') return { ok: false, reason: 'error', error: 'What is there now is not the worktree Oyakata made.' }
