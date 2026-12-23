@@ -81,7 +81,7 @@ function markGitFolders(folders: { path: string; git?: true }[]): void {
 function phoneSnapshot(): MobileSnapshot {
   const state = parseState(appState())
   if (!state) return { sessions: [], language: ui.language, start: { folders: [], agents: [] }, ...PHONE_SAYS }
-  const shown = mobileSnapshot(state, (id) => (waitingForTrust.has(id) ? 'needs-approval' : (statuses.get(id)?.status ?? 'not-started')), ui.language)
+  const shown = mobileSnapshot(state, (id) => statuses.get(id)?.status ?? 'not-started', ui.language, (id) => waitingForTrust.has(id))
   markGitFolders(shown.start.folders)
   // A bot's work conversation is listed only while it asks the person's permission: then it is their turn, and its note opens it.
   const botWork = new Set(listBots().flatMap((b) => (b.workSessionId ? [b.workSessionId] : [])))

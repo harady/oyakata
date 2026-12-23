@@ -429,9 +429,10 @@ export function App() {
   useEffect(
     () =>
       window.oyakata.onQuitAsked(async () => {
-        if (!terminals.workingByHooks().length) return window.oyakata.answerQuit(true)
+        const running = await window.oyakata.runningOnQuit().catch(() => [] as string[])
+        if (!terminals.workingByHooks().length && !running.length) return window.oyakata.answerQuit(true)
         await window.oyakata.quitAsking()
-        window.oyakata.answerQuit(terminals.agreeToStopWork())
+        window.oyakata.answerQuit(terminals.agreeToStopWork('quit', running))
       }),
     [],
   )

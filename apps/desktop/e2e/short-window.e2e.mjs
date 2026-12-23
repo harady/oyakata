@@ -142,6 +142,8 @@ const audit = (page, scope) =>
       const r = el.getBoundingClientRect()
       const style = getComputedStyle(el)
       if (r.width < 2 || r.height < 2 || style.visibility === 'hidden' || style.display === 'none' || el.closest('[hidden], [inert], [aria-hidden=true]')) continue
+      // Folded away in a closed <details> (its summary aside): not drawn, though it may still be given a place.
+      if (el.closest('details:not([open])') && !el.closest('summary')) continue
       // Where it can be seen: what lies out of a scrolled area is not on screen, so it is left out.
       let seen = { left: 0, top: 0, right: innerWidth, bottom: innerHeight }
       let clipped = false

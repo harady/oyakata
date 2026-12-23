@@ -3,7 +3,7 @@
 
 import { killTree } from '../shared/childEnd'
 import { spawnHidden } from '../shared/hiddenChild'
-import { runHidden } from './hiddenRun'
+import { endsWithApp, runHidden } from './hiddenRun'
 import type { pipeCommand } from './pipeCommand'
 
 export const OUTPUT_LIMIT = 512 * 1024
@@ -101,6 +101,8 @@ export function probe(program: Program, extra: string[], env: NodeJS.ProcessEnv,
       })
     } else {
       const child = spawnHidden('nice', ['-n', '10', program.file, ...args], { cwd: options.cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+      // A reading the app quits before does not stay after it.
+      endsWithApp(child, true)
       // The whole process group, which may outlive the program itself.
       stop = () => killTree(child, { group: true })
       child.stdout?.on('data', take)

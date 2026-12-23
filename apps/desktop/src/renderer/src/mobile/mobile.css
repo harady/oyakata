@@ -33,6 +33,7 @@ body { -webkit-text-size-adjust: 100%; }
 .ps-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .phone-session.unread .ps-title { font-weight: 700; }
 .ps-detail { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ps-waits { color: var(--ask); white-space: normal; }
 .phone-session .status, .phone-head .status { flex: 0 0 auto; font-size: 12px; padding: 2px 8px; }
 
 /* A session's chat: the whole screen, the conversation scrolling above the message box. Scrolling

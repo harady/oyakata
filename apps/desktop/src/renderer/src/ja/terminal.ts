@@ -40,6 +40,8 @@ export const terminal: Readonly<Record<string, string>> = {
   'Could not read the project preview configuration.': 'プロジェクトのプレビュー設定を読み込めませんでした。設定ファイルの書き方を確認してください。',
   'Enter a local HTTP or HTTPS URL without credentials, a query, or a fragment.': '認証情報、クエリ、フラグメントを含まないローカルの HTTP または HTTPS URL を入力してください。',
   'Please continue from where you left off.': '続きからお願いします。',
+  '1 session is working or running a command. Quit anyway? It stops now.': '1 件のセッションで、作業かコマンドが動いています。それでも終了しますか？いったん止まります。',
+  '{n} sessions are working or running a command. Quit anyway? They stop now.': '{n} 件のセッションで、作業かコマンドが動いています。それでも終了しますか？いったん止まります。',
   '{n} sessions are working. Quit anyway? They stop now, and are asked to go on when Oyakata starts again.': '{n} 件のセッションが作業中です。それでも終了しますか？いったん止まり、次に Oyakata を起動したときに、続きを頼みます。',
   '1 session is working. Restart to update anyway? It stops now, and is asked to go on once Oyakata is back.': '1 件のセッションが作業中です。それでもアップデートのために再起動しますか？いったん止まり、再起動のあとに、続きを頼みます。',
   '{n} sessions are working. Restart to update anyway? They stop now, and are asked to go on once Oyakata is back.': '{n} 件のセッションが作業中です。それでもアップデートのために再起動しますか？いったん止まり、再起動のあとに、続きを頼みます。',
