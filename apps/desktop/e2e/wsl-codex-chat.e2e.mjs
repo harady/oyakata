@@ -175,6 +175,20 @@ try {
   const opened = sent().find((m) => m.method === 'thread/start')
   check('as a new one, not a resume of one nobody made', !sent().some((m) => m.method === 'thread/resume'))
   check('its conversation is opened in the folder there', opened?.params?.cwd === folder, JSON.stringify(opened))
+  // A small picture attached is sent there, and Codex is given the path it has there.
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+  await box.evaluate((el, data) => {
+    const clipboardData = new DataTransfer()
+    clipboardData.items.add(new File([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], 'dot.png', { type: 'image/png' }))
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+  }, png)
+  check('a picture is attached', await until(() => page.locator('.composer .attachment').count().then((n) => n === 1)))
+  await box.fill('with a picture')
+  await box.press('Enter')
+  check('a message with a picture is answered', await until(async () => (await said()).includes(answer('with a picture')), 60_000), (await said().catch(() => '')).slice(-600))
+  const given = sent().filter((m) => m.method === 'turn/start').at(-1)?.params?.input?.find((x) => x.type === 'localImage')?.path ?? ''
+  check('the picture is given by the path it has there', given.startsWith('/') && /\/sessions\/s_codex\/attached-[0-9a-f]{8}\//.test(given), given || readThere('sent.log').slice(-600))
+  check('and is there whole', given !== '' && inWsl('base64', '-w0', given) === png)
   const all = readThere('sent.log')
   // The `oyakata` command there, as Codex runs a command.
   await box.fill('run oyakata')
