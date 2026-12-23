@@ -6,6 +6,7 @@ import type { PullRequestsApi } from '../shared/api'
 export const pullRequestsApi: PullRequestsApi = {
   pullRequests: (roots, links) => ipcRenderer.invoke('pr:list', roots, links),
   checkPullRequestToTie: (root, text) => ipcRenderer.invoke('pr:tie-check', root, text),
+  pullRequestsOverview: (again) => ipcRenderer.invoke('pr:overview', again),
   linkedPullRequests: (urls) => ipcRenderer.invoke('pr:linked', urls),
   pullRequestChecks: (items) => ipcRenderer.invoke('pr:checks', items),
   listPullRequestReviewComments: (root, number) => ipcRenderer.invoke('pr:review-comments', root, number),

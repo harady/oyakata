@@ -9,7 +9,10 @@ const fail: PullRequestCheck = { name: 'test', state: 'fail' }
 const running: PullRequestCheck = { name: 'build', state: 'pending' }
 
 test('a pull request is in one group, by what it waits for first', () => {
-  const stands = (pr: Parameters<typeof pullRequestStands>[0], ...statuses: Parameters<typeof pullRequestStands>[1]) => Object.values(pullRequestStands(pr, statuses)).join(': ')
+  const stands = (pr: Parameters<typeof pullRequestStands>[0], ...statuses: Parameters<typeof pullRequestStands>[1]) => {
+    const { group, why } = pullRequestStands(pr, statuses)
+    return `${group}: ${why}`
+  }
   assert.equal(stands({ checks: [pass], mergeable: 'yes', review: 'approved' }, 'waiting'), 'ready: checks passed, approved')
   // Where no review is required it can be merged unseen: that is said.
   assert.equal(stands({ checks: [pass], mergeable: 'yes' }, 'waiting'), 'ready: checks passed, not reviewed')
@@ -25,6 +28,19 @@ test('a pull request is in one group, by what it waits for first', () => {
   assert.equal(stands({}, 'waiting'), 'waiting: its checks could not be read')
   assert.equal(stands({ draft: true, checks: [pass], mergeable: 'yes', review: 'required' }, 'waiting'), 'draft: checks passed')
   assert.equal(stands({ draft: true, checks: [fail] }, 'waiting'), 'draft: checks failed: test')
+  // Asked of the person, so it is for them, a draft too.
+  assert.equal(stands({ checks: [pass], mergeable: 'yes', review: 'required', reviewRequested: true }), 'needs-work: asks for your review')
+  assert.equal(stands({ draft: true, checks: [], reviewRequested: true }), 'needs-work: asks for your review; whether it can be merged could not be read')
+  // The app has its session fix the checks; a conflict is left to someone.
+  assert.equal(stands({ checks: [fail], mergeable: 'yes', autoFix: true }, 'waiting'), 'waiting: checks failed: test; Auto-fix is on')
+  assert.equal(stands({ checks: [fail], mergeable: 'conflict', autoFix: true }, 'waiting'), 'needs-work: checks failed: test; conflicts with its base branch')
+})
+
+test('why it is there comes in parts too, to be said in another language', () => {
+  const many = ['a', 'b', 'c', 'd', 'e'].map((name): PullRequestCheck => ({ name, state: 'fail' }))
+  const { said, why } = pullRequestStands({ checks: many, mergeable: 'yes' }, [])
+  assert.deepEqual(said, [{ text: 'checks failed: {names} and {n} more', values: { names: 'a, b, c', n: '2' } }])
+  assert.equal(why, 'checks failed: a, b, c and 2 more')
 })
 
 test('the list says of each pull request where it stands and whose it is', () => {

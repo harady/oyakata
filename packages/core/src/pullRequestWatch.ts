@@ -189,6 +189,16 @@ export function lookAtAutoFix(mem: PullRequestWatchMemory, snap: PullRequestSnap
   return {}
 }
 
+/**
+ * Whether Auto-fix has yet to ask its agent about checks failing as these do. It has not when it asked
+ * already and they still fail, nor once it has sent all it may: they wait for a person then.
+ */
+export function autoFixWillAsk(mem: PullRequestWatchMemory, checks: readonly PullRequestCheck[] | undefined): boolean {
+  if (mem.ended || mem.fixWakes >= AUTO_FIX_LIMIT) return false
+  const asked = new Set(mem.failures.flatMap((key) => key.split('\n')))
+  return failureKey(checks).split('\n').some((line) => line && !asked.has(line))
+}
+
 /** What was asked has gone to the agent: not asked again. */
 export function autoFixSent(mem: PullRequestWatchMemory, ask: AutoFixAsk): void {
   mem.fixWakes++

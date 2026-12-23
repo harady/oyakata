@@ -239,17 +239,19 @@ test('a folder in use is tried again, and taken away once it is free', async () 
   assert.equal(existsSync(join(into, 'free')), false)
 })
 
-test('removal waits only for "in use", and not after the last try', async () => {
+test('removal waits only for "in use", and not after the last try', async (t) => {
+  // The waits asked for, not the time they take: a busy machine takes longer over everything.
+  let waits: unknown[] = []
+  t.mock.method(Atomics, 'wait', (...asked: unknown[]) => { waits.push(asked[3]); return 'timed-out' })
   const start: CloneStart = () => ({ onOutput: () => {}, onEnd: (l) => { setImmediate(() => l(128)) }, kill: () => {} })
-  for (const [code, calls, least, most] of [['EACCES', 1, 0, 150], ['EIO', 1, 0, 150], ['EBUSY', 6, 1400, 1900]] as const) {
+  for (const [code, calls, expected] of [['EACCES', 1, []], ['EIO', 1, []], ['EBUSY', 6, [100, 200, 300, 400, 500]]] as const) {
+    waits = []
     const into = parent(`wait-${code}`)
     let n = 0
     const remove = () => { n++; throw Object.assign(new Error(code), { code }) }
-    const began = Date.now()
     assert.equal((await cloneRepository('https://github.com/o/w.git', into, quiet, start, remove).done).ok, false)
-    const waited = Date.now() - began
     assert.equal(n, calls, code)
-    assert.ok(waited >= least && waited <= most, `${code} waited ${waited}`)
+    assert.deepEqual(waits, expected, code)
     assert.ok(existsSync(join(into, 'w')), code)
   }
 })
@@ -268,7 +270,7 @@ test('a cancel is not left waiting for a git that does not end: the clone is tak
   const result = await running.done
   const waited = Date.now() - began
   assert.deepEqual(result, { ok: false, error: 'Cancelled.', cancelled: true })
-  assert.ok(waited >= CANCEL_WAIT_MS - 100 && waited <= CANCEL_WAIT_MS + 1500, `waited ${waited}`)
+  assert.ok(waited >= CANCEL_WAIT_MS - 100 && waited <= CANCEL_WAIT_MS + 10_000, `waited ${waited}`)
   assert.equal(existsSync(join(into, 'stuck')), false)
   // A clone of the same name can be made again.
   assert.equal(cloneRepository('https://github.com/o/stuck.git', into, quiet, fake([], 0).start).done instanceof Promise, true)

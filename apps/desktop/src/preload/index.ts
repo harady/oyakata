@@ -362,7 +362,7 @@ const api: OyakataApi = {
     ipcRenderer.on('app:fold', handler)
     return () => ipcRenderer.removeListener('app:fold', handler)
   },
-  folded: (view) => ipcRenderer.send('app:folded', view),
+  folded: (view, stay) => ipcRenderer.send('app:folded', view, stay),
   foldedView: () => ipcRenderer.invoke('app:folded-view'),
   pendingNotificationClick: () => ipcRenderer.invoke('notify:pending'),
   onNotificationClick: (listener) => {

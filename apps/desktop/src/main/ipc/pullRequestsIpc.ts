@@ -1,4 +1,5 @@
 import type { IpcMain } from 'electron'
+import { pullRequestsOverview } from '../pullRequestsOverview'
 import { openUrl } from '../outsideApp'
 import { pullRequestWatches } from '../pullRequestWatching'
 import { send } from '../mainContext'
@@ -6,6 +7,8 @@ import { pullRequestReviewView, submitPullRequestReview } from '../pullRequestRe
 import { autoMergePullRequest, changePullRequestState, fixChecksText, githubBudget, githubIssues, githubReferences, linkedPullRequests, listPullRequestReviewComments, mergePullRequest, pullRequestActivity, pullRequestCheckLog, pullRequestChecks, pullRequestMergeView, pullRequestPage, pullRequestParts, pullRequestReviewActor, pullRequestReviewers, projectPullRequests, pullRequestsOf, pullRequestToTie, requestPullRequestReviewers, writePullRequestReviewComment } from '../pullRequests'
 
 export function registerPullRequestsIpc(ipcMain: IpcMain): void {
+  // Those of every repository together, for the items' page.
+  ipcMain.handle('pr:overview', (_e, again: unknown) => pullRequestsOverview(again === true))
   // The pull requests of the sessions' branches (see pullRequests.ts). The page opened is the
   // one the app looked up itself, never an address from the page.
   ipcMain.handle('pr:list', (_e, roots: unknown, links: unknown) => pullRequestsOf(Array.isArray(roots) ? roots : [], links))
