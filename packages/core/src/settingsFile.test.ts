@@ -35,6 +35,7 @@ const PRIVATE = {
   rememberedWorktrees: ['C:/secret-remembered-worktree'],
   repositoryPreferences: [{ folder: 'C:/secret-repository' }],
   allowSkippingPermissions: false,
+  terminalClipboardWrites: false,
   mobile: true,
   mobileRelay: true,
   recentModels: { claude: ['secret-recent'] },
@@ -71,6 +72,21 @@ test('nothing private is written, whatever the settings and the workbenches hold
   assert.deepEqual(Object.keys(settings).sort(), SETTINGS_FILE_KEYS.filter((k) => k !== 'defaultVendor').sort())
   assert.deepEqual(settings.newSessionDefaults, { claude: { model: 'opus', effort: 'high' }, codex: { effort: 'low' } })
   assert.deepEqual(settings.hiddenAgents, ['codex'])
+})
+
+test('a model that names a cloud account, a project or a server is left out; its effort goes', () => {
+  const modelIn = (model: string) => {
+    const file = JSON.parse(settingsFileText(stateWith({ newSessionDefaults: { claude: { model, effort: 'low' } } }), about)) as { settings: { newSessionDefaults: unknown } }
+    return file.settings.newSessionDefaults
+  }
+  for (const model of ['arn:aws:bedrock:us-east-1:123456789012:x', 'projects/my-project/models/x', 'accounts/me/models/x', 'https://models.example.com/x', 'C:/models/x'])
+    assert.deepEqual(modelIn(model), { claude: { effort: 'low' } }, model)
+  for (const model of ['opus[1m]', 'openai/gpt-x', 'us.anthropic.claude-x-v1:0']) assert.deepEqual(modelIn(model), { claude: { model, effort: 'low' } }, model)
+})
+
+test('a terminal kept from the clipboard stays so', () => {
+  const state = stateWith({ terminalClipboardWrites: false })
+  assert.deepEqual(takeSettingsFile(state, fileOf({ terminalClipboardWrites: null }), 'win32').settings, state.settings)
 })
 
 test('a file brings in no command, folder or loosened guard, even one written into it by hand', () => {

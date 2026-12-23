@@ -43,7 +43,6 @@ const IN_FILE = {
   terminalCursorBlink: true,
   terminalBoldBright: true,
   terminalScrollback: true,
-  terminalClipboardWrites: true,
   terminalYenBackslash: true,
   terminalUrlClick: true,
   editorWordWrap: true,
@@ -102,6 +101,7 @@ const IN_FILE = {
   repositoryPreferences: false,
   // Guards.
   allowSkippingPermissions: false,
+  terminalClipboardWrites: false,
   mobile: false,
   mobileRelay: false,
   // Remembered from use, or tied to data that does not go along.
@@ -127,8 +127,8 @@ export interface SettingsFile {
   workbenches: FileWorkbench[]
 }
 
-/** A model given by a place on this computer, or by an address that names a cloud account. */
-const namesAPlace = (model: string | undefined): boolean => !!model && /^([a-z]:|arn:)/i.test(model)
+/** A model given by a place on this computer, a server's address, or a path that names a cloud account or project. */
+const namesAPlace = (model: string | undefined): boolean => !!model && /^([a-z]:|arn:|projects\/|accounts\/)|:\/\//i.test(model)
 
 function withoutUndefined<T extends object>(value: T): T {
   return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T

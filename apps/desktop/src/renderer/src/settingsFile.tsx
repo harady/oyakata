@@ -7,7 +7,7 @@ import {
   DEFAULT_BROWSER_IDLE_HOURS, DEFAULT_BRANCH_PREFIX, defaultSessionView, defaultVendor, editorWordWrap, effortLabel, FOLLOW_UP_CHOICES, followUpsOf,
   hidesBotsSection, hidesDetachedWorktrees, installsUpdatesOnQuit, KEEP_AWAKE_CHOICES, keepAwakeMode, keepsProcessorsFree, keysForPlatform,
   LANGUAGE_CHOICES, languageSetting, lowersAgentPriority, NOTIFICATION_SOUNDS, notificationDelivery, planSettingsFile, sendsWithModifierEnter,
-  SHORTCUTS, suggestsPrompts, takeSettingsFile, TERMINAL_COLOR_THEMES, TERMINAL_CURSOR_CHOICES, terminalClipboardWrites, terminalFontSize, terminalLook,
+  SHORTCUTS, suggestsPrompts, takeSettingsFile, TERMINAL_COLOR_THEMES, TERMINAL_CURSOR_CHOICES, terminalFontSize, terminalLook,
   terminalScrollback, THEME_CHOICES, themeSetting, updateChannelOf, updateModeOf, vendorById,
   type AppSettings, type AppState, type SettingsFile, type SettingsFileKey, type VendorId,
 } from '@oyakata/core'
@@ -51,7 +51,6 @@ const WORDS: Record<SettingsFileKey, { name: () => string; say: (s: AppSettings)
   terminalCursorBlink: { name: () => t('Blinking terminal cursor'), say: (s) => onOff(terminalLook(s).cursorBlink) },
   terminalBoldBright: { name: () => t('Bold text in bright colors'), say: (s) => onOff(s.terminalBoldBright !== false) },
   terminalScrollback: { name: () => t('Terminal scrollback'), say: (s) => t('{n} lines', { n: terminalScrollback(s).toLocaleString('en-US') }) },
-  terminalClipboardWrites: { name: () => t('Terminal clipboard'), say: (s) => onOff(terminalClipboardWrites(s)) },
   terminalYenBackslash: { name: () => t('Japanese yen key'), say: (s) => onOff(s.terminalYenBackslash === true) },
   terminalUrlClick: {
     name: () => t('Terminal URL clicks'),
