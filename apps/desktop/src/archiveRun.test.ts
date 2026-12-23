@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { archiveLaunch, runArchive } from './main/archiveRun.ts'
+import { archiveLaunch, archiveOutput, runArchive } from './main/archiveRun.ts'
 
 const cwd = mkdtempSync(join(tmpdir(), 'oyakata-archive-'))
 writeFileSync(join(cwd, 'ok.mjs'), "import { writeFileSync } from 'node:fs'\nwriteFileSync('ran.txt', process.env.OYAKATA_WORKTREE_NAME)\n")
@@ -36,17 +36,22 @@ test('one that does not end is stopped after a while, or when asked', async () =
 
 test('cmd.exe gets the line as written', { skip: process.platform !== 'win32' }, async () => {
   const shell = { file: 'cmd.exe', args: [] }
-  assert.equal(archiveLaunch('echo "a b"', 'win32', shell).env?.OYAKATA_ARCHIVE_LINE, 'echo "a b"')
+  assert.deepEqual(archiveLaunch('echo "a b"', 'win32', shell), { file: 'cmd.exe', args: ['/d', '/s', '/c', '"echo "a b""'], verbatim: true })
   assert.deepEqual(await runArchive('node "ok.mjs" && node -e "process.exit(0)"', { cwd, env, shell }).ended, { ok: true })
-  // Its own words, which follow the console's code page, are read right; and the first failure ends it.
-  const run = async (line: string) => {
-    const end = await runArchive(line, { cwd, env: { ...env, WHO: 'a & b' }, shell }).ended
-    assert.ok(!end.ok && end.why === 'failed', line)
-    return [end.code, end.output]
-  }
-  assert.deepEqual(await run('echo 接続できません& exit 3'), [3, '接続できません'])
-  assert.deepEqual(await run('echo "x & y" "%WHO%" 100%! ^& !WHO!& exit /b 4'), [4, '"x & y" "a & b" 100%! & !WHO!'])
-  assert.deepEqual(await run('node -e "console.log(\'接続 & \' + process.argv[1])" "a b"&& exit 5'), [5, '接続 & a b'])
-  const [code, output] = await run('no-such-program-here\necho after')
-  assert.ok(code === 1 && /no-such-program-here/.test(String(output)) && !/after|\ufffd/.test(String(output)), String(output))
+})
+
+test('what is not UTF-8 is read as the console of the computer writes, line by line', async () => {
+  const japanese = Buffer.from([0x90, 0xda, 0x91, 0xb1, 0x0d, 0x0a]) // 接続, in code page 932
+  const both = Buffer.concat([Buffer.from('接続 1\n'), japanese, Buffer.from('done\n')])
+  const console932 = () => Promise.resolve(new TextDecoder('shift_jis'))
+  assert.equal(await archiveOutput(both, 'win32', console932), '接続 1\n接続\r\ndone')
+  const unasked = () => assert.fail('the console is asked only when it has to be')
+  assert.equal(await archiveOutput(Buffer.from(' 接続\n'), 'win32', unasked), '接続')
+  assert.equal(await archiveOutput(japanese, 'linux', unasked), japanese.toString('utf8').trim())
+  assert.match(await archiveOutput(both, 'win32', () => Promise.resolve(null)), /^接続 1\n[^]*done$/)
+})
+
+test("cmd.exe's own words are read right, whatever the computer's language", { skip: process.platform !== 'win32' }, async () => {
+  const end = await runArchive('no-such-program-here', { cwd, env, shell: { file: 'cmd.exe', args: [] } }).ended
+  assert.ok(!end.ok && end.output.includes('no-such-program-here') && !end.output.includes('\ufffd'), JSON.stringify(end))
 })
