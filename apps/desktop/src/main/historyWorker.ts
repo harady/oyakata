@@ -28,6 +28,7 @@ import {
   pastConversationIn,
   pastConversationMetadata,
   pastHead,
+  pastKept,
   pastTail,
   type HistoryVendor,
   type PastConversation,
@@ -271,8 +272,9 @@ async function readFound(f: Found, names: ReadonlyMap<string, string>): Promise<
       }
       const n = Math.min(TAIL, f.size)
       const tail = head!.noOnes ? { id: '', title: '', branch: '', last: '' } : pastTail(f.vendor, await readAt(handle, f.size - n, n), n >= f.size)
-      remember(read, f.file, { revision: f.revision, head: head!, tail }, CACHE_MAX)
-      return pastConversation(f.vendor, f.file, head!, tail, f.mtimeMs, names)
+      const kept = pastKept(head!, tail)
+      remember(read, f.file, { revision: f.revision, ...kept }, CACHE_MAX)
+      return pastConversation(f.vendor, f.file, kept.head, kept.tail, f.mtimeMs, names)
     } finally {
       await handle.close()
     }
