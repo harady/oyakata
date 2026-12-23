@@ -227,7 +227,22 @@ await check('the paired phone is saved as it was', () => {
   }
 })
 
-if (windows) assert.equal(run(join(installed, 'Uninstall Oyakata.exe'), ['/S']), 0, 'Uninstaller failed')
+if (windows) await check('the uninstaller waits for the program to be free, and removes it', async () => {
+  // A program's file can still be in use for a moment when its turn comes. Here another program has it
+  // open until the uninstaller has removed the updater's folder, which it does just before, and 2 seconds more.
+  const updates = join(LOCALAPPDATA, 'oyakata-updater')
+  assert(existsSync(updates), 'No folder of the updater to go by')
+  const waits = after.localeCompare('0.1.32.0', 'en', { numeric: true }) > 0
+  const holder = waits && spawnHidden('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+    `$file = [IO.File]::Open('${exe}', 'Open', 'Read', 'Read'); 'held'; for ($i = 0; $i -lt 600 -and (Test-Path -LiteralPath '${updates}'); $i++) { Start-Sleep -Milliseconds 100 }; Start-Sleep 2; $file.Close()`],
+  { env, stdio: ['ignore', 'pipe', 'ignore'] })
+  if (holder) await new Promise((resolve, reject) => {
+    holder.stdout.once('data', resolve)
+    holder.once('exit', () => reject(Error('The program could not be held open')))
+  })
+  assert.equal(run(join(installed, 'Uninstall Oyakata.exe'), ['/S']), 0, 'Uninstaller failed')
+  await until(() => !existsSync(exe), 'The program is still there')
+})
 assert.deepEqual(problems, [], `Lost in the upgrade from ${before} to ${after}`)
 console.log(`Upgraded from ${before} to ${after}: all that was made is kept`)
 process.exit(0)
