@@ -78,7 +78,9 @@ function load(): Saved {
       return task ? [task] : []
     })
     // Only one with an ID: one with none is no task of any version's.
-    const others = all.filter((t) => !parseTask(t) && typeof (t as { id?: unknown } | null)?.id === 'string')
+    // One of an ID a task read has is not kept: it would be written back beside it.
+    const read = new Set(tasks.map((t) => t.id))
+    const others = all.filter((t) => !parseTask(t) && typeof (t as { id?: unknown } | null)?.id === 'string' && !read.has((t as { id: string }).id))
     notRead = { tasks: others, keys: unknownKeys(raw, SAVED_KEYS) }
     const ids = new Set([...tasks.map((t) => t.id), ...others.map((t) => (t as { id: string }).id)])
     const keep = <T>(map: unknown): Record<string, T> =>
