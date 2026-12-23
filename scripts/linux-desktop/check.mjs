@@ -20,7 +20,8 @@ const input = spawnHidden('python3', [join(import.meta.dirname, kde ? 'input-kde
 input.stderr.on('data', (d) => console.log('input said:', String(d)))
 const said = createInterface({ input: input.stdout })[Symbol.asyncIterator]()
 const hand = async (line) => { input.stdin.write(line + '\n'); const { value } = await said.next(); if (value !== 'done') console.log('input:', line, value); await wait(250) }
-const shot = (name) => { const r = kde ? spawnSyncHidden('timeout', ['20', 'spectacle', '-b', '-n', '-f', '-o', join(out, name + '.png')], { encoding: 'utf8' }) : spawnSyncHidden('gdbus', ['call', '--session', '-d', 'org.gnome.Shell.Screenshot', '-o', '/org/gnome/Shell/Screenshot', '-m', 'org.gnome.Shell.Screenshot.Screenshot', 'true', 'false', join(out, name + '.png')], { encoding: 'utf8' }); if (r.status) console.log('picture:', r.stderr.trim()) }
+const shot = (name) => { const r = kde ? spawnSyncHidden('timeout', ['8', 'python3', join(import.meta.dirname, 'shot-kde.py'), join(out, name + '.png')], { encoding: 'utf8' }) : spawnSyncHidden('gdbus', ['call', '--session', '-d', 'org.gnome.Shell.Screenshot', '-o', '/org/gnome/Shell/Screenshot', '-m', 'org.gnome.Shell.Screenshot.Screenshot', 'true', 'false', join(out, name + '.png')], { encoding: 'utf8' }); if (r.status) console.log('picture:', r.stderr.trim().split('\n').at(-1)) }
+const windows = () => { if (kde) console.log('windows:', spawnSyncHidden('timeout', ['5', 'gdbus', 'call', '--session', '-d', 'org.kde.KWin', '-o', '/WindowsRunner', '-m', 'org.kde.krunner1.Match', ''], { encoding: 'utf8' }).stdout.slice(0, 1500)) }
 const until = async (test, seconds = 15) => { for (const end = Date.now() + seconds * 1000; Date.now() < end; await wait(250)) if (await test()) return true; return false }
 let bad = 0
 const check = (name, ok, detail = '') => { if (!ok) bad++; console.log(ok ? 'PASS' : 'FAIL', name, detail) }
@@ -87,6 +88,7 @@ try {
   shot('6-pasted')
   await page.evaluate(() => void window.open('https://example.com/from-oyakata'))
   check('a link opens in the person\'s browser', await until(() => existsSync(join(out, 'opened.txt')) && readFileSync(join(out, 'opened.txt'), 'utf8').includes('example.com/from-oyakata'), 10))
+  windows()
   await hand('key super+left'); await wait(1000)
   let half = await page.evaluate(() => innerWidth)
   if (kde && half !== 960) {
@@ -99,6 +101,7 @@ try {
   await hand('key ' + (kde ? 'super+pgup' : 'super+down')); await wait(1000)
   console.log('size after Super+Down:', await page.evaluate(() => `${innerWidth}x${innerHeight}`)); shot('8-restored')
   // The last window closed: a notification says that the sessions go on.
+  windows(); console.log('focus before closing:', await focus())
   await hand('key alt+f4')
   check('the app ends with its last window', await until(() => one.app.exitCode !== null, 20))
   await wait(700); shot('9-closed-notification')

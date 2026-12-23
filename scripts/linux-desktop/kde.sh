@@ -5,7 +5,9 @@ out="$1"
 unset DISPLAY
 export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=KDE XDG_SESSION_DESKTOP=KDE KDE_FULL_SESSION=true KDE_SESSION_VERSION=6 QT_QPA_PLATFORM=wayland
 export KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1
+export XDG_MENU_PREFIX=plasma-
 bash scripts/linux-desktop/browser.sh "$out"
+ls -l /etc/xdg/menus; ls -l /dev/dri
 ls /usr/share/applications | grep -i fcitx
 printf '[Wayland]\nInputMethod=/usr/share/applications/fcitx5-wayland-launcher.desktop\n' > ~/.config/kwinrc
 mkdir -p ~/.config/fcitx5
@@ -19,6 +21,7 @@ plasmashell >"$out/plasmashell.log" 2>&1 &
 sleep 12
 pgrep -a fcitx5 || echo '(no fcitx5 runs)'
 dbus-monitor "interface='org.freedesktop.Notifications'" >"$out/notifications.txt" 2>&1 &
+kbuildsycoca6 --noincremental 2>&1 | tail -3; xdg-settings get default-web-browser
 sleep 1; notify-send "From the trial" "A notification of another program"; sleep 1
 printf '[General]\nBrowserApplication=stand-in.desktop\n' >> ~/.config/kdeglobals
 cd apps/desktop && DESKTOP=kde timeout 500 node --experimental-strip-types ../../scripts/linux-desktop/check.mjs
