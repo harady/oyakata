@@ -152,6 +152,8 @@ The page shows what `ssh` answered. **Try it in a terminal** opens a terminal wi
 
 The session's pane says that the connection to that machine was lost. **Restart** connects again. A terminal that still runs there is taken up where it is, and a chat goes on with its conversation. A session you remove meanwhile ends there the next time Oyakata connects to that machine.
 
+A connection can also be held up for a while before it counts as lost. A message sent then says that it is not known yet whether it arrived. It goes on its way when the connection does; if it does not show in the chat within a minute and a half, or the connection is lost first, you can put it back in the box and send it again.
+
 ## When sessions there end with the connection
 
 Sessions run on when the connection is cut, except on a machine set to end all a person's programs when they sign out. Windows and most Linux distributions are not set so. To see it on Linux, run this there:
