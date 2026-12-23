@@ -3,13 +3,13 @@
 // a pairing code (`#pair=…` in the address, from the QR code in Settings → Phone), it keeps the
 // token it gets for it and sends it with every request; it never uses cookies.
 
-import { answerPhoneItem, archivePhoneSession, installPhoneBridge, markItemSeen, readItemDone, markTurnRead, phoneFetch, phoneHas, phoneLink, readFromComputer, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, sendTerminalLine, setPhoneFeatures, setPhoneRelay, setPhoneStatuses, setPhoneToken, forgetPhoneMessages, settlePhoneMessages, startPhoneSession, takeApprovalEvent, watchPhoneLink } from './bridge'
+import { answerPhoneItem, archivePhoneSession, installPhoneBridge, markItemSeen, readItemDone, markTurnRead, phoneFetch, phoneHas, phoneLink, readFromComputer, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, sendTerminalLine, setPhoneFeatures, setPhoneRelay, setPhoneStatuses, setPhoneToken, forgetPhoneMessages, giveBackLeftWaiting, setPhoneConnected, setPhoneSeenAt, settlePhoneMessages, startPhoneSession, takeApprovalEvent, waitingMessages, watchPhoneLink } from './bridge'
 import { pause, tryNow } from './linkWatch'
 import { forgetRelay, keepRelay, RelayLink, relayInviteFromPage, RelayUnreached, type LinkFailure, type RelayWay } from './relayLink'
 import { closeNotes, inAppTab, onNoteTapped, refreshPush, showTurnBadge, tidyItemNotes, tidyNotes, turnPushOff } from './pagePush'
 import { PhoneSettings, PushOffer } from './phoneSettings'
 import { ownPhoneName, tellPhoneName } from './phoneName'
-import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { StrictMode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import { isMobileTerminalLine, ITEM_DONE_SHOWN, NO_PROJECT_KEY, otherComputerTitle, PHONE_FEATURES, phoneMismatch, phoneProjectGroups, phoneTurns, STATUS_SHORT_LABEL, type MobileItemAsk, type MobileItemDone, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
 import { AgentMark, STATUS_ICON } from '../agentMark'
@@ -139,6 +139,7 @@ function App() {
       let wait = RETRY_FIRST_MS
       while (!stopped) {
         let failure: LinkFailure | undefined
+        let live = true
         abort = new AbortController()
         try {
           const res = await phoneFetch('/api/events', { headers: { authorization: `Bearer ${token}` }, signal: abort.signal })
@@ -163,7 +164,10 @@ function App() {
             if (old) return setPhase({ kind: 'mismatch', old })
             setLanguage(snapshot.language)
             // Drawn again should the app turn out to do more than it says.
-            void setPhoneFeatures(snapshot, first).then((more) => more && setPhase((p) => ({ ...p })))
+            void setPhoneFeatures(snapshot, first).then((more) => {
+              if (more) setPhase((p) => ({ ...p }))
+              if (live) setPhoneConnected(true)
+            })
             first = false
             settlePhoneMessages()
             setPhoneStatuses(snapshot.sessions)
@@ -177,6 +181,8 @@ function App() {
           if (stopped) return
           if (e instanceof RelayUnreached) failure = e.stage
         }
+        live = false
+        setPhoneConnected(false)
         setPhase((p) => (p.kind === 'mismatch' ? p : { kind: 'live', snapshot: p.kind === 'live' ? p.snapshot : null, connected: false, failure }))
         await pause(wait)
         wait = Math.min(wait * 2, RETRY_MOST_MS)
@@ -208,6 +214,7 @@ function App() {
         setLanguage(seen.snapshot.language)
         void setPhoneFeatures(seen.snapshot, false)
         setPhoneStatuses(seen.snapshot.sessions)
+        setPhoneSeenAt(seen.at)
       }
       setPhase({ kind: 'live', snapshot: seen?.snapshot ?? null, connected: false })
       watchPhoneLink()
@@ -815,6 +822,7 @@ function SessionList(props: { sessions: readonly MobileSession[]; off: boolean; 
               <span className="ps-detail">
                 {s.agent} · {s.folder}
               </span>
+              <WaitingCount sessionId={s.id} />
               {s.trustFolder && <span className="ps-detail ps-waits">{t('Waiting for you to trust the folder')}</span>}
             </span>
             <StatusBadge status={s.status} />
@@ -1037,6 +1045,14 @@ function PhoneTerminal({ id, status, off }: { id: string; status: MobileSession[
   )
 }
 
+/** In the list, what waits in a session's chat to be sent (see waitingMessages.ts): one that is stopped needs the person. */
+function WaitingCount(props: { sessionId: string }) {
+  const list = useSyncExternalStore(waitingMessages.subscribe, () => waitingMessages.of(props.sessionId))
+  if (!list.length) return null
+  const stopped = list[0]?.state === 'stopped'
+  return <span className={`ps-detail ps-waiting${stopped ? ' ps-waits' : ''}`}>{t(stopped ? 'Messages not sent: {count}' : 'Messages waiting to be sent: {count}', { count: list.length })}</span>
+}
+
 /** A session's chat, or its last terminal screen when it has no chat. */
 function ChatScreen(props: { off: boolean; session: MobileSession; lost: React.ReactNode; onBack: () => void }) {
   const s = props.session
@@ -1070,6 +1086,8 @@ function ChatScreen(props: { off: boolean; session: MobileSession; lost: React.R
     </div>
   )
 }
+
+giveBackLeftWaiting()
 
 // The phone's language until the computer's is known.
 setLanguage(systemLanguage().startsWith('ja') ? 'ja' : 'en')

@@ -521,12 +521,23 @@ const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'
 // Copying in a test run stays inside the app; this reads it (the computer's clipboard is never touched).
 const copiedText = () => app.evaluate(() => globalThis.oyakataTestClipboard ?? '')
 
-const launch = (extra = {}) =>
-  electron.launch({
+const launch = async (extra = {}) => {
+  const app = await electron.launch({
     executablePath: electronPath,
     args: [appDir],
     env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeConfig, OYAKATA_E2E_HISTORY: template, ...extra },
   })
+  // Once it is drawn: a page still loading would go back to its own size.
+  await (await app.firstWindow()).locator('.sidebar').waitFor({ timeout: 40_000 })
+  // Only the rows near the view are drawn, and a window is no higher than its screen: on a low one (a
+  // Mac test machine's) the page is drawn smaller, so what is looked for is near too.
+  await app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows()[0]
+    const height = window.getContentSize()[1]
+    if (height < 800) window.webContents.setZoomFactor(height / 860)
+  })
+  return app
+}
 // The app is started again near the end, to check what happens to a turn cut off by a restart.
 let app = await launch()
 let page = await app.firstWindow()
@@ -871,7 +882,7 @@ try {
   const sendNow = chat.locator('.chat-sent-card').getByRole('button', { name: 'Steer', exact: true })
   check('a queued message offers to send it while the agent works', await sendNow.waitFor({ timeout: 5_000 }).then(() => true, () => false))
   check('the composer distinguishes queuing on Enter from adding to the turn with the shortcut',
-    /^Queue \(Enter\) · Steer \((Ctrl|Cmd)\+Enter\)$/.test(await box.getAttribute('title')))
+    /^Queue \(Enter\) · Steer \((Ctrl\+|⌘)Enter\)$/.test(await box.getAttribute('title')))
   // The same copy button as under a reply, which shows it was pressed.
   const copyQueued = chat.locator('.chat-sent-card').getByRole('button', { name: 'Copy message' })
   await copyQueued.click()

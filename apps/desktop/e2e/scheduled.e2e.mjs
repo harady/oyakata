@@ -8,7 +8,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
@@ -16,7 +16,8 @@ import { tomorrowAt } from './scheduledTime.mjs'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const userData = tempFolder()
+// As git gives it: the Mac's temporary folder is reached through a link.
+const userData = realpathSync(tempFolder())
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const work = join(userData, 'work')
 mkdirSync(work)
