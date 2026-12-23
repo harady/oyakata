@@ -176,8 +176,23 @@ try {
   let layers = []
   cdp.on('LayerTree.layerTreeDidChange', (tree) => { layers = tree.layers ?? layers })
   await cdp.send('LayerTree.enable')
-  const moved = async () => { const height = await scrollHeight(); return layers.some((l) => l.drawsContent && Math.abs(l.height - height) <= 1) }
+  // The layers are told of only when they change, and a page at rest changes none: a layer of a pixel comes or goes at each look.
+  const stir = () => page.evaluate(() => {
+    const was = document.getElementById('e2e-stir')
+    if (was) return was.remove()
+    const dot = document.createElement('div')
+    dot.id = 'e2e-stir'
+    dot.style.cssText = 'position: fixed; right: 0; bottom: 0; width: 1px; height: 1px; background: #888; will-change: transform; pointer-events: none'
+    document.body.append(dot)
+  })
+  const moved = async () => {
+    const height = await scrollHeight()
+    if (layers.some((l) => l.drawsContent && Math.abs(l.height - height) <= 1)) return true
+    await stir()
+    return false
+  }
   check('the conversation is moved as it scrolls, not drawn again', await until(page, moved), `${await scrollHeight()}px; layers ${layers.map((l) => Math.round(l.height)).join(' ')}`)
+  await page.evaluate(() => document.getElementById('e2e-stir')?.remove())
   await cdp.detach()
   const box = page.locator('.chat').getByRole('textbox')
   await box.click()
