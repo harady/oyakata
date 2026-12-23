@@ -61,7 +61,7 @@ import { useHalfPane } from './halfPane'
 import { FolderTrustPath, FolderTrustQuestion, trustWords } from './folderTrustPath'
 import { FolderTrustWait } from './folderTrustWait'
 import { t } from './i18n'
-import { startProblem } from './ownWords'
+import { whyNotStarted } from './ownWords'
 import { noteAddedFolder } from './addedFolders'
 import { ADD_FOLDER_EVENT, type AddFolderRequest } from './paneLocation'
 import { dropPromptSuggestion, usePromptSuggestion } from './promptSuggestions'
@@ -1066,7 +1066,7 @@ export function Composer(props: {
                 : '{agent} is not running', { agent: label })}
           </span>
           {openElsewhere && props.onContinueInCopy && <button type="button" className="primary" onClick={props.onContinueInCopy}>{t('Continue in a copy')}</button>}
-          {stoppedError && !openElsewhere && <pre className="composer-error">{startProblem(stoppedError, t)}</pre>}
+          {stoppedError && !openElsewhere && <pre className="composer-error">{whyNotStarted(stoppedError, t)}</pre>}
         </div>
       )}
       {startsIt && !waitingFirstMessage(session.id) && <div className="composer-note" role="status">{t('{agent} is not running. Your message starts it again.', { agent: label })}</div>}

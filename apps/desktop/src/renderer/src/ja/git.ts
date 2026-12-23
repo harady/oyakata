@@ -258,6 +258,7 @@ export const git: Readonly<Record<string, string>> = {
   'This repository has no commits yet, so a worktree has nothing to start from. Make a first commit, then try again.': 'このリポジトリにはまだコミットがないため、ワークツリーを作れません。最初のコミットをしてから、もう一度お試しください。',
   // Why a worktree was not made, where that names something (see ownWords.ts).
   'The name {name} is taken. Please choose another.': '「{name}」という名前はすでに使われています。別の名前にしてください。',
+  'The name {name} is taken. Please try again.': '「{name}」という名前はすでに使われています。もう一度お試しください。',
   'The name {name} is taken in {repo}. Please choose another.': '「{name}」という名前は {repo} ですでに使われています。別の名前にしてください。',
   'The folder for worktrees is not there: {folder}': 'ワークツリー用のフォルダーがありません：{folder}',
   'There is no branch {branch}.': 'ブランチ {branch} がありません。',
