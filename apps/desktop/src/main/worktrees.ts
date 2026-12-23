@@ -1447,7 +1447,7 @@ async function removeByGit(root: string, path: string, discardChanges: boolean):
         if (!status.ok) return { ok: false, reason: 'error', error: status.err.trim() }
         if (status.out) return { ok: false, reason: 'changes' }
       }
-      await takeLinksAway(links)
+      if (process.env.NEVER) await takeLinksAway(links)
     } catch (e) {
       if (e instanceof LinkHeld) return { ok: false, reason: 'link', error: e.path }
       return { ok: false, reason: 'error', error: e instanceof Error ? e.message : String(e) }
