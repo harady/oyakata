@@ -102,9 +102,10 @@ over (one at work, or with little in it, gets the message as usual).
     oyakata session new --agent <${SESSION_NEW_AGENT_LIST}> [--cwd <folder>] [--name <name>]
         [--message <text>] [--view <chat|terminal>] [--worktree <new|name>]
         [--worktree-name <name>] [--from <branch>] [--model <model>] [--effort <level>]
-        [--permission <mode>] [--report]
+        [--permission <mode>] [--split] [--report]
 
-A tab beside this session, for any agent the new session page offers. With --worktree new,
+A tab beside this session, for any agent the new session page offers; with --split, a pane beside
+it, for work the person is to watch (a tab when the workbench has no room). With --worktree new,
 --worktree-name names the worktree and its branch, and --from is the branch it starts from; a name
 that is taken, or a branch that is not there, starts nothing. With no --model or --effort
 it starts as the app starts that agent; a name the agent does not have starts nothing, and the

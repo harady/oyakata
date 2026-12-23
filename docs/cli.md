@@ -33,6 +33,7 @@ Starts another session as a tab beside this one. `<agent>` is the id of a built-
 | `--effort <level>` | Its effort level: one that model takes, such as `high`. |
 | `--permission <mode>` | Its permission mode, one of that agent's own. Claude: `manual`, `acceptEdits`, `plan`, `auto`, `bypassPermissions`. Codex: `read-only`, `workspace-write`, `full-access`. Grok Build: `default`, `acceptEdits`, `plan`, `auto`, `bypassPermissions`. Antigravity: `acceptEdits`, `auto`, `plan`, `bypassPermissions`. |
 | `--item <n>` | Link it to that [item](#items). |
+| `--split` | Show it in a pane beside this session instead of a tab behind it: an empty pane of the workbench, or one split off this session's. The focus stays where it is. With six panes and none empty, it opens as a tab, and the answer says so. |
 | `--report` | Tell this session each time the new one finishes a turn (with its answer) or waits for a person. |
 
 Rules:
