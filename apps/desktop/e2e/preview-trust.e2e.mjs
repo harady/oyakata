@@ -8,14 +8,15 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { closeApp, tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
-const userData = tempFolder()
+// By its real name: macOS keeps its temporary folder behind a link, and the project is known by where it is.
+const userData = realpathSync(tempFolder())
 const project = join(userData, 'project')
 const claudeConfig = join(userData, 'claude-config')
 for (const dir of [shotsDir, claudeConfig, join(project, '.claude')]) mkdirSync(dir, { recursive: true })
