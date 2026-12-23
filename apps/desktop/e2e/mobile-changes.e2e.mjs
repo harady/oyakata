@@ -49,20 +49,21 @@ writeFileSync(join(repo, '.env'), 'SECRET=1\n')
 const plain = join(userData, 'plain')
 // Its branch has an open pull request, as a stand-in list says, with one check of each kind.
 const pulls = join(userData, 'pulls.json')
-writeFileSync(pulls, JSON.stringify([{ number: 7, title: 'Home page', state: 'OPEN', isDraft: false, url: 'https://github.com/example/web/pull/7', headRefName: 'feature/page', baseRefName: 'main' }]))
+writeFileSync(pulls, JSON.stringify([{ number: 7, title: 'Home page', state: 'OPEN', isDraft: false, url: 'https://github.com/example/web/pull/7', headRefName: 'feature/page', baseRefName: 'main' },
+  { number: 8, title: 'Another page', state: 'OPEN', isDraft: false, url: 'https://github.com/example/web/pull/8', headRefName: 'feature/another', baseRefName: 'main' }]))
 const pullChecks = join(userData, 'checks.json')
 writeFileSync(pullChecks, JSON.stringify({ 7: [
   { name: 'build', bucket: 'pass' },
   { name: 'screen checks', bucket: 'fail', link: 'https://github.com/example/web/actions/runs/1/job/2' },
   { name: 'unit tests', bucket: 'pending' },
-] }))
+], 8: [{ name: 'build', bucket: 'pass' }] }))
 // What it says on its page: a description, a comment and a review, one of them with markup that must stay text.
 const pullView = join(userData, 'pr-view.json')
 writeFileSync(pullView, JSON.stringify({ 7: {
   description: 'Adds the home page.\nSee <b>notes</b> [link](https://example.com).',
   comments: [{ author: { login: 'alice' }, body: 'Please add a test <img src=x onerror=alert(1)>', createdAt: '2026-12-23T01:00:00Z' }],
   reviews: [{ author: { login: 'bob' }, body: 'Looks fine', submittedAt: '2026-12-23T02:00:00Z', state: 'CHANGES_REQUESTED' }],
-} }))
+}, 8: { description: 'Adds another page.', comments: [], reviews: [] } }))
 // The comments on its lines, a thread of two, and the account signed in; writes are kept beside it.
 const lineComments = join(userData, 'review-comments.json')
 const lineComment = { id: 81, path: 'src/pages/home.ts', line: 2, body: 'Is b used?', user: { login: 'bob' }, pull_request_url: 'https://api.github.com/repos/example/web/pulls/7' }
@@ -243,9 +244,11 @@ try {
   // The same words said on purpose once more are another comment.
   await pr.getByRole('button', { name: 'Add a comment' }).click()
   await box.fill('Thanks!\nI added one.')
-  await sendIt.click()
+  await sendIt.dblclick()
   check('the same words written anew are posted', await until(async () => writes().length === 2))
   await until(async () => (await pr.innerText()).includes('Comment sent.'))
+  await phone.waitForTimeout(500)
+  check('once, though the button was pressed twice', writes().length === 2)
   // A reply whose answer from GitHub is lost: looked for by the computer, in both cases.
   await thread.getByRole('button', { name: 'Reply…' }).click()
   const reply = thread.getByRole('textbox', { name: 'Reply' })
@@ -264,6 +267,42 @@ try {
   await thread.getByRole('button', { name: 'Send reply' }).click()
   check('signed in as someone else meanwhile, nothing is posted', await until(async () => (await thread.innerText()).includes('The GitHub account changed.')) && writes().length === count)
   await reply.fill('')
+  nextWrite({ login: 'dana' })
+
+  // Where it goes: only to the pull request that was on the screen.
+  check('all so far went to the pull request shown', writes().every((w) => w.url === 'https://github.com/example/web/pull/7'), writes().map((w) => w.url).join())
+  await pr.getByRole('button', { name: 'Add a comment' }).click()
+  await box.fill('Only for number seven.')
+  git('switch', '-q', '-c', 'feature/another')
+  await sendIt.click()
+  check('the folder being on another pull request meanwhile, nothing is posted', await until(async () => (await pr.innerText()).includes('is not the one shown any more')) && writes().length === count && (await box.inputValue()) === 'Only for number seven.', (await pr.innerText()).slice(0, 300))
+  const other = list.getByRole('region', { name: 'Checks of pull request #8' })
+  await until(async () => {
+    if ((await other.count()) === 0) await list.getByRole('button', { name: 'Refresh' }).click()
+    return (await other.count()) === 1
+  }, 30_000)
+  await other.getByRole('button', { name: 'Read the description, comments and reviews' }).click()
+  const addOther = other.getByRole('button', { name: 'Add a comment' })
+  check('words left for one pull request are not in the box of another', await until(async () => (await addOther.count()) === 1) && (await other.getByRole('textbox').count()) === 0, (await list.innerText()).slice(0, 300))
+  await addOther.click()
+  await other.getByRole('textbox', { name: 'Comment' }).fill('For number eight.')
+  await other.getByRole('button', { name: 'Send comment' }).click()
+  check('one written on that goes there', await until(async () => writes().length === count + 1) && writes().at(-1).url === 'https://github.com/example/web/pull/8' && writes().at(-1).body === 'For number eight.', JSON.stringify(writes().at(-1)))
+  await until(async () => (await other.innerText()).includes('Comment sent.'))
+  // Asked straight from the computer, as a page gone wrong might: another pull request's number, or a comment of another.
+  const phoneToken = await phone.evaluate(() => localStorage.getItem('oyakata-phone-token'))
+  const post = async (o) => (await fetch(`${base}/api/pr-comment`, { method: 'POST', headers: { authorization: `Bearer ${phoneToken}`, 'content-type': 'application/json' }, body: JSON.stringify({ session: 's_page', number: 7, login: 'dana', body: 'Straight.', above: 0, ...o }) })).json()
+  const wrong = await post({})
+  git('switch', '-q', 'feature/page')
+  nextWrite({ comments: [...JSON.parse(readFileSync(lineComments, 'utf8')).comments, { ...lineComment, id: 91, pull_request_url: 'https://api.github.com/repos/example/web/pulls/9' }] })
+  const astray = await post({ replyTo: 91 })
+  check('nor does another pull request’s number, or a reply to a comment of another, post anything', !wrong.ok && !astray.ok && writes().length === count + 1, JSON.stringify([wrong, astray, writes().length]))
+  const twice = await Promise.all([post({}), post({})])
+  check('sent twice at the same moment it is posted once', twice.some((r) => r.ok) && writes().length === count + 2 && writes().at(-1).url.endsWith('/pull/7'), JSON.stringify([twice, writes().length]))
+  await until(async () => {
+    if ((await pr.count()) === 0) await list.getByRole('button', { name: 'Refresh' }).click()
+    return (await pr.count()) === 1
+  }, 30_000)
   // Switched to another branch, or to none, the folder is not the pull request's any more.
   const refreshed = async (gone) => until(async () => {
     await list.getByRole('button', { name: 'Refresh' }).click()
@@ -316,6 +355,29 @@ try {
   check('which can be used again', await phone.evaluate(() => !document.getElementById('root').inert))
   await phone.goBack().catch(() => {})
   check('and back from the chat is the list of sessions', await until(async () => (await phone.locator('.phone-sessions').count()) > 0))
+
+  // Sent with no connection at all, and the page closed: the words are there when it is opened again.
+  const readWords = async () => {
+    await phone.locator('.phone-session', { hasText: 'Home page' }).click()
+    await bar.click()
+    await pr.getByRole('button', { name: 'Read the description, comments and reviews' }).click()
+    return until(async () => (await box.inputValue()) === 'Only for number seven.')
+  }
+  check('words not sent are there after going elsewhere', await readWords())
+  const sentBefore = writes().length
+  await phone.route('**/api/pr-comment', (route) => route.abort())
+  await sendIt.click()
+  await until(async () => (await pr.innerText()).includes('it is not known whether the comment was sent'))
+  await phone.unroute('**/api/pr-comment')
+  await phone.reload()
+  await phone.locator('.phone-session', { hasText: 'Home page' }).waitFor()
+  check('and after the page was closed with no connection', await readWords() && writes().length === sentBefore)
+  await sendIt.click()
+  check('sent then, they are posted once and leave the box', await until(async () => (await pr.innerText()).includes('Comment sent.')) && writes().length === sentBefore + 1 && writes().at(-1).body === 'Only for number seven.' && (await box.count()) === 0, JSON.stringify(writes().at(-1)))
+  await list.getByRole('button', { name: 'Back' }).click()
+  await until(async () => (await list.count()) === 0)
+  await phone.goBack().catch(() => {})
+  await until(async () => (await phone.locator('.phone-sessions').count()) > 0)
 
   await phone.locator('.phone-session', { hasText: 'No repository' }).click()
   await phone.locator('.phone-chat').waitFor()
