@@ -251,6 +251,7 @@ export function createSessionRuntime() {
     const stopped = stops.get(req.sessionId) ?? 0
     const unreached = await reachFor(far.machine, req.replaceHost === true)
     if (unreached) return unreached
+    if (machineSystem(far.machine) === 'win32') return { ok: false, error: NOT_A_CHAT_ON_WINDOWS }
     try {
       // The one its host there runs for it still (the app was closed meanwhile) is taken up, as a
       // terminal there is: its thread goes on (see retainedCodexThread), with what it asked asked again.
