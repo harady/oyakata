@@ -12,13 +12,22 @@
 //
 //   pnpm build && pnpm perf:many
 //
+// Another size, in the place of the many, with past conversations too (a tenth as many beside the
+// few); each workbench then works in a folder of its own, as one for each product does:
+//
+//   OYAKATA_MANY_RUNS=5 pnpm perf:many --workbenches 20 --sessions 150 --history 3000
+//
+// Then also measured: a filter of the sidebar's sessions put on and taken off, History opened, a
+// search of it for words said in one conversation, and the same once all of it is loaded.
+//
 // Not part of pnpm e2e (it takes minutes). Runs hidden. The sessions are a stand-in agent that draws its screen and waits.
 
 import { _electron as electron } from 'playwright-core'
-import { writeFileSync } from 'node:fs'
+import { mkdirSync, utimesSync, writeFileSync } from 'node:fs'
 import { cpus } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
 import { tempFolder } from './testData.mjs'
 import { perfTarget } from './perf-target.mjs'
 
@@ -33,10 +42,16 @@ const SLOWER = 3
 // Under this, a difference is noise, whatever the share.
 const NOISE_MS = 60
 
+const { values: size } = parseArgs({ options: { workbenches: { type: 'string', default: '25' }, sessions: { type: 'string', default: '60' }, history: { type: 'string', default: '0' } } })
 const SHAPES = {
-  few: { workbenches: 5, sessions: 10 },
-  many: { workbenches: 25, sessions: 60 },
+  few: { workbenches: 5, sessions: 10, history: Math.round(Number(size.history) / 10) },
+  many: { workbenches: Number(size.workbenches), sessions: Number(size.sessions), history: Number(size.history) },
 }
+if (Object.values(SHAPES.many).some((n) => !Number.isInteger(n) || n < 0) || SHAPES.many.workbenches < 5 || SHAPES.many.sessions < RUNNING + SHAPES.many.workbenches) throw new Error('Whole numbers: at least 5 workbenches, and sessions for each of them.')
+const HISTORY = SHAPES.many.history > 0
+/** Said in one past conversation, not in its title: near the newest, and the oldest of all. */
+const SAID = 'the heron stood in the shallows'
+const SAID_LONG_AGO = 'the lighthouse keeper counted ships'
 
 const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]
 const round = (x) => Math.round(x)
@@ -47,8 +62,49 @@ const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
 }
 
+/**
+ * Past conversations, the newest first in number: half of them Claude Code's, half Codex's, in the
+ * folders of the workbenches in turn. Every tenth has about 300 KB of a tool's output, as in perf.mjs.
+ */
+function seedHistory(userData, shape, folderOf) {
+  const output = 'A line of tool output from reading a source file.\n'.repeat(6_400)
+  const codexDay = join(userData, 'codex-home', 'sessions', '2026', '01', '01')
+  mkdirSync(codexDay, { recursive: true })
+  for (let i = 0; i < shape.history; i++) {
+    const id = `11111111-0000-4000-8000-${String(i).padStart(12, '0')}`
+    const cwd = folderOf(i % shape.workbenches)
+    const at = new Date(RECENT - i * 600_000)
+    const timestamp = at.toISOString()
+    const answer = i === 20 ? SAID : i === shape.history - 1 ? SAID_LONG_AGO : 'Finished.'
+    let file
+    let lines
+    if (i % 2 === 0) {
+      const project = join(userData, 'claude-config', 'projects', `product-${i % shape.workbenches}`)
+      mkdirSync(project, { recursive: true })
+      file = join(project, `${id}.jsonl`)
+      const said = (type, uuid, content) => ({ type, uuid, sessionId: id, cwd, timestamp, message: { role: type, content } })
+      lines = [said('user', `u${i}`, `Review change ${i}`), ...(i % 20 === 0 ? [said('user', `r${i}`, [{ type: 'tool_result', content: output }])] : []), said('assistant', `a${i}`, [{ type: 'text', text: answer }])]
+    } else {
+      file = join(codexDay, `rollout-2026-01-01T12-00-00-${id}.jsonl`)
+      const item = (payload) => ({ timestamp, type: 'response_item', payload })
+      lines = [
+        { timestamp, type: 'session_meta', payload: { id, cwd, timestamp, source: 'cli', originator: 'codex-tui' } },
+        item({ type: 'message', role: 'user', content: [{ type: 'input_text', text: `Check change ${i}` }] }),
+        ...(i % 20 === 1 ? [item({ type: 'function_call_output', call_id: `call_${i}`, output })] : []),
+        item({ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: answer }] }),
+      ]
+    }
+    writeFileSync(file, lines.map((line) => JSON.stringify(line) + '\n').join(''))
+    utimesSync(file, at, at)
+  }
+}
+
 function setUp(userData, shape) {
   const work = join(userData, 'work')
+  // The folder of a workbench: its own when past conversations are measured too, else one for all.
+  const folderOf = (w) => HISTORY ? join(userData, `product-${w}`) : work
+  for (let w = 0; w < shape.workbenches; w++) mkdirSync(folderOf(w), { recursive: true })
+  if (HISTORY) seedHistory(userData, shape, folderOf)
   const fake = join(userData, 'fake-agent.mjs')
   writeFileSync(
     fake,
@@ -62,7 +118,7 @@ function setUp(userData, shape) {
   const sessions = Array.from({ length: shape.sessions }, (_, i) => ({
     id: `s${i}`,
     vendor: 'claude',
-    cwd: work,
+    cwd: folderOf(i < RUNNING ? Math.floor(i / 2) : awake + ((i - RUNNING) % sleeping)),
     title: `Session ${i}`,
     createdAt: i + 1,
     lastActiveAt: RECENT + i + 1,
@@ -94,6 +150,62 @@ function setUp(userData, shape) {
 
 async function nextFrame(page) {
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+}
+
+/** The sidebar's filter, and History: opened, searched, and searched once all of it is loaded. */
+async function measureLists(page, metrics) {
+  const since = async (from) => {
+    await nextFrame(page)
+    return performance.now() - from
+  }
+  const section = page.locator('section.side-section[aria-label="Sessions"]')
+  await section.getByRole('button', { name: 'Filter and sort' }).click()
+  const menu = page.getByRole('menu', { name: 'Filter and sort' })
+  const choice = menu.getByRole('menuitemradio', { name: 'Needs attention', exact: true })
+  await choice.waitFor()
+  let from = performance.now()
+  await choice.click({ force: true })
+  await section.getByText('No sessions match this status.').waitFor({ timeout: 30_000 })
+  const filterMs = await since(from)
+  await page.keyboard.press('Escape')
+  const clear = section.getByRole('button', { name: /^Clear status filter/ })
+  await clear.waitFor()
+  from = performance.now()
+  await clear.click({ force: true })
+  await section.locator('.s-title').first().waitFor({ timeout: 30_000 })
+  const clearFilterMs = await since(from)
+
+  await page.locator('.topbar .side-toggle').click()
+  const side = page.locator('.right-side')
+  const tab = side.getByRole('tab', { name: 'History' })
+  await tab.waitFor()
+  from = performance.now()
+  await tab.click({ force: true })
+  await side.locator('.history-list[aria-busy="false"]').first().waitFor({ timeout: 60_000 })
+  const historyOpenMs = await since(from)
+  await side.getByRole('radio', { name: 'All' }).click()
+  await side.locator('.history-row').first().waitFor({ timeout: 30_000 })
+  // The box waits 0.4 s after the last key before it searches what was said: that is in both.
+  const search = side.getByRole('searchbox', { name: 'Search conversations' })
+  const find = async (words) => {
+    const from = performance.now()
+    await search.fill(words)
+    await side.locator('.history-snippet').filter({ hasText: words }).waitFor({ timeout: 60_000 })
+    return since(from)
+  }
+  const searchMs = await find(SAID)
+  await search.fill('')
+  const more = side.getByRole('button', { name: 'Show more' })
+  from = performance.now()
+  for (let i = 0; i < 40 && (await more.count()); i++) {
+    const rows = await side.locator('.history-row').count()
+    await more.click({ force: true })
+    await page.waitForFunction((n) => document.querySelectorAll('.right-side .history-row').length > n || ![...document.querySelectorAll('.right-side .history-more')].length, rows, { timeout: 60_000 })
+  }
+  const historyAllMs = await since(from)
+  const searchAllMs = await find(SAID_LONG_AGO)
+  const memoryAfterMb = (await metrics()).reduce((n, m) => n + m.memoryKb, 0) / 1024
+  return { filterMs, clearFilterMs, historyOpenMs, searchMs, historyAllMs, searchAllMs, memoryAfterMb }
 }
 
 async function measureOnce(shape) {
@@ -194,7 +306,7 @@ async function measureOnce(shape) {
     const jumpMs = performance.now() - j0
     await page.keyboard.press('Escape')
 
-    return { startMs, memoryMb, idleCpu, switchMs, switchWorstMs, showMoreMs, scrollFrameMs, wakeMs, jumpMs }
+    return { startMs, memoryMb, idleCpu, switchMs, switchWorstMs, showMoreMs, scrollFrameMs, wakeMs, jumpMs, ...(HISTORY ? await measureLists(page, metrics) : {}) }
   } finally {
     await app?.close().catch(() => {})
   }
@@ -209,7 +321,7 @@ for (let run = 0; run < RUNS; run++) {
   }
 }
 
-const keys = ['startMs', 'memoryMb', 'idleCpu', 'switchMs', 'switchWorstMs', 'showMoreMs', 'scrollFrameMs', 'wakeMs', 'jumpMs']
+const keys = ['startMs', 'memoryMb', 'idleCpu', 'switchMs', 'switchWorstMs', 'showMoreMs', 'scrollFrameMs', 'wakeMs', 'jumpMs', ...(HISTORY ? ['filterMs', 'clearFilterMs', 'historyOpenMs', 'searchMs', 'historyAllMs', 'searchAllMs', 'memoryAfterMb'] : [])]
 const label = {
   startMs: 'start (ms)',
   memoryMb: 'memory, all processes (MB)',
@@ -220,18 +332,30 @@ const label = {
   scrollFrameMs: 'a frame of the sidebar scroll, 90th percentile (ms)',
   wakeMs: 'wake a workbench put to sleep (ms)',
   jumpMs: 'Jump to a session answers (ms)',
+  filterMs: 'filter the sessions by status (ms)',
+  clearFilterMs: 'take the filter off (ms)',
+  historyOpenMs: 'open History (ms)',
+  searchMs: 'find words said in a recent conversation (ms)',
+  historyAllMs: 'Show more until all of History is there (ms)',
+  searchAllMs: 'then find words said in the oldest (ms)',
+  memoryAfterMb: 'memory after that, all processes (MB)',
 }
 const pick = (name, k) => median(results[name].map((r) => r[k]))
-console.log('\nnumbers (middle of the runs): few = 5 workbenches / 10 sessions, many = 25 / 60')
+console.log(`\nnumbers (middle of the runs): few = ${Object.values(SHAPES.few).join(' / ')}, many = ${Object.values(SHAPES.many).join(' / ')} (workbenches / sessions / past conversations)`)
+/** The middle, and from the least to the most. */
+const shown = (k, name) => {
+  const all = results[name].map((r) => Math.round(r[k] * 10) / 10)
+  return `${String(Math.round(pick(name, k) * 10) / 10).padStart(8)} (${Math.min(...all)}–${Math.max(...all)})`.padEnd(28)
+}
 const table = {}
 for (const k of keys) {
   table[k] = { few: pick('few', k), many: pick('many', k) }
-  console.log(`${label[k].padEnd(58)} few ${String(Math.round(table[k].few * 10) / 10).padStart(8)}   many ${String(Math.round(table[k].many * 10) / 10).padStart(8)}`)
+  console.log(`${label[k].padEnd(58)} few ${shown(k, 'few')}   many ${shown(k, 'many')}`)
 }
 
 // The worst of the runs, as a person feels the slowest switch.
 const worstMany = Math.max(...results.many.map((r) => r.switchWorstMs))
-check(`a switch between workbenches that run takes at most ${SWITCH_LIMIT_MS} ms with 25 workbenches`, table.switchMs.many <= SWITCH_LIMIT_MS, `middle ${round(table.switchMs.many)} ms, worst ${round(worstMany)} ms`)
+check(`a switch between workbenches that run takes at most ${SWITCH_LIMIT_MS} ms with ${SHAPES.many.workbenches} workbenches`, table.switchMs.many <= SWITCH_LIMIT_MS, `middle ${round(table.switchMs.many)} ms, worst ${round(worstMany)} ms`)
 for (const k of ['switchMs', 'showMoreMs', 'scrollFrameMs', 'wakeMs', 'jumpMs']) {
   const { few, many } = table[k]
   const ok = many <= Math.max(few * SLOWER, few + NOISE_MS)
