@@ -7,6 +7,9 @@ export interface Replacing {
   sessions: number
 }
 
+/** How long a question waits for the refusals of the machine's other tabs (see hostReplaceAsk). */
+const GATHER_MS = 200
+
 /**
  * `ask`: the question, shown after what the panes say of it; true for Yes. `startAgain`: the sessions
  * to start again, replacing the host (the first to reach the machine replaces it, the rest find it
@@ -15,8 +18,6 @@ export interface Replacing {
  * It is asked after a moment, so that the refusals of a machine's other tabs, sent at about the same
  * time, join it: while it is open the page waits, and those would come in only after the answer.
  */
-const GATHER_MS = 200
-
 export function hostReplaceAsk(ask: (r: Replacing) => boolean, startAgain: (sessionIds: string[]) => void, later: (run: () => void) => void = (run) => setTimeout(run, GATHER_MS)) {
   const waiting = new Map<string, string[]>()
   return (sessionId: string, r: Replacing): void => {
