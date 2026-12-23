@@ -13,6 +13,7 @@ import type { MachinesApi } from './api/machines'
 import type { PullRequestsApi } from './api/pullRequests'
 import type { WorktreesApi } from './api/worktrees'
 import type { FilesApi } from './api/files'
+import type { SettingsFileApi } from './api/settingsFile'
 import type { BrowserApi } from './api/browser'
 import type { UsageApi } from './api/usage'
 
@@ -20,6 +21,7 @@ import type { UsageApi } from './api/usage'
 export type * from './api/usage'
 export type * from './api/browser'
 export type * from './api/files'
+export type * from './api/settingsFile'
 export type * from './api/worktrees'
 export type * from './api/pullRequests'
 export type * from './api/git'
@@ -286,7 +288,7 @@ export interface SessionAnnouncement {
   reason: import('@oyakata/core').Attention
 }
 
-export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, MachinesApi, PhoneApi, PullRequestsApi, UsageApi, WorktreesApi {
+export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, MachinesApi, PhoneApi, PullRequestsApi, SettingsFileApi, UsageApi, WorktreesApi {
   projectTools(folder: string): Promise<ProjectTools | null>
   /** The instruction files and memory of a session's folder: those there, and the project's that can be made. */
   instructionFiles(folder: string): Promise<InstructionFile[] | null>

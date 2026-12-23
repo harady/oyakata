@@ -344,6 +344,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 ### Preferences and help
 
 - Search [Settings](settings.md) to change the theme, accent color, fonts, notifications or defaults for new sessions. Choose English or Japanese under **General → Language**.
+- Export your settings and workbenches to a file, and import it on another computer or to go back. You see [what will change](settings.md#settings-file) first, and keys, commands and folders are never in it.
 - In **Terminal**, customize the cursor, colors, scrollback and clipboard access, and whether bold text is drawn in bright colors.
 - Under **Agents → Project tools**, check, add, remove or sign in to Claude Code's MCP servers for a folder. Checking starts the servers.
 - Oyakata uses the system proxy for update checks, usage counts, the usage bar and the in-app browser.
