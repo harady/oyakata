@@ -12,7 +12,7 @@ import { isCarriedRecord } from '@oyakata/core'
 import { FAR_FILE_MAX_BYTES } from '../shared/api'
 import { conversationFile } from './chatRead'
 import { ConversationParts } from './conversationParts'
-import { lookAtSource, packSource } from './moveSource'
+import { commitsHere, commitsToSend, holdsCommit, lookAtSource, packSource } from './moveSource'
 
 /** Read at once: it goes as text, in small pieces that let other answers in between. */
 export const OUT_PIECE = 3 * 1024 * 1024
@@ -66,6 +66,33 @@ export function recordBytes(conversation: string, carried?: string): number | nu
   } finally {
     parts.close()
   }
+}
+
+/** What the app asks once it knows what its own repository has: `tips`, commits that are there with all before them; `at`, where its branch of the same name is. */
+export interface SendsAsked {
+  top: string
+  commit: string
+  tips: string[]
+  at?: string
+}
+export interface SendsOut {
+  /** Of `tips`, those this machine has too. */
+  known: string[]
+  commits: { count: number; subjects: string[] }
+  lfs: boolean
+  /** All of `at` is in what comes. */
+  holds: boolean
+  /** The same one, and the same commits would go. */
+  which: string
+}
+
+/** The commits that would go, given what is there. */
+export async function sendsOut({ top, commit, tips, at }: SendsAsked): Promise<SendsOut> {
+  const known = await commitsHere(top, tips)
+  const { lfs, ...commits } = await commitsToSend({ top, commit }, known)
+  // Which commits go follows from which of the others are known.
+  const which = createHash('sha256').update([...known].sort().join()).digest('hex')
+  return { known, commits, lfs, which, holds: !at || (known.includes(at) && (await holdsCommit({ top, commit }, at))) }
 }
 
 async function outFile(path: string): Promise<OutFile> {

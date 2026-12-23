@@ -37,6 +37,8 @@ export interface MoveIn {
   branch: { name: string; was: string | null } | null
   inside: string
   branchPrefix?: string
+  /** Where worktrees go, when not in the repository (see WorktreeOptions). */
+  folder?: string
 }
 
 const lines = (out: string): string[] => out.split(/\r?\n/).filter(Boolean)
@@ -124,8 +126,8 @@ export async function moveIn<T extends CreateWorktreeResult = CreateWorktreeResu
       if (!moved.ok) return { ok: false, error: `The branch ${name} there changed. Look at it again before moving.` }
       undo = () => git(root, was ? ['update-ref', '--end-of-options', `refs/heads/${name}`, was, commit] : ['update-ref', '-d', '--end-of-options', `refs/heads/${name}`, commit], 10_000)
     }
-    const prefix = given.branchPrefix !== undefined ? { branchPrefix: given.branchPrefix } : {}
-    made = branch ? await makeOnBranch(root, folder, { branch: branch.name }, prefix) : await createWorktree(folder, { commit, ...prefix })
+    const options = { ...(given.branchPrefix !== undefined ? { branchPrefix: given.branchPrefix } : {}), ...(given.folder ? { folder: given.folder } : {}) }
+    made = branch ? await makeOnBranch(root, folder, { branch: branch.name }, options) : await createWorktree(folder, { commit, ...options })
     if (!made.ok) return await undo(), made
     if (changes) {
       // Its files first, then the index back to the commit: the changes are not committed there either.

@@ -93,9 +93,10 @@ export interface Session {
    */
   forkAt?: string
   /**
-   * Claude Code, moved to another machine: the file there with the conversation as it was when it left.
+   * Claude Code, moved to another machine or back from one: the file on the machine it is on now with
+   * the conversation as it was when it left the other.
    * Claude Code goes on in a copy of it, and writes that copy's own record only once something is said
-   * there: until then it starts from this file each time, and the chat shows what is in it.
+   * in it: until then it starts from this file each time, and the chat shows what is in it.
    */
   carried?: string
   /** Moved to another machine from this computer: where from, and how it was then (see MovedFrom). */
@@ -1245,7 +1246,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
       out.forkOf = forkOf
       if ((out.vendor === 'claude' || out.chatOnly) && isValidVendorSessionId(forkAt)) out.forkAt = forkAt
     }
-    if (out.vendor === 'claude' && out.chatOnly && (out.vendorSessionId || out.forkOf) && !isHere(out.cwd) && isCarriedRecord(carried)) out.carried = carried
+    if (out.vendor === 'claude' && out.chatOnly && (out.vendorSessionId || out.forkOf) && isCarriedRecord(carried)) out.carried = carried
     const from = out.vendor === 'claude' && out.chatOnly && !isHere(out.cwd) ? cleanMovedFrom(movedFrom) : undefined
     if (from) out.movedFrom = from
     return out

@@ -13,7 +13,8 @@ import { archiveRuns, runArchive, type ArchiveEnd } from '../archiveRun'
 import { realChosenPlace } from '../drivePath'
 import { githubNameAt } from '../githubName'
 import { isLocalPath } from '../pathChecks'
-import { forgetOut, packOut, readOut, recordBytes, type OutName, type PackAsked } from '../moveOut'
+import { claudeInOwnWorktree } from '../chatRead'
+import { forgetOut, packOut, readOut, recordBytes, sendsOut, type OutName, type PackAsked, type SendsAsked } from '../moveOut'
 import { lookAtSource } from '../moveSource'
 import { forgetSent, lookAtTarget, moveIn, type MoveIn } from '../moveTarget'
 import { headOfOurs } from '../pullRequestWatches'
@@ -87,7 +88,8 @@ export const worktreeCalls = {
   'worktrees:move-forget': (_folder: unknown, paths: unknown) => forgetSent(Array.isArray(paths) ? paths : []),
   /** What a conversation there would come back with (see moveOut.ts), and how long it is. */
   'worktrees:move-source': async (folder: unknown, conversation: unknown, carried: unknown) =>
-    (isLocalPath(folder) && isValidVendorSessionId(conversation) ? { look: await lookAtSource(folder), recordBytes: recordBytes(conversation, typeof carried === 'string' ? carried : undefined) } : null),
+    (isLocalPath(folder) && isValidVendorSessionId(conversation) ? { look: await lookAtSource(folder), recordBytes: recordBytes(conversation, typeof carried === 'string' ? carried : undefined), entered: await claudeInOwnWorktree(conversation) } : null),
+  'worktrees:move-sends': (folder: unknown, asked: SendsAsked) => (isLocalPath(folder) && isLocalPath(asked?.top) && Array.isArray(asked.tips) ? sendsOut(asked) : null),
   'worktrees:move-pack': (folder: unknown, asked: PackAsked) => {
     if (!isLocalPath(folder) || !isValidVendorSessionId(asked?.conversation) || !Array.isArray(asked.known)) throw new Error('No folder')
     return packOut(folder, asked)

@@ -31,10 +31,10 @@ test('it is let go of with the conversation it is of', () => {
   assert.equal(setVendorSessionId(state, 's_1', null).sessions[0]!.carried, undefined)
 })
 
-test('it is kept, and only a whole path of a session on another machine', () => {
+test('it is kept, on another machine and back on this one, and only a whole path', () => {
   const kept = (session: object) => parseState(JSON.parse(JSON.stringify({ ...state, sessions: [{ ...moved, ...session }] })))!.sessions[0]!.carried
   assert.equal(kept({}), carried)
-  assert.equal(kept({ cwd: '/home/me/app' }), undefined)
+  assert.equal(kept({ cwd: '/home/me/app' }), carried)
   assert.equal(kept({ carried: 'conversation.jsonl' }), undefined)
   assert.ok(isCarriedRecord('C:/Users/me/.oyakata/sessions/s_1/conversation.jsonl'))
   for (const path of ['--help.jsonl', '/etc/passwd', '/a\n.jsonl', 1]) assert.equal(isCarriedRecord(path), false)

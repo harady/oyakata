@@ -17,7 +17,7 @@ process.env.CLAUDE_CONFIG_DIR = join(base, 'claude')
 loadAsBuilt()
 const { commitsHere, lookAtSource, packSource, treeNow } = await import('./main/moveSource.ts')
 const { lookAtTarget, moveIn } = await import('./main/moveTarget.ts')
-const { forgetOut, OUT_PIECE, packOut, readOut, recordBytes } = await import('./main/moveOut.ts')
+const { forgetOut, OUT_PIECE, packOut, readOut, recordBytes, sendsOut } = await import('./main/moveOut.ts')
 const { fetchPacked } = await import('./main/moveBack.ts')
 
 const git = (cwd: string, ...args: string[]) =>
@@ -85,6 +85,31 @@ test('commits, changes and the whole conversation come back, in pieces, and noth
 
   await forgetOut(id)
   await assert.rejects(readOut(id, 'record', 0), /Not something of a move/)
+})
+
+test('which commits come, and whether a branch here is in them, is told by what is here', async () => {
+  const { here, there } = two()
+  const first = git(here, 'rev-parse', 'HEAD').trim()
+  git(here, 'switch', '-qc', 'fix-login')
+  git(there, 'switch', '-qc', 'fix-login')
+  writeFileSync(join(there, 'b.txt'), 'b\n')
+  const tip = commit(there, 'made there')
+  const source = await looked(there)
+  const ask = async () => {
+    const target = (await lookAtTarget(here, source))!
+    return sendsOut({ top: source.top, commit: source.commit, tips: target.tips, at: target.branch!.commit })
+  }
+  const { which, ...before } = await ask()
+  assert.deepEqual(before, { known: [first], commits: { count: 1, subjects: ['made there'] }, lfs: false, holds: true })
+  // Something of its own on that branch here: it is not in what comes.
+  writeFileSync(join(here, 'c.txt'), 'c\n')
+  commit(here, 'made here')
+  assert.equal((await ask()).holds, false)
+  // Fetched here meanwhile: nothing would come, which is not what was shown.
+  git(here, 'fetch', '-q', there, 'fix-login:kept')
+  const after = await ask()
+  assert.deepEqual([after.commits.count, after.known.includes(tip)], [0, true])
+  assert.notEqual(after.which, which)
 })
 
 test('a folder that changed since it was shown is not sent, and a piece that is wrong is not taken', async () => {

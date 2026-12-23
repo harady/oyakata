@@ -15,7 +15,7 @@ import type { Bases, MarkedTree, PullRequestThere, worktreeCalls } from './farCa
 import { askMachine, type FarAnswer } from './farFolder'
 import { renameSyncInTime, writeWholeSync } from './fileInPlace'
 import { fetchPacked } from './moveBack'
-import type { PackAsked, Packed } from './moveOut'
+import type { PackAsked, Packed, SendsAsked, SendsOut } from './moveOut'
 import type { MoveSource, SourceLook } from './moveSource'
 import type { MoveIn, MoveTarget } from './moveTarget'
 import type { CleanupKeptReason, WorktreeOptions } from './worktrees'
@@ -130,7 +130,10 @@ export async function moveInFar(folder: string, given: MoveIn): Promise<CreateWo
 }
 
 /** What a conversation there would come back with (see moveOut.ts); null when it could not be looked at. */
-export const farMoveSource = (folder: string, conversation: string, carried?: string): Promise<{ look: SourceLook; recordBytes: number | null } | null> => ask(folder, 'worktrees:move-source', conversation, carried)
+export const farMoveSource = (folder: string, conversation: string, carried?: string): Promise<{ look: SourceLook; recordBytes: number | null; entered: boolean } | null> => ask(folder, 'worktrees:move-source', conversation, carried)
+
+/** Which commits of it would come (see sendsOut in moveOut.ts); null when that could not be told. */
+export const farMoveSends = (folder: string, asked: SendsAsked): Promise<SendsOut | null> => ask<SendsOut>(folder, 'worktrees:move-sends', asked)
 
 /** Has it got ready there and fetches it into `into`, an empty folder of the app's; throws when it did not all come. */
 export async function fetchFromFar(folder: string, asked: PackAsked, into: string): Promise<{ record: string; bundle: string | null; changes: string | null }> {

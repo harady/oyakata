@@ -170,12 +170,12 @@ export async function commitsHere(top: string, commits: readonly string[]): Prom
 }
 
 /** Whether everything of `commit` is in what is checked out here. */
-export async function holdsCommit(source: MoveSource, commit: string): Promise<boolean> {
+export async function holdsCommit(source: Pick<MoveSource, 'top' | 'commit'>, commit: string): Promise<boolean> {
   return (await git(source.top, ['merge-base', '--is-ancestor', '--end-of-options', commit, source.commit], 30_000)).ok
 }
 
 /** The commits that are not there yet, given those of there that are here too (`known`), newest first; and whether a file of theirs is kept with Git LFS. */
-export async function commitsToSend(source: MoveSource, known: readonly string[]): Promise<{ count: number; subjects: string[]; lfs: boolean }> {
+export async function commitsToSend(source: Pick<MoveSource, 'top' | 'commit'>, known: readonly string[]): Promise<{ count: number; subjects: string[]; lfs: boolean }> {
   const not = known.map((commit) => `^${commit}`)
   const asked = `${[source.commit, ...not].join('\n')}\n`
   const [count, subjects, files] = await Promise.all([

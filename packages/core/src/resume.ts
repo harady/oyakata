@@ -155,7 +155,7 @@ export function undoClear(state: AppState, sessionId: string): AppState {
   }) }
 }
 
-/** Whether a path can be that of a conversation carried to another machine (see Session.carried): a whole one, there. */
+/** Whether a path can be that of a conversation carried from one machine to another (see Session.carried): a whole one, on the machine it is on. */
 export function isCarriedRecord(path: unknown): path is string {
   return typeof path === 'string' && path.length <= 4096 && /^(?:\/|[A-Za-z]:[\\/])[^\0\r\n]*\.jsonl$/.test(path)
 }

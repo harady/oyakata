@@ -1,7 +1,9 @@
 // End-to-end check of moving a Claude Code chat to another machine: what is sent is shown before it
 // goes, the commits and changes that were only here are in a worktree there, the same conversation
 // goes on there from its record, also when the app was closed before anything was said there, and
-// the folder and the record here stay as they were. Hidden like layout.e2e.mjs.
+// the folder and the record here stay as they were. Then it comes back, into a new worktree here:
+// with what was done there, shown whole, and with both folders it was in left as they were.
+// Hidden like layout.e2e.mjs.
 //
 // The machine is this one, as in far-acp-chat.e2e.mjs: on Linux with another home folder, behind a
 // stand-in for `ssh`; on Windows a distribution of WSL (OYAKATA_E2E_WSL). Without either, it passes.
@@ -13,7 +15,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -288,6 +290,73 @@ try {
   check('from then on it is resumed by its ID', await until(() => startsOf(id).at(-1).resume === id && !startsOf(id).at(-1).fork, 90_000), JSON.stringify(starts()))
   check('and shows both', await until(async () => (await chat()).includes('Answered before the move') && (await chat()).includes('Got it: hello there'), 60_000), await pane())
   check('the record here is as it was', hereNow() === before)
+
+  // Back to this computer, with a commit and a change made there.
+  inThere(['sh', '-c', 'cd "$1" && printf "made there\\n" > part/there.txt && git add part/there.txt && git -c user.name=Fixture -c user.email=fixture@example.test commit -qm "A commit only there" && printf "and there\\n" >> part/tracked.txt', 'sh', tree])
+  const thereNow = () => [gitThere('status', '--porcelain=v2', '--branch'), gitThere('for-each-ref'), gitThere('stash', 'list'), inThere(['cat', `${tree}/part/tracked.txt`])].join('\n')
+  const leftThere = thereNow()
+  const leftHere = () => JSON.stringify([git(local, 'status', '--porcelain=v2', '--branch'), git(local, 'rev-parse', 'fix-login', 'main'), git(local, 'stash', 'list'), readFileSync(recordHere, 'utf8'), readFileSync(join(local, 'part', 'tracked.txt'), 'utf8'), readdirSync(join(local, 'part'))])
+  const wasHere = leftHere()
+  const atRest = () => until(async () => (await page.locator('.composer textarea').first().isEnabled()) && (await page.locator('.composer .stop').count()) === 0)
+  await atRest()
+  await tab.click({ button: 'right' })
+  await page.locator('.tab-menu').getByText('Change working location…').click()
+  const fetchIt = dialog.getByRole('button', { name: 'Fetch and move' })
+  check('the project it left is chosen to come back to, and it can', await until(() => fetchIt.isEnabled(), 90_000) && (await dialog.locator('select').inputValue()) === join(local, 'part'), await dialog.innerText())
+  const comes = (await dialog.innerText()).replace(/\s+/g, ' ')
+  check('what comes is listed', /record of this conversation \(\d KB\)/.test(comes) && comes.includes('Commits not here yet: 1') && comes.includes('Files with uncommitted changes: 2'), comes)
+  await captureWindow(app, join(shotsDir, 'move-back-dialog.png')).catch(() => {})
+  check('nothing was changed by looking', thereNow() === leftThere && leftHere() === wasHere && session().cwd === `${machine}${tree}/part`)
+
+  // One that fails here: a file is where the folder of the worktrees would be.
+  mkdirSync(join(local, '.claude'), { recursive: true })
+  writeFileSync(join(local, '.claude', 'worktrees'), '')
+  await fetchIt.click()
+  check('a move back that fails says so', await until(async () => (await dialog.getByRole('alert').count()) === 1, 120_000), await dialog.innerText())
+  rmSync(join(local, '.claude'), { recursive: true })
+  const kept = () => (existsSync(join(userData, 'carried')) ? readdirSync(join(userData, 'carried')) : [])
+  check('and leaves nothing here', leftHere() === wasHere && !git(local, 'for-each-ref', '--format=%(refname)').includes('fix-login-2') && !git(local, 'for-each-ref').includes('refs/oyakata') && kept().length === 0, kept().join())
+  check('and the chat goes on there', session().vendorSessionId === id && session().cwd === `${machine}${tree}/part` && thereNow() === leftThere, JSON.stringify(session()))
+  await atRest()
+  await until(() => fetchIt.isEnabled(), 90_000)
+
+  await fetchIt.click()
+  check('once back, it says so', await until(async () => (await dialog.innerText()).includes('The chat is back on this computer'), 120_000), await dialog.innerText().catch(() => ''))
+  check('and where the folder there still is', (await dialog.innerText()).includes(`${machine}${tree}`), await dialog.innerText())
+  await captureWindow(app, join(shotsDir, 'move-back-done.png')).catch(() => {})
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  const newTree = join(local, '.claude', 'worktrees', 'fix-login-2')
+  check('the session is in a new worktree here, in the same folder of it', await until(() => session().cwd === join(newTree, 'part')), JSON.stringify(session()))
+  check('and no longer names where it came from', session().movedFrom === undefined && session().worktreeOnBranch?.path === newTree && session().earlierVendorSessionIds?.at(-1) === id, JSON.stringify(session()))
+  check('its row names no machine', await until(async () => (await row.locator('.s-machine').count()) === 0))
+  const startsHere = () => (existsSync(join(userData, 'starts.log')) ? readFileSync(join(userData, 'starts.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [])
+  const backId = session().vendorSessionId
+  check('its agent goes on here from the file with the conversation', await until(() => startsHere().some((s) => s.id === backId && s.fork && s.resume.endsWith('conversation.jsonl')), 60_000), JSON.stringify(startsHere()))
+  const whole = (all) => ['Answered before the move', 'Answered after compacting', 'Got it: hello there on linux'].every((text) => all.split(text).length === 2)
+  check('all that was said shows, once', await until(async () => whole(await chat()), 60_000), await pane())
+  check('the commit made there is here', git(newTree, 'log', '-1', '--format=%s %D') === 'A commit only there HEAD -> fix-login-2', git(newTree, 'log', '-1', '--format=%s %D'))
+  check('its changes are here, still not committed', git(newTree, 'status', '--porcelain') === 'M part/tracked.txt\n?? "part/new file.txt"', git(newTree, 'status', '--porcelain'))
+  check('with what was in them', readFileSync(join(newTree, 'part', 'tracked.txt'), 'utf8').replaceAll('\r', '') === 'one\nand more\nand there\n')
+  check('the folder it once left is as it was', leftHere() === wasHere)
+  check('and so is the one there', thereNow() === leftThere)
+
+  await say('home again')
+  check('what is said here is answered here', await until(async () => (await chat()).includes(`Got it: home again on ${process.platform}`), 60_000), await pane())
+  check('with all that came before it, once', await until(async () => whole(await chat())), await pane())
+  await reopen()
+  check('from then on it is resumed by its ID', await until(() => startsHere().filter((s) => s.id === backId).at(-1)?.resume === backId, 90_000), JSON.stringify(startsHere()))
+  check('and still shows it all, once', await until(async () => whole(await chat()) && (await chat()).includes('Got it: home again'), 60_000), await pane())
+  check('the file it came in stays while the session names it', kept().length === 1 && kept()[0] === backId, kept().join())
+
+  // And there once more: what was said before it was compacted is in the file it came back in.
+  await atRest()
+  await tab.click({ button: 'right' })
+  await page.locator('.tab-menu').getByText('Change working location…').click()
+  await dialog.locator('select').selectOption(place)
+  check('it can go there again', await until(() => go.isEnabled(), 90_000), await dialog.innerText())
+  await go.click()
+  check('and is there', await until(() => session().cwd.startsWith(machine) && session().vendorSessionId !== backId, 120_000), await dialog.innerText().catch(() => ''))
+  check('with all that was said, once', await until(async () => whole(await chat()) && (await chat()).includes('Got it: home again'), 60_000), await pane())
 } catch (err) {
   check('the check ran to its end', false, String(err?.stack ?? err))
   await captureWindow(app, join(shotsDir, 'move-to-machine-failed.png')).catch(() => {})
