@@ -7,6 +7,7 @@
 // Runs hidden like layout.e2e.mjs. The readings come from a fixture file
 // (OYAKATA_USAGE_FIXTURE), so no vendor is asked and no real numbers appear.
 
+import { getPriority } from 'node:os'
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs'
@@ -405,7 +406,9 @@ try {
   await live.waitForTimeout(400)
   const calls = readFileSync(agyRan, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
   check('opening the bar and refreshing within five minutes do not restart the CLI', calls.length === 2, JSON.stringify(calls))
-  check('both invocations are low priority with updates disabled', calls.every((call) => call.autoUpdate === 'true' && call.priority > 0))
+  // Lower than this check's own, which need not be 0: a hosted Mac starts it at -10.
+  const usual = process.platform === 'win32' ? 0 : getPriority()
+  check('both invocations are low priority with updates disabled', calls.every((call) => call.autoUpdate === 'true' && call.priority > usual))
   check('the installed version is checked and quota uses print mode', calls[0]?.args.join(' ') === '--version' &&
     calls[1]?.args.join(' ') === '-p /usage --output-format json --print-timeout 20s')
 
