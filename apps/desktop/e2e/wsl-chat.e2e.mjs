@@ -46,7 +46,7 @@ done
 echo 'no Node there' >&2
 exit 1
 `)
-writeInWsl(`${home}/.local/bin/fake-claude.mjs`, `import { appendFileSync, mkdirSync } from 'node:fs'
+writeInWsl(`${home}/.local/bin/fake-claude.mjs`, `import { appendFileSync, mkdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
@@ -63,6 +63,23 @@ const record = (o) => {
   last = uuid
 }
 const out = (o) => process.stdout.write(JSON.stringify({ session_id: id, ...o }) + '\\n')
+// The hooks in the settings file it was given there, called one after another as Claude Code calls
+// them; what each answered is noted in its folder.
+const hooks = (() => {
+  try {
+    return JSON.parse(readFileSync(value('--settings'), 'utf8')).hooks ?? {}
+  } catch {
+    return {}
+  }
+})()
+let calls = Promise.resolve()
+const hook = (name) => {
+  calls = calls.then(async () => {
+    const url = hooks[name]?.[0]?.hooks?.[0]?.url
+    const code = url ? await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: id, transcript_path: file }) }).then((r) => r.status, () => 'failed') : 'none'
+    appendFileSync('hooks.log', name + ' ' + code + '\\n')
+  })
+}
 out({ type: 'system', subtype: 'init', model: 'stand-in', permissionMode: 'default', slash_commands: [] })
 let rest = ''
 process.stdin.setEncoding('utf8').on('data', (d) => {
@@ -81,6 +98,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     const said = typeof content === 'string' ? content : content.filter((c) => c.type === 'text').map((c) => c.text).join('')
     // Told to, it ends, as a chat that stopped.
     if (said === 'bye') process.exit(0)
+    hook('UserPromptSubmit')
     record({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: said }] } })
     const text = 'Got it: ' + said + ' | ' + process.cwd() + ' | ' + process.platform + ' | ' + (process.env.USER ?? '-')
     const mid = 'msg_' + n
@@ -89,6 +107,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     record({ type: 'assistant', message: { id: mid, role: 'assistant', content: [{ type: 'text', text }] } })
     out({ type: 'assistant', parent_tool_use_id: null, message: { id: mid, model: 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, output_tokens: 9 } } })
     out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
+    hook('Stop')
   }
 })
 `)
@@ -135,7 +154,17 @@ try {
   check('it can be written to', await until(() => box.isEnabled(), 240_000))
   await box.fill('hello there')
   await box.press('Enter')
+  const called = () => {
+    try {
+      return inWsl('cat', `${folder}/hooks.log`)
+    } catch {
+      return ''
+    }
+  }
   check('it runs there, in the folder, as the user, and answers', await until(async () => (await said()).includes(answer) && !(await said()).includes(`${answer}root`), 120_000), (await said().catch(() => '')).slice(-600))
+
+  // Its hooks post to the host there, which takes them.
+  check('its hooks reach the host there', await until(() => /^UserPromptSubmit 20\d$/m.test(called()) && /^Stop 20\d$/m.test(called()), 30_000), called())
 
   // Closed (its session ends), and opened again: the conversation, read from its file there.
   check('the app closes by itself', await closeApp(app, 'first'))

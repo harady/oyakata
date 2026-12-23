@@ -107,6 +107,8 @@ process.stdin.on('data', (d) => {
     appendFileSync(dir + '/' + id + '.jsonl', JSON.stringify({ type: 'system', subtype: 'compact_boundary', uuid: 'c1', compactMetadata: { trigger: 'manual', preTokens: 150000, postTokens: 2000 } }) + '\\n')
     void fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session_id: id, model: { id: 'claude-opus-5-5', display_name: 'Opus 5.5' }, context_window: { context_window_size: 200000, current_usage: null, used_percentage: null } }) }).catch(() => {})
   }
+  // 'ended' stands for the agent quitting, its shell left open: the program that started it prints this mark.
+  if (said === 'ended') process.stdout.write('\\x1b]52741;agent-ended\\x07shell again\\r\\n')
   // 'switch' stands for /model, /effort and /fast run inside the agent.
   if (said === 'switch') void report('claude-sonnet-5', 'Sonnet 5', 'high', true, 30000)
   // 'shift-tab' and 'plan-mode' stand for Shift+Tab: the next mode, drawn under the input box.
@@ -601,6 +603,13 @@ try {
   await page.locator('.pane .tab', { hasText: 'Capped' }).click()
   check('a session saved looser than chosen starts as chosen', await until(page, async () => launchOf('s_capped').permission === 'manual'), JSON.stringify(launchOf('s_capped')))
   check('and its chip shows that mode, nothing noted', await until(page, async () => (await page.locator('.pane-foot .permission-chip').innerText()) === 'Ask permissions' && (await noted()) === ''), `${await page.locator('.pane-foot .permission-chip').innerText()} ${await noted()}`)
+
+  // The agent ends and leaves its shell: what it said of itself (its context count) is not kept as if it still ran.
+  await page.locator('.pane .tab', { hasText: 'Agent work' }).click()
+  await until(page, async () => (await contextChip.count()) > 0, 20_000)
+  await page.locator('.pane .xterm').first().click()
+  await page.keyboard.type('ended\r')
+  check('once the agent has ended, its context count is no longer shown', await until(page, async () => (await contextChip.count()) === 0, 10_000), String(await contextChip.count()))
 
   // Last, because the preview takes a pane of its own and that changes the terminals' size.
   // An HTML file in the session's folder is previewed beside it by Ctrl+click.
