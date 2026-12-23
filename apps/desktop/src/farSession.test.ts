@@ -87,6 +87,10 @@ test('on Windows an agent is started there by what the script npm wrote starts, 
     const hand = await farProgram(here(), { helper }, ['hand'], env)
     assert.ok('error' in hand && /cannot be started without a shell/.test(hand.error), JSON.stringify(hand))
     assert.match(farProgramProblem(['hand'], 'error' in hand ? hand.error : ''), /Start it in a terminal there instead/)
+    // One that names a script and runs something first: not read there.
+    writeFileSync(join(bin, 'first.cmd'), '@ECHO off\r\nSET dp0=%~dp0\r\nnode "%~dp0\\setup.js"\r\n"%_prog%"  "%dp0%\\cli.js" %*\r\n')
+    const first = await farProgram(here(), { helper }, ['first'], env)
+    assert.ok('error' in first && /cannot be started without a shell/.test(first.error), JSON.stringify(first))
   } finally {
     rmSync(bin, { recursive: true, force: true })
   }

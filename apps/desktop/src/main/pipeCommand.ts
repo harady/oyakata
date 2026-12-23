@@ -3,7 +3,7 @@
 
 import { readFileSync, statSync } from 'node:fs'
 import { delimiter, dirname, isAbsolute, join } from 'node:path'
-import { cmdShimTarget, commandWords } from '@oyakata/core'
+import { cmdShimTarget, commandWords, npmCmdShimTarget } from '@oyakata/core'
 
 const isFile = (path: string): boolean => {
   try {
@@ -46,8 +46,11 @@ export function pipeCommand(command: string, env: NodeJS.ProcessEnv): { file: st
  */
 const startsItself = (path: string, platform: NodeJS.Platform): boolean => platform !== 'win32' || /\.(exe|com)$/i.test(path)
 
-/** As pipeCommand, for a command already split into its program and arguments. */
-export function wordsCommand(words: readonly string[], env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): { file: string; args: string[] } {
+/**
+ * As pipeCommand, for a command already split into its program and arguments. `npmOnly`: a `.cmd`
+ * is read only when it is npm's as a whole (see npmCmdShimTarget), as on another machine.
+ */
+export function wordsCommand(words: readonly string[], env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform, npmOnly = false): { file: string; args: string[] } {
   const [name, ...args] = words
   if (!name) throw new Error('No command to start')
   const program = findProgram(name, env, platform)
@@ -56,7 +59,7 @@ export function wordsCommand(words: readonly string[], env: NodeJS.ProcessEnv, p
     if (!startsItself(program, platform)) throw new Error(`${program} cannot be started without a shell`)
     return { file: program, args }
   }
-  const target = cmdShimTarget(readFileSync(program, 'utf8'))
+  const target = (npmOnly ? npmCmdShimTarget : cmdShimTarget)(readFileSync(program, 'utf8'))
   if (!target) throw new Error(`${program} cannot be started without a shell`)
   const folder = dirname(program)
   if ('program' in target) return { file: join(folder, target.program), args }

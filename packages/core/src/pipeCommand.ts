@@ -39,9 +39,19 @@ export function cmdShimTarget(content: string): { script: string } | { program: 
       /^\s*"%NODE_EXE%" "%NPM_CLI_JS%" %\*\s*$/im.test(content)) {
     return { script: 'node_modules\\npm\\bin\\npm-cli.js' }
   }
-  // Read only when it is npm's file as a whole: every line one npm writes, and one that starts its
-  // target. A file written by hand can name a script and do more (run something first, set a
-  // variable, start something else), which starting the target alone would leave out.
+  // npm's files name their target as "%dp0%\…" (or "%~dp0\…" in older ones); node.exe beside
+  // the file is where Node may be, not the target.
+  const targets = [...content.matchAll(/"%~?dp0%?\\([^"%]+)"/g)].map((m) => m[1]!).filter((p) => !/^node(\.exe)?$/i.test(p))
+  return shimTarget(targets[targets.length - 1])
+}
+
+/**
+ * As cmdShimTarget, read only when the file is npm's present one as a whole: every line one npm
+ * writes, and one that starts its target. A file written by hand can name a script and do more (run
+ * something first, set a variable, start something else), which starting the target alone would
+ * leave out. For a machine reached over SSH, whose files the person does not see from here.
+ */
+export function npmCmdShimTarget(content: string): { script: string } | { program: string } | null {
   let target: string | undefined
   for (const raw of content.split(/\r?\n/)) {
     const line = raw.trim().replace(/\s+/g, ' ')
@@ -50,6 +60,10 @@ export function cmdShimTarget(content: string): { script: string } | { program: 
     if (!starts || target !== undefined) return null
     target = starts[1] ?? starts[2]
   }
+  return shimTarget(target)
+}
+
+function shimTarget(target: string | undefined): { script: string } | { program: string } | null {
   // Node beside the file is where Node may be, not the target.
   if (!target || target.includes('..') || /^node(\.exe)?$/i.test(target)) return null
   if (/\.(c|m)?js$/i.test(target)) return { script: target }
