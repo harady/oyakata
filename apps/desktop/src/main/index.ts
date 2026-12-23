@@ -30,6 +30,7 @@ import { forgetCommandsOn } from './repoSetup'
 import { startMadeWorktrees, worktreeOf } from './worktrees'
 import { agentEndedHere, runsHere } from './sessionRuntime'
 import { farSessionCurrent } from './machineIdentity'
+import { whenStarted } from './cliWhenStarted'
 import { cliTokensDir, contextOf, forgetEndedCliTokens, hookSetup, hooksDir, onStatusLine, removeOldGrokHooks, removeQuietly, sessionHooksDir } from './sessionHooks'
 import { HTML_SCHEME } from './htmlPreview'
 import { findPastClaudeConversation } from './history'
@@ -75,7 +76,7 @@ import {
   codexServerTurnUnderWay,
   isCodexServerSession,
 } from './codexAppServerSessions'
-import { claudeSessions, codexSessions, leadWindow, movingSessions, exitedSessions, openWindows, ptys, send, sendStatePatch, sessionFolders, statuses, unconfirmedCodex, isDevBuild, productName, baseWindowTitle, hiddenWindow, closesToTray, PHONE_ACT_MS, say, ui, waitingForTrust } from './mainContext'
+import { claudeSessions, codexSessions, leadWindow, movingSessions, exitedSessions, openWindows, ptys, send, sendStatePatch, sessionFolders, starting, statuses, unconfirmedCodex, isDevBuild, productName, baseWindowTitle, hiddenWindow, closesToTray, PHONE_ACT_MS, say, ui, waitingForTrust } from './mainContext'
 import { inFront, sessionLookedAt, turnInFront } from './viewers'
 import { playChosenSound } from './notificationSound'
 import { createWindow, showNotification, showSessionWhenUp, showWindow } from './windowManager'
@@ -379,8 +380,9 @@ app.whenReady().then(async () => {
       return claudeSessions.has(sessionId) && holdApproval(sessionId, body, reply, gone, { viaStream: isStreamSession(sessionId) })
     },
     statusLine: onStatusLine,
+    // Once the start of its session is through (whenStarted): its agent can ask as soon as it runs.
     cli: (payload, caller, machine) =>
-      machine
+      whenStarted(runsHere(caller) ? undefined : starting.get(caller)).then(() => machine
         ? farCliCommand(payload, caller, machine, { runsHere, ask: askCliWindow, agentEnded: agentEndedHere, sessions: sessionsCommand, state: () => parseState(appState()) ?? null, current: farSessionCurrent })
         : handleCli(
             payload,
@@ -399,7 +401,7 @@ app.whenReady().then(async () => {
             (json) => pullRequestListCommand(parseState(appState()), (id) => (runsHere(id) ? (statuses.get(id)?.status ?? 'running') : undefined), json),
             (id, request, home) => conversationSearchCommand(parseState(appState()), id, request, home),
             (place, vendor) => farSessionFolder(place, vendor, parseState(appState()), askedOfMachine),
-          ),
+          )),
   }
   startSessionMail(
     {
