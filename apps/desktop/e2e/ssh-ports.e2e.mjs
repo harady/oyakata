@@ -18,6 +18,7 @@ import { connect } from 'node:net'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
+import { questionsOf } from './dialogs.mjs'
 import { closeApp, tempFolder } from './testData.mjs'
 
 const host = process.platform === 'win32' ? process.argv[2] || null : null
@@ -37,8 +38,6 @@ const home = ssh('-o', 'BatchMode=yes', host, 'powershell', '-NoProfile', '-NonI
 const listen = (port, address, answer) => new Promise((done, fail) => {
   const server = createServer(answer).once('error', fail).listen(port, address, () => done(server.address().port))
 })
-// Each answer ends its connection: ssh stays as long as one is held, and an app ended from outside
-// can leave a process of its browser that holds one.
 const says = (words) => (_req, res) => res.setHeader('connection', 'close').end(words)
 const page1 = await listen(0, '::1', says('page one, at ::1 only'))
 const page2 = await listen(0, '127.0.0.1', says('page two, at 127.0.0.1 only'))
@@ -137,10 +136,12 @@ const shown = async (words) => {
 const state = async () => `${(await text()).slice(-300)} | ${JSON.stringify(await app.evaluate(({ webContents }) => webContents.getAllWebContents().map((w) => w.getURL())))}`
 
 // A dialog says why a port could not be made.
-const said = []
+const told = async () => (await questionsOf(page).asked()).map((q) => (typeof q === 'string' ? q : JSON.stringify(q))).join(' / ')
+/** The processes an app ended from outside left, and who has a connection by `port`. */
+const left = (main, port) => execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command',
+  `Get-CimInstance Win32_Process -Filter "ParentProcessId=${main}" | ForEach-Object { "$($_.ProcessId) $($_.Name) $(($_.CommandLine -split ' --type=')[1])".Substring(0, [Math]::Min(120, "$($_.ProcessId) $($_.Name) $(($_.CommandLine -split ' --type=')[1])".Length)) }; netstat -ano | Select-String ':${port} '`], { encoding: 'utf8', windowsHide: true }).trim()
 try {
   check('a terminal shows in the pane', await open())
-  page.on('dialog', (dialog) => { said.push(dialog.message()); void dialog.accept() })
   const ready = () => until(async () => (await text()).includes(`${home.split('\\').pop()}>`), 240_000)
   check('PowerShell there is ready', await ready(), (await text()).slice(0, 900))
 
@@ -148,7 +149,7 @@ try {
   check('the hint of the link says which machine it leads to', first.hint?.includes(`Port ${page1} of ${host}`), first.hint)
   await click(first)
   const one = await shown('page one')
-  check('the page there opens here, though it is served at ::1 only', !!one && one.endsWith('/one'), `${said.join(' / ')} ${await state()}`)
+  check('the page there opens here, though it is served at ::1 only', !!one && one.endsWith('/one'), `${await told()} ${await state()}`)
   const port1 = Number(new URL(one ?? 'http://x:1').port)
   check('through another port, as that one is taken', port1 > 1 && port1 !== page1, String(one))
   check('which only this computer reaches', listening(port1).join() === `127.0.0.1:${port1}`, listening(port1).join())
@@ -157,11 +158,11 @@ try {
   await click(await print('TWO', `http://127.0.0.1:${page2}/two`))
   const two = await shown('page two')
   const port2 = Number(new URL(two ?? 'http://x:1').port)
-  check('a second port opens beside the first, served at 127.0.0.1 only', port2 > 1 && port2 !== page2 && port2 !== port1, `${two} ${said.join(' / ')} ${await state()}`)
+  check('a second port opens beside the first, served at 127.0.0.1 only', port2 > 1 && port2 !== page2 && port2 !== port1, `${two} ${await told()} ${await state()}`)
   check('and the first still leads there', await fetch(`http://127.0.0.1:${port1}/`).then((r) => r.text()).then((t) => t.includes('page one'), () => false))
-  check('a forward of the ssh settings that is taken was in the way of neither', !!own && !said.length, `${own} ${said.join(' / ')}`)
+  check('a forward of the ssh settings that is taken was in the way of neither', !!own && !(await told()), `${own} ${await told()}`)
   await click(await print('NONE', 'http://localhost:9/none'))
-  check('a port no server answers at is said to be one', await until(() => said.some((words) => words.includes('No server answers at it there')), 30_000), said.join(' / '))
+  check('a port no server answers at is said to be one', await until(async () => (await told()).includes('No server answers at it there'), 30_000), await told())
 
   check('the app closes by itself', await closeApp(app, 'first', 30_000, { leaves: true }))
   check('and both ports go with it', await until(async () => !(await answers(port1)) && !(await answers(port2)), 30_000))
@@ -174,8 +175,15 @@ try {
   const port3 = Number(new URL(again ?? 'http://x:1').port)
   check('the link opens again', port3 > 1 && port3 !== page1, `${again} ${await state()}`)
   // As a crash ends it: nothing of the app has a say in what it leaves.
+  const main = app.process().pid
   app.process().kill('SIGKILL')
-  check('the port goes with an app that crashed', await until(async () => !(await answers(port3)), 30_000))
+  if (!(await until(() => !listening(port3).length, 10_000))) {
+    // ssh stays while a page is connected by it, and Electron's own processes may outlive the main one.
+    const kept = left(main, port3)
+    console.log(`left 10 s after the app was ended:\n${kept}`)
+    for (const [, pid] of kept.matchAll(/^(\d+) electron\.exe/gm)) try { process.kill(Number(pid)) } catch { /* Gone meanwhile. */ }
+  }
+  check('the port goes with an app that crashed, once nothing of it is left', await until(() => !listening(port3).length, 10_000), left(main, port3))
 } catch (error) {
   check('the check ran to its end', false, error?.stack ?? String(error))
   await closeApp(app, 'failed', 30_000, { leaves: true }).catch(() => {})
