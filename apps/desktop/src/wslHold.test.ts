@@ -13,17 +13,21 @@ loadAsBuilt()
 const { holdOpen, WAIT_FOR_HOST } = await import('./main/wslHold.ts')
 
 test('only a distribution of WSL is held, by the process its host runs as', () => {
-  const started: string[][] = []
-  const start = (file: string, args: readonly string[]) => {
-    started.push([file, ...args])
+  const started: string[] = []
+  const start = (command: string) => {
+    started.push(command)
     return { on: () => undefined, unref: () => undefined } as never
   }
   holdOpen({ kind: 'ssh', name: 'box' }, 42, start)
   holdOpen({ kind: 'wsl', name: 'Ubuntu' }, 1, start)
   holdOpen({ kind: 'wsl', name: 'Ubuntu' }, Number.NaN, start)
+  // No name WSL takes, and cmd.exe would read more in it.
+  for (const name of ['a%b', 'a^b', 'a(b', '-d', '']) holdOpen({ kind: 'wsl', name }, 42, start)
   assert.equal(started.length, 0)
-  holdOpen({ kind: 'wsl', name: 'Ubuntu' }, 42, start)
-  assert.deepEqual(started, [['wsl.exe', '-d', 'Ubuntu', '--exec', 'sh', '-c', WAIT_FOR_HOST, 'sh', '42']])
+  holdOpen({ kind: 'wsl', name: 'Ubuntu-24.04' }, 42, start)
+  assert.deepEqual(started, [`/d /s /c "start "" /b "%SystemRoot%\\System32\\wsl.exe" -d Ubuntu-24.04 --exec sh -c "${WAIT_FOR_HOST}" sh 42"`])
+  // Read by cmd.exe in double quotes.
+  assert.doesNotMatch(WAIT_FOR_HOST, /["%\r\n]/)
 })
 
 test('it waits until the host has ended, once for each host', { skip: process.platform !== 'linux' && 'for a Linux shell', timeout: 30_000 }, async () => {
