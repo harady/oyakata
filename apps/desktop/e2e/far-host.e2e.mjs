@@ -3,7 +3,7 @@
 // over the same kind of connection, runs on while the connection is cut, and is found again. A
 // conversation there is followed for the chat, with its images.
 //
-// On Linux only, where the other machine is this one: its programs get another home folder, once
+// On Linux and macOS only, where the other machine is this one: its programs get another home folder, once
 // started here through a shell, and once over SSH, by a server for this machine alone that runs as this
 // user, with keys made for the check. Elsewhere it only sees that the build has all that is sent.
 // Node is downloaded from nodejs.org, as the app does.
@@ -21,6 +21,7 @@ import { loadAsBuilt } from '../src/mainImports.ts'
 import { tempFolder } from './testData.mjs'
 
 loadAsBuilt()
+const { hostPipePath } = await import('../src/main/hostFiles.ts')
 const { farCode, farId, prepareFar, FAR_NODE } = await import('../src/main/farParts.ts')
 const { farAgents, farEnv, farFolders, keepFarFilesOf, putFarFiles, tidyFar } = await import('../src/main/farSession.ts')
 const { startFarChat } = await import('../src/main/farChat.ts')
@@ -48,13 +49,13 @@ const until = async (what, ms = 20_000) => {
   return null
 }
 
-for (const processor of ['x64', 'arm64']) {
-  const code = farCode(scripts, ptyDir, `linux-${processor}`)
+for (const target of ['linux-x64', 'linux-arm64', 'darwin-x64', 'darwin-arm64']) {
+  const code = farCode(scripts, ptyDir, target)
   const bytes = Object.values(code.files).reduce((sum, text) => sum + text.length * 0.75, 0)
-  check(`the build has the code for Linux on ${processor}`, bytes > 100_000 && bytes < 3_000_000 && code.files['connect.js'], `${Math.round(bytes)} bytes`)
+  check(`the build has the code for ${target}`, bytes > 100_000 && bytes < 3_000_000 && code.files['connect.js'], `${Math.round(bytes)} bytes`)
 }
-if (process.platform !== 'linux') {
-  console.log('The rest is checked on Linux only.')
+if (process.platform === 'win32') {
+  console.log('The rest is checked on Linux and macOS only.')
   process.exit(failed ? 1 : 0)
 }
 
@@ -238,7 +239,8 @@ async function checkWay(way, home, start) {
   const data = join(home, '.oyakata', 'data', id)
   const { token } = JSON.parse(readFileSync(join(data, 'session-host.json'), 'utf8'))
   check(`${way}: its token stays there`, token.length > 30 && !first.raw.includes(token) && !first.wrong.includes(token))
-  const environment = readFileSync(`/proc/${hello.pid}/environ`, 'utf8')
+  // `ps eww` gives the environment after the command, on macOS.
+  const environment = process.platform === 'darwin' ? spawnSync('ps', ['eww', '-o', 'command=', '-p', String(hello.pid)], { encoding: 'utf8' }).stdout : readFileSync(`/proc/${hello.pid}/environ`, 'utf8')
   check(`${way}: it keeps nothing of the connection`, !environment.includes('SSH_'), environment.replace(/\0/g, ' ').slice(0, 300))
   const script = 'i=0; while [ $i -lt 3000 ]; do echo "tick-$i-"; i=$((i+1)); sleep 0.05; done'
   first.say({ t: 'spawn', rid: 1, id: 's1', kind: 'terminal', spawn: { file: '/bin/sh', args: ['-c', script], cwd: home, env: { ...plain, HOME: home }, cols: 80, rows: 24, statusSource: 'none' } })
@@ -272,7 +274,7 @@ async function checkWay(way, home, start) {
   await until(() => third.ended)
 
   // One told to stop still takes a connection while what it ran ends, and goes without a word.
-  const pipe = join(data, 'oyakata-host-1111111111111111.sock')
+  const pipe = hostPipePath('oyakata-host-1111111111111111', data)
   let came = 0
   const ending = createServer((socket) => (came++, socket.on('error', () => {}), setTimeout(() => socket.destroy(), 500)))
   await new Promise((done) => ending.listen(pipe, done))
@@ -285,7 +287,7 @@ async function checkWay(way, home, start) {
   await until(() => next.ended)
 
   // A system the terminal library does not load on.
-  const broken = join(dirname(ready.connect[1]), 'node_modules', 'node-pty', 'prebuilds', `linux-${process.arch}`, 'pty.node')
+  const broken = join(dirname(ready.connect[1]), 'node_modules', 'node-pty', 'prebuilds', `${process.platform}-${process.arch}`, 'pty.node')
   writeFileSync(broken, 'not a library')
   const fourth = connection(start, ready.connect)
   await until(() => fourth.ended)
@@ -299,6 +301,8 @@ const homes = ['shell', 'ssh'].map((name) => {
   // over SSH too. It adds a folder to PATH only for a shell someone types in, as Ubuntu's own does.
   writeFileSync(join(home, '.bashrc'), 'echo "Welcome!"\ncase $- in *i*) ;; *) return;; esac\nPATH=$HOME/only-typed:$PATH\nexport CLAUDE_CONFIG_DIR=$HOME/elsewhere\n')
   writeFileSync(join(home, '.bash_profile'), '. ~/.bashrc\n')
+  // zsh's own, as on a Mac.
+  writeFileSync(join(home, '.zshrc'), 'echo "Welcome!"\nPATH=$HOME/only-typed:$PATH\nexport CLAUDE_CONFIG_DIR=$HOME/elsewhere\n')
   return home
 })
 await checkWay('through a shell', homes[0], throughShell(homes[0]))

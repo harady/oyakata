@@ -5,7 +5,7 @@
 // computer. Then the app closes and, opened again, goes on with the same conversation. Hidden like
 // layout.e2e.mjs.
 //
-// The machine is this one, so what the stand-in for the agent writes there is read here. On Linux it
+// The machine is this one, so what the stand-in for the agent writes there is read here. On Linux and macOS it
 // has another home folder, behind a stand-in for `ssh` that runs what it is given in a shell here
 // (as for far-folder.e2e.mjs). On Windows it is one with an SSH server, whose name is given (as for
 // ssh-windows-codex-chat.e2e.mjs), or a distribution of WSL (OYAKATA_E2E_WSL, as for
@@ -25,9 +25,9 @@ import { closeApp, rootArgs, tempFolder } from './testData.mjs'
 
 const windows = process.platform === 'win32'
 const distribution = windows && !process.argv[2] ? process.env.OYAKATA_E2E_WSL || null : null
-const host = process.platform === 'linux' ? 'dev-box' : windows ? process.argv[2] || distribution : null
+const host = windows ? process.argv[2] || distribution : 'dev-box'
 if (!host) {
-  console.log('skipped: it needs Linux, a Windows machine with an SSH server, or WSL')
+  console.log('skipped: it needs Linux, macOS, a Windows machine with an SSH server, or WSL')
   process.exit(0)
 }
 
@@ -156,8 +156,10 @@ if (distribution) {
   folder = join(there, 'work', "it's an app")
   for (const path of [join(home, '.ssh'), folder, join(there, 'bin'), bin]) mkdirSync(path, { recursive: true })
   writeFileSync(join(home, '.ssh', 'config'), `Host ${host}\n  User me\n`)
+  // The app's own, on a Mac (see far-folder.e2e.mjs).
+  for (const file of ['.bash_profile', '.zprofile']) writeFileSync(join(home, file), `PATH='${bin}':$PATH\n`)
   // Only the startup files there put the agent on the PATH.
-  writeFileSync(join(there, '.bashrc'), 'PATH=$HOME/bin:$PATH\n')
+  for (const file of ['.bashrc', '.zshrc']) writeFileSync(join(there, file), 'PATH=$HOME/bin:$PATH\n')
   writeFileSync(join(there, '.bash_profile'), '. ~/.bashrc\n')
   writeFileSync(join(there, 'bin', 'agy'), `#!/usr/bin/env node\n${agent}`, { mode: 0o755 })
   writeFileSync(join(bin, 'ssh'), `#!/bin/sh\nfor last; do :; done\nexport HOME='${there}'\ncd && exec /bin/sh -c "$last"\n`, { mode: 0o755 })

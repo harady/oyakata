@@ -4,7 +4,7 @@
 // said, a shell starts in that folder there, and its files and what changed in it are shown. Hidden like layout.e2e.mjs.
 //
 // The other machine is this one, with another home folder, behind a stand-in for `ssh` that runs
-// what it is given in a shell here, on Linux. On Windows it is one with an SSH server, whose name is
+// what it is given in a shell here, on Linux and macOS. On Windows it is one with an SSH server, whose name is
 // given. Without either it sees that the panel opens and refuses what is no address. Node is
 // downloaded from nodejs.org.
 //
@@ -29,7 +29,8 @@ const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
 mkdirSync(shotsDir, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const userData = tempFolder()
-const linux = process.platform === 'linux'
+/** Linux or macOS: the other machine is this one. */
+const linux = process.platform !== 'win32'
 const windowsHost = process.platform === 'win32' ? process.argv[2] : undefined
 if (windowsHost) {
   // A stand-in for Claude Code, as npm installs one, and a folder to work in, both the person's there.
@@ -56,7 +57,9 @@ const bin = join(root, 'bin')
 for (const folder of [join(home, '.ssh'), join(there, 'work', 'my app'), join(there, 'work', 'docs'), join(there, 'bin'), bin]) mkdirSync(folder, { recursive: true })
 if (linux) changedRepository((name, text) => writeFileSync(join(there, 'work', 'my app', name), text), gitIn(join(there, 'work', 'my app')), join(there, 'pushed.git'))
 writeFileSync(join(home, '.ssh', 'config'), 'Host dev-box away\n  User me\nHost *.example.com\n  User other\n')
-writeFileSync(join(there, '.bashrc'), 'PATH=$HOME/bin:$PATH\n')
+// Opened on a Mac, the app takes its PATH from the person's shell, whose startup files there put the system's own first.
+for (const file of ['.bash_profile', '.zprofile']) writeFileSync(join(home, file), `PATH='${bin}':$PATH\n`)
+for (const file of ['.bashrc', '.zshrc']) writeFileSync(join(there, file), 'PATH=$HOME/bin:$PATH\n')
 writeFileSync(join(there, '.bash_profile'), '. ~/.bashrc\n')
 writeFileSync(join(there, 'bin', 'claude'), '#!/bin/sh\nif [ "$1" = auth ]; then echo "{\\"loggedIn\\": false}"; else exec cat; fi\n', { mode: 0o755 })
 if (linux) ghStandIn(bin)
