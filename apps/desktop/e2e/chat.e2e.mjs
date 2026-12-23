@@ -2495,7 +2495,13 @@ try {
   // Wait for the app to see the different name, before its looks at whether to send it, all past
   // the typing guard. (The agent's own screen is not drawn: the pane shows the chat.)
   await waitInPage(page, async (id) => (await window.oyakata.claudeNames()).current.some((name) => name.sessionId === id && name.name === 'oyakata-e2e-f4'),
-    saved().sessions[0].vendorSessionId, 20_000)
+    saved().sessions[0].vendorSessionId, 20_000).catch(async (e) => {
+    const { readdirSync } = await import('node:fs')
+    console.log('NAMES', JSON.stringify(await page.evaluate(() => window.oyakata.claudeNames())), 'WAITED', '\nSAVED', JSON.stringify(saved().sessions[0]))
+    const d = join(claudeHome, 'sessions'); for (const n of readdirSync(d)) console.log('FILE', n, readFileSync(join(d, n), 'utf8'))
+    console.log('SCREEN', (await page.locator('body').innerText()).slice(-1200))
+    throw e
+  })
   await page.clock.fastForward(15_000)
   // Each look may first have to draw the terminal out of sight, which takes a moment of its own.
   for (let i = 0; i < 4; i++) {
