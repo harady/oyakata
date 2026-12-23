@@ -19,7 +19,6 @@ export const terminal: Readonly<Record<string, string>> = {
   'Previous match (Shift+Enter)': '前へ（Shift+Enter）',
   'Next match (Enter)': '次へ（Enter）',
   'Open link': 'リンクを開く',
-  'Copy link': 'リンクをコピー',
   'The file itself, to paste': 'ファイルそのものを。エクスプローラーなどに貼れます',
   'Copy relative path': '相対パスをコピー',
   'Copy file name': 'ファイル名をコピー',
