@@ -1,8 +1,9 @@
-import { chatPastes, terminalDropPastes, pathForTerminal, isCodexCompactCommand, selectorOpen, claudeInputTyped, claudeInputHolds, claudePasting, type ChatAttachment, type TurnSource, type Session } from '@oyakata/core'
+import { parsePlace, chatPastes, terminalDropPastes, pathForTerminal, isCodexCompactCommand, selectorOpen, claudeInputTyped, claudeInputHolds, claudePasting, type ChatAttachment, type TurnSource, type Session } from '@oyakata/core'
 import { streamingReplyOf } from './streamingReplies'
 import { t } from './i18n'
 import { firstMessageDone } from './firstMessages'
-import { inputFreeAt, entered, lastInputAt, composing, typedAfterMail, mailHolds, mailNotTyped, firstMessages, startedShellOf, entries } from './terminalState'
+import { forgetRefused, refusedFiles, sendThere } from './filesThere'
+import { inputFreeAt, entered, lastInputAt, composing, typedAfterMail, mailHolds, mailNotTyped, firstMessages, startedShellOf, entries, sessionsSource } from './terminalState'
 import type { Drawing, GoOnCause, MailHold } from './terminalTypes'
 import { replaying, screenLines } from './terminalScreen'
 
@@ -54,12 +55,28 @@ export function pasteWithoutSending(sessionId: string, text: string): boolean {
   return true
 }
 
+/** The name of the other machine a session runs on, which cannot read this computer's files; null on this computer. */
+function machineOf(sessionId: string): string | null {
+  const cwd = sessionsSource().find((s) => s.id === sessionId)?.cwd
+  return (cwd && parsePlace(cwd)?.machine?.name) || null
+}
+
 /**
  * Sends a message from the chat view's message box to the agent, exactly as
  * if it were pasted into the terminal and Enter pressed. Returns false when
- * the session's terminal is not running.
+ * the session's terminal is not running. For an agent on another machine, the
+ * files attached are sent there first; when one cannot be, nothing goes.
  */
 export function sendMessage(sessionId: string, text: string, vendor = '', attachments: readonly ChatAttachment[] = [], source: TurnSource = 'background', after?: (outcome: 'sent' | 'held' | 'gone') => void, hold?: MailHold): boolean | Promise<boolean> {
+  if (!attachments.length) forgetRefused(sessionId)
+  const machine = attachments.length ? machineOf(sessionId) : null
+  if (!machine) return sendHere(sessionId, text, vendor, attachments, source, after, hold)
+  const e = entries.get(sessionId)
+  if (!e || e.status === 'not-started' || e.status === 'exited') return false
+  return sendThere(sessionId, machine, attachments, !!e.stream).then((there) => there !== null && sendHere(sessionId, text, vendor, there, source, after, hold))
+}
+
+function sendHere(sessionId: string, text: string, vendor: string, attachments: readonly ChatAttachment[], source: TurnSource, after?: (outcome: 'sent' | 'held' | 'gone') => void, hold?: MailHold): boolean | Promise<boolean> {
   const e = entries.get(sessionId)
   if (e?.stream) {
     if (e.status === 'not-started' || e.status === 'exited' || (!text.trim() && !attachments.length)) return false
@@ -294,8 +311,18 @@ export function typedSince(sessionId: string, at: number): boolean {
 /** Time for the agent to read an image pasted as its path before the next paste, where its box cannot be read. */
 export const IMAGE_PASTE_MS = 500
 
-/** Types files' paths into a terminal, a moment apart, so each image path is taken in on its own. */
+/** Types files' paths into a terminal: on another machine, those they have there once sent. */
 export function pasteFiles(sessionId: string, vendor: string, files: readonly ChatAttachment[]): void {
+  const machine = files.length ? machineOf(sessionId) : null
+  if (!machine) return pasteFilesHere(sessionId, vendor, files)
+  void sendThere(sessionId, machine, files, false).then((there) => {
+    if (there) return pasteFilesHere(sessionId, vendor, there)
+    entries.get(sessionId)?.drawing?.term.write(`\r\n\x1b[33m[${refusedFiles(sessionId)}]\x1b[0m\r\n`)
+  })
+}
+
+/** A moment apart, so each image path is taken in on its own. */
+function pasteFilesHere(sessionId: string, vendor: string, files: readonly ChatAttachment[]): void {
   const e = entries.get(sessionId)
   const d = e?.drawing
   if (!e || !d?.opened || replaying(d) || e.status === 'not-started' || e.status === 'exited') return

@@ -1,7 +1,7 @@
 // The part of the bridge (see ../api.ts) that is about other machines a session can run on: a WSL
 // distribution on this computer, or a computer reached over SSH.
 
-import type { AgentReadiness, Machine, VendorId } from '@oyakata/core'
+import type { AgentReadiness, ChatAttachment, Machine, VendorId } from '@oyakata/core'
 import type { FarFolders } from '../farJobs'
 
 export type { FarFolders }
@@ -27,6 +27,12 @@ export interface MachineProgress {
   percent: number | null
 }
 
+/**
+ * Files for an agent on another machine, with the paths they have there; or the one that could not go:
+ * a folder, one too large (FAR_FILE_MAX_BYTES), one that is not there to read, or one the sending of failed.
+ */
+export type FilesThere = { ok: true; attachments: ChatAttachment[] } | { ok: false; problem: 'folder' | 'large' | 'gone' | 'send'; name: string }
+
 export interface MachinesApi {
   listMachines(): Promise<MachineList>
   /** Makes it ready and reaches its host. `agreed`: Oyakata may put its parts on one that has none yet. */
@@ -35,6 +41,8 @@ export interface MachinesApi {
   onMachineProgress(listener: (progress: MachineProgress) => void): () => void
   /** A folder of a machine connected to and those in it; its person's home without `path`. */
   machineFolders(machine: Machine, path: string): Promise<FarFolders | { problem: 'failed'; message: string }>
+  /** Sends files to the machine a session runs on. `chat`: its message holds its images themselves, so those stay as they are. */
+  sendFilesThere(sessionId: string, attachments: readonly ChatAttachment[], chat: boolean): Promise<FilesThere>
   /** Whether an agent is there and signed in; null for a machine not connected to since the app started, which this does not do. */
   machineAgent(machine: Machine, vendor: VendorId, force?: boolean): Promise<AgentReadiness | null>
 }

@@ -4,6 +4,9 @@
 //   node far.js env <ms>        says the environment of the person's own shell, started as a
 //                               terminal starts it (its startup files have that long), and its own
 //   node far.js files <folder>  writes and removes sessions' files (FilesJob, on its input)
+//   node far.js file <folder> <name> <bytes>
+//                               writes its input to a file there and tells its path; the name is
+//                               in base64url, and an input of another length was cut off
 //   node far.js folders [path]  tells of a folder there and those in it (FarFolders): the person's
 //                               home folder unless it is given one
 //   node far.js check           runs commands that only read (FarCheckJob, on its input) and tells
@@ -16,10 +19,11 @@
 // The answer is one line marked as its own (farAnswer): a sign-in script may print others before it.
 // `chat` gives one for each message of the worker's. What goes wrong is told on the error output, and it ends with 1.
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { homedir, userInfo } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
+import { pipeline } from 'node:stream/promises'
 import { Worker } from 'node:worker_threads'
 import { readShellEnv } from '../main/loginShellEnv'
 import { killTree } from '../shared/childEnd'
@@ -59,6 +63,20 @@ async function files(folder: string): Promise<void> {
     writeFileSync(part, file.text, { mode: file.run ? 0o700 : 0o600 })
     renameSync(part, join(to, name))
   }
+}
+
+async function file(folder: string, name: string, bytes: number): Promise<string> {
+  const to = join(folder, basename(name))
+  const part = `${to}.part`
+  mkdirSync(folder, { recursive: true, mode: 0o700 })
+  await pipeline(process.stdin, createWriteStream(part, { mode: 0o600 }))
+  // A connection cut ends the input too.
+  if (statSync(part).size !== bytes) {
+    await rm(part, { force: true })
+    throw new Error('the file did not come whole')
+  }
+  renameSync(part, to)
+  return to
 }
 
 /** What a check prints that is kept: its start. */
@@ -179,6 +197,7 @@ function chat(): Promise<void> {
 async function main([job, what = '', ...more]: string[]): Promise<void> {
   if (job === 'env') answer({ plain: process.env as Record<string, string>, shell: await readShellEnv(ownShell(), process.execPath, Number(what)) } satisfies FarEnvironments)
   else if (job === 'files' && what) answer(await files(what).then(() => true))
+  else if (job === 'file' && what && more.length === 2) answer(await file(what, Buffer.from(more[0]!, 'base64url').toString(), Number(more[1])))
   else if (job === 'folders') answer(folders(what))
   else if (job === 'check') answer(await check())
   else if (job === 'tidy' && what) answer(await tidy(what, more))

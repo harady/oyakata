@@ -20,6 +20,8 @@ The folder is in the list of recent ones the next time, with the machine's name.
 
 Claude Code runs there as a chat or in a terminal. The other agents start in a terminal there.
 
+Files and pictures you attach to a message, or drop on the terminal, are sent to that machine first, and the agent is given the path they have there. A file can be up to 100 MB; a folder cannot be sent.
+
 If the agent is not installed or not signed in there, the page says so and offers a terminal on that machine with the command typed. You press Enter.
 
 ## What does not work there yet
@@ -34,7 +36,7 @@ The page shows what `ssh` answered. **Try it in a terminal** opens a terminal wi
 
 ## What Oyakata puts there
 
-It makes one folder, `~/.oyakata`, of about 130 MB. It holds Node.js, the program that runs the sessions, and what belongs to those sessions. It installs no service and needs no administrator rights. Node.js is downloaded to this computer from nodejs.org, checked, and sent over the same connection. An update of Oyakata sends its new parts, and those nothing has used for a month are removed.
+It makes one folder, `~/.oyakata`, of about 130 MB. It holds Node.js, the program that runs the sessions, and what belongs to those sessions, such as the files you attached. What belongs to a session goes some time after you remove the session in Oyakata. It installs no service and needs no administrator rights. Node.js is downloaded to this computer from nodejs.org, checked, and sent over the same connection. An update of Oyakata sends its new parts, and those nothing has used for a month are removed.
 
 To remove it:
 
