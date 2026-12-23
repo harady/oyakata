@@ -583,6 +583,20 @@ try {
   await settle(page, 600)
   check('and the chip does not say Fast beside it', launchOf('s_claude').fast === true && (await modelChip.innerText()).startsWith('Opus 5.5') && !(await modelChip.innerText()).includes('Fast'), await modelChip.innerText())
   await switchFast(false)
+  // A model typed in with its window is one of its own in the menu, not the list's model without it.
+  await openByKey(command('Control+Shift+KeyI'), 'Model and effort')
+  await otherModel.click()
+  await modelBox.waitFor({ timeout: 5000 })
+  await modelBox.fill('opus[1m]')
+  await modelBox.press('Enter')
+  check('a model ID typed in and entered is chosen', await until(page, async () => launchOf('s_claude').model === 'opus[1m]'), JSON.stringify(launchOf('s_claude')))
+  const typedMenu = await openByKey(command('Control+Shift+KeyI'), 'Model and effort')
+  await typedMenu.locator('.menu-item[data-digit="2"]').waitFor({ timeout: 10_000 })
+  const checkedNames = await typedMenu.locator('.menu-scroll .menu-item[aria-checked="true"]:not([data-digit]) .mi-label').allInnerTexts()
+  const checkedInList = await typedMenu.locator('.menu-scroll .menu-item[aria-checked="true"][data-digit]').count()
+  check('a model typed in with its window is the one checked in the menu', checkedInList === 0 && checkedNames.join() === 'opus[1m]', `${checkedInList} in the list; ${checkedNames.join(',')}`)
+  await typedMenu.locator('.menu-item[data-digit="2"]').click()
+  await until(page, async () => launchOf('s_claude').model === 'opus')
 
   check('the chosen model is saved first, up to five for its agent',
     await until(page, async () => JSON.stringify(saved().settings?.recentModels) ===
