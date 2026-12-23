@@ -76,8 +76,12 @@ const hooks = (() => {
 let calls = Promise.resolve()
 const hook = (name) => {
   calls = calls.then(async () => {
-    const url = hooks[name]?.[0]?.hooks?.[0]?.url
-    const code = url ? await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: id, transcript_path: file }) }).then((r) => r.status, () => 'failed') : 'none'
+    const hook = hooks[name]?.[0]?.hooks?.[0]
+    const url = hook?.url
+    // Its headers, with the variables they name filled in, as Claude Code fills them.
+    const headers = { 'content-type': 'application/json' }
+    for (const [k, v] of Object.entries(hook?.headers ?? {})) headers[k] = v.replace(/\\$\\{?([A-Z_][A-Z0-9_]*)\\}?/g, (all, n) => ((hook.allowedEnvVars ?? []).includes(n) ? process.env[n] ?? '' : all))
+    const code = url ? await fetch(url, { method: 'POST', headers, body: JSON.stringify({ hook_event_name: name, session_id: id, transcript_path: file }) }).then((r) => r.status, () => 'failed') : 'none'
     appendFileSync('hooks.log', name + ' ' + code + '\\n')
   })
 }
