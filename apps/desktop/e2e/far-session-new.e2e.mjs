@@ -141,13 +141,18 @@ try {
   const page = await app.firstWindow({ timeout: 40_000 })
   const shot = (what) => captureWindow(app, join(shotsDir, `far-session-new-${what}.png`)).catch(() => {})
   await page.locator('.pane .xterm').first().waitFor({ timeout: 40_000 })
-  await page.waitForTimeout(1500)
-  await page.locator('.pane .xterm').first().click()
-  await page.keyboard.type(linux ? 'echo "URL=$OYAKATA_CLI_URL=END"' : 'Write-Output ("URL=" + $env:OYAKATA_CLI_URL + "=END")')
-  await page.keyboard.press('Enter')
+  const screen = () => page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent ?? '')
   let url = ''
-  await until(async () => (url = /URL=(http\S+?)=END/.exec(await page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent ?? ''))?.[1] ?? ''), 40_000)
-  check('a session here has the command', !!url)
+  // A shell that is still starting may lose what is typed: it is typed again.
+  for (let round = 0; round < 6 && !url; round++) {
+    await page.waitForTimeout(1500)
+    await page.locator('.pane .xterm').first().click()
+    await page.keyboard.type(linux ? 'echo "URL=$OYAKATA_CLI_URL=END"' : 'Write-Output ("URL=" + $env:OYAKATA_CLI_URL + "=END")')
+    await page.keyboard.press('Enter')
+    await until(async () => (url = /URL=(http\S+?)=END/.exec(await screen())?.[1] ?? ''), 10_000)
+  }
+  check('a session here has the command', !!url, (await screen()).slice(-400).replace(/cli\/[0-9a-f]+/g, 'cli/…'))
+  if (!url) throw new Error('without it, nothing more can be checked')
   const start = async (cwd, ...more) => {
     const reply = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ args: ['session', 'new', '--agent', 'claude', '--view', 'chat', '--cwd', cwd, ...more], cwd: here }) })
     return reply.json()
