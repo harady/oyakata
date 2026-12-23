@@ -39,6 +39,8 @@ const orNull = <T>(value: unknown): T | null => (value === APART ? null : (value
 
 export async function farEntries(folder: unknown, sub: unknown): Promise<FolderListing | FolderApart | null> {
   const listing = await ask(folder, 'files:list', (path) => [path, sub])
+  // Reached again by this question itself: what is shown is to be followed again too.
+  if (listing !== APART && watched.has(folder as string) && !followed.has(folder as string)) void follow(folder as string)
   return listing === APART ? { apart: true } : (listing as FolderListing | null)
 }
 
@@ -76,7 +78,16 @@ export async function farImage(path: unknown, cwd: unknown): Promise<string | nu
 
 /** The pages that show each folder, by its place: told when it changes there, and when its machine is reached again. */
 const watched = new Map<string, Set<WebContents>>()
+/** Those of them that are watched there now, or about to be. */
+const followed = new Set<string>()
 const hooked = new WeakSet<WebContents>()
+
+async function follow(folder: string): Promise<boolean> {
+  followed.add(folder)
+  const watching = (await ask(folder, 'files:watch', (path) => [path])) === true
+  if (!watching) followed.delete(folder)
+  return watching
+}
 
 /** Tells the page when something shown of the folder changes, until unwatchFar. */
 export async function watchFar(folder: unknown, page: WebContents): Promise<boolean> {
@@ -89,7 +100,7 @@ export async function watchFar(folder: unknown, page: WebContents): Promise<bool
   }
   const pages = watched.get(folder) ?? new Set()
   watched.set(folder, pages.add(page))
-  return (await ask(folder, 'files:watch', (path) => [path])) === true
+  return follow(folder)
 }
 
 export function unwatchFar(folder: unknown, page: WebContents): void {
@@ -97,6 +108,7 @@ export function unwatchFar(folder: unknown, page: WebContents): void {
   const pages = watched.get(folder)
   if (!pages?.delete(page) || pages.size) return
   watched.delete(folder)
+  followed.delete(folder)
   void ask(folder, 'files:unwatch', (path) => [path])
 }
 
@@ -112,7 +124,7 @@ export const showsFar = (machine: Machine): boolean => [...watched.keys()].some(
 export async function farReached(machine: Machine): Promise<void> {
   for (const folder of [...watched.keys()]) {
     if (machineName(parsePlace(folder)!.machine!) !== machineName(machine)) continue
-    await ask(folder, 'files:watch', (path) => [path])
+    await follow(folder)
     farChanged(folder)
   }
 }

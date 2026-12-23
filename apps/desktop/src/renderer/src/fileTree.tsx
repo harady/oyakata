@@ -125,6 +125,14 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
     }
   }, [folder, readFolder])
 
+  // Cut off, it is asked for again as the window comes back, and when the machine is reached anew (told as a change).
+  useEffect(() => {
+    if (!apart) return
+    const again = () => void Promise.all(['', ...openedRef.current].map(readFolder))
+    window.addEventListener('focus', again)
+    return () => window.removeEventListener('focus', again)
+  }, [apart, readFolder])
+
   /** Opens or closes a row's folder. Opened, all the folders of a compact row are (it may split later). */
   const toggle = useCallback(
     (paths: readonly string[]) => {

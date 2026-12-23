@@ -184,13 +184,14 @@ try {
   check('the agent there reads the file attached', await until(async () => (await said()).includes(`read ${pasted.length}`), 60_000), (await said().catch(() => '')).slice(-600))
   check('by the path it has there', /\.oyakata\/data\/[0-9a-f]+\/sessions\/s_chat\/attached-[0-9a-f]+\/pasted-/.test(await said()), (await said()).slice(-600))
 
+  await nameFileInChat(page, check, until)
+
   // Closed (its session ends), and opened again: the conversation, read from its file there.
   check('the app closes by itself', await closeApp(app, 'first'))
   app = await launch()
   page = await app.firstWindow({ timeout: 30_000 })
   check('opened again, the conversation read there shows', await until(async () => (await page.locator('.pane .chat').first().innerText()).includes(answer), 120_000), (await page.locator('.pane .chat').first().innerText().catch(() => '')).slice(-600))
   await checkChangesThere(page, check, until)
-  await nameFileInChat(page, check, until)
   // It ends there: its pane offers to start it again, and, Claude Code being only there, says
   // nothing of it missing here.
   const box2 = page.locator('.composer textarea')
@@ -200,7 +201,7 @@ try {
   check('ended, it can be started again', await until(() => page.getByRole('button', { name: 'Restart' }).isVisible(), 60_000), (await page.locator('body').innerText().catch(() => '')).slice(-600))
   check('nothing says Claude Code is not installed', !(await page.locator('body').innerText()).includes('is not installed'))
   // The machine is still reached: its files can be looked at when the agent has ended.
-  await checkFilesThere(page, check, until, { write: (name, text) => writeInWsl(`${folder}/${name}`, text), place, chat: true })
+  await checkFilesThere(page, check, until, { app, write: (name, text) => writeInWsl(`${folder}/${name}`, text), place, chat: true })
 } finally {
   check('the app closes by itself', await closeApp(app, 'second'))
   try {

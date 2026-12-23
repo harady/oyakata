@@ -72,6 +72,17 @@ test('what failed there is not taken for a lost connection', async (t) => {
   assert.deepEqual(await farText(`${folder}/a.ts`), { error: 'unreadable' })
 })
 
+test('a folder shown while its machine was away is watched once it answers', async () => {
+  setAskThere(() => Promise.resolve({ ok: false, why: 'apart' }))
+  const page = Object.assign(new EventEmitter(), { isDestroyed: () => false, send: () => undefined }) as unknown as WebContents
+  assert.equal(await watchFar(folder, page), false)
+  answers((call) => call === 'files:watch' || { entries: [] })
+  await farEntries(folder, '')
+  await farEntries(folder, 'src')
+  assert.deepEqual(asked.map(([, call]) => call), ['files:list', 'files:watch', 'files:list'])
+  unwatchFar(folder, page)
+})
+
 test('a page is told of changes there until it shows the folder no more, and watches again once the machine is back', async () => {
   answers(() => true)
   const told: string[] = []

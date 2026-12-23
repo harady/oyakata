@@ -6,7 +6,7 @@
 export async function nameFileInChat(page, check, until) {
   const box = page.locator('.composer textarea')
   await until(() => box.isEnabled(), 60_000)
-  await box.fill('look at `a.txt` and `none.txt`')
+  await box.fill('look at `./a.txt` and `./none.txt`')
   await box.press('Enter')
   check('a file there that a reply names is a link', await until(async () => (await fileLinks(page).count()) > 0, 60_000), (await page.locator('.pane .chat').first().innerText().catch(() => '')).slice(-600))
   check('one that is not there is none', (await page.locator('.pane .chat .file-link').filter({ hasText: 'none.txt' }).count()) === 0)
@@ -14,7 +14,7 @@ export async function nameFileInChat(page, check, until) {
 const fileLinks = (page) => page.locator('.pane .chat .file-link').filter({ hasText: 'a.txt' })
 
 /** `write`: a file in the folder there. `place`: the folder, as the app names it. */
-export async function checkFilesThere(page, check, until, { write, place, chat = false, shot = async () => {} }) {
+export async function checkFilesThere(page, check, until, { app, write, place, chat = false, shot = async () => {} }) {
   write('picture.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="teal"/></svg>\n')
   write('binary.dat', 'a\0b')
   write('long.log', 'a line of a log\n'.repeat(350_000))
@@ -25,6 +25,7 @@ export async function checkFilesThere(page, check, until, { write, place, chat =
   const text = async () => (await side.innerText().catch(() => '')).slice(0, 800)
 
   if (chat) {
+    check('the link is there in the conversation as it is read again', await until(async () => (await fileLinks(page).count()) > 0, 60_000), (await page.locator('.pane .chat').first().innerText().catch(() => '')).slice(-600))
     await fileLinks(page).last().click()
     check('the link opens the file in the editor', await until(async () => /two é/.test(await lines()), 30_000), (await page.locator('.pane').first().innerText().catch(() => '')).slice(0, 600))
   }
@@ -55,7 +56,9 @@ export async function checkFilesThere(page, check, until, { write, place, chat =
   check('its menu opens it and copies its path', ['Open file', 'Copy path', 'Copy relative path', 'Copy file name'].every((item) => items.includes(item)), items.join())
   check('and offers nothing that changes it, or that opens it with a program here', !items.some((item) => /^(New|Rename|Move|Open in|Reveal|Copy$|Attach|Save)/.test(item)), items.join())
   await shot('files-menu')
-  await menu.getByRole('menuitem', { name: 'Copy path' }).click()
+  await menu.locator('.menu-item').filter({ hasText: /^Copy path$/ }).click()
+  const copied = () => app.evaluate(() => globalThis.oyakataTestClipboard)
+  check('the path copied is the one it has there', await until(async () => (await copied()) === `${place.replace(/^[a-z]+:\/\/[^/]+/, '').replace(/^\/(?=[A-Z]:)/, '')}/a.txt`), await copied())
 
   await row('picture.svg').click()
   const viewer = page.locator('.image-viewer')
