@@ -21,7 +21,7 @@ import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer } from 'node:net'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { parsePs, PS_ARGS } from './processList.mjs'
@@ -42,7 +42,10 @@ const PREFIX = 'oyakata-e2e-'
  * have two names. A check of a folder reached through a link makes that link itself. A Mac's is /tmp:
  * its own for the person is so long that a socket in a check's folder passes the 104 bytes one may have.
  */
-const BASE = realpathSync(process.platform === 'darwin' ? '/tmp' : tmpdir())
+// Throwaway: every folder of a check is reached through a link.
+const REAL = mkdtempSync(join(realpathSync(tmpdir()), 'real-'))
+const BASE = `${REAL}-by-link`
+symlinkSync(REAL, BASE)
 const mine = []
 // The OS closes these connections when the check dies, even on a forced exit.
 // Loopback works across platforms and survives a test removing its data folder.
