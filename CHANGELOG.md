@@ -63,7 +63,7 @@ If you go back to an earlier version, workbench groups are lost (the workbenches
 - A chat with Codex says when it cannot reach the service and is trying again.
 
 ### Changed
-- Oyakata asks whether you trust a repository before it makes a new worktree in it, unless you have already trusted it.
+- Oyakata asks whether you trust a repository before it makes a new worktree in it, unless you have already trusted it or a folder it is in.
 - Until a folder is trusted, its changes are compared as the files are on disk. Once you trust it, the list is read again as Git reads it.
 - In a folder not trusted yet, drafts, side chats, rewinding files and the list of MCP servers say so and how to trust it. So do committing and switching the branch, in a repository that needs it.
 - Oyakata asks before it goes on with a conversation another program has open, and says why when Codex refuses one open elsewhere.
