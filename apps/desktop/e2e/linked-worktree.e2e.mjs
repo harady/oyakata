@@ -1,6 +1,6 @@
 // A worktree opened through a link (a junction on Windows, a symbolic link elsewhere) is in use like any
 // other: the jump palette does not offer it as one nobody works in, and removing the session it was made
-// for leaves it there. Runs hidden like layout.e2e.mjs, on a repository made for the test.
+// for leaves it there. When the disk does not say where the folders are, the worktree stays too. Runs hidden like layout.e2e.mjs, on a repository made for the test.
 import assert from 'node:assert/strict'
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
@@ -22,7 +22,7 @@ const git = (...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'use
 git('init', '-q', '-b', 'main')
 git('commit', '-q', '--allow-empty', '-m', 'Initial commit')
 const at = (root, name) => join(root, '.claude', 'worktrees', name)
-for (const name of ['shared', 'lane', 'free', 'alone']) git('worktree', 'add', '-q', '-b', `worktree-${name}`, at(real, name))
+for (const name of ['shared', 'lane', 'free', 'alone', 'unsure', 'later']) git('worktree', 'add', '-q', '-b', `worktree-${name}`, at(real, name))
 const made = (name) => ({ cwd: at(real, name), worktree: { root: real, path: at(real, name), branch: `worktree-${name}` } })
 
 const standIn = join(userData, 'shell.mjs')
@@ -36,6 +36,8 @@ writeFileSync(stateFile, JSON.stringify({
     { id: 's_beside', cwd: at(linked, 'shared'), title: 'Second one' },
     { id: 's_lane', cwd: at(linked, 'lane'), title: 'Third one' },
     { id: 's_alone', ...made('alone'), title: 'Fourth one' },
+    { id: 's_unsure', ...made('unsure'), title: 'Fifth one' },
+    { id: 's_later', ...made('later'), title: 'Sixth one' },
   ].map((s, i) => ({ vendor: 'shell', createdAt: i + 1, lastActiveAt: Date.now() - 60_000 * (i + 1), ...s })),
   workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_repo' } }],
   activeWorkbenchId: 'wb_main',
@@ -87,6 +89,29 @@ try {
   const alone = await remove('Fourth one')
   assert(await until(() => !existsSync(at(real, 'alone'))), `A worktree nobody else works in stayed: ${alone}`)
   console.log('PASS One nobody else works in goes with its session')
+
+  // The disk stops answering: at once, and then only once the session has stopped.
+  const answers = (times) => app.evaluate(({ ipcMain }, times) => {
+    const tell = globalThis.tellPlaces ??= ipcMain._invokeHandlers.get('folder:tell-places')
+    ipcMain.removeHandler('folder:tell-places')
+    ipcMain.handle('folder:tell-places', (...args) => {
+      if (times-- > 0) return tell(...args)
+      throw new Error('No answer')
+    })
+  }, times)
+  await answers(0)
+  const unsure = await remove('Fifth one')
+  assert(existsSync(at(real, 'unsure')) && /worktree-unsure/.test(git('branch', '--list', 'worktree-unsure')), `A worktree was deleted with no answer about who works in it: ${unsure}`)
+  assert.match(unsure, /Its worktree stays, as Oyakata cannot tell whether another session works in it: .*unsure/)
+  assert.doesNotMatch(unsure, /The session was removed/)
+  console.log('PASS With no answer about where the folders are, the worktree stays and the question says why')
+
+  // One answer for the question, one for the removal; none for the look once it has stopped.
+  await answers(2)
+  const later = await remove('Sixth one')
+  assert(await until(async () => /The session was removed\..*so it was kept: .*later/.test((await questions.asked()).join(' | '))), `It is not said that the worktree was kept: ${later}`)
+  assert(existsSync(at(real, 'later')) && /worktree-later/.test(git('branch', '--list', 'worktree-later')), `A worktree was deleted with no answer once its session stopped: ${later}`)
+  console.log('PASS With no answer once the session has stopped, the worktree stays and that is said')
 
   await app.close()
   const cwds = Object.fromEntries(JSON.parse(readFileSync(stateFile, 'utf8')).sessions.map((s) => [s.id, s.cwd]))

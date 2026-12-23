@@ -11,6 +11,7 @@ import {
   runsChatOnly,
   tabsOf,
   folderName,
+  worktreesNotTold,
   worktreesToDelete,
   worktreeToDelete,
   type AppState,
@@ -49,6 +50,8 @@ export function countBadge(count: number): string | null {
 const LINKS_WAIT_MS = 2000
 /** The sessions being asked about, so a second click does not ask again. */
 const asking = new Set<string>()
+/** The worktrees each question about removing a session said stay, as it is not known who works in them. */
+const saidToStay = new Map<string, readonly string[]>()
 
 /**
  * Asks whether to remove a session: saying so when its worktree and branch go with it, or why they
@@ -61,11 +64,26 @@ export async function askToRemove(state: AppState, session: Session): Promise<bo
     const placeOf = session.worktree ? await placesNow(state.sessions) : undefined
     const tree = worktreeToDelete(state.sessions, session, placeOf)
     const trees = worktreesToDelete(state.sessions, session, placeOf)
-    const notes = [removeWorktreeQuestion(session, tree), othersNote(trees), trees.length ? await linksNote(trees) : null, conversationNote(session, tree !== null)]
-    return confirm(notes.filter(Boolean).join('\n\n'))
+    const notTold = worktreesNotTold(state.sessions, session, placeOf)
+    const notes = [removeWorktreeQuestion(session, tree, notTold.find((o) => o.path === session.worktree?.path)), othersNote(trees), trees.length ? staysNote(notTold) : null, trees.length ? await linksNote(trees) : null, conversationNote(session, tree !== null)]
+    const yes = confirm(notes.filter(Boolean).join('\n\n'))
+    if (yes) saidToStay.set(session.id, notTold.map((o) => o.path))
+    return yes
   } finally {
     asking.delete(session.id)
   }
+}
+
+/** Which worktrees made with a session's own stay, as it is not known who works in them; null when none do. */
+const staysNote = (notTold: readonly SessionWorktree[]): string | null =>
+  notTold.length ? t('These worktrees made with it stay, as Oyakata cannot tell whether another session works in them: {paths}', { paths: notTold.map((o) => o.path).join(', ') }) : null
+
+/** Says which worktrees stayed as it is not known who works in them, but for those the question about `id` named. */
+export function sayStayed(id: string, notTold: readonly SessionWorktree[]): void {
+  const said = saidToStay.get(id) ?? []
+  saidToStay.delete(id)
+  const paths = notTold.map((o) => o.path).filter((path) => !said.includes(path))
+  if (paths.length) alert(t('The session was removed. Oyakata could not tell whether another session works in its worktree, so it was kept: {path}', { path: paths.join(', ') }))
 }
 
 /** Which other repositories' worktrees go with a session's own (the last of `trees`); null when none do. */
@@ -101,9 +119,10 @@ export function removeDetail(session: Session): string {
   return has === 'maybe' ? t('Stops it; any conversation record is kept') : t('Stops it and takes it off the list')
 }
 
-function removeWorktreeQuestion(session: Session, tree: ReturnType<typeof worktreeToDelete>): string {
+function removeWorktreeQuestion(session: Session, tree: ReturnType<typeof worktreeToDelete>, notTold: SessionWorktree | undefined): string {
   if (tree?.keepsBranch) return t('Stop and remove "{title}"? Its worktree is deleted too; the branch {branch} stays.', { title: session.title, branch: tree.branch })
   if (tree) return t('Stop and remove "{title}"? Its worktree and the branch {branch} are deleted too.', { title: session.title, branch: tree.branch })
+  if (notTold) return t('Stop and remove "{title}"? Its worktree stays, as Oyakata cannot tell whether another session works in it: {path}', { title: session.title, path: notTold.path })
   // One there already is left as it is.
   if (session.worktree && !session.worktree.existing) return t('Stop and remove "{title}"? Its worktree stays: another session works in it.', { title: session.title })
   return t('Stop and remove "{title}"?', { title: session.title })

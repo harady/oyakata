@@ -1,9 +1,9 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react'
-import { archiveSession, folderName, parsePlace, removeSession, sessionBefore, withoutOtherWorktrees, worktreesToDelete, type AppState, type Session, type SessionBefore, type SessionWorktree } from '@oyakata/core'
+import { archiveSession, folderName, parsePlace, removeSession, sessionBefore, withoutOtherWorktrees, worktreesNotTold, worktreesToDelete, type AppState, type Session, type SessionBefore, type SessionWorktree } from '@oyakata/core'
 import { askArchiveCommand, runArchiveCommand } from '../archiveCommandDialog'
 import * as terminals from '../terminalPool'
 import { t } from '../i18n'
-import { fileList, linksNote } from '../appHelpers'
+import { fileList, linksNote, sayStayed } from '../appHelpers'
 import { placesNow } from '../sameProjects'
 
 /**
@@ -99,7 +99,9 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
     const first = worktreesToDelete((stateRef.current ?? state).sessions, session, placeOf)
     if (!first.length) {
       terminals.dispose(id)
-      return removeFromState(session)
+      const was = removeFromState(session)
+      sayStayed(id, worktreesNotTold((stateRef.current ?? state).sessions, session, placeOf))
+      return was
     }
     // Submodules with commits or stashes that would go too, among the files under a key no file has.
     const onlyHere = new Map<string, string>()
@@ -212,7 +214,12 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
     const placeNow = await placesOf((stateRef.current ?? state).sessions)
     const now = stateRef.current
     const trees = now ? worktreesToDelete(now.sessions, now.sessions.find((s) => s.id === id) ?? session, placeNow) : []
-    if (!trees.length) return removeFromState(now?.sessions.find((s) => s.id === id) ?? session)
+    const notTold = now ? worktreesNotTold(now.sessions, now.sessions.find((s) => s.id === id) ?? session, placeNow) : []
+    if (!trees.length) {
+      const was = removeFromState(now?.sessions.find((s) => s.id === id) ?? session)
+      sayStayed(id, notTold)
+      return was
+    }
     const found = await look(trees)
     const cutOff = keptThere(found)
     if (cutOff) return leaveThere(cutOff) ? removeFromState(stateRef.current?.sessions.find((s) => s.id === id) ?? session) : null
@@ -252,11 +259,13 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
     if (!gone.length) {
       const was = removeFromState(stateRef.current?.sessions.find((s) => s.id === id) ?? session)
       sayLeft(found)
+      sayStayed(id, notTold)
       return was
     }
     // Its worktree's files went with it: that is not undone.
     update((s) => removeSession(s, id))
     sayLeft(found)
+    sayStayed(id, notTold)
     return null
   }
   return { archiveSessions, archiveWithWorktree, removeSelectedWithWorktrees, removeWithWorktree }

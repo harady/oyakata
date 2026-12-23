@@ -18,6 +18,7 @@ import {
   worktreeBranch,
   worktreeName,
   worktreeToDelete,
+  worktreesNotTold,
   worktreesToDelete,
   cleanBranchPrefix,
   cleanStartingPoint,
@@ -212,15 +213,36 @@ test('trusting the folder of a session in a worktree made for it trusts the repo
 test('a worktree another session opened through a link is not deleted', () => {
   const tree = { root: '/disk/app', path: '/disk/app/.claude/worktrees/calm-fox', branch: 'worktree-calm-fox', others: [{ root: '/disk/api', path: '/disk/api/.claude/worktrees/calm-fox', branch: 'worktree-calm-fox' }] }
   const made = { id: 'made', cwd: tree.path, worktree: tree }
-  const placeOf = (folder: string) => (folder.startsWith('/slow') ? undefined : folder.replace(/^\/link/, '/disk'))
+  const placeOf = (folder: string) => (folder.startsWith('/gone') || folder.startsWith('oyakata-machine:') ? undefined : folder.replace(/^\/link/, '/disk'))
   const beside = (cwd: string) => [made, { id: 'beside', cwd }]
   assert.equal(worktreeToDelete(beside('/link/app/.claude/worktrees/calm-fox/src'), made, placeOf), null)
   assert.deepEqual(worktreesToDelete(beside('/link/app/.claude/worktrees/calm-fox/src'), made, placeOf), [])
   // In one made with it: that one stays, and its own goes.
   assert.deepEqual(worktreesToDelete(beside('/link/api/.claude/worktrees/calm-fox'), made, placeOf), [tree])
-  // Elsewhere, or where the place is not known: as by the paths alone.
-  for (const cwd of ['/link/app', '/link/app/.claude/worktrees/calm-fox-2', '/slow/app']) assert.equal(worktreesToDelete(beside(cwd), made, placeOf).length, 2, cwd)
+  // Elsewhere, not there, or on another machine: as by the paths alone.
+  for (const cwd of ['/link/app', '/link/app/.claude/worktrees/calm-fox-2', '/gone/app', 'oyakata-machine:ssh:box/app']) assert.equal(worktreesToDelete(beside(cwd), made, placeOf).length, 2, cwd)
   // The worktree itself saved by the link, and the other session by its real place.
   const linked = { id: 'linked', cwd: '/link/app/w', worktree: { root: '/link/app', path: '/link/app/w', branch: 'worktree-w' } }
   assert.equal(worktreeToDelete([linked, { id: 'beside', cwd: '/disk/app/w' }], linked, placeOf), null)
+})
+
+test('a worktree stays when it is not known whether another session works in it, and is told of', () => {
+  const api = { root: '/disk/api', path: '/disk/api/w', branch: 'worktree-w' }
+  const tree = { root: '/disk/app', path: '/disk/app/w', branch: 'worktree-w', others: [api] }
+  const made = { id: 'made', cwd: tree.path, worktree: tree }
+  const beside = (cwd: string) => [made, { id: 'beside', cwd }]
+  const placeOf = (...unknown: string[]) => (folder: string) => (unknown.includes(folder) ? null : folder.startsWith('/gone') ? undefined : folder)
+  const both = (sessions: Parameters<typeof worktreesToDelete>[0], of: Parameters<typeof worktreesToDelete>[2]) =>
+    [worktreesToDelete(sessions, made, of), worktreesNotTold(sessions, made, of)]
+  // The other session's folder did not answer, or the worktree itself, or nothing did.
+  assert.deepEqual(both(beside('/slow/app'), placeOf('/slow/app')), [[], [tree]])
+  assert.deepEqual(both(beside('/disk/other'), placeOf(tree.path)), [[], [tree]])
+  assert.deepEqual(both(beside('/disk/other'), () => null), [[], [tree]])
+  // Only one made with it: that one stays.
+  assert.deepEqual(both(beside('/disk/other'), placeOf(api.path)), [[tree], [api]])
+  // Known to be in use by the paths: that is what is said.
+  assert.deepEqual(both(beside(tree.path), () => null), [[], []])
+  // Nobody else, or only one that is not there, can be in it.
+  assert.deepEqual(both([made], () => null), [[api, tree], []])
+  assert.deepEqual(both(beside('/gone/app'), placeOf(tree.path)), [[api, tree], []])
 })

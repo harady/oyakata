@@ -2,7 +2,7 @@
 // A folder's real place is asked for once while the window is open.
 
 import { useEffect, useMemo, useState } from 'react'
-import { projectFolder, projectKey, sameProjects, type PlaceOf, type SameProjects, type Session } from '@oyakata/core'
+import { projectFolder, projectKey, sameProjects, type PlaceToldOf, type SameProjects, type Session } from '@oyakata/core'
 
 const places = new Map<string, string>()
 const asked = new Set<string>()
@@ -17,13 +17,17 @@ export const placeAnswered = (folder: string): boolean => answered.has(projectKe
 
 /**
  * The real places of the folders sessions work in and of their worktrees, asked for as they are now:
- * before a worktree is deleted, to see who else works in it. Nothing for a folder that cannot be told in time.
+ * before a worktree is deleted, to see who else works in it. Null for a folder whose disk did not answer, and for one not asked about.
  */
-export async function placesNow(sessions: readonly Pick<Session, 'cwd' | 'worktree'>[]): Promise<PlaceOf> {
+export async function placesNow(sessions: readonly Pick<Session, 'cwd' | 'worktree'>[]): Promise<PlaceToldOf> {
   const folders = [...new Set(sessions.flatMap((s) => [s.cwd, ...(s.worktree ? [s.worktree.path, ...(s.worktree.others ?? []).map((o) => o.path)] : [])]))].filter(Boolean)
-  const found = await window.oyakata.realPlaces(folders).catch(() => [])
-  const now = new Map(folders.map((folder, i) => [folder, found[i] ?? undefined]))
-  return (folder) => now.get(folder)
+  const found = await window.oyakata.tellPlaces(folders).catch(() => [])
+  const now = new Map(folders.map((folder, i) => [folder, found[i]]))
+  return (folder) => {
+    const told = now.get(folder)
+    if (!told) return null
+    return 'place' in told ? told.place : told.why === 'unanswered' ? null : undefined
+  }
 }
 
 const NONE: readonly string[] = []
