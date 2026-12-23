@@ -28,7 +28,7 @@ test('only an ID of the app’s names a file', () => {
 test('what follows the kept output leaves a full-screen program’s screen and says what is above', () => {
   const end = terminalHistoryEnd('restored')
   assert.ok(end.startsWith(TERMINAL_MODES_RESET))
-  for (const mode of ['\x1b[?1049l', '\x1b[!p', '\x1b[?1l', '\x1b[?1004l', '\x1b[?25h']) assert.ok(end.includes(mode), JSON.stringify(mode))
+  for (const mode of ['\x1b7\x1b[?1049l', '\x1b[!p', '\x1b[?1l', '\x1b[?1004l', '\x1b[?25h']) assert.ok(end.includes(mode), JSON.stringify(mode))
   // Margins set anew would move the cursor home, over what was kept: the soft reset clears them.
   assert.ok(!end.includes('\x1b[r'))
   assert.ok(end.endsWith('\x1b[90m[restored]\x1b[0m\r\n'))

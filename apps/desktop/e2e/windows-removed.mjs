@@ -58,7 +58,9 @@ writeFileSync(join(data, 'state.json'), JSON.stringify({
 spawnHidden(exe, ['--remote-debugging-port=9222', '--remote-debugging-address=127.0.0.1'], { env, stdio: 'ignore', detached: true }).unref()
 let browser = null
 await until(async () => !!(browser = await chromium.connectOverCDP('http://127.0.0.1:9222').catch(() => null)), 'The installed app did not open')
-const page = browser.contexts()[0].pages()[0] ?? await browser.contexts()[0].waitForEvent('page')
+// A first start can open a hidden page (previous.html) that closes again on its own. Wait for the window's own page.
+let page
+await until(() => (page = browser.contexts()[0].pages().find((one) => !/^$|^about:blank$|\/previous\.html$/.test(one.url()))), 'The window did not open')
 await page.locator('.pane .xterm').first().waitFor()
 await until(async () => />\s*$/.test(await page.locator('.pane .xterm-rows').first().innerText()), 'The shell shows no prompt')
 await page.locator('.pane .xterm').first().click()
@@ -95,6 +97,7 @@ console.log(`Updated from ${before} to ${after}; ${replaced ? `the session host 
 
 assert.equal(run(join(installed, 'Uninstall Oyakata.exe'), ['/S']), 0, 'Uninstaller failed')
 await until(() => !existsSync(exe) && running().length === 0, 'The app or what it ran is still there')
+  .catch((error) => { throw Error(`${error.message}: ${[...(existsSync(exe) ? ['the program file'] : []), ...running()].join(', ')}`) })
 const left = { application: installed, updates: join(LOCALAPPDATA, 'oyakata-updater'), host: join(LOCALAPPDATA, 'Oyakata', 'host') }
 // Up to 0.1.21 the empty folder the host's was in may stay.
 if (after.localeCompare('0.1.21.0', 'en', { numeric: true }) > 0) left.hostParent = join(LOCALAPPDATA, 'Oyakata')

@@ -15,7 +15,7 @@ register(
   }
 }`),
 )
-const { endPullRequestWait, scheduledTaskExists, scheduledTasks, startScheduledTasks, stopScheduledTasks, wakeTaskForPullRequest } = await import('./main/scheduledTasks.ts')
+const { endPullRequestWait, runScheduledTaskNow, scheduledTaskExists, scheduledTasks, startScheduledTasks, stopScheduledTasks, wakeTaskForPullRequest } = await import('./main/scheduledTasks.ts')
 
 function setup(over: Record<string, unknown> = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'oyakata-stw-'))
@@ -23,8 +23,9 @@ function setup(over: Record<string, unknown> = {}) {
   writeFileSync(join(dir, 'scheduled-tasks.json'), JSON.stringify({ tasks: [task], runs: {}, checkedAt: {}, waiting: {} }))
   const started: string[] = []
   const working = new Set<string>()
-  startScheduledTasks(dir, async (t) => { started.push(t.prompt); return { ok: true, sessionId: 's1' } }, (id) => working.has(id), () => {}, () => true, () => {})
-  return { started, working }
+  const waiting = new Set<string>()
+  startScheduledTasks(dir, async (t) => { started.push(t.prompt); return { ok: true, sessionId: 's1' } }, (id) => working.has(id), () => {}, () => true, () => {}, (id) => waiting.has(id))
+  return { started, working, waiting }
 }
 
 test('news for a waiting task runs it with the news after its prompt, and not as run by hand', async () => {
@@ -47,6 +48,18 @@ test('news is held while the last run is still going, then told', async () => {
   working.delete('s1')
   assert.equal(await wakeTaskForPullRequest('t1', 'TWO'), true)
   assert.equal(started.length, 2)
+  stopScheduledTasks()
+})
+
+test('a run waiting for its folder to be trusted is not over: nothing is started beside it', async () => {
+  const { started, waiting } = setup()
+  await runScheduledTaskNow('t1')
+  waiting.add('s1')
+  assert.equal((await runScheduledTaskNow('t1'))?.status, 'skipped-running')
+  assert.equal(await wakeTaskForPullRequest('t1', 'NEWS'), false)
+  assert.equal(started.length, 1)
+  waiting.delete('s1')
+  assert.equal((await runScheduledTaskNow('t1'))?.status, 'started')
   stopScheduledTasks()
 })
 

@@ -95,12 +95,19 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
       terminals.dispose(id)
       return removeFromState(session)
     }
+    // Submodules with commits or stashes that would go too, among the files under a key no file has.
+    const onlyHere = new Map<string, string>()
     const askChanges = async (files: string[]) => {
       if (!files.length) {
         alert(t('The worktree could not be deleted: {error}', { error: t('The changes could not be read from the computer.') }))
         return false
       }
-      const question = t('The worktree of "{title}" has changes that are not committed ({files}). Delete them too?', { title: session.title, files: fileList(files) })
+      const changes = files.filter((file) => !onlyHere.has(file))
+      const submodules = files.filter((file) => onlyHere.has(file)).map((file) => onlyHere.get(file)!)
+      const question = [
+        ...(changes.length ? [t('The worktree of "{title}" has changes that are not committed ({files}). Delete them too?', { title: session.title, files: fileList(changes) })] : []),
+        ...(submodules.length ? [t('Submodules in the worktree of "{title}" have commits or stashes that are nowhere else ({submodules}). Delete them too?', { title: session.title, submodules: fileList(submodules) })] : []),
+      ].join('\n\n')
       // A link git does not ignore is a change too.
       const links = await linksNote(first)
       return confirm(links ? `${question}\n\n${links}` : question)
@@ -108,7 +115,13 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
     // What each would lose; with more than one, a file says which repository it is in.
     const look = async (trees: readonly SessionWorktree[]) => Promise.all(trees.map(async (tree) => {
       const found = await window.oyakata.worktreeState(tree.root, tree.path, tree.branch)
-      return { tree, files: [...found.changes, ...found.ignored].map((file) => (first.length > 1 ? `${folderName(tree.root)}/${file}` : file)), unmerged: found.unmerged, unread: found.unread, repositoryGone: found.repositoryGone }
+      const named = (file: string) => (first.length > 1 ? `${folderName(tree.root)}/${file}` : file)
+      const submodules = (found.submodules ?? []).map((submodule) => {
+        const key = `submodule:\0${named(submodule)}`
+        onlyHere.set(key, named(submodule))
+        return key
+      })
+      return { tree, files: [...[...found.changes, ...found.ignored].map(named), ...submodules], unmerged: found.unmerged, unread: found.unread, repositoryGone: found.repositoryGone }
     }))
     // What would be lost cannot be told: nothing is deleted.
     const unread = (found: Awaited<ReturnType<typeof look>>) => {

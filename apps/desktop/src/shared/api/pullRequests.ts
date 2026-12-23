@@ -1,7 +1,10 @@
 // The part of the bridge (see ../api.ts) that is about pull requests and issues on GitHub.
 
-import type { GitHubBudgetRow, GithubReference, LinkedPullRequest, MergeMethod, ProjectPullRequest, PullRequest, PullRequestActivity, PullRequestCheck, PullRequestCommit, PullRequestFile, PullRequestToMerge } from '@oyakata/core'
+import type { GitHubBudgetRow, GithubReference, LinkedPullRequest, ListedPullRequest, MergeMethod, ProjectPullRequest, PullRequest, PullRequestActivity, PullRequestCheck, PullRequestCommit, PullRequestFile, PullRequestToMerge } from '@oyakata/core'
 import type { GITHUB_REACTIONS } from '../api'
+
+/** The open pull requests of every repository sessions work in. `unread`: what could not be read; `error`: why the person's own, and those they are asked to review, could not. */
+export interface PullRequestsOverview { list: ListedPullRequest[]; unread: string[]; error?: string }
 
 export type PullRequestStateReply = { ok: true; pullRequest: PullRequest } | { ok: false; error: string }
 
@@ -54,6 +57,8 @@ export interface PullRequestsApi {
   pullRequests(roots: string[], links?: { root: string; branch: string; number: number }[]): Promise<Record<string, Record<string, PullRequest>>>
   /** A pull request a person typed to tie to a session's branch (a number or its page's address), as found in that repository. */
   checkPullRequestToTie(root: string, text: string): Promise<{ ok: true; pullRequest: PullRequest } | { ok: false; error: string; number?: number }>
+  /** Every repository's together: as read a moment ago, or read now when `again`. */
+  pullRequestsOverview(again?: boolean): Promise<PullRequestsOverview>
   /** The pull requests at these addresses on github.com with their checks, by address in small letters; one never read is left out. */
   linkedPullRequests(urls: string[]): Promise<Record<string, LinkedPullRequest>>
   /** The checks (CI) of some pull requests (each its repository and number), by `<root>\n<number>`. */
