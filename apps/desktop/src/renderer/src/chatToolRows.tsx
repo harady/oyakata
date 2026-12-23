@@ -1,9 +1,9 @@
 // The rows of a chat for the agent's work: its tool calls, alone or as a run, the images they gave,
 // its questions and plans, what it thought on the way, and the files a turn changed.
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react'
 import { summarizeToolRun, type AutoModeBlock, type ChangedFile, type ChatAsk, type ChatTool, type ChatToolRun } from '@oyakata/core'
 import { dragChatImage } from './attachments'
-import { ChatLocation, ToolsStopped, useWholeWhenOpen } from './chatContexts'
+import { BackgroundTools, ChatLocation, ToolsStopped, useWholeWhenOpen } from './chatContexts'
 import { DiffView } from './chatDiff'
 import { runSentence, SAFE_CHAT_IMAGE, shortPath } from './chatFormat'
 import { MessageText, showPathMenu } from './chatMarkdown'
@@ -297,11 +297,51 @@ export function ToolRow(props: { tool: ChatTool }) {
   return <PlainToolRow tool={tool} />
 }
 
+/** Claude Code's tools whose work the turn waits for, and which it can move to the background (as Ctrl+B does). */
+const MOVABLE_TOOLS = new Set(['Bash', 'Agent', 'Task'])
+/** How long a call runs before its button shows: not for one that ends at once (as in Claude Code's VS Code extension). */
+const BACKGROUND_AFTER_MS = 2_000
+/** Inside a run's row, whose own row shows the button for the call still going. */
+const InToolRun = createContext(false)
+
+/**
+ * Moves a running command or subagent to the background: the turn goes on, and it is listed under
+ * Background tasks until it ends. At the end of its row, so that nothing moves as it shows.
+ */
+function BackgroundButton(props: { toolId: string }) {
+  const sessionId = useContext(BackgroundTools)
+  const [shown, setShown] = useState(false)
+  const [state, setState] = useState<'idle' | 'moving' | 'failed'>('idle')
+  useEffect(() => {
+    const timer = setTimeout(() => setShown(true), BACKGROUND_AFTER_MS)
+    return () => clearTimeout(timer)
+  }, [])
+  if (!sessionId || !shown) return null
+  if (state === 'failed') return <span className="tool-background failed" role="alert">{t('Could not move it to the background.')}</span>
+  return (
+    <button
+      type="button"
+      className="mini tool-background"
+      disabled={state === 'moving'}
+      onClick={(e) => {
+        // Not a click on the row, which opens it.
+        e.preventDefault()
+        e.stopPropagation()
+        setState('moving')
+        void window.oyakata.streamBackgroundTask(sessionId, props.toolId).then((moved) => setState(moved ? 'moving' : 'failed'), () => setState('failed'))
+      }}
+    >
+      {t('Run in background')}
+    </button>
+  )
+}
+
 function PlainToolRow(props: { tool: ChatTool }) {
   const { tool } = props
   const { folder } = useContext(ChatLocation)
   const file = toolFile(tool)
   const { state, icon, label } = toolState(tool, useContext(ToolsStopped))
+  const inRun = useContext(InToolRun)
   const remembered = useRememberedOpen(`tool:${tool.id}`)
   const stopped = tool.autoMode && autoModeWords(tool.autoMode)
   useWholeWhenOpen(remembered.open, tool.cut ? [tool.id] : null)
@@ -318,6 +358,7 @@ function PlainToolRow(props: { tool: ChatTool }) {
           </span>
           {tool.edits && <LineCounts added={tool.edits.reduce((n, e) => n + e.added, 0)} removed={tool.edits.reduce((n, e) => n + e.removed, 0)} />}
           <RowImages tools={[tool]} />
+          {state === 'running' && MOVABLE_TOOLS.has(tool.name) && !inRun && <BackgroundButton toolId={tool.id} />}
           {stopped && <span className="tool-stopped" title={stopped}>{stopped}</span>}
         </summary>
         {/* An edit shows what it changed; a failed one also says why. */}
@@ -437,11 +478,14 @@ export function ToolRunRow(props: { run: ChatToolRun }) {
           {failed > 0 && <span className="tool-run-failed">· {t('{n} failed', { n: failed })}</span>}
           {blocked > 0 && <span className="tool-run-blocked">· {t('{n} blocked', { n: blocked })}</span>}
           <RowImages tools={tools} />
+          {running && !stopped && MOVABLE_TOOLS.has(running.name) && <BackgroundButton key={running.id} toolId={running.id} />}
         </summary>
         <div className="tool-run-calls">
-          {tools.map((tool) => (
-            <ToolRow key={tool.id} tool={tool} />
-          ))}
+          <InToolRun.Provider value>
+            {tools.map((tool) => (
+              <ToolRow key={tool.id} tool={tool} />
+            ))}
+          </InToolRun.Provider>
         </div>
       </details>
     </>

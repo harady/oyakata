@@ -67,6 +67,8 @@ export const chat: Readonly<Record<string, string>> = {
   'Write a reply ({key} sends)': '返事を書く（{key} で送信）',
   'It could not be sent. Open the session and send it there.': '送信できませんでした。セッションを開いて送ってください。',
   'Background tasks': 'バックグラウンド作業',
+  'Run in background': 'バックグラウンドで実行',
+  'Could not move it to the background.': 'バックグラウンドに回せませんでした。',
   'Background tasks ({count} running)': 'バックグラウンド作業（実行中 {count} 件）',
   'Stop task {task}': '{task} を停止',
   'Could not stop the task.': '作業を停止できませんでした。もう一度お試しください。',
