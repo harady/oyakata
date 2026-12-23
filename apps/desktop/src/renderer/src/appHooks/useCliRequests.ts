@@ -1,5 +1,5 @@
 import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react'
-import { newSessionView, newId, type OpenChangeRequest, folderName, worktreeLabel, type SessionWorktree, newSessionDefaults, allowsSkippingPermissions, addFileTab, listFileTabs, workbenchForSession, applyCliRequest, addStartedSession, isFolderIn, permissionChoices, sessionNewLaunch, sessionNewPermission, sessionNewRefusal, effortLabel, findModel, vendorCommand, type CliReply, type SessionNewRequest, vendorById, type AppState, type Session, projectMuted } from '@oyakata/core'
+import { newSessionView, newId, type OpenChangeRequest, folderName, worktreeLabel, type SessionWorktree, newSessionDefaults, allowsSkippingPermissions, addFileTab, listFileTabs, workbenchForSession, applyCliRequest, addStartedSession, isFolderIn, permissionChoices, sessionNewLaunch, sessionNewPermission, sessionNewRefusal, effortLabel, findModel, vendorCommand, type CliReply, type SessionNewRequest, vendorById, type AppState, type Session, projectMuted, projectFolder } from '@oyakata/core'
 import { EditorDocument } from '../editorDocument'
 import { startProblem } from '../missingAgent'
 import * as terminals from '../terminalPool'
@@ -99,7 +99,10 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     if (request.report && caller.vendor === 'shell') return { ok: false, message: 'oyakata: --report tells an agent; this session is a shell' }
     const problem = await startProblem(current.settings, vendor, request.cwd ?? caller.cwd)
     if (problem) return { ok: false, message: 'oyakata: ' + problem }
-    const defaults = newSessionDefaults(current.settings, vendor)
+    // What the project of the folder it works in starts its sessions with, as on the New session page.
+    const base = request.cwd ?? caller.cwd
+    const project = projectFolder({ cwd: base, worktree: (await window.oyakata.worktreeOf(base)) ?? undefined })
+    const defaults = newSessionDefaults(current.settings, vendor, project)
     // It stays with the account of a caller of the same agent (see addStartedSession).
     const account = vendor === caller.vendor ? caller.account?.folder : undefined
     // Each agent's own default, as its settings set it: the caller's runs in it when none was
@@ -154,7 +157,7 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     const ranIn = vendor === 'shell' ? {} : await window.oyakata.defaultPermission(vendor, cwd, account)
     // Everything else is taken now, after the last wait, from one state.
     const latest = stateRef.current ?? current
-    const latestDefaults = newSessionDefaults(latest.settings, vendor)
+    const latestDefaults = newSessionDefaults(latest.settings, vendor, project)
     const finalPermission = sessionNewPermission(caller, request, latestDefaults, { caller: callerDefault, started: ranIn }, allowsSkippingPermissions(latest.settings))
     const finalOptions = sessionNewLaunch(request, latestDefaults, list)
     if ('error' in finalPermission || 'error' in finalOptions) {
