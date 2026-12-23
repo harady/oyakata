@@ -36,6 +36,8 @@ export const terminal: Readonly<Record<string, string>> = {
   'Local preview address': 'ローカルプレビューのURL',
   'Start project preview {name}': 'プロジェクトのプレビュー「{name}」を開始',
   'Project preview · {command}': 'プロジェクトのプレビュー · {command}',
+  'This preview runs:': 'このプレビューが実行するコマンド：',
+  'In the folder {folder}': '実行するフォルダー：{folder}',
   'Could not read the project preview configuration.': 'プロジェクトのプレビュー設定を読み込めませんでした。設定ファイルの書き方を確認してください。',
   'Enter a local HTTP or HTTPS URL without credentials, a query, or a fragment.': '認証情報、クエリ、フラグメントを含まないローカルの HTTP または HTTPS URL を入力してください。',
   'Please continue from where you left off.': '続きからお願いします。',
