@@ -527,7 +527,8 @@ const launch = async (extra = {}) => {
     args: [appDir],
     env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeConfig, OYAKATA_E2E_HISTORY: template, ...extra },
   })
-  await app.firstWindow()
+  // Once it is drawn: a page still loading would go back to its own size.
+  await (await app.firstWindow()).locator('.sidebar').waitFor({ timeout: 40_000 })
   // Only the rows near the view are drawn, and a window is no higher than its screen: on a low one (a
   // Mac test machine's) the page is drawn smaller, so what is looked for is near too.
   await app.evaluate(({ BrowserWindow }) => {
