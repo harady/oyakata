@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { changeItem, itemBefore, ITEM_LIMITS, itemListText, itemsDoneUnseen, itemShowText, itemsToFollow, itemsToMoveAside, itemsWorkStarted, parseItem, type Item, type ItemActor, type ItemChange } from './items.ts'
+import { asksWhenMerged, changeItem, itemBefore, ITEM_LIMITS, itemListText, itemsDoneUnseen, itemsEnded, itemShowText, itemTurnCame, itemsToFollow, itemsToMoveAside, itemsWorkStarted, parseItem, type Item, type ItemActor, type ItemChange } from './items.ts'
 import { parseItemCommand, parseItemUntil } from './itemCommand.ts'
 import { parseCliArgs } from './cli.ts'
 
@@ -208,6 +208,47 @@ test('an item comes after one other, never round in a circle, and says so while 
   assert.equal(changeItem(circle, 3, { kind: 'after', after: 1 }, me, world()).ok, true)
   assert.equal(parseItem({ ...items[1]!, after: 2 })!.after, undefined)
   assert.equal(parseItem({ ...items[1]!, after: '1' })!.after, undefined)
+})
+
+test('once the item before is closed the person is asked about those after it, together, until each is started or left', () => {
+  let items = run([], 1, { kind: 'add', title: 'Release' }, 'person')
+  items = run(items, 2, { kind: 'add', title: 'Guide', after: 1 }, 'person')
+  items = run(items, 3, { kind: 'add', title: 'Pictures', after: 1 })
+  items = run(items, 4, { kind: 'add', title: 'Triage', after: 1 }, { session: 's-home', bot: 'bot_a' })
+  assert.deepEqual(itemsEnded(items), [])
+  items = run(items, 2, { kind: 'later' }, 'person')
+  assert.equal(items[1]!.later, undefined)
+  items = run(items, 1, { kind: 'done', result: 'Out' }, 'person', world([], 5_000))
+  // Done by the person it is no news, but what comes next is asked; a bot's item is the bot's to go on with.
+  assert.deepEqual(itemsEnded(items).map(({ next, ...e }) => ({ ...e, next: next.map((i) => i.n) })), [{ n: 1, title: 'Release', canceled: false, result: 'Out', at: 5_000, next: [2, 3] }])
+  assert.match(itemListText(items, { all: false, json: false }, () => 'me'), /Guide {2}\(me\) — its turn: #1 is closed/)
+  assert.match(refusal(items, 3, { kind: 'later' }), /only the person/)
+  items = run(items, 2, { kind: 'later' }, 'person')
+  assert.deepEqual(parseItem(JSON.parse(JSON.stringify(items[1]))), items[1])
+  assert.equal(itemTurnCame(items, items[1]!), true)
+  assert.deepEqual(itemsEnded(items)[0]!.next.map((i) => i.n), [3])
+  // A session started for it answers the question too, before its agent is at work.
+  assert.deepEqual(itemsEnded(run(items, 3, { kind: 'start', session: 's-other' }, 'person')), [])
+  items = run(items, 3, { kind: 'set', to: 'active' })
+  assert.deepEqual(itemsEnded(items), [])
+  // Put behind another one, it is asked about again when that one ends; also one canceled, or moved out of the list.
+  items = run(items, 2, { kind: 'after', after: 3 }, 'person')
+  items = run(items, 3, { kind: 'cancel', reason: 'Not needed' })
+  assert.deepEqual(itemsEnded(items).map((e) => [e.n, e.canceled, e.next.length]), [[3, true, 1]])
+  const [gone] = itemsEnded(items.filter((i) => i.n !== 3))
+  assert.deepEqual([gone!.n, gone!.title, gone!.next.length], [3, undefined, 1])
+})
+
+test('a merged pull request asks only about an item under way that the person or another item waits for', () => {
+  let items = run([], 1, { kind: 'add', title: 'Mine' }, 'person')
+  items = run(items, 2, { kind: 'add', title: 'An agent’s' })
+  assert.equal(asksWhenMerged(items, items[0]!), false)
+  items = run(run(items, 1, { kind: 'set', to: 'active' }, 'person'), 2, { kind: 'set', to: 'active' })
+  assert.deepEqual(items.map((i) => asksWhenMerged(items, i)), [true, false])
+  items = run(items, 3, { kind: 'add', title: 'Next', after: 2 }, 'person')
+  assert.equal(asksWhenMerged(items, items[1]!), true)
+  items = run(items, 1, { kind: 'not-done-by', urls: ['https://example.com/pull/1'] }, 'person')
+  assert.deepEqual(parseItem(JSON.parse(JSON.stringify(items[0])))!.notDoneBy, ['https://example.com/pull/1'])
 })
 
 test('a session the person starts from their own item may finish it, and they are told', () => {

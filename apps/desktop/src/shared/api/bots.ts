@@ -70,6 +70,10 @@ export interface BotsApi {
   addItem(title: string, goal: string, after: number | null): Promise<{ ok: true; n: number } | { ok: false; error: string }>
   /** Which item it comes after, or none (null). */
   setItemAfter(n: number, after: number | null): Promise<{ ok: true } | { ok: false; error: string }>
+  /** Its turn came, and the person leaves it for later. */
+  leaveItemForLater(n: number): Promise<{ ok: true } | { ok: false; error: string }>
+  /** The pull requests merged for it (their addresses) do not make it done. */
+  itemNotDoneBy(n: number, urls: string[]): Promise<{ ok: true } | { ok: false; error: string }>
   /** The person marks it done. While a session it links to is at work it is not, unless `anyway` (`busy`). */
   finishItem(n: number, anyway?: boolean): Promise<{ ok: true } | { ok: false; error: string; busy?: true }>
   /** Links a session the person starts from an item to it; the item is that session's to move when nobody else has it. */

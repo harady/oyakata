@@ -13,7 +13,8 @@ import { allItems, answerKeptItem, changeSavedItem, itemAnswerSent, itemSessions
  * is taken up (`items:take`: its bot is given it, as what comes in for it) or dismissed. A session
  * the person starts from an item is linked to it, and has it when nobody else does
  * (`items:link-session`). The person also adds items (`items:add`), says which one an item comes
- * after (`items:after`) and marks one done (`items:done`).
+ * after (`items:after`), leaves one whose turn came for later (`items:later`), marks one done
+ * (`items:done`) or says that its merged pull requests do not make it so (`items:not-done-by`).
  */
 export function registerItemsIpc(ipcMain: IpcMain): void {
   ipcMain.handle('items:list', () => allItems())
@@ -37,6 +38,16 @@ export function registerItemsIpc(ipcMain: IpcMain): void {
   ipcMain.handle('items:after', (_e, n: unknown, after: unknown) => {
     if (typeof n !== 'number' || (after !== null && typeof after !== 'number')) return { ok: false, error: NOT_SAVED }
     const result = changeSavedItem(n, { kind: 'after', after }, 'person')
+    return result.ok ? { ok: true } : refused(result.error)
+  })
+  ipcMain.handle('items:later', (_e, n: unknown) => {
+    if (typeof n !== 'number') return { ok: false, error: NOT_SAVED }
+    const result = changeSavedItem(n, { kind: 'later' }, 'person')
+    return result.ok ? { ok: true } : refused(result.error)
+  })
+  ipcMain.handle('items:not-done-by', (_e, n: unknown, urls: unknown) => {
+    if (typeof n !== 'number' || !Array.isArray(urls) || !urls.every((u) => typeof u === 'string' && u.length <= 2000)) return { ok: false, error: NOT_SAVED }
+    const result = changeSavedItem(n, { kind: 'not-done-by', urls }, 'person')
     return result.ok ? { ok: true } : refused(result.error)
   })
   ipcMain.handle('items:done', (_e, n: unknown, anyway: unknown) => finishItem(n, anyway === true))
