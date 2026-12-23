@@ -219,7 +219,7 @@ function shellLine(line: string): string {
 function runInBackground(task: ScheduledTask, dueAt: number, manual: boolean): ScheduledRun {
   backgroundRunning.add(task.id)
   let tail = ''
-  const child = runHidden(shellLine(task.prompt), { cwd: task.cwd, env: { ...sessionEnv(process.env), NO_COLOR: '1' } })
+  const child = runHidden(shellLine(task.prompt), { cwd: task.cwd, env: { ...sessionEnv(process.env), NO_COLOR: '1' }, asInTerminal: true })
   const deadline = withDeadline(BACKGROUND_MS, () => child.kill())
   child.onData((chunk) => {
     tail = (tail + chunk.toString('utf8')).slice(-4000)
@@ -249,7 +249,7 @@ function runInBackground(task: ScheduledTask, dueAt: number, manual: boolean): S
 function checkFailure(task: ScheduledTask): Promise<string | null> {
   if (!task.precheck) return Promise.resolve(null)
   return new Promise((resolve) => {
-    const check = runHidden(shellLine(task.precheck!), { cwd: task.cwd, env: { ...sessionEnv(process.env), NO_COLOR: '1' } })
+    const check = runHidden(shellLine(task.precheck!), { cwd: task.cwd, env: { ...sessionEnv(process.env), NO_COLOR: '1' }, asInTerminal: true })
     const deadline = withDeadline(PRECHECK_MS, () => check.kill())
     check.onData(() => {})
     check.onExit((code) => {
