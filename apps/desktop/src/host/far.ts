@@ -28,9 +28,11 @@
 //                               ends: runs the folder worker sent with it (FarFolderJob, then its requests)
 //   node far.js chat            reads conversations there for the chat, until its input ends: runs
 //                               the chat worker sent with it (FarChatJob, then its requests)
+//   node far.js run             runs a program there with its input and output led to the app, until its
+//                               own input ends (FarRunJob, then FarRunInput; see farRun.ts)
 //
 // The answer is one line marked as its own (farAnswer): a sign-in script may print others before it.
-// `chat` and `folder` give one for each message of the worker's. What goes wrong is told on the error output, and it ends with 1.
+// `chat` and `folder` give one for each message of the worker's, and `run` for each piece the program prints. What goes wrong is told on the error output, and it ends with 1.
 
 import { randomUUID } from 'node:crypto'
 import { createWriteStream, existsSync, mkdirSync, opendirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, utimesSync, writeFileSync } from 'node:fs'
@@ -45,6 +47,7 @@ import { killTree } from '../shared/childEnd'
 import { spawnHidden } from '../shared/hiddenChild'
 import { wordsCommand } from '../main/pipeCommand'
 import type { FarFolderJob } from '../shared/farFolderJobs'
+import { runProgram } from './farRun'
 import { COPIES_FILE, eachLine, FAR_ANSWER, FAR_FOLDERS_MAX, type CopiesUsed, type FarChatJob, type FarCheckJob, type FarChecked, type FarEnvironments, type FarFolders, type FarProgram, type FarProgramJob, type FilesJob } from '../shared/farJobs'
 
 /** In ASCII: PowerShell reads what a program prints in the code page of its console. */
@@ -358,6 +361,7 @@ async function main([job, what = '', ...more]: string[]): Promise<void> {
   else if (job === 'tidy' && what) answer(await tidy(what, more))
   else if (job === 'chat') await chat()
   else if (job === 'folder') await folder()
+  else if (job === 'run') await runProgram(process.stdin, answer)
   else if (job === 'port') answer(await servedAt(Number(what)))
   else if (job === 'wait' && more.length === 1) {
     answer(true)
@@ -378,5 +382,5 @@ main(jobWords)
     // A worker keeps the program running otherwise, and so may what a check left. The other jobs end
     // once all is written.
     if (process.argv[2] === 'chat' || process.argv[2] === 'folder') process.exit()
-    if (process.argv[2] === 'check') process.stdout.write('', () => process.exit())
+    if (process.argv[2] === 'check' || process.argv[2] === 'run') process.stdout.write('', () => process.exit())
   })

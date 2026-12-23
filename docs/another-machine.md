@@ -133,7 +133,7 @@ On Linux and in WSL, the agent a terminal runs has the command, and the commands
 
 ## What does not work there yet
 
-- A side chat, with any agent, and **Continue in terminal** for Antigravity and OpenCode. They use a copy of the conversation made on this computer.
+- **Continue in terminal** for Antigravity and OpenCode. It uses a copy of the conversation made on this computer.
 - A chat with an agent you added in Settings. It starts in a terminal there.
 - A session there cannot read a conversation: `oyakata session read` and `oyakata session send --wait` are refused there.
 - Of the chats there, Claude Code has the `oyakata` command, and Codex has it on Linux and in WSL. On Linux and in WSL, a shell started on its own there does not have it, and on Windows, a program a PowerShell starts (as Codex runs its commands) does not find it. Where the profile sets `PATH` anew (as Debian's does), a login shell there finds it as `"$OYAKATA_CLI_BIN/oyakata"`.

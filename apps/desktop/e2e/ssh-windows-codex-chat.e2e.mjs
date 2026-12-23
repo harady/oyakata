@@ -46,6 +46,7 @@ writeFileSync(join(bin, 'codex'), '#!/bin/sh\n')
 writeFileSync(join(bin, 'codex.ps1'), "Write-Output 'not this one'\n")
 // Its own each run: a run again on the same machine finds the conversation of the one before there.
 const THREAD = randomUUID()
+const SIDE = randomUUID()
 writeFileSync(join(bin, 'codex.js'), `const { appendFileSync, existsSync, mkdirSync } = require('node:fs')
 const { homedir } = require('node:os')
 const { join } = require('node:path')
@@ -76,12 +77,23 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
       out({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd }, model: 'stand-in', sandbox: { type: 'workspaceWrite' }, approvalPolicy: m.params.approvalPolicy ?? 'on-request' } })
     } else if (m.method === 'thread/read') {
       out({ id: m.id, result: { thread: { id: m.params.threadId, cwd: process.cwd(), modelProvider: 'stand-in', status: { type: turn ? 'active' : m.params.threadId === threadId ? 'idle' : 'notLoaded' } } } })
+    } else if (m.method === 'config/read') {
+      out({ id: m.id, result: { config: {} } })
+    } else if (m.method === 'thread/fork') {
+      out({ id: m.id, result: { thread: { id: '${SIDE}', ephemeral: true, path: null }, model: m.params.model, modelProvider: 'stand-in', sandbox: { type: 'readOnly' }, approvalPolicy: 'never' } })
+    } else if (m.method === 'turn/start' && m.params.threadId === '${SIDE}') {
+      const said = m.params.input.map((x) => x.text ?? '').join('').split('\\n').pop()
+      const ids = { threadId: '${SIDE}', turnId: 'aside' }
+      out({ id: m.id, result: { turn: { id: 'aside', status: 'inProgress' } } })
+      out({ method: 'item/completed', params: { ...ids, item: { type: 'agentMessage', id: 'aside-1', text: 'Side answer: ' + said + ' | ' + process.cwd() + ' | ' + (process.env.USERNAME ?? '-') } } })
+      out({ method: 'turn/completed', params: { threadId: '${SIDE}', turn: { id: 'aside', status: 'completed', error: null } } })
     } else if (m.method === 'turn/start') {
       turn = 'turn-' + process.pid + '-' + ++n
       const said = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
       out({ id: m.id, result: { turn: { id: turn, status: 'inProgress' } } })
       out({ method: 'turn/started', params: { threadId, turn: { id: turn, status: 'inProgress' } } })
       line('event_msg', { type: 'task_started', turn_id: turn })
+      line('turn_context', { turn_id: turn, model: 'stand-in' })
       line('response_item', { type: 'message', role: 'user', id: 'u-' + turn, content: [{ type: 'input_text', text: said }] })
       const text = 'Got it: ' + said + ' | ' + process.cwd() + ' | ' + process.platform + ' | ' + (process.env.USERNAME ?? '-')
       const item = 'msg_' + process.pid + '_' + n
@@ -148,6 +160,16 @@ try {
   await box.fill('hello there')
   await box.press('Enter')
   check('it runs there, in the folder, as the user, and answers', await until(async () => (await said()).includes(answer('hello there')), 60_000), (await said().catch(() => '')).slice(-600))
+  check('the model it says it runs with is shown', await until(async () => /^stand-in$/m.test(await page.locator('.pane').first().innerText()), 30_000), (await page.locator('.pane').first().innerText()).slice(-300))
+  // Asked beside the conversation: a copy there answers, which is kept nowhere.
+  await box.fill('/side which file was it?')
+  await box.press('Enter')
+  const side = page.locator('section.side-question')
+  check('a side question is answered there, in the folder, as the user', await until(async () => (await side.innerText()).toLowerCase().includes(`Side answer: which file was it? | ${folder} | ${user}`.toLowerCase()), 60_000), `${await side.innerText().catch(() => 'no panel')} ${read('sent.log').slice(-900)}`)
+  const fork = sent().find((m) => m.method === 'thread/fork')
+  check('from a copy of the conversation, which may only read', fork?.params.threadId === THREAD && fork.params.ephemeral === true && fork.params.sandbox === 'read-only', JSON.stringify(fork))
+  check('and the conversation goes on without it', !(await page.locator('.pane .chat-list').first().innerText()).includes('Side answer'))
+  await side.getByRole('button', { name: 'Close side chat' }).click()
   const all = read('sent.log')
   check('nothing it is told holds a path of this computer', !all.includes(slashed(userData)) && !all.includes(JSON.stringify(userData).slice(1, -1)) && !all.includes('ssh://'), all.slice(0, 600))
   check('nothing says Codex is not installed', !(await page.locator('body').innerText()).includes('is not installed'))

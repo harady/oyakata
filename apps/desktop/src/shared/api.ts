@@ -263,7 +263,8 @@ export interface ClaudeSideQuestion {
 
 export type CodexSideReply =
   | { ok: true; answer: string }
-  | { ok: false; error: 'not-ready' | 'untrusted' | 'busy' | 'stopped' | 'failed' }
+  /** `apart`: its session is on another machine, which is not connected. */
+  | { ok: false; error: 'not-ready' | 'untrusted' | 'apart' | 'busy' | 'stopped' | 'failed' }
 
 export type CodexReviewResult = 'started' | 'busy' | 'not-ready' | 'permissions-pending' | 'failed'
 

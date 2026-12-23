@@ -9,14 +9,14 @@
 
 import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
-import { isValidVendorSessionId, parsePlace, type ChatEntry } from '@oyakata/core'
+import { isValidVendorSessionId, parsePlace, type AgentInfo, type ChatEntry } from '@oyakata/core'
 import { chatImageFolder, setFetchFarImage } from './chatImages'
 import { farChatLink, type ChatLink, type ChatLinkEvents } from './farChat'
 import { carriedOn, machineName, machineOfConversation, onCarried, type Machine } from './farConversations'
 import type { FarProgram } from './farParts'
 import type { ChatFound, ChatPart } from '../shared/api'
 import type { ChatOutline } from '../shared/chatOutline'
-import type { ChatVendor, FromEnd } from './chatRead'
+import { readCodexInfo, type ChatVendor, type FromEnd } from './chatRead'
 import type { ChatRange } from './chatSearch'
 import type { TurnLines } from './chatGlimpse'
 import type { ChatWorkerMessage, ChatWorkerRequest } from './chatWorker'
@@ -337,6 +337,12 @@ export function refreshChatFolders(): void {
     w.folderTold = folder
     reader.note({ kind: 'folder', key, folder: pathOn(folder) ?? folder })
   }
+}
+
+/** What a Codex conversation's record says of its latest turn, read on the machine it is on (see readCodexInfo in chatRead.ts). */
+export async function codexInfoOf(vendorSessionId: string): Promise<AgentInfo | null> {
+  if (!machineOfConversation(vendorSessionId)) return readCodexInfo(vendorSessionId)
+  return readerOf(vendorSessionId).ask((id) => ({ kind: 'info', id, vendorSessionId }), null)
 }
 
 /** Some tool calls of a conversation read again in full (see readToolDetail in chatRead.ts). */
