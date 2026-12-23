@@ -12,7 +12,7 @@
 
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { userInfo } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -58,7 +58,7 @@ if (process.platform === 'win32') {
   process.exit(failed ? 1 : 0)
 }
 
-const root = tempFolder('far-')
+const root = process.platform === 'darwin' ? mkdtempSync('/private/tmp/f') : tempFolder('far-')
 const quoted = (command) => command.map((word) => `'${word.replaceAll("'", "'\\''")}'`).join(' ')
 
 /** A program started on the "other machine", as the app gives it to farParts.ts. */
