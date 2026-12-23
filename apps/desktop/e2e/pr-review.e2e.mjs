@@ -160,6 +160,29 @@ try {
   await dialog.getByText('Review sent.').waitFor()
   check('and goes with the next press', sent().slice(before + 1).map((s) => s.event).join() === 'APPROVE,APPROVE')
 
+  // A comment being written over, or a new one, is not in the draft yet: the review waits for it.
+  await openFile()
+  await dialog.getByRole('button', { name: 'Comment on line 3' }).click()
+  const box = dialog.getByRole('textbox', { name: 'Comment', exact: true })
+  await box.fill('Old words')
+  await write.click()
+  await words.fill('With a comment')
+  const waits = form.getByText('A comment is still being written')
+  await waits.waitFor()
+  check('a review waits for a new comment that is not added yet', await submit.isDisabled())
+  await dialog.getByRole('button', { name: 'Add to the review' }).click()
+  await until(() => submit.isEnabled())
+  await form.getByRole('button', { name: 'Edit' }).click()
+  await box.fill('New words')
+  await waits.waitFor()
+  check('and for one being written over', await submit.isDisabled())
+  await form.getByRole('button', { name: 'Save', exact: true }).click()
+  await until(() => submit.isEnabled())
+  const edited = sent().length
+  await submit.click()
+  await dialog.getByText('Review sent.').waitFor()
+  check('what was saved is what is sent', sent().length === edited + 1 && sent().at(-1).comments[0].body === 'New words' && await waits.count() === 0)
+
   // The view is closed while a review is on its way, and opened again.
   await openFile()
   await dialog.getByRole('button', { name: 'Comment on line 3' }).click()
