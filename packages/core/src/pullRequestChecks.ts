@@ -57,24 +57,35 @@ export function pullRequestRepository(url: string): { owner: string; name: strin
 
 export interface ChecksTarget { owner: string; name: string; number: number }
 
+/** What GitHub says of one, in the answer to checksQuestion. */
+export interface ChecksAnswer {
+  /** [] when it has none, 'more' when it has more than a question gives. */
+  checks: PullRequestCheck[] | 'more'
+  mergeable?: 'yes' | 'conflict' | 'checking'
+  review?: 'approved' | 'changes' | 'required'
+}
+
+const MERGEABLE: Record<string, ChecksAnswer['mergeable']> = { MERGEABLE: 'yes', CONFLICTING: 'conflict', UNKNOWN: 'checking' }
+const REVIEWS: Record<string, ChecksAnswer['review']> = { APPROVED: 'approved', CHANGES_REQUESTED: 'changes', REVIEW_REQUIRED: 'required' }
+
 /**
- * One GraphQL question for the checks of several pull requests, whatever repositories they are in: it
+ * One GraphQL question for the checks of several pull requests, and whether each can be merged, whatever repositories they are in: it
  * counts as one request, where `gh pr checks` makes two for each. Answered by parseChecksAnswer.
  */
 export function checksQuestion(targets: readonly ChecksTarget[]): string {
   const asked = targets.map((t, i) => `p${i}: repository(owner: ${JSON.stringify(t.owner)}, name: ${JSON.stringify(t.name)}) { pullRequest(number: ${t.number}) { ...Checks } }`)
   return `query { ${asked.join(' ')} }
-fragment Checks on PullRequest { statusCheckRollup { contexts(first: ${CHECKS_PER_PULL_REQUEST}) { pageInfo { hasNextPage } nodes {
+fragment Checks on PullRequest { mergeable reviewDecision statusCheckRollup { contexts(first: ${CHECKS_PER_PULL_REQUEST}) { pageInfo { hasNextPage } nodes {
   ... on CheckRun { name status conclusion startedAt detailsUrl checkSuite { workflowRun { event workflow { name } } } }
   ... on StatusContext { context state targetUrl }
 } } } }`
 }
 
 /**
- * The answer to checksQuestion, one for each target in order: its checks ([] when it has none), 'more' when
- * it has more than a question gives, or null when GitHub did not tell. Null for all when there is no answer.
+ * The answer to checksQuestion, one for each target in order; null for one GitHub did not tell of. Null for
+ * all when there is no answer.
  */
-export function parseChecksAnswer(json: string, targets: readonly ChecksTarget[]): (PullRequestCheck[] | 'more' | null)[] | null {
+export function parseChecksAnswer(json: string, targets: readonly ChecksTarget[]): (ChecksAnswer | null)[] | null {
   let data: Record<string, unknown> | null
   try {
     data = record(record(JSON.parse(json))?.data)
@@ -85,11 +96,14 @@ export function parseChecksAnswer(json: string, targets: readonly ChecksTarget[]
   return targets.map((_, i) => {
     const pr = record(record(data[`p${i}`])?.pullRequest)
     if (!pr || pr.statusCheckRollup === undefined) return null
-    if (pr.statusCheckRollup === null) return []
+    const mergeable = MERGEABLE[String(pr.mergeable)]
+    const review = REVIEWS[String(pr.reviewDecision)]
+    const more = { ...(mergeable ? { mergeable } : {}), ...(review ? { review } : {}) }
+    if (pr.statusCheckRollup === null) return { checks: [], ...more }
     const contexts = record(record(pr.statusCheckRollup)?.contexts)
     if (!Array.isArray(contexts?.nodes)) return null
-    if (record(contexts.pageInfo)?.hasNextPage === true) return 'more'
-    return parsePullRequestChecks(JSON.stringify(latestRuns(contexts.nodes)))
+    if (record(contexts.pageInfo)?.hasNextPage === true) return { checks: 'more', ...more }
+    return { checks: parsePullRequestChecks(JSON.stringify(latestRuns(contexts.nodes))), ...more }
   })
 }
 

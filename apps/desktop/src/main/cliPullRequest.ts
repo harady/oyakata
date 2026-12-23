@@ -1,9 +1,9 @@
 // `oyakata pr watch`, answered here: the watches are the main process's (pullRequestWatches.ts).
 // Only a bot's conversation may ask: what it is told comes through its inbox, as a schedule's does.
 
-import { isBotId, pullRequestAsked, sessionNewRefusal, type CliReply, type PullRequestWatchRequest } from '@oyakata/core'
+import { isBotId, pullRequestAsked, pullRequestListText, sessionNewRefusal, type AppState, type CliReply, type PullRequestWatchRequest, type SessionStatus } from '@oyakata/core'
 import { toldFor } from './botWakes'
-import { readWatchedPullRequests } from './pullRequests'
+import { pullRequestsOfSessions, readWatchedPullRequests } from './pullRequests'
 import { pullRequestWatches } from './pullRequestWatching'
 import { repositoryRoot } from './worktrees'
 
@@ -14,6 +14,13 @@ const refuse = (message: string): CliReply => ({ ok: false, message: `oyakata: $
 
 function span(ms: number): string {
   return ms >= 86_400_000 ? `${Math.round(ms / 86_400_000)}d` : ms >= 3_600_000 ? `${Math.round(ms / 3_600_000)}h` : `${Math.max(1, Math.round(ms / 60_000))}m`
+}
+
+/** `oyakata pr list`: any session may ask, as any may list the sessions. */
+export async function pullRequestListCommand(state: AppState | null, statusOf: (sessionId: string) => SessionStatus | undefined, json: boolean): Promise<CliReply> {
+  if (!state) return refuse('the app is still loading')
+  const { list, unread } = await pullRequestsOfSessions(state.sessions, statusOf)
+  return { ok: true, message: pullRequestListText(list, unread, json) }
 }
 
 export async function pullRequestWatchCommand(sessionId: string, request: PullRequestWatchRequest, folder: string | undefined): Promise<CliReply> {
