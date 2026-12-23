@@ -1,14 +1,15 @@
 // The files of a session's folder on another machine, asked for there (see farCalls/files.ts) and
 // answered as those of this computer are: a path from there gets its machine back at its head (see
-// place.ts in @oyakata/core). To read only: whatever writes takes a full path of this computer, and
-// refuses these. A machine is asked only while the app is connected to it, which this never does.
+// place.ts in @oyakata/core). They are read, and one that is there is saved: whatever else writes
+// takes a full path of this computer, and refuses these. A machine is asked only while the app is connected to it, which this never does.
 
 import type { WebContents } from 'electron'
-import { isHere, parsePlace, placeText, type FolderApart, type FolderListing, type ImageFile, type Machine, type TextFile } from '@oyakata/core'
+import { isHere, parsePlace, placeText, type FolderApart, type FolderListing, type ImageFile, type Machine, type SavedFile, type TextFile } from '@oyakata/core'
 import type { FolderTextSearch } from '../shared/api'
 import type { fileCalls } from './farCalls/files'
 import { machineName } from './farConversations'
 import { askFar } from './farFolder'
+import { BOM } from './readFiles'
 
 type FileCall = keyof typeof fileCalls
 
@@ -49,6 +50,26 @@ export const farStatus = async (folder: unknown): Promise<{ out: string; under: 
 export async function farText(place: unknown): Promise<TextFile> {
   const read = await ask(place, 'files:read', (path) => [path])
   return read === APART ? { error: 'apart' } : ((read as TextFile | null) ?? { error: 'unreadable' })
+}
+
+/**
+ * Saves a file there (see writeTextFile). When the connection is lost before the answer comes, that is
+ * said, and whether it was saved is not known: it is to be read again. To write over whatever is there
+ * now is to write over what is read here first, so that a save on its way for long never takes the
+ * place of a newer one.
+ */
+export async function farSave(place: unknown, text: unknown, expected: unknown, bom: unknown, anew: unknown): Promise<SavedFile> {
+  if (typeof text !== 'string') return { error: 'failed' }
+  const marked = (of: string, mark: boolean): string => (mark ? BOM + of : of)
+  let was = typeof expected === 'string' ? marked(expected, bom === true) : null
+  if (was === null && anew !== true) {
+    const now = await farText(place)
+    if ('error' in now && now.error === 'apart') return { error: 'apart' }
+    // One that is not text any more is not what the person saw: it is not written over.
+    was = 'error' in now ? '' : marked(now.text, now.bom === true)
+  }
+  const saved = await ask(place, 'files:write', (path) => [path, marked(text, bom === true), was, anew === true])
+  return saved === APART ? { error: 'apart' } : ((saved as SavedFile | null) ?? { error: 'failed' })
 }
 
 export async function farSearch(folder: unknown, sub: unknown, query: unknown): Promise<FolderTextSearch | null> {

@@ -171,7 +171,10 @@ class FarFolders {
 
   private wait(): void {
     clearTimeout(this.timer)
-    this.timer = this.asked.size ? setTimeout(() => this.cut(this.program, 'it does not answer'), QUIET_MS) : setTimeout(() => (watchedOn(this.machine) ? this.wait() : this.stop()), REST_MS)
+    const unsent = this.program?.input.writableLength ?? 0
+    // A large file on a slow connection is still on its way there while less of it is left each time.
+    const quiet = (): void => ((this.program?.input.writableLength ?? 0) < unsent ? this.wait() : this.cut(this.program, 'it does not answer'))
+    this.timer = this.asked.size ? setTimeout(quiet, QUIET_MS) : setTimeout(() => (watchedOn(this.machine) ? this.wait() : this.stop()), REST_MS)
     this.timer.unref()
   }
 }
