@@ -18,7 +18,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - What finishes while you are away from the computer (its screen locked, or nothing touched for three minutes) stays unread and is told to your phone, also for the session in front.
 - When another machine answers to a name you already use, its folders are asked about again.
 - A project opened through a link and directly is one project in the sidebar and on the phone.
-- A folder opened through a link is asked about once, and again when the link leads to another folder.
+- A folder opened through a link is asked about once. When you trust it, where the link leads is kept with your answer, and you are asked again when it leads to another folder.
 - Every panel finds a session's files the same way: a file that a link puts outside the session's folder is shown as outside it.
 
 ### Fixed
