@@ -28,6 +28,7 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
   sessions: [
     { id: 's_linked', vendor: 'shell', cwd: linked, title: 'Through the link', createdAt: 1 },
     { id: 's_other', vendor: 'shell', cwd: other, title: 'Another folder', createdAt: 2 },
+    { id: 's_direct', vendor: 'shell', cwd: real, title: 'Opened directly', createdAt: 3 },
   ],
   workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_linked' } }],
   activeWorkbenchId: 'wb_main',
@@ -48,8 +49,8 @@ try {
   const heads = page.locator('.sidebar .project-head')
   const names = async () => (await heads.allInnerTexts()).map((text) => text.replace(/\s+/g, ' ').trim())
   await until(async () => (await heads.count()) === 2)
-  assert.equal(await heads.count(), 2, `Two different folders of one name are two projects: ${await names()}`)
-  console.log('PASS Two different folders of one name are two projects:', await names())
+  assert.equal(await heads.count(), 2, `Not one project for the linked folder and one for the other: ${await names()}`)
+  console.log('PASS A folder opened through a link and directly is one project, and another of its name stays apart:', await names())
 
   await heads.filter({ hasText: 'link/shop' }).hover()
   await page.getByRole('button', { name: 'New session in link/shop', exact: true }).click()
@@ -60,7 +61,7 @@ try {
   await page.getByRole('textbox', { name: 'Command to run' }).fill('echo in-a-worktree')
   await page.locator('.new-page .start').click()
   const sessions = page.locator('.sidebar .session')
-  assert(await until(async () => (await sessions.count()) === 3, 40), 'The session in a worktree did not start')
+  assert(await until(async () => (await sessions.count()) === 4, 40), 'The session in a worktree did not start')
   // Long enough for another heading to be there, if it is to come.
   const one = await until(async () => (await heads.count()) === 2, 5)
   assert(one, `The worktree of the linked project is a project of its own: ${await names()}`)
