@@ -133,14 +133,16 @@ export async function checkPullRequestMadeFromThere(page, check, until, { bin, g
   const made = () => (existsSync(join(bin, 'made.log')) ? readFileSync(join(bin, 'made.log'), 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : [])
   const session = JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => !s.draft && s.cwd === place)
   const row = page.locator(`.sidebar .session[data-session-id="${session?.id}"]`)
-  await row.click()
+  // By its name: the marks of the pull request in the middle of it open lists of their own.
+  const show = () => row.click({ position: { x: 30, y: 12 } })
+  await show()
   const side = page.locator('.right-side')
   if (!(await side.isVisible())) await page.locator('.side-toggle').click()
   await side.getByRole('tab', { name: 'Changes' }).click()
   // The session started just before comes to the front once it runs: this one is gone back to then.
   await until(async () => {
-    if ((await side.locator('.changes-branch-name').innerText({ timeout: 1000 })).trim() === 'fix') return true
-    await row.click()
+    if ((await side.locator('.changes-branch-name .loc-name').innerText({ timeout: 1000 })) === 'fix') return true
+    await show()
     await page.waitForTimeout(1500)
     return false
   }, 30_000)
