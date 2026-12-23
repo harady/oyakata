@@ -2479,6 +2479,7 @@ try {
   const clearBubble = await page.locator('.chat .chat-list .chat-user', { hasText: '/clear' }).boundingBox()
   check('the line saying so is under the /clear', !!clearedBox && !!clearBubble && clearedBox.y >= clearBubble.y + clearBubble.height - 1, JSON.stringify({ clearedBox, clearBubble }))
   await shot('chat-cleared.png')
+  check('and it is saved as cleared', await soon(() => !!saved().sessions[0].clearedAt, 10_000))
   // /resume back to it: the conversation is shown again, not left empty.
   await clearBox.fill('resume the cleared one')
   await clearBox.press('Enter')
