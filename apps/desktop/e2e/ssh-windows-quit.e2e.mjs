@@ -80,7 +80,7 @@ if (-not $h) { 'none'; exit }
 $all = Get-CimInstance Win32_Process
 $under = @(); $next = @($h.ProcessId)
 while ($next.Count) { $kids = @($all | Where-Object { $next -contains $_.ParentProcessId }); $under += $kids; $next = @($kids | ForEach-Object { $_.ProcessId }) }
-"$($h.ProcessId) " + (($under | Where-Object { $_.Name -eq 'powershell.exe' }).Count)`)
+"$($h.ProcessId) " + @($under | Where-Object { $_.Name -eq 'powershell.exe' }).Count`)
 const hostPid = (a) => hostOf(a).split(' ')[0]
 const shellsUnder = (a) => Number(hostOf(a).split(' ')[1] ?? -1)
 // A terminal of a session the app does not have, asked for there as a pane would ask.
