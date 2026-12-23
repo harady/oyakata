@@ -79,6 +79,7 @@ import {
   sessionById,
   workingNow,
   sessionAccountFolder,
+  stateNamingSessions,
 } from './appState'
 import { hostHome, setUpSessionHost } from './hostStart'
 import { itemsChangedForPhones, noteItemsToldBefore, startPhone } from './phoneHost'
@@ -495,7 +496,7 @@ app.whenReady().then(async () => {
     sweepBrowserPictures((name) => running.has(name))
     // The files of secrets an agent asked for stay a day at most, and go with their session.
     const sweepSecretFiles = () => {
-      const state = parseState(appState())
+      const state = stateNamingSessions()
       if (!state) return
       const known = new Set(state.sessions.map((s) => secretFolderName(s.id)))
       sweepSecrets((name) => known.has(name))
