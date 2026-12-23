@@ -4,6 +4,11 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.33] - 2026-12-23
+
+### Changed
+- On Windows, Oyakata starts `git`, `gh` and the other programs it uses by their full path, found on your `PATH`. Terminals and the command line of a scheduled task work as before.
+
 ## [0.1.32] - 2026-12-23
 
 ### Changed
