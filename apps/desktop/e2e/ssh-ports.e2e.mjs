@@ -78,13 +78,19 @@ const launch = () => electron.launch({ executablePath: electronPath, args: [appD
 let app
 let page
 const text = () => page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent ?? '')
+/** A page opens as a tab over the terminal: back to that. */
+const toTerminal = async () => {
+  await page.getByRole('tab', { name: /On Windows/ }).first().click()
+  await page.locator('.pane .xterm').first().waitFor()
+}
 const open = async () => {
   app = await launch()
   page = await app.firstWindow({ timeout: 30_000 })
-  return until(() => page.locator('.pane .xterm').count().then((n) => n > 0), 60_000)
+  return until(() => toTerminal().then(() => true), 60_000)
 }
 /** Prints a link there, points at it, and answers where it is and what the hint says. */
 const print = async (mark, address) => {
+  await toTerminal()
   await page.locator('.pane .xterm').first().click()
   // The line typed holds the mark and the address apart: only the one printed is found.
   await page.keyboard.type(`'{0} {1}' -f '${mark}','${address}'`)
