@@ -342,9 +342,8 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
       stopArchiveCommands()
       return
     }
-    // The hosts of other machines stop, their sessions with them, as this computer's does: one
-    // whose stop is not told in time, or that is not reached now, has what it runs there ended when
-    // the app reaches it next. Windows shutting down is not held up for them.
+    // The hosts of other machines stop, their sessions with them, as this computer's does.
+    // Windows shutting down is not held up for them.
     if (!quitState.farHostsStopped) {
       quitState.farHostsStopped = true
       return waitFor(stopMachineHostsAndWait(quitState.sessionEnds ? 0 : FAR_HOST_END_WAIT_MS))

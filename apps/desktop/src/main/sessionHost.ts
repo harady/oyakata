@@ -879,30 +879,17 @@ async function reachMachine(key: string, machine: Machine, command: readonly str
   }, key)
   machineHosts.set(key, c)
   holdOpen(machine, hello.pid)
-  // Of what it ran before it was reached, what no session of this app has ends: left by an app that
-  // quit with the connection gone, or as a terminal was starting. Once, before anything is started
-  // there; nothing, while the state is not known.
-  endUnknownThere(key, c)
   // Its connect ended (the machine shut down, the network went): so did the connection.
   void run.ended.then(() => stream.destroy())
   return { ok: true }
-}
-
-function endUnknownThere(key: string, c: HostConnection): void {
-  const known = sessionsKnown
-  if (!known) return
-  const unknown = [...c.found.keys()].filter((id) => !known.has(id))
-  if (!unknown.length) return
-  for (const id of unknown) c.found.delete(id)
-  c.send({ t: 'keep-only', ids: [...c.found.keys()] })
-  console.warn(`Ended ${unknown.length} terminal(s) on ${key} that no session has`)
 }
 
 /**
  * The app quits: the hosts it reached on other machines stop, and with them every session they
  * run there, as this computer's host does. Each is this app's own there (its folder is named by the
  * app's id, see connect.ts): another app's, a development build's say, is not asked. Waits for each
- * to close, at most `ms` (none for one not reached now); quitting goes on whether or not they did.
+ * to close, at most `ms`; quitting goes on whether or not they did. One not reached now, or not
+ * told in time, runs on there with what it ran.
  */
 export function stopMachineHostsAndWait(ms: number): Promise<void> {
   const open = [...machineHosts].filter(([, c]) => !c.closed)
@@ -912,7 +899,7 @@ export function stopMachineHostsAndWait(ms: number): Promise<void> {
   return new Promise<void>((done) => {
     const timer = setTimeout(() => {
       const left = open.filter(([, c]) => !c.closed).map(([key]) => key)
-      if (left.length) console.warn(`Not told in time that the session host stopped on ${left.join(', ')}: what it runs there ends when the app next reaches it`)
+      if (left.length) console.warn(`Not told in time that the session host stopped on ${left.join(', ')}`)
       done()
     }, ms)
     void Promise.all(open.map(([, c]) => c.whenClosed)).then(() => {
@@ -1273,8 +1260,6 @@ export function endFound(id: string): void {
 
 /** Told once: a page loaded again (or another window) does not end anything more. */
 let keptOnly = false
-/** The sessions of the state the app read, once read and not empty; null till then. */
-let sessionsKnown: ReadonlySet<string> | null = null
 
 /**
  * The sessions the app has, from the state it read: of the terminals a host left running, those
@@ -1284,9 +1269,6 @@ let sessionsKnown: ReadonlySet<string> | null = null
 export async function keepOnlySessions(ids: string[]): Promise<void> {
   if (keptOnly) return
   keptOnly = true
-  // Kept for the hosts of other machines, each reached later (see reachMachine). An empty state
-  // says nothing of theirs: with none, nothing there is ended.
-  if (ids.length) sessionsKnown = new Set(ids)
   const c = await host()
   if (!c) return
   const wanted = new Set(ids)

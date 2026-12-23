@@ -1,9 +1,8 @@
 // End-to-end check of what the app leaves on a Windows machine reached over SSH when it quits.
 // Quitting stops its session host there, with the sessions it runs, also when a terminal there was
 // asked for a moment before; another app's host there (a second Oyakata, with data of its own) is
-// left alone. Quit with its connection gone, it closes at once and leaves its host running there;
-// reached again, what no session of the app has ends there, and its own session goes on. Hidden like
-// layout.e2e.mjs.
+// left alone. Quit with its connection gone, it closes at once and leaves its host running there.
+// Hidden like layout.e2e.mjs.
 //
 // The machine is this one, through its own OpenSSH server, as a host of ~/.ssh/config (see the
 // `ssh` job in .github/workflows/screen-checks.yml, and far-windows.e2e.mjs, which runs before it
@@ -126,11 +125,9 @@ try {
   check('and does not wait on the machine it cannot reach', cutTook < 15_000, `${cutTook} ms`)
   check('its host there runs on, with both terminals', hostPid(apps.one) === leftHost && shellsUnder(apps.one) === 2, hostOf(apps.one))
 
-  // Reached again: what no session of its has ends there, and its session goes on in the same host.
+  // Opened again, it reaches that host, and quitting stops it this time.
   one = await opened(apps.one)
   check('opened again, its session shows there', one.ready, (await one.text().catch(() => '')).slice(-300))
-  check('what no session of its has ends there', await until(() => shellsUnder(apps.one) === 1, 30_000), hostOf(apps.one))
-  check('in the same host', hostPid(apps.one) === leftHost, hostOf(apps.one))
   check('another app’s host there runs on still', hostPid(apps.other) === otherHost, hostOf(apps.other))
 } finally {
   if (one) check('the app closes by itself', await closeApp(one.app, 'third'))
