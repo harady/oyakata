@@ -23,7 +23,9 @@ import {
   type AntigravityListed,
   firstPromptOf,
   latestTurnsOf,
+  conversationTitled,
   pastConversation,
+  pastConversationIn,
   pastConversationMetadata,
   pastHead,
   pastTail,
@@ -34,9 +36,9 @@ import {
   type PastConversationDetails,
   type PastTranscript,
 } from '@oyakata/core'
-import { searchBodies } from './historySearch.ts'
+import { searchBodies, searchFiles } from './historySearch.ts'
 import type { FileHandle } from 'node:fs/promises'
-import type { HistoryRequest, HistoryResponse, PastConversationList } from './history'
+import type { HistoryRequest, HistoryResponse, PastConversationList, PastFind, PastFound } from './history'
 import { claudeHome, claudeHomes, codexHome, codexHomes, grokHome, setAccountHomes, type AccountHomes } from './vendorHome.ts'
 
 const DEFAULT_LIMIT = 32
@@ -286,6 +288,12 @@ async function listPastConversations(limit: unknown, fresh: unknown, selection: 
   if (fresh !== true && last && key === last.key && last.limit >= n && Date.now() - last.at < FRESH_MS) {
     return { conversations: last.list.conversations.slice(0, n), more: last.list.more || last.list.conversations.length > n }
   }
+  const list = await readNewest(n, vendors)
+  last = { at: Date.now(), limit: n, key, list }
+  return list
+}
+
+async function readNewest(n: number, vendors: readonly HistoryVendor[]): Promise<PastConversationList> {
   const [all, names] = await Promise.all([findAll(vendors), vendors.includes('codex') ? codexNames() : new Map<string, string>()])
   const newest = all.sort((a, b) => b.mtimeMs - a.mtimeMs)
   const conversations: PastConversation[] = []
@@ -297,9 +305,20 @@ async function listPastConversations(limit: unknown, fresh: unknown, selection: 
     at += some.length
     for (const c of await inTurns(some, AT_ONCE, (f) => readOne(f, names))) if (c) conversations.push(c)
   }
-  const list = { conversations, more: at < newest.length && n < HISTORY_MAX }
-  last = { at: Date.now(), limit: n, key, list }
-  return list
+  return { conversations, more: at < newest.length && n < HISTORY_MAX }
+}
+
+/**
+ * For `oyakata search`: of the newest conversations, those had in the folders with the words in
+ * their title or their text. The History tab's own list is left as it is: its search goes by it.
+ */
+async function findConversations(find: PastFind, list: PastConversationList): Promise<PastFound> {
+  const here = list.conversations.filter((c) => pastConversationIn(c, find.folders) && !(find.own?.vendor === c.vendor && find.own.id === c.id))
+  const titled = here.filter((c) => conversationTitled(c, find.word))
+  const others = new Map(here.filter((c) => !titled.includes(c)).map((c) => [c.file, c]))
+  const { matches, stopped } = await searchFiles([...others.keys()], find.word, find.max)
+  const found = [...titled.map((conversation) => ({ conversation })), ...matches.map((m) => ({ conversation: others.get(m.file)!, snippet: m.snippet }))]
+  return { found: found.sort((a, b) => b.conversation.updatedAt - a.conversation.updatedAt), ...(stopped ? { stopped } : {}), older: list.more }
 }
 
 /** A conversation's details: its first prompt in full and its latest turns. Only of a file listed. */
@@ -450,6 +469,8 @@ function forgetConversation(file: unknown): { forgotten: true } {
 // Serialize list requests so they can share the cache safely. Already listed details can be
 // read while a larger list is in progress.
 let listQueue = Promise.resolve()
+// One search asked for by a command at a time: several agents asking at once do not read the disk together.
+let findQueue: Promise<unknown> = Promise.resolve()
 const port = parentPort!
 port.on('message', ({ id, request, homes }: { id: number; request: HistoryRequest; homes: AccountHomes }) => {
   setAccountHomes(homes)
@@ -459,6 +480,15 @@ port.on('message', ({ id, request, homes }: { id: number; request: HistoryReques
     const chosen = Array.isArray(request.vendors) ? request.vendors : HISTORY_VENDORS
     const files = (last?.list.conversations ?? []).filter((c) => chosen.includes(c.vendor)).map((c) => c.file)
     void searchBodies(files, request.word).then(respond, fail)
+    return
+  }
+  if (request.kind === 'find') {
+    const { find } = request
+    findQueue = findQueue.then(async () => {
+      const listing = listQueue.then(() => readNewest(find.newest, find.vendors))
+      listQueue = listing.then(() => undefined, () => undefined)
+      respond(await findConversations(find, await listing))
+    }).catch(fail)
     return
   }
   if (request.kind === 'details') {

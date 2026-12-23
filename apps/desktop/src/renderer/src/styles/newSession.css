@@ -2,7 +2,10 @@
 .new-page { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .worktree-creating { justify-content: center; align-items: center; gap: 8px; color: var(--muted); }
 .worktree-draft-status { color: var(--muted); font-size: 11px; }
-.worktree-cleanup { color: var(--ink); }
+.worktree-cleanup, .archive-command { color: var(--ink); }
+.archive-command::backdrop { background: var(--backdrop); }
+.archive-command p { margin: 10px 0; font-size: 13px; }
+.archive-command .archive-output { margin-top: 8px; max-height: 30vh; }
 .worktree-cleanup-age { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-size: 13px; color: var(--muted); }
 .worktree-cleanup::backdrop { background: var(--backdrop); }
 .worktree-cleanup-list { padding: 0; margin: 0; list-style: none; }

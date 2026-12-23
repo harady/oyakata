@@ -85,7 +85,9 @@ import {
   projectPreference,
   cleanLaunchOptions,
   type RepositoryPreference,
+  setWorktreeArchive,
   setWorktreeSetup,
+  worktreeArchive,
   worktreeSetup,
   vendorCommand,
   VENDORS,
@@ -195,6 +197,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'hide-detached-worktrees': 'Hide detached worktrees',
     'repository-preferences': ['Repository preferences', 'Create worktrees from', 'Other folders', 'Sidebar badge'],
     'worktree-setup': 'Setup command for new worktrees',
+    'worktree-archive': 'Archive command',
     'github-budget': 'GitHub API budget',
   },
   agents: {
@@ -1106,10 +1109,11 @@ function ProjectAgentSettings(props: { state: AppState; folder: string; update: 
   )
 }
 
-/** Each project's command for its new worktrees, and whether the agent waits for it. */
+/** Each project's command for its new worktrees, and whether the agent waits for it; and the one before a worktree is deleted. */
 function WorktreeSetupSettings(props: { state: AppState; update: Update }) {
   const platform = window.oyakata.platform
-  const saved = Object.values(props.state.settings?.worktreeSetups ?? {})
+  const settings = props.state.settings
+  const saved = [...Object.values(settings?.worktreeSetups ?? {}), ...Object.values(settings?.worktreeArchives ?? {})]
   // The projects there are sessions in, and those with a command already.
   const folders = new Map<string, string>()
   for (const folder of [...props.state.sessions.map(projectFolder), ...saved.map((s) => s.folder)]) if (folder) folders.set(projectKey(folder, platform), folder)
@@ -1125,6 +1129,12 @@ function WorktreeSetupSettings(props: { state: AppState; update: Update }) {
         : t('Projects show here once they have a session, or one being set up on the New session page.')}</p>
       {sorted.map((folder) => (
         <SetupRow key={projectKey(folder, platform)} folder={folder} settings={props.state.settings} update={props.update} />
+      ))}
+      <h3 className="setting-group" {...settingTarget('worktree-archive')}>{t('Archive command')}</h3>
+      <p className="hint">{t('Runs in a worktree of the project before it is deleted, for example to stop its containers. If it fails or takes more than 2 minutes, the worktree is kept and you are asked.')}</p>
+      <p className="hint">{t('A repository can also carry one in oyakata.yaml (scripts: archive:). It runs after you have seen and allowed it, and only when no command is set here. It receives the same variables.')}</p>
+      {sorted.map((folder) => (
+        <ArchiveRow key={projectKey(folder, platform)} folder={folder} settings={props.state.settings} update={props.update} />
       ))}
     </>
   )
@@ -1154,6 +1164,26 @@ function SetupRow(props: { folder: string; settings: AppSettings | undefined; up
           {t('Start the agent after setup')}
         </label>
       </div>
+    </SettingRow>
+  )
+}
+
+function ArchiveRow(props: { folder: string; settings: AppSettings | undefined; update: Update }) {
+  const platform = window.oyakata.platform
+  const [draft, setDraft] = useState(worktreeArchive(props.settings, [props.folder], platform)?.command ?? '')
+  const name = folderName(props.folder)
+  return (
+    <SettingRow className="setup-row" name={name} title={props.folder}>
+      <input
+        className="setup-command"
+        aria-label={t('Archive command for {folder}', { folder: name })}
+        value={draft}
+        placeholder="docker compose down"
+        spellCheck={false}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => props.update((s) => setWorktreeArchive(s, props.folder, draft, platform))}
+        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+      />
     </SettingRow>
   )
 }

@@ -33,5 +33,10 @@ export function farLinkText(address: string, sessionId: string): string | null {
   return far && t('Port {port} of {machine}', { port: far.port, machine: far.machine })
 }
 
-window.oyakata.onMachinePortRefused?.(({ machine, port }) =>
-  alert(t('The SSH server of {machine} does not let port {port} through (AllowTcpForwarding).', { machine, port })))
+/**
+ * Says when a machine lets a port through no more; answers how to stop. Asked for by the app's window as it
+ * starts, not as this is loaded: the phone's page loads it too, before it has a `window.oyakata`.
+ */
+export const tellRefusedPorts = (): (() => void) =>
+  window.oyakata.onMachinePortRefused(({ machine, port }) =>
+    alert(t('The SSH server of {machine} does not let port {port} through (AllowTcpForwarding).', { machine, port })))

@@ -20,6 +20,7 @@ import {
   parseCliArgs,
   type CliReply,
   type CliInventoryRequest,
+  type ConversationSearchRequest,
   type ScheduleAddRequest,
   type SessionListRequest,
   type SessionRenameOtherRequest,
@@ -34,6 +35,7 @@ import {
   type BrowserCommand,
 } from '@oyakata/core'
 import { installWindowsLauncher } from '../shared/windowsLauncher'
+import { START_WAIT_MS } from '../shared/worktreeWaits'
 import { runAsk } from './ask'
 import { inspectWorktrees } from './cliWorktrees'
 import { prepareFileCommand } from './cliFiles'
@@ -83,8 +85,6 @@ export function installGuidePlugin(userData: string): string | null {
 }
 
 const ANSWER_MS = 5000
-/** Starting a session may make a worktree first, which fetches the default branch. */
-const SESSION_NEW_ANSWER_MS = 140_000
 const waiting = new Map<string, (reply: CliReply) => void>()
 
 /**
@@ -116,6 +116,8 @@ export function handleCli(
   readTerminal: (request: TerminalReadRequest) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
   /** `oyakata pr list` (see cliPullRequest.ts). */
   listPullRequests: (json: boolean) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
+  /** `oyakata search` (see cliSearch.ts). */
+  searchConversations: (sessionId: string, request: ConversationSearchRequest, home: string | undefined) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
 ): Promise<CliReply> {
   const body = (payload ?? {}) as { session?: unknown; args?: unknown; cwd?: unknown }
   if (!sessionId || !isSession(sessionId)) return Promise.resolve({ ok: false, message: 'oyakata: this session is not running in the app' })
@@ -145,6 +147,7 @@ export function handleCli(
   if (read.kind === 'debug-profile') return Promise.resolve(profile(read.seconds))
   if (read.kind === 'item') return Promise.resolve(itemCommand(sessionId, read))
   if (read.kind === 'pr-list') return listPullRequests(read.json)
+  if (read.kind === 'conversation-search') return searchConversations(sessionId, read, folderOf(sessionId))
   if (read.kind === 'pr-link') return pullRequestLinkCheck(read).then((checked) => ('ok' in checked ? checked : askWindow(checked, sessionId, ask).then((r) => ({ ok: r.ok, message: r.message }))))
   if (read.kind === 'pr-watch') return pullRequestWatchCommand(sessionId, read, folderOf(sessionId))
   if (read.kind === 'schedule') {
@@ -305,7 +308,7 @@ async function isFolder(path: string): Promise<boolean> {
 function askWindow(request: WindowCliRequest, sessionId: string, ask: (id: string, sessionId: string, request: WindowCliRequest) => boolean): Promise<CliReply> {
   const id = randomBytes(8).toString('hex')
   return new Promise((resolve) => {
-    const timer = setTimeout(() => finish({ ok: false, message: 'oyakata: the app did not answer' }), request.kind === 'session-new' ? SESSION_NEW_ANSWER_MS : ANSWER_MS)
+    const timer = setTimeout(() => finish({ ok: false, message: 'oyakata: the app did not answer' }), request.kind === 'session-new' ? START_WAIT_MS : ANSWER_MS)
     const finish = (reply: CliReply) => {
       clearTimeout(timer)
       waiting.delete(id)

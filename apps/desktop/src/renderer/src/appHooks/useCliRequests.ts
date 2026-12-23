@@ -4,7 +4,8 @@ import { EditorDocument } from '../editorDocument'
 import { startProblem } from '../missingAgent'
 import * as terminals from '../terminalPool'
 import { t } from '../i18n'
-import { noteOlderBase, noteUntrusted } from '../worktreeSetupBar'
+import type { EmptySubmodule } from '../../../shared/api'
+import { noteEmptySubmodules, noteOlderBase, noteUntrusted } from '../worktreeSetupBar'
 import { makeWorktree, whyNotMade, worktreeMade } from './newWorktree'
 import { setUpWorktree } from './setUpWorktree'
 
@@ -131,6 +132,7 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     if ((await window.oyakata.missingFolders([cwd])).length) return { ok: false, message: `oyakata: the folder is not there: ${cwd}` }
     let worktree: SessionWorktree | undefined
     let olderBase: string | undefined
+    let emptySubmodules: EmptySubmodule[] | undefined
     let untrusted: string[] | undefined
     if (request.worktree === 'new') {
       const settings = stateRef.current?.settings
@@ -139,6 +141,7 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
       worktree = worktreeMade(made)
       cwd = made.cwd
       olderBase = made.olderBase
+      emptySubmodules = made.emptySubmodules
       untrusted = made.untrusted
     } else if (request.worktree) {
       const want = request.worktree
@@ -183,6 +186,7 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     const { session } = addStartedSession(stateRef.current ?? current, callerId, input)
     update((s) => addStartedSession(s, callerId, input).state)
     if (olderBase) noteOlderBase(session.id, olderBase)
+    noteEmptySubmodules(session.id, emptySubmodules)
     if (untrusted) noteUntrusted(session.id, untrusted)
     // Bold in the sidebar, but starting a session for an agent is not a reply to the person.
     window.oyakata.setUnread(session.id, true, true)
@@ -200,7 +204,8 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     const how = [vendorById(vendor).label, model, request.effort && effortLabel(request.effort), mode].filter(Boolean).join(', ')
     const reports = request.report ? '; it tells this session each time it finishes a turn or waits for a person' : ''
     const older = olderBase ? `; ${olderBase} could not be fetched, so the worktree starts from the copy fetched earlier` : ''
+    const empty = emptySubmodules?.length ? `; submodules left empty: ${emptySubmodules.map((s) => `${s.path} (${s.reason})`).join(', ')}` : ''
     const without = untrusted ? `; no worktree in ${untrusted.join(', ')}, which the person has not trusted yet: what was added from there is worked on where it is` : ''
-    return { ok: true, message: `Started "${session.title}" (${how}) in ${cwd}${where}${older}${without}${finalPermission.note ? `; ${finalPermission.note}` : ''}${reports}`, started: session.id }
+    return { ok: true, message: `Started "${session.title}" (${how}) in ${cwd}${where}${older}${empty}${without}${finalPermission.note ? `; ${finalPermission.note}` : ''}${reports}`, started: session.id }
   }
 }

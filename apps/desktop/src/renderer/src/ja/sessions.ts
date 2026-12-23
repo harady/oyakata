@@ -290,6 +290,7 @@ export const sessions: Readonly<Record<string, string>> = {
   'Could not create the worktree.': 'ワークツリーを作成できませんでした。開始点にするブランチがあるか、フォルダーを作れる場所かを確認して、もう一度お試しください。',
   'Could not create the worktree: {error}': 'ワークツリーを作成できませんでした：{error}',
   'The worktree of "{title}" has changes that are not committed ({files}). Delete them too?': '「{title}」のワークツリーに、コミットしていない変更があります（{files}）。それも削除しますか？',
+  'Files that Git ignores would be lost with the worktree of "{title}" ({files}). Delete them too?': '「{title}」のワークツリーと一緒に、Git の無視対象ファイルも失われます（{files}）。それも削除しますか？',
   'Submodules in the worktree of "{title}" have commits or stashes that are nowhere else ({submodules}). Delete them too?': '「{title}」のワークツリーのサブモジュールに、ほかのどこにも無いコミットかスタッシュがあります（{submodules}）。それも削除しますか？',
   'The worktree of "{title}" has commits that are on no branch. Delete them too?': '「{title}」のワークツリーに、どのブランチにも無いコミットがあります。それも削除しますか？',
   'The worktree of "{title}" has commits that are on no branch in {folders}. Delete them too?': '「{title}」のワークツリー（{folders}）に、どのブランチにも無いコミットがあります。それも削除しますか？',

@@ -6,7 +6,7 @@ import type { WorktreeChoiceValue, DraftWorktreeAttempt } from '../newSession'
 import { t } from '../i18n'
 import { makeWorktree, worktreeMade } from './newWorktree'
 import { setUpWorktree } from './setUpWorktree'
-import { noteOlderBase } from '../worktreeSetupBar'
+import { noteEmptySubmodules, noteOlderBase } from '../worktreeSetupBar'
 
 /**
  * Starting a session with Enter removes the page's box, and with it the keyboard: it is nowhere
@@ -64,6 +64,7 @@ export function createDraftStart(ctx: { stateRef: RefObject<AppState | null>; up
       }
       keepWorktreeAttempt(session.id)
       if (made.olderBase) noteOlderBase(session.id, made.olderBase)
+      noteEmptySubmodules(session.id, made.emptySubmodules)
       worktree = { cwd: made.cwd, ...worktreeMade(made) }
       if (link) worktree.githubLink = link.url
     } else {

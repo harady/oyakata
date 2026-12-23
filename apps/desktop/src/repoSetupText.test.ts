@@ -7,6 +7,13 @@ test('reads scripts.setup, one or many lines', () => {
   assert.equal(repoSetupCommand('scripts:\n  setup: |\n    pnpm install\n    pnpm build\n'), 'pnpm install\npnpm build')
 })
 
+test('reads scripts.archive apart from it', () => {
+  const both = 'scripts:\n  setup: pnpm install\n  archive: docker compose down\n'
+  assert.equal(repoSetupCommand(both, 'archive'), 'docker compose down')
+  assert.equal(repoSetupCommand(both), 'pnpm install')
+  assert.equal(repoSetupCommand('scripts:\n  setup: pnpm install\n', 'archive'), undefined)
+})
+
 test('ignores a file without a usable command', () => {
   assert.equal(repoSetupCommand(''), undefined)
   assert.equal(repoSetupCommand('scripts: {}'), undefined)
