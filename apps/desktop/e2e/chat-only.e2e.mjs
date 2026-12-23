@@ -326,7 +326,7 @@ if (args.includes('--no-session-persistence')) {
       record({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: m.message.content } })
       await hook('UserPromptSubmit', { prompt: text })
       if (text === 'long build') {
-        record({ type: 'assistant', uuid: 'lb' + ++n, message: { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_build', name: 'Bash', input: { command: 'npm run build', description: 'Long build' } }] } })
+        record({ type: 'assistant', uuid: 'lb' + ++n, message: { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_build', name: 'Bash', input: { command: 'npm run build', description: 'Long build of every package, then the app, its installer and the checks that run after it' } }] } })
         out({ type: 'system', subtype: 'task_started', task_id: 'build-proof', task_type: 'local_bash', description: 'Long build', tool_use_id: 'toolu_build', is_backgrounded: false })
         held = setTimeout(() => {}, 600_000)
         continue
@@ -917,6 +917,27 @@ try {
   check('after a moment it shows one, at the end of its row', await until(async () => (await toBackground.count()) === 1))
   const placeAfter = await rowPlace()
   check('and nothing on the row or above it moves as it shows', JSON.stringify(placeBefore) === JSON.stringify(placeAfter), JSON.stringify({ placeBefore, placeAfter }))
+  // In a narrow pane, a long command is cut short before the button, which covers none of its words.
+  const paneStyle = await buildRow.evaluate((el) => {
+    const pane = el.closest('.pane')
+    const was = pane.style.cssText
+    pane.style.cssText += ';width:380px;max-width:380px;flex:0 0 380px'
+    return was
+  })
+  const clear = () => buildRow.evaluate((el) => {
+    const words = el.querySelector('summary .tool-summary').getBoundingClientRect()
+    const button = el.querySelector('summary .tool-background').getBoundingClientRect()
+    return words.right <= button.left + 0.5 && button.right <= el.querySelector('summary').getBoundingClientRect().right + 0.5
+  })
+  check('in a pane 380 wide, the button covers none of a long command', await until(async () => (await buildRow.evaluate((el) => Math.round(el.closest('.pane').getBoundingClientRect().width))) === 380 && await clear()),
+    String(await buildRow.evaluate((el) => el.closest('.pane').getBoundingClientRect().width)))
+  for (const scheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme: scheme })
+    await until(async () => (await page.evaluate(() => document.documentElement.dataset.theme)) === scheme)
+    await captureWindow(app, join(shotsDir, 'chat-run-in-background-' + scheme + '.png'))
+  }
+  await page.emulateMedia({ colorScheme: null })
+  await buildRow.evaluate((el, was) => { el.closest('.pane').style.cssText = was }, paneStyle)
   await toBackground.click()
   check('pressed, it asks Claude Code to move the very call that runs', await until(() => controls().some((c) => c.subtype === 'background_tasks' && c.tool_use_id === 'toolu_build')))
   const movedChip = tasks.getByRole('button', { name: 'Background tasks (1 running)', exact: true })
