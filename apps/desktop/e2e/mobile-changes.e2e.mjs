@@ -66,7 +66,7 @@ writeFileSync(pullView, JSON.stringify({ 7: {
 }, 8: { description: 'Adds another page.', comments: [], reviews: [] } }))
 // The comments on its lines, a thread of two, and the account signed in; writes are kept beside it.
 const lineComments = join(userData, 'review-comments.json')
-const lineComment = { id: 81, path: 'src/pages/home.ts', line: 2, body: 'Is b used?', created_at: '2020-01-01T00:00:00Z', diff_hunk: '@@ -0,0 +1,2 @@\n+export const a = 1\n+export const b = 2', user: { login: 'bob' }, pull_request_url: 'https://api.github.com/repos/example/web/pulls/7' }
+const lineComment = { id: 81, path: 'src/pages/home.ts', line: 2, body: 'Is b used?', created_at: new Date(Date.now() - 2 * 3_600_000).toISOString(), diff_hunk: '@@ -0,0 +1,2 @@\n+export const a = 1\n+export const b = 2', user: { login: 'bob' }, pull_request_url: 'https://api.github.com/repos/example/web/pulls/7' }
 writeFileSync(lineComments, JSON.stringify({ login: 'dana', comments: [{ ...lineComment, id: 82, in_reply_to_id: 81, body: 'I wonder too.', user: { login: 'alice' } }, lineComment] }))
 const nextWrite = (o) => writeFileSync(lineComments, JSON.stringify({ ...JSON.parse(readFileSync(lineComments, 'utf8')), ...o }))
 const writes = () => existsSync(lineComments + '.writes') ? readFileSync(lineComments + '.writes', 'utf8').trim().split('\n').map((x) => JSON.parse(x)) : []
@@ -209,7 +209,7 @@ try {
   }), (await pr.innerText()).slice(0, 400))
   check('nothing in them is a link or markup', (await pr.locator('.phone-pr-words a, .phone-pr-words img, .phone-pr-words p b').count()) === 0)
   const thread = pr.locator('li', { hasText: 'Is b used?' })
-  check('the comments on lines are under them by thread, each with its lines and from its start', (await thread.innerText()).replace(/\s+/g, ' ').replace(/ · \d+ d ago/g, ' (then)').startsWith('src/pages/home.ts:2 +export const a = 1 +export const b = 2 bob (then) Is b used? alice (then) I wonder too.'), await thread.innerText().catch(() => 'none'))
+  check('the comments on lines are under them by thread, each with its lines and from its start', (await thread.innerText()).replace(/\s+/g, ' ').replace(/ · 2 h ago/g, ' (then)').startsWith('src/pages/home.ts:2 +export const a = 1 +export const b = 2 bob (then) Is b used? alice (then) I wonder too.'), await thread.innerText().catch(() => 'none'))
   check('a comment or a reply can be written, and nothing approved or merged', (await pr.getByRole('button').allInnerTexts()).join('|') === 'Add a comment|Reply…')
   await pr.getByRole('button', { name: 'Add a comment' }).click()
   const box = pr.getByRole('textbox', { name: 'Comment' })
@@ -289,7 +289,7 @@ try {
   // Somebody answers meanwhile: Refresh reads what was said again, and leaves what is being written.
   check('not everything being there is not said while it is', !(await pr.innerText()).includes('Not everything is shown here.'))
   const view = JSON.parse(readFileSync(pullView, 'utf8'))
-  view[7].comments.push({ author: { login: 'alice' }, body: `Later words. ${'long '.repeat(400)}`, createdAt: new Date().toISOString() })
+  view[7].comments.push({ author: { login: 'alice' }, body: `Later words. ${'I went through the other pages as well, and they look right to me. '.repeat(30)}`, createdAt: '2026-12-23T00:30:00Z' })
   writeFileSync(pullView, JSON.stringify(view))
   await list.getByRole('button', { name: 'Refresh' }).click()
   check('refreshed, what was said meanwhile is there, and the words being written stay', await until(async () => (await pr.innerText()).includes('Later words.')) && (await box.inputValue()) === 'Only for number seven.')

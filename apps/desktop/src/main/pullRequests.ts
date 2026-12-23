@@ -392,7 +392,7 @@ function standInWrite(stand: ReviewFixture, asked: ReviewCommentWrite, body: str
   const { lose, ...rest } = stand
   if (lose !== 'before' && asked.kind === 'reply') {
     const root = stand.comments.find((c) => (c as { id?: unknown }).id === asked.id) as object
-    rest.comments = [{ ...root, id: Date.now(), in_reply_to_id: asked.id, body, user: { login: stand.login }, reactions: undefined }, ...stand.comments]
+    rest.comments = [{ ...root, id: Date.now(), in_reply_to_id: asked.id, body, user: { login: stand.login }, reactions: undefined, created_at: new Date().toISOString() }, ...stand.comments]
   } else if (lose !== 'before' && asked.kind === 'comment' && process.env.OYAKATA_E2E_PULL_REQUEST_VIEW) {
     const view = process.env.OYAKATA_E2E_PULL_REQUEST_VIEW
     const all = JSON.parse(readFileSync(view, 'utf8')) as Record<string, { comments: unknown[] }>
