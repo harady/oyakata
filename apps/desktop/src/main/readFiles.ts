@@ -8,7 +8,9 @@ import { homedir } from 'node:os'
 import { dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { insidePath, isNetworkPath, sortEntries, type FolderEntry, type FolderListing, type ImageFile, type TextFile } from '@oyakata/core'
 import { folderOk, gitIn, repoOf, sessionFolderHolding, staysInsideFolder } from './changes'
-import { IMAGE_PREVIEW_MAX, imagePreview } from './imagePreview'
+import { IMAGE_PREVIEW_MAX, imagePreview, isImageData } from './imagePreview'
+import { realPlace } from './drivePath'
+import { isLocalPath } from './pathChecks'
 import { readBoundedFile } from './readBoundedFile'
 import type { FolderTextSearch } from '../shared/api'
 
@@ -216,6 +218,26 @@ export async function readImageFile(path: unknown, known?: unknown): Promise<Ima
     if (found.mtimeMs === known) return {}
     const url = await imagePreview(real)
     return url ? { url, mtimeMs: found.mtimeMs } : { error: 'unreadable' }
+  } catch {
+    return { error: 'unreadable' }
+  }
+}
+
+/**
+ * One image outside the sessions' folders, asked for by a press in its tab: as when an image a chat
+ * names is pressed, a file of this computer only, and one that is an image by what is in it.
+ */
+export async function readOutsideImage(path: unknown): Promise<ImageFile> {
+  if (!isLocalPath(path)) return { error: 'unreadable' }
+  try {
+    // Where a link leads is looked at before the file: another computer's is never read.
+    const real = await realPlace(path)
+    if (!real || isNetworkPath(real)) return { error: 'unreadable' }
+    const found = await stat(real)
+    if (!found.isFile()) return { error: 'unreadable' }
+    if (found.size > IMAGE_PREVIEW_MAX) return { error: 'large' }
+    const url = await imagePreview(real)
+    return url && isImageData(url) ? { url } : { error: 'unreadable' }
   } catch {
     return { error: 'unreadable' }
   }

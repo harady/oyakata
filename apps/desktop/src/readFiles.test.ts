@@ -11,7 +11,7 @@ import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt()
 const { setSessionFolders } = await import('./main/changes.ts')
-const { documentImage, folderEntries, folderStatus, namedFile, readImageFile, readTextFile, searchFolderText, sessionImage } = await import('./main/readFiles.ts')
+const { documentImage, folderEntries, folderStatus, namedFile, readImageFile, readOutsideImage, readTextFile, searchFolderText, sessionImage } = await import('./main/readFiles.ts')
 const { noteShown, unwatchShown, watchShown } = await import('./main/shownFolders.ts')
 
 const base = mkdtempSync(join(tmpdir(), 'oyakata-read-files-'))
@@ -119,6 +119,23 @@ test('an image is given to show with its time, not again while it is the same, o
   writeFileSync(join(root, 'large.gif'), Buffer.alloc(8 * 1024 * 1024 + 1))
   assert.deepEqual(await readImageFile(join(root, 'large.gif')), { error: 'large' })
   if (link(t, outside, join(root, 'pictures out'), 'junction')) assert.deepEqual(await readImageFile(join(root, 'pictures out', 'secret.png')), { error: 'outside' })
+})
+
+test('an image outside the folders is given when it is asked for, by what is in it too', async (t) => {
+  const put = (name: string, data: string | Buffer) => { writeFileSync(join(outside, name), data); return join(outside, name) }
+  const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0])
+  const shown = async (path: unknown) => { const got = await readOutsideImage(path); return 'error' in got ? got.error : got.url!.slice(5, got.url!.indexOf(';')) }
+  assert.equal(await shown(put('a.png', png)), 'image/png')
+  assert.equal(await shown(put('a.gif', 'GIF89a......')), 'image/gif')
+  assert.equal(await shown(put('a.jpg', Buffer.from([255, 216, 255, 224]))), 'image/jpeg')
+  assert.equal(await shown(put('a.webp', 'RIFF....WEBPVP8 ')), 'image/webp')
+  assert.equal(await shown(put('a.svg', '\ufeff<?xml version="1.0"?>\n<!-- one --><!-- two -->\n<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "x">\n<svg xmlns="http://www.w3.org/2000/svg"/>')), 'image/svg+xml')
+  // Named as an image, and none by what is in it; a name of no image; not there, a folder, or no local path.
+  for (const path of [put('text.png', 'a password'), put('text.svg', 'a password <svg>'), put('page.svg', '<html><svg></svg></html>'), put('gif.png', 'GIF89a......'), join(outside, 'secret.txt'), join(outside, 'gone.png'), outside, 'a.png', '//server/share/a.png', '\\\\server\\share\\a.png', null]) {
+    assert.equal(await shown(path), 'unreadable', String(path))
+  }
+  assert.equal(await shown(put('large.png', Buffer.concat([png, Buffer.alloc(8 * 1024 * 1024)]))), 'large')
+  if (link(t, join(outside, 'secret.txt'), join(outside, 'linked.png'), 'file')) assert.equal(await shown(join(outside, 'linked.png')), 'unreadable')
 })
 
 test('a change in a listed folder is told, until it is not watched', async () => {
