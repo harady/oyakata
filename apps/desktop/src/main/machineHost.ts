@@ -22,9 +22,6 @@ const STOP_MS = 5_000
 /** What is kept of what the connect said on its error output, to say why it did not answer. */
 const ERRORS_KEPT = 2_000
 
-/** What a session on another machine is answered when it asks the app something through the `oyakata` command. */
-export const CLI_FROM_MACHINE = 'oyakata: the app does not take requests from sessions on another machine yet'
-
 /**
  * Resolves with the first message on `stream` when it is the host's hello, or null (anything else,
  * the stream closing, or no answer within `ms`). What came after it in the same piece is put back,

@@ -78,7 +78,8 @@ export interface ChangesPublishState {
   isDefault: boolean
 }
 
-export interface PullRequestDraft { login: string; base: string; title: string; body: string }
+/** `repository`: where it is made (`owner/name`), as the person is shown it: it is made in no other. */
+export interface PullRequestDraft { login: string; base: string; repository: string; title: string; body: string }
 
 export interface RepositoryDraft { login: string; name: string; private: boolean }
 

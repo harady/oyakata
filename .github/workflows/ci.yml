@@ -123,7 +123,7 @@ jobs:
         run: node e2e/phone-page-opens.mjs
 
   # Starting git takes several times as long on Windows, and many of the app's tests do: they are
-  # split over two machines (apps/desktop/scripts/unitTests.mjs), and a third does the rest.
+  # split over three machines (apps/desktop/scripts/unitTests.mjs), of which the first does the rest too.
   windows:
     needs: target
     name: "${{ inputs.pr && format('PR {0}: ', inputs.pr) || '' }}Windows, ${{ matrix.name }}"
@@ -131,11 +131,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: types, packages and build
-          - name: app tests 1 of 2
+          - name: types, packages, build and app tests 1 of 3
             part: 1
-          - name: app tests 2 of 2
+          - name: app tests 2 of 3
             part: 2
+          - name: app tests 3 of 3
+            part: 3
     runs-on: windows-latest
     timeout-minutes: 30
     env: *env
@@ -145,16 +146,15 @@ jobs:
       - *pnpm
       - *node
       - *install
-      - if: matrix.part
-        run: node apps/desktop/scripts/unitTests.mjs ${{ matrix.part }} 2
+      - run: node apps/desktop/scripts/unitTests.mjs ${{ matrix.part }} 3
         timeout-minutes: 10
-      - if: ${{ !matrix.part }}
+      - if: matrix.part == 1
         run: pnpm typecheck
       # All but the app, and the root, whose own test runs every package.
-      - if: ${{ !matrix.part }}
+      - if: matrix.part == 1
         run: pnpm -r --filter "!@oyakata/desktop" --filter "!oyakata" test
         timeout-minutes: 10
-      - if: ${{ !matrix.part }}
+      - if: matrix.part == 1
         run: pnpm build
 
   # The one result main asks for from Windows. It runs whatever became of the machines: a required

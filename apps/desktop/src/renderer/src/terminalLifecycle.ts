@@ -533,11 +533,6 @@ export function exitError(sessionId: string): string | undefined {
   return entries.get(sessionId)?.exitError
 }
 
-/** Whether a session runs in Claude Code's stream mode (a chat with no terminal). */
-export function isStreamSession(sessionId: string): boolean {
-  return entries.get(sessionId)?.stream === true
-}
-
 /** Sessions whose start was refused because their folder was not there. */
 export const refusedForFolder = new Set<string>()
 /**

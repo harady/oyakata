@@ -16,7 +16,6 @@ export const worktreesApi: WorktreesApi = {
   worktreePullRequest: (folder, text) => ipcRenderer.invoke('worktree:pull-request', folder, text),
   worktreeState: (root, path, branch) => ipcRenderer.invoke('worktree:state', root, path, branch),
   worktreeLinks: (root, path, branch) => ipcRenderer.invoke('worktree:links', root, path, branch),
-  archivedWorktreeCandidates: () => ipcRenderer.invoke('worktree:cleanup-preview'),
   cleanArchivedWorktree: (id, head, days) => ipcRenderer.invoke('worktree:cleanup', id, head, days),
   archivedWorktreeReport: (days) => ipcRenderer.invoke('worktree:cleanup-report', days),
   worktreeHasChanges: (root, path) => ipcRenderer.invoke('worktree:has-changes', root, path),

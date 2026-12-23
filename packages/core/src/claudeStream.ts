@@ -636,8 +636,6 @@ function flagSettingsDirectories(sources: unknown[]): string[] {
   return Array.isArray(list) ? list.filter((d): d is string => typeof d === 'string') : []
 }
 
-export const claudeSetModelLine = (requestId: string, model: string): string => controlLine(requestId, { subtype: 'set_model', model })
-
 const controlAnswer = (requestId: string, response: Record<string, unknown>): string =>
   JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: requestId, response } })
 
@@ -663,11 +661,6 @@ export function claudeQuestionAnswerLine(
 /** Declines a question or a tool, with a message Claude Code passes on to the model. */
 export function claudeDenyLine(requestId: string, message: string): string {
   return controlAnswer(requestId, { behavior: 'deny', message })
-}
-
-/** Allows a tool as asked. */
-export function claudeAllowLine(event: Extract<ClaudeStreamEvent, { kind: 'permission' }>): string {
-  return controlAnswer(event.requestId, { behavior: 'allow', updatedInput: event.input })
 }
 
 // --- The reply as it is being written ---

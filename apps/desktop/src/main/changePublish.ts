@@ -478,26 +478,44 @@ export function publishChangesRepository(folder: unknown, revision: unknown, dra
   })
 }
 
+/** What a pull request of the checkout is made from: the repository of its origin, its branch and commit. */
+export interface PullRequestFrom { repository: string; branch: string; head: string }
+
+/** The same for the app to make one elsewhere: null when the checkout is not as it was shown. */
+export async function pullRequestFrom(folder: unknown, revision: unknown): Promise<PullRequestFrom | null> {
+  const repo = folderOk(folder) ? await repoOf(folder) : null
+  return repo && fromOf(repo, revision)
+}
+
+async function fromOf(repo: Repo, revision: unknown): Promise<PullRequestFrom | null> {
+  const state = await snapshot(repo)
+  if (!state?.origin?.github || !state.head.oid || state.revision !== revision) return null
+  return { repository: state.origin.github, branch: state.head.branch, head: state.head.oid }
+}
+
 export function previewChangesPullRequest(folder: unknown, revision: unknown): Promise<PullRequestDraftResult> {
   return inCheckout(folder, async (repo): Promise<PullRequestDraftResult> => {
-    const state = await snapshot(repo)
-    if (!state?.origin?.github || !state.head.oid || state.revision !== revision) return stale()
-    return prepareGitHubPullRequest(repo.top, state.origin.github, state.head.branch, state.head.oid)
+    const from = await fromOf(repo, revision)
+    return from ? prepareGitHubPullRequest(repo.top, from.repository, from.branch, from.head) : stale()
   })
 }
 
+/** What the person wrote and was shown for a pull request, when it can be one. */
+export function pullRequestDraftOf(draft: unknown): PullRequestDraft | null {
+  const input = (draft && typeof draft === 'object' ? draft : {}) as Partial<PullRequestDraft>
+  return typeof input.login !== 'string' || !/^[\w-]{1,100}$/.test(input.login) ||
+    typeof input.base !== 'string' || !input.base || input.base.length > 1000 || typeof input.repository !== 'string' ||
+    typeof input.title !== 'string' || !input.title.trim() || input.title.length > 256 || /[\r\n\0]/.test(input.title) ||
+    typeof input.body !== 'string' || input.body.length > 65000 || input.body.includes('\0') ? null : input as PullRequestDraft
+}
+
+export const BAD_DRAFT = failed('Check the pull request title and description.')
+
 export function publishChangesPullRequest(folder: unknown, revision: unknown, draft: unknown): Promise<PublishResult> {
-  if (!draft || typeof draft !== 'object') return Promise.resolve(failed('The pull request could not be created.'))
-  const input = draft as Partial<PullRequestDraft>
-  if (typeof input.login !== 'string' || !/^[\w-]{1,100}$/.test(input.login) ||
-      typeof input.base !== 'string' || !input.base || input.base.length > 1000 ||
-      typeof input.title !== 'string' || !input.title.trim() || input.title.length > 256 || /[\r\n\0]/.test(input.title) ||
-      typeof input.body !== 'string' || input.body.length > 65000 || input.body.includes('\0')) {
-    return Promise.resolve(failed('Check the pull request title and description.'))
-  }
+  const input = pullRequestDraftOf(draft)
+  if (!input) return Promise.resolve(BAD_DRAFT)
   return inCheckout(folder, async (repo): Promise<PublishResult> => {
-    const state = await snapshot(repo)
-    if (!state?.origin?.github || !state.head.oid || state.revision !== revision) return stale()
-    return createGitHubPullRequest(repo.top, state.origin.github, state.head.branch, state.head.oid, input as PullRequestDraft)
+    const from = await fromOf(repo, revision)
+    return from ? createGitHubPullRequest(repo.top, from.repository, from.branch, from.head, input) : stale()
   })
 }
