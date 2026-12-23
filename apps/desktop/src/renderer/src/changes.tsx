@@ -155,7 +155,7 @@ function useLookAgain(folder: string, trigger: unknown, onReturn?: () => void): 
 /** Why a folder's changes are not shown, or not all of them. */
 function WhyUnread({ changes, folder }: { changes: BranchChanges; folder: string }) {
   if (changes.untrusted) return <p className="changes-note" role="status">{t('Some changes are not shown until this folder is trusted. Start a chat in it and trust it.')}</p>
-  if (changes.apart) return <p className="changes-note" role="status">{t('Not connected to {machine}. Open or restart a session there to connect.', { machine: parsePlace(folder)?.machine.name ?? '' })}</p>
+  if (changes.apart) return <p className="changes-note" role="status">{t('Not connected to {machine}. Open or restart a session there to connect.', { machine: parsePlace(folder)?.machine?.name ?? '' })}</p>
   return changes.unread ? <p className="changes-note" role="alert">{t('The changes could not be read from the computer.')}</p> : null
 }
 
