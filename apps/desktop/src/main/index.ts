@@ -72,8 +72,8 @@ import {
   codexServerTurnUnderWay,
   isCodexServerSession,
 } from './codexAppServerSessions'
-import { claudeSessions, codexSessions, leadWindow, movingSessions, exitedSessions, openWindows, ptys, send, sendStatePatch, sessionFolders, statuses, terminalWindows, unconfirmedCodex, isDevBuild, productName, baseWindowTitle, hiddenWindow, closesToTray, PHONE_ACT_MS, say, ui, waitingForTrust } from './mainContext'
-import { inFront, workbenchShowsSession, turnInFront } from './viewers'
+import { claudeSessions, codexSessions, leadWindow, movingSessions, exitedSessions, openWindows, ptys, send, sendStatePatch, sessionFolders, statuses, unconfirmedCodex, isDevBuild, productName, baseWindowTitle, hiddenWindow, closesToTray, PHONE_ACT_MS, say, ui, waitingForTrust } from './mainContext'
+import { inFront, sessionLookedAt, turnInFront } from './viewers'
 import { playChosenSound } from './notificationSound'
 import { createWindow, showNotification, showSessionWhenUp, showWindow } from './windowManager'
 import { registerQuitCleanup } from './quit'
@@ -540,10 +540,7 @@ app.whenReady().then(async () => {
     }
   })
   startAttention({
-    looking: (id) => {
-      const terminal = terminalWindows.get(id)
-      return (terminal !== undefined && inFront(terminal.win)) || openWindows().some((w) => workbenchShowsSession(w, id) && inFront(w.win))
-    },
+    looking: sessionLookedAt,
     notify: showNotification,
     turnShown: turnInFront,
     announce: (changes) => {

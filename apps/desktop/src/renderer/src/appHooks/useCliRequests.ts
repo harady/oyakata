@@ -1,6 +1,7 @@
 import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react'
 import { newSessionView, newId, type OpenChangeRequest, folderName, worktreeLabel, withWorktreesMadeWith, type SessionWorktree, newSessionDefaults, allowsSkippingPermissions, addFileTab, listFileTabs, workbenchForSession, applyCliRequest, addStartedSession, isFolderIn, permissionChoices, sessionNewLaunch, sessionNewPermission, sessionNewRefusal, effortLabel, findModel, vendorCommand, type CliReply, type SessionNewRequest, vendorById, type AppState, type Session, projectMuted, projectFolder } from '@oyakata/core'
 import { EditorDocument } from '../editorDocument'
+import { knownPlace } from '../sameProjects'
 import { startProblem } from '../missingAgent'
 import * as terminals from '../terminalPool'
 import { t } from '../i18n'
@@ -194,7 +195,7 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     terminals.startHidden(session)
     if (request.message) terminals.sendWhenReady(session.id, request.message, undefined, { vendor, attachments: [], source: 'session-new' })
     // Seen at once in the window (an unread tab and row); from elsewhere, said by the computer too.
-    if (!document.hasFocus() && !projectMuted(latest.settings, session, window.oyakata.platform)) {
+    if (!document.hasFocus() && !projectMuted(latest.settings, session, window.oyakata.platform, knownPlace)) {
       window.oyakata.notify({ sessionId: session.id, title: t('{caller} started {title}', { caller: caller.title, title: session.title }), body: t('In {folder}', { folder: folderName(cwd) }) })
     }
     const mode = launch?.permission ? permissionChoices(vendor).find((c) => c.id === launch.permission)?.label : undefined

@@ -97,7 +97,11 @@ export async function farStartingPoints(folder: string, settings: AppSettings | 
 }
 
 export async function farWorktreeHasChanges(root: string, path: string): Promise<boolean> {
-  return machineKey(root) === machineKey(path) && (await ask<boolean>(root, 'worktrees:has-changes', pathOf(path))) === true
+  if (machineKey(root) !== machineKey(path)) return false
+  const dirty = await ask<boolean>(root, 'worktrees:has-changes', pathOf(path))
+  // Not told is not clean, as for one on this computer (worktreeHasChanges in worktrees.ts).
+  if (dirty === null) throw new Error('That machine could not read the changes.')
+  return dirty
 }
 
 /**

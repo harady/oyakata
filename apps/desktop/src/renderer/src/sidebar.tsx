@@ -1,6 +1,6 @@
 // The sidebar: the workbenches and the sessions of each, grouped, sorted and filtered as this
 // window keeps it, with their rows' menus and drags.
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import {
   activeWorkbench,
   type AgentChild,
@@ -24,12 +24,17 @@ import {
   groupSessions,
   DEFAULT_LIST_VIEW,
   parseListView,
+  listedProjectKey,
   projectKey,
   NO_PROJECT_KEY,
   type ListView,
   parseShelf,
   setProjectPinned,
+  projectMuted,
+  setProjectMuted,
+  shelfAsListed,
   archiveProject,
+  shelfKeysOf,
   unarchiveProject,
   projectsComingBack,
   shelveGroups,
@@ -85,6 +90,7 @@ import { GitHubIssuesDialog } from './githubIssues'
 import { ProjectPullRequestsDialog } from './projectPullRequests'
 import { LinkPullRequestDialog } from './linkPullRequest'
 import { useDetachedWorktreePaths } from './gitHead'
+import { knownPlace, useSameProjects } from './sameProjects'
 import { ScheduledTaskLinks } from './scheduled'
 import { BotFace, botStopText, useBotWakes } from './bots'
 import { resetTimeText } from './usageLimit'
@@ -300,6 +306,13 @@ function SidebarLists(props: {
   // How many sessions each project has in this window's workbench, taken only when the window opens and when
   // another workbench is switched to: the projects it works in come first, and adding a tab later moves nothing.
   const [inWorkbench, setInWorkbench] = useState<ReadonlyMap<string, number>>(() => new Map())
+  const preferences = props.state.settings?.repositoryPreferences
+  const mutedFolders = useMemo(() => (preferences ?? []).filter((saved) => saved.muted).map((saved) => saved.folder), [preferences])
+  const { same, known: sameKnown } = useSameProjects(props.state.sessions, mutedFolders)
+  // What was saved of a project is under the path it had then: looked up under each path it has.
+  const shelfListed = shelfAsListed(shelf, same)
+  const orderListed = [...new Set(projectOrder.map((key) => same.get(key)?.key ?? key))]
+  const pathsOf = (key: string) => [key, ...[...same].filter(([, listed]) => listed.key === key).map(([path]) => path)]
   const loaded = props.state.workbenches.length > 0 && props.state.sessions.length > 0
   // The workbench the counts were last taken for; null until the first time, so opening the window is not a switch.
   const countedFor = useRef<string | null>(null)
@@ -313,7 +326,7 @@ function SidebarLists(props: {
     const counts = new Map<string, number>()
     for (const s of sessions) {
       if (!shown.has(s.id)) continue
-      const key = projectKey(projectFolder(s), window.oyakata.platform)
+      const key = listedProjectKey(projectFolder(s), window.oyakata.platform, same)
       counts.set(key, (counts.get(key) ?? 0) + 1)
     }
     setInWorkbench(counts)
@@ -329,7 +342,7 @@ function SidebarLists(props: {
         return next
       })
     }
-  }, [props.state.activeWorkbenchId, loaded])
+  }, [props.state.activeWorkbenchId, loaded, JSON.stringify([...same])])
   // While the pointer is over the list or pressed on it, the order stays as it was shown (a row
   // does not move away as it is about to be pressed); it follows the new order once the pointer leaves.
   const [sessionsPointerOver, setSessionsPointerOver] = useState(false)
@@ -480,7 +493,7 @@ function SidebarLists(props: {
   const worktreeCanSleep = sleepTargets.length > 0 && sleepGroup.every((s) =>
     !openWindowTabs?.has(s.id) && !detachedTerminals.has(s.id) &&
     !['working', 'background', 'needs-approval'].includes(statusOf(s.id)))
-  const listContext = { platform: window.oyakata.platform, statusOf, detachedWorktrees, hideDetached, startOfToday: new Date().setHours(0, 0, 0, 0) }
+  const listContext = { platform: window.oyakata.platform, statusOf, detachedWorktrees, hideDetached, sameProjects: same, startOfToday: new Date().setHours(0, 0, 0, 0) }
   const groups = groupSessions(listed, listView, listContext)
   const workbenchSort = props.state.settings?.workbenchSort
   const botWorkbenches = botWorkbenchIds(props.bots)
@@ -532,7 +545,7 @@ function SidebarLists(props: {
   }
   const projectChoices = () => groupSessions(listed, { ...DEFAULT_LIST_VIEW, sortBy: 'name', ascending: true }, listContext)
   if (listView.groupBy === 'folder' && projectOrder.length) {
-    const ranks = new Map(projectOrder.map((key, i) => [key, i]))
+    const ranks = new Map(orderListed.map((key, i) => [key, i]))
     const rank = (key: string) => ranks.get(key) ?? ranks.size
     groups.sort((a, b) => rank(a.key) - rank(b.key))
   }
@@ -542,23 +555,28 @@ function SidebarLists(props: {
   // The pinned projects first; the archived ones leave the list and are under Archived. One with a session
   // started since it was archived comes back, and is taken off the shelf below.
   const shelvable = (g: { key: string; label: string; detail?: string }) => g.label !== '' && !!g.detail && g.key !== NO_PROJECT_KEY
-  const muted = (g: { detail?: string }) => !!g.detail && repositoryPreference(props.state.settings, g.detail, window.oyakata.platform)?.muted === true
-  const toggleMuted = (g: { detail?: string }) => props.update((s) => setRepositoryPreference(s, g.detail!, { muted: muted(g) ? undefined : true }, window.oyakata.platform))
+  const foldersOf = (g: { detail?: string; sessions: Session[] }) => [...new Set([...(g.detail ? [g.detail] : []), ...g.sessions.map(projectFolder)])]
+  const preferencesOf = (g: { detail?: string; sessions: Session[] }) => foldersOf(g).map((folder) => repositoryPreference(props.state.settings, folder, window.oyakata.platform))
+  const muted = (g: { detail?: string; sessions: Session[] }) => !!g.detail && foldersOf(g).some((folder) => projectMuted(props.state.settings, { cwd: folder }, window.oyakata.platform, knownPlace))
+  const toggleMuted = (g: { detail?: string; sessions: Session[] }) => props.update((s) => setProjectMuted(s, foldersOf(g), !muted(g), window.oyakata.platform, knownPlace))
   // Whether a project comes back is judged on the whole project, whatever a filter hides: a session of it
   // that runs again (resumed under its old id) brings it back too.
-  const comingBack = listView.groupBy === 'folder' && Object.keys(shelf.archived).length
-    ? projectsComingBack(groupSessions(listed, DEFAULT_LIST_VIEW, { ...listContext, hideDetached: false }), shelf, shelvable, statusOf)
+  const back = (from: typeof shelf, sameProjects: typeof same | undefined) => listView.groupBy === 'folder' && Object.keys(from.archived).length
+    ? projectsComingBack(groupSessions(listed, DEFAULT_LIST_VIEW, { ...listContext, hideDetached: false, sameProjects }), from, shelvable, statusOf)
     : undefined
-  const shelved = listView.groupBy === 'folder' ? shelveGroups(groups, shelf, shelvable, comingBack) : null
+  // Told path by path: one put away under another path before they were one, with nothing new in it, stays saved.
+  // With a session that runs or is new, all the paths are taken off, once it is known which they are.
+  const comingBack = back(shelf, undefined)
+  const shelved = listView.groupBy === 'folder' ? shelveGroups(groups, shelfListed, shelvable, same.size ? back(shelfListed, same) : comingBack) : null
   if (shelved) groups.splice(0, groups.length, ...shelved.shown)
   const archivedProjects = shelved?.archived ?? []
   useEffect(() => {
-    if (comingBack?.size) changeShelf((latest) => [...comingBack].reduce(unarchiveProject, latest))
+    if (comingBack?.size && sameKnown) changeShelf((latest) => shelfKeysOf(comingBack, latest, same).reduce(unarchiveProject, latest))
   })
   // What the user chose (the view, a pin, a move under another, a session added or removed) shows at once;
   // only the movement that comes of activity (what was last active) waits: while the pointer is on the list,
   // and then three seconds more, all of what changed meanwhile shown at once.
-  const orderBasis = JSON.stringify([listView, hideDetached, projectOrder, shelf, [...inWorkbench], listed.map((s) => [s.id, s.pinned, s.archived, s.nestedUnder, s.foldedAt])])
+  const orderBasis = JSON.stringify([listView, hideDetached, orderListed, shelfListed, [...inWorkbench], listed.map((s) => [s.id, s.pinned, s.archived, s.nestedUnder, s.foldedAt])])
   const holding = sessionsPointerOver || sessionsPressed || !!rowMenu
   const orderOf = (keys: string[], rows: Map<string, string[]>) => JSON.stringify(keys.map((key) => [key, rows.get(key)]))
   const kept = shownOrder.current
@@ -667,7 +685,7 @@ function SidebarLists(props: {
     if (!ids || target.draft || target.archived) return false
     return ids.every((id) => {
       const one = props.state.sessions.find((s) => s.id === id)
-      return !!one && id !== target.id && projectKey(projectFolder(one), window.oyakata.platform) === projectKey(projectFolder(target), window.oyakata.platform) && !underOf(target.id, id)
+      return !!one && id !== target.id && listedProjectKey(projectFolder(one), window.oyakata.platform, same) === listedProjectKey(projectFolder(target), window.oyakata.platform, same) && !underOf(target.id, id)
     })
   }
   const endNestDrag = () => {
@@ -717,7 +735,7 @@ function SidebarLists(props: {
       setShelfNote({ key: g.key, text: t('Not archived: {project} has sessions running. Stop or archive them first.', { project: g.label }) })
       return
     }
-    changeShelf((latest) => archiveProject(latest, g.key, all.map((s) => s.id)))
+    changeShelf((latest) => pathsOf(g.key).reduce((next, path) => archiveProject(next, path, all.map((s) => s.id)), latest))
   }
   const canReorderProjects = listView.groupBy === 'folder' && !listView.statusFilter && groups.length > 1
   const saveProjectOrder = (keys: string[]) => {
@@ -726,7 +744,7 @@ function SidebarLists(props: {
   }
   const moveProject = (source: string, target: string, after: boolean) => {
     if (source === target) return
-    const keys = [...new Set([...projectOrder, ...groups.map((group) => group.key)])].filter((key) => key !== source)
+    const keys = [...new Set([...orderListed, ...groups.map((group) => group.key)])].filter((key) => key !== source)
     const at = keys.indexOf(target)
     if (at < 0) return
     keys.splice(at + Number(after), 0, source)
@@ -1167,7 +1185,7 @@ function SidebarLists(props: {
               // Folder names are the user's own; status and date headings are the app's words.
               const heading = listView.groupBy === 'folder' && g.key !== NO_PROJECT_KEY ? g.label : t(g.label)
               const badge = listView.groupBy === 'folder' && g.detail
-                ? repositoryPreference(props.state.settings, g.detail, window.oyakata.platform)?.badge : undefined
+                ? preferencesOf(g).find((saved) => saved?.badge)?.badge : undefined
               return (
                 <section key={g.key} className="project" aria-label={g.label ? heading : t('All sessions')}>
                   {g.label !== '' && (
@@ -1236,7 +1254,7 @@ function SidebarLists(props: {
                         }}
                       >
                         <span className={`project-name${listView.groupBy === 'folder' && g.sessions.some((s) => s.worktree && s.unread) ? ' unread' : ''}`}>{heading}</span>
-                        {shelf.pinned.includes(g.key) && shelvable(g) && <PinIcon />}
+                        {shelfListed.pinned.includes(g.key) && shelvable(g) && <PinIcon />}
                         {shelvable(g) && muted(g) && <MutedIcon />}
                         <span className="chevron" aria-hidden="true">
                           {folded ? '›' : '⌄'}
@@ -1496,7 +1514,7 @@ function SidebarLists(props: {
                         <button
                           className="session archived-project"
                           title={t('Unarchive project: {folder}', { folder: g.detail ?? g.label })}
-                          onClick={() => changeShelf((latest) => unarchiveProject(latest, g.key))}
+                          onClick={() => changeShelf((latest) => pathsOf(g.key).reduce(unarchiveProject, latest))}
                         >
                           <span className="s-title">{g.label}</span>
                         </button>
@@ -1603,7 +1621,7 @@ function SidebarLists(props: {
           target={{ tab: null, x: projectMenu.x, y: projectMenu.y, from: projectMenu.from }}
           label={menuProject.label}
           actions={[
-            { label: t(shelf.pinned.includes(menuProject.key) ? 'Unpin' : 'Pin to the top'), run: () => changeShelf((latest) => setProjectPinned(latest, menuProject.key, !shelf.pinned.includes(menuProject.key))) },
+            { label: t(shelfListed.pinned.includes(menuProject.key) ? 'Unpin' : 'Pin to the top'), run: () => changeShelf((latest) => pathsOf(menuProject.key).reduce((next, path) => setProjectPinned(next, path, !shelfListed.pinned.includes(menuProject.key)), latest)) },
             { label: t(muted(menuProject) ? 'Unmute notifications' : 'Mute notifications'), run: () => toggleMuted(menuProject) },
             ...(menuProject.detail ? [{ label: t('Project settings'), run: () => props.onProjectSettings(menuProject.detail!) }] : []),
             { label: t('Archive'), run: () => archiveGroup(menuProject) },
