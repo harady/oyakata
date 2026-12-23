@@ -236,7 +236,6 @@ export const chat: Readonly<Record<string, string>> = {
   'Put in the message box': 'メッセージ欄に入れる',
   'Put the question and its answer in the message box, to read over and send': '質問と回答をメッセージ欄に入れます。読み直してから送れます',
   'Side chat is not available with this agent.': 'このエージェントではサイドチャットは使えません。',
-  'Side chat is not available on another machine yet.': '別のコンピューターでは、サイドチャットはまだ使えません。',
   'Answering in side chat…': 'サイドチャットで回答中…',
   'Wait for Claude Code to save the conversation, then ask again.': 'Claude Code が会話を保存してから、もう一度お試しください。',
   'Wait for Codex to save the conversation, then ask again.': 'Codex が会話を保存してから、もう一度お試しください。',

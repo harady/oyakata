@@ -3,7 +3,7 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent, type MutableRefObject } from 'react'
 import {
   acpForksChat,
-  isHere,
+  parsePlace,
   keysForPlatform,
   appendChatQuote,
   codexGoalCommand,
@@ -244,8 +244,6 @@ export function Composer(props: {
   const claudeChatSide = session.vendor === 'claude' && runsChatOnly(session) && !!askCodexSideQuestion
   const acpSide = usesAcp(session) && acpForksChat(session.vendor) && !!askCodexSideQuestion && !!session.vendorSessionId
   const hasSide = (session.vendor === 'codex' && !!askCodexSideQuestion) || claudeChatSide || acpSide
-  // It is asked in a copy of the conversation run on this computer.
-  const localSide = hasSide && isHere(session.cwd)
   const codexSideDraft = hasSide && (claudeChatSide || acpSide ? /^\/btw(?:\s+([\s\S]*))?$/ : /^\/(?:side|btw)(?:\s+([\s\S]*))?$/).exec(text.trim())
   const claudeSideDraft = session.vendor === 'claude' && !claudeChatSide && /^\/btw(?:\s|$)/.test(text.trim())
   // /mcp in a Claude chat with no terminal shows how its MCP servers stand, over the box; with a terminal
@@ -280,7 +278,7 @@ export function Composer(props: {
   }, [session.vendorSessionId, cancelSide])
   // The shortcut and the offer beside a selected reply open the frame (see sideQuestion.ts), or say there is none.
   const sideAvailable = useRef(false)
-  sideAvailable.current = localSide
+  sideAvailable.current = hasSide
   useEffect(() => {
     const open = (e: Event) => {
       const { sessionId, quote } = (e as CustomEvent<SideQuestionRequest>).detail
@@ -601,10 +599,6 @@ export function Composer(props: {
     }
     if ((codexSideDraft || claudeSideDraft) && (attachments.length || props.attachmentsLoading)) {
       setSideError('Side chats take text only. Remove attachments, then send it again.')
-      return false
-    }
-    if (codexSideDraft && !localSide) {
-      setSideError('Side chat is not available on another machine yet.')
       return false
     }
     if (codexSideDraft) {
@@ -1219,8 +1213,9 @@ export function Composer(props: {
             <p role="alert">{t(sideReply.error === 'not-ready'
               ? (session.vendor === 'claude' ? 'Wait for Claude Code to save the conversation, then ask again.' : 'Wait for Codex to save the conversation, then ask again.')
               : sideReply.error === 'untrusted' ? 'This folder is not trusted yet. Start a chat in it and trust it first.'
+              : sideReply.error === 'apart' ? 'Not connected to {machine}. Open or restart a session there to connect.'
               : sideReply.error === 'stopped' ? 'The side chat stopped.'
-                : 'Could not answer in side chat.')}</p>
+                : 'Could not answer in side chat.', { machine: parsePlace(session.cwd)?.machine?.name ?? '' })}</p>
           )}
         </section>
       )}
