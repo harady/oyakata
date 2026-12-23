@@ -125,4 +125,5 @@ export const phone: Readonly<Record<string, string>> = {
   'There are more changed files than a phone lists. Commit them on the computer.': '変更したファイルが、スマートフォンに表示できる数を超えています。コンピューターでコミットしてください。',
   'A changed file looks like a secret or a key. Commit on the computer.': '変更の中に、シークレットやキーのようなファイルがあります。コンピューターでコミットしてください。',
   'Git could not make the commit.': 'Git でコミットできませんでした。コンピューターで状態を確認してください。',
+  'No answer came from the computer, so it is not known whether the commit was made. The list shows what is left to commit.': 'コンピューターから返事がなかったため、コミットできたかどうか分かりません。まだコミットしていない変更は一覧で確認できます。',
 }

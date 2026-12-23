@@ -11,7 +11,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -127,6 +127,23 @@ try {
   await screen.getByRole('button', { name: 'Commit', exact: true }).click()
   check('it says to commit on the computer', await until(async () => (await screen.getByRole('status').innerText()).includes('looks like a secret or a key')))
   check('and commits nothing', git('log', '--format=%s').split('\n').length === 2)
+
+  // The commit made, but its answer lost on the way: the screen does not say it failed.
+  rmSync(join(repo, '.env'))
+  await screen.getByRole('button', { name: 'Refresh' }).click()
+  await until(async () => (await screen.locator('.phone-file').count()) === 1)
+  await phone.route('**/api/commit', async (route) => {
+    await route.fetch()
+    await route.abort()
+  })
+  await screen.getByRole('button', { name: 'Commit all changes' }).click()
+  await screen.getByRole('textbox', { name: 'Commit message' }).fill('Add more')
+  await screen.getByRole('button', { name: 'Commit', exact: true }).click()
+  check('a commit whose answer is lost is made', await until(async () => git('log', '-1', '--format=%s') === 'Add more'), git('log', '--format=%s'))
+  await until(async () => (await screen.locator('.phone-commit').count()) === 0)
+  const lost = await screen.getByRole('status').innerText().catch(() => '')
+  check('and the screen says it is not known whether it was, not that it failed', lost.includes('not known whether the commit was made') && !lost.includes('could not'), lost)
+  await phone.unroute('**/api/commit')
 } finally {
   await app.close().catch(() => {})
 }
