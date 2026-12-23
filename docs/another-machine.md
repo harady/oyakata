@@ -33,7 +33,7 @@ The page shows what `ssh` answered. **Try it in a terminal** opens a terminal wi
 
 ## What Oyakata puts there
 
-It makes one folder, `~/.oyakata`, of about 130 MB. It holds Node.js, the program that runs the sessions, and what belongs to those sessions. It installs no service and needs no administrator rights. Node.js is downloaded to this computer from nodejs.org, checked, and sent over the same connection.
+It makes one folder, `~/.oyakata`, of about 130 MB. It holds Node.js, the program that runs the sessions, and what belongs to those sessions. It installs no service and needs no administrator rights. Node.js is downloaded to this computer from nodejs.org, checked, and sent over the same connection. An update of Oyakata sends its new parts, and those nothing has used for a month are removed.
 
 To remove it:
 

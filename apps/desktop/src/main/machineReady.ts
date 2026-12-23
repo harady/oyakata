@@ -10,11 +10,13 @@ import { setStartFarWorker, chatMachineReached } from './chatWatch'
 import { startFarChat } from './farChat'
 import { machineName } from './farConversations'
 import { FarError, farId, prepareFar, type FarProgress, type FarReady, type StartFar } from './farParts'
-import { farEnv } from './farSession'
+import { farEnv, tidyFar } from './farSession'
 import { startOn, type Machine } from './machineStart'
 import { connectToMachine, machineReachedNow, type MachineReached } from './sessionHost'
 
 const ready = new Map<string, Promise<FarReady>>()
+/** What earlier versions left there is looked at once what the person waits for is done. */
+const TIDY_AFTER_MS = 60_000
 /** Those that have all they need, as far as this run of the app knows. */
 const have = new Set<string>()
 
@@ -40,7 +42,11 @@ export function machineParts(machine: Machine, o: { agreed?: boolean; progress?:
   })
   ready.set(key, asked)
   asked.then(
-    () => have.add(key),
+    (far) => {
+      have.add(key)
+      const tidy = (): Promise<unknown> => tidyFar((command) => startOn(machine, command), far).catch((e: unknown) => console.warn(`Old copies on another machine (${machine.kind}) were not looked at: ${e instanceof Error ? e.message : String(e)}`))
+      setTimeout(tidy, TIDY_AFTER_MS).unref()
+    },
     () => ready.get(key) === asked && ready.delete(key),
   )
   return asked
