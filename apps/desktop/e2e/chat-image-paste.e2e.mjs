@@ -204,6 +204,25 @@ try {
   await box.press('Enter')
   check('a path kept as words goes with its message', await until(() => submitted().length === 3, 10_000) && /\.png/.test(submitted()[2]) && !submitted()[2].includes('[Image #') && submitted()[2].endsWith('Can you open this file?'), JSON.stringify(submitted()))
   check('without waiting long for it', Date.now() - sentAt < 5_000, `${Date.now() - sentAt}ms`)
+
+  // A message that could not go comes back into the box, also when its chat was left and shown again meanwhile.
+  await attach('slow.png', png)
+  check('another image is in the message box', await until(async () => (await attached()) > 0))
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('draft-attachments:prepare')
+    ipcMain.handle('draft-attachments:prepare', () => new Promise((done) => setTimeout(() => done(null), 4000)))
+  })
+  const soFar = submitted().length
+  await box.fill('Does this one come back?')
+  await box.press('Enter')
+  check('the box is empty as the message goes', await until(async () => (await box.inputValue()) === ''))
+  await page.locator('.pane .tab', { hasText: 'notes.txt' }).click()
+  check('another tab is shown', await until(async () => (await box.count()) === 0))
+  await page.locator('.pane .tab', { hasText: 'Images' }).click()
+  await box.waitFor()
+  check('the chat is shown again before the message comes back', (await box.inputValue()) === '')
+  check('the message that could not go is back in the box', await until(async () => (await box.inputValue()) === 'Does this one come back?', 8_000), JSON.stringify(await box.inputValue()))
+  check('and was not sent', submitted().length === soFar, JSON.stringify(submitted()))
 } finally {
   await closeApp(app)
 }
