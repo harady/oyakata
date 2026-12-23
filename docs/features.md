@@ -37,7 +37,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Choose a project folder or a separate Git worktree to keep changes on different branches apart. See [Git and GitHub](#git-and-github) for setup options.
 - Choose **Folder over SSH or in WSL…** (beta) to work in a folder on another computer, or in a WSL distribution. The agent runs there; see [Working on another machine](another-machine.md).
 - Open a `localhost` link of a session over SSH to see the page its server there shows, in your browser here. Oyakata leads a port of this computer to it only once you open the link; see [Open a page served there](another-machine.md#open-a-page-served-there).
-- For a question unrelated to a project, choose **No project**. The session gets a folder under `~/Oyakata/scratch` that stays when you remove the session.
+- For a question unrelated to a project, choose **No project**. The session gets a folder under `~/Oyakata/scratch` that stays when you remove the session. Oyakata made it empty, so a chat there starts without asking whether you trust it. If you put files in it before the first message, or replace the folder, the chat asks as in any other folder.
 - To start from a repository that is not on this computer yet, choose **Clone from URL…** and enter an https or ssh address and the folder to put it in. Oyakata clones it and chooses the new folder.
 - While cloning, Git never asks a question (its own message is shown instead), and a password in the address is hidden and not kept in the clone. **Cancel** removes only the folder it made.
 - If a folder goes missing, the session waits until it comes back. If you moved it, point the session to its new location.
@@ -265,6 +265,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - A new question from an item notifies you as a session that needs you does, unless **Your turn** is open in front or the project is muted. Clicking the notification opens **Your turn**.
 - Choose an open item's **Owner** to move it to another bot or take it yourself. Its links and log stay.
 - A bot an item moves to is woken for it within its limits, and an answer to the open question goes to that bot. Taking an item yourself drops its open question.
+- Choose **Start session** on an open item to open the New session page with its title and goal as the first message. Nothing starts until you send it, and the session is then linked to the item.
 - `oyakata session new --item <n>` links a new session to the item. Closed items remain available for reference.
 
 ## Bots
@@ -305,6 +306,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - The phone lists sessions under a heading for each project once there are two or more.
 - Press and hold a session in the phone's list to pick it, tap others to add them, then **Archive** or **Mark as read** the picked ones. Archiving asks first, as on the computer, and **Undo** brings them back for a few seconds; removing sessions stays on the computer.
 - Send a message or start a session in a recently used folder; in a folder that is in a Git repository, choose **New worktree** to start in a worktree of its own. Claude Code and Codex also accept photos and files (up to 640 KB each, four to a message) from the phone.
+- When you start a session on the phone, **Options** lets you choose its model, effort and permissions, and the branch a new worktree starts from. Left alone, they are the computer's defaults.
 - On the phone, a session's changes also show its pull request: its title, whether it is open, a draft, merged or closed, and its checks as the computer last read them if it has any; the line above the chat names an open one when no file has changed. **Read the description, comments and reviews** there shows the newest ones with their Markdown, with the comments on lines by thread, each under the lines it is about and marked when it is resolved. Pictures are not loaded but linked, and a link says where it leads. **Add a comment** and **Reply…** post what you write to GitHub, signed in as the computer's `gh`; the name is shown before you send. What you wrote stays on the phone until it is known to be sent, and sending it again looks for it on GitHub first, so it is not posted twice. Approving and merging stay on the computer.
 - On the phone, the changes screen can commit all that is not committed as one commit, with words you write. Pushing and pull requests stay on the computer.
 - A commit from the phone takes only the files it was shown, as they were then. A list or a file that changed since it was read, more files than a phone lists, or a file that looks like a secret is left for the computer.

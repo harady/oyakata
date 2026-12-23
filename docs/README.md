@@ -6,7 +6,7 @@ Oyakata runs the coding agents you already use side by side in one window. New h
 
 - [Getting started](getting-started.md): from the installer to your first conversation with an agent.
 - [Features](features.md) — Find what you can do, from starting a session to reviewing changes and scheduling work.
-- [Install and update](install-and-update.md): how updates arrive, and installing builds of your own.
+- [Install and update](install-and-update.md): how updates arrive, installing builds of your own, and what to do on a new computer.
 
 ## Everyday use
 

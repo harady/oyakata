@@ -25,6 +25,7 @@ export const botsApi: BotsApi = {
   itemAnswerSent: (n, sent) => ipcRenderer.send('items:answer-sent', n, sent),
   itemSeen: (n, closedAt) => ipcRenderer.send('items:seen', n, closedAt),
   takeItem: (n) => ipcRenderer.invoke('items:take', n),
+  linkItemSession: (n, sessionId) => ipcRenderer.invoke('items:link-session', n, sessionId),
   dismissItem: (n) => ipcRenderer.invoke('items:dismiss', n),
   assignItem: (n, to, anyway) => ipcRenderer.invoke('items:assign', n, to, anyway),
   onItemsChanged: (listener) => {

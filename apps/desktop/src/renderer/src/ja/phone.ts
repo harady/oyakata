@@ -2,6 +2,9 @@
 // How it is written: see i18n.ja.ts.
 
 export const phone: Readonly<Record<string, string>> = {
+  Options: 'オプション',
+  'That agent or folder is not available.': 'そのエージェントまたはフォルダーは使えません。',
+  'That permission mode is not available.': 'その権限モードは使えません。',
   'Add a comment': 'コメントを追加',
   'Send comment': 'コメントを送信',
   'Comment sent.': 'コメントを送りました。',

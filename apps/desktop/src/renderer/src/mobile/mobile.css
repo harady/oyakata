@@ -66,6 +66,14 @@ body { -webkit-text-size-adjust: 100%; }
 .phone-new-form .phone-worktree { flex-direction: row; align-items: center; gap: 10px; color: var(--ink); }
 .phone-new-form .phone-worktree input { width: 18px; height: 18px; flex: none; }
 .phone-new-form select, .phone-new-form textarea { font: inherit; font-size: 16px; color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+.phone-new-form input[type=search] { font: inherit; font-size: 16px; color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+.phone-new-form select { min-width: 0; max-width: 100%; }
+/* Folded: what is chosen is said on the same line, cut when long. Open: the fields, spaced as the form's. */
+.phone-start-options summary { padding: 10px 0; font-size: 14px; color: var(--ink); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.phone-start-options .so-said { margin-left: 10px; color: var(--muted); }
+.phone-start-options > label, .phone-start-options .so-branch { margin-top: 10px; }
+.phone-start-options .so-branch { display: flex; flex-direction: column; gap: 6px; }
+.phone-start-options .so-note { margin: 0; font-size: 13px; color: var(--muted); }
 .phone-new-form .warn { color: var(--ask); margin: 0; }
 .phone-start { border: 0; border-radius: 8px; background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 700; padding: 12px; }
 .phone-start:disabled { opacity: 0.5; }

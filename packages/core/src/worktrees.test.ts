@@ -51,7 +51,8 @@ test('a name typed for a new worktree is made plain; a starting point must plain
   assert.equal(worktreeNameFrom('a'.repeat(80))?.length, 63)
   assert.equal(cleanStartingPoint('origin/main'), 'origin/main')
   assert.equal(cleanStartingPoint('feature/x'), 'feature/x')
-  for (const bad of ['-x', '../x', 'a..b', 'a b', 'main@{1}', 'x.lock', 'x/', '', 42]) assert.equal(cleanStartingPoint(bad), undefined, String(bad))
+  for (const name of ['fix/#12', 'bump/@types/node', 'a+b', 'caf\u00e9/(draft)', 'v1.2']) assert.equal(cleanStartingPoint(name), name)
+  for (const bad of ['-x', '+x', '../x', 'a..b', 'a b', 'a\u0000b', 'main@{1}', '@', 'main~1', 'a^', 'a:b', 'a*', 'a?', 'a[b', 'a\\b', 'a/.b', 'x.', 'x.lock', 'x/', '', 'x'.repeat(251), 42]) assert.equal(cleanStartingPoint(bad), undefined, String(bad))
 })
 
 test('a branch prefix of the user’s own: one git takes, kept in settings, used for names', () => {

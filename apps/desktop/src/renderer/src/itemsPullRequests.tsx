@@ -115,6 +115,7 @@ export function PullRequestGroups(props: PullRequestsPageProps & {
         </details>
       )
     })}
+    {overview.cut !== undefined && <p className="items-empty" role="status">{t('There are more on GitHub: only the {n} last changed of those you opened, and of those that ask for your review, are read.', { n: overview.cut })}</p>}
     {merging?.at && (
       <PullRequestMergeDialog root={merging.at.root} branch={merging.at.branch} pr={asPullRequest(merging)} onClose={() => setMerging(null)}
         method={props.mergeMethodOf(merging.at.root)}
