@@ -158,7 +158,7 @@ export function QuickCommandsMenu(props: {
           ))}
           {previews.entries.map((preview) => (
             <button key={preview.id} className="menu-item"
-              aria-label={t('url' in preview ? 'Open project preview {name}' : 'Start project preview {name}', { name: preview.name })}
+              aria-label={'url' in preview ? t('Open project preview {name}', { name: preview.name }) : t('Start project preview {name}', { name: preview.name })}
               onClick={() => {
                 if (previews.trust && !('url' in preview)) setAsking(preview)
                 else startPreview(preview)
