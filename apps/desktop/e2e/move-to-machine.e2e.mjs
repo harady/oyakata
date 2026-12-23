@@ -293,6 +293,14 @@ try {
     await until(() => go.isEnabled(), 90_000)
   }
 
+  // The page hears of the change to the session late, as it can on a busy computer.
+  await app.evaluate(({ BrowserWindow }) => {
+    for (const { webContents } of BrowserWindow.getAllWindows()) {
+      const send = webContents.send
+      webContents.send = (channel, ...args) => void (channel === 'state:patched' ? setTimeout(() => send.call(webContents, channel, ...args), 1500) : send.call(webContents, channel, ...args))
+      setTimeout(() => { webContents.send = send }, 60_000)
+    }
+  })
   await go.click()
   check('the dialog closes once it is there', await until(async () => (await dialog.count()) === 0, 120_000), await dialog.innerText().catch(() => ''))
   const tree = `${there}/.claude/worktrees/fix-login`
