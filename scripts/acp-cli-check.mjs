@@ -204,9 +204,10 @@ async function listAsHistoryDoes() {
   const said = {}
   await new Promise((resolve) => {
     const timer = setTimeout(() => { said.timeout = 'no answer in 30 s'; resolve() }, 30_000)
-    const end = () => { clearTimeout(timer); resolve() }
+    let settled = false
+    const end = () => { settled = true; clearTimeout(timer); resolve() }
     one.on('error', (err) => { said.gone = err.message; end() })
-    one.on('exit', () => { said.gone ??= 'it ended before it answered'; end() })
+    one.on('exit', () => { if (!settled) said.gone = 'it ended before it answered'; end() })
     one.stdin.on('error', () => {})
     let text = ''
     one.stdout.setEncoding('utf8').on('data', (data) => {
