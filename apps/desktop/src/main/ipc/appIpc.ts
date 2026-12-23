@@ -70,7 +70,7 @@ import { startUsageReading, stopUsageReading, usageBreakdownNow } from '../usage
 import { addViewer, chatsShownChanged, inFront, readWorkbench, setTurnShown } from '../viewers'
 import { badge, copyToClipboard, foldLater, foldState, openWantedWindows, openWorkbenchWindow, pagesUp, pointerOutside, runMenuAction, setMenuBar, settingsOnLoad, settleWindows, shownElsewhere, showNotification, showOnLoad, showWindow, showWorkbenchIn, stateFor, tellTabDragged, trayWords } from '../windowManager'
 import { playSound } from '../notificationSound'
-import { gitHead, madeFrom, missingFolders } from '../worktrees'
+import { madeFrom, missingFolders } from '../worktrees'
 import { accountFolder, registerAgentCheckIpc } from './agentCheckIpc'
 import { registerBrowserIpc } from './browserIpc'
 import { registerChangesIpc } from './changesIpc'
@@ -88,6 +88,7 @@ import { registerStreamIpc } from './streamIpc'
 import { registerUpdateIpc } from './updateIpc'
 import { registerWorktreeIpc } from './worktreeIpc'
 import { registerCloneIpc } from './cloneIpc'
+import { registerSettingsFileIpc } from './settingsFileIpc'
 import { registerMachinesIpc } from './machinesIpc'
 import { diskIsFull, onDiskFull, savedFileProblems } from '../fileInPlace'
 
@@ -477,6 +478,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   registerPullRequestsIpc(ipcMain)
   registerWorktreeIpc(ipcMain)
   registerCloneIpc(ipcMain)
+  registerSettingsFileIpc(ipcMain)
   registerMachinesIpc(ipcMain)
   ipcMain.handle('preview:configurations', async (_event, folder: unknown) => {
     if (typeof folder !== 'string') return { entries: [] }
@@ -489,7 +491,6 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     }
   })
   registerHistoryIpc(ipcMain)
-  ipcMain.handle('folder:head', (_e, folder: unknown) => (isLocalPath(folder) ? gitHead(folder) : null))
   ipcMain.handle('folder:missing', (_e, folders: unknown) =>
     Array.isArray(folders) ? missingFolders(folders.filter(isFullPath).slice(0, 500)) : [],
   )

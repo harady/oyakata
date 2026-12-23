@@ -42,6 +42,19 @@ export interface ChangeConflict {
   incoming: ConflictVersion
 }
 
+/** A file Git still calls unmerged, as it is staged (`folder`, `file`), and what its sides are. */
+export interface FileConflict {
+  folder: string
+  file: string
+  /** What "HEAD" stands for in its markers: the branch here or, in a rebase, the one the commits are put on. */
+  head: string | null
+  /** In a rebase, the branch whose commits come in. */
+  own: string | null
+}
+
+/** The places left to choose in, in a file that clashed: how many, and the line of the first. */
+export interface ConflictPlaces { path: string; count: number; line: number }
+
 /** Offered only inside the corresponding dialog. The revision binds the exact tips under review. */
 export type HistoryChange =
   | { kind: 'amend'; revision: string; head: string; author: string; subject: string }
@@ -161,6 +174,7 @@ export interface GitApi {
   /** The two image versions for one file in this changes view. */
   changeImages(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison): Promise<ImageChange | null>
   changeConflict(folder: string, path: string): Promise<ChangeConflict | null>
+  conflictPlaces(folder: string, path: string): Promise<ConflictPlaces | null>
   /** One file's change in one of those groups, as lines; null when it cannot be shown line by line. */
   changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison, context?: ChangeContextRequest): Promise<ChangePatch | null>
 }
