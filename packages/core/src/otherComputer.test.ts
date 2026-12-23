@@ -1,16 +1,20 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  addWorkbench,
   closedTabs,
+  computerPagesKept,
   computerTooMany,
   createInitialState,
   forgetOtherComputer,
   openComputerPage,
   OTHER_COMPUTERS_MAX,
   otherComputerOrigin,
+  otherComputerTitle,
   panesOf,
   parseState,
   readComputerLink,
+  readOtherComputerTitle,
   relayInviteUrl,
   setBrowserPage,
   setBrowserPageProfile,
@@ -88,4 +92,34 @@ test('past the most kept, the one opened longest ago with no tab is to be forgot
   // Its key could not be removed: a restart does not lose it from the list.
   assert.equal(parseState(JSON.parse(JSON.stringify(state)))?.settings?.otherComputers?.length, OTHER_COMPUTERS_MAX + 1)
   assert.equal(computerTooMany(forgetOtherComputer(state, at(1))), undefined)
+})
+
+test('the title says how many wait there, and its name is kept without them', () => {
+  for (const counts of [{ needsApproval: 0, waiting: 0 }, { needsApproval: 2, waiting: 0 }, { needsApproval: 0, waiting: 13 }, { needsApproval: 1, waiting: 4 }]) {
+    assert.deepEqual(readOtherComputerTitle(otherComputerTitle('Desk (2)', counts)), { name: 'Desk (2)', ...counts })
+  }
+  assert.equal(otherComputerTitle('Desk', { needsApproval: 1, waiting: 4 }), '(!1 ✓4) Desk')
+  for (const name of ['Desk', '(home) Desk', '() Desk', '( ) Desk', '(3) Desk', '']) assert.deepEqual(readOtherComputerTitle(name), { name, needsApproval: 0, waiting: 0 })
+  const state = opened()
+  const named = setBrowserPage(state, state.browserPages![0]!.id, { title: '(!1) Desk' })
+  assert.equal(named.browserPages![0]!.title, 'Desk')
+  assert.equal(named.settings?.otherComputers?.[0]?.name, 'Desk')
+})
+
+test('a computer in a tab is kept loaded by one window, also while another workbench is shown', () => {
+  const state = opened()
+  const at = state.activeWorkbenchId
+  const page = state.browserPages!.map((p) => p.id)
+  const kept = (s: typeof state, ...elsewhere: string[]) => computerPagesKept(s, new Set(elsewhere)).map((p) => p.id)
+  assert.deepEqual(kept(state), page)
+  const other = addWorkbench(state, 'Other')
+  const next = other.workbenches.find((w) => w.id !== at)!.id
+  const moved = { ...other, activeWorkbenchId: next }
+  assert.deepEqual(kept(moved), page, 'no window shows its workbench: the only one keeps it')
+  assert.deepEqual(kept(moved, at), [], 'the window that shows it keeps it')
+  assert.deepEqual(kept({ ...moved, workbenches: moved.workbenches.map((w) => (w.id === at ? { ...w, asleep: true } : w)) }), [], 'not one put to sleep')
+  const third = addWorkbench(moved, 'Third')
+  const last = third.workbenches.find((w) => w.id !== at && w.id !== next)!.id
+  assert.deepEqual([kept({ ...third, activeWorkbenchId: next }, last), kept({ ...third, activeWorkbenchId: last }, next)].filter((k) => k.length).length, 1, 'of two windows, one')
+  assert.deepEqual(kept({ ...moved, browserPages: [] }), [])
 })

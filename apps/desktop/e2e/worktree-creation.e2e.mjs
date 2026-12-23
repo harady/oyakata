@@ -3,13 +3,14 @@ import assert from 'node:assert/strict'
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const userData = tempFolder()
+// As git gives it: the Mac's temporary folder is reached through a link.
+const userData = realpathSync(tempFolder())
 const repo = join(userData, 'project')
 const secondary = join(userData, 'secondary')
 mkdirSync(repo)
