@@ -11,6 +11,7 @@ import type * as Monaco from 'monaco-editor/editor/editor.api'
 import type { FileContentMatch } from '../../shared/api'
 import { watchFolder } from './files'
 import { t } from './i18n'
+import { FileNotShown, SvgPreview, type WhyNotShown } from './imageFile'
 import { chosenShortcutKeys } from './shortcutChoices'
 import { DiffView } from './chatDiff'
 import type { ChangePatch } from '../../shared/api'
@@ -207,14 +208,15 @@ export function FileEditor(props: {
   const root = useRef<HTMLDivElement>(null)
   const moveFocus = useRef(false)
   const markdown = /\.(?:md|markdown|mdown|mkd)$/i.test(path)
-  const canPreview = /\.(?:md|markdown|mdown|mkd|mmd|mermaid|csv|tsv|ipynb)$/i.test(path)
-  const [preview, setPreview] = useState(() => /\.(?:[ct]sv|ipynb|mmd|mermaid)$/i.test(path))
+  const canPreview = /\.(?:md|markdown|mdown|mkd|mmd|mermaid|csv|tsv|ipynb|svg)$/i.test(path)
+  const svg = /\.svg$/i.test(path)
+  const [preview, setPreview] = useState(() => /\.(?:[ct]sv|ipynb|mmd|mermaid|svg)$/i.test(path))
   const [outline, setOutline] = useState(true)
   const [findRequest, setFindRequest] = useState<number | null>(null)
   const [showChanges, setShowChanges] = useState(false)
   const [blame, setBlame] = useState(inlineBlame)
   const box = useRef<HTMLDivElement>(null)
-  const [state, setState] = useState<'loading' | 'ready' | 'binary' | 'encoding' | 'large' | 'unreadable' | 'apart'>('loading')
+  const [state, setState] = useState<'loading' | 'ready' | WhyNotShown>('loading')
   const [doc, setDoc] = useState<EditorDocument | null>(null)
   const [staleResult, setStaleResult] = useState(false)
   const [imageFailed, setImageFailed] = useState(false)
@@ -638,11 +640,11 @@ export function FileEditor(props: {
       )}
       {resolveError && <div className="file-editor-bar" role="alert"><span>{resolveError}</span></div>}
       {state !== 'ready' && state !== 'loading' && (
-        <p className="changes-none">{state === 'binary' ? t('This file is not text.') : state === 'encoding' ? t('This file is not UTF-8 text. It is not opened here, so that saving cannot damage it.') : state === 'apart' ? t('Not connected to {machine}. Open or restart a session there to connect.', { machine: far?.name ?? '' }) : state === 'large' ? t('This file is too large to open here.') : t('This file cannot be read.')}</p>
+        <FileNotShown path={path} why={state} />
       )}
       {preview && doc && (
         <Suspense fallback={<p className="changes-none">{t('Loading…')}</p>}>
-          <DocumentPreview model={doc.model} path={path} editable={!readOnly} showOutline={outline} findRequest={findRequest} onCloseFind={() => setFindRequest(null)} onQuote={props.onReference ? (text) => props.onReference?.(0, 0, text) : undefined} />
+          {svg ? <SvgPreview model={doc.model} path={path} /> : <DocumentPreview model={doc.model} path={path} editable={!readOnly} showOutline={outline} findRequest={findRequest} onCloseFind={() => setFindRequest(null)} onQuote={props.onReference ? (text) => props.onReference?.(0, 0, text) : undefined} />}
         </Suspense>
       )}
       {showChanges && <EditorChanges path={path} folder={folder} />}

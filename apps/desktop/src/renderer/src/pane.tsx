@@ -32,6 +32,7 @@ import {
   acpAnnouncesOptions,
   rewindConversation,
   STATUS_LABEL,
+  folderToTrust,
   vendorById,
   type AppState,
   type DropSide,
@@ -44,6 +45,7 @@ import {
   isHere,
 } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
+import { FolderTrustQuestion, trustWords } from './folderTrustPath'
 import * as terminals from './terminalPool'
 import { PaneTabStrip, sharedTitlePrefixes } from './paneTabStrip'
 import { AcpSessionOptions, SessionOptionsChips } from './agents'
@@ -62,6 +64,7 @@ import { MissingAgentNote, useMissingAgent } from './missingAgent'
 import { ChatView, type RewindRequest } from './chat'
 import { handOffTargets } from './handoff'
 import { HtmlPreview } from './htmlPreview'
+import { ImageFileTab, isPictureFile } from './imageFile'
 import { FileEditor, type FileReference } from './fileEditor'
 import { ScheduledPage } from './scheduled'
 import { ItemsPage } from './itemsPage'
@@ -1038,6 +1041,8 @@ export function Pane(props: {
           </header>
           {shownFile && isHtmlPreviewTab(shownFile) ? (
             <HtmlPreview key={shownFile} path={htmlPreviewPath(shownFile)} />
+          ) : shownFile && isPictureFile(fileTabPath(shownFile)) ? (
+            <ImageFileTab key={shownFile} path={fileTabPath(shownFile)} folder={props.folderOfFile(fileTabPath(shownFile))} tools={fileTools} />
           ) : shownFile ? (
             <FileEditor
               key={shownFile}
@@ -1225,6 +1230,9 @@ export function Pane(props: {
                 openSessionNamed={props.openSessionNamed}
               />}
             </div>
+          )}
+          {!isDraft && !gone && !chat && terminals.needsFolderTrust(session.id) && (
+            <FolderTrustQuestion folder={folderToTrust(session)} words={trustWords(session.vendor)} onTrust={() => terminals.trustFolderAndStart(session)} />
           )}
           {!isDraft && !gone && session.vendor !== 'shell' && (
             <footer className="pane-foot">

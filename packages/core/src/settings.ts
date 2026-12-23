@@ -11,7 +11,7 @@ import { unknownKeys } from './unknownKeys.ts'
 import type { AppState, Session, SessionView, VendorId } from './index.ts'
 import { VENDORS, hasChatView, isCustomAgentId, isRemovedAgent, validCustomAgents, vendorById, type CustomAgent } from './index.ts'
 import { acpAgentArgs } from './acpAgents.ts'
-import { isHere, machineKey } from './place.ts'
+import { isHere, isOnMachine, machineKey } from './place.ts'
 import { cleanLaunchOptions, hasLaunchOptions, isValidOptionValue, permissionChoices, PERMISSION_LEVELS, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
 import { accountEnv, cleanAccounts, hasAccounts, type AccountVendor, type VendorAccount } from './accounts.ts'
 import { cleanBranchPrefix, DEFAULT_BRANCH_PREFIX } from './worktrees.ts'
@@ -1738,6 +1738,11 @@ function insideTrusted(folder: string, trusted: string): boolean {
   return !!t && (f === t || f.startsWith(`${t}/`))
 }
 
+/** Agents whose folder Oyakata asks about before a terminal starts, as before a chat. */
+const TRUST_ASKED_HERE: readonly VendorId[] = ['qwen', 'opencode', 'kilo', 'goose', 'crush', 'aider', 'junie', 'auggie', 'amp', 'minimax']
+/** One the user added is asked about too: whether it asks by itself is not known. */
+export const asksTrustForTerminal = (vendor: VendorId): boolean => TRUST_ASKED_HERE.includes(vendor) || isCustomAgentId(vendor)
+
 /** Whether the user trusted this folder, or a folder it is in, here. */
 export function folderTrustedHere(settings: AppSettings | undefined, folder: string): boolean {
   return (settings?.trustedFolders ?? []).some((trusted) => insideTrusted(folder, trusted))
@@ -1808,7 +1813,7 @@ export function trustFolder(state: AppState, folder: string): AppState {
 /** What was trusted on a machine (see machineKey in place.ts) no longer is: another one answers to its name. */
 export function forgetTrustOn(state: AppState, machine: string): AppState {
   const trusted = state.settings?.trustedFolders ?? []
-  const left = trusted.filter((folder) => machineKey(folder) !== machine)
+  const left = trusted.filter((folder) => !isOnMachine(folder, machine))
   if (left.length === trusted.length) return state
   const { trustedFolders: _gone, ...settings } = state.settings!
   return { ...state, settings: left.length ? { ...settings, trustedFolders: left } : settings }
