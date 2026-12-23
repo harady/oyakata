@@ -50,7 +50,7 @@ const plain = join(userData, 'plain')
 // Its branch has an open pull request, as a stand-in list says, with one check of each kind.
 const pulls = join(userData, 'pulls.json')
 writeFileSync(pulls, JSON.stringify([{ number: 7, title: 'Home page', state: 'OPEN', isDraft: false, url: 'https://github.com/example/web/pull/7', headRefName: 'feature/page', baseRefName: 'main' },
-  { number: 8, title: 'Another page', state: 'OPEN', isDraft: false, url: 'https://github.com/example/web/pull/8', headRefName: 'feature/another', baseRefName: 'main' },
+  { number: 8, title: 'Another page', state: 'MERGED', isDraft: false, url: 'https://github.com/example/web/pull/8', headRefName: 'feature/another', baseRefName: 'main' },
   { number: 9, title: 'Nothing changed', state: 'OPEN', isDraft: true, url: 'https://github.com/example/web/pull/9', headRefName: 'feature/still', baseRefName: 'main' }]))
 const pullChecks = join(userData, 'checks.json')
 writeFileSync(pullChecks, JSON.stringify({ 7: [
@@ -207,6 +207,7 @@ try {
     if ((await pr.count()) === 0) await list.getByRole('button', { name: 'Refresh' }).click()
     return (await pr.innerText()).includes('1 failed, 1 running, 1 passed')
   }, 30_000), (await list.innerText()).replace(/\s+/g, ' ').slice(0, 300))
+  check('at the top, its title and that it is open', (await pr.innerText()).replace(/\s+/g, ' ').startsWith('Home page Open for review Checks of pull request #7'), (await pr.innerText()).slice(0, 100))
   check('those not passed are named, the failed one a link to its page', (await pr.locator('li').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim()).join(' | ') === '✕ screen checks | ● unit tests' && (await pr.getByRole('link', { name: 'screen checks' }).getAttribute('href')) === 'https://github.com/example/web/actions/runs/1/job/2')
   check('nothing to merge or run again: only the button that reads its words', (await pr.getByRole('button').allInnerTexts()).join('|') === 'Read the description, comments and reviews')
   // Read when asked, as plain text, the newest first.
@@ -290,6 +291,7 @@ try {
     if ((await other.count()) === 0) await list.getByRole('button', { name: 'Refresh' }).click()
     return (await other.count()) === 1
   }, 30_000)
+  check('at the top, its title and how it stands: the other one, merged', (await other.innerText()).replace(/\s+/g, ' ').startsWith('Another page Merged Pull request #8'), (await other.innerText()).slice(0, 100))
   await other.getByRole('button', { name: 'Read the description, comments and reviews' }).click()
   const addOther = other.getByRole('button', { name: 'Add a comment' })
   check('words left for one pull request are not in the box of another', await until(async () => (await addOther.count()) === 1) && (await other.getByRole('textbox').count()) === 0, (await list.innerText()).slice(0, 300))
@@ -438,7 +440,7 @@ try {
   }, 30_000), await bar.innerText().catch(() => 'none'))
   await bar.click()
   const bare = list.getByRole('region', { name: 'Pull request #9' })
-  check('with no checks it says nothing of them', await until(async () => (await bare.count()) === 1) && !/passed|failed|running/.test(await bare.innerText()) && (await bare.locator('li').count()) === 0 && (await bare.innerText()).includes('Draft · Nothing changed'), await list.innerText())
+  check('with no checks it says nothing of them', await until(async () => (await bare.count()) === 1) && !/passed|failed|running/.test(await bare.innerText()) && (await bare.locator('li').count()) === 0 && (await bare.innerText()).replace(/\s+/g, ' ').startsWith('Nothing changed Draft Pull request #9'), await list.innerText())
   await bare.getByRole('button', { name: 'Read the description, comments and reviews' }).click()
   check('what was said there is read', await until(async () => (await bare.innerText()).includes('Is this one still needed?')), await bare.innerText())
   await bare.getByRole('button', { name: 'Add a comment' }).click()

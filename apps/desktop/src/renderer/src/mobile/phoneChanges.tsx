@@ -10,7 +10,7 @@ import { createPortal } from 'react-dom'
 import { mobileActivityPath, mobileChangesPath, phonePathHidden, type MobileCommitWhy, type BranchFile, type ChangeGroup, type MobileActivity, type MobileChanges, type MobileChecks, type MobileFileAsk, type MobileFileDiff, type MobilePull, type MobileSession } from '@oyakata/core'
 import { DiffView } from '../chatDiff'
 import { t } from '../i18n'
-import { reviewStateText } from '../reviewState'
+import { PULL_REQUEST_STATE_LABEL, reviewStateText } from '../reviewState'
 import { agoText } from '../usage'
 import { commitPhoneChanges, phoneHas, readFromComputer } from './bridge'
 import { CommentForm } from './phoneComments'
@@ -120,16 +120,18 @@ export function PhoneChanges(props: { session: MobileSession }) {
   }, [open, file])
 
   const files = changes?.total.files ?? 0
-  if (!open && !files && !pull) return null
+  // With no file changed, one still open is worth the line; one merged or closed is only named inside.
+  const named = !files && pull && pull.state !== 'merged' && pull.state !== 'closed' ? pull : undefined
+  if (!open && !files && !named) return null
   return (
     <>
-      {changes && (!!files || pull) && (
+      {changes && (!!files || named) && (
         <button type="button" className="phone-changes" onClick={() => {
           history.pushState({ changes: id }, '')
           setOpen(true)
           void look()
         }}>
-          <span>{!files && pull ? t('Pull request #{number}', { number: String(pull.number) }) : t(files === 1 ? '1 changed file' : '{n} changed files', { n: files })}</span>
+          <span>{named ? t('Pull request #{number}', { number: String(named.number) }) : t(files === 1 ? '1 changed file' : '{n} changed files', { n: files })}</span>
           {!!files && <LineCounts {...changes.total} />}
           <span className="phone-changes-open" aria-hidden="true">›</span>
         </button>
@@ -140,8 +142,8 @@ export function PhoneChanges(props: { session: MobileSession }) {
         }>
           <div className="phone-files">
             {(failed || changes?.unread) && <p className="phone-note" role="status">{t('The changes could not be read from the computer.')}</p>}
-            {changes && !changes.total.files && !changes.unread && <p className="phone-note">{t('No changes')}</p>}
             {pull && <PullRequest key={pull.number} pull={pull} checks={checks} sessionId={id} asked={asked} />}
+            {changes && !changes.total.files && !changes.unread && <p className="phone-note">{t('No changes')}</p>}
             {changes && (['uncommitted', 'committed'] as const).map((group) => (
               <FileGroup key={group} group={group} changes={changes} onOpen={(chosen) => {
                 history.pushState({ changes: id, file: chosen.path }, '')
@@ -245,8 +247,8 @@ function PullRequest({ pull, checks, sessionId, asked }: { pull: MobilePull; che
   const title = t(checks ? 'Checks of pull request #{number}' : 'Pull request #{number}', { number: String(pull.number) })
   return (
     <section className="phone-checks" aria-label={title}>
+      {pull.title && <p className="phone-pr-title"><b>{pull.title}</b>{pull.state && <small>{t(PULL_REQUEST_STATE_LABEL[pull.state])}</small>}</p>}
       <h2 className="phone-heading"><a href={pull.url} target="_blank" rel="noreferrer">{title}</a></h2>
-      {pull.title && <p className="phone-pr-title">{pull.draft && <>{t('Draft')} · </>}{pull.title}</p>}
       {checks && (
         <>
           <p>{summary} · {agoText(checks.at, Date.now())}</p>

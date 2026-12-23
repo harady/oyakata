@@ -1174,12 +1174,12 @@ async function readChecksTogether(wanted: readonly { root: string; number: numbe
   return read
 }
 
-/** A branch's open pull request, with its checks as last read if it has any: what is held, nothing asked of GitHub. */
-export function heldPullRequest(root: string, branch: string): { number: number; url: string; title?: string; draft: boolean; read?: { at: number; checks: PullRequestCheck[] } } | undefined {
+/** A branch's pull request, with its checks as last read if it is open and has any: what is held, nothing asked of GitHub. */
+export function heldPullRequest(root: string, branch: string): { number: number; url: string; title?: string; state: PullRequest['state']; read?: { at: number; checks: PullRequestCheck[] } } | undefined {
   const pr = found.get(root)?.[branch]
-  if (!pr || (pr.state !== 'open' && pr.state !== 'draft')) return undefined
-  const had = checksRead.get(checksKey(root, pr.number))
-  return { number: pr.number, url: pr.url, title: pr.title, draft: pr.state === 'draft', ...(had?.checks.length ? { read: had } : {}) }
+  if (!pr) return undefined
+  const had = pr.state === 'open' || pr.state === 'draft' ? checksRead.get(checksKey(root, pr.number)) : undefined
+  return { number: pr.number, url: pr.url, title: pr.title, state: pr.state, ...(had?.checks.length ? { read: had } : {}) }
 }
 
 /**
