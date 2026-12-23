@@ -22,6 +22,7 @@ const userData = tempFolder()
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const work = join(userData, 'shop')
 mkdirSync(work)
+const tree = join(userData, 'tree')
 const git = (...args) => execFileSync('git', args, { cwd: work, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_EDITOR: 'true' } })
 const clashes = (...args) => {
   try { git(...args) } catch { return }
@@ -46,11 +47,15 @@ git('switch', '-q', 'main')
 writeFileSync(price, text('a = "main"', 'b = "main"', 'c = "main"'))
 git('commit', '-q', '-a', '-m', 'New prices')
 clashes('merge', 'add-shipping')
+// The same clash in a worktree, whose index is not in its folder.
+git('worktree', 'add', '-q', '--detach', tree, 'main')
+clashes('-C', tree, 'merge', 'add-shipping')
 
 writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2,
-  sessions: [{ id: 's_work', vendor: 'shell', cwd: work, title: 'Shop', createdAt: 1 }],
-  workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_work' } }],
+  sessions: [{ id: 's_work', vendor: 'shell', cwd: work, title: 'Shop', createdAt: 1 }, { id: 's_tree', vendor: 'shell', cwd: tree, title: 'Tree', createdAt: 2 }],
+  workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_work' } },
+    { id: 'wb_tree', name: 'Tree', layout: { kind: 'pane', id: 'p_tree', sessionId: 's_tree' } }],
   activeWorkbenchId: 'wb',
 }))
 
@@ -196,6 +201,21 @@ try {
   await side.getByRole('button', { name: 'Continue rebase' }).click()
   check('one’s own side is what the rebase keeps', await until(page, () => git('log', '-1', '--format=%s', 'add-shipping').trim() === 'Add shipping' && git('merge-base', 'main', 'add-shipping') === git('rev-parse', 'main')) &&
     git('show', 'add-shipping:price.ts') === text('a = "shipping"', 'b = "shipping"', 'c = "shipping"'), git('status'))
+
+  // An agent stages the file of a worktree itself: there is nothing left to mark here.
+  await page.locator('.workbench', { hasText: 'Tree' }).first().click()
+  await compare.click()
+  await until(page, async () => await choices.count() === 3)
+  for (let left = 3; left > 0; left--) {
+    await pick('Use current')
+    await says(left > 1 ? `Conflicts left: ${left - 1}` : 'All conflicts are resolved.')
+  }
+  await until(page, () => !readFileSync(join(tree, 'price.ts'), 'utf8').includes('<<<<<<<'))
+  // Past the telling of that save, so that only the staging is left to be heard of.
+  await page.waitForTimeout(3000)
+  const waited = await bar.count() === 1
+  git('-C', tree, 'add', 'price.ts')
+  check('staged by an agent in a worktree, it is not asked for any more', waited && await until(page, async () => await bar.count() === 0))
 } finally {
   await app.close().catch(() => {})
 }

@@ -1,6 +1,6 @@
 // The part of the bridge (see ../api.ts) that is about worktrees and where a session works.
 
-import type { PullRequestToWorkOn, SessionWorktree } from '@oyakata/core'
+import type { PullRequestToWorkOn, SessionWorktree, VendorId } from '@oyakata/core'
 import type { RepositoryToAgree } from './pullRequests'
 
 /** A repository's worktrees other than its main folder, each with its branch ('' on none). */
@@ -141,6 +141,8 @@ export interface WorktreesApi {
   onWorktreeSlept(listener: (sessionIds: string[]) => void): () => void
   /** The worktrees of the repository a folder is in (but its main folder), or null outside git. This one and the next two fail for a folder on another machine that is not connected. */
   listWorktrees(folder: string): Promise<WorktreeList | null>
+  /** The folder the person is asked to trust before an agent's terminal starts in `folder` (or a new worktree of it), if any. */
+  terminalTrust(vendor: VendorId, folder: string, worktree: boolean): Promise<string | null>
   /** The worktree a folder is in, when it is one of a repository's other worktrees; else null. */
   worktreeOf(folder: string): Promise<SessionWorktree | null>
   workLocationPlan(sessionId: string, target: string): Promise<WorkLocationPlan | null>

@@ -394,11 +394,13 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     fastMode: session.vendor === 'claude' ? session.launch?.fast : undefined,
     shell,
     projectPreview: preview?.preview,
-    ...(preview?.trusted ? { folderTrusted: true } : {}),
+    ...(preview?.trusted || (session.vendor !== 'shell' && (folderTrustedHere(settingsSource(), session.cwd) || insideAny(trustedNow, session.cwd))) ? { folderTrusted: true } : {}),
     worktreeSetup: setupShell?.worktree,
     setupCommand: setupShell?.command,
     env: { ...how.env, ...setupEnv.get(session.id) },
   })
+  if (!res.ok && session.vendor !== 'shell' && res.error === FOLDER_NOT_TRUSTED) return waitForTrust(session.id)
+  untrusted.delete(session.id)
   if (res.ok) {
     e.statusSource = res.statusSource
     refusedForFolder.delete(session.id)
@@ -506,20 +508,22 @@ async function startStream(session: Session, e: Entry): Promise<void> {
     return
   }
   if (res.error?.startsWith('The folder is not there')) refusedForFolder.add(session.id)
-  if (res.error === FOLDER_NOT_TRUSTED) {
-    // Not started yet, rather than ended: it starts once the person trusts the folder on the card
-    // the chat shows, so nothing reads as ended or offers a Restart that would be refused again.
-    // Still starting meanwhile, so nothing starts it on its own (see attach, startHidden and
-    // startInTurn).
-    untrusted.add(session.id)
-    setStatus(session.id, 'not-started')
-    return
-  }
+  if (res.error === FOLDER_NOT_TRUSTED) return waitForTrust(session.id)
   untrusted.delete(session.id)
   if (res.error === SKIPPING_NOT_ALLOWED) noteStoppedSkipping(session.id)
   e.exitError = res.error
   notStarted(session.id)
   if (res.replacing) askToReplaceHost(session.id, res.replacing)
+}
+
+/**
+ * Not started yet, rather than ended: it starts once the person trusts the folder on the card its
+ * pane shows, so nothing reads as ended or offers a Restart that would be refused again. Still
+ * starting meanwhile, so nothing starts it on its own (see attach, startHidden and startInTurn).
+ */
+function waitForTrust(sessionId: string): void {
+  untrusted.add(sessionId)
+  setStatus(sessionId, 'not-started')
 }
 
 /** Why a stream-mode session's process failed or did not start, when it said. */

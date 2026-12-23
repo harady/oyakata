@@ -5,9 +5,9 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, normalize } from 'node:path'
-import { claudeTrustsFolder, codexKnowsFolder, folderTrustedHere, type AppSettings, type VendorId } from '@oyakata/core'
-import { startedInMadeFolder } from './madeFolders'
-import { git, madeFrom, repositoryWithCheckout, sameFolder } from './worktrees'
+import { asksTrustForTerminal, claudeTrustsFolder, codexKnowsFolder, folderTrustedHere, isHere, runsUnseenCommand, type AppSettings, type ScheduledTask, type VendorId } from '@oyakata/core'
+import { mayStartInMadeFolder, startedInMadeFolder } from './madeFolders'
+import { git, madeFrom, repositoryRoot, repositoryWithCheckout, sameFolder } from './worktrees'
 
 /** What is said, in place of running an agent, in a folder not trusted yet. */
 export const TRUST_FIRST = 'This folder is not trusted yet. Start a chat in it and trust it first.'
@@ -67,6 +67,41 @@ export function noteTrustSettings(settings: AppSettings | undefined): void {
  * any agent. One folder of it trusted is not all of it.
  */
 export const previewTrusted = (root: string): Promise<boolean> => folderTrusted(settingsNow, ['claude', 'codex'], root)
+
+/** Whether a terminal of `vendor` may start in `folder`: no question is asked for that agent, or it is trusted as for its chat. */
+export async function terminalTrusted(settings: AppSettings | undefined, vendor: VendorId, folder: string): Promise<boolean> {
+  if (!asksTrustForTerminal(vendor) || process.env.OYAKATA_TRUST_ALL_FOLDERS === '1') return true
+  return isHere(folder) ? folderTrusted(settings, vendor, folder) : folderTrustedHere(settings, folder)
+}
+
+/**
+ * Whether the person said here, in Oyakata, that they trust `folder` or the repository it is a
+ * worktree of: no agent's own record counts, nor a folder that needed no answer.
+ */
+export async function personTrusted(settings: AppSettings | undefined, folder: string): Promise<boolean> {
+  if (folderTrustedHere(settings, folder) || folderTrustedHere(settings, madeFrom(folder) ?? '')) return true
+  const root = await repositoryWithCheckout(folder)
+  return root !== null && folderTrustedHere(settings, root)
+}
+
+/**
+ * The folder the person is asked about before a terminal of `vendor` starts in `folder`, or in a
+ * new worktree of its repository; null when nothing is asked.
+ */
+export async function terminalAsksAbout(vendor: VendorId, folder: string, worktree: boolean): Promise<string | null> {
+  const at = worktree && isHere(folder) ? (await repositoryRoot(folder)) ?? folder : folder
+  if (await terminalTrusted(settingsNow, vendor, at) || (isHere(at) && mayStartInMadeFolder(at))) return null
+  return madeFrom(at) ?? at
+}
+
+/**
+ * The folder the person is asked about before a scheduled task is saved; null when nothing is
+ * asked. Its command runs with nobody there, so it is asked about while they are.
+ */
+export async function taskAsksAbout(task: Pick<ScheduledTask, 'vendor' | 'background' | 'precheck' | 'schedule' | 'pullRequest' | 'cwd'>): Promise<string | null> {
+  if (process.platform !== 'win32' || !runsUnseenCommand(task) || await folderTrusted(settingsNow, ['claude', 'codex'], task.cwd)) return null
+  return madeFrom(task.cwd) ?? task.cwd
+}
 
 /** Whether `folder` is in the checkout at `top`, and in no other inside it. */
 function inCheckoutAt(top: string, folder: string): boolean {

@@ -181,17 +181,25 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
     }
     const firstLook = await look(first)
     const there = keptThere(firstLook)
-    if (there) {
-      if (!leaveThere(there)) return null
+    const removeAlone = (kept: NonNullable<typeof there>) => {
+      if (!leaveThere(kept)) return null
       terminals.dispose(id)
       return removeFromState(session)
     }
+    if (there) return removeAlone(there)
     const before = deletable(firstLook)
     if (unread(before)) return null
     const changed = filesOf(before)
     if (changed.length && !(await askChanges(changed))) return null
     askBranches(before)
-    const archive = await askArchiveCommand(id, session.title)
+    const archive = await askArchiveCommand(id, session.title).catch(() => null)
+    if (!archive) {
+      // Its machine was cut off since the first look: offered as if it had been then.
+      const cut = keptThere(await look(first))
+      if (cut) return removeAlone(cut)
+      alert(t('The worktree could not be deleted: {error}', { error: t('That machine is not connected.') }))
+      return null
+    }
     if (!archive.go) return null
     // Its process ends first: Windows will not delete a folder in use.
     await terminals.disposeWhenStopped(id)
