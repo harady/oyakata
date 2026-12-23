@@ -402,7 +402,7 @@ export function cancelCodexSideQuestion(sessionId: string, id: string): void {
  * message, so a conversation no turn ran in, and with no record, is not one to resume: the agent
  * would only end saying it found none. One that was worked in keeps its ID (see ConversationGoneBar).
  */
-async function withoutUnsaidConversation(session: Session, command: unknown): Promise<Session> {
+async function withoutUnsaidConversation(session: Session, command: string): Promise<Session> {
   const { vendorSessionId, ...unsaid } = session
   if (!vendorSessionId || session.lastActiveAt || session.clearedAt || !isHere(session.cwd)) return session
   const none = await window.oyakata.conversationGone(session.vendor, vendorSessionId, command).catch(() => false)
