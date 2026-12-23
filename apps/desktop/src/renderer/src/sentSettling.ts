@@ -1,6 +1,7 @@
 // When a message sent over ssh, not in the conversation yet, stops being "not known yet whether it
 // arrived" and can be put back in the box. Each message has a clock of its own: what is sent after
 // it, and the agent's work on that, does not start it again.
+// Times are of performance.now(), as timers are, not of the day: a change of the computer's clock counts for nothing.
 
 import { undelivered, type ChatItem, type SentMessage } from '@oyakata/core'
 

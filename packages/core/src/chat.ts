@@ -893,7 +893,7 @@ export interface SentMessage {
   before: readonly string[]
   /** The agent stopped working and it never showed: it seems not to have arrived. */
   lost?: boolean
-  /** Since when (ms) it has not shown for as long, but may still be on its way to another machine. */
+  /** Since when (performance.now()) it has not shown for as long, but may still be on its way to another machine. */
   unsure?: number
   /** The connection it was sent over has ended. */
   gone?: boolean

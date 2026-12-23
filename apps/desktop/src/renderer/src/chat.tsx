@@ -195,7 +195,7 @@ export function ChatView(props: {
   }
   const overSsh = props.overSsh ?? isOverSsh(session.cwd)
   useEffect(() => {
-    if (waiting.length !== sent.length) setSent(overSsh ? markPassed(sent, waiting, items, Date.now()) : waiting)
+    if (waiting.length !== sent.length) setSent(overSsh ? markPassed(sent, waiting, items, performance.now()) : waiting)
   }, [waiting, sent, items, overSsh])
   // A /compact that has begun shows as a message of the person's, not as one waiting to be
   // taken: the conversation gets it only once the compaction is done.
@@ -231,7 +231,7 @@ export function ChatView(props: {
   const queuedByStream = useStreamMessagesQueued(session.id)
   useEffect(() => {
     if (busy || firstWaiting || queuedByStream || !loaded || !waitingCount) return
-    const settle = (m: SentMessage): SentMessage => (mayBeOnItsWay && !m.gone ? { ...m, unsure: m.unsure ?? Date.now() } : { ...m, lost: true })
+    const settle = (m: SentMessage): SentMessage => (mayBeOnItsWay && !m.gone ? { ...m, unsure: m.unsure ?? performance.now() } : { ...m, lost: true })
     const timer = setTimeout(() => setSent((list) => list.flatMap((m) => (m.lost ? [m] : undelivered(m, latestItems.current) ? [settle(m)] : []))), settleMs)
     return () => clearTimeout(timer)
   }, [busy, firstWaiting, loaded, queuedByStream, waitingCount, settleMs, mayBeOnItsWay])
@@ -246,7 +246,7 @@ export function ChatView(props: {
   const due = nextDue(sent, idle)
   useEffect(() => {
     if (!loaded || due === null) return
-    const timer = setTimeout(() => setSent((list) => settleDue(list, latestItems.current, idle, Math.max(due, Date.now()))), Math.max(due - Date.now(), settleMs))
+    const timer = setTimeout(() => setSent((list) => settleDue(list, latestItems.current, idle, Math.max(due, performance.now()))), Math.max(due - performance.now(), settleMs))
     return () => clearTimeout(timer)
   }, [due, idle, loaded, settleMs])
 
