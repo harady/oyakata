@@ -480,6 +480,7 @@ export function NewSessionPage(props: {
                 <span className="pi-text">
                   <span className="pi-label">{farFolderLabel()}</span>
                 </span>
+                <span className="pi-hint">{t('Experimental')}</span>
               </button>
               {picksFar && (
                 <FarFolder
