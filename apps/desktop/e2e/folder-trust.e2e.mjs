@@ -12,7 +12,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, realpathSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { closeApp, tempFolder } from './testData.mjs'
@@ -21,7 +21,7 @@ const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
 const shotsDir = join(repo, '.scratch', 'e2e')
 mkdirSync(shotsDir, { recursive: true })
-const userData = tempFolder()
+const userData = realpathSync(tempFolder())
 const claudeConfig = join(userData, 'claude-config')
 // Its name holds a mark that turns the text around: the question spells it out.
 const strange = join(userData, 'str\u202eange')
