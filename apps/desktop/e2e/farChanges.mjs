@@ -50,20 +50,24 @@ export async function checkChangesThere(page, check, until, git, { shot = async 
   const offered = await side.getByRole('button', { name: /^(Open file|Create pull request|Publish to GitHub)/ }).allInnerTexts()
   check('what is done here or on GitHub is not offered', offered.length === 0, offered.join())
   const dialog = page.locator('.changes-publish-dialog')
+  // Read as it is now: once it has closed, innerText() would wait for it to open again.
+  const said = async () => (await dialog.allInnerTexts()).join()
   await side.locator('[data-publish-action="commit"]').click()
   await dialog.getByLabel('Commit message').fill('Committed from here')
   await shot('commit')
   check('a draft by an agent is not offered', (await dialog.getByRole('button', { name: 'Write a draft' }).count()) === 0)
   await dialog.getByRole('button', { name: 'Commit', exact: true }).click()
-  check('it is committed there', await until(() => git('log', '-1', '--format=%s').trim() === 'Committed from here', 30_000), await dialog.innerText().catch(() => ''))
+  check('it is committed there', await until(() => git('log', '-1', '--format=%s').trim() === 'Committed from here', 30_000), await said())
   check('and only what was staged', await until(async () => (await row('a.txt').count()) === 0 && (await row('new.txt').count()) === 1, 30_000), (await text()).slice(0, 800))
   if (pushes) {
     await side.locator('[data-publish-action="push"]').click()
     await dialog.getByRole('button', { name: 'Push to origin' }).click()
-    check('the branch is pushed from there', await until(() => git('ls-remote', 'origin', 'refs/heads/main').startsWith(git('rev-parse', 'HEAD').trim()), 30_000), await dialog.innerText().catch(() => ''))
+    check('the branch is pushed from there', await until(() => git('ls-remote', 'origin', 'refs/heads/main').startsWith(git('rev-parse', 'HEAD').trim()), 30_000), await said())
   }
   await side.locator('.changes-branch-name').click()
   await page.getByLabel('Search or create a branch…').fill('made-from-here')
+  // The branches there are read first: whether the name is a new one is not known before.
+  await page.getByRole('menuitem', { name: /made-from-here/ }).waitFor()
   await page.getByLabel('Search or create a branch…').press('Enter')
   check('a branch is made and switched to there', await until(async () => git('symbolic-ref', '--short', 'HEAD').trim() === 'made-from-here' && /made-from-here/.test(await side.locator('.changes-branch-name').innerText()), 30_000), (await text()).slice(0, 800))
   await shot('committed')
