@@ -46,6 +46,7 @@ import type { UpdateStatus } from '../shared/api'
 import { updateFileAsked } from './updateFolderFiles'
 import { verifyUpdateSignature } from './updateSignature'
 import { findLatest, GITHUB, githubStandIn, releaseFiles, releasesAddress, updateChannelFile, updateFileName, type LatestFound } from './updateSource'
+import { pruneUpdateCache, updateCacheFolder } from './updateCache'
 import { endWhenSilent } from './updateTimeout'
 import { mayCheck, nextCheckAfter, onAvailable, onDownloaded, onFailed, onNothingNewer, onPreparing, onProgress, whileChecking } from './updateState'
 
@@ -408,6 +409,8 @@ export function startUpdater(
   folder = initialFolder
   started = true
   scheduleFirstCheck()
+  // The installer of the version now running is no use any more (see updateCache.ts); a minute after start, off the way of it.
+  setTimeout(() => { try { pruneUpdateCache(updateCacheFolder(), app.getVersion()) } catch { /* Left for the next start. */ } }, 60_000).unref()
   // Asked to quit before it: not begun while the app waits for what it ends. A quit that is called
   // off still gets its check, a little later.
   app.on('before-quit', () => {
