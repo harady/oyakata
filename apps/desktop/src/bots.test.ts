@@ -3,7 +3,10 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { botOfSession, botSessionStarting, createBot, listBots, newBotConversation, onBotRemoved, removeBot, startBots, updateBot } from './main/bots.ts'
+import { loadAsBuilt } from './mainImports.ts'
+
+loadAsBuilt()
+const { botOfSession, botSessionStarting, createBot, listBots, newBotConversation, onBotRemoved, removeBot, startBots, updateBot } = await import('./main/bots.ts')
 
 // The bots are kept once per process, so this file holds a single story.
 test('a bot is made with its folder, keeps its role there at each start, and outlives a restart; removed, its folder stays', () => {

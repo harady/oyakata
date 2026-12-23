@@ -1,5 +1,5 @@
-// The folders the app makes for sessions started with no project. The person is not asked whether
-// they trust one: it was empty, and theirs from the start. Each is known by the folder itself, not
+// The folders the app makes: for sessions started with no project, and for bots. The person is not asked
+// whether they trust one: it held nothing but what the app put there, and is theirs from the start. Each is known by the folder itself, not
 // by its place, so one deleted and made again, or put in its place, is asked about as any other.
 
 import { randomBytes } from 'node:crypto'
@@ -9,8 +9,11 @@ import { dirname, isAbsolute, join } from 'node:path'
 import { renameSyncInTime, writeWholeSync } from './fileInPlace'
 import { sameFolder } from './worktrees'
 
-/** `started`: an agent was started in it while it was still empty, so what is in it now came after. */
-type MadeFolder = { path: string; id: string; started?: true }
+/**
+ * `own`: the names of what the app itself put in it (none: it was left empty). `started`: an agent
+ * was started in it while it held nothing else, so what is in it now came after.
+ */
+type MadeFolder = { path: string; id: string; own?: string[]; started?: true }
 
 let file: string | null = null
 let made: MadeFolder[] = []
@@ -22,7 +25,7 @@ export function startMadeFolders(at: string): void {
     const raw: unknown = JSON.parse(readFileSync(at, 'utf8'))
     made = Array.isArray(raw)
       ? raw.filter((m): m is MadeFolder => !!m && typeof m.path === 'string' && isAbsolute(m.path) && typeof m.id === 'string')
-        .map((m) => ({ path: m.path, id: m.id, ...(m.started === true ? { started: true as const } : {}) }))
+        .map((m) => ({ path: m.path, id: m.id, ...(Array.isArray(m.own) ? { own: m.own.filter((name) => typeof name === 'string') } : {}), ...(m.started === true ? { started: true as const } : {}) }))
       : []
   } catch {
     made = []
@@ -40,11 +43,11 @@ function save(): void {
   }
 }
 
-/** Which folder is there: a new one of the same name differs, though its number may be used again. Null for a link or none. */
+/** Which folder is there: a new one of the same name differs, though its number may be used again: where a disk does not say when it was made, it is not told apart. Null for that, a link or none. */
 function idOf(path: string): string | null {
   try {
     const at = lstatSync(path, { bigint: true })
-    return at.isDirectory() ? `${at.dev}:${at.ino}:${at.birthtimeNs}` : null
+    return at.isDirectory() && at.birthtimeNs > 0n ? `${at.dev}:${at.ino}:${at.birthtimeNs}` : null
   } catch {
     return null
   }
@@ -69,25 +72,35 @@ export async function makeFolder(root: string): Promise<string> {
   const path = join(root, `${new Date().toISOString().slice(0, 10)}-${randomBytes(4).toString('hex')}`)
   // Fails when it is there already: only a folder made here counts.
   await mkdir(path)
-  const id = idOf(path)
-  if (id) {
-    made = [...made.filter((m) => !sameFolder(m.path, path) && idOf(m.path) === m.id), { path, id }]
-    save()
-  }
+  keepMade(path)
   return path
 }
 
-/** Whether `folder` is one the app made and an agent was started in while it was empty. Not a folder inside it. */
+/** Keeps that the app has just made `path`, a folder that was not there. `own`: the names of what it puts in it itself. */
+export function keepMade(path: string, own: readonly string[] = []): void {
+  const id = idOf(path)
+  if (!id) return
+  made = [...made.filter((m) => !sameFolder(m.path, path) && idOf(m.path) === m.id), { path, id, ...(own.length ? { own: [...own] } : {}) }]
+  save()
+}
+
+/** Whether a folder holds nothing but what the app put there: files of those names, and folders of those names with nothing in them. */
+function holdsOnly(folder: string, own: readonly string[]): boolean {
+  return readdirSync(folder, { withFileTypes: true }).every((entry) =>
+    own.includes(entry.name) && (entry.isFile() || (entry.isDirectory() && !readdirSync(join(folder, entry.name)).length)))
+}
+
+/** Whether `folder` is one the app made and an agent was started in while it held nothing of anyone else's. Not a folder inside it. */
 export function startedInMadeFolder(folder: string): boolean {
   return entryOf(folder)?.started === true
 }
 
-/** Whether an agent may start in `folder` without asking, as the app made it and it is still empty; kept from then on. */
+/** Whether an agent may start in `folder` without asking, as the app made it and it still holds nothing of anyone else's; kept from then on. */
 export function startsInMadeFolder(folder: string): boolean {
   const entry = entryOf(folder)
   if (!entry || entry.started) return !!entry
   try {
-    if (readdirSync(folder).length || insideRepository(folder)) return false
+    if (!holdsOnly(folder, entry.own ?? []) || insideRepository(folder)) return false
   } catch {
     return false
   }

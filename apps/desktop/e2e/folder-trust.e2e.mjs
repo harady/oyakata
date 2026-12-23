@@ -12,7 +12,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { closeApp, tempFolder } from './testData.mjs'
@@ -455,6 +455,37 @@ try {
   check('and nothing is started in it meanwhile', startsInMade() === 2, JSON.stringify(launches()))
 } finally {
   await closed('another folder in its place')
+}
+
+// A bot: the app makes its folder and writes the files in it, so nobody is asked about it either.
+// Another folder in its place is asked about, though it holds the same files.
+seed(known)
+writeFileSync(join(userData, 'state.json'), JSON.stringify({ ...saved(), sessions: [], workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } }] }))
+rmSync(argsLog, { force: true })
+const botFolder = join(userData, 'bots', 'news')
+const startsInBot = () => launches().filter((l) => l.args.includes('stream-json') && l.cwd.toLowerCase() === botFolder.toLowerCase()).length
+;({ app, page } = await launch())
+try {
+  await page.locator('.side-section.bots .bots-new').click()
+  const dialog = page.locator('dialog.create-bot')
+  await dialog.getByLabel('Name').fill('News')
+  await dialog.locator('footer button.primary').click()
+  const started = await startedOnOpen(() => startsInBot() === 1)
+  check('a new bot starts in the folder made for it', started.ok, started.detail)
+  check('and nobody is asked about that folder', (await page.getByRole('alertdialog', { name: 'Trust this folder?' }).count()) === 0)
+  await shot(app, 'bot-no-question.png')
+} finally {
+  await closed('a bot')
+}
+cpSync(botFolder, join(userData, 'copied'), { recursive: true })
+rmSync(botFolder, { recursive: true })
+cpSync(join(userData, 'copied'), botFolder, { recursive: true })
+;({ app, page } = await launch())
+try {
+  check('a copy of it in its place is asked about', await until(() => page.getByRole('alertdialog', { name: 'Trust this folder?' }).first().isVisible(), START_ON_OPEN_MS))
+  check('and the bot is not started in it meanwhile', startsInBot() === 1, JSON.stringify(launches()))
+} finally {
+  await closed('a copy in the place of a bot’s folder')
 }
 
 console.log(failed ? `${failed} FAILED` : 'all passed')
