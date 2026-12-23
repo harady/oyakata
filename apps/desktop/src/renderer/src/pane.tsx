@@ -130,7 +130,7 @@ type PaneProps = {
   /** A session's worktree taken away outside the app, made again where it was: why it could not be, or null. */
   onMakeWorktreeAgain: (session: Session) => Promise<string | null>
   /** Asks for the folder a session's folder became, moves the session there and starts it. */
-  onMoveFolder: (session: Session) => void
+  onMoveFolder: (session: Session) => Promise<string | null>
   statusOf: (sessionId: string) => SessionStatus
   focusedId: string
   drag: DragSource | null
@@ -374,7 +374,9 @@ function dropSideAt(e: ReactDragEvent<HTMLElement>, allowEdges: boolean): DropSi
  * what happened, choosing the folder it became, and removing it. It starts again by itself
  * when the folder comes back.
  */
-function FolderGone(props: { session: Session; onChoose: () => void; onRemove: () => void }) {
+/** `onChoose` says why the folder chosen was not taken, or null. */
+function FolderGone(props: { session: Session; onChoose: () => Promise<string | null>; onRemove: () => void }) {
+  const [problem, setProblem] = useState<string | null>(null)
   const resumes = Boolean(props.session.vendorSessionId) && !props.session.clearedAt
   return (
     <div className="pane-gone" role="status">
@@ -383,13 +385,14 @@ function FolderGone(props: { session: Session; onChoose: () => void; onRemove: (
       <p>{t('It starts by itself when the folder is back. If it moved, choose where it is now.')}</p>
       {resumes && <p>{t("Its conversation then goes on from where it was. If the agent cannot find it there, it stops; New conversation in this session, in the tab’s right-click menu, starts a new one.")}</p>}
       <div className="pane-gone-actions">
-        <button className="mini" onClick={props.onChoose}>
+        <button className="mini" onClick={() => void props.onChoose().then(setProblem)}>
           {t('Choose the folder…')}
         </button>
         <button className="mini" onClick={props.onRemove}>
           {t('Remove the session')}
         </button>
       </div>
+      {problem && <p role="alert">{problem}</p>}
     </div>
   )
 }
@@ -519,7 +522,7 @@ export function Pane(props: {
   onRemove: (session: Session) => void
   /** A session's worktree taken away outside the app, made again where it was: why it could not be, or null. */
   onMakeWorktreeAgain: (session: Session) => Promise<string | null>
-  onMoveFolder: (session: Session) => void
+  onMoveFolder: (session: Session) => Promise<string | null>
   /** Every tab's ID in order: sessions and files (see isFileTab). */
   tabIds: string[]
   pinnedTabs: string[]

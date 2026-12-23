@@ -143,10 +143,12 @@ try {
   await page.locator('.pane .xterm').first().waitFor({ timeout: 40_000 })
   const screen = () => page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent ?? '')
   let url = ''
-  // A shell that is still starting may lose what is typed: it is typed again.
+  // A shell that is still starting may lose what is typed: it is typed again, from an empty line.
+  // With only the start of it lost, a quote is left open and the shell waits for the rest.
   for (let round = 0; round < 6 && !url; round++) {
     await page.waitForTimeout(1500)
     await page.locator('.pane .xterm').first().click()
+    if (round) await page.keyboard.press('Control+c')
     await page.keyboard.type(linux ? 'echo "URL=$OYAKATA_CLI_URL=END"' : 'Write-Output ("URL=" + $env:OYAKATA_CLI_URL + "=END")')
     await page.keyboard.press('Enter')
     await until(async () => (url = /URL=(http\S+?)=END/.exec(await screen())?.[1] ?? ''), 10_000)

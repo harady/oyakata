@@ -22,6 +22,7 @@ import {
   type VendorId,
 } from '@oyakata/core'
 import type { WorktreeList } from '../../shared/api'
+import { notHereText } from './farFolder'
 import { FolderTrustPath } from './folderTrustPath'
 import { MissingAgentNote, useMissingAgent } from './missingAgent'
 import { trustFolderHere } from './terminalPool'
@@ -222,6 +223,13 @@ export function ScheduledPage(props: {
     taskRows.current?.children.item(next)?.scrollIntoView({ block: 'nearest' })
   }
   const change = (patch: Partial<ScheduledTask>) => setDraft((d) => (d ? { ...d, ...patch } : d))
+  const otherFolder = async () => {
+    const folder = await window.oyakata.pickFolder()
+    if (!folder) return
+    const why = notHereText(folder)
+    setProblem(why ?? '')
+    if (!why) change({ cwd: folder })
+  }
   const changeSchedule = (s: Schedule) => change({ schedule: s })
   const s = draft?.schedule
   const at = s && 'hour' in s ? `${pad(s.hour)}:${pad(s.minute)}` : '09:00'
@@ -390,7 +398,7 @@ export function ScheduledPage(props: {
                 )}
               </select>
             </label>
-            <button onClick={() => void window.oyakata.pickFolder().then((f) => f && change({ cwd: f }))}>{t('Other folder…')}</button>
+            <button onClick={() => void otherFolder()}>{t('Other folder…')}</button>
           </div>
           )}
           {draft.vendor === 'shell' && (
