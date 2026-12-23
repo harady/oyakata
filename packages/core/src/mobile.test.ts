@@ -47,6 +47,19 @@ test('the phone lists the sessions not put away, last active first, with what it
   )
 })
 
+test('a session waiting for its folder to be trusted needs the person, and names the whole folder', () => {
+  let state: AppState = createInitialState()
+  state = addSession(state, { vendor: 'claude', cwd: '/work/app', title: 'Plain' }).state
+  state = addSession(state, { vendor: 'claude', cwd: '/trees/app-a', title: 'Tree' }).state
+  state = addSession(state, { vendor: 'claude', cwd: '/work/api', title: 'Other' }).state
+  state = { ...state, sessions: state.sessions.map((s) => (s.title === 'Tree' ? { ...s, worktree: { root: '/work/app', path: '/trees/app-a', branch: 'a' } } : s)) }
+  const waits = new Set(state.sessions.filter((s) => s.title !== 'Other').map((s) => s.id))
+  const snap = mobileSnapshot(state, () => 'exited', 'en', (id) => waits.has(id))
+  const shown = Object.fromEntries(snap.sessions.map((s) => [s.title, [s.status, s.trustFolder]]))
+  // A worktree made for the session: its repository is what is asked about, as on the computer.
+  assert.deepEqual(shown, { Plain: ['needs-approval', '/work/app'], Tree: ['needs-approval', '/work/app'], Other: ['exited', undefined] })
+})
+
 test('a page offers only what the app on the computer does, also one too old to say', () => {
   const of = (...args: Parameters<typeof phoneFeatures>) => [...phoneFeatures(...args)]
   assert.deepEqual(of(PHONE_SAYS), [...PHONE_FEATURES])

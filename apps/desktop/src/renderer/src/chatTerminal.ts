@@ -42,6 +42,8 @@ export interface ChatTerminal {
   exitError(sessionId: string): string | undefined
   /** Whether a chat waits for the user to say its folder may be trusted. */
   needsFolderTrust?(sessionId: string): boolean
+  /** On a phone: the folder a session waits for the person to trust, on the computer. */
+  waitsForTrustOf?(sessionId: string): string | undefined
   /** The user trusts the chat's folder: it is kept, and the chat starts. */
   trustFolderAndStart?(session: Session): void
   /** The app's own window only: whether a folder was trusted here. */

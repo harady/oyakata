@@ -230,14 +230,18 @@ export async function readLines(res: Response, take: (message: Record<string, un
 // --- What the sessions are doing, from the app's stream (see main.tsx) -------------------------------
 
 const statuses = new Map<string, SessionStatus>()
+/** The folders sessions wait for the person to trust (see MobileSession.trustFolder). */
+const trustFolders = new Map<string, string>()
 
 /** When a message each session was started with last did not go, as the computer says (see MobileSession). */
 const unsentAt = new Map<string, number>()
 
-export function setPhoneStatuses(list: readonly { id: string; status: SessionStatus; unsentAt?: number }[]): void {
+export function setPhoneStatuses(list: readonly { id: string; status: SessionStatus; trustFolder?: string; unsentAt?: number }[]): void {
   statuses.clear()
+  trustFolders.clear()
   for (const s of list) {
     statuses.set(s.id, s.status)
+    if (s.trustFolder) trustFolders.set(s.id, s.trustFolder)
     if (s.unsentAt) unsentAt.set(s.id, s.unsentAt)
   }
   for (const id of [...starting.keys()]) giveBackUnsent(id)
@@ -419,6 +423,7 @@ setChatTerminal({
     return taken
   },
   statusOf: (sessionId) => statuses.get(sessionId) ?? 'not-started',
+  waitsForTrustOf: (sessionId) => trustFolders.get(sessionId),
   sendEscape: (sessionId) => void act(sessionId, { kind: 'escape' }),
   typeKeys: (sessionId, steps) => {
     void act(sessionId, { kind: 'keys', steps: [...steps] })
