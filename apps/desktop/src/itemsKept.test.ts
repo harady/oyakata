@@ -14,7 +14,9 @@ test('what a newer version saved of the items is written back as it was', () => 
   const file = join(dir, 'items.json')
   const known = { n: 1, title: 'Known', state: 'planned', owner: 'person', links: { sessions: [], urls: [] }, log: [], createdAt: 1, updatedAt: 1, fromLater: { a: 1 } }
   const ofLaterState = { n: 7, title: 'Later', state: 'on-hold', owner: 'person', createdAt: 2 }
-  writeFileSync(file, JSON.stringify({ lastN: 1, items: [known, ofLaterState], laterKey: true }))
+  // One not read with the number of one read is not written back beside it.
+  const sameNumber = { n: 1, title: 'Same', state: 'on-hold', owner: 'person', createdAt: 3 }
+  writeFileSync(file, JSON.stringify({ lastN: 1, items: [known, ofLaterState, sameNumber], laterKey: true }))
   try {
     startItems(dir, () => false)
     assert.deepEqual(allItems().map((i) => i.n), [1])
@@ -24,6 +26,7 @@ test('what a newer version saved of the items is written back as it was', () => 
     assert.equal(written.laterKey, true)
     assert.deepEqual(written.items.find((i: { n: number }) => i.n === 7), ofLaterState)
     assert.deepEqual(written.items.find((i: { n: number }) => i.n === 1).fromLater, { a: 1 })
+    assert.equal(written.items.filter((i: { n: number }) => i.n === 1).length, 1)
     // The number of the one not read is not given again.
     assert.equal(allItems().some((i) => i.n === 7), false)
     assert.ok(allItems().every((i) => i.n !== 7) && Math.max(...allItems().map((i) => i.n)) > 7)

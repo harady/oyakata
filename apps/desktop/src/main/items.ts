@@ -46,7 +46,9 @@ function load(): Saved {
     const n = (i as { n?: unknown } | null)?.n
     return typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : undefined
   }
-  const others = all.filter((i) => !parseItem(i) && numberOf(i) !== undefined)
+  // One of a number an item read has is not kept: it would be written back beside it.
+  const read = new Set(items.map((i) => i.n))
+  const others = all.filter((i) => !parseItem(i) && numberOf(i) !== undefined && !read.has(numberOf(i)!))
   notRead = { items: others, keys: raw && typeof raw === 'object' ? unknownKeys(raw, FILE_KEYS) : {} }
   const lastN = typeof raw?.lastN === 'number' && Number.isInteger(raw.lastN) ? raw.lastN : 0
   return { lastN: Math.max(lastN, ...items.map((i) => i.n), ...others.map((i) => numberOf(i)!)), items }

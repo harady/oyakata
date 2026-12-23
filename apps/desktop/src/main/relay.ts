@@ -117,6 +117,9 @@ function isIdentity(raw: unknown): raw is Identity {
   return relayIdOk(r.pcId) && relayIdOk(r.pcSecret) && fromBase64Url(r.publicKey ?? '')?.length === 32 && typeof r.privateKey === 'string'
 }
 
+/** Said when the keys are there and could not be read: none are made over them. */
+const KEYS_NOT_READ = "This computer's keys for the relay are there but could not be read. Restart Oyakata to try again."
+
 /** This computer's name and keys at the relay, made the first time and kept in the data folder. */
 async function loadIdentity(): Promise<Identity> {
   if (identity) return identity
@@ -129,7 +132,7 @@ async function loadIdentity(): Promise<Identity> {
     return identity
   }
   // There, and not readable in this run (held by another program): it is kept for the next start.
-  if (isUnread(file)) throw new Error('they are there but could not be read. Restart Oyakata to try again')
+  if (isUnread(file)) throw new Error(KEYS_NOT_READ)
   const made: Identity = { pcId: relayRandomId(), pcSecret: relayRandomId(32), ...(await newRelayKeyPair()) }
   mkdirSync(dirname(file), { recursive: true })
   writeWholeSync(`${file}.tmp`, JSON.stringify(made, null, 2), 0o600)
@@ -228,7 +231,7 @@ function connect(): void {
         }, wait)
       }
     },
-    (err: Error) => changed('error', `This computer's keys for the relay could not be made: ${err.message}`),
+    (err: Error) => changed('error', err.message === KEYS_NOT_READ ? err.message : `This computer's keys for the relay could not be made: ${err.message}`),
   )
 }
 
