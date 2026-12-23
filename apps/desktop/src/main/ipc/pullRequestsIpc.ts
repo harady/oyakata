@@ -2,6 +2,7 @@ import type { IpcMain } from 'electron'
 import { openUrl } from '../outsideApp'
 import { pullRequestWatches } from '../pullRequestWatching'
 import { send } from '../mainContext'
+import { pullRequestReviewView, submitPullRequestReview } from '../pullRequestReview'
 import { autoMergePullRequest, changePullRequestState, fixChecksText, githubBudget, githubIssues, githubReferences, linkedPullRequests, listPullRequestReviewComments, mergePullRequest, pullRequestActivity, pullRequestCheckLog, pullRequestChecks, pullRequestMergeView, pullRequestPage, pullRequestParts, pullRequestReviewActor, pullRequestReviewers, projectPullRequests, pullRequestsOf, pullRequestToTie, requestPullRequestReviewers, writePullRequestReviewComment } from '../pullRequests'
 
 export function registerPullRequestsIpc(ipcMain: IpcMain): void {
@@ -16,6 +17,8 @@ export function registerPullRequestsIpc(ipcMain: IpcMain): void {
   ipcMain.handle('pr:review-comments', (_e, root, number) => listPullRequestReviewComments(root, number))
   ipcMain.handle('pr:review-actor', (_e, root, number) => pullRequestReviewActor(root, number))
   ipcMain.handle('pr:review-write', (_e, root, number, request) => writePullRequestReviewComment(root, number, request))
+  ipcMain.handle('pr:review-view', (_e, root, number, url) => pullRequestReviewView(root, number, url))
+  ipcMain.handle('pr:review-submit', (_e, root, number, url, login, review) => submitPullRequestReview(root, number, url, login, review))
   ipcMain.handle('pr:activity', (_e, root: unknown, number: unknown) => pullRequestActivity(root, number))
   ipcMain.handle('pr:parts', (_e, root: unknown, number: unknown, part: unknown) => pullRequestParts(root, number, part))
   ipcMain.handle('pr:state', (_e, root, branch, confirmedUrl, state) => changePullRequestState(root, branch, confirmedUrl, state))

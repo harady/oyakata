@@ -1,18 +1,24 @@
 // The part of the bridge (see ../api.ts) that is about pull requests and issues on GitHub.
 
-import type { GitHubBudgetRow, GithubReference, LinkedPullRequest, MergeMethod, ProjectPullRequest, PullRequest, PullRequestActivity, PullRequestCheck, PullRequestCommit, PullRequestFile, PullRequestToMerge } from '@oyakata/core'
+import type { GitHubBudgetRow, GithubReference, LinkedPullRequest, MergeMethod, ProjectPullRequest, PullRequest, PullRequestActivity, PullRequestCheck, PullRequestCommit, PullRequestFile, PullRequestToMerge, ReviewToSubmit } from '@oyakata/core'
 import type { GITHUB_REACTIONS } from '../api'
 
 export type PullRequestStateReply = { ok: true; pullRequest: PullRequest } | { ok: false; error: string }
 
-/** A pull request's commits or files, as read for its view; `more` when there are more than were read. */
+/** A pull request's commits or files, as read for its view; `more` when there are more than were read. `head`: the commit the files' diffs are of. */
 export type PullRequestPartsReply =
   | { ok: true; part: 'commits'; commits: PullRequestCommit[]; more: boolean }
-  | { ok: true; part: 'files'; files: PullRequestFile[]; more: boolean }
+  | { ok: true; part: 'files'; files: PullRequestFile[]; more: boolean; head?: string }
   | { ok: false; error: string }
 
 /** A pull request as it stands for merging, and the account the merge would be made as. */
 export type PullRequestMergeView = { ok: true; merge: PullRequestToMerge; login: string } | { ok: false; error: string }
+
+/** An open pull request as it stands for the person's own review: its latest commit, the account it would be sent as, and whether it is that account's own. */
+export type PullRequestReviewView = { ok: true; head: string; login: string; own: boolean } | { ok: false; error: string }
+
+/** Whether a review was sent. `said`: GitHub's own words for a refusal; `moved`: there are commits the person has not seen. */
+export type PullRequestReviewSent = { ok: true } | { ok: false; error: string; said?: string; moved?: boolean }
 
 /** Who has been asked to review a pull request, and who else could be. */
 export type PullRequestReviewers = { ok: true; requested: string[]; candidates: string[]; login: string } | { ok: false; error: string }
@@ -61,6 +67,9 @@ export interface PullRequestsApi {
   listPullRequestReviewComments(root: string, number: number): Promise<{ ok: true; comments: PullRequestReviewComment[] } | { ok: false; error: string }>
   pullRequestReviewActor(root: string, number: number): Promise<{ ok: true; login: string } | { ok: false; error: string }>
   writePullRequestReviewComment(root: string, number: number, request: ReviewCommentWrite): Promise<{ ok: true } | { ok: false; error: string }>
+  pullRequestReviewView(root: string, number: number, url: string): Promise<PullRequestReviewView>
+  /** Sends the person's review in one request, as this account, only while the pull request's head is the commit they saw. */
+  submitPullRequestReview(root: string, number: number, url: string, login: string, review: ReviewToSubmit): Promise<PullRequestReviewSent>
   pullRequestActivity(root: string, number: number): Promise<{ ok: true; activity: PullRequestActivity } | { ok: false; error: string }>
   /** A pull request's commits or the files it changes (with their diffs), read when its view shows them. */
   pullRequestParts(root: string, number: number, part: 'commits' | 'files'): Promise<PullRequestPartsReply>
