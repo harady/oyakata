@@ -27,9 +27,11 @@ export function useStateSync(state: AppState | null, setState: Dispatch<SetState
     return window.oyakata.onWorkbenchesElsewhere((ids) => setElsewhere(new Set(ids)))
   }, [])
   useEffect(() => {
+    performance.mark('ss-start')
     const kept = window.oyakata.foldedView().catch(() => null)
     const before = window.oyakata.newPagesFromBefore().catch((): string[] => [])
     void Promise.all([window.oyakata.loadState(), kept, before]).then(([raw, value, pages]) => {
+      performance.mark('ss-loaded')
       // A New session page left when the app was quit is shown again only with a task typed on it.
       // The follower has the state as it is, so the others are let go everywhere.
       const read = parseState(withoutDrafts(raw, (id) => pages.includes(id) && !newSessionText(id)?.trim()), { drafts: true })
@@ -46,6 +48,7 @@ export function useStateSync(state: AppState | null, setState: Dispatch<SetState
       if (read) window.oyakata.keepOnlySessions(read.sessions.map((s) => s.id))
       follower.current = new StateFollower<unknown>(read ? raw : null)
       setState(read ?? createInitialState())
+      performance.mark('ss-set')
     })
   }, [visits])
   useEffect(() => {

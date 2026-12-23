@@ -83,9 +83,9 @@ async function once(label) {
   const rend = await page.evaluate(() => {
     const nav = performance.getEntriesByType('navigation')[0]
     const paint = Object.fromEntries(performance.getEntriesByType('paint').map((p) => [p.name, p.startTime]))
-    return { navStart: nav?.startTime, domInteractive: nav?.domInteractive, dcl: nav?.domContentLoadedEventEnd, loadEnd: nav?.loadEventEnd, fp: paint['first-paint'], fcp: paint['first-contentful-paint'], now: performance.now() }
+    return { navStart: nav?.startTime, domInteractive: nav?.domInteractive, dcl: nav?.domContentLoadedEventEnd, loadEnd: nav?.loadEventEnd, fp: paint['first-paint'], fcp: paint['first-contentful-paint'], now: performance.now(), marks: Object.fromEntries(performance.getEntriesByType('mark').map((m) => [m.name, m.startTime])), longTasks: performance.getEntriesByType('longtask').map((l) => [Math.round(l.startTime), Math.round(l.duration)]) }
   })
-  console.log(label, JSON.stringify({ ...Object.fromEntries(Object.entries(at).map(([k, v]) => [k, Math.round(v)])), renderer: Object.fromEntries(Object.entries(rend).map(([k, v]) => [k, v == null ? null : Math.round(v)])) }))
+  console.log(label, JSON.stringify({ ...Object.fromEntries(Object.entries(at).map(([k, v]) => [k, Math.round(v)])), renderer: Object.fromEntries(Object.entries(rend).map(([k, v]) => [k, v == null ? null : typeof v === 'object' ? v : Math.round(v)])) }))
   await closeApp(app, label)
   return at
 }
