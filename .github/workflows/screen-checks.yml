@@ -517,6 +517,7 @@ jobs:
         env:
           OYAKATA_E2E_TURN: '0'
           OYAKATA_E2E_CHECK_MINUTES: '8'
+          OYAKATA_E2E_OWN_HOME: '1'
           OYAKATA_E2E_AGAIN: '2'
         run: node e2e/run-all.mjs far-host far-folder far-acp-chat far-session-new wsl-chat wsl-codex-chat wsl-terminal-status wsl-cli
       - name: Keep the pictures
