@@ -121,9 +121,10 @@ try {
     check(`${name} is refused with a word why`, /Nothing was changed/.test(await row('import').getByRole('alert').innerText()) && !(await dialog.isVisible()))
     const seen = await row('import').getByRole('alert').evaluate((p) => new Promise((done) => new IntersectionObserver(([seen]) => {
       const at = (r) => r && [r.top, r.bottom].map((y) => Math.round(y * 100) / 100)
-      done({ ratio: seen.intersectionRatio, word: at(seen.boundingClientRect), shown: at(seen.intersectionRect), page: innerHeight, scale: devicePixelRatio })
+      done({ hidden: seen.boundingClientRect.height - seen.intersectionRect.height, word: at(seen.boundingClientRect), shown: at(seen.intersectionRect), page: innerHeight, scale: devicePixelRatio })
     }).observe(p)))
-    check('and the word is in view', seen.ratio > 0.99, JSON.stringify(seen))
+    // A page scrolls by whole pixels, so a part of one may stay out.
+    check('and the word is in view', seen.hidden < 1, JSON.stringify(seen))
   }
 
   // One from another computer, with what a file may not bring written into it by hand.
