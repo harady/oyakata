@@ -4,13 +4,13 @@
 
 import type { AppState } from './index.ts'
 import type { PullRequest } from './pullRequests.ts'
-import { pullRequestRepository, type ChecksAnswer } from './pullRequestChecks.ts'
+import { pullRequestRepository, type ChecksAnswer, type PullRequestCheck } from './pullRequestChecks.ts'
 
 /** Kept for one session at most: the newest. */
 export const PULL_REQUEST_LINKS_MOST = 20
 
 /** What GitHub says of one. */
-export type LinkedPullRequest = ChecksAnswer & { pullRequest: PullRequest; checks: Exclude<ChecksAnswer['checks'], 'more'> | undefined }
+export type LinkedPullRequest = Pick<ChecksAnswer, 'mergeable' | 'review'> & { pullRequest: PullRequest; checks: PullRequestCheck[] | undefined }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
