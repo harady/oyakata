@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -23,22 +23,30 @@ git('commit', '-q', '--allow-empty', '-m', 'Initial commit')
 
 const standIn = join(userData, 'shell.mjs')
 writeFileSync(standIn, "process.stdout.write('Ready\\r\\n> ')\nprocess.stdin.resume()\n")
-writeFileSync(join(userData, 'state.json'), JSON.stringify({
-  version: 2,
-  sessions: [
-    { id: 's_linked', vendor: 'shell', cwd: linked, title: 'Through the link', createdAt: 1 },
-    { id: 's_other', vendor: 'shell', cwd: other, title: 'Another folder', createdAt: 2 },
-    { id: 's_direct', vendor: 'shell', cwd: real, title: 'Opened directly', createdAt: 3 },
-  ],
-  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_linked' } }],
-  activeWorkbenchId: 'wb_main',
-  settings: { defaultVendor: 'shell', shell: '"' + process.execPath + '" "' + standIn + '"' },
-}))
-const app = await electron.launch({
-  executablePath: createRequire(join(appDir, 'package.json'))('electron'),
-  args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' },
-})
+// Saved of the project under its real place, which is not the path it is listed by.
+const saved = {
+  trustedFolders: [real],
+  repositoryPreferences: [{ folder: real, badge: { shape: 'text', text: 'SH' } }],
+}
+const launch = (data, shown) => {
+  writeFileSync(join(data, 'state.json'), JSON.stringify({
+    version: 2,
+    sessions: [
+      { id: 's_linked', vendor: 'shell', cwd: linked, title: 'Through the link', createdAt: 1 },
+      { id: 's_other', vendor: 'shell', cwd: other, title: 'Another folder', createdAt: 2 },
+      { id: 's_direct', vendor: 'shell', cwd: real, title: 'Opened directly', createdAt: 3 },
+    ],
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: shown } }],
+    activeWorkbenchId: 'wb_main',
+    settings: { ...saved, defaultVendor: 'shell', shell: '"' + process.execPath + '" "' + standIn + '"' },
+  }))
+  return electron.launch({
+    executablePath: createRequire(join(appDir, 'package.json'))('electron'),
+    args: [appDir],
+    env: { ...process.env, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' },
+  })
+}
+let app = await launch(userData, 's_linked')
 const until = async (test, seconds = 20) => {
   for (const end = Date.now() + seconds * 1000; Date.now() < end; await new Promise((done) => setTimeout(done, 200))) if (await test()) return true
   return false
@@ -72,6 +80,43 @@ try {
   const chosen = page.getByRole('radiogroup', { name: 'Folder', exact: true }).getByRole('radio', { checked: true })
   assert.equal(await chosen.getAttribute('title'), linked, 'A new session there is not offered in the folder the person opened')
   console.log('PASS A new session of it starts in the folder the person opened')
-} finally {
+
+  // What an earlier version saved by path. The project's own sessions are not started in this one.
   await app.close()
+  const data = tempFolder()
+  app = await launch(data, 's_other')
+  const again = await app.firstWindow()
+  const rows = again.locator('.sidebar .project-head')
+  assert(await until(async () => (await rows.count()) === 2), 'The second window does not list two projects')
+  assert.match(await rows.filter({ hasText: 'link/shop' }).innerText(), /SH/, 'The badge saved under the real place is not shown')
+  const key = (folder) => (process.platform === 'linux' ? folder : folder.replace(/\\/g, '/').toLowerCase())
+  const show = async (shelf) => {
+    await again.evaluate((value) => localStorage.setItem('oyakata.projectShelf', JSON.stringify(value)), shelf)
+    await again.reload()
+    await rows.first().waitFor()
+  }
+  const kept = () => again.evaluate(() => JSON.parse(localStorage.getItem('oyakata.projectShelf')))
+
+  // The other project is the one worked in, so it comes first unless the pin holds.
+  const pinned = { pinned: [key(real)], archived: {} }
+  await show(pinned)
+  assert(await until(async () => /link\/shop/.test(await rows.first().innerText())), `The pin saved under the real place does not hold: ${await rows.allInnerTexts()}`)
+  assert.deepEqual(await kept(), pinned)
+  console.log('PASS A badge and a pin saved under the real place show on the project')
+
+  const archived = { pinned: [], archived: { [key(linked)]: ['s_linked'], [key(real)]: ['s_direct'] } }
+  await show(archived)
+  const listed = () => again.locator('.sidebar .session', { hasText: /Through the link|Opened directly/ }).count()
+  // Long enough for it to come back, if it is to.
+  await new Promise((done) => setTimeout(done, 3000))
+  assert.equal(await listed(), 0, 'A project archived under both paths is in the list again')
+  assert.deepEqual(await kept(), archived)
+  console.log('PASS A project archived under both paths stays archived, and what is saved stays as it was')
+
+  await app.close()
+  const { settings } = JSON.parse(readFileSync(join(data, 'state.json'), 'utf8'))
+  assert.deepEqual({ trustedFolders: settings.trustedFolders, repositoryPreferences: settings.repositoryPreferences }, saved)
+  console.log('PASS Trust and the settings of the project stay under the path they were saved by')
+} finally {
+  await app.close().catch(() => {})
 }
