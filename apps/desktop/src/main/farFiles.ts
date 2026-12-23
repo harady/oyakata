@@ -4,7 +4,7 @@
 // refuses these. A machine is asked only while the app is connected to it, which this never does.
 
 import type { WebContents } from 'electron'
-import { isHere, parsePlace, placeText, type FolderApart, type FolderListing, type Machine, type TextFile } from '@oyakata/core'
+import { isHere, parsePlace, placeText, type FolderApart, type FolderListing, type ImageFile, type Machine, type TextFile } from '@oyakata/core'
 import type { FolderTextSearch } from '../shared/api'
 import type { fileCalls } from './farCalls/files'
 import { machineName } from './farConversations'
@@ -76,6 +76,16 @@ export async function farNamed(path: unknown, cwd: unknown): Promise<string | nu
 export async function farImage(path: unknown, cwd: unknown): Promise<string | null> {
   const place = isFar(path) ? path : await farNamed(path, cwd)
   return orNull(await ask(place, 'files:image', (at) => [at]))
+}
+
+/** An image file of another machine, to show in a tab. */
+export async function farImageFile(place: unknown): Promise<ImageFile> {
+  const url = await ask(place, 'files:image', (path) => [path])
+  if (url === APART) return { error: 'apart' }
+  if (typeof url === 'string') return { url }
+  // It says only that there is no picture; why is asked for as of any file.
+  const read = await farText(place)
+  return { error: 'error' in read && (read.error === 'large' || read.error === 'outside' || read.error === 'apart') ? read.error : 'unreadable' }
 }
 
 /** The pages that show each folder, by its place: told when it changes there, and when its machine is reached again. */

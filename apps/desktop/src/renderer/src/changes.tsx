@@ -4,7 +4,7 @@
 // (diffNotes.tsx); the notes are sent together from the bar above the changes.
 
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { changeLineBreakdown, changeTotals, isHere, type BranchChanges, type BranchFile, type ChangeGroup, type DiffLine, type DiffNote, type FileLinkPosition, type RecordedPatch, type UncommittedScope } from '@oyakata/core'
+import { changeLineBreakdown, changeTotals, isHere, parsePlace, type BranchChanges, type BranchFile, type ChangeGroup, type DiffLine, type DiffNote, type FileLinkPosition, type RecordedPatch, type UncommittedScope } from '@oyakata/core'
 import { DiffView } from './chatDiff'
 import { watchFolder } from './files'
 import { NoteCard, NoteEditor, NotesBar, type ChangesNotes } from './diffNotes'
@@ -153,9 +153,9 @@ function useLookAgain(folder: string, trigger: unknown, onReturn?: () => void): 
 // ---- The pieces --------------------------------------------------------------------------------
 
 /** Why a folder's changes are not shown, or not all of them. */
-function WhyUnread({ changes }: { changes: BranchChanges }) {
+function WhyUnread({ changes, folder }: { changes: BranchChanges; folder: string }) {
   if (changes.untrusted) return <p className="changes-note" role="status">{t('Some changes are not shown until this folder is trusted. Start a chat in it and trust it.')}</p>
-  if (changes.apart) return <p className="changes-note" role="status">{t('That machine is not connected. The changes are shown once a session there is.')}</p>
+  if (changes.apart) return <p className="changes-note" role="status">{t('Not connected to {machine}. Open or restart a session there to connect.', { machine: parsePlace(folder)?.machine?.name ?? '' })}</p>
   return changes.unread ? <p className="changes-note" role="alert">{t('The changes could not be read from the computer.')}</p> : null
 }
 
@@ -460,7 +460,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
         </label>
         {reading && <ReadingChanges key={folder + ':' + scope} />}
         {empty && (gitHint || !(changes.unread || changes.untrusted)) && <p className="changes-none" role="status">{gitHint ?? t('No changes')}</p>}
-        {!gitHint && <WhyUnread changes={changes} />}
+        {!gitHint && <WhyUnread changes={changes} folder={folder} />}
         {indexError?.folder === folder && indexError.scope === scope && <p className="changes-note" role="alert">{indexError.message}</p>}
         <ChangeGroupList key={scope} folder={props.folder} group="uncommitted" scope={scope} title={title} files={uncommitted} more={changes.more}
           notes={scope === 'all' ? props.notes : undefined}
@@ -514,7 +514,7 @@ function FolderChanges(props: { folder: string; name: string; busy: boolean; onF
     <section className="changes-place" aria-label={props.name}>
       <h2><button type="button" title={t('Show only {folder}', { folder })} onClick={() => props.onFolder(folder)}>{props.name}</button></h2>
       <ChangesTotal folder={folder} />
-      {changes === NONE ? <ReadingChanges /> : changes.untrusted || changes.unread ? <WhyUnread changes={changes} />
+      {changes === NONE ? <ReadingChanges /> : changes.untrusted || changes.apart || changes.unread ? <WhyUnread changes={changes} folder={props.folder} />
         : !changes.uncommitted.length && !changes.committed.length && <p className="changes-none" role="status">{t('No changes')}</p>}
       <ChangeGroupList folder={folder} group="uncommitted" title={t('Not committed')} files={changes.uncommitted} more={changes.more} onOpenFile={open} />
       <ChangeGroupList folder={folder} group="committed" title={changes.base ? t('Committed on this branch (since {base})', { base: changes.base }) : t('Committed on this branch')} files={changes.committed} onOpenFile={open} />

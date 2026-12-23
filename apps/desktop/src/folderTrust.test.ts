@@ -10,7 +10,7 @@ import { after, beforeEach, test } from 'node:test'
 import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt()
-const { folderTrusted } = await import('./main/folderTrust.ts')
+const { folderTrusted, personTrusted } = await import('./main/folderTrust.ts')
 
 const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'oyakata-trust-')))
 after(() => rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
@@ -90,6 +90,20 @@ test('what each agent has on record counts for that agent, and for the worktrees
     assert.equal(await folderTrusted(nobody, vendor, root, { CLAUDE_CONFIG_DIR: base, CODEX_HOME: base }), false, vendor)
   }
   assert.equal(await folderTrusted(nobody, 'gemini', root, env), false)
+})
+
+test('only what the person answered here is told to an agent that asks by itself', async () => {
+  for (const path of [root, join(root, 'docs'), beside]) assert.equal(await personTrusted(here, path), true, path)
+  assert.equal(await personTrusted(here, folder('elsewhere')), false)
+  assert.equal(await personTrusted(here, join(base, 'unlisted-1')), false)
+  process.env.CLAUDE_CONFIG_DIR = claudeHome
+  process.env.OYAKATA_TRUST_ALL_FOLDERS = '1'
+  try {
+    assert.equal(await personTrusted(nobody, root), false)
+  } finally {
+    delete process.env.CLAUDE_CONFIG_DIR
+    delete process.env.OYAKATA_TRUST_ALL_FOLDERS
+  }
 })
 
 test('the servers a folder sets up are not started by a look at them until it is trusted', async () => {

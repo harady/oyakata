@@ -87,7 +87,8 @@ export async function checkPullRequestStartsThere(page, check, until, { app, bin
   const head = git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'theirs').trim()
   git('push', '-q', 'origin', `${head}:refs/pull/9/head`)
   writeFileSync(join(bin, 'view.json'), JSON.stringify({ number: 9, title: 'Their fix', state: 'OPEN', isDraft: false, url: 'https://github.com/example/moved/pull/9', headRefName: 'main', headRefOid: head, isCrossRepository: true, author: { login: 'bea' } }))
-  const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => !s.draft && s.worktree?.branch === 'pr-9')
+  // On a branch of the pull request's, which stays when the worktree goes: kept apart from those with a branch of their own.
+  const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => !s.draft && s.worktreeOnBranch?.branch === 'pr-9')
   const questions = questionsOf(page)
   await questions.clear()
   await page.getByRole('button', { name: 'New session', exact: true }).click()
@@ -119,8 +120,8 @@ export async function checkPullRequestStartsThere(page, check, until, { app, bin
     await (await trust.isVisible() ? trust : draft.locator('button.start')).click({ timeout: 1000 }).catch(() => {})
     return false
   }, 60_000)
-  check('a yes starts it there at the commit that was seen', (await until(() => saved()?.cwd === `${place}/.claude/worktrees/pr-9`, 90_000)) && git('rev-parse', 'refs/heads/pr-9').trim() === head, JSON.stringify(saved()))
-  check('tied to its pull request', saved()?.worktree.pullRequest === 9, JSON.stringify(saved()?.worktree))
+  check('a yes starts it there at the commit that was seen', (await until(() => saved()?.cwd === `${place}/.claude/worktrees/pr-9`)) && git('rev-parse', 'refs/heads/pr-9').trim() === head, `${JSON.stringify(saved())} ${(await draft.allInnerTexts()).join()}`)
+  check('tied to its pull request', saved()?.worktreeOnBranch.pullRequest === 9, JSON.stringify(saved()?.worktreeOnBranch))
   await trustAll('1')
 }
 

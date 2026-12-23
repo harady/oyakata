@@ -28,6 +28,8 @@ export const filesApi: FilesApi = {
   },
   addDocumentImage: (document, source) => ipcRenderer.invoke('files:add-image', document, source),
   readTextFile: (path) => ipcRenderer.invoke('files:read', path),
+  readImageFile: (path, known) => ipcRenderer.invoke('files:read-image', path, known),
+  readOutsideImage: (path) => ipcRenderer.invoke('files:read-outside-image', path),
   fileConflict: (path) => ipcRenderer.invoke('files:conflict', path),
   fileEditorDiff: (path) => ipcRenderer.invoke('files:editor-diff', path),
   fileEditorBlame: (path) => ipcRenderer.invoke('files:editor-blame', path),
