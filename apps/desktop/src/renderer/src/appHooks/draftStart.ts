@@ -2,11 +2,11 @@ import type { RefObject } from 'react'
 import { githubWorkItem, type SessionWorktree, type SessionView, launchToStartAfterReading, startDraft, trustFolder, updateDraft, rememberAccount, rememberStart, rememberWorktree, pullRequestAsked, type AppState, type Session } from '@oyakata/core'
 import type { CreateWorktreeResult } from '../../../shared/api'
 import * as terminals from '../terminalPool'
-import type { WorktreeChoiceValue, DraftWorktreeAttempt } from '../newSession'
+import type { WorktreeChoiceValue, DraftWorktreeAttempt, JustTrusted } from '../newSession'
 import { t } from '../i18n'
 import { makeWorktree, worktreeMade } from './newWorktree'
 import { setUpWorktree } from './setUpWorktree'
-import { newSessionItem } from '../newSessionKept'
+import { newSessionItem, newSessionPullRequest } from '../newSessionKept'
 import { noteEmptySubmodules, noteOlderBase, noteUnlinkedItem } from '../worktreeSetupBar'
 
 /**
@@ -24,7 +24,7 @@ function keyboardToChatWhenShown(sessionId: string, tries = 0): void {
 
 export function createDraftStart(ctx: { stateRef: RefObject<AppState | null>; update: (fn: (s: AppState) => AppState) => void; worktreeAttempts: ReadonlyMap<string, DraftWorktreeAttempt>; keepWorktreeAttempt: (id: string, attempt?: DraftWorktreeAttempt) => void }) {
   const { stateRef, update, worktreeAttempts, keepWorktreeAttempt } = ctx
-  return async (session: Session, message: string, view: SessionView, attachments: DraftWorktreeAttempt['attachments'], useWorktree: boolean, choice?: WorktreeChoiceValue, trusted?: string): Promise<string | null> => {
+  return async (session: Session, message: string, view: SessionView, attachments: DraftWorktreeAttempt['attachments'], useWorktree: boolean, choice?: WorktreeChoiceValue, trusted?: JustTrusted): Promise<string | null> => {
     if (!session.cwd) return null
     // In a worktree of its own: made first, and the session runs there. A failure is said on the page.
     let worktree: (SessionWorktree & { cwd: string }) | undefined
@@ -45,8 +45,9 @@ export function createDraftStart(ctx: { stateRef: RefObject<AppState | null>; up
       if (worktreeAttempts.get(session.id)?.creating) return null
       const attempt = { message, view, attachments, choice, creating: true }
       keepWorktreeAttempt(session.id, attempt)
-      if (trusted) update((s) => trustFolder(s, trusted))
-      const made = await makeWorktree(stateRef.current?.settings, session.cwd, { vendor: session.vendor, view }, { ...chosen, ...(trusted ? { trusted } : {}) })
+      const { root: trustedRoot, pullRequest: trustedPullRequest } = trusted ?? {}
+      if (trustedRoot) update((s) => trustFolder(s, trustedRoot))
+      const made = await makeWorktree(stateRef.current?.settings, session.cwd, { vendor: session.vendor, view }, { ...chosen, ...(trustedRoot ? { trusted: trustedRoot } : {}), ...(trustedPullRequest ? { trustedPullRequest } : {}) })
         .catch((): CreateWorktreeResult => ({ ok: false, error: 'Could not create the worktree.' }))
       // Closing the draft cancels the launch, even if Git has already begun making the checkout.
       if (!stateRef.current?.sessions.some((s) => s.id === session.id && s.draft)) {
@@ -56,6 +57,11 @@ export function createDraftStart(ctx: { stateRef: RefObject<AppState | null>; up
       // Nothing was made: the page asks first whether the repository is trusted.
       if (!made.ok && made.trust) {
         keepWorktreeAttempt(session.id, { ...attempt, creating: false, trust: { root: made.trust, folder: session.cwd } })
+        return null
+      }
+      // Nor for a pull request from a fork, whoever trusts the repository: its own question.
+      if (!made.ok && made.trustPullRequest) {
+        keepWorktreeAttempt(session.id, { ...attempt, creating: false, trustPullRequest: { ...made.trustPullRequest, folder: session.cwd, ...(trustedRoot ? { root: trustedRoot } : {}) } })
         return null
       }
       if (!made.ok) {
@@ -68,6 +74,8 @@ export function createDraftStart(ctx: { stateRef: RefObject<AppState | null>; up
       noteEmptySubmodules(session.id, made.emptySubmodules)
       worktree = { cwd: made.cwd, ...worktreeMade(made) }
       if (link) worktree.githubLink = link.url
+      // From a fork it is on a local branch of its number, by which GitHub knows no pull request: tied by its number.
+      if (pullRequest && made.branch === `pr-${pullRequest.number}`) worktree.pullRequest = pullRequest.number
     } else {
       // A folder in a worktree there already: the session keeps which repository and branch it is
       // (it never deletes that worktree).
@@ -92,8 +100,10 @@ export function createDraftStart(ctx: { stateRef: RefObject<AppState | null>; up
         noteUnlinkedItem(session.id, item)
       }
     }
+    // For a pull request the page chose the worktree, not the person: the next session is offered what the folder had.
+    const keptWorktree = (s: AppState) => (newSessionPullRequest(session.id) ? s : rememberWorktree(s, session.cwd, useWorktree))
     // What was picked here is what the next new session offers: the model, effort and permission mode for the agent (a folder's own remembered mode comes first), its account, and the worktree for the folder.
-    update((s) => rememberAccount(rememberWorktree(rememberStart(startDraft(s, session.id, { message, view, worktree }), session.vendor, session.cwd, { ...pinned, permission: chosenPermission }), session.cwd, useWorktree), session.vendor, session.account))
+    update((s) => rememberAccount(keptWorktree(rememberStart(startDraft(s, session.id, { message, view, worktree }), session.vendor, session.cwd, { ...pinned, permission: chosenPermission })), session.vendor, session.account))
     if (session.launch?.model) window.oyakata.rememberModel(session.vendor, session.launch.model)
     // Before the pane draws the session, so one that waits for it does not start first.
     if (useWorktree && worktree) setUpWorktree(stateRef, update, session.id, worktree, session.cwd)

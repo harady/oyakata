@@ -109,10 +109,12 @@ export interface PullRequestToWorkOn {
   fork: boolean
   /** The repository it is in (`owner/name`, in small letters), from its page's address. */
   repo: string
+  /** Who opened it: their GitHub login. */
+  author?: string
 }
 
 /** The fields asked of `gh pr view`. */
-export const PULL_REQUEST_VIEW_FIELDS = 'number,title,state,isDraft,url,headRefName,isCrossRepository'
+export const PULL_REQUEST_VIEW_FIELDS = 'number,title,state,isDraft,url,headRefName,isCrossRepository,author'
 
 /** A pull request from `gh pr view` output; null when it cannot be read as one. */
 export function parsePullRequestView(json: string): PullRequestToWorkOn | null {
@@ -131,7 +133,9 @@ export function parsePullRequestView(json: string): PullRequestToWorkOn | null {
   const state: PullRequestState | null = raw === 'OPEN' ? (v.isDraft === true ? 'draft' : 'open') : raw === 'MERGED' ? 'merged' : raw === 'CLOSED' ? 'closed' : null
   if (!number || !page || !branch || !state) return null
   const title = typeof v.title === 'string' ? v.title.replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 200) : ''
-  return { number, title, state, url: v.url as string, branch, fork: v.isCrossRepository === true, repo: page[1]!.toLowerCase() }
+  const login = (v.author as { login?: unknown } | null | undefined)?.login
+  const author = typeof login === 'string' && isGitHubLogin(login.replace(/^app\/|\[bot\]$/g, '')) ? { author: login } : {}
+  return { number, title, state, url: v.url as string, branch, fork: v.isCrossRepository === true, repo: page[1]!.toLowerCase(), ...author }
 }
 
 export type GitHubReadError = 'missing-cli' | 'authentication' | 'forbidden' | 'not-found' | 'rate-limited' | 'unreachable' | 'failed'
