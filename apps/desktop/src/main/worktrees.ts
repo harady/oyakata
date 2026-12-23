@@ -22,18 +22,22 @@ import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep 
 import { cleanBranchPrefix, cleanCommitId, cleanStartingPoint, isFolderIn, isHere, isNetworkPath, isWorktreeName, sameFolderIn, worktreeNameFrom, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
 import type { WorkLocation, WorkLocationPlan, CreateWorktreeResult, EmptySubmodule, MakeWorktreeAgainResult, GitHead, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
 import { onItsDrive, realPlace } from './drivePath'
+import { TRUST_FIRST } from './folderTrust'
 import { renameSyncInTime, writeWholeSync } from './fileInPlace'
 import { LinkHeld, outsideLinks, putLinksBack, takeLinksAway, type OutsideLink } from './outsideLinks'
 import { isInRealDirectory } from './realDirectory'
+import { readingBeforeTrust, readsFiles } from './repoFilters'
 import { submodulesOf, submoduleWork, type Submodule } from './submodules'
 import { fillSubmodules, submodulesEnd } from './worktreeSubmodules'
 
-interface GitResult {
+export interface GitResult {
   ok: boolean
   out: string
   err: string
   /** Git's exit status, when it ended by itself with one that is not 0 (none for a time-out or a git that did not start). */
   code?: number
+  /** Files of a submodule were left out, as the folder is not trusted yet (see repoFilters.ts). */
+  partial?: true
 }
 
 /**
@@ -97,16 +101,30 @@ export interface GitRun {
   env?: NodeJS.ProcessEnv
 }
 
-/** Runs git in a folder. Never asks for a password: a remote that wants one is skipped. */
-export function git(cwd: string, args: string[], timeout = 20_000, input?: string, run: GitRun = {}): Promise<GitResult> {
+/**
+ * Runs git in a folder. Never asks for a password: a remote that wants one is skipped. Until the
+ * folder is trusted, files are read without the filters of its repository's own (see repoFilters.ts).
+ */
+export async function git(cwd: string, args: string[], timeout = 20_000, input?: string, run: GitRun = {}): Promise<GitResult> {
   const about = folderKey(run.about ?? cwd)
-  if (run.optional && [...closing].some((c) => within(about, c))) return Promise.resolve({ ok: false, out: '', err: GIT_LEFT_OUT })
+  if (run.optional && [...closing].some((c) => within(about, c))) return { ok: false, out: '', err: GIT_LEFT_OUT }
   running.set(about, (running.get(about) ?? 0) + 1)
   const finished = () => {
     const left = (running.get(about) ?? 1) - 1
     if (left > 0) running.set(about, left)
     else running.delete(about)
   }
+  try {
+    const as = readsFiles(args) ? await readingBeforeTrust(cwd, args, run) : { args }
+    if ('ok' in as) return as
+    const result = await runGit(cwd, as.args, timeout, input, 'env' in as ? { ...run, env: { ...run.env, ...as.env } } : run)
+    return 'partial' in as ? { ...result, partial: true } : result
+  } finally {
+    finished()
+  }
+}
+
+function runGit(cwd: string, args: string[], timeout: number, input: string | undefined, run: GitRun): Promise<GitResult> {
   return new Promise<GitResult>((done) => {
     const child = execFileHidden(
       'git',
@@ -122,7 +140,7 @@ export function git(cwd: string, args: string[], timeout = 20_000, input?: strin
       (err, stdout, stderr) => done({ ok: !err, out: String(stdout), err: String(stderr || err?.message || ''), ...(typeof err?.code === 'number' ? { code: err.code } : {}) }),
     )
     child.stdin?.end(input ?? '')
-  }).finally(finished)
+  })
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -151,6 +169,26 @@ export async function repositoryRoot(folder: string): Promise<string | null> {
   const gitDir = await commonGitDir(folder)
   // A bare repository (or a submodule's) has no main folder to work in.
   return gitDir && basename(gitDir) === '.git' ? dirname(gitDir) : null
+}
+
+/**
+ * The main folder of the repository that has the checkout `folder` is in as its own: its main one,
+ * or a worktree on its list. Null for a folder in none, and for one not on the list.
+ */
+export async function repositoryWithCheckout(folder: string): Promise<string | null> {
+  const root = await repositoryRoot(folder)
+  if (!root) return null
+  // The checkout's own folder on disk, to compare with those on the list.
+  let top = await realPlace(folder).catch(() => null)
+  while (top && !(await lstat(join(top, '.git')).catch(() => null))) top = dirname(top) === top ? null : dirname(top)
+  if (!top) return null
+  const checkout = top
+  const has = async (path: string) => {
+    const place = await realPlace(path).catch(() => null)
+    return place !== null && sameFolder(place, checkout)
+  }
+  if (await has(root)) return root
+  return (await Promise.all((await registeredWorktrees(root)).map((entry) => has(entry.path)))).includes(true) ? root : null
 }
 
 async function commonGitDir(folder: string): Promise<string | null> {
@@ -1164,6 +1202,7 @@ export async function worktreeHasChanges(root: string, path: string): Promise<bo
   const status = await git(path, ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=normal'], 5_000, undefined, { optional: true })
   // Not told is not clean: who asks decides what to do then.
   if (!status.ok) throw new Error(status.err.trim() || 'Git could not read the changes.')
+  if (status.partial && !status.out) throw new Error(TRUST_FIRST)
   return status.out.length > 0
 }
 

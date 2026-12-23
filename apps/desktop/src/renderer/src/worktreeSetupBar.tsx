@@ -1,6 +1,7 @@
 // What the panes of a session say of its new worktree. Its setup command: waited for before the
 // agent starts, or failed (the command runs in a terminal beside the session). And that it starts
-// from an older copy of its base branch, which could not be fetched, or with submodules left empty.
+// from an older copy of its base branch, which could not be fetched, or with submodules left empty;
+// or that another repository of its project got none.
 
 import { useSyncExternalStore } from 'react'
 import { t } from './i18n'
@@ -57,11 +58,24 @@ export function noteEmptySubmodules(sessionId: string, empty: readonly EmptySubm
   tell()
 }
 
+/** The repositories that got no worktree with each session's, not trusted yet, until closed. Not saved. */
+const untrustedOnes = new Map<string, readonly string[]>()
+
+export function noteUntrusted(sessionId: string, roots: readonly string[] | null): void {
+  if (roots) untrustedOnes.set(sessionId, roots)
+  else if (!untrustedOnes.delete(sessionId)) return
+  tell()
+}
+
+export const untrustedNote = (roots: readonly string[]): string =>
+  t('Not trusted yet, so no worktree: {folders}. The agent changes what you added from there where it is. To get one next time, start a chat in that folder and trust it.', { folders: roots.join(', ') })
+
 type Props = { sessionId: string; onAllow: () => void; onRetry: () => void; onStartAnyway: () => void; onDismiss: () => void }
 
 export function WorktreeSetupBar(props: Props) {
   const older = useSyncExternalStore(subscribe, () => olderBases.get(props.sessionId))
   const empty = useSyncExternalStore(subscribe, () => emptySubmodules.get(props.sessionId))
+  const untrusted = useSyncExternalStore(subscribe, () => untrustedOnes.get(props.sessionId))
   return (
     <>
       {older && (
@@ -78,6 +92,14 @@ export function WorktreeSetupBar(props: Props) {
             {t('Submodules left empty in this worktree: {names}. {reason}', { names: empty.map((s) => s.path).join(', '), reason: t(empty[0]!.reason) })}
           </span>
           <button className="mini" aria-label={t('Close')} title={t('Close')} onClick={() => noteEmptySubmodules(props.sessionId, null)}>
+            ×
+          </button>
+        </div>
+      )}
+      {untrusted && (
+        <div className="sign-in-bar signed-in" role="status">
+          <span>{untrustedNote(untrusted)}</span>
+          <button className="mini" aria-label={t('Close')} title={t('Close')} onClick={() => noteUntrusted(props.sessionId, null)}>
             ×
           </button>
         </div>

@@ -5,8 +5,8 @@ import { startProblem } from '../missingAgent'
 import * as terminals from '../terminalPool'
 import { t } from '../i18n'
 import type { EmptySubmodule } from '../../../shared/api'
-import { noteEmptySubmodules, noteOlderBase } from '../worktreeSetupBar'
-import { makeWorktree, worktreeMade } from './newWorktree'
+import { noteEmptySubmodules, noteOlderBase, noteUntrusted } from '../worktreeSetupBar'
+import { makeWorktree, whyNotMade, worktreeMade } from './newWorktree'
 import { setUpWorktree } from './setUpWorktree'
 
 export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn: (s: AppState) => AppState) => void, setCliChanges: Dispatch<SetStateAction<ReadonlyMap<string, OpenChangeRequest>>>, botConversations: RefObject<ReadonlySet<string>>) {
@@ -133,14 +133,16 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     let worktree: SessionWorktree | undefined
     let olderBase: string | undefined
     let emptySubmodules: EmptySubmodule[] | undefined
+    let untrusted: string[] | undefined
     if (request.worktree === 'new') {
       const settings = stateRef.current?.settings
       const made = await makeWorktree(settings, cwd, { vendor, view: newSessionView(settings, vendor, request.view) })
-      if (!made.ok) return { ok: false, message: `oyakata: the worktree could not be made: ${made.error}` }
+      if (!made.ok) return { ok: false, message: `oyakata: the worktree could not be made: ${whyNotMade(made)}` }
       worktree = worktreeMade(made)
       cwd = made.cwd
       olderBase = made.olderBase
       emptySubmodules = made.emptySubmodules
+      untrusted = made.untrusted
     } else if (request.worktree) {
       const want = request.worktree
       const list = await window.oyakata.listWorktrees(cwd)
@@ -185,6 +187,7 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     update((s) => addStartedSession(s, callerId, input).state)
     if (olderBase) noteOlderBase(session.id, olderBase)
     noteEmptySubmodules(session.id, emptySubmodules)
+    if (untrusted) noteUntrusted(session.id, untrusted)
     // Bold in the sidebar, but starting a session for an agent is not a reply to the person.
     window.oyakata.setUnread(session.id, true, true)
     if (request.worktree === 'new' && worktree) setUpWorktree(stateRef, update, session.id, worktree, request.cwd ?? caller.cwd)
@@ -202,6 +205,7 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     const reports = request.report ? '; it tells this session each time it finishes a turn or waits for a person' : ''
     const older = olderBase ? `; ${olderBase} could not be fetched, so the worktree starts from the copy fetched earlier` : ''
     const empty = emptySubmodules?.length ? `; submodules left empty: ${emptySubmodules.map((s) => `${s.path} (${s.reason})`).join(', ')}` : ''
-    return { ok: true, message: `Started "${session.title}" (${how}) in ${cwd}${where}${older}${empty}${finalPermission.note ? `; ${finalPermission.note}` : ''}${reports}`, started: session.id }
+    const without = untrusted ? `; no worktree in ${untrusted.join(', ')}, which the person has not trusted yet: what was added from there is worked on where it is` : ''
+    return { ok: true, message: `Started "${session.title}" (${how}) in ${cwd}${where}${older}${empty}${without}${finalPermission.note ? `; ${finalPermission.note}` : ''}${reports}`, started: session.id }
   }
 }

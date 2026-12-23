@@ -162,6 +162,14 @@ lines(async (m) => {
 `,
 )
 
+// The repository is trusted in each agent's own record. Claude Code's is taken away before its chat
+// moves: a worktree of a trusted repository is not asked about, and here the chat has to wait there.
+const claudeRecord = join(userData, 'claude-config', '.claude.json')
+mkdirSync(dirname(claudeRecord), { recursive: true })
+writeFileSync(claudeRecord, JSON.stringify({ projects: { [local.split('\\').join('/')]: { hasTrustDialogAccepted: true } } }))
+mkdirSync(codexHome, { recursive: true })
+writeFileSync(join(codexHome, 'config.toml'), `[projects.'${local}']\ntrust_level = "trusted"\n`)
+
 const chat = (id, vendor, title, n) => ({ id, vendor, cwd: local, title, createdAt: n, view: 'chat', chatOnly: true })
 const quoted = (file) => (process.platform === 'win32' ? `node "${file}"` : `node '${file}'`)
 writeFileSync(
@@ -182,8 +190,7 @@ writeFileSync(
       },
     }],
     activeWorkbenchId: 'wb_main',
-    // The worktree is not trusted yet: Claude Code, moved there, starts only once it is.
-    settings: { commands: { claude: quoted(fakeClaude), codex: quoted(fakeCodex) }, trustedFolders: [local] },
+    settings: { commands: { claude: quoted(fakeClaude), codex: quoted(fakeCodex) } },
   }),
 )
 
@@ -264,6 +271,8 @@ try {
     const starts = () => logged(startsLog).filter((s) => s.session === id)
     const there = (s) => s?.cwd === realpathSync.native(worktree)
     const before = starts().length
+    // Claude Code, moved there, starts only once the worktree is trusted.
+    if (how === 'asked') rmSync(claudeRecord)
     await move.click()
     const trust = page.getByRole('alertdialog', { name: 'Trust this folder?' })
     if (how === 'asked') await trust.waitFor()
