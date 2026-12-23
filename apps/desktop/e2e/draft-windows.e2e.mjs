@@ -70,6 +70,14 @@ try {
   await second.waitForSelector('.sidebar')
   check('a second window shows the other workbench', app.windows().length === 2)
 
+  // Auto-fix turned on or off in one window is told to the other, which shows it in its menus.
+  await second.evaluate(() => { window.autoFixChanges = 0; window.oyakata.onAutoFixChanged(() => window.autoFixChanges++) })
+  const told = (times) => until(async () => (await second.evaluate(() => window.autoFixChanges)) === times, 5_000)
+  await first.evaluate((root) => window.oyakata.autoFixOn('s_one', root, 7), work)
+  check('the other window is told that Auto-fix went on', await told(1))
+  await first.evaluate(() => window.oyakata.autoFixOff('s_one'))
+  check('and that it went off', await told(2))
+
   // A New session page in the first window's pane, with a task typed and an agent chosen.
   await first.locator('.pane .tab-new').first().click()
   const page = first.locator('.new-page')
