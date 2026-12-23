@@ -38,15 +38,16 @@ tone.writeUInt32LE(RATE * 2, 40)
 for (let i = 0; i < RATE; i++) tone.writeInt16LE(Math.round(Math.sin((i * 440 * 2 * Math.PI) / RATE) * 65), 44 + i * 2)
 
 const server = createServer((req, res) => {
-  if (req.url === '/tone.wav') return res.writeHead(200, { 'content-type': 'audio/wav', 'content-length': tone.length }).end(tone)
+  // Asked for by a name of its own by each page: of two that load the same sound at once, one at times cannot open it.
+  if (req.url.startsWith('/tone.wav?')) return res.writeHead(200, { 'content-type': 'audio/wav', 'content-length': tone.length }).end(tone)
   // Never finished, so its page plays without ever being ready.
   if (req.url === '/slow') {
     res.writeHead(200, { 'content-type': 'text/html' })
-    return res.write(`<!doctype html><title>Slow page</title><h1>Slow page</h1><audio autoplay loop src="/tone.wav"></audio>${' '.repeat(4096)}`)
+    return res.write(`<!doctype html><title>Slow page</title><h1>Slow page</h1><audio autoplay loop src="/tone.wav?slow"></audio>${' '.repeat(4096)}`)
   }
   const title = req.url === '/music' ? 'Music page' : 'Docs page'
   res.writeHead(200, { 'content-type': 'text/html' })
-  res.end(`<!doctype html><title>${title}</title><h1>${title}</h1><audio loop src="/tone.wav"></audio>`)
+  res.end(`<!doctype html><title>${title}</title><h1>${title}</h1><audio loop src="/tone.wav?${title.slice(0, 5)}"></audio>`)
 })
 await new Promise((r) => server.listen(0, '127.0.0.1', r))
 const base = `http://127.0.0.1:${server.address().port}`
@@ -98,21 +99,16 @@ const inPage = (url, script) => app.evaluate(({ webContents }, [url, script]) =>
 const isMuted = (url) => app.evaluate(({ webContents }, url) =>
   webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL() === url)?.isAudioMuted() ?? null, url)
 const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
-/** Has the page play its sound. One just loaded may not be able to yet: it is tried again, and why it could not is told. */
+/** Has the page play its sound; what it says when it cannot is told by name. */
 const play = async (url) => {
-  let first
-  const playing = await until(async () => {
-    const said = await inPage(url, "(async () => document.querySelector('audio').play())().then(() => true, (error) => String(error))")
-    if (said !== true) first ??= String(said)
-    return said === true
-  })
-  if (first) console.log(`The page could not play at first: ${first}`)
-  if (!playing) throw new Error(`The page never played its sound: ${first}`)
+  const said = await inPage(url, "(async () => document.querySelector('audio').play())().then(() => true, (error) => `${error} ${document.querySelector('audio')?.error?.message ?? ''}`)")
+  if (said !== true) throw new Error(`The page could not play its sound: ${said}`)
 }
 const pause = (url) => inPage(url, "document.querySelector('audio').pause()")
 const tab = (title) => win.locator('.pane .tab.web-tab', { hasText: title })
 const mark = (title) => tab(title).locator('.tab-sound')
-const label = async (title) => (await mark(title).count()) ? mark(title).getAttribute('aria-label') : null
+// Read at once: one that goes in between would be waited for.
+const label = (title) => mark(title).evaluateAll(([button]) => button?.getAttribute('aria-label') ?? null)
 const fromMenu = async (title, item) => {
   await tab(title).click({ button: 'right' })
   await win.getByRole('menuitem', { name: item, exact: true }).click()
@@ -169,7 +165,7 @@ try {
 
   await fromMenu('Music page', 'Unmute tab')
   check('its menu unmutes it, and a tab with no sound has no mark', await until(async () =>
-    (await isMuted(music)) === false && (await label('Music page')) === null))
+    (await isMuted(music)) === false && (await label('Music page')) === null), JSON.stringify({ muted: await isMuted(music), mark: await label('Music page'), saved: saved().browserPages }))
   await play(music)
   check('its sound is marked again', await until(async () => (await label('Music page')) === 'Mute tab'))
   await pause(music)
