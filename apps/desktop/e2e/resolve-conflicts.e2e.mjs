@@ -126,7 +126,8 @@ try {
   // Markers that are not whole: nothing is guessed at.
   await lines.locator('.view-line', { hasText: '=======' }).click()
   await page.keyboard.press('End')
-  await page.keyboard.press(command('Control+Backspace'))
+  await page.keyboard.press('Shift+Home')
+  await page.keyboard.press('Backspace')
   check('no choice is offered where a marker is missing', await says('Some conflict markers are incomplete') && await choices.count() === 0 && await editor.locator('.conflict-current').count() === 0 &&
     await bar.getByRole('button').count() === 0, await bar.innerText())
   await page.keyboard.press(command('Control+z'))
