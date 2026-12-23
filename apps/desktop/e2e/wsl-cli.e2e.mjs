@@ -117,7 +117,9 @@ try {
     const write = Socket.prototype.write
     Socket.prototype.write = function (chunk, ...rest) {
       const written = write.call(this, chunk, ...rest)
-      if (!globalThis.keptBusy && typeof chunk === 'string' && chunk.includes('"t":"spawn"') && chunk.includes('"id":"s_far"')) {
+      // Written as text, or as the bytes of it (through the stream to the host there).
+      const text = typeof chunk === 'string' ? chunk : chunk instanceof Uint8Array ? Buffer.from(chunk).toString() : ''
+      if (!globalThis.keptBusy && text.includes('"t":"spawn"') && text.includes('"id":"s_far"')) {
         globalThis.keptBusy = true
         for (const until = Date.now() + 4000; Date.now() < until; );
       }
