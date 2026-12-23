@@ -33,6 +33,8 @@ export interface BranchChanges {
   more?: true
   /** Git (or the folder) could not be read: an empty or short list says nothing about what changed. */
   unread?: true
+  /** The folder is not trusted yet, and some of its changes are not told until it is. */
+  untrusted?: true
 }
 
 /** Which of the two groups a file's change is in. */

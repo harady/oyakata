@@ -363,5 +363,47 @@ try {
   await closed('a folder not listed')
 }
 
+// The changes of a folder waiting for that answer are listed without the filters its own repository
+// sets, and read again as git reads them once it is trusted. Also when the list is open at the start.
+const filtered = join(userData, 'filtered')
+const filterLog = join(userData, 'filter.log')
+mkdirSync(filtered)
+const gitFiltered = (...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd: filtered, encoding: 'utf8', windowsHide: true })
+gitFiltered('init', '-q')
+writeFileSync(join(filtered, '.gitattributes'), '*.txt filter=own\n')
+writeFileSync(join(filtered, 'edited.txt'), 'one\n')
+gitFiltered('add', '.')
+gitFiltered('commit', '-qm', 'First')
+gitFiltered('config', 'filter.own.clean', `echo ran >> '${filterLog.replaceAll('\\', '/')}'; cat`)
+writeFileSync(join(filtered, 'edited.txt'), 'two\n')
+rmSync(filterLog, { force: true })
+const listed = () => page.getByRole('complementary', { name: 'Files, changes and history' }).getByText('edited.txt').first()
+seedClaude(filtered)
+;({ app, page } = await launch())
+try {
+  check('a chat in a folder with changes asks before it starts', await until(async () => (await page.getByRole('alertdialog', { name: 'Trust this folder?' }).count()) === 2, START_ON_OPEN_MS))
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Shift+D' : 'Control+Shift+D')
+  check('its changes are listed while it waits', await until(() => listed().isVisible()))
+  await page.waitForTimeout(1500)
+  check('without a filter of its own', !existsSync(filterLog))
+  const refused = await page.evaluate((folder) => window.oyakata.changesPublishState(folder), filtered)
+  check('and what can be done next is still told', refused?.dirty === true, JSON.stringify(refused))
+} finally {
+  await closed('changes before trust')
+}
+;({ app, page } = await launch())
+try {
+  const cards = page.getByRole('alertdialog', { name: 'Trust this folder?' })
+  check('with the list open at the start it asks the same', await until(async () => (await cards.count()) === 2, START_ON_OPEN_MS))
+  check('and lists them the same', await until(() => listed().isVisible()))
+  await page.waitForTimeout(1500)
+  check('again without the filter', !existsSync(filterLog))
+  await cards.first().getByRole('button', { name: 'Trust this folder' }).click()
+  check('once trusted they are read again, with the filter', await until(() => existsSync(filterLog)))
+  check('and are still listed', await listed().isVisible())
+} finally {
+  await closed('changes after trust')
+}
+
 console.log(failed ? `${failed} FAILED` : 'all passed')
 process.exit(failed ? 1 : 0)
