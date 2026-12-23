@@ -28,6 +28,8 @@ import {
   COMMENT_MAX,
   commentArrived,
   linesUnder,
+  parseResolvedThreads,
+  RESOLVED_THREADS_QUERY,
   type CommentThere,
   parsePullRequestActivity,
   parsePullRequestChecks,
@@ -379,7 +381,7 @@ function reviewRow(raw: unknown, pull: string): PullRequestReviewComment | null 
 }
 
 /** Fixtures serve the same REST records as gh. Never send a request while the review fixture is active. */
-interface ReviewFixture { login: string; comments: unknown[]; fail?: boolean; /** The answer to the next write is lost, after it arrived or before. */ lose?: 'after' | 'before' }
+interface ReviewFixture { login: string; comments: unknown[]; fail?: boolean; /** The first comments of the resolved threads; 'fail' when that cannot be read. */ resolved?: number[] | 'fail'; /** The answer to the next write is lost, after it arrived or before. */ lose?: 'after' | 'before' }
 function reviewFixture(): ReviewFixture | undefined {
   const stand = process.env.OYAKATA_E2E_REVIEW_COMMENTS
   if (stand) return JSON.parse(readFileSync(stand, 'utf8'))
@@ -423,6 +425,25 @@ async function commentsThere(target: NonNullable<ReturnType<typeof reviewResourc
     const id = c?.databaseId ?? c?.id
     return typeof id === 'number' && typeof c?.body === 'string' ? [{ id, body: c.body, login: (c.author ?? c.user)?.login ?? '', ...(c.in_reply_to_id ? { replyTo: c.in_reply_to_id } : {}) }] : []
   }) }
+}
+
+/** Whether each thread on the lines of a pull request is resolved, by its first comment; undefined when that cannot be read. */
+export async function resolvedThreads(root: unknown, number: unknown): Promise<ReadonlyMap<number, boolean> | undefined> {
+  const target = reviewResource(root, number)
+  if (!target) return undefined
+  try {
+    const stand = reviewFixture()
+    if (stand) {
+      const done = stand.resolved ?? []
+      return done === 'fail' ? undefined : new Map(stand.comments.map((c) => (c as { id: number }).id).map((id) => [id, done.includes(id)]))
+    }
+    const [, owner, repo] = target.repository.split('/')
+    const read = await gh(target.root, ['api', 'graphql', '--hostname', 'github.com', '-f', `query=${RESOLVED_THREADS_QUERY}`, '-f', `owner=${owner}`, '-f', `repo=${repo}`,
+      '-F', `number=${target.pull.split('/').pop()!}`, '--jq', '.data.repository.pullRequest.reviewThreads.nodes'])
+    return read.failed ? undefined : parseResolvedThreads(JSON.parse(read.out)) ?? undefined
+  } catch {
+    return undefined
+  }
 }
 
 const LOOK_AGAIN_MS = 1500
