@@ -69,6 +69,8 @@ export type CodexServerEvent =
   | { kind: 'context'; usedTokens: number; contextWindow?: number }
   | { kind: 'rate-limits'; rateLimits: unknown }
   | { kind: 'error'; message: string }
+  /** A request failed (the network, the service) and Codex tries again: which try, and how many at most when it says. */
+  | { kind: 'retrying'; threadId?: string; attempt: number; max?: number }
   /** The conversation's goal changed (`goal`, a ThreadGoal as Codex gives it) or was cleared (null). */
   | { kind: 'goal'; threadId: string; goal: unknown }
 
@@ -202,6 +204,14 @@ export function parseCodexServerLine(line: string): CodexServerEvent[] {
     }
     case 'error': {
       const message = isRecord(p.error) ? str(p.error.message) : undefined
+      if (p.willRetry === true) {
+        // Said as "Reconnecting... 2/5".
+        const tries = message?.match(/(\d{1,3})\s*\/\s*(\d{1,3})/)
+        const attempt = tries ? Number(tries[1]) : 1
+        const max = tries && Number(tries[2]) >= attempt ? Number(tries[2]) : undefined
+        const threadId = str(p.threadId)
+        return [{ kind: 'retrying', ...(threadId ? { threadId } : {}), attempt, ...(max !== undefined ? { max } : {}) }]
+      }
       return message ? [{ kind: 'error', message }] : []
     }
     default:
