@@ -2,6 +2,7 @@
 // has there, and files of its own, such as the settings that give an agent the addresses of that
 // host's hooks. Done there by a helper sent with the host (src/host/far.ts).
 
+import { posix } from 'node:path'
 import { agentReadiness, parseSignIn, signInCheckArgs, vendorById, type AgentReadiness, type VendorId } from '@oyakata/core'
 import { FAR_ANSWER, type FarChecked, type FarCheckJob, type FarEnvironments, type FarFile, type FarFolders, type FilesJob } from '../shared/farJobs'
 import { QUIET_MS, runFar, told, type FarReady, type StartFar } from './farParts'
@@ -62,6 +63,15 @@ export async function farFolders(start: StartFar, far: Pick<FarReady, 'helper'>,
 
 type FarHome = Pick<FarReady, 'helper' | 'data'>
 const PLAIN_NAME = /^\w[\w.-]*$/
+
+/**
+ * Removes the copies of the host and of Node there that nothing has used for a month: each update of the app
+ * leaves one. Those this app uses are marked as used now.
+ */
+export async function tidyFar(start: StartFar, far: Pick<FarReady, 'helper'>, quietMs = QUIET_MS): Promise<string[]> {
+  const own = far.helper.slice(0, 2).map((program) => posix.dirname(program))
+  return (await ask(start, far, ['tidy', posix.dirname(own[0]!), ...own.map((folder) => posix.basename(folder))], undefined, quietMs)) as string[]
+}
 
 /** Writes a session's files on a machine, open to their user only, and gives the folder they are in there. */
 export async function putFarFiles(start: StartFar, far: FarHome, sessionId: string, files: Record<string, FarFile>, quietMs = QUIET_MS): Promise<string> {

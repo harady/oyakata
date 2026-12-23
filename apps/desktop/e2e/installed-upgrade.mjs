@@ -89,7 +89,7 @@ const before = version()
 mkdirSync(data, { recursive: true })
 writeFileSync(join(data, 'state.json'), JSON.stringify({
   version: 2, chosenPermissions: true,
-  settings: { commands: { codex: `${shell} -NoProfile -NonInteractive -File "${chat}"` }, trustedFolders: [work], updateChannel: 'latest', terminalFontSize: 17 },
+  settings: { commands: { codex: `${shell} -NoProfile -NonInteractive -File "${chat}"` }, trustedFolders: [work], updateChannel: 'latest', terminalFontSize: 17, theme: 'dark' },
   sessions: [{ id: 's_shell', vendor: 'shell', title: 'Kept shell', cwd: work, createdAt: 1 }],
   workbenches: [
     { id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } },
@@ -99,6 +99,7 @@ writeFileSync(join(data, 'state.json'), JSON.stringify({
 }))
 
 let token = ''
+let sidebarWidth = ''
 let hasBots = false
 await visit(async (page) => {
   await page.locator('.sidebar').getByRole('button', { name: /New session$/ }).first().click()
@@ -109,6 +110,17 @@ await visit(async (page) => {
   await form.getByRole('button', { name: /Start chat/ }).click()
   await page.getByText(answer, { exact: true }).first().waitFor({ timeout: 120_000 })
   await page.locator('.chat .composer-box textarea').fill(draft)
+  // The width of the sidebar is kept by the window itself (not in the saved state), where an update could lose it.
+  const resizer = page.locator('.sidebar-resizer')
+  if (await resizer.count()) {
+    const box = await resizer.boundingBox()
+    await page.mouse.move(box.x + 2, box.y + 50)
+    await page.mouse.down()
+    await page.mouse.move(box.x + 92, box.y + 50, { steps: 5 })
+    await page.mouse.up()
+    sidebarWidth = await resizer.getAttribute('aria-valuenow')
+    assert(sidebarWidth && sidebarWidth !== '240', 'The sidebar was not made wider')
+  }
 
   const saved = await page.evaluate((cwd) => window.oyakata.saveScheduledTask({
     id: 'sched-kept', name: 'Kept task', enabled: true, schedule: { kind: 'manual' }, vendor: 'shell', cwd, prompt: 'echo kept', createdAt: Date.now(),
@@ -167,6 +179,8 @@ const check = async (label, test) => {
 await visit(async (page) => {
   await check('the chat shows its earlier answer', () => page.getByText(answer, { exact: true }).first().waitFor({ timeout: 60_000 }))
   await check('the unsent draft is in the box', () => until(async () => (await page.locator('.chat .composer-box textarea').inputValue()) === draft, 'The draft is not there', 30))
+  await check('the theme is kept', async () => assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark'))
+  if (sidebarWidth) await check('the sidebar keeps its width', () => until(async () => (await page.locator('.sidebar-resizer').getAttribute('aria-valuenow')) === sidebarWidth, `The sidebar is not ${sidebarWidth} wide`, 30))
   await check('the scheduled task is listed', async () => assert(JSON.stringify(await page.evaluate(() => window.oyakata.scheduledTasks())).includes('Kept task')))
   if (hasBots) await check('the bot is listed', async () => assert(JSON.stringify(await page.evaluate(() => window.oyakata.bots())).includes('Keeper')))
   await check('the phone is still paired', async () => {

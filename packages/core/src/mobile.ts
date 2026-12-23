@@ -10,7 +10,7 @@
 import { turnSince } from './yourTurn.ts'
 import type { PushSubscriptionInfo } from './webPush.ts'
 import type { PullRequestCheck } from './pullRequestChecks.ts'
-import { folderName, hasChatView, recentFolders, vendorById, VENDORS, type AppState, type VendorId } from './index.ts'
+import { folderName, hasChatView, recentFoldersHere, vendorById, VENDORS, type AppState, type VendorId } from './index.ts'
 import type { SessionStatus } from './status.ts'
 import { isScratchFolder, NO_PROJECT_KEY, projectKey } from './projects.ts'
 import { projectFolder } from './worktrees.ts'
@@ -315,7 +315,7 @@ export function parseMobileStart(raw: unknown): MobileStart | null {
 
 function startChoices(state: AppState): MobileStartChoices {
   return {
-    folders: recentFolders(state.sessions).map((path) => ({ path, name: folderName(path) })),
+    folders: recentFoldersHere(state.sessions).map((path) => ({ path, name: folderName(path) })),
     agents: VENDORS.filter((v) => !v.extra && v.id !== 'shell').map((v) => ({ id: v.id, label: v.label })),
   }
 }
