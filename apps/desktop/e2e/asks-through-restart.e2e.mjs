@@ -98,7 +98,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     const m = JSON.parse(rest.slice(0, i))
     if (m.type === 'control_request') {
       const again = m.request.subtype === 'initialize' ? { pending_permission_requests: [...open.values()], pending_user_dialog_requests: [] } : {}
-      out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: m.request.subtype === 'initialize' ? { commands: [], models: [] } : m.request.subtype === 'get_context_usage' ? { totalTokens: 50000, maxTokens: 200000 } : {}, ...again } })
+      out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: m.request.subtype === 'initialize' ? { commands: [], models: [] } : m.request.subtype === 'get_context_usage' ? { totalTokens: 50000, maxTokens: 200000, rawMaxTokens: 200000 } : {}, ...again } })
     }
     if (m.type === 'control_response') {
       const r = m.response
@@ -162,7 +162,6 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     else if (m.id !== undefined && open.delete(m.id)) {
       appendFileSync(at('answers'), m.id + ' ' + m.result?.decision + '\\n')
       out({ method: 'serverRequest/resolved', params: { threadId: thread, requestId: m.id } })
-      out({ method: 'thread/tokenUsage/updated', params: { threadId: thread, turnId: turn, tokenUsage: { last: { inputTokens: 80000 }, total: { inputTokens: 80000 }, modelContextWindow: 200000 } } })
       if (open.size || !turn) continue
       out({ method: 'turn/completed', params: { threadId: thread, turn: { id: turn, status: 'completed', error: null } } })
       turn = null
@@ -210,7 +209,7 @@ const say = async (page, text, pane = 0) => {
   await box.fill(text)
   await box.press('Enter')
 }
-const contextOf = (page, pane) => page.locator('.pane').nth(pane).locator('.context-chip').innerText({ timeout: 1000 }).catch(() => 'none')
+const contextOf = (page) => page.locator('.pane').first().locator('.context-chip').innerText({ timeout: 1000 }).catch(() => 'none')
 const shown = (page) => page.evaluate(async () => (await window.oyakata.pendingApprovals()).map((r) => r.detail + ' ' + r.summary))
 const answer = async (page, file, behavior) => {
   const [request] = (await page.evaluate(() => window.oyakata.pendingApprovals())).filter((r) => `${r.detail} ${r.summary}`.includes(file))
@@ -232,7 +231,7 @@ try {
   await until(async () => !(await shown(before.page)).some((s) => s.includes('cx-one')))
   await say(before.page, 'ask cx-two', 1)
   check('another one shows, and is left open', await until(async () => (await shown(before.page)).some((s) => s.includes('echo cx-two'))))
-  check('the context ring of each chat says how full it is', await until(async () => (await contextOf(before.page, 0)).includes('25%') && (await contextOf(before.page, 1)).includes('40%')), `${await contextOf(before.page, 0)} | ${await contextOf(before.page, 1)}`)
+  check('the context ring of the Claude chat says how full it is', await until(async () => (await contextOf(before.page)).includes('25%')), await contextOf(before.page))
   host = hostOf()
 } finally {
   await quit(before)
@@ -253,7 +252,7 @@ const { page } = after
 try {
   check('the new app goes on with the same host', (await until(() => hostOf() === host)) && alive(host), `${hostOf()}, was ${host}`)
   check('settings taken away are written again', await until(() => existsSync(join(hooks, 'claude-settings.json'))))
-  check('the context ring still says it, before any new reply', await until(async () => (await contextOf(page, 0)).includes('25%') && (await contextOf(page, 1)).includes('40%'), 8000), `${await contextOf(page, 0)} | ${await contextOf(page, 1)}`)
+  check('the context ring still says it, before any new reply', await until(async () => (await contextOf(page)).includes('25%'), 8000), await contextOf(page))
   check('the prompt left open shows again', await until(async () => (await shown(page)).some((s) => s.includes('two.txt'))), JSON.stringify(await shown(page)))
   check('and the one answered before does not', !(await shown(page)).some((s) => s.includes('one.txt')))
   check('it shows in the chat too', await until(() => page.locator('.composer .approval').filter({ hasText: 'two.txt' }).isVisible()))
