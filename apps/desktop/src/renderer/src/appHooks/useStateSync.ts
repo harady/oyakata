@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { activeWorkbench, createInitialState, findPane, parseState as parseStateOnly, savedState, setCustomAgents, StateFollower, validCustomAgents, withoutDrafts, type AppState } from '@oyakata/core'
 import type { ConversationVisits } from '../conversationVisits'
 import { refreshAllChanges } from '../changes'
@@ -70,17 +70,24 @@ export function useStateSync(state: AppState | null, setState: Dispatch<SetState
       offPatched()
     }
   }, [])
-  useEffect(() => {
+  const shown = useRef<AppState | null>(null)
+  // What is shown and not sent yet, sent now: for a change the main process must know before what
+  // comes next (a folder trusted, before the agent given it is started again).
+  const sendStateNow = useCallback(() => {
+    const state = shown.current
     if (!state) return
-    const timer = setTimeout(() => {
-      const out = follower.current?.sending(savedState(state))
-      if (out) window.oyakata.sendStatePatch(out.n, out.patch)
-      // After the patch, so they are read with the trust just given.
-      const trusted = JSON.stringify(state.settings?.trustedFolders)
-      if (trustSent.current !== null && trustSent.current !== trusted) refreshAllChanges()
-      trustSent.current = trusted
-    }, STATE_SEND_MS)
+    const out = follower.current?.sending(savedState(state))
+    if (out) window.oyakata.sendStatePatch(out.n, out.patch)
+    // After the patch, so they are read with the trust just given.
+    const trusted = JSON.stringify(state.settings?.trustedFolders)
+    if (trustSent.current !== null && trustSent.current !== trusted) refreshAllChanges()
+    trustSent.current = trusted
+  }, [])
+  useEffect(() => {
+    shown.current = state
+    if (!state) return
+    const timer = setTimeout(sendStateNow, STATE_SEND_MS)
     return () => clearTimeout(timer)
-  }, [state])
-  return { elsewhere }
+  }, [state, sendStateNow])
+  return { elsewhere, sendStateNow }
 }

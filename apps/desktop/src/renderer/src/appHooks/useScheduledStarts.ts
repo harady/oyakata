@@ -1,10 +1,10 @@
 import { useEffect, useRef, type RefObject } from 'react'
 import { newSessionView, newId, folderName, type SessionWorktree, newSessionDefaults, launchToStartAfterReading, addStartedSession, archiveSession, PHONE_START_TASK_ID, sessionsInLayout, type ScheduledTask, type AppState, projectMuted, projectFolder, runsChatOnly, unattendedDefaults } from '@oyakata/core'
-import type { BotWorkStart } from '../../../shared/api'
+import type { BotWorkStart, EmptySubmodule } from '../../../shared/api'
 import * as terminals from '../terminalPool'
 import { startProblem } from '../missingAgent'
 import { t } from '../i18n'
-import { noteOlderBase, noteUntrusted } from '../worktreeSetupBar'
+import { noteEmptySubmodules, noteOlderBase, noteUntrusted } from '../worktreeSetupBar'
 import { makeWorktree, whyNotMade, worktreeMade } from './newWorktree'
 import { setUpWorktree } from './setUpWorktree'
 
@@ -113,6 +113,7 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
     let cwd = task.cwd
     let worktree: SessionWorktree | undefined
     let olderBase: string | undefined
+    let emptySubmodules: EmptySubmodule[] | undefined
     let untrusted: string[] | undefined
     // The folder's own worktree, if it is in one, read before another may be made for the task.
     const own = (await window.oyakata.worktreeOf(cwd)) ?? undefined
@@ -124,6 +125,7 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
       worktree = worktreeMade(made)
       cwd = made.cwd
       olderBase = made.olderBase
+      emptySubmodules = made.emptySubmodules
       untrusted = made.untrusted
     } else {
       worktree = own
@@ -142,6 +144,7 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
     const { session } = addStartedSession(stateRef.current ?? current, '', input)
     update((s) => addStartedSession(s, '', input).state)
     if (olderBase) noteOlderBase(session.id, olderBase)
+    noteEmptySubmodules(session.id, emptySubmodules)
     if (untrusted) noteUntrusted(session.id, untrusted)
     window.oyakata.setUnread(session.id, true, true)
     if (task.worktree && worktree) setUpWorktree(stateRef, update, session.id, worktree, task.cwd)

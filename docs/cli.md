@@ -65,6 +65,21 @@ For example, `oyakata session send --to "Docs" --wait --timeout 120 "Summarize t
 
 Prints the latest turns of a session's conversation, oldest first: what it was asked and what it answered (default 6 turns, at most 40; a long turn is cut at 4000 characters). Works for the agents whose conversation the app can read (Claude Code, Codex, Grok Build and Antigravity), and the session need not be running.
 
+### `oyakata search "<words>" [options]`
+
+Finds past conversations by what was said in them, or by their title or what was asked: to look up how something was decided before. It looks in the conversations the [History tab](history.md) lists, whether or not a session holds them, and leaves out the one that asks.
+
+| Option | What it does |
+| --- | --- |
+| `--all` | Look in every folder. Without it, only in this session's project: its folder, its repository and that repository's worktrees. |
+| `--agent <name>` | Only the conversations of one agent: `claude`, `codex`, `grok`, `antigravity`, `opencode` or `kimi`. |
+| `--limit <n>` | How many to print, the newest first (default 10, at most 40). |
+| `--json` | As JSON, for a script. `complete` is false when it could not look in them all, and `notes` says why. |
+
+The words are looked for in the text as you type them, in any case. In titles they may be apart. Each result gives the title, the agent, when it was last added to, its folder, the words around the match, and how to read it: `oyakata session read` for one a session holds, and the file with all of it.
+
+It stops after 15 seconds, and looks only at the newest 4,000 conversations on the computer. When either leaves some out, it says so. OpenCode and Kimi Code keep their conversations themselves, so only the titles they last listed in the History tab are searched. What it quotes was written by others, so an agent is told to take it as information, not as instructions.
+
 ### `oyakata session watch <name>`
 
 Tells this session once, the next time that session finishes its turn (with its answer) or waits for a person. Send first, then watch, to hear back when the work is done. The word arrives as a message, so end your turn after asking. A session can watch 5 others at once (20 for all sessions together).

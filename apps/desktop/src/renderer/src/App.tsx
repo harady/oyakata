@@ -214,6 +214,7 @@ import { ConversationVisits } from './conversationVisits'
 import { BrowserLayer, guestIdOf } from './browser'
 import { OPEN_IN_BROWSER_EVENT } from './browserOpen'
 import { togglePagePick, type PageNotesActions } from './pageNotes'
+import { tellRefusedPorts } from './farLinks'
 import { pathsOf, TerminalLinkMenu } from './terminalSearch'
 import { QuickCommandsMenu, type QuickCommandsTarget } from './quickCommandsMenu'
 import { openPdf, showMedia, OPEN_CHAT_EDITOR_EVENT, OPEN_PDF_EVENT, type OpenChatEditor } from './files'
@@ -246,6 +247,7 @@ import type { ContinueIn, DragSource, NewTabSearch } from './appTypes'
 import { Sidebar } from './sidebar'
 import { LayoutView, markPanesShown, Pane } from './pane'
 import { setUpWorktree } from './appHooks/setUpWorktree'
+import { noteEmptySubmodules } from './worktreeSetupBar'
 import { useGoneFolders } from './appHooks/useGoneFolders'
 import { usePullRequests, type RepositoryPullRequest } from './appHooks/usePullRequests'
 import { useLinkedPullRequests } from './appHooks/useLinkedPullRequests'
@@ -258,6 +260,7 @@ import { useStateSync } from './appHooks/useStateSync'
 import { SavedFilesBar } from './savedFilesBar'
 import { useAutoFix } from './autoFix'
 import { useCiResultWatch } from './ciResults'
+import { ArchiveCommandDialog } from './archiveCommandDialog'
 import { createSessionRemoval, type SessionUndo } from './appHooks/sessionRemoval'
 import { createDraftStart } from './appHooks/draftStart'
 import { createRewind } from './appHooks/rewind'
@@ -464,7 +467,7 @@ export function App() {
   }, [beforeBrowser, workbenchesForBrowser])
   useAppShortcuts(shortcutActions)
 
-  const { elsewhere } = useStateSync(state, setState, visits, setFocusedPaneId)
+  const { elsewhere, sendStateNow } = useStateSync(state, setState, visits, setFocusedPaneId)
   // Once the first panes are up, a pane not seen before is a new one (see Pane).
   const loaded = state !== null
   useEffect(() => {
@@ -489,6 +492,7 @@ export function App() {
   useEffect(() => window.oyakata.onOpenSettings(() => {
     if (!hasOverlay()) setShowSettings(true)
   }), [])
+  useEffect(tellRefusedPorts, [])
   // This window, made for a tab, closes: the tab goes back where it was.
   useEffect(() => window.oyakata.onPutBack(() => update((s) => moveTabBack(s, s.activeWorkbenchId))), [update])
   // Remember each session's vendor conversation so the next launch resumes it.
@@ -570,16 +574,17 @@ export function App() {
     })
   }, [state?.sessions])
 
-  // Given to the agent only now: the app has the state (useStateSync's effect runs before this one),
-  // so it knows the folder is the session's and trusted.
+  // Given to the agent only now, with the state sent to the app first (it is sent a moment later
+  // otherwise): there, the folder is the session's and trusted as the agent starts again.
   const changedFolders = useRef(new Map<string, string | undefined>())
   useEffect(() => {
+    if (changedFolders.current.size) sendStateNow()
     for (const [id, added] of changedFolders.current) {
       const session = state?.sessions.find((s) => s.id === id)
       if (session) terminals.giveChangedFolders(session, added)
     }
     changedFolders.current.clear()
-  }, [state?.sessions, state?.settings])
+  }, [state?.sessions, state?.settings, sendStateNow])
 
   const hasUnstampedArchives = state?.sessions.some((session) => session.archived && session.archivedAt === undefined)
   useEffect(() => {
@@ -1349,6 +1354,7 @@ export function App() {
       if (!tree) return null
       const made = await window.oyakata.makeWorktreeAgain(tree.root, tree.path, tree.branch)
       if (!made.ok) return made.error
+      noteEmptySubmodules(session.id, made.emptySubmodules)
       setUpWorktree(stateRef, update, session.id, tree)
       // Its folder is back: the session starts again, as for any folder that comes back.
       setGoneFolders((before) => {
@@ -2286,6 +2292,7 @@ export function App() {
           const paneId = openEditorTab(path, true)
           if (paneId) setEditorJump({ path, match, workbenchId: wb.id, paneId })
         }} />}
+      <ArchiveCommandDialog />
       {canUndoArchive && (
         <div className="archive-undo">
           <span role="status">{archiveUndo.removed

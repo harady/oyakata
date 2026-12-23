@@ -213,6 +213,8 @@ export const git: Readonly<Record<string, string>> = {
   // A new worktree's setup command.
   'The setup command failed.': '準備のコマンドが失敗しました。［もう一度］で実行し直すか、［このまま開始］で準備なしに始めます。',
   'Could not fetch {branch}: the worktree starts from the copy fetched earlier.': '{branch} を取り寄せられませんでした。ワークツリーは、前に取り寄せた写しから始まります。',
+  'Submodules left empty in this worktree: {names}. {reason}': 'このワークツリーでは、次のサブモジュールが空のままです：{names}。{reason}',
+  'It took too long.': '時間がかかりすぎました。',
   'Not trusted yet, so no worktree: {folders}. The agent changes what you added from there where it is. To get one next time, start a chat in that folder and trust it.':
     'まだ信頼していないため、ワークツリーを作りません：{folders}。追加したフォルダーは、元の場所のまま変更されます。次から作るには、このフォルダーでチャットを始めて信頼してください。',
   'The agent starts once the setup command has finished.': '準備のコマンドが終わったら、エージェントを開始します。',
@@ -221,6 +223,19 @@ export const git: Readonly<Record<string, string>> = {
   'This repository asks to run a setup command in each new worktree:': 'このリポジトリは、新しいワークツリーごとに次の準備コマンドを走らせるよう求めています：',
   'Run it': '走らせる',
   "Don’t run it": '走らせない',
+  // The command that runs before a worktree is deleted.
+  'Archive command from the repository': 'リポジトリのアーカイブコマンド',
+  'Before the worktree of "{title}" is deleted, this repository asks to run:': 'このリポジトリは、「{title}」のワークツリーを削除する前に、次のコマンドを走らせるよう求めています：',
+  'The command changed. Before the worktree of "{title}" is deleted, this repository now asks to run:': 'コマンドが変わりました。このリポジトリは、「{title}」のワークツリーを削除する前に、次のコマンドを走らせるよう求めています：',
+  'Running before the worktree of "{title}" is deleted…': '「{title}」のワークツリーを削除する前に実行しています…',
+  'The archive command failed. The worktree was not deleted.': 'アーカイブコマンドが失敗しました。ワークツリーは削除していません。',
+  'The archive command failed (exit code {code}). The worktree was not deleted.': 'アーカイブコマンドが失敗しました（終了コード {code}）。ワークツリーは削除していません。',
+  'The archive command took too long and was stopped. The worktree was not deleted.': 'アーカイブコマンドが時間内に終わらなかったので、止めました。ワークツリーは削除していません。',
+  'The archive command was stopped. The worktree was not deleted.': 'アーカイブコマンドを止めました。ワークツリーは削除していません。',
+  Output: '出力',
+  'Keep the worktree': 'ワークツリーを残す',
+  'Delete without running it': '走らせずに削除',
+  'Delete anyway': 'それでも削除',
   'Start the agent anyway': 'このまま開始',
   'Setup: {branch}': '準備：{branch}',
   'Review with Codex': 'Codex にレビューを頼む',

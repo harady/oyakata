@@ -83,6 +83,10 @@ Agents connect to their vendors themselves. Oyakata has no proxy setting of its 
 
 Claude's sign-in lasts a limited time (a few weeks). In the last 3 days Oyakata shows a bar above a Claude session once a day with the date it ends. Choose **Sign in** and finish the sign-in in the terminal before then; when it ends, every Claude session stops until you sign in again. The bar needs a Claude Code that names the date; with an older one, nothing is shown.
 
+## A new worktree has empty submodules
+
+Oyakata stops fetching submodules a minute after it began making the worktree, checkout included, so in a very large repository some may be left empty. To fetch them yourself, run `git submodule update --init --recursive` in the worktree's folder. On somebody else's branch, look at `.gitmodules` first: the command also fetches submodules the branch adds, from the addresses it names.
+
 ## On Windows, a folder on the network or inside WSL does not work
 
 Oyakata does not read paths that start with `\\`, which includes network shares and a WSL distribution's `\\wsl.localhost\...`. For a network share, connect it to a drive letter (**Map network drive** in File Explorer) and choose the folder there, such as `Y:\project`; it is slower than a local disk, and a drive that is disconnected shows as a missing folder until it is back. For WSL, choose the folder inside it with **Folder over SSH or in WSL…** on the New session page. [Using Oyakata with WSL](wsl.md) says what works with WSL.

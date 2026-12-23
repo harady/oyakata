@@ -1,5 +1,6 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react'
 import { archiveSession, folderName, removeSession, sessionBefore, withoutOtherWorktrees, worktreesToDelete, type AppState, type Session, type SessionBefore, type SessionWorktree } from '@oyakata/core'
+import { askArchiveCommand, runArchiveCommand } from '../archiveCommandDialog'
 import * as terminals from '../terminalPool'
 import { t } from '../i18n'
 import { fileList, linksNote } from '../appHelpers'
@@ -67,6 +68,8 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
    * a no to the changes leaves the session as it was; a no to the commits keeps the branch. Once it
    * has stopped, all is looked at again as it is then (a session handed off from it meanwhile, a
    * commit made while the question was open), and when in doubt the worktree or branch is kept.
+   * The project's archive command, when it has one, runs once the session has stopped: one that fails
+   * keeps the worktree, unless the person deletes it anyway.
    * A worktree whose repository is not there does not hold the session: what is left of it is kept.
    */
   /** Removes the selected sessions one after another; each still asks about its own worktree and changes. */
@@ -99,16 +102,20 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
     const onlyHere = new Map<string, string>()
     // So do commits on no branch; the worktree's repository is what names it.
     const detached = new Map<string, string>()
+    // And what git ignores, which is not among the changes it tells of.
+    const ignored = new Map<string, string>()
     const askChanges = async (files: string[]) => {
       if (!files.length) {
         alert(t('The worktree could not be deleted: {error}', { error: t('The changes could not be read from the computer.') }))
         return false
       }
-      const changes = files.filter((file) => !onlyHere.has(file) && !detached.has(file))
+      const changes = files.filter((file) => !onlyHere.has(file) && !detached.has(file) && !ignored.has(file))
+      const local = files.filter((file) => ignored.has(file)).map((file) => ignored.get(file)!)
       const submodules = files.filter((file) => onlyHere.has(file)).map((file) => onlyHere.get(file)!)
       const commits = files.filter((file) => detached.has(file)).map((file) => detached.get(file)!)
       const question = [
         ...(changes.length ? [t('The worktree of "{title}" has changes that are not committed ({files}). Delete them too?', { title: session.title, files: fileList(changes) })] : []),
+        ...(local.length ? [t('Files that Git ignores would be lost with the worktree of "{title}" ({files}). Delete them too?', { title: session.title, files: fileList(local) })] : []),
         ...(submodules.length ? [t('Submodules in the worktree of "{title}" have commits or stashes that are nowhere else ({submodules}). Delete them too?', { title: session.title, submodules: fileList(submodules) })] : []),
         ...(commits.length ? [first.length > 1
           ? t('The worktree of "{title}" has commits that are on no branch in {folders}. Delete them too?', { title: session.title, folders: commits.join(', ') })
@@ -130,7 +137,12 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
       // By the latest one: a commit made since it was asked is asked about again.
       const commits = found.detached ? [`detached:\0${tree.path}\0${found.detached}`] : []
       for (const key of commits) detached.set(key, folderName(tree.root))
-      return { tree, files: [...[...found.changes, ...found.ignored].map(named), ...submodules, ...commits], unmerged: found.unmerged, unread: found.unread, repositoryGone: found.repositoryGone }
+      const local = found.ignored.map((file) => {
+        const key = `ignored:\0${named(file)}`
+        ignored.set(key, named(file))
+        return key
+      })
+      return { tree, files: [...found.changes.map(named), ...local, ...submodules, ...commits], unmerged: found.unmerged, unread: found.unread, repositoryGone: found.repositoryGone }
     }))
     // What would be lost cannot be told: nothing is deleted.
     const unread = (found: Awaited<ReturnType<typeof look>>) => {
@@ -162,8 +174,12 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
     const changed = filesOf(before)
     if (changed.length && !(await askChanges(changed))) return null
     askBranches(before)
+    const archive = await askArchiveCommand(id, session.title)
+    if (!archive.go) return null
     // Its process ends first: Windows will not delete a folder in use.
     await terminals.disposeWhenStopped(id)
+    // Before the last look: what the command leaves in the worktree is asked about like any change.
+    if (!(await runArchiveCommand(id, session.title, archive))) return null
     // As things are now: another session may have come into the worktree meanwhile.
     const now = stateRef.current
     const trees = now ? worktreesToDelete(now.sessions, now.sessions.find((s) => s.id === id) ?? session) : []

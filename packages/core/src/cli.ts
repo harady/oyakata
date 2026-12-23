@@ -19,6 +19,7 @@ import { ASK_HELP, parseAsk, type AskRequest } from './ask.ts'
 import { parseSecretCommand, type SecretCommand } from './secretRequest.ts'
 import { parseBrowserCommand, type BrowserCommand } from './browserCommand.ts'
 import { OYAKATA_GUIDE } from './agentGuide.ts'
+import { CONVERSATION_SEARCH_HELP, parseConversationSearch, type ConversationSearchRequest } from './conversationSearch.ts'
 import { parseTerminalRead, TERMINAL_READ_DEFAULT_LINES, TERMINAL_READ_MAX_LINES, type TerminalReadRequest, SESSION_SEND_HELP, parseSessionRead,parseSessionSend, parseSessionWatch, type SessionListRequest, type SessionReadRequest, type SessionSendRequest, type SessionWatchRequest } from './sessionSend.ts'
 import { parseSessionCompact, type SessionCompactRequest } from './sessionCompact.ts'
 import { parseScheduleCommand, SCHEDULE_HELP, type ScheduleRequest } from './scheduleCommand.ts'
@@ -194,6 +195,7 @@ export type CliRequest =
   | PullRequestWatchRequest
   | PullRequestListRequest
   | PullRequestLinkRequest
+  | ConversationSearchRequest
 
 /** `oyakata debug profile`: where the app's time goes, measured for a while (see debugProfile.ts). */
 export interface DebugProfileRequest {
@@ -206,7 +208,7 @@ export const DEBUG_PROFILE_SECONDS = 60
 export const DEBUG_PROFILE_MAX_SECONDS = 300
 
 /** The requests the app's main process answers itself; the others go to the window. */
-export type MainCliRequest = AskRequest | SecretCommand | BrowserCommand | SessionRenameOtherRequest | WorkbenchWriteRequest | SessionListRequest | SessionSendRequest | SessionReadRequest | TerminalReadRequest | SessionWatchRequest | SessionCompactRequest | DebugProfileRequest | CliWorktreeRequest | CliInventoryRequest | CliFileRequest | ScheduleRequest | ItemRequest | PullRequestWatchRequest | PullRequestListRequest
+export type MainCliRequest = AskRequest | SecretCommand | BrowserCommand | SessionRenameOtherRequest | WorkbenchWriteRequest | SessionListRequest | SessionSendRequest | SessionReadRequest | TerminalReadRequest | SessionWatchRequest | SessionCompactRequest | DebugProfileRequest | CliWorktreeRequest | CliInventoryRequest | CliFileRequest | ScheduleRequest | ItemRequest | PullRequestWatchRequest | PullRequestListRequest | ConversationSearchRequest
 /** The requests the window answers, as it holds the state they change. */
 export type WindowCliRequest = Exclude<CliRequest, MainCliRequest>
 
@@ -262,6 +264,7 @@ export const CLI_HELP = [
   '                            answer) or waits for a person',
   '      --item <n>            Link it to item n, as oyakata item link does',
   ...SESSION_SEND_HELP,
+  ...CONVERSATION_SEARCH_HELP,
   ...ASK_HELP,
   ...SCHEDULE_HELP,
   ...ITEM_HELP,
@@ -309,6 +312,7 @@ export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
   }
   if (target === 'guide') return { ok: true, message: OYAKATA_GUIDE.trimEnd() }
   if (target === 'open') return parseOpen(words.slice(1))
+  if (target === 'search') return parseConversationSearch(words.slice(1))
   if (target === 'worktree' && action === 'ps') return parseInventory('worktree ps', rest, 'worktrees')
   if (target === 'repo' && action === 'list') return parseInventory('repo list', rest, 'repos')
   if (target === 'terminal' && action === 'list') return parseInventory('terminal list', rest, 'terminals')

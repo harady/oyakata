@@ -29,18 +29,26 @@ export interface WorkLocationPlan {
 /** `restart`: its agent was stopped for the move, and the page starts it again where the session is now. */
 export type WorkLocationResult = { ok: true; restart?: true } | { ok: false; error: string; restart?: true }
 
+/** A submodule left empty in a new worktree: its folder from the worktree's on, and why (git's words). */
+export interface EmptySubmodule {
+  path: string
+  reason: string
+}
+
+export type MakeWorktreeAgainResult = { ok: true; emptySubmodules?: EmptySubmodule[] } | { ok: false; error: string }
+
 /** A worktree made for a new session: where it is, its branch, and the folder the session runs in. */
 export type CreateWorktreeResult =
   /** `olderBase`: that remote branch could not be fetched, and the copy fetched earlier was used. */
   /** `name`: made side by side with `others`, each folder called as its repository is, in a folder of the name. */
   /** `untrusted`: the other folders' repositories that got none, as the person did not say they trust them. */
-  | { ok: true; root: string; path: string; branch: string; cwd: string; copied: string[]; keepsBranch?: true; olderBase?: string; others?: { root: string; path: string; branch: string }[]; name?: string; untrusted?: string[] }
+  | { ok: true; root: string; path: string; branch: string; cwd: string; copied: string[]; keepsBranch?: true; olderBase?: string; emptySubmodules?: EmptySubmodule[]; others?: { root: string; path: string; branch: string }[]; name?: string; untrusted?: string[] }
   /** `trust`: the repository the person has to say they trust before one is made in it. */
   | { ok: false; error: string; trust?: string }
 
 /**
  * What removing a session's worktree would lose, to ask about first: files with changes not
- * committed, files git ignores that are not as in the main folder (a changed `.env`), and
+ * committed, files and folders git ignores that hold something the main folder does not (a changed `.env`), and
  * whether its branch has commits that are in no other branch.
  */
 export interface WorktreeState {
@@ -96,6 +104,17 @@ export type RemoveWorktreeResult =
   | { ok: true; branch: 'deleted' | 'kept-unmerged' | 'gone' | 'kept' }
   | { ok: false; reason: 'changes' | 'error' | 'link'; error?: string }
 
+/** The command to run before a session's worktree is deleted. `ask`: it is the repository's own, and was not allowed as it is. */
+export interface ArchiveCommand {
+  command: string
+  ask: boolean
+}
+
+/** How it ended: only after `ok` is the worktree deleted. `changed`: it is not the one shown any more, and nothing ran. */
+export type ArchiveCommandResult =
+  | { ok: true }
+  | { ok: false; why: 'failed' | 'timeout' | 'stopped' | 'changed'; code?: number; output: string }
+
 /** What the window can ask for and is told of worktrees and where a session works. */
 export interface WorktreesApi {
   /** Stops the worktree's processes only if all its sessions are idle and off-screen. */
@@ -132,6 +151,11 @@ export interface WorktreesApi {
   archivedWorktreeReport(days?: number): Promise<{ ready: ArchivedWorktreeCandidate[]; kept: KeptArchivedWorktree[]; records: WorktreeCleanupRecord[] }>
   worktreeHasChanges(root: string, path: string): Promise<boolean>
   /** A session's worktree taken away outside the app, made again where it was, on its branch (when that is still there). */
-  makeWorktreeAgain(root: string, path: string, branch: string): Promise<{ ok: true } | { ok: false; error: string }>
+  makeWorktreeAgain(root: string, path: string, branch: string): Promise<MakeWorktreeAgainResult>
+  /** The command to run before a session's worktree is deleted; null when there is none, or the worktree stays. */
+  archiveCommand(sessionId: string): Promise<ArchiveCommand | null>
+  /** Runs it, if it is still `shown`; that also allows a repository's own as it is. */
+  runArchiveCommand(sessionId: string, shown: string): Promise<ArchiveCommandResult>
+  stopArchiveCommand(sessionId: string): Promise<void>
   removeWorktree(root: string, path: string, branch: string, options?: { discardChanges?: boolean; dropBranch?: boolean }): Promise<RemoveWorktreeResult>
 }
