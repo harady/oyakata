@@ -45,8 +45,8 @@ export const phone: Readonly<Record<string, string>> = {
     'スマートフォンのカメラで読む QR です。使えるのは 1 回、10 分以内です。中継を通してページを開きます。',
   'Connect to the relay or serve it over Tailscale first.': '先に中継に接続するか、Tailscale で公開してください。',
   'Paired devices': 'ペアリング済みの機器',
-  'To open it on another computer of yours, open this link in its browser. Whoever has the link can pair once, so send it only to yourself.':
-    'ご自分の別のコンピューターで開くときは、このリンクをそのブラウザーで開いてください。リンクを知っている人は 1 回ペアリングできるので、自分以外には送らないでください。',
+  'To open it on another computer of yours, choose View → Open another computer… in its Oyakata and paste this link. Whoever has the link can pair once, so send it only to yourself.':
+    'ご自分の別のコンピューターで開くときは、そのコンピューターの Oyakata で「表示」→「別のコンピューターを開く…」を選び、このリンクを貼り付けてください。リンクを知っている人は 1 回ペアリングできるので、自分以外には送らないでください。',
   'A device was removed, but that could not be saved yet. Oyakata keeps trying; until it is saved, leave the app open.': '機器を削除しましたが、まだ保存できていません。保存できるまで繰り返します。それまでアプリを終了しないでください。',
   'Paired {date}': '{date} にペアリング',
   'last seen {date}': '最後は {date}',
