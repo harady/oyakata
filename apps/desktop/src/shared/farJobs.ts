@@ -34,6 +34,15 @@ export interface FarCheckJob {
   ms: number
 }
 
+/** `program`: a command, made into the program that starts it without a shell there, and what it is given. */
+export interface FarProgramJob {
+  words: string[]
+  env: Record<string, string>
+}
+
+/** The program and what it is given; else why it cannot be started that way. */
+export type FarProgram = { file: string; args: string[] } | { error: string }
+
 /** What one of them did. `missing`: there is no such program there. */
 export interface FarChecked {
   missing?: true
