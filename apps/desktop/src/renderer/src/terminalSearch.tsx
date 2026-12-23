@@ -6,6 +6,7 @@ import { MenuItem, MenuList } from './agents'
 import { openFileWith, useEditors } from './files'
 import { t } from './i18n'
 import { openInBrowser } from './browserOpen'
+import { farLinkText, openFromSession } from './farLinks'
 import { fileAddress, folderName, insidePath } from '@oyakata/core'
 import * as terminals from './terminalPool'
 import { ATTACH_EVENT, chatTakesFiles } from './attachments'
@@ -158,10 +159,10 @@ export function TerminalLinkMenu(props: {
       onMouseDown={(e) => e.stopPropagation()}
     >
       <MenuList>
-        <MenuItem label={isUrl ? t('Open link') : t('Open file')} detail={link.target} onPick={pick(() => terminals.openTerminalLink(link))} />
+        <MenuItem label={isUrl ? t('Open link') : t('Open file')} detail={(isUrl && farLinkText(link.target, link.sessionId)) || link.target} onPick={pick(() => terminals.openTerminalLink(link))} />
         {/* A web page, or an HTML file: in the app's browser too, beside the session. */}
         {previewable && <MenuItem label={t('Open preview to the side')} onPick={pick(() => props.onPreviewHtml(absolute))} />}
-        {inApp && <MenuItem label={t('Open in Oyakata')} onPick={pick(() => (props.onOpenBrowser ?? openInBrowser)(inApp))} />}
+        {inApp && <MenuItem label={t('Open in Oyakata')} onPick={pick(() => openFromSession(inApp, link.sessionId, props.onOpenBrowser ?? openInBrowser))} />}
         {!isUrl && editors.map((editor) => (
           <MenuItem key={editor.id} label={t('Open in {editor}', { editor: editor.label })} onPick={pick(() => void openFileWith(link.target, link.cwd, `editor:${editor.id}`, link.position).then(sayWhy))} />
         ))}

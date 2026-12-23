@@ -66,6 +66,9 @@ export function PhoneChanges(props: { session: MobileSession }) {
   /** How often the person asked for all to be read again. */
   const [asked, setAsked] = useState(0)
   const [file, setFile] = useState<MobileFileAsk | null>(null)
+  // That the last commit was made, or that no answer came: kept here, as once all is committed the
+  // box that asked is gone. Why one failed stays in the box.
+  const [commitSaid, setCommitSaid] = useState('')
 
   // One look at a time; asked again meanwhile, one more after it.
   const turn = useRef({ busy: false, again: false, gone: false })
@@ -123,6 +126,7 @@ export function PhoneChanges(props: { session: MobileSession }) {
         <button type="button" className="phone-changes" onClick={() => {
           history.pushState({ changes: id }, '')
           setOpen(true)
+          setCommitSaid('')
           void look()
         }}>
           <span>{t(changes.total.files === 1 ? '1 changed file' : '{n} changed files', { n: changes.total.files })}</span>
@@ -145,7 +149,9 @@ export function PhoneChanges(props: { session: MobileSession }) {
                 setFile(chosen)
               }} />
             ))}
-            {changes && changes.uncommitted.length > 0 && changes.stamp && phoneHas('commit') && <CommitBox sessionId={id} stamp={changes.stamp} count={changes.uncommitted.length} onDone={() => void look()} />}
+            {changes && changes.uncommitted.length > 0 && changes.stamp && phoneHas('commit')
+              ? <CommitBox sessionId={id} stamp={changes.stamp} count={changes.uncommitted.length} note={commitSaid} onNote={setCommitSaid} onDone={() => void look()} />
+              : commitSaid && <p className="phone-note" role="status">{commitSaid}</p>}
           </div>
         </Over>
       )}
@@ -154,20 +160,27 @@ export function PhoneChanges(props: { session: MobileSession }) {
   )
 }
 
-const COMMIT_WHY: Record<MobileCommitWhy, string> = {
+const COMMIT_WHY: Record<MobileCommitWhy | 'unanswered', string> = {
   none: 'There is nothing to commit.',
   changed: 'The changes changed after this list was read. Refresh and look again.',
   many: 'There are more changed files than a phone lists. Commit them on the computer.',
   secret: 'A changed file looks like a secret or a key. Commit on the computer.',
   git: 'Git could not make the commit.',
+  unanswered: 'No answer came from the computer, so it is not known whether the commit was made. The list shows what is left to commit.',
 }
 
 /** All that is not committed, as one commit with words the person writes. Pushing stays on the computer. */
-function CommitBox(props: { sessionId: string; stamp: string; count: number; onDone: () => void }) {
+function CommitBox(props: { sessionId: string; stamp: string; count: number; note: string; onNote: (note: string) => void; onDone: () => void }) {
   const [open, setOpen] = useState(false)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
-  const [said, setSaid] = useState('')
+  // Why it failed: said here alone, as it goes with the box (what is left to commit).
+  const [failed, setFailed] = useState('')
+  const said = failed || props.note
+  const setSaid = (text: string) => {
+    setFailed('')
+    props.onNote(text)
+  }
   const count = props.count
   const send = async () => {
     if (!message.trim() || busy) return
@@ -179,7 +192,13 @@ function CommitBox(props: { sessionId: string; stamp: string; count: number; onD
       setMessage('')
       setOpen(false)
       setSaid(t('Committed. Push it from the computer.'))
-    } else setSaid(done.why === 'git' && done.error ? t(done.error) : t(COMMIT_WHY[done.why]))
+    } else if (done.why === 'unanswered') {
+      // It may have been made: said beside the list too, which shows what is left.
+      setSaid(t(COMMIT_WHY.unanswered))
+    } else {
+      props.onNote('')
+      setFailed(done.why === 'git' && done.error ? t(done.error) : t(COMMIT_WHY[done.why]))
+    }
     props.onDone()
   }
   return (

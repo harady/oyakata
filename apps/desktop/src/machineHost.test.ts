@@ -26,6 +26,11 @@ test('WSL runs the command as it is; SSH gives the other shell one line, quoted'
   assert.deepEqual(ssh.args.slice(-3), ['--', 'me@box', `'~/.oyakata/node' 'it'\\''s' 'a;b'`])
   for (const option of ['BatchMode=yes', 'RemoteCommand=none', 'ClearAllForwardings=yes']) assert.ok(ssh.args.includes(option), option)
   assert.ok(ssh.args.some((a) => a.startsWith('ConnectTimeout=')))
+  // With a port led here, which clearing would drop too: at 127.0.0.1 only, and not ended by one of the person's own that is taken.
+  const led = machineArgs({ kind: 'ssh', name: 'me@box' }, ['x'], { here: 3001, there: 3000, at: '127.0.0.1' }).args
+  assert.equal(led[led.indexOf('-L') + 1], '127.0.0.1:3001:127.0.0.1:3000')
+  assert.ok(machineArgs({ kind: 'ssh', name: 'me@box' }, ['x'], { here: 3001, there: 3000, at: '::1' }).args.includes('127.0.0.1:3001:[::1]:3000'))
+  assert.ok(led.includes('ExitOnForwardFailure=no') && !led.includes('ClearAllForwardings=yes'))
   assert.equal(machineEnv({ kind: 'wsl', name: 'Ubuntu' }, {}).WSL_UTF8, '1')
   assert.equal(machineEnv({ kind: 'ssh', name: 'box' }, {}).WSL_UTF8, undefined)
   assert.equal(shellWord('plain/path-1.js'), 'plain/path-1.js')

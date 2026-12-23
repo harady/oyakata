@@ -79,6 +79,12 @@ export async function farFolders(start: StartFar, far: Pick<FarReady, 'helper'>,
   return (await ask(start, far, path ? ['folders', path] : ['folders'], undefined, quietMs)) as FarFolders
 }
 
+/** The address of the machine's own (127.0.0.1 or ::1) that a server there answers at by `port`; null when none does. */
+export async function farPort(start: StartFar, far: Pick<FarReady, 'helper'>, port: number, quietMs = QUIET_MS): Promise<string | null> {
+  const at = await ask(start, far, ['port', String(port)], undefined, quietMs)
+  return at === '127.0.0.1' || at === '::1' ? at : null
+}
+
 type FarHome = Pick<FarReady, 'helper' | 'data'>
 const PLAIN_NAME = /^\w[\w.-]*$/
 

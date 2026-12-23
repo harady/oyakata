@@ -12,6 +12,8 @@ export const phone: Readonly<Record<string, string>> = {
   'They could not be read from the computer.': 'コンピューターから読み込めませんでした。',
   'No description, comments or reviews': '説明・コメント・レビューはありません',
   'This terminal is unavailable. Open it on the computer to use it.': 'このターミナルは使用できません。コンピューターで開くと使えます。',
+  'Waiting for you to trust the folder': 'フォルダーの信頼を待っています',
+  'Open this session on the computer and answer there.': 'コンピューターでこのセッションを開いて答えてください。',
   'This terminal has ended. Restart it on the computer.': 'このターミナルは終了しました。コンピューターで再起動してください。',
   'Send not confirmed. Check the terminal before sending again.': '送信を確認できませんでした。もう一度送信する前にターミナルを確認してください。',
   'Enter one line of text, up to 4096 characters.': '4096 文字以内のテキストを 1 行で入力してください。',
@@ -132,4 +134,5 @@ export const phone: Readonly<Record<string, string>> = {
   'There are more changed files than a phone lists. Commit them on the computer.': '変更したファイルが、スマートフォンに表示できる数を超えています。コンピューターでコミットしてください。',
   'A changed file looks like a secret or a key. Commit on the computer.': '変更の中に、シークレットやキーのようなファイルがあります。コンピューターでコミットしてください。',
   'Git could not make the commit.': 'Git でコミットできませんでした。コンピューターで状態を確認してください。',
+  'No answer came from the computer, so it is not known whether the commit was made. The list shows what is left to commit.': 'コンピューターから返事がなかったため、コミットできたかどうか分かりません。まだコミットしていない変更は一覧で確認できます。',
 }
