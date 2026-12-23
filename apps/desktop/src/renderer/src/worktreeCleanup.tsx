@@ -45,6 +45,9 @@ export function WorktreeCleanup({ onClose }: { onClose: () => void }) {
   const kept = result?.kept ?? []
   const apart = result?.apart ?? []
   const records = result?.records ?? []
+  // One that is connected answers a moment later: looked at again once it can.
+  const waitsForMachine = apart.length > 0 && !removing
+  useEffect(() => (waitsForMachine ? window.oyakata.onFoldersElsewhere(() => setRequest((n) => n + 1)) : undefined), [waitsForMachine])
   const close = () => {
     dialog.current?.close()
     onClose()

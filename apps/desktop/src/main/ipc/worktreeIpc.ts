@@ -199,7 +199,11 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
     }
     return { ready, kept, apart: [...apart.values()] }
   }
-  ipcMain.handle('worktree:cleanup-report', async (_e, days: unknown) => ({ ...(await cleanupReport(cleanupDays(days))), records: await readCleanupRecords() }))
+  ipcMain.handle('worktree:cleanup-report', async (e, days: unknown) => {
+    const report = await cleanupReport(cleanupDays(days))
+    if (report.apart.length) showsElsewhere(e.sender)
+    return { ...report, records: await readCleanupRecords() }
+  })
   ipcMain.handle('worktree:cleanup', async (_e, id: unknown, head: unknown, daysAsked?: unknown) => {
     if (typeof id !== 'string' || typeof head !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head)) return false
     const days = cleanupDays(daysAsked)
