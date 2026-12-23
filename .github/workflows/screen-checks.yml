@@ -398,7 +398,7 @@ jobs:
       - name: A terminal there, as an administrator
         if: '!cancelled()'
         working-directory: apps/desktop
-        run: node e2e/ssh-windows-terminal.e2e.mjs far-admin
+        run: node --import ./e2e/appEnd.mjs e2e/ssh-windows-terminal.e2e.mjs far-admin
       - name: As an ordinary user, with PowerShell
         if: '!cancelled()'
         working-directory: apps/desktop
@@ -410,4 +410,4 @@ jobs:
       - name: A terminal there, as an ordinary user
         if: '!cancelled()'
         working-directory: apps/desktop
-        run: node e2e/ssh-windows-terminal.e2e.mjs far-person
+        run: node --import ./e2e/appEnd.mjs e2e/ssh-windows-terminal.e2e.mjs far-person
