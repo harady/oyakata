@@ -103,7 +103,7 @@ function Gate({ item }: { item: Shown }) {
               : t('Before the worktree of "{title}" is deleted, this repository asks to run:', { title })}
       </p>
       <pre className="setup-ask-command">{command}</pre>
-      {step.kind === 'failed' && step.end.output && <pre className="setup-ask-command archive-output" aria-label={t('Output')} tabIndex={0}>{step.end.output}</pre>}
+      {step.kind === 'failed' && step.end.output && <pre className="setup-ask-command archive-output" aria-label={t('Output')} tabIndex={0}>{t(step.end.output)}</pre>}
       <footer className="worktree-cleanup-actions">
         {step.kind === 'running' ? <button type="button" className="mini" onClick={step.stop}>{t('Stop')}</button> : (
           <>

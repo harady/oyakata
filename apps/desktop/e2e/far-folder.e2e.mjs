@@ -218,7 +218,7 @@ try {
       userData, repository: work, tree, place: (path) => `ssh://dev-box${path}`, shot,
       pick: (page) => page.getByRole('radio', { name: /^my app/ }).click(),
       exists: existsSync,
-      write: (path) => appendFileSync(path, 'mine\n'),
+      write: (path, text = 'mine') => appendFileSync(path, `${text}\n`),
       branches: () => gitIn(work)('branch', '--format=%(refname:short)').trim().split('\n'),
       cut: () => {
         writeFileSync(join(root, 'down'), '')
@@ -301,7 +301,7 @@ try {
         await use.click()
       },
       exists: (path) => onWindows(`Test-Path '${path}'`) === 'True',
-      write: (path) => onWindows(`Add-Content -Encoding ascii '${path}' 'mine'`),
+      write: (path, text = 'mine') => onWindows(`Add-Content -Encoding ascii '${path}' '${text}'`),
       branches: () => onWindows(`git -C '${work}' branch '--format=%(refname:short)'`).split(/\r?\n/),
     })
   } else {

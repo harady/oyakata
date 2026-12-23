@@ -8,8 +8,9 @@
 // those are looked into and deleted, each with the mark it carries there (worktreeMark.ts).
 
 import { readFileSync } from 'node:fs'
-import { machineKey, parsePlace, placeText, projectKey, type AppSettings, type Machine, type SessionWorktree } from '@oyakata/core'
+import { machineKey, parsePlace, placePlatform, placeText, projectKey, type AppSettings, type Machine, type SessionWorktree } from '@oyakata/core'
 import type { CreateWorktreeResult, RemoveWorktreeResult, StartingPoints, WorktreeList, WorktreeState } from '../shared/api'
+import type { ArchiveRunning } from './archiveRun'
 import type { Bases, MarkedTree, worktreeCalls } from './farCalls/worktrees'
 import { askMachine } from './farFolder'
 import { renameSyncInTime, writeWholeSync } from './fileInPlace'
@@ -17,6 +18,8 @@ import type { WorktreeOptions } from './worktrees'
 
 const APART = 'That machine is not connected.'
 const CUT_OFF = 'That machine is not connected, or was cut off before it answered. The worktree may be there all the same.'
+
+const CUT_OFF_COMMAND = 'That machine is not connected, or was cut off before the command ended. It may still run there.'
 
 let madeFile = ''
 /** Those the app made, by their places. */
@@ -111,6 +114,22 @@ export async function createFarWorktree(folder: string, options: WorktreeOptions
   const tree = { ...rest, root: at(rest.root), path: at(rest.path), cwd: at(rest.cwd) }
   setMade([...made.filter((m) => !samePlace(m.path, tree.path)), { root: tree.root, path: tree.path, branch: tree.branch, mark, ...(tree.keepsBranch ? { keepBranch: true as const } : {}) }])
   return tree
+}
+
+/** The text of the oyakata.yaml of a repository there. */
+export const farRepoFile = (root: string): Promise<string | null> => ask<string>(root, 'worktrees:repo-file')
+
+/** The worktree as a command that runs there for it is told of it: by its paths there, as that system writes them. */
+export function pathsThere(tree: Pick<MarkedTree, 'root' | 'path'>): { root: string; path: string } {
+  const written = (place: string) => (placePlatform(place, '') === 'win32' ? pathOf(place).replaceAll('/', '\\') : pathOf(place))
+  return { root: written(tree.root), path: written(tree.path) }
+}
+
+/** Runs a project's archive command in one the app made (see archiveRun.ts). */
+export function runFarArchive(tree: MarkedTree, command: string, timeoutMs: number): ArchiveRunning {
+  const ended = askMachine<Awaited<ArchiveRunning['ended']>>(tree.root, 'worktrees:archive', () => [there(tree), command, timeoutMs])
+    .then((answer) => (answer.ok ? answer.value : { ok: false as const, why: 'failed' as const, output: answer.why === 'apart' ? CUT_OFF_COMMAND : answer.message }))
+  return { ended, stop: () => void askMachine(tree.root, 'worktrees:archive-stop', () => [there(tree)]) }
 }
 
 /** What deleting one the app made would lose. */

@@ -7,12 +7,16 @@ import { parseState, projectFolder, shellLaunch, worktreeArchive, worktreeLabel,
 import type { ArchiveCommand, ArchiveCommandResult } from '../shared/api'
 import { appState } from './appState'
 import { ARCHIVE_TIMEOUT_MS, runArchive, type ArchiveRunning } from './archiveRun'
+import type { MarkedTree } from './farCalls/worktrees'
+import { madeFarWorktree, runFarArchive } from './farWorktrees'
 import { takeLoginShellEnv } from './loginShellEnv'
 import { allowRepoSetup, readRepoSetup } from './repoSetup'
 import { worktreeForSetup } from './worktrees'
 
 interface Found {
   tree: SessionWorktree
+  /** It is on another machine, where the command runs. */
+  far?: MarkedTree
   command: string
   /** From the repository's file: what allowing it is kept for. */
   repo?: { root: string; hash: string; allowed: boolean }
@@ -23,12 +27,13 @@ async function find(sessionId: string): Promise<Found | null> {
   const session = state?.sessions.find((s) => s.id === sessionId)
   const tree = state && session ? worktreeToDelete(state.sessions, session) : null
   if (!state || !session || !tree) return null
-  const made = await worktreeForSetup(tree.path, tree).catch(() => null)
+  const far = madeFarWorktree(tree.root, tree.path, tree.branch) ?? undefined
+  const made = far ?? (await worktreeForSetup(tree.path, tree).catch(() => null))
   if (!made) return null
   const own = worktreeArchive(state.settings, [tree.root, projectFolder(session)], process.platform)
-  if (own) return { tree, command: own.command }
+  if (own) return { tree, far, command: own.command }
   const repo = await readRepoSetup(made.root, 'archive')
-  return repo ? { tree, command: repo.command, repo: { root: made.root, hash: repo.hash, allowed: repo.allowed } } : null
+  return repo ? { tree, far, command: repo.command, repo: { root: made.root, hash: repo.hash, allowed: repo.allowed } } : null
 }
 
 /** The command to run before a session's worktree is deleted, and whether the person is asked first; null when there is none. */
@@ -46,14 +51,15 @@ export async function runArchiveCommand(sessionId: string, shown: string): Promi
   if (!found) return { ok: true }
   if (found.command !== shown) return { ok: false, why: 'changed', output: '' }
   if (found.repo && !found.repo.allowed && !(await allowRepoSetup(found.repo.root, found.repo.hash, 'archive'))) return { ok: false, why: 'changed', output: '' }
-  await takeLoginShellEnv()
+  if (!found.far) await takeLoginShellEnv()
   const already = running.get(sessionId)
   if (already) return already.ended
-  const run = runArchive(found.command, {
+  const timeoutMs = Number(process.env.OYAKATA_E2E_ARCHIVE_TIMEOUT_MS) || ARCHIVE_TIMEOUT_MS
+  const run = found.far ? runFarArchive(found.far, found.command, timeoutMs) : runArchive(found.command, {
     cwd: found.tree.path,
     env: { ...process.env, OYAKATA_ROOT_PATH: found.tree.root, OYAKATA_WORKTREE_PATH: found.tree.path, OYAKATA_WORKTREE_NAME: worktreeLabel(found.tree) },
     shell: shellLaunch(parseState(appState())?.settings),
-    timeoutMs: Number(process.env.OYAKATA_E2E_ARCHIVE_TIMEOUT_MS) || ARCHIVE_TIMEOUT_MS,
+    timeoutMs,
   })
   running.set(sessionId, run)
   try {
