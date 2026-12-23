@@ -2,8 +2,10 @@
 // Node reads TZ again when it is assigned, and each test file runs in a process of its own.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { dueBetween, nextDue, type Schedule } from './scheduled.ts'
+import { memoryTidyHour } from './botMemoryTidy.ts'
 import { nextLocalMidnight } from './botWakes.ts'
+import { lookAroundDue } from './lookAround.ts'
+import { decideDue, dueBetween, nextDue, type Schedule } from './scheduled.ts'
 import { DEFAULT_LIST_VIEW, groupSessions, type Session } from './index.ts'
 
 const LA = 'America/Los_Angeles'
@@ -75,6 +77,33 @@ test('the next time is always later, from any minute around a clock change', () 
   }
 })
 
+test('after the computer moves to another zone, a schedule keeps to the new local time and runs once for what it missed', () => {
+  const task = { id: 't', enabled: true, schedule: daily(9, 0) }
+  const ran = Date.parse('2026-12-10T00:00Z') // 09:00 in Tokyo
+  // Flown west to Kolkata: the next run is 09:00 there, and nothing is run again for the time already run.
+  inZone('Asia/Kolkata', () => {
+    assert.equal(decideDue(task, ran, Date.parse('2026-12-10T01:00Z'), false).run, null)
+    assert.equal(iso(nextDue(task.schedule, ran)!), '2026-12-10T03:30')
+  })
+  // Flown east to Auckland: the 09:00 there of the 10th is before the last run; of the 11th it is one run.
+  inZone(AUCKLAND, () => {
+    assert.equal(decideDue(task, ran, Date.parse('2026-12-10T10:00Z'), false).run, null)
+    const late = decideDue(task, ran, Date.parse('2026-12-11T12:00Z'), false)
+    assert.equal(iso(late.run!), '2026-12-10T20:00')
+    assert.equal(late.skipped.length, 0)
+  })
+})
+
+test('a bot that looks around or tidies once an hour or a day does it once in a repeated hour', () => {
+  inZone(LA, () => {
+    // 1 November 2026: 01:30 comes twice (08:30Z, then 09:30Z).
+    const first = Date.parse('2026-11-01T08:30Z')
+    const second = Date.parse('2026-11-01T09:30Z')
+    assert.equal(lookAroundDue({ hours: [1], weekdaysOnly: false, focus: '' }, undefined, first), true)
+    assert.equal(lookAroundDue({ hours: [1], weekdaysOnly: false, focus: '' }, first, second), false)
+    assert.equal(memoryTidyHour(second, first, [1]), false)
+  })
+})
 test('Yesterday is the calendar day before, in every zone and across clock changes', () => {
   const session = (id: string, createdAt: Date): Session => ({ id, vendor: 'claude', cwd: '/work/api', title: id, createdAt: createdAt.getTime() })
   // The day after each change: the day before it is 23 or 25 hours long.
