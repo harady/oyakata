@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isHere, isPlaceIn, machineKey, parsePlace, placeText, usableMachineName } from './place.ts'
+import { isHere, isPlaceIn, machineKey, parsePlace, placePlatform, placeText, usableMachineName } from './place.ts'
 import { isFolderIn } from './worktrees.ts'
 import { folderTrustedHere } from './settings.ts'
 import { usableProjectFolder } from './repositoryPreferences.ts'
@@ -77,6 +77,13 @@ test('a project keeps its other folders on another machine, and another machine 
   assert.equal(usableProjectFolder('work/api'), false)
   for (const path of ['wsl://Ubuntu/home/me', 'ssh://box/x', '\\\\host\\share']) assert.equal(isNetworkPath(path), true, path)
   for (const path of ['C:\\work', '/home/me', 'src/app.ts']) assert.equal(isNetworkPath(path), false, path)
+})
+
+test('another machine\'s system is told by its paths', () => {
+  assert.equal(placePlatform('C:\\work', 'win32'), 'win32')
+  assert.equal(placePlatform('/home/me', 'darwin'), 'darwin')
+  for (const place of ['ssh://pc/C:/Users/me', 'ssh://pc/d:', placeText({ kind: 'ssh', name: 'pc' }, '\\\\server\\share')]) assert.equal(placePlatform(place, 'linux'), 'win32', place)
+  for (const place of ['ssh://box/home/me', 'ssh://box', 'wsl://Ubuntu/mnt/c']) assert.equal(placePlatform(place, 'win32'), 'linux', place)
 })
 
 test('another machine\'s folders are not shown in the side panel, and its case is its own', async () => {

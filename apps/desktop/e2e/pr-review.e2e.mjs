@@ -1,0 +1,255 @@
+// End-to-end check of a person's own review of a pull request, from its view: comments on lines kept
+// until they are sent, everything shown before it goes, one request for one press, GitHub's own
+// words when it refuses, new commits told before anything is sent, and an answer that was lost.
+//
+//   pnpm build && pnpm e2e pr-review
+//
+// Runs hidden like layout.e2e.mjs. GitHub is stood in for by files; nothing is sent anywhere.
+
+import { _electron as electron } from 'playwright-core'
+import { execFileSync } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { captureWindow } from './captureWindow.mjs'
+import { closeApp, tempFolder } from './testData.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const shotsDir = join(appDir, '../..', '.scratch', 'e2e')
+mkdirSync(shotsDir, { recursive: true })
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const userData = tempFolder()
+const repo = join(userData, 'app')
+mkdirSync(repo)
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd, encoding: 'utf8' })
+git(repo, 'init', '-q', '-b', 'main')
+git(repo, 'commit', '-q', '--allow-empty', '-m', 'first')
+const loader = join(userData, 'loader')
+git(repo, 'worktree', 'add', '-q', '-b', 'feature/loader', loader)
+
+const url = 'https://github.com/example/app/pull/7'
+const pulls = join(userData, 'prs.json')
+writeFileSync(pulls, JSON.stringify([{ number: 7, title: 'Fix the loader', url, state: 'OPEN', isDraft: false, headRefName: 'feature/loader', updatedAt: '2026-12-01T00:00:00Z' }]))
+const view = join(userData, 'view.json')
+writeFileSync(view, JSON.stringify({ 7: { comments: [], reviews: [] } }))
+const [FIRST, SECOND] = ['a'.repeat(40), 'b'.repeat(40)]
+const parts = join(userData, 'parts.json')
+const files = (head, patch) => writeFileSync(parts, JSON.stringify({ commits: [], files: [
+  // GitHub names an older commit for a deleted file: it says nothing of the head.
+  { filename: 'src/gone.ts', status: 'removed', additions: 0, deletions: 1, patch: '@@ -1 +0,0 @@\n-gone', contents_url: `https://api.github.com/repos/example/app/contents/src%2Fgone.ts?ref=${'d'.repeat(40)}` },
+  { filename: 'src/loader.ts', status: 'modified', additions: 2, deletions: 1, patch, contents_url: `https://api.github.com/repos/example/app/contents/src%2Floader.ts?ref=${head}` },
+] }))
+files(FIRST, '@@ -1,3 +1,4 @@\n const a = 1\n-const b = 2\n+const b = 3\n+const c = 4\n export { a }')
+const github = join(userData, 'review.json')
+const standing = (o = {}, more = {}) => writeFileSync(github, JSON.stringify({ answer: { data: { viewer: { login: 'me' }, repository: { pullRequest: {
+  headRefOid: FIRST, state: 'OPEN', author: { login: 'bea' }, reviews: { nodes: [] }, ...o } } } }, ...more }))
+standing()
+const sent = () => existsSync(github + '.writes') ? readFileSync(github + '.writes', 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []
+writeFileSync(join(userData, 'state.json'), JSON.stringify({
+  version: 2,
+  sessions: [{ id: 's_loader', vendor: 'shell', cwd: loader, title: 'Loader work', createdAt: 1, existingWorktree: { root: repo, path: loader, branch: 'feature/loader' } }],
+  workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_loader' } }],
+  activeWorkbenchId: 'wb',
+}))
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
+}
+const until = async (fn, timeout = 10_000) => {
+  for (const end = Date.now() + timeout; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) if (await fn()) return true
+  return false
+}
+const app = await electron.launch({
+  executablePath: electronPath,
+  args: [appDir],
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_E2E_PULL_REQUESTS: pulls, OYAKATA_E2E_PULL_REQUEST_VIEW: view,
+    OYAKATA_E2E_PULL_REQUEST_PARTS: parts, OYAKATA_E2E_PULL_REQUEST_REVIEW: github, OYAKATA_E2E_PULL_REQUEST_CHECKS: '' },
+})
+try {
+  const page = await app.firstWindow()
+  page.setDefaultTimeout(10_000)
+  const row = page.locator('.sidebar .session', { hasText: 'Loader work' })
+  await row.locator('.s-pr').waitFor({ timeout: 30_000 })
+  const dialog = page.locator('.pr-activity')
+  const open = async () => {
+    await row.click({ button: 'right' })
+    await page.getByText('Show pull request', { exact: true }).click()
+    await dialog.waitFor()
+  }
+  const form = dialog.locator('.pr-review')
+  const write = dialog.getByRole('button', { name: /^Write a review/ })
+  const submit = form.getByRole('button', { name: 'Submit review' })
+  const words = form.getByRole('textbox', { name: 'What you think of the whole' })
+  const tab = (name) => dialog.getByRole('tab', { name })
+  const openFile = async () => {
+    await tab('Files changed').click()
+    const file = dialog.locator('.pr-file-row', { hasText: 'src/loader.ts' })
+    if ((await file.getAttribute('aria-expanded')) !== 'true') await file.click()
+  }
+
+  await open()
+  await openFile()
+  check('a removed line takes no comment, the others do', (await dialog.locator('.diff-note-add').count()) === 4, await dialog.locator('.diff-note-add').count())
+  await dialog.getByRole('button', { name: 'Comment on line 3' }).click()
+  await dialog.getByRole('textbox', { name: 'Comment', exact: true }).fill('Why four?')
+  await dialog.getByRole('button', { name: 'Add to the review' }).click()
+  check('a comment waits under its line, and is counted', (await dialog.locator('.diff-line .diff-note').innerText()).includes('Not sent yet') && (await write.innerText()) === 'Write a review (1)')
+
+  // Closed and opened again: the draft is still there.
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'detached' })
+  await open()
+  check('the draft is kept when the view is closed', (await write.innerText()) === 'Write a review (1)')
+  await write.click()
+  await until(() => submit.isEnabled())
+  const shown = await form.innerText()
+  check('all that will be sent is shown, and who sends it', shown.includes('src/loader.ts:3') && shown.includes('const c = 4') && shown.includes('Why four?') && shown.includes('@me'), shown.replace(/\s+/g, ' '))
+  await words.fill('Nearly there')
+  await form.getByRole('radio', { name: 'Request changes' }).check()
+  await openFile()
+  await captureWindow(app, join(shotsDir, 'pr-review-form.png'))
+  check('nothing is sent before the button is pressed', sent().length === 0)
+
+  // GitHub refuses: its own words, and the draft stays.
+  standing({}, { refuse: JSON.stringify({ message: 'Unprocessable Entity', errors: ['User can only have one pending review per pull request'] }) })
+  await submit.click()
+  const alert = form.getByRole('alert')
+  await alert.waitFor()
+  check('a refusal is told in GitHub’s words, and nothing written is lost', (await alert.innerText()).includes('User can only have one pending review per pull request') && (await words.inputValue()) === 'Nearly there', await alert.innerText())
+
+  // New commits since the files were read.
+  standing({ headRefOid: SECOND })
+  const before = sent().length
+  await submit.click()
+  await form.getByText('Show the latest changes').waitFor()
+  check('new commits stop it before anything is sent', sent().length === before && (await submit.isDisabled()))
+  await captureWindow(app, join(shotsDir, 'pr-review-new-commits.png'))
+  files(SECOND, '@@ -1,3 +1,4 @@\n const a = 1\n-const b = 2\n+const b = 3\n+const c = 5\n export { a }')
+  await form.getByRole('button', { name: 'Show the latest changes' }).click()
+  await form.getByText('This line has changed since').waitFor()
+  check('a comment whose line changed is pointed out, and holds the review', await submit.isDisabled())
+  await form.getByRole('button', { name: 'Remove' }).click()
+  await openFile()
+  await dialog.getByRole('button', { name: 'Comment on line 3' }).click()
+  await dialog.getByRole('textbox', { name: 'Comment', exact: true }).fill('Why five?')
+  await dialog.getByRole('button', { name: 'Add to the review' }).click()
+  await until(() => submit.isEnabled())
+
+  // The answer is lost, but the review got there. Pressed twice, as one does.
+  standing({ headRefOid: SECOND }, { lose: 'after' })
+  await submit.dblclick()
+  await dialog.getByText('Review sent.').waitFor()
+  const last = sent().slice(before)
+  check('a review whose answer was lost is found on GitHub, and sent once', last.length === 1, `${last.length}`)
+  check('it is one request about the commit that was seen', JSON.stringify(last[0]) === JSON.stringify({ commit_id: SECOND, event: 'REQUEST_CHANGES', body: 'Nearly there', comments: [{ path: 'src/loader.ts', line: 3, side: 'RIGHT', body: 'Why five?' }] }), JSON.stringify(last[0]))
+  check('the draft is gone once sent', (await write.innerText()) === 'Write a review' && !(await page.evaluate(() => localStorage.getItem('oyakata.reviewDrafts')) ?? '').includes('Nearly'))
+
+  // The answer is lost and the review is not there: said so, and the next press sends it.
+  await write.click()
+  await form.getByRole('radio', { name: 'Approve' }).check()
+  await until(() => submit.isEnabled())
+  check('an approval needs no words', await submit.isEnabled())
+  standing({ headRefOid: SECOND }, { lose: 'before' })
+  await submit.click()
+  await alert.waitFor()
+  check('one that did not arrive is told so', (await alert.innerText()).includes('the review is not there'), await alert.innerText())
+  await submit.click()
+  await dialog.getByText('Review sent.').waitFor()
+  check('and goes with the next press', sent().slice(before + 1).map((s) => s.event).join() === 'APPROVE,APPROVE')
+
+  // A comment being written over, or a new one, is not in the draft yet: the review waits for it.
+  await openFile()
+  await dialog.getByRole('button', { name: 'Comment on line 3' }).click()
+  const box = dialog.getByRole('textbox', { name: 'Comment', exact: true })
+  await box.fill('Old words')
+  await write.click()
+  await words.fill('With a comment')
+  const waits = form.getByText('A comment is still being written')
+  await waits.waitFor()
+  check('a review waits for a new comment that is not added yet', await submit.isDisabled())
+  await dialog.getByRole('button', { name: 'Add to the review' }).click()
+  await until(() => submit.isEnabled())
+  await form.getByRole('button', { name: 'Edit' }).click()
+  await box.fill('New words')
+  await waits.waitFor()
+  check('and for one being written over', await submit.isDisabled())
+  await form.getByRole('button', { name: 'Save', exact: true }).click()
+  await until(() => submit.isEnabled())
+  const edited = sent().length
+  await submit.click()
+  await dialog.getByText('Review sent.').waitFor()
+  check('what was saved is what is sent', sent().length === edited + 1 && sent().at(-1).comments[0].body === 'New words' && await waits.count() === 0)
+
+  // The view is closed while a review is on its way, and opened again.
+  await openFile()
+  await dialog.getByRole('button', { name: 'Comment on line 3' }).click()
+  await dialog.getByRole('textbox', { name: 'Comment', exact: true }).fill('Sent slowly')
+  await dialog.getByRole('button', { name: 'Add to the review' }).click()
+  await write.click()
+  await until(() => submit.isEnabled())
+  standing({ headRefOid: SECOND }, { wait: 4000 })
+  const slow = sent().length
+  await submit.click()
+  await until(() => sent().length === slow + 1)
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'detached' })
+  await open()
+  await write.click()
+  check('opened again meanwhile, it is still being sent', await form.getByRole('button', { name: 'Sending…' }).isDisabled() && await form.getByRole('button', { name: 'Remove' }).isDisabled())
+  await openFile()
+  await dialog.getByRole('button', { name: 'Comment on line 4' }).click()
+  await dialog.getByRole('textbox', { name: 'Comment', exact: true }).fill('Written meanwhile')
+  await dialog.getByRole('button', { name: 'Add to the review' }).click()
+  await dialog.getByText('Review sent.').waitFor()
+  check('it was sent once, and only what was written meanwhile is left', sent().length === slow + 1 && (await write.innerText()) === 'Write a review (1)' && !JSON.stringify(sent().at(-1)).includes('meanwhile'))
+  await write.click()
+  check('that is what the next one has', (await form.innerText()).includes('Written meanwhile') && !(await form.innerText()).includes('Sent slowly'))
+  await form.getByRole('button', { name: 'Remove' }).click()
+
+  // An answer that stayed unknown, then other words: the first review is told of before another goes.
+  await words.fill('First words')
+  await until(() => submit.isEnabled())
+  const lostAt = sent().length
+  standing({ headRefOid: SECOND }, { lose: 'before' })
+  await submit.click()
+  await alert.waitFor()
+  standing({ headRefOid: SECOND, reviews: { nodes: [{ databaseId: 77, state: 'COMMENTED', body: 'First words', author: { login: 'me' } }] } })
+  await words.fill('Other words')
+  await submit.click()
+  await form.getByText('did arrive').waitFor()
+  check('a review that did arrive is told of before other words go', sent().length === lostAt + 1)
+  await words.fill('')
+
+  // New commits while Files changed was not opened: the next press waits for a look at them too.
+  await page.keyboard.press('Escape')
+  await open()
+  await write.click()
+  await words.fill('Unseen')
+  await until(() => submit.isEnabled())
+  standing({ headRefOid: FIRST })
+  await submit.click()
+  await form.getByText('Show the latest changes').waitFor()
+  check('new commits hold a review written without opening the files', await submit.isDisabled() && sent().length === lostAt + 1)
+  files(FIRST, '@@ -1,3 +1,4 @@\n const a = 1\n-const b = 2\n+const b = 3\n+const c = 4\n export { a }')
+  await form.getByRole('button', { name: 'Show the latest changes' }).click()
+  check('and let it go once they were shown', await until(() => submit.isEnabled()))
+  await words.fill('')
+  files(SECOND, '@@ -1,3 +1,4 @@\n const a = 1\n-const b = 2\n+const b = 3\n+const c = 5\n export { a }')
+
+  // The person's own pull request.
+  standing({ headRefOid: SECOND, author: { login: 'Me' } })
+  await page.keyboard.press('Escape')
+  await open()
+  await write.click()
+  await form.getByText('This is your own pull request').waitFor()
+  check('one’s own takes only comments', (await form.getByRole('radio', { name: 'Approve' }).isDisabled()) && (await form.getByRole('radio', { name: 'Request changes' }).isDisabled()) && (await submit.isDisabled()))
+  await words.fill('A note on my own')
+  check('and a comment can be sent', await until(() => submit.isEnabled()))
+} finally {
+  await closeApp(app)
+}
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)

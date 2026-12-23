@@ -10,7 +10,7 @@
 
 import { spawnSync } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadAsBuilt } from '../src/mainImports.ts'
@@ -122,6 +122,8 @@ check('one that has it gets nothing again', commands.length === 2, `${commands.l
 console.log(`  seen in ${Date.now() - began} ms`)
 
 const home = ready.data.replace(/\/\.oyakata\/.*$/, '').replaceAll('/', '\\')
+const put = readdirSync(join(home, '.oyakata'), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).reduce((sum, e) => sum + statSync(join(e.parentPath, e.name)).size, 0)
+console.log(`  it takes ${Math.round(put / 1e6)} MB there`)
 console.log(`  its home folder: ${home}`)
 const copies = join(home, '.oyakata', 'host')
 mkdirSync(join(copies, 'code-0123456789abcdef'))

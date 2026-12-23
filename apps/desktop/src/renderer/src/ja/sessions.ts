@@ -291,6 +291,8 @@ export const sessions: Readonly<Record<string, string>> = {
   'Could not create the worktree: {error}': 'ワークツリーを作成できませんでした：{error}',
   'The worktree of "{title}" has changes that are not committed ({files}). Delete them too?': '「{title}」のワークツリーに、コミットしていない変更があります（{files}）。それも削除しますか？',
   'Submodules in the worktree of "{title}" have commits or stashes that are nowhere else ({submodules}). Delete them too?': '「{title}」のワークツリーのサブモジュールに、ほかのどこにも無いコミットかスタッシュがあります（{submodules}）。それも削除しますか？',
+  'The worktree of "{title}" has commits that are on no branch. Delete them too?': '「{title}」のワークツリーに、どのブランチにも無いコミットがあります。それも削除しますか？',
+  'The worktree of "{title}" has commits that are on no branch in {folders}. Delete them too?': '「{title}」のワークツリー（{folders}）に、どのブランチにも無いコミットがあります。それも削除しますか？',
   'The worktree could not be deleted: {error}': 'ワークツリーを削除できませんでした：{error} そのフォルダーを開いているアプリを閉じてから、もう一度お試しください。',
   'The worktree was not deleted. {path} is a link to a folder outside it and could not be removed, and deleting the worktree would delete what is in that folder too.':
     'ワークツリーは削除していません。{path} はワークツリーの外のフォルダーへのリンクで、外せませんでした。このまま削除すると、リンク先のフォルダーの中身も消えてしまいます。',
@@ -347,7 +349,7 @@ export const sessions: Readonly<Record<string, string>> = {
   'Use this folder': 'このフォルダーを使う',
   'There is no such folder.': 'フォルダーがありません。',
   'That folder cannot be opened.': 'このフォルダーを開く権限がありません。',
-  'Sessions run on Linux (x64 or arm64) only for now. {name} is {system}.': '今のところ、使えるのは Linux（x64・arm64）だけです。{name} は {system} です。',
+  'Sessions run on Linux and Windows (x64 or arm64) only for now. {name} is {system}.': '今のところ、使えるのは Linux と Windows（x64・arm64）だけです。{name} は {system} です。',
   'What {name} needs could not be downloaded: {error}': '{name} に入れる部品をダウンロードできませんでした: {error}',
   'Oyakata could not put its parts on {name}: {error}': '{name} に部品を入れられませんでした: {error}',
   'Oyakata’s parts do not run on {name}: {error}': '{name} では部品が動きません: {error}',
