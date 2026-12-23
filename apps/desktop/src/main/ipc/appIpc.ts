@@ -70,7 +70,7 @@ import { startUsageReading, stopUsageReading, usageBreakdownNow } from '../usage
 import { addViewer, chatsShownChanged, inFront, readWorkbench, setTurnShown } from '../viewers'
 import { badge, copyToClipboard, foldLater, foldState, openWantedWindows, openWorkbenchWindow, pagesUp, pointerOutside, runMenuAction, setMenuBar, settingsOnLoad, settleWindows, shownElsewhere, showNotification, showOnLoad, showWindow, showWorkbenchIn, stateFor, tellTabDragged, trayWords } from '../windowManager'
 import { playSound } from '../notificationSound'
-import { gitHead, missingFolders } from '../worktrees'
+import { missingFolders } from '../worktrees'
 import { accountFolder, registerAgentCheckIpc } from './agentCheckIpc'
 import { registerBrowserIpc } from './browserIpc'
 import { registerChangesIpc } from './changesIpc'
@@ -487,7 +487,6 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     }
   })
   registerHistoryIpc(ipcMain)
-  ipcMain.handle('folder:head', (_e, folder: unknown) => (isLocalPath(folder) ? gitHead(folder) : null))
   ipcMain.handle('folder:missing', (_e, folders: unknown) =>
     Array.isArray(folders) ? missingFolders(folders.filter(isFullPath).slice(0, 500)) : [],
   )

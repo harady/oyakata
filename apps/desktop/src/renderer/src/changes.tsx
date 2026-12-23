@@ -204,7 +204,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
   const requestOptions = useCallback(() => setOptionsRequest((request) => request + 1), [])
   const [compared, setCompared] = useState<{ folder: string; comparison: ChangesComparison; changes: BranchChanges }>()
   const { folder, reviewSessionId } = props
-  // On another machine, changes are only looked at: what changes them, and opens the files, is for folders here.
+  // On another machine, files are not opened, and drafts by an agent and what is done on GitHub are left out.
   const here = isHere(folder)
   const requestedChange = useContext(RequestedChangeContext)?.request
   const lastTurn = !!reviewSessionId && turnScope === reviewSessionId
@@ -428,11 +428,11 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
       )}
       {reviewSessionId ? comparePicker : null}
       {lastTurn ? <LastTurnChanges key={reviewSessionId + ':' + folder} sessionId={reviewSessionId} folder={folder} busy={props.busy} /> : <>
-        {here && <BranchSwitch key={'branch:' + folder} folder={folder} busy={props.busy} working={props.workingFolders}
-          onSwitched={() => { refreshChanges(folder); requestOptions() }} />}
+        <BranchSwitch key={'branch:' + folder} folder={folder} busy={props.busy} working={props.workingFolders}
+          onSwitched={() => { refreshChanges(folder); requestOptions() }} />
         <ChangesTotal folder={folder} />
-        {here && (branches.length > 0 || commits.length > 0 || all.uncommitted.length > 0) && <ChangesPublish key={folder}
-          folder={folder} draftSessionId={props.draftSessionId} refresh={all} onAskAgent={props.onAskAgent} disabled={indexPending} onChanged={() => { refreshChanges(folder); requestOptions() }} />}
+        {!all.apart && (branches.length > 0 || commits.length > 0 || all.uncommitted.length > 0) && <ChangesPublish key={folder}
+          folder={folder} draftSessionId={here ? props.draftSessionId : undefined} refresh={all} onAskAgent={props.onAskAgent} disabled={indexPending} onChanged={() => { refreshChanges(folder); requestOptions() }} />}
         {props.notes && <NotesBar notes={props.notes} />}
         {operation && <div className="changes-git-operation">
           <span>{t(operation.kind === 'merge' ? 'Merge in progress' : 'Rebase in progress')}</span>
@@ -441,12 +441,12 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
               const message = props.onAskToResolve?.(operation.conflicts)
               setOperationError(message ? { folder, message } : undefined)
             }}>{t('Ask agent to resolve conflicts')}</button>}
-          {here && operation.conflicts.length === 0 && <button type="button" className="mini" disabled={indexPending} onClick={() => void carryOn(operation)}>
+          {operation.conflicts.length === 0 && <button type="button" className="mini" disabled={indexPending} onClick={() => void carryOn(operation)}>
             {t(operation.kind === 'merge' ? 'Continue merge' : 'Continue rebase')}
           </button>}
-          {here && <button type="button" className="mini" disabled={indexPending} onClick={() => void abort(operation)}>
+          <button type="button" className="mini" disabled={indexPending} onClick={() => void abort(operation)}>
             {t(operation.kind === 'merge' ? 'Abort merge…' : 'Abort rebase…')}
-          </button>}
+          </button>
         </div>}
         {operationError?.folder === folder && <p className="changes-note" role="alert">{operationError.message}</p>}
         <label className="changes-review">
@@ -465,7 +465,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
           notes={scope === 'all' ? props.notes : undefined}
           onOpenFile={here ? props.onOpenFile : undefined}
           onPreviewHtml={here && scope === 'all' ? props.onPreviewHtml : undefined}
-          indexAction={!here || scope === 'all' ? undefined : {
+          indexAction={scope === 'all' ? undefined : {
             stage: scope === 'unstaged', pending: indexPending, run: updateIndex,
             discard: scope === 'unstaged' ? discard : undefined, conflicts: operation?.conflicts,
           }} />

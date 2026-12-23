@@ -361,6 +361,7 @@ export const git: Readonly<Record<string, string>> = {
   'Open a local Git branch to use these actions.': 'この操作を使うには、ローカルの Git ブランチを開いてください。',
   'There is no Git checkout for this session.': 'このセッションには Git の作業フォルダーがありません。',
   'A Git operation is already running here.': 'この作業フォルダーで Git の操作を実行中です。',
+  'That machine is not connected, or was cut off before it answered. Look at the changes again before you repeat this.': '接続先とつながっていないか、返事の前に接続が切れました。操作が済んでいる場合もあるので、もう一度行う前に変更点を確認してください。',
   'The Git operation failed.': 'Git の操作に失敗しました。もう一度お試しください。続くときは、ターミナルで同じ操作をして理由を確認してください。',
   'Working…': '処理中…',
   'Discard…': '破棄…',

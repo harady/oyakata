@@ -1,13 +1,17 @@
-import { isHere, type BranchChanges } from '@oyakata/core'
+import { isHere, machineKey, parsePlace, type BranchChanges } from '@oyakata/core'
 import type { IpcMain, IpcMainInvokeEvent, WebContents } from 'electron'
 import { repositoriesInside } from '../repositoriesInside'
-import { abortGitOperation, continueGitOperation, discardChangeFile, stageChangeFile, stageDiffHunk } from '../changes'
-import { changeCalls } from '../farCalls/changes'
+import { changeActions, changeCalls } from '../farCalls/changes'
 import { askFar, farRepositoriesInside, onLookAgainFar } from '../farFolder'
-import { changesPublishState, checkoutBranches, switchBranch, commitStagedChanges, confirmHistoryChange, draftChangesText, githubRepositoryOf, previewChangesPullRequest, previewChangesRepository, publishChangesPullRequest, publishChangesRepository, pullChangesBranch, pushChangesBranch } from '../changePublish'
+import { githubRepositoryOf, previewChangesPullRequest, previewChangesRepository, publishChangesPullRequest, publishChangesRepository } from '../changePublish'
+import { draftChangesText } from '../changesDraft'
+import { isLocalPath } from '../pathChecks'
+import { gitHead } from '../worktrees'
 
 const elsewhere = (folder: unknown): folder is string => typeof folder === 'string' && !isHere(folder)
 const APART: BranchChanges = { uncommitted: [], committed: [], base: null, unread: true, apart: true }
+/** Cut off, something asked for may have been done all the same. */
+const CUT_OFF = { ok: false, error: 'That machine is not connected, or was cut off before it answered. Look at the changes again before you repeat this.' }
 
 export function registerChangesIpc(ipcMain: IpcMain): void {
   // The pages that show a folder on another machine: told to look again (see onLookAgainFar).
@@ -29,6 +33,17 @@ export function registerChangesIpc(ipcMain: IpcMain): void {
     if (answer.why === 'apart') return apart
     throw new Error(answer.message)
   }
+  /** Changes something in a session's folder, where the folder is. `cutOff`: the answer when its machine gives none. */
+  const act = (call: keyof typeof changeActions, cutOff: unknown) => async (e: IpcMainInvokeEvent, folder: unknown, ...args: unknown[]): Promise<unknown> => {
+    if (!elsewhere(folder)) return (changeActions[call] as (...given: unknown[]) => Promise<unknown>)(folder, ...args)
+    note(e.sender)
+    const answer = await askFar(folder, call, (path) => [path, ...args])
+    if (answer.ok) return answer.value
+    if (answer.why === 'apart') return cutOff
+    throw new Error(answer.message)
+  }
+  const headElsewhere = read('folder:head', null)
+  ipcMain.handle('folder:head', (e, folder: unknown) => (isLocalPath(folder) ? gitHead(folder) : headElsewhere(e, folder)))
   ipcMain.handle('changes:list', read('changes:list', APART))
   ipcMain.handle('changes:branches', read('changes:branches', []))
   ipcMain.handle('changes:commits', read('changes:commits', []))
@@ -43,22 +58,25 @@ export function registerChangesIpc(ipcMain: IpcMain): void {
     const there = await Promise.all(far.map(async (folder) => [folder, await farRepositoriesInside(folder)] as const))
     return { ...await repositoriesInside(asked.filter((folder) => !elsewhere(folder))), ...Object.fromEntries(there.filter(([, inside]) => inside.length)) }
   })
-  ipcMain.handle('changes:checkout-branches', (_e, folder) => checkoutBranches(folder))
-  ipcMain.handle('changes:switch', (_e, folder, name, create, working, confirmed) => switchBranch(folder, name, create, working, confirmed))
-  ipcMain.handle('changes:publish-state', (_e, folder, dialog) => changesPublishState(folder, dialog))
-  ipcMain.handle('changes:confirm-history', (_e, folder, change, message) => confirmHistoryChange(folder, change, message))
+  ipcMain.handle('changes:checkout-branches', read('changes:checkout-branches', null))
+  const switchBranch = act('changes:switch', CUT_OFF)
+  ipcMain.handle('changes:switch', (e, folder: unknown, name, create, working: unknown, confirmed) => switchBranch(e, folder, name, create,
+    // The agents at work on that machine, by their folders there.
+    elsewhere(folder) && Array.isArray(working) ? working.flatMap((at) => (typeof at === 'string' && machineKey(at) === machineKey(folder) ? parsePlace(at)?.path ?? [] : [])) : working, confirmed))
+  ipcMain.handle('changes:publish-state', read('changes:publish-state', null))
+  ipcMain.handle('changes:confirm-history', act('changes:confirm-history', CUT_OFF))
   ipcMain.handle('changes:preview-repository', (_e, folder, revision) => previewChangesRepository(folder, revision))
   ipcMain.handle('changes:publish-repository', (_e, folder, revision, draft) => publishChangesRepository(folder, revision, draft))
   ipcMain.handle('changes:github-repository', (_e, folder) => githubRepositoryOf(folder))
-  ipcMain.handle('changes:commit', (_e, folder, revision, message) => commitStagedChanges(folder, revision, message))
-  ipcMain.handle('changes:push', (_e, folder, revision) => pushChangesBranch(folder, revision))
-  ipcMain.handle('changes:pull', (_e, folder, revision) => pullChangesBranch(folder, revision))
+  ipcMain.handle('changes:commit', act('changes:commit', CUT_OFF))
+  ipcMain.handle('changes:push', act('changes:push', CUT_OFF))
+  ipcMain.handle('changes:pull', act('changes:pull', CUT_OFF))
   ipcMain.handle('changes:preview-pr', (_e, folder, revision) => previewChangesPullRequest(folder, revision))
   ipcMain.handle('changes:create-pr', (_e, folder, revision, draft) => publishChangesPullRequest(folder, revision, draft))
   ipcMain.handle('changes:draft-text', (_e, folder, revision, kind, sessionId, base) => draftChangesText(folder, revision, kind, sessionId, base))
-  ipcMain.handle('changes:discard', (_e, folder, path, untracked) => discardChangeFile(folder, path, untracked))
-  ipcMain.handle('changes:continue', (_e, folder, kind, token, withMarks) => continueGitOperation(folder, kind, token, withMarks))
-  ipcMain.handle('changes:abort', (_e, folder, kind, token) => abortGitOperation(folder, kind, token))
-  ipcMain.handle('changes:stage', (_e, folder, stage, path, oldPath, withMarks) => stageChangeFile(folder, stage, path, oldPath, withMarks))
-  ipcMain.handle('changes:stage-hunk', (_e, folder, scope, path, revision, hunk) => stageDiffHunk(folder, scope, path, revision, hunk))
+  ipcMain.handle('changes:discard', act('changes:discard', 'failed'))
+  ipcMain.handle('changes:continue', act('changes:continue', 'failed'))
+  ipcMain.handle('changes:abort', act('changes:abort', 'failed'))
+  ipcMain.handle('changes:stage', act('changes:stage', 'failed'))
+  ipcMain.handle('changes:stage-hunk', act('changes:stage-hunk', 'failed'))
 }

@@ -31,7 +31,9 @@ If the agent is not installed or not signed in there, the page says so and offer
 
 The **Changes** panel shows what changed in a session's folder there, as it does for one here: the files, their diffs and images, and the comparison with a branch or a commit. A note on a line goes to the agent there. The changes are read on that machine, with the git installed there, and only while it is connected.
 
-They are only shown for now. To stage, commit, push or switch branches, ask the agent, or use a terminal there.
+Stage, discard, commit, push, pull and switch branches from the panel too. They are done on that machine, with its git, its hooks and the sign-in that git has there. If the connection is lost before the answer comes, Oyakata says so and does not repeat it: look at the changes again first.
+
+Pull requests, publishing to GitHub and drafts of a message by an agent are not in the panel for a folder there yet.
 
 ## Open a page served there
 
@@ -59,7 +61,6 @@ The machine has to be awake: a computer that goes to sleep cannot be reached, an
 - Only a Claude Code chat reports its status through hooks. For a terminal there, the status comes from what it does and prints.
 - Schedules, bots, the phone and `oyakata session new` start sessions on this computer only.
 - The Files panel is for folders on this computer.
-- The Changes panel shows what changed there, but does not stage, commit, push or switch branches there.
 - Worktrees and pull requests are for folders on this computer.
 
 ## When it cannot connect
