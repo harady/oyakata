@@ -99,7 +99,7 @@ chmod +x Oyakata-*-x86_64.AppImage && ./Oyakata-*-x86_64.AppImage   # requires F
 
 If the AppImage asks for FUSE, [install FUSE 2](https://docs.appimage.org/user-guide/troubleshooting/fuse.html) (`sudo apt install libfuse2t64` on Ubuntu 24.04 and 26.04). If Japanese text appears as boxes, [install a Japanese font](docs/troubleshooting.md#on-linux-the-app-does-not-start-or-shows-boxes-for-japanese).
 
-Install and sign in to an agent CLI as above. On Linux, **closing the last window quits Oyakata** and stops its agents and shells. See [what differs on Linux](docs/install-and-update.md#what-differs-from-windows).
+Install and sign in to an agent CLI as above. On Linux, **closing the last window ends Oyakata and leaves its sessions running**; **Quit completely** in the **⋯** menu stops them. See [what differs on Linux](docs/install-and-update.md#what-differs-from-windows).
 
 ## Getting started
 

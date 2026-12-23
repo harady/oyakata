@@ -4,16 +4,15 @@
 // command is asked again). What was allowed is kept in a small file beside the other app data.
 
 import { app } from 'electron'
+import { isFar } from './farFiles'
+import { farRepoFile } from './farWorktrees'
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { repoSetupCommand, type RepoScript } from './repoSetupText'
+import { readRepoFile, repoSetupCommand, type RepoScript } from './repoSetupText'
 import { writeFileInPlaceSync } from './fileInPlace'
 import { projectKey } from '@oyakata/core'
 import { readFileSync } from 'node:fs'
 
-export const REPO_SETUP_FILE = 'oyakata.yaml'
-const FILE_MAX = 64 * 1024
 
 export interface RepoSetup {
   command: string
@@ -36,15 +35,13 @@ function allowedMap(script: RepoScript): Record<string, string> {
   }
 }
 
-/** The repository's command, and whether it was allowed as it is now; null when it has none. */
+/**
+ * The repository's command, and whether it was allowed as it is now; null when it has none. For one
+ * on another machine (`root` is its place) this throws while that is not connected.
+ */
 export async function readRepoSetup(root: string, script: RepoScript = 'setup'): Promise<RepoSetup | null> {
-  let text: string
-  try {
-    text = (await readFile(join(root, REPO_SETUP_FILE), 'utf8')).slice(0, FILE_MAX)
-  } catch {
-    return null
-  }
-  const command = repoSetupCommand(text, script)
+  const text = await (isFar(root) ? farRepoFile(root) : readRepoFile(root))
+  const command = text === null ? undefined : repoSetupCommand(text, script)
   if (!command) return null
   const hash = hashOf(command)
   return { command, hash, allowed: allowedMap(script)[projectKey(root, process.platform)] === hash }

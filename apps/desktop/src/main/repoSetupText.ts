@@ -1,10 +1,18 @@
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { JSON_SCHEMA, load } from 'js-yaml'
+
+export const REPO_SETUP_FILE = 'oyakata.yaml'
+const FILE_MAX = 64 * 1024
 
 const COMMAND_MAX = 4000
 
 // Control characters other than tab and newline, direction-changing and zero-width characters, and line/paragraph separators.
 // They make what the person is shown differ from what runs, so a command that has any is not accepted.
 const HIDDEN_CHARS = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u00AD\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/
+
+/** The text of a repository's oyakata.yaml; null when it has none. */
+export const readRepoFile = (root: string): Promise<string | null> => readFile(join(root, REPO_SETUP_FILE), 'utf8').then((text) => text.slice(0, FILE_MAX), () => null)
 
 /** The commands an oyakata.yaml can have: for a new worktree, and before one is deleted. */
 export type RepoScript = 'setup' | 'archive'
