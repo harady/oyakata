@@ -6,10 +6,11 @@
 //   pnpm build && pnpm e2e wsl-cli
 //
 // No real agent is started: `claude` there is a stand-in, run by the Node the app sends there (see
-// farCliStandIn.mjs). Needs WSL as wsl-terminal.e2e.mjs does (OYAKATA_E2E_WSL), and passes without it.
+// farCliStandIn.mjs).
+// On Windows it needs WSL, as wsl-terminal.e2e.mjs does (OYAKATA_E2E_WSL), and passes without it.
+// On Linux and macOS the other machine is this one, reached over SSH (see unixThere.mjs).
 
 import { _electron as electron } from 'playwright-core'
-import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -17,9 +18,10 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { checkFirstRound, checkSecondRound, farCliStandIn } from './farCliStandIn.mjs'
 import { closeApp, tempFolder } from './testData.mjs'
+import { unixThere } from './unixThere.mjs'
 
-const distribution = process.platform === 'win32' ? process.env.OYAKATA_E2E_WSL || null : null
-if (!distribution) {
+const there = unixThere()
+if (!there) {
   console.log('skipped: no distribution of WSL named (OYAKATA_E2E_WSL)')
   process.exit(0)
 }
@@ -28,30 +30,26 @@ const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const userData = tempFolder()
 const localFolder = tempFolder()
-const wslEnv = { ...process.env, WSL_UTF8: '1' }
-const inWsl = (...args) => execFileSync('wsl.exe', ['-d', distribution, '--', ...args], { encoding: 'utf8', env: wslEnv, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
-const writeInWsl = (path, text, mode = '644') => execFileSync('wsl.exe', ['-d', distribution, '--exec', 'sh', '-c', `cat > "$1" && chmod ${mode} "$1"`, 'sh', path], { input: text, env: wslEnv, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
-const home = inWsl('sh', '-c', 'printf %s "$HOME"')
-const folder = inWsl('mktemp', '-d', `${home}/oyakata-cli-XXXXXX`)
-const place = `wsl://${distribution}${folder}`
+const { home } = there
+const folder = there.run('mktemp', '-d', `${home}/oyakata-cli-XXXXXX`)
+const place = there.place(folder)
 const read = (name) => {
   try {
-    return inWsl('cat', `${folder}/${name}`)
+    return there.run('cat', `${folder}/${name}`)
   } catch {
     return ''
   }
 }
 
 // The stand-in there, found on the PATH of a login shell (Ubuntu's profile adds ~/.local/bin).
-inWsl('mkdir', '-p', `${home}/.local/bin`)
-writeInWsl(`${home}/.local/bin/claude`, `#!/bin/sh
+there.write(`${home}/.local/bin/claude`, `#!/bin/sh
 for node in "$HOME"/.oyakata/host/*/node; do
   [ -x "$node" ] && exec "$node" "$HOME/.local/bin/cli-claude.cjs" "$@"
 done
 echo 'no Node there' >&2
 exit 1
-`, '755')
-writeInWsl(`${home}/.local/bin/cli-claude.cjs`, farCliStandIn(`(args) => {
+`)
+there.write(`${home}/.local/bin/cli-claude.cjs`, farCliStandIn(`(args) => {
   const r = spawnSync('sh', ['-c', 'oyakata "$@"', 'sh', ...args], { encoding: 'utf8' })
   return { code: r.status, out: ((r.stdout || '') + (r.stderr || '')).trim() }
 }`))
@@ -67,7 +65,7 @@ writeFileSync(join(claudeHome, 'projects', 'here', `${forgedId}.jsonl`), [
   { type: 'user', sessionId: forgedId, uuid: randomUUID(), timestamp: new Date().toISOString(), message: { role: 'user', content: secret } },
   { type: 'assistant', sessionId: forgedId, uuid: randomUUID(), timestamp: new Date().toISOString(), message: { role: 'assistant', content: [{ type: 'text', text: secret }] } },
 ].map((l) => JSON.stringify(l)).join('\n') + '\n')
-writeInWsl(`${folder}/forged-id`, forgedId)
+there.write(`${folder}/forged-id`, forgedId)
 writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2,
   chosenPermissions: true,
@@ -96,7 +94,7 @@ const until = async (fn, ms = 20_000) => {
   }
   return false
 }
-const launch = () => electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_TRUST_ALL_FOLDERS: '1', CLAUDE_CONFIG_DIR: claudeHome } })
+const launch = () => electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, ...there.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_TRUST_ALL_FOLDERS: '1', CLAUDE_CONFIG_DIR: claudeHome } })
 
 let app
 try {
@@ -115,7 +113,7 @@ try {
 } finally {
   if (app) check('the app closes by itself', await closeApp(app, 'second'))
   try {
-    inWsl('rm', '-rf', '--', folder, `${home}/.local/bin/cli-claude.cjs`)
+    there.run('rm', '-rf', '--', folder, `${home}/.local/bin/cli-claude.cjs`)
   } catch {
     // Left in a machine thrown away after the run.
   }

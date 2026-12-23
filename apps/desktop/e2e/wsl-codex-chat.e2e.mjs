@@ -8,20 +8,21 @@
 //
 // No real agent is started: `codex` there is a small stand-in (written below, run by the Node the
 // app sends there) that answers the app-server's requests the way Codex does and writes its
-// conversation file. There is no `codex` on this computer. Needs WSL as wsl-terminal.e2e.mjs does
-// (OYAKATA_E2E_WSL), and passes without it.
+// conversation file. There is no `codex` on this computer.
+// On Windows it needs WSL, as wsl-terminal.e2e.mjs does (OYAKATA_E2E_WSL), and passes without it.
+// On Linux and macOS the other machine is this one, reached over SSH (see unixThere.mjs).
 
 import { _electron as electron } from 'playwright-core'
-import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { closeApp, tempFolder } from './testData.mjs'
+import { unixThere } from './unixThere.mjs'
 
-const distribution = process.platform === 'win32' ? process.env.OYAKATA_E2E_WSL || null : null
-if (!distribution) {
+const there = unixThere()
+if (!there) {
   console.log('skipped: no distribution of WSL named (OYAKATA_E2E_WSL)')
   process.exit(0)
 }
@@ -29,20 +30,15 @@ if (!distribution) {
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const userData = tempFolder()
-const wslEnv = { ...process.env, WSL_UTF8: '1' }
-const inWsl = (...args) => execFileSync('wsl.exe', ['-d', distribution, '--', ...args], { encoding: 'utf8', env: wslEnv, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
-// --exec: not through the shell there, which would read $1 itself.
-const writeInWsl = (path, text) => execFileSync('wsl.exe', ['-d', distribution, '--exec', 'sh', '-c', 'cat > "$1" && chmod +x "$1"', 'sh', path], { input: text, env: wslEnv, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
-const home = inWsl('sh', '-c', 'printf %s "$HOME"')
-const folder = inWsl('mktemp', '-d', `${home}/oyakata-check-XXXXXX`)
-const place = `wsl://${distribution}${folder}`
+const { home } = there
+const folder = there.run('mktemp', '-d', `${home}/oyakata-check-XXXXXX`)
+const place = there.place(folder)
 // Its own each run: a run again on the same machine finds the conversation of the one before there.
 const THREAD = randomUUID()
 
 // The stand-in there, found on the PATH of a login shell (Ubuntu's profile adds ~/.local/bin).
 // It runs on the Node the app sends with its host, as there is none of its own.
-inWsl('mkdir', '-p', `${home}/.local/bin`)
-writeInWsl(`${home}/.local/bin/codex`, `#!/bin/sh
+there.write(`${home}/.local/bin/codex`, `#!/bin/sh
 for node in "$HOME"/.oyakata/host/*/node; do
   [ -x "$node" ] && exec "$node" "$HOME/.local/bin/fake-codex.mjs" "$@"
 done
@@ -50,7 +46,7 @@ echo 'no Node there' >&2
 exit 1
 `)
 // What it is sent goes to sent.log in its folder, and how it was started to started.log.
-writeInWsl(`${home}/.local/bin/fake-codex.mjs`, `import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
+there.write(`${home}/.local/bin/fake-codex.mjs`, `import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
@@ -125,7 +121,7 @@ const until = async (fn, ms = 20_000) => {
 }
 const readThere = (name) => {
   try {
-    return inWsl('cat', `${folder}/${name}`)
+    return there.run('cat', `${folder}/${name}`)
   } catch {
     return ''
   }
@@ -134,12 +130,12 @@ const sent = () => readThere('sent.log').split('\n').filter(Boolean).map((l) => 
 
 const launch = () => {
   // This check asks about the folder itself: the blanket answer other checks give is taken away.
-  const env = { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' }
+  const env = { ...process.env, ...there.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' }
   delete env.OYAKATA_TRUST_ALL_FOLDERS
   return electron.launch({ executablePath: electronPath, args: [appDir], env })
 }
 
-const answer = (said) => `Got it: ${said} | ${folder} | linux | `
+const answer = (said) => `Got it: ${said} | ${folder} | ${there.system} | `
 seed()
 let app = await launch()
 try {
@@ -168,7 +164,7 @@ try {
   check('as a new one, not a resume of one nobody made', !sent().some((m) => m.method === 'thread/resume'))
   check('its conversation is opened in the folder there', opened?.params?.cwd === folder, JSON.stringify(opened))
   const all = readThere('sent.log')
-  check('nothing it is told holds a path of this computer', !/(^|[^A-Za-z])[A-Z]:(\\\\|\/)/.test(all) && !all.includes('wsl://'), all.slice(0, 600))
+  check('nothing it is told holds a path of this computer', !/(^|[^A-Za-z])[A-Z]:(\\\\|\/)/.test(all) && !/(wsl|ssh):\/\//.test(all), all.slice(0, 600))
 
   check('the app closes by itself', await closeApp(app, 'first'))
   app = await launch()
@@ -187,7 +183,7 @@ try {
 } finally {
   check('the app closes by itself', await closeApp(app, 'second'))
   try {
-    inWsl('rm', '-rf', '--', folder)
+    there.run('rm', '-rf', '--', folder)
   } catch {
     // Left in a machine thrown away after the run.
   }
