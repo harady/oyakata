@@ -6,8 +6,8 @@ import { copyAcpConversation } from '../acpCopy'
 import { acpCancel, acpSend, acpSetOptions } from '../acpSessions'
 import { appState, savedSettings } from '../appState'
 import { notePrompt, goalChanged } from '../attention'
-import { streamAddDirectory, streamContext, streamInterrupt, streamMcp, streamSend, streamSetOptions, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
-import { changeCodexGoal, codexFollowUps, codexGoalOf, codexPlanMode, codexServerInterrupt, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStopTask, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
+import { streamAddDirectory, streamAtRest, streamContext, streamInterrupt, streamMcp, streamSend, streamSetOptions, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
+import { changeCodexGoal, codexFollowUps, codexGoalOf, codexPlanMode, codexServerAtRest, codexServerInterrupt, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStopTask, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
 import { askClaudeSideQuestion, cancelClaudeSideQuestion } from '../claudeSideQuestion'
 import { askAcpSideQuestion, cancelAcpSideQuestion } from '../acpSideQuestion'
 import { askCodexSideQuestion, cancelCodexSideQuestion } from '../codexSideQuestion'
@@ -45,7 +45,7 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
       : []
     return files.map((a) => ({ path: a.path, image: a.image === true }))
   }
-  ipcMain.handle('stream:send', (_e, sessionId: unknown, text: unknown, attachments: unknown, source: unknown) => {
+  ipcMain.handle('stream:send', (_e, sessionId: unknown, text: unknown, attachments: unknown, source: unknown, onlyAtRest: unknown) => {
     if (typeof sessionId !== 'string' || typeof text !== 'string' || movingSessions.has(sessionId) || unconfirmedCodex.has(sessionId)) return false
     // Told to stop, it may still take what is written to it for as long as it takes to end, and never read it.
     if (!ptys.has(sessionId)) return false
@@ -53,6 +53,8 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     const kind = chatKind(sessionId)
     const acp = kind === 'acp'
     const codex = kind === 'codex'
+    // Asked here, as it is sent: a message from another window or the phone may have come just before.
+    if (onlyAtRest === true && (acp || !(codex ? codexServerAtRest(sessionId) : streamAtRest(sessionId)))) return false
     if (codex) return codexServerSend(sessionId, text, clean, source)
     const sent = acp ? acpSend(sessionId, text, clean, source) : streamSend(sessionId, text, clean)
     if (sent && (text.trim() || clean.length)) notePrompt(sessionId, source)

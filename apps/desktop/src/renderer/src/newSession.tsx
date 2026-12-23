@@ -34,6 +34,7 @@ import {
   type Machine,
   parsePlace,
   placePlatform,
+  placeText,
   type PullRequestToWorkOn,
   githubWorkItem,
   type Session,
@@ -50,7 +51,7 @@ import { AgentMark, BranchIcon } from './agentMark'
 import { openFile } from './files'
 import { AttachmentList, namedImage, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { CloneFromUrl } from './cloneFromUrl'
-import { FarFolder, farFolderLabel } from './farFolder'
+import { FarFolder, farFolderLabel, notInWslText, wslFolder, type WslFolder } from './farFolder'
 import { useHalfPane } from './halfPane'
 import { useMissingGitHint } from './gitHead'
 import { nameInside, useRepositoriesInside } from './appHooks/useRepositoriesInside'
@@ -200,7 +201,10 @@ export function NewSessionPage(props: {
   const ready = folderReady && !missing
   const [folderQuery, setFolderQuery] = useState('')
   const [cloning, setCloning] = useState(false)
-  const [picksFar, setPicksFar] = useState(false)
+  const [picksFar, setPicksFar] = useState<boolean | WslFolder>(false)
+  // A folder chosen in the system's dialog that no session can run in, and why.
+  const [notTaken, setNotTaken] = useState<string | null>(null)
+  useEffect(() => setNotTaken(null), [session.cwd, picksFar])
   const asSearchText = (path: string) => path.replace(/\\/g, '/').toLowerCase()
   const folderNeedle = asSearchText(folderQuery.trim())
   // Files for the agent to start with. A plain shell takes none (a pasted path would run as a
@@ -374,8 +378,15 @@ export function NewSessionPage(props: {
       pickListedFolder(p)
     }).catch(() => undefined).finally(() => setMakingScratch(false))
   }
-  const chooseFolder = () => void window.oyakata.pickFolder().then((p) => {
+  const chooseFolder = () => void window.oyakata.pickFolder().then(async (p) => {
     if (!p) return
+    const wsl = await wslFolder(p)
+    setNotTaken(typeof wsl === 'string' ? notInWslText(wsl) : null)
+    if (typeof wsl === 'string') return
+    if (wsl) {
+      setCloning(false)
+      return setPicksFar(wsl)
+    }
     props.onPickFolder(p)
     setFolderQuery('')
   })
@@ -499,6 +510,7 @@ export function NewSessionPage(props: {
                   <span className="pi-label">{t('Choose a folder…')}</span>
                 </span>
               </button>
+              {notTaken && <p className="hint clone-error" role="alert">{notTaken}</p>}
               <button className="pick-item more" aria-expanded={cloning} onClick={() => { setCloning((open) => !open); setPicksFar(false) }}>
                 <span className="pi-text">
                   <span className="pi-label">{t('Clone from URL…')}</span>
@@ -515,7 +527,7 @@ export function NewSessionPage(props: {
                   }}
                 />
               )}
-              <button className="pick-item more" aria-expanded={picksFar} onClick={() => { setPicksFar((open) => !open); setCloning(false) }}>
+              <button className="pick-item more" aria-expanded={!!picksFar} onClick={() => { setPicksFar((open) => !open); setCloning(false) }}>
                 <span className="pi-text">
                   <span className="pi-label">{farFolderLabel()}</span>
                 </span>
@@ -523,6 +535,8 @@ export function NewSessionPage(props: {
               </button>
               {picksFar && (
                 <FarFolder
+                  key={picksFar === true ? '' : placeText(picksFar.machine, picksFar.path)}
+                  start={picksFar === true ? undefined : picksFar}
                   onClose={() => setPicksFar(false)}
                   onDone={(folder) => {
                     setPicksFar(false)

@@ -224,6 +224,36 @@ try {
     writeFileSync(join(work, 'after-the-cut.txt'), '')
     check('and a file made after that shows', await until(() => files.locator('[data-path="after-the-cut.txt"]').isVisible(), 30_000), (await files.innerText()).slice(0, 600))
 
+    // The one that deletes there is ended partway through a large folder.
+    const leftIn = (name) => (existsSync(join(work, name)) ? readdirSync(join(work, name)).length : 0)
+    const askToDelete = async () => {
+      await files.locator('[data-path="many"]').click({ button: 'right' })
+      await page.locator('.menu-item').filter({ hasText: /^Delete permanently…/ }).click()
+      await page.locator('.file-tree-dialog').getByRole('button', { name: 'Delete permanently' }).click()
+    }
+    const dialog = page.locator('.file-tree-dialog')
+    const all = leftIn('many')
+    const beside = () => readdirSync(work).filter((name) => name !== 'many').sort().join()
+    const others = beside()
+    await askToDelete()
+    // Looked at without a pause: it takes a second or so.
+    for (const end = Date.now() + 20_000; leftIn('many') === all && Date.now() < end; );
+    writeFileSync(join(root, 'down'), '')
+    execFileSync('pkill', ['-f', 'far\\.js.{1,3}folder'])
+    check('cut off while a large folder is deleted, it says that some of it may be gone', await until(async () => (await dialog.innerText()).includes('Some or all of it may be deleted already: look at the files again first.'), 30_000), await dialog.innerText({ timeout: 500 }).catch(() => 'no dialog'))
+    const left = leftIn('many')
+    check('which is so, and nothing beside it is', left > 0 && left < all && beside() === others, `${left} of ${all} left; ${beside()}`)
+    console.log(`     ${left} of ${all} were left`)
+    await shot('files-delete-cut-off')
+    await page.keyboard.press('Escape')
+    rmSync(join(root, 'down'))
+    check('once it can be reached, what is left is still listed', (await until(async () => {
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      return !(await apart.isVisible())
+    }, 30_000)) && (await files.locator('[data-path="many"]').isVisible()), (await files.innerText()).slice(0, 600))
+    await askToDelete()
+    check('and deleted when asked again', (await until(async () => (await dialog.count()) === 0 && !existsSync(join(work, 'many')), 30_000)) && beside() === others, await dialog.innerText({ timeout: 500 }).catch(() => ''))
+
     const tree = join(there, 'work', 'the fix')
     gitIn(work)('worktree', 'add', '-q', '-b', 'fix', tree)
     // Taken before origin, which is a folder.
