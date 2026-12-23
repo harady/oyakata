@@ -400,11 +400,7 @@ jobs:
           ssh -o BatchMode=yes far-person git --version
       - name: Archived worktrees there
         working-directory: apps/desktop
-        run: node e2e/far-windows.e2e.mjs far-person
-      - name: Cut as it sends and saves
-        if: '!cancelled()'
-        working-directory: apps/desktop
-        run: node e2e/cut-windows.mjs far-person
+        run: node e2e/cut-making.mjs far-person
       - name: Keep the pictures
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

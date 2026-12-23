@@ -17,7 +17,7 @@ mkdir "$1/app"; cd "$1/app"
 git init -q -b main
 echo one > a.txt; git add a.txt
 git -c user.name=t -c user.email=t@example.com commit -qm first
-printf '#!/bin/sh\\necho x >> "%s/started"\\nsleep 8\\necho x >> "%s/finished"\\n' "$1" "$1" > .git/hooks/post-checkout
+printf '#!/bin/sh\\necho x >> "%s/started"\\nsleep 20\\necho x >> "%s/finished"\\n' "$1" "$1" > .git/hooks/post-checkout
 chmod +x .git/hooks/post-checkout`, base)
 const look = () => far.bash(`cd "$1/app"
 echo "hook started $(cat ../started 2>/dev/null | wc -l | tr -d ' ') finished $(cat ../finished 2>/dev/null | wc -l | tr -d ' ')"
@@ -38,20 +38,34 @@ try {
   const connect = () => page.evaluate((m) => window.oyakata.connectMachine(m, true), far.machine)
   console.log('SAID connect', JSON.stringify(await connect()))
   const make = (name) => page.evaluate(([at, name]) => window.oyakata.createWorktree(at, { name }), [far.place(repo), name])
-  console.log('SAID uncut', JSON.stringify(await make('whole')), '|', look())
+  let whole
+  for (let i = 0; i < 20; i++) {
+    whole = await make('whole')
+    if (whole.ok) break
+    await wait(1000)
+  }
+  console.log('SAID uncut', JSON.stringify(whole).slice(0, 60), '|', look())
+  if (!whole.ok) throw new Error('never connected')
   const making = make('cut')
-  for (let i = 0; i < 100 && !/started 2/.test(look()); i++) await wait(100)
+  for (let i = 0; i < 100 && !/started 2 /.test(look()); i++) await wait(100)
   console.log('SAID while it is made', look())
   const restore = await far.cut(app)
   const from = Date.now()
+  console.log('SAID just cut', look())
   console.log('SAID cut', JSON.stringify(await making), `after ${Date.now() - from} ms`)
-  for (const at of [1, 5, 15, 30]) {
+  for (const at of [1, 5, 15, 30, 45]) {
     await wait(Math.max(0, at * 1000 - (Date.now() - from)))
     console.log(`SAID ${at} s after the cut:`, look())
   }
   await restore()
   console.log('SAID connect again', JSON.stringify(await connect()))
-  console.log('SAID same name again', JSON.stringify(await make('cut')), '|', look())
+  let again
+  for (let i = 0; i < 20; i++) {
+    again = await make('cut')
+    if (again.ok || !/not connected|cut off/i.test(again.error)) break
+    await wait(1000)
+  }
+  console.log('SAID same name again', JSON.stringify(again), '|', look())
 } finally {
   await closeApp(app)
 }
