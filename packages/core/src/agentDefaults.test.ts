@@ -1,6 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  defaultToAskFor,
+  findRunningModel,
+  sameModel,
   claudeDefaultPermission,
   claudeDefaults,
   codexDefaults,
@@ -218,7 +221,10 @@ test('Codex’s defaults come from config.toml, or the active profile', () => {
 test('Codex’s permission mode comes from its sandbox and approval policy, when they are one of its presets', () => {
   const mode = (text: string) => codexDefaults(text).permission
   assert.equal(mode('sandbox_mode = "danger-full-access"\napproval_policy = "never"'), 'full-access')
-  assert.equal(mode('sandbox_mode = "workspace-write"\napproval_policy = "on-request"'), 'workspace-write')
+  assert.equal(mode('sandbox_mode = "workspace-write"\napproval_policy = "on-request"\napprovals_reviewer = "user"'), 'workspace-write')
+  // Codex reviews the requests itself, or may (no reviewer named): not the preset that asks.
+  assert.equal(mode('sandbox_mode = "workspace-write"\napproval_policy = "on-request"'), undefined)
+  assert.equal(mode('sandbox_mode = "workspace-write"\napproval_policy = "on-request"\napprovals_reviewer = "auto_review"'), undefined)
   assert.equal(mode('sandbox_mode = "read-only"'), 'read-only')
   assert.equal(mode('profile = "yolo"\nsandbox_mode = "read-only"\n[profiles.yolo]\nsandbox_mode = "danger-full-access"\napproval_policy = "never"'), 'full-access')
   // Not one of them (or not all of it set): no mode is claimed.
@@ -229,7 +235,7 @@ test('Codex’s permission mode comes from its sandbox and approval policy, when
 
 test('Codex’s settings are read under the table TOML puts them in', () => {
   const mode = (text: string) => codexDefaults(text).permission
-  const work = 'profile = "work"\n[profiles.work]\nsandbox_mode = "workspace-write"\napproval_policy = "on-request"\n'
+  const work = 'profile = "work"\n[profiles.work]\nsandbox_mode = "workspace-write"\napproval_policy = "on-request"\napprovals_reviewer = "user"\n'
   // A profile not chosen changes nothing, a comment after its name or not.
   assert.equal(mode(`${work}[profiles.notes]\nsandbox_mode = "read-only"\n`), 'workspace-write')
   assert.equal(mode(`${work}[profiles.notes] # for reading only\nsandbox_mode = "read-only"\n`), 'workspace-write')
@@ -260,4 +266,23 @@ test('Claude Code’s permission mode comes from the settings file that wins', (
 test('Grok Build’s default model comes from grok models', () => {
   assert.deepEqual(grokDefaults('You are logged in with grok.com.\n\nDefault model: grok-test\n\nAvailable models:\n  * grok-test (default)'), { model: 'grok-test' })
   assert.deepEqual(grokDefaults('Not logged in'), {})
+})
+
+test('a running model is matched to its row, whatever the size of its window', () => {
+  const list = [{ id: 'opus', label: 'Opus 5.6', model: 'claude-opus-5-6' }, { id: 'sonnet', label: 'Sonnet 5.6', model: 'claude-sonnet-5-6' }]
+  assert.equal(findRunningModel(list, 'claude-sonnet-5-6')?.id, 'sonnet')
+  assert.equal(findRunningModel(list, 'claude-opus-5-6[1m]')?.id, 'opus')
+  assert.equal(findRunningModel(list, 'another'), undefined)
+  assert.equal(sameModel(list, 'opus[1m]', 'claude-opus-5-6'), true)
+  assert.equal(sameModel(list, 'opus', 'claude-sonnet-5-6'), false)
+  assert.equal(sameModel(list, 'another', 'another[1m]'), true)
+})
+
+test('Default names the default model where a conversation would stay on another', () => {
+  // On the default already, or no conversation yet: nothing to ask for.
+  assert.equal(defaultToAskFor({ conversation: true, runsDefault: true, byDefault: 'opus' }), undefined)
+  assert.equal(defaultToAskFor({ conversation: false, chosen: 'sonnet', runsDefault: false, byDefault: 'opus' }), undefined)
+  // Switched inside the agent, or chosen here before.
+  assert.equal(defaultToAskFor({ conversation: true, runsDefault: false, byDefault: 'opus' }), 'opus')
+  assert.equal(defaultToAskFor({ conversation: true, chosen: 'sonnet', runsDefault: false, byDefault: 'opus' }), 'opus')
 })

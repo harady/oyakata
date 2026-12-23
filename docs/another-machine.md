@@ -26,13 +26,18 @@ If the agent is not installed or not signed in there, the page says so and offer
 
 ## What does not work there yet
 
-- A session there cannot use the `oyakata` command, and hooks do not report its status: the status comes from what the session does and prints.
+- A session there cannot use the `oyakata` command.
+- Only a Claude Code chat reports its status through hooks. For a terminal there, the status comes from what it does and prints.
 - Schedules, bots, the phone and `oyakata session new` start sessions on this computer only.
 - The Files and Changes panels, worktrees and pull requests are for folders on this computer.
 
 ## When it cannot connect
 
 The page shows what `ssh` answered. **Try it in a terminal** opens a terminal with the `ssh` command typed, where it can ask you what it needs, such as a password or whether you trust a new computer. Oyakata itself connects without asking anything, so a computer that wants a password each time needs a key, or a key kept by an SSH agent.
+
+## When the connection is lost
+
+The session's pane says that the connection to that machine was lost. **Restart** connects again. A terminal that still runs there is taken up where it is, and a chat goes on with its conversation.
 
 ## When sessions there end with the connection
 

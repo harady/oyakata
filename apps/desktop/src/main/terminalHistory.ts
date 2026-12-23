@@ -6,10 +6,10 @@ import { app } from 'electron'
 import { mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { rename, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { isPlainSessionId, parseState, TERMINAL_MODES_RESET, terminalHistoryRoom, terminalHistoryText, terminalScrollback } from '@oyakata/core'
+import { isPlainSessionId, TERMINAL_MODES_RESET, terminalHistoryRoom, terminalHistoryText, terminalScrollback } from '@oyakata/core'
 import type { TerminalSize } from '../shared/api'
 import { OutputTail } from '../shared/hostProtocol'
-import { appState, savedSettings, sessionById } from './appState'
+import { savedSettings, sessionById, stateNamingSessions } from './appState'
 import { terminalSizes } from './mainContext'
 
 /** How often what changed is written, and what is kept for sessions that are gone removed (ms). */
@@ -93,7 +93,7 @@ function toWrite(sessionId: string, k: Kept): string {
  */
 function dropGone(): void {
   // A state that could not be read names no session: nothing is taken for gone then.
-  const sessions = parseState(appState())?.sessions
+  const sessions = stateNamingSessions()?.sessions
   if (!sessions) return
   const there = new Set(sessions.map((s) => s.id))
   for (const sessionId of kept.keys()) if (!there.has(sessionId)) forget(sessionId)

@@ -8,7 +8,7 @@
 //   Agents        the command each agent starts with
 
 import type { AppState, Session, SessionView, VendorId } from './index.ts'
-import { VENDORS, hasChatView, isCustomAgentId, validCustomAgents, vendorById, type CustomAgent } from './index.ts'
+import { VENDORS, hasChatView, isCustomAgentId, isRemovedAgent, validCustomAgents, vendorById, type CustomAgent } from './index.ts'
 import { acpAgentArgs } from './acpAgents.ts'
 import { isHere, machineKey } from './place.ts'
 import { cleanLaunchOptions, hasLaunchOptions, isValidOptionValue, permissionChoices, PERMISSION_LEVELS, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
@@ -631,10 +631,12 @@ function cleanFontSize(value: unknown): number | undefined {
   return Math.min(TERMINAL_FONT_SIZE.max, Math.max(TERMINAL_FONT_SIZE.min, Math.round(value)))
 }
 
+/** The agent new sessions start with; one since removed from the settings is passed over. */
 export function defaultVendor(settings: AppSettings | undefined, cwd?: string): VendorId {
   const own = cwd ? projectPreference(settings, cwd)?.agent : undefined
-  if (own && isVendorId(own)) return own
-  return settings?.defaultVendor ?? 'claude'
+  if (own && isVendorId(own) && !isRemovedAgent(own)) return own
+  const chosen = settings?.defaultVendor
+  return chosen && !isRemovedAgent(chosen) ? chosen : 'claude'
 }
 
 /** Whether this agent can start in the app's chat, including agents that use ACP. */
@@ -741,6 +743,15 @@ function launchWithoutRemembered(settings: AppSettings | undefined, vendor: Vend
   if (!own) return general
   const permission = own.permission && permissionChoices(vendor).some((c) => c.id === own.permission) ? own.permission : undefined
   return { ...general, ...own, ...(permission ? { permission } : own.permission ? { permission: general?.permission } : {}) }
+}
+
+/**
+ * The options of a start nobody looks at first (a scheduled task's, a phone's, which shows no mode):
+ * the project's own, then the general default. The mode last picked in the folder is left out: it
+ * was picked for a session someone was at, and would loosen a task made to ask.
+ */
+export function unattendedDefaults(settings: AppSettings | undefined, vendor: VendorId, project: string): LaunchOptions {
+  return withoutForbiddenPermission(settings, launchWithoutRemembered(settings, vendor, project)) ?? {}
 }
 
 /** The options a new session for this agent starts with, before the user changes them. */
@@ -1434,6 +1445,93 @@ export function setVendorCommand(state: AppState, vendor: VendorId, command: str
 // --- Loading -----------------------------------------------------------------
 
 /** Reads settings saved on disk, keeping only what is usable. */
+/**
+ * Every key of AppSettings. parseSettings keeps the others as they were (a newer version's, for
+ * going back to it): one it knows and drops, for a value it cannot use, must be named here.
+ */
+const SETTINGS_KEYS = [
+  'accentColor',
+  'accounts',
+  'agentEnv',
+  'agentStatusHooks',
+  'allowSkippingPermissions',
+  'appFontFamily',
+  'archiveFinishedPullRequests',
+  'branchPrefix',
+  'browserDefaultZoom',
+  'browserIdleHours',
+  'browserLinksInApp',
+  'browserProfile',
+  'browserProfiles',
+  'chatTextSize',
+  'chatWidth',
+  'claudePromptSuggestions',
+  'cleanBrowserUserAgent',
+  'commands',
+  'compactIdleClaude',
+  'customAgents',
+  'defaultSessionView',
+  'defaultVendor',
+  'diffColors',
+  'editorFinalNewline',
+  'editorFontFamily',
+  'editorFormatOnSave',
+  'editorMinimap',
+  'editorWordWrap',
+  'followUps',
+  'hiddenAgents',
+  'hideBotsSection',
+  'hideDetachedWorktrees',
+  'installUpdatesOnQuit',
+  'interfaceDensity',
+  'keepAwake',
+  'keepProcessorsFree',
+  'language',
+  'lastAccounts',
+  'lowerAgentPriority',
+  'mobile',
+  'mobileRelay',
+  'newSessionDefaults',
+  'notificationSound',
+  'notificationVolume',
+  'notifyFinished',
+  'notifyNeedsYou',
+  'quickCommands',
+  'recentModels',
+  'rememberedPermissions',
+  'rememberedWorktrees',
+  'repositoryPreferences',
+  'sendWithModifierEnter',
+  'sessionViews',
+  'shell',
+  'shortcutKeys',
+  'terminalBoldBright',
+  'terminalClipboardWrites',
+  'terminalColorTheme',
+  'terminalCursor',
+  'terminalCursorBlink',
+  'terminalFontFamily',
+  'terminalFontSize',
+  'terminalLineHeight',
+  'terminalPadding',
+  'terminalPalettes',
+  'terminalScrollback',
+  'terminalUrlClick',
+  'terminalYenBackslash',
+  'theme',
+  'trustedFolders',
+  'updateChannel',
+  'updateFolder',
+  'updateMode',
+  'workbenchSort',
+  'worktreeFolder',
+  'worktreeSetups',
+] as const satisfies readonly (keyof AppSettings)[]
+// Fails to compile when a key of AppSettings is not in SETTINGS_KEYS.
+const everySettingsKey: Exclude<keyof AppSettings, (typeof SETTINGS_KEYS)[number]> extends never ? true : never = true
+void everySettingsKey
+const KNOWN_SETTINGS: ReadonlySet<string> = new Set(SETTINGS_KEYS)
+
 export function parseSettings(raw: unknown): AppSettings {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const settings: AppSettings = { commands: {} }
@@ -1608,6 +1706,8 @@ export function parseSettings(raw: unknown): AppSettings {
       if (clean && isVendorId(vendor) && vendor !== 'shell') settings.commands![vendor] = clean
     }
   }
+  // What a newer version saved that this one does not know is kept, for going back to it.
+  for (const [key, value] of Object.entries(r)) if (!KNOWN_SETTINGS.has(key) && key !== '__proto__') (settings as Record<string, unknown>)[key] = value
   return settings
 }
 
@@ -1644,6 +1744,35 @@ export function claudeTrustsFolder(claudeJson: string | undefined, folder: strin
   } catch {
     return false
   }
+}
+
+/**
+ * Whether Codex's own record (its `config.toml`, read as text) says something of one of these
+ * folders, trusted or not. Only the folders themselves count, not those they are in, as Codex
+ * looks up the folder it works in and the root of its repository. Only read, never written.
+ */
+export function codexKnowsFolder(configToml: string | undefined, folders: readonly string[]): boolean {
+  if (!configToml) return false
+  const key = (path: string) => trustKey(path.replace(/^\\\\\?\\/, ''))
+  const asked = new Set(folders.map(key))
+  let project: string | undefined
+  for (const line of configToml.split(/\r?\n/)) {
+    const table = /^\s*\[/.test(line)
+    if (table) {
+      const named = /^\s*\[\s*projects\s*\.\s*(?:'([^']*)'|("(?:[^"\\]|\\.)*"))\s*\]\s*(?:#.*)?$/.exec(line)
+      project = named?.[1]
+      if (named?.[2]) {
+        try {
+          project = JSON.parse(named[2]) as string
+        } catch {
+          project = undefined
+        }
+      }
+    } else if (project !== undefined && /^\s*trust_level\s*=\s*["'](?:trusted|untrusted)["']/.test(line) && asked.has(key(project))) {
+      return true
+    }
+  }
+  return false
 }
 
 /** What a chat's start answers when the folder is not trusted yet (the page asks the user). */
