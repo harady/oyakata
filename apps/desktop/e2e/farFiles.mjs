@@ -92,6 +92,22 @@ export async function checkFilesThere(page, check, until, { app, write, place, c
   await choose('docs/drafts/first.txt', 'Rename')
   await name('second.txt')
   check('it gets another name there', (await until(() => row('docs/drafts/second.txt').isVisible(), 30_000)) && !(await isThere('docs/drafts', 'first.txt')), await text())
+  // Deleted, or given another name, before what was typed in it is saved.
+  const gone = editor.getByText('This file was deleted on disk. Your edits are kept here.')
+  for (const [what, take] of [['renamed', (at) => window.oyakata.renameFolderEntry(at, 'docs/drafts/second.txt', 'third.txt')], ['deleted', (at) => window.oyakata.deleteFarEntry(at, 'docs/drafts/third.txt')]]) {
+    const path = what === 'renamed' ? 'docs/drafts/second.txt' : 'docs/drafts/third.txt'
+    await row(path).dblclick({ timeout: 30_000 })
+    await until(async () => (await page.locator('.pane').getByText(path.split('/').at(-1)).count()) > 0 && (await lines()).trim() === '', 30_000)
+    await editor.locator('.view-lines').click()
+    await page.keyboard.type(`typed before it was ${what}`)
+    await page.evaluate(take, place)
+    check(`what is typed in a file that is ${what} meanwhile is kept, and it says so`, (await until(() => gone.isVisible(), 30_000)) && (await lines()).includes(`typed before it was ${what}`), await editor.innerText())
+    if (what === 'renamed') {
+      check('the file under its new name has none of it', (await page.evaluate(async (at) => (await window.oyakata.readTextFile(`${at}/docs/drafts/third.txt`)).text, place)) === '')
+    }
+    await editor.getByRole('button', { name: 'Save it again' }).click()
+    check('and it is saved anew when asked', await until(async () => (await page.evaluate(async ([at, path]) => (await window.oyakata.readTextFile(`${at}/${path}`)).text, [place, path])) === `typed before it was ${what}`, 20_000))
+  }
   await choose('docs/drafts', 'Delete permanently')
   check('deleting says that it is for good, and from which machine', /everything in it from .+\? This cannot be undone\./.test(await dialog.innerText()), await dialog.innerText())
   await shot('files-delete')
