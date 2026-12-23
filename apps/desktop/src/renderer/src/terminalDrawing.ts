@@ -10,7 +10,7 @@ import { t } from './i18n'
 import { droppedFiles } from './files'
 import { entries, currentPool, poolElement, settingsSource, composing, lastInputAt, typedAfterMail, firstMessages, outputAt, startedIn } from './terminalState'
 import type { Drawing, Entry } from './terminalTypes'
-import { mergeInfo } from './terminalStores'
+import { clearInfo, mergeInfo } from './terminalStores'
 import { hoveredLink, showLinkMenu, openLink, pointAt, providePathLinks } from './terminalLinks'
 import { appearance, terminalTheme } from './terminalAppearance'
 import { replaying, bottomLines, claudeCursorAtPromptStart, screenLines } from './terminalScreen'
@@ -89,7 +89,11 @@ export function drawOutput(id: string, e: Entry, d: Drawing, data: string, again
   }
   if (e.vendor !== 'shell' && !e.agentEnded) {
     const read = readAgentEndedMark(e.agentEndedTail ?? '', data)
-    if (read.seen) e.agentEnded = true
+    if (read.seen) {
+      e.agentEnded = true
+      // Nothing feeds what it said of itself any more (its context count, its model): it is not kept as if it ran.
+      clearInfo(id)
+    }
     e.agentEndedTail = read.seen ? undefined : read.tail
   }
   const first = firstMessages.get(id)

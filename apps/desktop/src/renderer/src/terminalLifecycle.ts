@@ -90,6 +90,8 @@ function wireIpc(): void {
       if (drawnElsewhereHas(id)) setStatusElsewhere(id, 'exited')
       return
     }
+    // Nothing feeds what it said of itself any more (its context count, its mode): the next process starts it over.
+    clearInfo(id)
     if (e.stream) {
       e.exitError = error
       resumeAgainLater(id, e, error)
@@ -161,7 +163,7 @@ function wireIpc(): void {
   })
   window.oyakata.onAgentChildDescribed((id, agentId, description) => setChildren(id, describeChild(childrenOf(id), agentId, description)))
   window.oyakata.onVendorSession((id, vendorSessionId) => emitVendorSession(id, vendorSessionId))
-  window.oyakata.onAgentInfo((id, info) => entries.has(id) && mergeInfo(id, info))
+  window.oyakata.onAgentInfo((id, info) => entries.has(id) && !entries.get(id)?.agentEnded && mergeInfo(id, info))
   window.oyakata.onOwnedTerminals((ids) => setOwnedTerminals(ids))
   void window.oyakata.agentStatuses().then((list) => {
     for (const [id, status] of list) setStatusElsewhere(id, status)
