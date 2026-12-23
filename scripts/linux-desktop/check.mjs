@@ -70,7 +70,7 @@ try {
   await hand('key enter'); await wait(600)
   check('Japanese goes into the terminal', /日本|にほんご|ニホンゴ/.test(await text()), JSON.stringify((await text()).slice(-200)))
   await hand('key ' + SWITCH); await wait(800); await hand('key ctrl+c')
-  await press(page.locator('.sidebar').getByRole('button', { name: /新しいセッション$|新規セッション$|New session$/ }).first())
+  await press(page.locator('.side-new').first())
   const box = page.locator('.new-page textarea').first(), value = () => box.inputValue()
   await box.waitFor({ timeout: 20000 }); await press(box)
   await hand('key ' + SWITCH); await wait(1200)
