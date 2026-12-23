@@ -54,3 +54,7 @@ Then neither is sandboxed. If that matters to you, install the .deb or .rpm inst
 - Closing the last window quits Oyakata. A shell closes without a warning, and so do jobs it started with `&`. Finish your work before you close the window.
 - Agents stop when Oyakata quits, and their conversations resume when it starts again. Restarting to update leaves them running, as on Windows.
 - **Update from** a folder of your own builds works on Windows only.
+
+## Going back to an earlier version
+
+Install the earlier version over the newer one; your data folder stays. Through 1.x, going back one minor release (from 1.3.x to any 1.2.x) keeps your sessions, workbenches and settings, along with what the newer version added to them, so updating again finds them as they were. A version that does not keep what it does not know drops those additions as it saves. So do the bots, scheduled tasks, items and paired phones of every version for now. If the newer version saved its state in a form the earlier one cannot read, the earlier one leaves that state as it is and says so under the top bar. It then saves nothing to it.

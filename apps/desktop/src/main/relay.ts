@@ -30,7 +30,7 @@ import {
   type RelayMessage,
 } from '@oyakata/core'
 import type { RelayStatus } from '../shared/api.ts'
-import { renameSyncInTime, writeWholeSync } from './fileInPlace.ts'
+import { isUnread, readJsonKeepingUnreadable, renameSyncInTime, writeWholeSync } from './fileInPlace.ts'
 
 /** The relay this computer uses, as set up in relay.json: `{ "url": "https://…", "invite": "…" }`. */
 interface RelayConfig {
@@ -112,19 +112,24 @@ function relayConfig(): RelayConfig | null {
   }
 }
 
+function isIdentity(raw: unknown): raw is Identity {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<Identity>
+  return relayIdOk(r.pcId) && relayIdOk(r.pcSecret) && fromBase64Url(r.publicKey ?? '')?.length === 32 && typeof r.privateKey === 'string'
+}
+
 /** This computer's name and keys at the relay, made the first time and kept in the data folder. */
 async function loadIdentity(): Promise<Identity> {
   if (identity) return identity
   const file = join(userData, 'relay-identity.json')
-  try {
-    const raw = JSON.parse(readFileSync(file, 'utf8')) as Partial<Identity>
-    if (relayIdOk(raw.pcId) && relayIdOk(raw.pcSecret) && fromBase64Url(raw.publicKey ?? '')?.length === 32 && typeof raw.privateKey === 'string') {
-      identity = raw as Identity
-      return identity
-    }
-  } catch {
-    // None yet, or not readable: a new one is made, and phones paired through the old one pair again.
+  // One that is damaged or not whole is put aside, not written over (see fileInPlace.ts): a new one
+  // is made, and phones paired through the old one pair again.
+  const read = readJsonKeepingUnreadable(file, (raw) => (isIdentity(raw) ? 'usable' : 'unusable'))
+  if (isIdentity(read)) {
+    identity = read
+    return identity
   }
+  // There, and not readable in this run (held by another program): it is kept for the next start.
+  if (isUnread(file)) throw new Error('they are there but could not be read. Restart Oyakata to try again')
   const made: Identity = { pcId: relayRandomId(), pcSecret: relayRandomId(32), ...(await newRelayKeyPair()) }
   mkdirSync(dirname(file), { recursive: true })
   writeWholeSync(`${file}.tmp`, JSON.stringify(made, null, 2), 0o600)

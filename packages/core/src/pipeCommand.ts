@@ -50,6 +50,15 @@ export function cmdShimTarget(content: string): { script: string } | { program: 
 }
 
 /**
+ * A command line for Windows PowerShell to run as it is typed in the settings. One that starts with
+ * a quoted program (a path with a space in it) is only a text to PowerShell, and what follows it an
+ * error, unless `&` comes first. Left as it is when the text is passed on (`"text" | program`).
+ */
+export function powershellLine(command: string): string {
+  return /^\s*(?:"[^"]+"|'(?:[^']|'')+')(?:\s+[^\s|]|\s*$)/.test(command) ? `& ${command.trimStart()}` : command
+}
+
+/**
  * The words of a command line as Windows PowerShell passes them to the program it runs, for the
  * plain part of its language only: bare words, single-quoted strings (two quotes for one inside)
  * and double-quoted strings with nothing in them PowerShell would expand. Null for anything else:

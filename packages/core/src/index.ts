@@ -1060,6 +1060,24 @@ export function draftIds(raw: unknown): string[] {
   return (sessions as ({ id?: unknown; draft?: unknown } | null)[]).flatMap((x) => (x?.draft && typeof x.id === 'string' ? [x.id] : []))
 }
 
+/** A workbench as saved, as parseState reads it: a key it reads goes here, and in WORKBENCH_KEYS. */
+interface SavedWorkbench { id: string; name: string; layout: unknown; asleep?: unknown; foldedAt?: unknown; group?: unknown; usedAt?: unknown; recentLocalPages?: unknown; recentLocalPageTimes?: unknown; color?: unknown; focusedPaneId?: unknown; from?: unknown }
+
+// The keys this version reads, of a workbench and of the state: the others are kept as they were
+// (see unknownKeys). A key read and not named here would be kept unchecked, so each list is held to
+// its type, and fails to compile when a key of the type is missing.
+const WORKBENCH_KEY_LIST = ['id', 'name', 'layout', 'asleep', 'foldedAt', 'group', 'usedAt', 'recentLocalPages', 'recentLocalPageTimes', 'color', 'focusedPaneId', 'from'] as const satisfies readonly (keyof SavedWorkbench)[]
+const STATE_KEY_LIST = ['version', 'sessions', 'workbenches', 'activeWorkbenchId', 'settings', 'shareUsageCounts', 'chosenPermissions', 'diffNotes', 'browserPages', 'pageNotes'] as const satisfies readonly (keyof AppState)[]
+const everyKeyListed: [Exclude<keyof SavedWorkbench, (typeof WORKBENCH_KEY_LIST)[number]>, Exclude<keyof AppState, (typeof STATE_KEY_LIST)[number]>] extends [never, never] ? true : never = true
+void everyKeyListed
+const WORKBENCH_KEYS: ReadonlySet<string> = new Set(WORKBENCH_KEY_LIST)
+const STATE_KEYS: ReadonlySet<string> = new Set(STATE_KEY_LIST)
+
+/** The keys of `saved` not among `known`, as they were: a newer version's, kept for going back to it. */
+function unknownKeys(saved: object, known: ReadonlySet<string>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(saved).filter(([key]) => !known.has(key)))
+}
+
 /**
  * The versions of the state this version reads. Through 1.x none is added: a version before one
  * that adds it could not read the state, so going back would lose it. A change goes in under new
@@ -1090,7 +1108,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // written), or a session with no ID, would stop every read of the state, the app's start too: it is left out.
   const entries = <T,>(list: unknown[], keep: (x: object) => boolean): T[] => list.filter((x): x is T => !!x && typeof x === 'object' && keep(x))
   const savedSessions = entries<Session>(s.sessions, (x) => typeof (x as { id?: unknown }).id === 'string')
-  const savedWorkbenches = entries<{ id: string; name: string; layout: unknown; asleep?: unknown; foldedAt?: unknown; group?: unknown; usedAt?: unknown; recentLocalPages?: unknown; recentLocalPageTimes?: unknown; color?: unknown; focusedPaneId?: unknown; from?: unknown }>(s.workbenches, () => true)
+  const savedWorkbenches = entries<SavedWorkbench>(s.workbenches, () => true)
   if (savedWorkbenches.length === 0) return null
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
@@ -1165,6 +1183,8 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   const workbenches = withWorkbenchColors(savedWorkbenches.map((w): Workbench => {
     const layout = keepKnownSessions((s.version === 1 ? migrateGrid(w.layout) : usableLayout(w.layout)) ?? gridLayout(2, 1), ids)
     return {
+      // What a newer version saved that this one does not know is kept, for going back to it.
+      ...unknownKeys(w, WORKBENCH_KEYS),
       id: w.id,
       name: w.name,
       layout,
@@ -1188,6 +1208,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // Notes on pages still open.
   const pageNotes = parsePageNotes((raw as { pageNotes?: unknown }).pageNotes).filter((n) => browserPages.some((p) => p.id === n.pageId))
   const state: AppState = {
+    ...unknownKeys(raw, STATE_KEYS),
     version: 2,
     ...(s.shareUsageCounts !== undefined ? { shareUsageCounts: s.shareUsageCounts === true } : {}),
     sessions,

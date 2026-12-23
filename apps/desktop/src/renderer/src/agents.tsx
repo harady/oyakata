@@ -7,10 +7,13 @@ import {
   continuesConversation,
   currentWindows,
   defaultEffort,
+  defaultToAskFor,
   effortChoices,
   effortLabel,
   effortModel,
   findModel,
+  findRunningModel,
+  sameModel,
   hasFastMode,
   ignoresFastMode,
   hasLaunchOptions,
@@ -352,7 +355,7 @@ export function SessionOptionsChips(props: {
   // switched inside the agent (/model), which the default says nothing of. A model chosen here is what
   // the chip shows at once (the agent says so only with its next reply). The next start is unchanged.
   const modelId = launch.model ?? (running && !session.draft ? info?.model : undefined) ?? defaults?.model
-  const effort = launch.effort ?? defaultEffort(findModel(models, modelId), defaults)?.effort
+  const effort = launch.effort ?? (running && !session.draft ? info?.effort : undefined) ?? defaultEffort(findRunningModel(models, modelId), defaults)?.effort
   // A model the lists do not name (one the agent switched to itself) goes by the name the agent gives it.
   const shownModel = !modelId ? t('Default model') : findModel(models, modelId) ? modelName(models, modelId) : (info?.model === modelId && info.modelName) || modelId
   // Not beside a model that runs at standard speed all the same. The default is not taken for one: with
@@ -913,14 +916,22 @@ function ModelMenu(props: {
   // Only a model the list above does not show: that list already holds the newest of each family.
   const recent = (props.recentModels ?? []).flatMap((id) => all.find((m) => m.id === id && m.more) ?? [])
   const defaults = check?.defaults
-  // The model that runs: the chosen one, or the agent's default.
-  const current = findModel(all, launch.model ?? defaults?.model)
-  const efforts = effortChoices(session.vendor, effortModel(session.vendor, all, launch.model, defaults?.model))
+  // The model that runs: the chosen one, else the one the agent says it runs (a conversation resumed, or
+  // switched inside the agent, can be on another than the default), else the agent's default.
+  const runs = launch.model ?? (props.running && !session.draft ? props.info?.model : undefined)
+  const runsDefault = !launch.model && (!runs || !defaults?.model || sameModel(all, runs, defaults.model))
+  const checkedModel = runsDefault || !runs ? undefined : findRunningModel(all, runs)?.id ?? runs
+  const current = findRunningModel(all, runs ?? defaults?.model)
+  const efforts = effortChoices(session.vendor, effortModel(session.vendor, all, runs && (findRunningModel(all, runs)?.id ?? runs), defaults?.model))
   const effortDefault = defaultEffort(current, defaults)
+  const effortRuns = launch.effort ?? (props.running && !session.draft ? props.info?.effort : undefined)
+  const effortIsDefault = !launch.effort && (!effortRuns || !effortDefault || effortRuns === effortDefault.effort)
+  const conversation = !session.draft && !!session.vendorSessionId && !session.clearedAt
   // Antigravity picks its model itself, on its side: what its settings say is nothing, and what it ran last time is its own word.
   const ownDefault = session.vendor === 'antigravity'
   // A chosen model that is not in the main list (one from Other model, or typed in) is shown there too.
-  const chosenElsewhere = launch.model && check && !models.some((m) => m.id === launch.model) ? (all.find((m) => m.id === launch.model)?.label ?? launch.model) : null
+  const chosenElsewhere = checkedModel && check && !models.some((m) => m.id === checkedModel)
+    ? (all.find((m) => m.id === checkedModel)?.label ?? ((props.info?.model === checkedModel && props.info.modelName) || checkedModel)) : null
   const pickModel = (model: string | undefined) => {
     // Another model may not take the same effort levels; keep the effort only when it does.
     const next = effortModel(session.vendor, all, model, defaults?.model)
@@ -931,6 +942,10 @@ function ModelMenu(props: {
     if (model && all.some((choice) => choice.id === model)) window.oyakata.rememberModel(session.vendor, model)
     close()
   }
+  // Antigravity picks its own, so there is none to name. One not running says nothing of its model:
+  // its conversation may be on another, so the default is named for its next start.
+  const pickDefault = () => pickModel(ownDefault ? undefined
+    : defaultToAskFor({ conversation, chosen: launch.model, runsDefault: runsDefault && props.running, byDefault: defaults?.model }))
   const update = useAgentUpdate(session.vendor, props.command, props.onUpdate ? check?.installed : false, 0)
   const fast = launch.fast ?? props.info?.fast ?? false
   // The model chosen or running, when fast mode does nothing for it (see the chip).
@@ -978,7 +993,7 @@ function ModelMenu(props: {
         found.length ? (
           <div data-found className="menu-scroll">
             {found.map((m) => (
-              <MenuItem key={m.id} label={t(m.label)} detail={m.id !== m.label ? m.id : undefined} checked={launch.model === m.id} onPick={() => pickModel(m.id)} />
+              <MenuItem key={m.id} label={t(m.label)} detail={m.id !== m.label ? m.id : undefined} checked={checkedModel === m.id} onPick={() => pickModel(m.id)} />
             ))}
           </div>
         ) : (
@@ -991,7 +1006,7 @@ function ModelMenu(props: {
           <p className="menu-note" aria-hidden="true">{t('Recent models')}</p>
           {recent.map((m) => (
             <MenuItem key={m.id} label={t(m.label)}
-              checked={launch.model === m.id} onPick={() => pickModel(m.id)} onHover={() => setSub(null)} />
+              checked={checkedModel === m.id} onPick={() => pickModel(m.id)} onHover={() => setSub(null)} />
           ))}
           <hr />
         </div>
@@ -999,8 +1014,8 @@ function ModelMenu(props: {
       <MenuItem
         label={defaults?.model ? t('Default ({model})', { model: modelName(all, defaults.model) }) : t('Default')}
         detail={ownDefault ? t('Chosen by {agent}', { agent }) : t('As configured for {agent}', { agent })}
-        checked={!launch.model}
-        onPick={() => pickModel(undefined)}
+        checked={runsDefault}
+        onPick={pickDefault}
         onHover={() => setSub(null)}
       />
       {!check && <p className="menu-note">{t('Loading models…')}</p>}
@@ -1008,7 +1023,7 @@ function ModelMenu(props: {
         <MenuItem
           key={m.id}
           label={t(m.label)}
-          checked={launch.model === m.id}
+          checked={checkedModel === m.id}
           digit={i + 1}
           onPick={() => pickModel(m.id)}
           onHover={() => setSub(null)}
@@ -1021,7 +1036,7 @@ function ModelMenu(props: {
       <div className="submenu-anchor">
         <MenuItem
           label={t('Effort')}
-          hint={launch.effort ? effortLabel(launch.effort) : effortDefault ? t('Default ({effort})', { effort: effortLabel(effortDefault.effort) }) : t('Default')}
+          hint={effortRuns && !effortIsDefault ? effortLabel(effortRuns) : effortDefault ? t('Default ({effort})', { effort: effortLabel(effortDefault.effort) }) : t('Default')}
           arrow
           expanded={sub === 'effort'}
           // Opens: pointing at it has opened it already, and a click must not close it again.
@@ -1040,8 +1055,9 @@ function ModelMenu(props: {
                       ? t('Default for {model}', { model: t(current.label) })
                       : undefined
                 }
-                checked={!launch.effort}
-                onPick={() => apply({ ...launch, effort: undefined }) && close()}
+                checked={effortIsDefault}
+                // Running at another level with none chosen here: the default is named, as unset would change nothing.
+                onPick={() => apply({ ...launch, effort: effortIsDefault || launch.effort ? undefined : effortDefault?.effort }) && close()}
               />
               {efforts.map((e, i) => (
                 <MenuItem
@@ -1050,7 +1066,7 @@ function ModelMenu(props: {
                   // Persistent keeps Codex at a task for hours, so it says so before it is picked.
                   detail={e === 'persistent' ? t('Keeps working for hours. Uses a lot of your usage.') : undefined}
                   digit={i + 1}
-                  checked={launch.effort === e}
+                  checked={!effortIsDefault && effortRuns === e}
                   onPick={() => apply({ ...launch, effort: e }) && close()}
                 />
               ))}
@@ -1077,7 +1093,7 @@ function ModelMenu(props: {
               <>
                 <div className="menu-list" role="menu" aria-label={t('Other model')}>
                   {others.map((m, i) => (
-                    <MenuItem key={m.id} label={t(m.label)} digit={i + 1} checked={launch.model === m.id} onPick={() => pickModel(m.id)} />
+                    <MenuItem key={m.id} label={t(m.label)} digit={i + 1} checked={checkedModel === m.id} onPick={() => pickModel(m.id)} />
                   ))}
                 </div>
                 <hr />
