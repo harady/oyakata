@@ -9,7 +9,7 @@
 import { addWorkbenchApart, defaultTitle, renameSession, renameWorkbench, openDraft, setSessionNote, updateLayout, type AppState, type Session, type SessionView, type VendorId, type Workbench } from './index.ts'
 import { VENDORS } from './vendors.ts'
 import { cleanName, cleanNote, NAME_MAX, NOTE_MAX } from './names.ts'
-import { activateTab, fileTabId, fileTabPath, isFileTab, paneHolding, panesOf, placeSession, sessionsInLayout, setPaneSession, splitPane, tabsOf } from './layout.ts'
+import { activateTab, fileTabId, fileTabPath, isFileTab, paneHolding, panesOf, placeBeside, placeSession, sessionsInLayout, setPaneSession, splitPane, tabsOf } from './layout.ts'
 import { hasLaunchOptions, isValidOptionValue, PERMISSION_LEVELS, permissionChoices, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
 import { chatInput } from './chat.ts'
 import { isHere } from './place.ts'
@@ -129,6 +129,8 @@ export interface SessionNewRequest {
   /** One of the agent's models, and an effort it takes, as the New session page lists them (see sessionNewLaunch). */
   model?: string
   effort?: string
+  /** Show it in a pane beside the caller's, not as a tab behind it (see addStartedSession). */
+  split?: true
   /** Tell the caller each time the new session finishes a turn or waits for a person (see sessionReportText). */
   report?: true
   /** An item (see items.ts) to link the new session to, as the caller; checked before it starts. */
@@ -284,6 +286,7 @@ export const CLI_HELP = [
   '      --effort <level>      them for the agent (a name it does not have is refused, with the',
   '                            names it has)',
   '      --permission <mode>   Its permission mode; never looser than this session\'s',
+  '      --split               Show it in a pane beside this session, not as a tab behind it',
   '      --report              Tell this session each time it finishes a turn (with its',
   '                            answer) or waits for a person',
   '      --item <n>            Link it to item n, as oyakata item link does',
@@ -631,12 +634,18 @@ function parseSessionNew(rest: readonly string[]): SessionNewRequest | CliReply 
   const usage = 'as in: oyakata session new --agent claude --cwd ../docs --name "Docs"'
   const given: Partial<Record<(typeof SESSION_NEW_FLAGS)[number], string>> = {}
   let report = false
+  let split = false
   for (let i = 0; i < rest.length; i++) {
     const word = rest[i]!
-    // The one option without a value.
+    // The options without a value.
     if (word === '--report') {
       if (report) return { ok: false, message: 'oyakata: give --report once' }
       report = true
+      continue
+    }
+    if (word === '--split') {
+      if (split) return { ok: false, message: 'oyakata: give --split once' }
+      split = true
       continue
     }
     if (!word.startsWith('--')) return { ok: false, message: `oyakata: unexpected "${word}"; give each option after its flag, ${usage}` }
@@ -655,6 +664,7 @@ function parseSessionNew(rest: readonly string[]): SessionNewRequest | CliReply 
     if (agent === 'shell') return { ok: false, message: 'oyakata: --report is for an agent; a shell has no turns to report' }
     request.report = true
   }
+  if (split) request.split = true
   if (given.cwd !== undefined) {
     if (!given.cwd.trim() || /[\0\r\n]/.test(given.cwd)) return { ok: false, message: 'oyakata: --cwd needs a folder' }
     request.cwd = given.cwd
@@ -852,18 +862,23 @@ export function sessionNewRefusal(recent: readonly { at: number; by: string }[],
   return null
 }
 
+/** The panes a workbench may have for `--split` to add one: with more, each is too small to read, and agents could go on splitting. */
+export const SPLIT_PANES_MAX = 6
+
 /**
  * Adds a session started from another one (`oyakata session new`): unread, so it stands out,
  * named after who started it, and placed as a tab beside the caller in the workbench showing
  * it, without changing what is shown there. Not shown anywhere when no workbench shows the caller.
  * `apart`: in another pane of that workbench than the caller's, one split off to its right where there is none
  * (a bot's work, beside its conversation).
+ * `split`: shown in an empty pane of that workbench, or one split off the caller's; a tab, as without it, where the
+ * workbench has its fill of panes. `shown` says which came of it: undefined when no workbench shows the caller.
  */
 export function addStartedSession(
   state: AppState,
   callerId: string,
-  input: { id: string; vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions; worktree?: SessionWorktree; now: number; view?: SessionView; apart?: boolean },
-): { state: AppState; session: Session } {
+  input: { id: string; vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions; worktree?: SessionWorktree; now: number; view?: SessionView; apart?: boolean; split?: boolean },
+): { state: AppState; session: Session; shown?: 'pane' | 'tab' } {
   const caller = state.sessions.find((s) => s.id === callerId)
   const launch = input.vendor !== 'shell' ? withoutForbiddenPermission(state.settings, input.launch) : undefined
   const session: Session = {
@@ -888,6 +903,13 @@ export function addStartedSession(
   const wb = workbenchForSession(state, callerId)
   const holder = wb ? paneHolding(wb.layout, callerId) : null
   const other = wb && holder && input.apart ? panesOf(wb.layout).find((p) => p.id !== holder.id) : undefined
+  const panes = wb ? panesOf(wb.layout) : []
+  const splits = input.split === true && (panes.length < SPLIT_PANES_MAX || panes.some((p) => tabsOf(p).length === 0))
+  if (wb && holder && splits) {
+    const empty = panes.find((p) => tabsOf(p).length === 0)
+    next = updateLayout(next, wb.id, (l) => (empty ? setPaneSession(l, empty.id, session.id) : placeBeside(l, callerId, session.id)))
+    return { state: next, session, shown: 'pane' }
+  }
   if (wb && other) {
     next = updateLayout(next, wb.id, (l) => {
       const placed = setPaneSession(l, other.id, session.id, tabsOf(other).length)
@@ -901,7 +923,7 @@ export function addStartedSession(
       return holder.sessionId ? activateTab(placed, holder.id, holder.sessionId) : placed
     })
   }
-  return { state: next, session }
+  return { state: next, session, ...(wb && holder ? { shown: 'tab' as const } : {}) }
 }
 
 /**
