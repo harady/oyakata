@@ -4,7 +4,7 @@
 
 import type { AppState, Workbench } from './index.ts'
 import { newId } from './ids.ts'
-import { OTHER_COMPUTERS_MAX, otherComputerHost, otherComputerName, otherComputerOrigin } from './otherComputer.ts'
+import { OTHER_COMPUTERS_MAX, otherComputerHost, otherComputerName, otherComputerOrigin, readOtherComputerTitle } from './otherComputer.ts'
 import { closeTab, panesOf, tabsOf, type LayoutNode } from './layout.ts'
 
 export interface BrowserPage {
@@ -242,6 +242,22 @@ export function computerTooMany(state: AppState): string | undefined {
   return known.findLast((c) => !state.browserPages?.some((p) => p.computer === c.id))?.id
 }
 
+/**
+ * The pages of other computers a window keeps loaded, to tell what waits there: those in a tab of
+ * the workbench it shows, and those of the workbenches no window shows, which the first of the
+ * windows keeps (by the workbenches' order). In the state's order whatever is shown: a page that
+ * changes places among the others loads again.
+ */
+export function computerPagesKept(state: AppState, elsewhere: ReadonlySet<string>): BrowserPage[] {
+  if (!state.browserPages?.some((p) => p.computer)) return []
+  const own = state.activeWorkbenchId
+  const first = state.workbenches.find((w) => w.id === own || elsewhere.has(w.id))?.id === own
+  const kept = new Set(state.workbenches
+    .filter((w) => w.id === own || (first && !elsewhere.has(w.id) && !w.asleep))
+    .flatMap((w) => webTabsIn(w.layout).map(webTabPage)))
+  return state.browserPages.filter((p) => p.computer && kept.has(p.id))
+}
+
 /** Closes a computer's tabs, in every workbench. */
 export function closeComputerTabs(state: AppState, computer: string): AppState {
   const tabs = (state.browserPages ?? []).filter((p) => p.computer === computer).map((p) => webTabId(p.id))
@@ -262,7 +278,7 @@ export function forgetOtherComputer(state: AppState, computer: string): AppState
 
 /** The name a computer's page gives as its title (an app too old to say one is titled with the app's name). */
 function setComputerName(state: AppState, page: BrowserPage, title: string | undefined): AppState {
-  const name = otherComputerName(title)
+  const name = otherComputerName(readOtherComputerTitle(title ?? '').name)
   if (!name || name === page.title || name === 'Oyakata' || /^https?:\/\//i.test(name)) return state
   return {
     ...state,

@@ -8,7 +8,7 @@
 // may do is kept apart from the app by the main process (main/browser.ts).
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
-import { BROWSER_ZOOM_STEPS, browserAddressOrSearch, DEFAULT_BROWSER_IDLE_HOURS, isLocalPdfAddress, isPdfFile, matchLocalBrowserPages, pdfViewAddress, type BrowserPage, type BrowserProfile, type PdfView } from '@oyakata/core'
+import { BROWSER_ZOOM_STEPS, browserAddressOrSearch, DEFAULT_BROWSER_IDLE_HOURS, isLocalPdfAddress, isPdfFile, matchLocalBrowserPages, pdfViewAddress, readOtherComputerTitle, type AttentionSummary, type BrowserPage, type BrowserProfile, type PdfView } from '@oyakata/core'
 import { browserOrigin } from '../../shared/browserOrigin'
 import { browserIdleDelay, type BrowserPosition } from '../../shared/browserMemory'
 import { ChipMenu, MenuItem, MenuList, menuKeys } from './agents'
@@ -1240,6 +1240,12 @@ export function pageTabTitle(page: BrowserPage | undefined, nav?: PageNav): stri
 }
 
 /** A page's tab title, following the page. */
+/** How many wait for the person on each other computer whose page is loaded. */
+export function useComputersWaiting(pages: readonly BrowserPage[]): ReadonlyMap<string, AttentionSummary> {
+  useSyncExternalStore(listeners.subscribe, () => pages.map((p) => (p.computer ? navs.get(p.id)?.title : '')).join('\n'))
+  return new Map(pages.flatMap((p) => (p.computer ? [[p.id, readOtherComputerTitle(navs.get(p.id)?.title ?? '')] as const] : [])))
+}
+
 export function usePageTabTitle(page: BrowserPage | undefined): string {
   const nav = useNav(page?.id ?? '')
   return pageTabTitle(page, page ? nav : undefined)
