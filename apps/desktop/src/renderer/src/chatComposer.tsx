@@ -3,6 +3,7 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent, type MutableRefObject } from 'react'
 import {
   acpForksChat,
+  isHere,
   keysForPlatform,
   appendChatQuote,
   codexGoalCommand,
@@ -240,8 +241,10 @@ export function Composer(props: {
   // terminal it answers on its own screen.
   const claudeChatSide = session.vendor === 'claude' && runsChatOnly(session) && !!askCodexSideQuestion
   const acpSide = usesAcp(session) && acpForksChat(session.vendor) && !!askCodexSideQuestion && !!session.vendorSessionId
-  const localSide = (session.vendor === 'codex' && !!askCodexSideQuestion) || claudeChatSide || acpSide
-  const codexSideDraft = localSide && (claudeChatSide || acpSide ? /^\/btw(?:\s+([\s\S]*))?$/ : /^\/(?:side|btw)(?:\s+([\s\S]*))?$/).exec(text.trim())
+  const hasSide = (session.vendor === 'codex' && !!askCodexSideQuestion) || claudeChatSide || acpSide
+  // It is asked in a copy of the conversation run on this computer.
+  const localSide = hasSide && isHere(session.cwd)
+  const codexSideDraft = hasSide && (claudeChatSide || acpSide ? /^\/btw(?:\s+([\s\S]*))?$/ : /^\/(?:side|btw)(?:\s+([\s\S]*))?$/).exec(text.trim())
   const claudeSideDraft = session.vendor === 'claude' && !claudeChatSide && /^\/btw(?:\s|$)/.test(text.trim())
   // /mcp in a Claude chat with no terminal shows how its MCP servers stand, over the box; with a terminal
   // the agent opens its own screen.
@@ -593,6 +596,10 @@ export function Composer(props: {
     }
     if ((codexSideDraft || claudeSideDraft) && (attachments.length || props.attachmentsLoading)) {
       setSideError('Side chats take text only. Remove attachments, then send it again.')
+      return false
+    }
+    if (codexSideDraft && !localSide) {
+      setSideError('Side chat is not available on another machine yet.')
       return false
     }
     if (codexSideDraft) {
