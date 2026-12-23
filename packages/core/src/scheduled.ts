@@ -344,7 +344,7 @@ export function cleanPullRequestTrigger(value: unknown): ScheduledTask['pullRequ
 
 // The keys of a task this version reads: the others are kept as they were (see unknownKeys). Held to
 // the type: one missing fails to compile.
-const TASK_KEY_LIST = ['id', 'name', 'enabled', 'schedule', 'vendor', 'cwd', 'prompt', 'launch', 'worktree', 'background', 'botId', 'reuseSession', 'continueSessionId', 'precheck', 'catchUpMinutes', 'pullRequest', 'createdAt'] as const satisfies readonly (keyof ScheduledTask)[]
+const TASK_KEY_LIST = ['id', 'name', 'enabled', 'schedule', 'vendor', 'cwd', 'prompt', 'launch', 'worktree', 'worktreeFrom', 'background', 'botId', 'reuseSession', 'continueSessionId', 'precheck', 'catchUpMinutes', 'pullRequest', 'createdAt'] as const satisfies readonly (keyof ScheduledTask)[]
 const everyTaskKey: Exclude<keyof ScheduledTask, (typeof TASK_KEY_LIST)[number]> extends never ? true : never = true
 void everyTaskKey
 const TASK_KEYS: ReadonlySet<string> = new Set(TASK_KEY_LIST)

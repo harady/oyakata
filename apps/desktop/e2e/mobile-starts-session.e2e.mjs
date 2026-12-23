@@ -265,6 +265,7 @@ try {
   await phone.locator('.phone-start').click()
   check('a mode the settings forbid is refused by the computer', await until(async () => (await form.locator('.warn').innerText()).includes('permission mode is not available')), (await form.innerText()).replace(/\s+/g, ' '))
   await field('Permissions').selectOption('plan')
+  check('chosen anew, the refusal is gone', (await form.locator('.warn').count()) === 0)
   await options.locator('summary').click()
   const said = await options.locator('summary').innerText()
   check('folded again, what is chosen is still said', ['high', 'Plan mode', 'next'].every((word) => said.includes(word)), said)
