@@ -66,6 +66,8 @@ console.log('stand-in claude here')
   await call('Notification', { notification_type: 'permission_prompt', message: 'Claude needs your permission' })
   // As the other session: its token is not this one's.
   await call('Stop', {}, 's_other')
+  // A subagent it starts, as Claude Code tells of one.
+  if (existsSync('record-path.txt')) await call('SubagentStart', { agent_id: 'a9', agent_type: 'far-helper', transcript_path: readFileSync('record-path.txt', 'utf8') })
   while (!existsSync('go-on')) await new Promise((r) => setTimeout(r, 300))
   await call('UserPromptSubmit', { prompt: 'go on' })
   await call('Stop')
@@ -109,6 +111,13 @@ const read = (name) => {
 const launch = () => electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_TRUST_ALL_FOLDERS: '1' } })
 const statusOf = (page) => page.locator('.pane .tab.on .tab-status').first().getAttribute('title', { timeout: 2000 }).catch(() => 'not shown')
 
+// What this PC keeps under the same names: the session there is shown from what comes from there.
+const recordHere = join(userData, 'records', 'here.jsonl')
+mkdirSync(join(userData, 'records', 'here', 'subagents'), { recursive: true })
+writeFileSync(recordHere, '')
+writeFileSync(join(userData, 'records', 'here', 'subagents', 'agent-a9.meta.json'), JSON.stringify({ agentType: 'general-purpose', description: 'Kept on this PC', finished: false }))
+writeFileSync(join(folder, 'record-path.txt'), recordHere)
+
 let app
 try {
   there(`[Environment]::SetEnvironmentVariable('Path', ${psText(`${bin};${pathBefore}`)}, 'User')`)
@@ -123,6 +132,10 @@ try {
   check('and it is given the token in that variable', read('new-had-token.txt') === 'true', read('new-had-token.txt'))
   check('its hooks reach the host there', await until(() => /^UserPromptSubmit 20\d$/m.test(read('new-hooks.log')) && /^Notification 20\d$/m.test(read('new-hooks.log')), 30_000), read('new-hooks.log'))
   check('its tab says it needs the person', await until(async () => (await statusOf(page)) === 'Needs you', 30_000), await statusOf(page))
+  const subagent = page.locator('.sidebar li.subagent')
+  check('a subagent it starts there is listed under it', await until(async () => (await subagent.count()) === 1), await page.locator('.sidebar .sessions').innerText().catch(() => ''))
+  await new Promise((r) => setTimeout(r, 4000))
+  check('and it is shown from what comes from there alone', !(await page.locator('.sidebar .sessions').innerText()).includes('Kept on this PC'), await page.locator('.sidebar .sessions').innerText())
   check('its token does not speak for another session', await until(() => /^Stop as s_other 404$/m.test(read('new-hooks.log'))), read('new-hooks.log'))
   writeFileSync(join(folder, 'go-on'), '')
   check('its turn ended, the tab says so', await until(async () => /^Stop 20\d$/m.test(read('new-hooks.log')) && (await statusOf(page)) !== 'Needs you' && (await statusOf(page)) !== 'Working', 30_000), `${await statusOf(page)} ${read('new-hooks.log')}`)
