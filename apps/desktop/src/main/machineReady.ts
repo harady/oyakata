@@ -17,6 +17,8 @@ import { FarError, farId, prepareFar, type FarProgress, type FarReady, type Star
 import { farEnv, farProgram, farProgramProblem, keepFarFilesOf, putFarFiles, tidyFar } from './farSession'
 import type { FarFile } from '../shared/farJobs'
 import { noteMachineIdentity } from './machineIdentity'
+import { sideProgramThere } from './sideProgram'
+import type { StartPiped } from '../shared/pipedProgram'
 import { startOn, type Machine } from './machineStart'
 import { connectToMachine, keepOnlyOnMachine, machineReachedNow, type MachineReached } from './sessionHost'
 
@@ -156,6 +158,17 @@ export async function machineProgram(machine: Machine, words: readonly string[])
   const got = await farProgram(r.start, r.far, words, await r.asked)
   if ('error' in got) throw new Error(farProgramProblem(words, got.error))
   return got
+}
+
+/**
+ * How `command` runs in `cwd` on `machine` beside the sessions there, spoken to from here (see
+ * sideProgram.ts), with the environment of the person's programs; null while it is not reached.
+ */
+export async function machineSide(machine: Machine, command: string, cwd: string): Promise<StartPiped | null> {
+  const r = reached.get(machineName(machine))
+  if (!r || !machineReachedNow(machine)) return null
+  const env = await r.asked.catch(() => null)
+  return env && sideProgramThere(r.start, r.far, command, cwd, env)
 }
 
 /**
