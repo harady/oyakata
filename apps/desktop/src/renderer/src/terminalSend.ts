@@ -1,4 +1,4 @@
-import { parsePlace, chatPastes, terminalDropPastes, pathForTerminal, isCodexCompactCommand, selectorOpen, claudeInputTyped, claudeInputHolds, claudePasting, type ChatAttachment, type TurnSource, type Session } from '@oyakata/core'
+import { isHere, parsePlace, placePlatform, chatPastes, terminalDropPastes, pathForTerminal, isCodexCompactCommand, selectorOpen, claudeInputTyped, claudeInputHolds, claudePasting, type ChatAttachment, type TurnSource, type Session } from '@oyakata/core'
 import { streamingReplyOf } from './streamingReplies'
 import { t } from './i18n'
 import { firstMessageDone } from './firstMessages'
@@ -43,7 +43,7 @@ const COMMAND = /^\/[\w:-]+(\s|$)/
  */
 /** A file's path as it is typed into this session's terminal (quoted for the shell a Shell session runs), or null if it cannot be written safely. */
 export function typedPath(session: Session, path: string): string | null {
-  return pathForTerminal(path, window.oyakata.platform, session.vendor !== 'shell' ? undefined : startedShellOf(session.id))
+  return pathForTerminal(path, placePlatform(session.cwd, window.oyakata.platform), session.vendor !== 'shell' || !isHere(session.cwd) ? undefined : startedShellOf(session.id))
 }
 
 export function pasteWithoutSending(sessionId: string, text: string): boolean {

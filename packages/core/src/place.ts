@@ -80,6 +80,15 @@ export function placeText(machine: Machine | null, path: string): string {
   return `${machine.kind}://${encodeURIComponent(machine.name)}${forward.startsWith('/') ? '' : '/'}${forward}`
 }
 
+/**
+ * The system a place's machine runs, as Node names it: `here` for this computer. Another machine's
+ * is told by its paths: a drive letter, or a network folder's two slashes, is Windows.
+ */
+export function placePlatform(place: string, here: string): string {
+  if (isHere(place)) return here
+  return /^(?:[a-z]:|\/\/)/i.test(parsePlace(place)?.path ?? '') ? 'win32' : 'linux'
+}
+
 /** The same text for places on the same machine: `local`, `wsl:<name>` or `ssh:<name>`; null for a place not understood. */
 export function machineKey(place: string): string | null {
   const parsed = parsePlace(place)

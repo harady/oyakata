@@ -10,3 +10,23 @@
 4. Choose a result to resume that conversation. The search says when it could not look in every conversation.
 
 A conversation no session holds can also be removed from here: Claude Code conversations go to the Trash, Codex conversations are deleted permanently.
+
+Conversations of OpenCode and Kimi Code are listed too, once you have started a session of that agent in Oyakata. They can be resumed, but not searched by what was said; see the notes in [Supported agents](agents.md#the-agents).
+
+## Conversations started in other apps
+
+Conversations started in a terminal are listed too, and so are those of other programs that run the same agents, when they are kept on this computer. Conversations that are only on the web are not.
+
+Go on with a conversation in one place at a time:
+
+- **Claude Code** lets two programs write to one conversation, and [messages from one of them can then go missing](https://code.claude.com/docs/en/sessions#branch-a-session). When Oyakata finds that another program has it open, it asks first. **Continue in a copy** keeps both: the copy has everything said so far, and the original stays as it is.
+- **Codex** lets only one program write to a conversation. The chat says that it is open somewhere else: close it there and click **Restart**, or choose **Continue in a copy**.
+
+## Going on without Oyakata
+
+Claude Code and Codex keep these conversations themselves, in their own folders, so you can go on with one in a terminal, also after uninstalling Oyakata. End its session in Oyakata first, then open a terminal in the conversation's folder:
+
+- **Codex**: `codex resume` lists them all, those started in Oyakata too.
+- **Claude Code**: `claude --resume` lists those started in a terminal. It leaves out a conversation started as a chat in Oyakata, as it does [every one started with `claude -p`](https://code.claude.com/docs/en/sessions), so give its ID: `claude --resume <id>`. To get that command, right-click the conversation in **History** and choose **Copy resume command**. Without Oyakata, the ID is the name of the conversation's file in `~/.claude/projects`, in the folder named after yours.
+
+Claude Code deletes old conversations, after 30 days unless `cleanupPeriodDays` in its settings says otherwise.

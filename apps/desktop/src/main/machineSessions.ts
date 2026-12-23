@@ -5,6 +5,7 @@ import { claudeSettingsArg, parsePlace, terminalEnv, withUserClaudeSettings } fr
 import type { HostSpawn } from '../shared/hostProtocol'
 import type { StatusSource } from '../shared/api'
 import type { Machine } from './machineStart'
+import { psString } from './farWindows'
 
 /**
  * What starts a session there. The host gives a terminal only the variables it is sent, and none of
@@ -53,6 +54,46 @@ export function machineTerminal(path: string, command: string, size: { cols: num
     statusSource,
     ...(command.trim() ? { then: login('') } : {}),
   }
+}
+
+/**
+ * How the host on a Windows machine starts a session's terminal in `path`: `command` in Windows
+ * PowerShell, with its profile, as a terminal opened there would be, or PowerShell alone when it is
+ * empty; a shell is left after an agent ends by itself, as on Linux. The host gives a terminal only
+ * the variables it is sent: `env` is that machine's own (see machineEnv). The folder is gone to by
+ * PowerShell, which says so when it is not there.
+ */
+export function machineWindowsTerminal(path: string, command: string, size: { cols: number; rows: number }, appVersion: string, env: Record<string, string>): HostSpawn {
+  // By its full path, where Windows keeps it, whatever PATH says.
+  const powershellExe = env.SystemRoot ? `${env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe` : 'powershell.exe'
+  const go = `try { Set-Location -LiteralPath ${psString(path)} -ErrorAction Stop } catch { 'The folder is not there: ' + ${psString(path)}; exit 1 }`
+  const encoded = (script: string) => Buffer.from(script, 'utf16le').toString('base64')
+  const run = command.trim()
+  const shell = { file: powershellExe, args: ['-NoLogo', '-NoExit', '-EncodedCommand', encoded(go)] }
+  const statusSource: StatusSource = run ? 'activity' : 'none'
+  return {
+    ...(run ? { file: powershellExe, args: ['-NoLogo', '-EncodedCommand', encoded(`${go}\n${asProgram(run)}`)] } : shell),
+    // Where the host there starts it, before PowerShell goes to the folder, which may be gone.
+    cwd: env.USERPROFILE || env.SystemRoot || 'C:\\',
+    env: { ...env, ...terminalEnv(appVersion) },
+    cols: Math.max(size.cols, 2),
+    rows: Math.max(size.rows, 2),
+    statusSource,
+    ...(run ? { then: shell } : {}),
+  }
+}
+
+/**
+ * A command whose first word is a program's name, run as that program: npm puts a `.ps1` beside its
+ * `.cmd`, and PowerShell, which takes the `.ps1` first, does not run scripts under Windows' own
+ * execution policy. That is left as it is, and the program (the `.cmd`, an `.exe`) run instead.
+ * Without such a program there, the command runs as it was written.
+ */
+export function asProgram(command: string): string {
+  const named = /^([\w.-]+)(?=\s|$)/.exec(command)
+  if (!named) return command
+  const rest = command.slice(named[1]!.length)
+  return `$program = Get-Command ${psString(named[1]!)} -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1\nif ($program) { & $program.Source${rest} } else { ${command} }`
 }
 
 /**

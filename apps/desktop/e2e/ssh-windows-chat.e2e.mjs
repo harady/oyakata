@@ -1,0 +1,178 @@
+// End-to-end check of a Claude Code chat on a Windows machine reached over SSH: a chat whose folder
+// is there (ssh://<host>/C:/...) starts what npm's `claude.cmd` there starts, in that folder, as
+// the user there; what is sent reaches it, its hooks reach the host there, and its answer shows.
+// Then the app closes and, opened again, shows the conversation read from its file there. Hidden
+// like layout.e2e.mjs.
+//
+// The machine is this one, through its own OpenSSH server, as a host of ~/.ssh/config (see the
+// `ssh` job in .github/workflows/screen-checks.yml, and far-windows.e2e.mjs, which runs before it
+// and leaves Node there). Its files are written there directly, as that check does. No real agent
+// is started: `claude.cmd` there starts a small stand-in that speaks stream-json and writes its
+// conversation file as Claude Code does. Without a host named, it passes.
+//
+//   pnpm build && node e2e/ssh-windows-chat.e2e.mjs <host>
+
+import { _electron as electron } from 'playwright-core'
+import { execFileSync } from 'node:child_process'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { closeApp, tempFolder } from './testData.mjs'
+
+const host = process.platform === 'win32' ? process.argv[2] || null : null
+if (!host) {
+  console.log('skipped: no host of ~/.ssh/config named')
+  process.exit(0)
+}
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const userData = tempFolder()
+// Packed in letters, as the app sends its scripts: the shell of that server may be cmd or PowerShell.
+const there = (script) => execFileSync('ssh', ['-o', 'BatchMode=yes', host, 'powershell', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+const home = there('$env:USERPROFILE')
+const user = there('$env:USERNAME')
+// A folder with a space and a quote in its name, in the home folder there; the stand-in in it.
+const folder = join(home, `oyakata it's ${Date.now().toString(36)}`)
+const bin = join(folder, 'bin')
+mkdirSync(bin, { recursive: true })
+const hostFolder = join(home, '.oyakata', 'host')
+const nodeThere = readdirSync(hostFolder).find((name) => name.startsWith('node-v') && existsSync(join(hostFolder, name, 'node.exe')))
+if (!nodeThere) throw new Error(`No Node in ${hostFolder}: far-windows.e2e.mjs runs first`)
+copyFileSync(join(hostFolder, nodeThere, 'node.exe'), join(bin, 'node.exe'))
+// As npm writes it: the Node beside it starts the script.
+writeFileSync(join(bin, 'claude.cmd'), '@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\r\nIF EXIST "%dp0%\\node.exe" (\r\n  SET "_prog=%dp0%\\node.exe"\r\n) ELSE (\r\n  SET "_prog=node"\r\n  SET PATHEXT=%PATHEXT:;.JS;=;%\r\n)\r\n\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\cli.js" %*\r\n')
+writeFileSync(join(bin, 'claude'), '#!/bin/sh\n')
+writeFileSync(join(bin, 'claude.ps1'), "Write-Output 'not this one'\n")
+writeFileSync(join(bin, 'cli.js'), `const { appendFileSync, existsSync, mkdirSync, readFileSync } = require('node:fs')
+const { homedir } = require('node:os')
+const { join } = require('node:path')
+const args = process.argv.slice(2)
+appendFileSync('started.log', JSON.stringify(args) + '\\n')
+const value = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined)
+const id = value('--session-id') ?? value('--resume') ?? 'none'
+const dir = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects', 'e2e-project')
+mkdirSync(dir, { recursive: true })
+const file = join(dir, id + '.jsonl')
+let n = 0
+let last = null
+const record = (o) => {
+  const uuid = process.pid.toString(16).padStart(8, '0') + '-0000-4000-8000-' + String(++n).padStart(12, '0')
+  appendFileSync(file, JSON.stringify({ sessionId: id, timestamp: new Date().toISOString(), uuid, parentUuid: last, ...o }) + '\\n')
+  last = uuid
+}
+const out = (o) => process.stdout.write(JSON.stringify({ session_id: id, ...o }) + '\\n')
+const hooks = (() => {
+  try {
+    return JSON.parse(readFileSync(value('--settings'), 'utf8')).hooks ?? {}
+  } catch {
+    return {}
+  }
+})()
+let calls = Promise.resolve()
+const hook = (name) => {
+  calls = calls.then(async () => {
+    const url = hooks[name]?.[0]?.hooks?.[0]?.url
+    const code = url ? await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: id, transcript_path: file }) }).then((r) => r.status, () => 'failed') : 'none'
+    appendFileSync('hooks.log', name + ' ' + code + '\\n')
+  })
+}
+out({ type: 'system', subtype: 'init', model: 'stand-in', permissionMode: 'default', slash_commands: [] })
+let rest = ''
+process.stdin.setEncoding('utf8').on('data', (d) => {
+  rest += d
+  let i
+  while ((i = rest.indexOf('\\n')) >= 0) {
+    const m = JSON.parse(rest.slice(0, i))
+    rest = rest.slice(i + 1)
+    if (m.type === 'control_request') {
+      const response = m.request.subtype === 'initialize' ? { commands: [], models: [] } : {}
+      out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response } })
+      continue
+    }
+    if (m.type !== 'user') continue
+    const content = m.message.content
+    const said = typeof content === 'string' ? content : content.filter((c) => c.type === 'text').map((c) => c.text).join('')
+    hook('UserPromptSubmit')
+    record({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: said }] } })
+    const text = 'Got it: ' + said + ' | ' + process.cwd() + ' | ' + process.platform + ' | ' + (process.env.USERNAME ?? '-')
+    const mid = 'msg_' + n
+    out({ type: 'stream_event', event: { type: 'message_start', message: { id: mid } } })
+    out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } } })
+    record({ type: 'assistant', message: { id: mid, role: 'assistant', content: [{ type: 'text', text }] } })
+    out({ type: 'assistant', parent_tool_use_id: null, message: { id: mid, model: 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, output_tokens: 9 } } })
+    out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
+    hook('Stop')
+  }
+})
+`)
+
+const slashed = (path) => path.replace(/\\/g, '/')
+writeFileSync(join(userData, 'state.json'), JSON.stringify({
+  version: 2,
+  chosenPermissions: true,
+  sessions: [{ id: 's_chat', vendor: 'claude', cwd: `ssh://${host}/${slashed(folder)}`, title: 'Chat on Windows', createdAt: 1, view: 'chat', chatOnly: true }],
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_chat' } }],
+  activeWorkbenchId: 'wb_main',
+  settings: {},
+}))
+// On the PATH of that user there, as npm's folder is: what a new connection there gives programs.
+const psText = (text) => `'${text.replace(/'/g, "''")}'`
+const pathBefore = there("[Environment]::GetEnvironmentVariable('Path', 'User')")
+there(`[Environment]::SetEnvironmentVariable('Path', ${psText(`${bin};${pathBefore}`)}, 'User')`)
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : `  ${detail}`}`)
+  if (!ok) failed++
+}
+const until = async (fn, ms = 20_000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 200))) {
+    try {
+      if (await fn()) return true
+    } catch {
+      // Not there yet.
+    }
+  }
+  return false
+}
+const read = (name) => {
+  try {
+    return readFileSync(join(folder, name), 'utf8')
+  } catch {
+    return ''
+  }
+}
+const launch = () => electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
+
+const answer = `Got it: hello there | ${folder} | win32 | ${user}`.toLowerCase()
+let app = await launch()
+try {
+  let page = await app.firstWindow({ timeout: 30_000 })
+  const said = () => page.locator('.pane .chat').first().innerText()
+  check('it shows as a chat', await until(() => page.locator('.pane .chat').count().then((n) => n > 0), 60_000))
+  check('it starts there, as npm’s script would start it', await until(() => read('started.log').includes('stream-json'), 240_000), (await page.locator('.pane').first().innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 600))
+  const box = page.locator('.composer textarea')
+  await until(() => box.isEnabled(), 30_000)
+  await box.fill('hello there')
+  await box.press('Enter')
+  check('it runs there, in the folder, as the user, and answers', await until(async () => (await said()).toLowerCase().includes(answer), 60_000), (await said().catch(() => '')).slice(-600))
+  check('its hooks reach the host there', await until(() => /^UserPromptSubmit 20\d$/m.test(read('hooks.log')) && /^Stop 20\d$/m.test(read('hooks.log')), 30_000), read('hooks.log'))
+  check('nothing says Claude Code is not installed', !(await page.locator('body').innerText()).includes('is not installed'))
+
+  check('the app closes by itself', await closeApp(app, 'first'))
+  app = await launch()
+  page = await app.firstWindow({ timeout: 30_000 })
+  check('opened again, the conversation read there shows', await until(async () => (await page.locator('.pane .chat').first().innerText()).toLowerCase().includes(answer), 120_000), (await page.locator('.pane .chat').first().innerText().catch(() => '')).slice(-600))
+} finally {
+  check('the app closes by itself', await closeApp(app, 'second'))
+  there(`[Environment]::SetEnvironmentVariable('Path', ${pathBefore ? psText(pathBefore) : '$null'}, 'User')`)
+}
+
+if (failed) {
+  console.log(`${failed} check(s) failed`)
+  process.exit(1)
+}
+console.log('all checks passed')
+process.exit(0)

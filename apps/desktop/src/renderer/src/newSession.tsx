@@ -32,6 +32,7 @@ import {
   type LaunchOptions,
   type Machine,
   parsePlace,
+  placePlatform,
   type PullRequestToWorkOn,
   githubWorkItem,
   type Session,
@@ -132,6 +133,7 @@ export function NewSessionPage(props: {
   }
   const place = session.cwd ? parsePlace(session.cwd) : null
   const there = place?.machine ?? null
+  const windowsThere = !!there && placePlatform(session.cwd, '') === 'win32'
   // On another machine only Claude Code and Codex run as a chat yet; the others start in a terminal there.
   const chat = canStartAsChat(session.vendor) && (!there || session.vendor === 'claude' || session.vendor === 'codex')
   const primaryView = chat ? newSessionView(undefined, session.vendor, props.defaultView(session.vendor)) : 'terminal'
@@ -478,6 +480,7 @@ export function NewSessionPage(props: {
                 <span className="pi-text">
                   <span className="pi-label">{farFolderLabel()}</span>
                 </span>
+                <span className="pi-hint">{t('Experimental')}</span>
               </button>
               {picksFar && (
                 <FarFolder
@@ -493,7 +496,7 @@ export function NewSessionPage(props: {
             </div>
             {/* Beside the choice it is about; an agent that is not here has its own guidance above, so the two do not compete. */}
             {!shell && shownFolder && <OtherFolders folder={shownFolder} folders={props.otherFoldersOf(shownFolder)} agent={label} givable={primaryView !== 'chat' || chatTakesFolders(session.vendor)} worktree={worktree} ownBranch={!choice.mode} />}
-            {there && !shell && <FarAgentNote key={`${there.kind}:${there.name} ${session.vendor}`} machine={there} vendor={session.vendor} onSetup={props.onSetup} />}
+            {there && !shell && <FarAgentNote key={`${there.kind}:${there.name} ${session.vendor}`} machine={there} system={windowsThere ? 'win32' : 'linux'} vendor={session.vendor} onSetup={props.onSetup} />}
             {!folderReady && !missing && !picksFar && <p className="new-note" role="note">{t('Choose a folder to start in.')}</p>}
           </section>
         </div>
@@ -1106,7 +1109,7 @@ function AgentNextStep(props: { vendor: VendorId; command: string; account?: str
  * Under the folder, when it is on another machine: what the chosen agent needs there before it can
  * start. Asked again when the window is come back to, as after signing in.
  */
-function FarAgentNote(props: { machine: Machine; vendor: VendorId; onSetup: (step: SetupStep) => void }) {
+function FarAgentNote(props: { machine: Machine; system: 'linux' | 'win32'; vendor: VendorId; onSetup: (step: SetupStep) => void }) {
   const { machine, vendor } = props
   const [readiness, setReadiness] = useState<AgentReadiness | null>(null)
   const needs = readiness === 'not-installed' ? 'install' : readiness === 'needs-sign-in' ? 'sign-in' : null
@@ -1133,7 +1136,7 @@ function FarAgentNote(props: { machine: Machine; vendor: VendorId; onSetup: (ste
   return (
     <p className="agent-next" role="note">
       {needs === 'install' ? t('{agent} is not installed on {name}.', { agent, name }) : t('{agent} is not signed in on {name}.', { agent, name })}{' '}
-      {setupLine(vendor, needs, 'linux', vendorById(vendor).command) && (
+      {setupLine(vendor, needs, props.system, vendorById(vendor).command) && (
         <button type="button" className="mini" title={t('Opens a terminal on {name} with the command typed. You press Enter.', { name })} onClick={() => props.onSetup(needs)}>
           {needs === 'install' ? t('Install') : t('Sign in')}
         </button>

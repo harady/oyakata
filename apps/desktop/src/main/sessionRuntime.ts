@@ -28,8 +28,8 @@ import { previewProjectRoot } from './pathChecks'
 import { pipeCommand, wordsCommand } from './pipeCommand'
 import { projectPreviewLaunch, reservePreviewPort } from './projectPreviews'
 import { adoptOnMachine, adoptTerminal, endFound, foundTerminal, hostHookKeys, machineHookKeys, spawnOnMachine, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
-import { farClaudeSettings, machinePlace, machineTerminal } from './machineSessions'
-import { machineEnv, putMachineFiles, readyMachine } from './machineReady'
+import { farClaudeSettings, machinePlace, machineTerminal, machineWindowsTerminal } from './machineSessions'
+import { machineEnv, machineProgram, machineSystem, putMachineFiles, readyMachine } from './machineReady'
 import { hookEndpoints } from '../host/hookServer'
 import type { Machine } from './machineStart'
 import { mailSessionStopped, mailStatusChanged } from './sessionMail'
@@ -60,6 +60,7 @@ export function stopCodexProcess(p: Terminal): Promise<boolean> {
 async function foldersToTrust(cwd: string): Promise<string[]> {
   return [cwd, await repositoryRoot(cwd), madeFrom(cwd)].filter((f): f is string => !!f)
 }
+
 
 export function createSessionRuntime() {
   /**
@@ -164,7 +165,11 @@ export function createSessionRuntime() {
     if (unreached) return unreached
     if ((stops.get(req.sessionId) ?? 0) !== stopped) return { ok: false, error: 'Stopped before it started' }
     try {
-      const spawn = machineTerminal(far.path, req.vendor === 'shell' ? '' : req.command, req, app.getVersion())
+      const command = req.vendor === 'shell' ? '' : req.command
+      // Known once it is reached: a Windows machine runs it in PowerShell, with its own variables.
+      const spawn = machineSystem(far.machine) === 'win32'
+        ? machineWindowsTerminal(far.path, command, req, app.getVersion(), await machineEnv(far.machine))
+        : machineTerminal(far.path, command, req, app.getVersion())
       const found = adoptOnMachine(far.machine, req.sessionId, spawn.statusSource ?? 'none')
       const p = found ?? (await spawnOnMachine(far.machine, req.sessionId, spawn))
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {
@@ -199,6 +204,8 @@ export function createSessionRuntime() {
     if (unreached) return unreached
     try {
       const env = await machineEnv(far.machine)
+      // Started without a shell: on Windows, what npm's `.cmd` starts is found there.
+      const program = await machineProgram(far.machine, words)
       // Without the host's hooks there (an older host), its status is told by what it does.
       const keys = machineHookKeys(far.machine)
       let settingsFile: string | undefined
@@ -214,7 +221,7 @@ export function createSessionRuntime() {
       const p = await spawnOnMachine(
         far.machine,
         req.sessionId,
-        { file: words[0]!, args: [...words.slice(1), ...streamArgs], cols: 0, rows: 0, cwd: far.path, env: { ...env, ...userEnv(req.env), ...CLAUDE_FILE_CHECKPOINTS_ENV }, statusSource },
+        { file: program.file, args: [...program.args, ...streamArgs], cols: 0, rows: 0, cwd: far.path, env: { ...env, ...userEnv(req.env), ...CLAUDE_FILE_CHECKPOINTS_ENV }, statusSource },
         'pipe',
       )
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {
@@ -256,11 +263,13 @@ export function createSessionRuntime() {
         return { ok: true, statusSource: 'hooks' }
       }
       const env = await machineEnv(far.machine)
+      // Started without a shell: on Windows, what npm's `.cmd` starts is found there.
+      const program = await machineProgram(far.machine, words)
       if ((stops.get(req.sessionId) ?? 0) !== stopped) return { ok: false, error: 'Stopped before it started' }
       const p = await spawnOnMachine(
         far.machine,
         req.sessionId,
-        { file: words[0]!, args: [...words.slice(1), 'app-server'], cols: 0, rows: 0, cwd: far.path, env: { ...env, ...userEnv(req.env) }, statusSource: 'hooks', protocol: 'codex-app-server' },
+        { file: program.file, args: [...program.args, 'app-server'], cols: 0, rows: 0, cwd: far.path, env: { ...env, ...userEnv(req.env) }, statusSource: 'hooks', protocol: 'codex-app-server' },
         'pipe',
       )
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {
@@ -408,10 +417,10 @@ export function createSessionRuntime() {
     const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)) }
     const stopped = stops.get(req.sessionId) ?? 0
     try {
-      const { file, args } = pipeCommand(base, env)
+      const program = pipeCommand(base, env, { args: [], cwd: req.cwd })
       // Its thoughts written out where it can (an older Claude Code refuses the option). Only
       // Claude Code itself is asked: a command of the user's own runs only as the session.
-      const version = isClaudeProgram(base) ? await claudeVersion(file, args, env, req.cwd) : null
+      const version = isClaudeProgram(base) ? await claudeVersion(program.file, program.args, env, req.cwd) : null
       const showThinking = claudeShowsThinking(version)
       // The next message it predicts, unless turned off in Settings (an older one refuses the option).
       const promptSuggestions = suggestsPrompts(savedSettings()) && claudeOffersSuggestions(version)
@@ -424,8 +433,7 @@ export function createSessionRuntime() {
         return { ok: false, error: SKIPPING_NOT_ALLOWED }
       }
       const p = await spawnPipe(req.sessionId, {
-        file,
-        args: [...args, ...streamArgs],
+        ...pipeCommand(base, env, { args: streamArgs, cwd: req.cwd }),
         cols: 0,
         rows: 0,
         cwd: req.cwd,
@@ -469,10 +477,8 @@ export function createSessionRuntime() {
       }
     }
     try {
-      const { file, args } = pipeCommand(base, env)
       const p = await spawnPipe(req.sessionId, {
-        file,
-        args: [...args, 'app-server'],
+        ...pipeCommand(base, env, { args: ['app-server'], cwd: req.cwd }),
         cols: 0,
         rows: 0,
         cwd: req.cwd,
@@ -521,10 +527,8 @@ export function createSessionRuntime() {
       if (!(await foldersToTrust(req.cwd)).some((f) => folderTrustedHere(savedSettings(), f))) return { ok: false, error: FOLDER_NOT_TRUSTED }
     }
     try {
-      const { file, args } = pipeCommand(line.command, env)
       const p = await spawnPipe(req.sessionId, {
-        file,
-        args: [...args, ...line.args],
+        ...pipeCommand(line.command, env, { args: line.args, cwd: req.cwd }),
         cols: 0,
         rows: 0,
         cwd: req.cwd,

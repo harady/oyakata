@@ -1,6 +1,7 @@
 // End-to-end check of a person's own review of a pull request, from its view: comments on lines kept
 // until they are sent, everything shown before it goes, one request for one press, GitHub's own
-// words when it refuses, new commits told before anything is sent, and an answer that was lost.
+// words when it refuses, new commits told before anything is sent, an answer that was lost, and what
+// is still being written, also across a restart.
 //
 //   pnpm build && pnpm e2e pr-review
 //
@@ -62,12 +63,13 @@ const until = async (fn, timeout = 10_000) => {
   for (const end = Date.now() + timeout; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) if (await fn()) return true
   return false
 }
-const app = await electron.launch({
+const launch = () => electron.launch({
   executablePath: electronPath,
   args: [appDir],
   env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_E2E_PULL_REQUESTS: pulls, OYAKATA_E2E_PULL_REQUEST_VIEW: view,
     OYAKATA_E2E_PULL_REQUEST_PARTS: parts, OYAKATA_E2E_PULL_REQUEST_REVIEW: github, OYAKATA_E2E_PULL_REQUEST_CHECKS: '' },
 })
+let app = await launch()
 try {
   const page = await app.firstWindow()
   page.setDefaultTimeout(10_000)
@@ -83,6 +85,7 @@ try {
   const write = dialog.getByRole('button', { name: /^Write a review/ })
   const submit = form.getByRole('button', { name: 'Submit review' })
   const words = form.getByRole('textbox', { name: 'What you think of the whole' })
+  const add = dialog.locator('.diff-note.editing').getByRole('button', { name: 'Add to the review' })
   const tab = (name) => dialog.getByRole('tab', { name })
   const openFile = async () => {
     await tab('Files changed').click()
@@ -95,7 +98,7 @@ try {
   check('a removed line takes no comment, the others do', (await dialog.locator('.diff-note-add').count()) === 4, await dialog.locator('.diff-note-add').count())
   await dialog.getByRole('button', { name: 'Comment on line 3' }).click()
   await dialog.getByRole('textbox', { name: 'Comment', exact: true }).fill('Why four?')
-  await dialog.getByRole('button', { name: 'Add to the review' }).click()
+  await add.click()
   check('a comment waits under its line, and is counted', (await dialog.locator('.diff-line .diff-note').innerText()).includes('Not sent yet') && (await write.innerText()) === 'Write a review (1)')
 
   // Closed and opened again: the draft is still there.
@@ -135,7 +138,7 @@ try {
   await openFile()
   await dialog.getByRole('button', { name: 'Comment on line 3' }).click()
   await dialog.getByRole('textbox', { name: 'Comment', exact: true }).fill('Why five?')
-  await dialog.getByRole('button', { name: 'Add to the review' }).click()
+  await add.click()
   await until(() => submit.isEnabled())
 
   // The answer is lost, but the review got there. Pressed twice, as one does.
@@ -170,13 +173,14 @@ try {
   const waits = form.getByText('A comment is still being written')
   await waits.waitFor()
   check('a review waits for a new comment that is not added yet', await submit.isDisabled())
-  await dialog.getByRole('button', { name: 'Add to the review' }).click()
+  await form.getByRole('button', { name: 'Add to the review' }).click()
   await until(() => submit.isEnabled())
   await form.getByRole('button', { name: 'Edit' }).click()
   await box.fill('New words')
   await waits.waitFor()
   check('and for one being written over', await submit.isDisabled())
-  await form.getByRole('button', { name: 'Save', exact: true }).click()
+  check('its words show where its box is not', (await dialog.locator('.diff-line .diff-note-body').innerText()) === 'New words')
+  await form.locator('.diff-note.editing').getByRole('button', { name: 'Save', exact: true }).click()
   await until(() => submit.isEnabled())
   const edited = sent().length
   await submit.click()
@@ -187,7 +191,7 @@ try {
   await openFile()
   await dialog.getByRole('button', { name: 'Comment on line 3' }).click()
   await dialog.getByRole('textbox', { name: 'Comment', exact: true }).fill('Sent slowly')
-  await dialog.getByRole('button', { name: 'Add to the review' }).click()
+  await add.click()
   await write.click()
   await until(() => submit.isEnabled())
   standing({ headRefOid: SECOND }, { wait: 4000 })
@@ -202,7 +206,7 @@ try {
   await openFile()
   await dialog.getByRole('button', { name: 'Comment on line 4' }).click()
   await dialog.getByRole('textbox', { name: 'Comment', exact: true }).fill('Written meanwhile')
-  await dialog.getByRole('button', { name: 'Add to the review' }).click()
+  await add.click()
   await dialog.getByText('Review sent.').waitFor()
   check('it was sent once, and only what was written meanwhile is left', sent().length === slow + 1 && (await write.innerText()) === 'Write a review (1)' && !JSON.stringify(sent().at(-1)).includes('meanwhile'))
   await write.click()
@@ -248,6 +252,60 @@ try {
   check('one’s own takes only comments', (await form.getByRole('radio', { name: 'Approve' }).isDisabled()) && (await form.getByRole('radio', { name: 'Request changes' }).isDisabled()) && (await submit.isDisabled()))
   await words.fill('A note on my own')
   check('and a comment can be sent', await until(() => submit.isEnabled()))
+  await words.fill('')
+
+  // A comment still in its box is kept: when another line is taken, when the view is closed, and across a restart.
+  standing({ headRefOid: SECOND })
+  await openFile()
+  await dialog.getByRole('button', { name: 'Comment on line 3' }).click()
+  await box.fill('Half written')
+  await dialog.getByRole('button', { name: 'Comment on line 4' }).click()
+  check('another line has a box of its own, and the first keeps its words', (await box.count()) === 2 && (await box.first().inputValue()) === 'Half written' && (await box.last().inputValue()) === '')
+  await dialog.getByRole('button', { name: 'Close', exact: true }).first().click()
+  await dialog.waitFor({ state: 'detached' })
+  await open()
+  check('closed and opened again, it is counted', (await write.innerText()) === 'Write a review (1)')
+  // The answer to a review is lost, and the app is closed before it is known whether it arrived.
+  await write.click()
+  await form.getByText('· Still being written').waitFor()
+  await captureWindow(app, join(shotsDir, 'pr-review-unsaved.png'))
+  await form.getByRole('button', { name: 'Add to the review' }).click()
+  await openFile()
+  await dialog.getByRole('button', { name: 'Comment on line 4' }).click()
+  await box.fill('For the next one')
+  await dialog.locator('.diff-note.editing').getByRole('button', { name: 'Cancel' }).click()
+  await words.fill('Sent as it closed')
+  await until(() => submit.isEnabled())
+  standing({ headRefOid: SECOND }, { wait: 60_000 })
+  const closing = sent().length
+  await submit.click()
+  await until(() => sent().length === closing + 1)
+  await openFile()
+  await dialog.getByRole('button', { name: 'Comment on line 4' }).click()
+  await box.fill('Written as it closed')
+  await new Promise((r) => setTimeout(r, 1500))
+  await closeApp(app)
+
+  // It did arrive.
+  standing({ headRefOid: SECOND, reviews: { nodes: [{ databaseId: 88, state: 'COMMENTED', body: 'Sent as it closed', author: { login: 'me' }, comments: { totalCount: 1, nodes: [{ body: 'Half written' }] } }] } })
+  app = await launch()
+  const again = await app.firstWindow()
+  again.setDefaultTimeout(10_000)
+  const row2 = again.locator('.sidebar .session', { hasText: 'Loader work' })
+  await row2.locator('.s-pr').waitFor({ timeout: 30_000 })
+  await row2.click({ button: 'right' })
+  await again.getByText('Show pull request', { exact: true }).click()
+  const form2 = again.locator('.pr-review')
+  await again.getByRole('button', { name: /^Write a review/ }).click()
+  await form2.getByText('· Still being written').waitFor()
+  check('after a restart the draft is there, with the comment still being written', (await form2.innerText()).includes('Half written') && (await form2.innerText()).includes('Written as it closed') &&
+    (await form2.getByRole('textbox', { name: 'What you think of the whole' }).inputValue()) === 'Sent as it closed')
+  await form2.getByRole('button', { name: 'Cancel' }).click()
+  const submit2 = form2.getByRole('button', { name: 'Submit review' })
+  await until(() => submit2.isEnabled())
+  await submit2.click()
+  await again.getByText('Review sent.').waitFor()
+  check('a review that was on its way as the app closed is looked for, not sent again', sent().length === closing + 1, sent().length - closing)
 } finally {
   await closeApp(app)
 }

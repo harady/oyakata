@@ -20,6 +20,8 @@ import {
   type SpawnSyncOptions,
   type SpawnSyncReturns,
 } from 'node:child_process'
+import { lstatSync } from 'node:fs'
+import { isAbsolute, join } from 'node:path'
 
 /**
  * Writing to a program that has ended (or closed its input) fails with EPIPE, as an error of its
@@ -54,18 +56,44 @@ function hereFolder<T extends { cwd?: unknown }>(options: T): T {
   return options
 }
 
+/**
+ * The full path of a program given by its name alone (`git`), on Windows: the first on PATH, which
+ * is read from the variables it is given, as an `.exe` or `.com`. A program that is not on PATH is
+ * named in Windows' own folder, so starting it fails as a missing program does (ENOENT). A path is
+ * left as it is, and so is a name elsewhere, where the system looks on PATH only.
+ */
+export function programPath(file: string, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
+  if (platform !== 'win32' || !file || /[\\/:]/.test(file)) return file
+  const own = Object.keys(env).sort().find((key) => key.toUpperCase() === 'PATH')
+  const folders = ((own && env[own]) ?? process.env.PATH ?? '').split(';').map((folder) => folder.replace(/^"|"$/g, ''))
+  const names = [...(/\.[^.]+$/.test(file) ? [file] : []), `${file}.com`, `${file}.exe`]
+  for (const folder of folders) {
+    // An empty entry, or one such as `.`, would be the folder the program works in.
+    if (!isAbsolute(folder)) continue
+    for (const name of names) {
+      try {
+        // Not `stat`: it cannot follow the links of apps from the Microsoft Store.
+        if (!lstatSync(join(folder, name)).isDirectory()) return join(folder, name)
+      } catch {
+        // Not here.
+      }
+    }
+  }
+  return join(process.env.SystemRoot || 'C:\\Windows', 'System32', file)
+}
+
 export type HiddenSpawnOptions = Omit<SpawnOptions, 'stdio' | 'windowsHide' | 'shell'> & { stdio?: Stdio }
 
 /** spawn, hidden, its standard streams piped (or ignored). */
 export function spawnHidden(file: string, args: readonly string[], options: HiddenSpawnOptions = {}): ChildProcess {
-  return quietInput(spawn(file, args, { ...hereFolder(options), stdio: ownStreams(options.stdio), windowsHide: true }))
+  return quietInput(spawn(programPath(file, options.env), args, { ...hereFolder(options), stdio: ownStreams(options.stdio), windowsHide: true }))
 }
 
 export type HiddenSpawnSyncOptions = Omit<SpawnSyncOptions, 'stdio' | 'windowsHide' | 'shell'> & { stdio?: Stdio }
 
 /** spawnSync, hidden, its standard streams piped (or ignored). */
 export function spawnSyncHidden(file: string, args: readonly string[], options: HiddenSpawnSyncOptions = {}): SpawnSyncReturns<Buffer | string> {
-  return spawnSync(file, args, { ...hereFolder(options), stdio: ownStreams(options.stdio), windowsHide: true })
+  return spawnSync(programPath(file, options.env), args, { ...hereFolder(options), stdio: ownStreams(options.stdio), windowsHide: true })
 }
 
 export type HiddenExecFileOptions = Omit<ExecFileOptions, 'windowsHide' | 'shell'> & { encoding?: 'utf8' | 'base64' }
@@ -77,5 +105,5 @@ export function execFileHidden(
   options: HiddenExecFileOptions,
   done: (error: (Error & { code?: number | string }) | null, stdout: string, stderr: string) => void,
 ): ChildProcess {
-  return quietInput(execFile(file, args, { ...hereFolder(options), encoding: options.encoding ?? 'utf8', windowsHide: true }, (error, stdout, stderr) => done(error, String(stdout), String(stderr))))
+  return quietInput(execFile(programPath(file, options.env), args, { ...hereFolder(options), encoding: options.encoding ?? 'utf8', windowsHide: true }, (error, stdout, stderr) => done(error, String(stdout), String(stderr))))
 }

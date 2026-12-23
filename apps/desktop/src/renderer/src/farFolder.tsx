@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { placeText, usableMachineName, type Machine } from '@oyakata/core'
 import type { FarFolders, MachineConnected, MachineList, MachineProgress } from '../../shared/api'
+import { folderAbove, folderIn } from './farPath'
 import { t } from './i18n'
 
 type Problem = Extract<MachineConnected, { ok: false }>
@@ -21,15 +22,13 @@ export function typedMachine(text: string): Machine | null {
 }
 
 function problemText(name: string, p: Problem): string {
-  if (p.problem === 'system') return t('Sessions run on Linux (x64 or arm64) only for now. {name} is {system}.', { name, system: p.message })
+  if (p.problem === 'system') return t('Sessions run on Linux and Windows (x64 or arm64) only for now. {name} is {system}.', { name, system: p.message })
   if (p.problem === 'download') return t('What {name} needs could not be downloaded: {error}', { name, error: p.message })
   if (p.problem === 'send') return t('Oyakata could not put its parts on {name}: {error}', { name, error: p.message })
   if (p.problem === 'runtime') return t('Oyakata’s parts do not run on {name}: {error}', { name, error: p.message })
   if (p.problem === 'sessions') return t('An earlier Oyakata still runs sessions on {name}. Close them, then connect again.', { name })
   return t('Could not connect to {name}: {error}', { name, error: p.message })
 }
-
-const parentOf = (path: string): string | null => (path === '/' ? null : path.replace(/\/[^/]+$/, '') || '/')
 
 export function FarFolder(props: {
   onDone: (folder: string) => void
@@ -103,6 +102,7 @@ export function FarFolder(props: {
   }
 
   const name = machine?.name ?? ''
+  const above = shown && folderAbove(shown.path)
   return (
     <div className="clone-form far-folder" role="group" aria-label={farFolderLabel()}>
       {step === 'pick' && (
@@ -179,13 +179,13 @@ export function FarFolder(props: {
           {folderProblem && <p className="hint clone-error" role="alert">{folderProblem}</p>}
           {shown && (
             <div className="pick-list" role="group" aria-label={t('Folders in {folder}', { folder: shown.path })} aria-busy={reading}>
-              {parentOf(shown.path) && (
-                <button type="button" className="pick-item" onClick={() => open(machine, parentOf(shown.path)!)}>
+              {above && (
+                <button type="button" className="pick-item" onClick={() => open(machine, above)}>
                   <span className="pi-text"><span className="pi-label">{t('Up one folder')}</span></span>
                 </button>
               )}
               {shown.folders.map((f) => (
-                <button key={f.name} type="button" className="pick-item" onClick={() => open(machine, `${shown.path === '/' ? '' : shown.path}/${f.name}`)}>
+                <button key={f.name} type="button" className="pick-item" onClick={() => open(machine, folderIn(shown.path, f.name, shown.drives))}>
                   <span className="pi-text"><span className="pi-label">{f.name}</span></span>
                   {f.git && <span className="pi-hint">Git</span>}
                 </button>
@@ -196,7 +196,7 @@ export function FarFolder(props: {
           )}
           <div className="clone-actions">
             {/* The folder shown, not one typed and not opened yet. */}
-            <button type="button" className="primary" disabled={!shown || reading || path.trim() !== shown.path} onClick={() => shown && props.onDone(placeText(machine, shown.path))}>{t('Use this folder')}</button>
+            <button type="button" className="primary" disabled={!shown || shown.drives || reading || path.trim() !== shown.path} onClick={() => shown && props.onDone(placeText(machine, shown.path))}>{t('Use this folder')}</button>
             <button type="button" onClick={back}>{t('Back')}</button>
           </div>
         </>

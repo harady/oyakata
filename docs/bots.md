@@ -23,7 +23,7 @@ At each run the bot gets that text as if a message had come in for it. It wakes 
 
 ## What a bot keeps
 
-- Each bot works in `bots/<name>` under Oyakata's data folder. A Claude Code chat asks once whether you trust that folder.
+- Each bot works in `bots/<name>` under Oyakata's data folder. Its chat asks once whether you trust that folder.
 - At each conversation start, Oyakata restores the role you set in `AGENTS.md` so the bot cannot change it permanently, and loads the bot's notes in `MEMORY.md`.
 - Open a bot from the **Bots** group to see its workbench. Sessions it starts appear beside your conversation. To have the conversation in another workbench too, drag the bot's row onto a pane there, or choose **Show in this workbench** from its menu.
 

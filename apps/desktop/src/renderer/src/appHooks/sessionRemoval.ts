@@ -127,7 +127,8 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
         onlyHere.set(key, named(submodule))
         return key
       })
-      const commits = found.detached ? [`detached:\0${tree.path}`] : []
+      // By the latest one: a commit made since it was asked is asked about again.
+      const commits = found.detached ? [`detached:\0${tree.path}\0${found.detached}`] : []
       for (const key of commits) detached.set(key, folderName(tree.root))
       return { tree, files: [...[...found.changes, ...found.ignored].map(named), ...submodules, ...commits], unmerged: found.unmerged, unread: found.unread, repositoryGone: found.repositoryGone }
     }))

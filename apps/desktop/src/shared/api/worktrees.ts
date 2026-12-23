@@ -54,8 +54,8 @@ export interface WorktreeState {
   ignored: string[]
   /** Its submodules with commits or stashes that are on no remote: they go with the worktree. */
   submodules?: string[]
-  /** It is on no branch, with commits that are on none: they go with the worktree. */
-  detached?: true
+  /** It is on no branch, with commits that are on none: they go with the worktree. The latest of them. */
+  detached?: string
   /** Null when it could not be found out. */
   unmerged: boolean | null
   /** Its changes could not be read, so the empty lists say nothing. */

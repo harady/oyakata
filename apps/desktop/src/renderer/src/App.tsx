@@ -20,6 +20,7 @@ import {
   aboutFolder,
   isFolderIn,
   isHere,
+  placePlatform,
   viewableFolders,
   type WindowsShellPreset,
   quickCommandsFor,
@@ -38,6 +39,8 @@ import {
   usesClaudeStream,
   newId,
   projectFolder,
+  copyPastConversation,
+  goOnInCopy,
   resumePastConversation,
   sessionOfConversation,
   type PastConversation,
@@ -194,6 +197,7 @@ import { ErrorBoundary } from './errorBoundary'
 import * as terminals from './terminalPool'
 import { landKeyboardInWindow, moveFocusArea } from './focusAreas'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
+import { OpenElsewhereDialog } from './openElsewhere'
 import { WorkLocationDialog } from './workLocation'
 import { startProblem } from './missingAgent'
 import { BotDialog, botsPausedByFailures, useBots, useBotWakes } from './bots'
@@ -353,6 +357,7 @@ export function App() {
   const botConversations = useRef<ReadonlySet<string>>(new Set())
   botConversations.current = botConversationIds(bots)
   const [workLocationSession, setWorkLocationSession] = useState<Session | null>(null)
+  const [openElsewhere, setOpenElsewhere] = useState<{ conversation: PastConversation; view?: 'terminal' } | null>(null)
   const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | 'files' | 'contents' | 'activity' | 'resources' | 'turn' | null>(null)
   const [paletteQuery, setPaletteQuery] = useState('')
   const closePalette = () => { setPaletteQuery(''); setOverlay(null) }
@@ -1313,7 +1318,7 @@ export function App() {
     onDraftSetup: async (session: Session, step: SetupStep) => {
       // On another machine the terminal is there, by the agent's usual name: a command set in the settings is of this computer.
       const there = session.cwd !== '' && !isHere(session.cwd)
-      const line = setupLine(session.vendor, step, there ? 'linux' : window.oyakata.platform, there ? vendorById(session.vendor).command : vendorCommand(stateRef.current?.settings, session.vendor))
+      const line = setupLine(session.vendor, step, placePlatform(session.cwd, window.oyakata.platform), there ? vendorById(session.vendor).command : vendorCommand(stateRef.current?.settings, session.vendor))
       if (!line) return
       const cwd = session.cwd || (await window.oyakata.homeFolder())
       const id = newId('s')
@@ -1480,6 +1485,11 @@ export function App() {
     onStartFresh: (session: Session) => {
       update((s) => setVendorSessionId(s, session.id, null))
       terminals.restart(session, { fresh: true })
+    },
+    onContinueInCopy: (session: Session) => {
+      const next = goOnInCopy({ ...state, sessions: [session] }, session.id, t('{title} (fork)', { title: session.title })).sessions[0]!
+      update((s) => goOnInCopy(s, session.id, next.title))
+      terminals.restart(next)
     },
     // Copies a chat-only conversation to a new tab, or continues a terminal session as a chat.
     onContinueIn: (session: Session, form: ContinueIn) => {
@@ -1653,20 +1663,26 @@ export function App() {
   /**
    * A past conversation (from the History tab or the jump palette): shown where a session holds
    * it already (brought back when archived), else resumed in a new session, as a tab of the pane
-   * in use.
+   * in use. One that another program has open is asked about first, unless `as` says how to go on.
    */
-  const resumeConversation = async (c: PastConversation, view?: 'terminal') => {
+  const resumeConversation = async (c: PastConversation, view?: 'terminal', as?: 'itself' | 'copy') => {
     const had = sessionOfConversation(state, c.vendor, c.id)
     if (had && !had.archived) return goTo(had.id, state.workbenches.find((w) => sessionsInLayout(w.layout).includes(had.id))?.id ?? null)
     if (view === 'terminal' && (await window.oyakata.missingFolders([c.cwd])).length) {
       window.alert(t('Its folder is not there.'))
       return
     }
+    if (!as && (await window.oyakata.conversationOpenElsewhere(c.vendor, c.id).catch(() => false))) {
+      setOpenElsewhere({ conversation: c, view })
+      return
+    }
+    const copy = as === 'copy'
     // In a folder of a worktree there: the session keeps which repository and branch it is (it never deletes that worktree).
-    const tree = had ? null : await window.oyakata.worktreeOf(c.cwd).catch(() => null)
-    const id = had?.id ?? newId('s')
+    const tree = had && !copy ? null : await window.oyakata.worktreeOf(c.cwd).catch(() => null)
+    const id = (!copy && had?.id) || newId('s')
     update((s) => {
-      const r = resumePastConversation(s, { ...c, ...(tree ? { worktree: tree } : {}) }, id, view)
+      const from = { ...c, ...(tree ? { worktree: tree } : {}) }
+      const r = copy ? copyPastConversation(s, from, t('{title} (fork)', { title: c.title }), id, view) : resumePastConversation(s, from, id, view)
       return r ? updateLayout(r.state, r.state.activeWorkbenchId, (l) => setPaneSession(l, focusedId, r.session.id)) : s
     })
     setFocusedPaneId(focusedId)
@@ -2143,6 +2159,8 @@ export function App() {
       <UsageBar state={state} update={update} bots={bots} onOpenSession={(id) => showSessionRef.current(id)} />
       <ImageViewer />
       <MediaViewer />
+      {openElsewhere && <OpenElsewhereDialog conversation={openElsewhere.conversation} onClose={() => setOpenElsewhere(null)}
+        onContinue={(copy) => void resumeConversation(openElsewhere.conversation, openElsewhere.view, copy ? 'copy' : 'itself')} />}
       {workLocationSession && <WorkLocationDialog session={workLocationSession} onClose={() => setWorkLocationSession(null)} onRestart={async (cwd) => {
         const now = stateRef.current?.sessions.find((s) => s.id === workLocationSession.id)
         if (now && !now.archived) await terminals.continueInChat({ ...now, cwd })

@@ -2,7 +2,7 @@
 // How it is written: see i18n.ja.ts.
 
 export const browser: Readonly<Record<string, string>> = {
-  'This page could not be loaded.': 'このページを読み込めませんでした。アドレスと接続を確かめて、もう一度読み込んでください。',
+  'This page could not be loaded.': 'このページを読み込めませんでした。アドレスと接続を確認して、もう一度読み込んでください。',
   'This page stopped working.': 'このページは動かなくなりました。再読み込みしてください。',
   'Reload ignoring cache': 'キャッシュを無視して再読み込み',
   'Page size': 'ページの表示サイズ',
@@ -61,7 +61,7 @@ export const browser: Readonly<Record<string, string>> = {
   Desktop: 'デスクトップ',
   Browser: 'ブラウザー',
   Forward: '進む',
-  'Open in your browser': 'いつものブラウザーで開く',
+  'Open in your browser': 'デフォルトのブラウザーで開く',
   'New tab': '新規タブ',
   'Click a part of the page to note it for an agent (Esc stops)': 'ページの要素を押すと、エージェントへのメモになります（Esc で終了）',
   'Annotate: pick a part of the page to send to an agent': '注釈：ページの要素を選んで、エージェントに渡す',
