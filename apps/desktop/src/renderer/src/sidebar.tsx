@@ -38,6 +38,11 @@ import {
   sessionsToSleep,
   sleepWorkbench,
   setWorkbenchFolded,
+  setWorkbenchGroup,
+  renameWorkbenchGroup,
+  removeWorkbenchGroup,
+  moveWorkbenchGroup,
+  workbenchGroupNames,
   behindMoreWorkbench,
   listedWorkbenches,
   moveWorkbench,
@@ -84,7 +89,7 @@ import { ArrowIcon, AttentionBadge, AttentionDot, ClockIcon, ListIcon, MutedIcon
 import type { DraftWorktreeAttempt } from './newSession'
 import { askToRemove, showsChat } from './appHelpers'
 import { DRAG_TYPE } from './appTypes'
-import { ListViewMenu, PaneActionsMenu, SessionRowMenu, WorkbenchRowMenu, WorkbenchSortMenu } from './menus'
+import { ListViewMenu, PaneActionsMenu, SessionRowMenu, WorkbenchGroupMenu, WorkbenchRowMenu, WorkbenchSortMenu } from './menus'
 import { loadItem, loadJson, saveJson } from './storage'
 
 // Which projects are folded in the sidebar. A view preference of this window only, so it is not part of the saved state.
@@ -224,6 +229,11 @@ function SidebarLists(props: {
   const [editingWb, setEditingWb] = useState<string | null>(null)
   const [wbMenu, setWbMenu] = useState<{ workbenchId: string; x: number; y: number } | null>(null)
   const closeWbMenu = useCallback(() => setWbMenu(null), [])
+  // A group's name being typed: a new one for a workbench (from null) or the one it has now.
+  const [groupEdit, setGroupEdit] = useState<{ from: string | null; workbenchId?: string } | null>(null)
+  const groupEditCancelled = useRef(false)
+  const [groupMenu, setGroupMenu] = useState<{ name: string; x: number; y: number } | null>(null)
+  const closeGroupMenu = useCallback(() => setGroupMenu(null), [])
   const menuWorkbench = wbMenu ? props.state.workbenches.find((w) => w.id === wbMenu.workbenchId) : undefined
   const [botMenu, setBotMenu] = useState<{ botId: string; x: number; y: number; from: HTMLElement } | null>(null)
   const closeBotMenu = useCallback(() => setBotMenu(null), [])
@@ -478,11 +488,31 @@ function SidebarLists(props: {
   }, { needsApproval: 0, waiting: 0 })
   const sleepingOpen = isFolded('open:wb-asleep')
   // Those awake, then, while it is open, those asleep, and last the "Show more" row (null), so its button is under what it shows.
-  const workbenchRows: (Workbench | null)[] = [
-    ...workbenchOrder.filter((w) => !behindWb(w)),
+  // A group's heading, with those in it; closed, only the one a window shows stays under it. The heading with
+  // `fresh` is the field for a new group's name. Those in no group are listed first, as before.
+  type WorkbenchRow = Workbench | null | { heading: string; members: Workbench[]; fresh?: true }
+  const visibleWorkbenches = workbenchOrder.filter((w) => !behindWb(w))
+  const groupNames = workbenchGroupNames(props.state)
+  const groupRows: WorkbenchRow[] = groupNames.flatMap((name) => {
+    const members = visibleWorkbenches.filter((w) => w.group === name)
+    if (!members.length) return []
+    const shown = isFolded(`closed:wbg:${name}`) ? members.filter((w) => w.id === props.state.activeWorkbenchId || props.elsewhere.has(w.id)) : members
+    return [{ heading: name, members }, ...shown]
+  })
+  const workbenchRows: WorkbenchRow[] = [
+    ...visibleWorkbenches.filter((w) => !w.group),
+    ...(groupEdit?.from === null ? [{ heading: '', members: [], fresh: true as const }] : []),
+    ...groupRows,
     ...(sleepingOpen ? workbenchOrder.filter(behindWb) : []),
     ...(asleepCount ? [null] : []),
   ]
+  const commitGroupName = (value: string) => {
+    const edit = groupEdit
+    setGroupEdit(null)
+    if (groupEditCancelled.current) { groupEditCancelled.current = false; return }
+    if (!edit) return
+    props.update((s) => (edit.from === null ? (edit.workbenchId ? setWorkbenchGroup(s, edit.workbenchId, value) : s) : renameWorkbenchGroup(s, edit.from, value)))
+  }
   const projectChoices = () => groupSessions(listed, { ...DEFAULT_LIST_VIEW, sortBy: 'name', ascending: true }, listContext)
   if (listView.groupBy === 'folder' && projectOrder.length) {
     const ranks = new Map(projectOrder.map((key, i) => [key, i]))
@@ -880,6 +910,67 @@ function SidebarLists(props: {
             onPointerEnter={() => { if (workbenchSort === 'recent') setHeldWorkbenches(orderedNow.map((w) => w.id)) }}
             onPointerLeave={() => setHeldWorkbenches(null)}>
             {workbenchRows.map((w) => {
+              if (w && 'heading' in w) {
+                const name = w.heading
+                const closed = isFolded(`closed:wbg:${name}`)
+                if (w.fresh || groupEdit?.from === name) return (
+                  <li key={w.fresh ? 'group:new' : 'group:' + name} className="wb-group">
+                    <input
+                      className="wb-edit"
+                      autoFocus
+                      defaultValue={w.fresh ? '' : name}
+                      aria-label={t('Group name')}
+                      onBlur={(e) => commitGroupName(e.currentTarget.value)}
+                      onKeyDown={(e) => {
+                        if (e.nativeEvent.isComposing || e.keyCode === 229) return
+                        if (e.key === 'Enter') e.currentTarget.blur()
+                        if (e.key === 'Escape') { groupEditCancelled.current = true; e.currentTarget.blur() }
+                      }}
+                    />
+                  </li>
+                )
+                const attention = w.members.reduce((sum, m) => {
+                  const a = workbenchAttention(m, statusOf)
+                  return { needsApproval: sum.needsApproval + a.needsApproval, waiting: sum.waiting + a.waiting }
+                }, { needsApproval: 0, waiting: 0 })
+                return (
+                  <li key={'group:' + name} className={['wb-group', workbenchDrop === 'group:' + name ? 'project-drop-before' : ''].filter(Boolean).join(' ')}
+                    onDragOver={(event) => {
+                      if (!draggedWorkbench.current || !event.dataTransfer.types.includes(WORKBENCH_DRAG_TYPE)) return
+                      event.preventDefault()
+                      event.dataTransfer.dropEffect = 'move'
+                      setWorkbenchDrop('group:' + name)
+                    }}
+                    onDragLeave={(event) => {
+                      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setWorkbenchDrop(null)
+                    }}
+                    onDrop={(event) => {
+                      const from = draggedWorkbench.current
+                      if (!from || !event.dataTransfer.types.includes(WORKBENCH_DRAG_TYPE)) return
+                      event.preventDefault()
+                      props.update((s) => setWorkbenchGroup(s, from.id, name))
+                      draggedWorkbench.current = null
+                      setWorkbenchDrop(null)
+                    }}>
+                    <button
+                      type="button"
+                      className="wb-group-head"
+                      aria-expanded={!closed}
+                      title={t('Click to fold or open. Right-click for more.')}
+                      onClick={() => toggleFolded(`closed:wbg:${name}`)}
+                      onContextMenu={(e) => {
+                        e.preventDefault()
+                        setGroupMenu({ name, x: e.clientX, y: e.clientY })
+                      }}
+                    >
+                      <span className="chevron" aria-hidden="true">{closed ? '›' : '⌄'}</span>
+                      <span className="wb-name">{name}</span>
+                      {closed && <span className="wb-count" title={t('{n} workbenches', { n: w.members.length })}>{w.members.length}</span>}
+                      {closed && <AttentionBadge summary={attention} />}
+                    </button>
+                  </li>
+                )
+              }
               // Those asleep are behind this, as a project's quiet sessions are.
               if (!w) return (
                 <li key="more" className="more-sessions">
@@ -925,7 +1016,12 @@ function SidebarLists(props: {
                   if (!from || !event.dataTransfer.types.includes(WORKBENCH_DRAG_TYPE)) return
                   event.preventDefault()
                   const after = afterMiddle(event)
-                  props.update((s) => moveWorkbench(s, from.id, w.id, after))
+                  // Dropped among another group's, it joins that group (or leaves its own, among those in none).
+                  props.update((s) => {
+                    const moved = moveWorkbench(s, from.id, w.id, after)
+                    const group = s.workbenches.find((x) => x.id === w.id)?.group
+                    return s.workbenches.find((x) => x.id === from.id)?.group === group ? moved : setWorkbenchGroup(moved, from.id, group ?? null, true)
+                  })
                   draggedWorkbench.current = null
                   setWorkbenchDrop(null)
                 }}
@@ -1440,10 +1536,27 @@ function SidebarLists(props: {
           }}
           onOpen={() => window.oyakata.openWindow(menuWorkbench.id)}
           onRename={() => setEditingWb(menuWorkbench.id)}
+          groups={{
+            names: workbenchGroupNames(props.state),
+            current: menuWorkbench.group,
+            onPick: (name) => props.update((st) => setWorkbenchGroup(st, menuWorkbench.id, name)),
+            onNew: () => setGroupEdit({ from: null, workbenchId: menuWorkbench.id }),
+          }}
           color={menuWorkbench.color}
           onColor={(color) => props.update((st) => setWorkbenchColor(st, menuWorkbench.id, color))}
           onRemove={() => props.onRemoveWorkbench(menuWorkbench.id)}
           onClose={closeWbMenu}
+        />
+      )}
+      {groupMenu && (
+        <WorkbenchGroupMenu
+          at={groupMenu}
+          canMoveUp={workbenchGroupNames(props.state).indexOf(groupMenu.name) > 0}
+          canMoveDown={workbenchGroupNames(props.state).indexOf(groupMenu.name) < workbenchGroupNames(props.state).length - 1}
+          onRename={() => setGroupEdit({ from: groupMenu.name })}
+          onMove={(down) => props.update((st) => moveWorkbenchGroup(st, groupMenu.name, down))}
+          onRemove={() => props.update((st) => removeWorkbenchGroup(st, groupMenu.name))}
+          onClose={closeGroupMenu}
         />
       )}
       {botMenu && menuBot && (
