@@ -337,6 +337,13 @@ try {
   await phone.locator('.phone-files').evaluate((el) => { el.scrollTop = 0 })
   const foot = await box.evaluate((el) => ({ top: el.getBoundingClientRect().top, bottom: el.getBoundingClientRect().bottom, screen: window.innerHeight, more: el.closest('.phone-files').scrollHeight, edge: !!document.elementFromPoint(40, window.innerHeight - 3)?.closest('.phone-pr-add') }))
   check('the box to add a comment is at the foot of the screen, with more to read below', foot.top > foot.screen / 2 && foot.bottom < foot.screen && foot.more > foot.screen * 1.5 && foot.edge, JSON.stringify(foot))
+  await thread.getByRole('button', { name: 'Reply…' }).click()
+  await reply.evaluate((el) => el.scrollIntoView({ block: 'end' }))
+  check('it is never over a reply being written', await reply.evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    return [r.top + 5, r.bottom - 5].every((y) => document.elementFromPoint(r.left + 40, y) === el)
+  }))
+  await thread.getByRole('button', { name: 'Cancel' }).click()
   nextWrite({ resolved: 'fail' })
   await list.getByRole('button', { name: 'Refresh' }).click()
   check('when that cannot be read it is said, and the comments are there', await until(async () => (await pr.innerText()).includes('Which of these are resolved could not be read from GitHub.')) && (await thread.count()) === 1)
