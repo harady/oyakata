@@ -28,6 +28,34 @@ test('a word that is only a field name is not a match', () =>
     assert.equal(await searchConversationFile(file, 'content', () => false), null)
   }))
 
+test('only what was said or done is a match, not what the agent keeps beside it', () =>
+  withFiles(async (dir) => {
+    const claude = join(dir, 'claude.jsonl')
+    const beside = { sessionId: 's1', uuid: 'u1', cwd: 'C:\\work\\frontend', gitBranch: 'feature/login', version: '2.1.0' }
+    writeFileSync(claude, [
+      { ...beside, type: 'attachment', attachment: { type: 'skill_listing', content: 'calendar: plans a week' } },
+      { ...beside, type: 'attachment', attachment: { type: 'queued_command', prompt: 'and the footer' } },
+      { ...beside, type: 'user', message: { role: 'user', content: 'Please fix the header' } },
+      { ...beside, type: 'assistant', message: { role: 'assistant', model: 'some-model', content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'pnpm lint', id: 'DOC-7' } }] } },
+      { ...beside, type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'no problems found' }] } },
+    ].map((l) => JSON.stringify(l)).join('\n'))
+    const codex = join(dir, 'codex.jsonl')
+    writeFileSync(codex, [
+      { type: 'session_meta', payload: { id: 'c1', cwd: '/work/frontend', base_instructions: { text: 'You can use a calendar.' } } },
+      { type: 'turn_context', payload: { cwd: '/work/frontend', model: 'some-model' } },
+      { type: 'world_state', payload: { state: { tools: { calendar: 'plans a week' } } } },
+      { type: 'response_item', payload: { type: 'message', role: 'developer', content: [{ type: 'input_text', text: 'The calendar is off.' }] } },
+      { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: '<environment_context>\n<cwd>/work/frontend</cwd>\n</environment_context>' }, { type: 'input_text', text: 'Please fix the header' }] } },
+      { type: 'response_item', payload: { type: 'function_call', name: 'shell', arguments: '{"command":"pnpm lint"}', call_id: 'c' } },
+      { type: 'response_item', payload: { type: 'function_call_output', call_id: 'c', output: 'no problems found' } },
+    ].map((l) => JSON.stringify(l)).join('\n'))
+    for (const file of [claude, codex]) {
+      for (const word of ['the header', 'pnpm lint', 'problems found']) assert.ok(await searchConversationFile(file, word, () => false), `${file}: ${word}`)
+      for (const word of ['frontend', 'login', 'calendar', 'some-model', 'user', '2.1.0', 'tool_', 'function_call']) assert.equal(await searchConversationFile(file, word, () => false), null, `${file}: ${word}`)
+    }
+    for (const word of ['the footer', 'DOC-7']) assert.ok(await searchConversationFile(claude, word, () => false), word)
+  }))
+
 test('Japanese text and a quoted word are found', () =>
   withFiles(async (dir) => {
     const file = join(dir, 'a.jsonl')
