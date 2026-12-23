@@ -106,7 +106,8 @@ try {
   check('the app ends with its last window', await until(() => one.app.exitCode !== null, 20))
   await wait(700); shot('9-closed-notification')
   console.log('said once, by its own note:', existsSync(join(data, 'told-of-closing')))
-  await wait(3000)
+  // The notification of the trial itself has its turn first.
+  for (const n of [2, 3, 4]) { await wait(1800); shot(`9-closed-notification-${n}`) }
   const notes = readFileSync(join(out, 'notifications.txt'), 'utf8')
   check('the desktop is asked for the notification', /セッションは動き続けます|sessions keep running/.test(notes), notes.split('\n').filter((l) => /member=Notify|From the trial|セッション/.test(l)).join(' | '))
 } catch (e) { bad++; console.log('FAIL stopped:', e.message); shot('stopped') } finally { console.log('App said:', one.log().slice(-2500)); await one.browser.close().catch(() => {}); if (one.app.exitCode === null) one.app.kill() }
