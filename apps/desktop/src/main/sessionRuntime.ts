@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
-import { allowsSkippingPermissions, CLAUDE_FOLDERS_MEMORY_ENV, claudeWordsSkipPermissions, folderArgs, quoteShellArg, terminalTakesFolders, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpAsksFolder, acpCommandLine, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeHookSettings, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, claudeTrustsFolder, codexKnowsFolder, FOLDER_NOT_TRUSTED, folderTrustedHere, isHere, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, worktreeLabel, type ClaudeStreamEvent } from '@oyakata/core'
+import { allowsSkippingPermissions, CLAUDE_FOLDERS_MEMORY_ENV, claudeWordsSkipPermissions, folderArgs, quoteShellArg, terminalTakesFolders, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeHookSettings, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, claudeTrustsFolder, codexKnowsFolder, FOLDER_NOT_TRUSTED, folderTrustedHere, isHere, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, worktreeLabel, type ClaudeStreamEvent } from '@oyakata/core'
 import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { noteAgentStarted } from './agentsStarted'
 import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
@@ -22,7 +22,7 @@ import { cancelCodexSideQuestion } from './codexSideQuestion'
 import { foldersRefused, giveFolders } from './givenFolders'
 import { stopWatchingGrok } from './grokWatch'
 import { sessionEndedForKeepAwake } from './keepAwake'
-import { claudeSessions, codexSessions, endedAgents, ending, exitedSessions, lastAgentInfo, markTails, movingSessions, openWindows, ptys, send, sessionFolders, starting, statuses, statusSources, stops, terminalSizes, terminalWindows, unconfirmedCodex, viewers } from './mainContext'
+import { claudeSessions, codexSessions, endedAgents, ending, exitedSessions, lastAgentInfo, markTails, movingSessions, openWindows, ptys, send, sessionFolders, starting, statuses, statusSources, stops, terminalSizes, terminalWindows, unconfirmedCodex, viewers, waitingForTrust } from './mainContext'
 import { mobileChanged } from './mobile'
 import { previewProjectRoot } from './pathChecks'
 import { pipeCommand, wordsCommand } from './pipeCommand'
@@ -455,7 +455,8 @@ export function createSessionRuntime() {
     const env = { ...process.env, ...agentEnv }
     // Read before anything is waited for, so a stop asked meanwhile counts.
     const stopped = stops.get(req.sessionId) ?? 0
-    if (acpAsksFolder(req.vendor) && process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !req.folderTrusted) {
+    // Asked about in the same way for every agent, whatever its own ACP server does.
+    if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !req.folderTrusted) {
       if (!(await foldersToTrust(req.cwd)).some((f) => folderTrustedHere(savedSettings(), f))) return { ok: false, error: FOLDER_NOT_TRUSTED }
     }
     try {
@@ -714,6 +715,7 @@ export function killSession(sessionId: string, again = false): void {
   endFound(sessionId)
   forgetSession(sessionId, again)
   // Stopped from the app (closed, put to sleep, to be started again), not ended: not started.
+  waitingForTrust.delete(sessionId)
   exitedSessions.delete(sessionId)
 }
 

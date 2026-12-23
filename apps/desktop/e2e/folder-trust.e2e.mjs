@@ -276,7 +276,8 @@ try {
   await closed('known to Codex')
 }
 
-// GitHub Copilot's chat asks too, and a worktree is trusted as its repository is.
+// The other agents' chats ask too. One answer is for the folder, not for the agent: two of them
+// waiting for the same folder start together. A worktree is trusted as its repository is.
 const copilotRepo = join(userData, 'copilot-repo')
 const copilotTree = join(userData, 'copilot-tree')
 const git = (...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { stdio: 'pipe' })
@@ -288,31 +289,36 @@ const fakeCopilot = join(userData, 'fake-copilot.mjs')
 writeFileSync(
   fakeCopilot,
   `import { appendFileSync } from 'node:fs'
-if (!process.argv.includes('--acp')) process.exit(0)
-appendFileSync(${JSON.stringify(copilotLog)}, process.cwd() + '\\n')
+if (!process.argv.includes('--acp') && process.argv.at(-1) !== 'acp') process.exit(0)
+appendFileSync(${JSON.stringify(copilotLog)}, (process.argv.includes('--acp') ? 'copilot ' : 'goose ') + process.cwd() + '\\n')
 setInterval(() => {}, 1000)
 `,
 )
-const copilotIn = (name) => existsSync(copilotLog) && readFileSync(copilotLog, 'utf8').trim().split('\n').some((cwd) => cwd.toLowerCase().endsWith(name))
+const startedAs = (agent, name) => existsSync(copilotLog) && readFileSync(copilotLog, 'utf8').trim().split('\n').some((line) => line.startsWith(agent) && line.toLowerCase().endsWith(name))
+const copilotIn = (name) => startedAs('copilot', name)
 const seedCopilot = (cwd, trustedFolders) => writeFileSync(join(userData, 'state.json'), JSON.stringify({
   ...saved(),
-  settings: { commands: { copilot: `node "${fakeCopilot}"` }, ...(trustedFolders ? { trustedFolders } : {}) },
-  sessions: [{ id: 's_copilot', vendor: 'copilot', cwd, title: 'Copilot trust check', createdAt: 1, view: 'chat', chatOnly: true }],
-  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_copilot' } }],
+  settings: { commands: { copilot: `node "${fakeCopilot}"`, goose: `node "${fakeCopilot}"` }, ...(trustedFolders ? { trustedFolders } : {}) },
+  sessions: [['s_copilot', 'copilot'], ['s_goose', 'goose']].map(([id, vendor]) => ({ id, vendor, cwd, title: `${vendor} trust check`, createdAt: 1, view: 'chat', chatOnly: true })),
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [0.5, 0.5], children: [{ kind: 'pane', id: 'p_1', sessionId: 's_copilot' }, { kind: 'pane', id: 'p_2', sessionId: 's_goose' }] } }],
   activeWorkbenchId: 'wb_main',
 }))
 
 seedCopilot(copilotRepo)
 ;({ app, page } = await launch())
 try {
-  const card = page.getByRole('alertdialog', { name: 'Trust this folder?' })
-  check('a GitHub Copilot chat in a new folder asks before it starts', await until(() => card.isVisible()))
+  const cards = page.getByRole('alertdialog', { name: 'Trust this folder?' })
+  check('the chats of two other agents in a new folder ask before they start', await until(async () => (await cards.count()) === 2), String(await cards.count()))
+  check('the sidebar shows both as needing the person', await until(async () => (await page.locator('.sidebar .st-needs-approval').count()) >= 2), await page.locator('.sidebar').innerHTML())
+  await shot(app, 'chat-folder-trust-two-agents.png')
   await page.waitForTimeout(1500)
-  check('no Copilot is started in the folder while it waits', !copilotIn('copilot-repo'))
-  await card.getByRole('button', { name: 'Trust this folder' }).click()
-  check('trusting starts Copilot in that folder', await until(() => copilotIn('copilot-repo')))
+  check('neither is started in the folder while it waits', !copilotIn('copilot-repo') && !startedAs('goose', 'copilot-repo'))
+  await cards.first().getByRole('button', { name: 'Trust this folder' }).click()
+  check('trusting it once starts both', await until(() => copilotIn('copilot-repo') && startedAs('goose', 'copilot-repo')), existsSync(copilotLog) ? readFileSync(copilotLog, 'utf8') : 'none started')
+  check('and both cards go away', await until(async () => (await cards.count()) === 0))
+  check('and nothing is left needing the person', await until(async () => (await page.locator('.sidebar .st-needs-approval').count()) === 0))
 } finally {
-  await closed('Copilot asked and trusted')
+  await closed('two agents asked and trusted')
 }
 
 seedCopilot(copilotTree, [copilotRepo])
