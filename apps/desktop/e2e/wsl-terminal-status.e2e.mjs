@@ -68,9 +68,9 @@ const call = async (event, extra = {}) => {
 }
 console.log('stand-in claude here')
 await call('UserPromptSubmit', { prompt: 'hello' })
-await call('Notification', { notification_type: 'permission_prompt', message: 'Claude needs your permission' })
 // A subagent it starts, as Claude Code tells of one.
 if (existsSync('record-path.txt')) await call('SubagentStart', { agent_id: 'a9', agent_type: 'far-helper', transcript_path: readFileSync('record-path.txt', 'utf8') })
+await call('Notification', { notification_type: 'permission_prompt', message: 'Claude needs your permission' })
 while (!existsSync('go-on')) await new Promise((r) => setTimeout(r, 300))
 await call('Stop')
 setInterval(() => {}, 1000)
