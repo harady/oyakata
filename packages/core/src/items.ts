@@ -13,6 +13,8 @@
 // A bot that looks around (lookAround.ts) suggests items nobody asked for: planned, marked as
 // suggested, and left alone (by the bot too) until the person takes one up, or cancels it.
 
+import { unknownKeys } from './unknownKeys.ts'
+
 /** Of an item, in the order a list shows them. */
 export const ITEM_STATES = ['needs-you', 'active', 'waiting', 'planned', 'done', 'canceled'] as const
 export type ItemState = (typeof ITEM_STATES)[number]
@@ -462,6 +464,13 @@ const text = (v: unknown, max: number): string | undefined => (typeof v === 'str
 const time = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
 const strings = (v: unknown, max: number): string[] => (Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string').slice(0, max) : [])
 
+// The keys of an item this version reads: the others are kept as they were (see unknownKeys). Held to
+// the type: one missing fails to compile.
+const ITEM_KEY_LIST = ['n', 'title', 'goal', 'state', 'owner', 'waitingFor', 'ask', 'answer', 'result', 'links', 'log', 'createdAt', 'updatedAt', 'closedAt', 'fromPerson', 'doneUnseen', 'suggested', 'owed', 'moved'] as const satisfies readonly (keyof Item)[]
+const everyItemKey: Exclude<keyof Item, (typeof ITEM_KEY_LIST)[number]> extends never ? true : never = true
+void everyItemKey
+const ITEM_KEYS: ReadonlySet<string> = new Set(ITEM_KEY_LIST)
+
 /** An item as saved, checked; null when it is not one. */
 export function parseItem(value: unknown): Item | null {
   if (!isRecord(value)) return null
@@ -476,6 +485,8 @@ export function parseItem(value: unknown): Item | null {
   if (!owner || createdAt === undefined) return null
   const links = isRecord(value.links) ? value.links : {}
   const item: Item = {
+    // What a newer version saved that this one does not know is kept, for going back to it.
+    ...unknownKeys(value, ITEM_KEYS),
     n,
     title,
     state,
