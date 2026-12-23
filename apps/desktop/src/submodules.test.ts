@@ -1,7 +1,8 @@
 // What the submodules of a worktree hold, and that a worktree with some is taken away without losing it. With real git, in a temporary folder.
 
 import { strict as assert } from 'node:assert'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -141,6 +142,28 @@ test('one git keeps as locked stays, whole, after each try', async () => {
   assert.equal(git(w.lib, 'status', '--porcelain'), '')
   git(root, 'worktree', 'unlock', w.path)
   assert.equal((await remove(w)).ok, true)
+})
+
+test('one whose folder went, but that git could not forget at once, is forgotten on a later try', { skip: process.platform !== 'win32' && 'only Windows keeps a file that is open' }, async () => {
+  const w = worktree()
+  const held = join(git(w.path, 'rev-parse', '--absolute-git-dir'), 'commondir')
+  const holder = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "$f = [IO.File]::Open($env:HELD, 'Open', 'Read', 'Read'); [Console]::Out.WriteLine('held'); Start-Sleep 60"],
+    { env: { ...process.env, HELD: held }, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+  const ended = once(holder, 'exit')
+  try {
+    await once(holder.stdout, 'data')
+    const removing = remove(w)
+    for (const end = Date.now() + 30_000; existsSync(w.path) && Date.now() < end; ) await new Promise((r) => setTimeout(r, 20))
+    // Held until git has given up on its first try: it tries for a moment itself.
+    await new Promise((r) => setTimeout(r, 700))
+    assert.ok(!existsSync(w.path) && existsSync(held))
+    holder.kill()
+    assert.deepEqual(await removing, { ok: true, branch: 'deleted' })
+    assert.ok(!existsSync(held))
+  } finally {
+    holder.kill()
+    await ended
+  }
 })
 
 test('a link in a submodule goes, not what it leads to', async () => {

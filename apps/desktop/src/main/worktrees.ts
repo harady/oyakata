@@ -1340,7 +1340,8 @@ async function removeByGit(root: string, path: string, discardChanges: boolean):
     }
     await sleep(1000)
     // With force git does not look for changes itself: something may have been written meanwhile.
-    if (force && !discardChanges) {
+    // With its folder gone already, only git's own part of it is left to delete.
+    if (force && !discardChanges && existsSync(path)) {
       const still = await needsForce(path)
       if (!still.ok) {
         await putLinksBack(links)
