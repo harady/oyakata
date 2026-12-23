@@ -40,3 +40,7 @@ patchedDependencies:
   #   every terminal's, started with the first terminal and ended with the last
   #   (lib/windowsConoutConnection.js, lib/worker/conoutSocketWorker.js).
   node-pty@1.1.0: patches/node-pty@1.1.0.patch
+  # The Windows installer's check for a running app took a single process for none: in Windows
+  # PowerShell 5.1 one CimInstance has no Count. One line, as mended for electron-builder 27
+  # (electron-userland/electron-builder#10454). Drop it with an electron-builder that has that.
+  app-builder-lib@26.18.1: patches/app-builder-lib@26.18.1.patch

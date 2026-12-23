@@ -69,6 +69,23 @@ function reach(pipe: string): Promise<Socket | null> {
 }
 
 /**
+ * Says who this is for the app, and resolves with the start of the host's answer; null when the host
+ * went without one. It was ending: told to stop, it takes connections until all it ran has ended,
+ * which can last some seconds, and an app opened again at once comes in between.
+ */
+function greet(host: Socket, token: string): Promise<Buffer | null> {
+  return new Promise((done) => {
+    host.once('data', (piece: Buffer) => {
+      host.pause()
+      done(piece)
+    })
+    host.on('error', () => done(null))
+    host.on('close', () => done(null))
+    host.write(messageLine({ t: 'hello', token, protocol: HOST_PROTOCOL }) + messageLine({ t: 'keep', forMs: null }))
+  })
+}
+
+/**
  * The environment the host runs in: not what is this connection's own, which would be of no use, and
  * misleading, once it is gone. That goes for an SSH agent passed on from the app's side too.
  */
@@ -194,12 +211,14 @@ async function main(): Promise<void> {
   mkdirSync(dataDir, { recursive: true, mode: 0o700 })
   let where = noted()
   let socket = where && (await reach(where.pipe))
-  if (!where || !socket) {
+  let answer = where && socket && (await greet(socket, where.token))
+  if (!socket || !answer) {
     // Left by a host that was ended from outside, or by the machine going down.
     if (where && dirname(where.pipe) === dataDir) rmSync(where.pipe, { force: true })
     where = { pipe: hostPipePath(`oyakata-host-${randomBytes(8).toString('hex')}`, dataDir), token: randomBytes(32).toString('hex') }
     socket = process.platform === 'win32' ? await startAway(where) : await startHost(where).then((w) => reach(w.pipe))
-    if (!socket) fail('the session host ended as it started')
+    answer = socket && (await greet(socket, where.token))
+    if (!socket || !answer) fail('the session host ended as it started')
   }
   const host = socket
   const over = (): void => {
@@ -209,7 +228,7 @@ async function main(): Promise<void> {
   host.on('close', over)
   // The connection went: nobody reads any more.
   process.stdout.on('error', () => process.exit(0))
-  host.write(messageLine({ t: 'hello', token: where.token, protocol: HOST_PROTOCOL }) + messageLine({ t: 'keep', forMs: null }))
+  process.stdout.write(answer)
   process.stdin.pipe(host)
   host.pipe(process.stdout, { end: false })
 }
