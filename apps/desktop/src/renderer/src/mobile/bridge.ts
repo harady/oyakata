@@ -525,8 +525,10 @@ export async function archivePhoneSession(sessionId: string, back = false): Prom
 }
 
 /** Commits all of a session's changes as one, with the words the person wrote and the stamp of the list they were shown (`changes.stamp`). */
-export async function commitPhoneChanges(sessionId: string, message: string, stamp: string): Promise<{ ok: true } | { ok: false; why: MobileCommitWhy; error?: string }> {
+export async function commitPhoneChanges(sessionId: string, message: string, stamp: string): Promise<{ ok: true } | { ok: false; why: MobileCommitWhy | 'unanswered'; error?: string }> {
   const r = (await post('/api/commit', { session: sessionId, message, stamp })) as { ok?: boolean; why?: MobileCommitWhy; error?: string } | null
   if (r?.ok === true) return { ok: true }
+  // No answer (the connection broke, say): the commit may have been made all the same.
+  if (!r) return { ok: false, why: 'unanswered' }
   return { ok: false, why: r?.why ?? 'git', ...(typeof r?.error === 'string' ? { error: r.error } : {}) }
 }
