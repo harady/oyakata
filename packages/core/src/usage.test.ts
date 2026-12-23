@@ -370,3 +370,11 @@ test('the bar shows the Gemini windows; the other group joins only when past nor
   // A Gemini window that has reset no longer counts.
   assert.deepEqual(labels(agy({ label: 'Gemini · 5h', usedPercent: 90, resetsAt: NOW - 1 }, win('Claude/GPT · Week', 3))), ['Claude/GPT · Week'])
 })
+
+test('a reset time without a date that has passed is tomorrow at that time of day, across a clock change too', () => {
+  // Los Angeles jumps from 02:00 to 03:00 on 8 March 2026, and goes back on 1 November.
+  const spring = parseClaudeResetTime('3am (America/Los_Angeles)', Date.parse('2026-03-07T12:00Z'))
+  assert.equal(spring, Date.parse('2026-03-08T10:00Z'))
+  const autumn = parseClaudeResetTime('3am (America/Los_Angeles)', Date.parse('2026-10-31T12:00Z'))
+  assert.equal(autumn, Date.parse('2026-11-01T11:00Z'))
+})
