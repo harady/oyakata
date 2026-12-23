@@ -279,6 +279,14 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         out({ method: 'item/started', params: { threadId, turnId: turn, item: { type: 'commandExecution', id: 'exec-net', processId: 'p-net', source: 'agent', command: 'node --version', commandActions: [{ type: 'unknown', command: 'node --version' }], status: 'inProgress', cwd: process.cwd(), aggregatedOutput: null, exitCode: null, durationMs: null } } })
         await waitForSignal(${JSON.stringify(commandGo)})
         await reply('Back online.')
+      } else if (text === 'nobody signed in') {
+        // As codex-cli 0.177.3 ends a turn when nobody signed in to it.
+        const error = { message: 'unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: https://api.openai.com/v1/responses, cf-ray: example', codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 401 } }, additionalDetails: null }
+        out({ method: 'error', params: { threadId, turnId: turn, willRetry: false, error } })
+        const done = turn
+        turn = null
+        recordEvent({ type: 'task_complete', turn_id: done })
+        out({ method: 'turn/completed', params: { threadId, turn: { id: done, status: 'failed', error } } })
       } else if (text === 'hit limit') {
         await waitForSignal(${JSON.stringify(finishLimit)})
         // As codex-cli 0.177.3 ends a turn its usage limit stops: it says its limits first, here
@@ -871,6 +879,13 @@ try {
   check('once it is back and runs a command, the note goes before any words', await until(async () => (await page.locator('.chat-working').count()) === 1 && !(await page.locator('.chat-working').innerText()).includes('Cannot reach'), 3000), await page.locator('.chat-working').innerText().catch(() => 'none'))
   writeFileSync(commandGo, '')
   check('and once it is back the reply comes and the note goes', await until(async () => (await page.locator('.chat-list').innerText()).includes('Back online.') && (await page.locator('.chat-working').count()) === 0))
+  await settled(page)
+
+  await box.fill('nobody signed in')
+  await box.press('Enter')
+  const signInBar = page.locator('.sign-in-bar')
+  check('a turn refused because nobody is signed in offers the sign-in', await until(async () => (await signInBar.innerText().catch(() => '')).includes('Codex is not signed in.')) && await signInBar.getByRole('button', { name: 'Sign in', exact: true }).isVisible())
+  await page.locator('.composer .stop').waitFor({ state: 'hidden' })
   await settled(page)
 
   // Codex's usage limit ends a turn: the pane says which and when it resets, and goes on then if asked.
