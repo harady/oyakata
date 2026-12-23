@@ -22,4 +22,4 @@ export async function imagePreview(path: string): Promise<string | null> {
 }
 
 /** Largest image shown in the app (a message box thumbnail, the image viewer); a larger one opens elsewhere. */
-const IMAGE_PREVIEW_MAX = 8 * 1024 * 1024
+export const IMAGE_PREVIEW_MAX = 8 * 1024 * 1024

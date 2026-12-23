@@ -6,9 +6,9 @@
 import { opendir, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, extname, join, relative, resolve, sep } from 'node:path'
-import { insidePath, isNetworkPath, sortEntries, type FolderEntry, type FolderListing, type TextFile } from '@oyakata/core'
+import { insidePath, isNetworkPath, sortEntries, type FolderEntry, type FolderListing, type ImageFile, type TextFile } from '@oyakata/core'
 import { folderOk, gitIn, repoOf, sessionFolderHolding, staysInsideFolder } from './changes'
-import { imagePreview } from './imagePreview'
+import { IMAGE_PREVIEW_MAX, imagePreview } from './imagePreview'
 import { readBoundedFile } from './readBoundedFile'
 import type { FolderTextSearch } from '../shared/api'
 
@@ -71,6 +71,19 @@ export async function fileInSession(path: unknown, fromFolder?: string): Promise
     return (await stat(real)).isFile() ? real : null
   } catch {
     return null
+  }
+}
+
+/** Why fileInSession gave nothing: the file is in no session's folder (a link leading out of one too), or it is not a file there. */
+async function whyNotInSession(path: unknown): Promise<'outside' | 'unreadable'> {
+  if (typeof path !== 'string') return 'unreadable'
+  const folder = sessionFolderHolding(path)
+  if (!folder) return 'outside'
+  try {
+    const [root, real] = await Promise.all([realpath(folder), realpath(path)])
+    return staysInsideFolder(relative(root, real)) ? 'unreadable' : 'outside'
+  } catch {
+    return 'unreadable'
   }
 }
 
@@ -174,7 +187,7 @@ export async function documentImage(document: unknown, ref: unknown): Promise<st
  */
 export async function readTextFile(path: unknown, fromFolder?: string): Promise<TextFile> {
   const real = await fileInSession(path, fromFolder)
-  if (!real) return { error: 'unreadable' }
+  if (!real) return { error: fromFolder ? 'unreadable' : await whyNotInSession(path) }
   try {
     const found = await stat(real)
     if (found.size > TEXT_MAX) return { error: 'large' }
@@ -188,6 +201,21 @@ export async function readTextFile(path: unknown, fromFolder?: string): Promise<
       return { error: 'encoding' }
     }
     return text.startsWith(BOM) ? { text: text.slice(1), mtimeMs: found.mtimeMs, bom: true } : { text, mtimeMs: found.mtimeMs }
+  } catch {
+    return { error: 'unreadable' }
+  }
+}
+
+/** An image of a session's folder to show in a tab. `known`: the time on disk of the one shown now, not read again when it is the same. */
+export async function readImageFile(path: unknown, known?: unknown): Promise<ImageFile> {
+  const real = await fileInSession(path)
+  if (!real) return { error: await whyNotInSession(path) }
+  try {
+    const found = await stat(real)
+    if (found.size > IMAGE_PREVIEW_MAX) return { error: 'large' }
+    if (found.mtimeMs === known) return {}
+    const url = await imagePreview(real)
+    return url ? { url, mtimeMs: found.mtimeMs } : { error: 'unreadable' }
   } catch {
     return { error: 'unreadable' }
   }

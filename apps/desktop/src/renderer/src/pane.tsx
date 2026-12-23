@@ -62,6 +62,7 @@ import { MissingAgentNote, useMissingAgent } from './missingAgent'
 import { ChatView, type RewindRequest } from './chat'
 import { handOffTargets } from './handoff'
 import { HtmlPreview } from './htmlPreview'
+import { ImageFileTab, isPictureFile } from './imageFile'
 import { FileEditor, type FileReference } from './fileEditor'
 import { ScheduledPage } from './scheduled'
 import { ItemsPage } from './itemsPage'
@@ -1038,6 +1039,8 @@ export function Pane(props: {
           </header>
           {shownFile && isHtmlPreviewTab(shownFile) ? (
             <HtmlPreview key={shownFile} path={htmlPreviewPath(shownFile)} />
+          ) : shownFile && isPictureFile(fileTabPath(shownFile)) ? (
+            <ImageFileTab key={shownFile} path={fileTabPath(shownFile)} folder={props.folderOfFile(fileTabPath(shownFile))} tools={fileTools} />
           ) : shownFile ? (
             <FileEditor
               key={shownFile}
