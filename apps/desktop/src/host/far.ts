@@ -34,8 +34,10 @@ import { spawnHidden } from '../shared/hiddenChild'
 import { wordsCommand } from '../main/pipeCommand'
 import { COPIES_FILE, eachLine, FAR_ANSWER, FAR_FOLDERS_MAX, type CopiesUsed, type FarChatJob, type FarCheckJob, type FarChecked, type FarEnvironments, type FarFolders, type FarProgram, type FarProgramJob, type FilesJob } from '../shared/farJobs'
 
+/** In ASCII: PowerShell reads what a program prints in the code page of its console. */
 function answer(value: unknown): void {
-  process.stdout.write(`\n${FAR_ANSWER}${JSON.stringify(value)}\n`)
+  const text = JSON.stringify(value).replace(/[\u0080-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
+  process.stdout.write(`\n${FAR_ANSWER}${text}\n`)
 }
 
 function ownShell(): string {
@@ -126,14 +128,18 @@ function checkOne(command: string[], env: Record<string, string>, ms: number): P
   })
 }
 
-async function program(): Promise<FarProgram> {
-  const { words, env } = JSON.parse(await input()) as FarProgramJob
+function programOf(words: string[], env: NodeJS.ProcessEnv): FarProgram {
   try {
     // A file written by hand is not read for what it starts: what else it does would be left out.
     return wordsCommand(words, env)
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) }
   }
+}
+
+async function program(): Promise<FarProgram> {
+  const { words, env } = JSON.parse(await input()) as FarProgramJob
+  return programOf(words, env)
 }
 
 async function check(): Promise<Record<string, FarChecked>> {
@@ -269,6 +275,8 @@ async function main([job, what = '', ...more]: string[]): Promise<void> {
   else if (job === 'folders') answer(folders(what))
   else if (job === 'check') answer(await check())
   else if (job === 'program') answer(await program())
+  // Asked by the PowerShell of a terminal (see asProgram in src/main/machineSessions.ts), with its own environment.
+  else if (job === 'named' && what) answer(programOf([what], process.env))
   else if (job === 'tidy' && what) answer(await tidy(what, more))
   else if (job === 'chat') await chat()
   else throw new Error('far.js is given one of its jobs')

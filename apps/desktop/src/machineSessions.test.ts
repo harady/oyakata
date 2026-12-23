@@ -2,10 +2,11 @@
 
 import { strict as assert } from 'node:assert'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { pathToFileURL } from 'node:url'
 import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt()
@@ -108,4 +109,41 @@ test('a command that names a program runs it, not its PowerShell script, which W
   // What is not a program's name runs as written.
   assert.equal(run("Write-Output 'just PowerShell'").stdout.trim(), 'just PowerShell')
   assert.equal(asProgram('& "C:/x y/agent.cmd"'), '& "C:/x y/agent.cmd"')
+  assert.equal(asProgram('& "C:/x y/agent.cmd"', ['node.exe', 'far.js']), '& "C:/x y/agent.cmd"')
+})
+
+test('what npm’s command file starts is run in the terminal, as the PATH of the profile has it', { skip: process.platform !== 'win32', timeout: 60_000 }, () => {
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "oyakata-it's-é-")))
+  const folder = (name: string) => {
+    mkdirSync(join(root, name))
+    return join(root, name)
+  }
+  const [home, work, early, late] = [folder('home'), folder('work'), folder('early'), folder('late')]
+  // The helper as it is written, where the app would have put it.
+  copyFileSync(process.execPath, join(home, 'node.exe'))
+  const loader = `import { loadAsBuilt } from ${JSON.stringify(pathToFileURL(join(import.meta.dirname, 'mainImports.ts')).href)}; loadAsBuilt()`
+  const far = ['--experimental-strip-types', '--no-warnings', '--import', `data:text/javascript,${encodeURIComponent(loader)}`, join(import.meta.dirname, 'host', 'far.ts')]
+  writeFileSync(join(home, 'far.js'), `process.exitCode = require('child_process').spawnSync(process.execPath, [...${JSON.stringify(far)}, ...process.argv.slice(2)], { stdio: 'inherit' }).status`)
+  for (const bin of [early, late]) {
+    writeFileSync(join(bin, 'agent.js'), `console.log(JSON.stringify([${JSON.stringify(bin)}, process.cwd(), ...process.argv.slice(2)]))`)
+    writeFileSync(join(bin, 'agent.cmd'), '@echo off\r\nnode "%~dp0\\agent.js" %*\r\n')
+  }
+  writeFileSync(join(late, 'hand.cmd'), '@echo off\r\nset X=1\r\necho by hand %*\r\n')
+  writeFileSync(join(work, 'node.bat'), '@echo another\r\n')
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(path|userprofile|nodefaultcurrentdirectoryinexepath)$/i.test(k)))
+  const run = (command: string, helper: string[] = ['node.exe', 'far.js']) => {
+    const spawn = machineWindowsTerminal(work.replace(/\\/g, '/'), command, { cols: 80, rows: 24 }, '0.1.29', {}, helper)
+    // What a profile would do, which runs first.
+    const profile = `$env:PATH = '${late.replace(/'/g, "''")};' + $env:PATH\n`
+    const script = Buffer.from(profile + Buffer.from(spawn.args.at(-1)!, 'base64').toString('utf16le'), 'utf16le').toString('base64')
+    return spawnSync(spawn.file, ['-NoProfile', '-EncodedCommand', script], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...env, USERPROFILE: home, PATH: `${early};${process.env.PATH}` } })
+  }
+  const said = run("agent --resume 'two words' $(1 + 1)")
+  assert.equal(said.stdout.trim().split(/\r?\n/).length, 1, said.stdout + said.stderr)
+  assert.deepEqual((JSON.parse(said.stdout.trim().replace(/[^\x20-\x7e]/g, '?')) as string[]).slice(2), ['--resume', 'two words', '2'])
+  assert.match(said.stdout, /late/)
+  // One that only a shell starts, one there is none of, and a helper that is gone: PowerShell runs it as before.
+  assert.equal(run('hand x').stdout.trim(), 'by hand x')
+  assert.match(run('nosuchagent').stderr, /nosuchagent/)
+  assert.equal(run('hand x', ['gone.exe', 'far.js']).stdout.trim(), 'by hand x')
 })

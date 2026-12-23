@@ -29,7 +29,7 @@ import { pipeCommand, wordsCommand } from './pipeCommand'
 import { projectPreviewLaunch, reservePreviewPort } from './projectPreviews'
 import { adoptOnMachine, adoptTerminal, endFound, foundTerminal, hostHookKeys, machineHookKeys, spawnOnMachine, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
 import { farClaudeSettings, machinePlace, machineTerminal, machineWindowsTerminal } from './machineSessions'
-import { machineEnv, machineProgram, machineSystem, putMachineFiles, readyMachine } from './machineReady'
+import { machineEnv, machineHelper, machineProgram, machineSystem, putMachineFiles, readyMachine } from './machineReady'
 import { hookEndpoints } from '../host/hookServer'
 import type { Machine } from './machineStart'
 import { mailSessionStopped, mailStatusChanged } from './sessionMail'
@@ -168,7 +168,7 @@ export function createSessionRuntime() {
       const command = req.vendor === 'shell' ? '' : req.command
       // Known once it is reached: a Windows machine runs it in PowerShell, with its own variables.
       const spawn = machineSystem(far.machine) === 'win32'
-        ? machineWindowsTerminal(far.path, command, req, app.getVersion(), await machineEnv(far.machine))
+        ? machineWindowsTerminal(far.path, command, req, app.getVersion(), await machineEnv(far.machine), machineHelper(far.machine))
         : machineTerminal(far.path, command, req, app.getVersion())
       const found = adoptOnMachine(far.machine, req.sessionId, spawn.statusSource ?? 'none')
       const p = found ?? (await spawnOnMachine(far.machine, req.sessionId, spawn))
