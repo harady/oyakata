@@ -20,6 +20,7 @@ const { serveFolders } = await import('./main/folderServe.ts')
 const { changeActions, changeCalls } = await import('./main/farCalls/changes.ts')
 const { worktreeCalls } = await import('./main/farCalls/worktrees.ts')
 const { checkFarArchived, cleanFarArchived, createFarWorktree, farStartingPoints, farWorktreeHasChanges, farWorktreeLinks, farWorktreeOf, farWorktreeState, listFarWorktrees, farRepoFile, madeFarWorktree, makeFarWorktreeAgain, missingFarFolders, removeFarWorktree, runFarArchive, startFarWorktrees } = await import('./main/farWorktrees.ts')
+const { awaitClaim, takeBackUnclaimed } = await import('./main/unclaimedWorktrees.ts')
 const { registerChangesIpc } = await import('./main/ipc/changesIpc.ts')
 const { eachLine, FAR_ANSWER } = await import('./shared/farJobs.ts')
 type FarProgram = import('./main/farParts.ts').FarProgram
@@ -103,6 +104,47 @@ test('changes are read there once the machine is reached, and nothing connects b
   assert.ok(diff.ok)
   assert.deepEqual(diff.value.lines.filter((l) => l.kind === 'add').map((l) => l.text), ['two é'])
   assert.equal(made.length, 1)
+})
+
+test('a worktree made there that the app never heard of is taken back, and one it heard of stays', async () => {
+  const root = repository('unheard')
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, windowsHide: true, encoding: 'utf8' })
+  const trees = () => git('worktree', 'list', '--porcelain').split('\n').filter((line) => line.startsWith('branch ')).map((line) => line.slice(18)).sort()
+  there = real
+  assert.ok((await createFarWorktree(place(root), { name: 'heard' }, undefined)).ok)
+  // Its connection is cut as the answer is on its way.
+  there = (say) => {
+    const serve = real((message) => ('part' in message ? made.at(-1)!.cut() : say(message)))
+    return serve
+  }
+  made.at(-1)!.cut()
+  await wait()
+  const unheard = async (name: string) => {
+    const answer = await createFarWorktree(place(root), { name }, undefined)
+    assert.ok(!answer.ok && /cut off/.test(answer.error))
+  }
+  await unheard('lost')
+  assert.deepEqual(trees(), ['main', 'worktree-heard', 'worktree-lost'])
+  await takeBackUnclaimed()
+  assert.deepEqual(trees(), ['main', 'worktree-heard'])
+  assert.ok(!existsSync(join(root, '.claude', 'worktrees', 'lost')))
+  assert.ok(!git('branch', '--list', 'worktree-lost').trim())
+  // Not once something was put in it since, nor when it was heard of; and one heard of too late is not said to be there.
+  const heard = join(root, '.claude', 'worktrees', 'heard')
+  let removed = 0
+  const remove = async () => void removed++
+  await awaitClaim('claimed', heard, remove)
+  assert.equal(worktreeCalls['worktrees:claim'](root, 'claimed'), true)
+  await takeBackUnclaimed()
+  await awaitClaim('used', heard, remove)
+  writeFileSync(join(heard, 'mine.txt'), 'mine\n')
+  await takeBackUnclaimed()
+  assert.equal(removed, 0)
+  await awaitClaim('late', heard, remove, 1)
+  for (let n = 0; !removed && n < 500; n++) await wait()
+  assert.equal(removed, 1)
+  assert.equal(worktreeCalls['worktrees:claim'](root, 'late'), false)
+  assert.equal(worktreeCalls['worktrees:claim'](root, 'no such mark'), false)
 })
 
 test('the worktrees of a repository there are read before a session is there', async () => {

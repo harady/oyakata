@@ -192,6 +192,33 @@ test('once the app is gone, the worker ends when what it was asked is done', asy
   assert.equal(ended, 2)
 })
 
+test('it waits a moment for the rest, and to the end for what must be done in whole', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const ends: (() => void)[] = []
+  const hold = () => new Promise<void>((done) => ends.push(done))
+  const settle = () => new Promise((done) => setImmediate(done))
+  let ended = 0
+  const begin = (...calls: string[]) => {
+    const serve = serveFolders({ slow: hold, make: hold }, () => {}, () => void ended++, new Set(['make']))
+    calls.forEach((call, n) => serve({ n, call, args: [] }))
+    serve({ ended: true })
+  }
+  begin('slow')
+  assert.equal(ended, 0)
+  t.mock.timers.tick(5_000)
+  assert.equal(ended, 1)
+  ends.length = 0
+  begin('make', 'slow')
+  t.mock.timers.tick(60_000)
+  assert.equal(ended, 1)
+  ends[0]!()
+  await settle()
+  assert.equal(ended, 2)
+  ends[1]!()
+  await settle()
+  assert.equal(ended, 2)
+})
+
 test('a file and a folder are made, renamed and deleted there', async () => {
   assert.deepEqual(await farCreate(place(root), '', 'src', true), { path: place(join(root, 'src')) })
   assert.deepEqual(await farCreate(place(root), 'src', 'b.txt', false), { path: place(join(root, 'src', 'b.txt')) })
