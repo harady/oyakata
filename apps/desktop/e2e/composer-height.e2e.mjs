@@ -75,6 +75,8 @@ try {
       return { box: Math.round(r.height), pane: Math.round(pane.height), inside: r.top >= pane.top && below.bottom <= pane.bottom, scrolls: el.scrollHeight > el.clientHeight }
     })
   const grows = async (what, box) => {
+    // A workbench is drawn a little smaller as it comes in: measured once it is in place.
+    await box.evaluate((el) => Promise.allSettled(document.getAnimations().filter((a) => a.effect?.target?.contains(el)).map((a) => a.finished)))
     const empty = (await measure(box)).box
     await box.fill('One line')
     check(`${what}: a short message leaves it as it was`, (await measure(box)).box === empty)
