@@ -80,12 +80,14 @@ else if (args.includes('stream-json')) {
 }
 `)
 
-const names = ['first', 'second', 'reader', 'unchosen']
+const names = ['first', 'second', 'reader', 'unchosen', 'late']
 for (const name of names) mkdirSync(join(userData, name))
 writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2,
   chosenPermissions: true,
-  sessions: names.map((name, i) => ({ id: name, vendor: 'claude', cwd: join(userData, name), title: name, createdAt: i + 1, view: 'chat', chatOnly: true })),
+  sessions: names.map((name, i) => ({ id: name, vendor: 'claude', cwd: join(userData, name), title: name, createdAt: i + 1, view: 'chat', chatOnly: true,
+    // Chosen before the app was closed, for a reset two days ago.
+    ...(name === 'late' ? { limitWait: { resetsAt: Date.now() - 48 * 3600_000, stoppedAt: Date.now() - 50 * 3600_000, window: 'five_hour' } } : {}) })),
   workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'split', id: 'sp', direction: 'row', sizes: names.map(() => 1), children: names.map((name) => ({ kind: 'pane', id: `p_${name}`, sessionId: name })) } }],
   activeWorkbenchId: 'wb',
   settings: { commands: { claude: `node "${standIn}"` } },
@@ -129,8 +131,14 @@ try {
   const barSays = async (id) => (await bar(id).count()) ? bar(id).innerText() : ''
   const chosen = async (id) => (await barSays(id)).includes('The app will continue then.')
 
-  await chat('unchosen').waitFor({ timeout: 40_000 })
+  await chat('late').waitFor({ timeout: 40_000 })
   writeFileSync(used, '1')
+  const goOnLate = bar('late').getByRole('button', { name: 'Continue', exact: true })
+  check('one whose reset is days past is not gone on with, but asked about', await until(async () => (await goOnLate.count()) === 1 && !saved('late')) && !await chosen('late'), await barSays('late'))
+  await quiet(2_000)
+  check('and nothing is sent to it unasked', sent('late', GO_ON) === 0)
+  await goOnLate.click()
+  check('asked to, it goes on once', await until(async () => sent('late', GO_ON) === 1 && !await barSays('late')))
   writeFileSync(limited, '')
   for (const id of ['first', 'second', 'unchosen']) await say(id, 'work')
   check('the limit shows in each chat it stopped', await until(async () => (await page.locator('.usage-limit').count()) === 3), await page.locator('.usage-limit').count())
@@ -144,7 +152,7 @@ try {
   // What a chat says first after a start may be old news to the app; what it says next is not.
   await say('reader', 'read usage')
   await quiet(2_000)
-  check('and nothing is sent while the limit holds', names.every((id) => sent(id, GO_ON) === 0))
+  check('and nothing is sent while the limit holds', names.every((id) => sent(id, GO_ON) === (id === 'late' ? 1 : 0)))
 
   // The usage read shows room, though the agent still refuses: the first to go on is refused again.
   writeFileSync(used, '0.03')
@@ -169,6 +177,10 @@ try {
   await say(other, 'more work')
   await until(async () => (await barSays(other)) !== '')
   check('a later limit asks again', !await chosen(other) && !saved(other))
+  await bar(other).getByRole('button', { name: 'Continue when it resets' }).click()
+  await until(() => saved(other))
+  await say(other, 'try anyway')
+  check('a message of the person’s takes the choice back, refused or not', await until(async () => !saved(other) && !await chosen(other) && (await barSays(other)) !== ''), JSON.stringify(saved(other)))
   await bar(other).getByRole('button', { name: 'Continue when it resets' }).click()
   await until(() => saved(other))
   rmSync(limited)

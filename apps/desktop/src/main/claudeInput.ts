@@ -32,9 +32,12 @@ export class ClaudeInput {
   /** Its tools were done and it has not begun to reply since: it takes in what waits about now. */
   private toolsDone = false
   private maybeUntil = Infinity
+  /** Given something since a turn last ended. */
+  private newSinceEnd = false
 
   wrote(text: string, now = Date.now()): void {
     this.dropRead(now)
+    this.newSinceEnd = true
     const command = text.startsWith('/')
     this.given.push({ command, state: this.toolsDone && !command ? 'maybe' : 'waiting' })
   }
@@ -65,7 +68,7 @@ export class ClaudeInput {
         if (!this.inTurn) this.given.shift()
         // Stopped by the user, Claude Code may let go of what waits.
         for (const m of this.given) if (m.state === 'taken-in' || event.interrupted) m.state = 'maybe'
-        this.inTurn = this.toolsDone = false
+        this.inTurn = this.toolsDone = this.newSinceEnd = false
         this.maybeUntil = now + MAYBE_READ_MS
     }
   }
@@ -77,11 +80,11 @@ export class ClaudeInput {
   }
 
   /**
-   * Whether it is in no turn and surely has none to begin: what a turn already over may have read
-   * or let go of does not count.
+   * Whether it is in no turn and was given nothing since the last one ended. What that turn may have
+   * read or let go of does not count: one left waiting for ever would keep it from being at rest.
    */
   atRest(): boolean {
-    return !this.inTurn && this.given.every((m) => m.state !== 'waiting')
+    return !this.inTurn && !this.newSinceEnd
   }
 
   /** In a turn, seen to begin or not (one it woke up for, or was in when the app took it up). */

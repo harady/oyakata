@@ -19,10 +19,12 @@ interface Limit {
   resetsAt?: number
   /** When the session was stopped (ms). */
   stoppedAt: number
+  /** The app was to go on with it, and the time is long past: the person is asked. */
+  overdue?: true
 }
 
 export const USAGE_LIMIT_CONTINUE = 'Continue where you left off.'
-/** How often a session whose time has come looks whether it may go on, and one not running yet whether it does. */
+/** How often a session whose time has come looks whether it may go on, and one not running here yet whether it does. */
 const LOOK_MS = 1000
 const LOOK_NOT_RUNNING_MS = 10_000
 /** The longest sleep between two looks: a timer does not run while the computer sleeps. */
@@ -79,13 +81,17 @@ export function look(): void {
   let next = Infinity
   for (const session of sessionsSource()) {
     const wait = session.limitWait
-    if (!wait || session.archived || !looksAfter(session.id)) continue
+    if (!wait || session.archived) continue
     // The usage read here is this computer's sign-in, which another machine's agent may not share.
     const due = limitWaitNow(wait, now, isHere(session.cwd) && limitHasRoom(wait, session, readings))
     if (due === 'overdue') {
-      // Its time is long past, so none is said and there is nothing left to choose.
-      set(session.id, { stoppedAt: wait.stoppedAt, ...(wait.window ? { window: wait.window } : {}) })
+      set(session.id, { stoppedAt: wait.stoppedAt, overdue: true, ...(wait.window ? { window: wait.window } : {}) })
       save(session.id, undefined)
+      continue
+    }
+    // Not this window's to go on with, or not yet: its terminal is made a moment after the app starts.
+    if (!looksAfter(session.id)) {
+      next = Math.min(next, LOOK_NOT_RUNNING_MS)
       continue
     }
     if (due === 'wait') {
@@ -132,11 +138,14 @@ export function noteUsageLimit(sessionId: string, event: ClaudeStreamEvent): voi
     const kept = all.get(sessionId)
     const again = asked.get(sessionId)
     asked.delete(sessionId)
+    // A message of the person's since they chose was refused: the choice was for the work before it.
+    const theirs = !again && sessionsSource().find((s) => s.id === sessionId)?.personPending === true
+    if (theirs && waitOf(sessionId)) save(sessionId, undefined)
     if (!again && kept && kept.window === event.window && kept.resetsAt === event.resetsAt) return
     const limit: Limit = { window: event.window, resetsAt: event.resetsAt, stoppedAt: Date.now() }
     set(sessionId, limit)
     dueSince.delete(sessionId)
-    if (!waitOf(sessionId) || !looksAfter(sessionId)) return
+    if (theirs || !waitOf(sessionId) || !looksAfter(sessionId)) return
     // Asked at the reset and refused still: the person is asked again.
     if (limit.resetsAt === undefined || (again && !again.early)) save(sessionId, undefined)
     else save(sessionId, { resetsAt: limit.resetsAt, stoppedAt: limit.stoppedAt, ...(limit.window ? { window: limit.window } : {}), ...(again ? { refusedEarly: true as const } : {}) })
@@ -194,6 +203,11 @@ export function UsageLimitBar(props: { session: Session }) {
           : t('{agent} hit its {kind} limit.', { agent, kind })}
         {wait && canSchedule ? ' ' + t('The app will continue then.') : ''}
       </span>
+      {seen?.overdue && (
+        <button className="mini" onClick={() => void window.oyakata.streamSend(id, USAGE_LIMIT_CONTINUE, [], 'composer', true).catch(() => false)}>
+          {t('Continue')}
+        </button>
+      )}
       {canSchedule && (
         <button className="mini" onClick={() => {
           if (!seen) set(id, limit)
