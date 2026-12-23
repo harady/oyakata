@@ -212,7 +212,8 @@ try {
   second = await moveOut(main, 'Two')
   await second.locator('.pane').first().locator('button[aria-label="Pane options"]').click()
   await second.getByRole('menuitem', { name: 'Split right' }).click()
-  await until(async () => (await second.locator('.pane').count()) === 2 && saved().workbenches.at(-1)?.layout.kind === 'split')
+  // By its name: until the window's own is saved, the last one is the new workbench made above, split from the start.
+  check('it can be split', await until(async () => (await second.locator('.pane').count()) === 2 && saved().workbenches.find((w) => w.name === 'Two')?.layout.kind === 'split'))
   await closeFrame(second)
   check('split, closing its window leaves it a workbench', await until(async () => app.windows().length === 1) && saved().workbenches.length === 3 && (await tabsIn(main)).join() === 'One,Three', `${saved().workbenches.length} / ${await tabsIn(main)}`)
   check('nothing on the pages failed', errors.length === 0, errors.join(' / '))
