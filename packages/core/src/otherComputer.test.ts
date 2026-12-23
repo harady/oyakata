@@ -2,9 +2,11 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   closedTabs,
+  computerTooMany,
   createInitialState,
   forgetOtherComputer,
   openComputerPage,
+  OTHER_COMPUTERS_MAX,
   otherComputerOrigin,
   panesOf,
   parseState,
@@ -73,4 +75,17 @@ test('closed, it is opened again as that computer; forgotten, its tab goes too',
   assert.equal(gone.browserPages, undefined)
   assert.equal(gone.settings?.otherComputers, undefined)
   assert.equal(JSON.stringify(gone.workbenches).includes('web:'), false)
+})
+
+test('past the most kept, the one opened longest ago with no tab is to be forgotten, and stays until it is', () => {
+  let state = opened()
+  const at = (i: number) => `https_desk${i}.example_443`
+  for (let i = 1; i < OTHER_COMPUTERS_MAX; i++) state = { ...openComputerPage(state, at(i), `w_${i}`)!.state, browserPages: state.browserPages }
+  assert.equal(computerTooMany(state), undefined, 'a full list is not too long')
+  state = { ...openComputerPage(state, at(99), 'w_99')!.state, browserPages: state.browserPages }
+  assert.equal(state.settings?.otherComputers?.length, OTHER_COMPUTERS_MAX + 1)
+  assert.equal(computerTooMany(state), at(1), 'the one before it has a tab')
+  // Its key could not be removed: a restart does not lose it from the list.
+  assert.equal(parseState(JSON.parse(JSON.stringify(state)))?.settings?.otherComputers?.length, OTHER_COMPUTERS_MAX + 1)
+  assert.equal(computerTooMany(forgetOtherComputer(state, at(1))), undefined)
 })
