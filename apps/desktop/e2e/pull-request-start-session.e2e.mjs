@@ -169,7 +169,11 @@ try {
   const fork = question('Trust this pull request?')
   check('one from a fork is asked about by itself, though the repository is trusted', await fork.waitFor({ timeout: 15_000 }).then(() => true, () => false) && (await fork.innerText()).includes('From a stranger'), await draft().innerText().catch(() => 'no page'))
   check('before anything of it is here', !branches().includes('pr-8') && !on('pr-8'), branches())
+  const sidebar = await page.locator('.sidebar').innerText()
+  check('the sidebar says that it is asked, not that it failed', sidebar.includes('Trust this pull request?') && !sidebar.includes('failed'), sidebar)
   await shot('pull-request-start-session-fork.png')
+  await start(await openRow(8)).click()
+  check('asked for again meanwhile, the same page is shown with its question', await fork.waitFor({ timeout: 10_000 }).then(() => true, () => false) && (await page.locator('.pane .tab-title', { hasText: 'New session' }).count()) === 1)
   await fork.getByRole('button', { name: 'Trust this pull request' }).click()
   check('trusted, it starts on a local branch of its number', await until(() => !!on('pr-8'), 40_000) && existsSync(join(on('pr-8').cwd, 'FORK.md')), JSON.stringify(started()))
 

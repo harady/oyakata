@@ -1189,7 +1189,8 @@ export function App() {
       launch: newSessionDefaults(state.settings, vendor, opts.cwd ?? (paneCwd || fallbackCwd)),
       cwd: itsPages?.size ? undefined : opts.cwd ?? (paneCwd || undefined),
       fallbackCwd,
-      preservedDrafts: new Set([...worktreeAttempts.keys(), ...(itsPages ? state.sessions.filter((s) => s.draft && !itsPages.has(s.id)).map((s) => s.id) : [])]),
+      // Its own page is shown again also while it asks something or could not make its worktree.
+      preservedDrafts: new Set(itsPages ? state.sessions.filter((s) => s.draft && !itsPages.has(s.id)).map((s) => s.id) : worktreeAttempts.keys()),
       paneId: opts.paneId,
       focusedPaneId: focusedId,
     }
