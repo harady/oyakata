@@ -165,14 +165,15 @@ export async function writeOver(file: string, data: Uint8Array, write: Write = w
     if (data.length > before) {
       try {
         await writeAt(before, data.length)
-        await handle.datasync()
       } catch (err) {
         await handle.truncate(before).catch(() => {})
         throw err
       }
     }
     await writeAt(0, Math.min(before, data.length))
-    await handle.truncate(data.length)
+    // Only ever cut: asked to make it longer (another program cut it meanwhile), it would be
+    // filled out with zeros.
+    if ((await handle.stat()).size > data.length) await handle.truncate(data.length)
   } finally {
     await handle.close()
   }

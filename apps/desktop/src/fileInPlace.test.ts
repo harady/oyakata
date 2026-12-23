@@ -188,6 +188,22 @@ for (let n = 0; ; n++) {
   }
 })
 
+test('a file another program cuts while it is written over is not filled out with zeros', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-full-'))
+  try {
+    const file = join(dir, 'a.txt')
+    writeFileSync(file, 'a longer text that was there')
+    await writeOver(file, Buffer.from('a text of middling length'), async (handle, data, position) => {
+      const { bytesWritten } = await handle.write(data, 0, data.length, position)
+      writeFileSync(file, 'cut')
+      return bytesWritten
+    })
+    assert.equal(readFileSync(file, 'utf8'), 'cut')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 const full = (): Error => Object.assign(new Error('full'), { code: 'ENOSPC' })
 
 test('a file written over keeps its old text when the disk is full', async () => {
