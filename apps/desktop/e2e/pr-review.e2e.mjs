@@ -49,8 +49,9 @@ standing()
 const sent = () => existsSync(github + '.writes') ? readFileSync(github + '.writes', 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []
 writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2,
-  sessions: [{ id: 's_loader', vendor: 'shell', cwd: loader, title: 'Loader work', createdAt: 1, existingWorktree: { root: repo, path: loader, branch: 'feature/loader' } }],
-  workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_loader' } }],
+  sessions: [{ id: 's_loader', vendor: 'shell', cwd: loader, title: 'Loader work', createdAt: 1, existingWorktree: { root: repo, path: loader, branch: 'feature/loader' } },
+    { id: 's_notes', vendor: 'shell', cwd: userData, title: 'Notes', createdAt: 2 }],
+  workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_loader', tabs: ['s_loader', 's_notes'] } }],
   activeWorkbenchId: 'wb',
 }))
 
@@ -306,6 +307,36 @@ try {
   await submit2.click()
   await again.getByText('Review sent.').waitFor()
   check('a review that was on its way as the app closed is looked for, not sent again', sent().length === closing + 1, sent().length - closing)
+
+  // The same pull request in two windows: one draft, and what one sent is not still to send in the other.
+  await again.keyboard.press('Escape')
+  await again.locator('.pr-activity').waitFor({ state: 'detached' })
+  const opened = app.waitForEvent('window', { timeout: 15_000 })
+  await again.locator('.pane .tab', { hasText: 'Loader work' }).click({ button: 'right' })
+  await again.getByRole('menu', { name: 'Tab', exact: true }).getByText('Move to new window', { exact: true }).click()
+  const other = await opened
+  other.setDefaultTimeout(10_000)
+  await other.locator('.pane .tab').first().waitFor()
+  for (const p of [again, other]) {
+    const its = p.locator('.sidebar .session', { hasText: 'Loader work' })
+    await its.locator('.s-pr').waitFor({ timeout: 30_000 })
+    await its.click({ button: 'right' })
+    await p.getByText('Show pull request', { exact: true }).click()
+    await p.getByRole('button', { name: /^Write a review/ }).click()
+  }
+  const formOf = (p) => p.locator('.pr-review')
+  const wordsOf = (p) => formOf(p).getByRole('textbox', { name: 'What you think of the whole' })
+  await wordsOf(again).fill('From the first window')
+  check('what is written in one window shows in the other', await until(async () => (await wordsOf(other).inputValue()) === 'From the first window'), await wordsOf(other).inputValue())
+  await wordsOf(other).fill('From the first window, and the second')
+  check('and the other way', await until(async () => (await wordsOf(again).inputValue()).endsWith('and the second')), await wordsOf(again).inputValue())
+  standing({ headRefOid: SECOND })
+  const submitOf = (p) => formOf(p).getByRole('button', { name: 'Submit review' })
+  await until(() => submitOf(other).isEnabled())
+  const two = sent().length
+  await submitOf(other).click()
+  await other.getByText('Review sent.').waitFor()
+  check('sent in one, it is no longer to send in the other', sent().length === two + 1 && await until(async () => (await wordsOf(again).inputValue()) === '') && await submitOf(again).isDisabled())
 } finally {
   await closeApp(app)
 }
