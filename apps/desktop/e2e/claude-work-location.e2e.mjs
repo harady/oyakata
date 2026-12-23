@@ -264,6 +264,9 @@ async function toAnotherProject(page) {
   }, destination)
   await open('?')
   await until(() => move.isEnabled())
+  await dialog.locator('select').selectOption('?')
+  await page.waitForTimeout(500)
+  check('the folder chosen already, picked again, can still be moved to', await until(() => move.isEnabled()) && await dialog.locator('select').inputValue() === destination, await dialog.innerText())
   await move.click()
   await dialog.waitFor({ state: 'hidden' })
   check('moved again, it is back in its worktree, without a question', await until(() => starts().length === before + 1) && starts().at(-1).cwd === real(destination) && starts().at(-1).id === conversation &&

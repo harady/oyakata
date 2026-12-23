@@ -66,6 +66,8 @@ export function WorkLocationDialog({ session, projects, onTrust, onRestart, onCl
   }
   const go = (value: string) => {
     setTarget(value)
+    // Looked at anew, also when it is the one chosen already.
+    setRefresh((n) => n + 1)
     setPlan(null)
     setError('')
     setAsking(false)
