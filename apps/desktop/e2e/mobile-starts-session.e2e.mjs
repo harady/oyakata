@@ -11,7 +11,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -42,7 +42,10 @@ writeFileSync(
 )
 
 // A stand-in for Claude Code: it writes its record of the conversation as Claude Code does, says
-// each message back, takes a while to start, and ends when told to quit.
+// each message back, takes a while to start, and ends when told to quit. With "ask-trust" in its
+// folder, it first asks whether to trust the folder under a rule, as Claude Code 2.1.357 does, its
+// arrow on the choice the file names, writes down what it is sent meanwhile, and closes the
+// question itself a while later.
 const agent = join(userData, 'stand-in-claude.mjs')
 writeFileSync(
   agent,
@@ -70,11 +73,19 @@ const say = (text) => line({ type: 'assistant', message: { content: [{ type: 'te
 if (existsSync(join(process.env.CLAUDE_CONFIG_DIR, 'cannot-start'))) process.exit(1)
 if (!existsSync(file)) writeFileSync(file, '')
 await new Promise((r) => setTimeout(r, 2500))
-process.stdout.write('\\x1b[?2004h' + 'stand-in agent ready\\r\\n')
+const askFile = join(process.env.CLAUDE_CONFIG_DIR, 'ask-trust')
+let asking = existsSync(askFile) ? readFileSync(askFile, 'utf8').trim() : ''
+const arrow = (n) => (asking === n ? '❯' : ' ')
+process.stdout.write('\\x1b[?2004h' + (asking ? '─'.repeat(60) + '\\r\\n Trust this folder?\\r\\n ' + process.cwd() + '\\r\\n\\r\\n Files here can run code without asking.\\r\\n\\r\\n ' + arrow('1') + ' First choice\\r\\n ' + arrow('2') + ' Second choice\\r\\n\\r\\n enter to confirm · esc to cancel\\r\\n' : 'stand-in agent ready\\r\\n'))
+if (asking) setTimeout(() => {
+  asking = ''
+  process.stdout.write('\\x1b[2J\\x1b[H' + 'stand-in agent ready\\r\\n')
+}, 8000)
 void post('SessionStart')
 process.stdin.setRawMode?.(true)
 let buf = ''
 process.stdin.on('data', (d) => {
+  if (asking) return appendFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'asked-input.txt'), d)
   buf += d.toString()
   let at
   while ((at = buf.search(/\\r/)) >= 0) {
@@ -104,6 +115,13 @@ writeFileSync(
     settings: { mobile: true, allowSkippingPermissions: false, defaultSessionView: 'terminal', commands: { codex: 'oyakata-test-missing-codex', claude: `node '${agent}'` }, trustedFolders: [work] },
   }),
 )
+
+// A scheduled task of Claude Code's, run by hand below: it starts in a terminal, as sessions do here.
+writeFileSync(join(userData, 'scheduled-tasks.json'), JSON.stringify({
+  tasks: [{ id: 'sched-terminal', name: 'Terminal run', enabled: false, schedule: { kind: 'daily', hour: 9, minute: 0 }, vendor: 'claude', cwd: work, prompt: 'scheduled words', createdAt: Date.now() }],
+  runs: {},
+  checkedAt: {},
+}))
 
 let failed = 0
 const check = (name, ok, detail = '') => {
@@ -230,6 +248,22 @@ try {
   await phone.locator('.phone-start').click()
   check('nor is the first message of a new session', await until(async () => (await box.inputValue()) === 'a new one' && (await note()).includes('could not be sent'), 40_000), (await phone.locator('.phone').innerText()).replace(/\s+/g, ' '))
 
+  // Claude Code asks whether to trust the folder, under a rule, first: the first message waits until
+  // the question is closed, and nothing goes into it meanwhile.
+  rmSync(cannotStart)
+  await phone.goBack()
+  writeFileSync(join(claudeHome, 'ask-trust'), '2')
+  const askedInput = join(claudeHome, 'asked-input.txt')
+  await phone.locator('.phone-new').click()
+  await phone.locator('.phone-new-form select').first().selectOption('claude')
+  await phone.locator('.phone-new-form textarea').fill('after the question')
+  await phone.locator('.phone-start').click()
+  await until(async () => (await phone.locator('.phone-chat .chat').count()) === 1, 20_000)
+  check('a first message from the phone does not reach the agent while it asks about the folder', !(await until(async () => (await chat.innerText()).includes('Echo: after the question'), 7_000)) && !existsSync(askedInput), existsSync(askedInput) ? JSON.stringify(readFileSync(askedInput, 'utf8')) : '')
+  check('and reaches it once the question is closed, once', await until(async () => (await chat.innerText()).includes('Echo: after the question'), 40_000) && (await chat.innerText()).split('Echo: after the question').length === 2 && !existsSync(askedInput), (await chat.innerText()).replace(/\s+/g, ' ').slice(-200))
+  rmSync(join(claudeHome, 'ask-trust'))
+  writeFileSync(cannotStart, '')
+
   // In a new worktree: no window shows it, and its agent starts all the same.
   rmSync(cannotStart)
   await phone.goBack()
@@ -277,6 +311,17 @@ try {
   check('with the model, effort and mode chosen', given('--model') === 'opus' && given('--effort') === 'high' && given('--permission-mode') === 'plan', last.args.join(' '))
   const subject = execFileSync('git', ['log', '-1', '--format=%s'], { cwd: last.cwd, encoding: 'utf8' }).trim()
   check('in a worktree of the branch chosen', last.cwd !== work && subject === 'on next', subject)
+
+  // A scheduled run in a terminal, Claude Code asking whether to trust the folder under a rule first:
+  // its prompt waits until the question is closed, and nothing goes into it meanwhile.
+  rmSync(askedInput, { force: true })
+  writeFileSync(join(claudeHome, 'ask-trust'), '1')
+  const conversations = join(claudeHome, 'projects', 'e2e-project')
+  const scheduledGot = async () => readdirSync(conversations).some((name) => readFileSync(join(conversations, name), 'utf8').includes('"content":"scheduled words"'))
+  await page.evaluate(() => window.oyakata.runScheduledTaskNow('sched-terminal'))
+  check('a scheduled run in a terminal does not give its prompt while the agent asks about the folder', !(await until(scheduledGot, 7_000)) && !existsSync(askedInput), existsSync(askedInput) ? JSON.stringify(readFileSync(askedInput, 'utf8')) : '')
+  check('and gives it once the question is closed', await until(scheduledGot, 40_000) && !existsSync(askedInput))
+  rmSync(join(claudeHome, 'ask-trust'))
   check('nothing on the page failed', errors.length === 0, errors.join(' / '))
 } finally {
   await app.close().catch(() => {})

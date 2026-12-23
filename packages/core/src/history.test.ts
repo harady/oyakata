@@ -18,7 +18,9 @@ import {
   pastConversationIn,
   pastConversationMatches,
   pastConversationMetadata,
+  pastConversation,
   pastHead,
+  pastKept,
   openDraft,
   parseState,
   savedState,
@@ -183,6 +185,18 @@ test('a Codex conversation: from its first line and prompts, named as Codex name
   }
   const memory = text.replace('"source":"cli"', '"source":"cli","thread_source":"memory_consolidation"')
   assert.equal(pastCodexConversation('/r', memory, memory, true, 7), null)
+})
+
+test('what is kept of a file read is short, and gives the same conversation', () => {
+  const id = '11111111-1111-4111-8111-111111111111'
+  const long = 'Please  look at\nthe settings page. '.repeat(200)
+  const head = { id, cwd: '/work/product', branch: 'main', createdAt: 5, first: long, done: true }
+  for (const last of ['', long, 'Then the header', `Then ${long}`]) for (const title of ['', 'Settings']) {
+    const tail = { id, title, branch: 'fix/page', last }
+    const kept = pastKept(head, tail)
+    assert.ok(kept.head.first.length <= 240 && kept.tail.last.length <= 240)
+    assert.deepEqual(pastConversation('claude', 'a.jsonl', kept.head, kept.tail, 9), pastConversation('claude', 'a.jsonl', head, tail, 9))
+  }
 })
 
 test('Codex’s names: the latest of each', () => {
