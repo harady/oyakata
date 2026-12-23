@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { activeWorkbench, createInitialState, findPane, parseState as parseStateOnly, savedState, setCustomAgents, StateFollower, validCustomAgents, withoutDrafts, type AppState } from '@oyakata/core'
 import type { ConversationVisits } from '../conversationVisits'
 import { restoreChatViews } from '../chatViewState'
@@ -67,13 +67,18 @@ export function useStateSync(state: AppState | null, setState: Dispatch<SetState
       offPatched()
     }
   }, [])
+  const shown = useRef<AppState | null>(null)
+  // What is shown and not sent yet, sent now: for a change the main process must know before what
+  // comes next (a folder trusted, before the agent given it is started again).
+  const sendStateNow = useCallback(() => {
+    const out = shown.current && follower.current?.sending(savedState(shown.current))
+    if (out) window.oyakata.sendStatePatch(out.n, out.patch)
+  }, [])
   useEffect(() => {
+    shown.current = state
     if (!state) return
-    const timer = setTimeout(() => {
-      const out = follower.current?.sending(savedState(state))
-      if (out) window.oyakata.sendStatePatch(out.n, out.patch)
-    }, STATE_SEND_MS)
+    const timer = setTimeout(sendStateNow, STATE_SEND_MS)
     return () => clearTimeout(timer)
-  }, [state])
-  return { elsewhere }
+  }, [state, sendStateNow])
+  return { elsewhere, sendStateNow }
 }
