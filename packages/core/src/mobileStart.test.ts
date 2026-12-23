@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { mobileStartOptions, phonePermissions } from './mobileStart.ts'
+import { mobileStartOptions, mobileStartOptionsElsewhere, phonePermissions } from './mobileStart.ts'
 import { createInitialState } from './index.ts'
-import { updateSettings } from './settings.ts'
+import { toldPermission, updateSettings } from './settings.ts'
 
 const settingsWith = (patch: Parameters<typeof updateSettings>[1]) => updateSettings(createInitialState(), patch).settings
 const models = [
@@ -17,6 +17,15 @@ test('a phone is offered a mode that never asks only where the settings allow it
   assert.deepEqual(ids(forbidden, 'claude'), ['manual', 'acceptEdits', 'plan', 'auto'])
   assert.deepEqual(ids(forbidden, 'codex'), ['read-only', 'workspace-write'])
   assert.deepEqual(ids(undefined, 'shell'), [])
+})
+
+test('for a folder on another machine only the permission mode is offered, and one is always told', () => {
+  const told = toldPermission('claude', undefined)
+  assert.deepEqual(told, { permission: 'manual' })
+  assert.deepEqual(toldPermission('claude', { model: 'opus', permission: 'plan' }), { model: 'opus', permission: 'plan' })
+  const options = mobileStartOptionsElsewhere(settingsWith({ allowSkippingPermissions: false }), 'claude', { ...told, model: 'opus', effort: 'low' })
+  assert.deepEqual(options.permissions.map((p) => p.id), ['manual', 'acceptEdits', 'plan', 'auto'])
+  assert.deepEqual({ ...options, permissions: [] }, { models: [], permissions: [], standard: { efforts: [], permission: 'Ask permissions' } })
 })
 
 test('each model comes with its own efforts, and with what applies when nothing is chosen', () => {
