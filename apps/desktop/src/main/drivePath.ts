@@ -62,7 +62,7 @@ function* walk(path: string, top: { given: string; real: string } | null): Gener
     const next = join(at, left.shift()!)
     const to = yield { link: next }
     // A disk of this computer connected in a folder is gone through as a folder.
-    if (to === null || /^\\\\\?\\Volume\{/i.test(to)) {
+    if (to === null || /^\\\\\?\\Volume\{[0-9a-f-]{36}\}\\?$/i.test(to)) {
       at = next
       continue
     }
