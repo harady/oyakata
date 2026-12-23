@@ -24,7 +24,7 @@ export class MessagesFrom {
   private readonly now: () => number
   private readonly from: number
 
-  constructor(now: () => number = Date.now) {
+  constructor(now: () => number = () => Date.now()) {
     this.now = now
     this.from = now()
   }
