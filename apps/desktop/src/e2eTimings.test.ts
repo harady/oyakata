@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { timingsFromLog } from '../e2e/timings-update.mjs'
+const { timingsFromLog } = (await import(new URL('../e2e/timings-update.mjs', import.meta.url).href)) as {
+  timingsFromLog: (old: Record<string, number>, log: string, checks: string[]) => Record<string, number>
+}
 
 const log = [
   '2026-01-01T00:00:00Z === chat.e2e.mjs: passed in 40s',
