@@ -899,8 +899,8 @@ try {
   await shot('changes-2-repository.png')
   // Git that cannot read is not a folder with nothing changed: the list says so, and nothing that
   // decides what may be lost takes it for clean.
-  const indexOf = (folder) => resolve(folder, git(folder, 'rev-parse', '--git-path', 'index'))
-  const kept = [repo, tree].map((folder) => [indexOf(folder), readFileSync(indexOf(folder))])
+  const gitIndexOf = (folder) => resolve(folder, git(folder, 'rev-parse', '--git-path', 'index'))
+  const kept = [repo, tree].map((folder) => [gitIndexOf(folder), readFileSync(gitIndexOf(folder))])
   const lookNow = async () => {
     await advancePageTime(page, 5_500)
     await page.evaluate(() => window.dispatchEvent(new Event('focus')))
