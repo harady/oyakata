@@ -4,6 +4,33 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-24
+
+### Added
+- Phone: a message written while the computer is out of reach waits above the box and is sent once the computer is back, with the page open. One that has waited over 30 minutes, or follows something else sent to the session, asks you first.
+- **On another machine**, a session shows the pull request of its branch, with its checks and comments, by the `gh` of this computer. Before any of it goes to an agent there, you are asked about the repository.
+- Start a session on another machine from a pull request, and pick from the lists of issues and pull requests there.
+- On a Mac, Cmd+Backspace and Cmd+Delete delete to the start or the end of the line in the file editor.
+- The tab of another computer, and its workbench in the sidebar, count what waits for you there.
+- Claude Code in a terminal on another machine shows its status: **Needs you**, and when its turn ends.
+
+### Changed
+- What finishes while you are away from the computer (its screen locked, or nothing touched for three minutes) stays unread and is told to your phone, also for the session in front.
+- When another machine answers to a name you already use, its folders are asked about again.
+- A project opened through a link and directly is one project in the sidebar and on the phone.
+- A folder opened through a link is asked about once, and again when the link leads to another folder.
+- Every panel finds a session's files the same way: a file that a link puts outside the session's folder is shown as outside it.
+
+### Fixed
+- With files open side by side, Ctrl+S saves the one you clicked into and are editing.
+- A picture is shown also when its file has the ending of another kind of picture.
+- The keys that move by word work in the file editor.
+- Saving a file in the editor while an agent writes it keeps what the agent wrote in more cases, and says that the file changed.
+- A session on another machine is not archived by itself when its changes could not be read.
+- `oyakata open`, links in a chat and PDFs open a file named by where its folder really is, for a folder opened through a link.
+- In **Jump to a session** and the other palettes, only a pointer that moves chooses a row.
+- On a Mac, sessions cut off by a restart go on without waiting for memory that is there.
+
 ## [0.2.4] - 2026-12-24
 
 If you go back to an earlier version, an open tab of another computer becomes an ordinary browser tab.

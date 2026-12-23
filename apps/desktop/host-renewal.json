@@ -1,7 +1,7 @@
 {
   "renewal": 2,
-  "why": "What a host does is the same, but for one fix on Windows: closing a terminal no longer uses the number of a shell that has ended (14 of 7,736 closes did, on busy machines). That is rare, and another program must have got the number in that moment to be harmed. Raising the number would end every plain terminal and all that runs in the background for everyone. The app asks nothing of a running host that it does not know: worktrees, changes and files on another machine are read by a program of their own, and quitting sends the stop it always did.",
-  "script": "d3a3625176326239",
+  "why": "The host takes a session's token in a header too, for Claude Code in a terminal on another machine, and says so in its greeting. The app does without where a running host does not say it: chats there use the address they had, and a terminal there tells no status until its host is replaced. Nothing a running session holds is lost or let in, so replacing the hosts would only end plain terminals and background work.",
+  "script": "c74a6b6336e5c49d",
   "terminalLibrary": "1.1.0, patch 778e30e9e6b047fa, Windows part npm:node-pty@1.2.0-beta.13",
   "electron": "45.6.1"
 }
