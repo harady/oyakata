@@ -114,15 +114,15 @@ try {
   checkSecondRound(JSON.parse(read('cli-2.json') || '{}'), check)
   check('the app closes by itself', await closeApp(app, 'second'))
 
-  // An agent given no files but the command's, where they cannot be written: a file is where their folder goes.
+  // Two agents whose files cannot be written there (a file is where their folder goes): the command's, and Claude Code's settings.
   writeInWsl(`${home}/.local/bin/cli-other`, '#!/bin/sh\necho other-here\necho "command-$(command -v oyakata >/dev/null && echo there || echo none)"\necho x >> other-starts\nexec sleep 1000\n', '755')
   const sessionsThere = dirname(inWsl('find', `${home}/.oyakata`, '-type', 'd', '-name', 's_far')).split('\\').join('/')
-  writeInWsl(`${sessionsThere}/s_other`, '')
+  for (const id of ['s_other', 's_bare']) writeInWsl(`${sessionsThere}/${id}`, '')
   const state = JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
   writeFileSync(join(userData, 'state.json'), JSON.stringify({
     ...state,
-    sessions: [...state.sessions, { id: 's_other', vendor: 'codex', cwd: place, title: 'Other there', createdAt: 4, view: 'terminal' }],
-    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_other', sessionId: 's_other' } }],
+    sessions: [...state.sessions, { id: 's_other', vendor: 'codex', cwd: place, title: 'Other there', createdAt: 4, view: 'terminal' }, { id: 's_bare', vendor: 'claude', cwd: place, title: 'Claude bare', createdAt: 5, view: 'terminal' }],
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'split', id: 'sp2', direction: 'row', sizes: [1, 1], children: [{ kind: 'pane', id: 'p_other', sessionId: 's_other' }, { kind: 'pane', id: 'p_bare', sessionId: 's_bare' }] } }],
     settings: { ...state.settings, commands: { ...state.settings?.commands, codex: 'cli-other' } },
   }))
   for (const start of ['started', 'taken up again']) {
@@ -131,6 +131,8 @@ try {
     const shown = async () => (await page.locator('.pane').first().innerText().catch(() => '')).replace(/\s+/g, ' ')
     check(`an agent is ${start} where the command cannot be put`, await until(async () => (await shown()).includes('other-here'), 60_000), (await shown()).slice(-400))
     check('without the command, and only once', (await shown()).includes('command-none') && read('other-starts') === 'x', `${(await shown()).slice(-200)} / ${read('other-starts')}`)
+    const bare = async () => (await page.locator('.pane').nth(1).innerText().catch(() => '')).replace(/\s+/g, ' ')
+    check(`and Claude Code is ${start} without its settings`, await until(async () => (await bare()).includes('stand-in claude here') && JSON.parse(read('s_bare-env.json')).bin === ''), `${(await bare()).slice(-400)} / ${read('s_bare-env.json').slice(0, 200)}`)
     if (start === 'started') check('the app closes by itself', await closeApp(app, 'third'))
   }
 } finally {

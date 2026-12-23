@@ -204,12 +204,10 @@ export function createSessionRuntime() {
       const cliKeys = run || (!windows && !command.trim()) ? null : machineHookKeys(far.machine)
       const helper = machineHelper(far.machine)
       const files = { ...(settings ? { 'claude-settings.json': { text: JSON.stringify(settings, null, 2) } } : {}), ...(cliKeys && helper ? farCliFiles() : {}) }
-      // Where nothing can be written there (a full disk), what needs no settings starts without the command.
-      const folder = Object.keys(files).length ? await putMachineFiles(far.machine, req.sessionId, files).catch((e: unknown) => {
-        if (settings) throw e
-        return null
-      }) : null
-      if (settings) command = `${command} --settings ${quoteShellArg(`${folder}/claude-settings.json`, windows ? 'win32' : 'linux')}`
+      // Where they cannot be written there (a full disk), it starts without them: no command, and its status from what it prints.
+      const folder = Object.keys(files).length ? await putMachineFiles(far.machine, req.sessionId, files).catch(() => null) : null
+      const hooked = !!settings && !!folder
+      if (hooked) command = `${command} --settings ${quoteShellArg(`${folder}/claude-settings.json`, windows ? 'win32' : 'linux')}`
       const farEnv = windows ? env : null
       const cli = cliKeys && helper && folder ? farCliEnv({ sessionId: req.sessionId, url: hookEndpoints(cliKeys).cliEndpoint(req.sessionId), folder, helper, windows, home: farEnv?.USERPROFILE }) : null
       // Known once it is reached: a Windows machine runs it in PowerShell, with its own variables.
@@ -217,7 +215,7 @@ export function createSessionRuntime() {
         ? machineWindowsTerminal(far.path, command, req, app.getVersion(), cli ? withFarCliPath({ ...farEnv, ...cli }, cli[CLI_BIN_VAR]!) : farEnv, helper, run)
         : machineTerminal(far.path, cli ? withFarCliCommand(command) : command, req, app.getVersion(), run)
       if (cli && !farEnv) made.env = { ...made.env, ...cli }
-      const spawn = settings && hooks ? { ...made, env: { ...made.env, ...hooks.env }, statusSource: 'hooks' as const } : made
+      const spawn = hooked && hooks ? { ...made, env: { ...made.env, ...hooks.env }, statusSource: 'hooks' as const } : made
       const found = adoptOnMachine(far.machine, req.sessionId, spawn.statusSource ?? 'none')
       if (!found && onTrust && !stillTrusted()) return { ok: false, error: run ? `${far.machine.name}: another machine answers to this name now, so the setup command was not run.` : FOLDER_NOT_TRUSTED }
       if (!found && !req.folderTrusted && !(await terminalTrusted(savedSettings(), req.vendor, req.cwd))) return { ok: false, error: FOLDER_NOT_TRUSTED }
