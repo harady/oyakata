@@ -402,7 +402,7 @@ export function Composer(props: {
       const value = draftText(session.id)
       typedInBox(session.id)
       setTextState(value)
-      if (update.clearAttachments) return
+      if (update.clearAttachments || update.wordsOnly) return
       const caret = update.caret ?? value.length
       pickerCaretAt(caret)
       requestAnimationFrame(() => {
@@ -681,6 +681,8 @@ export function Composer(props: {
       const typed = draftText(session.id)
       setText(typed.trim() ? `${text}\n${typed}` : text)
       if (replying) setReply(reply)
+      // The chat may have been left and shown again meanwhile: the box there now shows them too.
+      window.dispatchEvent(new CustomEvent<ChatDraftUpdate>(CHAT_DRAFT_EVENT, { detail: { sessionId: session.id, wordsOnly: true } }))
     }
     // The agent takes a message into its own queue and cannot give one back, so while it works the
     // app keeps the message itself: it can be cancelled, and goes when the turn ends or on Steer (Interrupt & send for an agent that takes one turn at a time).
