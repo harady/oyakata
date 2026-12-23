@@ -33,6 +33,7 @@ export function noteQueueState(sessionId: string, state: 'pending' | 'failed' | 
   else paused.delete(sessionId)
   if (state === 'failed') {
     firstOnlyUntil.delete(sessionId)
+    byHandUntil.delete(sessionId)
     afterFirst.delete(sessionId)
   }
   listeners.tell()
@@ -104,9 +105,17 @@ export function setReleaser(sessionId: string, releaser: Releaser): () => void {
 /** Sessions whose next handing over (the turn's end) is of the first kept message only, and until when. */
 const firstOnlyUntil = new Map<string, number>()
 const FIRST_ONLY_MS = 15_000
+/** Sessions whose turn was stopped by hand for the kept messages to go, and until when: they go although one is being changed. */
+const byHandUntil = new Map<string, number>()
 
-/** The next time the kept messages are handed over (by the turn ending), only the first goes. */
+/** The person stops the turn for the kept messages to go: its end hands them over whatever is being changed. */
+export function releaseByHand(sessionId: string): void {
+  byHandUntil.set(sessionId, Date.now() + FIRST_ONLY_MS)
+}
+
+/** The same, but the next time they are handed over only the first goes. */
 export function releaseFirstOnly(sessionId: string): void {
+  releaseByHand(sessionId)
   firstOnlyUntil.set(sessionId, Date.now() + FIRST_ONLY_MS)
 }
 
@@ -132,8 +141,7 @@ export function noteWorking(sessionId: string, working: boolean): void {
 /** Both the chat and the window watching a hidden tab may see the turn end. */
 export function releaseHeld(sessionId: string, status: SessionStatus): void {
   if (paused.has(sessionId) || !heldOf(sessionId).length) return
-  // One asked for by hand (firstOnlyUntil) goes all the same.
-  if (changing.has(sessionId) && !firstOnlyUntil.has(sessionId)) return
+  if (changing.has(sessionId) && (byHandUntil.get(sessionId) ?? 0) <= Date.now()) return
   if (status === 'waiting' || status === 'background' || status === 'quiet' || status === 'running') void sendHeld(sessionId)
 }
 
@@ -171,6 +179,7 @@ export async function sendHeld(sessionId: string, count?: number): Promise<void>
   }
   const only = firstOnlyUntil.get(sessionId)
   firstOnlyUntil.delete(sessionId)
+  byHandUntil.delete(sessionId)
   const limit = count ?? (only !== undefined && only > Date.now() ? 1 : undefined)
   const batch = limit === undefined ? kept : kept.slice(0, limit)
   if (!batch.length) return

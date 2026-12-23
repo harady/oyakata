@@ -62,7 +62,7 @@ import { dropPromptSuggestion, usePromptSuggestion } from './promptSuggestions'
 import { useAgentInfo } from './agents'
 import { McpPanel } from './mcpPanel'
 import { SIDE_HISTORY_MAX, SIDE_QUESTION_EVENT, type SideQuestionRequest } from './sideQuestion'
-import { changeHeld, heldOf, keepWhileChanging, releaseFirstOnly, useQueuePaused, type HeldMessage } from './heldMessages'
+import { changeHeld, heldOf, keepWhileChanging, releaseByHand, releaseFirstOnly, useQueuePaused, type HeldMessage } from './heldMessages'
 import { cancelLimitContinuation } from './usageLimit'
 import { QueuedMessageRows } from './queuedMessageRows'
 import { recordSteer } from './steers'
@@ -825,7 +825,10 @@ export function Composer(props: {
       void props.onReleaseHeld()
       lastSentAt.current = Date.now()
     }
-    if (!intoTurn) steer()
+    if (!intoTurn) {
+      if (heldOf(session.id).length) releaseByHand(session.id)
+      steer()
+    }
   }
   // Ctrl+Enter in an empty box: only the first queued message goes now (Ctrl+Shift+Enter sends them all).
   // Whether there was one to send.
