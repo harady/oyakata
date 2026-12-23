@@ -4,6 +4,46 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-23
+
+If you go back to an earlier version, workbench groups are lost (the workbenches stay), and so is pull request news not yet sent to a bot.
+
+### Added
+- Sessions on another machine, marked **Experimental**: choose **Folder over SSH or in WSL…** on the New session page to work in a folder on a Linux or Windows computer you reach over SSH, or in a WSL distribution. The agent installed there runs there, with its own sign-in. Claude Code and Codex run as a chat or in a terminal, the other agents in a terminal, and files you attach are sent there. See [Working on another machine](docs/another-machine.md) for what it needs and what does not work there yet.
+- **Items** lists the open pull requests of every repository your sessions work in, and those that ask for your review, by what each waits for. Agents get the same list with `oyakata pr list`.
+- **Write a review** in a pull request's view sends your own review, with comments on lines. All of it is shown before you submit it.
+- `oyakata pr link <URL>` shows a pull request of another repository, and how its checks stand, with the session that opened it.
+- Workbenches can be gathered under headings in the sidebar: right-click one and choose **Move to group**, or drag it onto a heading.
+- On the phone, a pull request's description, comments and reviews can be read.
+- A line above the message box says when what you typed holds what looks like an API key, and **Remove** takes it out.
+- A chat with Codex says when it cannot reach the service and is trying again.
+
+### Changed
+- Oyakata asks whether you trust a repository before it makes a new worktree in it.
+- Until a folder is trusted, its changes are compared as the files are on disk. Once you trust it, the list is read again as Git reads it.
+- In a folder not trusted yet, drafts, side chats, rewinding files and the list of MCP servers say so and how to trust it. So do committing and switching the branch, in a repository that needs it.
+- Oyakata asks before it goes on with a conversation another program has open, and says why when Codex refuses one open elsewhere.
+- A session nothing was said in starts anew after a restart, instead of failing to resume.
+- Removing a session asks about more of what would be lost with its worktree: commits on no branch, commits and stashes in submodules, worktrees inside it and changes git was told not to report.
+- Terminal output, a Claude Code chat's model name and its context reading are kept across a restart to update.
+- The checks of all pull requests are read in one question to GitHub, so more of them show and fewer requests are used.
+- Settings and lists a newer version saved are kept as they are when an earlier version opens them, from this version on.
+
+### Fixed
+- A worktree with submodules, or one whose files another program held, can be removed with its session.
+- A message that could not be sent, or whose file could not be saved, comes back to the message box.
+- Queued messages wait while one of them is being edited.
+- Sessions started by commands, bots and the schedule follow the project's options and the bot's permission mode, and a scheduled task is not started twice.
+- A task due every minute runs again after a week away, and a bot's day starts on time where the clocks skip midnight.
+- A failed `git` call is not shown as "nothing changed", and Claude's usage is marked as not current when it cannot be read.
+- The model menu marks the model that runs, and choosing **Default** takes effect.
+- A Claude Code chat in a worktree of a repository you trust no longer asks about trust again.
+- A window comes back when its monitor is unplugged.
+- Uninstalling on Windows while the app runs leaves no program file behind.
+- A preview no longer takes the port of another server already running on Windows.
+- After typing with an input method, a terminal left and opened again takes Shift+Enter as a new line again.
+- IDs in headers are hidden from the log.
+
 ## [0.1.33] - 2026-12-23
 
 ### Changed
