@@ -1,6 +1,7 @@
 import type { RefObject } from 'react'
 import { githubWorkItem, type SessionWorktree, type SessionView, launchToStartAfterReading, startDraft, trustFolder, updateDraft, rememberAccount, rememberStart, rememberWorktree, pullRequestAsked, type AppState, type Session } from '@oyakata/core'
 import type { CreateWorktreeResult } from '../../../shared/api'
+import { agreesToRepository } from '../autoFix'
 import * as terminals from '../terminalPool'
 import type { WorktreeChoiceValue, DraftWorktreeAttempt, JustTrusted } from '../newSession'
 import { t } from '../i18n'
@@ -47,8 +48,16 @@ export function createDraftStart(ctx: { stateRef: RefObject<AppState | null>; up
       keepWorktreeAttempt(session.id, attempt)
       const { root: trustedRoot, pullRequest: trustedPullRequest } = trusted ?? {}
       if (trustedRoot) update((s) => trustFolder(s, trustedRoot))
-      const made = await makeWorktree(stateRef.current?.settings, session.cwd, { vendor: session.vendor, view }, { ...chosen, ...(trustedRoot ? { trusted: trustedRoot } : {}), ...(trustedPullRequest ? { trustedPullRequest: { url: trustedPullRequest.url, head: trustedPullRequest.head } } : {}) })
+      const make = (agreed?: string) => makeWorktree(stateRef.current?.settings, session.cwd, { vendor: session.vendor, view }, { ...chosen, ...(agreed ? { agreed } : {}), ...(trustedRoot ? { trusted: trustedRoot } : {}), ...(trustedPullRequest ? { trustedPullRequest: { url: trustedPullRequest.url, head: trustedPullRequest.head } } : {}) })
         .catch((): CreateWorktreeResult => ({ ok: false, error: 'Could not create the worktree.' }))
+      let made = await make()
+      if (!made.ok && made.agree) {
+        if (!agreesToRepository(made.agree)) {
+          keepWorktreeAttempt(session.id, { ...attempt, creating: false })
+          return null
+        }
+        made = await make(made.agree.repository)
+      }
       // Closing the draft cancels the launch, even if Git has already begun making the checkout.
       if (!stateRef.current?.sessions.some((s) => s.id === session.id && s.draft)) {
         if (made.ok) for (const tree of [made, ...(made.others ?? [])]) void window.oyakata.removeWorktree(tree.root, tree.path, tree.branch, { dropBranch: true })

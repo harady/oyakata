@@ -55,7 +55,7 @@ export async function checkWorktreesThere(page, check, until, { userData, reposi
     const field = page.getByRole('textbox', { name: 'Worktree name' })
     await field.fill(name)
     check('it starts from a branch of that repository', await until(async () => (await page.locator('.wc-branches').innerText()).includes('fix')), await page.locator('.wc-branches').innerText())
-    check('and is not offered for a pull request', (await page.locator('.wc-mode').getByRole('radio').allInnerTexts()).join() === 'New branch,Existing branch', await page.locator('.wc-mode').innerText())
+    check('or it is made on a branch or a pull request', (await page.locator('.wc-mode').getByRole('radio').allInnerTexts()).join() === 'New branch,Existing branch,Pull request', await page.locator('.wc-mode').innerText())
     if (name === 'try-it') await shot('new-worktree')
     await page.keyboard.press('Escape')
     await startShell()

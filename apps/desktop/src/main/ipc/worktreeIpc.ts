@@ -7,7 +7,8 @@ import { archiveCommandOf, runArchiveCommand, stopArchiveCommand } from '../arch
 import { realPlace } from '../drivePath'
 import { isFar } from '../farFiles'
 import { showsElsewhere } from '../farPages'
-import { createFarWorktree, farStartingPoints, farWorktreeHasChanges, farWorktreeLinks, farWorktreeOf, farWorktreeState, listFarWorktrees, madeFarWorktree, removeFarWorktree } from '../farWorktrees'
+import { repositoryToAgree } from '../farRepositories'
+import { createFarWorktree, farRepositoryRoot, farStartingPoints, farWorktreeHasChanges, farWorktreeLinks, farWorktreeOf, farWorktreeState, listFarWorktrees, madeFarWorktree, removeFarWorktree } from '../farWorktrees'
 import { programOnPath } from '../hiddenRun'
 import { takeLoginShellEnv } from '../loginShellEnv'
 import { allowRepoSetup, readRepoSetup } from '../repoSetup'
@@ -38,9 +39,18 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
     const trusted = (options as { trusted?: unknown } | undefined)?.trusted
     if (isFar(folder)) {
       const chosen = worktreeOptionsFrom(options)
-      if (chosen.pullRequest !== undefined) return { ok: false, error: 'A pull request is worked on in a folder on this computer.' }
       try {
-        return (await worktreeNeedsTrust(folder, typeof trusted === 'string' ? trusted : undefined)) ?? (await createFarWorktree(folder, chosen, savedSettings()))
+        const untrusted = await worktreeNeedsTrust(folder, typeof trusted === 'string' ? trusted : undefined)
+        if (untrusted) return untrusted
+        if (chosen.pullRequest === undefined) return await createFarWorktree(folder, chosen, savedSettings())
+        const found = await viewPullRequest(folder, chosen.pullRequest)
+        if (!found.ok) return found
+        const { trustedPullRequest, agreed } = options as { trustedPullRequest?: unknown; agreed?: unknown }
+        const unknown = pullRequestNeedsTrust(found.pullRequest, trustedPullRequest)
+        if (unknown) return unknown
+        // Its branch and commit are told to that machine: only of a repository the person agreed to.
+        const agree = repositoryToAgree((await farRepositoryRoot(folder)) ?? folder, found.pullRequest.url, agreed)
+        return agree ? { ok: false, error: 'The pull request could not be read.', ...(agree.repository ? { agree } : {}) } : await createFarWorktree(folder, chosen, savedSettings(), found.pullRequest)
       } catch (e) {
         return { ok: false, error: e instanceof Error ? e.message : String(e) }
       }
