@@ -210,6 +210,15 @@ function jsonOf(text: unknown): Record<string, unknown> | null {
 
 /** What a session's calls made together are held to: one after another, on its one tab. */
 const lines = new Map<string, Promise<unknown>>()
+/** The longest a call holds its place: a page that never answers must not stop the calls after it. */
+const CALL_MS = Number(process.env.OYAKATA_BROWSER_CALL_MS) > 0 ? Number(process.env.OYAKATA_BROWSER_CALL_MS) : 60_000
+
+function within(call: Promise<CliReply>): Promise<CliReply> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => resolve(fail('The page did not answer in time. Open an address again with browser_open.')), CALL_MS)
+    call.then(resolve, reject).finally(() => clearTimeout(timer))
+  })
+}
 
 /** `oyakata browser <verb>`: run for the session's agent, on its one tab. */
 export async function browserCommand(sessionId: string, command: BrowserCommand): Promise<CliReply> {
@@ -220,7 +229,7 @@ export async function browserCommand(sessionId: string, command: BrowserCommand)
   }
   // An agent may make several calls at once: two would each open a tab, and mark and unmark it over each other.
   const before = lines.get(sessionId) ?? Promise.resolve()
-  const run = before.then(() => work(sessionId, command))
+  const run = before.then(() => within(work(sessionId, command)))
   const after = run.catch(() => {})
   lines.set(sessionId, after)
   void after.then(() => {
@@ -230,6 +239,7 @@ export async function browserCommand(sessionId: string, command: BrowserCommand)
 }
 
 async function work(sessionId: string, command: BrowserCommand): Promise<CliReply> {
+  if (!setup) return fail('oyakata: the browser tools are not available')
   // The session ended while this call waited its turn.
   if (!allowed.has(sessionId)) return fail('The person has not allowed a browser tab in this chat yet: start with browser_open.')
   let page = pageOf(sessionId)
@@ -284,6 +294,8 @@ export function releaseBrowser(sessionId: string): void {
   for (const p of [...pending.values()]) if (p.request.sessionId === sessionId) p.finish(false)
   allowed.delete(sessionId)
   tabs.delete(sessionId)
+  // Should it be started again, its calls do not wait behind one of before.
+  lines.delete(sessionId)
   touched.delete(sessionId)
   const m = marks.get(sessionId)
   if (m?.timer) clearTimeout(m.timer)
