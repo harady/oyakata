@@ -163,6 +163,7 @@ import {
   type Bot,
   setPaneCollapsed,
   setPaneSession,
+  setLimitWait,
   setVendorSessionId,
   markCleared,
   undoClear,
@@ -202,6 +203,7 @@ import {
 import { formatChatQuote, formatFileQuote, insidePath, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
 import * as terminals from './terminalPool'
+import { look as lookAtLimitWaits, watchLimitWaits } from './usageLimit'
 import { OtherComputerDialog } from './otherComputer'
 import { landKeyboardInWindow, moveFocusArea } from './focusAreas'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
@@ -639,6 +641,10 @@ export function App() {
     ]
     return () => offs.forEach((off) => off())
   }, [update])
+  // Chats their usage limit stopped, chosen to go on by themselves (see usageLimit.tsx).
+  useEffect(() => watchLimitWaits((id, wait) => update((s) => setLimitWait(s, id, wait))), [update])
+  const limitWaits = state?.sessions.flatMap((s) => (s.limitWait ? [`${s.id} ${s.limitWait.resetsAt} ${s.limitWait.refusedEarly ?? ''}`] : [])).join('\n')
+  useEffect(() => lookAtLimitWaits(), [limitWaits])
   // A Claude Code conversation opened here before it was told where it was launched from (it may sit
   // under another one in the app that launched it): its record is searched once, one at a time, and the
   // answer kept with the session, so the record is never read again.

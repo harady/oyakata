@@ -261,6 +261,11 @@ export function streamInputUnderWay(sessionId: string): boolean {
   return sessions.get(sessionId)?.input.underWay() ?? false
 }
 
+/** Whether it is in no turn and has none to begin: a message sent now begins one of its own. */
+export function streamAtRest(sessionId: string): boolean {
+  return sessions.get(sessionId)?.input.atRest() ?? false
+}
+
 /**
  * Changes its model or permission mode as it runs (see claudeStreamLiveChange). `ok` is false when it
  * does not run. `model` is the model it says it runs now, when a model was set: an alias such as

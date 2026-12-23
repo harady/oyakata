@@ -509,12 +509,16 @@ const copiedRecords = async (id, lastUuid) => {
 }
 const launches = () => (existsSync(argsLog) ? readFileSync(argsLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [])
 
+// Room on the computer, for what the app sends at a limit's reset (see goOnTurns.ts).
+const roomFile = join(userData, 'room.json')
+writeFileSync(roomFile, JSON.stringify({ freeMB: 20_000, totalMB: 60_000, busy: 0.1 }))
 const launch = () => electron.launch({
   executablePath: electronPath,
   args: [appDir],
   env: {
     ...process.env,
     [pathKey]: userData + delimiter + (process.env[pathKey] ?? ''),
+    OYAKATA_TEST_SYSTEM_ROOM: roomFile,
     OYAKATA_USER_DATA: userData,
     OYAKATA_HIDDEN: '1',
     OYAKATA_LANGUAGE: 'en',

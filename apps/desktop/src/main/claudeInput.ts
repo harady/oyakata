@@ -76,6 +76,14 @@ export class ClaudeInput {
     return this.inTurn || this.given.length > 0
   }
 
+  /**
+   * Whether it is in no turn and surely has none to begin: what a turn already over may have read
+   * or let go of does not count.
+   */
+  atRest(): boolean {
+    return !this.inTurn && this.given.every((m) => m.state !== 'waiting')
+  }
+
   /** In a turn, seen to begin or not (one it woke up for, or was in when the app took it up). */
   private works(): void {
     this.inTurn = true

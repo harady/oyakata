@@ -595,10 +595,13 @@ async function checkAdoptedHandoff() {
   }
 }
 
+// Room on the computer, for what the app sends at a limit's reset (see goOnTurns.ts).
+const roomFile = join(userData, 'room.json')
+writeFileSync(roomFile, JSON.stringify({ freeMB: 20_000, totalMB: 60_000, busy: 0.1 }))
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_MOBILE_PORT: '0', OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CODEX_HOME: codexHome, OYAKATA_KEEP_SESSIONS: '0' },
+  env: { ...process.env, OYAKATA_MOBILE_PORT: '0', OYAKATA_TEST_SYSTEM_ROOM: roomFile, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CODEX_HOME: codexHome, OYAKATA_KEEP_SESSIONS: '0' },
 })
 const capture = (name) => captureWindow(app, join(shotsDir, name))
 try {
