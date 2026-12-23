@@ -375,6 +375,8 @@ export function SessionOptionsChips(props: {
   const active = info?.codexActivePermission ?? snapshot?.codexActivePermission ?? info?.permission ?? snapshot?.permission
   const activeMode = permissionChoices(session.vendor).find((p) => p.id === active)
   const activeLabel = activeMode ? t(activeMode.label) : active === 'custom' ? t('Custom permissions') : t('Checking permissions…')
+  // A Codex terminal whose turn Codex reviewed itself: the mode chosen for its start is not what it runs in.
+  const terminalCustom = session.vendor === 'codex' && running && !session.draft && info?.permission === 'custom'
   const queuedPermission = info?.codexNextPermission === undefined ? snapshot?.codexNextPermission : info.codexNextPermission
   const pendingMode = serverRunning && permissionChoices(session.vendor).find((p) => p.id === queuedPermission && p.id !== active)
   // Claude Code, once running, names the mode it runs in (its answer to the hello, its screen): the
@@ -420,7 +422,7 @@ export function SessionOptionsChips(props: {
         <ChipMenu
           className="permission-chip"
           scrolls
-          label={stoppedSkipping ? t('Stopped: bypass permissions not allowed') : serverRunning || claudeSays ? activeLabel
+          label={stoppedSkipping ? t('Stopped: bypass permissions not allowed') : serverRunning || claudeSays || terminalCustom ? activeLabel
             : permission ? t(permission.label) : (permissionDefault ?? t('Default permissions'))}
           title={stoppedSkipping ? t('Claude Code would run in Bypass permissions, which Settings do not allow, so it was stopped. Check the command for Claude Code in Settings.') : t('Permission mode')}
           onOpen={reread}
