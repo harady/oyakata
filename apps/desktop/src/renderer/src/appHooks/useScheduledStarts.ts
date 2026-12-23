@@ -1,5 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react'
-import { newSessionView, newId, folderName, type SessionWorktree, newSessionDefaults, launchToStartAfterReading, addStartedSession, archiveSession, PHONE_START_TASK_ID, sessionsInLayout, type ScheduledTask, type AppState, projectMuted, projectFolder } from '@oyakata/core'
+import { newSessionView, newId, folderName, type SessionWorktree, newSessionDefaults, launchToStartAfterReading, addStartedSession, archiveSession, PHONE_START_TASK_ID, sessionsInLayout, type ScheduledTask, type AppState, projectMuted, projectFolder, unattendedDefaults } from '@oyakata/core'
 import type { BotWorkStart } from '../../../shared/api'
 import * as terminals from '../terminalPool'
 import { startProblem } from '../missingAgent'
@@ -126,7 +126,7 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
     } else {
       worktree = own
     }
-    const wantedWith = (settings: AppState['settings']) => ({ ...newSessionDefaults(settings, task.vendor, project), ...task.launch })
+    const wantedWith = (settings: AppState['settings']) => ({ ...unattendedDefaults(settings, task.vendor, project), ...task.launch })
     const launch =
       task.vendor === 'shell'
         ? undefined

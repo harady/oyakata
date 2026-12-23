@@ -5,7 +5,6 @@ import {
   allowsSkippingPermissions,
   findScheduledTask,
   newId,
-  newSessionDefaults,
   projectFolder,
   parseState,
   scheduleAddPermission,
@@ -13,6 +12,7 @@ import {
   scheduleStartRefusal,
   scheduleStopRefusal,
   sessionNewRefusal,
+  unattendedDefaults,
   type CliReply,
   type PullRequestSnapshot,
   type ScheduleAddRequest,
@@ -51,7 +51,7 @@ async function callerFor(sessionId: string, ended: boolean, vendor: VendorId, cw
   const state = parseState(appState())
   const session = state?.sessions.find((s) => s.id === sessionId)
   if (!state || !session) return null
-  return { session, ended, defaults: newSessionDefaults(state.settings, vendor, project), agentDefaults: { caller, started }, allowSkipping: allowsSkippingPermissions(state.settings) }
+  return { session, ended, defaults: unattendedDefaults(state.settings, vendor, project), agentDefaults: { caller, started }, allowSkipping: allowsSkippingPermissions(state.settings) }
 }
 
 /** Tasks that wait for a pull request at one time: each is read every couple of minutes while it waits. */

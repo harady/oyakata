@@ -38,6 +38,14 @@ const until = async (fn, ms = 20_000) => {
   return false
 }
 
+/** A folder as the settings write it (permissionFolderKey in the core). */
+const folderKey = (path) => (/^[A-Za-z]:/.test(path) ? path.replace(/\\/g, '/').toLowerCase() : path)
+// A task saved on the page with its mode left at Default.
+writeFileSync(
+  join(userData, 'scheduled-tasks.json'),
+  JSON.stringify({ tasks: [{ id: 'by-page', name: 'By page', enabled: false, schedule: { kind: 'manual' }, vendor: 'claude', cwd: planned, prompt: 'Look', createdAt: Date.now() }], runs: {} }),
+)
+
 const where = join(userData, 'where.json')
 const standIn = join(userData, 'stand-in.mjs')
 writeFileSync(
@@ -59,6 +67,8 @@ writeFileSync(
     settings: {
       commands: { claude: `node "${standIn}"` },
       repositoryPreferences: [{ folder: planned, agent: 'claude', launch: { claude: { permission: 'plan', effort: 'low' } } }],
+      // A looser mode a person picked last in a session there: for sessions someone is at, not for a task.
+      rememberedPermissions: { [folderKey(planned)]: { claude: 'acceptEdits' } },
     },
   }),
 )
@@ -122,6 +132,11 @@ try {
   check('its session starts with the effort of that project too', startedThere.ok && (await until(() => itsSession()?.launch?.effort === 'low' && itsSession().launch.permission === 'plan')), `${startedThere.message} ${JSON.stringify(itsSession()?.launch)}`)
   check('pause it', (await asksFirst('schedule', 'pause', 'Its own')).ok && taskNamed('Its own')?.enabled === false)
   check('and remove it', (await asksFirst('schedule', 'remove', 'Its own')).ok && !taskNamed('Its own'))
+
+  await page.locator('.scheduled-item', { hasText: 'By page' }).click()
+  await page.getByRole('button', { name: 'Run now' }).click()
+  const byPage = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.title === 'By page')
+  check('a task with no mode of its own starts in the project’s, not the one last picked there', await until(() => byPage()?.launch?.permission === 'plan'), JSON.stringify(byPage()?.launch))
 
   const removed = await oyakata('schedule', 'remove', 'By command')
   check('remove takes it away', removed.ok && !taskNamed('By command'), removed.message)
