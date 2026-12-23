@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { spansToLineEdge, type Span } from './renderer/src/editorLineKeys.ts'
 
 const lines = ['first', 'one two three', '']
-const lineEnd = (line: number) => lines[line - 1].length + 1
+const lineEnd = (line: number) => (lines[line - 1] ?? '').length + 1
 const span = (startLineNumber: number, startColumn: number, endLineNumber = startLineNumber, endColumn = startColumn): Span => ({ startLineNumber, startColumn, endLineNumber, endColumn })
 const to = (edge: 'start' | 'end', ...selections: Span[]) => spansToLineEdge(edge, selections, lineEnd, lines.length)
 
