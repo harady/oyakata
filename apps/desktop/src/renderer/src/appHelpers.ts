@@ -22,6 +22,7 @@ import {
 } from '@oyakata/core'
 import { forgetFileEdits, hasFileEdits, needsFileChoice, pendingFileSaves } from './editorDocument'
 import { t } from './i18n'
+import { placesNow } from './sameProjects'
 import * as terminals from './terminalPool'
 
 /** The unread count as a picture for the taskbar button: a red disc with the number (9+ above nine). */
@@ -57,8 +58,9 @@ export async function askToRemove(state: AppState, session: Session): Promise<bo
   if (asking.has(session.id)) return false
   asking.add(session.id)
   try {
-    const tree = worktreeToDelete(state.sessions, session)
-    const trees = worktreesToDelete(state.sessions, session)
+    const placeOf = session.worktree ? await placesNow(state.sessions) : undefined
+    const tree = worktreeToDelete(state.sessions, session, placeOf)
+    const trees = worktreesToDelete(state.sessions, session, placeOf)
     const notes = [removeWorktreeQuestion(session, tree), othersNote(trees), trees.length ? await linksNote(trees) : null, conversationNote(session, tree !== null)]
     return confirm(notes.filter(Boolean).join('\n\n'))
   } finally {

@@ -12,6 +12,7 @@
 
 import type { Session } from './index.ts'
 import { isPlaceIn } from './place.ts'
+import type { PlaceOf } from './repositoryPreferences.ts'
 
 /** Where in a repository its worktrees go: where `claude --worktree` puts its own. */
 export const WORKTREES_DIR = '.claude/worktrees'
@@ -181,26 +182,32 @@ export function isFolderIn(folder: string, parent: string): boolean {
   return isPlaceIn(folder, parent)
 }
 
+/** Whether another session works in a worktree, also when its folder was opened by another path (a link): see `placeOf` below. */
+function othersWorkIn(path: string, sessions: readonly Pick<Session, 'id' | 'cwd'>[], id: string, placeOf?: PlaceOf): boolean {
+  const place = placeOf?.(path) ?? path
+  return sessions.some((s) => s.id !== id && (isFolderIn(s.cwd, path) || isFolderIn(placeOf?.(s.cwd) ?? s.cwd, place)))
+}
+
 /**
  * The worktree that removing `session` deletes with it: the one made for it, unless another
  * session (handed off from it, or started in its folder) still works in it. Null when none,
- * and for a worktree that was there already.
+ * and for a worktree that was there already. `placeOf` gives a folder's real place, undefined
+ * while it is not known: without it, a session that opened the worktree through a link is not seen.
  */
-export function worktreeToDelete(sessions: readonly Pick<Session, 'id' | 'cwd' | 'worktree'>[], session: Pick<Session, 'id' | 'cwd' | 'worktree'>): SessionWorktree | null {
+export function worktreeToDelete(sessions: readonly Pick<Session, 'id' | 'cwd' | 'worktree'>[], session: Pick<Session, 'id' | 'cwd' | 'worktree'>, placeOf?: PlaceOf): SessionWorktree | null {
   const tree = session.worktree
   if (!tree || tree.existing) return null
-  const shared = sessions.some((s) => s.id !== session.id && isFolderIn(s.cwd, tree.path))
-  return shared ? null : tree
+  return othersWorkIn(tree.path, sessions, session.id, placeOf) ? null : tree
 }
 
 /**
  * All the worktrees that removing `session` deletes with it, its own last: those made with it go
  * with it, but for one another session works in. None when its own stays.
  */
-export function worktreesToDelete(sessions: readonly Pick<Session, 'id' | 'cwd' | 'worktree'>[], session: Pick<Session, 'id' | 'cwd' | 'worktree'>): SessionWorktree[] {
-  const tree = worktreeToDelete(sessions, session)
+export function worktreesToDelete(sessions: readonly Pick<Session, 'id' | 'cwd' | 'worktree'>[], session: Pick<Session, 'id' | 'cwd' | 'worktree'>, placeOf?: PlaceOf): SessionWorktree[] {
+  const tree = worktreeToDelete(sessions, session, placeOf)
   if (!tree) return []
-  const others = (tree.others ?? []).filter((o) => !sessions.some((s) => s.id !== session.id && isFolderIn(s.cwd, o.path)))
+  const others = (tree.others ?? []).filter((o) => !othersWorkIn(o.path, sessions, session.id, placeOf))
   return [...others, tree]
 }
 

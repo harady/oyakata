@@ -4,6 +4,7 @@ import { askArchiveCommand, runArchiveCommand } from '../archiveCommandDialog'
 import * as terminals from '../terminalPool'
 import { t } from '../i18n'
 import { fileList, linksNote } from '../appHelpers'
+import { placesNow } from '../sameProjects'
 
 /**
  * Sessions just archived or removed, as they were (see SessionBefore), to put back with Undo. A
@@ -93,7 +94,9 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
     const session = (stateRef.current ?? state).sessions.find((s) => s.id === id)
     if (!session) return null
     // With those made with it in its project's other repositories, its own last.
-    const first = worktreesToDelete((stateRef.current ?? state).sessions, session)
+    const placesOf = async (sessions: readonly Session[]) => (session.worktree ? placesNow(sessions) : undefined)
+    const placeOf = await placesOf((stateRef.current ?? state).sessions)
+    const first = worktreesToDelete((stateRef.current ?? state).sessions, session, placeOf)
     if (!first.length) {
       terminals.dispose(id)
       return removeFromState(session)
@@ -206,8 +209,9 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
     // Before the last look: what the command leaves in the worktree is asked about like any change.
     if (!(await runArchiveCommand(id, session.title, archive))) return null
     // As things are now: another session may have come into the worktree meanwhile.
+    const placeNow = await placesOf((stateRef.current ?? state).sessions)
     const now = stateRef.current
-    const trees = now ? worktreesToDelete(now.sessions, now.sessions.find((s) => s.id === id) ?? session) : []
+    const trees = now ? worktreesToDelete(now.sessions, now.sessions.find((s) => s.id === id) ?? session, placeNow) : []
     if (!trees.length) return removeFromState(now?.sessions.find((s) => s.id === id) ?? session)
     const found = await look(trees)
     const cutOff = keptThere(found)

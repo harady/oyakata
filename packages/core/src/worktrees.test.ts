@@ -18,6 +18,7 @@ import {
   worktreeBranch,
   worktreeName,
   worktreeToDelete,
+  worktreesToDelete,
   cleanBranchPrefix,
   cleanStartingPoint,
   worktreeNameFrom,
@@ -206,4 +207,20 @@ test('trusting the folder of a session in a worktree made for it trusts the repo
   assert.equal(folderToTrust({ cwd: `${worktree.path}/apps/web`, worktree }), '/work/project/apps/web')
   // One that was there before the session is asked about as the folder it is.
   assert.equal(folderToTrust({ cwd: worktree.path, worktree: { ...worktree, existing: true } }), worktree.path)
+})
+
+test('a worktree another session opened through a link is not deleted', () => {
+  const tree = { root: '/disk/app', path: '/disk/app/.claude/worktrees/calm-fox', branch: 'worktree-calm-fox', others: [{ root: '/disk/api', path: '/disk/api/.claude/worktrees/calm-fox', branch: 'worktree-calm-fox' }] }
+  const made = { id: 'made', cwd: tree.path, worktree: tree }
+  const placeOf = (folder: string) => (folder.startsWith('/slow') ? undefined : folder.replace(/^\/link/, '/disk'))
+  const beside = (cwd: string) => [made, { id: 'beside', cwd }]
+  assert.equal(worktreeToDelete(beside('/link/app/.claude/worktrees/calm-fox/src'), made, placeOf), null)
+  assert.deepEqual(worktreesToDelete(beside('/link/app/.claude/worktrees/calm-fox/src'), made, placeOf), [])
+  // In one made with it: that one stays, and its own goes.
+  assert.deepEqual(worktreesToDelete(beside('/link/api/.claude/worktrees/calm-fox'), made, placeOf), [tree])
+  // Elsewhere, or where the place is not known: as by the paths alone.
+  for (const cwd of ['/link/app', '/link/app/.claude/worktrees/calm-fox-2', '/slow/app']) assert.equal(worktreesToDelete(beside(cwd), made, placeOf).length, 2, cwd)
+  // The worktree itself saved by the link, and the other session by its real place.
+  const linked = { id: 'linked', cwd: '/link/app/w', worktree: { root: '/link/app', path: '/link/app/w', branch: 'worktree-w' } }
+  assert.equal(worktreeToDelete([linked, { id: 'beside', cwd: '/disk/app/w' }], linked, placeOf), null)
 })
