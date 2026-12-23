@@ -26,7 +26,7 @@ for line in sys.stdin:
             for c in rest: press([c]); time.sleep(0.04)
         elif what == 'move':
             x, y = map(float, rest.split())
-            motion(-5000, 5000); time.sleep(0.05); motion(x, y - 799)
+            motion(-5000, 5000); time.sleep(0.05); motion(x, y - 1079)
         elif what == 'click':
             for down in (True, False): call(RD, session, S, 'NotifyPointerButton', GLib.Variant('(ib)', (0x110, down))); time.sleep(0.05)
         print('done', flush=True)
