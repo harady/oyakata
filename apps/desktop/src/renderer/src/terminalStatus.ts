@@ -9,7 +9,7 @@ export const statusListeners = new Set<StatusListener>()
 function readCodexInfo(id: string): void {
   const vendorSessionId = knownVendorSessions().find((k) => k.sessionId === id)?.vendorSessionId
   if (!vendorSessionId) return
-  void window.oyakata.readCodexInfo(vendorSessionId).then((info) => info && entries.has(id) && mergeInfo(id, info))
+  void window.oyakata.readCodexInfo(vendorSessionId).then((info) => info && entries.has(id) && !entries.get(id)?.agentEnded && mergeInfo(id, info))
 }
 
 /**

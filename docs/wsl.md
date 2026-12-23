@@ -1,8 +1,14 @@
 # Using Oyakata with WSL
 
-Oyakata is a Windows app. Agents that run inside a WSL distribution are not managed by it yet. This page says what works today and what does not, so you can pick the way that fits.
+The Windows app can run a session in a folder inside a WSL distribution. There are two other ways too. This page says what each one does, so you can pick the way that fits.
 
 ## What works today
+
+### A session in a folder inside WSL
+
+On the **New session** page, choose **Folder over SSH or in WSL…** in the folder list, then your distribution and a folder in it. The agent installed in the distribution runs there, with its own sign-in. Claude Code and Codex run as a chat or in a terminal, and the other agents in a terminal. Its sessions can go on while Oyakata restarts to update.
+
+It needs a WSL 2 distribution whose first setup is done. [Working on another machine](another-machine.md) says how to choose the folder, what Oyakata puts there and what does not work yet.
 
 ### A WSL shell in a terminal session
 
@@ -36,9 +42,10 @@ The Linux build is experimental (see the README). Expect rough edges, and note t
 | You want | Use |
 | --- | --- |
 | Agents on Windows, with status and the `oyakata` command | The Windows app with Windows (or Git Bash) shells |
+| An agent that works in a folder inside WSL, next to your other sessions | A session in a folder inside WSL |
 | A Linux shell next to your sessions, for commands you run by hand | A WSL terminal session |
 | Everything, agents included, to run in Linux | The Linux build under WSLg, with the repository inside the distribution |
 
 ## Not supported yet
 
-Starting an agent in a chosen distribution from the Windows app, with its status, chat and `oyakata` command working, is not built. If you need it, open an issue and say which distribution and agent you use, and whether your WSL uses NAT or mirrored networking.
+For a session in a folder inside WSL, the `oyakata` command, status from hooks in a terminal, chats with agents other than Claude Code and Codex, and the Files and Changes panels are not built. If you need one, open an issue and say which distribution and agent you use.

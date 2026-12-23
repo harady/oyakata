@@ -3,7 +3,7 @@
 // Reading changes leaves the repository alone. Explicit stage and unstage actions update its
 // index. Only folders of the app's own sessions are looked at.
 
-import { lstat, readFile, realpath, unlink } from 'node:fs/promises'
+import { lstat, readFile, realpath, stat, unlink } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -373,11 +373,11 @@ function committedDiff(range: CommittedRange, options: string[], paths: string[]
   return [...diff, ...options, '-M', '--no-color', '--no-ext-diff', '--no-textconv', ...refs, '--', ...paths]
 }
 
-async function committedChanges(repo: Repo, comparison?: unknown): Promise<Pick<BranchChanges, 'committed' | 'base'>> {
+async function committedChanges(repo: Repo, comparison?: unknown): Promise<Pick<BranchChanges, 'committed' | 'base' | 'unread'>> {
   const range = await committedRange(repo, comparison)
   if (!range) return { committed: [], base: null }
   const out = await gitIn(repo, committedDiff(range, ['--raw', '--numstat', '-z']))
-  return out.ok ? { committed: parseNumstat(out.out), base: range.label } : { committed: [], base: null }
+  return out.ok ? { committed: parseNumstat(out.out), base: range.label } : { committed: [], base: null, unread: true }
 }
 
 /**
@@ -457,13 +457,19 @@ export async function checkedOutBranch(folder: unknown): Promise<string | undefi
   return ref.ok ? ref.out.trim() : undefined
 }
 
-/** The changes of a session's folder. None outside git, or when git cannot tell. */
+/** The changes of a session's folder. None outside git; marked unread when the folder or git cannot tell. */
 export async function branchChanges(folder: unknown, scope?: unknown, comparison?: unknown): Promise<BranchChanges> {
+  // A folder named by its share is not looked at (see isNetworkPath): that says nothing of its changes.
+  if (typeof folder === 'string' && isHere(folder) && isNetworkPath(folder)) return { ...NONE, unread: true }
   if (!folderOk(folder)) return NONE
+  // Gone: looking up from it would find a repository around it, and tell its changes as these.
+  if (!(await stat(folder).catch(() => null))) return { ...NONE, unread: true }
   const repo = await repoOf(folder)
   if (!repo) return NONE
   if (comparison !== undefined) return { uncommitted: [], ...await committedChanges(repo, comparison) }
   const head = await gitIn(repo, ['rev-parse', '--verify', '--quiet', 'HEAD'], 10_000)
+  // Status 1 is "no commit yet"; any other failure says nothing, and comparing with nothing would list every file as new.
+  if (!head.ok && head.code !== 1) return { ...NONE, unread: true }
   const compare = !head.ok && scope !== 'staged' && scope !== 'unstaged'
     ? await emptyComparison(repo) : uncommittedArgs(scope)
   const [tracked, untracked, committed] = await Promise.all([
@@ -478,7 +484,8 @@ export async function branchChanges(folder: unknown, scope?: unknown, comparison
     if (text !== null && text !== 'binary') read += text.length
     uncommitted.push(describeNewFile(path, text))
   }
-  return { uncommitted, ...committed, ...((untracked?.length ?? 0) > NEW_FILES_MAX ? { more: true as const } : {}) }
+  const unread = !tracked.ok || (scope !== 'staged' && !untracked) || committed.unread
+  return { uncommitted, ...committed, ...((untracked?.length ?? 0) > NEW_FILES_MAX ? { more: true as const } : {}), ...(unread ? { unread: true as const } : {}) }
 }
 
 const CONTEXT_BATCH = 50

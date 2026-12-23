@@ -1,9 +1,10 @@
-// What the session host needs to run on another machine (a Linux reached over SSH, or in WSL), and
+// What the session host needs to run on another machine (a Linux reached over SSH or in WSL, or a
+// Windows reached over SSH: see farWindows.ts for what is done otherwise there), and
 // how it gets there: sent over the connection itself, so that the machine needs no way to the
 // internet and nothing installed on it. All of it goes in `~/.oyakata` there, in folders made once
 // and named by what they hold, as the host's copy on this computer (see hostFiles.ts):
 //
-//   host/node-v<version>-linux-<processor>   the Node it runs on
+//   host/node-v<version>-<system>-<processor>  the Node it runs on
 //   host/code-<mark>                         the host's script, those that connect to it and help the
 //                                            app there (src/host/connect.ts, far.ts), the chat
 //                                            worker (src/main/chatWorker.ts) and the terminal
@@ -13,14 +14,15 @@
 // Node is not in the app's installer: it is downloaded from nodejs.org, the first time a machine needs
 // it, and checked here against the mark kept below before any of it is sent.
 //
-// Copies no host uses any more are left there for now: whether one does is not known from here, as
-// another computer's Oyakata may have its own host on the same machine.
+// Copies nothing uses any more are removed there (see tidyFar in farSession.ts).
 
 import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream, createWriteStream, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, sep } from 'node:path'
+import { gzipSync } from 'node:zlib'
 import { Readable, Transform, type Writable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
+import { dropPart, keepPart, lookWindows, makePart, ourPath, powershell, tarOf } from './farWindows'
 import { hostFingerprint, hostScriptFiles, ptyScriptsMark, runtimeLabel } from '../shared/hostFingerprint'
 
 /** A program running on the other machine, spoken to over its standard streams. */
@@ -37,17 +39,21 @@ export interface FarProgram {
 export type StartFar = (command: string[]) => FarProgram
 
 export type FarProcessor = 'x64' | 'arm64'
+/** A system and its processor, as Node names its archives. */
+export type FarTarget = `${'linux' | 'win'}-${FarProcessor}`
 
 /**
  * The Node the host runs on there, and the SHA-256 of its archives, as published beside them
  * (https://nodejs.org/dist/v<version>/SHASUMS256.txt). It needs glibc 2.28, as the terminal library
- * does. The gzip archive rather than the smaller xz: not every machine can open that.
+ * does on Linux. The gzip archive rather than the smaller xz: not every machine can open that.
  */
-export const FAR_NODE: { version: string; sha256: Record<FarProcessor, string> } = {
+export const FAR_NODE: { version: string; sha256: Record<FarTarget, string> } = {
   version: '24.24.0',
   sha256: {
-    x64: 'dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937',
-    arm64: 'b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8',
+    'linux-x64': 'dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937',
+    'linux-arm64': 'b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8',
+    'win-x64': '97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc',
+    'win-arm64': 'e182bd1026a6811c5ef22d8380dcc0bbb78006f752ee911f830f9b418e0da22f',
   },
 }
 
@@ -57,7 +63,7 @@ export type FarProblem =
   | 'first'
   /** It could not be reached, or runs no commands. */
   | 'unreachable'
-  /** Not a Linux on one of the processors above. */
+  /** Not a system above, or not one sessions can run on yet. */
   | 'system'
   /** Node could not be downloaded to this computer. */
   | 'download'
@@ -75,8 +81,8 @@ export class FarError extends Error {
 }
 
 /** The name of Node's folder, in its archive and on the machine. */
-function nodeName(processor: FarProcessor): string {
-  return `node-v${FAR_NODE.version}-linux-${processor}`
+function nodeName(target: FarTarget): string {
+  return `node-v${FAR_NODE.version}-${target}`
 }
 
 // What the machine's shell is given to run. It passes through the shell its user signs in to first,
@@ -100,11 +106,11 @@ export const TAKE_NODE =
   'if [ $s = 0 ] && [ -d "$1" ]; then rm -r "$2"; elif [ $s = 0 ]; then mv "$2" "$1" || s=1; fi; ' +
   'if [ $s = 0 ]; then echo "oyakata done"; else rm -rf "$2"; fi; exit $s'
 
-/** Takes the code from its input, for Node: the folder's name, and a name for it until it is whole. */
+/** Takes the code, packed, from its input, for Node: the folder's name, and a name for it until it is whole. */
 export const TAKE_CODE =
   'const f=require("node:fs"),p=require("node:path"),[to,part]=process.argv.slice(1).map((n)=>p.join(require("node:os").homedir(),".oyakata","host",n));' +
-  'let s="";process.stdin.setEncoding("utf8").on("data",(d)=>{s+=d}).on("end",()=>{' +
-  'const files=Object.entries(JSON.parse(s));' +
+  'const s=[];process.stdin.on("data",(d)=>{s.push(d)}).on("end",()=>{' +
+  'const files=Object.entries(JSON.parse(require("node:zlib").gunzipSync(Buffer.concat(s))));' +
   'for(const [name,text] of files){const at=p.join(part,name);f.mkdirSync(p.dirname(at),{recursive:true,mode:0o700});f.writeFileSync(at,Buffer.from(text,"base64"),{mode:0o600})}' +
   'if(f.existsSync(to))void f.promises.rm(part,{recursive:true});else f.renameSync(part,to);' +
   'console.log("oyakata done")})'
@@ -119,7 +125,10 @@ export interface FarCode {
 }
 
 /** The code to send: from the folder of the built scripts, and that of the terminal library for other machines. */
-export function farCode(scripts: string, ptyDir: string, processor: FarProcessor): FarCode {
+export function farCode(scripts: string, linuxPtyDir: string, target: FarTarget): FarCode {
+  const windows = target.startsWith('win')
+  // As the build leaves the two (see farTerminalLibrary in electron.vite.config.ts).
+  const ptyDir = windows ? `${linuxPtyDir}-win32` : linuxPtyDir
   const files: Record<string, string> = {}
   for (const script of ['host.js', 'connect.js', 'far.js', 'chat-worker.js']) {
     const own = hostScriptFiles(join(scripts, script))
@@ -142,7 +151,8 @@ export function farCode(scripts: string, ptyDir: string, processor: FarProcessor
   take('package.json')
   take('LICENSE')
   lib('lib')
-  take(`prebuilds/linux-${processor}/pty.node`)
+  if (windows) for (const part of ['conpty.node', 'conpty_console_list.node']) take(`prebuilds/${target.replace('win', 'win32')}/${part}`)
+  else take(`prebuilds/${target}/pty.node`)
   const hash = createHash('sha256')
   for (const path of Object.keys(files).sort()) hash.update(`${path}\n${files[path]}\n`)
   const { version } = JSON.parse(readFileSync(join(ptyDir, 'package.json'), 'utf8')) as { version: string }
@@ -181,10 +191,10 @@ export type Get = (url: string, signal: AbortSignal) => Promise<Response>
 const DOWNLOAD_QUIET_MS = 30_000
 
 /** Node's archive on this computer: the one in `cache` when it is whole, else downloaded there. */
-export async function nodeArchive(processor: FarProcessor, cache: string, get: Get, progress: FarProgress = () => {}, node = FAR_NODE, quietMs = DOWNLOAD_QUIET_MS): Promise<string> {
-  const name = `node-v${node.version}-linux-${processor}.tar.gz`
+export async function nodeArchive(target: FarTarget, cache: string, get: Get, progress: FarProgress = () => {}, node = FAR_NODE, quietMs = DOWNLOAD_QUIET_MS): Promise<string> {
+  const name = `node-v${node.version}-${target}.${target.startsWith('win') ? 'zip' : 'tar.gz'}`
   const file = join(cache, name)
-  const right = node.sha256[processor]
+  const right = node.sha256[target]
   try {
     if ((await sha256Of(file)) === right) return file
   } catch {
@@ -197,7 +207,7 @@ export async function nodeArchive(processor: FarProcessor, cache: string, get: G
   try {
     mkdirSync(cache, { recursive: true })
     // Those of versions sent no more, and any left half downloaded.
-    for (const old of readdirSync(cache)) if (/^node-v.*\.tar\.gz(\.[0-9a-f]+\.part)?$/.test(old) && !old.startsWith(`node-v${node.version}-`)) rmSync(join(cache, old), { force: true })
+    for (const old of readdirSync(cache)) if (/^node-v.*\.(tar\.gz|zip)(\.[0-9a-f]+\.part)?$/.test(old) && !old.startsWith(`node-v${node.version}-`)) rmSync(join(cache, old), { force: true })
     const response = await get(`https://nodejs.org/dist/v${node.version}/${name}`, given.signal)
     if (!response.ok || !response.body) throw new Error(`nodejs.org answered ${response.status}`)
     const total = Number(response.headers.get('content-length')) || 0
@@ -221,29 +231,36 @@ export async function nodeArchive(processor: FarProcessor, cache: string, get: G
 
 /** The machine has this long to answer, and to go on taking what it is sent. */
 export const QUIET_MS = 60_000
+/**
+ * What was handed to the connection is not there yet: some of it waits on this computer, about 2 MB with
+ * ssh. This much is allowed for, on the slowest line that is still of use (a phone's, once it is held back).
+ * A line that is cut is told by ssh itself, much sooner.
+ */
+const ON_ITS_WAY = 4 * 1024 * 1024
+const SLOWEST_BYTES_A_MS = 8
 /** The most of what a program said that is kept: its end. A person's whole environment fits. */
 const KEPT_CHARS = 512 * 1024
 
 /** Runs a program there to its end, with `body` as its input, and gives what it said. `taken`: how much of it has gone. */
-export async function runFar(start: StartFar, command: string[], body: Iterable<string> | Readable | null, quietMs: number, taken?: (done: number) => void): Promise<{ code: number | null; said: string; wrong: string }> {
+export async function runFar(start: StartFar, command: string[], body: Iterable<string | Buffer> | Readable | null, quietMs: number, taken?: (done: number) => void): Promise<{ code: number | null; said: string; wrong: string }> {
   const program = start(command)
   let said = ''
   let wrong = ''
   let quiet = false
   let timer: NodeJS.Timeout | undefined
-  const heard = (): void => {
+  const heard = (given = 0): void => {
     clearTimeout(timer)
     timer = setTimeout(() => {
       quiet = true
       program.stop()
-    }, quietMs)
+    }, quietMs + Math.min(given, ON_ITS_WAY) / SLOWEST_BYTES_A_MS)
   }
   heard()
   program.output.setEncoding('utf8').on('data', (text: string) => (said = (said + text).slice(-KEPT_CHARS)))
   program.errors.setEncoding('utf8').on('data', (text: string) => (wrong = (wrong + text).slice(-KEPT_CHARS)))
   const source = body && (body instanceof Readable ? body : Readable.from(body))
   // Why it stopped taking its input is told by how it ends.
-  const given = source ? pipeline(source, counted((done) => (heard(), taken?.(done))), program.input).catch(() => {}) : Promise.resolve(void program.input.on('error', () => {}).end())
+  const given = source ? pipeline(source, counted((done) => (heard(done), taken?.(done))), program.input).catch(() => {}) : Promise.resolve(void program.input.on('error', () => {}).end())
   const { code, why } = await program.ended
   clearTimeout(timer)
   source?.destroy()
@@ -257,28 +274,34 @@ export function told(r: { code: number | null; wrong: string }): string {
 }
 
 export interface FarMachine {
-  processor: FarProcessor
+  target: FarTarget
   home: string
   /** Something was put there before, by this app or another computer's. */
   known: boolean
   has: (folder: string) => boolean
+  /** On Windows, its own `tar`. */
+  tar?: string
 }
 
-/** What LOOK said. */
+/** What LOOK said, or lookWindows. Null when it was neither: a shell of a Linux's kind on Windows says nothing of use here. */
 export function readLook(said: string): FarMachine | null {
   const lines = said.split(/\r?\n/)
   const after = (mark: string): string[] => lines.filter((line) => line.startsWith(mark)).map((line) => line.slice(mark.length))
   const [system] = after('oyakata system: ')
   const [home] = after('oyakata home: ')
-  if (system === undefined || !home?.startsWith('/')) return null
+  if (system === undefined || !home || /^(MINGW|MSYS|CYGWIN)/.test(system)) return null
   const [name, machine = ''] = system.trim().split(' ')
-  const processor = /^(x86_64|amd64)$/.test(machine) ? 'x64' : /^(aarch64|arm64)$/.test(machine) ? 'arm64' : null
-  if (name !== 'Linux' || !processor) throw new FarError('system', system.trim())
+  const processor = /^(x86_64|amd64)$/i.test(machine) ? 'x64' : /^(aarch64|arm64)$/i.test(machine) ? 'arm64' : null
+  const [tar] = after('oyakata tar: ')
+  const known = name === 'Linux' ? home.startsWith('/') : name === 'Windows' && !!tar
+  if (!known || !processor) throw new FarError('system', system.trim())
   const has = new Set(after('oyakata has: '))
-  return { processor, home, known: lines.includes('oyakata was here'), has: (folder) => has.has(folder) }
+  return { target: `${name === 'Linux' ? 'linux' : 'win'}-${processor}`, home, ...(tar ? { tar } : {}), known: lines.includes('oyakata was here'), has: (folder) => has.has(folder) }
 }
 
 export interface FarReady {
+  /** What it is, as Node names it (`process.platform` there). */
+  system: 'linux' | 'win32'
   /** The program to start there for a connection to the host (see src/host/connect.ts). */
   connect: string[]
   /** The mark of the host it starts. One that ran already may have another. */
@@ -297,7 +320,7 @@ export async function prepareFar(o: {
   start: StartFar
   /** The folder of the built scripts (host.js, connect.js, far.js, chat-worker.js). */
   scripts: string
-  /** The terminal library for other machines. */
+  /** The terminal library for a Linux; that for Windows is beside it. */
   ptyDir: string
   /** Where Node's archives are kept on this computer. */
   cache: string
@@ -311,28 +334,71 @@ export async function prepareFar(o: {
 }): Promise<FarReady> {
   const quietMs = o.quietMs ?? QUIET_MS
   // The code's name has the processor's part in it, so both are asked for.
-  const codes = { x64: farCode(o.scripts, o.ptyDir, 'x64'), arm64: farCode(o.scripts, o.ptyDir, 'arm64') }
-  const look = await runFar(o.start, ['sh', '-c', LOOK, 'sh', nodeName('x64'), nodeName('arm64'), codes.x64.folder, codes.arm64.folder], null, quietMs)
-  const machine = readLook(look.said)
+  const named = (targets: FarTarget[]): { codes: Map<FarTarget, FarCode>; folders: string[] } => {
+    const codes = new Map(targets.map((t) => [t, farCode(o.scripts, o.ptyDir, t)]))
+    return { codes, folders: [...targets.map(nodeName), ...[...codes.values()].map((c) => c.folder)] }
+  }
+  let sent = named(['linux-x64', 'linux-arm64'])
+  const look = await runFar(o.start, ['sh', '-c', LOOK, 'sh', ...sent.folders], null, quietMs)
+  let machine = readLook(look.said)
+  // It answered, and not as a Linux does. 255 is ssh's own word that it did not reach it.
+  if (!machine && look.code !== null && look.code !== 255) {
+    sent = named(['win-x64', 'win-arm64'])
+    machine = readLook((await runFar(o.start, powershell(lookWindows(sent.folders)), null, quietMs)).said)
+  }
   if (!machine) throw new FarError('unreachable', told(look))
+  const windows = machine.target.startsWith('win')
   if (o.agreed === false && !machine.known) throw new FarError('first', 'Nothing was put there yet')
-  const node = nodeName(machine.processor)
-  const code = codes[machine.processor]
+  const node = nodeName(machine.target)
+  const code = sent.codes.get(machine.target)!
   const host = `${machine.home.replace(/\/+$/, '')}/.oyakata/host`
   const part = (name: string): string => `${name}.part-${randomBytes(4).toString('hex')}`
 
+  if (windows) {
+    const { tar } = machine
+    /** Opens an archive there in a folder of its name, which it gets once it is whole. */
+    const take = async (name: string, given: string[], body: Readable | Buffer[], taken?: (done: number) => void): Promise<void> => {
+      const to = part(name)
+      const at = (what: { code: number | null; said: string; wrong: string }): void => {
+        if (what.code === DOES_NOT_RUN) throw new FarError('runtime', told(what))
+        if (what.code !== 0 || !what.said.includes('oyakata done')) throw new FarError('send', told(what))
+      }
+      at(await runFar(o.start, powershell(makePart(to)), null, quietMs))
+      const opened = await runFar(o.start, [tar!, 'xf', '-', '-C', ourPath(to), ...given], body, quietMs, taken)
+      if (opened.code !== 0) {
+        await runFar(o.start, powershell(dropPart(to)), null, quietMs)
+        throw new FarError('send', told(opened))
+      }
+      at(await runFar(o.start, powershell(keepPart(to, name, name === node, DOES_NOT_RUN)), null, quietMs))
+    }
+    if (!machine.has(node)) {
+      const archive = await nodeArchive(machine.target, o.cache, o.get, o.progress)
+      const total = statSync(archive).size
+      await take(node, ['--strip-components', '1', `${node}/node.exe`, `${node}/LICENSE`], createReadStream(archive), (done) => o.progress?.('send', done, total))
+    }
+    if (!machine.has(code.folder)) await take(code.folder, [], [tarOf(new Map(Object.entries(code.files).map(([path, text]) => [path, Buffer.from(text, 'base64')])))])
+    return {
+      system: 'win32',
+      connect: [ourPath(node, 'node.exe'), ourPath(code.folder, 'connect.js'), o.id],
+      fingerprint: code.fingerprint,
+      helper: [ourPath(node, 'node.exe'), ourPath(code.folder, 'far.js')],
+      data: `${machine.home.replaceAll('\\', '/').replace(/\/+$/, '')}/.oyakata/data/${o.id}`,
+    }
+  }
+
   if (!machine.has(node)) {
-    const archive = await nodeArchive(machine.processor, o.cache, o.get, o.progress)
+    const archive = await nodeArchive(machine.target, o.cache, o.get, o.progress)
     const total = statSync(archive).size
     const sent = await runFar(o.start, ['sh', '-c', TAKE_NODE, 'sh', node, part(node)], createReadStream(archive), quietMs, (done) => o.progress?.('send', done, total))
     if (sent.code === DOES_NOT_RUN) throw new FarError('runtime', told(sent))
     if (sent.code !== 0 || !sent.said.includes('oyakata done')) throw new FarError('send', told(sent))
   }
   if (!machine.has(code.folder)) {
-    const sent = await runFar(o.start, [`${host}/${node}/node`, '-e', TAKE_CODE, code.folder, part(code.folder)], [JSON.stringify(code.files)], quietMs)
+    const sent = await runFar(o.start, [`${host}/${node}/node`, '-e', TAKE_CODE, code.folder, part(code.folder)], [gzipSync(JSON.stringify(code.files))], quietMs)
     if (sent.code !== 0 || !sent.said.includes('oyakata done')) throw new FarError('send', told(sent))
   }
   return {
+    system: 'linux',
     connect: [`${host}/${node}/node`, `${host}/${code.folder}/connect.js`, o.id],
     fingerprint: code.fingerprint,
     helper: [`${host}/${node}/node`, `${host}/${code.folder}/far.js`],

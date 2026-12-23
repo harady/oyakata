@@ -396,9 +396,13 @@ try {
     await until(page, async () => saved().sessions.some((s) => s.id === second.id) && existsSync(join(second.worktree.path, 'draft.txt')) && (await secondRow.innerText()).includes('Idle')),
     await secondRow.innerText(),
   )
+  // And a commit made on no branch: nothing else would tell of it.
+  git(second.worktree.path, 'switch', '-q', '--detach')
+  git(second.worktree.path, 'commit', '-q', '--allow-empty', '-m', 'on no branch')
   await questions.clear()
   await questions.sayNoTo(null)
   await removeSessionRow(second.title)
+  check('commits on no branch are asked about too', await until(page, async () => (await questions.asked()).some((m) => m.includes('not committed') && m.includes('commits that are on no branch'))), (await questions.asked()).join(' | '))
   check('asked again, and about commits in no other branch', await until(page, async () => (await questions.asked()).some((m) => m.includes('not committed')) && (await questions.asked()).some((m) => m.includes('in no other branch'))), (await questions.asked()).join(' | '))
   check('agreed to, the worktree and the branch go', await until(page, async () => !existsSync(second.worktree.path) && !branches().includes(second.worktree.branch), GIT_CHAIN_MS))
   check('and the session', await until(page, async () => !saved().sessions.some((s) => s.id === second.id)))
@@ -419,6 +423,39 @@ try {
   check('the worktree goes', await until(page, async () => !existsSync(third.worktree.path), GIT_CHAIN_MS))
   check('and its branch, with no question about commits', await until(page, async () => !branches().includes(third.worktree.branch), GIT_CHAIN_MS) && !(await questions.asked()).some((m) => m.includes('in no other branch')), branches().join(','))
   check('and the session', await until(page, async () => !saved().sessions.some((s) => s.id === third.id)))
+
+  // One with a submodule: git deletes it only by force, and what is only in the submodule goes too.
+  const library = join(userData, 'library')
+  mkdirSync(library)
+  git(library, 'init', '-q', '-b', 'main')
+  writeFileSync(join(library, 'lib.txt'), 'one\n')
+  git(library, 'add', '.')
+  git(library, 'commit', '-q', '-m', 'library')
+  await newSessionIn('In the repository')
+  await pickWorktree('New worktree')
+  await page.locator('.new-page .start').click()
+  check('one starts in a new worktree, to have a submodule', await until(page, async () => saved().sessions.some((s) => mine(s) && s.id !== third.id), GIT_CHAIN_MS))
+  const fourth = saved().sessions.find((s) => mine(s) && s.id !== third.id)
+  const submodule = join(fourth.worktree.path, 'lib')
+  git(fourth.worktree.path, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', library, 'lib')
+  writeFileSync(join(submodule, 'lib.txt'), 'two\n')
+  git(submodule, 'commit', '-qam', 'only here')
+  git(fourth.worktree.path, 'add', '.')
+  git(fourth.worktree.path, 'commit', '-qm', 'with a library')
+  check('git itself sees no change in it', git(fourth.worktree.path, 'status', '--porcelain', '--ignore-submodules=none') === '')
+  await questions.clear()
+  await questions.sayNoTo('nowhere else')
+  await removeSessionRow(fourth.title)
+  check('a commit only in its submodule is asked about', await until(page, async () => (await questions.asked()).some((m) => m.includes('nowhere else') && m.includes('lib'))), (await questions.asked()).join(' | '))
+  check('a no keeps the session, the worktree and that commit', saved().sessions.some((s) => s.id === fourth.id) && existsSync(join(submodule, 'lib.txt')) && git(submodule, 'log', '-1', '--format=%s') === 'only here')
+  git(submodule, 'push', '-q', 'origin', 'HEAD:refs/heads/kept')
+  await questions.clear()
+  await questions.sayNoTo(null)
+  await removeSessionRow(fourth.title)
+  check('with the commit pushed and nothing changed, the worktree goes with its submodule', await until(page, async () => !existsSync(fourth.worktree.path) && !branches().includes(fourth.worktree.branch), GIT_CHAIN_MS), (await questions.asked()).join(' | '))
+  check('with no question about the submodule or changes, and no error', !(await questions.asked()).some((m) => m.includes('nowhere else') || m.includes('not committed') || m.includes('could not be deleted')), (await questions.asked()).join(' | '))
+  check('and the session', await until(page, async () => !saved().sessions.some((s) => s.id === fourth.id)))
+  check('what was pushed is still in the library', git(library, 'log', '-1', '--format=%s', 'kept') === 'only here')
 
   // Switched on, then a folder outside git chosen: it is off, and the session starts there.
   await newSessionIn('In the repository')
@@ -549,6 +586,18 @@ try {
     const cleared = await page.evaluate(({ root, path, branch }) => window.oyakata.removeWorktree(root, path, branch, { discardChanges: true }), leftover)
     check('confirmed deletion removes the remaining folder', cleared.ok && !existsSync(leftover.path))
   }
+
+  // Git that cannot read a worktree does not make it clean: what goes with it is marked unread.
+  const unreadable = await page.evaluate((root) => window.oyakata.createWorktree(root, { name: 'unreadable' }), repo)
+  if (!unreadable.ok) throw Error(unreadable.error)
+  const unreadableIndex = resolve(unreadable.path, git(unreadable.path, 'rev-parse', '--git-path', 'index'))
+  const goodIndex = readFileSync(unreadableIndex)
+  writeFileSync(unreadableIndex, 'not an index')
+  check('before a worktree goes, what it would lose is marked unread', (await remaining(unreadable)).unread === true, JSON.stringify(await remaining(unreadable)))
+  check('and it is not taken for one with nothing changed',
+    await page.evaluate(({ root, path }) => window.oyakata.worktreeHasChanges(root, path).then(() => false, () => true), unreadable))
+  writeFileSync(unreadableIndex, goodIndex)
+  await page.evaluate(({ root, path, branch }) => window.oyakata.removeWorktree(root, path, branch), unreadable)
 
   // A turn can start after the confirmation, while the sleep request is still being delivered.
   await page.locator('.pane .tab', { hasText: 'Handed work' }).click()

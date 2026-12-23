@@ -4,6 +4,7 @@ import {
   cleanWorktree,
   worktreeLabel,
   groupSessions,
+  folderToTrust,
   githubWorkItem,
   handOffSession,
   isFolderIn,
@@ -195,4 +196,13 @@ test('one made side by side keeps its name, as its folder is called as its repos
   assert.deepEqual(cleanWorktree({ ...tree, name: '../x' }), tree)
   assert.equal(worktreeLabel(tree), 'web')
   assert.equal(worktreeLabel({ path: 'C:\\work\\app\\.claude\\worktrees\\x' }), 'x')
+})
+
+test('trusting the folder of a session in a worktree made for it trusts the repository', () => {
+  const worktree = { root: '/work/project', path: '/work/.worktrees/one/project', branch: 'worktree-one' }
+  assert.equal(folderToTrust({ cwd: '/work/project' }), '/work/project')
+  assert.equal(folderToTrust({ cwd: worktree.path, worktree }), '/work/project')
+  assert.equal(folderToTrust({ cwd: `${worktree.path}/apps/web`, worktree }), '/work/project/apps/web')
+  // One that was there before the session is asked about as the folder it is.
+  assert.equal(folderToTrust({ cwd: worktree.path, worktree: { ...worktree, existing: true } }), worktree.path)
 })

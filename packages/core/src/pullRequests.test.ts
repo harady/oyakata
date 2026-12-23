@@ -89,6 +89,9 @@ const pr = (o: Record<string, unknown>) => ({ headRefName: 'feature/a', number: 
 test('GitHub rate limits are distinct from access errors and connection failures', () => {
   assert.equal(gitHubReadError('HTTP 403: API rate limit exceeded'), 'rate-limited')
   assert.equal(gitHubReadError('HTTP 429'), 'rate-limited')
+  // What gh says with no network, and when the way there turns it down (on Windows, in its own words).
+  assert.equal(gitHubReadError('error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com'), 'unreachable')
+  assert.equal(gitHubReadError('proxyconnect tcp: dial tcp 127.0.0.1:9: connectex: No connection could be made because the target machine actively refused it.'), 'unreachable')
   assert.equal(gitHubReadError('HTTP 403: Resource not accessible by integration'), 'forbidden')
   assert.equal(gitHubReadError('HTTP 401: Bad credentials'), 'authentication')
   assert.equal(gitHubReadError('HTTP 404: Not Found'), 'not-found')
@@ -113,6 +116,8 @@ test('activity keeps recent plain-text comments and reviews with no body', () =>
   assert.equal(got?.comments.length, 30)
   assert.deepEqual(got?.comments[0], { author: 'reviewer', body: '<b>Comment 30</b>', at, state: '' })
   assert.deepEqual(got?.reviews, [{ author: '', body: '', at, state: 'APPROVED' }])
+  assert.equal(parsePullRequestActivity(JSON.stringify({ description: '  Adds a page.  ', comments: [], reviews: [] }))?.description, 'Adds a page.')
+  assert.equal('description' in (parsePullRequestActivity(JSON.stringify({ description: '', comments: [], reviews: [] })) ?? {}), false)
   assert.equal(parsePullRequestActivity('{}'), null)
 })
 

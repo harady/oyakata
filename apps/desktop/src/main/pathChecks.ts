@@ -1,8 +1,8 @@
-import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { isHere, isNetworkPath } from '@oyakata/core'
 import { repoOf } from './changes'
+import { realPlace } from './drivePath'
 
 /** A full path, as a page or another process must give one (a relative one would be taken from wherever the app runs). */
 export function isFullPath(value: unknown): value is string {
@@ -32,7 +32,7 @@ export function sessionPath(path: unknown, cwd: unknown): string | null {
 
 export async function previewProjectRoot(folder: string): Promise<string> {
   if (!isAbsolute(folder) || isNetworkPath(folder)) throw new Error('The preview folder must be a local folder.')
-  const local = await realpath(folder)
+  const local = await realPlace(folder)
   if (isNetworkPath(local)) throw new Error('The preview folder must be a local folder.')
   return (await repoOf(local))?.top ?? local
 }

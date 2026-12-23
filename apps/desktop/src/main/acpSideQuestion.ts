@@ -7,6 +7,7 @@
 
 import { acpCancelLine, acpDeclineLine, acpForkSessionLine, acpInitializeLine, acpPromptLine, acpSetModeLine, isValidVendorSessionId, JsonLineSplitter, parseAcpLine } from '@oyakata/core'
 import type { CodexSideReply } from '../shared/api'
+import { killTree } from '../shared/childEnd'
 import { spawnHidden } from '../shared/hiddenChild'
 import { startAsSession } from '../shared/sessionPriority'
 import { pipeCommand } from './pipeCommand'
@@ -30,8 +31,8 @@ export async function askAcpSideQuestion(
   active.set(req.sessionId, { id: req.id, stop })
   const timeout = setTimeout(() => stop.abort(), TIMEOUT_MS)
   try {
-    const { file, args } = pipeCommand(command, env)
-    const child = startAsSession(() => spawnHidden(file, [...args, ...agentArgs], { cwd, env }))
+    const { file, args } = pipeCommand(command, env, { args: agentArgs, cwd })
+    const child = startAsSession(() => spawnHidden(file, args, { cwd, env }))
     const lines = new JsonLineSplitter()
     const pending = new Map<number | string, (result: unknown, error?: string) => void>()
     let nextId = 1
@@ -93,7 +94,7 @@ export async function askAcpSideQuestion(
     } finally {
       pending.clear()
       child.stdin?.end()
-      if (child.exitCode === null && child.signalCode === null) child.kill()
+      if (child.exitCode === null && child.signalCode === null) killTree(child)
     }
   } catch {
     return { ok: false, error: 'failed' }

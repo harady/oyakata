@@ -8,6 +8,7 @@
 
 import { cleanLaunchOptions, type LaunchOptions } from './launch.ts'
 import { cleanName } from './names.ts'
+import { unknownKeys } from './unknownKeys.ts'
 import type { VendorId } from './vendors.ts'
 import { isWorkbenchColor, nextWorkbenchColor, type WorkbenchColor } from './workbenchColors.ts'
 
@@ -229,6 +230,13 @@ export function changeBot(bot: Bot, raw: unknown, others: readonly Pick<Bot, 'id
   return { ok: true, bot: next }
 }
 
+// The keys of a bot this version reads: the others are kept as they were (see unknownKeys). Held to
+// the type: one missing fails to compile.
+const BOT_KEY_LIST = ['id', 'name', 'color', 'role', 'folder', 'projects', 'vendor', 'launch', 'workbenchId', 'homeSessionId', 'workSessionId', 'paused', 'limits', 'lookAround', 'lookFocus', 'createdAt'] as const satisfies readonly (keyof Bot)[]
+const everyBotKey: Exclude<keyof Bot, (typeof BOT_KEY_LIST)[number]> extends never ? true : never = true
+void everyBotKey
+const BOT_KEYS: ReadonlySet<string> = new Set(BOT_KEY_LIST)
+
 /** A bot as read back from bots.json: null when it is not one. */
 export function parseBot(value: unknown): Bot | null {
   const b = value as Record<string, unknown> | null
@@ -240,6 +248,8 @@ export function parseBot(value: unknown): Bot | null {
   const lookAround = cleanBotLookAround(b.lookAround)
   const lookFocus = cleanBotFocus(b.lookFocus)
   return {
+    // What a newer version saved that this one does not know is kept, for going back to it.
+    ...unknownKeys(b, BOT_KEYS),
     id: b.id,
     name,
     color: isWorkbenchColor(b.color) ? b.color : 'orange',

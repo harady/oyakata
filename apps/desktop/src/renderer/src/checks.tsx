@@ -7,7 +7,8 @@ import { actionsJobOf, checksMark, failingChecks, type CheckState, type PullRequ
 import { GITHUB_REACTIONS, type PullRequestReviewComment } from '../../shared/api'
 import { t } from './i18n'
 import { useInWindow, useMenuDismiss } from './popup'
-import { PullRequestCommits, PullRequestFiles } from './pullRequestParts'
+import { PullRequestCommits, PullRequestFiles, useParts } from './pullRequestParts'
+import { ReviewForm, useReviewDraft } from './pullRequestReview'
 
 const STATE_LABEL: Record<CheckState, string> = { pass: 'Passed', fail: 'Failed', pending: 'Running', skipped: 'Skipped', cancelled: 'Cancelled' }
 const STATE_ICON: Record<CheckState, string> = { pass: '✓', fail: '✕', pending: '●', skipped: '–', cancelled: '✕' }
@@ -198,12 +199,27 @@ export function PullRequestActivityDialog({ root, pr, onClose }: { root: string;
   const [tab, setTab] = useState<PullRequestTab>('conversation')
   const [shown, setShown] = useState<ReadonlySet<PullRequestTab>>(() => new Set(['conversation']))
   const tabs = useRef<(HTMLButtonElement | null)[]>([])
+  const canReview = pr.state === 'open' || pr.state === 'draft'
+  const draft = useReviewDraft(pr.url)
+  const comments = draft.comments.length + draft.writing.filter((u) => !u.of).length
+  const [reviewing, setReviewing] = useState(false)
+  const sentBefore = useRef(draft.sent)
+  const sentReviews = draft.sent - sentBefore.current
+  const [filesRound, setFilesRound] = useState(0)
+  // A review with comments on lines needs the files too, to see that the lines are still the same.
+  const files = useParts(root, pr.number, 'files', shown.has('files') || (reviewing && draft.comments.length > 0), filesRound)
   const choose = (next: PullRequestTab, focus = false) => {
     setTab(next)
     setShown((had) => (had.has(next) ? had : new Set([...had, next])))
     if (focus) tabs.current[PULL_REQUEST_TABS.findIndex((x) => x.id === next)]?.focus()
   }
   useEffect(() => { dialog.current?.showModal() }, [])
+  // Also when it was sent from this view before it was closed and opened again.
+  useEffect(() => {
+    if (!sentReviews) return
+    setReviewing(false)
+    setTab('conversation')
+  }, [sentReviews])
   const close = () => {
     dialog.current?.close()
     onClose()
@@ -221,10 +237,16 @@ export function PullRequestActivityDialog({ root, pr, onClose }: { root: string;
   >
     <header className="modal-head">
       <h1 id={title}>{t('Pull request #{number}', { number: pr.number })}</h1>
+      {canReview && <button type="button" className="mini" aria-expanded={reviewing} onClick={() => setReviewing((on) => !on)}>
+        {comments ? t('Write a review ({n})', { n: comments }) : t('Write a review')}
+      </button>}
       <button type="button" className="mini" onClick={() => window.open(pr.url)}>{t('Open on GitHub')}</button>
       <button ref={closeButton} type="button" className="mini" aria-label={t('Close')} title={t('Close')} onClick={close} autoFocus>×</button>
     </header>
     {pr.title && <p className="pr-view-title">{pr.title}</p>}
+    {sentReviews > 0 && !reviewing && <p className="pr-review-sent" role="status">{t('Review sent.')}</p>}
+    {canReview && reviewing && <ReviewForm root={root} pr={pr} draft={draft} files={files} onClose={() => setReviewing(false)}
+      onReadAgain={() => { setFilesRound((n) => n + 1); choose('files') }} />}
     <div className="pr-view-tabs" role="tablist" aria-label={t('Pull request #{number}', { number: pr.number })}
       onKeyDown={(event) => {
         const at = PULL_REQUEST_TABS.findIndex((x) => x.id === tab)
@@ -240,10 +262,10 @@ export function PullRequestActivityDialog({ root, pr, onClose }: { root: string;
     </div>
     {PULL_REQUEST_TABS.filter((x) => shown.has(x.id)).map((x) => <div key={x.id} role="tabpanel" id={`${title}-${x.id}-panel`}
       aria-labelledby={`${title}-${x.id}`} className="pr-view-panel" hidden={tab !== x.id}>
-      {x.id === 'conversation' ? <PullRequestConversation root={root} pr={pr} />
+      {x.id === 'conversation' ? <PullRequestConversation key={sentReviews} root={root} pr={pr} />
         : x.id === 'checks' ? <PullRequestChecks root={root} pr={pr} />
         : x.id === 'commits' ? <PullRequestCommits root={root} pr={pr} />
-        : <PullRequestFiles root={root} pr={pr} />}
+        : <PullRequestFiles reply={files} pr={pr} notes={canReview ? draft.notesOn : undefined} />}
     </div>)}
   </dialog>
 }
@@ -264,7 +286,7 @@ export function checksSummary(checks: readonly PullRequestCheck[]): string {
  * The mark of an open pull request's checks, beside its number: ✓ all passed, ✕ some failed, ●
  * running. It opens their list. Nothing when the pull request is not open or has no checks.
  */
-export function ChecksMark(props: { root?: string; pr: PullRequest; checks: readonly PullRequestCheck[] | undefined; onFix: () => Promise<string | null> }) {
+export function ChecksMark(props: { root?: string; pr: PullRequest; checks: readonly PullRequestCheck[] | undefined; onFix?: () => Promise<string | null> }) {
   const { pr, checks } = props
   const [at, setAt] = useState<{ left: number; top: number } | null>(null)
   const mark = checksMark(checks)
@@ -340,7 +362,7 @@ export function CheckRows(props: { root?: string; number: number; checks: readon
 }
 
 /** The list of a pull request's checks (failing and running first), each opening its page; and fixing the failing ones. */
-function ChecksList(props: { root?: string; pr: PullRequest; checks: readonly PullRequestCheck[]; at: { left: number; top: number }; onFix: () => Promise<string | null>; onClose: () => void }) {
+function ChecksList(props: { root?: string; pr: PullRequest; checks: readonly PullRequestCheck[]; at: { left: number; top: number }; onFix?: () => Promise<string | null>; onClose: () => void }) {
   const { pr, checks, onClose } = props
   const ref = useRef<HTMLDivElement>(null)
   const [fixing, setFixing] = useState(false)
@@ -349,6 +371,7 @@ function ChecksList(props: { root?: string; pr: PullRequest; checks: readonly Pu
   const place = useInWindow(ref, props.at.left, props.at.top)
   const failing = failingChecks(checks).length
   const fix = () => {
+    if (!props.onFix) return
     setFixing(true)
     setRefused(null)
     void props.onFix().then((why) => {
@@ -373,7 +396,7 @@ function ChecksList(props: { root?: string; pr: PullRequest; checks: readonly Pu
       <CheckRows root={props.root} number={pr.number} checks={checks} />
       {refused && <p className="menu-note checks-why">{refused}</p>}
       <div className="checks-actions">
-        {failing > 0 && (
+        {failing > 0 && props.onFix && (
           <button type="button" className="primary" disabled={fixing} title={t('Puts a message asking the agent to fix them in the session’s box: read it over and send it.')} onClick={fix}>
             {fixing ? t('Reading the logs…') : t('Fix failing checks')}
           </button>

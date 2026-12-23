@@ -78,6 +78,7 @@ export function ChatView(props: {
   session: Session
   agentMissing?: boolean
   conversationGone?: boolean
+  onContinueInCopy?: () => void
   workbenchId?: string
   paneId?: string
   status: SessionStatus
@@ -465,6 +466,7 @@ export function ChatView(props: {
       <Composer
         agentMissing={props.agentMissing}
         conversationGone={props.conversationGone}
+        onContinueInCopy={props.onContinueInCopy}
         session={session}
         status={status}
         sent={waiting.filter((m) => !m.begun)}
@@ -485,6 +487,7 @@ export function ChatView(props: {
         onDiscardAttachments={discard}
         attachmentsLoading={attachmentsLoading}
         photoNote={photoNote}
+        photoLost={remote && onPhone.failed}
         attachmentsError={attachmentsError}
         attachmentsTooLarge={attachmentsTooLarge}
         onShowTerminal={showTerminal}

@@ -6,11 +6,13 @@ import { Terminal } from '@xterm/xterm'
 import {
   shellLaunch,
   windowsShellPreset,
+  folderToTrust,
   folderTrustedHere,
   isNewSessionFolder,
   FOLDER_NOT_TRUSTED,
   otherProjectFolders,
-  SKIPPING_NOT_ALLOWED,
+  parsePlace,
+  AGENT_REMOVED, SKIPPING_NOT_ALLOWED,
   terminalHistoryEnd,
   terminalHistoryRoom,
   windowsShellCommand,
@@ -19,6 +21,8 @@ import {
   claudeResumeAgainMs,
   planLaunch,
   isSessionConversationId,
+  isHere,
+  placePlatform,
   isValidVendorSessionId,
   runsChatOnly,
   usesAcp,
@@ -29,8 +33,7 @@ import {
   compactionNews,
   signInCommand,
   signInNews,
-  vendorCommand,
-  vendorEnv,
+  vendorStart,
   type Session,
   type SessionStatus,
   type SessionWorktree,
@@ -39,8 +42,9 @@ import {
   accountEnv,
   type ChatAttachment,
 } from '@oyakata/core'
-import { TERMINAL_WINDOW_PREFIX } from '../../shared/api'
+import { MACHINE_CONNECTION_LOST, TERMINAL_WINDOW_PREFIX } from '../../shared/api'
 import { t } from './i18n'
+import { hostReplaceAsk } from './hostReplaceAsk'
 import { noteSignIn, signInStateOf } from './signIn'
 import { forgetUsageLimit, noteUsageLimit } from './usageLimit'
 import { heldOf, noteQueueState, releaseHeld } from './heldMessages'
@@ -53,7 +57,7 @@ import { notStarted, setStatus, setStatusElsewhere, forgetDrawnElsewhere, drawnE
 import { wasInterrupted, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince, interruptedStill, noteInterrupted } from './terminalGoOn'
 import { FIRST_MESSAGE_TIMEOUT_MS, sendWhenReady } from './terminalFirstMessage'
 import { sendMessage, SUBMIT_CHECK_MS, unsentInBox, goOnWords } from './terminalSend'
-import { NO_CHILDREN, setChildren, childrenOf, infoOf, mergeInfo, clearInfo, noteStoppedSkipping } from './terminalStores'
+import { NO_CHILDREN, setChildren, childrenOf, infoOf, mergeInfo, clearInfo, forgetInfo, noteStoppedSkipping } from './terminalStores'
 import { clearHoveredFor } from './terminalLinks'
 import { replaying } from './terminalScreen'
 import { screenChanged, drawOutput, drawExit, followSize, safeFit, makeDrawing, openTerminal } from './terminalDrawing'
@@ -82,7 +86,7 @@ function wireIpc(): void {
     if (d) followSize(d, size)
   })
   window.oyakata.onWorktreeSlept((ids) => ids.forEach(forgetTerminal))
-  window.oyakata.onExit((id, code, error, tail) => {
+  window.oyakata.onExit((id, code, said, tail) => {
     noteCompacting(id, false)
     setupEnded(id, code)
     const e = entries.get(id)
@@ -90,13 +94,19 @@ function wireIpc(): void {
       if (drawnElsewhereHas(id)) setStatusElsewhere(id, 'exited')
       return
     }
+    const error = said === MACHINE_CONNECTION_LOST ? connectionLost(id) : said
+    // Nothing feeds what it said of itself any more (its context count, its mode): the next process starts it over.
+    forgetInfo(id)
     if (e.stream) {
       e.exitError = error
       resumeAgainLater(id, e, error)
     }
     if (tail !== undefined || e.released || e.drawing?.awaitingReplay) e.exit = { code, tail: tail ?? '' }
     if (e.drawing?.awaitingReplay) drawOutput(id, e, e.drawing, tail ?? '', true)
-    if (e.drawing) drawExit(e.drawing, code)
+    if (e.drawing) {
+      if (said === MACHINE_CONNECTION_LOST && !e.stream) e.drawing.term.write(`\r\n\x1b[33m${error}\x1b[0m`)
+      drawExit(e.drawing, code)
+    }
     setChildren(id, NO_CHILDREN)
   })
   // Each session's status, as where its process runs keeps it: from its agent's hooks, its
@@ -161,7 +171,7 @@ function wireIpc(): void {
   })
   window.oyakata.onAgentChildDescribed((id, agentId, description) => setChildren(id, describeChild(childrenOf(id), agentId, description)))
   window.oyakata.onVendorSession((id, vendorSessionId) => emitVendorSession(id, vendorSessionId))
-  window.oyakata.onAgentInfo((id, info) => entries.has(id) && mergeInfo(id, info))
+  window.oyakata.onAgentInfo((id, info) => entries.has(id) && !entries.get(id)?.agentEnded && mergeInfo(id, info))
   window.oyakata.onOwnedTerminals((ids) => setOwnedTerminals(ids))
   void window.oyakata.agentStatuses().then((list) => {
     for (const [id, status] of list) setStatusElsewhere(id, status)
@@ -256,6 +266,33 @@ async function restoreHistory(id: string, d: Drawing): Promise<void> {
   safeFit(d)
 }
 
+/** What a session of another machine says when the connection to it went: it may run on there, and Restart connects again. */
+function connectionLost(sessionId: string): string {
+  const cwd = sessionsSource().find((s) => s.id === sessionId)?.cwd
+  const machine = (cwd && parsePlace(cwd)?.machine?.name) || '?'
+  return t('The connection to {machine} was lost. Restart connects again.', { machine })
+}
+
+/** Sessions whose next start replaces the session host of their machine, the person having agreed. */
+const replacingHost = new Set<string>()
+
+/**
+ * A start refused because the session host on its machine is of an earlier version: the person is
+ * asked, once for each machine, whether to replace it, which ends the sessions it runs there. Those
+ * refused meanwhile wait for the answer, and start again on Yes.
+ */
+const askToReplaceHost = hostReplaceAsk(
+  (r) => confirm(t('The session host on {machine} is of an earlier version. Replacing it ends the {count} sessions it runs there. Replace it and start the sessions here?', { machine: r.machine, count: r.sessions })),
+  (ids) => {
+    for (const id of ids) {
+      const session = sessionsSource().find((s) => s.id === id)
+      if (!session) continue
+      replacingHost.add(id)
+      restart(session)
+    }
+  },
+)
+
 export async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   e.starting = true
   e.stream = runsChatOnly(session)
@@ -307,10 +344,14 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     return
   }
   await restoreHistory(session.id, d)
-  const plan = planLaunch(session, crypto.randomUUID(), {
+  const how = vendorStart(settingsSource(), session)
+  const kept = await withoutUnsaidConversation(session, how.command)
+  if (entries.get(session.id) !== e) return
+  const plan = planLaunch(kept, crypto.randomUUID(), {
     sessions: sessionsSource(),
-    command: vendorCommand(settingsSource(), session.vendor),
-    platform: window.oyakata.platform,
+    command: how.command,
+    // Whose shell reads the line: PowerShell on Windows, here and there.
+    platform: placePlatform(session.cwd, window.oyakata.platform),
   })
   if (plan.assignedId) emitVendorSession(session.id, plan.assignedId)
   if (plan.resumed) d.term.write(`\x1b[90m[${t('resuming the previous conversation')}]\x1b[0m\r\n`)
@@ -346,6 +387,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     findVendorSession: session.vendor === 'codex' && !plan.resumed,
     // Grok Build: the conversation it runs, given now or resumed, whose record tells its status.
     ...(session.vendor === 'grok' && (plan.assignedId ?? session.vendorSessionId) ? { conversationId: plan.assignedId ?? session.vendorSessionId } : {}),
+    ...(replacingHost.delete(session.id) ? { replaceHost: true } : {}),
     takenVendorSessionIds: knownVendorSessions()
       .filter((k) => k.sessionId !== session.id)
       .map((k) => k.vendorSessionId),
@@ -353,7 +395,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     shell,
     projectPreview: preview?.preview,
     worktreeSetup: setupShell?.worktree,
-    env: { ...vendorEnv(settingsSource(), session.vendor, session.account), ...setupEnv.get(session.id) },
+    env: { ...how.env, ...setupEnv.get(session.id) },
   })
   if (res.ok) {
     e.statusSource = res.statusSource
@@ -366,14 +408,15 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     if (res.error?.startsWith('The folder is not there')) refusedForFolder.add(session.id)
     // Not started for the mode its command would start it in: its chip says so too.
     if (res.error === SKIPPING_NOT_ALLOWED) noteStoppedSkipping(session.id)
-    d.term.write(`\x1b[31m${t('Could not start: {error}', { error: res.error === SKIPPING_NOT_ALLOWED ? t(SKIPPING_NOT_ALLOWED) : res.error })}\x1b[0m\r\n`)
+    d.term.write(`\x1b[31m${t('Could not start: {error}', { error: res.error === SKIPPING_NOT_ALLOWED || res.error === AGENT_REMOVED ? t(res.error) : res.error })}\x1b[0m\r\n`)
     // What to do next. A folder that is not there has its own page, without Restart; a start that
     // was stopped or replaced needs nothing.
-    if (!refusedForFolder.has(session.id) && !/^(Stopped before it started|Started again)/.test(res.error ?? '')) {
+    if (!refusedForFolder.has(session.id) && res.error !== AGENT_REMOVED && !/^(Stopped before it started|Started again)/.test(res.error ?? '')) {
       d.term.write(`${t('To try again, press Restart above. If it still does not start, check the command in Settings → Agents.')}\r\n`)
     }
     notStarted(session.id)
     setupEnded(session.id, 1)
+    if (res.replacing) askToReplaceHost(session.id, res.replacing)
   }
 }
 
@@ -392,34 +435,50 @@ export function cancelCodexSideQuestion(sessionId: string, id: string): void {
 }
 
 /**
+ * The session to plan a start for. Neither Claude Code nor Codex writes a record before the first
+ * message, so a conversation no turn ran in, and with no record, is not one to resume: the agent
+ * would only end saying it found none. One that was worked in keeps its ID (see ConversationGoneBar).
+ */
+async function withoutUnsaidConversation(session: Session, command: string): Promise<Session> {
+  const { vendorSessionId, ...unsaid } = session
+  if (!vendorSessionId || session.lastActiveAt || session.clearedAt || !isHere(session.cwd)) return session
+  // Variables set for the agent can keep its records elsewhere too, so they are looked at with the command.
+  const startedWith = `${command} ${settingsSource()?.agentEnv?.[session.vendor] ?? ''}`
+  const none = await window.oyakata.conversationGone(session.vendor, vendorSessionId, startedWith).catch(() => false)
+  return none ? unsaid : session
+}
+
+/**
  * Starts a chat-only session: Claude Code in its stream mode, its conversation continued or given
  * an ID now; or Codex through its app-server, its conversation continued or one it names.
  */
 async function startStream(session: Session, e: Entry): Promise<void> {
   const toSend = startedToSend.has(session.id)
+  const kept = await withoutUnsaidConversation(session, vendorStart(settingsSource(), session).command)
+  if (entries.get(session.id) !== e) return
   // Codex and agents over ACP name their conversation; it is continued once they have.
   const codex = usesCodexAppServer(session)
   const named = codex || usesAcp(session)
-  const conversation = isSessionConversationId(session.vendor, session.vendorSessionId) ? session.vendorSessionId : undefined
+  const conversation = isSessionConversationId(kept.vendor, kept.vendorSessionId) ? kept.vendorSessionId : undefined
   const fork = named && !conversation && isValidVendorSessionId(session.forkOf) ? session.forkOf : undefined
   const beforeTurn = fork ? session.forkAt : undefined
   const options = startLaunchOptions(session)
   const plan = named
     ? { start: { resume: conversation, fork, beforeTurn, options }, resumed: !!conversation }
-    : claudeStreamPlan(session, crypto.randomUUID())
+    : claudeStreamPlan(kept, session.vendorSessionId && !kept.vendorSessionId ? session.vendorSessionId : crypto.randomUUID())
   const res = await window.oyakata.spawn({
     sessionId: session.id,
     vendor: session.vendor,
     cwd: session.cwd,
-    command: vendorCommand(settingsSource(), session.vendor),
+    ...vendorStart(settingsSource(), session),
     folders: otherProjectFolders(settingsSource(), session),
     cols: 0,
     rows: 0,
     fastMode: session.launch?.fast,
-    env: vendorEnv(settingsSource(), session.vendor, session.account),
     stream: plan.start,
     freshStart: !plan.resumed,
     folderTrusted: folderTrustedHere(settingsSource(), session.cwd) || insideAny(trustedNow, session.cwd),
+    ...(replacingHost.delete(session.id) ? { replaceHost: true } : {}),
   })
   if (res.ok) {
     // Kept only once it started: a start refused (the folder is not trusted yet, say) leaves no
@@ -458,6 +517,7 @@ async function startStream(session: Session, e: Entry): Promise<void> {
   if (res.error === SKIPPING_NOT_ALLOWED) noteStoppedSkipping(session.id)
   e.exitError = res.error
   notStarted(session.id)
+  if (res.replacing) askToReplaceHost(session.id, res.replacing)
 }
 
 /** Why a stream-mode session's process failed or did not start, when it said. */
@@ -1148,10 +1208,11 @@ const insideAny = (trusted: Iterable<string>, folder: string): boolean => folder
 
 /** The user trusts the chat's folder: it is kept, and the chat starts, with the others that wait for the same folder. */
 export function trustFolderAndStart(session: Session): void {
-  trustedNow.add(session.cwd)
-  saveFolderTrust(session.cwd)
-  const waiting = sessionsSource().filter((s) => s.id !== session.id && untrusted.has(s.id) && insideAny([session.cwd], s.cwd))
+  const folder = folderToTrust(session)
+  saveFolderTrust(folder)
+  const waiting = sessionsSource().filter((s) => s.id !== session.id && untrusted.has(s.id) && insideAny([folder], folderToTrust(s)))
   for (const s of [session, ...waiting]) {
+    trustedNow.add(s.cwd)
     untrusted.delete(s.id)
     restart(s)
   }

@@ -5,7 +5,7 @@
 //
 // Prints the groups as JSON, [{"group": 1, "checks": "chat files"}, ...], and with GITHUB_OUTPUT
 // set also hands them to the workflow as `groups`. How long a check takes comes from timings.json
-// (seconds, from a run of all of them); one not in it yet counts as a middling one.
+// (seconds, from a run of all of them; timings-update.mjs writes it); one not in it yet counts as a middling one.
 
 import { appendFileSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'

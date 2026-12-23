@@ -19,6 +19,8 @@ import {
   placeName,
   aboutFolder,
   isFolderIn,
+  isHere,
+  placePlatform,
   viewableFolders,
   type WindowsShellPreset,
   quickCommandsFor,
@@ -37,6 +39,8 @@ import {
   usesClaudeStream,
   newId,
   projectFolder,
+  copyPastConversation,
+  goOnInCopy,
   resumePastConversation,
   sessionOfConversation,
   type PastConversation,
@@ -136,6 +140,7 @@ import {
   type LaunchOptions,
   panesOf,
   removeSession,
+  newSessionView,
   moveSession,
   removeWorkbench,
   renameSession,
@@ -162,6 +167,7 @@ import {
   openDraft,
   pruneDrafts,
   recentFolders,
+  recentFoldersHere,
   updateDraft,
   followUpsOf,
   sendsWithModifierEnter,
@@ -173,7 +179,10 @@ import {
   type DropSide,
   type LayoutNode,
   type ChatAttachment,
+  type MergeMethod,
   type PullRequest,
+  repositoryPreference,
+  setRepositoryPreference,
   type Session,
   type Workbench,
   type SessionStatus,
@@ -188,6 +197,7 @@ import { ErrorBoundary } from './errorBoundary'
 import * as terminals from './terminalPool'
 import { landKeyboardInWindow, moveFocusArea } from './focusAreas'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
+import { OpenElsewhereDialog } from './openElsewhere'
 import { WorkLocationDialog } from './workLocation'
 import { startProblem } from './missingAgent'
 import { BotDialog, botsPausedByFailures, useBots, useBotWakes } from './bots'
@@ -227,6 +237,7 @@ import type { DraftWorktreeAttempt } from './newSession'
 import { keepOnlyNewSessions } from './newSessionKept'
 import { useAppearance } from './appearance'
 import { setFollowUps } from './followUpsChoice'
+import { anyFirstMessageWaiting } from './firstMessages'
 import { setSendWithModifierEnter } from './sendKeyChoice'
 import { useArchiveFinishedPullRequests } from './archiveFinished'
 import { askToRemove, canStopCommandPreview, closeFileTabs, countBadge, sessionFolder, showsChat, wakesOnOpen, type CommandPreview } from './appHelpers'
@@ -237,6 +248,7 @@ import { LayoutView, markPanesShown, Pane } from './pane'
 import { setUpWorktree } from './appHooks/setUpWorktree'
 import { useGoneFolders } from './appHooks/useGoneFolders'
 import { usePullRequests, type RepositoryPullRequest } from './appHooks/usePullRequests'
+import { useLinkedPullRequests } from './appHooks/useLinkedPullRequests'
 import { useHeldRelease } from './appHooks/useHeldRelease'
 import { useScheduledStarts } from './appHooks/useScheduledStarts'
 import { usePhoneActs } from './appHooks/usePhoneActs'
@@ -344,6 +356,7 @@ export function App() {
   const botConversations = useRef<ReadonlySet<string>>(new Set())
   botConversations.current = botConversationIds(bots)
   const [workLocationSession, setWorkLocationSession] = useState<Session | null>(null)
+  const [openElsewhere, setOpenElsewhere] = useState<{ conversation: PastConversation; view?: 'terminal' } | null>(null)
   const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | 'files' | 'contents' | 'activity' | 'resources' | 'turn' | null>(null)
   const [paletteQuery, setPaletteQuery] = useState('')
   const closePalette = () => { setPaletteQuery(''); setOverlay(null) }
@@ -373,7 +386,7 @@ export function App() {
     chats: keptChatViews(),
     visits: visits.snapshot(),
     focusedPaneId,
-  })), [focusedPaneId, visits])
+  }, anyFirstMessageWaiting())), [focusedPaneId, visits])
   // The session being searched (Ctrl+F); `n` counts the requests, to put the keyboard back in the box.
   const [search, setSearch] = useState<{ sessionId: string; n: number } | null>(null)
   const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number; terminalSessionId?: string; fromChat?: boolean; fileActions?: readonly { label: string; run: () => void }[] } | null>(null)
@@ -491,6 +504,7 @@ export function App() {
   )
   const { folderGone, setGoneFolders } = useGoneFolders(state)
   const { setPulls, pullRequestOf, pullRequestsOf, checksOf, checksAt, readChecks } = usePullRequests(state, stateRef)
+  const { linkedPullRequestsOf, linkedPullRequestsAreOver, unreadLinksOf } = useLinkedPullRequests(state, pullRequestOf, pullRequestsOf)
   // Each session's status, as where it runs keeps it. What a change calls for (unread, the
   // computer's notification, "Last updated") is decided by the main process (see main/attention.ts).
   // A chat waiting for its folder to be trusted has not started, but it is the person's turn.
@@ -792,7 +806,7 @@ export function App() {
     })
   }, [shown, update])
 
-  useArchiveFinishedPullRequests({ enabled: archivesFinishedPullRequests(state?.settings), sessions: state?.sessions, pullRequestOf, pullRequestsOf, statusOf: terminals.statusOf, mayBeWorking: terminals.mayBeWorking, archive: (sessions) => archiveFinishedRef.current(sessions) })
+  useArchiveFinishedPullRequests({ enabled: archivesFinishedPullRequests(state?.settings), sessions: state?.sessions, pullRequestOf, pullRequestsOf, linkedPullRequestsAreOver, statusOf: terminals.statusOf, mayBeWorking: terminals.mayBeWorking, archive: (sessions) => archiveFinishedRef.current(sessions) })
   // Auto-fix: the sessions it is on for (the app keeps them: see autoFix.ts).
   const [autoFixIds, setAutoFixIds] = useState<ReadonlySet<string>>(new Set())
   useCiResultWatch(state?.sessions, pullRequestOf, checksOf)
@@ -1196,6 +1210,10 @@ export function App() {
     })
   }
 
+  // One of a session, of its branch or linked to it: the items' page has something to show then.
+  const isOpen = (pr: PullRequest | undefined) => pr?.state === 'open' || pr?.state === 'draft'
+  const hasOpenPullRequest = state.sessions.some((s) => !s.draft && !s.archived &&
+    (isOpen(pullRequestOf(s)) || pullRequestsOf(s).some((o) => isOpen(o.pr)) || linkedPullRequestsOf(s).some((l) => isOpen(l.pullRequest))))
   const paneProps = {
     commandPreviewsFor: (sessionId: string, paneId: string) => {
       const previews = commandPreviews.filter((preview) => preview.sessionId === sessionId && preview.workbenchId === wb.id)
@@ -1232,8 +1250,18 @@ export function App() {
     scheduledChosen,
     onChooseScheduled: setScheduledChosen,
     onOpenSession: (id: string) => showSessionRef.current(id),
+    itemsPullRequests: {
+      known: hasOpenPullRequest,
+      statusOf: (id: string) => statuses[id] ?? terminals.statusOf(id),
+      autoFixOn: (id: string) => autoFixIds.has(id),
+      onFix: (s: Session, url: string) => fixChecks(s, pullRequestsOf(s).find((o) => o.pr?.url === url)),
+      mergeMethodOf: (root: string) => repositoryPreference(state.settings, root, window.oyakata.platform)?.mergeMethod,
+      onMergeMethod: (root: string, mergeMethod: MergeMethod) => update((s) => setRepositoryPreference(s, root, { mergeMethod }, window.oyakata.platform)),
+      onChanged: (root: string, branch: string, was: PullRequest, now: PullRequest) => changePullRequest(root, branch, was, now),
+    },
     sessionsById,
     folders,
+    scheduledFolders: recentFoldersHere(state.sessions),
     onNewHere: (paneId: string) => openNew({ paneId }),
     onNewLike: (paneId: string, s: Session) => openNew({ paneId, cwd: s.cwd || undefined, vendor: s.vendor }),
     onAskAgent: (s: Session, message: string) => draftForAgent(s, message),
@@ -1287,7 +1315,9 @@ export function App() {
     onDraftCancel: (session: Session) => update((s) => removeSession(s, session.id)),
     // A step of setting the agent up, in a terminal tab beside the page: typed, never entered.
     onDraftSetup: async (session: Session, step: SetupStep) => {
-      const line = setupLine(session.vendor, step, window.oyakata.platform, vendorCommand(stateRef.current?.settings, session.vendor))
+      // On another machine the terminal is there, by the agent's usual name: a command set in the settings is of this computer.
+      const there = session.cwd !== '' && !isHere(session.cwd)
+      const line = setupLine(session.vendor, step, placePlatform(session.cwd, window.oyakata.platform), there ? vendorById(session.vendor).command : vendorCommand(stateRef.current?.settings, session.vendor))
       if (!line) return
       const cwd = session.cwd || (await window.oyakata.homeFolder())
       const id = newId('s')
@@ -1295,9 +1325,17 @@ export function App() {
       const titles = { install: t('Install {agent}', { agent }), 'sign-in': t('Sign in to {agent}', { agent }), update: t('Update {agent}', { agent }) }
       const title = titles[step]
       // The Windows installers are PowerShell commands, whatever shell is set.
-      const windowsShell = step === 'install' && window.oyakata.platform === 'win32' ? ('powershell' as const) : undefined
+      const windowsShell = step === 'install' && !there && window.oyakata.platform === 'win32' ? ('powershell' as const) : undefined
       terminals.startShellWithAccount(id, session)
       update((s) => shellBeside(s, session.id, { id, title, cwd, windowsShell, asTab: true })?.state ?? s)
+      terminals.typeWhenReady(id, line)
+      setTimeout(() => terminals.focusSession(id), 0)
+    },
+    // A command to reach another machine, in a terminal tab beside the page: typed, never entered.
+    onDraftTerminal: async (session: Session, title: string, line: string) => {
+      const id = newId('s')
+      const cwd = await window.oyakata.homeFolder()
+      update((s) => shellBeside(s, session.id, { id, title, cwd, asTab: true })?.state ?? s)
       terminals.typeWhenReady(id, line)
       setTimeout(() => terminals.focusSession(id), 0)
     },
@@ -1445,6 +1483,11 @@ export function App() {
     onStartFresh: (session: Session) => {
       update((s) => setVendorSessionId(s, session.id, null))
       terminals.restart(session, { fresh: true })
+    },
+    onContinueInCopy: (session: Session) => {
+      const next = goOnInCopy({ ...state, sessions: [session] }, session.id, t('{title} (fork)', { title: session.title })).sessions[0]!
+      update((s) => goOnInCopy(s, session.id, next.title))
+      terminals.restart(next)
     },
     // Copies a chat-only conversation to a new tab, or continues a terminal session as a chat.
     onContinueIn: (session: Session, form: ContinueIn) => {
@@ -1618,20 +1661,26 @@ export function App() {
   /**
    * A past conversation (from the History tab or the jump palette): shown where a session holds
    * it already (brought back when archived), else resumed in a new session, as a tab of the pane
-   * in use.
+   * in use. One that another program has open is asked about first, unless `as` says how to go on.
    */
-  const resumeConversation = async (c: PastConversation, view?: 'terminal') => {
+  const resumeConversation = async (c: PastConversation, view?: 'terminal', as?: 'itself' | 'copy') => {
     const had = sessionOfConversation(state, c.vendor, c.id)
     if (had && !had.archived) return goTo(had.id, state.workbenches.find((w) => sessionsInLayout(w.layout).includes(had.id))?.id ?? null)
     if (view === 'terminal' && (await window.oyakata.missingFolders([c.cwd])).length) {
       window.alert(t('Its folder is not there.'))
       return
     }
+    if (!as && (await window.oyakata.conversationOpenElsewhere(c.vendor, c.id).catch(() => false))) {
+      setOpenElsewhere({ conversation: c, view })
+      return
+    }
+    const copy = as === 'copy'
     // In a folder of a worktree there: the session keeps which repository and branch it is (it never deletes that worktree).
-    const tree = had ? null : await window.oyakata.worktreeOf(c.cwd).catch(() => null)
-    const id = had?.id ?? newId('s')
+    const tree = had && !copy ? null : await window.oyakata.worktreeOf(c.cwd).catch(() => null)
+    const id = (!copy && had?.id) || newId('s')
     update((s) => {
-      const r = resumePastConversation(s, { ...c, ...(tree ? { worktree: tree } : {}) }, id, view)
+      const from = { ...c, ...(tree ? { worktree: tree } : {}) }
+      const r = copy ? copyPastConversation(s, from, t('{title} (fork)', { title: c.title }), id, view) : resumePastConversation(s, from, id, view)
       return r ? updateLayout(r.state, r.state.activeWorkbenchId, (l) => setPaneSession(l, focusedId, r.session.id)) : s
     })
     setFocusedPaneId(focusedId)
@@ -1761,7 +1810,7 @@ export function App() {
   const newBotConversation = async (id: string) => {
     const bot = bots.find((b) => b.id === id)
     if (!bot) return
-    const problem = await startProblem(stateRef.current?.settings, bot.vendor)
+    const problem = await startProblem(stateRef.current?.settings, bot.vendor, bot.folder, newSessionView(stateRef.current?.settings, bot.vendor, 'chat'))
     if (problem) return window.alert(problem)
     const last = stateRef.current?.sessions.find((s) => s.id === bot.homeSessionId && !s.archived)
     if (last && ['working', 'needs-approval'].includes(sessionStatus(last.id)) &&
@@ -1991,6 +2040,7 @@ export function App() {
             onNew={(cwd) => openNew({ cwd })}
             onScheduled={openScheduled}
             onItems={openItems}
+            hasOpenPullRequest={hasOpenPullRequest}
             turns={turnCount}
             onYourTurn={() => setOverlay('turn')}
             shownSessionIds={new Set(panesOf(wb.layout).flatMap((p) => (p.sessionId ? [p.sessionId] : [])))}
@@ -2028,6 +2078,8 @@ export function App() {
             checksOf={checksOf}
             onFixChecks={fixChecks}
             pullRequestsOf={pullRequestsOf}
+            linkedPullRequestsOf={linkedPullRequestsOf}
+            unreadLinksOf={unreadLinksOf}
             checksAt={checksAt}
             autoFixOn={(s) => autoFixIds.has(s.id)}
             onToggleAutoFix={(s) => setAutoFixIds((was) => { const next = new Set(was); if (!next.delete(s.id)) next.add(s.id); return next })}
@@ -2105,6 +2157,8 @@ export function App() {
       <UsageBar state={state} update={update} bots={bots} onOpenSession={(id) => showSessionRef.current(id)} />
       <ImageViewer />
       <MediaViewer />
+      {openElsewhere && <OpenElsewhereDialog conversation={openElsewhere.conversation} onClose={() => setOpenElsewhere(null)}
+        onContinue={(copy) => void resumeConversation(openElsewhere.conversation, openElsewhere.view, copy ? 'copy' : 'itself')} />}
       {workLocationSession && <WorkLocationDialog session={workLocationSession} onClose={() => setWorkLocationSession(null)} onRestart={async (cwd) => {
         const now = stateRef.current?.sessions.find((s) => s.id === workLocationSession.id)
         if (now && !now.archived) await terminals.continueInChat({ ...now, cwd })

@@ -11,6 +11,7 @@ Oyakata runs the coding agents you already use side by side in one window. New h
 ## Everyday use
 
 - [Workbenches](workbenches.md): named views of the sessions for one piece of work, and how to switch between them.
+- [Working on another machine](another-machine.md): run a session in a folder over SSH or in WSL, and what is put there.
 - [Bots](bots.md): sessions that keep a role and their notes, started from a template.
 - [Searching past conversations](history.md): find and resume a Claude Code or Codex conversation.
 - [Using the chat](chat.md): sending messages, attaching files, choosing the model and permission mode, and moving to the terminal.

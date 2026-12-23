@@ -79,9 +79,11 @@ try {
   await page.locator('.sidebar').waitFor({ timeout: 20_000 })
 
   // Two started by hand are at work: they do not take the places of the scheduled ones.
-  await page.evaluate(() => window.oyakata.runScheduledTaskNow('t-m1'))
+  // Pressed twice in a row, before the first run has its session: the second is not made a run of its own.
+  const twice = await page.evaluate(() => Promise.all([window.oyakata.runScheduledTaskNow('t-m1'), window.oyakata.runScheduledTaskNow('t-m1')]))
   await page.evaluate(() => window.oyakata.runScheduledTaskNow('t-m2'))
-  check('two run by hand start', started('t-m1') === 1 && started('t-m2') === 1)
+  check('two run by hand start', started('t-m1') === 1 && started('t-m2') === 1, JSON.stringify(runsOf('t-m1')))
+  check('the one pressed again at once is told it is running', twice.some((r) => r?.status === 'skipped-running'), JSON.stringify(twice))
   await lookAt(tomorrowAt(10, 0, 20))
   check('two start', await until(() => started('t-a') === 1 && started('t-b') === 1), JSON.stringify([runsOf('t-a'), runsOf('t-b')]))
   await sleep(2000)

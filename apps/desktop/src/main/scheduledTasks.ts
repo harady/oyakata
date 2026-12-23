@@ -6,13 +6,15 @@
 
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { addRuns, lastLine, decideDue, nextDue, parseTask, quoteShellArg, sessionEnv, type ScheduledRun, type ScheduledTask } from '@oyakata/core'
+import { addRuns, lastLine, decideDue, nextDue, parseTask, quoteShellArg, sessionEnv, unknownKeys, type ScheduledRun, type ScheduledTask } from '@oyakata/core'
 import { withDeadline } from '../shared/childEnd'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
 import { runHidden } from './hiddenRun'
 
 /** What starting a run gave: the session it started, or why it did not (`inUse`: the bot's work conversation to be replaced is in use, so it was left as it is). */
 export type ScheduledStart = { ok: true; sessionId: string; sent?: boolean } | { ok: false; error: string; inUse?: true }
+
+const SAVED_KEYS: ReadonlySet<string> = new Set(['tasks', 'runs', 'checkedAt', 'waiting', 'orphans'] satisfies (keyof Saved)[])
 
 interface Saved {
   tasks: ScheduledTask[]
@@ -40,8 +42,18 @@ const WAITING_LOOK_MS = Number(process.env.OYAKATA_SCHEDULED_WAITING_LOOK_MS) > 
 const LONGEST_WAIT_MS = 6 * 60 * 60_000
 let file = ''
 let saved: Saved = { tasks: [], runs: {}, checkedAt: {}, waiting: {} }
+/**
+ * What the file holds that this version cannot read: tasks of a kind a newer version added (a
+ * schedule it does not know), and other keys of the file. Written back as they were, with their
+ * runs, for going back to that version.
+ */
+let notRead: { tasks: unknown[]; keys: Record<string, unknown> } = { tasks: [], keys: {} }
 let startRun: (task: ScheduledTask) => Promise<ScheduledStart> = async () => ({ ok: false, error: 'Not ready' })
 let isWorking: (sessionId: string) => boolean = () => false
+/** Whether a session waits for the person to trust its folder: its run is not over, but nothing of it runs. */
+let waitsForTrust: (sessionId: string) => boolean = () => false
+/** Whether a run's session is still at it, so the task's next run is not started beside it. */
+const isGoingOn = (sessionId: string) => isWorking(sessionId) || waitsForTrust(sessionId)
 /** Gives a bot a task's prompt, as what came in for it; false when there is no such bot. */
 let giveBot: (botId: string, taskName: string, prompt: string) => boolean = () => false
 let changed: () => void = () => {}
@@ -51,6 +63,8 @@ let timer: ReturnType<typeof setTimeout> | null = null
 let looking = false
 /** Background runs at work (their tasks): there is no session to ask. */
 const backgroundRunning = new Set<string>()
+/** Tasks a run is being started for (its check, then its session): at work already, though no run of them is recorded yet. */
+const starting = new Set<string>()
 /** The app is quitting: no run is started, and one whose check or command is cut short by it is not recorded. */
 let stopping = false
 /** What the look going on found due, and the run it is at now (its check, or its start). */
@@ -62,11 +76,17 @@ const BACKGROUND_MS = 60 * 60_000
 function load(): Saved {
   try {
     const raw = (readJsonKeepingUnreadable(file) ?? {}) as Partial<Saved>
-    const tasks = (Array.isArray(raw.tasks) ? raw.tasks : []).flatMap((t) => {
+    const all: unknown[] = Array.isArray(raw.tasks) ? raw.tasks : []
+    const tasks = all.flatMap((t) => {
       const task = parseTask(t)
       return task ? [task] : []
     })
-    const ids = new Set(tasks.map((t) => t.id))
+    // Only one with an ID: one with none is no task of any version's.
+    // One of an ID a task read has is not kept: it would be written back beside it.
+    const read = new Set(tasks.map((t) => t.id))
+    const others = all.filter((t) => !parseTask(t) && typeof (t as { id?: unknown } | null)?.id === 'string' && !read.has((t as { id: string }).id))
+    notRead = { tasks: others, keys: unknownKeys(raw, SAVED_KEYS) }
+    const ids = new Set([...tasks.map((t) => t.id), ...others.map((t) => (t as { id: string }).id)])
     const keep = <T>(map: unknown): Record<string, T> =>
       Object.fromEntries(Object.entries(map && typeof map === 'object' ? (map as Record<string, T>) : {}).filter(([id]) => ids.has(id)))
     return { tasks, runs: keep<ScheduledRun[]>(raw.runs), checkedAt: keep<number>(raw.checkedAt), waiting: keep<number>(raw.waiting), orphans: raw.orphans && typeof raw.orphans === 'object' ? (raw.orphans as Record<string, number>) : {} }
@@ -77,7 +97,7 @@ function load(): Saved {
 
 function save(): void {
   try {
-    writeFileInPlaceSync(file, JSON.stringify(saved))
+    writeFileInPlaceSync(file, JSON.stringify({ ...notRead.keys, ...saved, tasks: [...saved.tasks, ...notRead.tasks] }))
   } catch (err) {
     console.warn('Oyakata could not save the scheduled tasks:', err)
   }
@@ -88,14 +108,16 @@ function save(): void {
 /**
  * Starts looking after the scheduled tasks kept in `dataDir`. `start` starts a run's session;
  * `working` says whether a session's agent is still at work (a run still going); `onChange` is told
- * when the tasks or their runs change.
+ * when the tasks or their runs change; `waits` says whether a session waits for its folder to be trusted.
  */
-export function startScheduledTasks(dataDir: string, start: typeof startRun, working: typeof isWorking, onChange: () => void, give: typeof giveBot = () => false, dropped: typeof triggerDropped = () => {}): void {
+export function startScheduledTasks(dataDir: string, start: typeof startRun, working: typeof isWorking, onChange: () => void, give: typeof giveBot = () => false, dropped: typeof triggerDropped = () => {}, waits: typeof waitsForTrust = () => false): void {
   file = join(dataDir, 'scheduled-tasks.json')
+  notRead = { tasks: [], keys: {} }
   saved = existsSync(file) ? load() : { tasks: [], runs: {}, checkedAt: {}, waiting: {} }
   stopping = false
   startRun = start
   isWorking = working
+  waitsForTrust = waits
   changed = onChange
   giveBot = give
   triggerDropped = dropped
@@ -149,7 +171,7 @@ export async function lookNow(now = Date.now()): Promise<void> {
     for (const task of saved.tasks) {
       const since = saved.checkedAt[task.id] ?? task.createdAt
       const last = saved.runs[task.id]?.findLast((r) => r.status === 'started')
-      const decision = decideDue(task, since, now, backgroundRunning.has(task.id) || (!!last?.sessionId && isWorking(last.sessionId)))
+      const decision = decideDue(task, since, now, starting.has(task.id) || backgroundRunning.has(task.id) || (!!last?.sessionId && isGoingOn(last.sessionId)))
       // Never back: a clock set back does not make the times since then due again.
       saved.checkedAt[task.id] = Math.max(since, now)
       if (decision.skipped.length) saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], decision.skipped)
@@ -189,7 +211,7 @@ async function startWaiting(): Promise<void> {
   if (saved.orphans) saved.orphans = Object.fromEntries(Object.entries(saved.orphans).filter(([id, at]) => Date.now() - at < SETTLE_MS || isWorking(id)))
   while (runningCount() < MAX_RUNNING) {
     // The one that was due first, not the first one listed.
-    const next = Object.entries(saved.waiting).sort((a, b) => a[1] - b[1])[0]
+    const next = Object.entries(saved.waiting).filter(([id]) => !starting.has(id)).sort((a, b) => a[1] - b[1])[0]
     if (!next || stopping) return
     delete saved.waiting[next[0]]
     // Removed or paused while it waited.
@@ -259,8 +281,18 @@ function checkFailure(task: ScheduledTask): Promise<string | null> {
   })
 }
 
-/** `check`: a run the schedule asked for looks at the task's check first; one asked for by hand does not. */
+/** Runs a task, counted as at work from here until the run is recorded. */
 async function run(task: ScheduledTask, dueAt: number, check = false, trigger?: string): Promise<ScheduledRun | null> {
+  starting.add(task.id)
+  try {
+    return await start(task, dueAt, check, trigger)
+  } finally {
+    starting.delete(task.id)
+  }
+}
+
+/** `check`: a run the schedule asked for looks at the task's check first; one asked for by hand does not. */
+async function start(task: ScheduledTask, dueAt: number, check = false, trigger?: string): Promise<ScheduledRun | null> {
   // Its check and a background run are started here, not by a page that would say it: a folder that is gone is said as it is, not as a command that could not start.
   if (((check && task.precheck) || (task.vendor === 'shell' && task.background)) && !existsSync(task.cwd)) {
     const failed: ScheduledRun = { taskId: task.id, dueAt, at: Date.now(), status: 'failed', detail: `The folder is not there: ${task.cwd}` }
@@ -358,7 +390,7 @@ export async function runScheduledTaskNow(id: unknown): Promise<ScheduledRun | n
   if (!task) return null
   const last = saved.runs[task.id]?.findLast((r) => r.status === 'started')
   const now = Date.now()
-  if (backgroundRunning.has(task.id) || (last?.sessionId && isWorking(last.sessionId))) {
+  if (starting.has(task.id) || backgroundRunning.has(task.id) || (last?.sessionId && isGoingOn(last.sessionId))) {
     const skipped: ScheduledRun = { taskId: task.id, dueAt: now, at: now, status: 'skipped-running' }
     saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [skipped])
     save()
@@ -372,7 +404,7 @@ export async function runScheduledTaskNow(id: unknown): Promise<ScheduledRun | n
 /** Whether a task is still going on with its last run (a session at work, or a command in the background). */
 function goingOn(task: ScheduledTask): boolean {
   const last = saved.runs[task.id]?.findLast((r) => r.status === 'started')
-  return backgroundRunning.has(task.id) || !!(last?.sessionId && isWorking(last.sessionId))
+  return starting.has(task.id) || backgroundRunning.has(task.id) || !!(last?.sessionId && isGoingOn(last.sessionId))
 }
 
 /** Whether a task exists (a pull request is watched for it only while it does). */

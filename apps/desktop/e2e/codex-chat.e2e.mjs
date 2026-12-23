@@ -184,7 +184,7 @@ process.stdin.on('data', (d) => {
     // 'model <id>' is a whole turn as Codex records it: the turn's settings, its tokens, and the hooks around it.
     if (text.startsWith('model ')) {
       void hook('UserPromptSubmit')
-      const turn = { type: 'turn_context', payload: { model: text.slice(6), effort: 'high', approval_policy: 'on-request', sandbox_policy: { type: 'workspace-write' } } }
+      const turn = { type: 'turn_context', payload: { model: text.slice(6), effort: 'high', approval_policy: 'on-request', approvals_reviewer: text.includes('self') ? 'auto_review' : 'user', sandbox_policy: { type: 'workspace-write' } } }
       const tokens = { type: 'event_msg', payload: { type: 'token_count', info: { last_token_usage: { total_tokens: 64600 }, model_context_window: 258400 } } }
       appendFileSync(file, JSON.stringify(turn) + '\\n' + JSON.stringify(tokens) + '\\n')
       setTimeout(() => void hook('Stop'), 300)
@@ -428,6 +428,19 @@ try {
   check('a model changed in Codex moves its chip', followed, await page.locator('.model-chip').innerText())
   await page.waitForTimeout(800)
   check('and becomes the session’s launch option', saved().model === 'gpt-test-2', JSON.stringify(saved()))
+
+  // A turn whose requests Codex reviewed itself: the chip does not name a mode that asks the person.
+  const chipSays = (custom) => page
+    .waitForFunction((want) => (document.querySelector('.permission-chip')?.textContent?.trim() === 'Custom permissions') === want, custom, { timeout: 10_000 })
+    .then(() => true, () => false)
+  await box.fill('model gpt-test-2-self')
+  await box.press('Enter')
+  check('a turn Codex reviewed itself shows on the permission chip', await chipSays(true), await page.locator('.permission-chip').innerText())
+  await page.waitForTimeout(800)
+  check('and is not made a launch option', saved().permission !== 'custom', JSON.stringify(saved()))
+  await box.fill('model gpt-test-2')
+  await box.press('Enter')
+  check('and goes once the person is asked again', await chipSays(false), await page.locator('.permission-chip').innerText())
 
   // An approval: Codex waits for the hook's answer, and the chat gives it, as for Claude Code.
   check('the stand-in got the hook relay', await page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('ready with hooks')))

@@ -107,6 +107,8 @@ process.stdin.on('data', (d) => {
     appendFileSync(dir + '/' + id + '.jsonl', JSON.stringify({ type: 'system', subtype: 'compact_boundary', uuid: 'c1', compactMetadata: { trigger: 'manual', preTokens: 150000, postTokens: 2000 } }) + '\\n')
     void fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session_id: id, model: { id: 'claude-opus-5-5', display_name: 'Opus 5.5' }, context_window: { context_window_size: 200000, current_usage: null, used_percentage: null } }) }).catch(() => {})
   }
+  // 'ended' stands for the agent quitting, its shell left open: the program that started it prints this mark.
+  if (said === 'ended') process.stdout.write('\\x1b]52741;agent-ended\\x07shell again\\r\\n')
   // 'switch' stands for /model, /effort and /fast run inside the agent.
   if (said === 'switch') void report('claude-sonnet-5', 'Sonnet 5', 'high', true, 30000)
   // 'shift-tab' and 'plan-mode' stand for Shift+Tab: the next mode, drawn under the input box.
@@ -581,6 +583,20 @@ try {
   await settle(page, 600)
   check('and the chip does not say Fast beside it', launchOf('s_claude').fast === true && (await modelChip.innerText()).startsWith('Opus 5.5') && !(await modelChip.innerText()).includes('Fast'), await modelChip.innerText())
   await switchFast(false)
+  // A model typed in with its window is one of its own in the menu, not the list's model without it.
+  await openByKey(command('Control+Shift+KeyI'), 'Model and effort')
+  await otherModel.click()
+  await modelBox.waitFor({ timeout: 5000 })
+  await modelBox.fill('opus[1m]')
+  await modelBox.press('Enter')
+  check('a model ID typed in and entered is chosen', await until(page, async () => launchOf('s_claude').model === 'opus[1m]'), JSON.stringify(launchOf('s_claude')))
+  const typedMenu = await openByKey(command('Control+Shift+KeyI'), 'Model and effort')
+  await typedMenu.locator('.menu-item[data-digit="2"]').waitFor({ timeout: 10_000 })
+  const checkedNames = await typedMenu.locator('.menu-scroll .menu-item[aria-checked="true"]:not([data-digit]) .mi-label').allInnerTexts()
+  const checkedInList = await typedMenu.locator('.menu-scroll .menu-item[aria-checked="true"][data-digit]').count()
+  check('a model typed in with its window is the one checked in the menu', checkedInList === 0 && checkedNames.join() === 'opus[1m]', `${checkedInList} in the list; ${checkedNames.join(',')}`)
+  await typedMenu.locator('.menu-item[data-digit="2"]').click()
+  await until(page, async () => launchOf('s_claude').model === 'opus')
 
   check('the chosen model is saved first, up to five for its agent',
     await until(page, async () => JSON.stringify(saved().settings?.recentModels) ===
@@ -601,6 +617,34 @@ try {
   await page.locator('.pane .tab', { hasText: 'Capped' }).click()
   check('a session saved looser than chosen starts as chosen', await until(page, async () => launchOf('s_capped').permission === 'manual'), JSON.stringify(launchOf('s_capped')))
   check('and its chip shows that mode, nothing noted', await until(page, async () => (await page.locator('.pane-foot .permission-chip').innerText()) === 'Ask permissions' && (await noted()) === ''), `${await page.locator('.pane-foot .permission-chip').innerText()} ${await noted()}`)
+
+  // The agent ends and leaves its shell: what it said of itself (its context count) is not kept as if it still ran.
+  await page.locator('.pane .tab', { hasText: 'Agent work' }).click()
+  await until(page, async () => (await contextChip.count()) > 0, 20_000)
+  await page.locator('.pane .xterm').first().click()
+  await page.keyboard.type('ended\r')
+  check('once the agent has ended, its context count is no longer shown', await until(page, async () => (await contextChip.count()) === 0, 10_000), String(await contextChip.count()))
+
+  // More matches than are counted: the last one is past the count, and is not said to be number 0.
+  await page.locator('.pane .tab', { hasText: 'A shell' }).click()
+  await page.locator('.pane .pane-body:not(.hidden) .xterm').first().click()
+  // Clears what earlier keys left on its input line (see below).
+  await page.keyboard.press(process.platform === 'win32' ? 'Escape' : 'Control+U')
+  await page.keyboard.type(process.platform === 'win32' ? 'for /l %i in (1,1,1200) do @echo many%i\r' : 'i=0; while [ $i -lt 1200 ]; do i=$((i+1)); echo many$i; done\r')
+  check('the shell prints many lines', await until(page, async () => (await rows()).includes('many1200'), 30_000))
+  await page.keyboard.press(command('Control+KeyF'))
+  await search.waitFor({ timeout: 5000 })
+  await page.keyboard.type('many')
+  const counted = () => search.locator('.ts-count').innerText()
+  await until(page, async () => /1000/.test(await counted()))
+  await page.keyboard.press('Shift+Enter')
+  await page.waitForTimeout(500)
+  const first = await counted()
+  await page.keyboard.press('Shift+Enter')
+  await page.waitForTimeout(500)
+  check('matches past the counted ones are said to be more', first === '1000+' && (await counted()) === '1000+', JSON.stringify([first, await counted()]))
+  await page.keyboard.press('Escape')
+  await until(page, async () => (await search.count()) === 0)
 
   // Last, because the preview takes a pane of its own and that changes the terminals' size.
   // An HTML file in the session's folder is previewed beside it by Ctrl+click.

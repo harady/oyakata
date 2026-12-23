@@ -97,6 +97,7 @@ console.log(`Updated from ${before} to ${after}; ${replaced ? `the session host 
 
 assert.equal(run(join(installed, 'Uninstall Oyakata.exe'), ['/S']), 0, 'Uninstaller failed')
 await until(() => !existsSync(exe) && running().length === 0, 'The app or what it ran is still there')
+  .catch((error) => { throw Error(`${error.message}: ${[...(existsSync(exe) ? ['the program file'] : []), ...running()].join(', ')}`) })
 const left = { application: installed, updates: join(LOCALAPPDATA, 'oyakata-updater'), host: join(LOCALAPPDATA, 'Oyakata', 'host') }
 // Up to 0.1.21 the empty folder the host's was in may stay.
 if (after.localeCompare('0.1.21.0', 'en', { numeric: true }) > 0) left.hostParent = join(LOCALAPPDATA, 'Oyakata')

@@ -6,7 +6,7 @@ import { copyFile, mkdir, stat } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { freemem, homedir, totalmem } from 'node:os'
 import { basename, join } from 'node:path'
-import { acpForksChat, ACCOUNTS_MAX, allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, FOLDER_NOT_TRUSTED, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId, validShortcutKeyChoices } from '@oyakata/core'
+import { AGENT_REMOVED, isRemovedAgent, acpForksChat, ACCOUNTS_MAX, allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, FOLDER_NOT_TRUSTED, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId, validShortcutKeyChoices } from '@oyakata/core'
 import type { AgentEvent, AppInfo, SpawnReply, SpawnRequest } from '../../shared/api'
 import { execFileHidden } from '../../shared/hiddenChild'
 import { answerApproval, pendingApprovals, releaseSession } from '../approvals'
@@ -87,6 +87,7 @@ import { registerStreamIpc } from './streamIpc'
 import { registerUpdateIpc } from './updateIpc'
 import { registerWorktreeIpc } from './worktreeIpc'
 import { registerCloneIpc } from './cloneIpc'
+import { registerMachinesIpc } from './machinesIpc'
 import { diskIsFull, onDiskFull, savedFileProblems } from '../fileInPlace'
 
 /** Oyakata's own: a question answered in a copy of the chat, over the box. */
@@ -480,6 +481,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   registerPullRequestsIpc(ipcMain)
   registerWorktreeIpc(ipcMain)
   registerCloneIpc(ipcMain)
+  registerMachinesIpc(ipcMain)
   ipcMain.handle('preview:configurations', async (_event, folder: unknown) => {
     if (typeof folder !== 'string') return { entries: [] }
     try {
@@ -619,6 +621,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
       if (req.adopt) return adoptSession(req)
       // A bot's conversation reads its role and memory from its folder as it starts: written now.
       botSessionStarting(req.sessionId)
+      // Never a plain shell under the tab of an agent that is gone.
+      if (isRemovedAgent(req.vendor)) return Promise.resolve({ ok: false, error: AGENT_REMOVED })
       return req.stream ? startStream(req) : startTerminal(req)
     }
     // Its last run told to stop and not ended yet: started once that has, never beside it (its
@@ -718,12 +722,12 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     const env = { ...process.env, ...userEnv(req.env), ...CLAUDE_FILE_CHECKPOINTS_ENV }
     let program: { file: string; args: string[] }
     try {
-      program = pipeCommand(req.command.trim() || 'claude', env)
+      program = pipeCommand(req.command.trim() || 'claude', env, { args: rewind, cwd: req.cwd })
     } catch (err) {
       return { ok: false, output: err instanceof Error ? err.message : String(err) }
     }
     return new Promise<{ ok: boolean; output: string }>((resolve) => {
-      execFileHidden(program.file, [...program.args, ...rewind], { cwd: req.cwd, env, timeout: 120_000 }, (error, stdout, stderr) =>
+      execFileHidden(program.file, program.args, { cwd: req.cwd, env, timeout: 120_000 }, (error, stdout, stderr) =>
         resolve({ ok: !error, output: `${stdout}${stderr}`.trim().slice(0, 2000) }),
       )
     })

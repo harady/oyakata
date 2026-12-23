@@ -10,7 +10,7 @@ import { t } from './i18n'
 import { droppedFiles } from './files'
 import { entries, currentPool, poolElement, settingsSource, composing, lastInputAt, typedAfterMail, firstMessages, outputAt, startedIn } from './terminalState'
 import type { Drawing, Entry } from './terminalTypes'
-import { mergeInfo } from './terminalStores'
+import { forgetInfo, mergeInfo } from './terminalStores'
 import { hoveredLink, showLinkMenu, openLink, pointAt, providePathLinks } from './terminalLinks'
 import { appearance, terminalTheme } from './terminalAppearance'
 import { replaying, bottomLines, claudeCursorAtPromptStart, screenLines } from './terminalScreen'
@@ -89,7 +89,11 @@ export function drawOutput(id: string, e: Entry, d: Drawing, data: string, again
   }
   if (e.vendor !== 'shell' && !e.agentEnded) {
     const read = readAgentEndedMark(e.agentEndedTail ?? '', data)
-    if (read.seen) e.agentEnded = true
+    if (read.seen) {
+      e.agentEnded = true
+      // Nothing feeds what it said of itself any more (its context count, its model): it is not kept as if it ran.
+      forgetInfo(id)
+    }
     e.agentEndedTail = read.seen ? undefined : read.tail
   }
   const first = firstMessages.get(id)
@@ -233,6 +237,10 @@ export function makeDrawing(session: Session, e: Entry): Drawing {
   // Words being put together with an IME are not in the terminal yet; nothing is typed over them.
   host.addEventListener('compositionstart', () => composing.add(session.id))
   host.addEventListener('compositionend', () => composing.delete(session.id))
+  // Taken out of its pane with the keyboard in it, it hears no end of them, only that the keyboard left.
+  host.addEventListener('focusout', () => {
+    if (!host.contains(document.activeElement)) composing.delete(session.id)
+  })
   // The key handler holds what is the terminal's own: Shift+Enter in an agent's terminal, and a few keys by platform.
   const platformKey = (e: KeyboardEvent): boolean => {
     if (window.oyakata.platform === 'darwin') {

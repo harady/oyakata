@@ -139,6 +139,10 @@ await run('refused', '--dangerously-skip-permissions', { allowSkippingPermission
   check('its command never ran, and nothing can be sent', pid() === 0 && (await box.isDisabled()), starts())
   check('the chat says which command to check', await until(async () => (await page.getByText('Check the command for Claude Code in Settings → Agents').count()) > 0))
   check('the chip explains it', /Settings do not allow/.test((await chip.getAttribute('title')) ?? ''))
+  // The end of the process is taken in after that: the reason stays with a session that reads as exited.
+  check('the session reads as exited', await until(async () => await page.locator('.sidebar .st-exited').count() > 0))
+  check('once it has exited, the chip still says why it was stopped',
+    (await chip.innerText()) === 'Stopped: bypass permissions not allowed' && /Settings do not allow/.test((await chip.getAttribute('title')) ?? ''), await chip.innerText())
   await captureWindow(app, join(shotsDir, 'permission-chip-refused.png'))
 })
 
@@ -168,7 +172,7 @@ await run('chosen', '--permission-mode bypassPermissions', { allowSkippingPermis
   const modes = [...chat.matchAll(/--permission-mode (\S+)/g)].map((m) => m[1])
   check('its start passed the chosen mode last, and took up its conversation', modes.at(-1) === 'manual' && chat.includes('--resume 0b4d6f2e-6c1a-4e5b-9d3f-2a7c8e1f4b60'), chat)
   await captureWindow(app, join(shotsDir, 'permission-chip-chosen.png'))
-}, {}, { launch: { permission: 'manual' }, chosenPermission: 'manual', vendorSessionId: '0b4d6f2e-6c1a-4e5b-9d3f-2a7c8e1f4b60' })
+}, {}, { launch: { permission: 'manual' }, chosenPermission: 'manual', lastActiveAt: 1, vendorSessionId: '0b4d6f2e-6c1a-4e5b-9d3f-2a7c8e1f4b60' })
 
 // Its command shows nothing of it, and it says it runs without asking anyway: stopped once it says so.
 await run('stopped', '', { allowSkippingPermissions: false }, async ({ page, app, chip, box, pid }) => {

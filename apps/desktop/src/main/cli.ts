@@ -39,7 +39,7 @@ import { inspectWorktrees } from './cliWorktrees'
 import { prepareFileCommand } from './cliFiles'
 import { scheduleCommand } from './cliSchedule'
 import { itemCommand, itemLinkDropped, itemLinkRefusal, linkStartedToItem } from './cliItems'
-import { pullRequestWatchCommand } from './cliPullRequest'
+import { pullRequestLinkCheck, pullRequestWatchCommand } from './cliPullRequest'
 import { isFullPath } from './pathChecks'
 
 /** Writes the launchers and the script. Returns the folder to put on PATH, or null if it cannot be written. */
@@ -114,6 +114,8 @@ export function handleCli(
   browser: (sessionId: string, request: BrowserCommand) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
   /** `oyakata terminal read` (see terminalRead.ts). */
   readTerminal: (request: TerminalReadRequest) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
+  /** `oyakata pr list` (see cliPullRequest.ts). */
+  listPullRequests: (json: boolean) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
 ): Promise<CliReply> {
   const body = (payload ?? {}) as { session?: unknown; args?: unknown; cwd?: unknown }
   if (!sessionId || !isSession(sessionId)) return Promise.resolve({ ok: false, message: 'oyakata: this session is not running in the app' })
@@ -142,6 +144,8 @@ export function handleCli(
   if (read.kind === 'terminal-read') return readTerminal(read)
   if (read.kind === 'debug-profile') return Promise.resolve(profile(read.seconds))
   if (read.kind === 'item') return Promise.resolve(itemCommand(sessionId, read))
+  if (read.kind === 'pr-list') return listPullRequests(read.json)
+  if (read.kind === 'pr-link') return pullRequestLinkCheck(read).then((checked) => ('ok' in checked ? checked : askWindow(checked, sessionId, ask).then((r) => ({ ok: r.ok, message: r.message }))))
   if (read.kind === 'pr-watch') return pullRequestWatchCommand(sessionId, read, folderOf(sessionId))
   if (read.kind === 'schedule') {
     if (read.action !== 'add') return scheduleCommand(sessionId, read, agentEnded(sessionId))

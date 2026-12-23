@@ -2,7 +2,7 @@
 // they can be opened from one place. Only the well-known names below are listed or created, never a
 // path the page makes up. Each agent's own docs say where it reads them.
 
-import { lstat, realpath, stat, writeFile } from 'node:fs/promises'
+import { lstat, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { repositoryRoot } from './worktrees'
@@ -10,6 +10,7 @@ import { claudeHome, codexHome } from './vendorHome'
 import { PROJECT_FILES, instructionCandidates } from './instructionFilePaths'
 import { isNetworkPath } from '@oyakata/core'
 import { folderOk } from './changes'
+import { realPlace } from './drivePath'
 import type { InstructionFile } from '../shared/api'
 
 /** A file, or a link that leads to one. */
@@ -24,7 +25,7 @@ async function taken(path: string): Promise<boolean> {
 
 async function localRoot(folder: unknown): Promise<string | null> {
   if (!folderOk(folder)) return null
-  const root = await realpath(folder).catch(() => null)
+  const root = await realPlace(folder).catch(() => null)
   return root && !isNetworkPath(root) ? root : null
 }
 

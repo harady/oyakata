@@ -88,6 +88,8 @@ export interface ChatDraftUpdate {
   sessionId: string
   caret?: number
   clearAttachments?: boolean
+  /** Only its words changed: the caret and the keyboard stay where they are. */
+  wordsOnly?: boolean
 }
 
 /**

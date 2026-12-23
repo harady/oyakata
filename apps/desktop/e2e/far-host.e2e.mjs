@@ -12,7 +12,7 @@
 
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { userInfo } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -22,7 +22,7 @@ import { tempFolder } from './testData.mjs'
 
 loadAsBuilt()
 const { farCode, farId, prepareFar, FAR_NODE } = await import('../src/main/farParts.ts')
-const { farAgents, farEnv, farFolders, keepFarFilesOf, putFarFiles } = await import('../src/main/farSession.ts')
+const { farAgents, farEnv, farFolders, keepFarFilesOf, putFarFiles, tidyFar } = await import('../src/main/farSession.ts')
 const { startFarChat } = await import('../src/main/farChat.ts')
 const { chatMachineReached, setStartFarWorker, unwatchAllChats, watchChat } = await import('../src/main/chatWatch.ts')
 const { serveChatImage, setChatImageFolder } = await import('../src/main/chatImages.ts')
@@ -49,7 +49,7 @@ const until = async (what, ms = 20_000) => {
 }
 
 for (const processor of ['x64', 'arm64']) {
-  const code = farCode(scripts, ptyDir, processor)
+  const code = farCode(scripts, ptyDir, `linux-${processor}`)
   const bytes = Object.values(code.files).reduce((sum, text) => sum + text.length * 0.75, 0)
   check(`the build has the code for Linux on ${processor}`, bytes > 100_000 && bytes < 3_000_000 && code.files['connect.js'], `${Math.round(bytes)} bytes`)
 }
@@ -204,6 +204,11 @@ async function checkWay(way, home, start) {
   commands.length = 0
   await prepareFar(o)
   check(`${way}: one that has it gets nothing again`, commands.length === 1, `${commands.length} commands`)
+  const copies = join(home, '.oyakata', 'host')
+  mkdirSync(join(copies, 'code-0123456789abcdef'))
+  utimesSync(join(copies, 'code-0123456789abcdef'), new Date(0), new Date(0))
+  const removed = await tidyFar(start, ready)
+  check(`${way}: a copy an earlier version left is removed`, removed.join() === 'code-0123456789abcdef' && readdirSync(copies).length === 2, `${removed} of ${readdirSync(copies)}`)
   check(`${way}: only its user can look into it`, (statSync(join(home, '.oyakata')).mode & 0o077) === 0)
 
   const env = await farEnv(start, ready)
@@ -264,6 +269,19 @@ async function checkWay(way, home, start) {
   check(`${way}: a host that is gone is started anew`, anew?.t === 'hello' && anew.pid !== hello.pid, JSON.stringify(anew))
   third.say({ t: 'stop' })
   await until(() => third.ended)
+
+  // One told to stop still takes a connection while what it ran ends, and goes without a word.
+  const pipe = join(data, 'oyakata-host-1111111111111111.sock')
+  let came = 0
+  const ending = createServer((socket) => (came++, socket.on('error', () => {}), setTimeout(() => socket.destroy(), 500)))
+  await new Promise((done) => ending.listen(pipe, done))
+  writeFileSync(join(data, 'session-host.json'), JSON.stringify({ pid: hello.pid, pipe, protocol: 1, token }))
+  const next = connection(start, ready.connect)
+  const other = await next.hello()
+  check(`${way}: one that is ending is not waited on, and another is started`, came === 1 && other?.t === 'hello' && other.pid !== hello.pid, `${came} ${JSON.stringify(other)}`)
+  ending.close()
+  next.say({ t: 'stop' })
+  await until(() => next.ended)
 
   // A system the terminal library does not load on.
   const broken = join(dirname(ready.connect[1]), 'node_modules', 'node-pty', 'prebuilds', `linux-${process.arch}`, 'pty.node')

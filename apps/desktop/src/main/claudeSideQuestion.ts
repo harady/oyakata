@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import { claudeSideAnswer, claudeSideQuestionArgs, isValidVendorSessionId } from '@oyakata/core'
 import type { ClaudeSideQuestion, CodexSideReply } from '../shared/api'
+import { killTree } from '../shared/childEnd'
 import { spawnHidden } from '../shared/hiddenChild'
 import { startAsSession } from '../shared/sessionPriority'
 import { pipeCommand } from './pipeCommand'
@@ -28,9 +29,9 @@ export async function askClaudeSideQuestion(
   active.set(req.sessionId, { id: req.id, stop })
   const timeout = setTimeout(() => stop.abort(), timeoutMs)
   try {
-    const { file, args } = pipeCommand(command || 'claude', env)
+    const { file, args } = pipeCommand(command || 'claude', env, { args: claudeSideQuestionArgs(req.conversationId, req.model), cwd })
     // As a session's agent is: below normal priority unless turned off (see sessionPriority.ts).
-    const child = startAsSession(() => spawnHidden(file, [...args, ...claudeSideQuestionArgs(req.conversationId, req.model)], { cwd, env }))
+    const child = startAsSession(() => spawnHidden(file, args, { cwd, env }))
     let output = ''
     let tooLong = false
     const done = new Promise<CodexSideReply>((resolve) => {
@@ -49,7 +50,7 @@ export async function askClaudeSideQuestion(
       return await done
     } finally {
       await delay(200, undefined, { ref: false })
-      if (child.exitCode === null && child.signalCode === null) child.kill()
+      if (child.exitCode === null && child.signalCode === null) killTree(child)
     }
   } catch {
     return { ok: false, error: 'failed' }

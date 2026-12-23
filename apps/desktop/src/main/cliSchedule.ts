@@ -3,15 +3,19 @@
 
 import {
   allowsSkippingPermissions,
+  botSendPermission,
   findScheduledTask,
   newId,
-  newSessionDefaults,
+  projectFolder,
   parseState,
   scheduleAddPermission,
   scheduleListText,
   scheduleStartRefusal,
   scheduleStopRefusal,
+  sessionNewLaunch,
+  vendorCommand,
   sessionNewRefusal,
+  unattendedDefaults,
   type CliReply,
   type PullRequestSnapshot,
   type ScheduleAddRequest,
@@ -20,12 +24,13 @@ import {
   type VendorId,
   WATCH_LONGEST_MS,
 } from '@oyakata/core'
-import { appState, sessionById } from './appState'
-import { defaultPermission } from './agentCheck'
+import { appState, savedSettings, sessionById } from './appState'
+import { listBots } from './bots'
+import { checkAgent, defaultPermission } from './agentCheck'
 import { readWatchedPullRequests } from './pullRequests'
 import { pullRequestWatches } from './pullRequestWatching'
 import { taskWatcher } from './pullRequestWatches'
-import { repositoryRoot } from './worktrees'
+import { repositoryRoot, worktreeOf } from './worktrees'
 import { removeScheduledTask, runScheduledTaskNow, saveScheduledTask, scheduledTasks } from './scheduledTasks'
 
 /** Tasks added and run lately by commands: limited as sessions started are, so a loop cannot flood. */
@@ -41,15 +46,22 @@ function counted(by: string): string | null {
   return null
 }
 
-async function callerFor(sessionId: string, ended: boolean, vendor: VendorId, cwd: string): Promise<ScheduleCaller | null> {
+async function callerFor(sessionId: string, ended: boolean, vendor: VendorId, cwd: string, botId?: string): Promise<ScheduleCaller | null> {
   const asking = sessionById(sessionId)
   if (!asking) return null
-  const [caller, started] = await Promise.all([defaultPermission(asking.vendor, asking.cwd, asking.account?.folder), defaultPermission(vendor, cwd)])
+  const givenTo = botId ? listBots().find((b) => b.id === botId) : undefined
+  const its = givenTo?.homeSessionId ? sessionById(givenTo.homeSessionId) : undefined
+  const botDefault = givenTo ? await defaultPermission(givenTo.vendor, givenTo.folder, its?.account?.folder) : undefined
+  const [caller, started, tree] = await Promise.all([defaultPermission(asking.vendor, asking.cwd, asking.account?.folder), defaultPermission(vendor, cwd), worktreeOf(cwd)])
+  const project = projectFolder({ cwd, worktree: tree ?? undefined })
   // Taken after the wait, so a setting changed meanwhile counts.
   const state = parseState(appState())
   const session = state?.sessions.find((s) => s.id === sessionId)
   if (!state || !session) return null
-  return { session, ended, defaults: newSessionDefaults(state.settings, vendor), agentDefaults: { caller, started }, allowSkipping: allowsSkippingPermissions(state.settings) }
+  const bot = givenTo && listBots().find((b) => b.id === givenTo.id)
+  const conversation = bot && state.sessions.find((s) => s.id === bot.homeSessionId)
+  const sendToBot = bot ? botSendPermission(state, session, conversation ?? { vendor: bot.vendor, launch: bot.launch, title: bot.name }, bot, ended, { caller, bot: botDefault }) : undefined
+  return { session, ended, sendToBot, defaults: unattendedDefaults(state.settings, vendor, project), agentDefaults: { caller, started }, allowSkipping: allowsSkippingPermissions(state.settings) }
 }
 
 /** Tasks that wait for a pull request at one time: each is read every couple of minutes while it waits. */
@@ -64,7 +76,7 @@ export async function scheduleCommand(sessionId: string, request: ScheduleReques
   if (request.action === 'add') return add(sessionId, request, ended, folder, prompt)
   const found = findScheduledTask(tasks, request.task)
   if ('error' in found) return { ok: false, message: found.error }
-  const caller = await callerFor(sessionId, ended, found.vendor, found.cwd)
+  const caller = await callerFor(sessionId, ended, found.vendor, found.cwd, found.botId)
   if (!caller) return GONE
   // As it is now: removed or changed while the settings were read.
   const task = scheduledTasks().tasks.find((t) => t.id === found.id)
@@ -87,8 +99,27 @@ export async function scheduleCommand(sessionId: string, request: ScheduleReques
   if (limit) return { ok: false, message: limit }
   const run = await runScheduledTaskNow(task.id)
   if (run?.status === 'started') return { ok: true, message: run.sessionId ? `Started "${task.name}" (session ${run.sessionId})` : `Started "${task.name}" in the background` }
+  // A task for a bot starts nothing: the bot has its prompt now.
+  if (run?.status === 'completed' && task.botId) return { ok: true, message: `Gave the prompt of "${task.name}" to its bot` }
   if (run?.status === 'skipped-running') return { ok: false, message: `oyakata: not started: the previous run of "${task.name}" is still going` }
   return { ok: false, message: `oyakata: "${task.name}" could not be started${run?.detail ? `: ${run.detail}` : ''}` }
+}
+
+/**
+ * Why a task may not have the model or effort asked for, or null: they are those `session new` takes.
+ * A task runs later with nobody there, so a wrong name is said now. While the CLI's own list is still
+ * being read, a model only it knows would be refused, so it is asked again, a few times.
+ */
+async function launchRefusal(request: ScheduleAddRequest, folder: string, defaults: ScheduleCaller['defaults']): Promise<string | null> {
+  if (request.model === undefined && request.effort === undefined) return null
+  const command = vendorCommand(savedSettings(), request.agent)
+  let list = await checkAgent(request.agent, command, false, folder)
+  for (let round = 0; list.renewing && round < 5; round++) {
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+    list = await checkAgent(request.agent, command, false, folder)
+  }
+  const options = sessionNewLaunch({ agent: request.agent, model: request.model, effort: request.effort }, defaults, list)
+  return 'error' in options ? options.error : null
 }
 
 async function add(sessionId: string, request: ScheduleAddRequest, ended: boolean, folder: string, prompt: string): Promise<CliReply> {
@@ -99,6 +130,8 @@ async function add(sessionId: string, request: ScheduleAddRequest, ended: boolea
   }
   const permission = scheduleAddPermission(caller, { agent: request.agent, prompt, permission: request.permission, precheck: request.precheck })
   if ('error' in permission) return { ok: false, message: permission.error }
+  const wrong = await launchRefusal(request, folder, caller.defaults)
+  if (wrong) return { ok: false, message: wrong }
   const limit = counted(sessionId)
   if (limit) return { ok: false, message: limit }
   // The pull request is looked at once now: it must be there (in the task's repository), and not over.

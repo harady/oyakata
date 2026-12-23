@@ -5,11 +5,13 @@
 // answering, and on Windows one cannot even be moved: Windows moves a window through the thread
 // that made it, which is this one, so the mouse is held with it. What the work was is not known
 // here; `oyakata debug profile` measures that. A hold's line says what it can to tell a slow computer
-// from work of the app's own: the process's CPU meanwhile, and the computer's free memory and
+// from work of the app's own: the thread's CPU meanwhile, and the computer's free memory and
 // processors, read just after and only then.
 //
-// Looked at every few seconds, from the process's CPU time: Electron's main process runs its
+// Looked at every few seconds, from the thread's CPU time: Electron's main process runs its
 // Node event loop inside Chromium's, so Node's own measure of how busy the loop is reads nothing.
+// The process's CPU time would count its workers too, which read long conversations for many
+// seconds after a start while the windows go on answering.
 
 import type { SystemRoom } from '@oyakata/core'
 import { readSystemRoom } from './goOnTurns.ts'
@@ -21,7 +23,7 @@ const EVERY_MS = 2000
  * long (it may have begun up to EVERY_MS before the look was due: up to that much longer).
  */
 const HELD_MS = 1000
-/** The share of one core the process used for a look to count as busy. */
+/** The share of one core the thread used for a look to count as busy. */
 const BUSY_SHARE = 0.8
 /** Busy for this long without a break is told. */
 const BUSY_FOR_MS = 10_000
@@ -47,7 +49,7 @@ export class MainThreadWatch {
   }
 
   /**
-   * One look, at `now`: it came `lateMs` later than due, and the process used `share` of one
+   * One look, at `now`: it came `lateMs` later than due, and the thread used `share` of one
    * core since the last look.
    */
   look(now: number, lateMs: number, share: number): void {
@@ -89,11 +91,11 @@ export async function withRoom(line: string, read: () => Promise<SystemRoom | nu
 export function watchMainThread(tell: (line: string) => void = (line) => console.warn(line)): () => void {
   const watch = new MainThreadWatch((line, held) => (held ? void withRoom(line).then(tell) : tell(line)))
   let at = performance.now()
-  let cpu = process.cpuUsage()
+  let cpu = process.threadCpuUsage()
   const timer = setInterval(() => {
     const now = performance.now()
-    const used = process.cpuUsage(cpu)
-    cpu = process.cpuUsage()
+    const used = process.threadCpuUsage(cpu)
+    cpu = process.threadCpuUsage()
     watch.look(Date.now(), now - at - EVERY_MS, (used.user + used.system) / 1000 / Math.max(now - at, 1))
     at = now
   }, EVERY_MS)

@@ -1,19 +1,27 @@
 import type { IpcMain } from 'electron'
+import { pullRequestsOverview } from '../pullRequestsOverview'
 import { openUrl } from '../outsideApp'
 import { pullRequestWatches } from '../pullRequestWatching'
 import { send } from '../mainContext'
-import { autoMergePullRequest, changePullRequestState, fixChecksText, githubBudget, githubIssues, githubReferences, listPullRequestReviewComments, mergePullRequest, pullRequestActivity, pullRequestCheckLog, pullRequestChecks, pullRequestMergeView, pullRequestPage, pullRequestParts, pullRequestReviewActor, pullRequestReviewers, projectPullRequests, pullRequestsOf, pullRequestToTie, requestPullRequestReviewers, writePullRequestReviewComment } from '../pullRequests'
+import { pullRequestReviewView, submitPullRequestReview } from '../pullRequestReview'
+import { autoMergePullRequest, changePullRequestState, fixChecksText, githubBudget, githubIssues, githubReferences, linkedPullRequests, listPullRequestReviewComments, mergePullRequest, pullRequestActivity, pullRequestCheckLog, pullRequestChecks, pullRequestMergeView, pullRequestPage, pullRequestParts, pullRequestReviewActor, pullRequestReviewers, projectPullRequests, pullRequestsOf, pullRequestToTie, requestPullRequestReviewers, writePullRequestReviewComment } from '../pullRequests'
 
 export function registerPullRequestsIpc(ipcMain: IpcMain): void {
+  // Those of every repository together, for the items' page.
+  ipcMain.handle('pr:overview', (_e, again: unknown) => pullRequestsOverview(again === true))
   // The pull requests of the sessions' branches (see pullRequests.ts). The page opened is the
   // one the app looked up itself, never an address from the page.
   ipcMain.handle('pr:list', (_e, roots: unknown, links: unknown) => pullRequestsOf(Array.isArray(roots) ? roots : [], links))
   ipcMain.handle('pr:tie-check', (_e, root: unknown, text: unknown) => pullRequestToTie(root, text))
+  // The pull requests sessions are linked to by address, whatever repositories they are in.
+  ipcMain.handle('pr:linked', (_e, urls: unknown) => linkedPullRequests(urls))
   // The checks (CI) of sessions' pull requests, and the message asking an agent to fix the failing ones.
   ipcMain.handle('pr:checks', (_e, items: unknown) => pullRequestChecks(items))
   ipcMain.handle('pr:review-comments', (_e, root, number) => listPullRequestReviewComments(root, number))
   ipcMain.handle('pr:review-actor', (_e, root, number) => pullRequestReviewActor(root, number))
   ipcMain.handle('pr:review-write', (_e, root, number, request) => writePullRequestReviewComment(root, number, request))
+  ipcMain.handle('pr:review-view', (_e, root, number, url) => pullRequestReviewView(root, number, url))
+  ipcMain.handle('pr:review-submit', (_e, root, number, url, login, review) => submitPullRequestReview(root, number, url, login, review))
   ipcMain.handle('pr:activity', (_e, root: unknown, number: unknown) => pullRequestActivity(root, number))
   ipcMain.handle('pr:parts', (_e, root: unknown, number: unknown, part: unknown) => pullRequestParts(root, number, part))
   ipcMain.handle('pr:state', (_e, root, branch, confirmedUrl, state) => changePullRequestState(root, branch, confirmedUrl, state))

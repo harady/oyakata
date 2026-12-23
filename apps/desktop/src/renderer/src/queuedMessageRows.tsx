@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { CodexFollowUpEdit } from '../../shared/api'
 import { t } from './i18n'
 
@@ -6,14 +6,20 @@ export type QueuedMessageChange = Extract<CodexFollowUpEdit, { kind: 'edit' | 'm
 
 /** The same inline editor and ordering controls for both kinds of chat queue. */
 export function QueuedMessageRows<T extends { id: number; text: string; attachments?: readonly unknown[] }>({
-  entries, held, onChange, actions,
+  entries, held, onChange, onEditing, actions,
 }: {
   entries: readonly T[]
   held?: boolean
   onChange: (change: QueuedMessageChange) => boolean | Promise<boolean>
+  /** Told as one begins to be changed; what it returns is called once that is done. */
+  onEditing?: () => () => void
   actions: (entry: T, index: number) => ReactNode
 }) {
   const [editing, setEditing] = useState<{ id: number; text: string } | null>(null)
+  const isEditing = entries.some((entry) => entry.id === editing?.id)
+  const begin = useRef(onEditing)
+  begin.current = onEditing
+  useEffect(() => (isEditing ? begin.current?.() : undefined), [isEditing])
   const save = async (draft: { id: number; text: string }) => {
     if (await onChange({ kind: 'edit', ...draft })) setEditing((current) => current === draft ? null : current)
   }

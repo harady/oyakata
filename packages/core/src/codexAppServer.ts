@@ -14,7 +14,6 @@
 // The format is Codex's own and changes between versions, so everything here is defensive: a line
 // that cannot be understood is skipped, never fatal.
 
-import { codexPreset } from './agentInfo.ts'
 import type { AskQuestion, AskSelection } from './agentPrompts.ts'
 import type { ApprovalAnswer, ApprovalRequest, PermissionSuggestion, TurnPermissions } from './approval.ts'
 import type { AgentHookEvent } from './status.ts'
@@ -70,6 +69,8 @@ export type CodexServerEvent =
   | { kind: 'context'; usedTokens: number; contextWindow?: number }
   | { kind: 'rate-limits'; rateLimits: unknown }
   | { kind: 'error'; message: string }
+  /** A request failed (the network, the service) and Codex tries again: which try, and how many at most when it says. */
+  | { kind: 'retrying'; threadId?: string; attempt: number; max?: number }
   /** The conversation's goal changed (`goal`, a ThreadGoal as Codex gives it) or was cleared (null). */
   | { kind: 'goal'; threadId: string; goal: unknown }
 
@@ -203,6 +204,14 @@ export function parseCodexServerLine(line: string): CodexServerEvent[] {
     }
     case 'error': {
       const message = isRecord(p.error) ? str(p.error.message) : undefined
+      if (p.willRetry === true) {
+        // Said as "Reconnecting... 2/5".
+        const tries = message?.match(/(\d{1,3})\s*\/\s*(\d{1,3})/)
+        const attempt = tries ? Number(tries[1]) : 1
+        const max = tries && Number(tries[2]) >= attempt ? Number(tries[2]) : undefined
+        const threadId = str(p.threadId)
+        return [{ kind: 'retrying', ...(threadId ? { threadId } : {}), attempt, ...(max !== undefined ? { max } : {}) }]
+      }
       return message ? [{ kind: 'error', message }] : []
     }
     default:
@@ -561,15 +570,6 @@ export function codexThreadOptions(cwd: string, options: LaunchOptions | undefin
   const preset = options?.permission ? PRESETS[options.permission] : undefined
   if (preset) Object.assign(params, preset)
   return params
-}
-
-/**
- * The preset an opened thread runs in, of what Codex says of it. One whose workspace requests Codex
- * reviews itself is none of them: a preset that asks, asks the person.
- */
-export function codexThreadPreset(approval: unknown, sandbox: unknown, reviewer: unknown): string | undefined {
-  const preset = codexPreset(approval, sandbox)
-  return preset === 'workspace-write' && (reviewer === 'auto_review' || reviewer === 'guardian_subagent') ? undefined : preset
 }
 
 /** The sandbox of each preset as a turn takes it (`turn/start`'s `sandboxPolicy`). */

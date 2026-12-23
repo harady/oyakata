@@ -171,6 +171,8 @@ export async function changesPublishState(folder: unknown, dialog?: unknown): Pr
   if (!state) return null
   const { head, index, origin, occupied, revision } = state
   const where = await positionOf(repo, head)
+  // Whether anything is uncommitted is not told: no next step is offered from a guess.
+  if (!where) return null
   return {
     branch: head.branch,
     revision,
@@ -194,12 +196,13 @@ async function positionOf(repo: Repo, head: { branch: string; oid: string }) {
     gitIn(repo, ['rev-list', '--count', 'HEAD', '--not', '--remotes=origin', '--']),
     gitIn(repo, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']),
   ])
+  if (!status.ok) return null
   const [behind = 0, ahead = 0] = counts.ok ? counts.out.trim().split(/\s+/).map(Number) : []
   // With no copy of the branch on origin yet, everything origin has no ref for is still to push.
   const unsent = Number(unpublished.out.trim())
   const defaultName = base.ok ? base.out.trim().replace(/^origin\//, '') : ''
   return {
-    dirty: status.ok && status.out.trim() !== '',
+    dirty: status.out.trim() !== '',
     ahead: head.oid ? (counts.ok ? ahead : Number.isFinite(unsent) ? unsent : 0) : 0,
     behind: counts.ok ? behind : 0,
     isDefault: defaultName ? defaultName === head.branch : head.branch === 'main' || head.branch === 'master',

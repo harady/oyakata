@@ -1,4 +1,4 @@
-import { app, type IpcMain } from 'electron'
+import { app, type IpcMain, type WebContents } from 'electron'
 import { acpAgentArgs, acpAnnouncesOptions, acpCommandLine, acpCopiesForTerminal, acpForksChat, acpLiveConfigIds, acpLiveModes, type ChatAttachment, cleanCodexGoalChange, cleanCodexTurnOverrides, cleanStartingPoint, isValidOptionValue, parseState, vendorCommand, vendorEnv } from '@oyakata/core'
 import type { AcpSideQuestion, ClaudeSideQuestion, CodexSideQuestion } from '../../shared/api'
 import { copyAcpConversation } from '../acpCopy'
@@ -163,8 +163,29 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     goalChanged(sessionId, clean)
     return changeCodexGoal(sessionId, clean)
   })
-  ipcMain.handle('codex:follow-up-edit', (_e, sessionId: unknown, edit: unknown) => {
+  // A window closed or loaded again while one is edited there does not say that the edit is over.
+  const followUpHolds = new Map<string, () => void>()
+  const holdFollowUps = (page: WebContents, sessionId: string, on: boolean): boolean => {
+    followUpHolds.get(sessionId)?.()
+    if (on) {
+      const over = () => {
+        stop()
+        editCodexFollowUp(sessionId, { kind: 'hold', on: false })
+      }
+      const stop = () => {
+        followUpHolds.delete(sessionId)
+        page.removeListener('destroyed', over)
+        page.removeListener('did-navigate', over)
+      }
+      followUpHolds.set(sessionId, stop)
+      page.once('destroyed', over)
+      page.once('did-navigate', over)
+    }
+    return editCodexFollowUp(sessionId, { kind: 'hold', on })
+  }
+  ipcMain.handle('codex:follow-up-edit', (event, sessionId: unknown, edit: unknown) => {
     if (typeof sessionId !== 'string' || !edit || typeof edit !== 'object') return false
+    if ((edit as { kind?: unknown }).kind === 'hold') return holdFollowUps(event.sender, sessionId, (edit as { on?: unknown }).on === true)
     if (movingSessions.has(sessionId) || unconfirmedCodex.has(sessionId)) return false
     const { kind, text, attachments, id, by } = edit as Record<string, unknown>
     if (kind === 'add' && typeof text === 'string') return editCodexFollowUp(sessionId, { kind, text, attachments: cleanChatAttachments(attachments) })

@@ -107,6 +107,8 @@ export function streamStarted(
   p.write(claudeInitializeLine(`hello-${randomBytes(6).toString('hex')}`) + '\n')
   return (data, tasksOnly) => {
     if (sessions.get(sessionId) !== s) return
+    // Taken up from the session host: how full its window is, and its model, would be said with the next reply only.
+    if (tasksOnly) void askContextFill(sessionId, s, statusLine)
     let tasksChanged = false
     for (const line of s.lines.push(data)) {
       for (const event of parseClaudeStreamLine(line)) {
@@ -221,6 +223,9 @@ export function streamStopTask(sessionId: string, id: string) {
   return sessions.get(sessionId)?.tasks.stop(id) ?? false
 }
 
+/** Whether an image of this size goes in a message itself, rather than by its path. */
+export const sentAsPicture = (path: string, bytes: number): boolean => extname(path).toLowerCase() in IMAGE_TYPES && bytes <= CHAT_IMAGE_MAX_BYTES
+
 /** An image attached to a message, as a data URL; null when it cannot be read or is too large. */
 function imageData(path: string): string | null {
   const type = IMAGE_TYPES[extname(path).toLowerCase()]
@@ -283,6 +288,19 @@ function askStream(s: StreamSession, prefix: string, line: (id: string) => strin
     s.waiting.set(id, (event) => { clearTimeout(timer); s.waiting.delete(id); resolve(event) })
     s.p.write(line(id) + '\n')
   })
+}
+
+/** Asks what fills the window, and of which model, and says it as a reply would have, unless one has come meanwhile. */
+async function askContextFill(sessionId: string, s: StreamSession, statusLine: (payload: Record<string, unknown>) => void): Promise<void> {
+  // The answer gives the window's size too, taken in as it is read (see claudeStreamStatusLine).
+  const reply = await askStream(s, 'context', claudeContextUsageLine, 10_000)
+  const used = reply?.breakdown?.used
+  if (used === undefined || sessions.get(sessionId) !== s || s.status.usedTokens !== undefined) return
+  // Set here rather than named on the event: a model new to the status would drop the window just read.
+  if (reply?.model) s.status = { ...s.status, model: reply.model, repliedModel: reply.model }
+  const told = claudeStreamStatusLine(s.status, { kind: 'context', usedTokens: used })
+  s.status = told.status
+  if (told.payload) statusLine(told.payload)
 }
 
 /** The window is known per model, but what fills it can change every turn. Ask on opening the ring. */

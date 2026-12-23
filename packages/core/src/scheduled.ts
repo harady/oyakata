@@ -13,6 +13,7 @@
 import { cleanLaunchOptions, type LaunchOptions } from './launch.ts'
 import type { VendorId } from './index.ts'
 import { PULL_REQUEST_SIGNALS, type PullRequestSignal } from './pullRequestWatch.ts'
+import { unknownKeys } from './unknownKeys.ts'
 
 export type Schedule =
   | { kind: 'hourly'; minute: number }
@@ -286,7 +287,9 @@ export function decideDue(task: Pick<ScheduledTask, 'id' | 'enabled' | 'schedule
   if (!task.enabled || now <= since) return { run: null, skipped: [] }
   // Past a week back, nothing is run; only that week is looked at, so a long sleep stays cheap.
   const from = Math.max(since, now - SCHEDULED_CATCH_UP_MS)
-  const due = dueBetween(task.schedule, from, now)
+  // Every time of that week, also of a task due every minute (with an hour to spare for a clock change):
+  // cut short, the latest would not be the latest.
+  const due = dueBetween(task.schedule, from, now, SCHEDULED_CATCH_UP_MAX_MINUTES + 60)
   if (!due.length) return { run: null, skipped: [] }
   const latest = due[due.length - 1]!
   const grace = (task.catchUpMinutes ?? SCHEDULED_CATCH_UP_MAX_MINUTES) * 60_000
@@ -337,6 +340,13 @@ export function cleanPullRequestTrigger(value: unknown): ScheduledTask['pullRequ
   return { number: v.number as number, ...(signals.length ? { signals } : {}) }
 }
 
+// The keys of a task this version reads: the others are kept as they were (see unknownKeys). Held to
+// the type: one missing fails to compile.
+const TASK_KEY_LIST = ['id', 'name', 'enabled', 'schedule', 'vendor', 'cwd', 'prompt', 'launch', 'worktree', 'background', 'botId', 'reuseSession', 'continueSessionId', 'precheck', 'catchUpMinutes', 'pullRequest', 'createdAt'] as const satisfies readonly (keyof ScheduledTask)[]
+const everyTaskKey: Exclude<keyof ScheduledTask, (typeof TASK_KEY_LIST)[number]> extends never ? true : never = true
+void everyTaskKey
+const TASK_KEYS: ReadonlySet<string> = new Set(TASK_KEY_LIST)
+
 /** A task as saved or as the page gave it, checked; null when it is not one. */
 export function parseTask(value: unknown): ScheduledTask | null {
   const t = value as Record<string, unknown> | null
@@ -349,6 +359,8 @@ export function parseTask(value: unknown): ScheduledTask | null {
   const catchUpMinutes = cleanCatchUpMinutes(t.catchUpMinutes)
   const pullRequest = cleanPullRequestTrigger(t.pullRequest)
   return {
+    // What a newer version saved that this one does not know is kept, for going back to it.
+    ...unknownKeys(t, TASK_KEYS),
     id: t.id,
     name: typeof t.name === 'string' && t.name.trim() ? t.name.trim().slice(0, 120) : t.prompt.trim().slice(0, 60),
     enabled: t.enabled !== false,

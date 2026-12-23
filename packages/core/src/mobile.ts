@@ -10,7 +10,8 @@
 import { turnSince } from './yourTurn.ts'
 import type { PushSubscriptionInfo } from './webPush.ts'
 import type { PullRequestCheck } from './pullRequestChecks.ts'
-import { folderName, hasChatView, recentFolders, vendorById, VENDORS, type AppState, type VendorId } from './index.ts'
+import { unknownKeys } from './unknownKeys.ts'
+import { folderName, hasChatView, recentFoldersHere, vendorById, VENDORS, type AppState, type VendorId } from './index.ts'
 import type { SessionStatus } from './status.ts'
 import { isScratchFolder, NO_PROJECT_KEY, projectKey } from './projects.ts'
 import { projectFolder } from './worktrees.ts'
@@ -315,7 +316,7 @@ export function parseMobileStart(raw: unknown): MobileStart | null {
 
 function startChoices(state: AppState): MobileStartChoices {
   return {
-    folders: recentFolders(state.sessions).map((path) => ({ path, name: folderName(path) })),
+    folders: recentFoldersHere(state.sessions).map((path) => ({ path, name: folderName(path) })),
     agents: VENDORS.filter((v) => !v.extra && v.id !== 'shell').map((v) => ({ id: v.id, label: v.label })),
   }
 }
@@ -465,6 +466,32 @@ export function mobileChecks(held: { number: number; url: string; at: number; ch
   }
 }
 
+/** What a phone reads of a pull request: its description and the latest comments and reviews, as plain text, newest first. */
+export interface MobileActivity {
+  number: number
+  url: string
+  description?: string
+  comments: { author: string; body: string; at: string }[]
+  reviews: { author: string; body: string; at: string; state: string }[]
+}
+
+const MOBILE_ACTIVITY_ROWS = 10
+const MOBILE_ACTIVITY_BODY = 1500
+
+/** Where a phone asks for the pull request of a session's branch to be read. */
+export const mobileActivityPath = (sessionId: string): string => `/api/pr-activity?${new URLSearchParams({ session: sessionId })}`
+
+export function mobileActivity(held: { number: number; url: string }, activity: { description?: string; comments: readonly { author: string; body: string; at: string }[]; reviews: readonly { author: string; body: string; at: string; state: string }[] }): MobileActivity {
+  const cut = (text: string) => (text.length > MOBILE_ACTIVITY_BODY ? `${text.slice(0, MOBILE_ACTIVITY_BODY)}…` : text)
+  return {
+    number: held.number,
+    url: held.url,
+    ...(activity.description ? { description: cut(activity.description) } : {}),
+    comments: activity.comments.slice(0, MOBILE_ACTIVITY_ROWS).map((c) => ({ author: c.author, body: cut(c.body), at: c.at })),
+    reviews: activity.reviews.slice(0, MOBILE_ACTIVITY_ROWS).map((r) => ({ author: r.author, body: cut(r.body), at: r.at, state: r.state })),
+  }
+}
+
 /** A paired phone as the app keeps it (mobile-devices.json). */
 export interface StoredMobileDevice {
   id: string
@@ -481,15 +508,29 @@ export interface StoredMobileDevice {
 /** The most subscriptions a phone keeps; a new one beyond them takes the place of the oldest. */
 export const PUSH_PER_DEVICE = 4
 
-/** The phones kept in the file, as read: one that is not whole is left out. `subscriptionOf` checks a push subscription (null: not one this app takes). */
+// The keys of a paired phone this version reads: the others are kept as they were (see unknownKeys).
+// Held to the type: one missing fails to compile.
+const DEVICE_KEY_LIST = ['id', 'name', 'named', 'tokenHash', 'createdAt', 'lastSeenAt', 'push'] as const satisfies readonly (keyof StoredMobileDevice)[]
+const everyDeviceKey: Exclude<keyof StoredMobileDevice, (typeof DEVICE_KEY_LIST)[number]> extends never ? true : never = true
+void everyDeviceKey
+const DEVICE_KEYS: ReadonlySet<string> = new Set(DEVICE_KEY_LIST)
+
+/**
+ * The phones kept in the file, as read: one that is not whole is left out. `subscriptionOf` checks a
+ * push subscription (null: not one this app takes). A phone keeps what a newer version saved of it
+ * that this one does not know. One this version cannot read is not kept, unlike what the other files
+ * keep: it could not be seen or removed here, and a phone removed here must stay removed.
+ */
 export function parseMobileDevices(raw: unknown, subscriptionOf: (raw: unknown) => PushSubscriptionInfo | null): StoredMobileDevice[] {
   if (!Array.isArray(raw)) return []
   return raw.flatMap((d): StoredMobileDevice[] => {
+    if (!d || typeof d !== 'object') return []
     const x = d as Partial<StoredMobileDevice>
     const push = Array.isArray(x.push) ? x.push.flatMap((p) => subscriptionOf(p) ?? []).slice(-PUSH_PER_DEVICE) : []
     return typeof x.id === 'string' && typeof x.tokenHash === 'string' && typeof x.createdAt === 'number'
       ? [
           {
+            ...unknownKeys(x, DEVICE_KEYS),
             id: x.id,
             name: mobileDeviceName(x.name),
             ...(x.named === true ? { named: true as const } : {}),

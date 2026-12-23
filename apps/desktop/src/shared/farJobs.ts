@@ -5,7 +5,7 @@ import { StringDecoder } from 'node:string_decoder'
 /** What the line with the helper's answer starts with. */
 export const FAR_ANSWER = 'oyakata answers: '
 
-/** `env`: the environment programs get there, and the person's shell's (null when it did not start or end). */
+/** `env`: the environment programs get there, and the person's shell's (null when it did not start or end, and on Windows, where they are the same). */
 export interface FarEnvironments {
   plain: Record<string, string>
   shell: Record<string, string> | null
@@ -34,6 +34,15 @@ export interface FarCheckJob {
   ms: number
 }
 
+/** `program`: a command, made into the program that starts it without a shell there, and what it is given. */
+export interface FarProgramJob {
+  words: string[]
+  env: Record<string, string>
+}
+
+/** The program and what it is given; else why it cannot be started that way. */
+export type FarProgram = { file: string; args: string[] } | { error: string }
+
 /** What one of them did. `missing`: there is no such program there. */
 export interface FarChecked {
   missing?: true
@@ -41,6 +50,14 @@ export interface FarChecked {
   code: number | null
   /** What it printed, its errors too: its start. */
   output: string
+}
+
+/** On Windows, in the folder of what a host keeps: what it runs from. A program's command line can be read there by an administrator only. */
+export const COPIES_FILE = 'copies.json'
+export interface CopiesUsed {
+  pid: number
+  /** The names of their folders in `~/.oyakata/host`. */
+  copies: string[]
 }
 
 /** The most folders told of one folder. */
@@ -53,8 +70,12 @@ export type FarFolders =
       path: string
       /** Those in it, by name; `git`: a repository or a worktree. Hidden ones are left out. */
       folders: { name: string; git: boolean }[]
+      /** How many more there are, not told. */
+      more?: number
       /** Whether the folder itself is one. */
       git: boolean
+      /** What is listed are the drives of a Windows machine, above all its folders: none to work in itself. */
+      drives?: true
     }
   /** Why it cannot be shown: there is none of that name, or it is not the person's to open. */
   | { problem: 'missing' | 'denied' }

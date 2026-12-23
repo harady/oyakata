@@ -48,6 +48,8 @@ const releaseFollowUps = join(userData, 'release-follow-ups')
 const finishFirstCompaction = join(userData, 'finish-first-compaction')
 const finishFailedCompaction = join(userData, 'finish-failed-compaction')
 const finishLimit = join(userData, 'finish-limit')
+const networkBack = join(userData, 'network-back')
+const commandGo = join(userData, 'command-go')
 const finishHello = join(userData, 'finish-hello')
 const finishOrdinaryCompactPrompt = join(userData, 'finish-ordinary-compact-prompt')
 const finishRecordedChanges = join(userData, 'finish-recorded-changes')
@@ -269,6 +271,14 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       } else if (text === 'No files need changing' && previousDiffTurn) {
         out({ method: 'turn/diff/updated', params: { threadId, turnId: previousDiffTurn, diff: 'A stale snapshot.' } })
         await reply('No edits in this turn.')
+      } else if (text === 'lose the network') {
+        // As Codex says a request failed and it will try again, until the network is back.
+        out({ method: 'error', params: { threadId, turnId: turn, willRetry: true, error: { message: 'Reconnecting... 2/5', codexErrorInfo: 'other', additionalDetails: null } } })
+        await waitForSignal(${JSON.stringify(networkBack)})
+        // Back, it runs a command before it writes a word.
+        out({ method: 'item/started', params: { threadId, turnId: turn, item: { type: 'commandExecution', id: 'exec-net', processId: 'p-net', source: 'agent', command: 'node --version', commandActions: [{ type: 'unknown', command: 'node --version' }], status: 'inProgress', cwd: process.cwd(), aggregatedOutput: null, exitCode: null, durationMs: null } } })
+        await waitForSignal(${JSON.stringify(commandGo)})
+        await reply('Back online.')
       } else if (text === 'hit limit') {
         await waitForSignal(${JSON.stringify(finishLimit)})
         // As codex-cli 0.177.3 ends a turn its usage limit stops: it says its limits first, here
@@ -853,6 +863,16 @@ try {
   check('its answer goes back by question', await until(async () => (await page.locator('.chat-list').innerText()).includes('You chose Blue.')))
   await settled(page)
 
+  // The network is lost in the middle of a turn: the chat says it is trying again, and goes on once it is back.
+  await box.fill('lose the network')
+  await box.press('Enter')
+  check('a turn that cannot reach the service says it tries again', await until(async () => (await page.locator('.chat-working').innerText()).includes('Cannot reach the service, trying again (2 of 5)')), await page.locator('.chat-working').innerText().catch(() => 'none'))
+  writeFileSync(networkBack, '')
+  check('once it is back and runs a command, the note goes before any words', await until(async () => (await page.locator('.chat-working').count()) === 1 && !(await page.locator('.chat-working').innerText()).includes('Cannot reach'), 3000), await page.locator('.chat-working').innerText().catch(() => 'none'))
+  writeFileSync(commandGo, '')
+  check('and once it is back the reply comes and the note goes', await until(async () => (await page.locator('.chat-list').innerText()).includes('Back online.') && (await page.locator('.chat-working').count()) === 0))
+  await settled(page)
+
   // Codex's usage limit ends a turn: the pane says which and when it resets, and goes on then if asked.
   // The page's clock is moved on from here, for the app's own wait of several seconds.
   await page.clock.install()
@@ -1180,10 +1200,19 @@ try {
   check('Ctrl+Enter in an empty box steers the first follow-up into the running turn', await until(() => sent().some((m) =>
     m.method === 'turn/steer' && m.params.input.some((x) => x.text === 'key follow-up'))))
   check('and the others stay queued', await until(async () => (await records.count()) === 2 && (await records.first().innerText()).includes('edited follow-up')))
+  // The turn ends while the first is being edited: it waits, with those after it, until that is done.
+  await records.first().getByRole('button', { name: 'Edit', exact: true }).click()
+  const openEdit = pending.getByRole('textbox', { name: 'Edit queued message' })
+  await openEdit.fill('edited as the turn ended')
   writeFileSync(releaseFollowUps, '')
+  await page.waitForTimeout(3_000)
+  const keptEdit = await openEdit.inputValue({ timeout: 1_000 }).catch(() => null)
+  check('a follow-up being edited is not sent as the turn ends', keptEdit === 'edited as the turn ended' &&
+    !sent().some((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === 'edited follow-up')), String(keptEdit))
+  if (keptEdit !== null) await pending.getByRole('button', { name: 'Save', exact: true }).click()
   check('the next two turns start in queue order after completion', await until(() => {
     const turns = sent().filter((m) => m.method === 'turn/start')
-    const first = turns.findIndex((m) => m.params.input.some((x) => x.text === 'edited follow-up'))
+    const first = turns.findIndex((m) => m.params.input.some((x) => x.text === 'edited as the turn ended'))
     return first > 0 && turns[first + 1]?.params.input.some((x) => x.text === 'first follow-up') &&
       !turns.some((m) => m.params.input.some((x) => x.text === 'removed follow-up'))
   }))

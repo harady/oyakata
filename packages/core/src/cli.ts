@@ -23,7 +23,8 @@ import { parseTerminalRead, TERMINAL_READ_DEFAULT_LINES, TERMINAL_READ_MAX_LINES
 import { parseSessionCompact, type SessionCompactRequest } from './sessionCompact.ts'
 import { parseScheduleCommand, SCHEDULE_HELP, type ScheduleRequest } from './scheduleCommand.ts'
 import { ITEM_HELP, parseItemCommand, type ItemRequest } from './itemCommand.ts'
-import { PULL_REQUEST_HELP, parsePullRequestCommand, type PullRequestWatchRequest } from './pullRequestCommand.ts'
+import { linkPullRequest, pullRequestName, unlinkPullRequest } from './pullRequestLinks.ts'
+import { PULL_REQUEST_HELP, parsePullRequestCommand, type PullRequestLinkRequest, type PullRequestListRequest, type PullRequestWatchRequest } from './pullRequestCommand.ts'
 
 export const CLI_SESSION_VAR = 'OYAKATA_SESSION_ID'
 export const CLI_URL_VAR = 'OYAKATA_CLI_URL'
@@ -191,6 +192,8 @@ export type CliRequest =
   | ScheduleRequest
   | ItemRequest
   | PullRequestWatchRequest
+  | PullRequestListRequest
+  | PullRequestLinkRequest
 
 /** `oyakata debug profile`: where the app's time goes, measured for a while (see debugProfile.ts). */
 export interface DebugProfileRequest {
@@ -203,7 +206,7 @@ export const DEBUG_PROFILE_SECONDS = 60
 export const DEBUG_PROFILE_MAX_SECONDS = 300
 
 /** The requests the app's main process answers itself; the others go to the window. */
-export type MainCliRequest = AskRequest | SecretCommand | BrowserCommand | SessionRenameOtherRequest | WorkbenchWriteRequest | SessionListRequest | SessionSendRequest | SessionReadRequest | TerminalReadRequest | SessionWatchRequest | SessionCompactRequest | DebugProfileRequest | CliWorktreeRequest | CliInventoryRequest | CliFileRequest | ScheduleRequest | ItemRequest | PullRequestWatchRequest
+export type MainCliRequest = AskRequest | SecretCommand | BrowserCommand | SessionRenameOtherRequest | WorkbenchWriteRequest | SessionListRequest | SessionSendRequest | SessionReadRequest | TerminalReadRequest | SessionWatchRequest | SessionCompactRequest | DebugProfileRequest | CliWorktreeRequest | CliInventoryRequest | CliFileRequest | ScheduleRequest | ItemRequest | PullRequestWatchRequest | PullRequestListRequest
 /** The requests the window answers, as it holds the state they change. */
 export type WindowCliRequest = Exclude<CliRequest, MainCliRequest>
 
@@ -898,6 +901,12 @@ export function applyCliRequest(state: AppState, sessionId: string, request: Exc
   }
   if (request.kind === 'session-note') {
     return { state: setSessionNote(state, sessionId, request.note), reply: { ok: true, message: request.note ? `Noted on "${session.title}": ${request.note}` : `Took the note away from "${session.title}"` } }
+  }
+  if (request.kind === 'pr-link') {
+    const name = pullRequestName(request.url)
+    const change = request.action === 'link' ? linkPullRequest : unlinkPullRequest
+    if (request.action === 'unlink' && !session.pullRequestLinks?.some((l) => l.toLowerCase() === request.url.toLowerCase())) return { state, reply: { ok: false, message: `oyakata: ${name} is not linked to this session` } }
+    return { state: change(state, sessionId, request.url), reply: { ok: true, message: request.action === 'link' ? `Linked ${name} to "${session.title}"` : `${name} is no longer linked to "${session.title}"` } }
   }
   if (request.kind === 'workbench-place') return placeOnWorkbench(state, request)
   const wb = workbenchForSession(state, sessionId)

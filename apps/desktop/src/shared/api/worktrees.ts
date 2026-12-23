@@ -44,8 +44,16 @@ export type CreateWorktreeResult =
 export interface WorktreeState {
   changes: string[]
   ignored: string[]
+  /** Its submodules with commits or stashes that are on no remote: they go with the worktree. */
+  submodules?: string[]
+  /** It is on no branch, with commits that are on none: they go with the worktree. The latest of them. */
+  detached?: string
   /** Null when it could not be found out. */
   unmerged: boolean | null
+  /** Its changes could not be read, so the empty lists say nothing. */
+  unread?: true
+  /** Its repository is not there, so git can delete nothing of it; and whether its own folder still is. */
+  repositoryGone?: { folderLeft: boolean }
 }
 
 export interface ArchivedWorktreeCandidate {

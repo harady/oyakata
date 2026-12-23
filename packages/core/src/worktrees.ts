@@ -35,7 +35,10 @@ export interface SessionWorktree {
    * deletes the worktree with it, never the branch.
    */
   keepsBranch?: true
-  /** Made with it, under the same name, in the repositories of its project's other folders (see projectFolders.ts). */
+  /**
+   * Made with it, under the same name, in the repositories of its project's other folders (see
+   * projectFolders.ts). An existing one's are only worked in: none is deleted with the session.
+   */
   others?: OtherWorktree[]
   /**
    * Its name, when its folder is not called so: made side by side with the others, each folder is
@@ -164,7 +167,7 @@ export function cleanWorktree(raw: unknown): SessionWorktree | undefined {
   if (existing === true) tree.existing = true
   else if (keepsBranch === true) tree.keepsBranch = true
   if (typeof name === 'string' && isWorktreeName(name)) tree.name = name
-  if (!tree.existing && Array.isArray(others)) {
+  if (Array.isArray(others)) {
     const clean = others.slice(0, 16).map(cleanWorktree).filter((o) => o !== undefined).map((o) => ({ root: o.root, path: o.path, branch: o.branch }))
     if (clean.length) tree.others = clean
   }
@@ -199,6 +202,15 @@ export function worktreesToDelete(sessions: readonly Pick<Session, 'id' | 'cwd' 
   return [...others, tree]
 }
 
+/**
+ * A worktree found there already, with those another session had made with it: one more session in it
+ * works on the same change, so in the same worktrees of the other repositories, not in their main folders.
+ */
+export function withWorktreesMadeWith(found: SessionWorktree, sessions: readonly Pick<Session, 'worktree'>[]): SessionWorktree {
+  const others = sessions.find(({ worktree: w }) => w?.others && w.branch === found.branch && isFolderIn(w.path, found.path) && isFolderIn(found.path, w.path))?.worktree?.others
+  return others ? { ...found, others } : found
+}
+
 /** `folder`, which is `from` or in it, at the same place in `to`. */
 export function sameFolderIn(folder: string, from: string, to: string): string {
   const inside = folder.slice(from.replace(/[\\/]+$/, '').length).replace(/^[\\/]+|[\\/]+$/g, '')
@@ -216,4 +228,12 @@ export function projectFolder(session: Pick<Session, 'cwd' | 'worktree'>): strin
   const tree = session.worktree
   if (!tree) return session.cwd
   return isFolderIn(session.cwd, tree.path) ? sameFolderIn(session.cwd, tree.path, tree.root) : tree.root
+}
+
+/**
+ * The folder a person is asked to trust for a session: for one in a worktree made for it, the
+ * repository's, as the next session gets another worktree of the same files and would ask again.
+ */
+export function folderToTrust(session: Pick<Session, 'cwd' | 'worktree'>): string {
+  return session.worktree && !session.worktree.existing ? projectFolder(session) : session.cwd
 }

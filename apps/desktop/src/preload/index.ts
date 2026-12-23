@@ -4,6 +4,7 @@ import type { AgentEvent, KeepAwakeStatus, OyakataApi, SessionAnnouncement, Stat
 import { botsApi } from './bots'
 import { phoneApi } from './phone'
 import { gitApi } from './git'
+import { machinesApi } from './machines'
 import { pullRequestsApi } from './pullRequests'
 import { worktreesApi } from './worktrees'
 import { filesApi } from './files'
@@ -17,6 +18,7 @@ const api: OyakataApi = {
   ...worktreesApi,
   ...pullRequestsApi,
   ...gitApi,
+  ...machinesApi,
   ...phoneApi,
   ...botsApi,
   platform: process.platform,
@@ -213,6 +215,7 @@ const api: OyakataApi = {
   deletePastConversation: (file, vendor) => ipcRenderer.invoke('history:delete', file, vendor),
   launchParent: (vendorSessionId) => ipcRenderer.invoke('history:launchParent', vendorSessionId),
   conversationGone: (vendor, conversationId, command) => ipcRenderer.invoke('history:gone', vendor, conversationId, command),
+  conversationOpenElsewhere: (vendor, conversationId) => ipcRenderer.invoke('history:openElsewhere', vendor, conversationId),
   pastTranscript: (file, vendor) => ipcRenderer.invoke('history:transcript', file, vendor),
   agentChildTurns: (sessionId, agentId) => ipcRenderer.invoke('agent:child-turns', sessionId, agentId),
   pickFiles: () => ipcRenderer.invoke('dialog:pickFiles'),
@@ -360,7 +363,7 @@ const api: OyakataApi = {
     ipcRenderer.on('app:fold', handler)
     return () => ipcRenderer.removeListener('app:fold', handler)
   },
-  folded: (view) => ipcRenderer.send('app:folded', view),
+  folded: (view, stay) => ipcRenderer.send('app:folded', view, stay),
   foldedView: () => ipcRenderer.invoke('app:folded-view'),
   pendingNotificationClick: () => ipcRenderer.invoke('notify:pending'),
   onNotificationClick: (listener) => {
