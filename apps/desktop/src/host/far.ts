@@ -212,7 +212,7 @@ function running(): string {
     const said = spawnSyncHidden('ps', ['-xwwo', 'args='], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
     // Not told, none is taken for unused.
     if (said.error || said.status !== 0) throw said.error ?? new Error(`ps ended with ${said.status}`)
-    return said.stdout
+    return String(said.stdout)
   }
   let all = ''
   for (const pid of readdirSync('/proc')) {
