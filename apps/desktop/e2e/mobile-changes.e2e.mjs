@@ -55,6 +55,13 @@ writeFileSync(pullChecks, JSON.stringify({ 7: [
   { name: 'screen checks', bucket: 'fail', link: 'https://github.com/example/web/actions/runs/1/job/2' },
   { name: 'unit tests', bucket: 'pending' },
 ] }))
+// What it says on its page: a description, a comment and a review, one of them with markup that must stay text.
+const pullView = join(userData, 'pr-view.json')
+writeFileSync(pullView, JSON.stringify({ 7: {
+  description: 'Adds the home page.\nSee <b>notes</b> [link](https://example.com).',
+  comments: [{ author: { login: 'alice' }, body: 'Please add a test <img src=x onerror=alert(1)>', createdAt: '2026-12-23T01:00:00Z' }],
+  reviews: [{ author: { login: 'bob' }, body: 'Looks fine', submittedAt: '2026-12-23T02:00:00Z', state: 'CHANGES_REQUESTED' }],
+} }))
 mkdirSync(plain)
 
 // A conversation long enough to scroll, as Claude Code keeps it; its CLI is not started here.
@@ -105,6 +112,7 @@ const app = await electron.launch({
     CLAUDE_CONFIG_DIR: claudeHome,
     OYAKATA_E2E_PULL_REQUESTS: pulls,
     OYAKATA_E2E_PULL_REQUEST_CHECKS: pullChecks,
+    OYAKATA_E2E_PULL_REQUEST_VIEW: pullView,
   },
 })
 const shot = async (name) => {
@@ -182,7 +190,15 @@ try {
     return (await pr.innerText()).includes('1 failed, 1 running, 1 passed')
   }, 30_000), (await list.innerText()).replace(/\s+/g, ' ').slice(0, 300))
   check('those not passed are named, the failed one a link to its page', (await pr.locator('li').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim()).join(' | ') === '✕ screen checks | ● unit tests' && (await pr.getByRole('link', { name: 'screen checks' }).getAttribute('href')) === 'https://github.com/example/web/actions/runs/1/job/2')
-  check('nothing to merge or run again', (await pr.getByRole('button').count()) === 0)
+  check('nothing to merge or run again: only the button that reads its words', (await pr.getByRole('button').allInnerTexts()).join('|') === 'Read the description, comments and reviews')
+  // Read when asked, as plain text, the newest first.
+  await pr.getByRole('button', { name: 'Read the description, comments and reviews' }).click()
+  check('its description is read as text', await until(async () => (await pr.innerText()).includes('Adds the home page.') && (await pr.innerText()).includes('<b>notes</b> [link](https://example.com).')), (await pr.innerText()).slice(0, 300))
+  check('with the review first, then the comment', await until(async () => {
+    const text = (await pr.innerText()).replace(/\s+/g, ' ')
+    return text.indexOf('bob · changes requested') >= 0 && text.indexOf('bob') < text.indexOf('alice') && text.includes('Please add a test <img src=x onerror=alert(1)>')
+  }), (await pr.innerText()).slice(0, 400))
+  check('nothing in them is a link or markup', (await pr.locator('.phone-pr-words a, .phone-pr-words img, .phone-pr-words b').count()) === 0)
   // Switched to another branch, or to none, the folder is not the pull request's any more.
   const refreshed = async (gone) => until(async () => {
     await list.getByRole('button', { name: 'Refresh' }).click()

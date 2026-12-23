@@ -7,7 +7,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { mobileChangesPath, phonePathHidden, type MobileCommitWhy, type BranchFile, type ChangeGroup, type MobileChanges, type MobileChecks, type MobileFileAsk, type MobileFileDiff, type MobileSession } from '@oyakata/core'
+import { mobileActivityPath, mobileChangesPath, phonePathHidden, type MobileCommitWhy, type BranchFile, type ChangeGroup, type MobileActivity, type MobileChanges, type MobileChecks, type MobileFileAsk, type MobileFileDiff, type MobileSession } from '@oyakata/core'
 import { DiffView } from '../chatDiff'
 import { t } from '../i18n'
 import { agoText } from '../usage'
@@ -133,7 +133,7 @@ export function PhoneChanges(props: { session: MobileSession }) {
           <div className="phone-files">
             {failed && <p className="phone-note" role="status">{t('The changes could not be read from the computer.')}</p>}
             {changes && !changes.total.files && <p className="phone-note">{t('No changes')}</p>}
-            {checks && <Checks checks={checks} />}
+            {checks && <Checks checks={checks} sessionId={id} />}
             {changes && (['uncommitted', 'committed'] as const).map((group) => (
               <FileGroup key={group} group={group} changes={changes} onOpen={(chosen) => {
                 history.pushState({ changes: id, file: chosen.path }, '')
@@ -197,7 +197,14 @@ function CommitBox(props: { sessionId: string; stamp: string; count: number; onD
 }
 
 /** The pull request's checks as the computer last saw them; each not passed opens its page on GitHub. */
-function Checks({ checks }: { checks: MobileChecks }) {
+function Checks({ checks, sessionId }: { checks: MobileChecks; sessionId: string }) {
+  // Read only when asked: the computer asks GitHub for it.
+  const [activity, setActivity] = useState<'idle' | 'reading' | 'failed' | MobileActivity>('idle')
+  const read = async () => {
+    setActivity('reading')
+    const answer = (await readFromComputer(mobileActivityPath(sessionId)).catch(() => undefined)) as { activity?: MobileActivity | null } | undefined
+    setActivity(answer?.activity ?? 'failed')
+  }
   // How long ago they were read goes on while the screen stays open.
   const [, setTick] = useState(0)
   useEffect(() => {
@@ -223,7 +230,39 @@ function Checks({ checks }: { checks: MobileChecks }) {
           </li>
         ))}
       </ul>
+      {activity === 'idle' || activity === 'reading' || activity === 'failed' ? (
+        <>
+          <button type="button" className="phone-new" disabled={activity === 'reading'} onClick={() => void read()}>
+            {activity === 'reading' ? t('Reading…') : t('Read the description, comments and reviews')}
+          </button>
+          {activity === 'failed' && <p role="status">{t('They could not be read from the computer.')}</p>}
+        </>
+      ) : (
+        <PullRequestWords activity={activity} />
+      )}
     </section>
+  )
+}
+
+/** A pull request's words as plain text: whatever they say stays text, never a link or markup. */
+function PullRequestWords({ activity }: { activity: MobileActivity }) {
+  const rows = [
+    ...activity.reviews.map((r) => ({ ...r, kind: r.state })),
+    ...activity.comments.map((c) => ({ ...c, kind: '' })),
+  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+  return (
+    <div className="phone-pr-words">
+      {activity.description && <p className="phone-pr-body">{activity.description}</p>}
+      {!activity.description && !rows.length && <p>{t('No description, comments or reviews')}</p>}
+      <ul>
+        {rows.map((r, i) => (
+          <li key={i}>
+            <b>{r.author || '?'}</b>{r.kind ? ` · ${r.kind.toLowerCase().replace(/_/g, ' ')}` : ''}{r.at ? ` · ${agoText(Date.parse(r.at), Date.now())}` : ''}
+            {r.body && <p className="phone-pr-body">{r.body}</p>}
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 
