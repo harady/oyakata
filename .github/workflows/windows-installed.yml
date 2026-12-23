@@ -20,6 +20,10 @@ on:
       from:
         description: Older published version that updates itself to the newest, and is uninstalled as it runs
         default: '0.1.16'
+      candidate:
+        description: Build this branch as the newer version (one patch above the one in package.json) and update the older one to it, instead of downloading a published newer installer
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -127,7 +131,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        from: ['0.1.4', '0.1.13', '0.1.23']
+        from: ${{ fromJSON(inputs.candidate && format('["{0}"]', inputs.from) || '["0.1.4","0.1.13","0.1.23"]') }}
     env:
       FROM: ${{ matrix.from }}
       VERSION: ${{ inputs.version || '0.1.28' }}
@@ -151,11 +155,24 @@ jobs:
           $root = Join-Path $env:RUNNER_TEMP 'upgrade-check'
           New-Item -Type Directory -Path $root | Out-Null
           foreach ($pair in @(@('old', $env:FROM), @('new', $env:VERSION))) {
+            if ($pair[0] -eq 'new' -and '${{ inputs.candidate }}' -eq 'true') { continue }
             if ($pair[1] -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected a version number' }
             gh release download "v$($pair[1])" --repo harady/oyakata --pattern "Oyakata-Setup-$($pair[1]).exe" --output "$root/$($pair[0]).exe"
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
           "CHECK_ROOT=$root" >> $env:GITHUB_ENV
+      - name: Build this branch as the newer installer
+        if: ${{ inputs.candidate }}
+        run: |
+          pnpm install --frozen-lockfile
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node apps/desktop/e2e/candidate-version.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pnpm --filter @oyakata/desktop exec electron-vite build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pnpm --filter @oyakata/desktop exec electron-builder --win --publish never
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item (Get-ChildItem apps/desktop/dist/Oyakata-Setup-*.exe | Select-Object -First 1).FullName "$env:CHECK_ROOT/new.exe"
       - name: Use the older version, install the newer one over it, and look for what was made
         run: node --experimental-strip-types apps/desktop/e2e/installed-upgrade.mjs
 
@@ -166,7 +183,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        from: ['0.1.4', '0.1.13', '0.1.23']
+        from: ${{ fromJSON(inputs.candidate && format('["{0}"]', inputs.from) || '["0.1.4","0.1.13","0.1.23"]') }}
     env:
       FROM: ${{ matrix.from }}
       VERSION: ${{ inputs.version || '0.1.28' }}
@@ -193,10 +210,19 @@ jobs:
           root="$RUNNER_TEMP/upgrade-check"
           mkdir -p "$root"
           for pair in "old:$FROM" "new:$VERSION"; do
+            [ "${pair%:*}" = new ] && [ "${{ inputs.candidate }}" = true ] && continue
             version="${pair#*:}"
             [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Expected a version number'; exit 1; }
             gh release download "v$version" --repo harady/oyakata --pattern "Oyakata-$version-amd64.deb" --output "$root/${pair%:*}.deb"
           done
           echo "CHECK_ROOT=$root" >> "$GITHUB_ENV"
+      - name: Build this branch as the newer package
+        if: ${{ inputs.candidate }}
+        run: |
+          pnpm install --frozen-lockfile
+          node apps/desktop/e2e/candidate-version.mjs
+          pnpm --filter @oyakata/desktop exec electron-vite build
+          pnpm --filter @oyakata/desktop exec electron-builder --linux deb --publish never
+          cp apps/desktop/dist/Oyakata-*-amd64.deb "$CHECK_ROOT/new.deb"
       - name: Use the older version, install the newer one over it, and look for what was made
         run: xvfb-run -a node --experimental-strip-types apps/desktop/e2e/installed-upgrade.mjs
