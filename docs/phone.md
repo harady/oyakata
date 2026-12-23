@@ -48,7 +48,7 @@ From a notebook, say, you can go on with the sessions running in the Oyakata at 
 
 1. On the computer at home, set the page up as in [Connect](#connect), show a pairing code and choose **Copy link**.
 2. Send the link to yourself. It works once, within 10 minutes, and whoever has it can pair, so give it to nobody else.
-3. In the notebook's Oyakata, choose **View → Open another computer…** (or right-click **+** in a pane), and paste the link. Check the address it shows, then choose **Connect**.
+3. In the notebook's Oyakata, choose **View → Open another computer…**, and paste the link. Check the address it shows, then choose **Connect**. (The menu of a right-click on a pane's **+** has it too.)
 
 The notebook needs Tailscale too, signed in with the same account, unless the computer at home uses the relay.
 
