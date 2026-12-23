@@ -2101,9 +2101,9 @@ try {
   writeFileSync(join(claudeConfig, 'busy-done'), '')
   await page.locator('.pane .tab-status.ts-waiting').waitFor({ timeout: 15_000 })
   await page.waitForTimeout(2_000)
-  const still = await changed.inputValue({ timeout: 1_000 }).catch(() => null)
-  check('a queued message being changed is not handed over as the turn ends', still === 'Words first, changed' && (await chat.getByText(/^Echo: Words first/).count()) === 0, String(still))
-  if (still !== null) await changing.getByRole('button', { name: 'Save', exact: true }).click()
+  const keptEdit = await changed.inputValue({ timeout: 1_000 }).catch(() => null)
+  check('a queued message being changed is not handed over as the turn ends', keptEdit === 'Words first, changed' && (await chat.getByText(/^Echo: Words first/).count()) === 0, String(keptEdit))
+  if (keptEdit !== null) await changing.getByRole('button', { name: 'Save', exact: true }).click()
   const pictureEcho = chat.getByText(/^Echo: .*attachments[\\/]pasted-.*\.png.*Then a picture$/)
   const inOrder = await pictureEcho.waitFor({ timeout: 15_000 }).then(async () => {
     const replies = await chat.locator('.md p').allInnerTexts()
