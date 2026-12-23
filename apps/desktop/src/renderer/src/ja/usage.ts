@@ -7,6 +7,12 @@ export const usage: Readonly<Record<string, string>> = {
   'The app will continue then.': 'リセットされたら、自動で続行します。',
   'Continue when it resets': 'リセットされたら続行',
   'Do not continue automatically': '自動で続行しない',
+  'Handed off to {agent}.': '{agent} に引き継ぎました。',
+  'Open the new session': '引き継ぎ先を開く',
+  'Hand off…': '引き継ぐ…',
+  'At its limit': '上限に達しています',
+  'The conversation so far is passed to a new session in the same folder. It counts toward the usage of the agent you choose.': 'ここまでの会話を渡し、同じフォルダーで新しいセッションを始めます。選んだエージェントの使用量が減ります。',
+  'This chat will then not continue automatically.': 'このチャットの自動の続行は取り消します。',
   // With a space before the number: it comes right after a Japanese word.
   '5-hour': ' 5 時間',
   'Shows after a reply': '返事のあとに出ます',

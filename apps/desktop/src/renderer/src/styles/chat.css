@@ -285,6 +285,12 @@
 .setup-ask-command { flex-basis: 100%; order: 1; margin: 0; max-height: 9em; overflow: auto; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); font: 12px ui-monospace, Consolas, monospace; font-weight: 400; white-space: pre-wrap; }
 .sign-in-bar.setup-ask button { order: 2; }
 .sign-in-bar.usage-limit { background: var(--side); color: var(--ink); font-weight: 400; }
+/* In a narrow pane the buttons go under the words, at the right, where their menu has room. */
+.sign-in-bar.limit-bar { flex-wrap: wrap; justify-content: flex-end; gap: 6px 10px; }
+.sign-in-bar.limit-bar > span { flex: 1 1 280px; }
+.limit-bar .menu-item span { flex: none; }
+.limit-bar .menu-item .mi-text { flex: 1; }
+.pane[data-vendor] .limit-bar .options-chip { border-color: var(--line); background: var(--field); color: var(--ink); padding: 0 7px; }
 .sign-in-bar.login-ending { font-weight: 700; }
 .sign-in-bar.signed-in { background: var(--side); color: var(--ink); }
 .setup-row .setup-command { flex: 1; width: 220px; max-width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; background: var(--panel); color: inherit; }
