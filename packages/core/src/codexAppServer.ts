@@ -14,6 +14,7 @@
 // The format is Codex's own and changes between versions, so everything here is defensive: a line
 // that cannot be understood is skipped, never fatal.
 
+import { codexPreset } from './agentInfo.ts'
 import type { AskQuestion, AskSelection } from './agentPrompts.ts'
 import type { ApprovalAnswer, ApprovalRequest, PermissionSuggestion, TurnPermissions } from './approval.ts'
 import type { AgentHookEvent } from './status.ts'
@@ -533,10 +534,14 @@ export function codexInitializeLines(id: number, version: string, experimental =
   }), JSON.stringify({ method: 'initialized' })]
 }
 
-/** Codex's sandbox and approval policy for each of the app's permission presets (see launch.ts). */
-const PRESETS: Record<string, { sandbox: string; approvalPolicy: string }> = {
-  'read-only': { sandbox: 'read-only', approvalPolicy: 'on-request' },
-  'workspace-write': { sandbox: 'workspace-write', approvalPolicy: 'on-request' },
+/**
+ * Codex's sandbox and approval policy for each of the app's permission presets (see launch.ts). A
+ * preset that asks also names the person as the reviewer: left unnamed, Codex 0.180.0 and later
+ * review the requests of a workspace-write session themselves.
+ */
+const PRESETS: Record<string, { sandbox: string; approvalPolicy: string; approvalsReviewer?: 'user' }> = {
+  'read-only': { sandbox: 'read-only', approvalPolicy: 'on-request', approvalsReviewer: 'user' },
+  'workspace-write': { sandbox: 'workspace-write', approvalPolicy: 'on-request', approvalsReviewer: 'user' },
   'full-access': { sandbox: 'danger-full-access', approvalPolicy: 'never' },
 }
 
@@ -556,6 +561,15 @@ export function codexThreadOptions(cwd: string, options: LaunchOptions | undefin
   const preset = options?.permission ? PRESETS[options.permission] : undefined
   if (preset) Object.assign(params, preset)
   return params
+}
+
+/**
+ * The preset an opened thread runs in, of what Codex says of it. One whose workspace requests Codex
+ * reviews itself is none of them: a preset that asks, asks the person.
+ */
+export function codexThreadPreset(approval: unknown, sandbox: unknown, reviewer: unknown): string | undefined {
+  const preset = codexPreset(approval, sandbox)
+  return preset === 'workspace-write' && (reviewer === 'auto_review' || reviewer === 'guardian_subagent') ? undefined : preset
 }
 
 /** The sandbox of each preset as a turn takes it (`turn/start`'s `sandboxPolicy`). */
@@ -589,6 +603,7 @@ export function codexTurnOverrides(before: LaunchOptions | undefined, after: Lau
     const sandbox = preset ? TURN_SANDBOX[preset.sandbox] : undefined
     if (!preset || !sandbox) return null
     out.approvalPolicy = preset.approvalPolicy
+    if (preset.approvalsReviewer) out.approvalsReviewer = preset.approvalsReviewer
     out.sandboxPolicy = sandbox
   }
   return out
@@ -618,6 +633,7 @@ export function cleanCodexTurnOverrides(raw: unknown): Record<string, unknown> {
   if (typeof r.model === 'string' && r.model) out.model = r.model
   if (typeof r.effort === 'string' && /^[a-z]{1,20}$/.test(r.effort)) out.effort = r.effort
   if (typeof r.approvalPolicy === 'string' && Object.values(PRESETS).some((p) => p.approvalPolicy === r.approvalPolicy)) out.approvalPolicy = r.approvalPolicy
+  if (r.approvalsReviewer === 'user') out.approvalsReviewer = r.approvalsReviewer
   const sandbox = (r.sandboxPolicy as { type?: unknown } | undefined)?.type
   if (typeof sandbox === 'string' && Object.values(TURN_SANDBOX).some((s) => s.type === sandbox)) out.sandboxPolicy = { type: sandbox }
   return out

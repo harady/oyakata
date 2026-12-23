@@ -29,6 +29,7 @@ import {
   codexThreadAtRest,
   codexOwnWritableRoots,
   codexThreadOptions,
+  codexThreadPreset,
   withCodexWritableRoots,
   codexUserInput,
   codexGoal,
@@ -305,7 +306,7 @@ export function codexServerStarted(
     const [hello, ready] = codexInitializeLines(initializeId, start.version, true)
     const threadOptions = () => ({ ...codexThreadOptions(start.cwd, start.options, start.writableRoots?.length ? [...new Set([...s.ownRoots, ...start.writableRoots])] : []), ...(start.developerInstructions ? { developerInstructions: start.developerInstructions } : {}) })
     const then = (result: unknown, error?: string) => {
-      const openedThread = result as { thread?: { id?: unknown; cwd?: unknown }; model?: unknown; reasoningEffort?: unknown; approvalPolicy?: unknown; sandbox?: { type?: unknown } } | undefined
+      const openedThread = result as { thread?: { id?: unknown; cwd?: unknown }; model?: unknown; reasoningEffort?: unknown; approvalPolicy?: unknown; approvalsReviewer?: unknown; sandbox?: { type?: unknown } } | undefined
       const resumedThread = openedThread?.thread
       const id = resumedThread?.id
       const verified = !start.verifyResume || (id === start.resume && typeof resumedThread?.cwd === 'string' && sameFolder(resumedThread.cwd, start.cwd))
@@ -313,7 +314,7 @@ export function codexServerStarted(
       if (typeof openedThread?.reasoningEffort === 'string' || openedThread?.reasoningEffort === null) s.effort = openedThread.reasoningEffort
       if (typeof id === 'string' && id !== start.fork && verified) {
         if (openedThread?.sandbox && openedThread.approvalPolicy) {
-          s.reportPermissions({ codexActivePermission: codexPreset(openedThread.approvalPolicy, openedThread.sandbox.type) ?? 'custom' })
+          s.reportPermissions({ codexActivePermission: codexThreadPreset(openedThread.approvalPolicy, openedThread.sandbox.type, openedThread.approvalsReviewer) ?? 'custom' })
         }
         opened(id)
       } else onFailed(error ?? 'Codex did not open the conversation')

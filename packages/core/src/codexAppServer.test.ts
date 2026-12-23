@@ -11,6 +11,7 @@ import {
   codexLimitReset,
   codexOwnWritableRoots,
   codexThreadOptions,
+  codexThreadPreset,
   codexThreadAtRest,
   codexUserInput,
   withCodexWritableRoots,
@@ -323,6 +324,7 @@ test('what the app sends', () => {
     config: { model_reasoning_effort: 'high' },
     sandbox: 'workspace-write',
     approvalPolicy: 'on-request',
+    approvalsReviewer: 'user',
   })
   assert.deepEqual(codexThreadOptions('/w', undefined), { cwd: '/w' })
   // A bot's folders, written in as its own folder is, for this thread alone.
@@ -353,7 +355,7 @@ test('what the app sends', () => {
 
 test('a change of model, effort or permission goes with the next turn, so the session is not started again', () => {
   assert.deepEqual(codexTurnOverrides({ permission: 'workspace-write' }, { permission: 'full-access' }), { approvalPolicy: 'never', sandboxPolicy: { type: 'dangerFullAccess' } })
-  assert.deepEqual(codexTurnOverrides(undefined, { permission: 'read-only' }), { approvalPolicy: 'on-request', sandboxPolicy: { type: 'readOnly' } })
+  assert.deepEqual(codexTurnOverrides(undefined, { permission: 'read-only' }), { approvalPolicy: 'on-request', approvalsReviewer: 'user', sandboxPolicy: { type: 'readOnly' } })
   assert.deepEqual(codexTurnOverrides({ model: 'a', effort: 'low' }, { model: 'b', effort: 'high' }), { model: 'b', effort: 'high' })
   assert.deepEqual(codexTurnOverrides({ model: 'a' }, { model: 'a' }), {})
 })
@@ -384,4 +386,12 @@ test('a conversation stopped by an error is at rest, as an idle one is', () => {
   assert.equal(codexThreadAtRest({ type: 'notLoaded' }), false)
   assert.equal(codexThreadAtRest(undefined), false)
   assert.equal(codexThreadAtRest('idle'), false)
+})
+
+test('a thread whose workspace requests Codex reviews itself is not the preset that asks the person', () => {
+  assert.equal(codexThreadPreset('on-request', 'workspaceWrite', 'user'), 'workspace-write')
+  assert.equal(codexThreadPreset('on-request', 'workspaceWrite', undefined), 'workspace-write')
+  assert.equal(codexThreadPreset('on-request', 'workspaceWrite', 'auto_review'), undefined)
+  assert.equal(codexThreadPreset('on-request', 'workspaceWrite', 'guardian_subagent'), undefined)
+  assert.equal(codexThreadPreset('never', 'dangerFullAccess', 'auto_review'), 'full-access')
 })

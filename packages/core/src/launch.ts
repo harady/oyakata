@@ -114,19 +114,21 @@ const LAUNCH_SPECS: Partial<Record<VendorId, LaunchSpec>> = {
     effortArgs: (e) => ['-c', `model_reasoning_effort=${e}`],
     efforts: ['low', 'medium', 'high', 'xhigh'],
     models: [],
-    // The presets Codex's own /permissions offers: a sandbox and an approval policy together.
+    // The presets Codex's own /permissions offers: a sandbox and an approval policy together, and,
+    // where it asks, the person as the one asked: since 0.180.0 a session with no reviewer named
+    // has its requests in the workspace reviewed by Codex itself ("Approve for me").
     permissions: [
       {
         id: 'read-only',
         label: 'Read only',
         detail: 'Reads files; asks before editing or running anything',
-        args: ['-s', 'read-only', '-a', 'on-request'],
+        args: ['-s', 'read-only', '-a', 'on-request', '-c', 'approvals_reviewer=user'],
       },
       {
         id: 'workspace-write',
         label: 'Workspace',
         detail: 'Edits and runs commands in this folder; asks for more',
-        args: ['-s', 'workspace-write', '-a', 'on-request'],
+        args: ['-s', 'workspace-write', '-a', 'on-request', '-c', 'approvals_reviewer=user'],
       },
       {
         id: 'full-access',
