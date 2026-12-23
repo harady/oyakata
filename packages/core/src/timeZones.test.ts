@@ -3,6 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { dueBetween, nextDue, type Schedule } from './scheduled.ts'
+import { nextLocalMidnight } from './botWakes.ts'
 import { DEFAULT_LIST_VIEW, groupSessions, type Session } from './index.ts'
 
 const LA = 'America/Los_Angeles'
@@ -96,5 +97,12 @@ test('Yesterday is the calendar day before, in every zone and across clock chang
         )
       }
     })
+  }
+})
+
+test('the next midnight is the start of the next day where the clocks skip midnight too', () => {
+  // Santiago jumps from 00:00 to 01:00 on 6 September 2026 (04:00Z), Havana on 8 March 2026 (05:00Z).
+  for (const [zone, during, next] of [['America/Santiago', '2026-09-06T12:00Z', '2026-09-07T03:00Z'], ['America/Havana', '2026-03-08T12:00Z', '2026-03-09T04:00Z']] as const) {
+    inZone(zone, () => assert.equal(nextLocalMidnight(Date.parse(during)), Date.parse(next), zone))
   }
 })
