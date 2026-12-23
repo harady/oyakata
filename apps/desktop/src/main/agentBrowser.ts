@@ -130,6 +130,13 @@ function watch(sessionId: string, page: WebContents): void {
   })
 }
 
+/**
+ * The scripts below run apart from the page's own (as browserMemory.ts's do, in a world of their own):
+ * they see the page, but not what its scripts changed (a built-in function, say), nor it their numbers.
+ */
+const WORLD = 1002
+const runOn = (page: WebContents, code: string): Promise<unknown> => page.executeJavaScriptInIsolatedWorld(WORLD, [{ code }]).catch(() => null)
+
 const SNAPSHOT_SCRIPT = `(() => {
   const sel = 'a[href],button,input,select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=tab],[role=menuitem],[contenteditable=""],[contenteditable=true]'
   const shown = (el) => { const r = el.getBoundingClientRect(); if (r.width < 1 || r.height < 1) return false; const c = getComputedStyle(el); return c.visibility !== 'hidden' && c.display !== 'none' }
@@ -265,14 +272,14 @@ async function work(sessionId: string, command: BrowserCommand): Promise<CliRepl
   if (touched.has(sessionId)) return fail('The person is using this tab. Stop and ask them whether you may go on; call browser_open again only after they say so.')
   await mark(sessionId, page)
   if (command.verb === 'snapshot') {
-    const got = jsonOf(await page.executeJavaScript(SNAPSHOT_SCRIPT).catch(() => null))
+    const got = jsonOf(await runOn(page, SNAPSHOT_SCRIPT))
     if (!got) return fail('The page could not be read.')
     const items = Array.isArray(got.items) ? got.items.join('\n') : ''
     return { ok: true, message: `${UNTRUSTED}\n\nURL: ${String(got.url)}\nTitle: ${String(got.title)}\n\nText:\n${String(got.text)}\n\nItems:\n${items || '(none)'}` }
   }
   if (command.verb === 'click' || command.verb === 'type') {
     const script = command.verb === 'click' ? clickScript(command.ref) : typeScript(command.ref, command.text)
-    const got = jsonOf(await page.executeJavaScript(script).catch(() => null))
+    const got = jsonOf(await runOn(page, script))
     if (!got) return fail('That did not work on the page.')
     if (got.ok === true) await settled(page)
     return { ok: got.ok === true, message: String(got.message) }
