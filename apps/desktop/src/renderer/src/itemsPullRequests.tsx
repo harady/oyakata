@@ -146,6 +146,7 @@ function Row(props: {
   const mark = checksMark(pr.checks)
   const at = pullRequestRepository(pr.url)
   const session = sessions[0]
+  const names = sessions.map((s) => s.title).join(', ')
   const fix = async () => {
     if (busy || !session) return
     setBusy(true)
@@ -163,7 +164,7 @@ function Row(props: {
         <span className="item-mark" title={at ? `${at.owner}/${at.name}` : undefined}>{at?.name} #{pr.number}</span>
         <span className="items-title">{pr.title}</span>
         <span className="items-said">{saidText(props.said)}</span>
-        <span className="items-owner">{sessions.length ? sessions.map((s) => s.title).join(', ') : pr.author ? `@${pr.author}` : t('No session')}</span>
+        <span className="items-owner" title={names || undefined}>{sessions.length ? names : pr.author ? `@${pr.author}` : t('No session')}</span>
         {pr.updatedAt !== undefined && <time className="items-at" title={new Date(pr.updatedAt).toLocaleString()}>{agoText(pr.updatedAt, Date.now())}</time>}
       </button>
       {props.open && (

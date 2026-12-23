@@ -190,7 +190,7 @@ function ItemRow(props: {
         <span className="item-mark" aria-hidden>#{item.n}</span>
         <span className="items-title">{item.title}</span>
         {said && <span className="items-said">{said}</span>}
-        <span className="items-owner">{props.ownerName(item.owner)}</span>
+        <span className="items-owner" title={props.ownerName(item.owner)}>{props.ownerName(item.owner)}</span>
       </button>
       {props.open && (
         <div className="items-detail">
