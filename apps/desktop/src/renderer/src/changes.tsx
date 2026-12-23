@@ -259,10 +259,13 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
     setIndexPending(true)
     setIndexError(undefined)
     try {
-      const change = hunk ? window.oyakata.stageDiffHunk(folder, scope, file.path, hunk.revision, hunk.index)
-        : window.oyakata.stageChangeFile(folder, scope === 'unstaged', file.path, file.oldPath)
-      const result = await change.catch(() => 'failed' as const)
-      if (result !== 'ok') {
+      const stage = (withMarks: boolean) => window.oyakata.stageChangeFile(folder, scope === 'unstaged', file.path, file.oldPath, withMarks)
+      const change = hunk ? window.oyakata.stageDiffHunk(folder, scope, file.path, hunk.revision, hunk.index) : stage(false)
+      let result = await change.catch(() => 'failed' as const)
+      if (result === 'marks' && confirm([t('This file still has conflict markers (<<<<<<< and >>>>>>>). Stage it anyway?'), JSON.stringify(file.path)].join('\n\n'))) {
+        result = await stage(true).catch(() => 'failed' as const)
+      }
+      if (result !== 'ok' && result !== 'marks') {
         const message = result === 'filtered' ? t('Use the terminal to stage this file because it has a Git filter.')
           : result === 'stale' ? t('The diff changed. Review it and try again.')
           : result === 'too-large' ? t('Hunk actions are unavailable when the index version exceeds 1 MiB.')
@@ -321,8 +324,11 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
     setIndexPending(true)
     setOperationError(undefined)
     try {
-      const result = await window.oyakata.continueGitOperation(folder, current.kind, current.token).catch(() => 'failed' as const)
-      if (result !== 'ok') {
+      const go = (withMarks: boolean) => window.oyakata.continueGitOperation(folder, current.kind, current.token, withMarks).catch(() => 'failed' as const)
+      let result = await go(false)
+      if (typeof result === 'object' && confirm([t('These files still have conflict markers (<<<<<<< and >>>>>>>), which would be committed. Continue anyway?'),
+        result.marks.slice(0, 10).map((path) => JSON.stringify(path)).join('\n') + (result.marks.length > 10 ? '\n…' : '')].join('\n\n'))) result = await go(true)
+      if (result !== 'ok' && typeof result !== 'object') {
         const message = result === 'filtered' ? t('Use the terminal to continue because this repository has Git filters.')
           : result === 'stale' ? t('The Git operation has changed. Review it and try again.')
           : t('Git could not continue this operation.')

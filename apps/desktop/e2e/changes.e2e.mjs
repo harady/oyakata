@@ -838,6 +838,11 @@ try {
   check('viewing a conflict leaves the index and the working file intact',
     git(localTree, 'ls-files', '--unmerged') === conflictIndex && readFileSync(join(localTree, 'a.txt'), 'utf8').includes('<<<<<<<'))
   await shot('changes-conflict.png', frame)
+  await frame.getByLabel('Show uncommitted changes').selectOption('unstaged')
+  const clashing = frame.getByRole('button', { name: 'Stage a.txt', exact: true })
+  await clashing.first().waitFor()
+  check('a file that clashes is listed once among the unstaged changes', await clashing.count() === 1, String(await clashing.count()))
+  await frame.getByLabel('Show uncommitted changes').selectOption('all')
   const abortMerge = frame.getByRole('button', { name: 'Abort merge…' })
   await page.evaluate(() => { globalThis.oyakataTestSayNoTo = 'Abort the merge?' })
   await abortMerge.click()
@@ -867,10 +872,35 @@ try {
   const held = await page.evaluate((folder) => window.oyakata.gitOperation(folder), localTree)
   check('a merge with conflicts cannot be continued', await page.evaluate(([folder, token]) =>
     window.oyakata.continueGitOperation(folder, 'merge', token), [localTree, held.token]) === 'stale')
+  // A file with conflict markers left in it is staged, or committed by a continue, only when that is meant.
+  const shownScope = frame.getByLabel('Show uncommitted changes')
+  await shownScope.selectOption('unstaged')
+  const stageConflict = frame.getByRole('button', { name: 'Stage a.txt', exact: true }).last()
+  const questions = () => page.evaluate(() => globalThis.oyakataTestDialogs.filter((text) => text.includes('conflict markers')).length)
+  await page.evaluate(() => { globalThis.oyakataTestSayNoTo = 'conflict markers' })
+  await stageConflict.click()
+  check('staging a file with conflict markers left asks, and no leaves it',
+    await until(page, async () => await questions() === 1 && await stageConflict.isEnabled()) && git(localTree, 'ls-files', '--unmerged') !== '', git(localTree, 'status', '--porcelain'))
+  await page.evaluate(() => { globalThis.oyakataTestSayNoTo = null })
+  if (git(localTree, 'ls-files', '--unmerged')) await stageConflict.click()
+  check('yes stages it as it is', await until(page, () => git(localTree, 'ls-files', '--unmerged') === '') && git(localTree, 'show', ':a.txt').includes('<<<<<<<'))
+  await shownScope.selectOption('all')
+  // Staged outside the panel, by an agent say: asked about before it is committed.
+  writeFileSync(join(localTree, 'a.txt'), '<<<<<<< HEAD\nleft by an agent\n=======\n>>>>>>> main\n')
+  git(localTree, 'add', 'a.txt')
+  await look()
+  const askedBefore = await questions()
+  await page.evaluate(() => { globalThis.oyakataTestSayNoTo = 'conflict markers' })
+  await continueMerge.click()
+  check('continue asks about conflict markers that are staged, and no commits nothing',
+    await until(page, async () => await questions() === askedBefore + 1 && await continueMerge.isEnabled()) && (await latestQuestion()).includes('a.txt') && existsSync(resolve(localTree, git(localTree, 'rev-parse', '--git-path', 'MERGE_HEAD'))),
+    git(localTree, 'log', '-1', '--format=%s'))
+  await page.evaluate(() => { globalThis.oyakataTestSayNoTo = null })
   writeFileSync(join(localTree, 'a.txt'), 'resolved text\n')
   git(localTree, 'add', 'a.txt')
   await look()
   await continueMerge.click()
+  check('and asks nothing once they are gone', await until(page, async () => !await abortMerge.count()) && await questions() === askedBefore + 1)
   check('continue merge commits the resolution',
     await until(page, async () => !await abortMerge.count()) &&
     git(localTree, 'log', '-1', '--format=%s').startsWith('Merge ') && git(localTree, 'rev-list', '--parents', '-1', 'HEAD').split(' ').length === 3)

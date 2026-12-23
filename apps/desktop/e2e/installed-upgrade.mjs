@@ -263,13 +263,38 @@ if (later) await check('the uninstaller removes nothing while a session host it 
     host.kill()
   }
 })
+// From the version after 0.2.0 on. Shared for reading and writing but not for removal, as a scanner may hold it:
+// the file can be written to then, so only removing it tells whether it can be removed.
+const removes = windows && after.localeCompare('0.2.0.0', 'en', { numeric: true }) > 0
+if (removes) await check('the uninstaller keeps its entry when the program cannot be removed', async () => {
+  const holder = spawnHidden('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+    `$file = [IO.File]::Open('${exe}', 'Open', 'Read', 'ReadWrite'); 'held'; Start-Sleep 120`],
+  { env, stdio: ['ignore', 'pipe', 'ignore'] })
+  try {
+    await new Promise((resolve, reject) => {
+      holder.stdout.once('data', resolve)
+      holder.once('exit', () => reject(Error('The program could not be held open')))
+    })
+    assert.equal(run(join(installed, 'Uninstall Oyakata.exe'), ['/S']), 0, 'Uninstaller failed')
+    await wait(1000)
+    await until(() => !/Un_\w+\.exe/i.test(ask('tasklist.exe', ['/FO', 'CSV', '/NH'])), 'The uninstaller did not end', 90)
+    const entry = ask('powershell.exe', ['-NoProfile', '-Command', "(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' | Where-Object DisplayName -eq 'Oyakata').DisplayVersion"])
+    assert(existsSync(exe), 'The program was removed while it was held')
+    assert(entry, 'The program stays, and nothing is left to remove it with')
+    assert(existsSync(join(installed, 'Uninstall Oyakata.exe')), 'The uninstaller is gone')
+  } finally {
+    holder.kill()
+  }
+})
 if (windows) await check('the uninstaller waits for the program to be free, and removes it', async () => {
   // A program's file can still be in use for a moment when its turn comes. Here another program has it
   // open until the uninstaller has removed the updater's folder, which it does just before, and 2 seconds more.
   const updates = join(LOCALAPPDATA, 'oyakata-updater')
+  // The check before this one had it removed.
+  if (removes) mkdirSync(updates, { recursive: true })
   assert(existsSync(updates), 'No folder of the updater to go by')
   const holder = later && spawnHidden('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-    `$file = [IO.File]::Open('${exe}', 'Open', 'Read', 'Read'); 'held'; for ($i = 0; $i -lt 600 -and (Test-Path -LiteralPath '${updates}'); $i++) { Start-Sleep -Milliseconds 100 }; Start-Sleep 2; $file.Close()`],
+    `$file = [IO.File]::Open('${exe}', 'Open', 'Read', '${removes ? 'ReadWrite' : 'Read'}'); 'held'; for ($i = 0; $i -lt 600 -and (Test-Path -LiteralPath '${updates}'); $i++) { Start-Sleep -Milliseconds 100 }; Start-Sleep 2; $file.Close()`],
   { env, stdio: ['ignore', 'pipe', 'ignore'] })
   if (holder) await new Promise((resolve, reject) => {
     holder.stdout.once('data', resolve)

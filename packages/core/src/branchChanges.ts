@@ -69,6 +69,8 @@ export function parseNumstat(out: string): BranchFile[] {
       path = parts[++i] ?? ''
       if (!oldPath || !path) continue
     }
+    // A file that clashes in a merge is named twice, one after the other: as unmerged, then with its lines.
+    if (!oldPath && files.at(-1)?.path === path) files.pop()
     files.push({ path, ...(oldPath ? { oldPath } : {}), added: binary ? 0 : Number(m[1]), removed: binary ? 0 : Number(m[2]), ...(binary ? { binary: true as const } : {}), ...(created.has(path) ? { created: true as const } : {}) })
   }
   return files
