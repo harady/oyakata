@@ -396,9 +396,13 @@ try {
     await until(page, async () => saved().sessions.some((s) => s.id === second.id) && existsSync(join(second.worktree.path, 'draft.txt')) && (await secondRow.innerText()).includes('Idle')),
     await secondRow.innerText(),
   )
+  // And a commit made on no branch: nothing else would tell of it.
+  git(second.worktree.path, 'switch', '-q', '--detach')
+  git(second.worktree.path, 'commit', '-q', '--allow-empty', '-m', 'on no branch')
   await questions.clear()
   await questions.sayNoTo(null)
   await removeSessionRow(second.title)
+  check('commits on no branch are asked about too', await until(page, async () => (await questions.asked()).some((m) => m.includes('not committed') && m.includes('commits that are on no branch'))), (await questions.asked()).join(' | '))
   check('asked again, and about commits in no other branch', await until(page, async () => (await questions.asked()).some((m) => m.includes('not committed')) && (await questions.asked()).some((m) => m.includes('in no other branch'))), (await questions.asked()).join(' | '))
   check('agreed to, the worktree and the branch go', await until(page, async () => !existsSync(second.worktree.path) && !branches().includes(second.worktree.branch), GIT_CHAIN_MS))
   check('and the session', await until(page, async () => !saved().sessions.some((s) => s.id === second.id)))
