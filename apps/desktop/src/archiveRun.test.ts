@@ -36,6 +36,17 @@ test('one that does not end is stopped after a while, or when asked', async () =
 
 test('cmd.exe gets the line as written', { skip: process.platform !== 'win32' }, async () => {
   const shell = { file: 'cmd.exe', args: [] }
-  assert.deepEqual(archiveLaunch('echo "a b"', 'win32', shell), { file: 'cmd.exe', args: ['/d', '/s', '/c', '"echo "a b""'], verbatim: true })
+  assert.equal(archiveLaunch('echo "a b"', 'win32', shell).env?.OYAKATA_ARCHIVE_LINE, 'echo "a b"')
   assert.deepEqual(await runArchive('node "ok.mjs" && node -e "process.exit(0)"', { cwd, env, shell }).ended, { ok: true })
+  // Its own words, which follow the console's code page, are read right; and the first failure ends it.
+  const run = async (line: string) => {
+    const end = await runArchive(line, { cwd, env: { ...env, WHO: 'a & b' }, shell }).ended
+    assert.ok(!end.ok && end.why === 'failed', line)
+    return [end.code, end.output]
+  }
+  assert.deepEqual(await run('echo 接続できません& exit 3'), [3, '接続できません'])
+  assert.deepEqual(await run('echo "x & y" "%WHO%" 100%! ^& !WHO!& exit /b 4'), [4, '"x & y" "a & b" 100%! & !WHO!'])
+  assert.deepEqual(await run('node -e "console.log(\'接続 & \' + process.argv[1])" "a b"&& exit 5'), [5, '接続 & a b'])
+  const [code, output] = await run('no-such-program-here\necho after')
+  assert.ok(code === 1 && /no-such-program-here/.test(String(output)) && !/after|\ufffd/.test(String(output)), String(output))
 })

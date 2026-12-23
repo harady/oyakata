@@ -9,6 +9,8 @@ import { spawnHidden } from '../shared/hiddenChild.ts'
 export const ARCHIVE_TIMEOUT_MS = 120_000
 /** The end of what it wrote, which says why it failed. */
 const OUTPUT_KEPT = 16 * 1024
+/** Holds cmd.exe's line (see archiveLaunch). */
+const LINE = 'OYAKATA_ARCHIVE_LINE'
 
 export type ArchiveEnd = { ok: true } | { ok: false; why: 'failed' | 'timeout' | 'stopped'; code?: number; output: string }
 
@@ -18,7 +20,7 @@ export interface ArchiveRunning {
 }
 
 /** The command's program and arguments: as for a setup command, but for how its output and quotes are passed. */
-export function archiveLaunch(command: string, platform: string, shell?: { file: string; args: string[] }): { file: string; args: string[]; verbatim?: true } {
+export function archiveLaunch(command: string, platform: string, shell?: { file: string; args: string[] }): { file: string; args: string[]; verbatim?: true; env?: Record<string, string> } {
   const { file, args } = setupLaunch(command, platform, shell)
   const last = args.at(-1)!
   const rest = args.slice(0, -1)
@@ -27,8 +29,13 @@ export function archiveLaunch(command: string, platform: string, shell?: { file:
     return { file, args: [...rest, `[Console]::OutputEncoding = [Text.Encoding]::UTF8; ${last}`] }
   }
   // cmd.exe reads its line as it is written (/s: all between the first and the last quote).
-  // It takes one line: the next one runs only when the one before succeeded.
-  if (/(?:^|[\\/])cmd(?:\.exe)?$/i.test(file)) return { file, args: [...rest, `"${last.split('\n').filter((line) => line.trim()).join(' && ')}"`], verbatim: true }
+  // It takes one line: the next one runs only when the one before succeeded. It writes in the code page
+  // the console had when it started, so another one is started once that is UTF-8. The line is handed on
+  // in a variable read late (/v:on): the first one does not read what is in it.
+  if (/(?:^|[\\/])cmd(?:\.exe)?$/i.test(file)) {
+    const line = last.split('\n').filter((l) => l.trim()).join(' && ')
+    return { file, args: ['/v:on', ...rest, `"chcp 65001 >nul & "${file}" ${rest.join(' ')} "!${LINE}!""`], verbatim: true, env: { [LINE]: line } }
+  }
   return { file, args }
 }
 
@@ -38,7 +45,7 @@ export function runArchive(command: string, options: { cwd: string; env: NodeJS.
   let output = Buffer.alloc(0)
   const child = spawnHidden(launch.file, launch.args, {
     cwd: options.cwd,
-    env: options.env,
+    env: launch.env ? { ...options.env, ...launch.env } : options.env,
     stdio: ['ignore', 'pipe', 'pipe'],
     // Elsewhere than on Windows it leads a process group, ended as one (see killTree).
     detached: process.platform !== 'win32',
