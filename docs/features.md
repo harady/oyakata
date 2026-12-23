@@ -261,6 +261,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Double-click a tab to name a session. Claude Code, Grok Build and Antigravity chats can use the agent's title until you choose one.
 - With the [`oyakata` command](cli.md), an agent can name its session or workbench, list sessions and send messages to another session.
 - `oyakata session new` starts a session alongside the caller with permissions no broader than the caller's, and with `--model` and `--effort` if you want other than the app's defaults. Sessions started from a plain shell must ask for permission or use stricter limits.
+- `oyakata session new --cwd ssh://…` or `wsl://…` starts one [on another machine](another-machine.md) you have worked on, or says what stopped it.
 - `oyakata ask` gets a read-only opinion from another agent in the same folder.
 - `oyakata session send --wait` prints the answer and gives scripts distinct exit codes for success, failure and timeout.
 - `oyakata file list` shows open files in the workbench, selected tabs and unsaved edits. It omits file contents.

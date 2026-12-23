@@ -326,8 +326,6 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   streamMcp(sessionId: string, op: StreamMcpOp): Promise<StreamMcpResult>
   memorySnapshot(): Promise<MemorySnapshot>
   platform: string
-  /** An automated test drives this window (it is hidden, and counts as the one in front). */
-  testRun: boolean
   /** OYAKATA_LANGUAGE, when set: the language to use as the system's (tests use English). Empty otherwise. */
   languageOverride: string
   appInfo(): Promise<AppInfo>

@@ -22,7 +22,7 @@ Starts another session as a tab beside this one. `<agent>` is the id of a built-
 
 | Option | Meaning |
 | --- | --- |
-| `--cwd <folder>` | Its folder. Default: this session's. It must exist. |
+| `--cwd <folder>` | Its folder. Default: this session's. It must exist. One on [another machine](another-machine.md) is written `ssh://<name>/<full path>` or `wsl://<distribution>/<full path>`. |
 | `--name <name>` | Its name. |
 | `--message <text>` | Its first message. For a shell, a command it runs. |
 | `--view <chat\|terminal>` | How to start it. Default: the app's setting. A shell and the terminal-only agents start only in a terminal. |
@@ -37,11 +37,13 @@ Rules:
 
 - The new session never gets a looser permission mode than the session that started it.
 - A model or effort the agent does not have starts nothing; the answer lists the ones it has. A shell and the terminal-only agents take neither.
+- On another machine, a session starts only where you have worked before: on a machine you started a session on, or trusted a folder of. A folder you have not trusted is asked about as usual, and the first message waits for your answer. `--model` and `--effort` are for folders on this computer.
 - An agent with no permission mode takes no `--permission`. A first message for such an agent, as for a shell, is accepted only from a session that never asks, because the app does not know what mode it would run in.
 
 ```
 oyakata session new --agent claude --cwd ../docs --name "Docs"
 oyakata session new --agent codex --worktree new --name "Login fix" --message "Fix the login redirect" --report
+oyakata session new --agent claude --cwd ssh://build-server/home/me/api --name "Build"
 oyakata session new --agent claude --model opus --effort high --name "Plan" --permission plan
 ```
 

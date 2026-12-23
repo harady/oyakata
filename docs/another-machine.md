@@ -79,7 +79,9 @@ The **Changes** panel shows what changed in a session's folder there, as it does
 
 Stage, discard, commit, push, pull and switch branches from the panel too. They are done on that machine, with its git, its hooks and the sign-in that git has there. If the connection is lost before the answer comes, Oyakata says so and does not repeat it: look at the changes again first.
 
-Creating a pull request, publishing to GitHub and drafts of a message by an agent are not in the panel for a folder there yet.
+**Create pull request** is made on GitHub from this computer, with the `gh` you signed in to here; push the branch first. The dialog names the repository it goes to, and it is made in no other.
+
+Publishing a new repository to GitHub and drafts of a message by an agent are not in the panel for a folder there yet.
 
 ## See its pull requests
 
@@ -113,7 +115,7 @@ The machine has to be awake: a computer that goes to sleep cannot be reached, an
 - A chat with an agent you added in Settings. It starts in a terminal there.
 - A session there cannot use the `oyakata` command.
 - Only Claude Code reports its status through hooks there, in a chat or a terminal. For other agents in a terminal there, the status comes from what they do and print.
-- Schedules, bots, the phone and `oyakata session new` start sessions on this computer only.
+- `oyakata session new` starts a session there when a session on this computer runs it (see [cli.md](cli.md)). Schedules, bots and the phone start sessions on this computer only.
 - The Files panel shows the files there, but does not save, make, rename or delete one there.
 - A new worktree there goes in the repository's `.claude/worktrees` folder, whatever folder the settings name. **Clean up archived worktrees** lists those on this computer only.
 - The list that `#` opens in a message, of a repository's issues and pull requests, is for folders on this computer.

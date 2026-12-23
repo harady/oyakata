@@ -2,7 +2,6 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   addSession,
-  attentionLabel,
   claudeHookSettings,
   createInitialState,
   nextStatus,
@@ -115,9 +114,6 @@ test('workbench attention counts each shown session once', () => {
   }
   const summary = workbenchAttention(state.workbenches[0]!, (id) => statuses[id] ?? 'not-started')
   assert.deepEqual(summary, { needsApproval: 1, waiting: 1 })
-  assert.equal(attentionLabel(summary), '1 needs approval, 1 waiting')
-  assert.equal(attentionLabel({ needsApproval: 2, waiting: 0 }), '2 need approval')
-  assert.equal(attentionLabel({ needsApproval: 0, waiting: 0 }), null)
 })
 
 test('hook settings post every event to the endpoint', () => {
