@@ -411,6 +411,10 @@ jobs:
         if: '!cancelled()'
         working-directory: apps/desktop
         run: node --import ./e2e/appEnd.mjs e2e/ssh-windows-quit.e2e.mjs far-admin
+      - name: The status of Claude Code in a terminal there, as an administrator
+        if: '!cancelled()'
+        working-directory: apps/desktop
+        run: node --import ./e2e/appEnd.mjs e2e/ssh-windows-terminal-status.e2e.mjs far-admin
       - name: A chat of an ACP agent there, as an administrator
         if: '!cancelled()'
         working-directory: apps/desktop
