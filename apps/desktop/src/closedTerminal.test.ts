@@ -3,7 +3,7 @@
 // its number instead: one that had ended, whose number another program may have by now (patched: see
 // patches/).
 
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { spawnHidden } from './shared/hiddenChild.ts'
@@ -11,10 +11,44 @@ import { createRequire } from 'node:module'
 
 const require = createRequire(import.meta.url)
 
+/**
+ * Has what a test opened ended with it. A terminal left open, after a wait that ran out of time, keeps
+ * the test's process alive, and with it the whole run.
+ */
+function endWith(t: TestContext): (term: { pid: number }) => void {
+  const kill = process.kill.bind(process)
+  const open: number[] = []
+  t.after(() => {
+    for (const pid of open) {
+      try {
+        kill(pid)
+      } catch {
+        // Ended already.
+      }
+    }
+  })
+  return (term) => void open.push(term.pid)
+}
+
+/**
+ * Waits for the shell's own words. The console writes before the shell has started in it, and a shell
+ * closed that early may miss the close and run on.
+ */
+function speaks(term: { onData: (told: (data: string) => void) => unknown }): Promise<void> {
+  let said = ''
+  return new Promise((done) => {
+    term.onData((data) => {
+      said += data
+      if (said.includes('Microsoft')) done()
+    })
+  })
+}
+
 test('a terminal closed does not end its shell by number once it has ended', { skip: process.platform !== 'win32', timeout: 60_000 }, async (t) => {
   const pty = require('node-pty') as typeof import('node-pty')
   const ended = new Set<number>()
   const late: number[] = []
+  const opened = endWith(t)
   const kill = process.kill.bind(process)
   t.mock.method(process, 'kill', (pid: number, signal?: string | number) => {
     if (!ended.has(pid)) return kill(pid, signal)
@@ -23,11 +57,12 @@ test('a terminal closed does not end its shell by number once it has ended', { s
   })
   const start = async (line: string) => {
     const term = pty.spawn(process.env.ComSpec || 'cmd.exe', line, { cols: 80, rows: 24 })
+    opened(term)
     const exit = new Promise<void>((done) => term.onExit(() => {
       ended.add(term.pid)
       done()
     }))
-    await new Promise<void>((done) => term.onData(() => done()))
+    await speaks(term)
     return { term, exit }
   }
   // One closed while its shell runs, and one whose shell has ended by itself.
@@ -49,6 +84,7 @@ test('a list read after the shell has ended ends the programs left in it, not th
   const childProcess = require('node:child_process') as typeof import('node:child_process')
   const kill = process.kill.bind(process)
   const told: number[] = []
+  const opened = endWith(t)
   t.mock.method(process, 'kill', (pid: number) => {
     told.push(pid)
     return true
@@ -61,11 +97,14 @@ test('a list read after the shell has ended ends the programs left in it, not th
   })
   const start = async (line: string) => {
     const term = pty.spawn(process.env.ComSpec || 'cmd.exe', line, { cols: 80, rows: 24 })
-    await new Promise<void>((done) => term.onData(() => done()))
+    opened(term)
+    await speaks(term)
     // onExit may come first: closing the terminal is enough for it, while the shell still runs.
     const agent = (term as unknown as { _agent: { exitCode: number | undefined } })._agent
     const ended = async () => {
-      while (agent.exitCode === undefined) await new Promise((done) => setTimeout(done, 10))
+      for (const until = Date.now() + 20_000; agent.exitCode === undefined; await new Promise((done) => setTimeout(done, 10))) {
+        assert.ok(Date.now() < until, `The shell of "${line}" did not end`)
+      }
     }
     return { term, ended }
   }
