@@ -5,11 +5,11 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { loadAsBuilt } from './mainImports.ts'
-import { FAR_FOLDERS_MAX } from './shared/farJobs.ts'
+import { COPIES_FILE, FAR_FOLDERS_MAX } from './shared/farJobs.ts'
 
 loadAsBuilt()
 const { farAgents, farEnv, farFolders, keepFarFilesOf, putFarFile, putFarFiles, sessionEnvOf, tidyFar } = await import('./main/farSession.ts')
@@ -61,15 +61,29 @@ test('an agent there is asked by its own command whether it is signed in', { ski
   }
 })
 
+test('an agent on Windows is asked through the script npm starts it with', { skip: process.platform !== 'win32' && 'for Windows', timeout: 30_000 }, async () => {
+  const bin = mkdtempSync(join(tmpdir(), 'oyakata-far-agents-'))
+  try {
+    writeFileSync(join(bin, 'claude.cmd'), '@ECHO off\r\nSET dp0=%~dp0\r\n"%_prog%"  "%dp0%\\cli.js" %*\r\n')
+    writeFileSync(join(bin, 'cli.js'), 'console.log(JSON.stringify({ loggedIn: process.argv.slice(2).join(" ") === "auth status" }))')
+    const env = { ...process.env, Path: undefined, PATH: `${bin};${dirname(process.execPath)}` } as unknown as Record<string, string>
+    assert.deepEqual(await farAgents(here(), { helper }, env, ['claude', 'grok']), { claude: 'ready', grok: 'not-installed' })
+  } finally {
+    rmSync(bin, { recursive: true, force: true })
+  }
+})
+
 test('a folder there is told with those in it, or why it is not', async () => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'oyakata-far-folders-')))
+  // With `/` between folders on Windows too, as a place is written.
+  const told = (path: string): string => path.replaceAll('\\', '/')
   const start = here({ ...process.env, HOME: home, USERPROFILE: home })
   try {
     for (const name of ['b', 'A', 'app 10', 'app 2/.git', '.hidden']) mkdirSync(join(home, name), { recursive: true })
     writeFileSync(join(home, 'file'), '')
     const top = await farFolders(start, { helper })
-    assert.deepEqual(top, { path: home, git: false, folders: [{ name: 'A', git: false }, { name: 'app 2', git: true }, { name: 'app 10', git: false }, { name: 'b', git: false }] })
-    assert.deepEqual(await farFolders(start, { helper }, '~/app 2'), { path: join(home, 'app 2'), git: true, folders: [] })
+    assert.deepEqual(top, { path: told(home), git: false, folders: [{ name: 'A', git: false }, { name: 'app 2', git: true }, { name: 'app 10', git: false }, { name: 'b', git: false }] })
+    assert.deepEqual(await farFolders(start, { helper }, '~/app 2'), { path: told(join(home, 'app 2')), git: true, folders: [] })
     assert.deepEqual(await farFolders(start, { helper }, join(home, 'none')), { problem: 'missing' })
     for (let i = 0; i < FAR_FOLDERS_MAX + 3; i++) mkdirSync(join(home, 'b', String(i)))
     const many = await farFolders(start, { helper }, join(home, 'b'))
@@ -80,7 +94,7 @@ test('a folder there is told with those in it, or why it is not', async () => {
   }
 })
 
-test('copies nothing has used for a month are removed there, and no other', { skip: process.platform !== 'linux' && 'for a Linux, which tells what runs', timeout: 30_000 }, async () => {
+test('copies nothing has used for a month are removed there, and no other', { skip: process.platform === 'darwin' && 'for a system sessions run on', timeout: 60_000 }, async () => {
   const host = join(mkdtempSync(join(tmpdir(), 'oyakata-far-tidy-')), 'host')
   const days = (n: number): Date => new Date(Date.now() - n * 24 * 60 * 60 * 1000)
   const made = { 'node-v24.0.0-linux-x64': 90, 'node-v22.0.0-linux-x64': 90, 'code-aaaa': 90, 'code-bbbb': 90, 'code-cccc': 90, 'code-dddd': 20, 'code-eeee.part-1234': 2, 'code-ffff.part-1234': 0, 'my-own': 90 }
@@ -91,6 +105,13 @@ test('copies nothing has used for a month are removed there, and no other', { sk
   }
   // Another computer's Oyakata still runs its own.
   const runs = spawn(process.execPath, [join(host, 'code-cccc', 'x.js')], { stdio: 'ignore' })
+  if (process.platform === 'win32') {
+    // As the program that starts a host there notes it; and one that ended since.
+    for (const [id, pid, copy] of [['one', runs.pid, 'code-cccc'], ['two', 2 ** 30, 'code-bbbb']] as const) {
+      mkdirSync(join(host, '..', 'data', id), { recursive: true })
+      writeFileSync(join(host, '..', 'data', id, COPIES_FILE), JSON.stringify({ pid, copies: [copy] }))
+    }
+  }
   const start: StartFar = ([, , ...args]) => here()([...helper, ...args])
   try {
     const removed = await tidyFar(start, { helper: [`${host}/node-v24.0.0-linux-x64/node`, `${host}/code-aaaa/far.js`] })

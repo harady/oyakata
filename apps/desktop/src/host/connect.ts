@@ -14,11 +14,13 @@
 // Whatever goes wrong before that is told in one line on the error output, and it ends with 1.
 
 import { randomBytes } from 'node:crypto'
-import { mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { connect, type Socket } from 'node:net'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
+import { powershell, psString } from '../main/farWindows'
 import { hostPipePath } from '../main/hostFiles'
+import { COPIES_FILE, type CopiesUsed } from '../shared/farJobs'
 import { spawnHidden } from '../shared/hiddenChild'
 import { HOST_INFO_FILE, HOST_PIPE_VAR, HOST_PROTOCOL, HOST_TOKEN_VAR, messageLine, type HostInfo } from '../shared/hostProtocol'
 
@@ -87,9 +89,79 @@ function whyNoTerminals(): string {
   }
 }
 
+const wait = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms))
+
+function runs(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Starts a program on Windows outside the job this one is in, with its environment and none of its streams: CREATE_BREAKAWAY_FROM_JOB, CREATE_NO_WINDOW. */
+const START_AWAY = `
+$ErrorActionPreference = 'Stop'
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class Away {
+  [StructLayout(LayoutKind.Sequential)] struct Startup {
+    public int Size;
+    public IntPtr Reserved, Desktop, Title;
+    public int X, Y, Width, Height, Columns, Rows, Fill, Flags;
+    public short Show, Reserved2;
+    public IntPtr Reserved3, Input, Output, Error;
+  }
+  [StructLayout(LayoutKind.Sequential)] struct Started { public IntPtr Process, Thread; public int ProcessId, ThreadId; }
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateProcessW(string program, StringBuilder line, IntPtr process, IntPtr thread, bool inherit, uint flags, IntPtr environment, string folder, ref Startup startup, out Started started);
+  public static int Start(string program, string line, string folder) {
+    var startup = new Startup();
+    startup.Size = Marshal.SizeOf(startup);
+    Started started;
+    if (!CreateProcessW(program, new StringBuilder(line), IntPtr.Zero, IntPtr.Zero, false, 0x09000000, IntPtr.Zero, folder, ref startup, out started)) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+    return started.ProcessId;
+  }
+}
+'@
+`
+
+/**
+ * The same on Windows, whose SSH server ends all that a connection started when that closes, detached or
+ * not: it keeps them in a job, which it lets a program leave, though Node has no way to ask for that. The
+ * host has no stream to say it is ready on, so it is asked for until it can be reached.
+ */
+async function startAway(where: Where): Promise<Socket> {
+  const line = `"${process.execPath}" "${join(__dirname, 'host.js')}" "${dataDir}"`
+  const [program, ...args] = powershell(`${START_AWAY}"oyakata started: $([Away]::Start(${[process.execPath, line, homedir()].map(psString).join(', ')}))"`)
+  const asked = spawnHidden(program!, args, { env: { ...hostEnv(), [HOST_TOKEN_VAR]: where.token, [HOST_PIPE_VAR]: where.pipe }, stdio: ['ignore', 'pipe', 'pipe'] })
+  let said = ''
+  let wrong = ''
+  asked.stdout!.setEncoding('utf8').on('data', (text: string) => (said += text))
+  asked.stderr!.setEncoding('utf8').on('data', (text: string) => (wrong += text))
+  await new Promise<void>((done) => {
+    asked.on('error', (err) => ((wrong = err.message), done()))
+    asked.on('close', () => done())
+  })
+  const pid = Number(/oyakata started: (\d+)/.exec(said)?.[1])
+  if (!pid) fail(`the session host could not be started (${wrong.replace(/\s+/g, ' ').trim().slice(0, 500)})`)
+  for (const end = Date.now() + START_MS; Date.now() < end; await wait(50)) {
+    const socket = await reach(where.pipe)
+    if (socket) {
+      // What it runs from, for the helper that removes old copies (see running in far.ts).
+      writeFileSync(join(dataDir, COPIES_FILE), JSON.stringify({ pid, copies: [dirname(process.execPath), __dirname].map((folder) => basename(folder)) } satisfies CopiesUsed))
+      return socket
+    }
+    if (!runs(pid)) fail(`the session host ended as it started${whyNoTerminals()}`)
+  }
+  process.kill(pid)
+  fail('the session host did not start in time')
+}
+
 /** Starts the host beside this script, apart from this connection, and waits until it listens. */
-function startHost(): Promise<Where> {
-  const where: Where = { pipe: hostPipePath(`oyakata-host-${randomBytes(8).toString('hex')}`, dataDir), token: randomBytes(32).toString('hex') }
+function startHost(where: Where): Promise<Where> {
   return new Promise((done) => {
     // Detached: in a session of its own, so it is not ended with this connection's.
     const child = spawnHidden(process.execPath, [join(__dirname, 'host.js'), dataDir], {
@@ -125,8 +197,8 @@ async function main(): Promise<void> {
   if (!where || !socket) {
     // Left by a host that was ended from outside, or by the machine going down.
     if (where && dirname(where.pipe) === dataDir) rmSync(where.pipe, { force: true })
-    where = await startHost()
-    socket = await reach(where.pipe)
+    where = { pipe: hostPipePath(`oyakata-host-${randomBytes(8).toString('hex')}`, dataDir), token: randomBytes(32).toString('hex') }
+    socket = process.platform === 'win32' ? await startAway(where) : await startHost(where).then((w) => reach(w.pipe))
     if (!socket) fail('the session host ended as it started')
   }
   const host = socket

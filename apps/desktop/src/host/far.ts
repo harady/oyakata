@@ -2,7 +2,8 @@
 // done there besides connecting to it. One job, then it ends:
 //
 //   node far.js env <ms>        says the environment of the person's own shell, started as a
-//                               terminal starts it (its startup files have that long), and its own
+//                               terminal starts it (its startup files have that long), and its own.
+//                               On Windows only its own: programs get what the system keeps there
 //   node far.js files <folder>  writes and removes sessions' files (FilesJob, on its input)
 //   node far.js file <folder> <name> <bytes>
 //                               writes its input to a file there and tells its path; the name is
@@ -28,7 +29,8 @@ import { Worker } from 'node:worker_threads'
 import { readShellEnv } from '../main/loginShellEnv'
 import { killTree } from '../shared/childEnd'
 import { spawnHidden } from '../shared/hiddenChild'
-import { eachLine, FAR_ANSWER, FAR_FOLDERS_MAX, type FarChatJob, type FarCheckJob, type FarChecked, type FarEnvironments, type FarFolders, type FilesJob } from '../shared/farJobs'
+import { wordsCommand } from '../main/pipeCommand'
+import { COPIES_FILE, eachLine, FAR_ANSWER, FAR_FOLDERS_MAX, type CopiesUsed, type FarChatJob, type FarCheckJob, type FarChecked, type FarEnvironments, type FarFolders, type FilesJob } from '../shared/farJobs'
 
 function answer(value: unknown): void {
   process.stdout.write(`\n${FAR_ANSWER}${JSON.stringify(value)}\n`)
@@ -84,7 +86,22 @@ const CHECKED_CHARS = 64_000
 /** Once it has ended, how long its output is waited for: something it left running may hold that. */
 const OUTPUT_MS = 500
 
-function checkOne([program, ...args]: string[], env: Record<string, string>, ms: number): Promise<FarChecked> {
+/** On Windows an agent's name may be that of a script which starts it, as npm writes them. */
+function startedAs(command: string[], env: Record<string, string>): string[] | FarChecked {
+  if (process.platform !== 'win32') return command
+  try {
+    const { file, args } = wordsCommand(command, env)
+    return [file, ...args]
+  } catch (err) {
+    const output = err instanceof Error ? err.message : String(err)
+    return { ...(output === `${command[0]} was not found` ? { missing: true as const } : {}), code: null, output }
+  }
+}
+
+function checkOne(command: string[], env: Record<string, string>, ms: number): Promise<FarChecked> {
+  const words = startedAs(command, env)
+  if (!Array.isArray(words)) return Promise.resolve(words)
+  const [program, ...args] = words
   return new Promise((done) => {
     let output = ''
     let timedOut = false
@@ -123,13 +140,14 @@ function folders(at: string): FarFolders {
   const isGit = (path: string): boolean => existsSync(join(path, '.git'))
   try {
     // Whole, and without the links on the way: what is chosen is compared by its path later.
-    const path = realpathSync(resolve(homedir(), at.replace(/^~(?=\/|$)/, homedir)))
+    // (A drive alone would be the folder it was last left in.)
+    const path = realpathSync(resolve(homedir(), at.replace(/^~(?=[\\/]|$)/, homedir).replace(/^[a-z]:$/i, '$&/')))
     const names = readdirSync(path, { withFileTypes: true })
       .filter((e) => !e.name.startsWith('.') && (e.isDirectory() || (e.isSymbolicLink() && isFolder(join(path, e.name)))))
       .map((e) => e.name)
       .sort((a, b) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' }))
     const more = names.length - FAR_FOLDERS_MAX
-    return { path, folders: names.slice(0, FAR_FOLDERS_MAX).map((name) => ({ name, git: isGit(join(path, name)) })), ...(more > 0 ? { more } : {}), git: isGit(path) }
+    return { path: process.platform === 'win32' ? path.replaceAll('\\', '/') : path, folders: names.slice(0, FAR_FOLDERS_MAX).map((name) => ({ name, git: isGit(join(path, name)) })), ...(more > 0 ? { more } : {}), git: isGit(path) }
   } catch (err) {
     return { problem: /^(EACCES|EPERM)$/.test((err as NodeJS.ErrnoException).code ?? '') ? 'denied' : 'missing' }
   }
@@ -154,8 +172,29 @@ function running(): string {
   return all
 }
 
+/** The same on Windows, as the hosts there noted it when they were started (see startAway in connect.ts). */
+function runningOnWindows(data: string): string {
+  let all = ''
+  for (const id of existsSync(data) ? readdirSync(data) : []) {
+    let used: CopiesUsed
+    try {
+      used = JSON.parse(readFileSync(join(data, id, COPIES_FILE), 'utf8')) as CopiesUsed
+    } catch {
+      continue // None was started for that app.
+    }
+    try {
+      process.kill(used.pid, 0)
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ESRCH') continue
+    }
+    for (const name of used.copies) all += `/${name}/\n`
+  }
+  return all
+}
+
 /** Gives the names of those removed. Another computer's Oyakata of another version may have its own copies in the same folder. */
-async function tidy(folder: string, own: string[]): Promise<string[]> {
+async function tidy(at: string, own: string[]): Promise<string[]> {
+  const folder = resolve(homedir(), at)
   const now = new Date()
   for (const name of own) utimesSync(join(folder, name), now, now)
   const old = readdirSync(folder).filter((name) => {
@@ -163,7 +202,7 @@ async function tidy(folder: string, own: string[]): Promise<string[]> {
     return now.getTime() - statSync(join(folder, name)).mtimeMs > (name.includes('.part-') ? PART_MS : UNUSED_MS)
   })
   if (!old.length) return []
-  const used = running()
+  const used = process.platform === 'win32' ? runningOnWindows(join(folder, '..', 'data')) : running()
   const unused = old.filter((name) => !used.includes(`/${name}/`))
   for (const name of unused) await rm(join(folder, name), { recursive: true, force: true })
   return unused
@@ -195,7 +234,7 @@ function chat(): Promise<void> {
 }
 
 async function main([job, what = '', ...more]: string[]): Promise<void> {
-  if (job === 'env') answer({ plain: process.env as Record<string, string>, shell: await readShellEnv(ownShell(), process.execPath, Number(what)) } satisfies FarEnvironments)
+  if (job === 'env') answer({ plain: process.env as Record<string, string>, shell: process.platform === 'win32' ? null : await readShellEnv(ownShell(), process.execPath, Number(what)) } satisfies FarEnvironments)
   else if (job === 'files' && what) answer(await files(what).then(() => true))
   else if (job === 'file' && what && more.length === 2) answer(await file(what, Buffer.from(more[0]!, 'base64url').toString(), Number(more[1])))
   else if (job === 'folders') answer(folders(what))
@@ -205,7 +244,10 @@ async function main([job, what = '', ...more]: string[]): Promise<void> {
   else throw new Error('far.js is given one of its jobs')
 }
 
-main(process.argv.slice(2))
+/** On Windows, a word a shell there would read otherwise comes packed (see windowsWord in src/main/farWindows.ts). */
+const jobWords = process.argv.slice(2).map((word) => (process.platform === 'win32' && word.startsWith('b64:') ? Buffer.from(word.slice(4), 'base64url').toString() : word))
+
+main(jobWords)
   .catch((err: unknown) => {
     process.stderr.write(`oyakata: ${err instanceof Error ? err.message : String(err)}\n`)
     process.exitCode = 1
