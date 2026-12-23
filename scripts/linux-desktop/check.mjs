@@ -52,8 +52,13 @@ try {
   const top = kde ? 0 : 800 - large[1]
   const press = async (locator) => { const b = await locator.boundingBox(); await hand(`move ${Math.round(b.x + b.width / 2)} ${Math.round(b.y + b.height / 2 + top)}`); await hand('click'); await wait(400) }
   const rows = page.locator('.pane .xterm-rows').first(), text = () => rows.innerText()
+  const focus = () => page.evaluate(() => `${document.hasFocus()} ${document.activeElement?.className || document.activeElement?.tagName} seen ${window.seen}`)
+  await page.evaluate(() => { window.seen = ''; for (const t of ['pointerdown', 'mousedown', 'mouseup', 'keydown', 'focus', 'blur']) window.addEventListener(t, (e) => { window.seen += t + (e.key ?? '') + ' ' }, true) })
+  console.log('focus before the click:', await focus())
   await press(page.locator('.pane .xterm').first())
+  console.log('focus after the click:', await focus())
   await hand("type echo typed''-here"); await hand('key enter')
+  console.log('focus after typing:', await focus())
   check('the terminal takes keys from the desktop', await until(async () => (await text()).includes('typed-here')), JSON.stringify((await text()).slice(-200)))
   // Japanese, in the terminal and in a message box.
   await hand('key ' + SWITCH); await wait(1500)
