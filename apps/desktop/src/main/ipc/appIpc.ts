@@ -255,8 +255,11 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     return result.canceled ? null : (result.filePaths[0] ?? null)
   })
 
-  ipcMain.handle('folder:real', (_e, folder: unknown) =>
-    typeof folder === 'string' && isHere(folder) && isAbsolute(folder) && !isNetworkPath(folder) ? realPlace(folder).catch(() => null) : null)
+  ipcMain.handle('folder:real', async (_e, folder: unknown) => {
+    if (typeof folder !== 'string' || !isHere(folder) || !isAbsolute(folder) || isNetworkPath(folder)) return null
+    const place = await realPlace(folder).catch(() => null)
+    return place && !isNetworkPath(place) ? place : null
+  })
 
   // One folder per session, kept when the session is removed. Outside the app's own data, so an agent
   // working there cannot reach the app's state or the sessions' command tokens by going up a folder.
