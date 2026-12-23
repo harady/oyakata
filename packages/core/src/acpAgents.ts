@@ -93,6 +93,11 @@ export function acpSetupWords(vendor: VendorId, error: string): string | undefin
   return vendorById(vendor).chat?.setupWords?.(error)
 }
 
+/** Whether an agent's chat waits, in a folder new to the user, until they trust it: each says so in its own file (agents/). */
+export function acpAsksFolder(vendor: VendorId): boolean {
+  return vendorById(vendor).chat?.asksFolder === true
+}
+
 /**
  * Whether an agent's chat can be copied into a new one (ACP `session/fork`): Antigravity says it
  * can in its hello; Grok Build does not.

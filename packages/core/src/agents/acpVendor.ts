@@ -18,6 +18,8 @@ export interface AcpChat {
   signIn?: (command: string) => string
   /** What the chat says when the agent could not start for want of set-up done outside the app, from the agent's own error. */
   setupWords?: (error: string) => string | undefined
+  /** Its chat is asked about a folder new to the user before it starts there (see acpAsksFolder). */
+  asksFolder?: true
   /** The permission modes its chat can really carry. */
   permissions: readonly string[]
   /** The session mode for a permission chosen, for an agent with a plain answer (see acpSessionMode). */

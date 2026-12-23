@@ -10,6 +10,7 @@
 //   pnpm build && node e2e/folder-trust.e2e.mjs
 
 import { _electron as electron } from 'playwright-core'
+import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -273,6 +274,55 @@ try {
   check('and shows no card', (await page.getByRole('alertdialog', { name: 'Trust this folder?' }).count()) === 0)
 } finally {
   await closed('known to Codex')
+}
+
+// GitHub Copilot's chat asks too, and a worktree is trusted as its repository is.
+const copilotRepo = join(userData, 'copilot-repo')
+const copilotTree = join(userData, 'copilot-tree')
+const git = (...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { stdio: 'pipe' })
+git('init', '-q', copilotRepo)
+git('-C', copilotRepo, 'commit', '-q', '--allow-empty', '-m', 'start')
+git('-C', copilotRepo, 'worktree', 'add', '-q', copilotTree)
+const copilotLog = join(userData, 'copilot.log')
+const fakeCopilot = join(userData, 'fake-copilot.mjs')
+writeFileSync(
+  fakeCopilot,
+  `import { appendFileSync } from 'node:fs'
+if (!process.argv.includes('--acp')) process.exit(0)
+appendFileSync(${JSON.stringify(copilotLog)}, process.cwd() + '\\n')
+setInterval(() => {}, 1000)
+`,
+)
+const copilotIn = (name) => existsSync(copilotLog) && readFileSync(copilotLog, 'utf8').trim().split('\n').some((cwd) => cwd.toLowerCase().endsWith(name))
+const seedCopilot = (cwd, trustedFolders) => writeFileSync(join(userData, 'state.json'), JSON.stringify({
+  ...saved(),
+  settings: { commands: { copilot: `node "${fakeCopilot}"` }, ...(trustedFolders ? { trustedFolders } : {}) },
+  sessions: [{ id: 's_copilot', vendor: 'copilot', cwd, title: 'Copilot trust check', createdAt: 1, view: 'chat', chatOnly: true }],
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_copilot' } }],
+  activeWorkbenchId: 'wb_main',
+}))
+
+seedCopilot(copilotRepo)
+;({ app, page } = await launch())
+try {
+  const card = page.getByRole('alertdialog', { name: 'Trust this folder?' })
+  check('a GitHub Copilot chat in a new folder asks before it starts', await until(() => card.isVisible()))
+  await page.waitForTimeout(1500)
+  check('no Copilot is started in the folder while it waits', !copilotIn('copilot-repo'))
+  await card.getByRole('button', { name: 'Trust this folder' }).click()
+  check('trusting starts Copilot in that folder', await until(() => copilotIn('copilot-repo')))
+} finally {
+  await closed('Copilot asked and trusted')
+}
+
+seedCopilot(copilotTree, [copilotRepo])
+;({ app, page } = await launch())
+try {
+  const started = await startedOnOpen(() => copilotIn('copilot-tree'))
+  check('a worktree of a trusted repository starts without asking', started.ok, started.detail)
+  check('and shows no card', (await page.getByRole('alertdialog', { name: 'Trust this folder?' }).count()) === 0)
+} finally {
+  await closed('a worktree')
 }
 
 console.log(failed ? `${failed} FAILED` : 'all passed')
