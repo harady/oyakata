@@ -98,7 +98,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     const m = JSON.parse(rest.slice(0, i))
     if (m.type === 'control_request') {
       const again = m.request.subtype === 'initialize' ? { pending_permission_requests: [...open.values()], pending_user_dialog_requests: [] } : {}
-      out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: m.request.subtype === 'initialize' ? { commands: [], models: [] } : m.request.subtype === 'get_context_usage' ? { totalTokens: 50000, maxTokens: 200000, rawMaxTokens: 200000 } : {}, ...again } })
+      out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: m.request.subtype === 'initialize' ? { commands: [], models: [] } : m.request.subtype === 'get_context_usage' ? { totalTokens: 50000, maxTokens: 200000, rawMaxTokens: 200000, categories: [{ name: 'Messages', tokens: 50000 }] } : {}, ...again } })
     }
     if (m.type === 'control_response') {
       const r = m.response

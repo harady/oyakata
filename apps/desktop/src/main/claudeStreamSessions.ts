@@ -107,6 +107,8 @@ export function streamStarted(
   p.write(claudeInitializeLine(`hello-${randomBytes(6).toString('hex')}`) + '\n')
   return (data, tasksOnly) => {
     if (sessions.get(sessionId) !== s) return
+    // Taken up from the session host: how full its window is would be said with the next reply only.
+    if (tasksOnly) void askContextFill(sessionId, s, statusLine)
     let tasksChanged = false
     for (const line of s.lines.push(data)) {
       for (const event of parseClaudeStreamLine(line)) {
@@ -283,6 +285,16 @@ function askStream(s: StreamSession, prefix: string, line: (id: string) => strin
     s.waiting.set(id, (event) => { clearTimeout(timer); s.waiting.delete(id); resolve(event) })
     s.p.write(line(id) + '\n')
   })
+}
+
+/** Asks what fills the window, and says it as a reply would have, unless one has come meanwhile. */
+async function askContextFill(sessionId: string, s: StreamSession, statusLine: (payload: Record<string, unknown>) => void): Promise<void> {
+  // The answer gives the window's size too, taken in as it is read (see claudeStreamStatusLine).
+  const used = (await askStream(s, 'context', claudeContextUsageLine, 10_000))?.breakdown?.used
+  if (used === undefined || sessions.get(sessionId) !== s || s.status.usedTokens !== undefined) return
+  const told = claudeStreamStatusLine(s.status, { kind: 'context', usedTokens: used })
+  s.status = told.status
+  if (told.payload) statusLine(told.payload)
 }
 
 /** The window is known per model, but what fills it can change every turn. Ask on opening the ring. */
