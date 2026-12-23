@@ -405,7 +405,7 @@ try {
   await plus.click({ button: 'right' })
   const newTabMenu = page.getByRole('menu', { name: 'New tab options' })
   const newTabActions = await newTabMenu.getByRole('menuitem').allTextContents()
-  const expectedNewTabActions = ['New session', 'Open terminal here', 'New browser tab']
+  const expectedNewTabActions = ['New session', 'Open terminal here', 'New browser tab', 'Open another computer…']
   if (process.platform === 'win32') expectedNewTabActions.push('Open terminal with…')
   check('the pane plus offers a session, terminal and browser tab', expectedNewTabActions.every((label) =>
     newTabActions.some((action) => action.includes(label))) && newTabActions.length === expectedNewTabActions.length)

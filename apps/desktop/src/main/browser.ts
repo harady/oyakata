@@ -12,6 +12,8 @@ import { browserKeyFor } from './browserKeys'
 import { browserOrigin } from '../shared/browserOrigin'
 import type { BrowserShortcut, BrowserSiteDataResult } from '../shared/api'
 import { BROWSER_PARTITION, browserPartition, isBrowserPartition } from '../shared/browserProfile'
+import { computerPartition, computerPartitionOrigin, computerRequestAllowed } from '../shared/otherComputer'
+import { openUrl } from './outsideApp'
 import { observeBrowserDownloads, registerBrowserDownloadPage } from './browserDownloads'
 import { watchBrowserPage } from './browserMemory'
 
@@ -35,6 +37,44 @@ function setUpSession(partition: string): void {
   pages.setPermissionRequestHandler((_wc, _permission, answer) => answer(false))
   pages.setPermissionCheckHandler(() => false)
   observeBrowserDownloads(pages)
+}
+
+const computerSessions = new Map<Session, string>()
+
+/**
+ * Another computer's page: held to that computer's address by the session itself, and granted nothing
+ * but putting text on the clipboard after a click. Not one of the browser's (see isBrowserSession).
+ */
+function setUpComputerSession(partition: string, origin: string): void {
+  const pages = session.fromPartition(partition)
+  if (computerSessions.has(pages)) return
+  computerSessions.set(pages, origin)
+  pages.setPermissionRequestHandler((_wc, permission, answer) => answer(permission === 'clipboard-sanitized-write'))
+  pages.setPermissionCheckHandler((_wc, permission) => permission === 'clipboard-sanitized-write')
+  pages.webRequest.onBeforeRequest((details, answer) => answer({ cancel: !computerRequestAllowed(origin, details.url) }))
+  pages.on('will-download', (event) => event.preventDefault())
+}
+
+function guardComputerPage(guest: WebContents, origin: string, page: WebContents, choices: () => ShortcutKeyChoices | undefined): void {
+  const stay = (event: { preventDefault: () => void }, url: string) => {
+    if (!computerRequestAllowed(origin, url)) event.preventDefault()
+  }
+  guest.on('will-frame-navigate', (event) => stay(event, event.url))
+  guest.on('will-redirect', (event) => stay(event, event.url))
+  // A link out of it opens in the usual browser.
+  guest.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) void openUrl(url).catch(() => {})
+    return { action: 'deny' }
+  })
+  guest.on('before-input-event', (event, input) => {
+    const asked = browserKeyFor(input, choices())
+    if (!asked || !['zoom-in', 'zoom-out', 'zoom-reset', 'area-next', 'area-previous'].includes(asked)) return
+    event.preventDefault()
+    if (!input.isAutoRepeat && !page.isDestroyed()) page.send('browser:shortcut', guest.id, asked as BrowserShortcut)
+  })
+  guest.on('zoom-changed', (_event, direction) => {
+    if (!page.isDestroyed()) page.send('browser:shortcut', guest.id, direction === 'in' ? 'zoom-in' : 'zoom-out')
+  })
 }
 
 /**
@@ -65,6 +105,12 @@ export function guardWebviews(page: WebContents, onOpen: (url: string) => void, 
       prefs.webviewTag = false
       return
     }
+    const computer = computerPartitionOrigin(params.partition)
+    if (computer) {
+      if (!params.src || !URL.canParse(params.src) || new URL(params.src).origin !== computer) return e.preventDefault()
+      setUpComputerSession(params.partition!, computer)
+      return
+    }
     if (!isBrowserPartition(params.partition) || (params.src && !loadable(params.src))) {
       e.preventDefault()
       return
@@ -77,6 +123,8 @@ export function guardWebviews(page: WebContents, onOpen: (url: string) => void, 
       guest.on('will-frame-navigate', event => event.preventDefault())
       return
     }
+    const computer = computerSessions.get(guest.session)
+    if (computer) return guardComputerPage(guest, computer, page, () => choices)
     registerBrowserDownloadPage(guest, page)
     watchBrowserPage(guest)
     // Only the main process hears this; the page's tab shows it.
@@ -178,6 +226,24 @@ export async function forgetBrowserProfile(profile: unknown): Promise<boolean> {
   if (partition === BROWSER_PARTITION) return false
   try {
     const kept = session.fromPartition(partition)
+    await kept.clearStorageData()
+    await kept.clearCache()
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Removes everything another computer's page kept here, its key among it; whether it is gone. Its tabs are closed first. */
+export async function forgetComputer(id: unknown): Promise<boolean> {
+  if (typeof id !== 'string') return false
+  const partition = computerPartition(id)
+  if (!computerPartitionOrigin(partition)) return false
+  try {
+    const kept = session.fromPartition(partition)
+    // A page still open could keep something again.
+    const open = () => webContents.getAllWebContents().some((w) => !w.isDestroyed() && w.session === kept)
+    for (const end = Date.now() + 3000; open(); await new Promise((r) => setTimeout(r, 50))) if (Date.now() > end) return false
     await kept.clearStorageData()
     await kept.clearCache()
     return true

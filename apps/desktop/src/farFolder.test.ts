@@ -26,7 +26,7 @@ type FarProgram = import('./main/farParts.ts').FarProgram
 type Serve = (request: FarFolderRequest) => void
 
 const box = { kind: 'ssh', name: 'box' } as const
-const dir = realpathSync(mkdtempSync(join(tmpdir(), 'oyakata-far-changes-')))
+const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'oyakata-far-changes-')))
 after(() => rmSync(dir, { recursive: true, force: true }))
 const slashed = (path: string) => path.replaceAll('\\', '/')
 const place = (path: string) => `ssh://box${slashed(path).startsWith('/') ? '' : '/'}${slashed(path)}`
