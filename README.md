@@ -83,7 +83,7 @@ The Linux build is tested much less than the Windows one, so expect rough edges.
 
 > **On some setups the AppImage runs without the Chromium sandbox,** without saying so, Ubuntu 24.04 with its default settings among them; the .deb and .rpm keep it on. [Read what that means](docs/install-and-update.md#the-sandbox) before you use it.
 
-[Releases](https://github.com/harady/oyakata/releases/latest) has it for x86_64 as a .deb, an .rpm and an AppImage:
+[Releases](https://github.com/harady/oyakata/releases/latest) has it for x86_64 as a .deb, an .rpm and an AppImage, and for Arm (aarch64) as a .deb and an .rpm. On x86_64:
 
 ```bash
 sudo apt install ./Oyakata-*-amd64.deb        # Debian, Ubuntu
@@ -120,6 +120,7 @@ A release built to send usage counts shares a few daily counts by default, such 
 - [How agents are run](docs/how-agents-run.md): status hooks and resuming conversations
 - [Install and update](docs/install-and-update.md): updates, and installing builds of your own
 - [Troubleshooting](docs/troubleshooting.md): memory, logs and problem reports
+- [Working on another machine](docs/another-machine.md) (experimental): run a session in a folder over SSH or in WSL
 - [Using Oyakata with WSL](docs/wsl.md): what works with agents inside a WSL distribution
 - [Privacy](docs/privacy.md): everything the app sends over the network, and what stays on your computer
 - [Usage counts](docs/telemetry.md): what the app counts, and how to turn it off

@@ -1,11 +1,13 @@
 import { createHash } from 'node:crypto'
 import { lstat } from 'node:fs/promises'
 import { basename, isAbsolute, join } from 'node:path'
-import { draftPrompt, gitFailureLines, parseCommitDraft, parsePullRequestDraft, type DraftKind } from '@oyakata/core'
+import { draftPrompt, gitFailureLines, parseCommitDraft, parsePullRequestDraft, type DraftKind, vendorEnv } from '@oyakata/core'
 import { folderOk, gitIn, repoOf, type Repo } from './changes'
-import { git, repositoryRoot, sameFolder } from './worktrees'
+import { git, repositoryRoot, sameFolder, type GitResult } from './worktrees'
 import { createGitHubPullRequest, createGitHubRepository, prepareGitHubPullRequest, repositoryOwner } from './pullRequests'
-import { sessionById } from './appState'
+import { savedSettings, sessionById } from './appState'
+import { folderTrusted, TRUST_FIRST } from './folderTrust'
+import { ownFiltersBeforeTrust } from './repoFilters'
 import { askAgentOnce, DRAFT_AGENTS, isDraftAgent } from './draftAgent'
 import type { ChangesPublishState, ChangesTextDraftResult, CheckoutBranches, SwitchBranchResult, HistoryChange, PublishResult, PullRequestDraft, PullRequestDraftResult, RepositoryDraft, RepositoryDraftResult } from '../shared/api'
 
@@ -15,7 +17,12 @@ const failed = (error: string): { ok: false; error: string } => ({ ok: false, er
 const stale = () => failed('The branch or its changes changed. Review the current state and try again.')
 const hash = (...fields: (string | null)[]) => createHash('sha256').update(JSON.stringify(fields)).digest('hex')
 
-function writeGit(repo: Repo, args: string[], input?: string, timeout = 120_000) {
+/** Commands that take files from disk through their filters, or put them there. */
+const FILTERS_FILES = new Set(['add', 'commit', 'merge', 'switch'])
+
+async function writeGit(repo: Repo, args: string[], input?: string, timeout = 120_000): Promise<GitResult> {
+  // Left out, a filter would have the wrong text committed: nothing is written until the folder is trusted.
+  if (FILTERS_FILES.has(args[0]!) && await ownFiltersBeforeTrust(repo.top)) return { ok: false, out: '', err: TRUST_FIRST }
   return git(repo.top, [`--git-dir=${repo.gitDir}`, `--work-tree=${repo.top}`, ...args], timeout, input, { optional: true })
 }
 
@@ -196,7 +203,7 @@ async function positionOf(repo: Repo, head: { branch: string; oid: string }) {
     gitIn(repo, ['rev-list', '--count', 'HEAD', '--not', '--remotes=origin', '--']),
     gitIn(repo, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']),
   ])
-  if (!status.ok) return null
+  if (!status.ok || (status.partial && !status.out)) return null
   const [behind = 0, ahead = 0] = counts.ok ? counts.out.trim().split(/\s+/).map(Number) : []
   // With no copy of the branch on origin yet, everything origin has no ref for is still to push.
   const unsent = Number(unpublished.out.trim())
@@ -249,7 +256,7 @@ export function commitEverything(folder: unknown, message: unknown, paths: reado
     if (!state || state.occupied) return stale()
     // Only the files that were looked at, each as itself: a file written since is not taken in unseen.
     const staged = await writeGit(repo, ['add', '-A', '--', ...paths.map((p) => `:(top,literal)${p}`)])
-    if (!staged.ok) return failed('Git could not stage the changes.')
+    if (!staged.ok) return failed(staged.err === TRUST_FIRST ? TRUST_FIRST : 'Git could not stage the changes.')
     const index = await stagedOf(repo)
     if (!index || index.files.length !== new Set(index.files).size || index.files.some((f) => !paths.includes(f)) || paths.some((p) => !index.files.includes(p))) {
       return failed('What is staged is not what was shown, so nothing was committed. Look at the changes on the computer.')
@@ -265,6 +272,7 @@ async function commitIndex(repo: Repo, message: string, amend: boolean): Promise
     ? await writeGit(repo, [...args, '--file=-', '--cleanup=verbatim'], message.trim() + '\n')
     : await writeGit(repo, [...args, '--no-edit'])
   if (result.ok) return { ok: true }
+  if (result.err === TRUST_FIRST) return failed(TRUST_FIRST)
   // A hook may write its reason to either stream, and a long one is read from its end.
   const detail = gitFailureLines(`${result.out}\n${result.err}`, 30)
   return detail ? { ...failed('Git could not create the commit. A Git hook may have refused it.'), detail } : failed('Git could not create the commit.')
@@ -341,6 +349,7 @@ export function pullChangesBranch(folder: unknown, revision: unknown): Promise<P
     const merged = await writeGit(repo, ['merge', '--ff-only', '--no-edit', '--no-stat', '--no-autostash', '--no-overwrite-ignore',
       `refs/remotes/origin/${branch}`, '--'])
     if (merged.ok) return { ok: true }
+    if (merged.err === TRUST_FIRST) return failed(TRUST_FIRST)
     const text = `${merged.out}\n${merged.err}`
     if (/not possible to fast-forward|diverging/i.test(text)) return failed('Origin has different commits. Pull only brings in new commits on top of yours: integrate them another way.')
     if (/would be overwritten|local changes|untracked working tree/i.test(text)) return failed('Your uncommitted changes clash with the new commits. Nothing was changed: commit or set them aside first.')
@@ -393,6 +402,7 @@ export async function switchBranch(folder: unknown, name: unknown, create: unkno
     }
     const done = await writeGit(repo, ['switch', '--no-overwrite-ignore', ...(create ? ['--create', name] : [name])])
     if (done.ok) return { ok: true }
+    if (done.err === TRUST_FIRST) return failed(TRUST_FIRST)
     return { ...failed('Git could not switch the branch.'), detail: done.err.trim() }
   })
 }
@@ -492,6 +502,8 @@ export function draftChangesText(folder: unknown, revision: unknown, kind: unkno
   if (!isDraftAgent(agent)) return Promise.resolve(failed('Drafts are written by Claude Code or Codex only.'))
   if (what === 'pr' && (typeof base !== 'string' || !/^[\w][\w./-]{0,199}$/.test(base) || base.includes('..'))) return Promise.resolve(failed('A draft could not be written.'))
   return inCheckout(folder, async (repo): Promise<ChangesTextDraftResult> => {
+    // The agent runs in the checkout, with what the checkout sets up for it.
+    if (!(await folderTrusted(savedSettings(), agent, repo.top, vendorEnv(savedSettings(), agent, session?.account)))) return failed(TRUST_FIRST)
     const state = await snapshot(repo)
     if (!state) return stale()
     const input = { kind: what, branch: state.head.branch, stat: '', diff: '', commits: undefined as string[] | undefined }

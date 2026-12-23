@@ -4,6 +4,7 @@ import { LINK_MENU_EVENT, PREVIEW_HTML_LINK_EVENT, type TerminalLink } from './c
 import { t } from './i18n'
 import { openFile } from './files'
 import { openInBrowser } from './browserOpen'
+import { farLinkText, openFromSession } from './farLinks'
 import { settingsSource } from './terminalState'
 import { shownLinkAddress } from './linkAddress'
 
@@ -33,30 +34,30 @@ export function showLinkMenu(e: MouseEvent, link: TerminalLink): void {
 export function openLink(e: MouseEvent, link: TerminalLink, term?: Terminal): void {
   if (e.button !== 0) return
   if (e.ctrlKey || e.metaKey) {
-    if (link.kind === 'url') openWebLink(link.target, e.shiftKey)
+    if (link.kind === 'url') openWebLink(link.target, e.shiftKey, link.sessionId)
     // An HTML file is shown beside the session when it is in its folder, as from the chat.
     else if (/\.html?$/i.test(link.target)) window.dispatchEvent(new CustomEvent(PREVIEW_HTML_LINK_EVENT, { detail: link }))
     else openTerminalLink(link)
   } else if (link.kind === 'url' && /^https?:\/\//i.test(link.target) &&
     term?.modes.mouseTrackingMode === 'none' && !term.hasSelection() && !e.altKey && !e.shiftKey) {
     const action = settingsSource()?.terminalUrlClick
-    if (action === 'open') openWebLink(link.target, false)
+    if (action === 'open') openWebLink(link.target, false, link.sessionId)
     else if (action !== 'modifier') showLinkMenu(e, link)
   }
 }
 
-export function openWebLink(url: string, alternate: boolean): void {
+/** `sessionId`: the session the link is of, for a page served on its machine. */
+export function openWebLink(url: string, alternate: boolean, sessionId = ''): void {
   if (!/^https?:\/\//i.test(url)) return
   const inApp = settingsSource()?.browserLinksInApp === true
-  if (inApp !== alternate) openInBrowser(url)
-  else window.open(url)
+  openFromSession(url, sessionId, inApp !== alternate ? openInBrowser : (address) => void window.open(address))
 }
 
 /** Opens a web address in the browser, or a file the way the app opens files. */
 export function openTerminalLink(link: TerminalLink): void {
   if (link.kind === 'url') {
     // The main process sends http and https addresses to the browser and nothing else.
-    if (/^https?:\/\//i.test(link.target)) window.open(link.target)
+    if (/^https?:\/\//i.test(link.target)) openFromSession(link.target, link.sessionId, (address) => void window.open(address))
   } else {
     void openFile(link.target, link.cwd)
   }
@@ -72,6 +73,8 @@ export function pointAt(host: HTMLElement, e: MouseEvent | null, link: TerminalL
     host.title = keysForPlatform(t(action === 'open' ? 'Click to open' : action === 'modifier' ? 'Ctrl+click to open' : 'Click for link actions'))
     // Where it goes: a program can mark text that says one thing as a link to another (OSC 8).
     host.title += `\n${shownLinkAddress(link.target)}`
+    const there = farLinkText(link.target, link.sessionId)
+    if (there) host.title += `\n${there}`
   }
 }
 

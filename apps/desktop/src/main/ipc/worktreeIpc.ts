@@ -1,8 +1,9 @@
 import type { IpcMain } from 'electron'
 import { existsSync } from 'node:fs'
 import { dirname, isAbsolute, normalize } from 'node:path'
-import { archivedWorktreesToRemove, cleanProjectFolders, cleanupDays, folderTrustedHere, isFolderIn, parseState, repositoryPreference, withWorktreesMadeWith, worktreeOptions, worktreesToDelete, worktreeToDelete, type OtherWorktree } from '@oyakata/core'
+import { archivedWorktreesToRemove, cleanupDays, isFolderIn, parseState, repositoryPreference, withWorktreesMadeWith, worktreeOptions, worktreesToDelete, worktreeToDelete, type OtherWorktree } from '@oyakata/core'
 import { appState, savedSettings } from '../appState'
+import { archiveCommandOf, runArchiveCommand, stopArchiveCommand } from '../archiveCommand'
 import { realPlace } from '../drivePath'
 import { programOnPath } from '../hiddenRun'
 import { takeLoginShellEnv } from '../loginShellEnv'
@@ -12,7 +13,9 @@ import { mergedPullRequestHeads, viewPullRequest } from '../pullRequests'
 import { isFullPath, isLocalPath } from '../pathChecks'
 import { foundTerminal } from '../sessionHost'
 import { addCleanupRecord, readCleanupRecords } from '../worktreeCleanupLog'
-import { checkArchivedWorktree, cleanArchivedWorktree, createWorktreeForPullRequest, createWorktrees, listWorktrees, madeWorktree, makeWorktreeAgain, matchesCheckoutLocation, removeWorktree, repositoryRoot, startingPoints, worktreeHasChanges, worktreeLinks, worktreeOf, worktreeOptionsFrom, worktreesTogether, worktreeState } from '../worktrees'
+import { submodulesEnd } from '../worktreeSubmodules'
+import { othersForWorktrees, worktreeNeedsTrust } from '../worktreeTrust'
+import { checkArchivedWorktree, cleanArchivedWorktree, createWorktreeForPullRequest, createWorktrees, inRepository, listWorktrees, madeWorktree, makeWorktreeAgain, matchesCheckoutLocation, removeWorktree, repositoryRoot, startingPoints, worktreeHasChanges, worktreeLinks, worktreeOf, worktreeOptionsFrom, worktreesTogether, worktreeState } from '../worktrees'
 
 export function registerWorktreeIpc(ipcMain: IpcMain): void {
   // Only a definite miss can explain an empty result. No extra Git process.
@@ -23,27 +26,35 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
   const preferredWorktreeBase = (root: string) => repositoryPreference(parseState(appState())?.settings, root, process.platform)?.base
   ipcMain.handle('worktree:create', async (_e, folder: unknown, options: unknown) => {
     if (!isFullPath(folder)) return { ok: false, error: 'No folder' }
+    const trusted = (options as { trusted?: unknown } | undefined)?.trusted
+    const untrusted = await worktreeNeedsTrust(folder, typeof trusted === 'string' ? trusted : undefined)
+    if (untrusted) return untrusted
     const chosen = worktreeOptionsFrom(options)
     if (chosen.pullRequest === undefined) {
-      const asked = (options as { others?: unknown } | undefined)?.others
-      const others = (Array.isArray(asked) ? cleanProjectFolders(asked) ?? [] : []).filter((other) => folderTrustedHere(savedSettings(), other))
-      return createWorktrees(folder, others, chosen, preferredWorktreeBase)
+      const { others, untrusted: leftOut } = await othersForWorktrees(folder, (options as { others?: unknown } | undefined)?.others)
+      const made = await createWorktrees(folder, others, chosen, preferredWorktreeBase)
+      return made.ok && leftOut.length ? { ...made, untrusted: leftOut } : made
     }
     // On a pull request's branch: looked up here again, as GitHub has it now (the page's copy is not trusted).
     const found = await viewPullRequest(folder, chosen.pullRequest)
     return found.ok ? createWorktreeForPullRequest(folder, found.pullRequest, chosen) : found
   })
   ipcMain.handle('worktree:together', async (_e, folder: unknown, asked: unknown) => {
-    if (!isFullPath(folder)) return { base: null, apart: [], noTree: [] }
-    const others = (Array.isArray(asked) ? cleanProjectFolders(asked) ?? [] : []).filter((other) => folderTrustedHere(savedSettings(), other))
+    if (!isFullPath(folder)) return { base: null, apart: [], noTree: [], untrusted: [] }
+    const { others, untrusted } = await othersForWorktrees(folder, asked)
     const chosen = worktreeOptions(savedSettings()).folder
-    return worktreesTogether(folder, others, typeof chosen === 'string' && isAbsolute(chosen) ? normalize(chosen) : null)
+    return { ...(await worktreesTogether(folder, others, typeof chosen === 'string' && isAbsolute(chosen) ? normalize(chosen) : null)), untrusted }
   })
   ipcMain.handle('worktree:list', (_e, folder: unknown) => (isFullPath(folder) ? listWorktrees(folder) : null))
   // The setup command a repository carries (oyakata.yaml), and allowing the one that was shown.
   ipcMain.handle('worktree:repo-setup', (_e, root: unknown) => (isFullPath(root) ? readRepoSetup(root) : null))
   ipcMain.handle('worktree:allow-repo-setup', (_e, root: unknown, hash: unknown) =>
     isFullPath(root) && typeof hash === 'string' ? allowRepoSetup(root, hash) : false)
+  // The command to run before a session's worktree is deleted (see archiveCommand.ts).
+  ipcMain.handle('worktree:archive-command', (_e, id: unknown) => (typeof id === 'string' ? archiveCommandOf(id) : null))
+  ipcMain.handle('worktree:archive-command-run', (_e, id: unknown, shown: unknown) =>
+    typeof id === 'string' && typeof shown === 'string' ? runArchiveCommand(id, shown) : { ok: false, why: 'changed', output: '' })
+  ipcMain.handle('worktree:archive-command-stop', (_e, id: unknown) => { if (typeof id === 'string') stopArchiveCommand(id) })
   ipcMain.handle('worktree:from', (_e, folder: unknown) =>
     isFullPath(folder) ? startingPoints(folder, preferredWorktreeBase) : null,
   )
@@ -169,13 +180,22 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
   ipcMain.handle('worktree:again', async (_e, root: unknown, path: unknown, branch: unknown) => {
     const tree = parseState(appState())?.sessions.find((s) => s.worktree && s.worktree.root === root && s.worktree.path === path && s.worktree.branch === branch)?.worktree
     if (!tree) return { ok: false, error: 'Not a worktree of a session.' }
+    const untrusted = await worktreeNeedsTrust(tree.root)
+    if (untrusted) return untrusted
     // One that was there before its session is not the app's to take away, made again or not.
     // Made side by side, in the folder of their name: the one its own is in.
     const together = tree.name ? { name: tree.name, container: dirname(tree.path) } : {}
-    const again = await makeWorktreeAgain(tree.root, tree.path, tree.branch, tree.existing ? undefined : { keepBranch: tree.keepsBranch === true, ...together })
+    const end = submodulesEnd()
+    const again = await makeWorktreeAgain(tree.root, tree.path, tree.branch, tree.existing ? undefined : { keepBranch: tree.keepsBranch === true, ...together }, end)
     // Those made with it too; the pane says which folder is still not there.
-    if (again.ok) for (const other of tree.others ?? []) if (!existsSync(other.path)) await makeWorktreeAgain(other.root, other.path, other.branch, { keepBranch: false, ...together })
-    return again
+    if (!again.ok) return again
+    const empty = [...(again.emptySubmodules ?? [])]
+    for (const other of tree.others ?? []) {
+      if (existsSync(other.path)) continue
+      const next = await makeWorktreeAgain(other.root, other.path, other.branch, { keepBranch: false, ...together }, end)
+      if (next.ok) empty.push(...inRepository(other.root, next.emptySubmodules))
+    }
+    return { ok: true, ...(empty.length ? { emptySubmodules: empty } : {}) }
   })
   ipcMain.handle('worktree:remove', (_e, root: unknown, path: unknown, branch: unknown, options: unknown) => {
     const tree = sessionWorktree(root, path, branch)

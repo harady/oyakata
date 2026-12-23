@@ -57,6 +57,7 @@ import { isCompacting, useCompacting } from './compacting'
 import { PhotoButton, PickerList, PlusMenu, usePicker } from './composerPicker'
 import { draftFiles, sendWithAttachments } from './draftAttachments'
 import { useHalfPane } from './halfPane'
+import { FolderTrustWait } from './folderTrustWait'
 import { t } from './i18n'
 import { noteAddedFolder } from './addedFolders'
 import { ADD_FOLDER_EVENT, type AddFolderRequest } from './paneLocation'
@@ -213,6 +214,7 @@ export function Composer(props: {
   const showChecklist = checklist.length > 0 && (session.vendor === 'codex' || checklist.some((todo) => todo.status !== 'completed'))
   approvals.useChatShown(session.id)
   const codex = usesCodexAppServer(session) && !chatTerminal().remote
+  const trustFolder = chatTerminal().waitsForTrustOf?.(session.id)
   const picker = usePicker(session, text, setText, ref, codex)
   const putInComposer = (value: string, caret = value.length) => {
     typedInBox(session.id)
@@ -973,6 +975,8 @@ export function Composer(props: {
         />
       ) : approval && !approval.answerInTerminal ? (
         <ApprovalCard key={approval.id} request={approval} label={label} onShowTerminal={props.onShowTerminal} />
+      ) : trustFolder ? (
+        <div className="composer-note folder-trust"><FolderTrustWait folder={trustFolder} /></div>
       ) : (
         status === 'needs-approval' && !justAnswered && (
           <div className="composer-note ask" role="status">
@@ -1192,6 +1196,7 @@ export function Composer(props: {
           {sideReply && !sideReply.ok && (
             <p role="alert">{t(sideReply.error === 'not-ready'
               ? (session.vendor === 'claude' ? 'Wait for Claude Code to save the conversation, then ask again.' : 'Wait for Codex to save the conversation, then ask again.')
+              : sideReply.error === 'untrusted' ? 'This folder is not trusted yet. Start a chat in it and trust it first.'
               : sideReply.error === 'stopped' ? 'The side chat stopped.'
                 : 'Could not answer in side chat.')}</p>
           )}

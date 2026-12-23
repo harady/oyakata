@@ -1,7 +1,7 @@
 {
   "renewal": 2,
-  "why": "The host's script changed only in the arguments the app gives Codex (#612), which the host runs as it is given; the running sessions stay as they are. #587 changes only the app's side of the connection.",
-  "script": "0b8720b729573249",
+  "why": "The host's own files are the ones of 0.1.33. What changed is in code it shares with the app: it reads one more message of Codex, that a request is being tried again, which tells nothing of a session's status. The pull requests merged since 0.1.33 say the same; the running sessions stay as they are.",
+  "script": "0fa904bd7ec44eb4",
   "terminalLibrary": "1.1.0, patch 18151dfd08c5191c, Windows part npm:node-pty@1.2.0-beta.13",
   "electron": "45.6.1"
 }

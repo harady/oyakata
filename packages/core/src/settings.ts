@@ -16,6 +16,7 @@ import { cleanLaunchOptions, hasLaunchOptions, isValidOptionValue, permissionCho
 import { accountEnv, cleanAccounts, hasAccounts, type AccountVendor, type VendorAccount } from './accounts.ts'
 import { cleanBranchPrefix, DEFAULT_BRANCH_PREFIX } from './worktrees.ts'
 import { parseRepositoryPreferences, type RepositoryPreference } from './repositoryPreferences.ts'
+import { parseWorktreeArchives, type WorktreeArchive } from './worktreeArchive.ts'
 import { parseWorktreeSetups, type WorktreeSetup } from './worktreeSetup.ts'
 import { parseQuickCommands, type QuickCommand } from './quickCommands.ts'
 import { validShortcutKeyChoices, type ShortcutKeyChoices } from './keyboardShortcuts.ts'
@@ -328,6 +329,8 @@ export interface AppSettings {
   branchPrefix?: string
   /** Each project's command to run in its new worktrees, by project (see worktreeSetup.ts). */
   worktreeSetups?: Record<string, WorktreeSetup>
+  /** Each project's command to run in a worktree before it is deleted, by project (see worktreeArchive.ts). */
+  worktreeArchives?: Record<string, WorktreeArchive>
   /** Local starting branches and sidebar marks. */
   repositoryPreferences?: RepositoryPreference[]
   /** Commands explicitly saved by the person for a project folder. */
@@ -1524,6 +1527,7 @@ const SETTINGS_KEYS = [
   'updateFolder',
   'updateMode',
   'workbenchSort',
+  'worktreeArchives',
   'worktreeFolder',
   'worktreeSetups',
 ] as const satisfies readonly (keyof AppSettings)[]
@@ -1603,6 +1607,8 @@ export function parseSettings(raw: unknown): AppSettings {
   if (branchPrefix !== undefined && branchPrefix !== DEFAULT_BRANCH_PREFIX) settings.branchPrefix = branchPrefix
   const worktreeSetups = parseWorktreeSetups(r.worktreeSetups)
   if (worktreeSetups) settings.worktreeSetups = worktreeSetups
+  const worktreeArchives = parseWorktreeArchives(r.worktreeArchives)
+  if (worktreeArchives) settings.worktreeArchives = worktreeArchives
   const quickCommands = parseQuickCommands(r.quickCommands)
   if (quickCommands) settings.quickCommands = quickCommands
   const repositoryPreferences = parseRepositoryPreferences(r.repositoryPreferences)
@@ -1750,8 +1756,9 @@ export function claudeTrustsFolder(claudeJson: string | undefined, folder: strin
  * Whether Codex's own record (its `config.toml`, read as text) says something of one of these
  * folders, trusted or not. Only the folders themselves count, not those they are in, as Codex
  * looks up the folder it works in and the root of its repository. Only read, never written.
+ * `only`: just those it says this of.
  */
-export function codexKnowsFolder(configToml: string | undefined, folders: readonly string[]): boolean {
+export function codexKnowsFolder(configToml: string | undefined, folders: readonly string[], only?: 'trusted' | 'untrusted'): boolean {
   if (!configToml) return false
   const key = (path: string) => trustKey(path.replace(/^\\\\\?\\/, ''))
   const asked = new Set(folders.map(key))
@@ -1768,8 +1775,9 @@ export function codexKnowsFolder(configToml: string | undefined, folders: readon
           project = undefined
         }
       }
-    } else if (project !== undefined && /^\s*trust_level\s*=\s*["'](?:trusted|untrusted)["']/.test(line) && asked.has(key(project))) {
-      return true
+    } else if (project !== undefined && asked.has(key(project))) {
+      const level = /^\s*trust_level\s*=\s*["'](trusted|untrusted)["']/.exec(line)?.[1]
+      if (level && (!only || level === only)) return true
     }
   }
   return false

@@ -94,7 +94,7 @@ export async function projectPreviewLaunch(root: string, id: string) {
 
 const reservedPorts = new Set<number>()
 
-function canBind(port: number, host: '127.0.0.1' | '::1'): Promise<boolean> {
+export function canBind(port: number, host: '127.0.0.1' | '::1'): Promise<boolean> {
   return new Promise((done, fail) => {
     const ipv6 = host.includes(':')
     const probe = createServer()

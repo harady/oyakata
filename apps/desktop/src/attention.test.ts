@@ -53,6 +53,33 @@ test('a muted project is not notified of, in a worktree of it too', () => {
   assert.deepEqual(['muted', 'muted-tree', 'heard'].filter((id) => !attentionMarks().unread.includes(id)), [])
 })
 
+test('a session waiting for its folder to be trusted says so, with the whole folder', () => {
+  const told: { title: string; body: string }[] = []
+  let language: 'en' | 'ja' = 'en'
+  startAttention({
+    looking: () => false, changed: () => {}, language: () => language,
+    notify: () => {}, sound: () => {}, push: ({ title, body }) => told.push({ title, body }),
+  })
+  const tree = { root: '/code/web', path: '/code/trees/web-a', branch: 'a' }
+  noteState({
+    sessions: [
+      { id: 'trust-en', title: 'Docs', vendor: 'claude', cwd: '/code/docs' },
+      { id: 'trust-ja', title: 'Web', vendor: 'codex', cwd: tree.path, worktree: tree },
+      { id: 'trust-not', title: 'Api', vendor: 'claude', cwd: '/code/api' },
+    ],
+    settings: {},
+  })
+  noteStatus('trust-en', 'not-started', 'needs-approval', 'trust')
+  noteStatus('trust-not', 'working', 'needs-approval')
+  language = 'ja'
+  noteStatus('trust-ja', 'not-started', 'needs-approval', 'trust')
+  assert.deepEqual(told, [
+    { title: 'Docs - Waiting for you to trust the folder', body: '/code/docs' },
+    { title: 'Api - Claude needs you', body: 'In api' },
+    { title: 'Web - フォルダーの信頼を待っています', body: '/code/web' },
+  ])
+})
+
 test('incomplete saved entries neither stop notifications nor mute what the sidebar shows as heard', () => {
   const told: string[] = []
   startAttention({

@@ -14,7 +14,7 @@ import { unknownKeys } from './unknownKeys.ts'
 import { folderName, hasChatView, recentFoldersHere, vendorById, VENDORS, type AppState, type VendorId } from './index.ts'
 import type { SessionStatus } from './status.ts'
 import { isScratchFolder, NO_PROJECT_KEY, projectKey } from './projects.ts'
-import { projectFolder } from './worktrees.ts'
+import { folderToTrust, projectFolder } from './worktrees.ts'
 import { itemAsks, itemsDoneUnseen, type Item } from './items.ts'
 import type { KeyStep } from './agentPrompts.ts'
 import { DENIAL_REASON_MAX, type ApprovalAnswer } from './approval.ts'
@@ -39,6 +39,8 @@ export interface MobileSession {
   /** The project's name; the same name as another project's is shown with its parent folder. */
   projectName?: string
   status: SessionStatus
+  /** It has not started: it waits for the person to trust this folder (its whole path), which is answered on the computer. */
+  trustFolder?: string
   unread: boolean
   /** With `unread`: what it finished was a turn another agent asked for. */
   forAgent?: true
@@ -377,8 +379,12 @@ export function phoneProjectGroups(sessions: readonly MobileSession[]): { key: s
   return groups.size > 1 ? [...groups.values()] : null
 }
 
-/** The sessions a phone lists: those not put away, last active first. */
-export function mobileSnapshot(state: AppState, statusOf: (sessionId: string) => SessionStatus, language: 'en' | 'ja'): MobileSnapshot {
+/**
+ * The sessions a phone lists: those not put away, last active first. One that waits for its folder to be
+ * trusted (`waitsForTrust`) needs the person, whatever its status says.
+ */
+export function mobileSnapshot(state: AppState, statusSaid: (sessionId: string) => SessionStatus, language: 'en' | 'ja', waitsForTrust: (sessionId: string) => boolean = () => false): MobileSnapshot {
+  const statusOf = (id: string): SessionStatus => (waitsForTrust(id) ? 'needs-approval' : statusSaid(id))
   const listed = state.sessions
     .filter((s) => !s.draft && !s.archived)
     .sort((a, b) => (b.lastActiveAt ?? b.createdAt) - (a.lastActiveAt ?? a.createdAt))
@@ -392,6 +398,7 @@ export function mobileSnapshot(state: AppState, statusOf: (sessionId: string) =>
         folder: folderName(s.cwd),
         ...projects.get(projectFolder(s)),
         status: statusOf(s.id),
+        ...(waitsForTrust(s.id) ? { trustFolder: folderToTrust(s) } : {}),
         unread: Boolean(s.unread),
         ...(s.unread && !s.personReply ? { forAgent: true as const } : {}),
         since: turnSince(s, statusOf(s.id)),

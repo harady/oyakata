@@ -35,7 +35,8 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 ### Choose where to work
 
 - Choose a project folder or a separate Git worktree to keep changes on different branches apart. See [Git and GitHub](#git-and-github) for setup options.
-- Choose **Folder over SSH or in WSL…** to work in a folder on another computer, or in a WSL distribution. The agent runs there; see [Working on another machine](another-machine.md).
+- Choose **Folder over SSH or in WSL…** (experimental) to work in a folder on another computer, or in a WSL distribution. The agent runs there; see [Working on another machine](another-machine.md).
+- Open a `localhost` link of a session over SSH to see the page its server there shows, in your browser here. Oyakata leads a port of this computer to it only once you open the link; see [Open a page served there](another-machine.md#open-a-page-served-there).
 - For a question unrelated to a project, choose **No project**. The session gets a folder under `~/Oyakata/scratch` that stays when you remove the session.
 - To start from a repository that is not on this computer yet, choose **Clone from URL…** and enter an https or ssh address and the folder to put it in. Oyakata clones it and chooses the new folder.
 - While cloning, Git never asks a question (its own message is shown instead), and a password in the address is hidden and not kept in the clone. **Cancel** removes only the folder it made.
@@ -177,6 +178,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Select text in the editor or a preview and choose **Add to chat** to quote it with its filename and line numbers. You can review it before sending.
 - Read PDFs and play local MP3, WAV, MP4 and WebM files in the app. A PDF opens again at the page, zoom and place where you left it, after a restart too.
 - Search and resume past Claude Code and Codex conversations across accounts in **History**. The search looks in what was said inside the conversations too, shows the words around the match, and says when it could not look in them all. See [Searching past conversations](history.md).
+- An agent can run `oyakata search "<words>"` to find how something was decided in an earlier conversation of the project. See the [command guide](cli.md#oyakata-search-words-options).
 - You can remove a conversation that no session holds. Claude Code conversations go to the Trash, while Codex conversations are deleted permanently.
 
 ### Browser tabs
@@ -202,9 +204,11 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Start in an existing worktree or create one on a new branch, an existing branch or a pull request branch. If fetching the base fails, Oyakata warns you when it uses an earlier copy. A worktree is checked out on every core of the machine, which makes it much faster on a large repository (a hundred thousand files took about 15 seconds instead of 26 on a hosted Windows machine); if you set `checkout.workers` in your Git configuration, your value is used.
 - Right-click a Claude Code or Codex chat's tab and choose **Change working location…** to continue the same conversation in an existing worktree or back in the repository's own folder. Both folders must be on the same commit with no uncommitted changes (see [Move a chat to a worktree](chat.md#move-a-chat-to-a-worktree)).
 - Add other folders to a project, such as the repository of its server, and the agents that start in it can read and change them too; a new worktree is made in each repository, side by side when they are in one folder. See [Other folders of a project](settings.md#other-folders-of-a-project).
+- A new worktree gets the submodules your main folder uses, reusing what is already downloaded there. If one cannot be fetched, the worktree works without it and Oyakata tells you why ([how to fetch it yourself](troubleshooting.md#a-new-worktree-has-empty-submodules)).
 - Define a setup command for new worktrees in the project settings. Oyakata asks before running one supplied by a repository's `oyakata.yaml`.
+- Define an archive command that runs before a worktree is deleted, for example to stop its containers. If it fails, the worktree is kept and you decide.
 - Click the branch name to copy it or open it on GitHub. Choosing another branch drafts a switch request for the agent, which you can review and send.
-- Removing a session can remove the worktree created for it, with a prompt about uncommitted changes, and about commits and stashes in its submodules that are on no remote. Files Git ignores are deleted with the worktree: move the ones you want to keep out of it first. They are named in the prompt when they differ from those in the repository's own folder. An ignored folder that is also in the repository's own folder (`node_modules`, say) is deleted without being named, with anything you kept in it. Removing a session in an ordinary folder leaves the folder and branch alone.
+- Removing a session can remove the worktree created for it, with a prompt about uncommitted changes, and about commits and stashes in its submodules that are on no remote. Files Git ignores are deleted with the worktree; the prompt names those that the repository's own folder does not have, or has with other content. Packages, build output, caches and logs (`node_modules`, `dist`, `*.log` and the like) are deleted without being named. Removing a session in an ordinary folder leaves the folder and branch alone.
 - **Clean up archived worktrees** lists old, clean, fully pushed worktrees for you to select. Cleanup also deletes the local branch if GitHub confirms a merge at that exact commit.
 
 ### Review and publish changes

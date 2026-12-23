@@ -1,11 +1,12 @@
 import { lstat, mkdir, rename, writeFile } from 'node:fs/promises'
 import { dirname, join, relative } from 'node:path'
-import { insidePath, isNetworkPath, mcpAddArgs, mcpjsonServerDisabled, mcpLoginArgs, mcpLogoutArgs, mcpRemoveArgs, parseMcpList, type McpAddRequest, type McpScope, withMcpjsonServerSwitch } from '@oyakata/core'
+import { insidePath, isNetworkPath, mcpAddArgs, mcpjsonServerDisabled, mcpLoginArgs, mcpLogoutArgs, mcpRemoveArgs, parseMcpList, type AppSettings, type McpAddRequest, type McpScope, withMcpjsonServerSwitch } from '@oyakata/core'
 import type { McpListResult, McpResult } from '../shared/api'
 import { spawnHidden } from '../shared/hiddenChild'
 import { startAsSession } from '../shared/sessionPriority'
 import { folderOk } from './changes'
 import { realPlace } from './drivePath'
+import { folderTrusted, TRUST_FIRST } from './folderTrust'
 import { pipeCommand } from './pipeCommand'
 import { readBoundedFile } from './readBoundedFile'
 
@@ -14,10 +15,12 @@ const CHANGE_MS = 60_000
 const LOGIN_MS = 5 * 60_000
 const MAX_OUTPUT = 256 * 1024
 
-interface Agent { command: string; env: NodeJS.ProcessEnv }
+interface Agent { command: string; env: NodeJS.ProcessEnv; settings?: AppSettings }
 
 /** Runs `claude <args>` in the folder with the person's own sign-in and settings; the CLI does the work. */
 async function runClaude(agent: Agent, folder: string, args: string[], timeoutMs: number): Promise<{ code: number | null; output: string }> {
+  // `mcp list` starts the servers the folder sets up, and signing in may run a command of theirs.
+  if (!(await folderTrusted(agent.settings, 'claude', folder, agent.env))) return { code: null, output: TRUST_FIRST }
   const { file, args: lead } = pipeCommand(agent.command || 'claude', agent.env)
   const child = startAsSession(() => spawnHidden(file, [...lead, ...args], { cwd: folder, env: agent.env }))
   let output = ''

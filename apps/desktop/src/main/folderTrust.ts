@@ -1,0 +1,97 @@
+// Whether the person trusted a folder an agent is to be run in. An agent run without its own
+// screen (a chat, a draft, a side question) has no question of its own, so everything that runs one
+// that way asks here first.
+
+import { existsSync, readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join, normalize } from 'node:path'
+import { claudeTrustsFolder, codexKnowsFolder, folderTrustedHere, type AppSettings, type VendorId } from '@oyakata/core'
+import { git, madeFrom, repositoryWithCheckout, sameFolder } from './worktrees'
+
+/** What is said, in place of running an agent, in a folder not trusted yet. */
+export const TRUST_FIRST = 'This folder is not trusted yet. Start a chat in it and trust it first.'
+
+export const recordAt = (file: string): string | undefined => {
+  try {
+    return readFileSync(file, 'utf8')
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Whether the person trusted `folder` for `vendor` (one of them, when several are given): here, or
+ * in the agent's own record (only read), which `env` may place elsewhere. A worktree is trusted as
+ * its repository is, when the repository has it on its list.
+ */
+export async function folderTrusted(settings: AppSettings | undefined, vendor: VendorId | readonly VendorId[], folder: string, env: NodeJS.ProcessEnv = {}): Promise<boolean> {
+  // Checks start agents in folders they just made: they set this (testData.mjs).
+  if (process.env.OYAKATA_TRUST_ALL_FOLDERS === '1') return true
+  const vendors: readonly VendorId[] = typeof vendor === 'string' ? [vendor] : vendor
+  // Codex is not asked again about a folder it was told not to trust, but that is no trust for the others.
+  const only = typeof vendor === 'string' ? undefined : 'trusted'
+  const trusts = (folders: string[]): boolean => {
+    if (folders.some((f) => folderTrustedHere(settings, f))) return true
+    if (vendors.includes('claude')) {
+      const record = recordAt(join(env.CLAUDE_CONFIG_DIR || process.env.CLAUDE_CONFIG_DIR || homedir(), '.claude.json'))
+      if (folders.some((f) => claudeTrustsFolder(record, f))) return true
+    }
+    return vendors.includes('codex') && codexKnowsFolder(recordAt(join(env.CODEX_HOME || process.env.CODEX_HOME || join(homedir(), '.codex'), 'config.toml')), folders, only)
+  }
+  // The app's own record of the worktrees it made: the repository, though git no longer says it.
+  const origin = madeFrom(folder)
+  if (trusts(origin ? [folder, origin] : [folder])) return true
+  const root = await repositoryWithCheckout(folder)
+  return root !== null && trusts([root])
+}
+
+let settingsNow: AppSettings | undefined
+/** The repositories found to be trusted: not asked about again while the folders trusted here stay the same. */
+const trustedRepositories = new Set<string>()
+/** Those being asked about now: one look at a folder's changes runs several commands. */
+const asking = new Map<string, Promise<boolean>>()
+
+/** Told the app's settings each time they change, before anything is read with them. */
+export function noteTrustSettings(settings: AppSettings | undefined): void {
+  if (JSON.stringify(settings?.trustedFolders) !== JSON.stringify(settingsNow?.trustedFolders)) {
+    trustedRepositories.clear()
+    asking.clear()
+  }
+  settingsNow = settings
+}
+
+/** Whether `folder` is in the checkout at `top`, and in no other inside it. */
+function inCheckoutAt(top: string, folder: string): boolean {
+  if (!folderTrustedHere({ commands: {}, trustedFolders: [top] }, folder)) return false
+  let at = folder
+  while (!existsSync(join(at, '.git')) && dirname(at) !== at) at = dirname(at)
+  return sameFolder(at, top)
+}
+
+/**
+ * Whether the person trusted the repository checked out around `folder`, for any agent: for what
+ * the app itself runs there. Trust in a folder of it counts, and a submodule is trusted as the
+ * repository it is in.
+ */
+export async function repositoryTrusted(folder: string): Promise<boolean> {
+  if (process.env.OYAKATA_TRUST_ALL_FOLDERS === '1' || trustedRepositories.has(folder)) return true
+  const before = asking.get(folder)
+  if (before) return before
+  const settings = settingsNow
+  const known = async (): Promise<boolean> => {
+    if (await folderTrusted(settings, ['claude', 'codex'], folder)) return true
+    const around = await git(folder, ['rev-parse', '--path-format=absolute', '--show-toplevel', '--show-superproject-working-tree'], 10_000)
+    const [top, outer] = around.ok ? around.out.split(/\r?\n/).filter(Boolean).map((path) => normalize(path)) : []
+    if (top && (settings?.trustedFolders ?? []).some((f) => inCheckoutAt(top, f))) return true
+    return outer !== undefined && repositoryTrusted(outer)
+  }
+  const answer = known().then((found) => {
+    if (asking.get(folder) === answer) {
+      asking.delete(folder)
+      if (found) trustedRepositories.add(folder)
+    }
+    return found
+  })
+  asking.set(folder, answer)
+  return answer
+}

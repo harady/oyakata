@@ -35,7 +35,7 @@ mkdirSync(repo)
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd, encoding: 'utf8' }).trim()
 git(repo, 'init', '-q', '-b', 'main')
 writeFileSync(join(repo, 'README.md'), '# app\n')
-writeFileSync(join(repo, '.gitignore'), '.env\ndata/\n')
+writeFileSync(join(repo, '.gitignore'), '.env\ndata/\nnotes/\nnode_modules/\n')
 writeFileSync(join(repo, '.worktreeinclude'), '.env\n')
 writeFileSync(join(repo, '.env'), 'SECRET=1\n')
 git(repo, 'add', 'README.md', '.gitignore', '.worktreeinclude')
@@ -416,10 +416,15 @@ try {
   writeFileSync(join(third.worktree.path, '.env'), 'SECRET=2\n')
   mkdirSync(join(third.worktree.path, 'data'))
   writeFileSync(join(third.worktree.path, 'data', 'rows.csv'), '1,2\n')
+  // A folder the repository has too, with a note only the worktree has. Packages are not asked about.
+  for (const folder of [repo, third.worktree.path]) mkdirSync(join(folder, 'notes'))
+  writeFileSync(join(third.worktree.path, 'notes', 'todo.md'), 'only here\n')
+  mkdirSync(join(third.worktree.path, 'node_modules'))
+  writeFileSync(join(third.worktree.path, 'node_modules', 'index.js'), '')
   await questions.clear()
   await removeSessionRow(third.title)
   check('removing it asks, naming its worktree and branch', await until(page, async () => (await questions.asked()).some((m) => m.includes(third.worktree.branch))), (await questions.asked()).join(' | '))
-  check('a changed ignored file is asked about, and an ignored folder only it has', await until(page, async () => (await questions.asked()).some((m) => m.includes('not committed') && m.includes('.env') && m.includes('data/'))), (await questions.asked()).join(' | '))
+  check('what git ignores is asked about: a changed file, a folder only it has, one with a note only it has', await until(page, async () => (await questions.asked()).some((m) => m.includes('Git ignores') && !m.includes('not committed') && !m.includes('node_modules') && ['.env', 'data/', 'notes/'].every((name) => m.includes(name)))), (await questions.asked()).join(' | '))
   check('the worktree goes', await until(page, async () => !existsSync(third.worktree.path), GIT_CHAIN_MS))
   check('and its branch, with no question about commits', await until(page, async () => !branches().includes(third.worktree.branch), GIT_CHAIN_MS) && !(await questions.asked()).some((m) => m.includes('in no other branch')), branches().join(','))
   check('and the session', await until(page, async () => !saved().sessions.some((s) => s.id === third.id)))
@@ -487,6 +492,8 @@ try {
     const linked = join(held.worktree.path, 'data', 'linked')
     mkdirSync(dirname(linked), { recursive: true })
     symlinkSync(elsewhere, linked, 'junction')
+    // A link alone is nothing to lose: with a file next to it, what git ignores is asked about too.
+    writeFileSync(join(dirname(linked), 'rows.csv'), '1,2\n')
     const stillElsewhere = () => existsSync(join(elsewhere, 'sub', 'keep.txt'))
     // One that cannot be taken away (nobody may delete it) stops it, and the app says which.
     const rights = (...args) => execFileSync('icacls', args, { windowsHide: true, stdio: 'pipe' })
@@ -543,7 +550,7 @@ try {
       // Waiting between its tries with the app standing still, as it once did, takes 7 seconds and more.
       check('the app does not stand still while it tries', stoodStill < 2_500, `${stoodStill} ms`)
       const saysLink = (m) => m.includes('It has links to folders outside it (data/linked). Only the links are deleted')
-      check('both questions said that only its link goes, not what it leads to', (await questions.asked()).some((m) => m.startsWith('Stop and remove') && saysLink(m)) && (await questions.asked()).some((m) => m.includes('not committed (data/)') && saysLink(m)), (await questions.asked()).join(' | '))
+      check('both questions said that only its link goes, not what it leads to', (await questions.asked()).some((m) => m.startsWith('Stop and remove') && saysLink(m)) && (await questions.asked()).some((m) => m.includes('Git ignores') && m.includes('(data/)') && saysLink(m)), (await questions.asked()).join(' | '))
       check('and the session and its branch are kept for another try', saved().sessions.some((s) => s.id === held.id) && branches().includes(held.worktree.branch))
     } finally {
       if (holder.pid && holder.exitCode === null && holder.signalCode === null) {

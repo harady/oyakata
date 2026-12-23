@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path'
 import { accountFolders, cleanAccount, draftIds, parseSettings, parseState, savedWorktree, stateVerdict, setCustomAgents, validCustomAgents, cleanProjectFolders, viewableFolders, type AppSettings, type AppState, type Session, type SessionStatus } from '@oyakata/core'
 import { attentionMarks, noteState, withAttention } from './attention'
 import { setSessionFolders } from './changes'
+import { noteTrustSettings } from './folderTrust'
 import { isDiskFull, isUnread, keepBackup, readJsonKeepingUnreadable, renameInTime, renameSyncInTime, writeDone, writeFileInPlaceSync, writeWaits, writeWhole, writeWholeSync } from './fileInPlace'
 import { noteFirstRun } from './firstRun'
 import { setWorkingForKeepAwake } from './keepAwake'
@@ -12,7 +13,8 @@ import { noteAgentsWorking } from './telemetry'
 import { send, statuses } from './mainContext'
 import { mobileChanged } from './mobile'
 import { noteCpuShare } from './sessionCpu'
-import { noteFarConversations } from './farConversations'
+import { machinesOf, noteFarConversations } from './farConversations'
+import { keepPortsTo } from './farPorts'
 import { accountHomes, makeAccountFolder, onAccountHomes, setAccountHomes } from './vendorHome'
 
 // The app's state as the main process keeps it, read from its file and written back.
@@ -33,8 +35,9 @@ export function savedSettings(): AppSettings {
 /** The sessions' folders and their projects' others, the only ones whose changes are read (see changes.ts). */
 export function noteSessionFolders(state: unknown): void {
   const { sessions, settings } = (state ?? {}) as { sessions?: unknown; settings?: unknown }
-  if (!Array.isArray(sessions)) return
   const known = parseSettings(settings)
+  noteTrustSettings(known)
+  if (!Array.isArray(sessions)) return
   setSessionFolders([...new Set(sessions.flatMap((s) => (s && typeof s.cwd === 'string' ? viewableFolders(known, { cwd: s.cwd, worktree: savedWorktree(s), addedFolders: cleanProjectFolders(s.addedFolders) }) : [])))])
 }
 
@@ -108,6 +111,7 @@ onAccountHomes(() => [...accountHomes().claude, ...accountHomes().codex].forEach
 function noteFar(state: unknown): void {
   const sessions = (state as { sessions?: unknown } | null)?.sessions
   noteFarConversations(Array.isArray(sessions) ? sessions : [])
+  keepPortsTo(machinesOf(Array.isArray(sessions) ? sessions : []))
 }
 
 /** The folders of the agents' accounts, where this process looks for their conversations too. */

@@ -60,11 +60,14 @@ import { MissingAgentNote, useMissingAgent, missingMessage } from './missingAgen
 /** No lookup: a chat that starts the same program as the terminal is looked for once, as the terminal. */
 const noLookup = async (): Promise<boolean> => false
 import { keepNewSession, keptNewSession, newSessionScratch, newSessionText, saveNewSessionScratch, saveNewSessionText } from './newSessionKept'
+import { untrustedNote } from './worktreeSetupBar'
 import type { WorktreeList } from '../../shared/api'
 
 export interface DraftWorktreeAttempt {
   creating: boolean
   error?: string
+  /** The repository to be trusted before the worktree is made, for a session in `folder`. */
+  trust?: { root: string; folder: string }
   message: string
   view: SessionView
   attachments: readonly PendingAttachment[]
@@ -93,7 +96,7 @@ export function NewSessionPage(props: {
   accounts: readonly VendorAccount[]
   onPickAccount: (account: VendorAccount | null) => void
   /** Starts the session; resolves to why it could not (its worktree could not be made), or null. */
-  onStart: (message: string, view: SessionView, attachments: readonly PendingAttachment[], useWorktree: boolean, choice?: WorktreeChoiceValue) => Promise<string | null>
+  onStart: (message: string, view: SessionView, attachments: readonly PendingAttachment[], useWorktree: boolean, choice?: WorktreeChoiceValue, trusted?: string) => Promise<string | null>
   onToggleWorktree: (on: boolean) => void
   onSetup: (step: SetupStep) => void
   /** Opens a terminal beside the page with a command typed, which the person enters. */
@@ -293,12 +296,12 @@ export function NewSessionPage(props: {
 
   // A new worktree asked for, and whether the folder is in git still being found out: starting waits.
   const checking = Boolean(session.useWorktree) && repository === undefined
-  const start = (view: SessionView) => {
+  const start = (view: SessionView, trusted?: string) => {
     if (!folderReady || starting || attempt?.creating) return
     if (checking || (loading && !shell)) return setQueued(view)
     setFailed(null)
     setStarting(true)
-    void (there ? Promise.resolve(false) : programFor(view).check()).then((absent) => absent ? null : props.onStart(text, view, files, worktree, worktree ? choice : undefined)).then((error) => {
+    void (there ? Promise.resolve(false) : programFor(view).check()).then((absent) => absent ? null : props.onStart(text, view, files, worktree, worktree ? choice : undefined, trusted)).then((error) => {
       setStarting(false)
       if (error) setFailed(error)
     })
@@ -480,6 +483,7 @@ export function NewSessionPage(props: {
                 <span className="pi-text">
                   <span className="pi-label">{farFolderLabel()}</span>
                 </span>
+                <span className="pi-hint">{t('Experimental')}</span>
               </button>
               {picksFar && (
                 <FarFolder
@@ -509,6 +513,14 @@ export function NewSessionPage(props: {
         {shell && (refused || attachments.length > 0) && (
           <div className="composer-note ask" role="status">
             {t('Files cannot be attached to a shell.')}
+          </div>
+        )}
+        {attempt?.trust && attempt.trust.folder === session.cwd && worktree && (
+          <div className="composer-note folder-trust" role="alertdialog" aria-label={t('Trust this folder?')}>
+            <strong>{t('Do you trust the files in this folder?')}</strong>
+            <code className="folder-trust-path">{attempt.trust.root}</code>
+            <span>{t('Agents read the instructions in this folder and can run what is in it. Trust it only if you know where it came from.')}</span>
+            <button type="button" className="primary" disabled={starting} onClick={() => start(attempt.view, attempt.trust?.root)}>{t('Trust this folder')}</button>
           </div>
         )}
         {failure && (
@@ -684,8 +696,8 @@ export function NewSessionPage(props: {
  * which of the others `../` from them does not reach (see worktreesTogether in main). Null while it
  * is asked, and when `folder` is null.
  */
-function useWorktreesTogether(folder: string | null, others: string[]): { base: string | null; apart: string[]; noTree: string[] } | null {
-  const [found, setFound] = useState<{ key: string; base: string | null; apart: string[]; noTree: string[] } | null>(null)
+function useWorktreesTogether(folder: string | null, others: string[]): { base: string | null; apart: string[]; noTree: string[]; untrusted: string[] } | null {
+  const [found, setFound] = useState<{ key: string; base: string | null; apart: string[]; noTree: string[]; untrusted: string[] } | null>(null)
   const key = folder === null ? '' : [folder, ...others].join('\n')
   useEffect(() => {
     if (folder === null || !others.length) return
@@ -717,6 +729,7 @@ function OtherFolders(props: { folder: string; folders: string[]; agent: string;
       {props.givable && props.worktree && <><br />{trees}</>}
       {withTrees && apart && <><br />{t('From inside the worktrees, ../ does not reach {folders}: their worktrees cannot be put beside this one’s.', { folders: apart })}</>}
       {withTrees && noTree && <><br />{t('From inside the worktrees, ../ does not reach {folders}: they get no worktree.', { folders: noTree })}</>}
+      {withTrees && !!together?.untrusted.length && <><br />{untrustedNote(together.untrusted)}</>}
     </p>
   )
 }

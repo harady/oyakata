@@ -24,6 +24,9 @@ export const worktreesApi: WorktreesApi = {
   worktreeOf: (folder) => ipcRenderer.invoke('worktree:of', folder),
   workLocationPlan: (sessionId, target) => ipcRenderer.invoke('work-location:plan', sessionId, target),
   changeWorkLocation: (sessionId, target, revision) => ipcRenderer.invoke('work-location:change', sessionId, target, revision),
+  archiveCommand: (sessionId) => ipcRenderer.invoke('worktree:archive-command', sessionId),
+  runArchiveCommand: (sessionId, shown) => ipcRenderer.invoke('worktree:archive-command-run', sessionId, shown),
+  stopArchiveCommand: (sessionId) => ipcRenderer.invoke('worktree:archive-command-stop', sessionId),
   removeWorktree: (root, path, branch, options) => ipcRenderer.invoke('worktree:remove', root, path, branch, options),
   makeWorktreeAgain: (root, path, branch) => ipcRenderer.invoke('worktree:again', root, path, branch),
 }

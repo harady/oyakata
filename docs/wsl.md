@@ -4,7 +4,7 @@ The Windows app can run a session in a folder inside a WSL distribution. There a
 
 ## What works today
 
-### A session in a folder inside WSL
+### A session in a folder inside WSL (experimental)
 
 On the **New session** page, choose **Folder over SSH or in WSL…** in the folder list, then your distribution and a folder in it. The agent installed in the distribution runs there, with its own sign-in. Claude Code and Codex run as a chat or in a terminal, and the other agents in a terminal. Its sessions can go on while Oyakata restarts to update.
 

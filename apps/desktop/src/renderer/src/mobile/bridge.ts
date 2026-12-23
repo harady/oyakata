@@ -230,14 +230,18 @@ export async function readLines(res: Response, take: (message: Record<string, un
 // --- What the sessions are doing, from the app's stream (see main.tsx) -------------------------------
 
 const statuses = new Map<string, SessionStatus>()
+/** The folders sessions wait for the person to trust (see MobileSession.trustFolder). */
+const trustFolders = new Map<string, string>()
 
 /** When a message each session was started with last did not go, as the computer says (see MobileSession). */
 const unsentAt = new Map<string, number>()
 
-export function setPhoneStatuses(list: readonly { id: string; status: SessionStatus; unsentAt?: number }[]): void {
+export function setPhoneStatuses(list: readonly { id: string; status: SessionStatus; trustFolder?: string; unsentAt?: number }[]): void {
   statuses.clear()
+  trustFolders.clear()
   for (const s of list) {
     statuses.set(s.id, s.status)
+    if (s.trustFolder) trustFolders.set(s.id, s.trustFolder)
     if (s.unsentAt) unsentAt.set(s.id, s.unsentAt)
   }
   for (const id of [...starting.keys()]) giveBackUnsent(id)
@@ -419,6 +423,7 @@ setChatTerminal({
     return taken
   },
   statusOf: (sessionId) => statuses.get(sessionId) ?? 'not-started',
+  waitsForTrustOf: (sessionId) => trustFolders.get(sessionId),
   sendEscape: (sessionId) => void act(sessionId, { kind: 'escape' }),
   typeKeys: (sessionId, steps) => {
     void act(sessionId, { kind: 'keys', steps: [...steps] })
@@ -525,8 +530,10 @@ export async function archivePhoneSession(sessionId: string, back = false): Prom
 }
 
 /** Commits all of a session's changes as one, with the words the person wrote and the stamp of the list they were shown (`changes.stamp`). */
-export async function commitPhoneChanges(sessionId: string, message: string, stamp: string): Promise<{ ok: true } | { ok: false; why: MobileCommitWhy; error?: string }> {
+export async function commitPhoneChanges(sessionId: string, message: string, stamp: string): Promise<{ ok: true } | { ok: false; why: MobileCommitWhy | 'unanswered'; error?: string }> {
   const r = (await post('/api/commit', { session: sessionId, message, stamp })) as { ok?: boolean; why?: MobileCommitWhy; error?: string } | null
   if (r?.ok === true) return { ok: true }
+  // No answer (the connection broke, say): the commit may have been made all the same.
+  if (!r) return { ok: false, why: 'unanswered' }
   return { ok: false, why: r?.why ?? 'git', ...(typeof r?.error === 'string' ? { error: r.error } : {}) }
 }

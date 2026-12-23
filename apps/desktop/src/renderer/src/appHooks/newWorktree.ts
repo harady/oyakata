@@ -17,6 +17,9 @@ export function makeWorktree(settings: AppSettings | undefined, folder: string, 
   return window.oyakata.createWorktree(folder, { ...worktreeOptions(settings), ...chosen, ...(others.length ? { others } : {}) })
 }
 
+/** Why none was made, for a start with nobody at the window to ask: the repository to trust is named. `say` puts it in the person's language. */
+export const whyNotMade = (made: Extract<CreateWorktreeResult, { ok: false }>, say = (words: string) => words): string => (made.trust ? `${made.trust}: ${say(made.error)}` : say(made.error))
+
 /** A worktree just made, as its session keeps it. */
 export function worktreeMade(made: Extract<CreateWorktreeResult, { ok: true }>): SessionWorktree {
   return { root: made.root, path: made.path, branch: made.branch, ...(made.name ? { name: made.name } : {}), ...(made.keepsBranch ? { keepsBranch: true as const } : {}), ...(made.others?.length ? { others: made.others } : {}) }

@@ -16,6 +16,12 @@
 //                               starts it without a shell, as pipeCommand.ts does here (FarProgram)
 //   node far.js tidy <folder> <name>...  removes the copies in that folder that nothing uses any
 //                               more: not those named, which are the app's now
+//   node far.js port <n>        tells the address of this machine's own a server answers at by that
+//                               port: 127.0.0.1, ::1, or null when none does
+//   node far.js wait <n> <address>
+//                               waits until its input ends, once it has answered: a port led here
+//                               lasts as long (see src/main/farPorts.ts). For each line it is sent, it
+//                               tells whether a server still answers there
 //   node far.js chat            reads conversations there for the chat, until its input ends: runs
 //                               the chat worker sent with it (FarChatJob, then its requests)
 //
@@ -24,6 +30,7 @@
 
 import { createWriteStream, existsSync, mkdirSync, opendirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
+import { connect } from 'node:net'
 import { homedir, userInfo } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { pipeline } from 'node:stream/promises'
@@ -268,6 +275,26 @@ function chat(): Promise<void> {
   })
 }
 
+/** Whether a server here takes a connection at this address. */
+function serves(port: number, address: string): Promise<boolean> {
+  return new Promise((done) => {
+    const socket = connect({ port, host: address })
+    const end = (is: boolean): void => {
+      socket.destroy()
+      done(is)
+    }
+    socket.setTimeout(3_000, () => end(false))
+    socket.once('connect', () => end(true))
+    socket.once('error', () => end(false))
+  })
+}
+
+/** The first of them that does: Windows takes two seconds to say that nothing listens at the other. */
+function servedAt(port: number): Promise<string | null> {
+  const found = ['127.0.0.1', '::1'].map(async (address) => ((await serves(port, address)) ? address : Promise.reject(new Error(address))))
+  return Promise.any(found).catch(() => null)
+}
+
 async function main([job, what = '', ...more]: string[]): Promise<void> {
   if (job === 'env') answer({ plain: process.env as Record<string, string>, shell: process.platform === 'win32' ? null : await readShellEnv(ownShell(), process.execPath, Number(what)) } satisfies FarEnvironments)
   else if (job === 'files' && what) answer(await files(what).then(() => true))
@@ -279,6 +306,11 @@ async function main([job, what = '', ...more]: string[]): Promise<void> {
   else if (job === 'named' && what) answer(programOf([what], process.env))
   else if (job === 'tidy' && what) answer(await tidy(what, more))
   else if (job === 'chat') await chat()
+  else if (job === 'port') answer(await servedAt(Number(what)))
+  else if (job === 'wait' && more.length === 1) {
+    answer(true)
+    for await (const piece of process.stdin.setEncoding('utf8')) if (String(piece).includes('\n')) answer(await serves(Number(what), more[0]!))
+  }
   else throw new Error('far.js is given one of its jobs')
 }
 

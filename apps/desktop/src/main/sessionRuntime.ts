@@ -1,9 +1,8 @@
 import { app } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
-import { allowsSkippingPermissions, CLAUDE_FOLDERS_MEMORY_ENV, claudeWordsSkipPermissions, folderArgs, quoteShellArg, terminalTakesFolders, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeHookSettings, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, claudeTrustsFolder, codexKnowsFolder, FOLDER_NOT_TRUSTED, folderTrustedHere, isHere, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, worktreeLabel, type ClaudeStreamEvent } from '@oyakata/core'
+import { allowsSkippingPermissions, CLAUDE_FOLDERS_MEMORY_ENV, claudeWordsSkipPermissions, folderArgs, quoteShellArg, terminalTakesFolders, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeHookSettings, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, FOLDER_NOT_TRUSTED, folderTrustedHere, isHere, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, worktreeLabel, type ClaudeStreamEvent } from '@oyakata/core'
 import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { noteAgentStarted } from './agentsStarted'
 import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
@@ -19,6 +18,7 @@ import { claudeVersion } from './claudeVersion'
 import { codexServerEnded, type CodexServerStart, codexServerStarted } from './codexAppServerSessions'
 import { stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { cancelCodexSideQuestion } from './codexSideQuestion'
+import { folderTrusted } from './folderTrust'
 import { foldersRefused, giveFolders } from './givenFolders'
 import { stopWatchingGrok } from './grokWatch'
 import { sessionEndedForKeepAwake } from './keepAwake'
@@ -33,13 +33,13 @@ import { machineEnv, machineHelper, machineProgram, machineSystem, putMachineFil
 import { hookEndpoints } from '../host/hookServer'
 import type { Machine } from './machineStart'
 import { mailSessionStopped, mailStatusChanged } from './sessionMail'
-import { AGENT_VENDORS, codexGuidePointer, hookSetup, lastContext, lastStatusLine, onStatusLine, readText, removeHookSettings, sessionEnvWithCli, sessionHooksDir, userEnv, withAgentGuide, withStatusHooks } from './sessionHooks'
+import { AGENT_VENDORS, codexGuidePointer, hookSetup, lastContext, lastStatusLine, onStatusLine, removeHookSettings, sessionEnvWithCli, sessionHooksDir, userEnv, withAgentGuide, withStatusHooks } from './sessionHooks'
 import { quitState } from './quit'
 import { shellFor, withoutShell } from './shellLaunch'
 import { recordCodexRateLimits } from './usage'
 import { noteTerminalOutput } from './terminalHistory'
 import { terminalOutput } from './viewers'
-import { madeFrom, repositoryRoot, sameFolder, worktreeForSetup } from './worktrees'
+import { sameFolder, worktreeForSetup } from './worktrees'
 
 export function stopCodexProcess(p: Terminal): Promise<boolean> {
   return new Promise((done) => {
@@ -53,15 +53,6 @@ export function stopCodexProcess(p: Terminal): Promise<boolean> {
 }
 
 /** Starts sessions, or takes them up from the session host, and follows them to their end. */
-/**
- * The folders whose trust counts for a chat in `cwd`: itself, and its repository's main folder, so
- * a worktree is trusted as its repository is.
- */
-async function foldersToTrust(cwd: string): Promise<string[]> {
-  return [cwd, await repositoryRoot(cwd), madeFrom(cwd)].filter((f): f is string => !!f)
-}
-
-
 export function createSessionRuntime() {
   /**
    * An earlier version of the app cleared away the settings files of sessions it left running:
@@ -403,19 +394,13 @@ export function createSessionRuntime() {
     // Run as `claude -p`, Claude Code asks nothing before the folder's hooks and MCP servers run.
     // So the folder is asked about first: it starts once Claude Code's own record (only read) or
     // the user here says it is trusted.
-    // Checks start chats in folders they just made: they set OYAKATA_TRUST_ALL_FOLDERS (testData.mjs).
-    // A worktree the app made outside its repository is trusted as the repository is.
-    const claudeJson = () => readText(join(userEnv(req.env).CLAUDE_CONFIG_DIR || process.env.CLAUDE_CONFIG_DIR || homedir(), '.claude.json')) ?? undefined
-    const origin = madeFrom(req.cwd)
-    const trusted = req.folderTrusted || claudeTrustsFolder(claudeJson(), req.cwd) || (origin !== null && (folderTrustedHere(savedSettings(), origin) || claudeTrustsFolder(claudeJson(), origin)))
-    if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !trusted) {
-      return { ok: false, error: FOLDER_NOT_TRUSTED }
-    }
+    // Read before anything is waited for, so a stop asked meanwhile counts.
+    const stopped = stops.get(req.sessionId) ?? 0
+    if (!req.folderTrusted && !(await folderTrusted(savedSettings(), 'claude', req.cwd, userEnv(req.env)))) return { ok: false, error: FOLDER_NOT_TRUSTED }
     const base = req.command.trim() || 'claude'
     const folders = giveFolders(req, true)
     const { statusSource, settingsFile, mcpConfigFile } = withStatusHooks({ ...req, command: base })
     const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)) }
-    const stopped = stops.get(req.sessionId) ?? 0
     try {
       const program = pipeCommand(base, env, { args: [], cwd: req.cwd })
       // Its thoughts written out where it can (an older Claude Code refuses the option). Only
@@ -469,13 +454,7 @@ export function createSessionRuntime() {
     const stopped = stops.get(req.sessionId) ?? 0
     // `codex app-server` does not ask about a folder as Codex's terminal does, so the folder is asked
     // about first: it starts once Codex's own record (only read) or the user here knows it.
-    if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !req.folderTrusted) {
-      const folders = await foldersToTrust(req.cwd)
-      const home = userEnv(req.env).CODEX_HOME || process.env.CODEX_HOME || join(homedir(), '.codex')
-      if (!folders.some((f) => folderTrustedHere(savedSettings(), f)) && !codexKnowsFolder(readText(join(home, 'config.toml')) ?? undefined, folders)) {
-        return { ok: false, error: FOLDER_NOT_TRUSTED }
-      }
-    }
+    if (!req.folderTrusted && !(await folderTrusted(savedSettings(), 'codex', req.cwd, userEnv(req.env)))) return { ok: false, error: FOLDER_NOT_TRUSTED }
     try {
       const p = await spawnPipe(req.sessionId, {
         ...pipeCommand(base, env, { args: ['app-server'], cwd: req.cwd }),
@@ -523,9 +502,7 @@ export function createSessionRuntime() {
     // Read before anything is waited for, so a stop asked meanwhile counts.
     const stopped = stops.get(req.sessionId) ?? 0
     // Asked about in the same way for every agent, whatever its own ACP server does.
-    if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !req.folderTrusted) {
-      if (!(await foldersToTrust(req.cwd)).some((f) => folderTrustedHere(savedSettings(), f))) return { ok: false, error: FOLDER_NOT_TRUSTED }
-    }
+    if (!req.folderTrusted && !(await folderTrusted(savedSettings(), req.vendor, req.cwd))) return { ok: false, error: FOLDER_NOT_TRUSTED }
     try {
       const p = await spawnPipe(req.sessionId, {
         ...pipeCommand(line.command, env, { args: line.args, cwd: req.cwd }),

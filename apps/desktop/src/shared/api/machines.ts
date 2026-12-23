@@ -33,6 +33,9 @@ export interface MachineProgress {
  */
 export type FilesThere = { ok: true; attachments: ChatAttachment[] } | { ok: false; problem: 'folder' | 'large' | 'gone' | 'send'; name: string }
 
+/** The port of this computer that leads to one of a machine over SSH, or why there is none. */
+export type PortHere = { ok: true; port: number } | { ok: false; message: string }
+
 export interface MachinesApi {
   listMachines(): Promise<MachineList>
   /** Makes it ready and reaches its host. `agreed`: Oyakata may put its parts on one that has none yet. */
@@ -45,4 +48,8 @@ export interface MachinesApi {
   sendFilesThere(sessionId: string, attachments: readonly ChatAttachment[], chat: boolean): Promise<FilesThere>
   /** Whether an agent is there and signed in; null for a machine not connected to since the app started, which this does not do. */
   machineAgent(machine: Machine, vendor: VendorId, force?: boolean): Promise<AgentReadiness | null>
+  /** Leads a port of this computer to the one a link of a session names on its machine. For a link the person opens. */
+  machinePort(sessionId: string, address: string): Promise<PortHere>
+  /** A page was asked for through such a port, and that machine's SSH server lets none through. */
+  onMachinePortRefused(listener: (refused: { machine: string; port: number }) => void): () => void
 }

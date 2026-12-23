@@ -99,6 +99,18 @@ scripts:
 
 The command is used only when no command is set here for the project. Because it comes from the repository, not from you, the first time it would run, and whenever its text changes, the session shows the command and waits: **Run it** allows exactly that text (kept in the app's data folder), **Don't run it** starts the agent without it. The agent waits for an allowed command to finish. It receives the same variables as above.
 
+### Archive command
+
+For each project that has a session, a command that runs in a worktree the app made before that worktree is deleted: when its session is removed, and when archived worktrees are cleaned up. Use it to stop a database or a container started for the worktree, or to keep a copy of something in it. It receives the same variables as the setup command. It does not run when a session is only archived (its files stay), nor in a worktree that was there before its session.
+
+| Setting | What it changes | Default |
+| --- | --- | --- |
+| **The command** | The command to run. | Empty (no command) |
+
+If the command ends with an error or has not ended after 2 minutes, the worktree is kept and its output is shown: **Run it again**, **Delete anyway** or **Keep the worktree**. With several commands, the shell reports how the last one ended.
+
+A repository can carry this one too, as `scripts: archive:` in its `oyakata.yaml`. It is used only when no command is set here, and it is shown before it first runs and whenever its text changes: **Run it** allows exactly that text, **Delete without running it** deletes the worktree without it, **Cancel** leaves the session as it is.
+
 ### Repository preferences
 
 Shown for the projects that have a session. Right-click a project in the sidebar and choose **Project settings** to open this page at that project, or pick the **Project** here, then:
@@ -127,6 +139,7 @@ For work that spans repositories, such as a website and its server, add the othe
 A session still starts in the project's own folder; each agent is given the others by its own option when it starts, so a change here applies the next time a session starts or restarts.
 
 - Oyakata asks once whether you trust a folder before adding it. A folder that is not trusted, or not there, is not given to an agent; the lower left of the pane shows how many were given and how many were not.
+- A new worktree is made in another folder's repository only when you trust the repository itself, not just one folder in it. Otherwise the agent works in the folder where it is, and Oyakata says so.
 - To see an added folder's files and changes, and to commit, push or open a pull request there, choose it at the top of the sidebar at the right. **All folders** shows the changes of all of them together.
 - A folder that holds repositories and is in none itself, such as `shop` with `web` and `api` in it, needs nothing added: the Changes tab shows those of each repository in it (up to 20, at most two folders down), and each can be chosen there. A new worktree is made only when you start in one of those repositories.
 - In the sidebar, a session with a worktree in several repositories shows how many of them have a pull request for its branch, such as 1/2. Auto-fix and the notices about checks follow the pull request of the project's own repository.
