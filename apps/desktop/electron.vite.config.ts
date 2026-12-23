@@ -107,6 +107,7 @@ export default defineConfig({
           far: resolve(__dirname, 'src/host/far.ts'),
           'history-worker': resolve(__dirname, 'src/main/historyWorker.ts'),
           'chat-worker': resolve(__dirname, 'src/main/chatWorker.ts'),
+          'folder-worker': resolve(__dirname, 'src/main/folderWorker.ts'),
           'usage-worker': resolve(__dirname, 'src/main/usageWorker.ts'),
         },
         // Native module: loaded from node_modules at runtime, never bundled.

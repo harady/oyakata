@@ -11,7 +11,10 @@ export const nameInside = (repository: string, folder: string) => repository.sli
  */
 export function useRepositoriesInside(folders: readonly string[], open: boolean, busy: boolean): Readonly<Record<string, string[]>> {
   const [found, setFound] = useState(NONE)
+  const [again, setAgain] = useState(0)
   const key = open ? folders.join('\n') : ''
+  // On another machine, they are known once it is connected.
+  useEffect(() => window.oyakata.onFoldersElsewhere(() => setAgain((n) => n + 1)), [])
   useEffect(() => {
     if (!key) return
     let live = true
@@ -21,6 +24,6 @@ export function useRepositoriesInside(folders: readonly string[], open: boolean,
       if (live) setFound((was) => ({ ...was, ...Object.fromEntries(asked.map((folder) => [folder, next[folder] ?? []])) }))
     }, () => {})
     return () => { live = false }
-  }, [key, busy])
+  }, [key, busy, again])
   return found
 }
