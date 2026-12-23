@@ -65,7 +65,7 @@ const noLookup = async (): Promise<boolean> => false
 import { keepNewSession, keptNewSession, newSessionItem, newSessionPullRequest, newSessionScratch, newSessionText, saveNewSessionItem, saveNewSessionScratch, saveNewSessionText } from './newSessionKept'
 import { useItems } from './items'
 import { untrustedNote } from './worktreeSetupBar'
-import type { WorktreeList } from '../../shared/api'
+import type { StartingPoints, WorktreeList } from '../../shared/api'
 
 export interface DraftWorktreeAttempt {
   creating: boolean
@@ -223,13 +223,32 @@ export function NewSessionPage(props: {
   // A worktree is offered for a folder in a git repository: a new one, or one there already
   // (undefined while that is being found out, null outside git).
   const [trees, setTrees] = useState<WorktreeList | null | undefined>(undefined)
+  // The folder's machine is not connected, so they are not known: 'connecting' once the person has it connected here.
+  const [apart, setApart] = useState<boolean | 'connecting'>(false)
   const listed = useRef(0)
   const listTrees = useCallback((cwd: string | undefined, clear: boolean) => {
     const asked = ++listed.current
-    if (clear) setTrees(cwd ? undefined : null)
-    if (cwd) void window.oyakata.listWorktrees(cwd).then((list) => asked === listed.current && setTrees(list))
+    if (clear) {
+      setTrees(cwd ? undefined : null)
+      setApart(false)
+    }
+    if (cwd) void window.oyakata.listWorktrees(cwd).then((list) => {
+      if (asked !== listed.current) return
+      setTrees(list)
+      setApart(false)
+    }, () => asked === listed.current && setApart((was) => was || true))
   }, [])
   useEffect(() => listTrees(session.cwd, true), [session.cwd, listTrees])
+  const elsewhere = !!there
+  useEffect(() => (elsewhere ? window.oyakata.onFoldersElsewhere(() => listTrees(session.cwd, false)) : undefined), [elsewhere, session.cwd, listTrees])
+  const connectThere = async (machine: Machine) => {
+    setApart('connecting')
+    const answer = await window.oyakata.connectMachine(machine, false).catch(() => null)
+    setApart((was) => was && true)
+    // What it needs, or why it cannot be reached, is said where a machine is chosen.
+    if (answer?.ok) listTrees(session.cwd, false)
+    else setPicksFar(true)
+  }
   // A new worktree's name and starting point, as chosen in its menu (unset: chosen for it).
   // One chosen for another folder, or before a name was asked for, is not taken up again.
   const leftChoice = left?.cwd === session.cwd && left.worktreeDraft === props.worktreeDraft ? left.choice : undefined
@@ -256,13 +275,14 @@ export function NewSessionPage(props: {
     [session.id, attachments, choice, session.cwd, props.worktreeDraft],
   )
   const listPoints = () => {
-    if (session.cwd) void window.oyakata.worktreeStartingPoints(session.cwd).then(setPoints)
+    if (session.cwd && !there) void window.oyakata.worktreeStartingPoints(session.cwd).then(setPoints)
   }
   const repository = trees === undefined ? undefined : (trees?.root ?? null)
   const gitHint = useMissingGitHint(!!session.cwd && !there && repository === null)
   // A folder that only holds repositories has no worktree of its own: the menu says so and leads to one that has.
   const { [session.cwd]: inside = [] } = useRepositoriesInside(repository === null && session.cwd && !there ? [session.cwd] : [], true, false)
-  const worktree = Boolean(session.useWorktree) && typeof repository === 'string'
+  // None is made on another machine yet; one that is there can be started in.
+  const worktree = Boolean(session.useWorktree) && typeof repository === 'string' && !there
   // A folder outside git switches it off: it would read as off, yet be tried on starting.
   const { useWorktree } = session
   const { onToggleWorktree } = props
@@ -644,7 +664,7 @@ export function NewSessionPage(props: {
             <ChipMenu
               scrolls
               className={`worktree-chip ${worktree || inTree ? 'on' : ''}`}
-              disabled={(!repository && !(repository === null && inside.length)) || starting}
+              disabled={(!repository && !(repository === null && inside.length) && !(there && apart)) || starting}
               title={gitHint ?? (repository === null && !inside.length ? t('A worktree needs a folder in a git repository') : t('Worktree'))}
               label={
                 <>
@@ -657,7 +677,17 @@ export function NewSessionPage(props: {
               }}
             >
               {(close) =>
-                repository === null && inside.length ? (
+                there && !trees ? (
+                  <MenuList>
+                    <p className="hint worktree-elsewhere" role="note">{t('Not connected to {machine}, so its worktrees are not known.', { machine: there.name })}</p>
+                    <MenuItem
+                      label={apart === 'connecting' ? t('Connecting…') : t('Connect')}
+                      unavailable={apart === 'connecting'}
+                      digit={1}
+                      onPick={() => void connectThere(there)}
+                    />
+                  </MenuList>
+                ) : repository === null && inside.length ? (
                   <MenuList>
                     <p className="hint worktree-elsewhere" role="note">
                       {t('{folder} is in no git repository, so it gets no worktree. Start in one of its repositories instead. To use the others too, first add them to that one in Settings > Repository preferences > Other folders.', { folder: folderName(session.cwd) })}
@@ -688,17 +718,19 @@ export function NewSessionPage(props: {
                         close()
                       }}
                     />
-                    <MenuItem
-                      label={t('New worktree')}
-                      detail={t('Its own folder and branch, created from the default branch')}
-                      digit={2}
-                      checked={worktree}
-                      onPick={() => {
-                        if (inTree) props.onPickFolder(trees.root)
-                        props.onToggleWorktree(true)
-                        // It stays open: the new worktree's name and starting point are chosen below.
-                      }}
-                    />
+                    {!there && (
+                      <MenuItem
+                        label={t('New worktree')}
+                        detail={t('Its own folder and branch, created from the default branch')}
+                        digit={2}
+                        checked={worktree}
+                        onPick={() => {
+                          if (inTree) props.onPickFolder(trees.root)
+                          props.onToggleWorktree(true)
+                          // It stays open: the new worktree's name and starting point are chosen below.
+                        }}
+                      />
+                    )}
                     {worktree && <WorktreeChoice value={choice} points={points} folder={session.cwd} onChange={setChoice} />}
                     {trees.worktrees.length > 0 && <p className="menu-heading">{t('Existing worktrees')}</p>}
                     {trees.worktrees.map((w, i) => (
@@ -706,7 +738,7 @@ export function NewSessionPage(props: {
                         key={w.path}
                         label={worktreeLabel(w)}
                         detail={w.branch || t('No branch (detached HEAD)')}
-                        digit={i + 3}
+                        digit={i + (there ? 2 : 3)}
                         checked={inTree?.path === w.path}
                         onPick={() => {
                           props.onToggleWorktree(false)
@@ -793,7 +825,6 @@ export interface WorktreeChoiceValue {
   pullRequest?: string
   githubLink?: string
 }
-type StartingPoints = { default: string | null; branches: string[]; inUse: string[] }
 /** The branches listed to start from, at most: more are found by searching. */
 const LISTED_BRANCHES = 30
 

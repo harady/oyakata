@@ -32,6 +32,8 @@ export function WorkLocationDialog({ session, projects, onTrust, onRestart, onCl
   useEffect(() => { dialog.current?.showModal() }, [])
   useEffect(() => {
     let live = true
+    // A session on another machine stays where it is.
+    if (!isHere(session.cwd)) return setDestinations([])
     void Promise.all([window.oyakata.listWorktrees(session.cwd), window.oyakata.worktreeOf(session.cwd)]).then(
       ([list, tree]) => {
         if (!live) return

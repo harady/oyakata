@@ -1,8 +1,9 @@
 import { isHere, machineKey, parsePlace, type BranchChanges } from '@oyakata/core'
-import type { IpcMain, IpcMainInvokeEvent, WebContents } from 'electron'
+import type { IpcMain, IpcMainInvokeEvent } from 'electron'
 import { repositoriesInside } from '../repositoriesInside'
 import { changeActions, changeCalls } from '../farCalls/changes'
-import { askFar, farRepositoriesInside, onLookAgainFar } from '../farFolder'
+import { askFar, farRepositoriesInside } from '../farFolder'
+import { showsElsewhere } from '../farPages'
 import { githubRepositoryOf, previewChangesPullRequest, previewChangesRepository, publishChangesPullRequest, publishChangesRepository } from '../changePublish'
 import { draftChangesText } from '../changesDraft'
 import { isLocalPath } from '../pathChecks'
@@ -14,20 +15,10 @@ const APART: BranchChanges = { uncommitted: [], committed: [], base: null, unrea
 const CUT_OFF = { ok: false, error: 'That machine is not connected, or was cut off before it answered. Look at the changes again before you repeat this.' }
 
 export function registerChangesIpc(ipcMain: IpcMain): void {
-  // The pages that show a folder on another machine: told to look again (see onLookAgainFar).
-  const pages = new Set<WebContents>()
-  const note = (page: WebContents): void => {
-    if (pages.has(page)) return
-    pages.add(page)
-    page.once('destroyed', () => pages.delete(page))
-  }
-  onLookAgainFar(() => {
-    for (const page of pages) page.send('changes:look-again')
-  })
   /** What a session's folder has changed, read where the folder is. `apart`: said while its machine is not connected. */
   const read = (call: Exclude<keyof typeof changeCalls, 'changes:repositories'>, apart: unknown) => async (e: IpcMainInvokeEvent, folder: unknown, ...args: unknown[]): Promise<unknown> => {
     if (!elsewhere(folder)) return (changeCalls[call] as (...given: unknown[]) => Promise<unknown>)(folder, ...args.map((arg) => arg ?? undefined))
-    note(e.sender)
+    showsElsewhere(e.sender)
     const answer = await askFar(folder, call, (path) => [path, ...args])
     if (answer.ok) return answer.value
     if (answer.why === 'apart') return apart
@@ -36,7 +27,7 @@ export function registerChangesIpc(ipcMain: IpcMain): void {
   /** Changes something in a session's folder, where the folder is. `cutOff`: the answer when its machine gives none. */
   const act = (call: keyof typeof changeActions, cutOff: unknown) => async (e: IpcMainInvokeEvent, folder: unknown, ...args: unknown[]): Promise<unknown> => {
     if (!elsewhere(folder)) return (changeActions[call] as (...given: unknown[]) => Promise<unknown>)(folder, ...args)
-    note(e.sender)
+    showsElsewhere(e.sender)
     const answer = await askFar(folder, call, (path) => [path, ...args])
     if (answer.ok) return answer.value
     if (answer.why === 'apart') return cutOff
@@ -54,7 +45,7 @@ export function registerChangesIpc(ipcMain: IpcMain): void {
   ipcMain.handle('changes:repositories', async (e, folders: unknown) => {
     const asked = Array.isArray(folders) ? folders.slice(0, 50) : []
     const far = asked.filter(elsewhere)
-    if (far.length) note(e.sender)
+    if (far.length) showsElsewhere(e.sender)
     const there = await Promise.all(far.map(async (folder) => [folder, await farRepositoriesInside(folder)] as const))
     return { ...await repositoriesInside(asked.filter((folder) => !elsewhere(folder))), ...Object.fromEntries(there.filter(([, inside]) => inside.length)) }
   })

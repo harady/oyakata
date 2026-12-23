@@ -116,7 +116,7 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
     let emptySubmodules: EmptySubmodule[] | undefined
     let untrusted: string[] | undefined
     // The folder's own worktree, if it is in one, read before another may be made for the task.
-    const own = (await window.oyakata.worktreeOf(cwd)) ?? undefined
+    const own = (await window.oyakata.worktreeOf(cwd).catch(() => null)) ?? undefined
     const project = projectFolder({ cwd, worktree: own })
     if (task.worktree) {
       const settings = stateRef.current?.settings
