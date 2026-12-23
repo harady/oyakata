@@ -5,7 +5,7 @@
 
 import { existsSync } from 'node:fs'
 import { rm, rmdir } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
 import type { CreateWorktreeResult } from '../shared/api'
 import { moveRef } from './moveSource'
 import { createWorktree, git, makeOnBranch, removeWorktree, repositoryRoot } from './worktrees'
@@ -85,13 +85,31 @@ export async function lookAtTarget(folder: string, from: { first: string[]; rece
   }
 }
 
-/** Makes the worktree in the repository of `folder`, with what was sent. */
-export async function moveIn(folder: string, given: MoveIn): Promise<CreateWorktreeResult> {
+/** The files a move sends there, each in a folder of its own of the session's (see putFarFile). */
+const SENT = /[\\/]sessions[\\/][\w.-]+[\\/]attached-[a-f0-9]{8}[\\/](?:conversation\.jsonl|move\.bundle)$/
+
+/** Takes away what was sent for a move that did not come about, and the folders it was in when nothing else is in them. */
+export async function forgetSent(paths: readonly string[]): Promise<void> {
+  for (const path of paths) {
+    if (typeof path !== 'string' || !isAbsolute(path) || !SENT.test(path)) continue
+    await rm(path, { force: true })
+    await rmdir(dirname(path)).catch(() => {})
+    await rmdir(dirname(dirname(path))).catch(() => {})
+  }
+}
+
+/**
+ * Makes the worktree in the repository of `folder`, with what was sent. `finish`: the last of it, which
+ * takes the worktree away itself when it fails. The branch goes back to where it was in any failure.
+ */
+export async function moveIn<T extends CreateWorktreeResult = CreateWorktreeResult>(folder: string, given: MoveIn, finish = async (made: CreateWorktreeResult): Promise<T> => made as T): Promise<T | Extract<CreateWorktreeResult, { ok: false }>> {
   const { id, bundle, commit, changes, branch } = given
   const root = await repositoryRoot(folder)
   if (!root) return { ok: false, error: 'The folder is not in a git repository.' }
   if (!/^[a-f0-9-]{8,64}$/.test(id) || !COMMIT.test(commit) || (changes !== null && !COMMIT.test(changes))) return { ok: false, error: 'Not a commit.' }
   let undo = async (): Promise<unknown> => undefined
+  let made: CreateWorktreeResult | undefined
+  const takeAway = async (): Promise<unknown> => made?.ok && removeWorktree(root, made.path, made.branch, { discardChanges: true, dropBranch: !branch, keepBranch: !!branch })
   try {
     if (bundle) {
       const under = `refs/oyakata/move/${id}/*`
@@ -107,20 +125,26 @@ export async function moveIn(folder: string, given: MoveIn): Promise<CreateWorkt
       undo = () => git(root, was ? ['update-ref', '--end-of-options', `refs/heads/${name}`, was, commit] : ['update-ref', '-d', '--end-of-options', `refs/heads/${name}`, commit], 10_000)
     }
     const prefix = given.branchPrefix !== undefined ? { branchPrefix: given.branchPrefix } : {}
-    const made = branch ? await makeOnBranch(root, folder, { branch: branch.name }, prefix) : await createWorktree(folder, { commit, ...prefix })
+    made = branch ? await makeOnBranch(root, folder, { branch: branch.name }, prefix) : await createWorktree(folder, { commit, ...prefix })
     if (!made.ok) return await undo(), made
     if (changes) {
       // Its files first, then the index back to the commit: the changes are not committed there either.
       const put = await git(made.path, ['-c', 'submodule.recurse=false', 'read-tree', '--reset', '-u', changes], 120_000)
       const back = put.ok ? await git(made.path, ['reset', '--quiet', commit], 60_000) : put
       if (!back.ok) {
-        await removeWorktree(root, made.path, made.branch, { discardChanges: true, dropBranch: !branch, keepBranch: !!branch })
+        await takeAway()
         await undo()
         return { ok: false, error: back.err.trim() || 'The changes could not be put there.' }
       }
     }
     const cwd = given.inside && existsSync(join(made.path, given.inside)) ? join(made.path, given.inside) : made.path
-    return { ...made, cwd }
+    const finished = await finish({ ...made, cwd })
+    if (!finished.ok) await undo()
+    return finished
+  } catch (err) {
+    await takeAway().catch(() => {})
+    await undo()
+    return { ok: false, error: err instanceof Error ? err.message : String(err) }
   } finally {
     for (const what of ['head', 'changes'] as const) await git(root, ['update-ref', '-d', moveRef(id, what)], 10_000)
     if (bundle) {

@@ -51,6 +51,8 @@ export interface MoveSends {
   commits: { count: number; subjects: string[] }
   /** Files with changes not committed. */
   changed: string[]
+  /** Those of them that go as deleted: nothing of what may be under the name here is sent. */
+  deleted: string[]
   /** Files and folders that stay here: git ignores them, or they are repositories of their own. */
   stays: string[]
 }

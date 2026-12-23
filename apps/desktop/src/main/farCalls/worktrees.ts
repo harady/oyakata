@@ -12,7 +12,7 @@ import type { CreateWorktreeResult, RemoveWorktreeResult, WorktreeState } from '
 import { runArchive, type ArchiveEnd, type ArchiveRunning } from '../archiveRun'
 import { githubNameAt } from '../githubName'
 import { isLocalPath } from '../pathChecks'
-import { lookAtTarget, moveIn, type MoveIn } from '../moveTarget'
+import { forgetSent, lookAtTarget, moveIn, type MoveIn } from '../moveTarget'
 import { headOfOurs } from '../pullRequestWatches'
 import { readRepoFile } from '../repoSetupText'
 import { markedWorktree, markWorktree } from '../worktreeMark'
@@ -65,7 +65,9 @@ export const worktreeCalls = {
     (isLocalPath(folder) ? marked(await createWorktreeForPullRequest(folder, { ...pr, title: '', state: 'open', url: '' }, worktreeOptionsFrom(options))) : { ok: false, error: 'No folder' }),
   /** What a repository there has of the one a conversation comes from, and the worktree it goes on in (see moveTarget.ts). */
   'worktrees:move-look': (folder: unknown, from: Parameters<typeof lookAtTarget>[1]) => (isLocalPath(folder) ? lookAtTarget(folder, from) : null),
-  'worktrees:move-in': async (folder: unknown, given: MoveIn) => (isLocalPath(folder) ? marked(await moveIn(folder, given)) : { ok: false, error: 'No folder' }),
+  'worktrees:move-in': async (folder: unknown, given: MoveIn) => (isLocalPath(folder) ? moveIn(folder, given, marked) : { ok: false, error: 'No folder' }),
+  /** Takes back what was sent for a move that failed. */
+  'worktrees:move-forget': (_folder: unknown, paths: unknown) => forgetSent(Array.isArray(paths) ? paths : []),
   'worktrees:state': async (tree: MarkedTree): Promise<WorktreeState> => {
     const { root, path, branch, mark } = tree
     const none: WorktreeState = { changes: [], ignored: [], unmerged: null }

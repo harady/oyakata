@@ -127,6 +127,9 @@ export async function moveInFar(folder: string, given: MoveIn): Promise<CreateWo
   return noteMade(folder, await askMachine<MadeThere>(folder, 'worktrees:move-in', (path) => [path, given]))
 }
 
+/** Takes back the files sent there for a move that failed; false when that machine could not be asked. */
+export const forgetSentTo = async (folder: string, paths: string[]): Promise<boolean> => (await askMachine(folder, 'worktrees:move-forget', (path) => [path, paths])).ok
+
 function noteMade(folder: string, answer: FarAnswer<MadeThere>): CreateWorktreeResult {
   if (!answer.ok) return { ok: false, error: answer.why === 'apart' ? CUT_OFF : answer.message }
   if (!answer.value.ok) return answer.value

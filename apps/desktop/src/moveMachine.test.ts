@@ -13,7 +13,7 @@ import { loadAsBuilt } from './mainImports.ts'
 process.env.OYAKATA_TRUST_ALL_FOLDERS = '1'
 loadAsBuilt()
 const { commitsHere, commitsToSend, holdsCommit, lookAtSource, packSource, statusFiles } = await import('./main/moveSource.ts')
-const { lookAtTarget, moveIn } = await import('./main/moveTarget.ts')
+const { forgetSent, lookAtTarget, moveIn } = await import('./main/moveTarget.ts')
 
 const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'oyakata-move-')))
 after(() => rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
@@ -99,6 +99,27 @@ test('commits not there and changes not committed go along, and nothing changes 
   git(there, 'fsck', '--connectivity-only')
 })
 
+test('what was taken out of git and is ignored now goes as deleted, with nothing of what is in it', async () => {
+  const { here, there } = two()
+  write(here, { '.env': 'KEY=old\n', 'secrets/key.txt': 'old\n', 'src/kept.txt': 'old\n', 'src/moved.txt': 'a file\nwith\nits own lines\n' })
+  git(here, 'add', '-f', '.env')
+  commit(here, 'by mistake')
+  git(there, 'pull', '-q')
+  git(there, 'switch', '-q', '--detach')
+  git(here, 'rm', '-q', '--cached', '.env', 'secrets/key.txt', 'src/kept.txt')
+  git(here, 'mv', 'src/moved.txt', 'src/moved too.txt')
+  write(here, { '.gitignore': '.env\nsecrets/\nbuild/\nsrc/moved.txt\n', '.env': 'KEY=new-secret\n', 'secrets/key.txt': 'new-secret\n', 'src/kept.txt': 'new\n', 'src/moved.txt': 'new-secret\n' })
+  const { source, made } = await move(here, there)
+  assert.ok(made.ok, JSON.stringify(made))
+  assert.deepEqual(source.deleted.sort(), ['.env', 'secrets/key.txt'])
+  assert.deepEqual(source.stays.sort(), ['.env', 'secrets/', 'src/moved.txt'])
+  for (const name of ['.env', 'secrets/key.txt', 'src/moved.txt']) assert.ok(!existsSync(join(made.path, name)), name)
+  assert.equal(readFileSync(join(made.path, 'src/kept.txt'), 'utf8'), 'new\n')
+  // Not in the repository there either, as something nobody sees.
+  const all = git(there, 'cat-file', '--batch-all-objects', '--batch-check=%(objectname) %(objecttype)').split('\n').filter((l) => l.endsWith(' blob')).map((l) => git(there, 'cat-file', 'blob', l.split(' ')[0]!)).join()
+  assert.ok(!all.includes('new-secret'))
+})
+
 test('nothing is sent when it is all there; a branch in use there gets a name of its own', async () => {
   const { here, there } = two()
   const source = await looked(here)
@@ -153,6 +174,18 @@ test('what cannot be put there leaves nothing behind', async () => {
   assert.equal(bad.ok, false)
   assert.equal(git(there, 'branch', '--format=%(refname:short)').trim(), 'main')
   assert.equal(git(there, 'worktree', 'list').trim().split('\n').length, 1)
+  // What comes last fails, or something is thrown on the way: the branch goes back as well.
+  const given = { bundle: null, commit: source.commit, changes: null, branch: { name: 'work', was: null }, inside: '' }
+  const unmarked = await moveIn(there, { ...given, id: '66666666' }, async (made) => {
+    assert.ok(made.ok)
+    git(there, 'worktree', 'remove', made.path)
+    return { ok: false as const, error: 'not marked' }
+  })
+  assert.deepEqual(unmarked, { ok: false, error: 'not marked' })
+  const thrown = await moveIn(there, { ...given, id: '55555555' }, async () => { throw new Error('no space left') })
+  assert.deepEqual(thrown, { ok: false, error: 'no space left' })
+  assert.equal(git(there, 'branch', '--format=%(refname:short)').trim(), 'main')
+  assert.equal(git(there, 'worktree', 'list').trim().split('\n').length, 1)
   const none = await moveIn(there, { id: '77777777', bundle: join(base, 'none.bundle'), commit: source.commit, changes: null, branch: null, inside: '' })
   assert.equal(none.ok, false)
 })
@@ -189,4 +222,12 @@ test('a folder half way through a merge, a submodule changed and Git LFS files s
   assert.deepEqual(await lookAtSource(here), { ok: false, problem: 'lfs' })
   assert.equal(statusFiles('1 .M SC.. 160000 160000 160000 a b mod\0').submodule, true)
   assert.equal(statusFiles('1 .M N... 100644 100644 100644 a b a b\0').changed[0], 'a b')
+})
+
+test('what was sent for a move that failed is taken back, and nothing else', async () => {
+  const session = join(base, 'data', 'sessions', 's_one')
+  write(session, { 'attached-0a1b2c3d/conversation.jsonl': 'x', 'attached-0a1b2c3e/move.bundle': 'x', 'attached-0a1b2c3f/conversation.jsonl': 'x', 'attached-0a1b2c3f/other.txt': 'x', 'settings.json': 'x' })
+  await forgetSent([join(session, 'attached-0a1b2c3d', 'conversation.jsonl'), join(session, 'attached-0a1b2c3e', 'move.bundle'), join(session, 'attached-0a1b2c3f', 'other.txt'), join(session, 'settings.json')])
+  assert.deepEqual(readdirSync(session).sort(), ['attached-0a1b2c3f', 'settings.json'])
+  assert.deepEqual(readdirSync(join(session, 'attached-0a1b2c3f')).sort(), ['conversation.jsonl', 'other.txt'])
 })

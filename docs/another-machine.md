@@ -53,7 +53,9 @@ What is sent:
 - The commits that are not there yet, pushed or not, with every file in them. The list shows their titles, so look at one you never pushed before you send it.
 - Your uncommitted changes, new files included. They are uncommitted there too, and none of them is staged.
 
-What is not sent: files Git ignores, such as `.env`, repositories inside this one, and any sign-in. Claude Code there uses its own. The files a `.worktreeinclude` names are copied from the repository there.
+What is not sent: files Git ignores, such as `.env` (one that was committed once and is ignored now goes as deleted), repositories inside this one, and any sign-in. Claude Code there uses its own. The files a `.worktreeinclude` names are copied from the repository there.
+
+A move that fails takes back what it made and sent there, and the chat goes on here. When the connection is cut at that moment, what was sent is removed there after a later start of Oyakata that reaches the machine.
 
 The chat goes on in a new worktree there, on the branch of the same name. When a folder there has that branch checked out, it gets one with a number after it. The tab and the title stay, and nothing here is changed: the folder, its changes and the conversation's record stay as they are.
 

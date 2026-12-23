@@ -32,6 +32,7 @@ export const git: Readonly<Record<string, string>> = {
   'What is not sent': '送信しないもの',
   'The record of this conversation ({size})': 'この会話の記録（{size}）',
   'Commits not there yet: {n}': '移動先にまだないコミット：{n} 件',
+  '{name} (deleted)': '{name}（削除）',
   'Files with uncommitted changes: {n}': '未コミットの変更があるファイル：{n} 件',
   'Files Git ignores, such as .env, and repositories inside this one: {n}': 'Git が無視するファイル（.env など）と、中にある別のリポジトリ：{n} 件',
   'Claude Code there goes on with the same conversation, with its own sign-in. The files and the record here stay as they are.': '移動先の Claude Code が、そこでのサインインを使って同じ会話を続けます。このコンピューターのファイルと会話の記録は、そのまま残ります。',

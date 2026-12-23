@@ -15,8 +15,8 @@ import { FAR_FILE_MAX_BYTES, type MoveProblem, type WorkLocationPlan, type WorkL
 import { savedSettings } from './appState'
 import { conversationFile } from './chatRead'
 import { farAgents, putFarFile } from './farSession'
-import { farMoveTarget, moveInFar } from './farWorktrees'
-import { machineEnv, machineParts, reachForFolder } from './machineReady'
+import { farMoveTarget, forgetSentTo, moveInFar } from './farWorktrees'
+import { filesCleared, machineEnv, machineParts, reachForFolder } from './machineReady'
 import { startOn } from './machineStart'
 import { commitsHere, commitsToSend, holdsCommit, lookAtSource, packSource, type MoveSource } from './moveSource'
 import type { MoveIn } from './moveTarget'
@@ -82,7 +82,7 @@ export async function planThere(session: Moving, target: string): Promise<PlanTh
       from,
       to: { path: root, cwd: root, branch: branch?.name ?? null, commit: source.commit, dirty: source.changed.length > 0 },
       blocked: null,
-      sends: { machine: machineKey(target)!, recordBytes, commits, changed: source.changed, stays: source.stays },
+      sends: { machine: machineKey(target)!, recordBytes, commits, changed: source.changed, deleted: source.deleted, stays: source.stays },
       revision: JSON.stringify([source.state, root, branch, session.vendorSessionId]),
       there: { machine, source, known, branch, record },
     }
@@ -101,15 +101,24 @@ export async function moveThere(session: Moving, plan: PlanThere, there: There, 
   const { machine, source, known, branch, record } = there
   const id = randomUUID()
   let folder: string | undefined
+  const sent: string[] = []
+  let done = false
   try {
     folder = await mkdtemp(join(tmpdir(), 'oyakata-move-'))
     const packed = await packSource(source, known, id, folder)
     const send = async (path: string, name: string): Promise<string> => {
       const bytes = (await stat(path)).size
       if (bytes > FAR_FILE_MAX_BYTES) throw new Error('What is to be sent is larger than 100 MB.')
-      return putFarFile((command) => startOn(machine, command), await machineParts(machine), session.id, { path, name, bytes })
+      const there = await putFarFile((command) => startOn(machine, command), await machineParts(machine), session.id, { path, name, bytes })
+      sent.push(there)
+      return there
     }
-    const [carried, bundle] = await Promise.all([send(record, 'conversation.jsonl'), packed.file && send(packed.file, 'move.bundle')])
+    // One begun before this session was on its way would take its files away.
+    await filesCleared(machine)
+    const sending = [send(record, 'conversation.jsonl'), packed.file ? send(packed.file, 'move.bundle') : null] as const
+    // Both to their end: one that comes there after the other failed is taken back too.
+    await Promise.allSettled(sending)
+    const [carried, bundle] = await Promise.all(sending)
     const { branchPrefix } = worktreeOptions(savedSettings())
     const made = await moveInFar(plan.root, { id, bundle, commit: source.commit, changes: packed.changes, branch, inside: source.inside, branchPrefix })
     if (!made.ok) return { ok: false, error: made.error }
@@ -126,10 +135,12 @@ export async function moveThere(session: Moving, plan: PlanThere, there: There, 
       // The account and the other folders are of this computer.
       ['existingWorktree', made.keepsBranch ? 'worktree' : 'worktreeOnBranch', 'account', 'addedFolders'],
     )
+    done = kept
     return kept ? { ok: true, cwd: made.cwd } : { ok: false, error: 'The new location could not be saved, so the conversation stays where it was. A worktree made for it is still there:', left: made.path }
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) }
   } finally {
+    if (!done && sent.length && !(await forgetSentTo(plan.root, sent).catch(() => false))) console.warn('What was sent for a move that failed is still on that machine, until its old files are looked at.')
     if (folder) await rm(folder, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 }).catch(() => {})
   }
 }

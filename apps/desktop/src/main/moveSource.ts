@@ -40,6 +40,10 @@ export interface MoveSource {
   changed: string[]
   /** The names some of them had before. */
   renamed: string[]
+  /** Those git no longer keeps here, whether or not something is still there under the name: they go as deleted. */
+  gone: string[]
+  /** Those that are gone here, or that git no longer keeps. */
+  deleted: string[]
   changedBytes: number
   /** Files and folders that stay here: git ignores them, or they are repositories of their own. */
   stays: string[]
@@ -58,9 +62,10 @@ async function read(cwd: string, args: string[], input?: string, run?: GitRun, t
 const lines = (out: string): string[] => out.split(/\r?\n/).filter(Boolean)
 
 /** The files of `git status --porcelain=v2 -z`, by what is to be done with them. */
-export function statusFiles(out: string): { changed: string[]; renamed: string[]; nested: string[]; ignored: string[]; unmerged: boolean; submodule: boolean } {
-  const found = { changed: [] as string[], renamed: [] as string[], nested: [] as string[], ignored: [] as string[], unmerged: false, submodule: false }
+export function statusFiles(out: string): { changed: string[]; renamed: string[]; gone: string[]; nested: string[]; ignored: string[]; unmerged: boolean; submodule: boolean } {
+  const found = { changed: [] as string[], renamed: [] as string[], gone: [] as string[], nested: [] as string[], ignored: [] as string[], unmerged: false, submodule: false }
   const parts = out.split('\0')
+  const fresh = new Set<string>()
   for (let i = 0; i < parts.length; i++) {
     const line = parts[i]!
     const kind = line[0]
@@ -69,13 +74,26 @@ export function statusFiles(out: string): { changed: string[]; renamed: string[]
       if (fields[2]!.startsWith('S') && fields[2] !== 'S...') found.submodule = true
       // One added, moved to another commit or taken out: its commit may be nowhere but here.
       if (fields[3] === '160000' || fields[4] === '160000' || fields[5] === '160000') found.submodule = true
-      found.changed.push(fields.slice(kind === '1' ? 8 : 9).join(' '))
-      if (kind === '2') found.renamed.push(parts[++i]!)
+      const name = fields.slice(kind === '1' ? 8 : 9).join(' ')
+      found.changed.push(name)
+      if (fields[1]!.startsWith('D')) found.gone.push(name)
+      if (kind === '2') {
+        const before = parts[++i]!
+        found.renamed.push(before)
+        found.gone.push(before)
+      }
     } else if (kind === 'u') found.unmerged = true
     // Every new file is named by itself, so what is left as a folder is a repository of its own.
-    else if (kind === '?') (line.endsWith('/') ? found.nested : found.changed).push(line.slice(2))
+    else if (kind === '?') {
+      if (line.endsWith('/')) found.nested.push(line.slice(2))
+      else fresh.add(line.slice(2))
+    }
     else if (kind === '!') found.ignored.push(line.slice(2))
   }
+  // Taken out of git and still on the disk, a file is named as a new one too; when it is not, git
+  // ignores it now (a `.env` committed by mistake, say), and what is in it stays here.
+  found.gone = found.gone.filter((name) => !fresh.has(name))
+  found.changed = [...new Set([...found.changed, ...fresh])]
   return found
 }
 
@@ -100,7 +118,7 @@ export async function lookAtSource(cwd: string): Promise<SourceLook> {
   const head = await git(top, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], 10_000)
   if (!head.ok) return { ok: false, problem: 'no-commits' }
   const commit = head.out.trim()
-  const { changed, renamed, nested, ignored, unmerged, submodule } = statusFiles(status)
+  const { changed, renamed, gone, nested, ignored, unmerged, submodule } = statusFiles(status)
   if (unmerged || UNDER_WAY.some((name) => existsSync(join(normalize(gitDir.trim()), name)))) return { ok: false, problem: 'under-way' }
   if (submodule) return { ok: false, problem: 'submodule' }
   if (await anyLfs(top, changed)) return { ok: false, problem: 'lfs' }
@@ -109,14 +127,19 @@ export async function lookAtSource(cwd: string): Promise<SourceLook> {
     read(top, ['rev-list', '--max-parents=0', 'HEAD']),
     read(top, ['rev-list', `--max-count=${RECENT_MAX}`, 'HEAD']),
   ])
+  const out = new Set(gone)
+  const deleted: string[] = []
   let changedBytes = 0
   const looks: string[] = []
   for (const file of changed) {
     // One deleted has none.
     const info = await lstat(join(top, file)).catch(() => null)
-    if (info?.isFile()) changedBytes += info.size
+    if (info?.isFile() && !out.has(file)) changedBytes += info.size
+    if (!info || out.has(file)) deleted.push(file)
     looks.push(`${file}\0${info ? `${info.size} ${info.mtimeMs}` : 'gone'}`)
   }
+  // The worktrees made here are in it; what else is there stays here as well.
+  const moreThanWorktrees = (await readdir(join(top, '.claude')).catch(() => [])).some((name) => name !== 'worktrees')
   const on = branch.ok ? branch.out.trim() : null
   const inside = relative(top, resolve(cwd))
   return {
@@ -130,8 +153,10 @@ export async function lookAtSource(cwd: string): Promise<SourceLook> {
       recent: lines(recent),
       changed,
       renamed,
+      gone,
+      deleted,
       changedBytes,
-      stays: [...nested, ...ignored.filter((path) => !path.startsWith(`${WORKTREES_DIR}/`) && path !== '.claude/')],
+      stays: [...nested, ...ignored.filter((path) => !path.startsWith(`${WORKTREES_DIR}/`) && (path !== '.claude/' || moreThanWorktrees))],
       state: createHash('sha256').update(JSON.stringify([commit, on, status.split('\0').filter((line) => !line.startsWith('! ')), looks])).digest('hex'),
     },
   }
@@ -191,7 +216,12 @@ export async function packSource(source: MoveSource, known: readonly string[], i
   if (source.changed.length) {
     await copyFile(normalize(index.trim()), join(folder, 'index'))
     // By name, so that nothing goes that was not shown. Line endings are made git's, as a commit makes them.
-    await read(top, ['-c', 'core.safecrlf=false', 'update-index', '--add', '--remove', '--replace', '-z', '--stdin'], `${[...source.renamed, ...source.changed].join('\0')}\0`, apart, 120_000)
+    const gone = new Set(source.gone)
+    const update = async (how: string[], names: string[]): Promise<void> => {
+      if (names.length) await read(top, ['-c', 'core.safecrlf=false', 'update-index', ...how, '-z', '--stdin'], `${names.join('\0')}\0`, apart, 120_000)
+    }
+    await update(['--force-remove'], source.gone)
+    await update(['--add', '--remove', '--replace'], [...source.renamed, ...source.changed].filter((name) => !gone.has(name)))
     const tree = (await read(top, ['write-tree'], undefined, apart)).trim()
     changes = (await read(top, ['commit-tree', '--no-gpg-sign', tree, '-p', commit, '-m', 'Changes not committed'], undefined, apart)).trim()
   }

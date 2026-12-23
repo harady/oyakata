@@ -38,7 +38,7 @@ export function MoveSendsList({ sends, machine, first }: { sends: MoveSends; mac
         <ul>
           <li>{t('The record of this conversation ({size})', { size: size(sends.recordBytes) })}</li>
           <Names label={t('Commits not there yet: {n}', { n: sends.commits.count })} names={sends.commits.subjects} count={sends.commits.count} />
-          <Names label={t('Files with uncommitted changes: {n}', { n: sends.changed.length })} names={sends.changed} />
+          <Names label={t('Files with uncommitted changes: {n}', { n: sends.changed.length })} names={sends.changed.map((name) => (sends.deleted.includes(name) ? t('{name} (deleted)', { name }) : name))} />
         </ul>
         {sends.stays.length > 0 && (
           <>

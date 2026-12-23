@@ -231,6 +231,20 @@ try {
   await captureWindow(app, join(shotsDir, 'move-to-machine-dialog.png')).catch(() => {})
   check('nothing was sent or changed by looking', hereNow() === before && starts().length === 1 && session().cwd === join(local, 'part'))
 
+  // One that fails there: a file is where the folder of its worktrees would be.
+  inThere(['mkdir', '-p', `${there}/.claude`])
+  inThere(['touch', `${there}/.claude/worktrees`])
+  await go.click()
+  check('a move that fails says so', await until(async () => (await dialog.getByRole('alert').count()) === 1, 120_000), await dialog.innerText())
+  const sentThere = () => inThere(['find', `${home}/.oyakata`, '-name', 'conversation.jsonl', '-o', '-name', 'move.bundle']).trim()
+  check('nothing sent for it stays there', await until(() => sentThere() === ''), sentThere())
+  const branches = inThere(['git', '-C', there, 'for-each-ref', '--format=%(refname)'])
+  check('nor its branch', !branches.includes('fix-login') && !branches.includes('refs/oyakata'), branches)
+  check('and the chat goes on here', session().cwd === join(local, 'part') && session().vendorSessionId === CONVERSATION && hereNow() === before && starts().length === 1, JSON.stringify(session()))
+  inThere(['rm', `${there}/.claude/worktrees`])
+  await until(async () => (await page.locator('.composer textarea').first().isEnabled()) && (await page.locator('.composer .stop').count()) === 0)
+  await until(() => go.isEnabled(), 90_000)
+
   await go.click()
   check('the dialog closes once it is there', await until(async () => (await dialog.count()) === 0, 120_000), await dialog.innerText().catch(() => ''))
   const tree = `${there}/.claude/worktrees/fix-login`
