@@ -39,6 +39,7 @@ export const browserApi: BrowserApi = {
   pdfReadingPlace: (guestId) => ipcRenderer.invoke('browser:pdf-view', guestId),
   clearBrowserSiteData: (guestId, origin, cookies) => ipcRenderer.invoke('browser:clear-site-data', guestId, origin, cookies),
   clearBrowserStorage: (range, types) => ipcRenderer.invoke('browser:clear-storage', range, types),
+  forgetComputer: (id) => ipcRenderer.invoke('browser:forget-computer', id),
   forgetBrowserProfile: (profile) => ipcRenderer.invoke('browser:forget-profile', profile),
   pendingBrowserAccess: () => ipcRenderer.invoke('browser-access:pending'),
   answerBrowserAccess: (id, allow) => ipcRenderer.invoke('browser-access:answer', id, allow),
