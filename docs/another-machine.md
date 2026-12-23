@@ -67,7 +67,8 @@ The machine has to be awake: a computer that goes to sleep cannot be reached, an
 - Only a Claude Code chat reports its status through hooks. For a terminal there, the status comes from what it does and prints.
 - Schedules, bots, the phone and `oyakata session new` start sessions on this computer only.
 - The Files panel shows the files there, but does not save, make, rename or delete one there.
-- Worktrees and pull requests are for folders on this computer.
+- Oyakata makes and deletes worktrees on this computer only. A session can start in one that is there already.
+- Pull requests are for folders on this computer.
 
 ## When it cannot connect
 

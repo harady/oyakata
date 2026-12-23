@@ -285,6 +285,7 @@ export const sessions: Readonly<Record<string, string>> = {
   '{folder} is in no git repository, so it gets no worktree. Start in one of its repositories instead. To use the others too, first add them to that one in Settings > Repository preferences > Other folders.': '{folder} は git のリポジトリではないので、ワークツリーを作れません。中のリポジトリのどれかで始めてください。ほかのリポジトリも一緒に使うときは、先に「設定 > リポジトリごとの設定 > ほかのフォルダー」で、始めるリポジトリに追加します。',
   'Start in this repository': 'このリポジトリで始める',
   'A worktree needs a folder in a git repository': 'ワークツリーは、git のリポジトリのフォルダーでだけ使えます',
+  'Not connected to {machine}, so its worktrees are not known.': '{machine} に未接続のため、ワークツリーを確認できません。',
   'Creating a worktree…': 'ワークツリーを作成中…',
   'New worktrees': '新規ワークツリー',
   'Worktree creation failed': 'ワークツリーの作成に失敗しました',

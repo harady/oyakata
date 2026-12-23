@@ -1,10 +1,13 @@
-import type { IpcMain } from 'electron'
+import type { IpcMain, IpcMainInvokeEvent } from 'electron'
 import { existsSync } from 'node:fs'
 import { dirname, isAbsolute, normalize } from 'node:path'
 import { archivedWorktreesToRemove, cleanupDays, isFolderIn, parseState, repositoryPreference, withWorktreesMadeWith, worktreeOptions, worktreesToDelete, worktreeToDelete, type OtherWorktree } from '@oyakata/core'
 import { appState, savedSettings } from '../appState'
 import { archiveCommandOf, runArchiveCommand, stopArchiveCommand } from '../archiveCommand'
 import { realPlace } from '../drivePath'
+import { isFar } from '../farFiles'
+import { showsElsewhere } from '../farPages'
+import { farStartingPoints, farWorktreeOf, listFarWorktrees } from '../farWorktrees'
 import { programOnPath } from '../hiddenRun'
 import { takeLoginShellEnv } from '../loginShellEnv'
 import { allowRepoSetup, readRepoSetup } from '../repoSetup'
@@ -21,6 +24,12 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
   // Only a definite miss can explain an empty result. No extra Git process.
   ipcMain.handle('git:missing', async () => (await takeLoginShellEnv()) &&
     programOnPath('git', process.platform, process.env.PATH, '.EXE;.COM') === false)
+  /** Reads something of the worktrees of a folder's repository: on this computer, or on the machine the folder is on. */
+  const read = <T>(here: (folder: string) => Promise<T>, there: (folder: string) => Promise<T>) => (e: IpcMainInvokeEvent, folder: unknown): Promise<T> | null => {
+    if (!isFar(folder)) return isFullPath(folder) ? here(folder) : null
+    showsElsewhere(e.sender)
+    return there(folder)
+  }
   // Worktrees for sessions (see worktrees.ts).
   ipcMain.handle('worktree:root', (_e, folder: unknown) => (isFullPath(folder) ? repositoryRoot(folder) : null))
   const preferredWorktreeBase = (root: string) => repositoryPreference(parseState(appState())?.settings, root, process.platform)?.base
@@ -45,7 +54,7 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
     const chosen = worktreeOptions(savedSettings()).folder
     return { ...(await worktreesTogether(folder, others, typeof chosen === 'string' && isAbsolute(chosen) ? normalize(chosen) : null)), untrusted }
   })
-  ipcMain.handle('worktree:list', (_e, folder: unknown) => (isFullPath(folder) ? listWorktrees(folder) : null))
+  ipcMain.handle('worktree:list', read(listWorktrees, listFarWorktrees))
   // The setup command a repository carries (oyakata.yaml), and allowing the one that was shown.
   ipcMain.handle('worktree:repo-setup', (_e, root: unknown) => (isFullPath(root) ? readRepoSetup(root) : null))
   ipcMain.handle('worktree:allow-repo-setup', (_e, root: unknown, hash: unknown) =>
@@ -55,13 +64,11 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
   ipcMain.handle('worktree:archive-command-run', (_e, id: unknown, shown: unknown) =>
     typeof id === 'string' && typeof shown === 'string' ? runArchiveCommand(id, shown) : { ok: false, why: 'changed', output: '' })
   ipcMain.handle('worktree:archive-command-stop', (_e, id: unknown) => { if (typeof id === 'string') stopArchiveCommand(id) })
-  ipcMain.handle('worktree:from', (_e, folder: unknown) =>
-    isFullPath(folder) ? startingPoints(folder, preferredWorktreeBase) : null,
-  )
+  ipcMain.handle('worktree:from', read((folder) => startingPoints(folder, preferredWorktreeBase), (folder) => farStartingPoints(folder, preferredWorktreeBase)))
   // A pull request named by a number, its page or `gh pr checkout`: as GitHub has it, to show before a worktree is made on it.
   ipcMain.handle('worktree:pull-request', (_e, folder: unknown, text: unknown) => viewPullRequest(folder, text))
-  ipcMain.handle('worktree:of', async (_e, folder: unknown) => {
-    const found = isFullPath(folder) ? await worktreeOf(folder) : null
+  ipcMain.handle('worktree:of', async (e, folder: unknown) => {
+    const found = await read(worktreeOf, farWorktreeOf)(e, folder)
     return found && withWorktreesMadeWith(found, parseState(appState())?.sessions ?? [])
   })
   // Only a worktree of the app's own, in the repository's worktree folder, on a branch of the app's own.

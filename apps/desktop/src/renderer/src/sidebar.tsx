@@ -7,6 +7,7 @@ import {
   githubWorkItem,
   hidesBotsSection,
   hidesDetachedWorktrees,
+  isHere,
   projectFolder,
   repositoryPreference,
   setRepositoryPreference,
@@ -1654,7 +1655,7 @@ function SidebarLists(props: {
           onGitHubIssues={() => setIssues({ folder: menuSession.cwd, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           onProjectPullRequests={() => setProjectPulls({ folder: menuSession.cwd, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           // Only a session that knows its branch has a pull request to tie.
-          onLinkPullRequest={!menuSession.archived && menuSession.worktree?.branch ? () => setLinkPull({ sessionId: menuSession.id, root: menuSession.worktree!.root, from: rowMenu.keyboardFrom ?? rowMenu.from }) : undefined}
+          onLinkPullRequest={!menuSession.archived && menuSession.worktree?.branch && isHere(menuSession.worktree.root) ? () => setLinkPull({ sessionId: menuSession.id, root: menuSession.worktree!.root, from: rowMenu.keyboardFrom ?? rowMenu.from }) : undefined}
           onUnlinkPullRequest={menuSession.worktree?.pullRequest ? () => props.update((st) => setSessionPullRequest(st, menuSession.id, null)) : undefined}
           onRename={() => setRenaming(menuSession.id)}
           onTakeOut={nestedParents.has(menuSession.id) ? () => props.update((st) => setSessionsParent(st, [menuSession.id], '')) : undefined}

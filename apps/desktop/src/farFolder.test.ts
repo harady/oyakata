@@ -15,9 +15,11 @@ import type { FarFolderMessage, FarFolderRequest } from './shared/farFolderJobs.
 
 // The draft an agent writes needs the running app.
 loadAsBuilt({ '../changesDraft': 'export const draftChangesText = () => null' })
-const { askFar, farFoldersReached, farRepositoriesInside, onFarFolderChanged, onLookAgainFar, setFarFolders, setStartFarFolder, startFarFolder } = await import('./main/farFolder.ts')
+const { askFar, askMachine, farFoldersReached, farRepositoriesInside, onFarFolderChanged, onLookAgainFar, setFarFolders, setStartFarFolder, startFarFolder } = await import('./main/farFolder.ts')
 const { serveFolders } = await import('./main/folderServe.ts')
 const { changeActions, changeCalls } = await import('./main/farCalls/changes.ts')
+const { worktreeCalls } = await import('./main/farCalls/worktrees.ts')
+const { farStartingPoints, farWorktreeOf, listFarWorktrees } = await import('./main/farWorktrees.ts')
 const { registerChangesIpc } = await import('./main/ipc/changesIpc.ts')
 const { eachLine, FAR_ANSWER } = await import('./shared/farJobs.ts')
 type FarProgram = import('./main/farParts.ts').FarProgram
@@ -70,7 +72,7 @@ setStartFarFolder((machine) => {
   made.push(one)
   return startFarFolder(() => one.program, { helper: ['node', 'far.js'] }, { HOME: '/home/me' })
 })
-const real = (say: (message: FarFolderMessage) => void) => serveFolders(Object.fromEntries(Object.entries({ ...changeCalls, ...changeActions }).map(([name, call]) => [name, (_tell, ...args) => (call as (...given: unknown[]) => unknown)(...args)])) as Parameters<typeof serveFolders>[0], say)
+const real = (say: (message: FarFolderMessage) => void) => serveFolders(Object.fromEntries(Object.entries({ ...changeCalls, ...changeActions, ...worktreeCalls }).map(([name, call]) => [name, (_tell, ...args) => (call as (...given: unknown[]) => unknown)(...args)])) as Parameters<typeof serveFolders>[0], say)
 
 beforeEach(() => {
   setFarFolders([], [])
@@ -101,6 +103,42 @@ test('changes are read there once the machine is reached, and nothing connects b
   assert.ok(diff.ok)
   assert.deepEqual(diff.value.lines.filter((l) => l.kind === 'add').map((l) => l.text), ['two é'])
   assert.equal(made.length, 1)
+})
+
+test('the worktrees of a repository there are read before a session is there', async () => {
+  const root = repository('treed')
+  const tree = join(dir, 'treed-fix')
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, windowsHide: true, stdio: 'pipe' })
+  git('worktree', 'add', '-q', '-b', 'fix', tree)
+  await assert.rejects(listFarWorktrees(place(root)), /not connected/)
+  await assert.rejects(farWorktreeOf(place(root)), /not connected/)
+  assert.equal(made.length, 0)
+
+  there = real
+  const list = { root: place(root), worktrees: [{ path: place(tree), branch: 'fix' }] }
+  assert.deepEqual(await listFarWorktrees(place(root)), list)
+  assert.deepEqual(await listFarWorktrees(place(tree)), list)
+  assert.deepEqual(await farWorktreeOf(place(tree)), { root: place(root), path: place(tree), branch: 'fix', existing: true })
+  assert.equal(await farWorktreeOf(place(root)), null)
+  assert.equal(await listFarWorktrees(place(dir)), null)
+  const bases: string[] = []
+  const points = await farStartingPoints(place(tree), (at) => void bases.push(at) ?? 'fix')
+  assert.deepEqual(bases, [place(root)])
+  assert.deepEqual({ ...points, branches: points?.branches.sort(), inUse: points?.inUse.sort() }, { root: place(root), default: 'fix', branches: ['fix', 'main'], inUse: ['fix', 'main'] })
+  // That a folder was asked about this way lets nothing else be asked of it.
+  assert.deepEqual(await askFar(place(root), 'changes:list'), { ok: false, why: 'failed', message: 'Not in a folder of a session' })
+})
+
+test('what is asked of a picked folder is answered though the sessions change meanwhile', async () => {
+  const root = repository('picked')
+  there = real
+  const asked = listFarWorktrees(place(root))
+  setFarFolders([], [])
+  assert.deepEqual(await asked, { root: place(root), worktrees: [] })
+  assert.deepEqual(await askMachine(root, 'worktrees:list', (path) => [path]), { ok: false, why: 'failed', message: 'Not a folder on another machine' })
+  // With nothing asked, and no session there, it goes.
+  setFarFolders([], [])
+  assert.deepEqual(await made[0]!.program.ended, { code: null })
 })
 
 test('only a folder of a session there is asked about, and only what can be asked', async () => {

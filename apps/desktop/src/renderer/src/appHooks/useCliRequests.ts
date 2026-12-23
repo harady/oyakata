@@ -102,7 +102,7 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     if (problem) return { ok: false, message: 'oyakata: ' + problem }
     // What the project of the folder it works in starts its sessions with, as on the New session page.
     const base = request.cwd ?? caller.cwd
-    const project = projectFolder({ cwd: base, worktree: (await window.oyakata.worktreeOf(base)) ?? undefined })
+    const project = projectFolder({ cwd: base, worktree: (await window.oyakata.worktreeOf(base).catch(() => null)) ?? undefined })
     const defaults = newSessionDefaults(current.settings, vendor, project)
     // It stays with the account of a caller of the same agent (see addStartedSession).
     const account = vendor === caller.vendor ? caller.account?.folder : undefined
@@ -145,7 +145,7 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
       untrusted = made.untrusted
     } else if (request.worktree) {
       const want = request.worktree
-      const list = await window.oyakata.listWorktrees(cwd)
+      const list = await window.oyakata.listWorktrees(cwd).catch(() => null)
       const found = list?.worktrees.find((w) => worktreeLabel(w) === want || (isFolderIn(want, w.path) && isFolderIn(w.path, want)))
       if (!list || !found) {
         const there = list?.worktrees.map((w) => worktreeLabel(w)).join(', ')
@@ -155,7 +155,7 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
       cwd = found.path
     } else {
       // A folder in a worktree there already: kept as such, never deleted with the session.
-      worktree = (await window.oyakata.worktreeOf(cwd)) ?? undefined
+      worktree = (await window.oyakata.worktreeOf(cwd).catch(() => null)) ?? undefined
     }
     // Decided again on the settings as they are now and the agent's own default where it runs: a worktree
     // is another folder, and the settings may have changed while all this was read.
