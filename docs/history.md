@@ -11,6 +11,12 @@
 
 A conversation no session holds can also be removed from here: Claude Code conversations go to the Trash, Codex conversations are deleted permanently.
 
+## Conversations started in other apps
+
+Conversations started in a terminal are listed too, and so are those of other programs that run the same agents, when they are kept on this computer. Conversations that are only on the web are not.
+
+Close a conversation in the other app or terminal before you go on with it here. Claude Code lets two programs write to one conversation, and [messages from one of them can then go missing](https://code.claude.com/docs/en/sessions#branch-a-session). Codex refuses the second one.
+
 ## Going on without Oyakata
 
 Claude Code and Codex keep these conversations themselves, in their own folders, so you can go on with one in a terminal, also after uninstalling Oyakata. End its session in Oyakata first, then open a terminal in the conversation's folder:
