@@ -216,7 +216,7 @@ const answer = async (page, file, behavior) => {
 }
 
 let host = 0
-const before = await launch(data, { OYAKATA_KEEP_SESSIONS: '1' })
+const before = await launch(data, { OYAKATA_KEEP_SESSIONS: '1', OYAKATA_TEST_LINGER_MS: '1500' })
 try {
   await until(() => read(data, 's_chat.starts') !== '')
   await say(before.page, 'ask one')
