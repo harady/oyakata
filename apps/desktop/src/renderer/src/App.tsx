@@ -137,6 +137,7 @@ import {
   type LaunchOptions,
   panesOf,
   removeSession,
+  newSessionView,
   moveSession,
   removeWorkbench,
   renameSession,
@@ -1776,7 +1777,7 @@ export function App() {
   const newBotConversation = async (id: string) => {
     const bot = bots.find((b) => b.id === id)
     if (!bot) return
-    const problem = await startProblem(stateRef.current?.settings, bot.vendor, bot.folder)
+    const problem = await startProblem(stateRef.current?.settings, bot.vendor, bot.folder, newSessionView(stateRef.current?.settings, bot.vendor, 'chat'))
     if (problem) return window.alert(problem)
     const last = stateRef.current?.sessions.find((s) => s.id === bot.homeSessionId && !s.archived)
     if (last && ['working', 'needs-approval'].includes(sessionStatus(last.id)) &&

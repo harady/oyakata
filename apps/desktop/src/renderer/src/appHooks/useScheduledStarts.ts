@@ -55,7 +55,7 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
     if (!current) return { ok: false, error: 'The app is still loading' }
     const bot = (await window.oyakata.bots()).find((x) => x.id === b.botId)
     if (!bot) return { ok: false, error: 'The bot is gone' }
-    const problem = await startProblem(current.settings, bot.vendor, bot.folder)
+    const problem = await startProblem(current.settings, bot.vendor, bot.folder, newSessionView(current.settings, bot.vendor, 'chat'))
     if (problem) return { ok: false, error: problem }
     if ((await window.oyakata.missingFolders([bot.folder])).length) return { ok: false, error: `The bot's folder is not there: ${bot.folder}` }
     let session = b.isNew ? undefined : current.sessions.find((s) => s.id === b.sessionId && !s.archived)
