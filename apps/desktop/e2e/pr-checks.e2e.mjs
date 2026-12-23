@@ -76,6 +76,8 @@ writeFileSync(
 // A pull request in another repository, as GitHub says it is, that a session is linked to by address.
 const linkedFile = join(userData, 'linked.json')
 const linkedPage = 'https://github.com/example/api/pull/30'
+// GitHub says nothing of this one.
+const unreadPage = 'https://github.com/example/api/pull/31'
 writeFileSync(linkedFile, JSON.stringify({ [linkedPage]: { number: 30, title: 'Keys', url: linkedPage, state: 'OPEN', isDraft: false, mergeable: 'MERGEABLE', reviewDecision: null,
   statusCheckRollup: { contexts: { pageInfo: { hasNextPage: false }, nodes: [{ name: 'unit', status: 'COMPLETED', conclusion: 'FAILURE' }] } } } }))
 const reviewView = join(userData, 'pr-view.json')
@@ -154,7 +156,7 @@ writeFileSync(
   JSON.stringify({
     version: 2,
     sessions: [
-      { id: 's_loader', vendor: 'codex', cwd: loader, title: 'Loader work', createdAt: 2, pullRequestLinks: [linkedPage], existingWorktree: { root: repo, path: loader, branch: 'feature/loader' } },
+      { id: 's_loader', vendor: 'codex', cwd: loader, title: 'Loader work', createdAt: 2, pullRequestLinks: [linkedPage, unreadPage], existingWorktree: { root: repo, path: loader, branch: 'feature/loader' } },
       { id: 's_docs', vendor: 'claude', cwd: docs, title: 'Docs work', createdAt: 1, view: 'chat', existingWorktree: { root: repo, path: docs, branch: 'feature/docs' } },
     ],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_loader' } }],
@@ -220,6 +222,13 @@ try {
   check('its menu opens it', (await rowMenu.getByText('Open example/api#30', { exact: true }).count()) === 1)
   await rowMenu.getByText('Unlink example/api#30', { exact: true }).click()
   check('and takes it off', await until(page, async () => (await row.innerText()).includes('#7')), await row.innerText())
+  await row.click({ button: 'right' })
+  const unread = rowMenu.getByText('Unlink example/api#31', { exact: true })
+  check('one that could not be read shows only in the menu, to be taken off', await until(page, async () => (await unread.count()) === 1) && (await rowMenu.getByText('Open example/api#31', { exact: true }).count()) === 0)
+  await unread.click()
+  await row.click({ button: 'right' })
+  check('and is gone from it then', await until(page, async () => (await rowMenu.count()) === 1 && (await unread.count()) === 0))
+  await page.keyboard.press('Escape')
   const mark = row.locator('.s-checks')
   check('a session’s open pull request shows how its checks stand, beside its number', await until(page, async () => (await mark.count()) === 1 && (await mark.innerText()) === '✕'), await row.innerText())
   check('in words for the pointer and a screen reader', (await mark.getAttribute('aria-label')) === 'Checks of pull request #7: 1 failed, 1 running, 1 passed', await mark.getAttribute('aria-label'))

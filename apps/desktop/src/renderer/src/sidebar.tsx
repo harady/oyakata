@@ -161,6 +161,7 @@ function SidebarLists(props: {
   pullRequestsOf: (session: Session) => RepositoryPullRequest[]
   /** The pull requests linked to it by address that are to be shown with it. */
   linkedPullRequestsOf: (session: Session) => LinkedPullRequest[]
+  unreadLinksOf: (session: Session) => string[]
   checksAt: (root: string, number: number) => readonly PullRequestCheck[] | undefined
   /** `of`: the one of another repository than the session's own. */
   onFixChecks: (session: Session, of?: RepositoryPullRequest) => Promise<string | null>
@@ -1642,6 +1643,7 @@ function SidebarLists(props: {
           pullRequest={props.pullRequestOf(menuSession)}
           otherPullRequests={props.pullRequestsOf(menuSession).slice(1)}
           linkedPullRequests={props.linkedPullRequestsOf(menuSession).map((o) => o.pullRequest)}
+          unreadLinks={props.unreadLinksOf(menuSession)}
           onUnlinkAddress={(url) => props.update((st) => unlinkPullRequest(st, menuSession.id, url))}
           onPullRequestActivity={(root, pr) => setPrActivity({ root, pr, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           onPullRequestState={props.onPullRequestState}

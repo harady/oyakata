@@ -58,6 +58,11 @@ export function unlinkPullRequest(state: AppState, id: string, url: string): App
   return withLinks(state, id, (links) => links.filter((l) => !same(l, url)))
 }
 
+/** Whether all of them are known to be merged or closed: one not read yet, or that cannot be read, may be open. */
+export function linkedPullRequestsOver(links: readonly string[] | undefined, read: Readonly<Record<string, LinkedPullRequest>>): boolean {
+  return (links ?? []).every((l) => ['merged', 'closed'].includes(read[l.toLowerCase()]?.pullRequest.state ?? ''))
+}
+
 /** Of several open pull requests shown as one, the one whose checks stand worst: failing, then running, then passed. */
 export function worstChecked<T extends { pr: PullRequest; checks: readonly PullRequestCheck[] | undefined }>(of: readonly T[]): T | undefined {
   const open = of.filter(({ pr }) => pr.state === 'open' || pr.state === 'draft')

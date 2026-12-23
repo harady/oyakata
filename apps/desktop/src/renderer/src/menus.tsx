@@ -259,6 +259,8 @@ export function SessionRowMenu(props: {
   otherPullRequests: readonly { root: string; branch: string; pr: PullRequest | undefined }[]
   /** Those linked to it by address, and what takes one off. */
   linkedPullRequests: readonly PullRequest[]
+  /** The addresses of those that could not be read (yet). */
+  unreadLinks: readonly string[]
   onUnlinkAddress: (url: string) => void
   onPullRequestState: (root: string, branch: string, pr: PullRequest) => Promise<void>
   /** Opens the dialog to merge the pull request, or to ask people to review it. */
@@ -351,6 +353,7 @@ export function SessionRowMenu(props: {
             <MenuItem label={t('Unlink {name}', { name: pullRequestName(pr.url) })} onPick={pick(() => props.onUnlinkAddress(pr.url))} />
           </Fragment>
         ))}
+        {props.unreadLinks.map((url) => <MenuItem key={url} label={t('Unlink {name}', { name: pullRequestName(url) })} onPick={pick(() => props.onUnlinkAddress(url))} />)}
         {props.onLinkPullRequest && <MenuItem label={t('Link a pull request…')} onPick={pick(props.onLinkPullRequest)} />}
         {props.onUnlinkPullRequest && <MenuItem
           label={t('Use the pull request of its branch')}

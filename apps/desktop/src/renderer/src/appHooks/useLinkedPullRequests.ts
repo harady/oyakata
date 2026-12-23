@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { checksMark, linkedPullRequestsShown, type AppState, type LinkedPullRequest, type Session } from '@oyakata/core'
+import { checksMark, linkedPullRequestsOver, linkedPullRequestsShown, type AppState, type LinkedPullRequest, type Session } from '@oyakata/core'
 import { CHECKS_RUNNING_LOOK_MS, PULL_REQUEST_LOOK_MS } from '../appHelpers'
 import { firstScreen } from '../firstScreen'
 import type { RepositoryPullRequest } from './usePullRequests'
@@ -7,13 +7,14 @@ import type { RepositoryPullRequest } from './usePullRequests'
 /**
  * The pull requests sessions are linked to by address (`oyakata pr link`), to show with each: looked up
  * when the pull requests of the branches are (see usePullRequests.ts), and every minute while checks of
- * one run. Never while the window is hidden.
+ * one run. Never while the window is hidden. And whether all of a session's are known to be over, and
+ * the addresses of those not read: they show nowhere, and can still be taken off.
  */
 export function useLinkedPullRequests(
   state: AppState | null,
   pullRequestOf: (s: Session) => { url: string } | undefined,
   pullRequestsOf: (s: Session) => RepositoryPullRequest[],
-): (s: Session) => LinkedPullRequest[] {
+): { linkedPullRequestsOf: (s: Session) => LinkedPullRequest[]; linkedPullRequestsAreOver: (s: Session) => boolean; unreadLinksOf: (s: Session) => string[] } {
   const [read, setRead] = useState<Record<string, LinkedPullRequest>>({})
   const running = useRef(false)
   running.current = Object.values(read).some((r) => r.pullRequest.state !== 'merged' && checksMark(r.checks) === 'pending')
@@ -44,9 +45,12 @@ export function useLinkedPullRequests(
       end()
     }
   }, [urls])
-  return useCallback((s: Session) => {
+  const linkedPullRequestsOf = useCallback((s: Session) => {
     if (!s.pullRequestLinks) return []
     const own = [pullRequestOf(s), ...pullRequestsOf(s).map((o) => o.pr)].flatMap((pr) => pr?.url ?? [])
     return linkedPullRequestsShown(s.pullRequestLinks, read, own)
   }, [read, pullRequestOf, pullRequestsOf])
+  const linkedPullRequestsAreOver = useCallback((s: Session) => linkedPullRequestsOver(s.pullRequestLinks, read), [read])
+  const unreadLinksOf = useCallback((s: Session) => (s.pullRequestLinks ?? []).filter((l) => !read[l.toLowerCase()]), [read])
+  return { linkedPullRequestsOf, linkedPullRequestsAreOver, unreadLinksOf }
 }
