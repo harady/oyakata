@@ -133,6 +133,8 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } } })
     record({ type: 'assistant', message: { id: mid, role: 'assistant', content: [{ type: 'text', text }] } })
     out({ type: 'assistant', parent_tool_use_id: null, message: { id: mid, model: 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, output_tokens: 9 } } })
+    // What it says of its plan's usage: that of the sign-in there.
+    out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'five_hour', resetsAt: Math.floor(Date.now() / 1000) + 3600, unifiedWindows: { five_hour: { utilization: 0.93, resetsAt: Math.floor(Date.now() / 1000) + 3600 } } } })
     out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
     hook('Stop')
   }
@@ -192,6 +194,9 @@ try {
 
   // Its hooks post to the host there, which takes them.
   check('its hooks reach the host there', await until(() => /^UserPromptSubmit 20\d$/m.test(called()) && /^Stop 20\d$/m.test(called()), 30_000), called())
+  const claudeUsage = page.locator('footer.usage-bar .usage-vendor[data-vendor="claude"]')
+  await new Promise((r) => setTimeout(r, 3000))
+  check('what it says of its plan stays out of the usage of this PC', !/93%/.test(await claudeUsage.innerText().catch(() => '')), await claudeUsage.innerText().catch(() => 'none'))
 
   const readThere = (name) => {
     try {
