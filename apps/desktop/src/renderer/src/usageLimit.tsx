@@ -5,12 +5,12 @@
 // that looks after the session's terminal sends, so two windows do not both go on, and sessions
 // going on together do so one at a time (see goOnNow).
 
-import { useSyncExternalStore } from 'react'
-import { AFTER_RESET_MS, isHere, limitHasRoom, limitWaitNow, vendorById, type ClaudeStreamEvent, type LimitWait, type Session, type VendorUsage } from '@oyakata/core'
+import { useState, useSyncExternalStore } from 'react'
+import { AFTER_RESET_MS, continuesLimitedChats, isHere, LIMIT_CONTINUES_MAX, limitHasRoom, limitWaitNow, vendorById, type ClaudeStreamEvent, type LimitWait, type Session, type VendorUsage } from '@oyakata/core'
 import { t } from './i18n'
 import { createListeners } from './listeners'
 import { goOnNow, goOnSince } from './terminalGoOn'
-import { entries, looksAfter, sessionsSource } from './terminalState'
+import { entries, looksAfter, sessionsSource, settingsSource } from './terminalState'
 
 interface Limit {
   /** The window that is used up (`five_hour`, `seven_day`…), when the agent says. */
@@ -33,6 +33,10 @@ const LOOK_MAX_MS = 10 * 60_000
 let all = new Map<string, Limit>()
 /** Asked to go on by the app and not begun yet, and whether before the reset: refused then, it waits for the reset. */
 const asked = new Map<string, { early: boolean }>()
+/** In a turn the app asked for. */
+const ours = new Set<string>()
+/** How many times in a row the app has had each go on, with no turn of anyone else's since. */
+const inARow = new Map<string, number>()
 /** Since when each has been free to go on. */
 const dueSince = new Map<string, number>()
 let readings: readonly VendorUsage[] = []
@@ -116,11 +120,14 @@ export function look(): void {
 
 function goOn(sessionId: string, early: boolean): void {
   asked.set(sessionId, { early })
+  const before = inARow.get(sessionId) ?? 0
+  inARow.set(sessionId, before + 1)
   // The person explicitly chose this continuation after reading the interrupted turn. Not sent when
   // a message of theirs is on its way: that one goes on with the work.
   void window.oyakata.streamSend(sessionId, USAGE_LIMIT_CONTINUE, [], 'composer', true).catch(() => false).then((sent) => {
     if (!sent) {
       asked.delete(sessionId)
+      inARow.set(sessionId, before)
       return
     }
     // Refused already, its answer here before this one: what was noted then stays.
@@ -134,23 +141,35 @@ function goOn(sessionId: string, early: boolean): void {
 
 /** What a chat's stream says of limits: one reached is kept; the limit lifted, or a turn begun, clears it. */
 export function noteUsageLimit(sessionId: string, event: ClaudeStreamEvent): void {
+  noteLimit(sessionId, event)
+  if (event.kind === 'turn-end') ours.delete(sessionId)
+}
+
+function noteLimit(sessionId: string, event: ClaudeStreamEvent): void {
   if (event.kind === 'rate-limit' && event.status === 'rejected') {
     const kept = all.get(sessionId)
     const again = asked.get(sessionId)
     asked.delete(sessionId)
     // A message of the person's since they chose was refused: the choice was for the work before it.
-    const theirs = !again && sessionsSource().find((s) => s.id === sessionId)?.personPending === true
-    if (theirs && waitOf(sessionId)) save(sessionId, undefined)
-    if (!again && kept && kept.window === event.window && kept.resetsAt === event.resetsAt) return
+    const theirs = !again && !ours.has(sessionId) && sessionsSource().find((s) => s.id === sessionId)?.personPending === true
+    if (theirs) inARow.delete(sessionId)
+    if (!again && !theirs && kept && kept.window === event.window && kept.resetsAt === event.resetsAt) return
     const limit: Limit = { window: event.window, resetsAt: event.resetsAt, stoppedAt: Date.now() }
     set(sessionId, limit)
     dueSince.delete(sessionId)
-    if (theirs || !waitOf(sessionId) || !looksAfter(sessionId)) return
+    if (!looksAfter(sessionId)) return
+    const chosen = !!waitOf(sessionId)
+    const goesOn = (chosen && !theirs) || (continuesLimitedChats(settingsSource()) && (inARow.get(sessionId) ?? 0) < LIMIT_CONTINUES_MAX)
     // Asked at the reset and refused still: the person is asked again.
-    if (limit.resetsAt === undefined || (again && !again.early)) save(sessionId, undefined)
-    else save(sessionId, { resetsAt: limit.resetsAt, stoppedAt: limit.stoppedAt, ...(limit.window ? { window: limit.window } : {}), ...(again ? { refusedEarly: true as const } : {}) })
+    if (!goesOn || limit.resetsAt === undefined || (again && !again.early)) {
+      if (chosen) save(sessionId, undefined)
+    } else save(sessionId, { resetsAt: limit.resetsAt, stoppedAt: limit.stoppedAt, ...(limit.window ? { window: limit.window } : {}), ...(again ? { refusedEarly: true as const } : {}) })
   } else if (event.kind === 'rate-limit' || event.kind === 'message-start' || (event.kind === 'turn-end' && asked.has(sessionId))) {
     // A turn asked for that ended without a word of the limit ended for another reason.
+    if (event.kind === 'message-start') {
+      if (asked.has(sessionId)) ours.add(sessionId)
+      else if (!ours.has(sessionId)) inARow.delete(sessionId)
+    }
     asked.delete(sessionId)
     clear(sessionId)
   }
@@ -159,6 +178,8 @@ export function noteUsageLimit(sessionId: string, event: ClaudeStreamEvent): voi
 /** The person stopped it, or its session is gone from here. A choice saved with a session put away is not taken back. */
 export function forgetUsageLimit(sessionId: string, choiceToo = true): void {
   asked.delete(sessionId)
+  ours.delete(sessionId)
+  inARow.delete(sessionId)
   if (choiceToo) return clear(sessionId)
   set(sessionId, undefined)
   dueSince.delete(sessionId)
@@ -189,6 +210,8 @@ export function UsageLimitBar(props: { session: Session }) {
   const id = props.session.id
   const seen = useSyncExternalStore(subscribe, () => all.get(id))
   const wait = props.session.limitWait
+  /** The last press of Continue sent nothing. */
+  const [refused, setRefused] = useState(false)
   // After the app starts again, only the saved choice tells of the limit.
   const limit = seen ?? wait
   if (!limit) return null
@@ -202,9 +225,13 @@ export function UsageLimitBar(props: { session: Session }) {
           ? t('{agent} hit its {kind} limit. It resets at {time}.', { agent, kind, time: resetTimeText(limit.resetsAt!) })
           : t('{agent} hit its {kind} limit.', { agent, kind })}
         {wait && canSchedule ? ' ' + t('The app will continue then.') : ''}
+        {seen?.overdue && refused ? ' ' + t('The message could not be sent. Try again in a moment.') : ''}
       </span>
       {seen?.overdue && (
-        <button className="mini" onClick={() => void window.oyakata.streamSend(id, USAGE_LIMIT_CONTINUE, [], 'composer', true).catch(() => false)}>
+        <button className="mini" onClick={() => {
+          setRefused(false)
+          void window.oyakata.streamSend(id, USAGE_LIMIT_CONTINUE, [], 'composer', true).catch(() => false).then((sent) => setRefused(!sent))
+        }}>
           {t('Continue')}
         </button>
       )}
