@@ -38,9 +38,11 @@ export function runsWhenOpened(path: string, runnable: readonly string[] = []): 
   // A colon in a name: on Windows that names a stream of a file (`tool.exe::$DATA`), which may be
   // run as the program it holds whatever the name ends with.
   if (name.includes(':')) return true
-  const dot = name.lastIndexOf('.')
+  // Windows leaves out dots and spaces at the end of a name.
+  const kept = name.replace(/[. ]+$/, '')
+  const dot = kept.lastIndexOf('.')
   if (dot <= 0) return false
-  const ext = name.slice(dot + 1).toLowerCase()
+  const ext = kept.slice(dot + 1).toLowerCase()
   return RUNS_WHEN_OPENED.has(ext) || runnable.some((r) => r.replace(/^\./, '').toLowerCase() === ext)
 }
 

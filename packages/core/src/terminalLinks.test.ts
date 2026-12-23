@@ -13,7 +13,9 @@ test('files that run when opened are told apart from those that are only shown',
   }
   // A stream of a file (Windows), whatever its name ends with.
   for (const p of ['C:\\work\\tool.exe::$DATA', 'C:\\work\\notes.txt:tool.exe', 'C:\\work\\notes.txt:hidden']) assert.equal(runsWhenOpened(p), true, p)
-  for (const p of ['src/app.ts', 'README.md', 'notes.txt', 'Makefile', '.bashrc', 'data.json', 'C:\\work\\notes.txt']) assert.equal(runsWhenOpened(p), false, p)
+  // Dots and spaces at the end of a name, which Windows leaves out.
+  for (const p of ['C:\\work\\tool.exe.', 'tool.cmd ', 'tool.bat . .']) assert.equal(runsWhenOpened(p), true, p)
+  for (const p of ['notes.txt.', '...', 'src/app.ts', 'README.md', 'notes.txt', 'Makefile', '.bashrc', 'data.json', 'C:\\work\\notes.txt']) assert.equal(runsWhenOpened(p), false, p)
   // The extensions the computer runs (Windows' PATHEXT), with or without their dot.
   assert.equal(runsWhenOpened('tool.oyk', ['.COM', '.OYK']), true)
   assert.equal(runsWhenOpened('tool.oyk', ['.COM']), false)
