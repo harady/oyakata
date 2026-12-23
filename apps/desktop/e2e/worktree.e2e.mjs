@@ -492,6 +492,8 @@ try {
     const linked = join(held.worktree.path, 'data', 'linked')
     mkdirSync(dirname(linked), { recursive: true })
     symlinkSync(elsewhere, linked, 'junction')
+    // A link alone is nothing to lose: with a file next to it, what git ignores is asked about too.
+    writeFileSync(join(dirname(linked), 'rows.csv'), '1,2\n')
     const stillElsewhere = () => existsSync(join(elsewhere, 'sub', 'keep.txt'))
     // One that cannot be taken away (nobody may delete it) stops it, and the app says which.
     const rights = (...args) => execFileSync('icacls', args, { windowsHide: true, stdio: 'pipe' })
@@ -548,7 +550,7 @@ try {
       // Waiting between its tries with the app standing still, as it once did, takes 7 seconds and more.
       check('the app does not stand still while it tries', stoodStill < 2_500, `${stoodStill} ms`)
       const saysLink = (m) => m.includes('It has links to folders outside it (data/linked). Only the links are deleted')
-      check('both questions said that only its link goes, not what it leads to', (await questions.asked()).some((m) => m.startsWith('Stop and remove') && saysLink(m)) && (await questions.asked()).some((m) => m.includes('not committed (data/)') && saysLink(m)), (await questions.asked()).join(' | '))
+      check('both questions said that only its link goes, not what it leads to', (await questions.asked()).some((m) => m.startsWith('Stop and remove') && saysLink(m)) && (await questions.asked()).some((m) => m.includes('Git ignores') && m.includes('(data/)') && saysLink(m)), (await questions.asked()).join(' | '))
       check('and the session and its branch are kept for another try', saved().sessions.some((s) => s.id === held.id) && branches().includes(held.worktree.branch))
     } finally {
       if (holder.pid && holder.exitCode === null && holder.signalCode === null) {
