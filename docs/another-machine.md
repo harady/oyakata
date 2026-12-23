@@ -53,7 +53,9 @@ The **Changes** panel shows what changed in a session's folder there, as it does
 
 Stage, discard, commit, push, pull and switch branches from the panel too. They are done on that machine, with its git, its hooks and the sign-in that git has there. If the connection is lost before the answer comes, Oyakata says so and does not repeat it: look at the changes again first.
 
-Creating a pull request, publishing to GitHub and drafts of a message by an agent are not in the panel for a folder there yet.
+**Create pull request** is made on GitHub from this computer, with the `gh` you signed in to here; push the branch first. The dialog names the repository it goes to, and it is made in no other.
+
+Publishing a new repository to GitHub and drafts of a message by an agent are not in the panel for a folder there yet.
 
 ## See its pull requests
 
@@ -81,11 +83,24 @@ Windows has an SSH server of its own, which is off until you turn it on. An admi
 
 The machine has to be awake: a computer that goes to sleep cannot be reached, and its sessions stand still until it wakes.
 
+## The `oyakata` command there
+
+A session there can use a few `oyakata` commands, and they reach only the sessions on the same machine:
+
+- `oyakata session rename` and `oyakata session note`, for the session itself;
+- `oyakata status` and `oyakata session list`;
+- `oyakata session send`, with the message in the command.
+
+The sessions on this computer and on other machines are not listed there, and cannot be sent to from there: the name of one is answered as a name no session has. Any other command is refused there. Run `oyakata help` there to see what it can do.
+
+On Linux and in WSL, the agent a terminal runs has the command, and the commands it runs. On Windows, PowerShell in the terminal has it, and so does Git Bash, which Claude Code runs its commands in.
+
 ## What does not work there yet
 
 - A side chat, with any agent, and **Continue in terminal** for Antigravity and OpenCode. They use a copy of the conversation made on this computer.
 - A chat with an agent you added in Settings. It starts in a terminal there.
-- A session there cannot use the `oyakata` command.
+- A session there cannot read a conversation: `oyakata session read` and `oyakata session send --wait` are refused there.
+- Of the chats there, only Claude Code has the `oyakata` command. On Linux and in WSL, a shell started on its own there does not have it, and on Windows, a program a PowerShell starts (as Codex runs its commands) does not find it.
 - Only Claude Code reports its status through hooks there, in a chat or a terminal. For other agents in a terminal there, the status comes from what they do and print.
 - `oyakata session new` starts a session there when a session on this computer runs it (see [cli.md](cli.md)). Schedules, bots and the phone start sessions on this computer only.
 - The Files panel shows the files there, but does not save, make, rename or delete one there.

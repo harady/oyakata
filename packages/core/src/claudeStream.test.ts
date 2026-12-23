@@ -2,7 +2,6 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   JsonLineSplitter,
-  claudeAllowLine,
   claudeDenyLine,
   claudeInitializeLine,
   claudeInterruptLine,
@@ -155,7 +154,6 @@ test('reads any other tool asked about, and answers it', () => {
   assert.equal(bash.kind, 'permission')
   if (bash.kind !== 'permission') return
   assert.equal(bash.toolName, 'Bash')
-  assert.deepEqual(JSON.parse(claudeAllowLine(bash)).response.response, { behavior: 'allow', updatedInput: bash.input })
   assert.deepEqual(JSON.parse(claudeDenyLine('r-bash', 'No')).response, {
     subtype: 'success',
     request_id: 'r-bash',

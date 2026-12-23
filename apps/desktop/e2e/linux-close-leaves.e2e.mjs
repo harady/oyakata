@@ -1,6 +1,6 @@
 // On Linux, closing the last window ends the app and leaves its sessions running in the session host:
 // a shell keeps running its command, and is found again, the same one, when the app starts. The first
-// time, the app says so. Quit completely stops them all.
+// time, the app says so. A file being saved is waited for first. Quit completely stops them all.
 //
 //   pnpm build && node e2e/linux-close-leaves.e2e.mjs
 //
@@ -84,8 +84,14 @@ try {
   host = hostPid()
   check('a shell runs a command, in the session host', shell > 0 && worker > 0 && host > 0, `shell ${shell} worker ${worker} host ${host}`)
 
+  // A file being saved as the window closes: waited for, and not asked about as an edit to discard.
+  const mainQuestions = () => first.app.evaluate(() => globalThis.oyakataTestMainQuestions ?? [])
+  await first.page.evaluate(() => window.oyakata.setFileEdits(true, true))
   await first.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close())
-  check('closing the last window ends the app', await Promise.race([first.exited, delay(30_000).then(() => false)]))
+  check('closing the last window while a file is saved waits for it', !(await Promise.race([first.exited, delay(2_000).then(() => false)])))
+  check('and asks nothing then', !(await mainQuestions()).length, (await mainQuestions()).join(' | '))
+  await first.page.evaluate(() => window.oyakata.setFileEdits(false, false))
+  check('once it is saved, the window closes and the app ends', await Promise.race([first.exited, delay(30_000).then(() => false)]))
   check('the session host runs on, with the shell and its command', alive(host) && alive(shell) && alive(worker), `host ${alive(host)} shell ${alive(shell)} worker ${alive(worker)}`)
   check('and the app said so, once', existsSync(join(userData, 'told-of-closing')))
   first = null

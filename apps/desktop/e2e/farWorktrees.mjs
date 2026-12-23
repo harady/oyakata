@@ -122,6 +122,15 @@ export async function checkWorktreesThere(page, check, until, { userData, reposi
   check('after the command ran in it', exists(`${repository}/.claude/worktrees/said.txt`))
   check('and nothing of the one that was there', exists(tree) && branches().includes('fix'), branches().join())
 
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const settings = page.locator('.modal.settings')
+  await settings.locator('.settings-nav button', { hasText: 'New sessions' }).click()
+  const where = settings.locator('.setting', { has: page.locator('.worktree-location') })
+  check('the settings say that worktrees there go in the repository, not in the folder chosen for this computer', /elsewhere[\s\S]*For folders over SSH.*inside the repository/.test(await where.innerText()), await where.innerText())
+  await where.scrollIntoViewIfNeeded()
+  await shot('location')
+  await page.keyboard.press('Escape')
+
   if (cut) {
     const second = made('kept-there')
     await makeOne('kept-there')

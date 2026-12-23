@@ -964,6 +964,7 @@ try {
     await modal.getByText('Search: 14 of 30 remaining').isVisible())
   await modal.getByRole('button', { name: 'Use a folder…' }).last().click()
   check('the worktree folder can be one of the user’s own', await until(page, async () => (await modal.locator('.worktree-location').innerText()).startsWith(elsewhere), 5000), await modal.locator('.worktree-location').innerText())
+  check('nothing is said of other machines while none is worked on', await modal.getByText(/For folders over SSH/).count() === 0)
   const prefix = modal.locator('#branch-prefix')
   check('branches start with worktree- unless set', (await prefix.inputValue()) === 'worktree-')
   await prefix.fill('bad..prefix')
