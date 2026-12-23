@@ -61,8 +61,6 @@ async function foldersToTrust(cwd: string): Promise<string[]> {
   return [cwd, await repositoryRoot(cwd), madeFrom(cwd)].filter((f): f is string => !!f)
 }
 
-/** A Codex chat is not started on a Windows machine yet: its terminal is. */
-const NOT_A_CHAT_ON_WINDOWS = 'A Codex chat does not run on a Windows machine yet. Start Codex in a terminal there instead.'
 
 export function createSessionRuntime() {
   /**
@@ -252,7 +250,6 @@ export function createSessionRuntime() {
     const stopped = stops.get(req.sessionId) ?? 0
     const unreached = await reachFor(far.machine, req.replaceHost === true)
     if (unreached) return unreached
-    if (machineSystem(far.machine) === 'win32') return { ok: false, error: NOT_A_CHAT_ON_WINDOWS }
     try {
       // The one its host there runs for it still (the app was closed meanwhile) is taken up, as a
       // terminal there is: its thread goes on (see retainedCodexThread), with what it asked asked again.
@@ -266,11 +263,13 @@ export function createSessionRuntime() {
         return { ok: true, statusSource: 'hooks' }
       }
       const env = await machineEnv(far.machine)
+      // Started without a shell: on Windows, what npm's `.cmd` starts is found there.
+      const program = await machineProgram(far.machine, words)
       if ((stops.get(req.sessionId) ?? 0) !== stopped) return { ok: false, error: 'Stopped before it started' }
       const p = await spawnOnMachine(
         far.machine,
         req.sessionId,
-        { file: words[0]!, args: [...words.slice(1), 'app-server'], cols: 0, rows: 0, cwd: far.path, env: { ...env, ...userEnv(req.env) }, statusSource: 'hooks', protocol: 'codex-app-server' },
+        { file: program.file, args: [...program.args, 'app-server'], cols: 0, rows: 0, cwd: far.path, env: { ...env, ...userEnv(req.env) }, statusSource: 'hooks', protocol: 'codex-app-server' },
         'pipe',
       )
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {
@@ -418,10 +417,10 @@ export function createSessionRuntime() {
     const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)) }
     const stopped = stops.get(req.sessionId) ?? 0
     try {
-      const { file, args } = pipeCommand(base, env)
+      const program = pipeCommand(base, env, { args: [], cwd: req.cwd })
       // Its thoughts written out where it can (an older Claude Code refuses the option). Only
       // Claude Code itself is asked: a command of the user's own runs only as the session.
-      const version = isClaudeProgram(base) ? await claudeVersion(file, args, env, req.cwd) : null
+      const version = isClaudeProgram(base) ? await claudeVersion(program.file, program.args, env, req.cwd) : null
       const showThinking = claudeShowsThinking(version)
       // The next message it predicts, unless turned off in Settings (an older one refuses the option).
       const promptSuggestions = suggestsPrompts(savedSettings()) && claudeOffersSuggestions(version)
@@ -434,8 +433,7 @@ export function createSessionRuntime() {
         return { ok: false, error: SKIPPING_NOT_ALLOWED }
       }
       const p = await spawnPipe(req.sessionId, {
-        file,
-        args: [...args, ...streamArgs],
+        ...pipeCommand(base, env, { args: streamArgs, cwd: req.cwd }),
         cols: 0,
         rows: 0,
         cwd: req.cwd,
@@ -479,10 +477,8 @@ export function createSessionRuntime() {
       }
     }
     try {
-      const { file, args } = pipeCommand(base, env)
       const p = await spawnPipe(req.sessionId, {
-        file,
-        args: [...args, 'app-server'],
+        ...pipeCommand(base, env, { args: ['app-server'], cwd: req.cwd }),
         cols: 0,
         rows: 0,
         cwd: req.cwd,
@@ -531,10 +527,8 @@ export function createSessionRuntime() {
       if (!(await foldersToTrust(req.cwd)).some((f) => folderTrustedHere(savedSettings(), f))) return { ok: false, error: FOLDER_NOT_TRUSTED }
     }
     try {
-      const { file, args } = pipeCommand(line.command, env)
       const p = await spawnPipe(req.sessionId, {
-        file,
-        args: [...args, ...line.args],
+        ...pipeCommand(line.command, env, { args: line.args, cwd: req.cwd }),
         cols: 0,
         rows: 0,
         cwd: req.cwd,
