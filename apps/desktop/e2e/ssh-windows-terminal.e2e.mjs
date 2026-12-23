@@ -1,6 +1,7 @@
 // End-to-end check of a terminal on a Windows machine reached over SSH: a session whose folder is
 // there (ssh://<host>/C:/...) runs PowerShell in that folder, as the user there, with the
-// variables of that machine; closed, the app leaves it running, and opened again takes it up.
+// variables of that machine; closed, the app leaves it running, and opened again takes it up. An
+// agent started in a terminal there runs what npm's `.cmd` starts, as a chat does.
 // Hidden like layout.e2e.mjs.
 //
 // The machine is this one, through its own OpenSSH server, as a host of ~/.ssh/config (see the
@@ -12,7 +13,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { closeApp, tempFolder } from './testData.mjs'
@@ -32,11 +33,29 @@ const there = (script) => execFileSync('ssh', ['-o', 'BatchMode=yes', host, 'pow
 const folder = there(`$d = Join-Path $env:USERPROFILE ("oyakata it's " + [guid]::NewGuid().ToString('N').Substring(0, 8)); $null = New-Item -ItemType Directory -Path $d; $d`)
 const user = there('$env:USERNAME')
 const folderName = folder.split('\\').pop()
+// A stand-in for an agent, on the PATH of that user there, as npm writes it: the Node beside the
+// `.cmd` starts the script. It says where it runs, with what, and which program started it.
+const bin = join(folder, 'bin')
+mkdirSync(bin)
+const hostFolder = join(dirname(folder), '.oyakata', 'host')
+const nodeThere = readdirSync(hostFolder).find((name) => name.startsWith('node-v') && existsSync(join(hostFolder, name, 'node.exe')))
+if (!nodeThere) throw new Error(`No Node in ${hostFolder}: far-windows.e2e.mjs runs first`)
+copyFileSync(join(hostFolder, nodeThere, 'node.exe'), join(bin, 'node.exe'))
+writeFileSync(join(bin, 'codex.cmd'), '@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\r\nIF EXIST "%dp0%\\node.exe" (\r\n  SET "_prog=%dp0%\\node.exe"\r\n) ELSE (\r\n  SET "_prog=node"\r\n  SET PATHEXT=%PATHEXT:;.JS;=;%\r\n)\r\n\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\codex.js" %*\r\n')
+writeFileSync(join(bin, 'codex.ps1'), "Write-Output 'not this one'\n")
+writeFileSync(join(bin, 'codex.js'), `const by = require('node:child_process').execFileSync('tasklist', ['/fi', 'PID eq ' + process.ppid, '/fo', 'csv', '/nh'], { encoding: 'utf8' }).split('"')[1]
+require('node:fs').writeFileSync('agent.json', JSON.stringify({ cwd: process.cwd(), by, terminal: process.stdout.isTTY === true, args: process.argv.slice(2) }))
+console.log('stand-in agent here')
+setInterval(() => {}, 1000)
+`)
+const psText = (text) => `'${text.replace(/'/g, "''")}'`
+const pathBefore = there("[Environment]::GetEnvironmentVariable('Path', 'User')")
+there(`[Environment]::SetEnvironmentVariable('Path', ${psText(`${bin};${pathBefore}`)}, 'User')`)
 const place = `ssh://${host}/${folder.replace(/\\/g, '/')}`
 writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2,
   chosenPermissions: true,
-  sessions: [{ id: 's_win', vendor: 'shell', cwd: place, title: 'On Windows', createdAt: 1 }],
+  sessions: [{ id: 's_win', vendor: 'shell', cwd: place, title: 'On Windows', createdAt: 1 }, { id: 's_agent', vendor: 'codex', cwd: place, title: 'Agent there', createdAt: 1, view: 'terminal' }],
   workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_win' } }],
   activeWorkbenchId: 'wb_main',
   settings: {},
@@ -95,8 +114,21 @@ try {
   }
   check('it is the same PowerShell, taken up where it ran on', await until(async () => new RegExp(`AGAIN=${self}=END`).test(await text()), 60_000), `SELF=${self} ${(await text()).slice(-400)}`)
   await type('exit')
+
+  await page.locator('.sidebar .session', { hasText: 'Agent there' }).first().click()
+  const agent = () => JSON.parse(readFileSync(join(folder, 'agent.json'), 'utf8'))
+  check('an agent starts in a terminal there', await until(() => !!agent().cwd, 90_000), shown(await text()))
+  check('in the folder, started by PowerShell as a chat starts it, with no cmd between', await until(() => {
+    const a = agent()
+    return a.cwd.toLowerCase() === folder.toLowerCase() && a.by.toLowerCase() === 'powershell.exe' && a.terminal
+  }, 1000), existsSync(join(folder, 'agent.json')) ? readFileSync(join(folder, 'agent.json'), 'utf8') : 'it did not start')
+  check('and what it writes shows', await until(async () => (await text()).includes('stand-in agent here')), shown(await text()))
+  // Stopped, so nothing holds the folder.
+  await page.locator('.pane .xterm').first().click()
+  await page.keyboard.press('Control+C')
 } finally {
   check('the app closes by itself', await closeApp(app, 'second', 30_000, { leaves: true }))
+  there(`[Environment]::SetEnvironmentVariable('Path', ${pathBefore ? psText(pathBefore) : '$null'}, 'User')`)
   try {
     there(`Remove-Item -Recurse -Force -LiteralPath '${folder.replace(/'/g, "''")}'`)
   } catch {

@@ -2,7 +2,7 @@
 
 import { strict as assert } from 'node:assert'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { copyFileSync, linkSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -120,7 +120,12 @@ test('what npm’s command file starts is run in the terminal, as the PATH of th
   }
   const [home, work, early, late] = [folder('home'), folder('work'), folder('early'), folder('late')]
   // The helper as it is written, where the app would have put it.
-  copyFileSync(process.execPath, join(home, 'node.exe'))
+  try {
+    linkSync(process.execPath, join(home, 'node.exe'))
+  } catch {
+    // On another drive.
+    copyFileSync(process.execPath, join(home, 'node.exe'))
+  }
   const loader = `import { loadAsBuilt } from ${JSON.stringify(pathToFileURL(join(import.meta.dirname, 'mainImports.ts')).href)}; loadAsBuilt()`
   const far = ['--experimental-strip-types', '--no-warnings', '--import', `data:text/javascript,${encodeURIComponent(loader)}`, join(import.meta.dirname, 'host', 'far.ts')]
   writeFileSync(join(home, 'far.js'), `process.exitCode = require('child_process').spawnSync(process.execPath, [...${JSON.stringify(far)}, ...process.argv.slice(2)], { stdio: 'inherit' }).status`)
