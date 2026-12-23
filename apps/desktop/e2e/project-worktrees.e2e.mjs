@@ -145,7 +145,9 @@ try {
   await page.getByRole('menuitemradio', { name: /^both-sides/ }).click()
   await draft.locator('.start').click()
   check('a second session in the worktree is given the one made with it, not the main folder', await until(() => started().slice(before).some((l) => l.cwd.endsWith(join('.worktrees', 'both-sides', 'web')) && l.args.includes(`--add-dir=${tree(api)}`) && !l.args.includes(`--add-dir=${api}`))), JSON.stringify(started().slice(before)))
-  const second = saved().sessions.find((s) => s.vendor === 'claude' && !s.draft && s.id !== first)?.id
+  const other = () => saved().sessions.find((s) => s.vendor === 'claude' && !s.draft && s.id !== first)?.id
+  await until(() => !!other())
+  const second = other()
   await page.locator(`.sidebar .session[data-session-id="${second}"]`).click({ button: 'right' })
   await page.locator('.session-menu .menu-item', { hasText: 'Remove…' }).click()
   check('removing it leaves the worktrees to the first', await until(() => !!second && !saved().sessions.some((s) => s.id === second)) && !!session() && [web, api].every((root) => existsSync(tree(root))))
