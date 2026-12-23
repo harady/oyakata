@@ -12,6 +12,11 @@ const MADE_AGAIN = new Set([
   '.next', '.nuxt', '.svelte-kit', '.angular', '.expo', '.vite', '.turbo', '.parcel-cache', '.cache', '.gradle', '.dart_tool', '.terraform',
   '__pycache__', '.pytest_cache', '.mypy_cache', '.ruff_cache', 'coverage', '.nyc_output', 'test-results', 'playwright-report',
 ])
+/**
+ * Those nobody keeps anything of their own in. Git names a folder it ignores as one: a file named
+ * in a `build` or a `vendor` says that Git tracks others there, or that a submodule is there.
+ */
+const NEVER_OWN = new Set(['node_modules', '__pycache__'])
 const MADE_AGAIN_FILE = /^(\.DS_Store|Thumbs\.db|desktop\.ini|\.eslintcache)$|\.(pyc|pyo|tsbuildinfo|log)$/
 /** Folders whose name alone says too little: made again only next to what makes them. */
 const MADE_BESIDE: readonly { folder: RegExp; beside: RegExp }[] = [
@@ -74,7 +79,7 @@ export async function ignoredOnlyHere(root: string, path: string, listed: readon
   for (const entry of listed) {
     const parts = entry.split('/').filter(Boolean)
     const name = parts.pop() ?? ''
-    if (parts.some((part) => MADE_AGAIN.has(part)) || (await isMadeAgain(join(path, ...parts), name, entry.endsWith('/')))) continue
+    if (parts.some((part) => NEVER_OWN.has(part)) || (await isMadeAgain(join(path, ...parts), name, entry.endsWith('/')))) continue
     if (await onlyHere([...parts, name].join('/'))) found.push(entry)
   }
   return found

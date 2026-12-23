@@ -68,6 +68,30 @@ test('what can be made again is not told of, also where only the worktree has it
   assert.deepEqual(await w.ignored(), ['Library/', 'tools/'].sort())
 })
 
+test('a file in a folder with tracked files, or in a submodule, is told of whatever the folder is called', async () => {
+  const library = join(base, 'library')
+  put(library, '.gitignore', '.env\nnode_modules/\n')
+  const inLibrary = (...args: string[]) => git('-C', library, ...args)
+  inLibrary('init', '-q', '-b', 'main')
+  inLibrary('add', '.')
+  inLibrary('commit', '-qm', 'first')
+  git('-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', library, 'vendor/lib')
+  put(root, 'build/icon.svg')
+  put(root, 'build/.gitignore', '*.p12\n')
+  git('add', '.')
+  git('commit', '-qm', 'a build folder and a submodule')
+  const w = worktree()
+  git('-C', w.path, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'update', '--init')
+  assert.deepEqual(await w.ignored(), [])
+  put(w.path, 'build/signing.p12')
+  put(w.path, 'build/run.log')
+  put(w.path, 'vendor/lib/.env', 'A=1')
+  put(w.path, 'vendor/lib/node_modules/a/index.js')
+  assert.deepEqual(await w.ignored(), ['build/signing.p12', 'vendor/lib/.env'])
+  // Packages are never a person's own, though Git names a file among them.
+  assert.deepEqual(await ignoredOnlyHere(root, w.path, ['tool/node_modules/a/own.js']), [])
+})
+
 test('an empty folder and a worktree in an ignored folder are not told of here', async () => {
   const w = worktree()
   mkdirSync(join(w.path, 'notes'))
