@@ -207,7 +207,7 @@ test('it waits a moment for the rest, and to the end for what must be done in wh
   assert.equal(ended, 0)
   t.mock.timers.tick(5_000)
   assert.equal(ended, 1)
-  ends.length = 0
+  ends.pop()!()
   begin('make', 'slow')
   t.mock.timers.tick(60_000)
   assert.equal(ended, 1)
