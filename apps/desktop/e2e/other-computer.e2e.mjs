@@ -351,6 +351,8 @@ try {
   await book.evaluate(({ ipcMain }) => void ipcMain._invokeHandlers.set('browser:forget-computer', globalThis.realForget))
   await again.getByRole('button', { name: `Forget ${name}` }).click()
   check('forgotten, its tab closes and it leaves the list', await until(async () => (await page.locator('.web-tab', { hasText: name }).count()) === 0 && (await again.locator('.other-computer-open').count()) === 0))
+  // Looked at from a file, not the page: outside its tab the page keeps a service worker, and the
+  // next to open the address may wait for that without end.
   const kept = await page.evaluate(async ({ partition, src }) => {
     const view = document.createElement('webview')
     view.setAttribute('partition', partition)
@@ -358,13 +360,48 @@ try {
     document.querySelector('dialog.other-computer').append(view)
     await new Promise((r) => view.addEventListener('dom-ready', r, { once: true }))
     return view.executeJavaScript("localStorage.getItem('oyakata-phone-token')")
-  }, { partition, src: `${origin}/` })
+  }, { partition, src: `${origin}/mobile.webmanifest` })
   check('and its key is gone from this computer', kept === null, String(kept))
   await page.keyboard.press('Escape')
   await page.locator('dialog.other-computer').waitFor({ state: 'detached' })
   await page.keyboard.press('Control+Shift+T')
   await new Promise((r) => setTimeout(r, 1000))
   check('opening the last closed tab does not bring it back', (await page.locator('.web-tab', { hasText: name }).count()) === 0 && !bookState().settings.otherComputers)
+  // ---- More computers than are kept ----
+  await page.locator('.pane .tab-new').first().click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Open another computer…' }).click()
+  await again.getByLabel('Link from the other computer').fill(await newLink())
+  await again.getByRole('button', { name: 'Connect' }).click()
+  await until(async () => (await inTab("document.querySelectorAll('.phone-session').length")) === 2, 30_000)
+  await page.locator('.web-tab', { hasText: name }).getByRole('button', { name: /^Close tab/ }).click()
+  await until(() => !bookState().browserPages?.some((p) => p.computer))
+  await closeApp(book, 'notebook')
+  // As after 19 others were opened since.
+  const full = bookState()
+  const others = Array.from({ length: 19 }, (_, i) => ({ id: `https_desk${i}.example_443`, name: `Desk ${i}` }))
+  full.settings.otherComputers = [...others, ...full.settings.otherComputers]
+  writeFileSync(join(bookData, 'state.json'), JSON.stringify(full))
+  book = await startBook()
+  page = await book.firstWindow()
+  await page.waitForSelector('.sidebar')
+  page.setDefaultTimeout(10_000)
+  const keyKept = () => book.evaluate(async ({ BrowserWindow, session }, { partition, src }) => {
+    const win = new BrowserWindow({ show: false, webPreferences: { session: session.fromPartition(partition) } })
+    await win.loadURL(src)
+    const key = await win.webContents.executeJavaScript("localStorage.getItem('oyakata-phone-token')")
+    win.destroy()
+    return key !== null
+  }, { partition, src: `${origin}/mobile.webmanifest` })
+  check('its key is here while it is the last in a full list', await keyKept())
+  await page.locator('.pane .tab-new').first().click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Open another computer…' }).click()
+  const last = page.locator('dialog.other-computer')
+  await last.getByLabel('Link from the other computer').fill(`http://localhost:${port}/#pair=another`)
+  await last.getByRole('button', { name: 'Connect' }).click()
+  const listed = () => bookState().settings.otherComputers
+  check('one more is opened, and the one opened longest ago leaves the list', await until(() => listed().length === 20 && listed()[0].id.includes('localhost') && !listed().some((c) => c.id.includes('127.0.0.1'))), JSON.stringify(listed().map((c) => c.id)))
+  check('with its key', !(await keyKept()))
+
   check('nothing in it ever reached another address', reached.length === 0, String(reached))
 } finally {
   if (book) await closeApp(book, 'notebook')
