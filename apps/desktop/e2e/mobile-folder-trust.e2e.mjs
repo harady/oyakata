@@ -21,7 +21,9 @@ const port = 20000 + Math.floor(Math.random() * 20000)
 const claudeHome = join(userData, 'claude-home')
 const conversation = 'd1b2b3b4-c5c6-4d7d-8e8e-f9f9f9f9f9f9'
 // A long path: the phone shows all of it.
-const strange = join(userData, 'downloads', 'a-project-from-somewhere-else', 'examples', 'web')
+// Its name holds a mark that turns the text around: the phone spells it out too.
+const strange = join(userData, 'downloads', 'a-project-from-somewhere-else', 'examples', 'web\u202e')
+const strangeSeen = strange.replace('\u202e', '\\u{202e}')
 const talked = join(userData, 'talked')
 for (const dir of [strange, talked, join(claudeHome, 'projects', 'e2e-project')]) mkdirSync(dir, { recursive: true })
 const at = new Date().toISOString()
@@ -98,13 +100,13 @@ try {
   const answer = turn.locator('.turn-answer')
   check('Your turn names the whole folder and where to answer', await until(async () => {
     const text = await answer.innerText()
-    return text.includes(WAITS) && text.includes(strange) && text.includes(ON_COMPUTER)
+    return text.includes(WAITS) && text.includes(strangeSeen) && text.includes(ON_COMPUTER)
   }), await turn.innerText())
   check('with nothing to press or write there', (await answer.locator('button, textarea').count()) === 0)
   check('the page is no wider for the long path', await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   await shot('mobile-folder-trust-1-your-turn.png')
 
-  for (const [title, folder] of [['New chat', strange], ['Talked before', talked]]) {
+  for (const [title, folder] of [['New chat', strangeSeen], ['Talked before', talked]]) {
     await row(title).click()
     const screen = phone.locator('.phone-chat')
     check(`${title}: opened, it says so too`, await until(async () => {

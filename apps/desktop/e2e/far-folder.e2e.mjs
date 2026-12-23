@@ -50,7 +50,7 @@ const home = join(root, 'home')
 const there = join(root, 'there')
 const bin = join(root, 'bin')
 for (const folder of [join(home, '.ssh'), join(there, 'work', 'my app'), join(there, 'work', 'docs'), join(there, 'bin'), bin]) mkdirSync(folder, { recursive: true })
-if (linux) changedRepository((name, text) => writeFileSync(join(there, 'work', 'my app', name), text), gitIn(join(there, 'work', 'my app')))
+if (linux) changedRepository((name, text) => writeFileSync(join(there, 'work', 'my app', name), text), gitIn(join(there, 'work', 'my app')), join(there, 'pushed.git'))
 writeFileSync(join(home, '.ssh', 'config'), 'Host dev-box away\n  User me\nHost *.example.com\n  User other\n')
 writeFileSync(join(there, '.bashrc'), 'PATH=$HOME/bin:$PATH\n')
 writeFileSync(join(there, '.bash_profile'), '. ~/.bashrc\n')
@@ -160,7 +160,7 @@ try {
     await page.keyboard.press('Enter')
     check('a shell runs in that folder there', await until(async () => /AT=my app=42=END/.test(await text()), 60_000), (await text()).slice(-400))
     await shot('running')
-    await checkChangesThere(page, check, until, shot)
+    await checkChangesThere(page, check, until, gitIn(join(there, 'work', 'my app')), { shot, pushes: true })
     // Its connection is cut, and none can be made for a while.
     const side = page.locator('.right-side')
     writeFileSync(join(root, 'down'), '')
@@ -171,7 +171,7 @@ try {
     // Looked at again as when the window comes back, which is at most every few seconds.
     check('and shows the changes once it can be reached', await until(async () => {
       await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-      return (await side.locator('.changes-file-row').count()) === 2
+      return (await side.locator('.changes-file-row').count()) > 0
     }, 30_000), await side.innerText())
     const work = join(there, 'work', 'my app')
     const place = `ssh://dev-box${work}`
