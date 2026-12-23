@@ -13,7 +13,7 @@ import type { PullRequestCheck } from './pullRequestChecks.ts'
 import { mobileThreads, type MobileThread } from './pullRequestComments.ts'
 import type { PullRequestActivity, PullRequestState } from './pullRequests.ts'
 import { unknownKeys } from './unknownKeys.ts'
-import { folderName, hasChatView, recentFoldersHere, vendorById, VENDORS, type AppState, type Session, type VendorId } from './index.ts'
+import { folderName, folderTrustedHere, hasChatView, isHere, parsePlace, recentFolders, recentFoldersHere, vendorById, VENDORS, type AppState, type Session, type VendorId } from './index.ts'
 import type { SessionStatus } from './status.ts'
 import { isScratchFolder, NO_PROJECT_KEY, projectKey, sameProjects, type SameProjects } from './projects.ts'
 import { cleanStartingPoint, folderToTrust, projectFolder } from './worktrees.ts'
@@ -165,6 +165,8 @@ export function parseMobileAct(raw: unknown): MobileAct | null {
 export interface MobileStartChoices {
   /** `git`: the folder is in a Git repository, so a session can start in a new worktree of it (said by an app that knows; see `new-worktree`). */
   folders: { path: string; name: string; git?: true }[]
+  /** Folders on other machines, each with its machine's name: apart from `folders`, so that a page too old to show the name offers none. */
+  elsewhere?: { path: string; name: string; machine: string }[]
   agents: { id: VendorId; label: string }[]
 }
 
@@ -348,9 +350,22 @@ export function parseMobileStart(raw: unknown): MobileStart | null {
   }
 }
 
+/** Only those the person trusted: nobody at a phone can be asked whether a folder there is to be. */
+function foldersElsewhere(state: AppState, limit = 6): NonNullable<MobileStartChoices['elsewhere']> {
+  return recentFolders(state.sessions.filter((s) => !isHere(s.cwd)), Infinity)
+    .filter((path) => folderTrustedHere(state.settings, path))
+    .slice(0, limit)
+    .flatMap((path) => {
+      const machine = parsePlace(path)?.machine
+      return machine ? [{ path, name: folderName(path), machine: machine.name }] : []
+    })
+}
+
 function startChoices(state: AppState): MobileStartChoices {
+  const elsewhere = foldersElsewhere(state)
   return {
     folders: recentFoldersHere(state.sessions).map((path) => ({ path, name: folderName(path) })),
+    ...(elsewhere.length ? { elsewhere } : {}),
     agents: VENDORS.filter((v) => !v.extra && v.id !== 'shell').map((v) => ({ id: v.id, label: v.label })),
   }
 }
@@ -362,7 +377,7 @@ function startChoices(state: AppState): MobileStartChoices {
 export function mobileStartFolder(state: AppState, start: MobileStart): string | null {
   const choices = startChoices(state)
   if (!choices.agents.some((a) => a.id === start.vendor)) return null
-  return choices.folders.find((f) => f.path === start.folder)?.path ?? null
+  return [...choices.folders, ...(choices.elsewhere ?? [])].find((f) => f.path === start.folder)?.path ?? null
 }
 
 /** A folder's key for telling projects apart: the case folded when it is a Windows path. */

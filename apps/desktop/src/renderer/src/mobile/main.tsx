@@ -877,7 +877,8 @@ async function missingOnComputer(vendor: MobileSession['vendor']): Promise<boole
  * computer by default, unless chosen under Options: the app starts it as it starts a scheduled run.
  */
 function NewSession(props: { off: boolean; choices: MobileStartChoices; link: React.ReactNode; onBack: () => void; onStarted: (id: string) => void }) {
-  const { agents, folders } = props.choices
+  const { agents, elsewhere = [] } = props.choices
+  const folders = [...props.choices.folders, ...elsewhere.map((f) => ({ path: f.path, name: `${f.name} · ${f.machine}`, git: undefined }))]
   const [vendor, setVendor] = useState(agents[0]?.id ?? '')
   const [folder, setFolder] = useState(folders[0]?.path ?? '')
   const [prompt, setPrompt] = useState('')
@@ -887,7 +888,8 @@ function NewSession(props: { off: boolean; choices: MobileStartChoices; link: Re
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const chosen = agents.find((a) => a.id === vendor)?.id
-  const agent = useMissingAgent(chosen, '', missingOnComputer)
+  // For a folder on another machine, the agent there is looked for as it starts.
+  const agent = useMissingAgent(elsewhere.some((f) => f.path === folder) ? undefined : chosen, '', missingOnComputer)
   const worktree = fresh && phoneHas('new-worktree') && folders.some((f) => f.path === folder && f.git)
   const ready = !agent.missing && !props.off && !!vendor && !!folder && !!prompt.trim() && !busy
   const start = async () => {
@@ -913,7 +915,7 @@ function NewSession(props: { off: boolean; choices: MobileStartChoices; link: Re
             </select>
           </label>
           <label>{t('Folder')}
-            <select value={folder} onChange={(e) => { setFolder(e.currentTarget.value); setOptions({ ...options, from: '' }) }}>
+            <select value={folder} onChange={(e) => { setFolder(e.currentTarget.value); setError(''); setOptions(elsewhere.some((f) => f.path === e.currentTarget.value) ? { ...NOTHING_CHOSEN, permission: options.permission } : { ...options, from: '' }) }}>
               {folders.map((f) => <option key={f.path} value={f.path}>{f.name}</option>)}
             </select>
           </label>
