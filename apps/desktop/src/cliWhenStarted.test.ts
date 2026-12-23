@@ -30,3 +30,20 @@ test('a start that is not through in time does not hold it for good', async () =
   await new Promise((r) => setTimeout(r, 40))
   assert.equal(await state(waited), 'through')
 })
+
+test('a request read together with the word that its session started is taken once the session is the app’s', async () => {
+  // As the app does: its start waits for the host's word, then makes the session its own.
+  const runs = new Set<string>()
+  let started!: () => void
+  const word = new Promise<void>((r) => (started = r))
+  const start = (async () => {
+    await word
+    runs.add('s_far')
+  })()
+  // One read: the word that it started, then, at once, the agent's request.
+  started()
+  const takenAtOnce = runs.has('s_far')
+  const takenOnceStarted = await whenStarted(runs.has('s_far') ? undefined : start, 5_000).then(() => runs.has('s_far'))
+  assert.equal(takenAtOnce, false, 'taken at once, it is not the app’s yet')
+  assert.equal(takenOnceStarted, true)
+})
