@@ -229,6 +229,7 @@ import { tellRefusedPorts } from './farLinks'
 import { pathsOf, TerminalLinkMenu } from './terminalSearch'
 import { QuickCommandsMenu, type QuickCommandsTarget } from './quickCommandsMenu'
 import { farFile } from './farFile'
+import { notHereText } from './farFolder'
 import { openPdf, showMedia, OPEN_CHAT_EDITOR_EVENT, OPEN_PDF_EVENT, type OpenChatEditor } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
 import { cycleTranscriptView, keptChatViews } from './chatViewState'
@@ -1433,13 +1434,15 @@ export function App() {
       folderBack(sessionFolder(session))
       return null
     },
-    onMoveFolder: (session: Session) =>
-      void window.oyakata.pickFolder().then((cwd) => {
-        if (!cwd) return
-        update((s) => moveSession(s, session.id, cwd))
-        // Its start was refused while the folder was not there: it starts now, in the new one.
-        terminals.restart({ ...session, cwd })
-      }),
+    onMoveFolder: async (session: Session): Promise<string | null> => {
+      const cwd = await window.oyakata.pickFolder()
+      const why = cwd && notHereText(cwd)
+      if (!cwd || why) return why
+      update((s) => moveSession(s, session.id, cwd))
+      // Its start was refused while the folder was not there: it starts now, in the new one.
+      terminals.restart({ ...session, cwd })
+      return null
+    },
     statusOf: (id: string) => statuses[id] ?? terminals.statusOf(id),
     focusedId,
     drag,
