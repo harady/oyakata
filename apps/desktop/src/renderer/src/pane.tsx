@@ -87,6 +87,7 @@ type PaneProps = {
   onOpenSession: (id: string) => void
   /** What the items' page needs for the pull requests on it. */
   itemsPullRequests: PullRequestsPageProps
+  onStartItemSession: Parameters<typeof ItemsPage>[0]['onStartSession']
   folders: string[]
   /** Those a schedule can start in: this computer's. */
   scheduledFolders: string[]
@@ -229,7 +230,7 @@ export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: 
           shownPage={node.sessionId && isWebTab(node.sessionId) && props.pagesById.has(webTabPage(node.sessionId)) ? node.sessionId : null}
           shownScheduled={!!node.sessionId && isScheduledTab(node.sessionId)}
           shownItems={!!node.sessionId && isItemsTab(node.sessionId)}
-          items={{ sessions: [...props.sessionsById.values()], onOpenSession: props.onOpenSession, pullRequests: props.itemsPullRequests }}
+          items={{ sessions: [...props.sessionsById.values()], onOpenSession: props.onOpenSession, onStartSession: props.onStartItemSession, pullRequests: props.itemsPullRequests }}
           scheduled={{ folders: props.scheduledFolders, chosen: props.scheduledChosen, onChoose: props.onChooseScheduled, onOpenSession: props.onOpenSession, commandFor: props.commandFor }}
           pagesById={props.pagesById}
           recentLocalPages={props.recentLocalPages}

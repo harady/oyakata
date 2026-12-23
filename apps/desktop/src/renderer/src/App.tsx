@@ -173,6 +173,8 @@ import {
   sendsWithModifierEnter,
   vendorById,
   sessionsInLayout,
+  isScratchFolder,
+  type Item,
   focusedPaneOf,
   noteFocusedPane,
   type AppState,
@@ -235,7 +237,7 @@ import { hasFileEdits, setEditorFinalNewline, setEditorFormatter } from './edito
 import { formattingChanges } from './editorFormat'
 import { EditorJumpContext, setEditorLook, type EditorJump } from './fileEditor'
 import type { DraftWorktreeAttempt } from './newSession'
-import { keepOnlyNewSessions } from './newSessionKept'
+import { keepOnlyNewSessions, newSessionItem, saveNewSessionItem, saveNewSessionText } from './newSessionKept'
 import { useAppearance } from './appearance'
 import { setFollowUps } from './followUpsChoice'
 import { anyFirstMessageWaiting } from './firstMessages'
@@ -1171,23 +1173,31 @@ export function App() {
    * where openDraft puts it. The folder is the one asked for, else the pane's
    * own session's folder, else the most recent one.
    */
-  const openNew = (opts: { paneId?: string; cwd?: string; worktreeName?: string; existingWorktree?: boolean; vendor?: VendorId } = {}) => {
+  const openNew = (opts: { paneId?: string; cwd?: string; worktreeName?: string; existingWorktree?: boolean; vendor?: VendorId; item?: Item } = {}) => {
     const fromPane = opts.paneId ? findPane(wb.layout, opts.paneId) : null
     const paneCwd = fromPane?.sessionId ? sessionsById.get(fromPane.sessionId)?.cwd : undefined
     const fallbackCwd = recentFolders(state.sessions)[0]
     // The project's own default agent, when it has one, before the general one.
     const vendor = opts.vendor ?? defaultVendor(state.settings, opts.cwd ?? (paneCwd || fallbackCwd))
+    // For an item: its own page, never one open for something else. The page already open for it is shown again as it was left.
+    const { item } = opts
+    const itemPages = item ? new Set(sessionsInLayout(wb.layout).filter((id) => sessionsById.get(id)?.draft && newSessionItem(id) === item.n)) : null
     const input = {
       vendor,
       launch: newSessionDefaults(state.settings, vendor, opts.cwd ?? (paneCwd || fallbackCwd)),
-      cwd: opts.cwd ?? (paneCwd || undefined),
+      cwd: itemPages?.size ? undefined : opts.cwd ?? (paneCwd || undefined),
       fallbackCwd,
-      preservedDrafts: new Set(worktreeAttempts.keys()),
+      preservedDrafts: new Set([...worktreeAttempts.keys(), ...(itemPages ? state.sessions.filter((s) => s.draft && !itemPages.has(s.id)).map((s) => s.id) : [])]),
       paneId: opts.paneId,
       focusedPaneId: focusedId,
     }
     const id = newId('s')
     const opened = openDraft(state, input, id)
+    if (item && opened.session.id === id) {
+      saveNewSessionItem(id, item.n)
+      // A shell would run it.
+      if (vendor !== 'shell') saveNewSessionText(id, item.goal ? `${item.title}\n\n${item.goal}` : item.title)
+    }
     const worktreeName = opts.worktreeName
     if (worktreeName) setWorktreeDraft({ id: opened.session.id, name: worktreeName })
     else if (opts.existingWorktree) setWorktreeDraft((draft) => draft?.id === opened.session.id ? undefined : draft)
@@ -1256,6 +1266,11 @@ export function App() {
     scheduledChosen,
     onChooseScheduled: setScheduledChosen,
     onOpenSession: (id: string) => showSessionRef.current(id),
+    // In the repository or folder of the session last linked to it, else where any new session starts.
+    onStartItemSession: (item: Item): void => {
+      const last = item.links.sessions.flatMap((id) => sessionsById.get(id) ?? []).filter((s) => s.cwd && !isScratchFolder(s.cwd) && !paneProps.botNameOf(s)).at(-1)
+      openNew({ item, cwd: last && (last.worktree?.root ?? last.cwd) })
+    },
     itemsPullRequests: {
       known: hasOpenPullRequest,
       statusOf: (id: string) => statuses[id] ?? terminals.statusOf(id),

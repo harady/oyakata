@@ -265,6 +265,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - A new question from an item notifies you as a session that needs you does, unless **Your turn** is open in front or the project is muted. Clicking the notification opens **Your turn**.
 - Choose an open item's **Owner** to move it to another bot or take it yourself. Its links and log stay.
 - A bot an item moves to is woken for it within its limits, and an answer to the open question goes to that bot. Taking an item yourself drops its open question.
+- Choose **Start session** on an open item to open the New session page with its title and goal as the first message. Nothing starts until you send it, and the session is then linked to the item.
 - `oyakata session new --item <n>` links a new session to the item. Closed items remain available for reference.
 
 ## Bots
