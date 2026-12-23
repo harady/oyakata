@@ -1,7 +1,7 @@
 {
   "renewal": 2,
-  "why": "The chat reducer now drops marked notes from replayed messages; the host behaves the same, so the number stays",
-  "script": "5b3d6259d968c665",
+  "why": "The host's script changed through the core package and the parts it shares with the app: a check that refuses a working folder on another machine (#525), a session's added folders and worktree kept as data (#528, #533), types and pure functions it never calls (#536, #537, #557, #560, #568), and a new kind of Claude stream event it passes over (#571). The host does nothing new for the sessions running, so the number stays at 2.",
+  "script": "e91c68bdd2a57bbf",
   "terminalLibrary": "1.1.0, patch 18151dfd08c5191c, Windows part npm:node-pty@1.2.0-beta.13",
   "electron": "45.6.1"
 }

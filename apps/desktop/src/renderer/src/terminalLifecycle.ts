@@ -19,6 +19,7 @@ import {
   claudeResumeAgainMs,
   planLaunch,
   isSessionConversationId,
+  isHere,
   isValidVendorSessionId,
   runsChatOnly,
   usesAcp,
@@ -29,8 +30,7 @@ import {
   compactionNews,
   signInCommand,
   signInNews,
-  vendorCommand,
-  vendorEnv,
+  vendorStart,
   type Session,
   type SessionStatus,
   type SessionWorktree,
@@ -307,10 +307,12 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     return
   }
   await restoreHistory(session.id, d)
+  const how = vendorStart(settingsSource(), session)
   const plan = planLaunch(session, crypto.randomUUID(), {
     sessions: sessionsSource(),
-    command: vendorCommand(settingsSource(), session.vendor),
-    platform: window.oyakata.platform,
+    command: how.command,
+    // The shell that reads the line: another machine's is a Unix one.
+    platform: isHere(session.cwd) ? window.oyakata.platform : 'linux',
   })
   if (plan.assignedId) emitVendorSession(session.id, plan.assignedId)
   if (plan.resumed) d.term.write(`\x1b[90m[${t('resuming the previous conversation')}]\x1b[0m\r\n`)
@@ -353,7 +355,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     shell,
     projectPreview: preview?.preview,
     worktreeSetup: setupShell?.worktree,
-    env: { ...vendorEnv(settingsSource(), session.vendor, session.account), ...setupEnv.get(session.id) },
+    env: { ...how.env, ...setupEnv.get(session.id) },
   })
   if (res.ok) {
     e.statusSource = res.statusSource
@@ -411,12 +413,11 @@ async function startStream(session: Session, e: Entry): Promise<void> {
     sessionId: session.id,
     vendor: session.vendor,
     cwd: session.cwd,
-    command: vendorCommand(settingsSource(), session.vendor),
+    ...vendorStart(settingsSource(), session),
     folders: otherProjectFolders(settingsSource(), session),
     cols: 0,
     rows: 0,
     fastMode: session.launch?.fast,
-    env: vendorEnv(settingsSource(), session.vendor, session.account),
     stream: plan.start,
     freshStart: !plan.resumed,
     folderTrusted: folderTrustedHere(settingsSource(), session.cwd) || trustedNow.has(session.cwd),
