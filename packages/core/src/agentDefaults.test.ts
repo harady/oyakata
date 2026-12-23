@@ -1,6 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  defaultToAskFor,
+  findRunningModel,
+  sameModel,
   claudeDefaultPermission,
   claudeDefaults,
   codexDefaults,
@@ -263,4 +266,23 @@ test('Claude Code’s permission mode comes from the settings file that wins', (
 test('Grok Build’s default model comes from grok models', () => {
   assert.deepEqual(grokDefaults('You are logged in with grok.com.\n\nDefault model: grok-test\n\nAvailable models:\n  * grok-test (default)'), { model: 'grok-test' })
   assert.deepEqual(grokDefaults('Not logged in'), {})
+})
+
+test('a running model is matched to its row, whatever the size of its window', () => {
+  const list = [{ id: 'opus', label: 'Opus 5.6', model: 'claude-opus-5-6' }, { id: 'sonnet', label: 'Sonnet 5.6', model: 'claude-sonnet-5-6' }]
+  assert.equal(findRunningModel(list, 'claude-sonnet-5-6')?.id, 'sonnet')
+  assert.equal(findRunningModel(list, 'claude-opus-5-6[1m]')?.id, 'opus')
+  assert.equal(findRunningModel(list, 'another'), undefined)
+  assert.equal(sameModel(list, 'opus[1m]', 'claude-opus-5-6'), true)
+  assert.equal(sameModel(list, 'opus', 'claude-sonnet-5-6'), false)
+  assert.equal(sameModel(list, 'another', 'another[1m]'), true)
+})
+
+test('Default names the default model where a conversation would stay on another', () => {
+  // On the default already, or no conversation yet: nothing to ask for.
+  assert.equal(defaultToAskFor({ conversation: true, runsDefault: true, byDefault: 'opus' }), undefined)
+  assert.equal(defaultToAskFor({ conversation: false, chosen: 'sonnet', runsDefault: false, byDefault: 'opus' }), undefined)
+  // Switched inside the agent, or chosen here before.
+  assert.equal(defaultToAskFor({ conversation: true, runsDefault: false, byDefault: 'opus' }), 'opus')
+  assert.equal(defaultToAskFor({ conversation: true, chosen: 'sonnet', runsDefault: false, byDefault: 'opus' }), 'opus')
 })
