@@ -152,6 +152,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('pty:owns', handler)
   },
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
+  realFolder: (folder) => ipcRenderer.invoke('folder:real', folder),
   createScratchFolder: () => ipcRenderer.invoke('scratch:create'),
   agentMissing: (vendor, command, refresh) => ipcRenderer.invoke('agent:missing', vendor, command, refresh === true),
   checkAgent: (vendor, command, force, cwd, light, account) => ipcRenderer.invoke('agent:check', vendor, command, force === true, cwd, light === true, account),

@@ -491,6 +491,33 @@ test('a folder is trusted by Claude Code\'s record or by the user, for it and th
   assert.equal(parseSettings({}).trustedFolders, undefined)
 })
 
+test('a folder trusted through a link is kept with the place it leads to, which is trusted too', async () => {
+  const { folderTrustedHere, trustedWithoutLook, trustFolder, parseSettings } = await import('./settings.ts')
+  const first = trustFolder(createInitialState(), 'C:\\link\\app', 'C:\\real\\app')
+  assert.deepEqual(first.settings?.trustedFolders, ['C:\\link\\app', 'C:\\real\\app'])
+  assert.deepEqual(first.settings?.trustedPlaces, { 'C:\\link\\app': 'C:\\real\\app' })
+  assert.deepEqual(parseSettings(JSON.parse(JSON.stringify(first.settings))).trustedPlaces, first.settings?.trustedPlaces)
+  assert.equal(folderTrustedHere(first.settings, 'c:/real/app/src'), true)
+  // The link itself may lead elsewhere by now, so it is looked at; the place is the place.
+  assert.equal(trustedWithoutLook(first.settings, 'C:\\link\\app'), false)
+  assert.equal(trustedWithoutLook(first.settings, 'C:\\real\\app'), true)
+  assert.equal(trustFolder(first, 'C:\\link\\app', 'C:\\real\\app'), first)
+  // Its place not known, what was kept stays: it is not taken for a folder that is no link.
+  assert.equal(trustFolder(first, 'C:\\link\\app'), first)
+  assert.equal(trustFolder(first, 'C:\\link\\app', null), first)
+  // A folder of its own by now.
+  assert.equal(trustFolder(first, 'C:\\link\\app', 'C:\\link\\app').settings?.trustedPlaces, undefined)
+  // Asked again once it led elsewhere.
+  const second = trustFolder(first, 'C:\\link\\app', 'C:\\other')
+  assert.deepEqual(second.settings?.trustedPlaces, { 'C:\\link\\app': 'C:\\other' })
+  // No link: as before, in whatever case it is written.
+  const plain = trustFolder(createInitialState(), 'C:\\Work', 'c:\\work\\')
+  assert.deepEqual(plain.settings?.trustedFolders, ['C:\\Work'])
+  assert.equal(plain.settings?.trustedPlaces, undefined)
+  // A place with no folder it belongs to is dropped.
+  assert.equal(parseSettings({ trustedFolders: ['C:\\a'], trustedPlaces: { 'C:\\b': 'C:\\c', 'C:\\a': 4 } }).trustedPlaces, undefined)
+})
+
 test('the Git Bash shell preset starts the path found, quoted, and falls back to the plain name', async () => {
   const { WINDOWS_SHELL_PRESETS, windowsShellCommand } = await import('./settings.ts')
   const gitBash = WINDOWS_SHELL_PRESETS.find((preset) => preset.id === 'git-bash')!
