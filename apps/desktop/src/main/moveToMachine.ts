@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { machineKey, parsePlace, placeText, worktreeOptions, type Machine, type Session } from '@oyakata/core'
+import { machineKey, parsePlace, placeText, worktreeOptions, type AgentReadiness, type Machine, type Session } from '@oyakata/core'
 import { FAR_FILE_MAX_BYTES, type MoveProblem, type WorkLocationPlan, type WorkLocationResult } from '../shared/api'
 import { savedSettings } from './appState'
 import { conversationFile } from './chatRead'
@@ -34,6 +34,18 @@ interface There {
 export type PlanThere = WorkLocationPlan & { there?: There }
 type Moving = Session & { vendorSessionId: string }
 
+/** When Claude Code was last seen ready on each machine: a move looks at everything again, twice, and to ask this takes seconds. */
+const readyAt = new Map<string, number>()
+const READY_MS = 2 * 60_000
+
+async function claudeThere(machine: Machine): Promise<AgentReadiness | undefined> {
+  const key = `${machine.kind}:${machine.name}`
+  if (Date.now() - (readyAt.get(key) ?? -Infinity) < READY_MS) return 'ready'
+  const { claude } = await farAgents((command) => startOn(machine, command), await machineParts(machine), await machineEnv(machine), ['claude'])
+  if (claude === 'ready') readyAt.set(key, Date.now())
+  return claude
+}
+
 /** How the session would go to the repository at `target`, a place on another machine. Null when that cannot be told. */
 export async function planThere(session: Moving, target: string): Promise<PlanThere | null> {
   const machine = parsePlace(target)?.machine
@@ -46,17 +58,16 @@ export async function planThere(session: Moving, target: string): Promise<PlanTh
     if (!look.ok) return blockedBy(look.problem)
     const { source } = look
     if (!(await reachForFolder(machine))) return blockedBy('apart')
-    const start = (command: string[]) => startOn(machine, command)
-    const [found, agents, recordBytes] = await Promise.all([
+    const [found, agent, recordBytes] = await Promise.all([
       farMoveTarget(target, { first: source.first, recent: source.recent, branch: source.branch }),
-      machineParts(machine).then(async (far) => farAgents(start, far, await machineEnv(machine), ['claude'])),
+      claudeThere(machine),
       stat(record).then((info) => info.size),
     ])
     if (!found) return blockedBy('no-repository-there')
     const root = placeText(machine, found.root)
     if (!found.same) return blockedBy('other-repository', root)
-    if (agents.claude === 'not-installed') return blockedBy('no-agent', root)
-    if (agents.claude === 'needs-sign-in') return blockedBy('signed-out', root)
+    if (agent === 'not-installed') return blockedBy('no-agent', root)
+    if (agent === 'needs-sign-in') return blockedBy('signed-out', root)
     const known = await commitsHere(source.top, found.tips)
     const at = found.branch
     // What was done on that branch there would be left out, or have to be put together with this.
@@ -98,8 +109,7 @@ export async function moveThere(session: Moving, plan: PlanThere, there: There, 
       if (bytes > FAR_FILE_MAX_BYTES) throw new Error('What is to be sent is larger than 100 MB.')
       return putFarFile((command) => startOn(machine, command), await machineParts(machine), session.id, { path, name, bytes })
     }
-    const carried = await send(record, 'conversation.jsonl')
-    const bundle = packed.file && (await send(packed.file, 'move.bundle'))
+    const [carried, bundle] = await Promise.all([send(record, 'conversation.jsonl'), packed.file && send(packed.file, 'move.bundle')])
     const { branchPrefix } = worktreeOptions(savedSettings())
     const made = await moveInFar(plan.root, { id, bundle, commit: source.commit, changes: packed.changes, branch, inside: source.inside, branchPrefix })
     if (!made.ok) return { ok: false, error: made.error }

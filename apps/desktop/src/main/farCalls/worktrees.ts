@@ -50,16 +50,6 @@ async function marked(made: CreateWorktreeResult): Promise<CreateWorktreeResult 
 /** The archive commands running now, by the mark of their worktree. */
 const archiving = new Map<string, ArchiveRunning>()
 
-/** One just made there, with its mark. */
-async function marked(made: CreateWorktreeResult) {
-  if (!made.ok) return made
-  const mark = await markWorktree(made.path)
-  // Without it, it could not be told from another later: it is not left behind unknown.
-  if (mark) return { ...made, mark }
-  await removeWorktree(made.root, made.path, made.branch, { discardChanges: true, dropBranch: true, keepBranch: made.keepsBranch === true })
-  return { ok: false as const, error: 'The worktree could not be written to.' }
-}
-
 export const worktreeCalls = {
   'worktrees:root': (folder: unknown) => (isLocalPath(folder) ? repositoryRoot(folder) : null),
   'worktrees:list': (folder: unknown) => (isLocalPath(folder) ? listWorktrees(folder) : null),
