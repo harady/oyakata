@@ -263,7 +263,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 - A bot keeps a role and memory across conversations. Choose **New bot** in the Bots group of the sidebar and give it a name, a role and folders to work in, or start from a template (such as **Docs keeper** or **Front desk**) and change what it filled in. See [Bots](bots.md).
 - Choose Claude Code or Codex and set its model, effort and permissions. The bot has access to the folders you assign.
-- Each bot works in `bots/<name>` under Oyakata's data folder. A Claude Code chat asks once whether you trust that folder.
+- Each bot works in `bots/<name>` under Oyakata's data folder. A Claude Code or Codex chat asks once whether you trust that folder.
 - At each conversation start, Oyakata restores the role you set in `AGENTS.md` so the bot cannot change it permanently. It rewrites `CLAUDE.md` to load that file and the bot's notes in `MEMORY.md`.
 - Between 3:00 and 8:00, once a day, a Claude Code bot whose `MEMORY.md` has 40 or more entries has its memory tidied: its agent, with no tools, says which entries to merge, retire or move into `memory/<topic>.md`. A tidy counts as one of the bot's wakes toward its daily and usage limits.
 - In a tidy, Oyakata only removes or moves whole entries (a quarter at most) and never rewrites them. The memory as it was is kept in `memory/.history` (the latest ten); copy one back to undo.
