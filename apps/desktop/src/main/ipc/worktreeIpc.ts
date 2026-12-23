@@ -66,9 +66,9 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
   })
   ipcMain.handle('worktree:list', read(listWorktrees, listFarWorktrees))
   // The setup command a repository carries (oyakata.yaml), and allowing the one that was shown.
-  ipcMain.handle('worktree:repo-setup', (_e, root: unknown) => (isFullPath(root) ? readRepoSetup(root) : null))
+  ipcMain.handle('worktree:repo-setup', (_e, root: unknown) => (isFullPath(root) || isFar(root) ? readRepoSetup(root) : null))
   ipcMain.handle('worktree:allow-repo-setup', (_e, root: unknown, hash: unknown) =>
-    isFullPath(root) && typeof hash === 'string' ? allowRepoSetup(root, hash) : false)
+    (isFullPath(root) || isFar(root)) && typeof hash === 'string' ? allowRepoSetup(root, hash) : false)
   // The command to run before a session's worktree is deleted (see archiveCommand.ts).
   ipcMain.handle('worktree:archive-command', (_e, id: unknown) => (typeof id === 'string' ? archiveCommandOf(id) : null))
   ipcMain.handle('worktree:archive-command-run', (_e, id: unknown, shown: unknown) =>

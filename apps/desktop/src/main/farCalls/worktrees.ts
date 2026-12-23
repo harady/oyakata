@@ -1,12 +1,16 @@
 // What the app may ask of the worktrees of a repository on another machine. Runs there, with the
 // same code as for a folder of this computer (worktrees.ts). A folder is asked about before a
 // session is started in it, so these are not held to the sessions' folders as the calls of the
-// other tables are. They read the names and branches of worktrees; what is in one is looked at,
-// and one is deleted, only when it carries the mark it was given as it was made (worktreeMark.ts).
+// other tables are. They read the names and branches of worktrees, and a repository's oyakata.yaml;
+// what is in a worktree is looked at, a command is run in it and it is deleted only when it carries
+// the mark it was given as it was made (worktreeMark.ts).
 
 import { existsSync } from 'node:fs'
+import { basename, normalize } from 'node:path'
 import type { RemoveWorktreeResult, WorktreeState } from '../../shared/api'
+import { runArchive, type ArchiveEnd, type ArchiveRunning } from '../archiveRun'
 import { isFullPath } from '../pathChecks'
+import { readRepoFile } from '../repoSetupText'
 import { markedWorktree, markWorktree } from '../worktreeMark'
 import { createWorktree, listWorktrees, removeWorktree, repositoryRoot, sameFolder, startingPoints, worktreeHasChanges, worktreeLinks, worktreeOf, worktreeOptionsFrom, worktreeState } from '../worktrees'
 
@@ -23,6 +27,9 @@ export interface MarkedTree {
   /** Its branch was there already: it is never deleted with the worktree. */
   keepBranch?: true
 }
+
+/** The archive commands running now, by the mark of their worktree. */
+const archiving = new Map<string, ArchiveRunning>()
 
 export const worktreeCalls = {
   'worktrees:root': (folder: unknown) => (isFullPath(folder) ? repositoryRoot(folder) : null),
@@ -48,6 +55,21 @@ export const worktreeCalls = {
     return found === 'gone' ? none : worktreeState(root, path, branch)
   },
   'worktrees:links': async ({ root, path, mark }: MarkedTree) => ((await markedWorktree(root, path, mark)) === 'there' ? worktreeLinks(path) : []),
+  /** The text the app reads its commands for worktrees from (see repoSetup.ts). */
+  'worktrees:repo-file': (root: unknown) => (isFullPath(root) ? readRepoFile(root) : null),
+  /** Runs a project's command in a worktree about to be deleted, in that machine's own shell for commands. */
+  'worktrees:archive': async ({ root, path, mark }: MarkedTree, command: string, timeoutMs: number): Promise<ArchiveEnd> => {
+    // There is nothing left to run it for.
+    if ((await markedWorktree(root, path, mark)) !== 'there' || !existsSync(path)) return { ok: true }
+    const run = archiving.get(mark) ?? runArchive(command, { cwd: path, env: { ...process.env, OYAKATA_ROOT_PATH: normalize(root), OYAKATA_WORKTREE_PATH: normalize(path), OYAKATA_WORKTREE_NAME: basename(path) }, timeoutMs })
+    archiving.set(mark, run)
+    try {
+      return await run.ended
+    } finally {
+      archiving.delete(mark)
+    }
+  },
+  'worktrees:archive-stop': ({ mark }: MarkedTree) => void archiving.get(mark)?.stop(),
   'worktrees:remove': async ({ root, path, branch, mark, keepBranch }: MarkedTree, options: { discardChanges: boolean; dropBranch: boolean }): Promise<RemoveWorktreeResult> => {
     if (!existsSync(root)) return { ok: false, reason: 'error', error: 'The repository is not there.' }
     const found = await markedWorktree(root, path, mark)

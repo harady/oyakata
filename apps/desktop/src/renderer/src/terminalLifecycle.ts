@@ -396,6 +396,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     projectPreview: preview?.preview,
     ...(preview?.trusted ? { folderTrusted: true } : {}),
     worktreeSetup: setupShell?.worktree,
+    setupCommand: setupShell?.command,
     env: { ...how.env, ...setupEnv.get(session.id) },
   })
   if (res.ok) {
@@ -817,7 +818,7 @@ export function startAgainAfterHostRestart(ids: readonly string[], working: read
 }
 
 /** The shells that run a setup command in place of a shell. */
-type SetupShell = { file: string; args: string[]; worktree: SessionWorktree }
+type SetupShell = { file: string; args: string[]; worktree: SessionWorktree; command?: string }
 const setupShells = new Map<string, SetupShell>()
 type CommandShell = { file: string; args: string[] } | { preview: string; trusted?: true; onStarted: (url: string) => void }
 const commandShells = new Map<string, CommandShell>()

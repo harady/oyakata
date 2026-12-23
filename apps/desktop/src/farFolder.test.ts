@@ -19,7 +19,7 @@ const { askFar, askMachine, farFoldersReached, farRepositoriesInside, onFarFolde
 const { serveFolders } = await import('./main/folderServe.ts')
 const { changeActions, changeCalls } = await import('./main/farCalls/changes.ts')
 const { worktreeCalls } = await import('./main/farCalls/worktrees.ts')
-const { createFarWorktree, farStartingPoints, farWorktreeLinks, farWorktreeOf, farWorktreeState, listFarWorktrees, madeFarWorktree, removeFarWorktree, startFarWorktrees } = await import('./main/farWorktrees.ts')
+const { createFarWorktree, farStartingPoints, farWorktreeLinks, farWorktreeOf, farWorktreeState, listFarWorktrees, farRepoFile, madeFarWorktree, removeFarWorktree, runFarArchive, startFarWorktrees } = await import('./main/farWorktrees.ts')
 const { registerChangesIpc } = await import('./main/ipc/changesIpc.ts')
 const { eachLine, FAR_ANSWER } = await import('./shared/farJobs.ts')
 type FarProgram = import('./main/farParts.ts').FarProgram
@@ -186,6 +186,33 @@ test('a worktree is made there, and only that one is deleted', async () => {
   assert.ok(own.ok)
   assert.deepEqual(await removeFarWorktree(madeFarWorktree(own.root, own.path, own.branch)!, { discardChanges: false, dropBranch: true }), { ok: true, branch: 'deleted' })
   assert.equal(branches(), 'main,my-try')
+})
+
+test('a command runs there before a worktree is deleted, and says how it ended', async () => {
+  const root = repository('archived')
+  await assert.rejects(farRepoFile(place(root)), /not connected/)
+  there = real
+  assert.equal(await farRepoFile(place(root)), null)
+  writeFileSync(join(root, 'oyakata.yaml'), 'scripts:\n  archive: echo bye\n')
+  assert.match((await farRepoFile(place(root))) ?? '', /archive: echo bye/)
+
+  const made = await createFarWorktree(place(root), { name: 'done' }, undefined)
+  assert.ok(made.ok)
+  const tree = madeFarWorktree(made.root, made.path, made.branch)!
+  const node = (script: string) => `node -e '${script}'`
+  const told = node('require("fs").writeFileSync("../told.txt", [process.env.OYAKATA_WORKTREE_NAME, process.cwd() === process.env.OYAKATA_WORKTREE_PATH].join())')
+  // Windows PowerShell takes the double quotes out of what it gives a program.
+  assert.deepEqual(await runFarArchive(tree, process.platform === 'win32' ? told.replaceAll('"', '\\"') : told, 30_000).ended, { ok: true })
+  assert.equal(readFileSync(join(root, '.claude', 'worktrees', 'told.txt'), 'utf8'), 'done,true')
+  const failed = await runFarArchive(tree, 'echo why; exit 3', 30_000).ended
+  assert.ok(!failed.ok && failed.why === 'failed' && failed.code === 3 && failed.output === 'why', JSON.stringify(failed))
+  const long = runFarArchive(tree, node('setTimeout(() => 0, 60000)'), 30_000)
+  await wait(1500)
+  long.stop()
+  const stopped = await long.ended
+  assert.ok(!stopped.ok && stopped.why === 'stopped', JSON.stringify(stopped))
+  // For one that is not the app's any more, nothing runs.
+  assert.deepEqual(await runFarArchive({ ...tree, mark: 'another' }, 'exit 3', 30_000).ended, { ok: true })
 })
 
 test('what is asked of a picked folder is answered though the sessions change meanwhile', async () => {

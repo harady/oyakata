@@ -289,6 +289,7 @@ export const sessions: Readonly<Record<string, string>> = {
     '{machine} に接続できなかったため、そこにある「{title}」のワークツリーを削除できません。ワークツリーは残して、セッションだけ削除しますか？ワークツリーの場所: {path}',
   'What is at {path} on {machine} is not the worktree Oyakata made for "{title}", so it is not deleted. Remove the session and keep what is there?':
     '{machine} の {path} にあるものは、Oyakata が「{title}」のために作ったワークツリーではないため、削除しません。そこにあるものは残して、セッションだけ削除しますか？',
+  'That machine is not connected, or was cut off before the command ended. It may still run there.': '接続先とつながっていないか、コマンドが終わる前に切れました。コマンドはまだ動いているかもしれません。',
   'That machine is not connected.': '接続先とつながっていません。',
   'That machine is not connected, or was cut off before it answered. The worktree may be there all the same.': '接続先とつながっていないか、返事の前に切れました。ワークツリーは残っているかもしれません。',
   'What is there now is not the worktree Oyakata made.': 'いまそこにあるものは、Oyakata が作ったワークツリーではありません。',
