@@ -208,7 +208,7 @@ try {
   const before = hereNow()
 
   await tab.click({ button: 'right' })
-  await page.getByRole('menuitem', { name: 'Change working location…' }).click()
+  await page.locator('.tab-menu').getByText('Change working location…').click()
   const dialog = page.locator('.work-location')
   await dialog.locator('select').waitFor()
   const options = await dialog.locator('optgroup[label="A new worktree on another machine"] option').allInnerTexts()
