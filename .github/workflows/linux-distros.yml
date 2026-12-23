@@ -5,6 +5,8 @@ name: Linux install on several systems
 # of it, removes it, and lists what stays. Run by hand; it is not part of any other run.
 
 on:
+  push:
+    branches: [test/linux-install]
   workflow_dispatch:
     inputs:
       version:
@@ -32,7 +34,7 @@ jobs:
           - { form: appimage, image: 'ubuntu:24.04' }
           - { form: appimage, image: 'archlinux:latest' }
     env:
-      VERSION: ${{ inputs.version }}
+      VERSION: ${{ inputs.version || '0.1.28' }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
