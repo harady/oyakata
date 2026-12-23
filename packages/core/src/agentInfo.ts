@@ -180,6 +180,15 @@ export function codexPreset(approval: unknown, sandbox: unknown): string | undef
   return undefined
 }
 
+/**
+ * The preset a thread or a turn runs in, of what Codex says of it. One whose workspace requests Codex
+ * reviews itself is none of them: a preset that asks, asks the person.
+ */
+export function codexThreadPreset(approval: unknown, sandbox: unknown, reviewer: unknown): string | undefined {
+  const preset = codexPreset(approval, sandbox)
+  return preset === 'workspace-write' && (reviewer === 'auto_review' || reviewer === 'guardian_subagent') ? undefined : preset
+}
+
 /** Reads the latest model, effort, permissions and context usage from lines of a Codex conversation file. */
 export function codexRolloutInfo(lines: readonly string[]): AgentInfo | null {
   const info: AgentInfo = {}
@@ -193,7 +202,7 @@ export function codexRolloutInfo(lines: readonly string[]): AgentInfo | null {
       haveTurn = true
       if (str(payload.model)) info.model = str(payload.model)
       if (str(payload.effort)) info.effort = str(payload.effort)
-      const preset = codexPreset(str(payload.approval_policy), str(obj(payload.sandbox_policy)?.type))
+      const preset = codexThreadPreset(str(payload.approval_policy), str(obj(payload.sandbox_policy)?.type), payload.approvals_reviewer)
       if (preset) info.permission = preset
     } else if (!haveTokens && line.includes('"token_count"')) {
       const tokens = obj(obj(obj(parse(line)?.payload)?.info))

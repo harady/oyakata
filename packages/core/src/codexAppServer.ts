@@ -14,7 +14,6 @@
 // The format is Codex's own and changes between versions, so everything here is defensive: a line
 // that cannot be understood is skipped, never fatal.
 
-import { codexPreset } from './agentInfo.ts'
 import type { AskQuestion, AskSelection } from './agentPrompts.ts'
 import type { ApprovalAnswer, ApprovalRequest, PermissionSuggestion, TurnPermissions } from './approval.ts'
 import type { AgentHookEvent } from './status.ts'
@@ -571,15 +570,6 @@ export function codexThreadOptions(cwd: string, options: LaunchOptions | undefin
   const preset = options?.permission ? PRESETS[options.permission] : undefined
   if (preset) Object.assign(params, preset)
   return params
-}
-
-/**
- * The preset an opened thread runs in, of what Codex says of it. One whose workspace requests Codex
- * reviews itself is none of them: a preset that asks, asks the person.
- */
-export function codexThreadPreset(approval: unknown, sandbox: unknown, reviewer: unknown): string | undefined {
-  const preset = codexPreset(approval, sandbox)
-  return preset === 'workspace-write' && (reviewer === 'auto_review' || reviewer === 'guardian_subagent') ? undefined : preset
 }
 
 /** The sandbox of each preset as a turn takes it (`turn/start`'s `sandboxPolicy`). */

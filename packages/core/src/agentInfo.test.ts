@@ -116,3 +116,9 @@ test('after a compaction the status line counts nothing, and the record says wha
 
   assert.deepEqual(compactedContextUsage(6000, 200000), { used: 6000, size: 200000, percent: 3, compacted: true })
 })
+
+test('a Codex turn whose workspace requests Codex reviews itself names no permission mode', () => {
+  const turn = (reviewer: string) => JSON.stringify({ type: 'turn_context', payload: { approval_policy: 'on-request', sandbox_policy: { type: 'workspace-write' }, approvals_reviewer: reviewer } })
+  assert.equal(codexRolloutInfo([turn('user')])?.permission, 'workspace-write')
+  assert.equal(codexRolloutInfo([turn('auto_review')])?.permission, undefined)
+})
