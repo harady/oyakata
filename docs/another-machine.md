@@ -43,13 +43,43 @@ When the worktree of a session is no longer there, its pane says so instead of s
 
 **Clean up archived worktrees** lists the ones Oyakata made there too, each with its machine, and keeps them for the same reasons as those here. For a machine that is not connected it says how many are there, and **Connect** lists them. When the connection is lost on the way, it names those that may be left.
 
+## Move a chat to another machine
+
+A Claude Code chat you began on this computer can go on over SSH or in WSL. The repository has to be there already, with a session of yours in it, so that Oyakata knows the folder.
+
+1. Right-click the chat's tab and choose **Change working location…**.
+2. Under **A new worktree on another machine**, choose the project there.
+3. Read what is sent and what is not, and choose **Send and move**.
+
+What is sent:
+
+- The record of the conversation. It also holds what the agent read in files and what commands printed, so send it only to a machine you trust.
+- The commits that are not there yet, pushed or not, with every file in them. The list shows their titles, so look at one you never pushed before you send it.
+- Your uncommitted changes, new files included. They are uncommitted there too, and none of them is staged.
+
+What is not sent: files Git ignores, such as `.env` (one that was committed once and is ignored now goes as deleted), repositories inside this one, and any sign-in. Claude Code there uses its own. The files a `.worktreeinclude` names are copied from the repository there.
+
+A move that fails takes back what it made and sent there, and the chat goes on here. When the connection is cut at that moment, what was sent is removed there after a later start of Oyakata that reaches the machine.
+
+The chat goes on in a new worktree there, on the branch of the same name. When a folder there has that branch checked out, it gets one with a number after it. The tab, the title and the row in the sidebar stay, and the row names the machine, as that of every session on another machine does. Nothing here is changed: the folder, its changes and the conversation's record stay as they are.
+
+It is not moved, and Oyakata says why, when:
+
+- the branch of the same name there has commits that are not here;
+- a merge or a rebase is under way here;
+- a submodule, or a file kept with Git LFS, has changes that are not there;
+- the record or the changes are larger than 100 MB;
+- Claude Code is not installed or not signed in there.
+
+After the move, the chat cannot be taken back to before a message sent here together with its files, and the records of its subagents are not there. A chat cannot be moved back to this computer yet. The original conversation is still in the history here.
+
 ## See the files there
 
 The **Files** panel lists the files of a session's folder there, with what git there says of each, and follows what the agent changes. A file opens in the editor and a picture in the viewer, from the list, or from a link in the chat or the terminal. They are read on that machine, only inside the session's folder and only while it is connected.
 
 Edit a text file as you would one here: it is saved on that machine, by itself or with Ctrl+S. If the agent changed the file meanwhile, nothing is written until you choose which text to keep. If the connection is lost, your edits stay in the editor; once that machine is connected again, Oyakata looks at the file there before it saves them.
 
-Making, renaming and deleting files is not in the panel yet: ask the agent, or use a terminal there. An image cannot be dropped into a Markdown file there. PDF, sound and video files, and previews of web pages, are not shown.
+Right-click the list to make, rename or delete a file or folder, as here. What you delete there is gone for good: it does not go to a trash, and Oyakata says so before it asks. Files cannot be dropped into the list there, nor images into a Markdown file. PDF, sound and video files, and previews of web pages, are not shown.
 
 ## See what changed there
 
@@ -108,7 +138,7 @@ On Linux and in WSL, the agent a terminal runs has the command, and the commands
 - Only Claude Code reports its status through hooks there, in a chat or a terminal. For other agents in a terminal there, the status comes from what they do and print.
 - `oyakata session new` starts a session there when a session on this computer runs it (see [cli.md](cli.md)). Schedules and bots start sessions on this computer only.
 - A phone starts a session only in a folder there that you trusted and used before, and not in a new worktree. If the computer cannot be reached then, nothing is started and the phone says so.
-- The Files panel shows and saves the files there, but does not make, rename or delete one.
+- Files dragged from this computer cannot be dropped into the Files panel there.
 - A new worktree there goes in the repository's `.claude/worktrees` folder, whatever folder the settings name.
 - The list that `#` opens in a message, of a repository's issues and pull requests, is for folders on this computer.
 

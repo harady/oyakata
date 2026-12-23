@@ -12,7 +12,7 @@ import { Worker } from 'node:worker_threads'
 import { isValidVendorSessionId, parsePlace, type ChatEntry } from '@oyakata/core'
 import { chatImageFolder, setFetchFarImage } from './chatImages'
 import { farChatLink, type ChatLink, type ChatLinkEvents } from './farChat'
-import { machineName, machineOfConversation, type Machine } from './farConversations'
+import { carriedOn, machineName, machineOfConversation, onCarried, type Machine } from './farConversations'
 import type { FarProgram } from './farParts'
 import type { ChatFound, ChatPart } from '../shared/api'
 import type { ChatOutline } from '../shared/chatOutline'
@@ -150,6 +150,8 @@ class ChatReader {
     if (this.machine) {
       const program = startFarWorker(this.machine)
       this.link = program && farChatLink(program, this.machine, on)
+      const records = carriedOn(this.machine)
+      if (Object.keys(records).length) this.note({ kind: 'carried', records })
     } else this.link = hereLink(on)
     // Whatever it was started for, what was being followed goes on in it from where it got to.
     if (this.link) this.followAll()
@@ -256,6 +258,9 @@ export function chatMachineReached(machine: Machine): void {
 }
 
 onAccountHomes(() => here.note({ kind: 'homes', homes: accountHomes() }))
+onCarried(() => {
+  for (const reader of far.values()) reader.note({ kind: 'carried', records: carriedOn(reader.machine!) })
+})
 // Only of a machine whose chats were read since the app started: an address names no other.
 setFetchFarImage((machine, address) => far.get(machine)?.ask<string | null>((id) => ({ kind: 'image', id, address }), null) ?? Promise.resolve(null))
 
@@ -370,6 +375,11 @@ export function outlineChat(vendor: ChatVendor, vendorSessionId: string): Promis
 /** The question and the last reply of some turns of a conversation (see chatGlimpse.ts). */
 export function glimpseChat(vendor: ChatVendor, vendorSessionId: string, turns: TurnLines[]): Promise<ChatEntry[][] | null> {
   return readerOf(vendorSessionId).ask((id) => ({ kind: 'glimpse', id, vendor, vendorSessionId, turns }), null)
+}
+
+/** Whether Claude Code on `machine` has a record of its own of a conversation carried there (see Session.carried); null when that machine does not say. */
+export function claudeWroteOn(machine: Machine, vendorSessionId: string): Promise<boolean | null> {
+  return readerOn(machine).ask<boolean | null>((id) => ({ kind: 'wrote', id, vendorSessionId }), null)
 }
 
 /**

@@ -33,16 +33,38 @@ export interface WorkLocationPlan {
   root: string
   from: WorkLocation
   to: WorkLocation
-  blocked: 'changes' | 'different-commit' | null
+  blocked: 'changes' | 'different-commit' | MoveProblem | null
   /** Set when the destination is another project: other files, so nothing about them is compared. */
   elsewhere?: true
   /** The destination, when the session's agent may not start there until the person says they trust it. */
   trust?: string
+  /** Set when the destination is on another machine: a worktree made there, and what is sent for it. */
+  sends?: MoveSends
   revision: string
 }
 
+/** What goes to another machine with a conversation, to be read before it does. */
+export interface MoveSends {
+  /** The machine, as machineKey (core) names it. */
+  machine: string
+  recordBytes: number
+  commits: { count: number; subjects: string[] }
+  /** Files with changes not committed. */
+  changed: string[]
+  /** Those of them that go as deleted: nothing of what may be under the name here is sent. */
+  deleted: string[]
+  /** Files and folders that stay here: git ignores them, or they are repositories of their own. */
+  stays: string[]
+}
+
+/** Why a conversation cannot go on on another machine (see main/moveSource.ts). */
+export type MoveProblem =
+  | 'no-repository' | 'not-trusted' | 'no-commits' | 'under-way' | 'submodule' | 'lfs' | 'large'
+  | 'apart' | 'no-repository-there' | 'other-repository' | 'ahead' | 'no-agent' | 'signed-out'
+
 /** `restart`: its agent was stopped for the move, and the page starts it again where the session is now. */
-export type WorkLocationResult = { ok: true; restart?: true } | { ok: false; error: string; restart?: true }
+/** `cwd`: the folder it is in now. `left`: a worktree made for it on another machine that it does not go on in. */
+export type WorkLocationResult = { ok: true; cwd: string; restart?: true } | { ok: false; error: string; left?: string; restart?: true }
 
 /** A submodule left empty in a new worktree: its folder from the worktree's on, and why (git's words). */
 export interface EmptySubmodule {
