@@ -42,6 +42,7 @@ import {
 } from '@oyakata/core'
 import { MACHINE_CONNECTION_LOST, TERMINAL_WINDOW_PREFIX } from '../../shared/api'
 import { t } from './i18n'
+import { hostReplaceAsk } from './hostReplaceAsk'
 import { noteSignIn, signInStateOf } from './signIn'
 import { forgetUsageLimit, noteUsageLimit } from './usageLimit'
 import { heldOf, noteQueueState, releaseHeld } from './heldMessages'
@@ -275,16 +276,20 @@ const replacingHost = new Set<string>()
 
 /**
  * A start refused because the session host on its machine is of an earlier version: the person is
- * asked whether to replace it, which ends the sessions it runs there, and it starts again if so.
+ * asked, once for each machine, whether to replace it, which ends the sessions it runs there. Those
+ * refused meanwhile wait for the answer, and start again on Yes.
  */
-function askToReplaceHost(session: Session, replacing: { machine: string; sessions: number }): void {
-  // After what the pane says of it is shown.
-  setTimeout(() => {
-    if (!confirm(t('The session host on {machine} is of an earlier version. Replacing it ends the {count} sessions it runs there. Replace it and start this session?', { machine: replacing.machine, count: replacing.sessions }))) return
-    replacingHost.add(session.id)
-    restart(session)
-  }, 0)
-}
+const askToReplaceHost = hostReplaceAsk(
+  (r) => confirm(t('The session host on {machine} is of an earlier version. Replacing it ends the {count} sessions it runs there. Replace it and start the sessions here?', { machine: r.machine, count: r.sessions })),
+  (ids) => {
+    for (const id of ids) {
+      const session = sessionsSource().find((s) => s.id === id)
+      if (!session) continue
+      replacingHost.add(id)
+      restart(session)
+    }
+  },
+)
 
 export async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   e.starting = true
@@ -407,7 +412,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     }
     notStarted(session.id)
     setupEnded(session.id, 1)
-    if (res.replacing) askToReplaceHost(session, res.replacing)
+    if (res.replacing) askToReplaceHost(session.id, res.replacing)
   }
 }
 
@@ -492,7 +497,7 @@ async function startStream(session: Session, e: Entry): Promise<void> {
   if (res.error === SKIPPING_NOT_ALLOWED) noteStoppedSkipping(session.id)
   e.exitError = res.error
   notStarted(session.id)
-  if (res.replacing) askToReplaceHost(session, res.replacing)
+  if (res.replacing) askToReplaceHost(session.id, res.replacing)
 }
 
 /** Why a stream-mode session's process failed or did not start, when it said. */
