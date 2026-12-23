@@ -18,3 +18,11 @@ test('another computer, and a laptop’s screen size, stay as they are', () => {
   assert.equal(macWords('ノート PC L'), 'ノート PC L')
   assert.equal(macWords('Another computer holds this name at the relay.'), 'Another computer holds this name at the relay.')
 })
+
+test('the real sentences keep their punctuation, and the other computers stay', () => {
+  assert.equal(macWords('スキップ済み：Oyakata が止まっていたか、コンピューターがスリープしていました'), 'スキップ済み：Oyakata が止まっていたか、Mac がスリープしていました')
+  assert.equal(macWords('エージェントが起こすビルドや試験は、コンピューターの操作に先を譲ります。'), 'エージェントが起こすビルドや試験は、Mac の操作に先を譲ります。')
+  assert.equal(macWords('「コンピューター」を（コンピューター）で'), '「Mac」を（Mac）で')
+  assert.equal(macWords('ほかのコンピューターや Web で使った分は入らず'), 'ほかのコンピューターや Web で使った分は入らず')
+  assert.equal(macWords('コンピューターのメモリ：{total} GiB 中'), 'Mac のメモリ：{total} GiB 中')
+})
