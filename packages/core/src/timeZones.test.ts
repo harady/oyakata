@@ -98,8 +98,8 @@ test('a bot that looks around or tidies once an hour or a day does it once in a 
     // 1 November 2026: 01:30 comes twice (08:30Z, then 09:30Z).
     const first = Date.parse('2026-11-01T08:30Z')
     const second = Date.parse('2026-11-01T09:30Z')
-    assert.equal(lookAroundDue({ hours: [1] }, undefined, first), true)
-    assert.equal(lookAroundDue({ hours: [1] }, first, second), false)
+    assert.equal(lookAroundDue({ hours: [1], weekdaysOnly: false, focus: '' }, undefined, first), true)
+    assert.equal(lookAroundDue({ hours: [1], weekdaysOnly: false, focus: '' }, first, second), false)
     assert.equal(memoryTidyHour(second, first, [1]), false)
   })
 })
