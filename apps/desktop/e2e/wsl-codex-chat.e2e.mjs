@@ -199,8 +199,27 @@ try {
   const later = sent().filter((m) => m.method === 'turn/start').at(-1)
   check('in the same thread', later?.params?.threadId === THREAD, JSON.stringify(later))
   check('nothing says Codex is not installed', !(await page.locator('body').innerText()).includes('is not installed'))
-} finally {
   check('the app closes by itself', await closeApp(app, 'second'))
+
+  // Its files cannot be written there (a file is where their folder goes), as on a full disk.
+  const sessionsThere = inWsl('find', `${home}/.oyakata`, '-type', 'd', '-name', 's_codex').split('\n').map((path) => path.trim()).filter(Boolean)
+  check('its files there are found', sessionsThere.length > 0)
+  for (const at of sessionsThere) {
+    inWsl('rm', '-rf', '--', at)
+    writeInWsl(at, '')
+  }
+  inWsl('rm', '-f', '--', `${folder}/cli-plain.txt`)
+  app = await launch()
+  page = await app.firstWindow({ timeout: 30_000 })
+  const said3 = () => page.locator('.pane .chat').first().innerText()
+  const box3 = page.locator('.composer textarea')
+  check('where its files cannot be put there, it can be written to all the same', await until(() => box3.isEnabled(), 120_000), (await page.locator('.pane').first().innerText().catch(() => '')).slice(-400))
+  await box3.fill('run oyakata')
+  await box3.press('Enter')
+  check('and it answers', await until(async () => (await said3()).split(answer('run oyakata')).length > 2, 120_000), (await said3().catch(() => '')).slice(-600))
+  check('without the oyakata command', await until(() => readThere('cli-plain.txt') !== '', 60_000) && !readThere('cli-plain.txt').includes('Codex in WSL') && !readThere('cli-plain.txt').endsWith('[0]'), readThere('cli-plain.txt'))
+} finally {
+  check('the app closes by itself', await closeApp(app, 'third'))
   try {
     inWsl('rm', '-rf', '--', folder)
   } catch {

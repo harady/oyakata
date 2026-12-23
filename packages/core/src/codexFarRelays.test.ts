@@ -5,11 +5,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingHttpHeaders } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { codexFarRelays, codexHookArgs } from './index.ts'
 
 const TOKEN = 'ab12'.repeat(16)
@@ -33,8 +33,8 @@ async function withHost(answer: string, run: (endpoint: string, got: { headers: 
 }
 
 /** Puts the relays in a folder and runs one as Codex would, handing it `input`; what it printed. */
-async function runRelay(endpoint: string, which: 'status' | 'permission', input: string): Promise<{ printed: string; texts: string[] }> {
-  const relays = codexFarRelays(endpoint, process.platform, process.execPath, 'OYAKATA_HOOK_TOKEN')
+async function runRelay(endpoint: string, which: 'status' | 'permission', input: string, node = process.execPath): Promise<{ printed: string; texts: string[] }> {
+  const relays = codexFarRelays(endpoint, process.platform, node, 'OYAKATA_HOOK_TOKEN')
   assert.ok(relays)
   const dir = mkdtempSync(join(tmpdir(), 'oyakata far relay '))
   try {
@@ -44,8 +44,8 @@ async function runRelay(endpoint: string, which: 'status' | 'permission', input:
     }
     const path = join(dir, relays[which])
     const child = process.platform === 'win32'
-      ? spawn('cmd.exe', ['/d', '/c', `"${path}"`], { windowsHide: true, windowsVerbatimArguments: true, env: { ...process.env, OYAKATA_HOOK_TOKEN: TOKEN } })
-      : spawn(path, [], { env: { ...process.env, OYAKATA_HOOK_TOKEN: TOKEN } })
+      ? spawn('cmd.exe', ['/d', '/c', `"${path}"`], { windowsHide: true, windowsVerbatimArguments: true, env: { ...process.env, ...relays.env, OYAKATA_HOOK_TOKEN: TOKEN } })
+      : spawn(path, [], { env: { ...process.env, ...relays.env, OYAKATA_HOOK_TOKEN: TOKEN } })
     let printed = ''
     child.stdout.setEncoding('utf8').on('data', (d: string) => (printed += d))
     child.stdin.end(input)
@@ -78,6 +78,22 @@ test('the permission relay hands Codex what the host answered', async () => {
   })
 })
 
+test('on Windows, a Node whose path has letters outside the code page runs them', { skip: process.platform !== 'win32' && 'Windows only' }, async () => {
+  // A folder named as a user's may be, joined to the Node here (a junction needs no rights).
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-node-'))
+  const named = join(dir, 'ユーザー')
+  symlinkSync(dirname(process.execPath), named, 'junction')
+  try {
+    await withHost('', async (endpoint, got) => {
+      await runRelay(endpoint, 'status', '{"hook_event_name":"Stop"}', join(named, basename(process.execPath)))
+      assert.equal(got.length, 1)
+      assert.equal(got[0]!.headers.authorization, `Bearer ${TOKEN}`)
+    })
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('its hooks are given by their paths there, for either platform', () => {
   const hex = () => '0'.repeat(64)
   for (const [platform, folder] of [['linux', '/home/a/.oyakata/host/data/sessions/s_far'], ['win32', 'C:\\Users\\a b\\.oyakata\\host\\data\\sessions\\s_far']] as const) {
@@ -90,7 +106,9 @@ test('its hooks are given by their paths there, for either platform', () => {
 
 test('none for what a relay would have to escape', () => {
   assert.equal(codexFarRelays('http://127.0.0.1:4100/hook?session=s_far', 'linux', "/home/it's/node", 'OYAKATA_HOOK_TOKEN'), null)
-  assert.equal(codexFarRelays('http://127.0.0.1:4100/hook?session=s_far', 'win32', 'C:\\%TEMP%\\node.exe', 'OYAKATA_HOOK_TOKEN'), null)
+  assert.equal(codexFarRelays('http://127.0.0.1:4100/hook?session=s_far', 'win32', 'C:\\a"b\\node.exe', 'OYAKATA_HOOK_TOKEN'), null)
+  // On Windows the path is given in a variable, which cmd does not read again, so a % in it is fine.
+  assert.notEqual(codexFarRelays('http://127.0.0.1:4100/hook?session=s_far', 'win32', 'C:\\100%\\node.exe', 'OYAKATA_HOOK_TOKEN'), null)
   assert.equal(codexFarRelays('http://example.com/hook', 'linux', '/usr/bin/node', 'OYAKATA_HOOK_TOKEN'), null)
   assert.equal(codexFarRelays('http://127.0.0.1:4100/hook?session=s_far', 'linux', '/usr/bin/node', 'token; rm'), null)
 })

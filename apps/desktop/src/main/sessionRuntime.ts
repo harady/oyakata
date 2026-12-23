@@ -182,7 +182,7 @@ export function createSessionRuntime() {
     const endpoints = hookEndpoints(keys)
     const node = windows ? `${home!.replace(/\\+$/, '')}\\${helper}` : helper
     const relays = codexFarRelays(endpoints.headerEndpointFor(sessionId), windows ? 'win32' : 'linux', node, HOOK_TOKEN_VAR)
-    return relays && { relays, env: { [HOOK_TOKEN_VAR]: endpoints.headerTokenFor(sessionId) } }
+    return relays && { relays, env: { ...relays.env, [HOOK_TOKEN_VAR]: endpoints.headerTokenFor(sessionId) } }
   }
 
   /**
@@ -364,7 +364,8 @@ export function createSessionRuntime() {
       const keys = machineHookKeys(far.machine)
       const helper = machineHelper(far.machine)
       const windows = machineSystem(far.machine) === 'win32'
-      const folder = keys && helper ? await putMachineFiles(far.machine, req.sessionId, farCliFiles()) : null
+      // Where the command cannot be put there (a full disk, say), the chat starts without it.
+      const folder = keys && helper ? await putMachineFiles(far.machine, req.sessionId, farCliFiles()).catch(() => null) : null
       const cli = keys && helper && folder ? farCliEnv({ sessionId: req.sessionId, url: hookEndpoints(keys).cliEndpoint(req.sessionId), folder, helper, windows, home: env.USERPROFILE }) : null
       if ((stops.get(req.sessionId) ?? 0) !== stopped) return { ok: false, error: 'Stopped before it started' }
       const replacedBefore = timesReplaced(machineName(far.machine))

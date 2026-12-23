@@ -103,7 +103,15 @@ export interface FarRelays {
   /** The names, in the folder they are put in, of the status relay and the one that waits for an answer. */
   status: string
   permission: string
+  /** The variables they need besides the token's (see HOOK_NODE_VAR). */
+  env: Record<string, string>
 }
+
+/**
+ * Where a relay on Windows finds Node: a .cmd is read in the console's code page, so a path with
+ * letters outside it (a user's name, say) is given in a variable rather than in the file.
+ */
+export const HOOK_NODE_VAR = 'OYAKATA_HOOK_NODE'
 
 /**
  * The relays of a Codex session on another machine, for codexHookArgs: run by the Node there
@@ -113,15 +121,16 @@ export interface FarRelays {
  */
 export function codexFarRelays(endpoint: string, platform: string, node: string, tokenVar: string): FarRelays | null {
   if (!/^http:\/\/127\.0\.0\.1:\d+\/[\w/?=&.-]*$/.test(endpoint) || !/^[A-Z_][A-Z0-9_]*$/.test(tokenVar)) return null
-  if (!node || /["'%\r\n`$!^]/.test(node)) return null
+  if (!node || (platform === 'win32' ? /["\r\n]/ : /["'%\r\n`$!^]/).test(node)) return null
   const wait = CODEX_PERMISSION_TIMEOUT_SEC - 10
   const script = { text: farRelayScript(tokenVar) }
   if (platform === 'win32') {
-    const line = (args: string) => `@"${node}" "%~dp0codex-relay.js" "${endpoint}" ${args}\r\n`
+    const line = (args: string) => `@"%${HOOK_NODE_VAR}%" "%~dp0codex-relay.js" "${endpoint}" ${args}\r\n`
     return {
       files: { 'codex-relay.js': script, 'codex-hook.cmd': { text: line(String(TIMEOUT_SEC)) }, 'codex-permission.cmd': { text: line(`${wait} answer`) } },
       status: 'codex-hook.cmd',
       permission: 'codex-permission.cmd',
+      env: { [HOOK_NODE_VAR]: node },
     }
   }
   const line = (args: string) => `#!/bin/sh\nexec '${node}' "$(dirname "$0")/codex-relay.js" '${endpoint}' ${args}\n`
@@ -129,6 +138,7 @@ export function codexFarRelays(endpoint: string, platform: string, node: string,
     files: { 'codex-relay.js': script, 'codex-hook.sh': { text: line(String(TIMEOUT_SEC)), run: true }, 'codex-permission.sh': { text: line(`${wait} answer`), run: true } },
     status: 'codex-hook.sh',
     permission: 'codex-permission.sh',
+    env: {},
   }
 }
 
