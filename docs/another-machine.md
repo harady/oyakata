@@ -34,6 +34,16 @@ If the agent is not installed or not signed in there, the page says so and offer
 
 The page shows what `ssh` answered. **Try it in a terminal** opens a terminal with the `ssh` command typed, where it can ask you what it needs, such as a password or whether you trust a new computer. Oyakata itself connects without asking anything, so a computer that wants a password each time needs a key, or a key kept by an SSH agent.
 
+## When sessions there end with the connection
+
+Sessions run on when the connection is cut, except on a machine set to end all a person's programs when they sign out. Most Linux distributions are not set so. To see, run this there:
+
+```bash
+busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager KillUserProcesses
+```
+
+`b true` means that it is. Only an administrator of that machine can change it, with `KillUserProcesses=no` in `/etc/systemd/logind.conf`.
+
 ## What Oyakata puts there
 
 It makes one folder, `~/.oyakata`, of about 130 MB. It holds Node.js, the program that runs the sessions, and what belongs to those sessions, such as the files you attached. What belongs to a session goes some time after you remove the session in Oyakata. It installs no service and needs no administrator rights. Node.js is downloaded to this computer from nodejs.org, checked, and sent over the same connection. An update of Oyakata sends its new parts, and those nothing has used for a month are removed.
