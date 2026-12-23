@@ -558,7 +558,7 @@ try {
   mkdirSync(silentDir)
   await page.locator('.pane .tab', { hasText: 'Clicked away' }).click()
   await run(`oyakata session new --agent claude --view terminal --cwd "${silentDir}" --name Silent --message "Not into a blank screen"`)
-  await waitForText(/Started "Silent"/)
+  if (!(await waitForText(/Started "Silent"/))) console.log(`NOT STARTED Silent: ${JSON.stringify((await terminalText()).slice(-400))} tabs=${JSON.stringify(await page.locator('.pane .tab').allInnerTexts())}`)
   await page.locator('.pane .tab', { hasText: 'Silent' }).click()
   await page.clock.runFor(10_000)
   const silentInput = receivedIn(silentDir)
