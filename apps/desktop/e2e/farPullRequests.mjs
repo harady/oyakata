@@ -132,10 +132,18 @@ export async function checkPullRequestMadeFromThere(page, check, until, { bin, g
   writeFileSync(join(bin, 'pushed.txt'), head)
   const made = () => (existsSync(join(bin, 'made.log')) ? readFileSync(join(bin, 'made.log'), 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : [])
   const session = JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => !s.draft && s.cwd === place)
-  await page.locator(`.sidebar .session[data-session-id="${session?.id}"]`).click()
+  const row = page.locator(`.sidebar .session[data-session-id="${session?.id}"]`)
+  await row.click()
   const side = page.locator('.right-side')
   if (!(await side.isVisible())) await page.locator('.side-toggle').click()
   await side.getByRole('tab', { name: 'Changes' }).click()
+  // The session started just before comes to the front once it runs: this one is gone back to then.
+  await until(async () => {
+    if ((await side.locator('.changes-branch-name').innerText({ timeout: 1000 })).trim() === 'fix') return true
+    await row.click()
+    await page.waitForTimeout(1500)
+    return false
+  }, 30_000)
   const open = side.locator('[data-publish-action="pr"]')
   const dialog = page.locator('.changes-publish-dialog')
   const title = dialog.getByRole('textbox', { name: 'Pull request title' })
