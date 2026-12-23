@@ -32,7 +32,7 @@ const NAMES = ['kept', 'behind', 'gone']
 for (const folder of [join(home, '.ssh'), bin, ...NAMES.map((name) => join(there, name))]) mkdirSync(folder, { recursive: true })
 writeFileSync(join(home, '.ssh', 'config'), 'Host dev-box\n  User me\n')
 writeFileSync(join(bin, 'ssh'), `#!/bin/sh\nfor last; do :; done\nexport HOME='${there}'\ncd && exec /bin/sh -c "$last"\n`, { mode: 0o755 })
-const env = { ...process.env, HOME: home, PATH: `${bin}${delimiter}${process.env.PATH}`, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' }
+const env = { ...process.env, HOME: home, PATH: `${bin}${delimiter}${process.env.PATH}`, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '1' }
 
 const session = (name) => ({ id: `s_${name}`, vendor: 'shell', cwd: `ssh://dev-box${join(there, name)}`, title: name, createdAt: 1 })
 const pane = (name) => ({ kind: 'pane', id: `p_${name}`, sessionId: `s_${name}` })
