@@ -171,12 +171,12 @@ try {
   check('the other agent gets the conversation in a new session', await until(() => brief().includes('User: Add a dark mode switch')), brief().slice(0, 200))
   check('in the same folder', await until(() => state().sessions.some((s) => s.vendor === 'codex' && s.cwd === join(userData, 'work'))))
   check('and the chat no longer goes on by itself', await until(() => !saved('work')))
-  await pane('work').locator('.tab', { hasText: /^work$/ }).click()
+  await pane('work').locator('.tab[data-vendor="claude"]').click()
   check('it says who took over', await until(async () => (await barSays('work')).includes('Handed off to Codex.')) && (await handOff('work').count()) === 0, await barSays('work'))
   await shot('limit-hand-off-2-handed.png')
   await bar('work').getByRole('button', { name: 'Open the new session' }).click()
   check('and leads there', await until(async () => (await pane('work').locator('.tab.on').getAttribute('data-vendor')) === 'codex'))
-  await pane('work').locator('.tab', { hasText: /^work$/ }).click()
+  await pane('work').locator('.tab[data-vendor="claude"]').click()
 
   // Every chat a limit stops, once that is turned on: but not one whose work another has.
   await page.getByRole('button', { name: 'Settings' }).click()
@@ -200,7 +200,7 @@ try {
   await page.evaluate(() => { window.alert = (m) => { window.__said = String(m) } })
   await handOff('gone').click()
   await items().nth(0).click()
-  check('one that cannot be read is not handed off, and says so', await until(async () => String(await page.evaluate(() => window.__said)).includes('"gone" cannot be read now')))
+  check('one that cannot be read is not handed off, and says so', await until(async () => String(await page.evaluate(() => window.__said)).includes('cannot be read now, so it was not handed off')))
   await new Promise((r) => setTimeout(r, 1000))
   check('it keeps its choice to go on', !!saved('gone') && brief() === before && state().sessions.length === 4 && (await handOff('gone').isEnabled()))
 } finally {
