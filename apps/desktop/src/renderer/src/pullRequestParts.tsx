@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 import { parseUnifiedDiff, type PullRequest, type PullRequestFile } from '@oyakata/core'
 import type { PullRequestPartsReply } from '../../shared/api'
 import { DiffView, type DiffLineNotes } from './chatDiff'
-import { t } from './i18n'
+import { dateLocale, t } from './i18n'
 
 /** Reads them once `wanted`, and again each time `round` changes. */
 export function useParts(root: string, number: number, part: 'commits' | 'files', wanted = true, round = 0): PullRequestPartsReply | undefined {
@@ -43,7 +43,7 @@ export function PullRequestCommits({ root, pr }: { root: string; pr: PullRequest
           onClick={() => window.open(`${pr.url}/commits/${c.sha}`)}>{c.sha.slice(0, 7)}</button>
         <span className="pr-commit-headline">{c.headline}</span>
         <span className="pr-commit-by">
-          {c.author}{c.at && <> · <time dateTime={c.at}>{new Date(c.at).toLocaleString()}</time></>}
+          {c.author}{c.at && <> · <time dateTime={c.at}>{new Date(c.at).toLocaleString(dateLocale())}</time></>}
         </span>
       </li>)}
     </ul>

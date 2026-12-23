@@ -7,15 +7,18 @@
 
 import { existsSync } from 'node:fs'
 import { basename, normalize } from 'node:path'
-import { isFolderIn, type PullRequestToWorkOn } from '@oyakata/core'
+import { isWorkedIn, type PullRequestToWorkOn } from '@oyakata/core'
 import type { CreateWorktreeResult, MakeWorktreeAgainResult, RemoveWorktreeResult, WorktreeState } from '../../shared/api'
 import { archiveRuns, runArchive, type ArchiveEnd } from '../archiveRun'
 import { realChosenPlace } from '../drivePath'
 import { githubNameAt } from '../githubName'
 import { isLocalPath } from '../pathChecks'
-import { forgetSent, lookAtTarget, moveIn, type MoveIn } from '../moveTarget'
+import { tellPlaces } from '../realPlaces'
+import { placesTold } from '../../shared/placesTold'
+import { forgetSent, lookAtTarget, moveIn, takeBackMove, type MoveIn } from '../moveTarget'
 import { headOfOurs } from '../pullRequestWatches'
 import { readRepoFile } from '../repoSetupText'
+import { awaitClaim, claimWorktree } from '../unclaimedWorktrees'
 import { markedWorktree, markWorktree } from '../worktreeMark'
 import { checkArchivedWorktree, cleanArchivedWorktree, createWorktree, createWorktreeForPullRequest, git, listWorktrees, makeWorktreeAgain, matchesCheckoutLocation, missingFolders, removeWorktree, repositoryRoot, sameFolder, startingPoints, worktreeHasChanges, worktreeLinks, worktreeOf, worktreeOptionsFrom, worktreeState, type CleanupKeptReason } from '../worktrees'
 
@@ -48,17 +51,34 @@ async function marked(made: CreateWorktreeResult): Promise<CreateWorktreeResult 
   return { ok: false, error: 'The worktree could not be written to.' }
 }
 
+/** Has one just made wait for the app to hear of it (see unclaimedWorktrees.ts). */
+async function untilHeard<T extends CreateWorktreeResult & { mark?: string }>(making: Promise<T>, takeBack: (made: Extract<CreateWorktreeResult, { ok: true }>) => Promise<unknown> = (made) => removeWorktree(made.root, made.path, made.branch, { discardChanges: true, dropBranch: true, keepBranch: made.keepsBranch === true })): Promise<T> {
+  const made = await making
+  if (made.ok && made.mark) void awaitClaim(made.mark, made.path, () => takeBack(made))
+  return made
+}
+
+/** Those that make a worktree: begun, one is made to its end when the app is gone, and then taken back. */
+export const MAKING: ReadonlySet<string> = new Set(['worktrees:create', 'worktrees:create-for-pull-request', 'worktrees:move-in', 'worktrees:again'])
+
+/** Whether another session works in a worktree, by any name of its folder (`used`: their folders), or that cannot be told. */
+async function workedIn(path: string, used: readonly unknown[]): Promise<'used' | 'unsure' | null> {
+  const folders = used.filter(isLocalPath)
+  const found = isWorkedIn(path, folders, placesTold([path, ...folders], await tellPlaces([path, ...folders], realChosenPlace)))
+  return found === null ? 'unsure' : found ? 'used' : null
+}
+
 /**
  * An archived session's worktree as it is on the disks there, for the checks of worktrees.ts; null
- * when it is not the one the app made, or a folder of another session (`used`) is in it by any name.
+ * when it is not the one the app made, or another session works in it or may do so.
  */
 async function archivedAt(tree: MarkedTree, used: readonly unknown[]) {
   const { root, path, branch, mark } = tree
   if (!onItsDisks(tree) || (await markedWorktree(root, path, mark)) !== 'there') return null
   const real = (folder: string) => realChosenPlace(folder).catch(() => null)
-  const [realRoot, realPath, ...folders] = await Promise.all([root, path, ...used.filter(isLocalPath)].map(real))
+  const [realRoot, realPath] = await Promise.all([root, path].map(real))
   if (!realRoot || !realPath || !matchesCheckoutLocation(root, path, realRoot, realPath)) return null
-  if (folders.some((folder) => folder && isFolderIn(folder, realPath))) return null
+  if (await workedIn(path, used)) return null
   return { root: realRoot, path: realPath, branch, savedPath: path }
 }
 
@@ -73,14 +93,16 @@ export const worktreeCalls = {
   'worktrees:has-changes': (root: unknown, path: unknown) => (isLocalPath(root) && isLocalPath(path) ? worktreeHasChanges(root, path) : false),
   'worktrees:create': async (folder: unknown, options: unknown, bases: unknown) => {
     if (!isLocalPath(folder)) return { ok: false, error: 'No folder' }
-    return marked(await createWorktree(folder, worktreeOptionsFrom(options), baseOf(bases)))
+    return untilHeard(createWorktree(folder, worktreeOptionsFrom(options), baseOf(bases)).then(marked))
   },
   /** One on a pull request's branch, fetched by the git there with its own sign-in. */
   'worktrees:create-for-pull-request': async (folder: unknown, options: unknown, pr: PullRequestThere) =>
-    (isLocalPath(folder) ? marked(await createWorktreeForPullRequest(folder, { ...pr, title: '', state: 'open', url: '' }, worktreeOptionsFrom(options))) : { ok: false, error: 'No folder' }),
+    (isLocalPath(folder) ? untilHeard(createWorktreeForPullRequest(folder, { ...pr, title: '', state: 'open', url: '' }, worktreeOptionsFrom(options)).then(marked)) : { ok: false, error: 'No folder' }),
   /** What a repository there has of the one a conversation comes from, and the worktree it goes on in (see moveTarget.ts). */
   'worktrees:move-look': (folder: unknown, from: Parameters<typeof lookAtTarget>[1]) => (isLocalPath(folder) ? lookAtTarget(folder, from) : null),
-  'worktrees:move-in': async (folder: unknown, given: MoveIn) => (isLocalPath(folder) ? moveIn(folder, given, marked) : { ok: false, error: 'No folder' }),
+  'worktrees:move-in': async (folder: unknown, given: MoveIn) => (isLocalPath(folder) ? untilHeard(moveIn(folder, given, marked), (made) => takeBackMove(made, given)) : { ok: false, error: 'No folder' }),
+  /** The app has heard of one that was just made for it. */
+  'worktrees:claim': (_folder: unknown, mark: unknown) => claimWorktree(mark),
   /** Takes back what was sent for a move that failed. */
   'worktrees:move-forget': (_folder: unknown, paths: unknown) => forgetSent(Array.isArray(paths) ? paths : []),
   /** Of these folders, those that are not there. */
@@ -91,19 +113,26 @@ export const worktreeCalls = {
     const again = await makeWorktreeAgain(root, path, branch)
     if (!again.ok || own !== true) return again
     const mark = await markWorktree(path)
-    if (mark) return { ...again, mark }
-    // As one just made that cannot be marked; its branch was there before.
-    await removeWorktree(root, path, branch, { discardChanges: true, keepBranch: true })
+    // Its branch was there before.
+    const takeBack = () => removeWorktree(root, path, branch, { discardChanges: true, keepBranch: true })
+    if (mark) {
+      void awaitClaim(mark, path, takeBack)
+      return { ...again, mark }
+    }
+    // As one just made that cannot be marked.
+    await takeBack()
     return { ok: false, error: 'The worktree could not be written to.' }
   },
-  'worktrees:state': async (tree: MarkedTree): Promise<WorktreeState> => {
+  'worktrees:state': async (tree: MarkedTree, used: unknown[] = []): Promise<WorktreeState> => {
     const { root, path, branch, mark } = tree
     const none: WorktreeState = { changes: [], ignored: [], unmerged: null }
     if (!onItsDisks(tree)) return { ...none, kept: 'other' }
     if (!existsSync(root)) return { ...none, repositoryGone: { folderLeft: existsSync(path) } }
     const found = await markedWorktree(root, path, mark)
     if (found === 'other') return { ...none, kept: 'other' }
-    return found === 'gone' ? none : worktreeState(root, path, branch)
+    if (found === 'gone') return none
+    const kept = await workedIn(path, used)
+    return kept ? { ...none, kept } : worktreeState(root, path, branch)
   },
   'worktrees:links': async (tree: MarkedTree) => (onItsDisks(tree) && (await markedWorktree(tree.root, tree.path, tree.mark)) === 'there' ? worktreeLinks(tree.path) : []),
   /** Its name on GitHub, which is all that gh here is told of it (see farRepositories.ts). */
@@ -133,7 +162,7 @@ export const worktreeCalls = {
     if (!at) return { removed: false, branchDeleted: false }
     return cleanArchivedWorktree(at, head, async () => (await archivedAt(tree, used)) !== null, async () => (merged && !tree.keepBranch ? [head] : []))
   },
-  'worktrees:remove': async (tree: MarkedTree, options: { discardChanges: boolean; dropBranch: boolean }): Promise<RemoveWorktreeResult> => {
+  'worktrees:remove': async (tree: MarkedTree, options: { discardChanges: boolean; dropBranch: boolean }, used: unknown[] = []): Promise<RemoveWorktreeResult> => {
     const { root, path, branch, mark, keepBranch } = tree
     if (!onItsDisks(tree)) return { ok: false, reason: 'error', error: 'What is there now is not the worktree Oyakata made.' }
     if (!existsSync(root)) return { ok: false, reason: 'error', error: 'The repository is not there.' }
@@ -141,6 +170,8 @@ export const worktreeCalls = {
     if (found === 'other') return { ok: false, reason: 'error', error: 'What is there now is not the worktree Oyakata made.' }
     // Nothing of it is left but its branch, which may be another's by now.
     if (found === 'gone') return { ok: true, branch: 'kept' }
+    // One may have come since its state was told.
+    if (await workedIn(path, used)) return { ok: false, reason: 'used' }
     return removeWorktree(root, path, branch, { discardChanges: options.discardChanges, dropBranch: options.dropBranch, keepBranch: keepBranch === true })
   },
 }

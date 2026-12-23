@@ -35,12 +35,13 @@ import { cliTokensDir, contextOf, forgetEndedCliTokens, hookSetup, hooksDir, onS
 import { HTML_SCHEME } from './htmlPreview'
 import { findPastClaudeConversation } from './history'
 import { checkedClaudeResumeId, claudeConversationInUse, claudeResumeArg } from './claudeResume'
+import { folderLaunchArg, whatIsAt } from './folderLaunch'
 import { stopWatchingCodexSession } from './codexSessions'
 import { startHookServer } from '../host/hookServer'
 import { startTelemetry } from './telemetry'
 import { proxyFromEnv } from './proxyFromEnv'
 import { startKeepAwake } from './keepAwake'
-import { delegated, noteStatus, startAttention } from './attention'
+import { delegated, noteStatus, notifyMissedTasks, startAttention } from './attention'
 import { farCliCommand, handleCli, installCli, installGuidePlugin } from './cli'
 import { inventoryCommand } from './cliInventory'
 import { pullRequestListCommand } from './cliPullRequest'
@@ -137,7 +138,9 @@ if (envProxy) {
 lookForPageStorage()
 const draftAttachments = new DraftAttachments(app.getPath('userData'))
 const launchResume = claudeResumeArg(process.argv.slice(process.defaultApp ? 2 : 1))
-const isFirstInstance = app.requestSingleInstanceLock(launchResume ? { claudeResume: launchResume.id ?? '' } : {})
+// A folder the program was started with (`Oyakata ~/work`): a New session page is opened for it.
+const launchFolder = folderLaunchArg(process.argv, process.cwd(), process.defaultApp === true)
+const isFirstInstance = app.requestSingleInstanceLock(launchResume ? { claudeResume: launchResume.id ?? '' } : launchFolder ? { folder: launchFolder } : {})
 const uninstalling = process.platform === 'win32' && app.isPackaged && process.argv.includes('--stop-session-host-for-uninstall')
 // The person's shell's PATH (macOS and Linux: see loginShellEnv.ts), asked for at once, while
 // Electron starts.
@@ -188,6 +191,14 @@ protocol.registerSchemesAsPrivileged([
 
 
 const resumeRequests: (string | null)[] = launchResume ? [launchResume.id] : []
+const folderRequests: string[] = launchFolder ? [launchFolder] : []
+// macOS hands over a folder this way (`open -a Oyakata ~/work`), also before the app is ready.
+app.on('open-file', (event, path) => {
+  event.preventDefault()
+  if (uninstalling || !isFirstInstance) return
+  folderRequests.push(path)
+  void drainFolderRequests()
+})
 let desktopStarted = false
 let resuming = false
 
@@ -263,12 +274,34 @@ async function drainClaudeResumeRequests(): Promise<void> {
   }
 }
 
+/** Opens the New session page for each folder asked for from outside, in the window in front. Nothing starts there by itself. */
+async function drainFolderRequests(): Promise<void> {
+  if (!desktopStarted) return
+  for (let folder = folderRequests.shift(); folder !== undefined; folder = folderRequests.shift()) {
+    const found = isAbsolute(folder) ? await whatIsAt(folder) : 'network'
+    if (found === 'network') {
+      resumeProblem('Only a folder on this computer can be opened this way. Choose others on the New session page.', 'この方法で開けるのは、このコンピューターのフォルダーだけです。ほかの場所は「新しいセッション」のページで選んでください。')
+      continue
+    }
+    if (found !== 'folder') {
+      resumeProblem(found === 'missing' ? `The folder is not there: ${folder}` : `This is not a folder: ${folder}`, found === 'missing' ? `フォルダーがありません：${folder}` : `フォルダーではありません：${folder}`)
+      continue
+    }
+    showWindow()
+    const w = openWindows().find((o) => o.win === leadWindow()) ?? openWindows()[0]
+    if (w) showSessionWhenUp(w, `folder:${folder}`)
+  }
+}
+
 app.on('second-instance', (_event, args, _cwd, data) => {
   // Opened at login while already running (signed out and in again quickly): it stays as it is.
   if (uninstalling || args.includes(OPENED_AT_LOGIN_ARG)) return
   if (data && typeof data === 'object' && 'claudeResume' in data) {
     resumeRequests.push(checkedClaudeResumeId(data.claudeResume))
     void drainClaudeResumeRequests()
+  } else if (data && typeof data === 'object' && 'folder' in data && typeof data.folder === 'string') {
+    folderRequests.push(data.folder)
+    void drainFolderRequests()
   } else showWindow()
 })
 
@@ -648,7 +681,7 @@ app.whenReady().then(async () => {
   startScheduledTasks(app.getPath('userData'), startScheduledRun, (sessionId) => workingNow.has(sessionId), () => {
     send('scheduled:changed')
   }, (botId, taskName, prompt, run) => tellBot(botId, { kind: 'schedule', fromTitle: taskName, text: prompt, run }),
-  (taskId) => pullRequestWatchesRemoved(taskWatcher(taskId)), (sessionId) => waitingForTrust.has(sessionId))
+  (taskId) => pullRequestWatchesRemoved(taskWatcher(taskId)), (sessionId) => waitingForTrust.has(sessionId), notifyMissedTasks)
   // The windows open when the app last went, each where it was, showing its workbench. Opened at
   // login, it starts by its icon instead, its windows as if folded: they open when it is clicked.
   if (closesToTray && openedAtLogin(process.argv)) {
@@ -667,6 +700,7 @@ app.whenReady().then(async () => {
   app.on('activate', () => showWindow())
   desktopStarted = true
   void drainClaudeResumeRequests()
+  void drainFolderRequests()
 })
 
 registerQuitCleanup(isFirstInstance, draftAttachments)

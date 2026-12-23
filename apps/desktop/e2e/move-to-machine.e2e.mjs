@@ -13,7 +13,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -73,6 +73,8 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     else if (m.type === 'user') {
       const content = m.message.content
       const text = typeof content === 'string' ? content : content.filter((c) => c.type === 'text').map((c) => c.text).join('')
+      // As if it had been lost on the way.
+      if (text === 'not taken in') continue
       record({ type: 'user', message: { role: 'user', content } })
       const said = [{ type: 'text', text: 'Got it: ' + text + ' on ' + process.platform }]
       const mid = 'msg_' + randomUUID()
@@ -98,6 +100,10 @@ mkdirSync(binHere)
 writeFileSync(join(binHere, 'claude-stand-in.mjs'), agent)
 let env = { HOME: userData, USERPROFILE: userData }
 let home, there, inThere
+/** Ends every connection to the machine, as when the network goes, and the file whose being there has a checkout there wait. */
+let cut, hold
+/** Holds up what goes to the machine, the connection still open, and lets it go on. */
+let stall, goOn
 if (distribution) {
   // --exec: not through the shell there, which would read a quote or $1 itself.
   const inWsl = (args, input) => execFileSync('wsl.exe', ['-d', distribution, '--exec', ...args], { encoding: 'utf8', input: input ?? '', env: { ...process.env, WSL_UTF8: '1' }, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
@@ -124,8 +130,32 @@ if (distribution) {
   writeFileSync(join(home, 'bin', 'claude-stand-in.mjs'), agent)
   writeFileSync(join(home, 'bin', 'claude'), '#!/bin/sh\nexec node "$HOME/bin/claude-stand-in.mjs" "$@"\n', { mode: 0o755 })
   writeFileSync(join(binHere, 'claude'), `#!/bin/sh\nexec node '${join(binHere, 'claude-stand-in.mjs')}' "$@"\n`, { mode: 0o755 })
-  writeFileSync(join(binHere, 'ssh'), `#!/bin/sh\nfor last; do :; done\nunset CLAUDE_CONFIG_DIR\nexport HOME='${home}'\ncd && exec /bin/sh -c "$last"\n`, { mode: 0o755 })
+  writeFileSync(join(binHere, 'ssh'), `#!/bin/sh\nfor last; do :; done\nunset CLAUDE_CONFIG_DIR\nexport HOME='${home}'\ncd && exec node '${join(binHere, 'line.mjs')}' "$last"\n`, { mode: 0o755 })
+  // Apart from what runs there, as ssh is: ended, that goes on and finds its input and output closed.
+  const lines = join(root, 'lines')
+  mkdirSync(lines)
+  writeFileSync(join(binHere, 'line.mjs'), `import { spawn } from 'node:child_process'
+import { rmSync, writeFileSync } from 'node:fs'
+const own = ${JSON.stringify(lines)} + '/' + process.pid
+writeFileSync(own, '')
+const there = spawn('/bin/sh', ['-c', process.argv[2]], { stdio: ['pipe', 'pipe', 'pipe'] })
+there.stdin.on('error', () => {})
+there.stdout.pipe(process.stdout)
+there.stderr.pipe(process.stderr)
+process.stdin.pipe(there.stdin)
+there.on('close', (code) => { rmSync(own, { force: true }); process.exit(code ?? 255) })
+`)
+  cut = () => {
+    for (const pid of readdirSync(lines)) {
+      rmSync(join(lines, pid))
+      process.kill(Number(pid), 'SIGKILL')
+    }
+  }
+  stall = () => readdirSync(lines).forEach((pid) => process.kill(Number(pid), 'SIGSTOP'))
+  goOn = () => readdirSync(lines).forEach((pid) => process.kill(Number(pid), 'SIGCONT'))
+  hold = join(root, 'hold')
   git(home, 'clone', '-q', local, there)
+  writeFileSync(join(there, '.git', 'hooks', 'post-checkout'), `#!/bin/sh\n[ -e '${hold}' ] && touch '${hold}ing'\nwhile [ -e '${hold}' ]; do sleep 0.1; done\n`, { mode: 0o755 })
 }
 const machine = distribution ? `wsl://${distribution}` : 'ssh://dev-box'
 const place = `${machine}${there}`
@@ -246,6 +276,33 @@ try {
   await until(async () => (await page.locator('.composer textarea').first().isEnabled()) && (await page.locator('.composer .stop').count()) === 0)
   await until(() => go.isEnabled(), 90_000)
 
+  // One cut off in the middle: its worktree is being made there.
+  if (cut) {
+    writeFileSync(hold, '')
+    await go.click()
+    await until(() => existsSync(`${hold}ing`), 60_000)
+    cut()
+    check('a move that is cut off says that it is not known what is there', await until(async () => (await dialog.getByRole('alert').innerText()).includes('The worktree may be there all the same.')), await dialog.innerText())
+    // Longer than anything else there is waited for.
+    await new Promise((r) => setTimeout(r, 6000))
+    rmSync(hold)
+    const leftThere = () => inThere(['git', '-C', there, 'for-each-ref', '--format=%(refname)']) + inThere(['git', '-C', there, 'worktree', 'list'])
+    check('what was made for it is taken back there', await until(() => !/fix-login|refs\/oyakata/.test(leftThere())), leftThere())
+    check('and the chat goes on here too', session().cwd === join(local, 'part') && session().vendorSessionId === CONVERSATION && hereNow() === before, JSON.stringify(session()))
+    await until(async () => (await page.locator('.composer textarea').first().isEnabled()) && (await page.locator('.composer .stop').count()) === 0)
+    // The dialog looked there before it was taken back: that is looked at again.
+    await dialog.locator('select').selectOption(place)
+    await until(() => go.isEnabled(), 90_000)
+  }
+
+  // The page hears of the change to the session late, as it can on a busy computer.
+  await app.evaluate(({ BrowserWindow }) => {
+    for (const { webContents } of BrowserWindow.getAllWindows()) {
+      const send = webContents.send
+      webContents.send = (channel, ...args) => void (channel === 'state:patched' ? setTimeout(() => send.call(webContents, channel, ...args), 1500) : send.call(webContents, channel, ...args))
+      setTimeout(() => { webContents.send = send }, 60_000)
+    }
+  })
   await go.click()
   check('the dialog closes once it is there', await until(async () => (await dialog.count()) === 0, 120_000), await dialog.innerText().catch(() => ''))
   const tree = `${there}/.claude/worktrees/fix-login`
@@ -283,6 +340,39 @@ try {
   check('the message sent is in the conversation once, and no longer shown as being sent', await until(async () => (await page.locator('.chat-sent-card').count()) === 0 && (await chat()).split('hello there').length === 3, 15_000), await pane())
   const once = (all) => ['Answered before the move', 'Answered after compacting'].every((text) => all.split(text).length === 2)
   check('with what came before it, once, also from before it was compacted', await until(async () => once(await chat())), await pane())
+
+  if (stall) {
+    const card = page.locator('.chat-sent-card')
+    const back = card.getByText('Put back in the box')
+    stall()
+    await say('held up')
+    check('a message held up on its way says that it is not known whether it arrived', await until(async () => (await card.innerText()).includes('Not known yet whether it arrived'), 20_000), await pane())
+    // Longer than a message on this computer is given.
+    await new Promise((r) => setTimeout(r, 9000))
+    check('and is not offered to be sent again', (await back.count()) === 0, await pane())
+    goOn()
+    check('it arrives once the connection goes on', await until(async () => (await chat()).includes('Got it: held up on linux') && (await card.count()) === 0), await pane())
+    check('and only once', (await chat()).split('Got it: held up').length === 2, await pane())
+    await page.clock.install()
+    await say('not taken in')
+    await until(async () => (await card.count()) === 1)
+    await page.clock.fastForward(9000)
+    check('one that does not show says so too', await until(async () => (await card.innerText()).includes('Not known yet whether it arrived')), await pane())
+    for (let n = 1; n <= 5; n++) {
+      await say(`going on ${n}`)
+      await until(async () => (await chat()).includes(`Got it: going on ${n} on linux`) && (await card.count()) === 1)
+      if (n === 5) check('it is not offered to be sent again before its time', (await back.count()) === 0, await pane())
+      await page.clock.fastForward(17_000)
+    }
+    check('with others sent after it, it is offered to be sent again a minute and a half after it was sent', await until(async () => (await card.innerText()).includes('Not delivered?') && await back.isVisible(), 20_000), await pane())
+    await back.click()
+    check('and goes back in the box', await until(async () => (await card.count()) === 0 && (await page.locator('.composer textarea').first().inputValue()) === 'not taken in'), await pane())
+    stall()
+    await say('never arrived')
+    await until(async () => (await card.innerText()).includes('Not known yet whether it arrived'), 20_000)
+    cut()
+    check('once the connection is lost, it is offered to be sent again', await until(async () => (await card.innerText()).includes('Not delivered?') && await back.isVisible(), 20_000), await pane())
+  }
 
   await reopen()
   check('from then on it is resumed by its ID', await until(() => startsOf(id).at(-1).resume === id && !startsOf(id).at(-1).fork, 90_000), JSON.stringify(starts()))

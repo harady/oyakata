@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { csvParseRows, tsvParseRows } from 'd3-dsv'
+import { dsvFormat } from 'd3-dsv'
 import { t } from './i18n'
 import { cellAfterKey } from './tableMoves'
 
@@ -16,12 +16,13 @@ interface Draft { row: number; column: number; before: string; value: string; sh
  * `onEditCell`: gives a cell a new value in the file, if the text is still `shown`; false when it
  * could not (the file changed meanwhile). Without it, cells cannot be changed.
  */
-export function TablePreview({ text, tabs, onEditCell }: {
+export function TablePreview({ text, delimiter, onEditCell }: {
   text: string
-  tabs: boolean
+  /** What separates its cells. */
+  delimiter: string
   onEditCell?: (row: number, column: number, shown: string, value: string) => boolean
 }) {
-  const rows = useMemo(() => (tabs ? tsvParseRows : csvParseRows)(text), [text, tabs])
+  const rows = useMemo(() => dsvFormat(delimiter).parseRows(text), [text, delimiter])
   const [page, setPage] = useState(0)
   const [order, setOrder] = useState<{ column: number; direction: 'ascending' | 'descending' }>()
   // Kept with each row: where it is in the file, so a change made while sorted goes to that row.

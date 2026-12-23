@@ -163,6 +163,9 @@ export const app: Readonly<Record<string, string>> = {
     '「{title}」を停止して削除しますか？ ワークツリーのフォルダーと、ブランチ {branch} も消えます。',
   'Stop and remove "{title}"? Its worktree is deleted too; the branch {branch} stays.':
     '「{title}」を停止して削除しますか？ ワークツリーのフォルダーも消えます。ブランチ {branch} は残ります。',
+  'Stop and remove "{title}"? Its worktree stays, as Oyakata cannot tell whether another session works in it: {path}': '「{title}」を停止して削除しますか？ ほかのセッションが使っているかを確認できないため、ワークツリーは残します: {path}',
+  'These worktrees made with it stay, as Oyakata cannot tell whether another session works in them: {paths}': '一緒に作成した次のワークツリーは、ほかのセッションが使っているかを確認できないため残します: {paths}',
+  'The session was removed. Oyakata could not tell whether another session works in its worktree, so it was kept: {path}': 'セッションを削除しました。ほかのセッションが使っているかを確認できなかったため、ワークツリーは残しました: {path}',
   'Stop and remove "{title}"? Its worktree stays: another session works in it.': '「{title}」を停止して削除しますか？ ワークツリーは、ほかのセッションが使っているので残します。',
   '{files} and {count} more': '{files} ほか {count} 件',
   'It has links to folders outside it ({links}). Only the links are deleted: what is in those folders stays.':

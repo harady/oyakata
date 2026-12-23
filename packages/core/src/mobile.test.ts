@@ -47,6 +47,15 @@ test('the phone lists the sessions not put away, last active first, with what it
   )
 })
 
+test('a phone is told the colors of changed lines only when they are not the usual ones', () => {
+  const state = createInitialState()
+  const told = (s: AppState) => mobileSnapshot(s, () => 'running', 'en')
+  assert.equal('diffColors' in told(state), false)
+  const set = updateSettings(state, { diffColors: 'blue-orange' })
+  assert.equal(told(set).diffColors, 'blue-orange')
+  assert.equal('diffColors' in told(updateSettings(set, { diffColors: undefined })), false)
+})
+
 test('a session waiting for its folder to be trusted needs the person, and names the whole folder', () => {
   let state: AppState = createInitialState()
   state = addSession(state, { vendor: 'claude', cwd: '/work/app', title: 'Plain' }).state

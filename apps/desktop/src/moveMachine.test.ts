@@ -84,7 +84,9 @@ test('commits not there and changes not committed go along, and nothing changes 
   assert.deepEqual(source.changed.sort(), ['new/deep file.txt', 'src/a.txt', 'src/gone.txt', 'src/new name.txt', 'src/staged.txt'])
   assert.deepEqual(source.stays.sort(), ['.env', 'build/', 'other/'])
   assert.equal(target.branch, null)
-  assert.deepEqual(await commitsToSend(source, known), { count: 1, subjects: ['second'], lfs: false })
+  const { which, ...shown } = await commitsToSend(source, known)
+  assert.deepEqual(shown, { count: 1, subjects: ['second'], lfs: false })
+  assert.match(which, /^[0-9a-f]{64}$/)
 
   assert.ok(made.ok, JSON.stringify(made))
   assert.equal(made.branch, 'feature/x')
@@ -97,6 +99,34 @@ test('commits not there and changes not committed go along, and nothing changes 
   assert.ok(!existsSync(join(made.path, '.env')) && !existsSync(join(made.path, 'other')))
   assert.equal(git(there, 'for-each-ref', 'refs/oyakata'), '')
   git(there, 'fsck', '--connectivity-only')
+})
+
+test('which commits go is told apart by what is there, not only by what is here', async () => {
+  const { here, there } = two()
+  git(here, 'switch', '-qc', 'feature/x')
+  for (const name of ['second', 'third']) {
+    write(here, { [`src/${name}.txt`]: name })
+    commit(here, name)
+  }
+  git(there, 'fetch', '-q', here, 'feature/x:kept')
+  const source = await looked(here)
+  const going = async () => {
+    const target = await lookAtTarget(there, source)
+    return commitsToSend(source, await commitsHere(source.top, target!.tips))
+  }
+  assert.equal((await going()).count, 0)
+  // A branch gone from there takes its commits out of what is known to be there.
+  git(there, 'branch', '-qD', 'kept')
+  const all = await going()
+  assert.equal(all.count, 2)
+  // One more branch there with nothing new in it changes nothing.
+  git(there, 'branch', 'same')
+  assert.equal((await going()).which, all.which)
+  git(here, 'branch', 'part', 'feature/x~1')
+  git(there, 'fetch', '-q', here, 'part:part')
+  const one = await going()
+  assert.deepEqual([one.count, one.subjects], [1, ['third']])
+  assert.notEqual(one.which, all.which)
 })
 
 test('what was taken out of git and is ignored now goes as deleted, with nothing of what is in it', async () => {

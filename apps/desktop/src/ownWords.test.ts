@@ -2,8 +2,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { changeItem, itemsWorkStarted, KEY_IN_COMMAND, type Item, type ItemActor, type ItemChange } from '@oyakata/core'
+import { whyReplaced } from './shared/hostRenewal.ts'
 import { ja } from './renderer/src/i18n.ja.ts'
-import { botProblem, itemLogLines, runDetail, startProblem, worktreeProblem } from './renderer/src/ownWords.ts'
+import { botProblem, itemLogLines, runDetail, whyNotStarted, worktreeProblem } from './renderer/src/ownWords.ts'
 
 // The histories keep the app's own words in English; the screens show them in the person's language.
 
@@ -102,18 +103,25 @@ test('why a worktree was not made is shown in Japanese, with the names as they a
     const shown = worktreeProblem(said, inJapanese)
     assert.match(shown, /[ぁ-ん]/, said)
     assert.match(shown, /web-1/, said)
-    assert.equal(worktreeProblem(said.replace('Please try again.', 'Please choose another.'), en), said.replace('Please try again.', 'Please choose another.'))
+    assert.equal(worktreeProblem(said, en), said)
   }
   assert.equal(worktreeProblem('api: The name fox is taken. Please choose another.', inJapanese), 'api: 「fox」という名前はすでに使われています。別の名前にしてください。')
   assert.equal(worktreeProblem('fatal: could not lock config file', inJapanese), 'fatal: could not lock config file')
 })
 
 test('why a session did not start, or a bot stopped, is shown in Japanese where the words are the app’s', () => {
-  assert.equal(startProblem('The folder is not there: C:\\work', inJapanese), 'フォルダーがありません：C:\\work')
-  assert.match(startProblem('devbox: another machine answers to this name now, so the setup command was not run.', inJapanese), /^devbox：.*[ぁ-ん]/)
-  assert.match(startProblem('my tool was not found on me@dev-box.example. Install it there, then restart this session.', inJapanese), /^my tool が me@dev-box\.example に見つかりません/)
-  assert.match(startProblem(KEY_IN_COMMAND, inJapanese), /[ぁ-ん]/)
-  assert.equal(startProblem('spawn claude ENOENT', inJapanese), 'spawn claude ENOENT')
+  assert.equal(whyNotStarted('The folder is not there: C:\\work', inJapanese), 'フォルダーがありません：C:\\work')
+  assert.match(whyNotStarted('devbox: another machine answers to this name now, so the setup command was not run.', inJapanese), /^devbox：.*[ぁ-ん]/)
+  assert.match(whyNotStarted('my tool was not found on me@dev-box.example. Install it there, then restart this session.', inJapanese), /^my tool が me@dev-box\.example に見つかりません/)
+  assert.match(whyNotStarted(KEY_IN_COMMAND, inJapanese), /[ぁ-ん]/)
+  assert.equal(whyNotStarted('spawn claude ENOENT', inJapanese), 'spawn claude ENOENT')
+  // On another machine: what the app says of it, and what ssh said as it was.
+  assert.match(whyNotStarted('devbox: Its session host did not answer', inJapanese), /^devbox: [^a-z]*$/)
+  assert.equal(whyNotStarted('devbox: Permission denied (publickey).', inJapanese), 'devbox: Permission denied (publickey).')
+  const old = whyReplaced({ fingerprint: 'an older one', renewal: 0, terminals: [1, 2] }, { fingerprint: 'this one', installed: true })
+  const replace = `The session host on devbox must be replaced first, which ends its 2 sessions: ${old}`
+  assert.match(whyNotStarted(replace, inJapanese), /devbox のセッションホスト.* 2 件/)
+  assert.equal(whyNotStarted(replace, en), replace)
   assert.equal(botProblem('Its agent stopped (1).', inJapanese), 'エージェントが終了しました（終了コード 1）。')
   assert.equal(botProblem('Not logged in · Please run /login', inJapanese), 'Not logged in · Please run /login')
 })

@@ -220,6 +220,7 @@ if (args.includes('--no-session-persistence')) {
       }
       // Its hello is answered with what it takes: its built-in commands, and a plugin's skill.
       if (m.type === 'control_request' && m.request.subtype === 'initialize') {
+        appendFileSync(${JSON.stringify(join(userData, 'controls.log'))}, JSON.stringify(m.request) + '\\n')
         const commands = [
           { name: 'compact', description: 'Free up context', argumentHint: '', builtin: true },
           { name: 'model', description: 'Set the AI model', argumentHint: '<model>', builtin: true },
@@ -246,6 +247,17 @@ if (args.includes('--no-session-persistence')) {
         if (m.request.subtype === 'mcp_toggle' && named) named.status = m.request.enabled ? 'connected' : 'disabled'
         if (m.request.subtype === 'mcp_reconnect' && named && named.status === 'failed') named.status = 'connected'
         out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: m.request.subtype === 'mcp_status' ? { mcpServers } : {} } })
+        continue
+      }
+      // A command the turn waits for, moved to the background by the tool call that started it, as Ctrl+B does.
+      if (m.type === 'control_request' && m.request.subtype === 'background_tasks') {
+        appendFileSync(${JSON.stringify(join(userData, 'controls.log'))}, JSON.stringify(m.request) + '\\n')
+        const moved = m.request.tool_use_id === 'toolu_build'
+        if (moved) {
+          out({ type: 'system', subtype: 'task_started', task_id: 'build-proof', task_type: 'local_bash', description: 'Long build', tool_use_id: 'toolu_build', is_backgrounded: true })
+          record({ type: 'user', uuid: 'lbr' + ++n, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_build', content: 'Command running in background with ID: build-proof.' }] } })
+        }
+        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { backgrounded: moved } } })
         continue
       }
       if (m.type === 'control_request' && m.request.subtype === 'stop_task') {
@@ -313,6 +325,12 @@ if (args.includes('--no-session-persistence')) {
       if (text.endsWith('Read the moved file')) appendFileSync(${JSON.stringify(movedPrompt)}, text)
       record({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: m.message.content } })
       await hook('UserPromptSubmit', { prompt: text })
+      if (text === 'long build') {
+        record({ type: 'assistant', uuid: 'lb' + ++n, message: { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_build', name: 'Bash', input: { command: 'npm run build', description: 'Long build of every package, then the app, its installer and the checks that run after it' } }] } })
+        out({ type: 'system', subtype: 'task_started', task_id: 'build-proof', task_type: 'local_bash', description: 'Long build', tool_use_id: 'toolu_build', is_backgrounded: false })
+        held = setTimeout(() => {}, 600_000)
+        continue
+      }
       if (text === 'background work') {
         mkdirSync(taskDir, { recursive: true })
         appendFileSync(shellFile, 'Shell output, still running')
@@ -880,6 +898,57 @@ try {
   }))
   check('and with nothing running, the chip goes', await until(async () => (await tasks.count()) === 0))
   await turnEnded()
+
+  // A command the turn waits for can be moved to the background from its row, as Ctrl+B does in the terminal.
+  check('the chat asks Claude Code to leave tasks moved to the background running when it is stopped',
+    controls().some((c) => c.subtype === 'initialize' && c.perTaskStopAffordance === true), JSON.stringify(controls().filter((c) => c.subtype === 'initialize')))
+  await box.fill('long build')
+  await box.press('Enter')
+  const buildRow = page.locator('.chat-tool', { hasText: 'Long build' }).first()
+  const toBackground = buildRow.getByRole('button', { name: 'Run in background', exact: true })
+  check('the command the turn waits for shows as running', await until(async () => (await buildRow.count()) === 1 && (await buildRow.getAttribute('class')).includes('running')))
+  const rowPlace = () => buildRow.evaluate((el) => {
+    const row = el.querySelector('summary').getBoundingClientRect()
+    const name = el.querySelector('summary').firstElementChild.getBoundingClientRect()
+    return { top: Math.round(row.top), height: Math.round(row.height), nameLeft: Math.round(name.left), nameTop: Math.round(name.top) }
+  })
+  const placeBefore = await rowPlace()
+  check('a command that has just started shows no button yet', (await toBackground.count()) === 0)
+  check('after a moment it shows one, at the end of its row', await until(async () => (await toBackground.count()) === 1))
+  const placeAfter = await rowPlace()
+  check('and nothing on the row or above it moves as it shows', JSON.stringify(placeBefore) === JSON.stringify(placeAfter), JSON.stringify({ placeBefore, placeAfter }))
+  // In a narrow pane, a long command is cut short before the button, which covers none of its words.
+  const paneStyle = await buildRow.evaluate((el) => {
+    const pane = el.closest('.pane')
+    const was = pane.style.cssText
+    pane.style.cssText += ';width:380px;max-width:380px;flex:0 0 380px'
+    return was
+  })
+  const clear = () => buildRow.evaluate((el) => {
+    const words = el.querySelector('summary .tool-summary').getBoundingClientRect()
+    const button = el.querySelector('summary .tool-background').getBoundingClientRect()
+    return words.right <= button.left + 0.5 && button.right <= el.querySelector('summary').getBoundingClientRect().right + 0.5
+  })
+  check('in a pane 380 wide, the button covers none of a long command', await until(async () => (await buildRow.evaluate((el) => Math.round(el.closest('.pane').getBoundingClientRect().width))) === 380 && await clear()),
+    String(await buildRow.evaluate((el) => el.closest('.pane').getBoundingClientRect().width)))
+  for (const scheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme: scheme })
+    await until(async () => (await page.evaluate(() => document.documentElement.dataset.theme)) === scheme)
+    await captureWindow(app, join(shotsDir, 'chat-run-in-background-' + scheme + '.png'))
+  }
+  await page.emulateMedia({ colorScheme: null })
+  await buildRow.evaluate((el, was) => { el.closest('.pane').style.cssText = was }, paneStyle)
+  await toBackground.click()
+  check('pressed, it asks Claude Code to move the very call that runs', await until(() => controls().some((c) => c.subtype === 'background_tasks' && c.tool_use_id === 'toolu_build')))
+  const movedChip = tasks.getByRole('button', { name: 'Background tasks (1 running)', exact: true })
+  check('the command is listed under the background tasks, and its button goes', await until(async () => (await movedChip.count()) === 1 && (await toBackground.count()) === 0))
+  check('the turn goes on meanwhile', (await page.locator('.composer .stop').count()) === 1)
+  await page.locator('.composer .stop').click()
+  await turnEnded()
+  check('stopping the turn leaves the command running in the background, where it can be stopped', await until(async () => (await movedChip.count()) === 1))
+  if ((await movedChip.getAttribute('aria-expanded')) !== 'true') await movedChip.click()
+  await tasks.getByRole('button', { name: 'Stop task Long build', exact: true }).click()
+  check('and stopped there, it goes', await until(async () => (await tasks.count()) === 0))
 
   // A figure the agent showed is drawn in the chat, in a frame that runs nothing; messages after it still show.
   // The same call with nothing to draw: a plain row, and the next message still goes.
@@ -1589,11 +1658,11 @@ try {
       cwd: 'sample app', port: previewServer.address().port, autoPort: true, env: { PREVIEW_LABEL: 'example' },
     }, {
       name: 'Sample API', program: 'serve.mjs', args: ['api'],
-      cwd: 'sample app', port: previewServer.address().port, autoPort: true,
+      cwd: 'sample app', port: previewServer.address().port, autoPort: true, url: 'http://api.localhost:' + previewServer.address().port,
     }],
   })
   writeFileSync(launchFile, launchContents)
-  const startProjectPreview = async (name, file) => {
+  const startProjectPreview = async (name, file, host = 'localhost') => {
     await chatTab.click({ button: 'right' })
     await page.locator('.tab-menu').getByRole('menuitem', { name: 'Terminal', exact: true }).hover()
     await page.locator('.tab-menu').getByText('Quick commands…', { exact: true }).click()
@@ -1608,7 +1677,7 @@ try {
     check(name + ' uses an available port instead of the occupied one', port !== previewServer.address().port, port)
     await chatTab.click()
     const row = localPreviews.locator('.chat-command-preview').filter({ hasText: name })
-    await row.getByText('http://localhost:' + port, { exact: true }).waitFor()
+    await row.getByText('http://' + host + ':' + port, { exact: true }).waitFor()
     return { port, pid, row }
   }
   const site = await startProjectPreview('Sample app', 'app.json')
@@ -1617,7 +1686,7 @@ try {
   check('the browser opens the assigned port and the launch uses the project folder, arguments and environment', await until(() =>
     existsSync(visited) && readFileSync(visited, 'utf8') === 'example:two words'))
   await chatTab.click()
-  const api = await startProjectPreview('Sample API', 'api.json')
+  const api = await startProjectPreview('Sample API', 'api.json', 'api.localhost')
   const readPreview = async (url) => (await fetch(url, { signal: AbortSignal.timeout(2000) })).text()
   check('both project previews are listed on distinct ports', site.port !== api.port && await site.row.isVisible() && await api.row.isVisible())
   await captureWindow(app, join(shotsDir, 'chat-project-previews.png'))

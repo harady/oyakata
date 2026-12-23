@@ -63,7 +63,7 @@ import { worktreeProblem } from './ownWords'
 import { ConversationGoneBar, useConversationGone } from './conversationGone'
 import { MissingAgentNote, useMissingAgent } from './missingAgent'
 import { ChatView, type RewindRequest } from './chat'
-import { handOffTargets } from './handoff'
+import { handOffTargets, LimitHandOff, useHandOffTargets } from './handoff'
 import { HtmlPreview } from './htmlPreview'
 import { ImageFileTab, isPictureFile } from './imageFile'
 import { FileEditor, type FileReference } from './fileEditor'
@@ -130,7 +130,7 @@ type PaneProps = {
   /** A session's worktree taken away outside the app, made again where it was: why it could not be, or null. */
   onMakeWorktreeAgain: (session: Session) => Promise<string | null>
   /** Asks for the folder a session's folder became, moves the session there and starts it. */
-  onMoveFolder: (session: Session) => void
+  onMoveFolder: (session: Session) => Promise<string | null>
   statusOf: (sessionId: string) => SessionStatus
   focusedId: string
   drag: DragSource | null
@@ -162,7 +162,7 @@ type PaneProps = {
   onSetupAllow: (sessionId: string) => void
   onQuickCommands: (sessionId: string, at: { x: number; y: number }) => void
   onContinueIn: (session: Session, form: ContinueIn) => void
-  onHandOff: (session: Session, vendor: VendorId) => void
+  onHandOff: (session: Session, vendor: VendorId) => Promise<void>
   commandFor: (vendor: VendorId) => string
   /** Whether an agent is in the new session list (see the settings). */
   shownFor: (vendor: VendorId) => boolean
@@ -374,7 +374,9 @@ function dropSideAt(e: ReactDragEvent<HTMLElement>, allowEdges: boolean): DropSi
  * what happened, choosing the folder it became, and removing it. It starts again by itself
  * when the folder comes back.
  */
-function FolderGone(props: { session: Session; onChoose: () => void; onRemove: () => void }) {
+/** `onChoose` says why the folder chosen was not taken, or null. */
+function FolderGone(props: { session: Session; onChoose: () => Promise<string | null>; onRemove: () => void }) {
+  const [problem, setProblem] = useState<string | null>(null)
   const resumes = Boolean(props.session.vendorSessionId) && !props.session.clearedAt
   return (
     <div className="pane-gone" role="status">
@@ -383,13 +385,14 @@ function FolderGone(props: { session: Session; onChoose: () => void; onRemove: (
       <p>{t('It starts by itself when the folder is back. If it moved, choose where it is now.')}</p>
       {resumes && <p>{t("Its conversation then goes on from where it was. If the agent cannot find it there, it stops; New conversation in this session, in the tab’s right-click menu, starts a new one.")}</p>}
       <div className="pane-gone-actions">
-        <button className="mini" onClick={props.onChoose}>
+        <button className="mini" onClick={() => void props.onChoose().then(setProblem)}>
           {t('Choose the folder…')}
         </button>
         <button className="mini" onClick={props.onRemove}>
           {t('Remove the session')}
         </button>
       </div>
+      {problem && <p role="alert">{problem}</p>}
     </div>
   )
 }
@@ -503,7 +506,7 @@ export function Pane(props: {
   onSetupAllow: (sessionId: string) => void
   onQuickCommands: (sessionId: string, at: { x: number; y: number }) => void
   onContinueIn: (session: Session, form: ContinueIn) => void
-  onHandOff: (session: Session, vendor: VendorId) => void
+  onHandOff: (session: Session, vendor: VendorId) => Promise<void>
   commandFor: (vendor: VendorId) => string
   /** Whether an agent is in the new session list (see the settings). */
   shownFor: (vendor: VendorId) => boolean
@@ -519,7 +522,7 @@ export function Pane(props: {
   onRemove: (session: Session) => void
   /** A session's worktree taken away outside the app, made again where it was: why it could not be, or null. */
   onMakeWorktreeAgain: (session: Session) => Promise<string | null>
-  onMoveFolder: (session: Session) => void
+  onMoveFolder: (session: Session) => Promise<string | null>
   /** Every tab's ID in order: sessions and files (see isFileTab). */
   tabIds: string[]
   pinnedTabs: string[]
@@ -570,6 +573,8 @@ export function Pane(props: {
   const [fileTools, setFileTools] = useState<HTMLDivElement | null>(null)
   const closeTabMenu = useCallback(() => setTabMenu(null), [])
   const menuSession = tabMenu ? props.tabs.find((tab) => tab.id === tabMenu.sessionId) : undefined
+  // Another machine is not asked for a menu: what the limit's band found there is used.
+  const handOffTo = useHandOffTargets(menuSession ?? null, props.commandFor, false)
   const menuIndex = menuSession ? props.tabIds.indexOf(menuSession.id) : -1
   const auxiliaryTab = paneMenu?.tab
   const auxiliaryIndex = auxiliaryTab ? props.tabIds.indexOf(auxiliaryTab) : -1
@@ -1022,8 +1027,8 @@ export function Pane(props: {
           onNewConversation={!menuSession.draft && menuSession.vendorSessionId && canResume(menuSession.vendor) && ['running', 'waiting', 'exited'].includes(props.statusOf(menuSession.id)) ? () => {
             if (confirm(t('Start a new conversation in "{title}"? The current one will no longer be resumed here.', { title: menuSession.title }))) props.onStartFresh(menuSession)
           } : undefined}
-          handOffTargets={canHandOffNow(menuSession) ? handOffTargets(menuSession.vendor) : undefined}
-          onHandOff={(vendor) => props.onHandOff(menuSession, vendor)}
+          handOffTargets={canHandOffNow(menuSession) ? handOffTargets(menuSession.vendor).filter((v) => !handOffTo || handOffTo.includes(v.id)) : undefined}
+          onHandOff={(vendor) => void props.onHandOff(menuSession, vendor)}
           onClose={closeTabMenu}
         />
       )}
@@ -1155,7 +1160,15 @@ export function Pane(props: {
           {!isDraft && !gone && session.vendor === 'claude' && (
             <LoginEndingBar key={`login-ending:${session.id}`} session={session} command={props.commandFor('claude')} onSignIn={() => props.onSignIn(session)} />
           )}
-          {!isDraft && !gone && <UsageLimitBar key={`limit:${session.id}`} session={session} />}
+          {!isDraft && !gone && (
+            <UsageLimitBar
+              key={`limit:${session.id}`}
+              session={session}
+              hasSession={props.scheduled.hasSession}
+              onOpenSession={props.scheduled.onOpenSession}
+              handOff={canHandOffNow(session) && <LimitHandOff session={session} commandFor={props.commandFor} onHandOff={(vendor) => props.onHandOff(session, vendor)} />}
+            />
+          )}
           {/* The terminal stays attached while the chat is shown: it is the same running agent. */}
           {!gone && (!isDraft || chat) && (
             <div

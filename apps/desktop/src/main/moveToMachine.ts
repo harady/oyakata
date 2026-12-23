@@ -72,7 +72,7 @@ export async function planThere(session: Moving, target: string): Promise<PlanTh
     const at = found.branch
     // What was done on that branch there would be left out, or have to be put together with this.
     if (at && !(known.includes(at.commit) && (await holdsCommit(source, at.commit)))) return blockedBy('ahead', root)
-    const { lfs, ...commits } = await commitsToSend(source, known)
+    const { lfs, which, ...commits } = await commitsToSend(source, known)
     if (lfs) return blockedBy('lfs', root)
     if (recordBytes > FAR_FILE_MAX_BYTES || source.changedBytes > FAR_FILE_MAX_BYTES) return blockedBy('large', root)
     // A branch another folder there has checked out is left to it.
@@ -83,7 +83,8 @@ export async function planThere(session: Moving, target: string): Promise<PlanTh
       to: { path: root, cwd: root, branch: branch?.name ?? null, commit: source.commit, dirty: source.changed.length > 0 },
       blocked: null,
       sends: { machine: machineKey(target)!, recordBytes, commits, changed: source.changed, deleted: source.deleted, stays: source.stays },
-      revision: JSON.stringify([source.state, root, branch, session.vendorSessionId]),
+      // What is there may change too, and with it which commits go.
+      revision: JSON.stringify([source.state, root, branch, session.vendorSessionId, which]),
       there: { machine, source, known, branch, record },
     }
   } catch (err) {
@@ -136,7 +137,7 @@ export async function moveThere(session: Moving, plan: PlanThere, there: There, 
       ['existingWorktree', made.keepsBranch ? 'worktree' : 'worktreeOnBranch', 'account', 'addedFolders'],
     )
     done = kept
-    return kept ? { ok: true, cwd: made.cwd } : { ok: false, error: 'The new location could not be saved, so the conversation stays where it was. A worktree made for it is still there:', left: made.path }
+    return kept ? { ok: true, cwd: made.cwd, goesOn: { vendorSessionId: id, carried } } : { ok: false, error: 'The new location could not be saved, so the conversation stays where it was. A worktree made for it is still there:', left: made.path }
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) }
   } finally {

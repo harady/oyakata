@@ -27,10 +27,13 @@ Starts another session as a tab beside this one. `<agent>` is the id of a built-
 | `--message <text>` | Its first message. For a shell, a command it runs. |
 | `--view <chat\|terminal>` | How to start it. Default: the app's setting. A shell and the terminal-only agents start only in a terminal. |
 | `--worktree <new\|name>` | A new worktree of the folder's repository, or one there already (by its folder name or path). |
+| `--worktree-name <name>` | With `--worktree new`: the name of the worktree, made plain as on the New session page (`Fix login` is `fix-login`). Its branch is that name after the [branch prefix](settings.md) (`worktree-fix-login`). A name that is taken starts nothing. Default: one is chosen. |
+| `--from <branch>` | With `--worktree new`: the branch it starts from, such as `main` or `origin/release`. Default: the project's base branch, else the repository's default. |
 | `--model <model>` | Its model: one the New session page lists for that agent, by its ID or alias, such as `opus`. Default: what a new session in that folder's project starts with (see [settings.md](settings.md)). |
 | `--effort <level>` | Its effort level: one that model takes, such as `high`. |
 | `--permission <mode>` | Its permission mode, one of that agent's own. Claude: `manual`, `acceptEdits`, `plan`, `auto`, `bypassPermissions`. Codex: `read-only`, `workspace-write`, `full-access`. Grok Build: `default`, `acceptEdits`, `plan`, `auto`, `bypassPermissions`. Antigravity: `acceptEdits`, `auto`, `plan`, `bypassPermissions`. |
 | `--item <n>` | Link it to that [item](#items). |
+| `--split` | Show it in a pane beside this session instead of a tab behind it: an empty pane of the workbench, or one split off this session's. The focus stays where it is. With six panes and none empty, it opens as a tab, and the answer says so. |
 | `--report` | Tell this session each time the new one finishes a turn (with its answer) or waits for a person. |
 
 Rules:
@@ -43,6 +46,7 @@ Rules:
 ```
 oyakata session new --agent claude --cwd ../docs --name "Docs"
 oyakata session new --agent codex --worktree new --name "Login fix" --message "Fix the login redirect" --report
+oyakata session new --agent claude --worktree new --worktree-name login-fix --from release --name "Login fix"
 oyakata session new --agent claude --cwd ssh://build-server/home/me/api --name "Build"
 oyakata session new --agent claude --model opus --effort high --name "Plan" --permission plan
 ```
@@ -151,6 +155,21 @@ oyakata schedule add --name "Morning check" --agent claude --weekdays 09:00 --pr
 oyakata schedule add --name "New commits" --agent codex --cron "0 */2 * * *" --file review.md --precheck "node has-new-commits.js"
 ```
 
+### `oyakata schedule edit <name or ID> [options]`
+
+Changes a task that is there. It takes the options of `schedule add`, and changes only what you give: the rest, the task's history and whether it is paused stay as they are. A run going on is not touched; the change counts from the next one.
+
+| Option | Meaning |
+| --- | --- |
+| `--clear <list>` | Take these away, with commas between: `precheck`, `on-pr`, `model`, `effort`. |
+
+With another `--agent`, the model, effort and permission mode of the one before are not kept. A task for a bot takes only a name, a time, a prompt and a check.
+
+```
+oyakata schedule edit "Morning check" --weekdays 10:00
+oyakata schedule edit "New commits" --prompt "Review the new commits" --clear precheck
+```
+
 ### `oyakata schedule pause|resume|remove|run <name or ID>`
 
 Pauses, resumes or removes a task, or runs it now (without its check).
@@ -160,7 +179,8 @@ A task runs later with nobody asking, so it never lets a session do more than it
 - A task added by a command keeps a permission mode no looser than that session's.
 - On Windows, `--precheck` also needs a folder the person has trusted.
 - `--precheck`, and a task for a shell or for an agent with no permission mode, are accepted only from a session that never asks.
-- A session runs, resumes, pauses or removes only a task that may do no more than it may. You can pause or remove any task on the Scheduled page.
+- A session runs, resumes, changes, pauses or removes only a task that may do no more than it may, and a change cannot make it one that may. You can change, pause or remove any task on the Scheduled page.
+- A task whose prompt, agent, folder or options a command changes keeps a permission mode from then on, as one it adds does.
 - A task for a bot goes by the bot's permission mode, as `session send` to that bot does.
 
 Adding and running tasks is limited like starting sessions: at most 3 a minute from one session, and 5 from all.
@@ -203,6 +223,7 @@ oyakata ask --agent codex "How does the sandbox work?"
 | --- | --- |
 | `oyakata file list [--json]` | Lists the file tabs in this session's workbench in pane and tab order. With `--json` each entry in the array has only `path`, `active` (selected in its pane) and `unsaved` (has unsaved edits). No file contents are returned. |
 | `oyakata open <file>` | Opens a file in the app as a tab beside this session. What is on screen does not change and the window is not brought forward. The file must exist. |
+| `oyakata open <folder>` | Opens the **New session** page with the folder chosen, as a tab beside this session; typed in a shell session on screen, it comes to the front. Nothing starts until you send there, and a page you were writing on for another folder stays as it is. The folder must exist on this computer. |
 | `oyakata file diff <file> [--staged] [--json]` | Prepares the file's unstaged (or staged) diff: it is shown unfolded when you open the Changes panel for this session. |
 | `oyakata file open-changed [--json]` | Opens the changed files as tabs, up to 20 at a time. |
 | `oyakata pr list [--json]` | Lists the open pull requests of the app's sessions, in all their repositories, by what each waits for: work, a merge, its agent, or checks and reviewers. Each comes with its sessions. It asks GitHub through your `gh`, and finds a pull request by the branch of a session's worktree, or by `oyakata pr link`. |

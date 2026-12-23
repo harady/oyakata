@@ -5,9 +5,9 @@
 // that looks after the session's terminal sends, so two windows do not both go on, and sessions
 // going on together do so one at a time (see goOnNow).
 
-import { useState, useSyncExternalStore } from 'react'
-import { AFTER_RESET_MS, continuesLimitedChats, isHere, LIMIT_CONTINUES_MAX, limitHasRoom, limitWaitNow, vendorById, type ClaudeStreamEvent, type LimitWait, type Session, type VendorUsage } from '@oyakata/core'
-import { t } from './i18n'
+import { useState, useSyncExternalStore, type ReactNode } from 'react'
+import { AFTER_RESET_MS, continuesLimitedChats, isHere, LIMIT_CONTINUES_MAX, limitHasRoom, limitWaitNow, vendorById, type ClaudeStreamEvent, type LimitWait, type Session, type VendorId, type VendorUsage } from '@oyakata/core'
+import { dateLocale, t } from './i18n'
 import { createListeners } from './listeners'
 import { goOnNow, goOnSince } from './terminalGoOn'
 import { entries, looksAfter, sessionsSource, settingsSource } from './terminalState'
@@ -21,6 +21,8 @@ interface Limit {
   stoppedAt: number
   /** The app was to go on with it, and the time is long past: the person is asked. */
   overdue?: true
+  /** The session that took over from it while this limit held. */
+  handedTo?: { id: string; vendor: VendorId }
 }
 
 export const USAGE_LIMIT_CONTINUE = 'Continue where you left off.'
@@ -40,6 +42,8 @@ const inARow = new Map<string, number>()
 /** Since when each has been free to go on. */
 const dueSince = new Map<string, number>()
 let readings: readonly VendorUsage[] = []
+/** Being handed off, and how many times over: not gone on with meanwhile. */
+const handing = new Map<string, number>()
 let timer: ReturnType<typeof setTimeout> | undefined
 let save: (sessionId: string, wait: LimitWait | undefined) => void = () => {}
 const { subscribe, tell } = createListeners()
@@ -110,7 +114,7 @@ export function look(): void {
       continue
     }
     next = Math.min(next, LOOK_MS)
-    if (asked.has(session.id) || e.status === 'working' || e.status === 'needs-approval') continue
+    if (handing.has(session.id) || asked.has(session.id) || e.status === 'working' || e.status === 'needs-approval') continue
     if (!dueSince.has(session.id)) dueSince.set(session.id, now)
     goOnSince.set(session.id, dueSince.get(session.id)!)
     if (goOnNow(session.id)) goOn(session.id, due === 'early')
@@ -154,12 +158,14 @@ function noteLimit(sessionId: string, event: ClaudeStreamEvent): void {
     const theirs = !again && !ours.has(sessionId) && sessionsSource().find((s) => s.id === sessionId)?.personPending === true
     if (theirs) inARow.delete(sessionId)
     if (!again && !theirs && kept && kept.window === event.window && kept.resetsAt === event.resetsAt) return
-    const limit: Limit = { window: event.window, resetsAt: event.resetsAt, stoppedAt: Date.now() }
+    // Another session has its work until this limit resets: the setting does not have both go on.
+    const handedTo = kept?.window === event.window && (kept?.resetsAt === undefined || Date.now() < kept.resetsAt) ? kept?.handedTo : undefined
+    const limit: Limit = { window: event.window, resetsAt: event.resetsAt, stoppedAt: Date.now(), ...(handedTo ? { handedTo } : {}) }
     set(sessionId, limit)
     dueSince.delete(sessionId)
     if (!looksAfter(sessionId)) return
     const chosen = !!waitOf(sessionId)
-    const goesOn = (chosen && !theirs) || (continuesLimitedChats(settingsSource()) && (inARow.get(sessionId) ?? 0) < LIMIT_CONTINUES_MAX)
+    const goesOn = (chosen && !theirs) || (!handedTo && continuesLimitedChats(settingsSource()) && (inARow.get(sessionId) ?? 0) < LIMIT_CONTINUES_MAX)
     // Asked at the reset and refused still: the person is asked again.
     if (!goesOn || limit.resetsAt === undefined || (again && !again.early)) {
       if (chosen) save(sessionId, undefined)
@@ -190,6 +196,26 @@ export function cancelLimitContinuation(sessionId: string): void {
   if (waitOf(sessionId)) save(sessionId, undefined)
 }
 
+/**
+ * Hands a session off. It does not go on by itself meanwhile, nor, once another session has its work,
+ * for this limit; when none was opened, its choice to go on stays.
+ */
+export async function handingOff(sessionId: string, handOff: () => Promise<{ id: string; vendor: VendorId } | null>): Promise<void> {
+  handing.set(sessionId, (handing.get(sessionId) ?? 0) + 1)
+  try {
+    const handedTo = await handOff()
+    const limit = all.get(sessionId) ?? waitOf(sessionId)
+    if (!handedTo || !limit) return
+    set(sessionId, { stoppedAt: limit.stoppedAt, handedTo, ...(limit.window ? { window: limit.window } : {}), ...(limit.resetsAt ? { resetsAt: limit.resetsAt } : {}) })
+    cancelLimitContinuation(sessionId)
+  } finally {
+    const left = handing.get(sessionId)! - 1
+    if (left) handing.set(sessionId, left)
+    else handing.delete(sessionId)
+    look()
+  }
+}
+
 export function limitWindowLabel(window: string | undefined): string {
   if (window === 'five_hour') return t('5-hour')
   if (window === 'seven_day') return t('weekly')
@@ -202,11 +228,12 @@ export function resetTimeText(at: number, now = Date.now()): string {
   const today = new Date(now)
   const sameDay = d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth() && d.getDate() === today.getDate()
   return sameDay
-    ? d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
-    : d.toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+    ? d.toLocaleTimeString(dateLocale(), { hour: 'numeric', minute: '2-digit' })
+    : d.toLocaleString(dateLocale(), { weekday: 'short', hour: 'numeric', minute: '2-digit' })
 }
 
-export function UsageLimitBar(props: { session: Session }) {
+/** `handOff` (see LimitHandOff) is shown until another session has taken over, and again once that one is gone. */
+export function UsageLimitBar(props: { session: Session; handOff?: ReactNode; hasSession: (id: string) => boolean; onOpenSession: (id: string) => void }) {
   const id = props.session.id
   const seen = useSyncExternalStore(subscribe, () => all.get(id))
   const wait = props.session.limitWait
@@ -218,13 +245,15 @@ export function UsageLimitBar(props: { session: Session }) {
   const agent = vendorById(props.session.vendor).label
   const kind = limitWindowLabel(limit.window)
   const canSchedule = limit.resetsAt !== undefined
+  const handedTo = seen?.handedTo && props.hasSession(seen.handedTo.id) ? seen.handedTo : null
   return (
-    <div className="sign-in-bar usage-limit" role="status">
+    <div className="sign-in-bar usage-limit limit-bar" role="status">
       <span>
         {canSchedule
           ? t('{agent} hit its {kind} limit. It resets at {time}.', { agent, kind, time: resetTimeText(limit.resetsAt!) })
           : t('{agent} hit its {kind} limit.', { agent, kind })}
         {wait && canSchedule ? ' ' + t('The app will continue then.') : ''}
+        {handedTo ? ' ' + t('Handed off to {agent}.', { agent: vendorById(handedTo.vendor).label }) : ''}
         {seen?.overdue && refused ? ' ' + t('The message could not be sent. Try again in a moment.') : ''}
       </span>
       {seen?.overdue && (
@@ -243,6 +272,7 @@ export function UsageLimitBar(props: { session: Session }) {
           {wait ? t('Do not continue automatically') : t('Continue when it resets')}
         </button>
       )}
+      {handedTo ? <button className="mini" onClick={() => props.onOpenSession(handedTo.id)}>{t('Open the new session')}</button> : props.handOff}
     </div>
   )
 }
