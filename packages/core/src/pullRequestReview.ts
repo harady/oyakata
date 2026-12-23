@@ -65,14 +65,15 @@ export interface ReviewStanding {
   open: boolean
   author: string
   login: string
-  reviews: { id: number; author: string; state: string; body: string }[]
+  /** `comments`: how many it has on lines, and the words of one of them. */
+  reviews: { id: number; author: string; state: string; body: string; comments?: { count: number; one: string } }[]
 }
 
 export const REVIEW_STANDING_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
   viewer { login }
   repository(owner: $owner, name: $name) { pullRequest(number: $number) {
     headRefOid state author { login }
-    reviews(last: 50) { nodes { databaseId state body author { login } } }
+    reviews(last: 50) { nodes { databaseId state body author { login } comments(first: 1) { totalCount nodes { body } } } }
   } }
 }`
 
@@ -85,6 +86,11 @@ export function parseReviewStanding(answer: unknown): ReviewStanding | null {
     const l = (who as { login?: unknown } | null)?.login
     return typeof l === 'string' ? l : ''
   }
+  const commentsOf = (raw: unknown) => {
+    const c = raw as { totalCount?: unknown; nodes?: ({ body?: unknown } | null)[] } | null | undefined
+    const one = Array.isArray(c?.nodes) ? c.nodes[0]?.body : undefined
+    return typeof c?.totalCount === 'number' ? { comments: { count: c.totalCount, one: typeof one === 'string' ? one : '' } } : {}
+  }
   const nodes = (pull.reviews as { nodes?: unknown } | null)?.nodes
   return {
     head: pull.headRefOid,
@@ -92,7 +98,7 @@ export function parseReviewStanding(answer: unknown): ReviewStanding | null {
     author: loginOf(pull.author),
     login,
     reviews: (Array.isArray(nodes) ? nodes : []).flatMap((n: Record<string, unknown> | null) =>
-      n && typeof n.databaseId === 'number' ? [{ id: n.databaseId, author: loginOf(n.author), state: String(n.state), body: typeof n.body === 'string' ? n.body : '' }] : []),
+      n && typeof n.databaseId === 'number' ? [{ id: n.databaseId, author: loginOf(n.author), state: String(n.state), body: typeof n.body === 'string' ? n.body : '', ...commentsOf(n.comments) }] : []),
   }
 }
 
@@ -102,11 +108,24 @@ export interface UnsureReview {
   review: ReviewToSubmit
 }
 
+/** The reviews kept in a file, by pull request; what is not one is left out. */
+export function parseUnsureReviews(kept: unknown): Record<string, UnsureReview> {
+  if (!kept || typeof kept !== 'object' || Array.isArray(kept)) return {}
+  return Object.fromEntries(Object.entries(kept as Record<string, Partial<UnsureReview> | null>).flatMap(([pull, u]) => {
+    const review = reviewToSubmit(u?.review)
+    return review && Array.isArray(u?.before) ? [[pull, { before: u.before.filter((id) => typeof id === 'number'), review }] as const] : []
+  }))
+}
+
 /** Whether the review that may or may not have gone is among the reviews now. */
 export function reviewArrived(unsure: UnsureReview, now: ReviewStanding): boolean {
   const words = (s: string) => s.replace(/\r\n/g, '\n').trim()
+  const { comments } = unsure.review
+  // A reply to a comment is a review without words to GitHub too: what is on the lines tells them apart.
+  const sameLines = (r: ReviewStanding['reviews'][number]) => !r.comments ||
+    (r.comments.count === comments.length && (!comments.length || comments.some((c) => words(c.body) === words(r.comments!.one))))
   return now.reviews.some((r) => !unsure.before.includes(r.id) && r.author.toLowerCase() === now.login.toLowerCase() &&
-    r.state === STATE[unsure.review.verdict] && words(r.body) === words(unsure.review.body))
+    r.state === STATE[unsure.review.verdict] && words(r.body) === words(unsure.review.body) && sameLines(r))
 }
 
 /** Whether two reviews say the same, so that sending the second would only repeat the first. */

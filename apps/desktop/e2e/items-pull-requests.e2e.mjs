@@ -146,6 +146,20 @@ try {
   await merge.getByRole('button', { name: 'Create a merge commit' }).click()
   check('then merges it', await until(async () => (await merge.count()) === 0) && writes().at(-1)?.merge === 'repos/example/web/pulls/131' && writes().at(-1)?.head === HEAD, JSON.stringify(writes()))
 
+  // A session's long name leaves room for why its pull request is there, also in a narrow window.
+  const room = await group('needs-work').locator('.items-pick', { hasText: '#77' }).evaluate(async (row) => {
+    const list = row.closest('.items-page')
+    list.style.width = '560px'
+    const owner = row.querySelector('.items-owner')
+    const was = owner.textContent
+    owner.textContent = 'Rework how the search results are kept and put in order'
+    const seen = { said: row.querySelector('.items-said').clientWidth, over: row.scrollWidth - row.clientWidth }
+    owner.textContent = was
+    list.style.width = ''
+    return seen
+  })
+  check('a long name of a session leaves room for the reason', room.said > 40 && room.over <= 0, JSON.stringify(room))
+
   await list.getByRole('radio', { name: /^Items/ }).click()
   check('the items are one press away', await until(async () => (await list.innerText()).includes('No items yet')))
   await list.getByRole('radio', { name: /^Pull requests/ }).click()
