@@ -8,9 +8,9 @@ import { questionsOf } from './dialogs.mjs'
 /**
  * `repository`: its folder there, with a worktree of the branch `fix` at `tree`. `place`: a folder there, as the app names it.
  * `pick`: chooses the repository's folder on the New session page. `exists`, `write` and `branches` look at that machine.
- * `takeAway`: has git there remove a worktree. `cut`: has it out of reach from then on, until what it gives is called.
+ * `link`: makes a link (on Windows a junction) to a folder there, at a path. `takeAway`: has git there remove a worktree. `cut`: has it out of reach from then on, until what it gives is called.
  */
-export async function checkWorktreesThere(page, check, until, { userData, repository, tree, place, pick, exists, write, branches, takeAway, cut, shot }) {
+export async function checkWorktreesThere(page, check, until, { userData, repository, tree, place, pick, exists, write, branches, link, takeAway, cut, shot }) {
   const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
   const draft = page.locator('.new-page')
   const chip = draft.locator('.worktree-chip')
@@ -113,6 +113,10 @@ export async function checkWorktreesThere(page, check, until, { userData, reposi
   await remove(first.session())
   check('removing the session asks about what is not committed there, and a no keeps it', (await until(async () => /note\.txt/.test(await asked()), 60_000)) && !!first.session() && exists(`${first.path}/note.txt`), await asked())
   await questions.sayNoTo(null)
+  // A link in it to the other worktree, which holds a file of its own.
+  write(`${tree}/kept.txt`)
+  link(tree, `${first.path}/way-out`)
+  check('a link in it leads to another folder', exists(`${first.path}/way-out/kept.txt`))
   await remove(first.session())
   const command = page.getByRole('button', { name: 'Run it', exact: true })
   check('the archive command is asked about too', await until(() => command.isVisible(), 60_000), await asked())
@@ -120,7 +124,7 @@ export async function checkWorktreesThere(page, check, until, { userData, reposi
   await command.click()
   check('a yes deletes the worktree there, and its branch', (await until(() => !first.session(), 90_000)) && (await until(() => !exists(first.path))) && !branches().includes('worktree-try-it'), `${await asked()} ${branches().join()}`)
   check('after the command ran in it', exists(`${repository}/.claude/worktrees/said.txt`))
-  check('and nothing of the one that was there', exists(tree) && branches().includes('fix'), branches().join())
+  check('and nothing of the one that was there, which a link in it led to', exists(`${tree}/kept.txt`) && exists(`${tree}/a.txt`) && branches().includes('fix'), branches().join())
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   const settings = page.locator('.modal.settings')

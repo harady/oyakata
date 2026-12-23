@@ -7,6 +7,7 @@ import type { BotWakeInfo } from '../../shared/api'
 import { ChipMenu, MenuItem, MenuList, offeredPermissions, SessionOptionsChips } from './agents'
 import { MissingAgentNote, useMissingAgent } from './missingAgent'
 import { botTemplates, type BotTemplate } from './botTemplates'
+import { notHereText } from './farFolder'
 import { t } from './i18n'
 import { createListeners } from './listeners'
 import { revealLabel } from './terminalSearch'
@@ -212,7 +213,10 @@ export function BotDialog(props: { bot?: Bot; vendor: VendorId; commandFor: (ven
   }
   const addFolder = async () => {
     const folder = await window.oyakata.pickFolder()
-    if (folder) setProjects((list) => (list.includes(folder) ? list : [...list, folder].slice(0, BOT_PROJECTS_MAX)))
+    if (!folder) return
+    const why = notHereText(folder)
+    setError(why ?? '')
+    if (!why) setProjects((list) => (list.includes(folder) ? list : [...list, folder].slice(0, BOT_PROJECTS_MAX)))
   }
   const create = async () => {
     if (making) return
