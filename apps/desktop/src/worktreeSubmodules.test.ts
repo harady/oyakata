@@ -14,6 +14,7 @@ Object.assign(process.env, { GIT_CONFIG_COUNT: '4', GIT_CONFIG_KEY_0: 'protocol.
 loadAsBuilt()
 const { createWorktree, createWorktrees, makeWorktreeAgain, removeWorktree, worktreeState } = await import('./main/worktrees.ts')
 const { fillSubmodules } = await import('./main/worktreeSubmodules.ts')
+const { BASE_FETCH_MS, START_WAIT_MS, SUBMODULES_MS } = await import('./shared/worktreeWaits.ts')
 
 const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'oyakata-fill-')))
 after(() => rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
@@ -80,10 +81,24 @@ test('a new worktree has the submodules the main folder uses, those in them too,
 test('one out of time is left empty', async () => {
   const path = join(base, 'late')
   git(root, 'worktree', 'add', '-q', '-b', 'late', path)
-  const empty = await fillSubmodules(root, path, 1)
+  const empty = await fillSubmodules(root, path, Date.now() + 1)
   assert.deepEqual(empty, [{ path: 'libs/one', reason: 'It took too long.' }, { path: 'my tool', reason: 'It took too long.' }])
   assert.deepEqual(readdirSync(join(path, 'my tool')), [])
   assert.equal(git(path, 'status', '--porcelain'), '')
+})
+
+test('the repositories of a project have one time limit together', async () => {
+  const both = await createWorktrees(repository('web'), [root], {}, undefined, Date.now())
+  assert.ok(both.ok)
+  assert.deepEqual(both.emptySubmodules, [{ path: 'app/libs/one', reason: 'It took too long.' }, { path: 'app/my tool', reason: 'It took too long.' }])
+})
+
+test('a session is made before those who asked for it stop waiting', () => {
+  // With servers that do not answer: the submodules' until their end, then two more repositories' branches.
+  assert.ok(SUBMODULES_MS + 2 * BASE_FETCH_MS < START_WAIT_MS)
+  // The session host's own wait, in a program of its own.
+  const host = /CLI_ANSWER_MS = ([\d_]+)/.exec(readFileSync(new URL('./host/index.ts', import.meta.url), 'utf8'))
+  assert.ok(START_WAIT_MS < Number(host![1]!.replaceAll('_', '')))
 })
 
 test('an address a branch brings is not used', async () => {

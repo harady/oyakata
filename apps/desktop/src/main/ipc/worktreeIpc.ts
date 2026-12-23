@@ -13,6 +13,7 @@ import { isFullPath, isLocalPath } from '../pathChecks'
 import { foundTerminal } from '../sessionHost'
 import { addCleanupRecord, readCleanupRecords } from '../worktreeCleanupLog'
 import { checkArchivedWorktree, cleanArchivedWorktree, createWorktreeForPullRequest, createWorktrees, inRepository, listWorktrees, madeWorktree, makeWorktreeAgain, matchesCheckoutLocation, removeWorktree, repositoryRoot, startingPoints, worktreeHasChanges, worktreeLinks, worktreeOf, worktreeOptionsFrom, worktreesTogether, worktreeState } from '../worktrees'
+import { submodulesEnd } from '../worktreeSubmodules'
 
 export function registerWorktreeIpc(ipcMain: IpcMain): void {
   // Only a definite miss can explain an empty result. No extra Git process.
@@ -172,13 +173,14 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
     // One that was there before its session is not the app's to take away, made again or not.
     // Made side by side, in the folder of their name: the one its own is in.
     const together = tree.name ? { name: tree.name, container: dirname(tree.path) } : {}
-    const again = await makeWorktreeAgain(tree.root, tree.path, tree.branch, tree.existing ? undefined : { keepBranch: tree.keepsBranch === true, ...together })
+    const end = submodulesEnd()
+    const again = await makeWorktreeAgain(tree.root, tree.path, tree.branch, tree.existing ? undefined : { keepBranch: tree.keepsBranch === true, ...together }, end)
     // Those made with it too; the pane says which folder is still not there.
     if (!again.ok) return again
     const empty = [...(again.emptySubmodules ?? [])]
     for (const other of tree.others ?? []) {
       if (existsSync(other.path)) continue
-      const next = await makeWorktreeAgain(other.root, other.path, other.branch, { keepBranch: false, ...together })
+      const next = await makeWorktreeAgain(other.root, other.path, other.branch, { keepBranch: false, ...together }, end)
       if (next.ok) empty.push(...inRepository(other.root, next.emptySubmodules))
     }
     return { ok: true, ...(empty.length ? { emptySubmodules: empty } : {}) }

@@ -14,11 +14,11 @@ import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { EmptySubmodule } from '../shared/api'
+import { SUBMODULES_MS } from '../shared/worktreeWaits'
 import { startGit } from './gitCloneStart'
 import { git, SAFE_GIT } from './worktrees'
 
-/** The agent waits for this, so it is not for ever; what is not there by then is left empty. */
-const FILL_MS = 2 * 60_000
+const TOO_LONG = 'It took too long.'
 /** How long the end of a git that was stopped is waited for. */
 const KILL_WAIT_MS = 3000
 /** Fetched at the same time, among those of one repository. */
@@ -53,21 +53,21 @@ function why(output: string): string {
 
 /** Runs git until `end`; null when it did what was asked, else why not. */
 function run(cwd: string, args: string[], end: number): Promise<string | null> {
+  if (Date.now() >= end) return Promise.resolve(TOO_LONG)
   return new Promise((done) => {
     let output = ''
     let late = false
-    const tooLong = 'It took too long.'
     const child = startGit([...SAFE_GIT, ...args], cwd)
     const timer = setTimeout(() => {
       late = true
       child.kill()
       // Something it started can hold its output open, and the end then never comes.
-      setTimeout(() => done(tooLong), KILL_WAIT_MS)
-    }, Math.max(0, end - Date.now()))
+      setTimeout(() => done(TOO_LONG), KILL_WAIT_MS)
+    }, end - Date.now())
     child.onOutput((text) => { output = (output + text).slice(-20_000) })
     child.onEnd((code, error) => {
       clearTimeout(timer)
-      done(late ? tooLong : code === 0 ? null : error ?? why(output))
+      done(late ? TOO_LONG : code === 0 ? null : error ?? why(output))
     })
   })
 }
@@ -121,12 +121,15 @@ async function fill(level: Level, end: number, empty: EmptySubmodule[]): Promise
   }))
 }
 
-/** Fills the submodules of a new worktree of `root`'s. Those that could not be fetched, with why. */
-export async function fillSubmodules(root: string, worktree: string, ms = FILL_MS): Promise<EmptySubmodule[]> {
+/** Until when the submodules of worktrees whose making begins now are fetched. */
+export const submodulesEnd = (): number => Date.now() + SUBMODULES_MS
+
+/** Fills the submodules of a new worktree of `root`'s, until `end`. Those that could not be fetched, with why. */
+export async function fillSubmodules(root: string, worktree: string, end: number): Promise<EmptySubmodule[]> {
   if (!existsSync(join(worktree, '.gitmodules'))) return []
   const [own, main] = await Promise.all([worktree, root].map((folder) => git(folder, ['rev-parse', '--absolute-git-dir'], 10_000)))
   if (!own!.ok || !main!.ok) return []
   const empty: EmptySubmodule[] = []
-  await fill({ folder: worktree, gitDir: own!.out.trim(), mainGitDir: main!.out.trim(), mainConfig: null, prefix: '' }, Date.now() + ms, empty)
+  await fill({ folder: worktree, gitDir: own!.out.trim(), mainGitDir: main!.out.trim(), mainConfig: null, prefix: '' }, end, empty)
   return empty.sort((a, b) => (a.path < b.path ? -1 : 1))
 }
