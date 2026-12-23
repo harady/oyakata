@@ -11,7 +11,7 @@ import { unknownKeys } from './unknownKeys.ts'
 import type { AppState, Session, SessionView, VendorId } from './index.ts'
 import { VENDORS, hasChatView, isCustomAgentId, isRemovedAgent, validCustomAgents, vendorById, type CustomAgent } from './index.ts'
 import { acpAgentArgs } from './acpAgents.ts'
-import { isHere, machineKey } from './place.ts'
+import { isHere, isOnMachine, machineKey } from './place.ts'
 import { cleanLaunchOptions, hasLaunchOptions, isValidOptionValue, permissionChoices, PERMISSION_LEVELS, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
 import { accountEnv, cleanAccounts, hasAccounts, type AccountVendor, type VendorAccount } from './accounts.ts'
 import { cleanBranchPrefix, DEFAULT_BRANCH_PREFIX } from './worktrees.ts'
@@ -1808,6 +1808,15 @@ export function trustFolder(state: AppState, folder: string): AppState {
   const clean = cleanFolder(folder)
   if (!clean || folderTrustedHere(state.settings, clean)) return state
   return { ...state, settings: { commands: {}, ...state.settings, trustedFolders: [...(state.settings?.trustedFolders ?? []), clean] } }
+}
+
+/** What was trusted on a machine (see machineKey in place.ts) no longer is: another one answers to its name. */
+export function forgetTrustOn(state: AppState, machine: string): AppState {
+  const trusted = state.settings?.trustedFolders ?? []
+  const left = trusted.filter((folder) => !isOnMachine(folder, machine))
+  if (left.length === trusted.length) return state
+  const { trustedFolders: _gone, ...settings } = state.settings!
+  return { ...state, settings: left.length ? { ...settings, trustedFolders: left } : settings }
 }
 
 /**

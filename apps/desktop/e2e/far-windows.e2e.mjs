@@ -131,9 +131,10 @@ utimesSync(join(copies, 'code-0123456789abcdef'), new Date(0), new Date(0))
 const removed = await tidyFar(start, ready)
 check('a copy an earlier version left is removed', removed.join() === 'code-0123456789abcdef' && readdirSync(copies).length === 2, `${removed} of ${readdirSync(copies)}`)
 
-const env = await farEnv(start, ready)
+const { env, word } = await farEnv(start, ready)
 const path = env.Path ?? env.PATH
 check('the environment there is had', path?.toLowerCase().includes('system32') && env.USERPROFILE?.toLowerCase() === home.toLowerCase() && !env.SSH_CONNECTION, JSON.stringify(env).slice(0, 500))
+check('and the machine has a word of its own', /^[0-9a-f-]{36}$/.test(word ?? '') && readFileSync(join(ready.data, 'machine-word'), 'utf8').trim() === word, word)
 const folder = await putFarFiles(start, ready, 's1', { 'settings.json': { text: '{"a":"é"}' } })
 check("a session's own file is put there", readFileSync(join(folder, 'settings.json'), 'utf8') === '{"a":"é"}', folder)
 await keepFarFilesOf(start, ready, [])
