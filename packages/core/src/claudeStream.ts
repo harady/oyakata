@@ -129,7 +129,6 @@ export type ClaudeStreamEvent =
 
 const MAX_LINE = 4_000_000
 
-
 /** Reads one line of the stream. Lines the app has no use for give nothing. */
 export function parseClaudeStreamLine(line: string): ClaudeStreamEvent[] {
   if (!line || line.length > MAX_LINE) return []
