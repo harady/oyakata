@@ -171,7 +171,7 @@ export function ScheduledPage(props: {
   useEffect(() => {
     if (!draftFolder) return
     let current = true
-    void window.oyakata.listWorktrees(draftFolder).then((list) => {
+    void window.oyakata.listWorktrees(draftFolder).catch(() => null).then((list) => {
       if (current) setCheckouts({ folder: draftFolder, list })
     })
     return () => {
@@ -247,7 +247,7 @@ export function ScheduledPage(props: {
     if (asks) return setProblem('')
     // Whether it is paused is changed by Pause and Resume, not by saving the rest.
     // Looked at again now: the earlier look may not have ended (or was for another folder).
-    const repository = draft.worktree ? (await window.oyakata.listWorktrees(draft.cwd)) !== null : false
+    const repository = draft.worktree ? (await window.oyakata.listWorktrees(draft.cwd).catch(() => null)) !== null : false
     const done = await window.oyakata.saveScheduledTask({ ...draft, launch: cleanLaunchOptions(draft.launch), worktree: repository ? true : undefined }, !!saved)
     if (!done) return setProblem(t('It could not be saved.'))
     setProblem('')

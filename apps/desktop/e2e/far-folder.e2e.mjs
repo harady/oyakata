@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
 import { changedRepository, checkChangesThere, gitIn } from './farChanges.mjs'
 import { checkFilesThere } from './farFiles.mjs'
+import { checkWorktreesThere } from './farWorktrees.mjs'
 import { closeApp, rootArgs, tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -54,7 +55,7 @@ if (linux) changedRepository((name, text) => writeFileSync(join(there, 'work', '
 writeFileSync(join(home, '.ssh', 'config'), 'Host dev-box away\n  User me\nHost *.example.com\n  User other\n')
 writeFileSync(join(there, '.bashrc'), 'PATH=$HOME/bin:$PATH\n')
 writeFileSync(join(there, '.bash_profile'), '. ~/.bashrc\n')
-writeFileSync(join(there, 'bin', 'claude'), '#!/bin/sh\necho "{\\"loggedIn\\": false}"\n', { mode: 0o755 })
+writeFileSync(join(there, 'bin', 'claude'), '#!/bin/sh\nif [ "$1" = auth ]; then echo "{\\"loggedIn\\": false}"; else exec cat; fi\n', { mode: 0o755 })
 writeFileSync(
   join(bin, 'ssh'),
   `#!/bin/sh
@@ -208,6 +209,10 @@ try {
     }, 30_000), (await files.innerText()).slice(0, 600))
     writeFileSync(join(work, 'after-the-cut.txt'), '')
     check('and a file made after that shows', await until(() => files.locator('[data-path="after-the-cut.txt"]').isVisible(), 30_000), (await files.innerText()).slice(0, 600))
+
+    const tree = join(there, 'work', 'the fix')
+    gitIn(work)('worktree', 'add', '-q', '-b', 'fix', tree)
+    await checkWorktreesThere(page, check, until, { userData, repository: work, tree, place: (path) => `ssh://dev-box${path}`, shot })
   } else if (windowsHost) {
     await panel.getByRole('radio', { name: new RegExp(`^${windowsHost}`) }).click()
     await connect.click()

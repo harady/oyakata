@@ -6,7 +6,8 @@
 // What may be asked is limited twice. Here, only about a folder of one of the app's sessions on that
 // machine, a repository found in it, or what is in one. There, the worker has the same list
 // (FarAllowed) and checks each request against it as one is here, following links before it reads;
-// and it has only the calls of the tables in farCalls.
+// and it has only the calls of the tables in farCalls. The worktrees of a repository are the exception:
+// they are looked for before a session is there, in a folder the person picked (see askMachine).
 
 import { parsePlace, placeText } from '@oyakata/core'
 import { eachLine, FAR_ANSWER } from '../shared/farJobs'
@@ -64,6 +65,8 @@ const forward = (path: string): string => path.replaceAll('\\', '/')
 
 class FarFolders {
   allowed: FarAllowed = { folders: [], trusted: [], inside: {} }
+  /** How many questions about a folder picked for a new session wait for their answer (see askMachine). */
+  picking = 0
   private program: FarProgram | null = null
   private n = 0
   private readonly machine: Machine
@@ -202,6 +205,9 @@ export function setFarFolders(folders: readonly string[], trusted: readonly stri
   }
   for (const [key, far] of machines) {
     if (there.has(key)) continue
+    far.allowed = { folders: [], trusted: [], inside: {} }
+    // Ended when it rests, or the next time this is told.
+    if (far.picking) continue
     far.stop()
     machines.delete(key)
   }
@@ -223,6 +229,24 @@ export async function askFar<T>(place: string, call: string, args: (path: string
   const allowed = far && [...far.allowed.folders, ...Object.values(far.allowed.inside).flat()].some((folder) => at.path === folder || at.path.startsWith(`${folder.replace(/\/+$/, '')}/`))
   if (!at || !far || !allowed) return { ok: false, why: 'failed', message: 'Not in a folder of a session' }
   return (await far.ask(call, args(at.path))) as FarAnswer<T>
+}
+
+/**
+ * Asks about the worktrees of the repository of `place`, a folder on another machine that the person
+ * picked: no session has to be there yet. Only what farCalls/worktrees.ts has is asked this way.
+ */
+export async function askMachine<T>(place: string, call: `worktrees:${string}`, args: (path: string) => unknown[]): Promise<FarAnswer<T>> {
+  const at = parsePlace(place)
+  if (!at?.machine) return { ok: false, why: 'failed', message: 'Not a folder on another machine' }
+  const key = machineName(at.machine)
+  const far = machines.get(key) ?? new FarFolders(at.machine)
+  machines.set(key, far)
+  far.picking++
+  try {
+    return (await far.ask(call, args(at.path))) as FarAnswer<T>
+  } finally {
+    far.picking--
+  }
 }
 
 /** The repositories in a session's folder on another machine that is in none itself, as places; none while that is not known. */

@@ -10,6 +10,15 @@ export interface WorktreeList {
   worktrees: { path: string; branch: string; name?: string }[]
 }
 
+/** The branches a new worktree may start from, newest first, and the one it starts from unless another is picked. */
+export interface StartingPoints {
+  root: string
+  default: string | null
+  branches: string[]
+  /** Those checked out in a worktree, the repository's main folder too. */
+  inUse: string[]
+}
+
 export interface WorkLocation {
   path: string
   cwd: string
@@ -126,7 +135,7 @@ export interface WorktreesApi {
   /** Stops the worktree's processes only if all its sessions are idle and off-screen. */
   sleepWorktree(sessionId: string, path: string): Promise<string[]>
   onWorktreeSlept(listener: (sessionIds: string[]) => void): () => void
-  /** The worktrees of the repository a folder is in (but its main folder), or null outside git. */
+  /** The worktrees of the repository a folder is in (but its main folder), or null outside git. This one and the next two fail for a folder on another machine that is not connected. */
   listWorktrees(folder: string): Promise<WorktreeList | null>
   /** The folder the person is asked to trust before an agent's terminal starts in `folder` (or a new worktree of it), if any. */
   terminalTrust(vendor: VendorId, folder: string, worktree: boolean): Promise<string | null>
@@ -146,7 +155,7 @@ export interface WorktreesApi {
   worktreesTogether(folder: string, others: string[]): Promise<{ base: string | null; apart: string[]; noTree: string[]; untrusted: string[] }>
   /** `trusted`: the repository the person just said they trust. */
   createWorktree(folder: string, options?: { trusted?: string; trustedPullRequest?: { url: string; head?: string }; folder?: string; branchPrefix?: string; name?: string; from?: string; commit?: string; branch?: string; pullRequest?: string; others?: string[] }): Promise<CreateWorktreeResult>
-  worktreeStartingPoints(folder: string): Promise<{ root: string; default: string | null; branches: string[]; inUse: string[] } | null>
+  worktreeStartingPoints(folder: string): Promise<StartingPoints | null>
   /** A GitHub pull request named by its number or its page, in the repository of a folder, as GitHub has it (through gh). */
   worktreePullRequest(folder: string, text: string): Promise<{ ok: true; pullRequest: PullRequestToWorkOn } | { ok: false; error: string }>
   /** Takes a session's worktree away, with its branch (see RemoveWorktreeResult). */

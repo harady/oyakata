@@ -11,6 +11,8 @@
 // started after it is read find their CLIs by it. Not on Windows, where programs get the PATH the
 // system keeps.
 
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { killTree, withDeadline } from '../shared/childEnd.ts'
 import { spawnHidden } from '../shared/hiddenChild.ts'
 
@@ -88,6 +90,15 @@ export function mergePath(shell: string, current: string | undefined, delimiter 
 }
 
 /**
+ * `path` with ~/.local/bin after the rest, when it is not in it. Most agents' own installers put the
+ * program there (Claude Code's, Codex's), and on macOS no shell looks there until a line is added to
+ * its startup file: Claude Code's installer only says so, and the agent just installed would not be found.
+ */
+export function withInstallersFolder(path: string | undefined, home = homedir()): string {
+  return mergePath(path ?? '', join(home, '.local', 'bin'))
+}
+
+/**
  * Reads the person's shell's PATH again and adds the folders it has now: a program installed since
  * the app started may be in one (an installer adds its folder to the shell's startup file). Not on
  * Windows (see windowsPath.ts), nor when the first reading was not made.
@@ -126,6 +137,7 @@ export function takeLoginShellEnv(): Promise<boolean> {
   taken ??= (async () => {
     if (process.platform === 'win32') return true
     if (process.env.OYAKATA_SHELL_ENV === '0') return false
+    process.env.PATH = withInstallersFolder(process.env.PATH)
     // Started from a terminal: its environment is the shell's already.
     if (process.env.TERM && process.env.TERM !== 'dumb' && process.stdout.isTTY) return true
     const shell = process.env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : '/bin/bash')

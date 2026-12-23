@@ -26,6 +26,8 @@ It is off until you turn it on in **Settings → Phone**. When it is on, Oyakata
 
 A photo you add to a message on the phone is made smaller on the phone (to at most 640 KiB), sent to this computer, and saved in the `attachments` folder of Oyakata's data folder, as a picture pasted into the chat is; the agent reads it from there, and saved pictures are removed after a week.
 
+Another computer can [open the same page in a tab](phone.md#open-it-on-another-computer) of its Oyakata. That computer keeps the address and name of the one it opened, and, in storage apart from the built-in browser's, the key it was given when it paired and the list of sessions it last saw. **Forget** removes them all.
+
 A phone can also ask to be told when an agent needs you while its page is closed. Oyakata then sends each note to the push service of the phone's browser (Google's for Chrome, Mozilla's for Firefox, Apple's for Safari, Microsoft's for Edge), which delivers it. The note (the session's name, the agent and the folder's name, or its whole path when you are asked to trust it) is encrypted for that browser alone, so the push service cannot read it, but it sees that a note was sent, when, and from this computer's internet address. Oyakata sends to those services only. To stop, turn notifications off on the phone or remove the phone in Settings.
 
 ## What stays on your computer

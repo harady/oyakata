@@ -89,7 +89,7 @@ export function createDraftStart(ctx: { stateRef: RefObject<AppState | null>; up
       keepWorktreeAttempt(session.id)
       // A folder in a worktree there already: the session keeps which repository and branch it is
       // (it never deletes that worktree).
-      const found = await window.oyakata.worktreeOf(session.cwd)
+      const found = await window.oyakata.worktreeOf(session.cwd).catch(() => null)
       if (found) worktree = { ...found, cwd: session.cwd }
     }
     // With running without asking forbidden, an agent that starts in that mode by itself is told one.
