@@ -217,3 +217,11 @@ export function projectFolder(session: Pick<Session, 'cwd' | 'worktree'>): strin
   if (!tree) return session.cwd
   return isFolderIn(session.cwd, tree.path) ? sameFolderIn(session.cwd, tree.path, tree.root) : tree.root
 }
+
+/**
+ * The folder a person is asked to trust for a session: for one in a worktree made for it, the
+ * repository's, as the next session gets another worktree of the same files and would ask again.
+ */
+export function folderToTrust(session: Pick<Session, 'cwd' | 'worktree'>): string {
+  return session.worktree && !session.worktree.existing ? projectFolder(session) : session.cwd
+}
