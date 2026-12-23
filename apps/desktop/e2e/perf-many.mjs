@@ -197,15 +197,23 @@ async function measureLists(page, metrics) {
   await search.fill('')
   const more = side.getByRole('button', { name: 'Show more' })
   from = performance.now()
+  let historyStepMs = 0
   for (let i = 0; i < 40 && (await more.count()); i++) {
     const rows = await side.locator('.history-row').count()
+    const step = performance.now()
     await more.click({ force: true })
     await page.waitForFunction((n) => document.querySelectorAll('.right-side .history-row').length > n || ![...document.querySelectorAll('.right-side .history-more')].length, rows, { timeout: 60_000 })
+    historyStepMs = await since(step)
   }
   const historyAllMs = await since(from)
+  const historyRows = await side.locator('.history-row').count()
   const searchAllMs = await find(SAID_LONG_AGO)
+  from = performance.now()
+  await search.fill('')
+  await page.waitForFunction((n) => document.querySelectorAll('.right-side .history-row').length >= n, historyRows, { timeout: 60_000 })
+  const clearSearchMs = await since(from)
   const memoryAfterMb = (await metrics()).reduce((n, m) => n + m.memoryKb, 0) / 1024
-  return { filterMs, clearFilterMs, historyOpenMs, searchMs, historyAllMs, searchAllMs, memoryAfterMb }
+  return { filterMs, clearFilterMs, historyOpenMs, searchMs, historyAllMs, historyStepMs, historyRows, searchAllMs, clearSearchMs, memoryAfterMb }
 }
 
 async function measureOnce(shape) {
@@ -321,7 +329,7 @@ for (let run = 0; run < RUNS; run++) {
   }
 }
 
-const keys = ['startMs', 'memoryMb', 'idleCpu', 'switchMs', 'switchWorstMs', 'showMoreMs', 'scrollFrameMs', 'wakeMs', 'jumpMs', ...(HISTORY ? ['filterMs', 'clearFilterMs', 'historyOpenMs', 'searchMs', 'historyAllMs', 'searchAllMs', 'memoryAfterMb'] : [])]
+const keys = ['startMs', 'memoryMb', 'idleCpu', 'switchMs', 'switchWorstMs', 'showMoreMs', 'scrollFrameMs', 'wakeMs', 'jumpMs', ...(HISTORY ? ['filterMs', 'clearFilterMs', 'historyOpenMs', 'searchMs', 'historyAllMs', 'historyStepMs', 'historyRows', 'searchAllMs', 'clearSearchMs', 'memoryAfterMb'] : [])]
 const label = {
   startMs: 'start (ms)',
   memoryMb: 'memory, all processes (MB)',
@@ -337,7 +345,10 @@ const label = {
   historyOpenMs: 'open History (ms)',
   searchMs: 'find words said in a recent conversation (ms)',
   historyAllMs: 'Show more until all of History is there (ms)',
+  historyStepMs: 'the last of those, on its own (ms)',
+  historyRows: 'conversations listed then',
   searchAllMs: 'then find words said in the oldest (ms)',
+  clearSearchMs: 'take that search off again (ms)',
   memoryAfterMb: 'memory after that, all processes (MB)',
 }
 const pick = (name, k) => median(results[name].map((r) => r[k]))
