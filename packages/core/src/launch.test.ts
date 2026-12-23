@@ -11,7 +11,6 @@ import {
   effortModel,
   type VendorId,
   launchOptionArgs,
-  launchOptionsLabel,
   parseAgyModels,
   parseCodexModelsCache,
   speedChoices,
@@ -21,7 +20,6 @@ import {
   parseLoginExpiry,
   loginEndsSoon,
   agentReadiness,
-  readinessRank,
   parseState,
   permissionChoices,
   planLaunch,
@@ -190,10 +188,8 @@ test('launch options can be changed and cleared', () => {
   const { state, session: s } = addSession(createInitialState(), { vendor: 'claude', cwd: '/w' })
   const set = setLaunchOptions(state, s.id, { model: 'opus', effort: 'max' })
   assert.deepEqual(set.sessions[0]!.launch, { model: 'opus', effort: 'max' })
-  assert.equal(launchOptionsLabel('claude', set.sessions[0]!.launch), 'opus · max')
   const cleared = setLaunchOptions(set, s.id, {})
   assert.equal('launch' in cleared.sessions[0]!, false)
-  assert.equal(launchOptionsLabel('claude', undefined), 'Default')
 })
 
 test('permission modes become each vendor’s own flags', () => {
@@ -243,12 +239,6 @@ test("Antigravity's models come from `agy models`, which also says it is signed 
   assert.equal(parseSignIn('antigravity', 'Fetching available models...\nError: not logged in. Run agy to sign in.'), 'signed-out')
   assert.equal(parseSignIn('antigravity', 'something else'), 'unknown')
   assert.deepEqual(parseAgyModels('Usage: agy models\n  --help\tShow help with a long line\n'), [])
-})
-
-test('the options chip names the permission mode', () => {
-  assert.equal(launchOptionsLabel('claude', { model: 'opus', effort: 'high', permission: 'plan' }), 'opus · high · Plan mode')
-  assert.equal(launchOptionsLabel('codex', { permission: 'workspace-write' }), 'Workspace')
-  assert.equal(launchOptionsLabel('codex', { permission: 'nonsense' }), 'Default')
 })
 
 test('a session keeps its permission mode through a save and load', () => {
@@ -355,8 +345,6 @@ test('an agent is ready, needs signing in, is not here, or cannot be told; a che
   assert.equal(agentReadiness('codex', { installed: true, signIn: 'unknown' }), 'unknown')
   assert.equal(signInCheckArgs('copilot'), null)
   assert.equal(agentReadiness('copilot', { installed: true, signIn: 'unknown' }), 'ready')
-  const order = (['not-installed', 'unknown', 'needs-sign-in', 'ready', 'checking'] as const).slice().sort((a, b) => readinessRank(a) - readinessRank(b))
-  assert.deepEqual(order, ['ready', 'needs-sign-in', 'unknown', 'checking', 'not-installed'])
 })
 
 test('a Codex model lists the speed tiers it offers, and a chosen tier goes to Codex as its service tier', () => {

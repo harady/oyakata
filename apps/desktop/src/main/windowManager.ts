@@ -152,7 +152,8 @@ export function createWindow(workbenchId?: string, again?: { place: WindowPlace;
     // Automated tests: ask for a position far off screen, skip the taskbar and never
     // take focus. On macOS, index.ts also makes the window invisible before it is shown.
     // It is still shown (inactive), because a window that is never shown stops painting.
-    ...(hiddenWindow ? { x: -32000, y: -32000, skipTaskbar: true, focusable: false, show: false } : unseen ? { show: false } : {}),
+    // A Mac keeps a window within its screen otherwise, and the machines that run the tests have a low one.
+    ...(hiddenWindow ? { enableLargerThanScreen: true, x: -32000, y: -32000, skipTaskbar: true, focusable: false, show: false } : unseen ? { show: false } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       // Sandboxed: the preload uses only the electron module (see preload/index.ts), so nothing of Node reaches the page.
@@ -343,7 +344,7 @@ export function createWindow(workbenchId?: string, again?: { place: WindowPlace;
     }
     e.preventDefault()
     if (closesToTray) closeToTray(w)
-    else if (!leaveSessionsOnClose()) askToQuit()
+    else if (!leaveSessionsOnClose(() => !w.isDestroyed() && !quitState.agreed && w.close())) askToQuit()
   })
   // Windows is shutting down or signing out: it is not held up with a question.
   // (Set when it is certain: a shutdown can still be called off after it is asked about.)

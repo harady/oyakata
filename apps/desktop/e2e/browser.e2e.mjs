@@ -385,11 +385,11 @@ try {
   await inPage(cached, "document.getElementById('wide-probe')?.remove(), true")
 
   // Ctrl with = - 0 zooms the page that has the focus, and only that tab, even beside a tab of the same site.
-  const keyInPage = (url, keyCode) => app.evaluate(({ webContents }, [url, keyCode]) => {
+  const keyInPage = (url, keyCode) => app.evaluate(({ webContents }, [url, keyCode, held]) => {
     const page = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL() === url)
-    page?.sendInputEvent({ type: 'keyDown', keyCode, modifiers: [process.platform === 'darwin' ? 'meta' : 'control'] })
-    page?.sendInputEvent({ type: 'keyUp', keyCode, modifiers: [process.platform === 'darwin' ? 'meta' : 'control'] })
-  }, [url, keyCode])
+    page?.sendInputEvent({ type: 'keyDown', keyCode, modifiers: [held] })
+    page?.sendInputEvent({ type: 'keyUp', keyCode, modifiers: [held] })
+  }, [url, keyCode, mainKey])
   const appRatio = await win.evaluate(() => window.devicePixelRatio)
   const zoomChip = (percent) => cachedPane.getByRole('button', { name: `Reset zoom (${percent}%)` })
   check('a page starts at 100% with no zoom shown', !await zoomChip(110).isVisible() && !await cachedPane.getByRole('button', { name: /^Reset zoom/ }).isVisible())

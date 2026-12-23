@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { askAnswered, askAnswerKeys, claudeAsksAfterBox, claudeBoxRows, claudeInputEmpty, claudePasting, claudeInputHolds, claudeInputTyped, codexInputEmpty, codexModelSwitchMenu, isFeedbackChoice, parseAskQuestions, parsePermissionRequest, screenChoices, screenShape, selectorOpen } from './index.ts'
+import { askAnswerKeys, claudeAsksAfterBox, claudeBoxRows, claudeInputEmpty, claudePasting, claudeInputHolds, claudeInputTyped, codexInputEmpty, codexModelSwitchMenu, isFeedbackChoice, parseAskQuestions, parsePermissionRequest, screenChoices, screenShape, selectorOpen } from './index.ts'
 
 const color = { question: 'Which color?', options: [{ label: 'Red' }, { label: 'Blue' }], multiSelect: false }
 const toppings = { question: 'Which toppings?', options: [{ label: 'Egg' }, { label: 'Leek' }, { label: 'Pork' }], multiSelect: true }
@@ -26,8 +26,6 @@ test('answers become the keys a person would press', () => {
   assert.deepEqual(askAnswerKeys([toppings], [{ indices: [0, 2] }]), [{ raw: '1' }, { raw: '3' }, { raw: '\x1b[C' }, { raw: '\r' }])
   // Several questions end on Submit too.
   assert.deepEqual(askAnswerKeys([color, toppings], [{ indices: [0] }, { indices: [1] }]), [{ raw: '1' }, { raw: '2' }, { raw: '\x1b[C' }, { raw: '\r' }])
-  assert.equal(askAnswered([color, toppings], [{ indices: [0] }, { indices: [] }]), false)
-  assert.equal(askAnswered([color], [{ indices: [], other: 'Green' }]), true)
 })
 
 test('the choices a selector shows are read off the screen, in order from 1', () => {

@@ -236,7 +236,7 @@ export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: 
           shownScheduled={!!node.sessionId && isScheduledTab(node.sessionId)}
           shownItems={!!node.sessionId && isItemsTab(node.sessionId)}
           items={{ sessions: [...props.sessionsById.values()], onOpenSession: props.onOpenSession, onStartSession: props.onStartItemSession, pullRequests: props.itemsPullRequests }}
-          scheduled={{ folders: props.scheduledFolders, chosen: props.scheduledChosen, onChoose: props.onChooseScheduled, onOpenSession: props.onOpenSession, commandFor: props.commandFor }}
+          scheduled={{ folders: props.scheduledFolders, chosen: props.scheduledChosen, onChoose: props.onChooseScheduled, onOpenSession: props.onOpenSession, hasSession: (id) => props.sessionsById.has(id), commandFor: props.commandFor }}
           pagesById={props.pagesById}
           recentLocalPages={props.recentLocalPages}
           browserProfiles={props.browserProfiles}

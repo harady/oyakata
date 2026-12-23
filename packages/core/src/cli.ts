@@ -12,6 +12,7 @@ import { cleanName, cleanNote, NAME_MAX, NOTE_MAX } from './names.ts'
 import { activateTab, fileTabId, fileTabPath, isFileTab, paneHolding, panesOf, placeSession, sessionsInLayout, setPaneSession, splitPane, tabsOf } from './layout.ts'
 import { hasLaunchOptions, isValidOptionValue, PERMISSION_LEVELS, permissionChoices, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
 import { chatInput } from './chat.ts'
+import { isHere } from './place.ts'
 import type { SessionWorktree } from './worktrees.ts'
 import type { BranchFile } from './branchChanges.ts'
 import { canStartAsChat, newSessionViewFields, withoutForbiddenPermission } from './settings.ts'
@@ -264,7 +265,8 @@ export const CLI_HELP = [
   '                            it may)',
   `  session new --agent <${SESSION_NEW_AGENTS.join('|')}> [options]`,
   '                            Start another session, as a tab beside this one',
-  '      --cwd <folder>        Its folder (default: this session\'s); it must be there',
+  '      --cwd <folder>        Its folder (default: this session\'s); it must be there.',
+  '                            On another machine: ssh://<name>/<full path>, wsl://<distribution>/<full path>',
   '      --name <name>         Its name',
   '      --message <text>      Its first message (for a shell, a command it runs).',
   '                            An agent with no permission mode takes one only from',
@@ -833,7 +835,8 @@ export function addStartedSession(
     ...newSessionViewFields(state.settings, input.vendor, input.view),
     ...(caller ? { startedBy: caller.title, startedById: caller.id } : {}),
     // One of the same agent stays with its caller's account: work kept on one is not moved to another.
-    ...(caller?.account && caller.vendor === input.vendor ? { account: caller.account } : {}),
+    // On another machine it runs on the account of that machine.
+    ...(caller?.account && caller.vendor === input.vendor && isHere(input.cwd) ? { account: caller.account } : {}),
     ...(input.worktree ? { worktree: input.worktree } : {}),
     ...(launch ? { launch } : {}),
     // As given here (never looser than its caller's), it is the most it may ever count as.

@@ -7,6 +7,7 @@ import { writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as wait } from 'node:timers/promises'
+import { COMMAND } from './commandKey.mjs'
 import { closeApp, tempFolder } from './testData.mjs'
 
 const appDir = resolve(fileURLToPath(new URL('../', import.meta.url)))
@@ -61,10 +62,10 @@ try {
   }
   await settings('0')
   console.log('PASS four hours by default, switched Off')
-  await app.evaluate(({ webContents }, url) => {
+  await app.evaluate(({ webContents }, [url, held]) => {
     const guest = webContents.getAllWebContents().find(w => w.getURL() === url)
-    for (const type of ['keyDown', 'keyUp']) guest.sendInputEvent({ type, keyCode: '=', modifiers: [process.platform === 'darwin' ? 'meta' : 'control'] })
-  }, base + 'one')
+    for (const type of ['keyDown', 'keyUp']) guest.sendInputEvent({ type, keyCode: '=', modifiers: [held] })
+  }, [base + 'one', COMMAND.toLowerCase()])
   const zoom = win.getByRole('button', { name: 'Reset zoom (110%)' })
   await zoom.waitFor()
   await inPage('one', 'window.scrollTo(0, 720)')

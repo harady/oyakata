@@ -4,11 +4,11 @@ import { dirname, isAbsolute, normalize } from 'node:path'
 import { archivedWorktreesToRemove, cleanupDays, isFolderIn, parsePlace, parseState, repositoryPreference, withWorktreesMadeWith, worktreeOptions, worktreesToDelete, worktreeToDelete, type OtherWorktree } from '@oyakata/core'
 import { appState, savedSettings } from '../appState'
 import { archiveCommandOf, runArchiveCommand, stopArchiveCommand } from '../archiveCommand'
-import { realPlace } from '../drivePath'
+import { realChosenPlace } from '../drivePath'
 import { isFar } from '../farFiles'
 import { showsElsewhere } from '../farPages'
 import { repositoryToAgree } from '../farRepositories'
-import { createFarWorktree, farRepositoryRoot, farStartingPoints, farWorktreeHasChanges, farWorktreeLinks, farWorktreeOf, farWorktreeState, listFarWorktrees, madeFarWorktree, removeFarWorktree } from '../farWorktrees'
+import { createFarWorktree, farRepositoryRoot, farStartingPoints, farWorktreeHasChanges, farWorktreeLinks, farWorktreeOf, farWorktreeState, listFarWorktrees, madeFarWorktree, makeFarWorktreeAgain, removeFarWorktree } from '../farWorktrees'
 import { programOnPath } from '../hiddenRun'
 import { takeLoginShellEnv } from '../loginShellEnv'
 import { allowRepoSetup, readRepoSetup } from '../repoSetup'
@@ -111,7 +111,7 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
     const folders = new Set(state.sessions.flatMap((s) => s.worktree ? [s.cwd, s.worktree.path] : [s.cwd]))
     for (const tree of due) folders.add(tree.root)
     const physical = new Map(await Promise.all([...folders].filter(isLocalPath).map(async (path) =>
-      [path, await realPlace(path).catch(() => null)] as const)))
+      [path, await realChosenPlace(path).catch(() => null)] as const)))
     const sessions = state.sessions.map((s) => ({
       ...s, cwd: physical.get(s.cwd) ?? s.cwd,
       worktree: s.worktree && { ...s.worktree, path: physical.get(s.worktree.path) ?? s.worktree.path },
@@ -136,7 +136,7 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
     for (const { root, path, branch } of others) {
       if (!isLocalPath(root) || !isLocalPath(path)) return null
       if (!existsSync(path)) continue
-      const [realRoot, realPath] = await Promise.all([root, path].map((p) => realPlace(p).catch(() => null)))
+      const [realRoot, realPath] = await Promise.all([root, path].map((p) => realChosenPlace(p).catch(() => null)))
       if (!realRoot || !realPath || !isLocalPath(realRoot) || !isLocalPath(realPath) || !matchesCheckoutLocation(root, path, realRoot, realPath)) return null
       // Another session works in it, by another name of the folder.
       if (elsewhere.some((cwd) => isFolderIn(cwd, realPath))) return null
@@ -172,7 +172,6 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
     }
     return { ready, kept }
   }
-  ipcMain.handle('worktree:cleanup-preview', async () => (await cleanupReport(cleanupDays(undefined))).ready)
   ipcMain.handle('worktree:cleanup-report', async (_e, days: unknown) => ({ ...(await cleanupReport(cleanupDays(days))), records: await readCleanupRecords() }))
   ipcMain.handle('worktree:cleanup', async (_e, id: unknown, head: unknown, daysAsked?: unknown) => {
     if (typeof id !== 'string' || typeof head !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head)) return false
@@ -219,6 +218,10 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
   ipcMain.handle('worktree:again', async (_e, root: unknown, path: unknown, branch: unknown) => {
     const tree = parseState(appState())?.sessions.find((s) => s.worktree && s.worktree.root === root && s.worktree.path === path && s.worktree.branch === branch)?.worktree
     if (!tree) return { ok: false, error: 'Not a worktree of a session.' }
+    if (isFar(tree.root)) {
+      const refused = await worktreeNeedsTrust(tree.root).catch((err: unknown) => ({ ok: false as const, error: err instanceof Error ? err.message : String(err) }))
+      return refused ?? makeFarWorktreeAgain(tree)
+    }
     const untrusted = await worktreeNeedsTrust(tree.root)
     if (untrusted) return untrusted
     // One that was there before its session is not the app's to take away, made again or not.

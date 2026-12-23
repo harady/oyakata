@@ -34,19 +34,14 @@ function beginsAsSvg(text: string): boolean {
   return /^<(?:\w+:)?svg[\s>]/i.test(rest)
 }
 
-/** Whether what is in a data URL is the kind of image its type says, by how it begins. */
+/** Whether what is in a data URL is an image the app shows, by how it begins. A picture kept under another picture's ending is one too. */
 export function isImageData(url: string): boolean {
   const comma = url.indexOf(',')
   const begins = Buffer.from(url.slice(comma + 1, comma + 1 + 8192), 'base64')
   const latin = begins.toString('latin1')
-  switch (url.slice(5, url.indexOf(';'))) {
-    case 'image/png': return latin.startsWith('\x89PNG\r\n\x1a\n')
-    case 'image/jpeg': return latin.startsWith('\xff\xd8\xff')
-    case 'image/gif': return /^GIF8[79]a/.test(latin)
-    case 'image/webp': return /^RIFF[^]{4}WEBP/.test(latin)
-    case 'image/svg+xml': return beginsAsSvg(begins.toString('utf8'))
-    default: return false
-  }
+  const type = url.slice(5, url.indexOf(';'))
+  if (type === 'image/svg+xml') return beginsAsSvg(begins.toString('utf8'))
+  return /^image\/(?:png|jpeg|gif|webp)$/.test(type) && /^(?:\x89PNG\r\n\x1a\n|\xff\xd8\xff|GIF8[79]a|RIFF[^]{4}WEBP)/.test(latin)
 }
 
 /** Largest image shown in the app (a message box thumbnail, the image viewer); a larger one opens elsewhere. */

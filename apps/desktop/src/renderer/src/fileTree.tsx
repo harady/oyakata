@@ -352,7 +352,7 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
   )
   return (
     <>
-      {cutOff || (machine && <p className="changes-note">{t('These files are on {machine} and are read-only here.', { machine: machine.name })}</p>)}
+      {cutOff || (machine && <p className="changes-note">{t('These files are on {machine}. You can edit them here, but not yet make, rename or delete one.', { machine: machine.name })}</p>)}
       {tree}
       {action && <FileTreeDialog action={action.kind} folder={folder} sub={action.sub} target={action.target} onRenamed={(from) => {
         // A folder renamed or gone is no longer open under its old name (nor what was opened inside it).

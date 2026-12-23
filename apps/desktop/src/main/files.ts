@@ -13,15 +13,15 @@ import { shell, type IpcMain, type WebContents } from 'electron'
 import { copyName, insidePath, isNetworkPath, isPdfFile, isProtectedFile, readConflicts, runsWhenOpened, type CopiedIn, type SavedFile } from '@oyakata/core'
 import { fileBlame } from './blame'
 import { clashIn } from './conflictMarks'
-import { farChanged, farDocumentImage, farEntries, farImageFile, farReached, farSearch, farStatus, farText, isFar, showsFar, unwatchFar, watchFar } from './farFiles'
+import { farChanged, farDocumentImage, farEntries, farImageFile, farReached, farSave, farSearch, farStatus, farText, isFar, showsFar, unwatchFar, watchFar } from './farFiles'
 import { onFarFolderChanged, onLookAgainFar, setFarWatched } from './farFolder'
-import { writeOver } from './fileInPlace.ts'
 import { asSessionNames, changeDiff, folderOk, repoOf, sessionFolderHolding, staysInsideFolder } from './changes'
 import { pastedImageExtension } from './attachments'
-import { onItsDrive } from './drivePath'
+import { onItsDrive, realInside } from './drivePath'
 import { isFullPath } from './pathChecks'
 import { BOM, documentImage, fileInSession, folderEntries, folderStatus, readImageFile, readOutsideImage, readTextFile, searchFolderText, sessionSubfolder, type SessionSubfolder } from './readFiles'
 import { isSameEntry } from './sameFile'
+import { writeTextFile } from './writeFiles'
 import { keepWatching } from './folderWatch'
 import { changeShows, GAP_MS, SETTLE_MS } from './shownFolders'
 import type { ConflictPlaces, CreateFolderEntryReply, FileConflict, RenameFolderEntryReply } from '../shared/api'
@@ -132,30 +132,6 @@ export function unwatchFolder(folder: unknown, page: WebContents): void {
 /** The largest image put beside a Markdown file from a drop or a paste. */
 const ADDED_IMAGE_MAX = 20 * 1024 * 1024
 const ADDED_IMAGE_TYPES = /\.(?:png|jpe?g|gif|webp|svg)$/i
-
-/**
- * A file of a session's folder that is not there now, in a folder that is: where it is written anew
- * (through the folder's real path, which must be inside the session's). Null for anything else.
- */
-async function goneFileInSession(path: unknown): Promise<string | null> {
-  if (typeof path !== 'string' || !isAbsolute(path)) return null
-  const folder = sessionFolderHolding(path)
-  if (!folder) return null
-  try {
-    await lstat(path)
-    return null
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') return null
-  }
-  try {
-    const [root, parent] = await Promise.all([realpath(folder), realpath(dirname(path))])
-    const inside = relative(root, parent)
-    if (inside && !staysInsideFolder(inside)) return null
-    return (await stat(parent)).isDirectory() ? join(parent, basename(path)) : null
-  } catch {
-    return null
-  }
-}
 
 /** A diff names a file from the repository root; open only a live file in this session's folder. */
 export async function changeFilePath(folder: unknown, path: unknown): Promise<string | null> {
@@ -347,46 +323,6 @@ export async function chatEditorPath(path: string | null, folder: unknown): Prom
   return 'error' in await readTextFile(full, folder) ? null : full
 }
 
-/**
- * Saves a session's file, only when its text is still `expected` (as the editor last saved or
- * read it): changed on disk meanwhile (an agent wrote it), it is not written and says so. Its
- * text, not its time on disk: a time read just as an agent wrote is the agent's. `expected` null
- * writes it all the same (the person chose to overwrite).
- */
-export async function writeTextFile(path: unknown, text: unknown, expected: unknown, bom: unknown, anew: unknown = false): Promise<SavedFile> {
-  if (typeof text !== 'string' || (expected !== null && typeof expected !== 'string')) return { error: 'failed' }
-  const real = await fileInSession(path)
-  // Written anew (a file gone from disk, saved again): only where nothing is now. A file there
-  // again, written by someone else meanwhile, is a change on disk, never written over.
-  if (anew === true) {
-    if (real) return { error: 'changed', mtimeMs: (await stat(real)).mtimeMs }
-    const gone = await goneFileInSession(path)
-    if (!gone) return { error: 'failed' }
-    try {
-      await writeFile(gone, bom === true ? BOM + text : text, { encoding: 'utf8', flag: 'wx' })
-      return { mtimeMs: (await stat(gone)).mtimeMs }
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'EEXIST') return { error: 'changed', mtimeMs: (await stat(gone)).mtimeMs }
-      // Half a file is not left behind (a full disk).
-      await rm(gone, { force: true }).catch(() => {})
-      return { error: 'failed' }
-    }
-  }
-  // Gone from disk (removed by an agent, say): the edits are not lost for it, and no save writes
-  // it back, not even one asked to write over; only a save asked to write it anew does.
-  if (!real) return (await goneFileInSession(path)) ? { error: 'missing' } : { error: 'failed' }
-  try {
-    // Compared where it is written, with no step back to the page in between: an agent writing the
-    // file while the page waited on the disk is never written over.
-    const bytes = (of: string): Buffer => Buffer.from(bom === true ? BOM + of : of, 'utf8')
-    const done = await writeOver(real, bytes(text), expected === null ? null : bytes(expected))
-    const { mtimeMs } = await stat(real)
-    return done === 'changed' ? { error: 'changed', mtimeMs } : { mtimeMs }
-  } catch {
-    return { error: 'failed' }
-  }
-}
-
 /** Files and folders dropped into one copy at a time, at most. */
 const COPY_IN_MAX = 200
 
@@ -408,7 +344,7 @@ export async function copyIntoFolder(folder: unknown, sub: unknown, sources: unk
   let dest: string
   try {
     // The real folder must be inside the session's: a link on the way could point anywhere.
-    const [root, real] = await Promise.all([realpath(folder), realpath(join(folder, sub))])
+    const [root, real] = await realInside(folder, join(folder, sub))
     const inside = relative(root, real)
     if (!staysInsideFolder(inside) || !(await stat(real)).isDirectory()) return null
     dest = real
@@ -476,7 +412,7 @@ export function registerFileIpc(ipcMain: IpcMain): void {
   ipcMain.handle('files:rename-entry', (_e, folder, path, name) => renameFolderEntry(folder, path, name))
   ipcMain.handle('files:trash-entry', (_e, folder, path) => trashFolderEntry(folder, path))
   ipcMain.handle('files:find-text', (_e, folder, sub, query) => (isFar(folder) ? farSearch(folder, sub, query) : searchFolderText(folder, sub, query)))
-  ipcMain.handle('files:write', (_e, path: unknown, text: unknown, expected: unknown, bom: unknown, anew: unknown) => writeTextFile(path, text, expected, bom, anew))
+  ipcMain.handle('files:write', (_e, path: unknown, text: unknown, expected: unknown, bom: unknown, anew: unknown) => (isFar(path) ? farSave(path, text, expected, bom, anew) : writeTextFile(path, text, expected, bom, anew)))
   ipcMain.handle('files:list', (_e, folder: unknown, sub: unknown) => (isFar(folder) ? farEntries(folder, sub) : folderEntries(folder, sub)))
   ipcMain.handle('files:status', (_e, folder: unknown) => (isFar(folder) ? farStatus(folder) : folderStatus(folder)))
   ipcMain.handle('files:watch', (e, folder: unknown) => (isFar(folder) ? watchFar(folder, e.sender) : watchFolder(folder, e.sender)))

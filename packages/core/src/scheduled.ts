@@ -83,7 +83,7 @@ export type ScheduledRunStatus =
   | 'skipped-check'
   /** A background run ended with no error (`detail` is the last line it wrote). */
   | 'completed'
-  /** Starting its session failed, or a background run ended with an error (`detail` says why). */
+  /** Starting its session failed, a background run ended with an error, or the turn of the bot given it did (`detail` says why). */
   | 'failed'
 
 export interface ScheduledRun {
@@ -98,6 +98,14 @@ export interface ScheduledRun {
   detail?: string
   /** Started by "Run now", not by the schedule. */
   manual?: boolean
+}
+
+/**
+ * The last run given to a bot, of `runs`, newest first: not one from before the task was the bot's,
+ * which started a session or a command.
+ */
+export function lastRunGivenToBot(runs: readonly ScheduledRun[]): ScheduledRun | undefined {
+  return runs.find((r) => (r.status === 'completed' || r.status === 'failed') && !r.sessionId && !!r.detail?.startsWith('Given to the bot'))
 }
 
 /** Missed times older than this are not run, only recorded as skipped. */

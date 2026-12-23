@@ -202,9 +202,9 @@ export function FileEditor(props: {
   const { path, folder } = props
   // Settings that change how an agent runs are shown to read, not to change.
   const protectedFile = isProtectedFile(path)
-  // On another machine: only what reads is done there so far.
+  // On another machine: read and saved there; what git says of its lines is not asked for there so far.
   const far = parsePlace(path)?.machine ?? null
-  const readOnly = protectedFile || !!far
+  const readOnly = protectedFile
   const { request, complete } = useContext(EditorJumpContext)
   const jump = request?.path === path && request.workbenchId === props.workbenchId && request.paneId === props.paneId ? request : null
   const activeEditor = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null)
@@ -375,7 +375,7 @@ export function FileEditor(props: {
         open.delete(editor)
         editor.dispose()
       })
-      if (markdown && !readOnly) cleanups.push(takeImages(api, editor, box.current!, path, setImageFailed))
+      if (markdown && !readOnly && !far) cleanups.push(takeImages(api, editor, box.current!, path, setImageFailed))
       const referenceKey = editor.createContextKey<boolean>('canReferenceSavedSelection', false)
       const enabled = () => !!onReference.current && !file.dirty && !file.saving && !file.problem
       syncReference.current = () => referenceKey.set(enabled())
@@ -496,7 +496,14 @@ export function FileEditor(props: {
       sync()
       setDoc(file)
       setState('ready')
-      editor.addCommand(api.KeyMod.CtrlCmd | api.KeyCode.KeyS, () => file.saveByHand())
+      // An action, not a command: a command's key answers in every editor, for the one made last.
+      const saveAction = editor.addAction({
+        id: 'save-file',
+        label: t('Save'),
+        keybindings: [api.KeyMod.CtrlCmd | api.KeyCode.KeyS],
+        run: () => file.saveByHand(),
+      })
+      cleanups.push(() => saveAction.dispose())
       editor.addCommand(api.KeyMod.Alt | api.KeyCode.KeyZ, () => toggleWrap())
       cleanups.push(addLineKeys(api, editor))
       // Go to line and Reference selection answer to the keys chosen in the shortcut sheet, so the
@@ -531,9 +538,18 @@ export function FileEditor(props: {
     }
   }, [path, folder])
 
+  // Its machine may be reached again: looked at as the window comes back, as the list of files is.
+  useEffect(() => {
+    if (problem !== 'apart' || !doc) return
+    const again = () => doc.refresh()
+    window.addEventListener('focus', again)
+    return () => window.removeEventListener('focus', again)
+  }, [problem, doc])
+
   const conflict = problem === 'changed'
   const message = conflict ? t('This file was changed on disk. Your edits are kept here until you choose.')
     : problem === 'missing' ? t('This file was deleted on disk. Your edits are kept here.')
+    : problem === 'apart' ? t('Not connected to {machine}. Your edits are kept here.', { machine: far?.name ?? '' })
     : problem === 'failed' ? t('This file could not be saved.')
     : problem === 'unreadable' ? t('This file cannot be read.') : t('Unsaved changes')
 
@@ -563,8 +579,7 @@ export function FileEditor(props: {
               setPreview(!preview)
               setFindRequest(null)
             }}>{preview ? t('Show source') : t('Preview')}</button>}
-          {/* Nothing else is there to choose for a file only read. */}
-          {(!far || (preview && markdown)) && <ChipMenu below className="icon" label="⋯" ariaLabel={t('File editor options')} title={t('File editor options')}>
+          <ChipMenu below className="icon" label="⋯" ariaLabel={t('File editor options')} title={t('File editor options')}>
           {(close) => (
             <>
               {preview && markdown && (
@@ -579,10 +594,10 @@ export function FileEditor(props: {
                   }} />
                 </>
               )}
-              {!far && <MenuItem toggle label={t('Auto save')} checked={automatic} onPick={() => {
+              <MenuItem toggle label={t('Auto save')} checked={automatic} onPick={() => {
                 setAutoSave(!automatic)
                 close()
-              }} />}
+              }} />
               {!far && <MenuItem toggle label={t('Inline Git blame')} checked={blame} onPick={() => {
                 setInlineBlame(!blame)
                 setBlame(!blame)
@@ -596,7 +611,7 @@ export function FileEditor(props: {
               }} />}
             </>
           )}
-          </ChipMenu>}
+          </ChipMenu>
         </>,
         props.tools,
       )}
@@ -606,12 +621,7 @@ export function FileEditor(props: {
       {imageFailed && <div className="file-editor-bar" role="alert">
         <span>{t('Failed to insert image.')}</span>
       </div>}
-      {doc && far && (
-        <div className="file-editor-bar plain" role="status">
-          <span>{t('This file is on {machine} and is read-only here. To change it, ask the agent or use a terminal there.', { machine: far.name })}</span>
-        </div>
-      )}
-      {doc && protectedFile && !far && (
+      {doc && protectedFile && (
         <div className="file-editor-bar" role="status">
           <span>{t('This file changes how the agent runs, so it is shown to read only.')}</span>
         </div>
@@ -622,8 +632,8 @@ export function FileEditor(props: {
           <button className="mini" onClick={() => (problem === 'missing' ? doc.saveAgain() : doc.saveByHand(conflict))}>
             {conflict ? t('Keep my edits (overwrite)') : problem === 'missing' ? t('Save it again') : t('Save')}
           </button>
-          {/* A file gone from disk has nothing to go back to. */}
-          {problem !== 'missing' && (
+          {/* A file gone from disk has nothing to go back to, nor one that cannot be read now. */}
+          {problem !== 'missing' && problem !== 'apart' && (
             <button className="mini" onClick={() => doc.refresh(true)}>
               {conflict ? t('Use the file on disk') : t('Discard changes')}
             </button>

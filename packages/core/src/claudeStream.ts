@@ -97,6 +97,10 @@ export type ClaudeStreamEvent =
       outputTokens?: number
       /** The context window of the model the turn ran on, when it says. */
       contextWindow?: number
+      /** Why it failed, as the agent said it. */
+      error?: string
+      /** It failed as a request was refused for its rate or usage limit. */
+      limited?: true
     }
   | {
       kind: 'rate-limit'
@@ -351,6 +355,9 @@ function turnEnd(o: Record<string, unknown>): ClaudeStreamEvent {
     interrupted,
     subtype,
   }
+  const said = event.isError ? str(o.result)?.replace(/\s+/g, ' ').trim().slice(0, 300) : undefined
+  if (said) event.error = said
+  if (event.isError && o.api_error_status === 429) event.limited = true
   const sessionId = str(o.session_id)
   if (sessionId) event.sessionId = sessionId
   const stopReason = str(o.stop_reason)
@@ -636,8 +643,6 @@ function flagSettingsDirectories(sources: unknown[]): string[] {
   return Array.isArray(list) ? list.filter((d): d is string => typeof d === 'string') : []
 }
 
-export const claudeSetModelLine = (requestId: string, model: string): string => controlLine(requestId, { subtype: 'set_model', model })
-
 const controlAnswer = (requestId: string, response: Record<string, unknown>): string =>
   JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: requestId, response } })
 
@@ -663,11 +668,6 @@ export function claudeQuestionAnswerLine(
 /** Declines a question or a tool, with a message Claude Code passes on to the model. */
 export function claudeDenyLine(requestId: string, message: string): string {
   return controlAnswer(requestId, { behavior: 'deny', message })
-}
-
-/** Allows a tool as asked. */
-export function claudeAllowLine(event: Extract<ClaudeStreamEvent, { kind: 'permission' }>): string {
-  return controlAnswer(event.requestId, { behavior: 'allow', updatedInput: event.input })
 }
 
 // --- The reply as it is being written ---

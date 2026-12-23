@@ -4,8 +4,9 @@ import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme } from 'e
 import { existsSync, readFileSync, type Stats } from 'node:fs'
 import { copyFile, stat } from 'node:fs/promises'
 import { homedir, totalmem } from 'node:os'
-import { basename, join } from 'node:path'
-import { AGENT_REMOVED, isRemovedAgent, acpForksChat, ACCOUNTS_MAX, allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, FOLDER_NOT_TRUSTED, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId, validShortcutKeyChoices } from '@oyakata/core'
+import { basename, isAbsolute, join } from 'node:path'
+import { realPlace } from '../drivePath'
+import { isHere, isNetworkPath, AGENT_REMOVED, isRemovedAgent, acpForksChat, ACCOUNTS_MAX, allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, FOLDER_NOT_TRUSTED, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId, validShortcutKeyChoices } from '@oyakata/core'
 import type { AgentEvent, AppInfo, SpawnReply, SpawnRequest } from '../../shared/api'
 import { execFileHidden } from '../../shared/hiddenChild'
 import { answerApproval, pendingApprovals, releaseSession } from '../approvals'
@@ -27,7 +28,10 @@ import { registerWorkLocationIpc } from '../workLocation'
 import { currentCodexNames } from '../codexNames'
 import { discoveredCommands, findFileContents, folderFiles } from '../composerSources'
 import { farImage, farNamed, isFar } from '../farFiles'
+import { showsElsewhere } from '../farPages'
+import { missingFarFolders } from '../farWorktrees'
 import { imagePreview } from '../imagePreview'
+import { localImage } from '../readFiles'
 import { acpCommandNames, acpCommands } from '../acpSessions'
 import { streamCommands } from '../claudeStreamSessions'
 import type { DraftAttachments } from '../draftAttachments'
@@ -255,6 +259,12 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     return result.canceled ? null : (result.filePaths[0] ?? null)
   })
 
+  ipcMain.handle('folder:real', async (_e, folder: unknown) => {
+    if (typeof folder !== 'string' || !isHere(folder) || !isAbsolute(folder) || isNetworkPath(folder)) return null
+    const place = await realPlace(folder).catch(() => null)
+    return place && !isNetworkPath(place) ? place : null
+  })
+
   // One folder per session, kept when the session is removed. Outside the app's own data, so an agent
   // working there cannot reach the app's state or the sessions' command tokens by going up a folder.
   // (A folder made and then not used stays empty; it costs nothing.)
@@ -460,7 +470,9 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('attachment:save', (_e, data: unknown, mime: unknown) => saveAttachment(app.getPath('userData'), data, mime))
   registerDraftAttachmentsIpc(ipcMain, draftAttachments)
   registerBrowserIpc(ipcMain)
-  ipcMain.handle('attachment:preview', (_e, path: unknown) => (typeof path === 'string' ? imagePreview(path) : null))
+  // One the person picked may be on another computer: the dialog went there already.
+  const picked = new Set<string>()
+  ipcMain.handle('attachment:preview', (_e, path: unknown) => (typeof path === 'string' && picked.has(path) ? imagePreview(path) : localImage(path)))
   // Whether a file a terminal names is there, so only real files get a link. Folders do not count.
   ipcMain.handle('file:exists', async (_e, path: unknown, cwd: unknown) => {
     if (isFar(cwd)) return (await farNamed(path, cwd)) !== null
@@ -478,7 +490,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('file:image', (_e, path: unknown, cwd: unknown) => {
     if (isFar(path) || isFar(cwd)) return farImage(path, cwd)
     const full = sessionPath(path, cwd)
-    return full ? imagePreview(full) : null
+    return full ? localImage(full) : null
   })
   // A small picture of an image the chat names, for a hover; only inside the session's folder (see imagePeek).
   ipcMain.handle('file:image-peek', (_e, path: unknown, cwd: unknown) => imagePeek(sessionPath(path, cwd), cwd))
@@ -501,9 +513,15 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('terminal:trust', (_e, vendor: unknown, folder: unknown, worktree: unknown) =>
     typeof vendor === 'string' && typeof folder === 'string' ? terminalAsksAbout(vendor as VendorId, folder, worktree === true) : null)
   registerHistoryIpc(ipcMain)
-  ipcMain.handle('folder:missing', (_e, folders: unknown) =>
-    Array.isArray(folders) ? missingFolders(folders.filter(isFullPath).slice(0, 500)) : [],
-  )
+  ipcMain.handle('folder:missing', async (e, folders: unknown) => {
+    if (!Array.isArray(folders)) return []
+    const asked = folders.slice(0, 500)
+    // Of those on another machine only sessions' worktrees, which can be made again there.
+    const far = asked.filter(isFar)
+    const trees = far.length ? new Set(parseState(appState())?.sessions.map((s) => s.worktree?.path)) : null
+    if (far.length) showsElsewhere(e.sender)
+    return (await Promise.all([missingFolders(asked.filter(isFullPath)), missingFarFolders(far.filter((folder) => trees?.has(folder)))])).flat()
+  })
   // Opens a file a session names (a file the chat lists, a link in a terminal) in the app the
   // system has for it. A file that would run when opened (a program, a script, a shortcut) is
   // only shown in its folder: a link in a program's output must never start a program.
@@ -556,7 +574,9 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     const w = BrowserWindow.fromWebContents(e.sender)
     if (!w) return []
     const result = await dialog.showOpenDialog(w, { properties: ['openFile', 'multiSelections'] })
-    return result.canceled ? [] : result.filePaths
+    if (result.canceled) return []
+    for (const path of result.filePaths) picked.add(path)
+    return result.filePaths
   })
   // The chat box's pickers: an agent's commands and skills (those a chat with no terminal said it
   // takes, then those on disk), and a folder's files.
@@ -626,13 +646,19 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     }
     // Taken up from the session host, it is drawn from what it printed lately.
     addViewer(req.sessionId, e.sender.id, !!req.adopt)
-    const start = (): Promise<SpawnReply> => {
-      if (req.adopt) return adoptSession(req)
-      // A bot's conversation reads its role and memory from its folder as it starts: written now.
-      botSessionStarting(req.sessionId)
-      // Never a plain shell under the tab of an agent that is gone.
-      if (isRemovedAgent(req.vendor)) return Promise.resolve({ ok: false, error: AGENT_REMOVED })
-      return req.stream ? startStream(req) : startTerminal(req)
+    const start = async (): Promise<SpawnReply> => {
+      try {
+        if (req.adopt) return await adoptSession(req)
+        // A bot's conversation reads its role and memory from its folder as it starts: written now.
+        botSessionStarting(req.sessionId)
+        // Never a plain shell under the tab of an agent that is gone.
+        if (isRemovedAgent(req.vendor)) return { ok: false, error: AGENT_REMOVED }
+        return await (req.stream ? startStream(req) : startTerminal(req))
+      } catch (err) {
+        // Its files could not be written (no room on the disk, say): told as any start that failed,
+        // or its tab would say it is starting for good.
+        return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      }
     }
     // Its last run told to stop and not ended yet: started once that has, never beside it (its
     // files may be being put back meanwhile).

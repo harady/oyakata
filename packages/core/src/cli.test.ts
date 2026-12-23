@@ -233,6 +233,13 @@ test('a session never starts one looser than itself', () => {
   assert.deepEqual(sessionNewPermission(claude('manual'), { agent: 'claude' }, {}), { permission: 'manual' })
   const down = sessionNewPermission(claude('acceptEdits'), { agent: 'claude' }, { permission: 'bypassPermissions' })
   assert.ok('permission' in down && down.permission === 'acceptEdits' && down.note?.includes('Bypass permissions'), JSON.stringify(down))
+  // Where the agent's own settings cannot be read (on another machine), it is told a mode all the same, whatever they say there.
+  for (const agent of ['claude', 'codex', 'grok', 'antigravity'] as const) {
+    for (const mode of ['plan', 'manual', 'acceptEdits', 'auto', 'bypassPermissions']) {
+      const told = sessionNewPermission(claude(mode), { agent }, {}, { started: {} })
+      assert.ok('error' in told || told.permission, `${agent} from ${mode}: ${JSON.stringify(told)}`)
+    }
+  }
   const codex = sessionNewPermission(claude('manual'), { agent: 'codex' }, {})
   assert.ok('permission' in codex && codex.permission === 'read-only', JSON.stringify(codex))
   // The shell's mark that the agent ended is seen, also when cut in two.

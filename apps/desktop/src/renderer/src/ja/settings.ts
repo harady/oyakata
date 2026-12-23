@@ -87,6 +87,8 @@ export const settings: Readonly<Record<string, string>> = {
   Location: '場所',
   'Inside the repository (.claude/worktrees)': 'リポジトリの中（.claude/worktrees）',
   'Inside the repository': 'リポジトリの中に戻す',
+  'For folders over SSH or in WSL, inside the repository (.claude/worktrees).': 'SSH・WSL のフォルダーでは、リポジトリの中（.claude/worktrees）に作成します。',
+  'For folders over SSH, inside the repository (.claude/worktrees).': 'SSH のフォルダーでは、リポジトリの中（.claude/worktrees）に作成します。',
   'Branch prefix': 'ブランチプレフィックス',
   'A new worktree’s branch is named {example}. Existing worktrees stay as they are.': '新しいワークツリーは {example} という名前になります。作ってあるものはそのままです。',
   'Terminal URL clicks': 'ターミナルの URL をクリックしたとき',

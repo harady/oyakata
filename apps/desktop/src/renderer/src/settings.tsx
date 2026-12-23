@@ -111,6 +111,7 @@ import {
   vendorAccounts,
   type AccountVendor,
   type VendorAccount,
+  isHere,
 } from '@oyakata/core'
 import { LaunchOptionFields, SignInNote, useAgentCheck, useAgentUpdate } from './agents'
 import { CopyTextButton } from './chatMarkdown'
@@ -909,7 +910,7 @@ function NewSessionsGroup(props: { state: AppState; settings: AppSettings | unde
       {AGENT_VENDORS.map((v) => (
         <DefaultsRow key={v.id} vendor={v.id} settings={props.settings} update={props.update} />
       ))}
-      <WorktreeSettings settings={props.settings} update={props.update} />
+      <WorktreeSettings state={props.state} settings={props.settings} update={props.update} />
       <GitHubBudgetSetting />
       <WorktreeSetupSettings state={props.state} update={props.update} />
       <RepositoryPreferencesSettings state={props.state} update={props.update} folder={props.folder} />
@@ -942,8 +943,10 @@ function GitHubBudgetSetting() {
 }
 
 /** Where new sessions' worktrees go, and what their branches start with. */
-function WorktreeSettings(props: { settings: AppSettings | undefined; update: Update }) {
+function WorktreeSettings(props: { state: AppState; settings: AppSettings | undefined; update: Update }) {
   const { folder, branchPrefix } = worktreeOptions(props.settings)
+  // The folder is one of this computer (see createFarWorktree): said to those who work on another machine too.
+  const elsewhere = !!folder && [...props.state.sessions.map((s) => s.cwd), ...(props.settings?.trustedFolders ?? [])].some((place) => !isHere(place))
   const [draft, setDraft] = useState(props.settings?.branchPrefix ?? DEFAULT_BRANCH_PREFIX)
   const usable = cleanBranchPrefix(draft) !== undefined
   const choose = async () => {
@@ -956,7 +959,10 @@ function WorktreeSettings(props: { settings: AppSettings | undefined; update: Up
       <SettingRow {...settingTarget('worktree-location')} name={t('Location')}
         state={<p className="worktree-location" title={folder}>
           {folder ? `${folder}${window.oyakata.platform === 'win32' ? '\\' : '/'}<${t('repository')}>` : t('Inside the repository (.claude/worktrees)')}
-        </p>}>
+        </p>}
+        note={elsewhere ? t(window.oyakata.platform === 'win32'
+          ? 'For folders over SSH or in WSL, inside the repository (.claude/worktrees).'
+          : 'For folders over SSH, inside the repository (.claude/worktrees).') : undefined}>
         <div className="update-row">
           <button onClick={() => void choose()}>{folder ? t('Change folder…') : t('Use a folder…')}</button>
           {folder && (

@@ -326,8 +326,6 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   streamMcp(sessionId: string, op: StreamMcpOp): Promise<StreamMcpResult>
   memorySnapshot(): Promise<MemorySnapshot>
   platform: string
-  /** An automated test drives this window (it is hidden, and counts as the one in front). */
-  testRun: boolean
   /** OYAKATA_LANGUAGE, when set: the language to use as the system's (tests use English). Empty otherwise. */
   languageOverride: string
   appInfo(): Promise<AppInfo>
@@ -430,6 +428,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
    */
   onOwnedTerminals(listener: (sessionIds: string[]) => void): () => void
   pickFolder(): Promise<string | null>
+  /** Where a folder of this computer really is, its links followed; null when that cannot be said, or is on another. */
+  realFolder(folder: string): Promise<string | null>
   /** Makes a folder of its own for a session started without a project. */
   createScratchFolder(): Promise<string>
   /** Asks for files to attach; empty when none were chosen. */

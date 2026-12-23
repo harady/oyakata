@@ -40,7 +40,7 @@ test('another machine by the same name is told, over a restart too, and one neve
 })
 
 test('only what was trusted on that machine is forgotten', () => {
-  const state = ['/work', 'ssh://box/work', 'ssh://box2/work', 'wsl://box/work'].reduce(trustFolder, createInitialState())
+  const state = ['/work', 'ssh://box/work', 'ssh://box2/work', 'wsl://box/work'].reduce((s, folder) => trustFolder(s, folder), createInitialState())
   const now = forgetTrustOn(state, 'ssh:box')
   assert.deepEqual(['/work', 'ssh://box/work', 'ssh://box2/work', 'wsl://box/work'].map((folder) => folderTrustedHere(now.settings, folder)), [true, false, true, true])
   assert.equal(forgetTrustOn(now, 'ssh:box'), now)
@@ -58,4 +58,22 @@ test('the commands allowed in repositories there are asked about again, and thos
   forgetCommandsOn('ssh:Box')
   assert.deepEqual(Object.values(JSON.parse(readFileSync(setups, 'utf8'))), ['b', 'c', 'd'])
   assert.deepEqual(JSON.parse(readFileSync(archives, 'utf8')), {})
+})
+
+test('after another machine answers to the name, only the sessions started on it speak there', async () => {
+  const { farSessionCurrent, noteStartedThere } = await import('./main/machineIdentity.ts')
+  startMachineIdentities(join(dir, 'machines-current.json'), () => {})
+  noteMachineIdentity('ssh:dev', 'first')
+  // Taken up from the host there, and started there by the app.
+  noteStartedThere('s_started', timesReplaced('ssh:dev'))
+  assert.equal(farSessionCurrent('s_taken', 'ssh:dev'), true)
+  assert.equal(farSessionCurrent('s_started', 'ssh:dev'), true)
+  noteMachineIdentity('ssh:dev', 'second')
+  // The host of the one that took the name may say it runs them: neither speaks there now.
+  assert.equal(farSessionCurrent('s_taken', 'ssh:dev'), false)
+  assert.equal(farSessionCurrent('s_started', 'ssh:dev'), false)
+  noteStartedThere('s_new', timesReplaced('ssh:dev'))
+  assert.equal(farSessionCurrent('s_new', 'ssh:dev'), true)
+  // Another machine's name is its own.
+  assert.equal(farSessionCurrent('s_taken', 'ssh:other-box'), true)
 })
