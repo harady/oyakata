@@ -60,6 +60,19 @@ Names are as the screen shows them in English; with Japanese chosen, the screen 
 | --- | --- | --- |
 | **Share usage counts** | Sends daily counts of features used and failures and, at most once an hour, a sign that the app is in use, with a random installation ID. The receiver works out your approximate location from the connection. See [Usage counts](telemetry.md) for exactly what is and is not sent. | On, in a release that is set up to send them |
 
+### Settings file
+
+| Setting | What it changes | Default |
+| --- | --- | --- |
+| **Export** | **Export…** saves your settings and workbenches as one JSON file where you choose, to take to another computer or keep as a copy. | (A button) |
+| **Import** | **Import…** reads such a file. It lists each setting that would change, as it is and as it would be, and the workbenches it would add; nothing changes until you press **Import**. | (A button) |
+
+- **In the file:** how the app, chats, terminals and the editor look and work; the agent, model and effort for new sessions; the branch prefix (which may be your name); notifications, updates and keyboard shortcuts; and each workbench's name, color, group and place in the list.
+- **Never in the file:** environment variables, commands (those of agents, quick commands, setup and archive commands), the shell and agents you added; accounts, trusted folders and any other folder; permission modes, whether agents may run without asking, and whether programs in a terminal may copy to the clipboard; the phone's access; a model given by a server's address or a cloud account; sessions and conversations. Written into the file by hand, they are not imported either.
+- Importing only adds workbenches, with empty panes. One with the name of a workbench you have is not added.
+- Before it imports, Oyakata saves your settings to `settings-before-import.json` in its data folder, in place of the one from the import before, and shows where it is. Import that file to put the settings back. Workbenches and terminal themes that were added stay; remove them by hand if you do not want them.
+- Keyboard shortcuts are imported only on the same operating system. Settings this version does not know, or cannot use, are skipped and counted.
+
 ## New sessions
 
 How new sessions start. Agents that only support a terminal always use it.
@@ -178,7 +191,7 @@ Under **Project tools**, choose a **Session folder** and select **Show project t
 
 ## Phone
 
-**Open Oyakata on the phone** serves your sessions to the phone's browser, which can keep it on its home screen. It is served on this computer only, and the phone reaches it through Tailscale in your own tailnet; nothing is served while it is off (default: off). The page shows whether Tailscale is installed and running, and **Serve over Tailscale** / **Stop serving**; it needs HTTPS certificates turned on in Tailscale's admin console. **Show a pairing code** gives a QR code, valid once for 10 minutes, to scan with the phone's camera; **Paired phones** lists the phones paired and lets you remove one.
+**Open Oyakata on the phone** serves your sessions to the phone's browser, which can keep it on its home screen. It is served on this computer only, and the phone reaches it through Tailscale in your own tailnet; nothing is served while it is off (default: off). The page shows whether Tailscale is installed and running, and **Serve over Tailscale** / **Stop serving**; it needs HTTPS certificates turned on in Tailscale's admin console. **Show a pairing code** gives a QR code, valid once for 10 minutes, to scan with the phone's camera, and **Copy link** under it copies the same as a link, to open in the browser of another computer of yours; **Paired devices** lists what is paired and lets you remove one.
 
 Where a relay is set up on this computer (a `relay.json` in the app's data folder, with the relay's address and an invitation it takes), **Reach it through the relay too** lets a phone reach the page from anywhere, without Tailscale (default: off; nothing is shown where no relay is set up). While the page is open, the app keeps one connection open to the relay, and the page says whether it is connected, how many phones are through it, and why the relay refused if it did. What passes is encrypted between the phone and this computer, and the relay cannot read it. While the relay is connected, **Show a pairing code** gives a QR code for the relay's page instead of the Tailscale address.
 

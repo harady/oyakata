@@ -1,6 +1,6 @@
 # Working on another machine
 
-> **Beta.** Checked so far: terminals, and Claude Code and Codex chats, on Linux (over SSH and in WSL) and on Windows (over SSH). The chats were checked with programs that stand in for the two agents, not yet with the real ones signed in there. What cannot be done there yet is in [What does not work there yet](#what-does-not-work-there-yet).
+> **Beta.** Checked so far: terminals, and Claude Code and Codex chats, on Linux (over SSH and in WSL) and on Windows (over SSH); and chats of an agent that speaks the Agent Client Protocol (ACP), on Linux and on Windows over SSH. The chats were checked with programs that stand in for the agents, not yet with real ones signed in there. What cannot be done there yet is in [What does not work there yet](#what-does-not-work-there-yet).
 
 A session can run in a folder on a computer you reach over SSH, or in a WSL distribution on this one. The agent and its commands run there, and you follow it here like any other session.
 
@@ -21,11 +21,25 @@ A session can run in a folder on a computer you reach over SSH, or in a WSL dist
 
 The folder is in the list of recent ones the next time, with the machine's name.
 
-Claude Code and Codex run there as a chat or in a terminal. The other agents start in a terminal there. On a Windows machine, a chat runs an agent installed with npm, with pnpm or with its own installer; one started by a command file that does more than start it (written by hand, say) starts in a terminal there. Before a chat starts in a folder there for the first time, Oyakata asks whether you trust it.
+The agents that run as a chat on this computer run there as a chat too, or in a terminal; the others, and an agent you added in Settings, start in a terminal there. A side chat, and **Continue in terminal** for Antigravity and OpenCode, are not offered there yet: they use a copy of the conversation made on this computer. On a Windows machine, a chat runs an agent installed with npm, with pnpm or with its own installer; one started by a command file that does more than start it (written by hand, say) starts in a terminal there. Before a chat starts in a folder there for the first time, Oyakata asks whether you trust it.
 
 Files and pictures you attach to a message, or drop on the terminal, are sent to that machine first, and the agent is given the path they have there. A file can be up to 100 MB; a folder cannot be sent.
 
 If the agent is not installed or not signed in there, the page says so and offers a terminal on that machine with the command typed. You press Enter.
+
+## See the files there
+
+The **Files** panel lists the files of a session's folder there, with what git there says of each, and follows what the agent changes. A file opens in the editor and a picture in the viewer, from the list, or from a link in the chat or the terminal. They are read on that machine, only inside the session's folder and only while it is connected.
+
+They are only shown for now: to change one, ask the agent, or use a terminal there. PDF, sound and video files, and previews of web pages, are not shown.
+
+## See what changed there
+
+The **Changes** panel shows what changed in a session's folder there, as it does for one here: the files, their diffs and images, and the comparison with a branch or a commit. A note on a line goes to the agent there. The changes are read on that machine, with the git installed there, and only while it is connected.
+
+Stage, discard, commit, push, pull and switch branches from the panel too. They are done on that machine, with its git, its hooks and the sign-in that git has there. If the connection is lost before the answer comes, Oyakata says so and does not repeat it: look at the changes again first.
+
+Pull requests, publishing to GitHub and drafts of a message by an agent are not in the panel for a folder there yet.
 
 ## Open a page served there
 
@@ -52,7 +66,8 @@ The machine has to be awake: a computer that goes to sleep cannot be reached, an
 - A session there cannot use the `oyakata` command.
 - Only a Claude Code chat reports its status through hooks. For a terminal there, the status comes from what it does and prints.
 - Schedules, bots, the phone and `oyakata session new` start sessions on this computer only.
-- The Files and Changes panels, worktrees and pull requests are for folders on this computer.
+- The Files panel shows the files there, but does not save, make, rename or delete one there.
+- Worktrees and pull requests are for folders on this computer.
 
 ## When it cannot connect
 

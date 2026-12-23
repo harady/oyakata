@@ -17,6 +17,7 @@ loadAsBuilt({
   './draftAgent': 'export const askAgentOnce = 0, DRAFT_AGENTS = [], isDraftAgent = () => false',
 })
 const { continueGitOperation, gitOperation, setSessionFolders, stageChangeFile } = await import('./main/changes.ts')
+const { clashIn } = await import('./main/conflictMarks.ts')
 const { commitEverything } = await import('./main/changePublish.ts')
 
 const base = mkdtempSync(join(tmpdir(), 'oyakata-conflict-marks-'))
@@ -90,6 +91,37 @@ test('markers staged by anyone are named before a merge or a rebase is carried o
   assert.equal(await continueGitOperation(root, 'rebase', step), 'ok')
 })
 
+test('the sides of a clash are named, the other way round in a rebase', async () => {
+  const { root, git, write } = repository('sides', ['a.txt'])
+  const repo = { top: root, gitDir: join(root, '.git') }
+  assert.equal(await clashIn(repo, 'a.txt'), null, 'nothing clashes yet')
+  git(['merge', 'side'], true)
+  assert.deepEqual(await clashIn(repo, 'a.txt'), { head: 'main', own: null })
+  assert.equal(await clashIn(repo, 'docs/guide.md'), null, 'a file that only holds such lines')
+  write('both')
+  assert.deepEqual(await clashIn(repo, 'a.txt'), { head: 'main', own: null }, 'until it is staged')
+  git(['add', '.'])
+  assert.equal(await clashIn(repo, 'a.txt'), null)
+  git(['merge', '--abort'])
+
+  git(['switch', '-q', 'side'])
+  git(['rebase', 'main'], true)
+  assert.deepEqual(await clashIn(repo, 'a.txt'), { head: 'main', own: 'side' })
+  git(['rebase', '--abort'])
+  // Put on a commit no branch is at.
+  git(['branch', '-f', 'main', 'main~1'])
+  git(['rebase', 'main@{1}'], true)
+  assert.deepEqual(await clashIn(repo, 'a.txt'), { head: git(['rev-parse', 'main@{1}']).slice(0, 7), own: 'side' })
+  git(['rebase', '--abort'])
+
+  // Deleted on one side: there are no two texts to choose from.
+  git(['rm', '-q', 'a.txt'])
+  git(['commit', '-q', '-m', 'Gone'])
+  git(['merge', 'main@{1}'], true)
+  assert.notEqual(git(['ls-files', '--unmerged']), '')
+  assert.equal(await clashIn(repo, 'a.txt'), null)
+})
+
 test('a phone does not commit the markers of a stash put back', async () => {
   const { root, git, write } = repository('stash', ['a.txt'])
   write('kept aside')
@@ -116,12 +148,21 @@ test('markers that were meant and are committed hold nothing up afterwards', asy
   // Git still lists a.txt as one that clashed: another file is committed from a phone all the same,
   write('newer', ['b.txt'])
   const other = await commitEverything(root, 'Another file', ['b.txt'])
-  assert.ok(other.ok, JSON.stringify(other))
+  assert.ok(other.ok, `${JSON.stringify(other)}\n${git(['status', '--porcelain'])}\n${git(['diff', '--cached', '--raw'])}`)
   // and so is that file itself, when it is changed again.
   writeFileSync(join(root, 'a.txt'), readFileSync(join(root, 'a.txt'), 'utf8') + 'more\n')
   const again = await commitEverything(root, 'The file again', ['a.txt'])
   assert.ok(again.ok, JSON.stringify(again))
   assert.equal(git(['status', '--porcelain']), '')
+})
+
+test('a commit from a phone that git holds up says why in its words', async () => {
+  const { root, git, write } = repository('held', ['a.txt'])
+  write('newer')
+  writeFileSync(join(root, '.git', 'index.lock'), '')
+  const held = await commitEverything(root, 'From a phone', ['a.txt'])
+  assert.ok(!held.ok && held.error === 'Git could not stage the changes.' && /index\.lock/.test(held.detail ?? ''), JSON.stringify(held))
+  assert.equal(git(['log', '-1', '--format=%s']).trim(), 'Main')
 })
 
 test('markers staged in a terminal are not committed from a phone', async () => {

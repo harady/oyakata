@@ -55,6 +55,8 @@ import {
   isItemsTab,
   ITEMS_TAB,
   openBrowserPage,
+  openComputerPage,
+  forgetOtherComputer,
   browserAddressOrSearch,
   matchingWebAddress,
   setBrowserPage,
@@ -197,10 +199,11 @@ import {
 import { formatChatQuote, formatFileQuote, insidePath, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
 import * as terminals from './terminalPool'
+import { OtherComputerDialog } from './otherComputer'
 import { landKeyboardInWindow, moveFocusArea } from './focusAreas'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
 import { OpenElsewhereDialog } from './openElsewhere'
-import { WorkLocationDialog } from './workLocation'
+import { projectsToMoveTo, WorkLocationDialog } from './workLocation'
 import { startProblem } from './missingAgent'
 import { BotDialog, botsPausedByFailures, useBots, useBotWakes } from './bots'
 import { OPEN_CHIP_EVENT, setSkippingAllowed } from './agents'
@@ -213,12 +216,13 @@ import { YourTurn } from './yourTurn'
 import { SessionAnnouncements } from './sessionAnnouncements'
 import { itemsOf, useItemAsks, useItems, useItemsDone } from './items'
 import { ConversationVisits } from './conversationVisits'
-import { BrowserLayer, guestIdOf } from './browser'
+import { BrowserLayer, guestIdOf, pairComputerPage } from './browser'
 import { OPEN_IN_BROWSER_EVENT } from './browserOpen'
 import { togglePagePick, type PageNotesActions } from './pageNotes'
 import { tellRefusedPorts } from './farLinks'
 import { pathsOf, TerminalLinkMenu } from './terminalSearch'
 import { QuickCommandsMenu, type QuickCommandsTarget } from './quickCommandsMenu'
+import { farFile } from './farFile'
 import { openPdf, showMedia, OPEN_CHAT_EDITOR_EVENT, OPEN_PDF_EVENT, type OpenChatEditor } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
 import { cycleTranscriptView, keptChatViews } from './chatViewState'
@@ -356,6 +360,8 @@ export function App() {
   const botWakes = useBotWakes()
   const items = useItems()
   const [creatingBot, setCreatingBot] = useState(false)
+  /** The pane another computer is being chosen for. */
+  const [computerFor, setComputerFor] = useState<string | null>(null)
   /** The bot whose settings are open. */
   const [editingBot, setEditingBot] = useState<Bot | null>(null)
   // The bots' conversations: what they start goes in the pane beside them (see addStartedSession).
@@ -837,6 +843,8 @@ export function App() {
   const linkTerminalId = linkMenu?.terminalSessionId
   // The app's browser: its pages, and those whose tab is in this window's workbench (the ones it shows).
   const pagesById = new Map((state.browserPages ?? []).map((p) => [p.id, p]))
+  /** A tab of the browser's, not of another computer. */
+  const isBrowserTab = (id: string) => isWebTab(id) && !pagesById.get(webTabPage(id))?.computer
   const shownPages = webTabsIn(wb.layout).flatMap((id) => pagesById.get(webTabPage(id)) ?? [])
   const focusedId = activePane.id
   // One pane at a time has the keyboard, so it is the only one that can fill the workbench: gone
@@ -906,7 +914,7 @@ export function App() {
   const tabKind = (id: string) => {
     if (isFileTab(id)) return 'file'
     if (isHtmlPreviewTab(id)) return 'preview'
-    if (isWebTab(id)) return 'browser'
+    if (isWebTab(id)) return isBrowserTab(id) ? 'browser' : 'computer'
     if (isScheduledTab(id)) return 'scheduled'
     if (isItemsTab(id)) return 'items'
     const session = sessionsById.get(id)
@@ -1129,8 +1137,8 @@ export function App() {
     return target.id
   }
   const openFileTab = (path: string, keep: boolean, position?: FileLinkPosition) => {
-    if (showMedia(path)) return
-    if (isPdfFile(path)) {
+    if (isHere(path) && showMedia(path)) return
+    if (isHere(path) && isPdfFile(path)) {
       void openPdf(path).then((opened) => { if (!opened) openEditorTab(path, keep) })
     } else {
       const paneId = openEditorTab(path, keep)
@@ -1139,8 +1147,8 @@ export function App() {
   }
   openChatEditorRef.current = ({ editorPath: path, origin, position }) => {
     // File checks can finish after the person has switched to another conversation or workbench.
-    if (origin.workbenchId !== wb.id || origin.paneId !== focusedId || findPane(wb.layout, focusedId)?.sessionId !== origin.sessionId) return
-    if (!position && /\.html?$/i.test(path)) previewHtmlBeside(path)
+    if (origin && (origin.workbenchId !== wb.id || origin.paneId !== focusedId || findPane(wb.layout, focusedId)?.sessionId !== origin.sessionId)) return
+    if (!position && isHere(path) && /\.html?$/i.test(path)) previewHtmlBeside(path)
     else {
       const paneId = openEditorTab(path, false)
       setEditorJump(position && paneId ? { path, position, workbenchId: wb.id, paneId } : null)
@@ -1151,7 +1159,7 @@ export function App() {
   previewTerminalHtmlRef.current = (link) => {
     const absolute = /^([a-z]:[\\/]|[\\/])/i.test(link.target) ? link.target : `${(link.cwd ?? '').replace(/[\\/]+$/, '')}/${link.target}`
     const { relative } = pathsOf(absolute, link.cwd)
-    if (relative && insidePath(relative)) previewHtmlBeside(absolute, link.sessionId)
+    if (!farFile(link.target, link.cwd) && relative && insidePath(relative)) previewHtmlBeside(absolute, link.sessionId)
     else terminals.openTerminalLink(link)
   }
   /** A file only looked at becomes one kept open (edited, or pressed twice). */
@@ -1614,6 +1622,7 @@ export function App() {
     onBrowserProfile: (pageId: string, profile: string | undefined) => update((s) => setBrowserPageProfile(s, pageId, profile)),
     onVisitBrowserAddress: (address: string) => update((s) => rememberLocalBrowserPage(s, wb.id, address)),
     onNewBrowserTab: (paneId: string) => openPage('', false, paneId),
+    onOtherComputer: (paneId: string) => setComputerFor(paneId),
     pageNotes: pageNotesSending,
     onEvenPanes: () => changeLayout((l) => evenLayout(l)),
   }
@@ -1737,7 +1746,7 @@ export function App() {
     const findPage = (layout: LayoutNode, pages: readonly BrowserPage[]) => {
       let found: { pane: string; tab: string } | null = null
       for (const page of pages) {
-        if (!page.url || (address ? !matchingWebAddress(page.url, address) : page.url.split('#', 1)[0] !== url)) continue
+        if (page.computer || !page.url || (address ? !matchingWebAddress(page.url, address) : page.url.split('#', 1)[0] !== url)) continue
         const tab = webTabId(page.id)
         const holder = paneHolding(layout, tab)
         if (!holder) continue
@@ -1747,8 +1756,8 @@ export function App() {
       return found
     }
     const targetPane = (layout: LayoutNode) => {
-      if (!address || isWebTab(findPane(layout, paneId)?.sessionId ?? '')) return paneId
-      return panesOf(layout).find((pane) => isWebTab(pane.sessionId ?? ''))?.id ?? paneId
+      if (!address || isBrowserTab(findPane(layout, paneId)?.sessionId ?? '')) return paneId
+      return panesOf(layout).find((pane) => isBrowserTab(pane.sessionId ?? ''))?.id ?? paneId
     }
     update((s) => {
       if (reuse) {
@@ -1760,7 +1769,7 @@ export function App() {
       const opened = openBrowserPage(s, url, id, from ? from.profile : s.settings?.browserProfile)
       return updateLayout(opened.state, wb.id, (layout) => {
         const target = targetPane(layout)
-        return beside && target === paneId && !isWebTab(findPane(layout, target)?.sessionId ?? '')
+        return beside && target === paneId && !isBrowserTab(findPane(layout, target)?.sessionId ?? '')
           ? splitPane(layout, target, 'right', tab).layout
           : setPaneSession(layout, target, tab)
       })
@@ -1769,6 +1778,19 @@ export function App() {
     return id
   }
   openPageRef.current = openPage
+  /** Opens another computer: its tab where it is in this workbench, else a new one. A link pairs with it first. */
+  const openComputer = (computer: string, link?: string, paneId = focusedId) => {
+    const open = shownPages.find((p) => p.computer === computer)
+    const id = open?.id ?? newId('w')
+    if (link) pairComputerPage(id, link)
+    const holder = open && paneHolding(wb.layout, webTabId(id))
+    if (holder) return paneProps.onActivate(holder.id, webTabId(id))
+    update((s) => {
+      const opened = openComputerPage(s, computer, id)
+      return opened ? updateLayout(opened.state, wb.id, (layout) => setPaneSession(layout, paneId, webTabId(id))) : s
+    })
+    setFocusedPaneId(paneId)
+  }
   /** Opens the scheduled tasks' page: where it already is in this workbench, else as a tab of the pane in use. */
   const openScheduled = (taskId?: string) => {
     if (taskId !== undefined) setScheduledChosen(taskId)
@@ -1805,26 +1827,26 @@ export function App() {
   }
   const switchBrowser = () => {
     const panes = panesOf(wb.layout)
-    if (shownHere && isWebTab(shownHere)) {
+    if (shownHere && isBrowserTab(shownHere)) {
       const earlier = beforeBrowser.get(wb.id)
       beforeBrowser.delete(wb.id)
       if (earlier) {
         const holder = paneHolding(wb.layout, earlier)
         if (holder) return paneProps.onActivate(holder.id, earlier)
       }
-      const recent = recentTabs.get(focusedId)?.find((id) => !isWebTab(id) && tabsOf(activePane).includes(id))
+      const recent = recentTabs.get(focusedId)?.find((id) => !isBrowserTab(id) && tabsOf(activePane).includes(id))
       if (recent) return paneProps.onActivate(focusedId, recent)
-      const other = panes.find((p) => p.sessionId && !isWebTab(p.sessionId))
+      const other = panes.find((p) => p.sessionId && !isBrowserTab(p.sessionId))
       if (other?.sessionId) paneProps.onActivate(other.id, other.sessionId)
       return
     }
     if (shownHere) beforeBrowser.set(wb.id, shownHere)
     else beforeBrowser.delete(wb.id)
-    const browserHere = tabsOf(activePane).find(isWebTab)
+    const browserHere = tabsOf(activePane).find(isBrowserTab)
     if (browserHere) return paneProps.onActivate(focusedId, browserHere)
-    const visibleBrowser = panes.find((p) => p.sessionId && isWebTab(p.sessionId))
+    const visibleBrowser = panes.find((p) => p.sessionId && isBrowserTab(p.sessionId))
     if (visibleBrowser?.sessionId) return paneProps.onActivate(visibleBrowser.id, visibleBrowser.sessionId)
-    const browser = webTabsIn(wb.layout)[0]
+    const browser = webTabsIn(wb.layout).find(isBrowserTab)
     const holder = browser && paneHolding(wb.layout, browser)
     if (holder) return paneProps.onActivate(holder.id, browser)
     openPage('')
@@ -1917,7 +1939,7 @@ export function App() {
   for (const key of Object.keys(shortcutActions)) delete shortcutActions[key as ShortcutId]
   Object.assign(shortcutActions, {
     newSession: () => openNew(),
-    newTerminalTab: shownHere && isWebTab(shownHere)
+    newTerminalTab: shownHere && isBrowserTab(shownHere)
       ? () => openPage('')
       : shownSession?.cwd && !shownSession.draft && !folderGone(shownSession)
       ? () => paneProps.onOpenShell(focusedId, shownSession.id)
@@ -1928,6 +1950,7 @@ export function App() {
       const list = closedPages.current.list
       while (list.length) {
         const tab = list.pop()!
+        if (tab.computer) return openComputer(tab.computer)
         if (tab.url) return openPage(tab.url, false, focusedId, false, tab)
         if (isFileTab(tab.id)) return openFileTab(fileTabPath(tab.id), true)
         if (isHtmlPreviewTab(tab.id)) return previewHtmlBeside(htmlPreviewPath(tab.id))
@@ -1939,7 +1962,7 @@ export function App() {
     },
     jump: () => setOverlay('jump'),
     sideQuestion: shownSession && !shownSession.draft ? () => askAside(shownSession.id) : undefined,
-    annotateBrowser: shownHere && isWebTab(shownHere)
+    annotateBrowser: shownHere && isBrowserTab(shownHere)
       ? () => void togglePagePick(webTabPage(shownHere), pageNotesSending.add)
       : undefined,
     // The files of the folder of the pane in use (none while it shows no session).
@@ -2048,6 +2071,7 @@ export function App() {
         onQuickOpen={sideFolder ? () => setOverlay('files') : undefined}
         onFindFileContents={sideFolder ? () => setOverlay('contents') : undefined}
         onSwitchBrowser={switchBrowser}
+        onOtherComputer={() => setComputerFor(focusedId)}
         onShortcuts={() => setOverlay('shortcuts')}
         onSessionResources={() => setOverlay('resources')}
       />
@@ -2178,7 +2202,7 @@ export function App() {
                 'Preserve unrelated changes. Leave the merge or rebase in progress and explain the proposed resolutions.',
                 'Conflicting files:', ...paths.map((path) => JSON.stringify(path))].join('\n'))) : undefined}
             onAskAgent={sideFolder && shownSession && shownSession.vendor !== 'shell' ? (message) => draftForAgent(shownSession, aboutFolder(shownSession, sideFolder, message)) : undefined}
-            reviewSessionId={sideFolder && shownSession && sideFolder === shownSession.cwd && usesCodexAppServer(shownSession) ? shownSession.id : undefined}
+            reviewSessionId={sideFolder && isHere(sideFolder) && shownSession && sideFolder === shownSession.cwd && usesCodexAppServer(shownSession) ? shownSession.id : undefined}
             draftSessionId={sideFolder && (shownSession?.vendor === 'claude' || shownSession?.vendor === 'codex') ? shownSession.id : undefined}
           />
         </ErrorBoundary>}
@@ -2189,7 +2213,8 @@ export function App() {
       <MediaViewer />
       {openElsewhere && <OpenElsewhereDialog conversation={openElsewhere.conversation} onClose={() => setOpenElsewhere(null)}
         onContinue={(copy) => void resumeConversation(openElsewhere.conversation, openElsewhere.view, copy ? 'copy' : 'itself')} />}
-      {workLocationSession && <WorkLocationDialog session={workLocationSession} onClose={() => setWorkLocationSession(null)} onRestart={async (cwd) => {
+      {workLocationSession && <WorkLocationDialog session={workLocationSession} projects={projectsToMoveTo(workLocationSession, state.sessions, bots, window.oyakata.platform)}
+        onTrust={(folder) => update((s) => trustFolder(s, folder))} onClose={() => setWorkLocationSession(null)} onRestart={async (cwd) => {
         const now = stateRef.current?.sessions.find((s) => s.id === workLocationSession.id)
         if (now && !now.archived) await terminals.continueInChat({ ...now, cwd })
       }} />}
@@ -2208,6 +2233,17 @@ export function App() {
             }
             setCreatingBot(false)
             openBot(bot.id, bot)
+          }} />
+      )}
+      {computerFor !== null && (
+        <OtherComputerDialog computers={state.settings?.otherComputers ?? []} onClose={() => setComputerFor(null)}
+          onOpen={(id, link) => {
+            setComputerFor(null)
+            openComputer(id, link, computerFor)
+          }}
+          onForget={(id) => {
+            update((s) => forgetOtherComputer(s, id))
+            void window.oyakata.forgetComputer(id)
           }} />
       )}
       {overlay === 'shortcuts' && <ShortcutSheet choices={state.settings?.shortcutKeys} onChoose={(shortcutKeys) => update((s) => updateSettings(s, { shortcutKeys }))} onClearUnread={window.oyakata.clearUnread} onClose={() => setOverlay(null)} />}

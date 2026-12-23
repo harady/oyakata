@@ -276,12 +276,33 @@ async function handoffLocation(path: string, cwd: string): Promise<WorkLocation 
   return { path, cwd, branch: branch === '(detached)' ? null : branch, commit, dirty: lines.some((line) => !line.startsWith('# ')) }
 }
 
-/** A read-only check of the two registered work areas and the same relative folder in each. */
+/** Where a folder is, with what it has checked out when it is in a repository. */
+async function placeNow(cwd: string): Promise<WorkLocation> {
+  const top = await git(cwd, ['rev-parse', '--show-toplevel'], 5000)
+  const found = top.ok ? await handoffLocation(await onItsDrive(cwd, normalize(top.out.trim())), cwd) : null
+  return { ...(found ?? { branch: null, commit: null, dirty: false }), path: cwd, cwd }
+}
+
+/**
+ * A move to a folder of another project. Its files are others, so neither side's changes stop it:
+ * they stay where they are, and only the folders themselves are looked at again before the move.
+ */
+async function otherProjectPlan(cwd: string, target: string): Promise<WorkLocationPlan | null> {
+  if (!statSync(target).isDirectory() || isNetworkPath(await realPlace(target)) || sameFolder(cwd, target)) return null
+  const [tree, from, to] = await Promise.all([worktreeOf(target), placeNow(cwd), placeNow(target)])
+  const path = tree?.path ?? target
+  return { root: tree?.root ?? target, from, to: { ...to, path }, blocked: null, elsewhere: true, revision: JSON.stringify([cwd, target, tree?.root ?? null, path]) }
+}
+
+/**
+ * A read-only check of a move: within one repository, of the two registered work areas and the same
+ * relative folder in each; else of the other project's folder.
+ */
 export async function workLocationPlan(cwd: string, target: string): Promise<WorkLocationPlan | null> {
   try {
     const sourceCwd = await realPlace(cwd)
     const listed = await listWorktrees(sourceCwd)
-    if (!listed) return null
+    if (!listed) return await otherProjectPlan(cwd, target)
     const top = await git(sourceCwd, ['rev-parse', '--show-toplevel'], 5000)
     if (!top.ok) return null
     const sourcePath = await onItsDrive(sourceCwd, normalize(top.out.trim()))
@@ -289,7 +310,15 @@ export async function workLocationPlan(cwd: string, target: string): Promise<Wor
     const targetPath = local
       ? listed.worktrees.find((tree) => sameFolder(tree.path, target))?.path
       : sameFolder(target, listed.root) && listed.worktrees.some((tree) => sameFolder(tree.path, sourcePath)) ? listed.root : undefined
-    if (!targetPath) return null
+    if (!targetPath) {
+      const root = await repositoryRoot(target)
+      // Another checkout of this repository is only gone to as its own choice above says.
+      if (root && sameFolder(root, listed.root)) {
+        const there = await git(target, ['rev-parse', '--show-toplevel'], 5000)
+        if (!there.ok || !sameFolder(await onItsDrive(target, normalize(there.out.trim())), sourcePath)) return null
+      }
+      return await otherProjectPlan(cwd, target)
+    }
     const targetCwd = await realPlace(join(targetPath, relative(sourcePath, sourceCwd)))
     const [from, to] = await Promise.all([handoffLocation(sourcePath, sourceCwd), handoffLocation(targetPath, targetCwd)])
     if (!from || !to) return null
