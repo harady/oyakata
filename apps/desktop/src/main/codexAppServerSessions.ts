@@ -125,6 +125,8 @@ interface CodexSession {
   setGoal: (goal: AgentGoal | null) => void
   /** Codex's limits as it last said them, for when one stops a turn. */
   rateLimits?: unknown
+  /** It runs on another machine: no folder of this computer is given to it. */
+  far: boolean
 }
 
 const sessions = new Map<string, CodexSession>()
@@ -134,6 +136,7 @@ const OWN_ROOTS_WAIT_MS = 5000
 
 /** The folders a session was given to write in besides its own: its bot's, and its project's others. */
 function foldersGiven(sessionId: string): string[] {
+  if (sessions.get(sessionId)?.far) return []
   return [...(botOfSession(sessionId)?.projects ?? []), ...givenFoldersOf(sessionId)]
 }
 
@@ -164,6 +167,8 @@ export interface CodexServerStart {
   developerInstructions?: string
   /** Folders it may write in besides its own: a bot's folders, or its project's others (see codexThreadOptions). */
   writableRoots?: string[]
+  /** It runs on another machine, in `cwd` there. */
+  far?: true
 }
 
 /**
@@ -180,7 +185,7 @@ export function codexServerStarted(
   onRateLimits: (rateLimits: unknown) => void,
   onFailed: (message: string) => void,
   submitted: CodexSession['submitted'],
-  retained?: { id: string; cwd: string },
+  retained?: { id: string; cwd: string; far?: true },
 ): (data: string, again?: boolean) => void {
   const showQueued = (pending: boolean) => page('stream:event', sessionId, { kind: 'send-queued', pending } satisfies ClaudeStreamEvent)
   const approvalIds = new Map<string | number, string>()
@@ -219,6 +224,7 @@ export function codexServerStarted(
     tasks: new CodexTasks((method, params, then) => quietRequest(method, params, then), (list) => page('stream:tasks', sessionId, list)),
     quietAsks: new Set(),
     goal: null,
+    far: !!(start?.far ?? retained?.far),
     setGoal: (goal) => {
       if (JSON.stringify(goal) === JSON.stringify(s.goal)) return
       s.goal = goal
