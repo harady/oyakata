@@ -809,11 +809,17 @@ function greet(socket: Socket, token: string, ms: number): Promise<Extract<FromH
   })
 }
 
-function connectionOn(socket: Socket, hello: Extract<FromHost, { t: 'hello' }>): HostConnection {
+/** The keys of the hooks' endpoint a host's hello gives, if it runs one. */
+function hooksOf(hello: Extract<FromHost, { t: 'hello' }>): HostHooks | null {
   const hooks = hello.hooks && typeof hello.hooks.port === 'number' && typeof hello.hooks.secret === 'string' && typeof hello.hooks.sharedKey === 'string' ? hello.hooks : null
   // The hooks' addresses are made from these: never in the log.
   hideInLog(hooks?.secret)
   hideInLog(hooks?.sharedKey)
+  return hooks
+}
+
+function connectionOn(socket: Socket, hello: Extract<FromHost, { t: 'hello' }>): HostConnection {
+  const hooks = hooksOf(hello)
   const c = new HostConnection(socket, hello.terminals ?? [], hooks, hello.keepsStatus === true, hello.shellAfter === true, hello.reads === true, (untaken) => {
     // A host the app ends or leaves is let go of first (see endHost and leaveSessionHost): this
     // one went by itself, and took its terminals with it.
@@ -858,7 +864,7 @@ async function reachMachine(key: string, machine: Machine, command: readonly str
   const opened = await openMachineHost(machine, command, own)
   if ('error' in opened) return { ok: false, error: opened.error, ...(opened.replacing ? { replacing: opened.replacing } : {}) }
   const { stream, hello, run } = opened
-  const c = new HostConnection(stream, hello.terminals ?? [], null, hello.keepsStatus === true, hello.shellAfter === true, hello.reads === true, (untaken) => {
+  const c = new HostConnection(stream, hello.terminals ?? [], hooksOf(hello), hello.keepsStatus === true, hello.shellAfter === true, hello.reads === true, (untaken) => {
     if (machineHosts.get(key) === c) machineHosts.delete(key)
     run.stop()
     console.warn(`The session host on ${key} went`)
@@ -1096,6 +1102,15 @@ export async function prepareSessionHost(): Promise<string[]> {
 export async function spawnTerminal(id: string, spawn: HostSpawn): Promise<Terminal> {
   const c = await host()
   return c ? c.spawn(id, spawn) : inProcess(spawn)
+}
+
+/**
+ * The keys of the hooks' endpoint the host on another machine runs there, if it is reached and runs
+ * one: its sessions' hooks post there (see hookEndpoints), and it passes what comes on.
+ */
+export function machineHookKeys(machine: Machine): HostHooks | null {
+  const c = machineHosts.get(`${machine.kind}:${machine.name}`)
+  return c && !c.closed ? c.hooks : null
 }
 
 /** Whether the host on another machine is reached now: its connection was made and has not closed. */

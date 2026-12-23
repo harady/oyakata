@@ -10,7 +10,8 @@ import { setStartFarWorker, chatMachineReached } from './chatWatch'
 import { startFarChat } from './farChat'
 import { machineName } from './farConversations'
 import { FarError, farId, prepareFar, type FarReady, type StartFar } from './farParts'
-import { farEnv } from './farSession'
+import { farEnv, putFarFiles } from './farSession'
+import type { FarFile } from '../shared/farJobs'
 import { startOn, type Machine } from './machineStart'
 import { connectToMachine, machineReachedNow, type MachineReached } from './sessionHost'
 
@@ -85,6 +86,12 @@ function noteReached(machine: Machine, far: FarReady): void {
 export function machineEnv(machine: Machine): Promise<Record<string, string>> {
   const r = reached.get(machineName(machine))
   return r ? r.asked : Promise.reject(new Error(`${machine.name} is not reached`))
+}
+
+/** Writes a session's files on `machine`, reached (see readyMachine), and gives the folder they are in there. */
+export function putMachineFiles(machine: Machine, sessionId: string, files: Record<string, FarFile>): Promise<string> {
+  const r = reached.get(machineName(machine))
+  return r ? putFarFiles(r.start, r.far, sessionId, files) : Promise.reject(new Error(`${machine.name} is not reached`))
 }
 
 /**
