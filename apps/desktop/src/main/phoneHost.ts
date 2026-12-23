@@ -4,12 +4,13 @@ import { app, powerMonitor } from 'electron'
 import { mobilePort, ptys, send, sessionFolders, statuses, hiddenWindow, phoneUnsentAt, ui, waitingForTrust } from './mainContext'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
-import { parseState, mobileSnapshot, mobileItemAsks, mobileItemsDone, mobileItemDone, doneGist, itemAsks, itemsDoneUnseen, botWorkShown, type Item, phoneMayMarkRead, projectFolder, quickCommandsFor, vendorCommand, mobileStartFolder, PHONE_SAYS, PHONE_START_TASK_ID, type MobileSnapshot } from '@oyakata/core'
+import { parseState, mobileSnapshot, mobileItemAsks, mobileItemsDone, mobileItemDone, doneGist, itemAsks, itemsDoneUnseen, botWorkShown, type Item, phoneMayMarkRead, projectFolder, quickCommandsFor, vendorCommand, mobileStartFolder, mobileStartOptions, phonePermissions, launchToStart, unattendedDefaults, repositoryPreference, PHONE_SAYS, PHONE_START_TASK_ID, type MobileSnapshot, type MobileStartOptions, type VendorId } from '@oyakata/core'
 import type { TailscaleState } from '../shared/api'
 import { actInWindow, ANSWER_START_MS, phoneAct, startScheduledRun } from './pageActs'
 import { readOlderChat, readToolDetail, unwatchChat, watchChat } from './chatWatch'
 import { answerApproval, pendingApprovals } from './approvals'
-import { repositoryRoot } from './worktrees'
+import { repositoryRoot, startingPoints, worktreeOf } from './worktrees'
+import { checkAgent, defaultPermission } from './agentCheck'
 import { agentEndedHere } from './sessionRuntime'
 import { notifyItemAsk, sendPhoneLine, setUnread, turnEndedAt } from './attention'
 import { shownLines } from './terminalRead'
@@ -74,6 +75,28 @@ function markGitFolders(folders: { path: string; git?: true }[]): void {
           if (gitFolders.get(folder.path)) mobileChanged()
         })
     }
+  }
+}
+
+/** What a phone may choose for a new session, read as the computer's own New session page reads it, with what applies when nothing is chosen. */
+async function phoneStartOptions(asked: string, folder: string): Promise<MobileStartOptions | null> {
+  const state = parseState(appState())
+  const vendor = asked as VendorId
+  const cwd = state ? mobileStartFolder(state, { vendor, folder, prompt: '' }) : null
+  if (!state || !cwd) return null
+  const { settings } = state
+  const [agent, own, worktree, branches] = await Promise.all([
+    checkAgent(vendor, vendorCommand(settings, vendor), false, cwd),
+    defaultPermission(vendor, cwd),
+    worktreeOf(cwd),
+    startingPoints(cwd, (root) => repositoryPreference(settings, root, process.platform)?.base),
+  ])
+  const project = projectFolder({ cwd, worktree: worktree ?? undefined })
+  const starts = launchToStart(settings, vendor, unattendedDefaults(settings, vendor, project), own)
+  return {
+    ...mobileStartOptions(settings, vendor, agent, starts),
+    ...(branches ? { branches: { standard: branches.default, list: branches.branches } } : {}),
+    ...(agent.renewing ? { renewing: true as const } : {}),
   }
 }
 
@@ -166,11 +189,15 @@ export function startPhone({ phoneTerminal, recentOutput }: {
       },
       agentMissing: async (vendor) => (await agentInstalled(vendor, vendorCommand(savedSettings(), vendor))) === false,
       // As a scheduled run starts: a window's page makes the session with the new-session defaults (see useScheduledStarts).
+      startOptions: phoneStartOptions,
       startSession: async (start) => {
         const state = parseState(appState())
         const cwd = state ? mobileStartFolder(state, start) : null
         if (!cwd) return { ok: false, error: 'That agent or folder is not available.' }
-        return startScheduledRun({ id: PHONE_START_TASK_ID, name: '', enabled: true, schedule: { kind: 'manual' }, vendor: start.vendor, cwd, prompt: start.prompt, createdAt: Date.now(), ...(start.worktree ? { worktree: true } : {}) })
+        // Only a mode the phone was offered, looked at again now: the settings may have forbidden it since.
+        const permission = start.launch?.permission
+        if (permission && !phonePermissions(state?.settings, start.vendor).some((p) => p.id === permission)) return { ok: false, error: 'That permission mode is not available.' }
+        return startScheduledRun({ id: PHONE_START_TASK_ID, name: '', enabled: true, schedule: { kind: 'manual' }, vendor: start.vendor, cwd, prompt: start.prompt, createdAt: Date.now(), ...(start.launch ? { launch: start.launch } : {}), ...(start.worktree ? { worktree: true } : {}), ...(start.from ? { worktreeFrom: start.from } : {}) })
       },
       pendingApprovals: () => pendingApprovals(),
       lastAnswer: async (sessionId) => {

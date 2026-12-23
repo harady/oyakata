@@ -16,11 +16,12 @@ import { unknownKeys } from './unknownKeys.ts'
 import { folderName, hasChatView, recentFoldersHere, vendorById, VENDORS, type AppState, type VendorId } from './index.ts'
 import type { SessionStatus } from './status.ts'
 import { isScratchFolder, NO_PROJECT_KEY, projectKey } from './projects.ts'
-import { folderToTrust, projectFolder } from './worktrees.ts'
+import { cleanStartingPoint, folderToTrust, projectFolder } from './worktrees.ts'
 import { itemAsks, itemsDoneUnseen, type Item } from './items.ts'
 import type { KeyStep } from './agentPrompts.ts'
 import { DENIAL_REASON_MAX, type ApprovalAnswer } from './approval.ts'
 import type { ChatAttachment } from './chat.ts'
+import { isValidOptionValue, type LaunchOptions } from './launch.ts'
 
 /** The port the app serves the phone's page on, on this computer only (a build in development uses the next one). */
 export const MOBILE_PORT = 7832
@@ -261,7 +262,7 @@ export function mobileItemAsks(items: readonly Item[], titleOf: (sessionId: stri
  * of different versions as a rule when a relay serves the page: add a name here with each new thing
  * a page asks for, and have the page offer it only where phoneFeatures has it.
  */
-export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands', 'terminal-screen', 'terminal-message', 'items-done', 'agent-presence', 'files', 'new-worktree', 'read-files', 'archive', 'commit', 'pr-comment'] as const
+export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands', 'terminal-screen', 'terminal-message', 'items-done', 'agent-presence', 'files', 'new-worktree', 'read-files', 'archive', 'commit', 'pr-comment', 'start-options'] as const
 
 /** Only the computer adds Enter. A paste must not carry another Enter or a terminal key. */
 export function isMobileTerminalLine(text: unknown): text is string {
@@ -309,13 +310,42 @@ export interface MobileStart {
   prompt: string
   /** In a new worktree of the folder's repository, named and branched as the app does for a new session. */
   worktree?: true
+  /** The branch that worktree starts from, when not the one it would. */
+  from?: string
+  /** What was chosen of the model, effort and permission mode (see mobileStart.ts); the rest is as the app starts it. */
+  launch?: Pick<LaunchOptions, 'model' | 'effort' | 'permission'>
+}
+
+/** What a phone chose of the options, or null when any of it is not such a choice: it is refused, never started with less than was asked. */
+function startLaunch(raw: unknown): MobileStart['launch'] | null {
+  if (raw === undefined) return {}
+  if (!raw || typeof raw !== 'object') return null
+  const chosen = raw as Record<string, unknown>
+  const launch: NonNullable<MobileStart['launch']> = {}
+  for (const key of ['model', 'effort', 'permission'] as const) {
+    const value = chosen[key]
+    if (value === undefined) continue
+    if (!isValidOptionValue(value)) return null
+    launch[key] = value
+  }
+  return launch
 }
 
 export function parseMobileStart(raw: unknown): MobileStart | null {
   const a = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
   if (!a || typeof a.vendor !== 'string' || typeof a.folder !== 'string' || typeof a.prompt !== 'string') return null
   if (!a.vendor || a.folder.length > 1000 || !a.prompt.trim() || a.prompt.length > 100_000) return null
-  return { vendor: a.vendor as VendorId, folder: a.folder, prompt: a.prompt, ...(a.worktree === true ? { worktree: true as const } : {}) }
+  const launch = startLaunch(a.launch)
+  const from = a.worktree === true && a.from !== undefined ? cleanStartingPoint(a.from) : undefined
+  if (!launch || (a.worktree === true && a.from !== undefined && !from)) return null
+  return {
+    vendor: a.vendor as VendorId,
+    folder: a.folder,
+    prompt: a.prompt,
+    ...(a.worktree === true ? { worktree: true as const } : {}),
+    ...(from ? { from } : {}),
+    ...(Object.keys(launch).length ? { launch } : {}),
+  }
 }
 
 function startChoices(state: AppState): MobileStartChoices {

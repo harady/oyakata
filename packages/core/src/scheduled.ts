@@ -42,6 +42,8 @@ export interface ScheduledTask {
   launch?: LaunchOptions
   /** Each run in a new git worktree of the folder's repository. */
   worktree?: boolean
+  /** Set for a start a phone asks for, never saved: the branch that worktree starts from. */
+  worktreeFrom?: string
   /** A shell task run by the app itself, with no tab or session: its history says whether it completed or failed, and its last line. */
   background?: boolean
   /**
