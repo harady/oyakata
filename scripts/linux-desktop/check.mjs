@@ -12,10 +12,11 @@ const FILL = kde ? 'super+pgup' : 'super+up', SWITCH = kde ? 'ctrl+space' : 'sup
 const data = join(homedir(), '.config', 'Oyakata'), work = join(homedir(), 'sample')
 mkdirSync(data, { recursive: true }); mkdirSync(work, { recursive: true })
 writeFileSync(join(data, 'state.json'), JSON.stringify({
-  version: 2, chosenPermissions: true, settings: { trustedFolders: [work] },
-  sessions: [{ id: 's_shell', vendor: 'shell', title: 'Shell here', cwd: work, createdAt: 1 }],
-  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_shell' } }], activeWorkbenchId: 'wb_main',
+  version: 2, chosenPermissions: true, settings: { trustedFolders: [work], commands: { claude: join(homedir(), 'silent-claude') } },
+  sessions: [{ id: 's_shell', vendor: 'shell', title: 'Shell here', cwd: work, createdAt: 1 }, { id: 's_chat', vendor: 'claude', title: 'A chat', cwd: work, createdAt: 2, view: 'chat', chatOnly: true }],
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_shell' } }, { id: 'wb_chat', name: 'Chat', layout: { kind: 'pane', id: 'p_2', sessionId: 's_chat' } }], activeWorkbenchId: 'wb_main',
 }))
+writeFileSync(join(homedir(), 'silent-claude'), '#!/bin/sh\n[ "$1" = --version ] && echo "2.1.333 (Claude Code)" && exit 0\nexec sleep 1000\n', { mode: 0o755 })
 const input = spawnHidden('python3', [join(import.meta.dirname, kde ? 'input-kde.py' : 'input.py')], { stdio: ['pipe', 'pipe', 'pipe'] })
 input.stderr.on('data', (d) => console.log('input said:', String(d)))
 const said = createInterface({ input: input.stdout })[Symbol.asyncIterator]()
@@ -64,7 +65,31 @@ try {
   await hand("type echo typed''-here"); await hand('key enter')
   console.log('focus after typing:', await focus())
   check('the terminal takes keys from the desktop', await until(async () => (await text()).includes('typed-here')), JSON.stringify((await text()).slice(-200)))
-  // Japanese, in the terminal and in a message box.
+  // Where the candidates of the input method show: after one press of the conversion key, after two, and later.
+  const compose = async (where, value) => {
+    await hand('key ' + SWITCH); await wait(1500)
+    await hand('type nihongo'); await wait(800)
+    await hand('key space'); await wait(1500); shot(where + '-space1')
+    await hand('key space'); await wait(700); shot(where + '-space2')
+    await wait(2000); shot(where + '-space2-later')
+    await hand('key space'); await wait(700); shot(where + '-space3')
+    await hand('key enter'); await wait(600)
+    console.log(where, 'took', JSON.stringify((await value()).slice(-60)))
+    check(where + ': the word is taken', /日本|にほんご|ニホンゴ/.test(await value()))
+    await hand('key ' + SWITCH); await wait(800)
+  }
+  await compose('terminal-top', text); await hand('key ctrl+c')
+  await hand('type seq 80'); await hand('key enter'); await wait(800)
+  await compose('terminal-bottom', text); await hand('key ctrl+c')
+  await press(page.locator('.sidebar').getByText('Chat', { exact: true }).first())
+  const chat = page.locator('.composer textarea').first(); await chat.waitFor({ timeout: 20000 }); await press(chat)
+  console.log('chat box at', JSON.stringify(await chat.boundingBox()))
+  for (const turn of [1, 2]) { await compose('chat-' + turn, () => chat.inputValue()); await hand('key ctrl+a'); await hand('key back') }
+  await press(page.locator('.side-new').first())
+  const first = page.locator('.new-page textarea').first(); await first.waitFor({ timeout: 20000 }); await press(first)
+  console.log('new box at', JSON.stringify(await first.boundingBox()))
+  for (const turn of [1, 2]) { await compose('new-' + turn, () => first.inputValue()); await hand('key ctrl+a'); await hand('key back') }
+  throw Error('the end of this trial')
   await hand('key ' + SWITCH); await wait(1500)
   await hand('type nihongo'); await wait(600); shot('3-terminal-composing')
   await hand('key space'); await wait(600); await hand('key space'); await wait(600); shot('4-terminal-candidates')

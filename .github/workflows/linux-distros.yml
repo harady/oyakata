@@ -4,7 +4,7 @@ permissions: { contents: read }
 jobs:
   desktop:
     runs-on: ubuntu-latest
-    strategy: { fail-fast: false, matrix: { desk: [kde], copy: [1, 2] } }
+    strategy: { fail-fast: false, matrix: { desk: [gnome], copy: [1] } }
     timeout-minutes: 45
     env: { GH_TOKEN: '${{ github.token }}', V: '0.2.4' }
     steps:
