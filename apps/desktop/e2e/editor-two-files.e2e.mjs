@@ -66,6 +66,8 @@ try {
   const savesOnly = async (name, n, file) => {
     const before = disk()
     await type(n, ` ${++typed}`)
+    // What was typed is drawn a moment after the keys.
+    for (let i = 0; i < 50 && !(await shown(n)).endsWith(` ${typed}`); i++) await page.waitForTimeout(100)
     await page.keyboard.press(command('Control+S'))
     const expected = before.map((text, i) => (files[i] === file ? null : text))
     expected[files.indexOf(file)] = await shown(n)
