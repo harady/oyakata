@@ -8,7 +8,7 @@ Run Claude Code, Codex, Grok Build, Antigravity and other agent CLIs in one wind
 
 *Oyakata* (親方) is Japanese for the master of a workshop: the person who leads a crew of skilled craftsmen and keeps the work moving. In this app, the agents are the craftsmen. You are the oyakata.
 
-> **Status:** early preview (v0.1.24). Windows, macOS and a Linux build in beta.
+> **Status:** v0.2.0. Windows, macOS, and Linux in beta.
 
 [Download for Windows or Linux](https://github.com/harady/oyakata/releases/latest) · [macOS](#macos) · [Features](docs/features.md) · [Troubleshooting](docs/troubleshooting.md)
 
@@ -79,7 +79,7 @@ Oyakata updates itself. When a new version is ready, **Update x.y.z ready · Res
 
 ### Linux (beta)
 
-It has been installed and started on Ubuntu, Debian, Fedora, openSUSE and Arch Linux. Other systems may work and have not been checked.
+In containers, version 0.1.28 was installed and started on Ubuntu, Debian, Fedora, openSUSE and Arch Linux: see [what was checked](docs/install-and-update.md#linux-beta). Other systems may work and have not been checked.
 
 > **On some setups the AppImage runs without the Chromium sandbox,** without saying so, Ubuntu 24.04 with its default settings among them; the .deb and .rpm keep it on. [Read what that means](docs/install-and-update.md#the-sandbox) before you use it.
 

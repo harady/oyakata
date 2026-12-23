@@ -14,12 +14,14 @@ Settings → General → **Updates** shows your version and has **Check for upda
 
 ## macOS
 
-The macOS build is tested much less than the Windows one. It needs macOS 13 or later. [Releases](https://github.com/harady/oyakata/releases/latest) has a disk image for each kind of Mac (**About This Mac** in the Apple menu names yours: a **Chip** is Apple silicon, a **Processor** is Intel):
+Oyakata needs macOS 13 or later. [Releases](https://github.com/harady/oyakata/releases/latest) has a disk image for each kind of Mac (**About This Mac** in the Apple menu names yours: a **Chip** is Apple silicon, a **Processor** is Intel):
 
 - **Apple silicon**: `Oyakata-<version>-arm64.dmg`
 - **Intel**: `Oyakata-<version>-x64.dmg`
 
 Open the disk image, drag **Oyakata** to **Applications**, and open it from there. The app is signed with a Developer ID certificate and notarized by Apple. The first time, macOS asks whether you want to open it, and says that Apple checked it for malicious software and found none: choose **Open**.
+
+When 0.1.23 was published, its disk image for Apple silicon was installed and opened on one of GitHub's Macs. The app built from the source of that day passed the checks of its start, a terminal, a chat with a stand-in for Claude Code, and sessions that run on through a restart there. The disk image for Intel has not been checked on an Intel Mac.
 
 It updates itself from GitHub Releases as on Windows: **Update x.y.z ready · Restart** appears in the top bar, and the update is installed when you press the button or when you quit Oyakata completely. Your sessions run on through the restart here too.
 
