@@ -541,10 +541,10 @@ class HostConnection {
     }
   }
 
-  /** The host went: whatever it ran has ended, and whatever was asked of it will not come. */
   /** Whether the app let go of the host, to run on with its terminals. */
   private left = false
 
+  /** The host went: whatever it ran has ended, and whatever was asked of it will not come. */
   private close(): void {
     if (this.closed) return
     this.closed = true
