@@ -1773,7 +1773,7 @@ export function App() {
   const newBotConversation = async (id: string) => {
     const bot = bots.find((b) => b.id === id)
     if (!bot) return
-    const problem = await startProblem(stateRef.current?.settings, bot.vendor)
+    const problem = await startProblem(stateRef.current?.settings, bot.vendor, bot.folder)
     if (problem) return window.alert(problem)
     const last = stateRef.current?.sessions.find((s) => s.id === bot.homeSessionId && !s.archived)
     if (last && ['working', 'needs-approval'].includes(sessionStatus(last.id)) &&
