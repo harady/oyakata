@@ -109,7 +109,7 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
     const before = [...Object.keys(set), ...unset].map((name) => ({ name, value: saved?.[name] }))
     const patch: StatePatch = { sessions: { change: [{ id, set, unset }] } }
     keepState(applyStatePatch(appState(), patch))
-    if (!(await saveState())) {
+    if (!(await saveState().catch(() => false))) {
       keepState(applyStatePatch(appState(), { sessions: { change: [{
         id,
         set: Object.fromEntries(before.flatMap(({ name, value }) => (value === undefined ? [] : [[name, value]]))),

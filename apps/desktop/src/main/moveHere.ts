@@ -7,14 +7,14 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
-import { machineKey, parsePlace, placeText, worktreeOptions, type Session } from '@oyakata/core'
+import { cleanStartingPoint, machineKey, parsePlace, placeText, worktreeOptions, type Session } from '@oyakata/core'
 import { FAR_FILE_MAX_BYTES, type MoveProblem, type WorkLocationPlan, type WorkLocationResult } from '../shared/api'
 import { savedSettings } from './appState'
 import { dropCarriedFolder, makeCarriedFolder } from './carriedFiles'
 import { farMoveSends, farMoveSource, fetchFromFar } from './farWorktrees'
 import { reachForFolder } from './machineReady'
 import type { MoveSource } from './moveSource'
-import { lookAtTarget, moveIn, type MoveIn } from './moveTarget'
+import { keepMade, lookAtTarget, moveIn, type MoveIn } from './moveTarget'
 
 /** What a plan to come back was made from, for the move itself. */
 interface Here {
@@ -43,7 +43,8 @@ export async function planHere(session: Moving, target: string): Promise<PlanHer
     if (!said) return null
     if (!said.look.ok) return blockedBy(said.look.problem)
     if (said.recordBytes === null) return blockedBy('no-record')
-    const { source } = said.look
+    // A name git would not have made is not taken from there: the worktree gets a branch of its own.
+    const source = { ...said.look.source, branch: cleanStartingPoint(said.look.source.branch) ?? null }
     if (!staysInside(source.inside)) return null
     const found = await lookAtTarget(target, { first: source.first, recent: source.recent, branch: source.branch })
     if (!found) return blockedBy('no-repository-there')
@@ -88,7 +89,7 @@ export async function moveHere(session: Moving, plan: PlanHere, here: Here, keep
     const made = await moveIn(plan.root, { id, bundle: got.bundle, commit: source.commit, changes: got.changes, branch, inside: source.inside, branchPrefix, ...(folder ? { folder } : {}) })
     if (!made.ok) return { ok: false, error: made.error }
     const tree = { root: made.root, path: made.path, branch: made.branch }
-    done = await keep(
+    const kept = await keepMade(made, { branch, commit: source.commit }, () => keep(
       {
         cwd: made.cwd,
         carried: got.record,
@@ -98,10 +99,12 @@ export async function moveHere(session: Moving, plan: PlanHere, here: Here, keep
         ...(made.keepsBranch ? { worktreeOnBranch: tree } : { worktree: tree }),
       },
       ['movedFrom', 'existingWorktree', made.keepsBranch ? 'worktree' : 'worktreeOnBranch', 'account', 'addedFolders'],
-    )
-    return done
+    ))
+    done = kept.ok
+    if (!kept.ok && !kept.left) return { ok: false, error: 'The new location could not be saved, so the conversation stays where it was.' }
+    return kept.ok
       ? { ok: true, cwd: made.cwd, goesOn: { vendorSessionId: id, carried: got.record }, stays: plan.from.path, ...(left && existsSync(left) ? { left } : {}) }
-      : { ok: false, error: 'The new location could not be saved, so the conversation stays where it was. A worktree made for it is still there:', left: made.path }
+      : { ok: false, error: 'The new location could not be saved, so the conversation stays where it was. A worktree made for it is still there:', left: kept.left }
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) }
   } finally {

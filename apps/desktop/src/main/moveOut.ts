@@ -4,7 +4,6 @@
 // app has it, and no longer than the worker runs.
 
 import { createHash } from 'node:crypto'
-import { rmSync } from 'node:fs'
 import { mkdtemp, open, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,6 +11,7 @@ import { isCarriedRecord } from '@oyakata/core'
 import { FAR_FILE_MAX_BYTES } from '../shared/api'
 import { conversationFile } from './chatRead'
 import { ConversationParts } from './conversationParts'
+import { removeFolderSync } from './removeFolder'
 import { commitsHere, commitsToSend, holdsCommit, lookAtSource, packSource } from './moveSource'
 
 /** Read at once: it goes as text, in small pieces that let other answers in between. */
@@ -43,7 +43,13 @@ export interface PackAsked {
 const ID = /^[a-f0-9-]{8,64}$/
 const folders = new Map<string, string>()
 process.on('exit', () => {
-  for (const folder of folders.values()) rmSync(folder, { recursive: true, force: true })
+  for (const folder of folders.values()) {
+    try {
+      removeFolderSync(folder)
+    } catch {
+      // Left to the system, as every temporary folder is; the next one is tried all the same.
+    }
+  }
 })
 
 /** The whole conversation: what was said before it was carried there too, which Claude Code there may not have written again. */

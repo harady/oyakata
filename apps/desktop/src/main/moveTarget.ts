@@ -6,7 +6,9 @@
 import { existsSync } from 'node:fs'
 import { rm, rmdir } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
+import { isFolderIn } from '@oyakata/core'
 import type { CreateWorktreeResult } from '../shared/api'
+import { realPlace } from './drivePath'
 import { moveRef } from './moveSource'
 import { createWorktree, git, makeOnBranch, removeWorktree, repositoryRoot } from './worktrees'
 
@@ -110,6 +112,20 @@ export async function takeBackMove(made: { root: string; path: string; branch: s
   if (gone.ok && branch) await branchBack(made.root, branch, commit)
 }
 
+/** Has the session kept as being in one just made (`keep`, which says whether that was saved); else takes it back. `left`: it could not be taken away. */
+export async function keepMade(made: { root: string; path: string; branch: string }, given: Pick<MoveIn, 'branch' | 'commit'>, keep: () => Promise<boolean>): Promise<{ ok: true } | { ok: false; left?: string }> {
+  if (await keep().catch(() => false)) return { ok: true }
+  await takeBackMove(made, given).catch(() => {})
+  return { ok: false, ...(existsSync(made.path) ? { left: made.path } : {}) }
+}
+
+/** The folder `inside` a checkout, when it is there and no link on the way leads out of the checkout; else the checkout itself. */
+async function folderInside(checkout: string, inside: string): Promise<string> {
+  const folder = join(checkout, inside)
+  const [root, real] = await Promise.all([realPlace(checkout), realPlace(folder)]).catch(() => [])
+  return root && real && isFolderIn(real, root) ? folder : checkout
+}
+
 /**
  * Makes the worktree in the repository of `folder`, with what was sent. `finish`: the last of it, which
  * takes the worktree away itself when it fails. The branch goes back to where it was in any failure.
@@ -149,7 +165,7 @@ export async function moveIn<T extends CreateWorktreeResult = CreateWorktreeResu
         return { ok: false, error: back.err.trim() || 'The changes could not be put there.' }
       }
     }
-    const cwd = given.inside && existsSync(join(made.path, given.inside)) ? join(made.path, given.inside) : made.path
+    const cwd = given.inside ? await folderInside(made.path, given.inside) : made.path
     const finished = await finish({ ...made, cwd })
     if (!finished.ok) await undo()
     return finished

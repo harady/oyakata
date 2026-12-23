@@ -4,7 +4,7 @@
 import { strict as assert } from 'node:assert'
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
@@ -16,7 +16,7 @@ process.env.OYAKATA_TRUST_ALL_FOLDERS = '1'
 process.env.CLAUDE_CONFIG_DIR = join(base, 'claude')
 loadAsBuilt()
 const { commitsHere, lookAtSource, packSource, treeNow } = await import('./main/moveSource.ts')
-const { lookAtTarget, moveIn } = await import('./main/moveTarget.ts')
+const { keepMade, lookAtTarget, moveIn } = await import('./main/moveTarget.ts')
 const { forgetOut, OUT_PIECE, packOut, readOut, recordBytes, sendsOut } = await import('./main/moveOut.ts')
 const { fetchPacked } = await import('./main/moveBack.ts')
 
@@ -110,6 +110,51 @@ test('which commits come, and whether a branch here is in them, is told by what 
   const after = await ask()
   assert.deepEqual([after.commits.count, after.known.includes(tip)], [0, true])
   assert.notEqual(after.which, which)
+})
+
+test('when the new place cannot be saved, the worktree and its branch are taken back', async () => {
+  const { here } = two()
+  const at = git(here, 'rev-parse', 'HEAD').trim()
+  const before = [git(here, 'for-each-ref'), git(here, 'worktree', 'list')]
+  for (const branch of [{ name: 'fix-login', was: null }, null]) {
+    for (const keep of [async () => false, async () => Promise.reject(new Error('the disk is full'))]) {
+      const made = await moveIn(here, { id: '44444444', bundle: null, commit: at, changes: null, branch, inside: '' })
+      assert.ok(made.ok, JSON.stringify(made))
+      assert.deepEqual(await keepMade(made, { branch, commit: at }, keep), { ok: false })
+      assert.equal(existsSync(made.path), false)
+      assert.deepEqual([git(here, 'for-each-ref'), git(here, 'worktree', 'list')], before)
+    }
+  }
+  const made = await moveIn(here, { id: '44444444', bundle: null, commit: at, changes: null, branch: null, inside: '' })
+  assert.ok(made.ok)
+  assert.deepEqual(await keepMade(made, { branch: null, commit: at }, async () => true), { ok: true })
+  assert.ok(existsSync(made.path))
+})
+
+test('the chat is not put in a folder that a link leads out of the checkout to', async () => {
+  const { here } = two()
+  const at = git(here, 'rev-parse', 'HEAD').trim()
+  mkdirSync(join(here, 'sub'))
+  writeFileSync(join(here, 'sub', 'a.txt'), 'a\n')
+  const tip = commit(here, 'a folder')
+  const put = (commit: string) => moveIn(here, { id: '55555555', bundle: null, commit, changes: null, branch: null, inside: 'sub' })
+  const inFolder = await put(tip)
+  assert.ok(inFolder.ok)
+  assert.equal(inFolder.cwd, join(inFolder.path, 'sub'))
+  const none = await put(at)
+  assert.ok(none.ok)
+  assert.equal(none.cwd, none.path)
+  // As git writes a link that came with a commit, wherever links can be made.
+  const outside = empty('outside-')
+  try {
+    symlinkSync(outside, join(here, 'linked'), 'dir')
+  } catch {
+    return
+  }
+  git(here, 'config', 'core.symlinks', 'true')
+  const linked = await moveIn(here, { id: '66666666', bundle: null, commit: commit(here, 'a link'), changes: null, branch: null, inside: 'linked' })
+  assert.ok(linked.ok)
+  assert.equal(linked.cwd, linked.path)
 })
 
 test('a folder that changed since it was shown is not sent, and a piece that is wrong is not taken', async () => {
