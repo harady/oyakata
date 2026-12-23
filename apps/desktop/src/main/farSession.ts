@@ -7,7 +7,7 @@ import { createReadStream } from 'node:fs'
 import { posix, win32 } from 'node:path'
 import type { Readable } from 'node:stream'
 import { agentReadiness, parseSignIn, signInCheckArgs, vendorById, type AgentReadiness, type VendorId } from '@oyakata/core'
-import { FAR_ANSWER, type FarChecked, type FarCheckJob, type FarEnvironments, type FarFile, type FarFolders, type FilesJob } from '../shared/farJobs'
+import { FAR_ANSWER, type FarChecked, type FarCheckJob, type FarEnvironments, type FarFile, type FarFolders, type FarProgram, type FarProgramJob, type FilesJob } from '../shared/farJobs'
 import { isWindowsProgram, windowsWord } from './farWindows'
 import { QUIET_MS, runFar, told, type FarReady, type StartFar } from './farParts'
 
@@ -59,6 +59,19 @@ export async function farAgents(start: StartFar, far: Pick<FarReady, 'helper'>, 
     const installed = !c || c.timedOut || c.code === 127 ? null : !c.missing
     return [v, agentReadiness(v, { installed, signIn: installed ? parseSignIn(v, c!.output) : 'unknown' })]
   }))
+}
+
+/** How `words` start without a shell there, with `env` (see FarProgramJob): only Windows needs asking. */
+export async function farProgram(start: StartFar, far: Pick<FarReady, 'helper'>, words: readonly string[], env: Record<string, string>, quietMs = QUIET_MS): Promise<FarProgram> {
+  return (await ask(start, far, ['program'], { words: [...words], env } satisfies FarProgramJob, quietMs)) as FarProgram
+}
+
+/**
+ * Why a chat there did not start, from why its command could not be made a program: one that is
+ * there but needs a shell (a command file written by hand, say) still runs in a terminal there.
+ */
+export function farProgramProblem(words: readonly string[], error: string): string {
+  return error === `${words[0]} was not found` ? error : `${error}. Start it in a terminal there instead, where PowerShell starts it.`
 }
 
 /** A folder on a machine and those in it, to choose one to work in; the person's home folder without `path`. */

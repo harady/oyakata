@@ -12,6 +12,8 @@
 //                               home folder unless it is given one
 //   node far.js check           runs commands that only read (FarCheckJob, on its input) and tells
 //                               what each printed: whether an agent is there and signed in
+//   node far.js program         makes a command (FarProgramJob, on its input) the program that
+//                               starts it without a shell, as pipeCommand.ts does here (FarProgram)
 //   node far.js tidy <folder> <name>...  removes the copies in that folder that nothing uses any
 //                               more: not those named, which are the app's now
 //   node far.js port <n>        tells the address of this machine's own a server answers at by that
@@ -37,7 +39,7 @@ import { readShellEnv } from '../main/loginShellEnv'
 import { killTree } from '../shared/childEnd'
 import { spawnHidden } from '../shared/hiddenChild'
 import { wordsCommand } from '../main/pipeCommand'
-import { COPIES_FILE, eachLine, FAR_ANSWER, FAR_FOLDERS_MAX, type CopiesUsed, type FarChatJob, type FarCheckJob, type FarChecked, type FarEnvironments, type FarFolders, type FilesJob } from '../shared/farJobs'
+import { COPIES_FILE, eachLine, FAR_ANSWER, FAR_FOLDERS_MAX, type CopiesUsed, type FarChatJob, type FarCheckJob, type FarChecked, type FarEnvironments, type FarFolders, type FarProgram, type FarProgramJob, type FilesJob } from '../shared/farJobs'
 
 function answer(value: unknown): void {
   process.stdout.write(`\n${FAR_ANSWER}${JSON.stringify(value)}\n`)
@@ -129,6 +131,16 @@ function checkOne(command: string[], env: Record<string, string>, ms: number): P
     child.on('close', ended)
     child.on('exit', (code) => setTimeout(ended, OUTPUT_MS, code))
   })
+}
+
+async function program(): Promise<FarProgram> {
+  const { words, env } = JSON.parse(await input()) as FarProgramJob
+  try {
+    // A file written by hand is not read for what it starts: what else it does would be left out.
+    return wordsCommand(words, env)
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) }
+  }
 }
 
 async function check(): Promise<Record<string, FarChecked>> {
@@ -283,6 +295,7 @@ async function main([job, what = '', ...more]: string[]): Promise<void> {
   else if (job === 'file' && what && more.length === 2) answer(await file(what, Buffer.from(more[0]!, 'base64url').toString(), Number(more[1])))
   else if (job === 'folders') answer(folders(what))
   else if (job === 'check') answer(await check())
+  else if (job === 'program') answer(await program())
   else if (job === 'tidy' && what) answer(await tidy(what, more))
   else if (job === 'chat') await chat()
   else if (job === 'port') answer(await servedAt(Number(what)))

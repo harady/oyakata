@@ -399,6 +399,14 @@ jobs:
         if: '!cancelled()'
         working-directory: apps/desktop
         run: node --import ./e2e/appEnd.mjs e2e/ssh-windows-terminal.e2e.mjs far-admin
+      - name: A chat there, as an administrator
+        if: '!cancelled()'
+        working-directory: apps/desktop
+        run: node --import ./e2e/appEnd.mjs e2e/ssh-windows-chat.e2e.mjs far-admin
+      - name: A Codex chat there, as an administrator
+        if: '!cancelled()'
+        working-directory: apps/desktop
+        run: node --import ./e2e/appEnd.mjs e2e/ssh-windows-codex-chat.e2e.mjs far-admin
       - name: As an ordinary user, with PowerShell
         if: '!cancelled()'
         working-directory: apps/desktop
@@ -411,6 +419,14 @@ jobs:
         if: '!cancelled()'
         working-directory: apps/desktop
         run: node --import ./e2e/appEnd.mjs e2e/ssh-windows-terminal.e2e.mjs far-person
+      - name: A chat there, as an ordinary user
+        if: '!cancelled()'
+        working-directory: apps/desktop
+        run: node --import ./e2e/appEnd.mjs e2e/ssh-windows-chat.e2e.mjs far-person
+      - name: A Codex chat there, as an ordinary user
+        if: '!cancelled()'
+        working-directory: apps/desktop
+        run: node --import ./e2e/appEnd.mjs e2e/ssh-windows-codex-chat.e2e.mjs far-person
       - name: A folder there, chosen on the screen
         if: '!cancelled()'
         working-directory: apps/desktop
