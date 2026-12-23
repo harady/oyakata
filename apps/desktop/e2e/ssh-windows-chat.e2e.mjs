@@ -95,7 +95,11 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
       const r = m.response.response ?? {}
       appendFileSync('asked.log', m.response.request_id + ' ' + r.behavior + '\\n')
       const text = 'Answered: ' + r.behavior
-      out({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_' + m.response.request_id, model: 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, output_tokens: 3 } } })
+      const mid = 'msg_' + m.response.request_id
+      out({ type: 'stream_event', event: { type: 'message_start', message: { id: mid } } })
+      out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } } })
+      record({ type: 'assistant', message: { id: mid, role: 'assistant', content: [{ type: 'text', text }] } })
+      out({ type: 'assistant', parent_tool_use_id: null, message: { id: mid, model: 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, output_tokens: 3 } } })
       out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
       continue
     }
