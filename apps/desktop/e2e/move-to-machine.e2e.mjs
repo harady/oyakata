@@ -6,7 +6,8 @@
 // The machine is this one, as in far-acp-chat.e2e.mjs: on Linux with another home folder, behind a
 // stand-in for `ssh`; on Windows a distribution of WSL (OYAKATA_E2E_WSL). Without either, it passes.
 // No real agent is started: the stand-in for `claude`, the same here and there, keeps its records as
-// Claude Code does. It writes that of a copy only once something is said in it.
+// Claude Code does. It writes that of a copy only once something is said in it, and from the last
+// compaction on.
 //
 //   pnpm build && pnpm e2e move-to-machine
 
@@ -53,6 +54,8 @@ const from = resume && (resume.endsWith('.jsonl') ? resume : recordOf(resume))
 if (resume && !(from && existsSync(from))) { console.error('No conversation found with session ID: ' + resume); process.exit(1) }
 const file = from && !args.includes('--fork-session') ? from : join(own, id + '.jsonl')
 let carried = file === from ? '' : from ? readFileSync(from, 'utf8') : ''
+// Of a compacted conversation a copy holds only what is from the compaction on.
+carried = carried.slice(Math.max(0, carried.lastIndexOf('\\n', carried.lastIndexOf('compact_boundary')) + 1))
 const record = (o) => {
   if (carried) appendFileSync(file, carried.trimEnd().split('\\n').map((line) => JSON.stringify({ ...JSON.parse(line), sessionId: id }) + '\\n').join(''))
   carried = ''
@@ -140,7 +143,9 @@ const records = join(claudeConfig, 'projects', 'e2e-project')
 mkdirSync(records, { recursive: true })
 const line = (type, content, n) => `${JSON.stringify({ sessionId: CONVERSATION, cwd: join(local, 'part'), timestamp: `2026-01-01T00:00:0${n}.000Z`, uuid: `0a0b0c0d-000${n}-4000-8000-000000000000`, parentUuid: null, type, message: { role: type, content } })}\n`
 const recordHere = join(records, `${CONVERSATION}.jsonl`)
-writeFileSync(recordHere, line('user', 'said before the move', 1) + line('assistant', [{ type: 'text', text: 'Answered before the move' }], 2))
+writeFileSync(recordHere, line('user', 'said before the move', 1) + line('assistant', [{ type: 'text', text: 'Answered before the move' }], 2)
+  + `${JSON.stringify({ sessionId: CONVERSATION, type: 'system', subtype: 'compact_boundary', content: 'Conversation compacted', timestamp: '2026-01-01T00:00:03.000Z', uuid: '0a0b0c0d-0003-4000-8000-000000000000', parentUuid: null })}\n`
+  + line('user', 'said after compacting', 4) + line('assistant', [{ type: 'text', text: 'Answered after compacting' }], 5))
 
 writeFileSync(stateFile, JSON.stringify({
   version: 2,
@@ -169,6 +174,7 @@ const until = async (fn, ms = 30_000) => {
   }
   return false
 }
+const startsOf = (id) => starts().filter((s) => s.id === id)
 const starts = () => inThere(['cat', `${home}/starts.log`]).trim().split('\n').map((l) => JSON.parse(l))
 const session = () => JSON.parse(readFileSync(stateFile, 'utf8')).sessions.find((s) => s.id === 's_moves')
 const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
@@ -217,7 +223,7 @@ try {
   const go = dialog.getByRole('button', { name: 'Send and move' })
   check('it is looked at, and can be moved', await until(() => go.isEnabled(), 90_000), await dialog.innerText())
   const words = (await dialog.innerText()).replace(/\s+/g, ' ')
-  check('what is sent is listed', /record of this conversation \(1 KB\)/.test(words) && words.includes('Commits not there yet: 1') && words.includes('Files with uncommitted changes: 2'), words)
+  check('what is sent is listed', /record of this conversation \(\d KB\)/.test(words) && words.includes('Commits not there yet: 1') && words.includes('Files with uncommitted changes: 2'), words)
   check('and what is not', words.includes('repositories inside this one: 1'), words)
   check('it says what a record holds, the first time', words.includes('Send it only if you trust'), words)
   await dialog.locator('.move-sends details').last().locator('summary').click()
@@ -244,14 +250,15 @@ try {
 
   // Closed before anything was said there: its own record is not written yet.
   await reopen()
-  check('opened again, it goes on from the same file', await until(() => starts().filter((s) => s.id === id).length === 2, 90_000) && starts().at(-1).fork, JSON.stringify(starts()))
+  check('opened again, it goes on from the same file', await until(() => startsOf(id).length === 2, 90_000) && startsOf(id)[1].fork, JSON.stringify(starts()))
   check('and shows the conversation', await until(async () => (await chat()).includes('Answered before the move'), 60_000), await pane())
   await say('hello there')
   check('what is said there is answered there', await until(async () => (await chat()).includes('Got it: hello there on linux'), 60_000), await pane())
-  check('with what came before it, once', await until(async () => (await chat()).split('Answered before the move').length === 2), await pane())
+  const once = (all) => ['Answered before the move', 'Answered after compacting'].every((text) => all.split(text).length === 2)
+  check('with what came before it, once, also from before it was compacted', await until(async () => once(await chat())), await pane())
 
   await reopen()
-  check('from then on it is resumed by its ID', await until(() => starts().at(-1).resume === id && !starts().at(-1).fork, 90_000), JSON.stringify(starts()))
+  check('from then on it is resumed by its ID', await until(() => startsOf(id).at(-1).resume === id && !startsOf(id).at(-1).fork, 90_000), JSON.stringify(starts()))
   check('and shows both', await until(async () => (await chat()).includes('Answered before the move') && (await chat()).includes('Got it: hello there'), 60_000), await pane())
   check('the record here is as it was', hereNow() === before)
 } catch (err) {
