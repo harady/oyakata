@@ -4,6 +4,7 @@
 // starting many sessions at once) is asked again after a while.
 
 import { execFileHidden } from '../shared/hiddenChild.ts'
+import { endsWithApp } from './hiddenRun.ts'
 
 /** How long the answer is waited for: a session is not held up longer than this. */
 const VERSION_WAIT_MS = 3_000
@@ -22,7 +23,9 @@ export function claudeVersion(file: string, args: readonly string[], env: NodeJS
   if (kept && kept.until > Date.now()) return kept.answer
   const answer = new Promise<string | null>((resolve) => {
     // In the session's folder, as the session itself runs.
-    execFileHidden(file, [...args, '--version'], { env, cwd, timeout: VERSION_WAIT_MS, killSignal: 'SIGKILL' }, (error, stdout) => resolve(error ? null : stdout.trim() || null))
+    const child = execFileHidden(file, [...args, '--version'], { env, cwd, timeout: VERSION_WAIT_MS, killSignal: 'SIGKILL' }, (error, stdout) => resolve(error ? null : stdout.trim() || null))
+    // Asked as the app quits, it does not stay after it.
+    endsWithApp(child, false)
   })
   const entry = { answer, until: Infinity }
   asked.set(key, entry)

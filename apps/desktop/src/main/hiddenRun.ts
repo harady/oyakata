@@ -19,6 +19,7 @@
 
 import { killTree } from '../shared/childEnd.ts'
 import { spawnHidden } from '../shared/hiddenChild.ts'
+import type { ChildProcess } from 'node:child_process'
 import { removeFolderSync } from './removeFolder.ts'
 import { randomBytes } from 'node:crypto'
 import { createServer, type Server, type Socket } from 'node:net'
@@ -147,18 +148,38 @@ export function runHidden(commandLine: string, options: HiddenRunOptions = {}): 
   return process.platform === 'win32' ? runInPseudoconsole(commandLine, options) : runAsChild(commandLine, options)
 }
 
-/** The plain child processes running now (see stopHiddenRuns). */
-const children = new Set<ReturnType<typeof spawnHidden>>()
+/** The plain child processes running now, each with whether it leads a process group of its own (see stopHiddenRuns). */
+const children = new Map<ChildProcess, boolean>()
+/** The app has stopped them: one started after that is stopped at once. */
+let stopped = false
+
+/**
+ * A command the app reads once and that has no reason to outlive it (a usage reading, a version),
+ * started by the caller itself rather than by runHidden: stopped with the rest as the app quits, or
+ * at once when it starts after that. `group`: it was started `detached`, leading a process group of
+ * its own, which is ended as one.
+ */
+export function endsWithApp(child: ChildProcess, group: boolean): void {
+  if (stopped) {
+    killTree(child, { group })
+    return
+  }
+  children.set(child, group)
+  child.once('error', () => children.delete(child))
+  child.once('close', () => children.delete(child))
+}
 
 /**
  * Stops every command still running, as the app quits. On Windows each ends with the app anyway
  * (its pseudoconsole goes with it); elsewhere one that does not end by itself (a stuck sign-in
- * check, a usage reading that does not end when its input closes) would stay after the app.
+ * check, a usage reading that does not end when its input closes) would stay after the app. One
+ * the page asks for while the app goes on quitting is stopped as it starts.
  */
 export function stopHiddenRuns(): void {
+  stopped = true
   // Killed outright, with whatever they started (a wrapper's own programs): the app is going, and
   // a killed process group is gone at once, with nothing to wait for.
-  for (const child of children) killTree(child, { group: true })
+  for (const [child, group] of children) killTree(child, { group })
   children.clear()
 }
 
@@ -207,15 +228,9 @@ function runAsChild(commandLine: string, options: HiddenRunOptions): HiddenRun {
   if (options.background) lowerPriority(child.pid)
   child.stdout?.on('data', (d: Buffer) => events.emit('data', d))
   child.stderr?.on('data', (d: Buffer) => events.emit(options.stderr === 'apart' ? 'error-data' : 'data', d))
-  children.add(child)
-  child.on('error', () => {
-    children.delete(child)
-    events.emit('exit', null)
-  })
-  child.on('close', (code) => {
-    children.delete(child)
-    events.emit('exit', code)
-  })
+  endsWithApp(child, true)
+  child.on('error', () => events.emit('exit', null))
+  child.on('close', (code) => events.emit('exit', code))
   return {
     onData: (l) => void events.on('data', l),
     onErrorData: (l) => void events.on('error-data', l),

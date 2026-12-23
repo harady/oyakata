@@ -273,9 +273,11 @@ export async function agreeToRestartForUpdate(): Promise<boolean> {
  * Before the app quits (or restarts to update), which stops
  * every agent: asks once when some are working. True to go on.
  */
-export function agreeToStopWork(why: 'quit' | 'update' = 'quit'): boolean {
-  const n = workingByHooks().length
+export function agreeToStopWork(why: 'quit' | 'update' = 'quit', running: readonly string[] = []): boolean {
+  const n = new Set([...workingByHooks(), ...running]).size
   if (!n) return true
+  // Linux: a shell running a command, or an agent read by its activity, is not asked to go on.
+  if (why === 'quit' && running.length) return confirm(n === 1 ? t('1 session is working or running a command. Quit anyway? It stops now.') : t('{n} sessions are working or running a command. Quit anyway? They stop now.', { n }))
   if (why === 'update') return confirm(n === 1 ? t('1 session is working. Restart to update anyway? It stops now, and is asked to go on once Oyakata is back.') : t('{n} sessions are working. Restart to update anyway? They stop now, and are asked to go on once Oyakata is back.', { n }))
   return confirm(n === 1 ? t('1 session is working. Quit anyway? It stops now, and is asked to go on when Oyakata starts again.') : t('{n} sessions are working. Quit anyway? They stop now, and are asked to go on when Oyakata starts again.', { n }))
 }
