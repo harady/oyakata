@@ -55,6 +55,8 @@ writeFileSync(stateFile, JSON.stringify({
   activeWorkbenchId: 'wb',
   settings: {
     customAgents: [{ id: 'custom-talker', label: 'Talker', command: 'oyakata-missing-terminal', acp: `node '${agent}'` }],
+    // Set as its command in the settings: a test run does not look for an agent's own command.
+    commands: { 'custom-talker': 'oyakata-missing-terminal' },
     sessionViews: { 'custom-talker': 'chat' },
   },
 }))
