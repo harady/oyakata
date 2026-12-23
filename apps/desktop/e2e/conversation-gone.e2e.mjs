@@ -116,7 +116,7 @@ if (args.includes('app-server')) {
       out({ id: m.id, error: { code: -32600, message: 'no rollout found for thread id ' + m.params.threadId } })
     } else if (m.method === 'thread/resume' && existsSync(join(day, m.params.threadId + '.open'))) {
       began(m.params.threadId)
-      out({ id: m.id, error: { code: -32600, message: 'failed to initialize thread persistence: thread-store conflict: thread ' + m.params.threadId + ' already has an active writer' } })
+      out({ id: m.id, error: { code: -32600, message: 'thread ' + m.params.threadId + ' already has an active writer' } })
     } else if (m.method === 'thread/start' || m.method === 'thread/resume') {
       began(m.params.threadId)
       answer({ thread: { id: m.params.threadId ?? randomUUID(), cwd: m.params.cwd }, model: 'stand-in', sandbox: { type: 'workspaceWrite' }, approvalPolicy: 'on-request' })
