@@ -8,7 +8,7 @@
 //   Agents        the command each agent starts with
 
 import type { AppState, Session, SessionView, VendorId } from './index.ts'
-import { VENDORS, hasChatView, isCustomAgentId, validCustomAgents, vendorById, type CustomAgent } from './index.ts'
+import { VENDORS, hasChatView, isCustomAgentId, isRemovedAgent, validCustomAgents, vendorById, type CustomAgent } from './index.ts'
 import { acpAgentArgs } from './acpAgents.ts'
 import { isHere, machineKey } from './place.ts'
 import { cleanLaunchOptions, hasLaunchOptions, isValidOptionValue, permissionChoices, PERMISSION_LEVELS, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
@@ -631,10 +631,12 @@ function cleanFontSize(value: unknown): number | undefined {
   return Math.min(TERMINAL_FONT_SIZE.max, Math.max(TERMINAL_FONT_SIZE.min, Math.round(value)))
 }
 
+/** The agent new sessions start with; one since removed from the settings is passed over. */
 export function defaultVendor(settings: AppSettings | undefined, cwd?: string): VendorId {
   const own = cwd ? projectPreference(settings, cwd)?.agent : undefined
-  if (own && isVendorId(own)) return own
-  return settings?.defaultVendor ?? 'claude'
+  if (own && isVendorId(own) && !isRemovedAgent(own)) return own
+  const chosen = settings?.defaultVendor
+  return chosen && !isRemovedAgent(chosen) ? chosen : 'claude'
 }
 
 /** Whether this agent can start in the app's chat, including agents that use ACP. */
