@@ -256,6 +256,22 @@ async function restoreHistory(id: string, d: Drawing): Promise<void> {
   safeFit(d)
 }
 
+/** Sessions whose next start replaces the session host of their machine, the person having agreed. */
+const replacingHost = new Set<string>()
+
+/**
+ * A start refused because the session host on its machine is of an earlier version: the person is
+ * asked whether to replace it, which ends the sessions it runs there, and it starts again if so.
+ */
+function askToReplaceHost(session: Session, replacing: { machine: string; sessions: number }): void {
+  // After what the pane says of it is shown.
+  setTimeout(() => {
+    if (!confirm(t('The session host on {machine} is of an earlier version. Replacing it ends the {count} sessions it runs there. Replace it and start this session?', { machine: replacing.machine, count: replacing.sessions }))) return
+    replacingHost.add(session.id)
+    restart(session)
+  }, 0)
+}
+
 export async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   e.starting = true
   e.stream = runsChatOnly(session)
@@ -348,6 +364,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     findVendorSession: session.vendor === 'codex' && !plan.resumed,
     // Grok Build: the conversation it runs, given now or resumed, whose record tells its status.
     ...(session.vendor === 'grok' && (plan.assignedId ?? session.vendorSessionId) ? { conversationId: plan.assignedId ?? session.vendorSessionId } : {}),
+    ...(replacingHost.delete(session.id) ? { replaceHost: true } : {}),
     takenVendorSessionIds: knownVendorSessions()
       .filter((k) => k.sessionId !== session.id)
       .map((k) => k.vendorSessionId),
@@ -376,6 +393,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     }
     notStarted(session.id)
     setupEnded(session.id, 1)
+    if (res.replacing) askToReplaceHost(session, res.replacing)
   }
 }
 
@@ -421,6 +439,7 @@ async function startStream(session: Session, e: Entry): Promise<void> {
     stream: plan.start,
     freshStart: !plan.resumed,
     folderTrusted: folderTrustedHere(settingsSource(), session.cwd) || trustedNow.has(session.cwd),
+    ...(replacingHost.delete(session.id) ? { replaceHost: true } : {}),
   })
   if (res.ok) {
     // Kept only once it started: a start refused (the folder is not trusted yet, say) leaves no
@@ -459,6 +478,7 @@ async function startStream(session: Session, e: Entry): Promise<void> {
   if (res.error === SKIPPING_NOT_ALLOWED) noteStoppedSkipping(session.id)
   e.exitError = res.error
   notStarted(session.id)
+  if (res.replacing) askToReplaceHost(session, res.replacing)
 }
 
 /** Why a stream-mode session's process failed or did not start, when it said. */

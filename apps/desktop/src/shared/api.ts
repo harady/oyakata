@@ -89,7 +89,10 @@ export interface ProjectPreview {
   executable: string
 }
 
-export type SpawnReply = { ok: true; statusSource: StatusSource; previewUrl?: string } | { ok: false; error: string }
+export type SpawnReply =
+  | { ok: true; statusSource: StatusSource; previewUrl?: string }
+  /** `replacing`: the session host on another machine is of an earlier version, and replacing it ends the sessions it runs there. */
+  | { ok: false; error: string; replacing?: { machine: string; sessions: number } }
 
 export interface SpawnRequest {
   /** Starting a fresh agent conversation, as opposed to restoring one. */
@@ -99,6 +102,8 @@ export interface SpawnRequest {
   cwd: string
   /** A Claude chat: the user already trusted this folder here (Claude Code's own record is read in the main process). */
   folderTrusted?: boolean
+  /** On another machine: its session host, of an earlier version, is replaced first, the sessions it runs ending (the person agreed). */
+  replaceHost?: boolean
   /** The other folders of its project, for its agent to work in too. Those not there, or not trusted, are left out. */
   folders?: string[]
   /** Command to start inside the user's shell. Empty starts a plain shell. */

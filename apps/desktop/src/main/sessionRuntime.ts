@@ -110,13 +110,20 @@ export function createSessionRuntime() {
     return claudeWordsSkipPermissions(words, read)
   }
 
-  /** The host on `machine` made ready and reached; or why not, as a session's pane says it. */
-  async function reachFor(machine: Machine): Promise<string | null> {
-    const reached = await readyMachine(machine)
+  /**
+   * The host on `machine` made ready and reached (one of an earlier version replaced when
+   * `replace`); or why not, as a session's pane says it, and when replacing it would end the
+   * sessions it runs, how many, for the pane to ask.
+   */
+  async function reachFor(machine: Machine, replace = false): Promise<Extract<SpawnReply, { ok: false }> | null> {
+    const reached = await readyMachine(machine, replace)
     if (reached.ok) return null
-    return reached.replacing
-      ? `The session host on ${machine.name} must be replaced first, which ends its ${reached.replacing.sessions} sessions: ${reached.replacing.why}`
-      : `${machine.name}: ${reached.error}`
+    if (!reached.replacing) return { ok: false, error: `${machine.name}: ${reached.error}` }
+    return {
+      ok: false,
+      error: `The session host on ${machine.name} must be replaced first, which ends its ${reached.replacing.sessions} sessions: ${reached.replacing.why}`,
+      replacing: { machine: machine.name, sessions: reached.replacing.sessions },
+    }
   }
 
   /**
@@ -128,8 +135,8 @@ export function createSessionRuntime() {
     // Read as it would start there, as a chat's is.
     if (req.vendor !== 'shell' && req.command.trim() && startForbidden(req, commandWords(req.command), req.cwd)) return { ok: false, error: SKIPPING_NOT_ALLOWED }
     const stopped = stops.get(req.sessionId) ?? 0
-    const unreached = await reachFor(far.machine)
-    if (unreached) return { ok: false, error: unreached }
+    const unreached = await reachFor(far.machine, req.replaceHost === true)
+    if (unreached) return unreached
     if ((stops.get(req.sessionId) ?? 0) !== stopped) return { ok: false, error: 'Stopped before it started' }
     try {
       const spawn = machineTerminal(far.path, req.vendor === 'shell' ? '' : req.command, req, app.getVersion())
@@ -162,8 +169,8 @@ export function createSessionRuntime() {
     const plainArgs = claudeStreamArgs({ ...req.stream, showThinking: false, promptSuggestions: false })
     if (startForbidden(req, [...words, ...plainArgs], req.cwd)) return { ok: false, error: SKIPPING_NOT_ALLOWED }
     const stopped = stops.get(req.sessionId) ?? 0
-    const unreached = await reachFor(far.machine)
-    if (unreached) return { ok: false, error: unreached }
+    const unreached = await reachFor(far.machine, req.replaceHost === true)
+    if (unreached) return unreached
     try {
       const env = await machineEnv(far.machine)
       // Without the host's hooks there (an older host), its status is told by what it does.

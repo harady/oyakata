@@ -399,4 +399,5 @@ export const sessions: Readonly<Record<string, string>> = {
   'Show scheduled tasks': 'スケジュールを表示',
   'Hide scheduled tasks': 'スケジュールを非表示',
   'Unread': '未読',
+  'The session host on {machine} is of an earlier version. Replacing it ends the {count} sessions it runs there. Replace it and start this session?': '{machine} のセッションホストは前のバージョンです。入れ替えると、そこで動いている {count} 個のセッションが終了します。入れ替えてこのセッションを開始しますか？',
 }
