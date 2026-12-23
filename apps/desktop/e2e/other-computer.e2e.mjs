@@ -329,7 +329,7 @@ try {
 
   check('it leaves no worker of its page behind', (await inTab('navigator.serviceWorker.getRegistrations().then((r) => r.length)')) === 0)
 
-  await inTab("document.querySelector('.phone-back').click()")
+  // Loaded again, the page shows its list.
   await until(async () => (await inTab("document.querySelectorAll('.phone-gear').length")) === 1)
   await inTab("document.querySelector('.phone-gear').click()")
   check('its settings speak of a device, not a phone', await until(async () => (await text()).includes('Unpair this device')) && !/phone|home screen/i.test(await text()), (await text()).slice(0, 400))
