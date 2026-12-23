@@ -67,7 +67,7 @@ test('the same shapes stay hidden whole where nothing says they are an ID, or a 
       ['https://user:', '@host.example/x'], ['ssh://user:', '@host.example/x'], ['https://hooks.example.com/in/', ''], ['https://a.example/?session_id=', ''],
       ['--token ', ''], ['--api-key ', ''], ['["--token","', '"]'], ['{"token":"', '"}'], ['{\\"token\\":\\"', '\\"}'], ['{\\"password\\": \\"', '\\"}'], ['{"key":"', '"}'], ['{"id":"', '"}'],
       ['Invalid API key: ', ''], ['secret key: ', ''], ['private key: ', ''], ['token is ', ''],
-      ['Cookie: a=b; session_id=', ''], ['Cookie: a=b; session=', ''], ['x-session: ', ''], ['session key ', ''], ['session token ', ''], ['session id:', '@host.example'],
+      ['Cookie: a=b; session_id=', ''], ['Cookie: a=b; session=', ''], ['x-session: ', ''], ['Mcp-Session-Id: ', ''], ['{"mcp-session-id":"', '"}'], ['mcp_session_id: ', ''], ['x-commit: ', ''], ['session key ', ''], ['session token ', ''], ['session id:', '@host.example'],
       ['commit x', ''], ['commit ', '/more'], ['commit ', 'Z'], ['mysession ', ''],
     ] as const) {
       const out = logLine(before + value + after)
