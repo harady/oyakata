@@ -317,8 +317,10 @@ function BackgroundButton(props: { toolId: string }) {
     return () => clearTimeout(timer)
   }, [])
   if (!sessionId || !shown) return null
-  if (state === 'failed') return <span className="tool-background failed" role="alert">{t('Could not move it to the background.')}</span>
+  // In a slot of no height: the row is as high with it as without it, whatever the font.
+  if (state === 'failed') return <span className="tool-background-slot"><span className="tool-background failed" role="alert">{t('Could not move it to the background.')}</span></span>
   return (
+    <span className="tool-background-slot">
     <button
       type="button"
       className="mini tool-background"
@@ -333,6 +335,7 @@ function BackgroundButton(props: { toolId: string }) {
     >
       {t('Run in background')}
     </button>
+    </span>
   )
 }
 
