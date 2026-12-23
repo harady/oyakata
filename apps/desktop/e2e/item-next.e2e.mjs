@@ -111,9 +111,17 @@ try {
       return { ok: false, error: 'at work', busy: true }
     })
   })
-  const asked = page.waitForEvent('dialog').then(async (dialog) => (await dialog.dismiss(), dialog.message()))
+  await page.evaluate(() => {
+    const own = window.confirm
+    window.confirm = (message) => {
+      window.confirm = own
+      window.doneAsked = message
+      return false
+    }
+  })
   await box.getByRole('button', { name: 'Mark as done' }).click()
-  check('marked done as a session starts work, the person is asked first', /is at work now/.test(await asked), await asked)
+  const asked = () => page.evaluate(() => window.doneAsked ?? '')
+  check('marked done as a session starts work, the person is asked first', await until(async () => /is at work now/.test(await asked())), await asked())
   await new Promise((r) => setTimeout(r, 1_000))
   check('said no to, it is not kept as “Not yet”, and is still asked about', !item(4).notDoneBy && item(4).state === 'active' && (await box.locator('.turn-merged').first().isVisible()), JSON.stringify(item(4)))
   await box.getByRole('button', { name: 'Not yet' }).click()
