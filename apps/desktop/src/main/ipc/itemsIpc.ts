@@ -27,7 +27,8 @@ export function registerItemsIpc(ipcMain: IpcMain): void {
   ipcMain.handle('items:assign', (_e, n: unknown, to: unknown, anyway: unknown) => assignItem(n, to, anyway === true))
   ipcMain.handle('items:link-session', (_e, n: unknown, sessionId: unknown) => {
     if (typeof n !== 'number' || typeof sessionId !== 'string' || !sessionId) return { ok: false, error: 'There is no such item.' }
-    const result = changeSavedItem(n, { kind: 'start', session: sessionId, ownerGone: ownerGone(n) }, 'person')
+    const shell = parseState(appState())?.sessions.find((s) => s.id === sessionId)?.vendor === 'shell'
+    const result = changeSavedItem(n, { kind: 'start', session: sessionId, ownerGone: ownerGone(n), shell }, 'person')
     return result.ok ? { ok: true } : { ok: false, error: result.error }
   })
   ipcMain.handle('items:add', (_e, title: unknown, goal: unknown, after: unknown) => {

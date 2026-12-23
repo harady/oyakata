@@ -303,6 +303,14 @@ test('a session the person starts from their own item may finish it, and they ar
   assert.deepEqual(run(items, 1, { kind: 'start', session: 's-other', ownerGone: true }, 'person')[0]!.owner, { session: 's-other' })
   items = run(items, 1, { kind: 'done', result: 'Written' })
   assert.deepEqual(itemsDoneUnseen(items).map((i) => i.n), [1])
+  // A plain terminal is linked, and the item stays the person's.
+  const mine = run([], 1, { kind: 'add', title: 'Mine' }, 'person')
+  const [inShell] = run(mine, 1, { kind: 'start', session: 's-shell', shell: true }, 'person')
+  assert.deepEqual([inShell!.owner, inShell!.links.sessions], ['person', ['s-shell']])
+  // A question left open by a session that is gone is answered to the one that has the item now.
+  const asking = run(run([], 1, { kind: 'add', title: 'Asks' }), 1, { kind: 'ask', question: 'Now?', choices: ['Yes', 'No'] })
+  assert.equal(run(asking, 1, { kind: 'start', session: 's-other', ownerGone: true }, 'person')[0]!.ask!.by, 's-other')
+  assert.equal(run(asking, 1, { kind: 'start', session: 's-other' }, 'person')[0]!.ask!.by, 's-me')
   // A bot's item stays the bot's.
   const bots = run([], 1, { kind: 'add', title: 'Triage' }, { session: 's-home', bot: 'bot_a' })
   assert.deepEqual(run(bots, 1, { kind: 'start', session: 's-me', ownerGone: true }, 'person')[0]!.owner, { bot: 'bot_a' })
