@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { saysNoConversation } from './conversationGone.ts'
+import { saysNoConversation, saysOpenElsewhere } from './conversationGone.ts'
 
 const ID = '5a1e0000-4444-4222-8333-444455556666'
 const OTHER = '5a1e0000-4444-4222-8333-444455557777'
@@ -27,4 +27,13 @@ test('nothing else is taken for it', () => {
   assert.equal(saysNoConversation('grok', `No conversation found with session ID: ${ID}`, ID), false)
   assert.equal(saysNoConversation('claude', '', ID), false)
   assert.equal(saysNoConversation('claude', 'No conversation found with session ID: ', ''), false)
+})
+
+test('the words of Codex when another program has the conversation open', () => {
+  const refused = `failed to initialize thread persistence: thread-store conflict: thread ${ID} already has an active writer`
+  assert.equal(saysOpenElsewhere('codex', refused), true)
+  assert.equal(saysOpenElsewhere('codex', `ERROR codex_core::session: Failed to create session: thread-store conflict: thread ${ID} already has an active writer\nThe connection closed.`), true)
+  assert.equal(saysOpenElsewhere('claude', refused), false)
+  assert.equal(saysOpenElsewhere('codex', 'thread-store conflict: something else'), false)
+  assert.equal(saysOpenElsewhere('codex', ''), false)
 })
