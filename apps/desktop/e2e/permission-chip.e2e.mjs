@@ -172,7 +172,7 @@ await run('chosen', '--permission-mode bypassPermissions', { allowSkippingPermis
   const modes = [...chat.matchAll(/--permission-mode (\S+)/g)].map((m) => m[1])
   check('its start passed the chosen mode last, and took up its conversation', modes.at(-1) === 'manual' && chat.includes('--resume 0b4d6f2e-6c1a-4e5b-9d3f-2a7c8e1f4b60'), chat)
   await captureWindow(app, join(shotsDir, 'permission-chip-chosen.png'))
-}, {}, { launch: { permission: 'manual' }, chosenPermission: 'manual', vendorSessionId: '0b4d6f2e-6c1a-4e5b-9d3f-2a7c8e1f4b60' })
+}, {}, { launch: { permission: 'manual' }, chosenPermission: 'manual', lastActiveAt: 1, vendorSessionId: '0b4d6f2e-6c1a-4e5b-9d3f-2a7c8e1f4b60' })
 
 // Its command shows nothing of it, and it says it runs without asking anyway: stopped once it says so.
 await run('stopped', '', { allowSkippingPermissions: false }, async ({ page, app, chip, box, pid }) => {

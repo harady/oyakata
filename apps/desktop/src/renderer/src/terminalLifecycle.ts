@@ -440,7 +440,9 @@ export function cancelCodexSideQuestion(sessionId: string, id: string): void {
 async function withoutUnsaidConversation(session: Session, command: string): Promise<Session> {
   const { vendorSessionId, ...unsaid } = session
   if (!vendorSessionId || session.lastActiveAt || session.clearedAt || !isHere(session.cwd)) return session
-  const none = await window.oyakata.conversationGone(session.vendor, vendorSessionId, command).catch(() => false)
+  // Variables set for the agent can keep its records elsewhere too, so they are looked at with the command.
+  const startedWith = `${command} ${settingsSource()?.agentEnv?.[session.vendor] ?? ''}`
+  const none = await window.oyakata.conversationGone(session.vendor, vendorSessionId, startedWith).catch(() => false)
   return none ? unsaid : session
 }
 

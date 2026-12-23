@@ -500,7 +500,7 @@ writeFileSync(
   JSON.stringify({
     version: 2,
     // A conversation to resume, as after an app restart.
-    sessions: [{ id: 's_claude', vendor: 'claude', cwd: repo, title: 'Docs', createdAt: 0, vendorSessionId: '6f1e2d3c-4b5a-4987-8765-0123456789ab' },
+    sessions: [{ id: 's_claude', vendor: 'claude', cwd: repo, title: 'Docs', createdAt: 0, lastActiveAt: 1, vendorSessionId: '6f1e2d3c-4b5a-4987-8765-0123456789ab' },
       // Another session with a conversation, for the @ picker; on no workbench.
       { id: 's_notes', vendor: 'codex', cwd: repo, title: 'Zebra notes', createdAt: 0, vendorSessionId: '7a2f3e4d-5c6b-4a98-9876-123456789abc' }],
     workbenches: [
