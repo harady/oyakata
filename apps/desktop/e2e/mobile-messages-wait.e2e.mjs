@@ -219,7 +219,7 @@ try {
   check('meanwhile something is said on the computer', await until(async () => /On the computer[^\r]*\r/.test(readFileSync(typedFile, 'utf8'))))
   inConversation('On the computer')
   await reach()
-  check('then what waited stays, and says why, in the words of the computer', await until(async () => (await says()).includes('ほかのメッセージが送信されています') && (await says()).includes('前のメッセージを送信するか削除すると、このメッセージの番になります')), await says())
+  check('then what waited stays, and says why, in the words of the computer', await until(async () => (await says()).includes('ほかのメッセージが送信されています') && (await says()).includes('前のメッセージの後に送信します')), await says())
   await shot('mobile-messages-wait-2-stopped-ja.png')
   await shot('mobile-messages-wait-3-stopped-ja-dark.png', true)
   await phone.locator('.phone-back').click()
