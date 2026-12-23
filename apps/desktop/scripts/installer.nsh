@@ -170,10 +170,26 @@ sessionHostReady:
       ClearErrors
       Pop $0
     ${EndIf}
-    # The files are removed next, each tried once. The app was started a moment ago to stop its host:
-    # without this wait the program could stay, with nothing left to remove it.
-    Push "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
-    Call un.WaitUntilFree
+    # The files are removed next, each tried once, and then the entry in the list of installed apps.
+    # Remove the program first, trying again for 10 seconds: a process of it can still be ending (the
+    # app was started a moment ago to stop its host), or a scanner can have it open. If it stays, stop
+    # here, so the entry is still there to uninstall it with.
+    Push $0
+    StrCpy $0 0
+    ${Do}
+      Delete "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+      ${IfNot} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+        ${ExitDo}
+      ${EndIf}
+      IntOp $0 $0 + 1
+      Sleep 100
+    ${LoopUntil} $0 >= 100
+    Pop $0
+    ${If} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+      MessageBox MB_OK|MB_ICONEXCLAMATION "$(appCannotBeClosed)" /SD IDOK
+      SetErrorLevel 1
+      Abort
+    ${EndIf}
     ClearErrors
     # Open at login (Settings > General): the app's entry in the user's list of programs run at
     # sign-in, named by its app ID, and the mark Task Manager keeps of whether it is turned on.
