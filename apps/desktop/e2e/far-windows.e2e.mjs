@@ -223,7 +223,9 @@ if (hello?.t === 'hello') {
   await until(() => third.ended && !running(anew?.pid))
 
   // A machine the terminal library does not load on.
-  writeFileSync(join(home, dirname(ready.connect[1]), 'node_modules', 'node-pty', 'prebuilds', `win32-${process.arch}`, 'conpty.node'), 'not a library')
+  const library = join(home, dirname(ready.connect[1]), 'node_modules', 'node-pty', 'prebuilds', `win32-${process.arch}`, 'conpty.node')
+  const whole = readFileSync(library)
+  writeFileSync(library, 'not a library')
   const fourth = connection(ready.connect)
   await fourth.hello()
   fourth.say({ t: 'spawn', rid: 1, id: 's1', kind: 'terminal', spawn: { file: 'cmd.exe', args: [], cwd: home, env, cols: 80, rows: 24, statusSource: 'none' } })
@@ -231,6 +233,8 @@ if (hello?.t === 'hello') {
   check('a terminal that cannot start there says why', refused?.ok === false && /conpty/.test(refused.error), `${JSON.stringify(refused)} ${JSON.stringify(fourth.ended)} ${fourth.wrong}`)
   fourth.say({ t: 'stop' })
   check('nothing of ours is left running there', await until(() => !ours()), ours())
+  // The app of the same build uses the same copy: the checks after this one do.
+  writeFileSync(library, whole)
 }
 
 console.log(failed ? `${failed} failed` : 'All passed')
