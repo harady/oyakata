@@ -22,16 +22,21 @@ export function useCodexFollowUps(sessionId: string, enabled: boolean): CodexFol
   return entries
 }
 
-export function CodexFollowUpList({ entries, working, sendDisabled, onEdit }: {
+export function CodexFollowUpList({ sessionId, entries, working, sendDisabled, onEdit }: {
+  sessionId: string
   entries: readonly CodexFollowUp[]
   working: boolean
   sendDisabled: boolean
   onEdit: (edit: CodexFollowUpEdit) => Promise<boolean>
 }) {
   if (!entries.length) return null
+  const hold = (on: boolean) => void window.oyakata.editCodexFollowUp(sessionId, { kind: 'hold', on }).catch(() => {})
   return (
     <ul className="codex-follow-ups" aria-label={t('Queued follow-ups')}>
-      <QueuedMessageRows entries={entries} onChange={onEdit} actions={({ id }) => (
+      <QueuedMessageRows entries={entries} onEditing={() => {
+        hold(true)
+        return () => hold(false)
+      }} onChange={onEdit} actions={({ id }) => (
         <>
           <button className="mini" onClick={() => void onEdit({ kind: 'send', id })} disabled={sendDisabled}>{working ? t('Steer') : t('Send')}</button>
           <button className="mini" onClick={() => void onEdit({ kind: 'delete', id })}>{t('Delete')}</button>

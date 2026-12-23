@@ -1200,10 +1200,19 @@ try {
   check('Ctrl+Enter in an empty box steers the first follow-up into the running turn', await until(() => sent().some((m) =>
     m.method === 'turn/steer' && m.params.input.some((x) => x.text === 'key follow-up'))))
   check('and the others stay queued', await until(async () => (await records.count()) === 2 && (await records.first().innerText()).includes('edited follow-up')))
+  // The turn ends while the first is being edited: it waits, with those after it, until that is done.
+  await records.first().getByRole('button', { name: 'Edit', exact: true }).click()
+  const openEdit = pending.getByRole('textbox', { name: 'Edit queued message' })
+  await openEdit.fill('edited as the turn ended')
   writeFileSync(releaseFollowUps, '')
+  await page.waitForTimeout(3_000)
+  const keptEdit = await openEdit.inputValue({ timeout: 1_000 }).catch(() => null)
+  check('a follow-up being edited is not sent as the turn ends', keptEdit === 'edited as the turn ended' &&
+    !sent().some((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === 'edited follow-up')), String(keptEdit))
+  if (keptEdit !== null) await pending.getByRole('button', { name: 'Save', exact: true }).click()
   check('the next two turns start in queue order after completion', await until(() => {
     const turns = sent().filter((m) => m.method === 'turn/start')
-    const first = turns.findIndex((m) => m.params.input.some((x) => x.text === 'edited follow-up'))
+    const first = turns.findIndex((m) => m.params.input.some((x) => x.text === 'edited as the turn ended'))
     return first > 0 && turns[first + 1]?.params.input.some((x) => x.text === 'first follow-up') &&
       !turns.some((m) => m.params.input.some((x) => x.text === 'removed follow-up'))
   }))

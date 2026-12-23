@@ -16,10 +16,11 @@
 
 import { execFileHidden } from '../shared/hiddenChild'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { access, copyFile, mkdir, opendir, readFile, realpath, rm, rmdir } from 'node:fs/promises'
+import { access, copyFile, lstat, mkdir, opendir, readdir, readFile, rm, rmdir } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
 import { cleanBranchPrefix, cleanCommitId, cleanStartingPoint, isFolderIn, isHere, isNetworkPath, isWorktreeName, sameFolderIn, worktreeNameFrom, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
 import type { WorkLocation, WorkLocationPlan, CreateWorktreeResult, GitHead, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
+import { onItsDrive, realPlace } from './drivePath'
 import { renameSyncInTime, writeWholeSync } from './fileInPlace'
 import { LinkHeld, outsideLinks, putLinksBack, takeLinksAway, type OutsideLink } from './outsideLinks'
 import { isInRealDirectory } from './realDirectory'
@@ -151,7 +152,7 @@ export async function repositoryRoot(folder: string): Promise<string | null> {
 
 async function commonGitDir(folder: string): Promise<string | null> {
   const common = await git(folder, ['rev-parse', '--path-format=absolute', '--git-common-dir'], 10_000)
-  return common.ok ? normalize(common.out.replace(/\r?\n$/, '')) : null
+  return common.ok ? onItsDrive(folder, normalize(common.out.replace(/\r?\n$/, ''))) : null
 }
 
 interface RegisteredWorktree {
@@ -174,7 +175,7 @@ async function registeredWorktrees(folder: string): Promise<RegisteredWorktree[]
     const path = lines.find((l) => l.startsWith('worktree '))?.slice('worktree '.length)
     if (!path) continue
     const branch = lines.find((l) => l.startsWith('branch '))?.slice('branch '.length).replace(/^refs\/heads\//, '') ?? ''
-    entries.push({ path: normalize(path), branch, bare: lines.includes('bare'), prunable: lines.some((l) => l.startsWith('prunable')) })
+    entries.push({ path: await onItsDrive(folder, normalize(path)), branch, bare: lines.includes('bare'), prunable: lines.some((l) => l.startsWith('prunable')) })
   }
   return entries
 }
@@ -213,7 +214,7 @@ export async function worktreeOf(folder: string): Promise<SessionWorktree | null
   if (!root) return null
   const top = await git(folder, ['rev-parse', '--show-toplevel'], 10_000)
   if (!top.ok) return null
-  const path = normalize(top.out.trim())
+  const path = await onItsDrive(folder, normalize(top.out.trim()))
   if (sameFolder(path, root)) return null
   const head = await git(path, ['symbolic-ref', '--quiet', '--short', 'HEAD'], 10_000)
   return { root, path, branch: head.ok ? head.out.trim() : '', existing: true, ...named(path) }
@@ -225,7 +226,7 @@ async function handoffLocation(path: string, cwd: string): Promise<WorkLocation 
     git(cwd, ['rev-parse', '--show-toplevel'], 5000),
     git(cwd, ['status', '--porcelain=v2', '--branch', '--untracked-files=normal', '--ignore-submodules=none'], 5000),
   ])
-  if (!top.ok || !sameFolder(top.out.trim(), path) || !status.ok) return null
+  if (!top.ok || !sameFolder(await onItsDrive(cwd, normalize(top.out.trim())), path) || !status.ok) return null
   const lines = status.out.trimEnd().split(/\r?\n/)
   const commit = lines.find((line) => line.startsWith('# branch.oid '))?.slice(13)
   const branch = lines.find((line) => line.startsWith('# branch.head '))?.slice(14)
@@ -236,18 +237,18 @@ async function handoffLocation(path: string, cwd: string): Promise<WorkLocation 
 /** A read-only check of the two registered work areas and the same relative folder in each. */
 export async function workLocationPlan(cwd: string, target: string): Promise<WorkLocationPlan | null> {
   try {
-    const sourceCwd = await realpath(cwd)
+    const sourceCwd = await realPlace(cwd)
     const listed = await listWorktrees(sourceCwd)
     if (!listed) return null
     const top = await git(sourceCwd, ['rev-parse', '--show-toplevel'], 5000)
     if (!top.ok) return null
-    const sourcePath = normalize(top.out.trim())
+    const sourcePath = await onItsDrive(sourceCwd, normalize(top.out.trim()))
     const local = sameFolder(sourcePath, listed.root)
     const targetPath = local
       ? listed.worktrees.find((tree) => sameFolder(tree.path, target))?.path
       : sameFolder(target, listed.root) && listed.worktrees.some((tree) => sameFolder(tree.path, sourcePath)) ? listed.root : undefined
     if (!targetPath) return null
-    const targetCwd = await realpath(join(targetPath, relative(sourcePath, sourceCwd)))
+    const targetCwd = await realPlace(join(targetPath, relative(sourcePath, sourceCwd)))
     const [from, to] = await Promise.all([handoffLocation(sourcePath, sourceCwd), handoffLocation(targetPath, targetCwd)])
     if (!from || !to) return null
     const blocked = from.dirty || to.dirty ? 'changes' : from.commit !== to.commit ? 'different-commit' : null
@@ -321,10 +322,10 @@ function folderThere(folder: string): Promise<boolean> {
 async function registered(root: string, path: string): Promise<boolean | null> {
   const listed = await git(root, ['worktree', 'list', '--porcelain'], 15_000)
   if (!listed.ok) return null
-  const paths = listed.out.split(/\r?\n/).filter((line) => line.startsWith('worktree ')).map((line) => line.slice('worktree '.length))
+  const paths = await Promise.all(listed.out.split(/\r?\n/).filter((line) => line.startsWith('worktree ')).map((line) => onItsDrive(root, normalize(line.slice('worktree '.length)))))
   if (paths.some((entry) => sameFolder(entry, path))) return true
   if (isNetworkPath(root) || isNetworkPath(path)) return false
-  const [realRoot, realPath] = await Promise.all([realpath(root).catch(() => null), realpath(path).catch(() => null)])
+  const [realRoot, realPath] = await Promise.all([realPlace(root).catch(() => null), realPlace(path).catch(() => null)])
   if (!realRoot || !realPath || !paths.some((entry) => sameFolder(entry, realPath))) return false
   return matchesCheckoutLocation(root, path, realRoot, realPath)
 }
@@ -1101,7 +1102,7 @@ export type CleanupKeptReason = 'moved' | 'unpushed' | 'changes' | 'other'
 export async function checkArchivedWorktree(tree: Pick<SessionWorktree, 'root' | 'path' | 'branch'>): Promise<{ head: string } | { reason: CleanupKeptReason }> {
   const { root, path, branch } = tree
   if (isNetworkPath(root) || isNetworkPath(path) || sameFolder(root, path) ||
-      !sameFolder(await realpath(path).catch(() => ''), path) || !(await registered(root, path))) return { reason: 'other' }
+      !sameFolder(await realPlace(path).catch(() => ''), path) || !(await registered(root, path))) return { reason: 'other' }
   const ref = await git(path, ['symbolic-ref', '-q', 'HEAD'], 5_000)
   if (!ref.ok || ref.out.trim() !== `refs/heads/${branch}`) return { reason: 'moved' }
   const head = await git(path, ['rev-parse', '--verify', 'HEAD'], 5_000)
@@ -1283,10 +1284,55 @@ async function removeByGit(root: string, path: string, discardChanges: boolean):
   }
 }
 
+/**
+ * Whether all that is left of a worktree git was deleting is files it had there before, unchanged
+ * since (or folders with none): what another program held for a moment. Anything new is not.
+ */
+async function onlyLeftovers(path: string, had: ReadonlySet<string>, since: number, folder = ''): Promise<boolean> {
+  for (const entry of await readdir(join(path, folder), { withFileTypes: true })) {
+    const name = folder ? `${folder}/${entry.name}` : entry.name
+    if (entry.isDirectory()) {
+      if (!(await onlyLeftovers(path, had, since, name))) return false
+      continue
+    }
+    if (name === '.git') continue
+    if (!entry.isFile() || !had.has(name)) return false
+    // A program that syncs puts another version there with the time it was written elsewhere: only
+    // the time of the last change to the entry itself (ctime) tells that one.
+    const { mtimeMs, ctimeMs } = await lstat(join(path, name))
+    if (Math.max(mtimeMs, ctimeMs) >= since) return false
+  }
+  return true
+}
+
+/** How long files another program holds (one that syncs, indexes or scans them) are waited for. */
+const HELD_MS = 8000
+
+/**
+ * Deletes what git left of a worktree it found clean, once the programs holding it let go. Looked at
+ * again before every try, so that a file that comes meanwhile stops it: false, and the rest stays.
+ */
+async function deleteLeftovers(path: string, had: ReadonlySet<string>, since: number): Promise<boolean> {
+  for (const end = Date.now() + HELD_MS; ; await sleep(500)) {
+    if (!(await onlyLeftovers(path, had, since))) return false
+    try {
+      await deleteFolder(path, 0, 0)
+      return true
+    } catch (e) {
+      if (e instanceof LinkHeld || Date.now() >= end) throw e
+    }
+  }
+}
+
 async function removeWorktreeNow(root: string, path: string, branch: string, options: { discardChanges?: boolean; dropBranch?: boolean; keepBranch?: boolean }): Promise<RemoveWorktreeResult> {
   if (!existsSync(root)) return { ok: false, reason: 'error', error: 'The repository is not there.' }
   // A folder deleted by hand is still on git's list: forgetting it (below) is all there is to do.
+  let had: Set<string> | null = null
+  const since = Date.now()
   if (existsSync(path) && (await registered(root, path)) !== false) {
+    // Every file there, for telling those git could not delete from ones that come later.
+    const files = options.discardChanges ? null : await git(path, ['ls-files', '-z', '--cached', '--others'], 60_000)
+    if (files?.ok) had = new Set(files.out.split('\0').filter(Boolean))
     const removed = await removeByGit(root, path, options.discardChanges === true)
     if (!removed.ok) return removed
   }
@@ -1295,7 +1341,7 @@ async function removeWorktreeNow(root: string, path: string, branch: string, opt
   if (existsSync(path) && (await registered(root, path)) === false) {
     try {
       if (options.discardChanges === true) await deleteFolder(path, 5, 500)
-      else await rmdir(path)
+      else if (!had || !(await deleteLeftovers(path, had, since))) await rmdir(path)
     } catch (e) {
       if (!options.discardChanges && (e as NodeJS.ErrnoException).code === 'ENOTEMPTY') return { ok: false, reason: 'changes' }
       if (e instanceof LinkHeld) return { ok: false, reason: 'link', error: e.path }
