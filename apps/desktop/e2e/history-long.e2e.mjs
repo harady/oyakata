@@ -1,6 +1,6 @@
 // End-to-end check of the History tab with thousands of past conversations: all of them listed in a
-// moment, only the rows near the view laid out, and every row still there for the keyboard, the menu,
-// the search and the place the list was scrolled to. Drives a build of the app with Playwright.
+// moment, and every row there for the keyboard, a screen reader, the menu, the search and the place the
+// list was scrolled to. Drives a build of the app with Playwright.
 //
 //   pnpm build && pnpm e2e history-long
 //
@@ -74,7 +74,7 @@ try {
     const count = () => side.querySelectorAll('.history-row').length
     const frame = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
     const from = performance.now()
-    let kept = true
+    let moved = 0
     for (let more; (more = side.querySelector('.history-more')) && performance.now() - from < 60_000; ) {
       const before = count()
       // The row in view as Show more is pressed stays where it is.
@@ -85,15 +85,12 @@ try {
       more.click()
       while (count() <= before && side.querySelector('.history-more') && performance.now() - from < 60_000) await frame()
       await frame()
-      if (Math.abs(row.getBoundingClientRect().top - top) > 2) kept = false
+      moved = Math.max(moved, Math.abs(row.getBoundingClientRect().top - top))
     }
-    return { ms: Math.round(performance.now() - from), kept, rows: count() }
+    return { ms: Math.round(performance.now() - from), moved, rows: count() }
   })
   check(`Show more lists all ${COUNT} in time`, place.rows === COUNT && place.ms < LIMIT_MS, `${place.rows} rows, ${place.ms} ms`)
-  check('the rows in view stay in place as more are listed', place.kept)
-
-  const drawn = await page.evaluate(() => [...document.querySelectorAll('.right-side .history-head')].filter((row) => row.checkVisibility({ contentVisibilityAuto: true })).length)
-  check('only the rows near the view are laid out', drawn > 0 && drawn < 300, `${drawn} of ${COUNT}`)
+  check('the rows in view stay in place as more are listed', place.moved <= 2, `${place.moved} px`)
 
   // To the oldest, as a scrollbar dragged to its end goes, and on by the keyboard.
   await page.evaluate(() => [...document.querySelectorAll('.right-side .history-row')].at(-1).scrollIntoView({ block: 'end' }))
@@ -108,7 +105,7 @@ try {
   await page.evaluate(() => [...document.querySelectorAll('.right-side .history-head')].at(-1).focus())
   await page.keyboard.press('Shift+Tab')
   check('Shift+Tab goes to the row above', (await focused()) === `Review change ${COUNT - 2}`, await focused())
-  // Up past what was laid out: each row takes the keyboard in turn, none passed over.
+  // Up past what was in view: each row takes the keyboard in turn, none passed over.
   for (let i = 0; i < 40; i++) await page.keyboard.press('Shift+Tab')
   check('and on through the rows that were out of view', (await focused()) === `Review change ${COUNT - 42}`, await focused())
   check('the row with the keyboard is in view', await page.evaluate(() => {

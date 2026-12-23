@@ -65,11 +65,7 @@
 .history-scope button.on { color: var(--ink); background: var(--accent-soft); font-weight: 700; }
 .history-list { list-style: none; margin: 0; padding: 0 4px; }
 .history-tasks { padding-left: 10px; }
-/* The browser lays out and paints only the rows near the view: there may be thousands. All of them
-   stay on the page, for the keyboard, a screen reader and the find of a check. The height is a
-   guess until a row has been in view. Its paint stays in it, so the focus ring is drawn inside. */
-.history-row { border-radius: 6px; content-visibility: auto; contain-intrinsic-size: auto none auto 40px; }
-.history-head:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.history-row { border-radius: 6px; }
 .history-row.started-here { margin-left: calc(var(--depth, 1) * 14px); }
 .history-row.open { background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); margin: 2px 0; }
 .history-head { width: 100%; display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; column-gap: 6px; align-items: center; border: 0; background: none; color: inherit; text-align: left; padding: 5px 6px; border-radius: 6px; cursor: pointer; }
