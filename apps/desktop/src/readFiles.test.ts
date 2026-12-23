@@ -2,7 +2,7 @@
 // session's folder (also through a link), a large folder and what is not text among them.
 
 import { strict as assert } from 'node:assert'
-import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,7 +10,7 @@ import { after, test, type TestContext } from 'node:test'
 import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt()
-const { setSessionFolders } = await import('./main/changes.ts')
+const { asSessionNames, setSessionFolders } = await import('./main/changes.ts')
 const { documentImage, folderEntries, folderStatus, namedFile, readImageFile, readOutsideImage, readTextFile, searchFolderText, sessionImage } = await import('./main/readFiles.ts')
 const { noteShown, unwatchShown, watchShown } = await import('./main/shownFolders.ts')
 
@@ -177,4 +177,24 @@ test('nothing of Electron’s is loaded by it, nor by what it loads', () => {
   }
   look(join(import.meta.dirname, 'main', 'readFiles.ts'))
   assert.ok(seen.size > 3)
+})
+
+test('a file named by where the folder really is is found in a folder opened through a link', async (t) => {
+  const real = join(realpathSync(base), 'linked')
+  mkdirSync(join(real, 'src'), { recursive: true })
+  writeFileSync(join(real, 'src', 'a.txt'), 'here\n')
+  writeFileSync(join(real, 'top.txt'), 'top\n')
+  const opened = join(base, 'opened')
+  if (!link(t, real, opened, 'junction')) return
+  t.after(() => setSessionFolders([root]))
+  setSessionFolders([root, opened])
+  const file = join(real, 'src', 'a.txt')
+  assert.deepEqual(await readTextFile(file), { error: 'outside' })
+  assert.equal(await asSessionNames(file), join(opened, 'src', 'a.txt'))
+  assert.equal((await readTextFile(await asSessionNames(file)) as { text: string }).text, 'here\n')
+  assert.equal(await asSessionNames(join(real, 'top.txt')), join(opened, 'top.txt'))
+  // One already named so, and one in no session's folder, stay as they are.
+  assert.equal(await asSessionNames(join(opened, 'top.txt')), join(opened, 'top.txt'))
+  assert.equal(await asSessionNames(join(outside, 'secret.txt')), join(outside, 'secret.txt'))
+  assert.equal(await asSessionNames(join(outside, 'gone', 'a.txt')), join(outside, 'gone', 'a.txt'))
 })
