@@ -38,6 +38,7 @@ import {
   type SessionStatus,
 } from '@oyakata/core'
 import { DRAFT_ATTACHMENT_MAX_BYTES, type CodexFollowUpEdit, type CodexSideReply } from '../../shared/api'
+import { programNotThere } from '../../shared/startError'
 import * as approvals from './approvals'
 import { ApiKeyNote } from './apiKeyNote'
 import { SecretCard } from './secretCard'
@@ -207,6 +208,7 @@ export function Composer(props: {
     })
   }, [session.id])
   const stoppedError = running ? undefined : chatTerminal().exitError(session.id)
+  const notThere = stoppedError ? programNotThere(stoppedError) : null
   const openElsewhere = !!stoppedError && saysOpenElsewhere(session.vendor, stoppedError)
   const approval = approvals.useApproval(session.id, status === 'needs-approval')
   const justAnswered = approvals.useJustAnswered(session.id)
@@ -1065,7 +1067,7 @@ export function Composer(props: {
                 : '{agent} is not running', { agent: label })}
           </span>
           {openElsewhere && props.onContinueInCopy && <button type="button" className="primary" onClick={props.onContinueInCopy}>{t('Continue in a copy')}</button>}
-          {stoppedError && !openElsewhere && <pre className="composer-error">{t(stoppedError)}</pre>}
+          {stoppedError && !openElsewhere && <pre className="composer-error">{notThere ? t('{command} was not found on {machine}. Install it there, then restart this session.', notThere) : t(stoppedError)}</pre>}
         </div>
       )}
       {startsIt && !waitingFirstMessage(session.id) && <div className="composer-note" role="status">{t('{agent} is not running. Your message starts it again.', { agent: label })}</div>}

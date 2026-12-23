@@ -355,7 +355,7 @@ try {
   app = await launch()
   page = await app.firstWindow({ timeout: 40_000 })
   const errors = async () => (await page.locator('.composer-error').allInnerTexts()).join('\n')
-  check('one whose program is not there says so', await until(async () => (await errors()).includes('no-such-tool was not found'), 120_000), await errors())
+  check('one whose program is not there says so', await until(async () => (await errors()).includes(`no-such-tool was not found on ${distribution ?? host}`), 120_000), await errors())
   check('one with an API key in its command is not started there, and says why', await until(async () => (await errors()).includes('has an API key in it'), 60_000) && !read('started.log').includes('--key'), await errors())
   await captureWindow(app, join(shotsDir, 'far-acp-chat-own-refused.png')).catch(() => {})
   await page.getByRole('button', { name: 'New session', exact: true }).click()
