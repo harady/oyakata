@@ -1061,6 +1061,20 @@ export function draftIds(raw: unknown): string[] {
 }
 
 /**
+ * The versions of the state this version reads. Through 1.x none is added: a version before one
+ * that adds it could not read the state, so going back would lose it. A change goes in under new
+ * keys instead.
+ */
+export const STATE_VERSIONS: readonly number[] = [1, 2]
+
+/** What a state read from disk is to this version: a later version number is one a newer version wrote. */
+export function stateVerdict(raw: unknown): 'usable' | 'newer' | 'unusable' {
+  const version = raw && typeof raw === 'object' ? (raw as { version?: unknown }).version : undefined
+  if (typeof version === 'number' && Number.isInteger(version) && version > Math.max(...STATE_VERSIONS)) return 'newer'
+  return parseState(raw, { drafts: true }) ? 'usable' : 'unusable'
+}
+
+/**
  * Validates state loaded from disk. Returns null if it is unusable. State
  * saved before free layout (version 1, fixed grids) is converted.
  *
@@ -1071,7 +1085,7 @@ export function draftIds(raw: unknown): string[] {
 export function parseState(raw: unknown, options: { drafts?: boolean } = {}): AppState | null {
   if (!raw || typeof raw !== 'object') return null
   const s = raw as { version?: unknown; sessions?: unknown; workbenches?: unknown; activeWorkbenchId?: unknown; chosenPermissions?: unknown; shareUsageCounts?: unknown }
-  if ((s.version !== 1 && s.version !== 2) || !Array.isArray(s.sessions) || !Array.isArray(s.workbenches)) return null
+  if (!STATE_VERSIONS.includes(s.version as number) || !Array.isArray(s.sessions) || !Array.isArray(s.workbenches)) return null
   // An entry that is not an object (a `null` where a session was, from a list with a hole in it when it was
   // written), or a session with no ID, would stop every read of the state, the app's start too: it is left out.
   const entries = <T,>(list: unknown[], keep: (x: object) => boolean): T[] => list.filter((x): x is T => !!x && typeof x === 'object' && keep(x))
@@ -1193,6 +1207,7 @@ export * from './cloneAddress.ts'
 /** A file the app keeps that was found damaged or could not be read as it started. */
 export interface SavedFileProblem {
   name: string
-  /** restored: the copy before it is used; lost: there is none; held: not read, and not written over. */
-  what: 'restored' | 'lost' | 'held'
+  /** restored: the copy before it is used; lost: there is none; held: not read, and not written over;
+   * newer: a newer version wrote it, and it is not written over. */
+  what: 'restored' | 'lost' | 'held' | 'newer'
 }
