@@ -204,7 +204,7 @@ import {
 import { formatChatQuote, formatFileQuote, insidePath, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
 import * as terminals from './terminalPool'
-import { look as lookAtLimitWaits, watchLimitWaits } from './usageLimit'
+import { handingOff, look as lookAtLimitWaits, watchLimitWaits } from './usageLimit'
 import { OtherComputerDialog } from './otherComputer'
 import { landKeyboardInWindow, moveFocusArea } from './focusAreas'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
@@ -1508,20 +1508,21 @@ export function App() {
       })
       if (paneId) setFocusedPaneId(paneId)
     },
-    onHandOff: async (session: Session, vendor: VendorId) => {
+    onHandOff: (session: Session, vendor: VendorId) => handingOff(session.id, async () => {
       // Asked for while it is answering, it goes through once the turn ends. The brief is read
       // first, so the new session is opened with everything it needs.
       await waitForTurnEnd(terminals.statusOf, session.id)
       const text = await buildHandoff(session)
       if (text === null) {
         window.alert(t('The conversation of "{title}" cannot be read now, so it was not handed off.', { title: session.title }))
-        return
+        return null
       }
       const id = newId('s')
       update((s) => handOffSession(s, session.id, vendor, id)?.state ?? s)
       terminals.sendWhenReady(id, text, undefined, { vendor, attachments: [], source: 'composer' })
       window.oyakata.countFeature('handoff')
-    },
+      return { id, vendor }
+    }),
     // In its own terminal where it has one; else in a shell beside its chat.
     onSetupRetry: (sessionId: string) => terminals.retrySetup(sessionId),
     onSetupSkip: (sessionId: string) => terminals.startWithoutSetup(sessionId),
