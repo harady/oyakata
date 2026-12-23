@@ -82,8 +82,9 @@ class AttachmentDraft {
   }
 
   private addSources(additions: readonly Addition[]): void {
+    // What was left out before is no longer said; what is while others are still read, stays said.
+    if (!this.reading) this.update({ error: false, tooLarge: false })
     this.beginReading()
-    this.update({ tooLarge: false })
     this.additions = this.additions.then(async () => {
       await this.start()
       for (const { source: getSource, size, named } of additions) {
