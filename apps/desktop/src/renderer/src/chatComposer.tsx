@@ -57,6 +57,7 @@ import { isCompacting, useCompacting } from './compacting'
 import { PhotoButton, PickerList, PlusMenu, usePicker } from './composerPicker'
 import { draftFiles, sendWithAttachments } from './draftAttachments'
 import { useHalfPane } from './halfPane'
+import { FolderTrustPath } from './folderTrustPath'
 import { FolderTrustWait } from './folderTrustWait'
 import { t } from './i18n'
 import { noteAddedFolder } from './addedFolders'
@@ -1023,7 +1024,7 @@ export function Composer(props: {
       {askFolder && (
         <div className="composer-note folder-trust" role="alertdialog" aria-label={t('Trust this folder?')}>
           <strong>{t('Do you trust the files in this folder?')}</strong>
-          <code className="folder-trust-path">{askFolder}</code>
+          <FolderTrustPath folder={askFolder} />
           <span>{t('Agents read the instructions in this folder and can run what is in it. Trust it only if you know where it came from.')}</span>
           <span className="folder-trust-answers">
             <button type="button" onClick={() => setAskFolder(undefined)}>{t('Cancel')}</button>
@@ -1034,7 +1035,7 @@ export function Composer(props: {
       {!running && chatTerminal().needsFolderTrust?.(session.id) && (
         <div className="composer-note folder-trust" role="alertdialog" aria-label={t('Trust this folder?')}>
           <strong>{t('Do you trust the files in this folder?')}</strong>
-          <code className="folder-trust-path">{folderToTrust(session)}</code>
+          <FolderTrustPath folder={folderToTrust(session)} />
           <span>{t('{agent} can run commands and tools set up in this folder (hooks and MCP servers). Trust it only if you know where it came from.', { agent: label })}</span>
           <button type="button" className="primary" onClick={() => chatTerminal().trustFolderAndStart?.(session)}>{t('Trust this folder')}</button>
         </div>
