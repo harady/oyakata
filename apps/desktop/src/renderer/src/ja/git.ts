@@ -383,6 +383,7 @@ export const git: Readonly<Record<string, string>> = {
   'There is no such GitHub repository.': 'その GitHub リポジトリを見つけられませんでした。',
   'Choose a branch other than the default branch for a pull request.': 'プルリクエストの作成元にはデフォルトブランチ以外を選んでください。',
   'Push this branch to origin before creating its pull request.': 'プルリクエストを作る前にこのブランチを origin にプッシュしてください。',
+  'Origin is another repository now. Reopen this action and try again.': 'origin が別のリポジトリに変わりました。この操作を開き直してください。',
   'The default branch changed. Reopen this action and try again.': 'デフォルトブランチが変わりました。この操作を開き直してください。',
   'The branch or its changes changed. Review the current state and try again.': 'ブランチまたは変更の内容が変わりました。確認してからもう一度お試しください。',
   'Open a local Git branch to use these actions.': 'この操作を使うには、ローカルの Git ブランチを開いてください。',

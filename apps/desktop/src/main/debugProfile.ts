@@ -320,7 +320,3 @@ export function startProfile(seconds: number, logsFolder: string, pages: () => W
   return { ok: true, message: `Measuring for ${seconds} s. The result will be in ${folder} (summary.txt), with CPU profiles to open in a browser's developer tools.` }
 }
 
-/** Whether a profile is being taken now. */
-export function profiling(): boolean {
-  return run !== null
-}

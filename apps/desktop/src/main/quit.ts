@@ -87,6 +87,7 @@ function savingFiles(): Promise<unknown> | null {
 }
 
 let quitWaitingForFileSaves = false
+let leavingAfterFileSaves = false
 
 /** Wait for the renderer to report the final draft state before offering to discard it. */
 export function quitAfterFileSaves(quit: () => void): void {
@@ -392,10 +393,23 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
  * run on in the session host, found again when it starts. Quit completely (in the app's menu) stops
  * them, as it asks. False where it is not so (another system, no host to run them): asked as before.
  * Checks close windows to end the app, so only one that asks for it (OYAKATA_LEAVE_ON_CLOSE).
+ * `closeAgain`: closes the window again, once the files it is saving are saved (see savingFiles).
  */
-export function leaveSessionsOnClose(): boolean {
+export function leaveSessionsOnClose(closeAgain: () => void = () => {}): boolean {
   if (process.platform !== 'linux' || !sessionHostRunning() || quitState.agreed) return false
   if (hiddenWindow && process.env.OYAKATA_LEAVE_ON_CLOSE !== '1') return false
+  // Files being saved are waited for, as on quitting: asked now, a save under way would read as an edit to discard.
+  const saving = savingFiles()
+  if (saving) {
+    if (!leavingAfterFileSaves) {
+      leavingAfterFileSaves = true
+      void saving.then(() => {
+        leavingAfterFileSaves = false
+        closeAgain()
+      })
+    }
+    return true
+  }
   // Unsaved file edits are asked about as on quitting; kept, the window stays.
   if (!allowDiscardOnQuit()) return true
   hostState.keepSessionsOnQuit = true

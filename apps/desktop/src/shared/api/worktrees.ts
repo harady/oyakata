@@ -175,7 +175,6 @@ export interface WorktreesApi {
   worktreeState(root: string, path: string, branch: string): Promise<WorktreeState>
   /** The links in a session's worktree to folders outside it: removing it deletes them, not what they lead to. */
   worktreeLinks(root: string, path: string, branch: string): Promise<string[]>
-  archivedWorktreeCandidates(): Promise<ArchivedWorktreeCandidate[]>
   /** Whether it was removed; `apart` when its machine is not connected, or was cut off before it answered. */
   cleanArchivedWorktree(id: string, head: string, days?: number): Promise<boolean | 'apart'>
   /** The worktrees ready to clean up, those kept with the reason, and what earlier cleanups did. */

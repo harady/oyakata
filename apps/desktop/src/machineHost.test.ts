@@ -12,7 +12,7 @@ import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt()
 const { machineArgs, machineEnv, shellWord, startOn } = await import('./main/machineStart.ts')
-const { openMachineHost, CLI_FROM_MACHINE } = await import('./main/machineHost.ts')
+const { openMachineHost } = await import('./main/machineHost.ts')
 
 const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'oyakata-machine-')))
 after(() => rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
@@ -125,8 +125,4 @@ test('what it says on its standard output, as wsl.exe does, is the answer too', 
   const opened = await openMachineHost({ kind: 'wsl', name: 'Nowhere' }, ['connect'], { fingerprint: 'a' }, (machine, command) =>
     startOn(machine, command, () => spawn(process.execPath, [script], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })), 10_000)
   assert.deepEqual(opened, { error: 'WSL_E_DISTRO_NOT_FOUND' })
-})
-
-test('a session on another machine is told the app does not take its requests yet', () => {
-  assert.match(CLI_FROM_MACHINE, /^oyakata: /)
 })

@@ -1,7 +1,7 @@
 // How the sidebar lists sessions: grouped by folder (a project), status or
 // date, or not at all, and sorted by last activity, creation or name.
 
-import type { AppState, Session } from './index.ts'
+import type { Session } from './index.ts'
 import { needsAttention, STATUS_LABEL, type SessionStatus } from './status.ts'
 import { projectFolder } from './worktrees.ts'
 import { placePlatform } from './place.ts'
@@ -56,12 +56,6 @@ export function isDefaultListView(view: ListView): boolean {
 /** When a session last did something, or when it was created if it has done nothing yet. */
 export function lastUpdated(session: Session): number {
   return session.lastActiveAt ?? session.createdAt
-}
-
-/** Records that a session did something now. */
-export function touchSession(state: AppState, sessionId: string, at: number): AppState {
-  if (!state.sessions.some((s) => s.id === sessionId && s.lastActiveAt !== at)) return state
-  return { ...state, sessions: state.sessions.map((s) => (s.id === sessionId ? { ...s, lastActiveAt: at } : s)) }
 }
 
 export interface SessionGroup {
