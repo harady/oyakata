@@ -157,10 +157,10 @@ An item is a piece of work you care about that outlives one turn. You see them u
 | `oyakata item list [--all] [--json]` | Lists the open items; with `--all`, the closed ones too. |
 | `oyakata item show <n> [--json]` | Shows one item with its question, links and log. |
 | `oyakata item set <n> --active\|--planned\|--waiting "<what>" [--until <when>]` | Moves an item. `<when>` is a date and time, or a span from now such as `2h` or `3d`. |
-| `oyakata item ask <n> "<question>" --choice "<choice>" --choice "<choice>"... [--recommend <number>]` | Asks you a question with 2 to 6 choices. The answer comes to this session as a message. |
+| `oyakata item ask <n> "<question>" --choice "<choice>" --choice "<choice>"... [--recommend <number>] [--detail "<text>"]` | Asks you a question with 2 to 6 choices, with more about it in `--detail`. The answer comes to this session as a message. |
 | `oyakata item note <n> "<text>"` | Adds a line to its log. |
 | `oyakata item link <n> <session\|URL>...` | Links sessions or addresses to it. |
-| `oyakata item done <n> [--result "<text>"]` | Closes it as done. |
+| `oyakata item done <n> [--result "<text>"] [--force --reason "<why>"]` | Closes it as done. While a session linked to it is still at work, it is closed only with `--force` and a reason. |
 | `oyakata item cancel <n> --reason "<why>"` | Closes it as not done. |
 
 ## Asking another agent
