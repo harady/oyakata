@@ -1987,7 +1987,7 @@ try {
   await page.reload()
   await page.locator('.chat .turn-changes').last().waitFor({ timeout: 15_000 })
   const kept = await page.evaluate(() => localStorage.getItem('oyakata.diffView'))
-  check('the choices are kept for this viewer', kept === JSON.stringify({ numbers: true, wrap: false }), String(kept))
+  check('the choices are kept for this viewer', kept === JSON.stringify({ numbers: true, wrap: false, split: false }), String(kept))
   await page.evaluate(() => localStorage.removeItem('oyakata.diffView'))
   await page.reload()
   await page.locator('.chat .turn-changes').last().waitFor({ timeout: 15_000 })
