@@ -10,7 +10,6 @@ import {
   selectorOpen,
   codexModelSwitchMenu,
   type CodexModelSwitchMenu,
-  signInCommand,
   signedInShown,
   type Session,
 } from '@oyakata/core'
@@ -148,13 +147,11 @@ export function signInHere(session: Session): void {
   if (!selectorOpen(screenLines(session.id))) sendCommand(session.id, '/login')
 }
 
-/** Starts the agent's sign-in in a shell beside it (for a chat with no terminal). */
-export function signInBeside(session: Session, shellId: string, command: string): void {
-  const signIn = signInCommand(session.vendor, command)
-  if (!signIn) return
+/** Starts the agent's sign-in, `line`, in a shell beside it (for a chat with no terminal). */
+export function signInBeside(session: Session, shellId: string, line: string): void {
   startShellWithAccount(shellId, session)
   watchSignIn(session, shellId)
-  sendWhenReady(shellId, signIn)
+  sendWhenReady(shellId, line)
 }
 
 /** Asks a session whose turn failed on the sign-in to go on. */

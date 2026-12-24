@@ -44,7 +44,7 @@ const standIn = (name, body) => {
   writeFileSync(file, body)
   return file
 }
-const codexSignedOut = `node "${standIn('codex-signed-out', `if (process.argv.slice(2).join(' ') === 'login status') { console.log('Not logged in'); process.exit(1) }\n`)}"`
+const codexSignedOut = `${windows ? `"${process.execPath}"` : 'node'} "${standIn('codex-signed-out', `if (process.argv.slice(2).join(' ') === 'login status') { console.log('Not logged in'); process.exit(1) }\n`)}"`
 const brokenHelper = `node "${standIn('helper-missing', "console.log('helper: command not found')")}"`
 const installedVersion = join(root, 'installed-version')
 const ranUpdate = join(root, 'ran-update')
@@ -122,7 +122,8 @@ try {
   await agents.getByRole('radio', { name: /Codex/ }).click()
   check('an agent signed out has a Sign in button', await until(async () => (await signInButton.count()) === 1))
   await signInButton.click()
-  const signInLine = `${codexSignedOut} login`
+  // A quoted program is only a text to PowerShell without its `&`.
+  const signInLine = `${windows ? '& ' : ''}${codexSignedOut} login`
   check('a terminal tab opens with the sign-in typed', await until(async () => (await screen()).endsWith(signInLine)), (await screen()).slice(-300))
   await sleep(2000)
   check('and it is not run either', (await screen()).endsWith(signInLine), (await screen()).slice(-300))
