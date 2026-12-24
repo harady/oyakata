@@ -80,6 +80,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - With Claude Code or Codex, you can send a queued message into a running turn without interrupting it.
 - With Grok Build or Antigravity, **Interrupt & send** stops the current step to send queued messages.
 - If a turn fails, unsent messages stay in the queue. Choose **Resume** to send them or let the next successful turn release them.
+- Messages queued in a Claude Code, Grok Build or Antigravity chat are kept when [Oyakata restarts or its window is closed](chat.md#send-while-the-agent-is-working). If the session ran on, they go as its turn ends; if it was stopped, they wait for you.
 - Use `/goal` in a Claude Code or Codex chat to keep the agent working toward a goal across turns. Edit or clear the goal above the message box, or pause and resume it in Codex.
 - Use the controls at the bottom of the pane to change the model, effort or permission mode. For Codex models with speed options, choose one under **Speed**.
 - The model menu lists the newest model of each family and keeps older ones under **Other model**.
