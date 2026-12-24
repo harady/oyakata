@@ -343,7 +343,7 @@ function readBackup(file: string, judge: (data: unknown) => JsonVerdict): { text
 }
 
 /** The text of a file, trying one that another program holds again for about a second. */
-function readInTime(file: string): string {
+export function readInTime(file: string): string {
   for (let tries = 0; ; tries++) {
     try {
       return readFileSync(file, 'utf8')
