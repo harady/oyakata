@@ -108,8 +108,9 @@ jobs:
         run: |
           code=0; node --experimental-strip-types --no-warnings apps/desktop/e2e/agent-version.mjs || code=$?
           echo "maker=$([ $code = 2 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-          [ $code = 2 ] || exit $code
-          mkdir -p passed; echo "$AGENT with Oyakata $VERSION" > passed/what
+          [ $code = 2 ] && exit 0
+          [ $code = 0 ] || exit $code
+          mkdir passed; echo "$AGENT with Oyakata $VERSION" > passed/what
       - name: The maker's installer
         if: steps.walk.outputs.maker == 'true'
         run: echo "It does not work outside Oyakata either. It is tried again at the next look."; exit 1
