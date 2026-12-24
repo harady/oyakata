@@ -38,12 +38,13 @@ export function SideChat({ session, frame, onClose }: { session: Session; frame?
   const opened = chat?.opened
   useEffect(() => box.current?.focus(), [opened, session.id])
   const { exchanges = [], asking, problem, text = '', quoted = '' } = chat ?? {}
-  // What was last asked or answered is in view, from its question on.
+  // What was last asked or answered is in view, from its question on; why nothing was asked, under them, when it is said.
   useLayoutEffect(() => {
     const el = list.current
     const last = el?.querySelector<HTMLElement>(':scope > .side-exchange:last-of-type')
-    if (el && last) el.scrollTop = last.offsetTop - el.offsetTop
-  }, [exchanges.length, !!asking, session.id])
+    if (el && problem) el.scrollTop = el.scrollHeight
+    else if (el && last) el.scrollTop = last.offsetTop - el.offsetTop
+  }, [exchanges.length, !!asking, problem, session.id])
   if (!chat) return null
   const type = (typed: { text?: string; quoted?: string }) => {
     typeInSideChat(session.id, typed)
