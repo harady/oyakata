@@ -200,6 +200,7 @@ export const sessions: Readonly<Record<string, string>> = {
   'Read what {name} did': '{name} がしたことを読む',
   'Click to read it. Unarchive brings it back.': '押すと読めます。戻すにはアーカイブから戻してください',
   'Archived: {title}': 'アーカイブ済み：{title}',
+  'Unarchived, it cannot go on: only a new conversation can be started there.': 'アーカイブから戻しても続きはできず、新しい会話を始めることになります。',
   'It stays archived and its agent is not started. Unarchive it to send a message.': 'アーカイブしたまま読んでいます。エージェントは起動していません。メッセージを送るには、アーカイブから戻してください。',
   'There is nothing to read in this conversation.': 'この会話には読める内容がありません。',
   'Showing the latest part of this conversation.': 'この会話の最新の部分を表示しています。',
