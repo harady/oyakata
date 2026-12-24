@@ -34,9 +34,9 @@ registerHooks({
 
 const skip = process.platform !== 'win32' && 'a file held by another program is read all the same'
 
-/** Another program has the file open, and shares it with none, for `ms`; resolves once it has. */
+/** Another program has the file open, locked and shared with none, for `ms`; resolves once it has. */
 async function hold(file: string, ms: number): Promise<void> {
-  const p = spawn('powershell.exe', ['-NoProfile', '-Command', `$s=[IO.File]::Open('${file}','Open','Read','None');[Console]::Out.WriteLine('held');Start-Sleep -Milliseconds ${ms};$s.Close()`], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+  const p = spawn('powershell.exe', ['-NoProfile', '-Command', `$s=[IO.File]::Open('${file}','Open','ReadWrite','None');$s.Lock(0,$s.Length);[Console]::Out.WriteLine('held');Start-Sleep -Milliseconds ${ms};$s.Close()`], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
   await new Promise((done) => p.stdout.once('data', done))
 }
 

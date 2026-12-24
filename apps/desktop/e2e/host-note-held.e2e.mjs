@@ -104,7 +104,7 @@ try {
   app = null
   check('both run on without the app', alive(host) && alive(starts()[0]))
 
-  held = spawn('powershell.exe', ['-NoProfile', '-Command', `$s=[IO.File]::Open('${note}','Open','Read','None');[Console]::Out.WriteLine('held');Start-Sleep -Milliseconds ${HELD_MS};$s.Close()`], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+  held = spawn('powershell.exe', ['-NoProfile', '-Command', `$s=[IO.File]::Open('${note}','Open','ReadWrite','None');$s.Lock(0,$s.Length);[Console]::Out.WriteLine('held');Start-Sleep -Milliseconds ${HELD_MS};$s.Close()`], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
   let said = ''
   for (const out of [held.stdout, held.stderr]) out.on('data', (d) => (said += d))
   let free = false
