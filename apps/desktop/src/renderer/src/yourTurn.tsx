@@ -2,14 +2,17 @@
 // another in one box. The first is open with its answer's last lines and the way to answer it; once
 // answered it leaves the list and the next one opens. The answers are those of the chat. Items'
 // questions (see items.ts) are among them, by how long each has waited, answered with their choices,
-// and the items a bot did for the person, shown once done until they mark them read. A bot its
+// and the items done for the person, shown until they mark them read. With one that ended comes what
+// was to come after it, to start or leave for later; and an item whose pull requests were merged
+// asks whether that makes it done. A bot its
 // failed wakes paused is there too, to be resumed or kept paused.
 
 import { useState } from 'react'
-import { ITEM_DONE_SHOWN, runsChatOnly, vendorById, type Item, type ItemAsk, type Session, type TurnItem } from '@oyakata/core'
+import { ITEM_DONE_SHOWN, runsChatOnly, vendorById, ITEM_LIMITS, type Item, type ItemAsk, type ItemEnded, type Session, type TurnItem } from '@oyakata/core'
 import { AgentMark } from './agentMark'
 import { BotFace, type BotPausedByFailures } from './bots'
 import { t } from './i18n'
+import { finishItem, type ItemMerged } from './items'
 import { botProblem } from './ownWords'
 import { Overlay } from './palettes'
 import { takeUp } from './takeUp'
@@ -18,14 +21,18 @@ import { TurnAnswer } from './turnAnswer'
 import { agoText } from './usage'
 import { ItemAnswer, type ItemAnswerDone, type ItemAnswerGiven } from './itemAnswer'
 
-type Row = { key: string; since: number } & ({ turn: TurnItem } | { item: Item & { ask: ItemAsk } } | { done: Item } | { paused: BotPausedByFailures })
+type Row = { key: string; since: number } & ({ turn: TurnItem } | { item: Item & { ask: ItemAsk } } | { ended: ItemEnded } | { merged: ItemMerged } | { paused: BotPausedByFailures })
 
 export function YourTurn(props: {
   items: readonly TurnItem[]
   /** Items whose question waits for the person. */
   asks: readonly (Item & { ask: ItemAsk })[]
-  /** Items a bot did for the person, done and not yet seen. */
-  done: readonly Item[]
+  /** Items done for the person and not yet seen, and those that ended with another to come after. */
+  ended: readonly ItemEnded[]
+  /** Items whose pull requests were merged. */
+  merged: readonly ItemMerged[]
+  /** Opens the New session page for an item; nothing starts until it is sent. */
+  onStartSession: (item: Item) => void
   /** Bots their failed wakes paused. */
   paused: readonly BotPausedByFailures[]
   sessions: readonly Session[]
@@ -50,7 +57,8 @@ export function YourTurn(props: {
     ...props.items.map((turn) => ({ key: turn.session.id, since: turn.since, turn })),
     ...asks.map((item) => ({ key: `item:${item.n}:${item.ask.at}`, since: item.ask.at, item })),
     // Only the first of many, so the box stays short: the rest follow as these are read.
-    ...props.done.slice(0, ITEM_DONE_SHOWN).map((done) => ({ key: `done:${done.n}:${done.closedAt}`, since: done.closedAt ?? done.updatedAt, done })),
+    ...props.ended.slice(0, ITEM_DONE_SHOWN).map((ended) => ({ key: `done:${ended.n}:${ended.at}`, since: ended.at, ended })),
+    ...props.merged.map((merged) => ({ key: `merged:${merged.item.n}`, since: merged.item.updatedAt, merged })),
     ...props.paused.map((paused) => ({ key: `${paused.look ? 'look' : 'paused'}:${paused.bot.id}:${paused.at}`, since: paused.at, paused })),
   ].sort((a, b) => a.since - b.since)
   const open = rows.find((row) => row.key === picked) ?? rows[0]
@@ -103,23 +111,32 @@ export function YourTurn(props: {
                 </li>
               )
             }
-            if ('done' in row) {
-              const { done } = row
+            if ('merged' in row) {
+              return (
+                <MergedRow key={row.key} of={row.merged} ago={agoText(row.since, now)} expanded={expanded} onPick={() => setPicked(row.key)} onSettled={() => setPicked(null)} />
+              )
+            }
+            if ('ended' in row) {
+              const { ended } = row
+              const told = ended.canceled ? t('This item was canceled.') : (ended.result ?? (ended.next.length ? '' : t('Done')))
               return (
                 <li key={row.key} className={expanded ? 'open' : ''}>
                   <div className="turn-row">
                     <button type="button" className="turn-pick" aria-expanded={expanded} onClick={() => setPicked(row.key)}>
-                      <span className="item-mark" aria-hidden>#{done.n}</span>
-                      <span className="turn-title">{done.title}</span>
-                      <span className="turn-meta">{[t('Item'), t('Done'), agoText(row.since, now)].join(' · ')}</span>
+                      <span className="item-mark" aria-hidden>#{ended.n}</span>
+                      {ended.title && <span className="turn-title">{ended.title}</span>}
+                      <span className="turn-meta">{[t('Item'), ended.canceled ? t('Canceled') : t('Done'), agoText(row.since, now)].join(' · ')}</span>
                     </button>
-                    <button type="button" className="mini" onClick={(e) => {
-                      e.currentTarget.closest<HTMLElement>('[role="dialog"]')?.focus()
-                      window.oyakata.itemSeen(done.n, done.closedAt ?? 0)
-                      if (expanded) setPicked(null)
-                    }}>{t('Mark as read')}</button>
+                    {ended.unseen !== undefined && (
+                      <button type="button" className="mini" onClick={(e) => {
+                        e.currentTarget.closest<HTMLElement>('[role="dialog"]')?.focus()
+                        window.oyakata.itemSeen(ended.n, ended.unseen!)
+                        if (expanded && !ended.next.length) setPicked(null)
+                      }}>{t('Mark as read')}</button>
+                    )}
                   </div>
-                  {expanded && <p className="turn-done">{done.result ?? t('Done')}</p>}
+                  {expanded && told && <p className="turn-done">{told}</p>}
+                  {expanded && ended.next.length > 0 && <NextItems items={ended.next} canceled={ended.canceled} onStart={props.onStartSession} />}
                 </li>
               )
             }
@@ -200,13 +217,76 @@ export function YourTurn(props: {
           })}
         </ol>
       )}
-      {props.done.length > ITEM_DONE_SHOWN && <p className="turn-more">{t('{n} more items done; they show here as these are read.', { n: props.done.length - ITEM_DONE_SHOWN })}</p>}
+      {props.ended.length > ITEM_DONE_SHOWN && <p className="turn-more">{t('{n} more items done; they show here as these are read.', { n: props.ended.length - ITEM_DONE_SHOWN })}</p>}
     </Overlay>
   )
 }
 
 /** How long an answer waits for a chat to open its conversation, before it is told as not sent (and is not sent after). */
 const ANSWER_WAIT_MS = 90_000
+
+/** The items to come after one that ended, each to start or leave for later. */
+function NextItems(props: { items: readonly Item[]; canceled: boolean; onStart: (item: Item) => void }) {
+  const [error, setError] = useState('')
+  return (
+    <>
+      <ul className="turn-next" aria-label={t('What comes next')}>
+        {props.items.map((item) => {
+          const full = item.links.sessions.length + item.links.urls.length >= ITEM_LIMITS.links
+          return (
+            <li key={item.n}>
+              <span className="turn-next-title">{t(props.canceled ? 'Was to come next: #{n} {title}' : 'Next: #{n} {title}', { n: item.n, title: item.title })}</span>
+              <button type="button" className="mini" onClick={(e) => {
+                e.currentTarget.closest<HTMLElement>('[role="dialog"]')?.focus()
+                void window.oyakata.leaveItemForLater(item.n).catch(() => ({ ok: false as const, error: 'It could not be saved.' })).then((left) => setError(left.ok ? '' : t(left.error)))
+              }}>{t('Later')}</button>
+              <button type="button" className="primary" disabled={full} title={full ? t('This item has as many links as it can hold.') : undefined} onClick={() => props.onStart(item)}>{t('Start now')}</button>
+            </li>
+          )
+        })}
+      </ul>
+      {error && <p role="alert" className="turn-merged item-note error">{error}</p>}
+    </>
+  )
+}
+
+/** An item whose pull requests were merged: done by that, or more to do. */
+function MergedRow(props: { of: ItemMerged; ago: string; expanded: boolean; onPick: () => void; onSettled: () => void }) {
+  const { item, pullRequests } = props.of
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const settle = async (e: { currentTarget: HTMLElement }, change: () => Promise<string | null>) => {
+    if (busy) return
+    e.currentTarget.closest<HTMLElement>('[role="dialog"]')?.focus()
+    setBusy(true)
+    const why = await change()
+    setBusy(false)
+    setError(why ? t(why) : '')
+    if (!why) props.onSettled()
+  }
+  const notYet = () => window.oyakata.itemNotDoneBy(item.n, pullRequests.map((pr) => pr.url)).then((said) => (said.ok ? null : said.error), () => 'It could not be saved.')
+  return (
+    <li className={props.expanded ? 'open' : ''}>
+      <div className="turn-row">
+        <button type="button" className="turn-pick" aria-expanded={props.expanded} onClick={props.onPick}>
+          <span className="item-mark" aria-hidden>#{item.n}</span>
+          <span className="turn-title">{item.title}</span>
+          <span className="turn-meta">{[t('Item'), t('Merged'), props.ago].join(' · ')}</span>
+        </button>
+      </div>
+      {props.expanded && (
+        <>
+          <p className="turn-merged">{t('Merged: {pullRequests}. Is this item done?', { pullRequests: pullRequests.map((pr) => [`#${pr.number}`, pr.title].filter(Boolean).join(' ')).join(', ') })}</p>
+          <div className="turn-merged-acts items-actions">
+            <button type="button" className="mini" disabled={busy} onClick={(e) => void settle(e, notYet)}>{t('Not yet')}</button>
+            <button type="button" className="primary" disabled={busy} onClick={(e) => void settle(e, () => finishItem(item.n))}>{t('Mark as done')}</button>
+          </div>
+          {error && <p role="alert" className="turn-merged item-note error">{error}</p>}
+        </>
+      )}
+    </li>
+  )
+}
 
 /**
  * The person's answer to item n's question, given on the computer: kept on the item, then typed to

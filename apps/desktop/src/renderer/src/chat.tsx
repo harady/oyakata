@@ -50,7 +50,7 @@ import { QuoteOffer } from './chatQuote'
 import { askAside, hasSideQuestion } from './sideQuestion'
 import { WorkingRow } from './chatWorking'
 import { Composer, RUNNING } from './chatComposer'
-import { dropHeld, holdMessage, releaseHeld, sendHeld, setReleaser, useHeld, type HeldMessage } from './heldMessages'
+import { dropHeld, holdMessage, keepFirstMessage, releaseHeld, sendHeld, setReleaser, useHeld, type HeldMessage } from './heldMessages'
 import { conversationFor, readWhole, useConversation } from './chatConversation'
 import { NO_SENDER, SenderOpener } from './chatMessage'
 import { ShownBlock } from './chatBlocks'
@@ -191,6 +191,9 @@ export function ChatView(props: {
     // Kept beyond a restart too: what the agent had not read goes with its process (see sentCards.ts).
     // Of the messages it was sent after, only those of the same words matter: an earlier one of them must not be taken for it. One not loaded yet is kept: the conversation is not read when a page opens.
     keepSentCards(session.id, sent.map((m) => ({ ...m, before: m.before.filter((id) => { const i = itemsNow.current.find((x) => x.id === id && x.kind === 'user'); return !i || (i.kind === 'user' && !undelivered({ ...m, before: [] }, [i])) }) })))
+    // What is shown here as not sent is not given back a second time.
+    const first = waitingFirstMessage(session.id)
+    if (first && sent.some((m) => m.text === first.text)) keepFirstMessage(session.id, null)
   }, [session.id, sent])
   const nextSent = useRef(Math.max(0, ...sent.map((m) => m.id)) + 1)
   // Messages typed while the agent works, kept back by the app (heldMessages.ts) until its turn ends.
@@ -248,9 +251,9 @@ export function ChatView(props: {
   // (sentSettling.ts). The one sent while the session was closed is on its way over the next connection.
   const wasOpen = useRef(false)
   useEffect(() => {
-    if (wasOpen.current && status === 'exited' && overSsh) setSent(connectionEnded)
+    if (wasOpen.current && status === 'exited') setSent(connectionEnded)
     wasOpen.current = status !== 'exited'
-  }, [status, overSsh])
+  }, [status])
   const idle = !busy && !firstWaiting && !queuedByStream
   const due = nextDue(sent, idle)
   useEffect(() => {
@@ -365,13 +368,14 @@ export function ChatView(props: {
     observer.observe(list)
     return () => observer.disconnect()
   }, [listRef])
-  const onSent = (text: string, files: number) => {
+  const onSent = (text: string, files: number, paths?: readonly string[]) => {
     const before = items.filter((i) => i.kind === 'user').map((i) => i.id)
     // A message of the person's own brings the view back to the latest, wherever they were reading.
     followLatest()
     // Its place taken now, before any key goes to the agent: before what the agent then says of it.
     const order = nextNoted()
-    setSent((list) => [...list, { id: nextSent.current++, text, files, before, order }])
+    const id = nextSent.current++
+    setSent((list) => [...list, { id, text, files, ...(paths?.length ? { paths } : {}), before, order }])
   }
   /** Shows each kept message as sent in queue order; one that does not go shows as not delivered. */
   const showReleased = async (batch: readonly HeldMessage[]) => {
@@ -384,14 +388,16 @@ export function ChatView(props: {
       }
       const before = latestItems.current.filter((i) => i.kind === 'user').map((i) => i.id)
       const order = nextNoted()
-      setSent((list) => [...list, { id: nextSent.current++, text: m.text, files: m.attachments?.length ?? 0, before, order, ...(accepted ? {} : { lost: true }) }])
+      const id = nextSent.current++
+      setSent((list) => [...list, { id, text: m.text, files: m.attachments?.length ?? 0, before, order, ...(accepted ? {} : { lost: true }) }])
     }
   }
   // One that waited on the phone for its computer went: shown as sent, wherever the person is reading.
   useEffect(() => chatTerminal().waiting?.onWent(session.id, (text) => {
     const before = latestItems.current.filter((i) => i.kind === 'user').map((i) => i.id)
     const order = nextNoted()
-    setSent((list) => [...list, { id: nextSent.current++, text, files: 0, before, order }])
+    const id = nextSent.current++
+    setSent((list) => [...list, { id, text, files: 0, before, order }])
   }), [session.id])
   const showReleasedRef = useRef(showReleased)
   showReleasedRef.current = showReleased

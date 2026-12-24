@@ -42,16 +42,19 @@ import {
   childrenAfter,
   describeChild,
   accountEnv,
+  chatPastes,
   type ChatAttachment,
 } from '@oyakata/core'
-import { MACHINE_CONNECTION_LOST, TERMINAL_WINDOW_PREFIX, type NotReconnected, type SideExchange } from '../../shared/api'
+import { MACHINE_CONNECTION_LOST, TERMINAL_WINDOW_PREFIX, type NotReconnected, type QueuedMessage, type SideExchange } from '../../shared/api'
 import { dateLocale, t } from './i18n'
 import { whyNotStarted } from './ownWords'
 import { hostReplaceAsk } from './hostReplaceAsk'
 import { connectionLostWords, notReconnectedWhy, reconnectingIds, reconnectingTo, reconnectingWords, setReconnecting } from './reconnecting'
 import { noteSignIn, signInStateOf } from './signIn'
 import { forgetUsageLimit, noteUsageLimit } from './usageLimit'
-import { heldOf, noteQueueState, releaseHeld } from './heldMessages'
+import { heldOf, keepFirstMessage, noteQueueState, queueRanOn, releaseHeld, setFirstTaker, setQueueKeeper, takeLeftQueues } from './heldMessages'
+import { addToChatDraft } from './chatDraft'
+import { restoredSentCards } from './sentCards'
 import { noteCompacting } from './compacting'
 import { noteSetup, setupRunOf, setupSessionOf } from './worktreeSetupBar'
 
@@ -59,7 +62,7 @@ import { entries, currentPool, poolElement, settingsSource, sessionsSource, know
 import type { Drawing, Entry, GoOnCause } from './terminalTypes'
 import { notStarted, noteTurnEnd, setStatus, setStatusElsewhere, forgetDrawnElsewhere, drawnElsewhereHas, tellStatus, statusOf, onStatus } from './terminalStatus'
 import { wasInterrupted, asksToGoOn, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince, interruptedStill, noteInterrupted } from './terminalGoOn'
-import { waitingFirstMessage } from './firstMessages'
+import { firstMessageNotSent, waitingFirstMessage } from './firstMessages'
 import { FIRST_MESSAGE_TIMEOUT_MS, sendWhenReady } from './terminalFirstMessage'
 import { dropGoOnWaiting, sendMessage, SUBMIT_CHECK_MS, unsentInBox, goOnWords } from './terminalSend'
 import { NO_CHILDREN, setChildren, childrenOf, infoOf, mergeInfo, clearInfo, forgetInfo, noteStoppedSkipping } from './terminalStores'
@@ -192,7 +195,14 @@ function wireIpc(): void {
   window.oyakata.onAgentChildDescribed((id, agentId, description) => setChildren(id, describeChild(childrenOf(id), agentId, description)))
   window.oyakata.onVendorSession((id, vendorSessionId) => emitVendorSession(id, vendorSessionId))
   window.oyakata.onAgentInfo((id, info) => entries.has(id) && !entries.get(id)?.agentEnded && mergeInfo(id, info))
-  window.oyakata.onOwnedTerminals((ids) => setOwnedTerminals(ids))
+  setQueueKeeper({ keep: (id, messages, pause) => window.oyakata.keepQueued(id, messages, pause), take: (ids, anew) => window.oyakata.takeQueued(ids, anew) })
+  setFirstTaker(takeFirstMessage)
+  // Said at once that this page is new: loaded again, it has nothing of what it kept before.
+  void takeLeftQueues([])
+  window.oyakata.onOwnedTerminals((ids) => {
+    setOwnedTerminals(ids)
+    void takeLeftQueues(ids)
+  })
   void window.oyakata.agentStatuses().then((list) => {
     for (const [id, status, end, resetsAt] of list) {
       noteTurnEnd(id, end, resetsAt)
@@ -394,10 +404,16 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
       refusedForFolder.delete(session.id)
       // It was waiting to be asked to go on as the app went away again (an update, say): it waits on.
       const waits = await window.oyakata.waitsToGoOn(session.id).catch(() => null)
+      // Its turn is cut short still: what is queued goes after the one that goes on with it, not before.
+      if (!waits) queueRanOn(session.id)
       if (waits && !messageComes(session.id) && asksToGoOn(session.id)) {
         const cut = waits === 'background' ? 'app-background' : 'app'
         if (e.stream) goOnInTurn(session, e, cut)
-        else goOnWhenReady(session, cut)
+        else {
+          goOnWhenReady(session, cut)
+          const first = firstMessages.get(session.id)
+          if (first) first.takenUp = true
+        }
       }
       return
     }
@@ -432,6 +448,8 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
   const task = commandShells.get(session.id)
   commandShells.delete(session.id)
   const preview = task && 'preview' in task ? task : undefined
+  // Tried again after it did not start: an end from here on is this start's.
+  if (preview && e.status === 'exited') setStatus(session.id, 'not-started')
   const commandShell = task && 'file' in task ? task : undefined
   const setupShell = setupShells.get(session.id)
   const preset = window.oyakata.platform === 'win32' ? windowsShellPreset(session.windowsShell) : undefined
@@ -476,13 +494,15 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     if (res.previewUrl && e.status !== 'exited') preview?.onStarted(res.previewUrl)
   } else {
     if (res.error?.startsWith('The folder is not there')) refusedForFolder.add(session.id)
+    // A preview that did not start is what Restart tries again, not a shell in its place.
+    if (preview) commandShells.set(session.id, preview)
     // Not started for the mode its command would start it in: its chip says so too.
     if (res.error === SKIPPING_NOT_ALLOWED) noteStoppedSkipping(session.id)
     d.term.write(`\x1b[31m${t('Could not start: {error}', { error: whyNotStarted(res.error ?? '', t) })}\x1b[0m\r\n`)
     // What to do next. A folder that is not there has its own page, without Restart; a start that
-    // was stopped or replaced needs nothing.
-    if (!refusedForFolder.has(session.id) && res.error !== AGENT_REMOVED && !/^(Stopped before it started|Started again)/.test(res.error ?? '')) {
-      d.term.write(`${t('To try again, press Restart above. If it still does not start, check the command in Settings → Agents.')}\r\n`)
+    // was stopped or replaced needs nothing, and a preview that changed says it is chosen again.
+    if (!refusedForFolder.has(session.id) && res.error !== AGENT_REMOVED && !/^(Stopped before it started|Started again|The preview configuration changed)/.test(res.error ?? '')) {
+      d.term.write(`${preview ? t('To try again, press Restart above.') : t('To try again, press Restart above. If it still does not start, check the command in Settings → Agents.')}\r\n`)
     }
     notStarted(session.id)
     setupEnded(session.id, 1)
@@ -519,11 +539,11 @@ async function withoutUnsaidConversation(session: Session, command: string): Pro
 }
 
 /**
- * Hears whether a session to be told only of its work in the background gets to work before that
- * (someone wrote to it, or its agent looked into it by itself): then it is not told any more.
+ * Hears whether a session waiting for its turn to be asked to go on gets to work before that
+ * (someone wrote to it, in its terminal too, or its agent went on by itself): then it is not asked,
+ * as the main process has it (see noteWorking in main/appState.ts).
  */
-function untilAtWork(session: Session, cut: GoOnCause, then: () => void): void {
-  if (cut !== 'app-background' && cut !== 'host-background') return
+function untilAtWork(session: Session, then: () => void): void {
   const stop = onStatus((id, status) => {
     if (id !== session.id || (status !== 'working' && status !== 'exited')) return
     stop()
@@ -531,18 +551,37 @@ function untilAtWork(session: Session, cut: GoOnCause, then: () => void): void {
   })
 }
 
+/**
+ * A first message a page now gone had not sent yet. Its agent ran on, waiting (for the folder to be
+ * trusted, say): it goes as it would have. Started again since (`anew`), it is given back to the
+ * person to send: in the chat's message box, or in the agent's own.
+ */
+function takeFirstMessage(id: string, m: QueuedMessage, anew: boolean): void {
+  const chat = sessionsSource().find((s) => s.id === id)?.view === 'chat'
+  const attachments = m.attachments ?? []
+  if (anew && (chat || entries.get(id)?.stream)) {
+    keepFirstMessage(id, null)
+    // The chat shows it as not delivered, to put back in the box.
+    if (restoredSentCards(id).some((c) => c.text === m.text)) return
+    addToChatDraft(id, chatPastes(m.vendor, m.text, attachments).join('\n'))
+    firstMessageNotSent(id, m.text)
+    return
+  }
+  sendWhenReady(id, m.text, undefined, { vendor: m.vendor, attachments, source: 'composer' }, undefined, Infinity, anew ? 'box' : 'send')
+}
+
 /** Asks a session in a terminal to go on once its agent is ready and its turn to be asked has come. */
 function goOnWhenReady(session: Session, cut: GoOnCause): void {
   goOnSince.set(session.id, Date.now())
   sendWhenReady(session.id, goOnWords(cut), undefined, { vendor: session.vendor, attachments: [], source: 'restart' }, () => goOnNow(session.id, () => dropGoOnWaiting(session.id)))
-  untilAtWork(session, cut, () => dropGoOnWaiting(session.id))
+  untilAtWork(session, () => dropGoOnWaiting(session.id))
 }
 
 /** Asks a chat to go on once its turn to be asked has come, while it runs. */
 function goOnInTurn(session: Session, e: Entry, cut: GoOnCause): void {
   goOnSince.set(session.id, Date.now())
   let atWork = false
-  untilAtWork(session, cut, () => (atWork = true))
+  untilAtWork(session, () => (atWork = true))
   const timer = setInterval(() => {
     const now = entries.get(session.id)
     if (now === e && now.status !== 'exited' && !atWork) {
@@ -929,7 +968,7 @@ export function startShellWithAccount(shellId: string, session: Session): void {
   if (session.account) setupEnv.set(shellId, accountEnv(session.vendor, session.account.folder))
 }
 
-/** The new tab uses this launch once; a later restart opens an ordinary shell. */
+/** The new tab uses this launch once; a later restart opens an ordinary shell, unless it was a preview that did not start. */
 export function prepareCommandShell(id: string, launch: CommandShell): void {
   commandShells.set(id, launch)
 }
@@ -1226,6 +1265,7 @@ function forgetTerminal(sessionId: string): void {
   // Nor when the setup it waited for succeeds.
   held.delete(sessionId)
   heldStarts.delete(sessionId)
+  commandShells.delete(sessionId)
   startedIn.delete(sessionId)
   outputAt.delete(sessionId)
   inputFreeAt.delete(sessionId)

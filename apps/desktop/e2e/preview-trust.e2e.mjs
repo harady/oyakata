@@ -1,7 +1,9 @@
 // End-to-end check of a project's preview (.claude/launch.json) in a folder not trusted yet: picked
 // in Quick commands, it shows what it runs and asks for trust first, in the same menu; once the
 // folder is trusted it starts, and is not asked about again. One that is only the address of a
-// running server opens it, and one that cannot be used says why. Hidden like layout.e2e.mjs.
+// running server opens it, and one that cannot be used says why. One whose script has a taken port
+// written in is not started, says so, and starts by Restart once the port is free. Hidden like
+// layout.e2e.mjs.
 //
 // No real agent is started: the Claude Code command is a stand-in that waits.
 //
@@ -132,6 +134,28 @@ try {
   await site.click()
   check('once trusted, it starts at once', await until(() => starts().join() === 'second'), starts().join())
   check('with no question', (await question.count()) === 0)
+
+  // The server would listen at the port in its script, whatever it is given.
+  const { port } = running.address()
+  const served = join(userData, 'served.txt')
+  writeFileSync(join(project, 'fixed.cjs'), `require('node:http').createServer((_q, r) => r.end('ok')).listen(Number(process.argv[2]), '127.0.0.1', () => require('node:fs').writeFileSync(${JSON.stringify(served)}, process.argv[2]))\n`)
+  writeFileSync(join(project, 'package.json'), JSON.stringify({ scripts: { dev: `node fixed.cjs ${port}` } }))
+  writeFileSync(launchFile, JSON.stringify({ configurations: [{ name: 'Site', program: 'serve.cjs', args: ['third'] }, { name: 'Fixed', runtimeExecutable: 'npm', runtimeArgs: ['run', 'dev'], port }] }))
+  await page.locator('.pane .tab', { hasText: 'Preview check' }).first().click()
+  await open()
+  await menu.getByRole('button', { name: 'Start project preview Fixed' }).click()
+  const said = async () => (await page.locator('.xterm-rows').allInnerTexts()).join(' ').replace(/\s+/g, ' ')
+  check('one whose script has a taken port written in says which port, and why', await until(async () => {
+    const words = await said()
+    return words.includes(`Port ${port} is not free`) && words.includes('the script "dev" in package.json')
+  }), await said())
+  check('it is not started, and no address is offered', !existsSync(served) && (await page.getByRole('region', { name: 'Local previews' }).getByText(`localhost:${port}`).count()) === 0)
+  running.closeAllConnections()
+  await new Promise((done) => running.close(done))
+  await page.getByRole('button', { name: 'Restart', exact: true }).first().click()
+  check('Restart tries the preview again, at its own port', await until(() => readFileSync(served, 'utf8') === String(port), 40_000), await said())
+  await page.locator('.pane .tab', { hasText: 'Preview check' }).first().click()
+  check('and its address is that port', await until(() => page.getByRole('region', { name: 'Local previews' }).getByText(`http://localhost:${port}`, { exact: true }).isVisible()))
 } finally {
   check('the app closes by itself', await closeApp(app))
   running.close()

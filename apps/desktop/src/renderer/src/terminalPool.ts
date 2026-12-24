@@ -35,7 +35,7 @@ export { clearSearch, onSearchResults, type FindOptions } from './terminalFind'
 export { screenLines } from './terminalScreen'
 export { typedPath, pasteWithoutSending } from './terminalSend'
 export function sendMessage(id: string, text: string, vendor = '', attachments: readonly ChatAttachment[] = [], source: TurnSource = 'composer', whileOpening?: WhileOpening) {
-  return sendToAgent(id, text, vendor, attachments, source, undefined, undefined, whileOpening)
+  return sendToAgent(id, text, vendor, attachments, source, undefined, undefined, false, whileOpening)
 }
 export { statusOf, onStatus, limitResetOf, shownStatusOf, useShownStatus, useTurnEnds } from './terminalStatus'
 export { noteShownSessions } from './terminalGoOn'

@@ -7,9 +7,9 @@ import type { Session } from '@oyakata/core'
 import type { CodexSideReply } from '../../shared/api'
 import { chatTerminal } from './chatTerminal'
 import { createListeners } from './listeners'
-import { SIDE_HISTORY_MAX, sideQuestionText, sideQuote, type SideAsked } from './sideQuestion'
+import { SIDE_HISTORY_MAX, sideQuestionText, sideQuote, sideTooLong, type SideAsked } from './sideQuestion'
 
-export type SideProblem = Extract<CodexSideReply, { ok: false }>['error']
+export type SideProblem = Extract<CodexSideReply, { ok: false }>['error'] | 'too-long'
 
 export interface SideChatState {
   /** The conversation it is beside: another one of the same session has a side chat of its own. */
@@ -38,7 +38,8 @@ function change(sessionId: string, next: Partial<SideChatState>): void {
 /** The side chat of a session as it stands; none before it is first opened, nor of an earlier conversation. */
 export function sideChatOf(session: Pick<Session, 'id' | 'vendorSessionId'>): SideChatState | undefined {
   const chat = chats.get(session.id)
-  return chat && chat.of === session.vendorSessionId ? chat : undefined
+  // Opened before the conversation had its name, it is beside this one: nothing could be answered in it till now.
+  return chat && (chat.of === session.vendorSessionId || chat.of === undefined) ? chat : undefined
 }
 
 export function useSideChat(session: Pick<Session, 'id' | 'vendorSessionId'> | undefined): SideChatState | undefined {
@@ -61,7 +62,7 @@ export function setSideChatPlace(show: () => boolean): void {
 export function openSideChat(session: Session, quote?: string): boolean {
   const now = sideChatOf(session)
   if (!now) stop(session.id)
-  chats.set(session.id, { ...(now ?? { of: session.vendorSessionId, exchanges: [], text: '', quoted: '' }), ...(quote ? { quoted: sideQuote(quote) } : {}), opened: (now?.opened ?? 0) + 1 })
+  chats.set(session.id, { ...(now ?? { exchanges: [], text: '', quoted: '' }), of: session.vendorSessionId, ...(quote ? { quoted: sideQuote(quote) } : {}), opened: (now?.opened ?? 0) + 1 })
   tell()
   return sidebar?.() ?? false
 }
@@ -78,14 +79,18 @@ export function typeInSideChat(sessionId: string, typed: { text?: string; quoted
   change(sessionId, typed)
 }
 
-/** Asks a question; false while another is being answered. */
+/** Asks a question; false while another is being answered, or when it is too long, which the side chat then says. */
 export function askSideChat(session: Session, asked: SideAsked): boolean {
   const ask = chatTerminal().askCodexSideQuestion
   const chat = sideChatOf(session)
   if (!ask || !chat || chat.asking || !asked.text.trim()) return false
+  if (sideTooLong(asked)) {
+    change(session.id, { problem: 'too-long' })
+    return false
+  }
   const id = crypto.randomUUID()
   const before = chat.exchanges.slice(-SIDE_HISTORY_MAX).map((e) => ({ question: sideQuestionText(e), answer: e.answer }))
-  change(session.id, { asking: { ...asked, id }, problem: undefined })
+  change(session.id, { of: session.vendorSessionId, asking: { ...asked, id }, problem: undefined })
   void ask(session, id, sideQuestionText(asked), before).catch((): CodexSideReply => ({ ok: false, error: 'failed' })).then((reply) => {
     const now = chats.get(session.id)
     // Started anew, or of another conversation by now.

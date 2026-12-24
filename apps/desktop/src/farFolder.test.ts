@@ -15,7 +15,7 @@ import type { FarFolderMessage, FarFolderRequest } from './shared/farFolderJobs.
 
 // The draft an agent writes needs the running app.
 loadAsBuilt({ '../changesDraft': 'export const draftChangesText = () => null' })
-const { askFar, askMachine, farFoldersReached, farRepositoriesInside, onFarFolderChanged, onLookAgainFar, setFarFolders, setStartFarFolder, startFarFolder } = await import('./main/farFolder.ts')
+const { askFar, askMachine, farFoldersReached, farRepositoriesInside, onFarFolderChanged, onLookAgainFar, setFarFolders, setFarWatched, setStartFarFolder, startFarFolder } = await import('./main/farFolder.ts')
 const { serveFolders } = await import('./main/folderServe.ts')
 const { changeActions, changeCalls } = await import('./main/farCalls/changes.ts')
 const { worktreeCalls } = await import('./main/farCalls/worktrees.ts')
@@ -539,6 +539,36 @@ test('a connection cut answers everything that waits at once, and one that never
   farFoldersReached(box)
   void askFar(place('/home/me/app'), 'changes:list')
   assert.equal(made.length, 7)
+})
+
+test('one that never answered is tried again after a rest, longer each time, and one that answers then goes on as before', async (t) => {
+  setFarFolders([place('/home/me/app')], [])
+  setFarWatched(() => true)
+  told = 0
+  t.after(() => setFarWatched(() => false))
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const turns = async () => { for (let i = 0; i < 5; i++) await new Promise((done) => setImmediate(done)) }
+  const ask = () => askFar(place('/home/me/app'), 'changes:operation')
+  const fail = async () => {
+    const asked = ask()
+    made.at(-1)!.cut()
+    assert.deepEqual(await asked, { ok: false, why: 'apart' })
+  }
+  there = () => () => {}
+  for (let i = 0; i < 5; i++) await fail()
+  assert.deepEqual([await ask(), made.length, told], [{ ok: false, why: 'apart' }, 5, 0])
+  // What is shown is looked at again then.
+  t.mock.timers.tick(60_000)
+  assert.equal(told, 1)
+  await fail()
+  t.mock.timers.tick(60_000)
+  assert.deepEqual([await ask(), made.length], [{ ok: false, why: 'apart' }, 6])
+  t.mock.timers.tick(60_000)
+  assert.equal(told, 2)
+  there = (say) => (request) => 'call' in request && say({ n: request.n, part: '{"ok":true,"value":null}', last: true })
+  const well = ask()
+  await turns()
+  assert.deepEqual([await well, made.length], [{ ok: true, value: null }, 7])
 })
 
 test('a long answer comes whole, and a short one asked for after it goes between its pieces', async () => {
