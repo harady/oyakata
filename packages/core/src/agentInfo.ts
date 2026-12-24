@@ -39,6 +39,11 @@ export interface AgentInfo {
   model?: string
   /** The model's name for people, when the agent gives one. */
   modelName?: string
+  /**
+   * The model a choice made in the app set it to as it runs, by the name it gave in its answer.
+   * Its replies name the one before until the next request; gone once they name another.
+   */
+  modelSet?: string
   effort?: string
   /** One of the vendor's permission choices (`permissionChoices`). */
   permission?: string
@@ -276,7 +281,9 @@ function parse(line: string): Record<string, unknown> | undefined {
 
 /** Puts newer readings over older ones; a reading without a field keeps the older value. */
 export function mergeAgentInfo(old: AgentInfo | undefined, next: AgentInfo): AgentInfo {
-  return { ...old, ...Object.fromEntries(Object.entries(next).filter(([, v]) => v !== undefined)) }
+  const merged: AgentInfo = { ...old, ...Object.fromEntries(Object.entries(next).filter(([, v]) => v !== undefined)) }
+  if (next.modelSet === undefined && merged.model !== old?.model) delete merged.modelSet
+  return merged
 }
 
 /**
@@ -287,6 +294,8 @@ export function mergeAgentInfo(old: AgentInfo | undefined, next: AgentInfo): Age
  * A permission mode the options already name is left as they name it: with none chosen (the
  * agent's default, `ownPermission`), the agent saying its own default mode keeps none, so the
  * chip still says Default and the next start still leaves the mode to the agent's settings.
+ * So is a model chosen in the app: the agent naming the one it was set to (`modelSet`) keeps the
+ * alias, or the default, that was chosen.
  */
 export function followAgentChange(launch: LaunchOptions | undefined, before: AgentInfo | undefined, after: AgentInfo, ownPermission?: string): LaunchOptions | null {
   if (!before) return null
@@ -296,6 +305,7 @@ export function followAgentChange(launch: LaunchOptions | undefined, before: Age
     const was = before[key]
     let now = after[key]
     if (was === undefined || now === undefined || was === now) continue
+    if (key === 'model' && now === before.modelSet) continue
     // Codex reviewing a workspace itself is no mode to start with: a start keeps to the one that
     // asks, never to a looser one chosen before.
     if (key === 'permission' && now === 'custom') now = 'workspace-write'

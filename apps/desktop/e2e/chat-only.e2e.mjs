@@ -762,6 +762,11 @@ await page.evaluate(() => {
   await page.locator('.pane .model-chip').click()
   await page.locator('.options-menu').first().locator('.mi-label', { hasText: /^Opus 5\.5$/ }).first().click()
   check('an alias answered as another model starts the chat again', await until(() => launches().length > started, 15_000), JSON.stringify(launches().length - started))
+  // What the older one answered is not what was chosen: the alias stays, for this start and the next ones.
+  await page.waitForTimeout(1500)
+  const savedModel = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_chat')?.launch?.model
+  check('and the alias stays chosen, on its chip and in what is saved', savedModel() === 'opus' && /Opus 5\.5/.test(await page.locator('.pane .model-chip').innerText()),
+    `${savedModel()} / ${await page.locator('.pane .model-chip').innerText()}`)
   await page.locator('.pane .model-chip').click()
   await page.locator('.options-menu').first().locator('.mi-label', { hasText: /^Sonnet 5\.5$/ }).first().click()
   const startedAgain = launches().length
