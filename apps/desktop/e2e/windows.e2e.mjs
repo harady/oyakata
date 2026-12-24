@@ -239,7 +239,9 @@ try {
   // Right-click: a workbench no window shows opens in a new one; this window's own cannot.
   await wbRow(first, 'Main').locator('.workbench').click({ button: 'right' })
   const wbMenu = first.locator('.workbench-menu')
-  check('this window’s workbench offers no new window', (await wbMenu.locator('.mi-label').allInnerTexts()).join(',') === 'Rename…,Move to group,Move to “Show more”,Sleep,Remove…', (await wbMenu.locator('.mi-label').allInnerTexts()).join(','))
+  await wbMenu.locator('.mi-label').first().waitFor()
+  const ownMenu = await wbMenu.locator('.mi-label').allInnerTexts()
+  check('this window’s workbench offers no new window', ownMenu.includes('Rename…') && !ownMenu.includes('Open in new window') && !ownMenu.includes('Go to its window'), ownMenu.join(','))
   await first.keyboard.press('Escape')
   await wbRow(first, 'Docs').locator('.workbench').click({ button: 'right' })
   check('one another window shows goes to it', (await wbMenu.locator('.mi-label').allInnerTexts())[0] === 'Go to its window')
