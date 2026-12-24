@@ -12,7 +12,7 @@ import { MEDIA_SCHEME } from './mediaPreview'
 import { keepOffOtherComputers } from './otherComputerFiles'
 import { appendFileSync, existsSync, readdirSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
-import { applyStatePatch, createInitialState, diffState, forgetTrustOn, hasChatView, paneHolding, resumePastConversation, savedState, sessionOfConversation, parseState, newId, type MailNotNow, type AppState, type WindowCliRequest, type Session, conversationIdFromHook, devDataFolderName, installsUpdatesOnQuit, isBrowserToolName, updateChannelOf, updateModeOf, compactsIdleClaude, isHere, isNetworkPath, keepAwakeMode, isWorkbenchColor, sessionsInLayout, readSessionLink, sessionLinkInArgs, argsBesideLink } from '@oyakata/core'
+import { applyStatePatch, createInitialState, diffState, forgetTrustOn, hasChatView, paneHolding, resumePastConversation, savedState, sessionOfConversation, parseState, newId, usesCodexAppServer, type MailNotNow, type AppState, type WindowCliRequest, type Session, conversationIdFromHook, devDataFolderName, installsUpdatesOnQuit, isBrowserToolName, updateChannelOf, updateModeOf, compactsIdleClaude, isHere, isNetworkPath, keepAwakeMode, isWorkbenchColor, sessionsInLayout, readSessionLink, sessionLinkInArgs, argsBesideLink } from '@oyakata/core'
 import { noteSubagentRecord } from './subagentRecords'
 import { logsFolder, startLog } from './appLog'
 import { watchMainThread } from './mainThreadWatch'
@@ -503,6 +503,10 @@ app.whenReady().then(async () => {
             (place, vendor) => farSessionFolder(place, vendor, parseState(appState()), askedOfMachine),
           )),
   }
+  const codexNotTakenUp = (id: string): boolean => {
+    const session = ptys.has(id) || !runsHere(id) ? null : sessionById(id)
+    return !!session && usesCodexAppServer(session)
+  }
   startSessionMail(
     {
       state: () => (appState() as AppState | null) ?? null,
@@ -532,10 +536,13 @@ app.whenReady().then(async () => {
       // A Codex chat takes a message into the turn under way, as its chat's send does: no window
       // needed. So does Claude Code, as it does one a person sends while it works: written to its
       // stream as a chat, typed into its input box (by the window) in a terminal.
-      midTurn: (id) => codexServerTurnUnderWay(id) || sessionById(id)?.vendor === 'claude',
+      // Of a Codex chat no window has taken up since the app opened, only that it works is known (see steer).
+      midTurn: (id) => codexServerTurnUnderWay(id) || sessionById(id)?.vendor === 'claude' || codexNotTakenUp(id),
       steer: (id, text, later) => {
         if (isCodexServerSession(id)) return codexServerSteer(id, text, later)
         if (isStreamSession(id)) return Promise.resolve(streamSend(id, text, []) ? 'taken' : 'refused')
+        // Taken up by a window for this; its turn is known a moment after, and the message given then.
+        if (codexNotTakenUp(id)) return actInWindow(id, { kind: 'mail', text: '', checkOnly: true }, PHONE_ACT_MS).then(() => (ptys.has(id) ? 'later' : 'refused'))
         // Taken once the window has seen it sent from the input box. Its input box not free just now
         // (someone's words in it, a screen of its own over it): tried again a while later, as it
         // works on. Its turn over, or its agent gone before Enter: as usual. Typed in, never seen

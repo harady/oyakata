@@ -169,7 +169,8 @@ if (args.includes('-p')) {
 `
 /**
  * The stand-in for Codex's app-server, one conversation each. A turn asked to "wait for it" lasts until
- * a file says so; what is given into it is noted beside the turns.
+ * a file says so; what is given into it is noted beside the turns. The one of "s_behind" has printed so
+ * much that the word of its start is gone from what the host keeps. One that says "refuse" is not taken.
  */
 const codexStandIn = `import { appendFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -198,6 +199,10 @@ if (args.includes('app-server')) {
         appendFileSync(at('got'), 'turn: ' + text + '\\n')
         out({ id: m.id, result: { turn: { id: turn, status: 'inProgress' } } })
         out({ method: 'turn/started', params: { threadId: thread, turn: { id: turn, status: 'inProgress' } } })
+        if (who === 's_behind') {
+          for (let k = 0; k < 40; k++) out({ method: 'item/commandExecution/outputDelta', params: { threadId: thread, turnId: turn, itemId: 'c', delta: 'x'.repeat(50_000) } })
+          out({ method: 'item/started', params: { threadId: thread, turnId: turn, item: { type: 'commandExecution', id: 'd', command: 'sleep', status: 'inProgress' } } })
+        }
         const ends = setInterval(() => {
           if (text.includes('wait for it') && !existsSync(at('go'))) return
           clearInterval(ends)
@@ -205,7 +210,7 @@ if (args.includes('app-server')) {
           turn = null
         }, 100)
       } else if (m.method === 'turn/steer') {
-        const joins = turn !== null && m.params.expectedTurnId === turn && m.params.threadId === thread
+        const joins = turn !== null && m.params.expectedTurnId === turn && m.params.threadId === thread && !text.includes('refuse')
         if (joins) appendFileSync(at('got'), 'into the turn: ' + text + '\\n')
         out(joins ? { id: m.id, result: { turnId: turn } } : { id: m.id, error: { code: -32600, message: 'no such turn' } })
       } else if (m.id !== undefined && m.method) out({ id: m.id, result: {} })
@@ -421,13 +426,27 @@ const panes = (...ids) => ({ kind: 'split', id: 'sp', direction: 'row', sizes: i
     for (const [id, title] of chats) {
       const name = id === 's_shown' ? 'a Codex chat that is shown' : 'a Codex chat no window shows'
       check(`${name} goes on with its turn after a restart`, (await until(async () => (await rowText(after.page, title)).includes('Working'))) && hostOf(data) === host, `host ${hostOf(data)}, was ${host}`)
-      const said = [await send(title, 'One, sent meanwhile'), await send(title, 'Two, sent meanwhile')]
+      // Three at most in a minute from one session.
+      const words = id === 's_shown' ? ['Two, sent meanwhile'] : ['One, sent meanwhile', 'Two, sent meanwhile']
+      const said = []
+      for (const text of words) said.push(await send(title, text))
       check(`messages sent to ${name} go into that turn`, await until(() => got(id).includes('Two, sent meanwhile'), 40_000), JSON.stringify(said))
       check('its turn was still going on then', !existsSync(join(data, `${id}.go`)) && (await rowText(after.page, title)).includes('Working'))
+      if (id === 's_shown') {
+        const box = after.page.locator('.composer textarea').last()
+        await box.fill('Join in by hand')
+        await box.press('Enter')
+        check('what is typed in the chat goes into that turn too', await until(() => got(id).includes('into the turn: Join in by hand')), got(id))
+        await box.fill('Please refuse this')
+        await box.press('Enter')
+        await sleep(1500)
+      }
       writeFileSync(join(data, `${id}.go`), '')
       check('its turns end', await until(async () => (await rowText(after.page, title)).includes('Done')), await rowText(after.page, title))
       await sleep(1000)
-      check('each went in once, in order', count(got(id), 'One, sent') === 1 && count(got(id), 'Two, sent') === 1 && got(id).indexOf('One, sent') < got(id).indexOf('Two, sent') && count(got(id), 'turn: ') === 1, got(id).slice(0, 800))
+      const places = words.map((text) => got(id).indexOf(text))
+      check('each went in once, in order, and into that turn', words.every((text) => count(got(id), text) === 1) && places.every((at, i) => at > (places[i - 1] ?? 0)) && got(id).split('\n').findLastIndex((line) => line.startsWith('turn: ')) === (id === 's_shown' ? got(id).split('\n').findIndex((line) => line.includes('refuse')) : 0), got(id).slice(0, 1200))
+      if (id === 's_shown') check('one the turn refuses starts the next, once', count(got(id), 'Please refuse this') === 1 && got(id).includes('\nturn: Please refuse this'), got(id).slice(0, 1200))
       check('and the chat was not started again', count(read(data, `${id}.starts`), '\n') === 1)
     }
   } finally {
