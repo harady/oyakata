@@ -100,6 +100,9 @@ writeFileSync(
       { id: 's_page', vendor: 'claude', cwd: repo, title: 'Home page', createdAt: 1, lastActiveAt: RECENT + 30, vendorSessionId: conversation, worktree: { root: repo, path: repo, branch: 'feature/page' } },
       { id: 's_plain', vendor: 'shell', cwd: plain, title: 'No repository', createdAt: 2, lastActiveAt: RECENT + 20 },
       { id: 's_still', vendor: 'shell', cwd: still, title: 'Still', createdAt: 3, lastActiveAt: RECENT + 10, worktree: { root: still, path: still, branch: 'feature/still' } },
+      // On other machines: never started here, so none is reached.
+      { id: 's_ssh', vendor: 'shell', cwd: 'ssh://dev-box/home/me/api', title: 'Over there', createdAt: 4, lastActiveAt: RECENT + 5 },
+      { id: 's_wsl', vendor: 'shell', cwd: 'wsl://Ubuntu/home/me/web', title: 'In WSL', createdAt: 5, lastActiveAt: RECENT + 4 },
     ],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } }],
     activeWorkbenchId: 'wb_main',
@@ -472,6 +475,26 @@ try {
   await phone.route('**/api/terminal**', (route) => route.abort())
   check('with no answer from the computer it says no more than that', await until(async () => (await phone.locator('.phone-terminal .phone-note').innerText()).trim() === 'This terminal is unavailable.'), await phone.locator('.phone-terminal').innerText())
   await phone.unroute('**/api/terminal**')
+
+  // The changes of a session on another machine are not read for a phone: it says so, as no line at all reads as nothing changed.
+  const apart = phone.locator('.phone-elsewhere')
+  for (const [title, machine] of [['Over there', 'dev-box'], ['In WSL', 'Ubuntu']]) {
+    await phone.goBack().catch(() => {})
+    await phone.locator('.phone-session', { hasText: title }).click()
+    check(`a session on ${machine} says that its changes are not shown here`, await until(async () => (await apart.innerText()) === `This session runs on ${machine}. Its changes, files and pull request are not shown here yet. See them on the computer.`), await phone.locator('.phone-chat').innerText())
+    check('and offers neither them nor its files', (await phone.locator('.phone-changes, .phone-files-line').count()) === 0)
+  }
+  await shot('mobile-changes-11-elsewhere.png')
+  await phone.goBack().catch(() => {})
+  await page.evaluate(() => window.oyakata.setLanguage('ja'))
+  await phone.reload()
+  await phone.locator('.phone-session', { hasText: 'Over there' }).click()
+  check('in Japanese too', await until(async () => (await apart.innerText()).startsWith('このセッションは dev-box で動いています。')), await phone.locator('.phone-chat').innerText())
+  await shot('mobile-changes-12-elsewhere-ja.png')
+  await page.evaluate(() => window.oyakata.setLanguage('en'))
+  await phone.goBack().catch(() => {})
+  await phone.reload()
+  await until(async () => (await phone.locator('.phone-sessions').count()) > 0)
 
   // A pull request with no checks, in a folder with nothing changed, is there to read and answer too.
   await phone.goBack().catch(() => {})

@@ -39,6 +39,8 @@ export interface MobileSession {
   folder: string
   /** It runs on a machine reached over ssh. */
   overSsh?: true
+  /** The name of the other machine it runs on (over ssh or in WSL): its changes and files are not read for a phone. */
+  machine?: string
   /** The project it belongs to (a worktree's repository), to list it with the others of the project. Missing from an older app. */
   project?: string
   /** The project's name; the same name as another project's is shown with its parent folder. */
@@ -430,6 +432,11 @@ export function phoneProjectGroups(sessions: readonly MobileSession[]): { key: s
   return groups.size > 1 ? [...groups.values()] : null
 }
 
+function machineNamed(cwd: string): { machine?: string } {
+  const machine = parsePlace(cwd)?.machine
+  return machine ? { machine: machine.name } : {}
+}
+
 /**
  * The sessions a phone lists: those not put away, last active first. One that waits for its folder to be
  * trusted (`waitsForTrust`) needs the person, whatever its status says. `places` tells the projects opened
@@ -455,6 +462,7 @@ export function mobileSnapshot(state: AppState, statusSaid: (sessionId: string) 
         agent: vendorById(s.vendor).label,
         folder: folderName(s.cwd),
         ...(isOverSsh(s.cwd) ? { overSsh: true as const } : {}),
+        ...machineNamed(s.cwd),
         ...projects.get(listedFolder(s)),
         status: statusOf(s.id),
         ...(waitsForTrust(s.id) ? { trustFolder: folderToTrust(s) } : {}),
