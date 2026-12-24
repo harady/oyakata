@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { watchOtherLoad } from './other-load.mjs'
 const here = dirname(fileURLToPath(import.meta.url))
-const refs = (process.env.GROW_REFS || '0.2.6=refs/tags/v0.2.6 0.2.6-again=refs/tags/v0.2.6 0.2.7=refs/tags/v0.2.7 0.3.0=dc83c8e97de33f3aeebb1fdf14f286babdde29b2').split(' ').map((r) => r.split('='))
-const rounds = Number(process.env.GROW_ROUNDS || 8)
+const refs = (process.env.GROW_REFS || '0.2.6=refs/tags/v0.2.6 0.2.6-again=refs/tags/v0.2.6 0.3.0=dc83c8e97de33f3aeebb1fdf14f286babdde29b2').split(' ').map((r) => r.split('='))
+const rounds = Number(process.env.GROW_ROUNDS || 12)
 const start = Number(process.env.GROW_START || 0)
 const run = (command, args, cwd, env) => {
   const r = spawnSync(command, args, { cwd, encoding: 'utf8', env: { ...process.env, ...env }, windowsHide: true, shell: command === 'pnpm', maxBuffer: 1e9 })
@@ -36,7 +36,7 @@ const monitor = process.env.GITHUB_REPOSITORY?.endsWith('-hq') ? watchOtherLoad(
 const mid = (xs) => { const s = [...xs].sort((a, b) => a - b); return (s[(s.length - 1) >> 1] + s[s.length >> 1]) / 2 }
 for (let round = 0; round < rounds; round++) {
   // Each version takes each place in the order as often, and follows each other one as often.
-  const order = [[0, 1, 3, 2], [1, 2, 0, 3], [2, 3, 1, 0], [3, 0, 2, 1]][(round + start) % 4].filter((i) => i < targets.length)
+  const order = [[0, 1, 2], [2, 1, 0], [1, 2, 0], [0, 2, 1], [2, 0, 1], [1, 0, 2]][(round + start) % 6].filter((i) => i < targets.length)
   for (const [place, i] of order.entries()) {
     const t = targets[i]
     const quiet = await monitor?.quiet(180_000)
@@ -45,7 +45,7 @@ for (let round = 0; round < rounds; round++) {
     const load = stop?.()
     const got = JSON.parse(out.split('PERF-LOAD-SAMPLE\t')[1].split('\n')[0])
     t.got.push(got.growingCpu)
-    console.log(`GROW\t${round}\t${place}\t${t.name}\t${got.growingCpu.toFixed(3)}\t${got.memoryMb}\t${quiet ?? ''}\t${load ? load.other.toFixed(0) + '% ' + load.top.name + (load.busy ? ' BUSY' : '') : ''}`)
+    console.log(`GROW\t${round}\t${place}\t${t.name}\t${got.growingCpu.toFixed(3)}\t${got.memoryMb}\t${quiet ?? ''}\t${load ? load.other.toFixed(0) + '% ' + load.top.name + (load.busy ? ' BUSY' : '') : ''}\t${got.parts}`)
   }
 }
 for (const t of targets) console.log(`${t.name}: median ${mid(t.got).toFixed(3)}, ${Math.min(...t.got).toFixed(2)} to ${Math.max(...t.got).toFixed(2)}`)

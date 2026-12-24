@@ -86,8 +86,17 @@ try {
   await page.waitForTimeout(3000)
   const before = await metrics()
   const started = Date.now()
-  await page.waitForTimeout(15_000)
-  const after = await metrics()
+  // Throwaway: five windows of 15 s, each also given by itself.
+  result.parts = []
+  let last = before, lastAt = started
+  const tab = (list) => list.filter((m) => m.type === 'Tab').reduce((n, m) => n + m.cpu, 0)
+  for (let i = 0; i < 5; i++) {
+    await page.waitForTimeout(15_000)
+    const now = await metrics(), at = Date.now()
+    result.parts.push(Number(((tab(now) - tab(last)) / (at - lastAt) * 100_000).toFixed(2)))
+    last = now; lastAt = at
+  }
+  const after = last
   const secs = (Date.now() - started) / 1000
   result.growingCpu =
     after.filter((m) => m.type === 'Tab').reduce((n, m) => n + Math.max(0, m.cpu - (before.find((b) => b.pid === m.pid)?.cpu ?? m.cpu)), 0) / secs * 100
