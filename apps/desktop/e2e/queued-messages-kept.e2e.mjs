@@ -2,7 +2,8 @@
 // they were typed in. The app restarted while the session runs on (an update): they go as the turn
 // ends, in order and once. The app closed with its sessions: they are still there, and wait for the
 // person; where a turn cut off is asked to go on, they go after that turn, not before or with it. The
-// window closed to its icon: they go as the turn ends all the same.
+// window closed to its icon: they go as the turn ends all the same. The session archived and brought
+// back: they wait for the person.
 //
 //   pnpm build && node e2e/queued-messages-kept.e2e.mjs
 //
@@ -126,7 +127,7 @@ const queueTwo = async (page, data, slow) => {
   check('two messages wait in the queue', await until(async () => (await queued(page)).join() === 'then this,and this'), (await queued(page)).join())
 }
 const PAUSED = 'Queue paused because Oyakata was closed.'
-const ARCHIVED = 'Queue paused because the session was archived.'
+const ARCHIVED = 'Queue paused because the session was stopped.'
 
 // ---- The session runs on while the app restarts ------------------------------------------------
 // Started here and driven over its debugging port: the driver that starts an app ends what the app
