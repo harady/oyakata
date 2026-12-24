@@ -1,6 +1,7 @@
 name: New session time
 # Times opening a new terminal session, old and new version in turn on the same computer.
-# "same" compares the old version with itself, to show how much the numbers move by chance.
+# Also says the longest time the page, the main process and the check itself stood still meanwhile,
+# to tell a slow computer from a slow app.
 on:
   push:
     branches: [trial/new-session-time]
@@ -10,12 +11,12 @@ jobs:
   time:
     name: ${{ matrix.pair }} ${{ matrix.computer }}
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        computer: [1, 2, 3, 4, 5, 6, 7, 8]
-        pair: [versions, same]
+        computer: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        pair: [versions]
     defaults:
       run:
         shell: bash
@@ -38,14 +39,14 @@ jobs:
             if (s.includes('NEWSESSION')) { writeFileSync(f, s); continue }
             const at = "    // Each process's memory, and the CPU time it has used so far"
             if (!s.includes(at)) throw new Error('no place')
-            const done = s.replace(at, "    {\n      const first = page.locator('.pane').first()\n      const t0 = performance.now(), at = []\n      const mark = () => at.push(Math.round(performance.now() - t0))\n      await first.getByRole('button', { name: 'New session in this pane' }).click({ force: true })\n      const go = first.getByRole('button', { name: 'Start in the terminal' })\n      await go.waitFor(); mark()\n      await go.click(); mark()\n      await first.locator('.tab.on').filter({ hasText: 'Claude · work' }).waitFor({ timeout: 30_000 }); mark()\n      await first.locator('.xterm-rows').getByText(/stand-in agent screen line/).first().waitFor({ timeout: 30_000 }); mark()\n      console.log('NEWSESSION page,pressed,tab,screen ' + at.join(','))\n      await app.close()\n      process.exit(0)\n    }\n" + at)
+            const done = s.replace(at, "    {\n      const first = page.locator('.pane').first()\n      const tick = () => { let last = performance.now(); globalThis.stood = 0; setInterval(() => { const now = performance.now(); globalThis.stood = Math.max(globalThis.stood, Math.round(now - last)); last = now }, 20) }\n      tick(); await page.evaluate(tick); await app.evaluate(tick)\n      const t0 = performance.now(), at = []\n      const mark = () => at.push(Math.round(performance.now() - t0))\n      await first.getByRole('button', { name: 'New session in this pane' }).click({ force: true })\n      const go = first.getByRole('button', { name: 'Start in the terminal' })\n      await go.waitFor(); mark()\n      await go.click(); mark()\n      await first.locator('.tab.on').filter({ hasText: 'Claude · work' }).waitFor({ timeout: 30_000 }); mark()\n      await first.locator('.xterm-rows').getByText(/stand-in agent screen line/).first().waitFor({ timeout: 30_000 }); mark()\n      console.log('NEWSESSION page,pressed,tab,screen ' + at.join(',') + ' stood page,main,check ' + [await page.evaluate(() => globalThis.stood), await app.evaluate(() => globalThis.stood), globalThis.stood].join(','))\n      await app.close()\n      process.exit(0)\n    }\n" + at)
             writeFileSync(f, done)
             if (t === 'old') writeFileSync('new/apps/desktop/e2e/perf.mjs', done)
           }
           EOF
           node edit.mjs
       - run: |
-          for i in 1 2 3 4 5 6; do
+          for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
             order="old new"; [ $(( (i + ${{ matrix.computer }}) % 2 )) = 0 ] && order="new old"
             for t in $order; do echo "$t $( (cd $t/apps/desktop && OYAKATA_E2E_TURN=0 node e2e/perf.mjs --sample 2>&1) | grep -E 'NEWSESSION|Error' | head -2 | tr '\n' ' ')"; done
           done
