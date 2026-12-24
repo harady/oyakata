@@ -47,6 +47,8 @@ You do not have to wait for a turn to finish. What happens to a message sent in 
 
 Select text in the agent's reply and choose **Add to chat**. The selection is quoted in the box, so you can answer that part. Only the agent's replies can be selected this way, not tool calls or your own messages. To go on from a message you sent, choose **Reply** under it: a line above the box names it (× takes it off), and the next message goes with an excerpt of up to 500 characters quoted. A command (`/` or `!`) goes as typed, and the reply waits for the message after it. Text selected in a terminal can be quoted too (the same button beside the selection): it goes to the chat last used in the workbench, as plain quoted text, and nothing is offered where the workbench has no chat. A quote is cut at 20,000 characters.
 
+In a Claude chat with no terminal, a command or subagent that has run for two seconds shows **Run in background** at the end of its row. The turn then goes on without waiting for it.
+
 Code blocks have a **Copy code** button. Replies and your own messages have a **Copy message** button.
 
 ## Choose the model, effort and permission mode
@@ -84,7 +86,7 @@ When a Claude Code or Codex chat was started in the wrong project, the same menu
 
 To go on on another computer, see [Move a chat to another machine](another-machine.md#move-a-chat-to-another-machine).
 
-A bot's conversations, a chat on another machine and a session shown in a terminal cannot be moved.
+A bot's conversations, a chat you began on another machine and a session shown in a terminal cannot be moved. A chat you moved to another machine can [come back](another-machine.md#move-it-back-to-this-computer).
 
 ## Resolve a merge conflict
 
