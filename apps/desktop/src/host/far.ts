@@ -1,9 +1,11 @@
 // Runs on another machine, sent there with the host (see src/main/farParts.ts): what the app needs
 // done there besides connecting to it. One job, then it ends:
 //
-//   node far.js env <ms>        says the environment of the person's own shell, started as a
+//   node far.js env <ms> <folder>
+//                               says the environment of the person's own shell, started as a
 //                               terminal starts it (its startup files have that long), and its own.
-//                               On Windows only its own: programs get what the system keeps there
+//                               On Windows only its own: programs get what the system keeps there.
+//                               And this machine's own word, kept in that folder (see ownWord)
 //   node far.js files <folder>  writes and removes sessions' files (FilesJob, on its input)
 //   node far.js file <folder> <name> <bytes>
 //                               writes its input to a file there and tells its path; the name is
@@ -26,10 +28,13 @@
 //                               ends: runs the folder worker sent with it (FarFolderJob, then its requests)
 //   node far.js chat            reads conversations there for the chat, until its input ends: runs
 //                               the chat worker sent with it (FarChatJob, then its requests)
+//   node far.js run             runs a program there with its input and output led to the app, until its
+//                               own input ends (FarRunJob, then FarRunInput; see farRun.ts)
 //
 // The answer is one line marked as its own (farAnswer): a sign-in script may print others before it.
-// `chat` and `folder` give one for each message of the worker's. What goes wrong is told on the error output, and it ends with 1.
+// `chat` and `folder` give one for each message of the worker's, and `run` for each piece the program prints. What goes wrong is told on the error output, and it ends with 1.
 
+import { randomUUID } from 'node:crypto'
 import { createWriteStream, existsSync, mkdirSync, opendirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { connect } from 'node:net'
@@ -42,6 +47,7 @@ import { killTree } from '../shared/childEnd'
 import { spawnHidden } from '../shared/hiddenChild'
 import { wordsCommand } from '../main/pipeCommand'
 import type { FarFolderJob } from '../shared/farFolderJobs'
+import { runProgram } from './farRun'
 import { COPIES_FILE, eachLine, FAR_ANSWER, FAR_FOLDERS_MAX, type CopiesUsed, type FarChatJob, type FarCheckJob, type FarChecked, type FarEnvironments, type FarFolders, type FarProgram, type FarProgramJob, type FilesJob } from '../shared/farJobs'
 
 /** In ASCII: PowerShell reads what a program prints in the code page of its console. */
@@ -253,12 +259,16 @@ async function tidy(at: string, own: string[]): Promise<string[]> {
   return unused
 }
 
+/** A worker told that the app is gone ends by itself (see folderServe.ts): this is for one that does not. */
+const FINISH_MS = 10 * 60_000
+
 /**
  * Runs a worker sent with this program, and passes on each line it is given and each message it
  * says. `started` gets the first line. Ends with the connection: its input ends when that is cut,
- * and writing to it fails.
+ * and writing to it fails. `finish`: the worker is told of that end, and ends itself once it has
+ * finished what it is at.
  */
-function runWorker(started: (line: string) => Worker): Promise<void> {
+function runWorker(started: (line: string) => Worker, finish = false): Promise<void> {
   return new Promise((done, failed) => {
     let worker: Worker | null = null
     const read = eachLine((line) => {
@@ -275,8 +285,17 @@ function runWorker(started: (line: string) => Worker): Promise<void> {
         failed(err)
       }
     })
-    process.stdin.on('end', done)
-    process.stdout.on('error', () => done())
+    let ending = false
+    const end = (): void => {
+      if (!finish || !worker) return done()
+      if (ending) return
+      ending = true
+      worker.removeAllListeners('exit').once('exit', () => done())
+      worker.postMessage({ ended: true })
+      setTimeout(done, FINISH_MS)
+    }
+    process.stdin.on('end', end)
+    process.stdout.on('error', end)
   })
 }
 
@@ -287,7 +306,7 @@ const chat = (): Promise<void> => runWorker((line) => {
   return worker
 })
 
-const folder = (): Promise<void> => runWorker((line) => new Worker(join(__dirname, 'folder-worker.js'), { env: (JSON.parse(line) as FarFolderJob).env }))
+const folder = (): Promise<void> => runWorker((line) => new Worker(join(__dirname, 'folder-worker.js'), { env: (JSON.parse(line) as FarFolderJob).env }), true)
 
 /** Whether a server here takes a connection at this address. */
 function serves(port: number, address: string): Promise<boolean> {
@@ -309,8 +328,29 @@ function servedAt(port: number): Promise<string | null> {
   return Promise.any(found).catch(() => null)
 }
 
+/**
+ * A random word this machine keeps in `folder`, made once: one set up anew, or another that now
+ * answers to the same name, has another (see src/main/machineIdentity.ts). Null when it can keep none.
+ */
+function ownWord(folder: string): string | null {
+  const at = resolve(homedir(), folder)
+  const file = join(at, 'machine-word')
+  try {
+    mkdirSync(at, { recursive: true })
+    writeFileSync(file, `${randomUUID()}\n`, { flag: 'wx' })
+  } catch {
+    // It has one already, or cannot have one: told apart by reading.
+  }
+  try {
+    const word = readFileSync(file, 'utf8').trim()
+    return /^[0-9a-f-]{36}$/.test(word) ? word : null
+  } catch {
+    return null
+  }
+}
+
 async function main([job, what = '', ...more]: string[]): Promise<void> {
-  if (job === 'env') answer({ plain: process.env as Record<string, string>, shell: process.platform === 'win32' ? null : await readShellEnv(ownShell(), process.execPath, Number(what)) } satisfies FarEnvironments)
+  if (job === 'env') answer({ plain: process.env as Record<string, string>, shell: process.platform === 'win32' ? null : await readShellEnv(ownShell(), process.execPath, Number(what)), word: more[0] ? ownWord(more[0]) : null } satisfies FarEnvironments)
   else if (job === 'files' && what) answer(await files(what).then(() => true))
   else if (job === 'file' && what && more.length === 2) answer(await file(what, Buffer.from(more[0]!, 'base64url').toString(), Number(more[1])))
   else if (job === 'folders') answer(folders(what))
@@ -321,6 +361,7 @@ async function main([job, what = '', ...more]: string[]): Promise<void> {
   else if (job === 'tidy' && what) answer(await tidy(what, more))
   else if (job === 'chat') await chat()
   else if (job === 'folder') await folder()
+  else if (job === 'run') await runProgram(process.stdin, answer)
   else if (job === 'port') answer(await servedAt(Number(what)))
   else if (job === 'wait' && more.length === 1) {
     answer(true)
@@ -341,5 +382,5 @@ main(jobWords)
     // A worker keeps the program running otherwise, and so may what a check left. The other jobs end
     // once all is written.
     if (process.argv[2] === 'chat' || process.argv[2] === 'folder') process.exit()
-    if (process.argv[2] === 'check') process.stdout.write('', () => process.exit())
+    if (process.argv[2] === 'check' || process.argv[2] === 'run') process.stdout.write('', () => process.exit())
   })

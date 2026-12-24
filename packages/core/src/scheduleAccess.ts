@@ -57,10 +57,10 @@ export function scheduleStartRefusal(caller: ScheduleCaller, task: KeptTask, wit
 }
 
 /**
- * Why a session may not pause or remove a task, or null: it may where it could have added it (its
- * check too). The person can do either to any task, on the page.
+ * Why a session may not pause, remove or change a task, or null: it may where it could have added it
+ * (its check too). The person can do any of these to any task, on the page.
  */
-export function scheduleStopRefusal(caller: ScheduleCaller, task: KeptTask, doing: 'pause' | 'remove'): string | null {
+export function scheduleStopRefusal(caller: ScheduleCaller, task: KeptTask, doing: 'pause' | 'remove' | 'change'): string | null {
   return mayDoAsMuch(caller, task, true) ? null : `oyakata: "${task.name}" may do more than this session may, so it cannot ${doing} it; the person can, on the Scheduled page`
 }
 

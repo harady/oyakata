@@ -6,6 +6,7 @@ import { restoreChatViews } from '../chatViewState'
 import { HEAD_CHANGED_EVENT } from '../gitHead'
 import { newSessionText } from '../newSessionKept'
 import { STATE_SEND_MS } from '../appHelpers'
+import { forgetTrustedOn } from '../terminalPool'
 
 /**
  * Reads the state, the agents added in the settings known first: a session of one of them that
@@ -71,6 +72,7 @@ export function useStateSync(state: AppState | null, setState: Dispatch<SetState
       offPatched()
     }
   }, [])
+  useEffect(() => window.oyakata.onMachineReplaced(forgetTrustedOn), [])
   useEffect(() => window.oyakata.onFoldersElsewhere(() => {
     refreshChangesElsewhere()
     window.dispatchEvent(new Event(HEAD_CHANGED_EVENT))

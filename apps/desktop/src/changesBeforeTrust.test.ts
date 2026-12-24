@@ -53,7 +53,8 @@ const repository = (submoduleFilter = false) => {
   git(root, 'config', 'filter.plain.clean', marked('plain'))
   git(root, 'config', 'filter.plain.required', 'true')
   git(root, 'config', 'filter.a=b.clean', marked('equals'))
-  git(root, 'config', 'filter.long.process', `echo ran >> '${slashes(marks)}/process'; exit 1`)
+  // Speaks as a filter that stays does, and takes no file: an older git fails the whole read when one ends without a word.
+  git(root, 'config', 'filter.long.process', `echo ran >> '${slashes(marks)}/process'; printf '0016git-filter-server\\n000eversion=2\\n00000000'; cat > /dev/null`)
   git(root, 'config', 'include.path', slashes(join(base, 'included.config')))
   if (submoduleFilter) git(join(root, 'sub'), 'config', 'filter.inner.clean', marked('submodule'))
   for (const name of NAMES) writeFileSync(join(root, name), 'two\n')

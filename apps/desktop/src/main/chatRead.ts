@@ -12,7 +12,7 @@
 
 import { createReadStream, existsSync, readdirSync } from 'node:fs'
 import { open } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { claudeTokensSinceCompaction, claudeWorktreeLine, codexRolloutInfo, isValidVendorSessionId, KEPT_RESULT_CHARS, parseClaudeTranscriptLine, parseCodexRolloutLine, shedEntryDetail, type AgentInfo, type ChatEntry } from '@oyakata/core'
 import type { ChatPart } from '../shared/api'
@@ -88,6 +88,21 @@ function claudeProjectFiles(cwd: string, vendorSessionId: string): string[] {
   return homesOfConversation('claude', vendorSessionId).map((home) => join(home, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${vendorSessionId}.jsonl`))
 }
 
+/** The files conversations were carried to this machine in, by ID (see Session.carried in core). */
+let carriedRecords: Readonly<Record<string, string>> = {}
+export function setCarriedRecords(records: typeof carriedRecords): void {
+  carriedRecords = records
+}
+
+/** The file a conversation was carried in, while Claude Code has none of its own of it. */
+function carriedRecord(vendorSessionId: string): string | null {
+  const path = Object.hasOwn(carriedRecords, vendorSessionId) ? carriedRecords[vendorSessionId]! : null
+  return path && existsSync(path) ? path : null
+}
+
+/** Whether Claude Code has a record of its own of a conversation. */
+export const claudeWrote = (vendorSessionId: string): boolean => findClaudeTranscript(vendorSessionId) !== null
+
 function findClaudeTranscript(vendorSessionId: string): string | null {
   for (const home of homesOfConversation('claude', vendorSessionId)) {
     const projects = join(home, 'projects')
@@ -157,11 +172,13 @@ function findCodexBase(id: string): string | null {
 
 /** Opens a conversation's file, with what it goes on from; throws when it cannot be opened. */
 export function openConversation(vendor: ChatVendor, path: string): ConversationParts {
-  return new ConversationParts(path, vendor === 'codex' ? findCodexBase : undefined)
+  if (vendor === 'codex') return new ConversationParts(path, findCodexBase)
+  const carried = carriedRecord(basename(path, '.jsonl'))
+  return new ConversationParts(path, undefined, carried && carried !== path ? carried : undefined)
 }
 
 function findConversation(vendor: ChatVendor, vendorSessionId: string): string | null {
-  return vendor === 'codex' ? findCodexRollout(vendorSessionId) : findClaudeTranscript(vendorSessionId)
+  return vendor === 'codex' ? findCodexRollout(vendorSessionId) : (findClaudeTranscript(vendorSessionId) ?? carriedRecord(vendorSessionId))
 }
 
 /** Where a conversation's file is (`oyakata session read`); null when the ID is not one or no file has it. */
@@ -434,6 +451,18 @@ export function readNewer(vendor: ChatVendor, vendorSessionId: string, after: nu
  * that asks to start from its end does so (fromEnd), and `before` says where it started.
  */
 export function readNew(r: Reading): { entries: ChatEntry[]; reset: boolean; more?: boolean; before?: number } {
+  // Read from the file it was carried in, until something is said there and it has its own: that one is read anew.
+  let own = false
+  if (r.path && r.vendor === 'claude' && r.path === carriedRecords[r.vendorSessionId]) {
+    const expected = r.folder ? claudeProjectFiles(r.folder, r.vendorSessionId).find((path) => existsSync(path)) : undefined
+    const look = !expected && Date.now() - r.lookedAt >= LOOK_MS
+    if (look) r.lookedAt = Date.now()
+    const written = expected ?? (look ? findClaudeTranscript(r.vendorSessionId) : null)
+    if (written) {
+      Object.assign(r, { path: written, offset: 0, partial: Buffer.alloc(0), ownStart: undefined })
+      own = true
+    }
+  }
   // A new conversation's file appears once its first message is taken. Where it will be is
   // known from the session's folder: looked at on every poll (one file), so the message shows
   // at once; the search of every folder stays as slow as before.
@@ -455,7 +484,7 @@ export function readNew(r: Reading): { entries: ChatEntry[]; reset: boolean; mor
   }
   try {
     const size = file.size
-    let reset = false
+    let reset = own
     const moved = r.ownStart !== undefined && r.ownStart !== file.ownStart
     r.ownStart = file.ownStart
     if (size < r.offset || (moved && r.offset > 0)) {

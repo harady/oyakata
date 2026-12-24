@@ -8,7 +8,7 @@ import type { CreateWorktreeResult } from '../shared/api'
 import { appState } from './appState'
 import { isFar } from './farFiles'
 import { farRepositoryRoot, samePlace } from './farWorktrees'
-import { folderTrusted, recordAt, TRUST_FIRST } from './folderTrust'
+import { folderTrusted, recordAt, TRUST_FIRST, trustedHere } from './folderTrust'
 import { repositoryRoot, sameFolder } from './worktrees'
 
 /**
@@ -20,11 +20,12 @@ import { repositoryRoot, sameFolder } from './worktrees'
  * throws while that machine is not connected.
  */
 export async function worktreeNeedsTrust(folder: string, trusted?: string): Promise<Extract<CreateWorktreeResult, { ok: false }> | null> {
-  const state = parseState(appState())
   if (isFar(folder)) {
     const there = await farRepositoryRoot(folder)
-    return !there || (trusted && samePlace(trusted, there)) || folderTrustedHere(state?.settings, there) ? null : { ok: false, error: TRUST_FIRST, trust: there }
+    // Read once that machine has answered: what is trusted there may have changed with it (see machineIdentity.ts).
+    return !there || (trusted && samePlace(trusted, there)) || folderTrustedHere(parseState(appState())?.settings, there) ? null : { ok: false, error: TRUST_FIRST, trust: there }
   }
+  const state = parseState(appState())
   const root = await repositoryRoot(folder)
   if (!root || (trusted && sameFolder(trusted, root))) return null
   if (state?.sessions.some((s) => s.worktree && !s.worktree.existing && [s.worktree, ...(s.worktree.others ?? [])].some((tree) => sameFolder(tree.root, root)))) return null
@@ -62,7 +63,8 @@ export async function othersForWorktrees(folder: string, asked: unknown): Promis
   const untrusted: string[] = []
   // A folder in the session's own repository is in its worktree.
   const own = (await repositoryRoot(folder)) ?? undefined
-  for (const other of (Array.isArray(asked) ? cleanProjectFolders(asked) ?? [] : []).filter((f) => folderTrustedHere(settings, f))) {
+  for (const other of Array.isArray(asked) ? cleanProjectFolders(asked) ?? [] : []) {
+    if (!(await trustedHere(settings, other))) continue
     const root = (await worktreeNeedsTrust(other, own))?.trust
     if (!root) others.push(other)
     else if (!untrusted.some((u) => sameFolder(u, root))) untrusted.push(root)

@@ -4,13 +4,38 @@
 // person agrees to it, and no password is asked for: `ssh` itself asks, in a terminal.
 
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { placeText, usableMachineName, type Machine } from '@oyakata/core'
+import { placeText, usableMachineName, wslFolderOf, type Machine } from '@oyakata/core'
 import type { FarFolders, MachineConnected, MachineList, MachineProgress } from '../../shared/api'
 import { folderAbove, folderIn } from './farPath'
 import { t } from './i18n'
 
 type Problem = Extract<MachineConnected, { ok: false }>
 type Shown = Extract<FarFolders, { path: string }>
+
+/** A folder in WSL chosen by its path as Windows writes it, and whether its distribution runs (null: not known). */
+export interface WslFolder {
+  machine: Machine
+  path: string
+  running: boolean | null
+}
+
+/**
+ * The folder in WSL that `path` names as Windows writes it; the name of its distribution when no session
+ * can run in that; null for any other path. The distribution is not started for it.
+ */
+export async function wslFolder(path: string): Promise<WslFolder | string | null> {
+  const found = wslFolderOf(path)
+  if (!found) return null
+  const { wsl } = await window.oyakata.listMachines().catch(() => ({ wsl: [] }))
+  // Windows takes its name in any case; WSL's own list has it as it is.
+  const one = wsl.find((d) => d.name.toLowerCase() === found.machine.name.toLowerCase())
+  return one ? { machine: { kind: 'wsl', name: one.name }, path: found.path, running: one.running } : found.machine.name
+}
+
+export const notInWslText = (name: string): string => t('WSL has no WSL 2 distribution named {name}.', { name })
+
+/** Why a folder just picked cannot be taken where only one of this computer can: it is in WSL. Null when it can. Nothing is looked at on the disk. */
+export const notHereText = (path: string): string | null => (wslFolderOf(path) ? t('A folder in WSL cannot be used here. To start a session in one, choose it on the New session page.') : null)
 
 /** What the entry in the list is called: WSL is only on Windows. */
 export const farFolderLabel = (): string => (window.oyakata.platform === 'win32' ? t('Folder over SSH or in WSL…') : t('Folder over SSH…'))
@@ -21,7 +46,8 @@ export function typedMachine(text: string): Machine | null {
   return usableMachineName(name) ? { kind: 'ssh', name } : null
 }
 
-function problemText(name: string, p: Problem): string {
+/** Why a machine could not be connected to, in the app's language. */
+export function machineProblemText(name: string, p: Problem): string {
   if (p.problem === 'system') return t('Sessions run on Linux and Windows (x64 or arm64) only for now. {name} is {system}.', { name, system: p.message })
   if (p.problem === 'download') return t('What {name} needs could not be downloaded: {error}', { name, error: p.message })
   if (p.problem === 'send') return t('Oyakata could not put its parts on {name}: {error}', { name, error: p.message })
@@ -31,6 +57,8 @@ function problemText(name: string, p: Problem): string {
 }
 
 export function FarFolder(props: {
+  /** A folder to go to at once: connected to when its distribution runs, else once the person says so. */
+  start?: WslFolder
   onDone: (folder: string) => void
   onClose: () => void
   /** Opens a terminal with a command typed, which the person enters. */
@@ -38,7 +66,7 @@ export function FarFolder(props: {
 }) {
   const [machines, setMachines] = useState<MachineList | null>(null)
   const [typed, setTyped] = useState('')
-  const [picked, setPicked] = useState<Machine | null>(null)
+  const [picked, setPicked] = useState<Machine | null>(props.start?.machine ?? null)
   const [step, setStep] = useState<'pick' | 'first' | 'connecting' | 'folders'>('pick')
   const [progress, setProgress] = useState<MachineProgress | null>(null)
   const [problem, setProblem] = useState<Problem | null>(null)
@@ -62,16 +90,24 @@ export function FarFolder(props: {
     const running = m.kind === 'wsl' ? machines?.wsl.find((d) => d.name === m.name)?.running : null
     return running === true ? t('Running') : running === false ? t('Stopped') : null
   }
-  const machine = typed.trim() ? typedMachine(typed) : picked
+  // A path of a folder in WSL, as Windows writes it, may be typed too.
+  const typedWsl = wslFolderOf(typed)
+  const typedIn = typedWsl && machines?.wsl.find((d) => d.name.toLowerCase() === typedWsl.machine.name.toLowerCase())
+  const machine = typedWsl ? (typedIn ? { kind: 'wsl' as const, name: typedIn.name } : null) : typed.trim() ? typedMachine(typed) : picked
+  // The folder that was asked for by its path, till another machine is chosen.
+  const [start, setStart] = useState(props.start)
 
-  const open = (at: Machine, folder: string) => {
+  /** `take`: a folder that was named already, chosen once it is found there. */
+  const open = (at: Machine, folder: string, take = false) => {
     const mine = ++asked.current
     setReading(true)
     setFolderProblem(null)
     void window.oyakata.machineFolders(at, folder).catch((err: unknown) => ({ problem: 'failed' as const, message: String(err) })).then((answer) => {
       if (mine !== asked.current) return
       setReading(false)
+      if (take && 'path' in answer && !answer.drives) return props.onDone(placeText(at, answer.path))
       setStep('folders')
+      if (take) setPath(folder)
       if ('path' in answer) {
         setShown(answer)
         setPath(answer.path)
@@ -82,6 +118,7 @@ export function FarFolder(props: {
   }
   const connect = (agreed: boolean) => {
     if (!machine) return
+    const named = typedWsl?.path ?? (typed.trim() ? undefined : start?.path)
     const mine = ++asked.current
     setPicked(machine)
     setProblem(null)
@@ -89,14 +126,16 @@ export function FarFolder(props: {
     setStep('connecting')
     void window.oyakata.connectMachine(machine, agreed).catch((err: unknown): MachineConnected => ({ ok: false, problem: 'unreachable', message: String(err) })).then((answer) => {
       if (mine !== asked.current) return
-      if (answer.ok) return open(machine, '')
+      if (answer.ok) return open(machine, named ?? '', named !== undefined)
       if (answer.problem === 'first') return setStep('first')
       setProblem(answer)
       setStep('pick')
     })
   }
+  useEffect(() => { if (props.start?.running) connect(false) }, [])
   const back = () => {
     asked.current++
+    setStart(undefined)
     setStep('pick')
     setShown(null)
   }
@@ -115,7 +154,7 @@ export function FarFolder(props: {
           {all.length > 0 && (
             <div className="pick-list" role="radiogroup" aria-label={t('Connect to')}>
               {all.map((m) => (
-                <button key={`${m.kind}:${m.name}`} type="button" className="pick-item" role="radio" aria-checked={m.kind === machine?.kind && m.name === machine.name} onClick={() => { setPicked(m); setTyped(''); setProblem(null) }}>
+                <button key={`${m.kind}:${m.name}`} type="button" className="pick-item" role="radio" aria-checked={m.kind === machine?.kind && m.name === machine.name} onClick={() => { setPicked(m); setStart(undefined); setTyped(''); setProblem(null) }}>
                   <span className="pi-text">
                     <span className="pi-label">{m.name}</span>
                     <span className="pi-detail">{m.kind === 'wsl' ? 'WSL' : 'SSH'}</span>
@@ -137,8 +176,12 @@ export function FarFolder(props: {
             onChange={(e) => { setTyped(e.target.value); setProblem(null) }}
             onKeyDown={keys(() => connect(false))}
           />
-          {typed.trim() && !machine && <p className="hint clone-problem" role="status">{t('That is not an SSH address. For a port or a key, give it a name in ~/.ssh/config.')}</p>}
-          {problem && <p className="hint clone-error" role="alert">{problemText(name, problem)}</p>}
+          {start && !typed.trim() && !problem && !start.running && (
+            <p className="hint" role="status">{start.running === false ? t('{name} is stopped. Connect starts it and opens {folder}.', { name: start.machine.name, folder: start.path }) : t('Connect opens {folder} on {name}.', { name: start.machine.name, folder: start.path })}</p>
+          )}
+          {typedWsl && machines && !typedIn && <p className="hint clone-problem" role="status">{notInWslText(typedWsl.machine.name)}</p>}
+          {typed.trim() && !typedWsl && !machine && <p className="hint clone-problem" role="status">{t('That is not an SSH address. For a port or a key, give it a name in ~/.ssh/config.')}</p>}
+          {problem && <p className="hint clone-error" role="alert">{machineProblemText(name, problem)}</p>}
           <div className="clone-actions">
             {problem?.problem === 'unreachable' && machine?.kind === 'ssh' ? (
               <>
@@ -180,7 +223,11 @@ export function FarFolder(props: {
             autoComplete="off"
             value={path}
             onChange={(e) => setPath(e.target.value)}
-            onKeyDown={keys(() => open(machine, path.trim()))}
+            onKeyDown={keys(() => {
+              // As Windows writes it, too, when it is of this distribution.
+              const wsl = machine.kind === 'wsl' ? wslFolderOf(path) : null
+              open(machine, wsl?.machine.name.toLowerCase() === machine.name.toLowerCase() ? wsl.path : path.trim())
+            })}
           />
           {folderProblem && <p className="hint clone-error" role="alert">{folderProblem}</p>}
           {shown && (

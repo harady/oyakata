@@ -54,6 +54,15 @@ const { join } = require('node:path')
 const args = process.argv.slice(2)
 appendFileSync('started.log', JSON.stringify(args) + '\\n')
 const value = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined)
+if (args.includes('--no-session-persistence')) {
+  // A side question: it answers once, in the copy it was given, and leaves no record.
+  let question = ''
+  process.stdin.setEncoding('utf8').on('data', (d) => { question += d }).on('end', () => {
+    console.log(JSON.stringify({ type: 'result', is_error: false, result: 'Side answer: ' + question.trim().split('\\n').pop() + ' | ' + process.cwd() + ' | ' + (process.env.USERNAME ?? '-') }))
+    process.exit(0)
+  })
+  return
+}
 const id = value('--session-id') ?? value('--resume') ?? 'none'
 const dir = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects', 'e2e-project')
 mkdirSync(dir, { recursive: true })
@@ -76,8 +85,12 @@ const hooks = (() => {
 let calls = Promise.resolve()
 const hook = (name) => {
   calls = calls.then(async () => {
-    const url = hooks[name]?.[0]?.hooks?.[0]?.url
-    const code = url ? await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: id, transcript_path: file }) }).then((r) => r.status, () => 'failed') : 'none'
+    const hook = hooks[name]?.[0]?.hooks?.[0]
+    const url = hook?.url
+    // Its headers, with the variables they name filled in, as Claude Code fills them.
+    const headers = { 'content-type': 'application/json' }
+    for (const [k, v] of Object.entries(hook?.headers ?? {})) headers[k] = v.replace(/\\$\\{?([A-Z_][A-Z0-9_]*)\\}?/g, (all, n) => ((hook.allowedEnvVars ?? []).includes(n) ? process.env[n] ?? '' : all))
+    const code = url ? await fetch(url, { method: 'POST', headers, body: JSON.stringify({ hook_event_name: name, session_id: id, transcript_path: file }) }).then((r) => r.status, () => 'failed') : 'none'
     appendFileSync('hooks.log', name + ' ' + code + '\\n')
   })
 }
@@ -122,6 +135,8 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } } })
     record({ type: 'assistant', message: { id: mid, role: 'assistant', content: [{ type: 'text', text }] } })
     out({ type: 'assistant', parent_tool_use_id: null, message: { id: mid, model: 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, output_tokens: 9 } } })
+    // What it says of its plan's usage: that of the sign-in there.
+    out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'five_hour', resetsAt: Math.floor(Date.now() / 1000) + 3600, unifiedWindows: { five_hour: { utilization: 0.93, resetsAt: Math.floor(Date.now() / 1000) + 3600 } } } })
     out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
     hook('Stop')
   }
@@ -180,6 +195,9 @@ try {
   await box.press('Enter')
   check('it runs there, in the folder, as the user, and answers', await until(async () => (await said()).toLowerCase().includes(answer), 60_000), (await said().catch(() => '')).slice(-600))
   check('its hooks reach the host there', await until(() => /^UserPromptSubmit 20\d$/m.test(read('hooks.log')) && /^Stop 20\d$/m.test(read('hooks.log')), 30_000), read('hooks.log'))
+  const claudeUsage = page.locator('footer.usage-bar .usage-vendor[data-vendor="claude"]')
+  await new Promise((r) => setTimeout(r, 3000))
+  check('what it says of its plan stays out of the usage of this PC', !/93%/.test(await claudeUsage.innerText().catch(() => '')), await claudeUsage.innerText().catch(() => 'none'))
   // It asks to run a command: the question shows, and it waits for the answer.
   await box.fill('may I one')
   await box.press('Enter')
@@ -189,6 +207,15 @@ try {
   check('and it waits until answered', readThere('asked.log').trim() === '' && (await cardone.isVisible()), readThere('asked.log'))
   await cardone.getByRole('button', { name: 'Yes', exact: true }).click()
   check('answered, it goes on', await until(async () => readThere('asked.log').includes('ask-one allow') && (await page.locator('.pane .chat').first().innerText()).includes('Answered: ask-one allow'), 60_000), readThere('asked.log'))
+  // Asked beside the conversation, in letters of another language: a copy there answers.
+  await box.fill('/btw which file, été or 夏?')
+  await box.press('Enter')
+  const side = page.locator('section.side-question')
+  check('a side question is answered there, in the folder, as the user', await until(async () => (await side.innerText()).toLowerCase().includes(`Side answer: which file, été or 夏? | ${folder} | ${user}`.toLowerCase()), 60_000), await side.innerText().catch(() => 'no panel'))
+  const asides = () => read('started.log').split('\n').filter((line) => line.includes('--no-session-persistence')).map((line) => JSON.parse(line))
+  check('from a copy of the conversation, with no tools', asides().length === 1 && asides()[0].includes('--fork-session') && asides()[0][asides()[0].indexOf('--tools') + 1] === '', JSON.stringify(asides()))
+  check('and the conversation goes on without it', !(await page.locator('.pane .chat-list').first().innerText()).includes('Side answer'))
+  await side.getByRole('button', { name: 'Close side chat' }).click()
   check('nothing says Claude Code is not installed', !(await page.locator('body').innerText()).includes('is not installed'))
 
   await nameFileInChat(page, check, until)

@@ -9,8 +9,8 @@ Type in the box at the bottom and press **Enter**. **Shift+Enter** starts a new 
 - In an empty box with no attachments or queued messages, the **Up arrow** recalls your previous message.
 - When the box suggests a next prompt (shown in grey), **Tab** or the **Right arrow** accepts it.
 - Type `/` to list the agent's commands and skills, and `@` to mention a file in the session's folder (in Claude Code, a folder too). Arrows move, **Enter** or **Tab** picks, **Esc** closes the list. In a Claude chat with no terminal, the list also has the skills Claude Code says it takes when it starts: its bundled ones, and those of its plugins and MCP servers.
-- The **＋** menu in the box attaches files or photos and opens either list. In a running Claude Code session that has a terminal, while the box is empty, it also adds a working folder.
-- To ask in a **side chat**, which does not enter the main conversation, type `/btw` and the question (in Codex, `/side` also works). Codex uses a temporary copy of the conversation, as does Claude Code in a session started as a chat. Antigravity answers in plan mode and keeps the copy in its conversation history. In these chats, **Ctrl+;** (**Cmd+;** on a Mac) opens the side chat above the box, and **Ask in side chat** beside text selected in a reply opens it with that text quoted. For Claude Code running in a terminal, use `/btw` to get the answer on its own screen. The side chat steps back through the last 20 answers with ‹ ›, copies an answer, and **Put in the message box** adds the question and its answer to the box to read over and send. With an agent that has no side chat, the shortcut says so.
+- The **＋** menu in the box attaches files or photos and opens either list. In a running Claude Code or Codex session it also adds a working folder (for Claude Code in a terminal, while the box is empty), as it does for another agent that says it takes more folders. [Features](features.md#while-the-agent-works) says when the agent gets it.
+- To ask in a **side chat**, which does not enter the main conversation, type `/btw` and the question (in Codex, `/side` also works). Codex uses a temporary copy of the conversation, as does Claude Code in a session started as a chat. Antigravity answers in plan mode and keeps the copy in its conversation history. For a session on [another machine](another-machine.md), the copy is made and answers there. In these chats, **Ctrl+;** (**Cmd+;** on a Mac) opens the side chat above the box, and **Ask in side chat** beside text selected in a reply opens it with that text quoted. For Claude Code running in a terminal, use `/btw` to get the answer on its own screen. The side chat steps back through the last 20 answers with ‹ ›, copies an answer, and **Put in the message box** adds the question and its answer to the box to read over and send. With an agent that has no side chat, the shortcut says so.
 - In a Claude chat with no terminal, `/mcp` opens a panel above the box that shows how each of its MCP servers stands (connected, sign-in needed, failed, off) and turns one off or on, connects it again, or signs in to it (through Claude Code's own `claude mcp login`, after which the chat connects it again). Adding and removing servers is in Settings → Agents → Project tools. Where Claude Code runs in a terminal, `/mcp` opens its own screen.
 - When what you typed or pasted looks like an API key, a line above the box says so, showing only how the key begins, and **Remove** takes it out. Nothing stops you from sending it. It knows the keys of Anthropic, OpenAI, OpenRouter, GitHub, Google, AWS (access key IDs), Stripe (live keys), npm and Slack by their form; it does not notice passwords or other keys. Examples such as `sk-xxxx…` and variables a web page shows to everyone (`VITE_…`, `NEXT_PUBLIC_…`) are passed over.
 - Hover over a message you sent to see how long ago it was; point at that for the exact date and time.
@@ -82,7 +82,20 @@ When a Claude Code or Codex chat was started in the wrong project, the same menu
 - The permission mode stays the same.
 - To go back, move the chat again and pick the folder it was in.
 
+To go on on another computer, see [Move a chat to another machine](another-machine.md#move-a-chat-to-another-machine).
+
 A bot's conversations, a chat on another machine and a session shown in a terminal cannot be moved.
+
+## Resolve a merge conflict
+
+When a merge or a rebase stops at a conflict, the **Changes** panel marks the files. Choose **Ask agent to resolve conflicts** to leave it to the agent, or resolve them yourself:
+
+1. Choose **Compare and resolve** beside the file. It opens in the editor at the first conflict, with both sides colored and named by their branches.
+2. At each conflict, choose **Use current**, **Use incoming** or **Use both**, or edit the text. Each choice can be undone.
+3. When none is left, choose **Mark as resolved**, which stages the file.
+4. When all files are done, choose **Continue merge** or **Continue rebase** in Changes.
+
+In a rebase, "current" is the branch your commits are put on, and "incoming" is your own. A file deleted on one side has no such choices yet.
 
 ## What differs between agents
 

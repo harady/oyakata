@@ -34,6 +34,8 @@ The app's shortcuts, as the app lists them. The same list drives the key handlin
 | Ctrl+[ | Back in conversation history |
 | Ctrl+] | Forward in conversation history |
 
+In the list that Ctrl+J opens, and while nothing is typed in it, Ctrl+1 to Ctrl+6 go straight to one of the recent sessions; each shows its number. Tab opens the choice of projects to list, and Ctrl+Enter goes to **Your turn** when something waits for you there.
+
 Ctrl+[ and Ctrl+] are control input in a terminal, so a terminal that has the keyboard keeps them.
 
 In the terminal of an agent, Shift+Enter puts a new line in the prompt (it is sent as Alt+Enter, which the agents take as a new line) instead of sending the message. A shell terminal keeps Shift+Enter as it is.
@@ -105,4 +107,4 @@ With the keyboard on a tab, the Menu key or Shift+F10 opens the tab's menu (the 
 
 ## Where the list lives
 
-The list is `SHORTCUTS` in `packages/core/src/keyboardShortcuts.ts`. Most shortcuts with an ID work across the window. The editor's **Ctrl+L** and **Alt+K** and the browser's **Ctrl+Shift+C** have IDs so you can change them, but apply only in their own view. Rows without an ID, such as Enter, Up, Esc, `/`, `@` and the diff note keys, are fixed. Editors, viewers and lists also have keys of their own that neither the sheet nor this page lists. When you add or move a shortcut, change it there and here: a unit test (`packages/core/src/keyboardShortcutsDoc.test.ts`) fails when this page and the list name different keys.
+The list is `SHORTCUTS` in `packages/core/src/keyboardShortcuts.ts`. Most shortcuts with an ID work across the window. The editor's **Ctrl+L** and **Alt+K** and the browser's **Ctrl+Shift+C** have IDs so you can change them, but apply only in their own view. Rows without an ID, such as Enter, Up, Esc, `/`, `@` and the diff note keys, are fixed. Editors, viewers and lists also have keys of their own, most of which neither the sheet nor this page lists. When you add or move a shortcut, change it there and here: a unit test (`packages/core/src/keyboardShortcutsDoc.test.ts`) fails when this page and the list name different keys.

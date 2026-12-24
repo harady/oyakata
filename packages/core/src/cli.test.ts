@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   addSession,
   addStartedSession,
+  SPLIT_PANES_MAX,
   addWorkbench,
   applyCliRequest,
   CLI_HELP,
@@ -15,6 +16,7 @@ import {
   listFileTabs,
   pane,
   paneHolding,
+  panesOf,
   parseCliArgs,
   parseState,
   SESSION_NEW_AGENTS,
@@ -177,6 +179,13 @@ test('parseCliArgs reads session new, with each option once', () => {
     const r = parseCliArgs(args)
     assert.ok('ok' in r && !r.ok && r.message.includes(words), `${args.join(' ')} → ${JSON.stringify(r)}`)
   }
+  assert.deepEqual(parseCliArgs(['session', 'new', '--agent', 'claude', '--worktree', 'new', '--worktree-name', 'Fix login', '--from=origin/release']), {
+    kind: 'session-new', agent: 'claude', worktree: 'new', worktreeName: 'fix-login', worktreeFrom: 'origin/release',
+  })
+  fails(['session', 'new', '--agent', 'claude', '--worktree-name', 'fix'], 'give --worktree new too')
+  fails(['session', 'new', '--agent', 'claude', '--worktree', 'lane', '--from', 'main'], 'give --worktree new too')
+  fails(['session', 'new', '--agent', 'claude', '--worktree', 'new', '--worktree-name', '\u4fee\u6b63'], '--worktree-name needs a name')
+  for (const from of ['--force', 'main~1', '+x', 'a:b', '']) fails(['session', 'new', '--agent', 'claude', '--worktree', 'new', `--from=${from}`], '--from needs the name of a branch')
   fails(['session', 'new'], '--agent')
   fails(['session', 'new', '--agent', 'not-an-agent'], '--agent')
   assert.deepEqual(parseCliArgs(['session', 'new', '--agent', 'copilot', '--view', 'chat']), { kind: 'session-new', agent: 'copilot', view: 'chat' })
@@ -233,6 +242,13 @@ test('a session never starts one looser than itself', () => {
   assert.deepEqual(sessionNewPermission(claude('manual'), { agent: 'claude' }, {}), { permission: 'manual' })
   const down = sessionNewPermission(claude('acceptEdits'), { agent: 'claude' }, { permission: 'bypassPermissions' })
   assert.ok('permission' in down && down.permission === 'acceptEdits' && down.note?.includes('Bypass permissions'), JSON.stringify(down))
+  // Where the agent's own settings cannot be read (on another machine), it is told a mode all the same, whatever they say there.
+  for (const agent of ['claude', 'codex', 'grok', 'antigravity'] as const) {
+    for (const mode of ['plan', 'manual', 'acceptEdits', 'auto', 'bypassPermissions']) {
+      const told = sessionNewPermission(claude(mode), { agent }, {}, { started: {} })
+      assert.ok('error' in told || told.permission, `${agent} from ${mode}: ${JSON.stringify(told)}`)
+    }
+  }
   const codex = sessionNewPermission(claude('manual'), { agent: 'codex' }, {})
   assert.ok('permission' in codex && codex.permission === 'read-only', JSON.stringify(codex))
   // The shell's mark that the agent ended is seen, also when cut in two.
@@ -352,6 +368,32 @@ test('a session started from another is a tab beside it, unread, and what is sho
   // Without a name, it is named as any new session is; a shell keeps no launch options.
   const shell = addStartedSession(state, lead.id, { id: 's_sh', vendor: 'shell', cwd: '/work/web', launch: { permission: 'x' }, now: 6 }).session
   assert.deepEqual([shell.title, shell.launch], ['Shell · web', undefined])
+})
+
+test('session new --split shows it in a pane beside the caller, and as a tab where the workbench is full', () => {
+  assert.deepEqual(parseCliArgs(['session', 'new', '--agent', 'claude', '--split']), { kind: 'session-new', agent: 'claude', split: true })
+  let state: AppState = addSession(createInitialState(), { vendor: 'claude', cwd: '/work/app', title: 'Lead' }).state
+  const lead = state.sessions[0]!
+  const start = (id: string) => {
+    const r = addStartedSession(state, lead.id, { id, vendor: 'codex', cwd: '/work/app', now: 5, split: true })
+    state = r.state
+    return r.shown
+  }
+  const panes = () => panesOf(state.workbenches[0]!.layout)
+  // The empty pane first, then ones split off, with the caller shown in its own all along.
+  const before = panes().length
+  assert.ok(panes().some((p) => tabsOf(p).length === 0))
+  assert.equal(start('s_1'), 'pane')
+  assert.equal(panes().length, before)
+  for (let n = before; n < SPLIT_PANES_MAX; n++) assert.equal(start(`s_${n}`), 'pane')
+  assert.equal(panes().length, SPLIT_PANES_MAX)
+  assert.ok(panes().every((p) => tabsOf(p).length === 1))
+  assert.equal(start('s_last'), 'tab')
+  assert.equal(panes().length, SPLIT_PANES_MAX)
+  const holder = paneHolding(state.workbenches[0]!.layout, lead.id)!
+  assert.deepEqual([holder.sessionId, tabsOf(holder)], [lead.id, [lead.id, 's_last']])
+  // A caller on no workbench: it is shown nowhere, as without --split.
+  assert.equal(addStartedSession(state, 's_gone', { id: 's_x', vendor: 'codex', cwd: '/work/app', now: 6, split: true }).shown, undefined)
 })
 
 test('parseCliArgs reads debug profile, with how long to measure', () => {

@@ -16,6 +16,9 @@ const PART_CHARS = 64 * 1024
 const UNDER_WAY_MAX = 4
 const ALIVE_MS = 5_000
 
+/** How long the rest of what is being done may take once the app is gone. */
+const FINISH_MS = 5_000
+
 /** What is looked at from here on is these folders only, whatever a request names (see folderOk in changes.ts). */
 function allow({ folders, trusted, inside }: FarAllowed): void {
   noteTrustSettings({ commands: {}, trustedFolders: trusted })
@@ -23,13 +26,23 @@ function allow({ folders, trusted, inside }: FarAllowed): void {
   for (const folder of folders) noteRepositoriesInside(folder, inside[folder] ?? [])
 }
 
-/** Gives what takes the app's requests, one at a time; the answers go through `say`. */
-export function serveFolders(calls: FarCalls, say: (message: FarFolderMessage) => void): (request: FarFolderRequest) => void {
+/** Gives what takes the app's requests, one at a time; the answers go through `say`, and `end` is called once the app is gone and nothing is being done, or after a moment. `whole`: the calls that are waited for however long they take. */
+export function serveFolders(calls: FarCalls, say: (message: FarFolderMessage) => void, end: () => void = () => {}, whole: ReadonlySet<string> = new Set()): (request: FarFolderRequest) => void {
   const answers: { n: number; text: string; at: number }[] = []
   let working = 0
   let underWay = 0
+  let ended = false
+  let over = false
+  /** Of the calls being done, those waited for. */
+  let wholes = 0
+  let late = false
   let beat: ReturnType<typeof setInterval> | undefined
 
+  const endWhenDone = (): void => {
+    if (over || !ended || (late ? wholes : working)) return
+    over = true
+    end()
+  }
   const send = (): void => {
     while (underWay < UNDER_WAY_MAX) {
       const next = answers.shift()
@@ -54,13 +67,24 @@ export function serveFolders(calls: FarCalls, say: (message: FarFolderMessage) =
   }
   return (request) => {
     if ('allow' in request) return allow(request.allow)
+    if ('ended' in request) {
+      ended = true
+      setTimeout(() => {
+        late = true
+        endWhenDone()
+      }, FINISH_MS).unref()
+      return endWhenDone()
+    }
     if ('taken' in request) {
       underWay--
       return send()
     }
     if (!working++) beat = setInterval(() => say({ alive: true }), ALIVE_MS)
+    if (whole.has(request.call)) wholes++
     void answer(request.call, request.args).then((result) => {
       if (!--working) clearInterval(beat)
+      if (whole.has(request.call)) wholes--
+      if (ended) return endWhenDone()
       answers.push({ n: request.n, text: JSON.stringify(result), at: 0 })
       send()
     })

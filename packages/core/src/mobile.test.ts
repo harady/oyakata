@@ -47,6 +47,15 @@ test('the phone lists the sessions not put away, last active first, with what it
   )
 })
 
+test('a phone is told the colors of changed lines only when they are not the usual ones', () => {
+  const state = createInitialState()
+  const told = (s: AppState) => mobileSnapshot(s, () => 'running', 'en')
+  assert.equal('diffColors' in told(state), false)
+  const set = updateSettings(state, { diffColors: 'blue-orange' })
+  assert.equal(told(set).diffColors, 'blue-orange')
+  assert.equal('diffColors' in told(updateSettings(set, { diffColors: undefined })), false)
+})
+
 test('a session waiting for its folder to be trusted needs the person, and names the whole folder', () => {
   let state: AppState = createInitialState()
   state = addSession(state, { vendor: 'claude', cwd: '/work/app', title: 'Plain' }).state
@@ -85,6 +94,20 @@ test('a page and an app too far apart say which of them is too old', () => {
   assert.equal(phoneMismatch({ way: { now: 3, oldestPage: 2 } }), 'page')
   assert.equal(phoneMismatch({ way: { now: 3, oldestPage: 1 } }), null)
   assert.equal(phoneMismatch({}, { now: 3, oldestApp: 1 }), 'app')
+})
+
+test('a phone is offered a folder of another machine only when it was used and is trusted, with its machine named', () => {
+  let state: AppState = createInitialState()
+  state = addSession(state, { vendor: 'claude', cwd: '/work/app', title: 'Here' }).state
+  for (const cwd of ['ssh://dev-box/home/me/api', 'ssh://dev-box/home/me/other', 'wsl://Ubuntu/home/me/api']) state = addSession(state, { vendor: 'claude', cwd, title: 'There' }).state
+  const start = (s: AppState) => mobileSnapshot(s, () => 'running', 'en').start
+  assert.equal(start(state).elsewhere, undefined)
+  state = { ...state, settings: { commands: {}, ...state.settings, trustedFolders: ['ssh://dev-box/home/me/api', 'ssh://dev-box/home/me/unused'] } }
+  assert.deepEqual(start(state).elsewhere, [{ path: 'ssh://dev-box/home/me/api', name: 'api', machine: 'dev-box' }])
+  assert.deepEqual(start(state).folders, [{ path: '/work/app', name: 'app' }])
+  const from = (folder: string) => mobileStartFolder(state, { vendor: 'claude', folder, prompt: 'go' })
+  assert.equal(from('ssh://dev-box/home/me/api'), 'ssh://dev-box/home/me/api')
+  for (const folder of ['ssh://dev-box/home/me/other', 'ssh://dev-box/home/me/unused', 'wsl://Ubuntu/home/me/api', 'ssh://dev-box/home/me/api/src']) assert.equal(from(folder), null, folder)
 })
 
 test('a phone starts a session only in a recent folder, with an agent the app lists', () => {
@@ -141,6 +164,10 @@ test('a phone asks only for what the chat does: a message, keys, or Esc', () => 
   assert.deepEqual(parseMobileAct({ kind: 'message', text: 'go on' }), { kind: 'message', text: 'go on' })
   assert.deepEqual(parseMobileAct({ kind: 'escape' }), { kind: 'escape' })
   assert.deepEqual(parseMobileAct({ kind: 'archive' }), { kind: 'archive' })
+  assert.deepEqual(parseMobileAct({ kind: 'limit-wait', on: true, limit: { stoppedAt: 1 } }), { kind: 'limit-wait', on: true }, 'the limit is the app’s to say')
+  assert.equal(parseMobileAct({ kind: 'limit-wait' }), null)
+  assert.deepEqual(parseMobileAct({ kind: 'hand-off', vendor: 'codex', limit: { stoppedAt: 1 } }), { kind: 'hand-off', vendor: 'codex' })
+  for (const vendor of ['shell', 'no-such-agent', undefined]) assert.equal(parseMobileAct({ kind: 'hand-off', vendor }), null)
   assert.deepEqual(parseMobileAct({ kind: 'unarchive', session: 'x' }), { kind: 'unarchive' })
   // Photos are named by the ids the app gave, up to four, with words or without; never a path.
   assert.deepEqual(parseMobileAct({ kind: 'message', text: 'look', photos: ['abc12345_-XY'] }), { kind: 'message', text: 'look', photos: ['abc12345_-XY'] })
@@ -262,6 +289,24 @@ test('the phone names each session\'s project: a worktree under its repository, 
   assert.equal(named('One')?.projectName, 'work/app')
   assert.equal(named('Three')?.projectName, 'old/app')
   assert.equal(named('Four')?.projectName, 'api')
+})
+
+test('a project opened through a link and directly is one on the phone, named as in the sidebar', () => {
+  let state: AppState = createInitialState()
+  for (const [title, cwd] of [['One', '/home/me/shop'], ['Two', '/data/shop'], ['Three', '/old/shop']] as const) state = addSession(state, { vendor: 'claude', cwd, title }).state
+  // The one that names the project was put away: it still does. The newest is worked in last.
+  state = { ...state, sessions: state.sessions.map((s, i) => ({ ...s, createdAt: i + 1, lastActiveAt: i + 1 })) }
+  const list = (now: AppState, of?: (folder: string) => string | undefined) => phoneProjectGroups(mobileSnapshot(now, () => 'running', 'en', undefined, of && { of, platform: 'linux' }).sessions)?.map((g) => [g.name, g.sessions.map((s) => s.title)])
+  const places: Record<string, string> = { '/home/me/shop': '/data/shop', '/data/shop': '/data/shop', '/old/shop': '/old/shop' }
+  assert.deepEqual(list(state, (f) => places[f]), [['old/shop', ['Three']], ['me/shop', ['Two', 'One']]])
+  const away = { ...state, sessions: state.sessions.map((s) => (s.title === 'One' ? { ...s, archived: true as const } : s)) }
+  assert.deepEqual(list(away, (f) => places[f]), [['old/shop', ['Three']], ['me/shop', ['Two']]])
+  // Not known (yet): each path is its own, as before.
+  assert.equal(list(state, () => undefined)?.length, 3)
+  assert.equal(list(state)?.length, 3)
+  // The folders a session may be started in stay the paths they were opened by.
+  const start = mobileSnapshot(state, () => 'running', 'en', undefined, { of: (f) => places[f], platform: 'linux' }).start.folders.map((f) => f.path)
+  assert.deepEqual([...start].sort(), ['/data/shop', '/home/me/shop', '/old/shop'])
 })
 
 test('the phone lists by project only when there are several, with the sessions in the order they come', () => {

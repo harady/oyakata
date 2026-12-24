@@ -2,7 +2,8 @@
 // whole chat, opening the folded turn a match is in and drawing the part of the chat it is in.
 // Here a chat-only Claude session's conversation has a match in an earlier reply of its first turn
 // (folded with its steps, and far enough back that the chat has not drawn it) and one in its last
-// question: found, the next and the previous, none, and closed with the keyboard back in the box.
+// question: found, the next and the previous, none, and closed with the keyboard back in the box, also
+// when the box cannot be written in until a moment later.
 //
 //   pnpm build && node e2e/chat-find.e2e.mjs
 import assert from 'node:assert/strict'
@@ -87,6 +88,27 @@ try {
   await finder.press('Escape')
   assert.equal(await finder.count(), 0, 'Escape closes find')
   await page.waitForFunction((el) => document.activeElement === el, await box.elementHandle(), { timeout: 5_000 }) // and the keyboard is back in the message box
+
+  // Closed while the agent is starting, when the box is disabled (made so here: the real moment is too
+  // short to meet each time): the keyboard goes to it as it can be written in, unless put elsewhere.
+  const enable = (is) => box.evaluate((el, is) => { el.disabled = !is }, is)
+  const closeEarly = async () => {
+    await box.press(command('Control+f'))
+    await finder.waitFor({ timeout: 5_000 })
+    await enable(false)
+    await finder.press('Escape')
+    assert.equal(await finder.count(), 0, 'Escape closes find')
+  }
+  const inBox = () => box.evaluate((el) => document.activeElement === el)
+  await closeEarly()
+  assert.equal(await inBox(), false, 'a box that cannot be written in has no keyboard')
+  await enable(true)
+  await page.waitForFunction((el) => document.activeElement === el, await box.elementHandle(), { timeout: 5_000 })
+  await closeEarly()
+  await chat.locator('.chat-list').click()
+  await enable(true)
+  await page.waitForTimeout(300)
+  assert.equal(await inBox(), false, 'what was pressed meanwhile keeps the keyboard')
   console.log('chat-find: ok')
 } finally {
   await app.close()

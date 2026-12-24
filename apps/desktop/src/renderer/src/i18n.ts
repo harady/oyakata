@@ -28,6 +28,14 @@ export function currentLanguage(): Language {
   return language
 }
 
+/**
+ * The locale for dates and times: the system's own where it speaks the language shown (its order of day
+ * and month, its clock), else that language, so a time does not read "Thu 2:16 AM" in Japanese words.
+ */
+export function dateLocale(): string | undefined {
+  return new Intl.DateTimeFormat().resolvedOptions().locale.split('-')[0] === language ? undefined : language
+}
+
 /** The system's language: OYAKATA_LANGUAGE when set (tests run in English), else the system's. */
 export function systemLanguage(): string {
   return window.oyakata?.languageOverride || navigator.language || 'en'

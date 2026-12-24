@@ -2,7 +2,8 @@
 // running there; opened again, it takes up those it still has, and ends those removed meanwhile,
 // before or after their machine is reached. One started since the app opened runs on through a cut
 // connection, though the app's saved state does not name it yet. A machine whose parts are gone (made anew under the
-// same name, say) gets them again. Hidden like layout.e2e.mjs.
+// same name, say) gets them again. A conversation kept of a session removed there is listed in the
+// history without the machine being reached. Hidden like layout.e2e.mjs.
 //
 // The other machine is this one, with another home folder, behind a stand-in for `ssh` that runs
 // what it is given in a shell here (as for far-folder.e2e.mjs), so it is checked on Linux only.
@@ -33,21 +34,27 @@ const NAMES = ['kept', 'behind', 'gone']
 const NEW = 'new'
 for (const folder of [join(home, '.ssh'), bin, ...[...NAMES, NEW].map((name) => join(there, name))]) mkdirSync(folder, { recursive: true })
 writeFileSync(join(home, '.ssh', 'config'), 'Host dev-box\n  User me\n')
-writeFileSync(join(bin, 'ssh'), `#!/bin/sh\nfor last; do :; done\nexport HOME='${there}'\ncd && exec /bin/sh -c "$last"\n`, { mode: 0o755 })
+writeFileSync(join(bin, 'ssh'), `#!/bin/sh\necho run >> '${join(root, 'ssh-runs')}'\nfor last; do :; done\nexport HOME='${there}'\ncd && exec /bin/sh -c "$last"\n`, { mode: 0o755 })
 const env = { ...process.env, HOME: home, PATH: `${bin}${delimiter}${process.env.PATH}`, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '1' }
 
 const session = (name) => ({ id: `s_${name}`, vendor: 'shell', cwd: `ssh://dev-box${join(there, name)}`, title: name, createdAt: 1 })
 const pane = (name) => ({ kind: 'pane', id: `p_${name}`, sessionId: `s_${name}` })
 const stateFile = join(userData, 'state.json')
-const state = (names, layout) => writeFileSync(stateFile, JSON.stringify({
+const state = (names, layout, more = {}) => writeFileSync(stateFile, JSON.stringify({
   version: 2,
   chosenPermissions: true,
   sessions: names.map(session),
   workbenches: [{ id: 'wb_main', name: 'Main', layout }],
   activeWorkbenchId: 'wb_main',
   settings: {},
+  ...more,
 }))
-state(NAMES, { kind: 'split', id: 'sp_1', direction: 'row', sizes: [1 / 3, 1 / 3, 1 / 3], children: NAMES.map(pane) })
+
+/** How often `ssh` was run. */
+const sshRuns = () => existsSync(join(root, 'ssh-runs')) ? readFileSync(join(root, 'ssh-runs'), 'utf8').trim().split('\n').length : 0
+const kept = { id: 'far:claude:5a1e0000-4444-4222-8333-444455556666', vendor: 'claude', conversation: '5a1e0000-4444-4222-8333-444455556666', cwd: `ssh://dev-box${join(there, 'kept')}`, title: 'Tidy the boat list', createdAt: 1, updatedAt: 2 }
+state([], { kind: 'pane', id: 'p_1', sessionId: null }, { farConversations: [kept] })
+const startState = () => state(NAMES, { kind: 'split', id: 'sp_1', direction: 'row', sizes: [1 / 3, 1 / 3, 1 / 3], children: NAMES.map(pane) })
 
 let failed = 0
 const check = (name, ok, detail = '') => {
@@ -96,10 +103,30 @@ const hostThere = () => {
   return JSON.parse(readFileSync(join(data, readdirSync(data)[0], 'session-host.json'), 'utf8')).pid
 }
 
+// The history lists what was had there, and finds it, without reaching that machine.
+{
+  const app = await launch()
+  const page = await app.firstWindow({ timeout: 40_000 })
+  await page.locator('.side-toggle').click()
+  const side = page.locator('.right-side')
+  await side.getByRole('tab', { name: 'History' }).click()
+  await side.getByRole('radio', { name: 'All' }).click()
+  const row = side.locator('.history-row').filter({ hasText: kept.title })
+  check('a conversation had there is listed', await until(() => row.isVisible()), await side.innerText().catch(() => ''))
+  await row.locator('.history-head').click()
+  await side.getByRole('searchbox').fill('boat')
+  await page.waitForTimeout(3000)
+  check('found by its title', await row.isVisible())
+  check('and the machine is not reached for it', sshRuns() === 0, String(sshRuns()))
+  check('the app with only the history closes by itself', await closeApp(app, 'history', 30_000))
+}
+startState()
+
 let app = await launch()
 try {
   await app.firstWindow({ timeout: 40_000 })
   check('three shells start there', await until(() => NAMES.every(shellIn), 120_000), said())
+  check('which reaches the machine', sshRuns() > 0)
   const first = Object.fromEntries(NAMES.map((name) => [name, shellIn(name)]))
   check('the app closes by itself', await closeApp(app, 'first', 30_000, { leaves: true }))
   // Nothing after this means anything without them.

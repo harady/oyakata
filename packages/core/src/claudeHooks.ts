@@ -37,14 +37,17 @@ const MATCHER_EVENTS = new Set<string>(['PreToolUse', 'PostToolUse', 'Permission
  * (including any secret path segment) that the hooks should post to; the
  * event name is appended as a query parameter.
  */
-export function claudeHookSettings(endpoint: string, statusHooks = true): { hooks: Record<string, unknown[]> } {
+export function claudeHookSettings(endpoint: string, statusHooks = true, tokenVar?: string): { hooks: Record<string, unknown[]> } {
+  // The token is not in the file: Claude Code puts the variable's value in the header it sends,
+  // as it is listed in allowedEnvVars. One that does not is refused, and tells no status.
+  const byHeader = tokenVar ? { headers: { Authorization: `Bearer $${tokenVar}` }, allowedEnvVars: [tokenVar] } : {}
   const hooks: Record<string, unknown[]> = {}
   for (const name of CLAUDE_STATUS_HOOKS) {
     if (!statusHooks && name !== 'PermissionRequest') continue
     const url = `${endpoint}${endpoint.includes('?') ? '&' : '?'}event=${name}`
     // The app holds a permission request open while the chat shows it (see approval.ts).
     const timeout = name === 'PermissionRequest' ? PERMISSION_HOOK_TIMEOUT_S : 5
-    const entry: Record<string, unknown> = { hooks: [{ type: 'http', url, timeout }] }
+    const entry: Record<string, unknown> = { hooks: [{ type: 'http', url, timeout, ...byHeader }] }
     if (MATCHER_EVENTS.has(name)) entry.matcher = '*'
     hooks[name] = [entry]
   }

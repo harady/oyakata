@@ -54,11 +54,13 @@ let isWorking: (sessionId: string) => boolean = () => false
 let waitsForTrust: (sessionId: string) => boolean = () => false
 /** Whether a run's session is still at it, so the task's next run is not started beside it. */
 const isGoingOn = (sessionId: string) => isWorking(sessionId) || waitsForTrust(sessionId)
-/** Gives a bot a task's prompt, as what came in for it; false when there is no such bot. */
-let giveBot: (botId: string, taskName: string, prompt: string) => boolean = () => false
+/** Gives a bot a task's prompt, as what came in for it (`run`: the run it is, see botRunFailed); false when there is no such bot. */
+let giveBot: (botId: string, taskName: string, prompt: string, run: { taskId: string; at: number }) => boolean = () => false
 let changed: () => void = () => {}
 /** Told when a task that waited for a pull request no longer does (removed, or changed to another pull request). */
 let triggerDropped: (taskId: string) => void = () => {}
+/** Told, once a look, which tasks came due while the app was not running or the computer slept and are not run for it. */
+let tellMissed: (tasks: readonly ScheduledTask[]) => void = () => {}
 let timer: ReturnType<typeof setTimeout> | null = null
 let looking = false
 /** Background runs at work (their tasks): there is no session to ask. */
@@ -108,9 +110,10 @@ function save(): void {
 /**
  * Starts looking after the scheduled tasks kept in `dataDir`. `start` starts a run's session;
  * `working` says whether a session's agent is still at work (a run still going); `onChange` is told
- * when the tasks or their runs change; `waits` says whether a session waits for its folder to be trusted.
+ * when the tasks or their runs change; `waits` says whether a session waits for its folder to be trusted;
+ * `missed` is told of the tasks whose time passed with no run for it.
  */
-export function startScheduledTasks(dataDir: string, start: typeof startRun, working: typeof isWorking, onChange: () => void, give: typeof giveBot = () => false, dropped: typeof triggerDropped = () => {}, waits: typeof waitsForTrust = () => false): void {
+export function startScheduledTasks(dataDir: string, start: typeof startRun, working: typeof isWorking, onChange: () => void, give: typeof giveBot = () => false, dropped: typeof triggerDropped = () => {}, waits: typeof waitsForTrust = () => false, missed: typeof tellMissed = () => {}): void {
   file = join(dataDir, 'scheduled-tasks.json')
   notRead = { tasks: [], keys: {} }
   saved = existsSync(file) ? load() : { tasks: [], runs: {}, checkedAt: {}, waiting: {} }
@@ -118,6 +121,7 @@ export function startScheduledTasks(dataDir: string, start: typeof startRun, wor
   startRun = start
   isWorking = working
   waitsForTrust = waits
+  tellMissed = missed
   changed = onChange
   giveBot = give
   triggerDropped = dropped
@@ -167,6 +171,7 @@ export async function lookNow(now = Date.now()): Promise<void> {
   if (looking || !file || stopping) return
   looking = true
   dueNow = new Map()
+  const missed: ScheduledTask[] = []
   try {
     for (const task of saved.tasks) {
       const since = saved.checkedAt[task.id] ?? task.createdAt
@@ -175,6 +180,8 @@ export async function lookNow(now = Date.now()): Promise<void> {
       // Never back: a clock set back does not make the times since then due again.
       saved.checkedAt[task.id] = Math.max(since, now)
       if (decision.skipped.length) saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], decision.skipped)
+      // One that runs now for the latest time makes up for those before it; one skipped for a run still going is at work.
+      if (decision.skipped.at(-1)?.status === 'skipped-missed' && decision.run === null) missed.push(task)
       // Its latest due time replaces an older one still waiting.
       if (decision.run !== null) {
         saved.waiting[task.id] = decision.run
@@ -184,6 +191,8 @@ export async function lookNow(now = Date.now()): Promise<void> {
     await startWaiting()
     // With no task, nothing is written (nor is any timer set).
     if (saved.tasks.length) save()
+    // Saved first: what was told of is not looked at again at the next start.
+    if (missed.length && !stopping) tellMissed(missed)
   } finally {
     looking = false
   }
@@ -281,6 +290,14 @@ function checkFailure(task: ScheduledTask): Promise<string | null> {
   })
 }
 
+/** The turn a bot was given a task's run in failed: the run is recorded so, with why. */
+export function botRunFailed(run: { taskId: string; at: number }, why: string): void {
+  const runs = saved.runs[run.taskId]
+  if (!runs?.some((r) => r.at === run.at && r.status === 'completed')) return
+  saved.runs[run.taskId] = runs.map((r) => (r.at === run.at && r.status === 'completed' ? { ...r, status: 'failed', detail: `Given to the bot: ${why}` } : r))
+  save()
+}
+
 /** Runs a task, counted as at work from here until the run is recorded. */
 async function run(task: ScheduledTask, dueAt: number, check = false, trigger?: string): Promise<ScheduledRun | null> {
   starting.add(task.id)
@@ -311,10 +328,11 @@ async function start(task: ScheduledTask, dueAt: number, check = false, trigger?
   }
   // A task for a bot starts no session: the bot is given the prompt, and wakes as for anything that comes in for it.
   if (task.botId) {
-    const given = giveBot(task.botId, task.name, task.prompt)
+    const at = Date.now()
+    const given = giveBot(task.botId, task.name, task.prompt, { taskId: task.id, at })
     const record: ScheduledRun = given
-      ? { taskId: task.id, dueAt, at: Date.now(), status: 'completed', detail: trigger ? `Given to the bot: ${trigger}` : 'Given to the bot', ...(check || trigger ? {} : { manual: true }) }
-      : { taskId: task.id, dueAt, at: Date.now(), status: 'failed', detail: 'The bot is not there any more' }
+      ? { taskId: task.id, dueAt, at, status: 'completed', detail: trigger ? `Given to the bot: ${trigger}` : 'Given to the bot', ...(check || trigger ? {} : { manual: true }) }
+      : { taskId: task.id, dueAt, at, status: 'failed', detail: 'The bot is not there any more' }
     if (saved.tasks.some((x) => x.id === task.id)) saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [record])
     return record
   }

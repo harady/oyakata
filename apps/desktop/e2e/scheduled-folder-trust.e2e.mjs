@@ -1,7 +1,8 @@
 // End-to-end check of a scheduled chat in a repository nobody trusted yet: the first run waits for
 // the person to trust the folder, no more are started beside it meanwhile, and once the repository is
 // trusted the next run starts without asking. A task whose runs get a worktree of their own makes none
-// before that, and its run says why. Drives a build of
+// before that, and its run says why. The repository is reached through a link, and asked about again
+// once the link leads to another. Drives a build of
 // the app with Playwright, hidden like layout.e2e.mjs; the agent is a small stand-in, and the time is
 // not waited for (see scheduled.e2e.mjs).
 //
@@ -10,7 +11,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
@@ -21,8 +22,14 @@ const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
 mkdirSync(shotsDir, { recursive: true })
 const userData = tempFolder()
-const repository = join(userData, 'project')
-mkdirSync(repository)
+const repository = join(userData, 'link', 'project')
+const lead = (to) => {
+  if (existsSync(join(userData, 'link'))) (process.platform === 'win32' ? rmdirSync : unlinkSync)(join(userData, 'link'))
+  mkdirSync(join(userData, to, 'project'), { recursive: true })
+  symlinkSync(join(userData, to), join(userData, 'link'), 'junction')
+}
+lead('real')
+const place = realpathSync.native(repository)
 const git = (...args) => execFileSync('git', ['-C', repository, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { encoding: 'utf8', windowsHide: true })
 git('init', '-q', '-b', 'main')
 git('commit', '-q', '--allow-empty', '-m', 'First')
@@ -89,12 +96,13 @@ const lookAt = (at) => app.evaluate((_e, at) => globalThis.oyakataLookAtSchedule
 try {
   let page = await app.firstWindow()
   await page.locator('.sidebar').waitFor({ timeout: 40_000 })
-  const rows = page.locator('.sidebar .session', { hasText: 'Hourly look' })
+  const rowsNow = () => page.locator('.sidebar .session', { hasText: 'Hourly look' })
+  const rows = rowsNow()
 
   const trees = () => git('worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree ')).length
   await page.evaluate(() => window.oyakata.runScheduledTaskNow('sched-tree'))
   const inTree = () => read(tasksFile).runs['sched-tree'] ?? []
-  check('a run in a worktree of its own makes none before the repository is trusted, and says why', await until(() => inTree()[0]?.status === 'failed') && inTree()[0].detail.includes(`${repository}: This folder is not trusted yet.`) && trees() === 1 && sessions().length === 0,
+  check('a run in a worktree of its own makes none before the repository is trusted, and says why', await until(() => inTree()[0]?.status === 'failed') && inTree()[0].detail.includes(`${place}: This folder is not trusted yet.`) && trees() === 1 && sessions().length === 0,
     JSON.stringify(inTree()))
 
   await lookAt(tomorrowAt(10, 0, 20))
@@ -130,7 +138,18 @@ try {
     `${statuses()}; ${given().length} prompts given; trusted: ${JSON.stringify(read(stateFile).settings.trustedFolders)}`)
   await page.evaluate(() => window.oyakata.runScheduledTaskNow('sched-tree'))
   check('and one in a worktree of its own gets it', await until(() => given().length === before.given + 2) && trees() === 2, JSON.stringify(inTree()))
-  check('the repository is what was trusted', read(stateFile).settings.trustedFolders?.join() === repository, JSON.stringify(read(stateFile).settings.trustedFolders))
+  check('the repository is what was trusted, by both its names', read(stateFile).settings.trustedFolders?.join() === [repository, place].join(), JSON.stringify(read(stateFile).settings.trustedFolders))
+
+  lead('other')
+  git('init', '-q', '-b', 'main')
+  const then = given().length
+  await page.waitForTimeout(2000)
+  await lookAt(tomorrowAt(13, 0, 20))
+  await until(async () => (await rowsNow().count()) > 0 && runs().length === before.runs + 2)
+  await rowsNow().first().click()
+  check('once the link leads to another repository, it is asked about again', await until(() => asked.isVisible()) && given().length === then, `${statuses()}; ${given().length} prompts given`)
+  await asked.getByRole('button', { name: 'Trust this folder' }).click()
+  check('trusted there too, it is given its prompt', await until(() => given().length === then + 1), JSON.stringify(given()))
 } finally {
   if (!(await closeApp(app, 'the schedule'))) failed++
 }

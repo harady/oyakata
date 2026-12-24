@@ -6,9 +6,11 @@
 import { opendir, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, extname, join, relative, resolve, sep } from 'node:path'
-import { insidePath, isNetworkPath, sortEntries, type FolderEntry, type FolderListing, type TextFile } from '@oyakata/core'
+import { insidePath, isNetworkPath, mayHoldSecrets, sortEntries, type FolderEntry, type FolderListing, type ImageFile, type OutsideText, type TextFile } from '@oyakata/core'
 import { folderOk, gitIn, repoOf, sessionFolderHolding, staysInsideFolder } from './changes'
-import { imagePreview } from './imagePreview'
+import { IMAGE_PREVIEW_MAX, imagePreview, isImageData } from './imagePreview'
+import { LeadsElsewhere, realInside, realPlace } from './drivePath'
+import { isLocalPath, sessionPath } from './pathChecks'
 import { readBoundedFile } from './readBoundedFile'
 import type { FolderTextSearch } from '../shared/api'
 
@@ -20,7 +22,7 @@ export async function folderEntries(folder: unknown, sub: unknown, most = ENTRIE
   if (!folderOk(folder) || typeof sub !== 'string' || (sub !== '' && !insidePath(sub))) return null
   try {
     // The real folder must be inside the session's: a link on the way could point anywhere.
-    const [root, real] = await Promise.all([realpath(folder), realpath(join(folder, sub))])
+    const [root, real] = await realInside(folder, join(folder, sub))
     const inside = relative(root, real)
     if (!staysInsideFolder(inside)) return null
     const found = await readdir(real, { withFileTypes: true })
@@ -65,12 +67,25 @@ export async function fileInSession(path: unknown, fromFolder?: string): Promise
   const folder = fromFolder ?? sessionFolderHolding(path)
   if (!folder || (fromFolder && (!folderOk(fromFolder) || !insidePath(relative(fromFolder, path))))) return null
   try {
-    const [root, real] = await Promise.all([realpath(folder), realpath(path)])
+    const [root, real] = await realInside(folder, path)
     const inside = relative(root, real)
     if (!inside || !staysInsideFolder(inside)) return null
     return (await stat(real)).isFile() ? real : null
   } catch {
     return null
+  }
+}
+
+/** Why fileInSession gave nothing: the file is in no session's folder (a link leading out of one too), or it is not a file there. */
+async function whyNotInSession(path: unknown): Promise<'outside' | 'unreadable'> {
+  if (typeof path !== 'string') return 'unreadable'
+  const folder = sessionFolderHolding(path)
+  if (!folder) return 'outside'
+  try {
+    const [root, real] = await realInside(folder, path)
+    return staysInsideFolder(relative(root, real)) ? 'unreadable' : 'outside'
+  } catch (error) {
+    return error instanceof LeadsElsewhere ? 'outside' : 'unreadable'
   }
 }
 
@@ -84,7 +99,7 @@ export async function sessionSubfolder(folder: unknown, sub: unknown): Promise<S
   if (!folderOk(folder) || typeof sub !== 'string' || (sub !== '' && !insidePath(sub)) ||
     sub.split(/[\\/]/).some((part) => part.toLowerCase() === '.git')) return null
   const path = join(folder, sub)
-  const [root, real] = await Promise.all([realpath(folder), realpath(path)])
+  const [root, real] = await realInside(folder, path)
   const under = relative(root, real)
   return !staysInsideFolder(under) ||
     under.split(sep).some((part) => part.toLowerCase() === '.git') ? null : { real, path }
@@ -167,6 +182,17 @@ export async function documentImage(document: unknown, ref: unknown): Promise<st
   return data === null ? null : 'data:image/' + type + ';base64,' + data.toString('base64')
 }
 
+/** A file's bytes as text (a byte order mark is left on it), or why it is none that is shown. */
+function textIn(data: Buffer): { text: string } | { error: 'binary' | 'encoding' } {
+  if (data.includes(0)) return { error: 'binary' }
+  // Text in another encoding (Shift-JIS, say) would be opened with replacement characters and saved back damaged.
+  try {
+    return { text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data) }
+  } catch {
+    return { error: 'encoding' }
+  }
+}
+
 /**
  * A session's file as text to edit, with its time on disk (to tell, when it is saved, whether it
  * was changed meanwhile) and whether it starts with a byte order mark (kept on saving). Not a
@@ -174,23 +200,88 @@ export async function documentImage(document: unknown, ref: unknown): Promise<st
  */
 export async function readTextFile(path: unknown, fromFolder?: string): Promise<TextFile> {
   const real = await fileInSession(path, fromFolder)
-  if (!real) return { error: 'unreadable' }
+  if (!real) return { error: fromFolder ? 'unreadable' : await whyNotInSession(path) }
   try {
     const found = await stat(real)
     if (found.size > TEXT_MAX) return { error: 'large' }
-    const data = await readFile(real)
-    if (data.includes(0)) return { error: 'binary' }
-    // Text in another encoding (Shift-JIS, say) would be opened with replacement characters and saved back damaged.
-    let text: string
-    try {
-      text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data)
-    } catch {
-      return { error: 'encoding' }
-    }
+    const read = textIn(await readFile(real))
+    if ('error' in read) return read
+    const { text } = read
     return text.startsWith(BOM) ? { text: text.slice(1), mtimeMs: found.mtimeMs, bom: true } : { text, mtimeMs: found.mtimeMs }
   } catch {
     return { error: 'unreadable' }
   }
+}
+
+/** An image of a session's folder to show in a tab. `known`: the time on disk of the one shown now, not read again when it is the same. */
+export async function readImageFile(path: unknown, known?: unknown): Promise<ImageFile> {
+  const real = await fileInSession(path)
+  if (!real) return { error: await whyNotInSession(path) }
+  try {
+    const found = await stat(real)
+    if (found.size > IMAGE_PREVIEW_MAX) return { error: 'large' }
+    if (found.mtimeMs === known) return {}
+    const url = await imagePreview(real)
+    return url ? { url, mtimeMs: found.mtimeMs } : { error: 'unreadable' }
+  } catch {
+    return { error: 'unreadable' }
+  }
+}
+
+/**
+ * One image outside the sessions' folders, asked for by a press in its tab: as when an image a chat
+ * names is pressed, a file of this computer only, and one that is an image by what is in it.
+ */
+export async function readOutsideImage(path: unknown): Promise<ImageFile> {
+  if (!isLocalPath(path)) return { error: 'unreadable' }
+  try {
+    // Where a link leads is looked at before the file: another computer's is never read.
+    const real = await realPlace(path)
+    if (!real || isNetworkPath(real)) return { error: 'unreadable' }
+    const found = await stat(real)
+    if (!found.isFile()) return { error: 'unreadable' }
+    if (found.size > IMAGE_PREVIEW_MAX) return { error: 'large' }
+    const url = await imagePreview(real)
+    return url && isImageData(url) ? { url } : { error: 'unreadable' }
+  } catch {
+    return { error: 'unreadable' }
+  }
+}
+
+/**
+ * One text file outside the sessions' folders, to read only, asked for by a press on its name in a
+ * chat (`cwd`: the folder that name is taken from) or in its tab. `known`: where it led when it was
+ * asked for; leading elsewhere now, it is not read. A file of this computer only, as for an image.
+ */
+export async function readOutsideText(path: unknown, cwd?: unknown, known?: unknown): Promise<OutsideText> {
+  const named = sessionPath(path, cwd)
+  if (!isLocalPath(named)) return { error: 'unreadable' }
+  const full = resolve(named)
+  try {
+    // Where a link leads is looked at before the file: another computer's is never read.
+    const real = await realPlace(full)
+    // A colon past the drive names another stream of the file.
+    if (isNetworkPath(real) || (process.platform === 'win32' && real.indexOf(':', 2) >= 0)) return { error: 'unreadable' }
+    if (typeof known === 'string' && real !== known) return { error: 'moved' }
+    if (mayHoldSecrets(full) || mayHoldSecrets(real)) return { error: 'hidden' }
+    const found = await stat(real)
+    if (!found.isFile()) return { error: 'unreadable' }
+    if (found.size > TEXT_MAX) return { error: 'large' }
+    // A log may grow while it is read: tried once more.
+    const data = await readBoundedFile(real, TEXT_MAX) ?? await readBoundedFile(real, TEXT_MAX)
+    if (!data) return { error: 'unreadable' }
+    if (await realPlace(full) !== real) return { error: 'moved' }
+    const read = textIn(data)
+    return 'error' in read ? read : { path: full, real, text: read.text.startsWith(BOM) ? read.text.slice(1) : read.text }
+  } catch {
+    return { error: 'unreadable' }
+  }
+}
+
+/** The same for the chat's pictures, as a data URL; null when it is none that the app shows. */
+export async function localImage(path: unknown): Promise<string | null> {
+  const image = await readOutsideImage(path)
+  return 'error' in image ? null : image.url ?? null
 }
 
 /** An image of a session's folder, as a data URL; null when it is none that the app shows. */

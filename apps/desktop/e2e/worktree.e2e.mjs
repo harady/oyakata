@@ -13,7 +13,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
 import { questionsOf } from './dialogs.mjs'
@@ -937,10 +937,19 @@ try {
     await page.keyboard.type(command)
     await page.keyboard.press('Enter')
   }
-  await typeIn('oyakata session new --agent shell --worktree new --name "From the CLI"')
+  // Named, and from a branch with a commit of its own. (One with no name is made further on, as Elsewhere.)
+  const cliBase = git(repo, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'On the base')
+  git(repo, 'branch', 'cli-base', cliBase)
+  await typeIn('oyakata session new --agent shell --worktree new --worktree-name "CLI fix" --from cli-base --name "From the CLI"')
   check('session new makes a new worktree for the session it starts', await until(page, async () => saved().sessions.some((s) => s.title === 'From the CLI' && s.worktree?.root === repo && /worktree-/.test(s.worktree.branch) && !s.worktree.existing && s.cwd === s.worktree.path), 60000), JSON.stringify(saved().sessions.map((s) => [s.title, s.worktree, s.existingWorktree])))
   const fromCli = saved().sessions.find((s) => s.title === 'From the CLI')
   check('and git made it', existsSync(join(fromCli?.worktree?.path ?? '', 'README.md')) && branches().includes(fromCli?.worktree?.branch))
+  check('a worktree named on the command line has that name and branch', fromCli?.worktree?.branch === 'worktree-cli-fix' && basename(fromCli.cwd) === 'cli-fix', JSON.stringify(fromCli))
+  check('and starts from the branch asked for', git(fromCli?.cwd ?? repo, 'rev-parse', 'HEAD') === cliBase)
+  await typeIn('oyakata session new --agent shell --worktree new --worktree-name cli-fix --name "Twice"')
+  check('the same name again is refused', await until(page, async () => /Thenamecli-fixistaken\.Pleasechooseanother/.test((await repoPane.locator('.xterm-rows').innerText()).replace(/\s/g, '')), 20000), (await repoPane.locator('.xterm-rows').innerText()).slice(-300))
+  await typeIn('oyakata session new --agent shell --worktree new --from no-such-branch --name "From nowhere"')
+  check('so is a branch that is not there, and neither starts a session', await until(page, async () => /Thereisnobranchno-such-branchtostartfrom/.test((await repoPane.locator('.xterm-rows').innerText()).replace(/\s/g, '')), 20000) && !saved().sessions.some((s) => s.title === 'Twice' || s.title === 'From nowhere'), (await repoPane.locator('.xterm-rows').innerText()).slice(-300))
   await typeIn('oyakata session new --agent shell --worktree lane --name "In the lane"')
   check('or starts one in a worktree there already, by its name, keeping it as such', await until(page, async () => saved().sessions.some((s) => s.title === 'In the lane' && s.cwd === lane && s.existingWorktree?.branch === 'feature/lane'), GIT_CHAIN_MS), JSON.stringify(saved().sessions.map((s) => [s.title, s.cwd, s.existingWorktree])))
   await typeIn('oyakata session new --agent shell --worktree nowhere')
@@ -964,6 +973,7 @@ try {
     await modal.getByText('Search: 14 of 30 remaining').isVisible())
   await modal.getByRole('button', { name: 'Use a folder…' }).last().click()
   check('the worktree folder can be one of the user’s own', await until(page, async () => (await modal.locator('.worktree-location').innerText()).startsWith(elsewhere), 5000), await modal.locator('.worktree-location').innerText())
+  check('nothing is said of other machines while none is worked on', await modal.getByText(/For folders over SSH/).count() === 0)
   const prefix = modal.locator('#branch-prefix')
   check('branches start with worktree- unless set', (await prefix.inputValue()) === 'worktree-')
   await prefix.fill('bad..prefix')

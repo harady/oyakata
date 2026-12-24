@@ -1,14 +1,15 @@
 // The files of a session's folder on another machine, asked for there (see farCalls/files.ts) and
 // answered as those of this computer are: a path from there gets its machine back at its head (see
-// place.ts in @oyakata/core). To read only: whatever writes takes a full path of this computer, and
-// refuses these. A machine is asked only while the app is connected to it, which this never does.
+// place.ts in @oyakata/core). They are read and saved, and one is made, renamed
+// or deleted: whatever else writes takes a full path of this computer, and refuses these. A machine is asked only while the app is connected to it, which this never does.
 
 import type { WebContents } from 'electron'
-import { isHere, parsePlace, placeText, type FolderApart, type FolderListing, type Machine, type TextFile } from '@oyakata/core'
-import type { FolderTextSearch } from '../shared/api'
+import { isHere, parsePlace, placeText, type FolderApart, type FolderListing, type ImageFile, type Machine, type SavedFile, type TextFile } from '@oyakata/core'
+import type { CreateFolderEntryReply, FolderTextSearch, RenameFolderEntryReply } from '../shared/api'
 import type { fileCalls } from './farCalls/files'
 import { machineName } from './farConversations'
 import { askFar } from './farFolder'
+import { BOM } from './readFiles'
 
 type FileCall = keyof typeof fileCalls
 
@@ -39,8 +40,9 @@ const orNull = <T>(value: unknown): T | null => (value === APART ? null : (value
 
 export async function farEntries(folder: unknown, sub: unknown): Promise<FolderListing | FolderApart | null> {
   const listing = await ask(folder, 'files:list', (path) => [path, sub])
-  // Reached again by this question itself: what is shown is to be followed again too.
-  if (listing !== APART && watched.has(folder as string) && !followed.has(folder as string)) void follow(folder as string)
+  // Reached again by this question itself: what is shown is to be followed again too, and looked at
+  // again by the others that show it, such as an editor with text to save.
+  if (listing !== APART && watched.has(folder as string) && !followed.has(folder as string)) void follow(folder as string).then((on) => on && farChanged(folder as string))
   return listing === APART ? { apart: true } : (listing as FolderListing | null)
 }
 
@@ -49,6 +51,43 @@ export const farStatus = async (folder: unknown): Promise<{ out: string; under: 
 export async function farText(place: unknown): Promise<TextFile> {
   const read = await ask(place, 'files:read', (path) => [path])
   return read === APART ? { error: 'apart' } : ((read as TextFile | null) ?? { error: 'unreadable' })
+}
+
+/**
+ * Saves a file there (see writeTextFile). When the connection is lost before the answer comes, that is
+ * said, and whether it was saved is not known: it is to be read again. To write over whatever is there
+ * now is to write over what is read here first, so that a save on its way for long never takes the
+ * place of a newer one.
+ */
+export async function farSave(place: unknown, text: unknown, expected: unknown, bom: unknown, anew: unknown): Promise<SavedFile> {
+  if (typeof text !== 'string') return { error: 'failed' }
+  const marked = (of: string, mark: boolean): string => (mark ? BOM + of : of)
+  let was = typeof expected === 'string' ? marked(expected, bom === true) : null
+  if (was === null && anew !== true) {
+    const now = await farText(place)
+    if ('error' in now && now.error === 'apart') return { error: 'apart' }
+    // One that is not text any more is not what the person saw: it is not written over.
+    was = 'error' in now ? '' : marked(now.text, now.bom === true)
+  }
+  const saved = await ask(place, 'files:write', (path) => [path, marked(text, bom === true), was, anew === true])
+  return saved === APART ? { error: 'apart' } : ((saved as SavedFile | null) ?? { error: 'failed' })
+}
+
+/** One made or renamed there, by its place. */
+async function entryThere(folder: unknown, call: 'files:create-entry' | 'files:rename-entry', ...given: unknown[]): Promise<CreateFolderEntryReply | RenameFolderEntryReply> {
+  const reply = await ask(folder, call, (path) => [path, ...given])
+  if (reply === APART) return { error: 'apart' }
+  const done = reply as CreateFolderEntryReply | RenameFolderEntryReply | null
+  if (!done) return { error: 'unavailable' }
+  return 'path' in done ? { path: placeText(parsePlace(folder as string)!.machine, done.path) } : done
+}
+export const farCreate = (folder: unknown, sub: unknown, name: unknown, directory: unknown): Promise<CreateFolderEntryReply> => entryThere(folder, 'files:create-entry', sub, name, directory)
+export const farRename = (folder: unknown, path: unknown, name: unknown): Promise<RenameFolderEntryReply> => entryThere(folder, 'files:rename-entry', path, name)
+
+/** Deletes an entry there for good: no trash of that machine is known here. */
+export async function farDelete(folder: unknown, path: unknown): Promise<'deleted' | 'failed' | 'apart'> {
+  const gone = await ask(folder, 'files:delete-entry', (at) => [at, path])
+  return gone === APART ? 'apart' : gone === true ? 'deleted' : 'failed'
 }
 
 export async function farSearch(folder: unknown, sub: unknown, query: unknown): Promise<FolderTextSearch | null> {
@@ -76,6 +115,16 @@ export async function farNamed(path: unknown, cwd: unknown): Promise<string | nu
 export async function farImage(path: unknown, cwd: unknown): Promise<string | null> {
   const place = isFar(path) ? path : await farNamed(path, cwd)
   return orNull(await ask(place, 'files:image', (at) => [at]))
+}
+
+/** An image file of another machine, to show in a tab. */
+export async function farImageFile(place: unknown): Promise<ImageFile> {
+  const url = await ask(place, 'files:image', (path) => [path])
+  if (url === APART) return { error: 'apart' }
+  if (typeof url === 'string') return { url }
+  // It says only that there is no picture; why is asked for as of any file.
+  const read = await farText(place)
+  return { error: 'error' in read && (read.error === 'large' || read.error === 'outside' || read.error === 'apart') ? read.error : 'unreadable' }
 }
 
 /** The pages that show each folder, by its place: told when it changes there, and when its machine is reached again. */
