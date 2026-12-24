@@ -170,6 +170,15 @@ try {
   const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions
   check('they are kept as archived, and marked as set-up terminals',
     await until(() => { const kept = saved().filter((s) => s.title === 'Sign in to Codex'); return kept.length === 2 && kept.every((s) => s.archived && s.setup) }), JSON.stringify(saved().map((s) => [s.title, s.archived, s.setup])))
+  await page.locator('.archive-undo').getByRole('button', { name: 'Undo' }).click()
+  check('Undo brings them back', await until(async () => (await rows.count()) > 0))
+  const back = await rows.count()
+  await page.locator('.pane [role="tab"]', { hasText: 'Sign in to Codex' }).first().click()
+  await until(async () => /[>$%#]$/.test(await screen()))
+  await sleep(1500)
+  await backToPage()
+  await sleep(4000)
+  check('and they stay, back on the page', (await rows.count()) === back && saved().filter((s) => s.title === 'Sign in to Codex').every((s) => !s.archived), String(await rows.count()))
   check('the terminal with the installer not run is still there', saved().some((s) => s.title === 'Install Claude' && s.setup && !s.archived))
 
   await backToPage()

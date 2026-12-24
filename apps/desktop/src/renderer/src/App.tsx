@@ -224,7 +224,7 @@ import { startProblem } from './missingAgent'
 import { BotDialog, botsPausedByFailures, useBots, useBotWakes } from './bots'
 import { OPEN_CHIP_EVENT, setSkippingAllowed } from './agents'
 import { askAside } from './sideQuestion'
-import { doneSetups, noteSetup } from './setupBar'
+import { doneSetups, noteSetup, settleSetup } from './setupTerminals'
 import { hasOverlay, useAppShortcuts } from './appMenu'
 import { setShortcutChoices } from './shortcutChoices'
 import { SessionResources } from './sessionResources'
@@ -1483,19 +1483,21 @@ export function App() {
       // The Windows installers are PowerShell commands, whatever shell is set.
       const windowsShell = step === 'install' && onWindows ? ('powershell' as const) : itsShell
       terminals.startShellWithAccount(id, session)
-      if (step !== 'update') noteSetup(id, { vendor: session.vendor, step, page: session.id })
+      if (step !== 'update') noteSetup(id, session, step)
       update((s) => shellBeside(s, session.id, { id, title, cwd, windowsShell, asTab: true, setup: true })?.state ?? s)
       terminals.typeWhenReady(id, line)
       setTimeout(() => terminals.focusSession(id), 0)
     },
-    // The step worked: its terminal is archived once it is out of sight and back at its prompt. Any other stays, with what it printed.
+    // The step worked: its terminal is archived, once only, when it is out of sight and back at its prompt. Any other stays, with what it printed.
     onDraftAgentFound: (session: Session, readiness: AgentReadiness) => {
       const now = stateRef.current
       if (!now) return
       const shown = panesOf(activeWorkbench(now).layout).map((p) => p.sessionId)
-      const done = doneSetups(session.id, session.vendor, readiness).filter((id) => !shown.includes(id) && terminals.backAtPrompt(id))
+      const done = doneSetups(session, readiness).filter((id) => !shown.includes(id) && terminals.backAtPrompt(id))
       const sessions = now.sessions.filter((s) => done.includes(s.id) && !s.archived)
-      if (sessions.length) archiveSessions(sessions)
+      if (!sessions.length) return
+      for (const { id } of sessions) settleSetup(id)
+      archiveSessions(sessions)
     },
     onAgentSettings: (vendor: VendorId) => {
       setShowSettings(true)
