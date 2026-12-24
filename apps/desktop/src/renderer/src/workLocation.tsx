@@ -149,7 +149,7 @@ export function WorkLocationDialog({ session, projects, there, sentTo, onSent, o
         <header className="modal-head"><h1 id="work-location-title">{t('The chat is in a new worktree')}</h1></header>
         <dl>
           <div><dt>{t('Current location')}</dt><dd>{moved.cwd}</dd></div>
-          <div><dt>{t('The uncommitted changes are still in this folder')}</dt><dd>{moved.left}</dd></div>
+          <div><dt>{t(takes === 'changes' ? 'The uncommitted changes are also still in this folder' : 'The uncommitted changes are still in this folder')}</dt><dd>{moved.left}</dd></div>
         </dl>
         <footer><button className="primary" autoFocus onClick={onClose}>{t('Close')}</button></footer>
       </dialog>
