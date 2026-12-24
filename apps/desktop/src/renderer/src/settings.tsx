@@ -121,6 +121,7 @@ import { CopyTextButton } from './chatMarkdown'
 import type { AppInfo, MemorySnapshot, ProjectTools, UpdateStatus } from '../../shared/api'
 import { dateLocale, t, tAt } from './i18n'
 import { McpServers } from './mcpServers'
+import { NotificationTry } from './notificationTry'
 import { InstructionFiles } from './instructionFilesList'
 import { SettingRow, SwitchRow } from './settingRow'
 import { SettingsFileSettings } from './settingsFile'
@@ -513,7 +514,8 @@ function GeneralGroup(props: { state: AppState; settings: AppSettings | undefine
       <SettingRow {...settingTarget('notifications')} name={t('Notifications')}
         note={window.oyakata.platform === 'darwin'
           ? t('Not sent for the session you are viewing while Oyakata is in the foreground. Unread sessions are shown in bold and counted on the Dock.')
-          : t('Not sent for the session you are viewing while Oyakata is in the foreground. Unread sessions are shown in bold and counted on the taskbar.')}>
+          : t('Not sent for the session you are viewing while Oyakata is in the foreground. Unread sessions are shown in bold and counted on the taskbar.')}
+        below={<NotificationTry />}>
         <div className="checks">
           {NOTIFICATION_EVENTS.map(({ key, reason, label }) => (
             <label key={key} className="check">

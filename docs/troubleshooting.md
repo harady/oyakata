@@ -121,6 +121,17 @@ Over a long use, the data folder holds mostly what the app keeps down by itself:
 
 Your conversations and drafts are never removed to make room.
 
+## Notifications do not arrive
+
+Open **Settings → General → Notifications** and select **Send a test notification**. If a line says that the computer did not show it, or nothing appears:
+
+- **Windows:** open **Settings → System → Notifications**. Turn on **Notifications**, and **Oyakata** in the list of apps. While **Do not disturb** is on, notifications wait in the notification center, and Oyakata is not told of it.
+- **macOS:** open **System Settings → Notifications → Oyakata** and turn on **Allow notifications**. A **Focus** holds them back without telling Oyakata; you can allow Oyakata in the settings of that Focus.
+- **Linux:** notifications need libnotify and a notification service, which most desktops have. Look at the notification settings of your desktop too: Oyakata is not told when it holds one back.
+- In Oyakata, check that **when an agent needs you** is set to **System notification**, and that the project is not muted (right-click its heading).
+
+Whether or not they arrive, a session that needs you turns bold, shows in **Your turn** and is counted on the taskbar button or the Dock. [Your phone](phone.md) can be told too.
+
 ## An update does not arrive
 
 1. Open **Settings → General → Updates** and select **Check for updates**. The line beside the version says what happened.

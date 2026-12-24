@@ -23,6 +23,11 @@ export function openUrl(url: string, recorded: OpenRecord = url): Promise<void> 
   return recordHiddenOpen(recorded) ? Promise.resolve() : shell.openExternal(url)
 }
 
+/** Opens one of the computer's own settings pages, by an address the app itself holds. */
+export function openSystemPage(url: 'ms-settings:notifications' | 'x-apple.systempreferences:com.apple.Notifications-Settings.extension'): void {
+  if (!recordHiddenOpen(url)) void shell.openExternal(url).catch(() => {})
+}
+
 export function revealPath(path: string): void {
   if (!recordHiddenOpen({ path, how: 'shown in its folder' })) shell.showItemInFolder(path)
 }
