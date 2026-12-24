@@ -49,6 +49,7 @@ import { ApiKeyNote } from './apiKeyNote'
 import { ChipMenu, MenuItem, MenuList, SessionOptionsChips, useAgentCheck, useAgentUpdate } from './agents'
 import { AgentMark, BranchIcon } from './agentMark'
 import { openFile } from './files'
+import { machineOf } from './moveSends'
 import { AttachmentList, namedImage, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { CloneFromUrl } from './cloneFromUrl'
 import { FarFolder, farFolderLabel, notInWslText, wslFolder, type WslFolder } from './farFolder'
@@ -217,7 +218,10 @@ export function NewSessionPage(props: {
     else addFiles(files)
   }
   const { dropping, handlers: dropHandlers } = useFileDrop(takeFiles)
-  const files = shell ? [] : attachments
+  // A folder of this computer is not on the machine the session is to run on.
+  const runsOn = machineOf(session.cwd ?? '')
+  const folderNotThere = runsOn && !shell ? attachments.find((a) => a.folder) : undefined
+  const files = shell ? [] : runsOn ? attachments.filter((a) => !a.folder) : attachments
   useEffect(() => {
     if (!shell) setRefused(false)
   }, [shell])
@@ -564,6 +568,11 @@ export function NewSessionPage(props: {
         {shell && (refused || attachments.length > 0) && (
           <div className="composer-note ask" role="status">
             {t('Files cannot be attached to a shell.')}
+          </div>
+        )}
+        {runsOn && folderNotThere && (
+          <div className="composer-note ask" role="status">
+            {t('{file} is a folder. Only files can be sent to {machine}.', { file: folderNotThere.name, machine: runsOn.name })}
           </div>
         )}
         {attempt?.trust && attempt.trust.folder === session.cwd && (attempt.trust.terminal ? attempt.trust.terminal === session.vendor : worktree) && (

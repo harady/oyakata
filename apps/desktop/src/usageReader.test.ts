@@ -11,6 +11,7 @@ import {
   tidyUsageCache,
   usageBucket,
   usageBySession,
+  usageProgress,
   usageRecordChanged,
   USAGE_HOURS_MS,
   USAGE_KEEP_MS,
@@ -50,6 +51,17 @@ const outputOf = (cache: UsageReadCache, session: string) => {
   const s = usageBySession(cache, 0).find((x) => x.session === session)
   return s && Object.values(s.models).reduce((n, t) => n + t.output, 0)
 }
+
+test('a time is counted once the records written to since are read, whatever older ones are left', () => {
+  const pass = { listedAt: 5, changedAt: [90, 80, 40, 10], readAt: [] as number[] }
+  assert.deepEqual(usageProgress(null, 50), { done: 0, total: 0, reading: true, readAt: 0 })
+  assert.deepEqual(usageProgress(pass, 50), { done: 0, total: 2, reading: true, readAt: 0 })
+  pass.readAt = [101, 102, 103]
+  assert.deepEqual(usageProgress(pass, 50), { done: 2, total: 2, reading: false, readAt: 102 })
+  assert.deepEqual(usageProgress(pass, 0), { done: 3, total: 4, reading: true, readAt: 0 })
+  // None since then to read again: counted as soon as they are listed.
+  assert.deepEqual(usageProgress(pass, 95), { done: 0, total: 0, reading: false, readAt: 5 })
+})
 
 test('a conversation and its subagents count as one, each reply once', async () => {
   const h = homes()

@@ -68,7 +68,7 @@ import { readProcessUsage } from '../processUsage'
 import { adoptable, foundTerminalPids, keepOnlySessions, leaveMachineHosts } from '../sessionHost'
 import { keepTerminalHistoryOf, takeTerminalHistory } from '../terminalHistory'
 import { mailNotStartedAgain } from '../sessionMail'
-import { agentEndedHere, createSessionRuntime, killSession, sleepHiddenWorktree, stopSession } from '../sessionRuntime'
+import { agentEndedHere, createSessionRuntime, endSession, killSession, sleepHiddenWorktree, stopSession } from '../sessionRuntime'
 import { findGitBash, hasWindowsWslShell } from '../shellLaunch'
 import { countAgentStart } from '../telemetry'
 import { setTrayWords } from '../tray'
@@ -98,6 +98,7 @@ import { registerWorktreeIpc } from './worktreeIpc'
 import { registerCloneIpc } from './cloneIpc'
 import { registerSettingsFileIpc } from './settingsFileIpc'
 import { registerMachinesIpc } from './machinesIpc'
+import { registerFarDownloadIpc } from './farDownloadIpc'
 import { diskIsFull, onDiskFull, savedFileProblems } from '../fileInPlace'
 
 /** Oyakata's own: a question answered in a copy of the chat, over the box. */
@@ -495,6 +496,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
       return false
     }
   })
+  ipcMain.handle('file:is-folder', async (_e, path: unknown) => isFullPath(path) && stat(path).then((found) => found.isDirectory(), () => false))
   // An image the chat names, to show in the app: a data URL, or null when it is not there,
   // not an image the app shows, or too large (it is then opened as any other file).
   ipcMain.handle('file:image', (_e, path: unknown, cwd: unknown) => {
@@ -510,6 +512,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   registerCloneIpc(ipcMain)
   registerSettingsFileIpc(ipcMain)
   registerMachinesIpc(ipcMain)
+  registerFarDownloadIpc(ipcMain)
   ipcMain.handle('preview:configurations', async (_event, folder: unknown) => {
     if (typeof folder !== 'string') return { entries: [] }
     try {
@@ -574,7 +577,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
         () => `${editor.label} could not be opened`,
       )
     }
-    const onlyShow = found.isFile() && localFileRunsWhenOpened(full, found.mode)
+    // A program on macOS is a folder, which starts when opened.
+    const onlyShow = found.isFile() ? localFileRunsWhenOpened(full, found.mode) : process.platform === 'darwin' && /\.app$/i.test(full)
     if (onlyShow) {
       revealPath(full)
       return ''
@@ -712,7 +716,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     countAgentStart(req.vendor, !!req.stream, req.freshStart, started)
     return started
   })
-  registerPtyIpc(ipcMain, { hiddenWindow, killSession, stopSession, sleepHiddenWorktree })
+  registerPtyIpc(ipcMain, { hiddenWindow, killSession, stopSession, endSession, sleepHiddenWorktree })
   // Running already (in the session host since the app last ran, or started by another window):
   // taken up as it runs.
   ipcMain.handle('host:adoptable', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? ptys.has(sessionId) || starting.has(sessionId) || adoptable(sessionId) : false))

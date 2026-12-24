@@ -615,7 +615,8 @@ const showAs = async (name) => {
 try {
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('stand-in agent ready'), null, { timeout: 30_000 })
   const menuItems = await tabMenuItems()
-  check('the tab of a Claude Code session offers the session and folder actions on right-click', /^Chat,Terminal,Continue in chat,Rename…,Copy\[Copy message name\|Copy session ID(\|Copy branch name)?\],(File Explorer|Finder|File manager),Open in\[VS Code[^\]]*\],Terminal\[Open terminal in new window\|Open terminal here\|Split terminal right\|Split terminal down\|Quick commands…(\|Reset terminal)?\],New conversation in this session,Hand off to\[Codex\|Grok Build\|Antigravity\],Move to new window,Pin tab,Close tab$/.test(menuItems.join(',')), menuItems.join(','))
+  // Hand off to is there once an agent it can go to is found on the computer, or while that is asked: see handoff.e2e.mjs for what it lists.
+  check('the tab of a Claude Code session offers the session and folder actions on right-click', /^Chat,Terminal,Continue in chat,Rename…,Copy\[Copy message name\|Copy session ID(\|Copy branch name)?\],(File Explorer|Finder|File manager),Open in\[VS Code[^\]]*\],Terminal\[Open terminal in new window\|Open terminal here\|Split terminal right\|Split terminal down\|Quick commands…(\|Reset terminal)?\],New conversation in this session,(Hand off to\[(Codex|Grok Build|Antigravity)(\|(Grok Build|Antigravity))*\],)?Move to new window,Pin tab,Close tab$/.test(menuItems.join(',')), menuItems.join(','))
   await page.locator('.pane .tab.on').first().click({ button: 'right' })
   await page.locator('.tab-menu').getByRole('menuitem', { name: 'Copy', exact: true }).hover()
   const nameItem = page.locator('.tab-menu .menu-item', { hasText: 'Copy message name' })
@@ -1987,7 +1988,7 @@ try {
   await page.reload()
   await page.locator('.chat .turn-changes').last().waitFor({ timeout: 15_000 })
   const kept = await page.evaluate(() => localStorage.getItem('oyakata.diffView'))
-  check('the choices are kept for this viewer', kept === JSON.stringify({ numbers: true, wrap: false }), String(kept))
+  check('the choices are kept for this viewer', kept === JSON.stringify({ numbers: true, wrap: false, split: false }), String(kept))
   await page.evaluate(() => localStorage.removeItem('oyakata.diffView'))
   await page.reload()
   await page.locator('.chat .turn-changes').last().waitFor({ timeout: 15_000 })

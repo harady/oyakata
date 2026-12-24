@@ -54,7 +54,7 @@ export function tokenText(n: number): string {
 export function UsageBreakdown(props: { onClose: () => void; onOpenSession: (id: string) => void; sessionIds: ReadonlySet<string> }) {
   const [period, setPeriod] = useState<Period>('7d')
   const [by, setBy] = useState<UsageGroupBy>('session')
-  const [answer, setAnswer] = useState<UsageBreakdownAnswer | null>(null)
+  const [answer, setAnswer] = useState<(UsageBreakdownAnswer & { period: Period }) | null>(null)
   const [now, setNow] = useState(() => Date.now())
   const dialog = useRef<HTMLElement>(null)
 
@@ -70,7 +70,7 @@ export function UsageBreakdown(props: { onClose: () => void; onOpenSession: (id:
       const at = Date.now()
       const next = await window.oyakata.usageBreakdown(periodStart(period, at)).catch(() => null)
       if (stop) return
-      setAnswer(next)
+      setAnswer(next && { ...next, period })
       setNow(at)
       timer = setTimeout(() => void ask(), !next || next.progress.reading ? ASK_READING_MS : ASK_READ_MS)
     }
@@ -113,8 +113,9 @@ export function UsageBreakdown(props: { onClose: () => void; onOpenSession: (id:
   }
 
   const { rows, totalUsd } = usageBreakdown(answer?.conversations ?? [], by)
-  const progress = answer?.progress
-  const reading = !answer || progress?.reading
+  // Told for the period it was asked for: another one just chosen is not known yet.
+  const progress = answer?.period === period ? answer.progress : undefined
+  const reading = !progress || progress.reading
   const open = (id: string | undefined) => {
     if (!id || !props.sessionIds.has(id)) return
     props.onOpenSession(id)
@@ -139,7 +140,8 @@ export function UsageBreakdown(props: { onClose: () => void; onOpenSession: (id:
         </header>
         <p className="usage-breakdown-note">
           {t("From the conversation records on this computer. Use on other computers or on the web is not in it, and it can be lower than the agents' own figures.")}
-          {progress && progress.readAt > 0 && !progress.reading && ` ${t('Updated {ago}.', { ago: agoText(progress.readAt, now) })}`}
+          {' '}
+          {reading ? t('Closed now, it goes on from here next time.') : t('Updated {ago}.', { ago: agoText(progress.readAt, now) })}
         </p>
         <div className="usage-breakdown-bar">
           <span className="usage-switch" role="group" aria-label={t('Group by')}>
@@ -149,12 +151,10 @@ export function UsageBreakdown(props: { onClose: () => void; onOpenSession: (id:
               </button>
             ))}
           </span>
-          {reading && (
-            <span className="usage-breakdown-reading" role="status">
-              {progress && progress.total > 0 ? t('Reading the records… {done} of {total}', { done: progress.done, total: progress.total }) : t('Reading the records…')}
-            </span>
-          )}
-          <span className="usage-breakdown-total">{t('Total {cost} estimated API cost', { cost: costText(totalUsd) })}</span>
+          <span className={reading ? 'usage-breakdown-reading' : 'usage-breakdown-counted'} role="status">
+            {!reading ? t('All of this period is counted') : progress && progress.total > 0 ? t('Reading the records… {done} of {total}', { done: progress.done, total: progress.total }) : t('Reading the records…')}
+          </span>
+          <span className="usage-breakdown-total">{t(reading ? 'Total so far {cost} estimated API cost' : 'Total {cost} estimated API cost', { cost: costText(totalUsd) })}</span>
         </div>
         <div className="usage-breakdown-table" role="table" aria-label={t('Usage breakdown')}>
           <div className="usage-breakdown-row head" role="row">

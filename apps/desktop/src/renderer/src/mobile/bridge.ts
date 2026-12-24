@@ -619,6 +619,7 @@ const known: Record<string, unknown> = {
   imagePreview: async () => null,
   openFile: async () => '',
   fileExists: async () => false,
+  isFolder: async () => false,
   // The phone has no player for a file on the computer (a video in a reply shows its description there; see ChatVideo).
   openMedia: undefined,
   editors: async () => [],

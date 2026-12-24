@@ -19,6 +19,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { changedRepository, checkChangesThere } from './farChanges.mjs'
 import { checkFilesThere, nameFileInChat } from './farFiles.mjs'
+import { checkHistoryThere } from './farHistory.mjs'
 import { closeApp, tempFolder } from './testData.mjs'
 import { unixThere } from './unixThere.mjs'
 
@@ -254,35 +255,12 @@ try {
   await checkFilesThere(page, check, until, { app, write: (name, text) => there.write(`${folder}/${name}`, text), place, chat: true })
 
   // Removed, its conversation stays there, and the History tab resumes it.
-  const conversation = await page.evaluate(async () => (await window.oyakata.loadState()).sessions.find((s) => s.id === 's_chat').vendorSessionId)
-  const record = `${home}/.claude/projects/e2e-project/${conversation}.jsonl`
-  const remove = async () => {
-    await page.evaluate(() => { window.confirm = (question) => { window.asked = question; return true } })
-    await page.locator('.sidebar .session').filter({ hasText: 'Chat in WSL' }).first().click({ button: 'right' })
-    await page.locator('.menu-item').filter({ hasText: 'Remove…' }).first().click()
-    return until(async () => !(await page.evaluate(() => window.oyakata.loadState())).sessions.some((s) => s.vendorSessionId === conversation), 60_000)
-  }
-  check('its session is removed', await remove())
-  check('the question says the History tab resumes it', (await page.evaluate(() => window.asked)).includes('you can resume it from the History tab'), await page.evaluate(() => window.asked))
-  if (!(await page.locator('.right-side').isVisible())) await page.locator('.side-toggle').click()
-  const side = page.locator('.right-side')
-  await side.getByRole('tab', { name: 'History' }).click()
-  await side.getByRole('radio', { name: 'All' }).click()
-  const row = side.locator('.history-row').filter({ hasText: 'Chat in WSL' })
-  check('the History tab lists it, with its machine', await until(async () => (await row.locator('.history-meta').innerText()).startsWith(there.name)), await side.innerText())
-  await row.locator('.history-head').dblclick()
-  check('resumed, the conversation shows', await until(async () => (await page.locator('.pane .chat').first().innerText()).includes(answer), 120_000), (await page.locator('.pane').first().innerText().catch(() => '')).slice(-600))
-  const box3 = page.locator('.composer textarea')
-  await until(() => box3.isEnabled(), 60_000)
-  await box3.fill('hello again')
-  await box3.press('Enter')
-  check('and goes on in the same record', await until(async () => (await page.locator('.pane .chat').first().innerText()).includes('Got it: hello again') && there.run('cat', record).includes('hello again'), 60_000), (await page.locator('.pane').first().innerText().catch(() => '')).slice(-600))
-
-  // Its record deleted there meanwhile: said once it is resumed.
-  check('it is removed again', await remove())
-  there.run('rm', '--', record)
-  await row.locator('.history-head').dblclick()
-  check('with no record there, resuming it says so', await until(() => page.locator('.conversation-gone').isVisible(), 60_000), (await page.locator('.pane').first().innerText().catch(() => '')).slice(-600))
+  const record = (id) => `${home}/.claude/projects/e2e-project/${id}.jsonl`
+  await checkHistoryThere(page, check, until, {
+    title: 'Chat in WSL', machine: there.name, said: answer,
+    readRecord: (id) => there.run('cat', record(id)), deleteRecord: (id) => there.run('rm', '--', record(id)),
+    moveFolder: (away) => there.run('mv', '--', ...(away ? [folder, `${folder}-away`] : [`${folder}-away`, folder])),
+  })
 } finally {
   check('the app closes by itself', await closeApp(app, 'second'))
   try {
