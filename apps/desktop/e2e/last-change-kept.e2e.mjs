@@ -48,19 +48,19 @@ const shown = async (page, wanted) => {
   for (let i = 0; i < 50 && (await tab.innerText()).trim() !== wanted; i++) await page.waitForTimeout(100)
   return (await tab.innerText()).trim()
 }
-/** Shows a session, and loads the page again in the same breath. */
-const showAndReload = (page, title) =>
-  page.evaluate((name) => {
+/** Shows a session, and loads the page again right behind it: asked for before the click is answered. */
+const showAndReload = async (page, title) => {
+  const clicked = page.evaluate((name) => {
     const row = [...document.querySelectorAll('.sidebar .session .s-title')].find((e) => e.textContent.trim() === name)
     row.click()
-    location.reload()
-  }, title).catch(() => {}) // the page went
+  }, title)
+  await Promise.all([clicked, page.reload()])
+}
 
 let { app, page } = await start()
 try {
   check('the first workbench is shown', (await shown(page, 'One')) === 'One')
   await showAndReload(page, 'Two')
-  await page.waitForLoadState()
   await page.locator('.sidebar .session .s-title').first().waitFor({ timeout: 60_000 })
   const after = await shown(page, 'Two')
   check('loaded again right after another was chosen, the page shows that one', after === 'Two', after)
