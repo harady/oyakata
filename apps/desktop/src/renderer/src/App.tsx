@@ -5,7 +5,6 @@ import {
   leaveTabWindow,
   moveTabBack,
   moveTabToWindow,
-  handOffSession,
   shellBeside,
   setupLine,
   type SetupStep,
@@ -204,10 +203,10 @@ import {
   vendorAccounts,
   type VendorAccount,
 } from '@oyakata/core'
-import { formatChatQuote, formatFileQuote, insidePath, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
+import { forgetFarConversation, formatChatQuote, formatFileQuote, insidePath, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
 import * as terminals from './terminalPool'
-import { handingOff, look as lookAtLimitWaits, watchLimitWaits } from './usageLimit'
+import { look as lookAtLimitWaits, watchLimitWaits } from './usageLimit'
 import { OtherComputerDialog } from './otherComputer'
 import { landKeyboardInWindow, moveFocusArea } from './focusAreas'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
@@ -240,13 +239,13 @@ import { addToChatDraft, insertChatReference } from './chatDraft'
 import { attachDroppedFiles } from './draftAttachments'
 import { UsageBar } from './usage'
 import { firstScreen } from './firstScreen'
-import { buildHandoff, waitForTurnEnd } from './handoff'
 import { startAgentRenames } from './agentRename'
-import { forgetClosedOutside } from './outsideFiles'
+import { forgetClosedOutside, forgetText } from './outsideFiles'
+import { closedSince, noteClosed } from './closedSince'
 import { ImageViewer } from './imageViewer'
 import { MediaViewer } from './mediaViewer'
 import { RequestedChangeContext } from './requestedChange'
-import { ALL_FOLDERS, RightSidebar, sideWidth, toggleSide, toggleSideTab, useSide, type SideFolder } from './rightSidebar'
+import { ALL_FOLDERS, RightSidebar, toggleSide, toggleSideTab, useSide, useSideWidth, type SideFolder } from './rightSidebar'
 import { nameInside, useRepositoriesInside } from './appHooks/useRepositoriesInside'
 import { hasFileEdits, setEditorFinalNewline, setEditorFormatter } from './editorDocument'
 import { formattingChanges } from './editorFormat'
@@ -272,6 +271,7 @@ import { useLinkedPullRequests } from './appHooks/useLinkedPullRequests'
 import { useHeldRelease } from './appHooks/useHeldRelease'
 import { useScheduledStarts } from './appHooks/useScheduledStarts'
 import { usePhoneActs } from './appHooks/usePhoneActs'
+import { handOffNow } from './appHooks/handOffNow'
 import { useCliRequests } from './appHooks/useCliRequests'
 import { useAgentNames } from './appHooks/useAgentNames'
 import { useStateSync } from './appHooks/useStateSync'
@@ -338,6 +338,7 @@ export function App() {
     if (!drag) setEdgeOver(null)
   }, [drag])
   const [sidebarWidth, setSidebarWidth] = useState(loadSidebarWidth)
+  const rightWidth = useSideWidth(sidebarWidth)
   const side = useSide()
   // Counted when the changes are brought up, not when the app opens with them already shown.
   const changesShown = side.open && side.tab === 'changes'
@@ -595,6 +596,7 @@ export function App() {
     forgetClosedOutside(tabs)
     const closed = closedTabs(kept.seen, tabs, kept.pages)
     if (closed.length) kept.list = rememberClosedTabs(kept.list, closed)
+    noteClosed(closed.map((tab) => tab.id))
     kept.seen = tabs
     kept.pages = browserPagesNow
   }, [workbenchesNow, browserPagesNow])
@@ -1192,10 +1194,14 @@ export function App() {
       if (position && paneId) setEditorJump({ path, position, workbenchId: wb.id, paneId })
     }
   }
-  openChatEditorRef.current = ({ editorPath: path, origin, position }) => {
+  openChatEditorRef.current = ({ editorPath: path, asked, origin, position }) => {
     // File checks can finish after the person has switched to another conversation or workbench.
     if (origin && (origin.workbenchId !== wb.id || origin.paneId !== focusedId || findPane(wb.layout, focusedId)?.sessionId !== origin.sessionId)) return
-    if (!position && isHere(path) && /\.html?$/i.test(path)) previewHtmlBeside(path)
+    const asPage = !position && isHere(path) && /\.html?$/i.test(path)
+    const tab = asPage ? htmlPreviewTabId(path) : fileTabId(path)
+    // And after they have closed the very tab it was to show.
+    if (closedSince(tab, asked) && !paneHolding(wb.layout, tab)) return forgetText(path)
+    if (asPage) previewHtmlBeside(path)
     else {
       const paneId = openEditorTab(path, false)
       setEditorJump(position && paneId ? { path, position, workbenchId: wb.id, paneId } : null)
@@ -1534,21 +1540,9 @@ export function App() {
       })
       if (paneId) setFocusedPaneId(paneId)
     },
-    onHandOff: (session: Session, vendor: VendorId) => handingOff(session.id, async () => {
-      // Asked for while it is answering, it goes through once the turn ends. The brief is read
-      // first, so the new session is opened with everything it needs.
-      await waitForTurnEnd(terminals.statusOf, session.id)
-      const text = await buildHandoff(session)
-      if (text === null) {
-        window.alert(t('The conversation of "{title}" cannot be read now, so it was not handed off.', { title: session.title }))
-        return null
-      }
-      const id = newId('s')
-      update((s) => handOffSession(s, session.id, vendor, id)?.state ?? s)
-      terminals.sendWhenReady(id, text, undefined, { vendor, attachments: [], source: 'composer' })
-      window.oyakata.countFeature('handoff')
-      return { id, vendor }
-    }),
+    onHandOff: async (session: Session, vendor: VendorId) => {
+      if (!(await handOffNow(stateRef, update, session, vendor))) window.alert(t('The conversation of "{title}" cannot be read now, so it was not handed off.', { title: session.title }))
+    },
     // In its own terminal where it has one; else in a shell beside its chat.
     onSetupRetry: (sessionId: string) => terminals.retrySetup(sessionId),
     onSetupSkip: (sessionId: string) => terminals.startWithoutSetup(sessionId),
@@ -1814,6 +1808,8 @@ export function App() {
     workbenchFolders: shownProjects,
     projectFolder: shownSession && !shownSession.draft ? projectFolder(shownSession) : sideFolder,
     inApp: new Set(state.sessions.flatMap((s) => (s.vendorSessionId && !s.draft && !s.archived ? [`${s.vendor}:${s.vendorSessionId}`] : []))),
+    far: state.farConversations,
+    onForgetFar: (c: PastConversation) => update((s) => forgetFarConversation(s, c.file)),
     onResume: (c: PastConversation, view?: 'terminal') => void resumeConversation(c, view),
     commandFor: (vendor: VendorId) => vendorCommand(state.settings, vendor),
   }
@@ -2160,7 +2156,7 @@ export function App() {
         onSessionResources={() => setOverlay('resources')}
       />
       <SavedFilesBar />
-      <div className="body" style={{ gridTemplateColumns: side.open ? `${sidebarWidth}px 1fr ${sideWidth(side)}px` : `${sidebarWidth}px 1fr` }}>
+      <div className="body" style={{ gridTemplateColumns: side.open ? `${sidebarWidth}px 1fr ${rightWidth}px` : `${sidebarWidth}px 1fr` }}>
         <SidebarResizer width={sidebarWidth} onChange={setSidebarWidth} />
         <ErrorBoundary place="sidebar">
           <Sidebar

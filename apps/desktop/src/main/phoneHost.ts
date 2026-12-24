@@ -4,13 +4,16 @@ import { app, powerMonitor } from 'electron'
 import { mobilePort, PHONE_ACT_MS, ptys, send, sessionFolders, statuses, hiddenWindow, phoneUnsentAt, ui, waitingForTrust } from './mainContext'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
-import { parseState, mobileSnapshot, mobileItemAsks, mobileItemsDone, mobileItemDone, doneGist, itemAsks, itemsDoneUnseen, botWorkShown, type Item, phoneMayMarkRead, projectFolder, quickCommandsFor, vendorCommand, mobileStartFolder, mobileStartOptions, mobileStartOptionsElsewhere, isHere, parsePlace, toldPermission, phonePermissions, type AppState, type MobileStart, launchToStart, unattendedDefaults, repositoryPreference, cleanStartingPoint, PHONE_SAYS, PHONE_START_TASK_ID, type MobileSnapshot, type MobileStartOptions, type VendorId } from '@oyakata/core'
+import { agentsFound, canHandOffNow, handOffOffers, handOffTargets, hasLaunchOptions, mobileLimit, type HandOffOffer, parseState, mobileSnapshot, mobileItemAsks, mobileItemsDone, mobileItemDone, doneGist, itemAsks, itemsDoneUnseen, botWorkShown, type Item, phoneMayMarkRead, projectFolder, quickCommandsFor, vendorCommand, mobileStartFolder, mobileStartOptions, mobileStartOptionsElsewhere, isHere, parsePlace, toldPermission, phonePermissions, type AppState, type MobileStart, launchToStart, unattendedDefaults, repositoryPreference, cleanStartingPoint, PHONE_SAYS, PHONE_START_TASK_ID, type MobileSnapshot, type MobileStartOptions, type VendorId } from '@oyakata/core'
 import type { TailscaleState } from '../shared/api'
 import { actInWindow, ANSWER_START_MS, phoneAct, startScheduledRun } from './pageActs'
 import { readOlderChat, readToolDetail, unwatchChat, watchChat } from './chatWatch'
 import { answerApproval, pendingApprovals } from './approvals'
 import { repositoryRoot, startingPoints, worktreeOf } from './worktrees'
-import { checkAgent, defaultPermission } from './agentCheck'
+import { checkAgent, defaultPermission, findCommands } from './agentCheck'
+import { agentOn } from './ipc/machinesIpc'
+import { forgetLimits, limitSeen } from './sessionLimits'
+import { readUsage } from './usage'
 import { agentEndedHere } from './sessionRuntime'
 import { notifyItemAsk, sendPhoneLine, setUnread, turnEndedAt } from './attention'
 import { shownLines } from './terminalRead'
@@ -19,7 +22,7 @@ import { listBots } from './bots'
 import { agentInstalled } from './agentPresence'
 import { farSessionFolder, type FarStop } from './farSessionFolder'
 import { askedOfMachine } from './farSessionParts'
-import { machineEnv } from './machineReady'
+import { machineEnv, partsReady } from './machineReady'
 import { initMobile, mobileChanged, mobilePaired, mobilePushItem, mobileStatus, startMobile } from './mobile'
 import { askPlaces, knownPlace } from './realPlaces'
 import { isLocalPath } from './pathChecks'
@@ -127,6 +130,32 @@ async function stoppedThere(state: AppState, cwd: string, start: MobileStart): P
   return machineEnv(parsePlace(cwd)!.machine!).then(() => null, () => STOPPED_THERE.apart)
 }
 
+/**
+ * The agents that can take over a session's chat, found where it works, with the usage the bar has read:
+ * no agent is asked for it. As the computer's own list has them (see LimitHandOff).
+ */
+async function phoneHandOffs(sessionId: string): Promise<HandOffOffer[]> {
+  const session = sessionById(sessionId)
+  if (!session || session.archived || !canHandOffNow(session)) return []
+  const settings = savedSettings()
+  const vendors = handOffTargets(session.vendor).map((v) => v.id)
+  const here = isHere(session.cwd)
+  let there: VendorId[] = []
+  if (here) {
+    const asked = vendors.map((v) => [v, vendorCommand(settings, v)] as const)
+    there = agentsFound(asked, await findCommands(asked.map(([, command]) => command)).catch(() => []))
+  } else {
+    const machine = parsePlace(session.cwd)?.machine
+    // One not connected to is not reached for this.
+    if (!machine || !partsReady(machine)) return []
+    for (const vendor of vendors) {
+      if (hasLaunchOptions(vendor) && ['ready', 'needs-sign-in'].includes(await agentOn(machine, vendor, false))) there.push(vendor)
+    }
+  }
+  const usage = here && there.length ? await readUsage({}, false, () => false, false).catch(() => []) : []
+  return handOffOffers(there, usage, here, Date.now())
+}
+
 /** What a phone is shown: the sessions as the state has them, with their status here. */
 function phoneSnapshot(): MobileSnapshot {
   const state = parseState(appState())
@@ -138,7 +167,13 @@ function phoneSnapshot(): MobileSnapshot {
   // A bot's work conversation is listed only while it asks the person's permission: then it is their turn, and its note opens it.
   const botWork = new Set(listBots().flatMap((b) => (b.workSessionId ? [b.workSessionId] : [])))
   shown.sessions = shown.sessions.filter((s) => !botWork.has(s.id) || botWorkShown(s.status))
-  for (const s of shown.sessions) if (phoneUnsentAt.has(s.id)) s.unsentAt = phoneUnsentAt.get(s.id)
+  const listed = new Map(state.sessions.filter((s) => !s.draft && !s.archived).map((s) => [s.id, s]))
+  forgetLimits((id) => listed.has(id))
+  for (const s of shown.sessions) {
+    if (phoneUnsentAt.has(s.id)) s.unsentAt = phoneUnsentAt.get(s.id)
+    const limit = mobileLimit(listed.get(s.id)!, limitSeen(s.id), (id) => listed.has(id))
+    if (limit) s.limit = limit
+  }
   const asks = mobileItemAsks(allItems(), (id) => state.sessions.find((s) => s.id === id)?.title)
   const { done, rest } = mobileItemsDone(allItems())
   return { ...shown, computer: { name: computerName(), version: app.getVersion() }, ...(asks.length ? { asks } : {}), ...(done.length ? { done } : {}), ...(rest.length ? { doneRest: rest } : {}) }
@@ -205,7 +240,14 @@ export function startPhone({ phoneTerminal, recentOutput }: {
       },
       unwatchChat: (key) => unwatchChat(key),
       // A message to a session that is not running (ended, or not started since the app opened) starts it.
-      act: (sessionId, act) => {
+      act: async (sessionId, act) => {
+        if (act.kind === 'limit-wait' || act.kind === 'hand-off') {
+          const limit = limitSeen(sessionId) ?? sessionById(sessionId)?.limitWait
+          if (!limit || (act.kind === 'limit-wait' && act.on && !limit.resetsAt)) return false
+          // Only one the phone is offered, looked at again now: it may have reached its limit since.
+          if (act.kind === 'hand-off' && !(await phoneHandOffs(sessionId)).some((o) => o.vendor === act.vendor && !o.full)) return false
+          return actInWindow(sessionId, { ...act, limit }, PHONE_ACT_MS)
+        }
         const status = statuses.get(sessionId)?.status ?? 'not-started'
         return actInWindow(sessionId, act.kind === 'message' && (status === 'not-started' || status === 'exited') ? { ...act, start: true } : act, PHONE_ACT_MS)
       },
@@ -218,6 +260,7 @@ export function startPhone({ phoneTerminal, recentOutput }: {
         return true
       },
       agentMissing: async (vendor) => (await agentInstalled(vendor, vendorCommand(savedSettings(), vendor))) === false,
+      handOffOffers: phoneHandOffs,
       // As a scheduled run starts: a window's page makes the session with the new-session defaults (see useScheduledStarts).
       startOptions: phoneStartOptions,
       startSession: async (start) => {

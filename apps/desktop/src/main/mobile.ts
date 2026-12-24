@@ -49,6 +49,7 @@ import {
   type ApprovalAnswer,
   type ApprovalRequest,
   type ChatEntry,
+  type HandOffOffer,
   type MobileAct,
   type MobileFile,
   type MobileActivity,
@@ -95,6 +96,8 @@ export interface MobileHooks {
   /** Item n, done for the person and not yet seen (and, given `at`, still that ending), how it ended in full; null when it is not. */
   itemDone(n: number, at?: number): MobileItemDone | null
   agentMissing(vendor: MobileStart['vendor']): Promise<boolean>
+  /** The agents that can take over a chat its usage limit stopped, with how much of theirs is used; none when it cannot be handed off. */
+  handOffOffers(sessionId: string): Promise<HandOffOffer[]>
   /** What a phone may choose for a new session of an agent in one of the folders it is listed; null when it is not such a one. */
   startOptions(vendor: string, folder: string): Promise<MobileStartOptions | null>
   /** Starts a new session as a phone asked (see MobileStart); the id of the session, or why not. */
@@ -550,6 +553,10 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const asked = new URL(req.url ?? '/', 'http://phone').searchParams
     const options = await hooks.startOptions(asked.get('vendor') ?? '', asked.get('folder') ?? '')
     return options ? send(res, 200, options) : send(res, 400, { error: 'That agent or folder is not available.' })
+  }
+  if (req.method === 'GET' && url === '/api/hand-off' && hooks) {
+    const sessionId = new URL(req.url ?? '/', 'http://phone').searchParams.get('session') ?? ''
+    return send(res, 200, { offers: /^[A-Za-z0-9_-]{1,80}$/.test(sessionId) ? await hooks.handOffOffers(sessionId) : [] })
   }
   if (req.method === 'GET' && url === '/api/last' && hooks) {
     const sessionId = new URL(req.url ?? '/', 'http://phone').searchParams.get('session') ?? ''
