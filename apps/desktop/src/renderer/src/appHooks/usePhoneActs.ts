@@ -1,5 +1,5 @@
 import { useEffect, type RefObject } from 'react'
-import { canHandOffNow, runsChatOnly, unarchiveSession, type AppState, type MobileAct, type Session, type SessionMailAct, type SessionCommandAct } from '@oyakata/core'
+import { canHandOffNow, runsChatOnly, takeOutOfArchive, type AppState, type MobileAct, type Session, type SessionMailAct, type SessionCommandAct } from '@oyakata/core'
 import * as terminals from '../terminalPool'
 import { waitingFirstMessage } from '../firstMessages'
 import { startProblem } from '../missingAgent'
@@ -69,7 +69,7 @@ export function usePhoneActs(stateRef: RefObject<AppState | null>, put: { archiv
     }
     if (act.kind === 'unarchive') {
       if (!session.archived) return false
-      put.update((s) => unarchiveSession(s, sessionId))
+      put.update((s) => takeOutOfArchive(s, [sessionId]))
       return true
     }
     // A chat its usage limit stopped: its own agent is asked nothing now, so it is not taken up either.

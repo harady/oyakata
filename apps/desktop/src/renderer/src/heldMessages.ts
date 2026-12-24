@@ -111,8 +111,12 @@ function keepBeside(sessionId: string): void {
   keeper.keep(sessionId, [...(first ? [first] : []), ...heldOf(sessionId).map(({ id: _id, ...message }) => message)], pause === 'files' ? 'closed' : pause ?? undefined)
 }
 
+/** Those of them whose session was put away (its workbench sleeps, say) before they went. */
+const aside = new Set<string>()
+
 /** A session's first message waits for its agent; null once it goes, or is shown to the person as not sent. */
 export function keepFirstMessage(sessionId: string, message: Omit<QueuedMessage, 'first'> | null): void {
+  aside.delete(sessionId)
   if (message) firsts.set(sessionId, { ...message, first: true })
   else if (!firsts.delete(sessionId)) return
   keepBeside(sessionId)
@@ -120,13 +124,29 @@ export function keepFirstMessage(sessionId: string, message: Omit<QueuedMessage,
 
 /**
  * What a first message that a page now gone kept is given to. `anew`: it is not sent unasked, as its
- * agent was started again since ('closed'), or a file that goes with it is gone ('file').
+ * agent was started again since ('closed'), its session was put away meanwhile ('away'), or a file
+ * that goes with it is gone ('file').
  */
-type FirstTaker = (sessionId: string, message: QueuedMessage, anew: 'closed' | 'file' | false) => void
+type FirstTaker = (sessionId: string, message: QueuedMessage, anew: 'closed' | 'away' | 'file' | false) => void
 let firstTaker: FirstTaker = () => {}
 export function setFirstTaker(taker: FirstTaker): void {
   firstTaker = taker
 }
+/** A session was put away with its first message still waiting: what is kept stays for when it is taken up again. */
+export function layFirstAside(sessionId: string): void {
+  if (firsts.has(sessionId)) aside.add(sessionId)
+}
+
+/** A session is taken up, its agent to be started again: what was laid aside for it is the person's to send. */
+export function giveFirstBack(sessionId: string): void {
+  if (!aside.has(sessionId)) return
+  // Not while its pane is being drawn.
+  setTimeout(() => {
+    const message = firsts.get(sessionId)
+    if (aside.delete(sessionId) && message) firstTaker(sessionId, message, 'away')
+  })
+}
+
 /** How long after a session is taken up it is known whether it ran on (queueRanOn), at the latest. */
 const RAN_ON_KNOWN_MS = 1000
 

@@ -70,6 +70,10 @@ export interface FilesApi {
   folderEntries(folder: string, sub: string): Promise<FolderListing | FolderApart | null>
   /** Copies files and folders dropped from the file manager into a folder of a session's folder, writing over nothing; null when it is not one. */
   copyIntoFolder(folder: string, sub: string, sources: string[]): Promise<CopiedIn | null>
+  /** Gets a file ready to be dragged, as the button goes down on it. */
+  readyDragOut(path: string): void
+  /** Goes on with a drag of the page as one of the system's, of the file itself, which other programs take a copy of. */
+  dragFileOut(path: string): void
   /** What git says of a session's folder's files (see parseFileMarks); null outside git. */
   folderStatus(folder: string): Promise<{ out: string; under: string } | null>
   /** Tells onFolderChanged when something in a session's folder changes, until unwatchFolder. False when it cannot be watched. */

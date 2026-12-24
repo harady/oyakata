@@ -7,6 +7,7 @@ import type { TerminalLink } from './chatTerminal'
 import { claudePermissionOnScreen, drawsText, isTerminalShiftEnter, readAgentEndedMark, isTerminalYenKey, osc52Text, terminalClipboardWrites, claudeInputEmpty, claudeInputTyped, codexInputEmpty, selectorOpen, type Session } from '@oyakata/core'
 import type { TerminalSize } from '../../shared/api'
 import { t } from './i18n'
+import { draggedFromList } from './dragOut'
 import { droppedFiles } from './files'
 import { entries, currentPool, poolElement, settingsSource, composing, lastInputAt, typedAfterMail, firstMessages, outputAt, startedIn } from './terminalState'
 import type { Drawing, Entry } from './terminalTypes'
@@ -360,6 +361,8 @@ export function makeDrawing(session: Session, e: Entry): Drawing {
     ev.dataTransfer.dropEffect = 'copy'
   })
   host.addEventListener('drop', (ev) => {
+    // A file of the app's file list is the pane's to write in (see pane.tsx).
+    if (draggedFromList()) return
     if (!ev.dataTransfer?.types.includes('Files')) return
     ev.preventDefault()
     typeFiles(Array.from(ev.dataTransfer.files))

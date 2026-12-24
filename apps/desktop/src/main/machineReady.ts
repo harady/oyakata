@@ -18,7 +18,7 @@ import { FarError, farId, prepareFar, type FarProgress, type FarReady, type Star
 import { farEnv, farProgram, farProgramProblem, keepFarFilesOf, putFarFiles, tidyFar, type FarSaid } from './farSession'
 import type { FarFile } from '../shared/farJobs'
 import { movingSessions } from './mainContext'
-import { noteMachineIdentity } from './machineIdentity'
+import { noteMachineIdentity, timesReplaced } from './machineIdentity'
 import { sideProgramThere } from './sideProgram'
 import type { StartPiped } from '../shared/pipedProgram'
 import { startOn, startQuietlyOn, type Machine } from './machineStart'
@@ -279,10 +279,14 @@ async function reachMachine(machine: Machine, replace: boolean, quietMs?: number
     ...(quietMs ? { start: startQuietlyOn, ms: quietMs } : {}),
   })
   if (answer.ok) {
+    const key = machineName(machine)
+    const before = timesReplaced(key)
     noteReached(machine, far)
-    // Its state not read names no session: none is ended then.
-    const state = stateNamingSessions()
-    if (state) keepOnlyOnMachine(machine, state.sessions.map((s) => s.id))
+    // Once it has said it is the one they were on. Its state not read names no session: none is ended then.
+    void machineSaidWho(key).then((said) => {
+      const state = said && timesReplaced(key) === before ? stateNamingSessions() : null
+      if (state) keepOnlyOnMachine(machine, state.sessions.map((s) => s.id))
+    })
     // Asked quietly, what is there is not looked at again: most often only the way there is gone.
   } else if (!quietMs && !answer.replacing && ready.get(machineName(machine)) === parts) ready.delete(machineName(machine))
   return answer

@@ -18,7 +18,9 @@ import { savedSettings } from './appState'
 import { conversationFile, openConversation } from './chatRead'
 import { codexOverOn } from './chatWatch'
 import { handOverToCodex, takesHandOver } from './codexHandOver'
-import { farAgents, putFarFile } from './farSession'
+import { machineName } from './farConversations'
+import { AnotherMachine, farAgents, putFarFile } from './farSession'
+import { machineWord } from './machineIdentity'
 import { farMoveTarget, forgetSentTo, moveInFar, takeBackFar } from './farWorktrees'
 import { filesCleared, machineEnv, machineParts, machineSide, reachForFolder } from './machineReady'
 import { startOn } from './machineStart'
@@ -29,6 +31,8 @@ import { placeNow } from './worktrees'
 /** What a plan to move there was made from, for the move itself. */
 interface There {
   machine: Machine
+  /** Which machine that was (see machineWord), when it was known. */
+  word: string | null
   source: MoveSource
   /** Commits that are there and here. */
   known: string[]
@@ -133,7 +137,7 @@ export async function planThere(session: Moving, target: string): Promise<PlanTh
       sends: { machine: machineKey(target)!, recordBytes, ...(over?.compacted ? { compacted: over.cut ? 'cut' as const : 'whole' as const } : {}), commits, changed: source.changed, deleted: source.deleted, stays: source.stays },
       // What is there may change too, and with it which commits go.
       revision: JSON.stringify([source.state, root, branch, session.vendorSessionId, which]),
-      there: { machine, source, known, branch },
+      there: { machine, word: machineWord(machineName(machine)), source, known, branch },
     }
   } catch (err) {
     console.warn(`A move to another machine could not be looked at: ${err instanceof Error ? err.message : String(err)}`)
@@ -141,6 +145,7 @@ export async function planThere(session: Moving, target: string): Promise<PlanTh
   }
 }
 
+const ANOTHER = 'Another machine answers to this name now, so the conversation stays where it was.'
 const STILL_THERE = 'A worktree made for it is still there:'
 
 /**
@@ -169,7 +174,7 @@ async function giveToCodex(machine: Machine, cwd: string, items: readonly CodexI
  * on here.
  */
 export async function moveThere(session: Moving, plan: PlanThere, there: There, keep: (set: Record<string, unknown>, unset: string[]) => Promise<boolean>): Promise<WorkLocationResult> {
-  const { machine, source, known, branch } = there
+  const { machine, word, source, known, branch } = there
   const id = randomUUID()
   let folder: string | undefined
   const sent: string[] = []
@@ -185,7 +190,7 @@ export async function moveThere(session: Moving, plan: PlanThere, there: There, 
     const send = async (path: string, name: string): Promise<string> => {
       const bytes = (await stat(path)).size
       if (bytes > FAR_FILE_MAX_BYTES) throw new Error('What is to be sent is larger than 100 MB.')
-      const there = await putFarFile((command) => startOn(machine, command), await machineParts(machine), session.id, { path, name, bytes })
+      const there = await putFarFile((command) => startOn(machine, command), await machineParts(machine), session.id, { path, name, bytes }, word)
       sent.push(there)
       return there
     }
@@ -195,6 +200,7 @@ export async function moveThere(session: Moving, plan: PlanThere, there: There, 
     // Both to their end: one that comes there after the other failed is taken back too.
     await Promise.allSettled(sending)
     const [carried, bundle] = await Promise.all(sending)
+    if (word && machineWord(machineName(machine)) !== word) throw new Error(ANOTHER)
     const { branchPrefix } = worktreeOptions(savedSettings())
     const made = await moveInFar(plan.root, { id, bundle, commit: source.commit, changes: packed.changes, branch, inside: source.inside, branchPrefix })
     if (!made.ok) return { ok: false, error: made.error }
@@ -228,7 +234,7 @@ export async function moveThere(session: Moving, plan: PlanThere, there: There, 
     done = await keepAs(id)
     return done ? { ok: true, cwd: made.cwd, goesOn: { vendorSessionId: id, carried: carried! } } : { ok: false, error: 'The new location could not be saved, so the conversation stays where it was. A worktree made for it is still there:', left: made.path }
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    return { ok: false, error: err instanceof AnotherMachine ? ANOTHER : err instanceof Error ? err.message : String(err) }
   } finally {
     if (!done && sent.length && !(await forgetSentTo(plan.root, sent).catch(() => false))) console.warn('What was sent for a move that failed is still on that machine, until its old files are looked at.')
     if (folder) await rm(folder, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 }).catch(() => {})

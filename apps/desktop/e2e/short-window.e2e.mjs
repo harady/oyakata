@@ -89,15 +89,19 @@ for (const [kind, message, card] of [['permission', 'build', '.composer .approva
     const page = await app.firstWindow()
     const box = page.locator('.composer-box textarea')
     await box.waitFor()
-    // A hidden window sets its own size again when it is first shown: wait for that, then shrink it.
-    await page.waitForTimeout(1500)
-    // The smallest window, zoomed in once or twice, as the app's own zoom allows.
-    await app.evaluate(({ BrowserWindow }) => {
-      const win = BrowserWindow.getAllWindows()[0]
-      win.setContentSize(800, 500)
-      win.webContents.setZoomFactor(1.25)
-    })
-    await page.waitForFunction(() => innerHeight < 450)
+    // The smallest window, zoomed in once or twice, as the app's own zoom allows. A hidden window sets its
+    // own size again when it is first shown, however long that takes: shrink it until it stays so.
+    let short = 0
+    for (const end = Date.now() + 30_000; short < 4 && Date.now() < end; ) {
+      await app.evaluate(({ BrowserWindow }) => {
+        const win = BrowserWindow.getAllWindows()[0]
+        win.setContentSize(800, 500)
+        win.webContents.setZoomFactor(1.25)
+      })
+      await page.waitForTimeout(500)
+      short = await page.evaluate(() => innerHeight < 450) ? short + 1 : 0
+    }
+    if (short < 4) throw new Error(`the window stays ${await page.evaluate(() => innerHeight)}px high`)
     await box.fill(message)
     await box.press('Enter')
     await page.locator(card).waitFor({ timeout: 20_000 })
@@ -142,6 +146,8 @@ const audit = (page, scope) =>
       const r = el.getBoundingClientRect()
       const style = getComputedStyle(el)
       if (r.width < 2 || r.height < 2 || style.visibility === 'hidden' || style.display === 'none' || el.closest('[hidden], [inert], [aria-hidden=true]')) continue
+      // Not seen until its row is pointed at (“+ Also send” over the end of an agent's row).
+      if (style.opacity === '0') continue
       // Folded away in a closed <details> (its summary aside): not drawn, though it may still be given a place.
       if (el.closest('details:not([open])') && !el.closest('summary')) continue
       // Where it can be seen: what lies out of a scrolled area is not on screen, so it is left out.

@@ -1,7 +1,7 @@
 import { claudeInputEmpty, codexInputEmpty, selectorOpen, type ChatAttachment, type TurnSource } from '@oyakata/core'
 import { t } from './i18n'
 import { firstMessageDone, firstMessageWaiting } from './firstMessages'
-import { keepFirstMessage } from './heldMessages'
+import { keepFirstMessage, layFirstAside } from './heldMessages'
 import { entries, firstMessages, lastInputAt, mailHolds, isHeld, inputWithin, outputAt, untrusted } from './terminalState'
 import type { Entry, FirstMessage } from './terminalTypes'
 import { replaying, screenLines } from './terminalScreen'
@@ -65,6 +65,8 @@ function drawnAt(sessionId: string, e: Entry): number {
  * One of the person's or of an agent's that nobody hears the end of is kept beyond this page until
  * it goes (keepFirstMessage). `left`: it is one a page before this one kept, sent as it would have
  * been, or, with 'box', only put in the agent's box, once that is empty and the agent at rest.
+ * Its session put away meanwhile (its workbench sleeps, say), it is laid aside until that is taken up
+ * again (see giveFirstBack).
  */
 export function sendWhenReady(
   sessionId: string,
@@ -78,7 +80,8 @@ export function sendWhenReady(
   const giveUpAt = Date.now() + mostMs
   // Whoever is told by then whether it went is told only once a chat has opened its conversation and taken it.
   const whileOpening = () => (mostMs === Infinity ? undefined : Math.max(0, giveUpAt - Date.now()))
-  if (!onDone && !turnCome && (files.source === 'composer' || files.source === 'session-new')) {
+  const kept = !onDone && !turnCome && (files.source === 'composer' || files.source === 'session-new')
+  if (kept) {
     keepFirstMessage(sessionId, { text, vendor: files.vendor, ...(files.attachments.length ? { attachments: files.attachments } : {}) })
   }
   const old = firstMessages.get(sessionId)
@@ -91,6 +94,11 @@ export function sendWhenReady(
     let tick = since
     const timer = setInterval(() => {
       const e = entries.get(sessionId)
+      if (kept && !e) {
+        clearInterval(timer)
+        layFirstAside(sessionId)
+        return firstMessageDone(sessionId)
+      }
       const running = !!e && e.status !== 'not-started' && e.status !== 'exited' && (!turnCome || turnCome() === true)
       const now = Date.now()
       // Time this look came late does not count (see above).
@@ -108,6 +116,8 @@ export function sendWhenReady(
     return
   }
   let tick = Date.now()
+  // One just started may have no pane yet to make its entry.
+  let seen = left === 'box'
   const m: FirstMessage = {
     text,
     vendor: files.vendor,
@@ -119,6 +129,13 @@ export function sendWhenReady(
     since: tick,
     timer: setInterval(() => {
       const e = entries.get(sessionId)
+      if (e) seen = true
+      else if (kept && seen) {
+        clearInterval(m.timer)
+        firstMessages.delete(sessionId)
+        layFirstAside(sessionId)
+        return firstMessageDone(sessionId)
+      }
       const d = e?.drawing
       const now = Date.now()
       // Time this look came late does not count (see above).
@@ -141,14 +158,8 @@ export function sendWhenReady(
       if (isHeld(sessionId) || (e && untrusted.has(sessionId)) || waitsForHost(sessionId, e) || (turnCome && !d?.opened)) m.since = now
       if (m.toBox) {
         // Nobody waits for it: it is never given up while its session is here, and says nothing.
-        // Put away meanwhile (its worktree sleeps, say): what is kept stays, for when it is taken up again.
-        if (!e) {
-          clearInterval(m.timer)
-          firstMessages.delete(sessionId)
-          return firstMessageDone(sessionId)
-        }
         // It may have drawn all it does before this began; a shell still starting it has not come to rest.
-        if (!d?.opened || replaying(d) || now - Math.max(m.lastOutputAt, outputAt.get(sessionId) ?? 0) < READY_AFTER_QUIET_MS) return
+        if (!e || !d?.opened || replaying(d) || now - Math.max(m.lastOutputAt, outputAt.get(sessionId) ?? 0) < READY_AFTER_QUIET_MS) return
         if (!['waiting', 'quiet', ...(m.lastOutputAt ? ['running'] : [])].includes(e.status) || inputWithin(sessionId, READY_AFTER_QUIET_MS) || mailHolds.has(sessionId)) return
         const screen = screenLines(sessionId)
         if (!screen.some((line) => line.trim()) || selectorOpen(screen)) return

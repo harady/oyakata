@@ -323,7 +323,7 @@ function App() {
   }
 
   const sessions = phase.kind === 'live' ? (phase.snapshot?.sessions ?? []) : []
-  useEffect(() => tellComputerList(phase.kind === 'live' && phase.connected, phase.kind === 'live' ? (phase.snapshot?.sessions ?? []) : []), [phase])
+  useEffect(() => tellComputerList(phase.kind === 'live' && phase.connected, phase.kind === 'live' ? (phase.snapshot?.sessions ?? []) : [], phase.kind === 'unpaired'), [phase])
   const turns = phoneTurns(sessions).filter((s) => answered.get(s.id) !== s.since)
   // Items' questions, from a computer that has items (an older one sends none).
   const asks = phase.kind === 'live' && phoneHas('items') ? (phase.snapshot?.asks ?? []) : []

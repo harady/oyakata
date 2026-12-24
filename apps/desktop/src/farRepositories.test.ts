@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
@@ -73,5 +73,16 @@ test('a repository is agreed to once for each folder there, and again when it is
   assert.equal(repositoryToAgree(root, url), null)
   forgetRepositoriesOn('ssh:box')
   assert.ok(repositoryToAgree(root, url))
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), {})
+})
+
+test('what was agreed to is taken out of a file that could not be read at the start, or not said to be', () => {
+  const file = join(dir, 'held.json')
+  mkdirSync(file)
+  startFarRepositories(file)
+  assert.equal(forgetRepositoriesOn('ssh:box'), false)
+  rmSync(file, { recursive: true })
+  writeFileSync(file, JSON.stringify({ 'ssh://box/work': 'example/app' }))
+  assert.equal(forgetRepositoriesOn('ssh:box'), true)
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), {})
 })
