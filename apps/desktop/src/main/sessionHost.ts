@@ -337,6 +337,7 @@ class HostConnection {
   /** Permission prompts the host holds for the app, and what to do if the agent hangs up. */
   private readonly prompts = new Map<number, () => void>()
   readonly endsAgain: boolean
+  readonly takesAll: boolean
   closed = false
   private closedDone: () => void = () => {}
   /** Resolves once it has closed, and every terminal it ran has been reported ended. */
@@ -360,8 +361,11 @@ class HostConnection {
     readonly machine: string | null = null,
     /** What it was asked to end and has not; null for one of an earlier version, which does not say. */
     ending: readonly HostEnding[] | null = null,
+    /** Its program, by which it is known whether it runs on Windows. */
+    execPath: unknown = null,
   ) {
     this.endsAgain = !!ending
+    this.takesAll = typeof execPath === 'string' && /\.exe$/i.test(execPath)
     endingHostCame(this, ending)
     for (const t of found) if (typeof t?.id === 'string' && typeof t.pid === 'number') this.found.set(t.id, t)
     // Told once the app has its listener on (it connects before it asks for anything).
@@ -867,7 +871,7 @@ function connectionOn(socket: Socket, hello: Extract<FromHost, { t: 'hello' }>):
     console.warn('The session host stopped on its own')
     // Those no window took up ended with it too: nothing else says so.
     for (const id of untaken) foundStatusListener?.(id, { status: 'exited', source: 'none' })
-  }, null, endingOf(hello))
+  }, null, endingOf(hello), hello.execPath)
   // How its sessions share the computer, as the settings say now (see sessionCpu.ts).
   c.send({ t: 'cpu', ...cpuShare() })
   return c
@@ -932,7 +936,7 @@ async function reachMachine(key: string, machine: Machine, command: readonly str
     run.stop()
     console.warn(`The session host on ${key} went`)
     for (const id of untaken) foundStatusListener?.(id, { status: 'exited', source: 'none' })
-  }, key, endingOf(hello))
+  }, key, endingOf(hello), hello.execPath)
   machineHosts.set(key, c)
   holdOpen(machine, hello.pid)
   // Its connect ended (the machine shut down, the network went): so did the connection.

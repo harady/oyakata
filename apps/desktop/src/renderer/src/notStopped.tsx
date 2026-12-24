@@ -20,13 +20,14 @@ export function useNotStopped(): readonly NotStopped[] {
   return list
 }
 
-function sayOne({ title: given, machine, state }: NotStopped): string {
+function sayOne({ title: given, machine, pid, state }: NotStopped): string {
   const title = given || t('Session')
   if (state === 'apart') return t('Oyakata is not connected to {machine}, so it cannot tell whether "{title}" has stopped.', { machine: machine ?? '', title })
   const said = machine
     ? t('"{title}" on {machine} has not stopped yet. It may still be running.', { title, machine })
     : t('"{title}" has not stopped yet. It may still be running.', { title })
-  return state === 'quit' ? `${said} ${t('Quit Oyakata to end it.')}` : said
+  if (state === 'again') return said
+  return `${said} ${state === 'quit' ? t('Quit Oyakata to end it.') : t('Oyakata cannot end it. Its process ID is {pid}.', { pid })}`
 }
 
 function StopAgain(props: { list: readonly NotStopped[]; title?: string }) {

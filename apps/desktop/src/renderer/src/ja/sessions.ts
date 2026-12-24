@@ -17,6 +17,7 @@ export const sessions: Readonly<Record<string, string>> = {
   '"{title}" has not stopped yet. It may still be running.': '「{title}」はまだ停止していません。動き続けている可能性があります。',
   '"{title}" on {machine} has not stopped yet. It may still be running.': '{machine} の「{title}」はまだ停止していません。動き続けている可能性があります。',
   'Quit Oyakata to end it.': 'Oyakata を終了すると停止します。',
+  'Oyakata cannot end it. Its process ID is {pid}.': 'Oyakata からは停止できません。プロセス ID は {pid} です。',
   'Oyakata is not connected to {machine}, so it cannot tell whether "{title}" has stopped.': '{machine} に接続していないため、「{title}」が停止したか分かりません。',
   '{count} sessions have not stopped yet. They may still be running.': '{count} 件のセッションがまだ停止していません。動き続けている可能性があります。',
   'Whether {count} sessions have stopped cannot be confirmed. They may still be running.': '{count} 件のセッションが停止したか確認できません。動き続けている可能性があります。',

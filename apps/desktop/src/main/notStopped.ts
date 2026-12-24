@@ -11,6 +11,8 @@ export interface EndingHost {
   readonly machine: string | null
   /** Whether it can be asked to end one again. One of an earlier version forgets a session as it is asked. */
   readonly endsAgain: boolean
+  /** Whether what it runs ends as it does, as on Windows. */
+  readonly takesAll: boolean
   endAgain(id: string, pid: number): void
 }
 
@@ -50,7 +52,8 @@ export function notStopped(): NotStopped[] {
     key: e.key,
     title: e.title,
     ...(e.machine ? { machine: e.machine.slice(e.machine.indexOf(':') + 1) } : {}),
-    state: !e.host ? 'apart' : e.host.endsAgain ? 'again' : 'quit',
+    pid: e.pid,
+    state: !e.host ? 'apart' : e.host.endsAgain ? 'again' : e.host.takesAll ? 'quit' : 'alone',
   }))
 }
 

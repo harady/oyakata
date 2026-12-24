@@ -1,7 +1,7 @@
 // End-to-end check that a session whose program does not end when it is stopped or removed is told
 // of: a line says so and offers to stop it again, the Resource manager lists it also once the
 // line was dismissed, and the app closed and opened again still tells of it. With a session host of
-// an earlier version, which cannot be asked again, the line says what ends it. Hidden like
+// an earlier version, which cannot be asked again, the line says what ends it, if anything does. Hidden like
 // layout.e2e.mjs.
 //
 //   pnpm build && node e2e/not-stopped.e2e.mjs
@@ -189,12 +189,15 @@ try {
   all.push(ends)
   before.refuse()
   void page.evaluate(() => window.oyakata.stopProcess('s_ends')).catch(() => {})
-  check('there the line says what ends it', await until(async () => (await said(page)) === '"Ends" has not stopped yet. It may still be running. Quit Oyakata to end it.', 25_000), await said(page))
+  // On Windows what a host runs ends with it; elsewhere one that would not end does not.
+  const windows = process.platform === 'win32'
+  const more = windows ? /Quit Oyakata to end it\.$/ : /Oyakata cannot end it\. Its process ID is \d+\.$/
+  check('there the line says what ends it, or that Oyakata cannot', await until(async () => (await said(page)).startsWith('"Ends" has not stopped yet. It may still be running. ') && more.test(await said(page)), 25_000), await said(page))
   check('and offers nothing that would do nothing', (await bar(page).getByRole('button', { name: 'Stop again' }).count()) === 0)
   before.allow()
   await quit(app)
   app = null
-  check('quitting ends it, as said', await until(() => !alive(ends)))
+  check(windows ? 'quitting ends it, as said' : 'quitting does not, as said', windows ? await until(() => !alive(ends)) : alive(ends))
 } catch (error) {
   check('the check ran to its end', false, String(error?.stack ?? error))
 } finally {

@@ -12,9 +12,9 @@ const { ENDING_MS, endAsked, endedNow, endingHostCame, endingHostGone, endThemAg
 mock.timers.enable({ apis: ['setTimeout'] })
 const told: NotStopped[][] = []
 onNotStopped((list) => told.push(list), (id) => (id === 's_named' ? 'Fix the login' : undefined))
-const hostOf = (machine: string | null, endsAgain = true) => {
+const hostOf = (machine: string | null, endsAgain = true, takesAll = true) => {
   const asked: number[] = []
-  return { machine, endsAgain, asked, endAgain: (_id: string, pid: number) => void asked.push(pid) }
+  return { machine, endsAgain, takesAll, asked, endAgain: (_id: string, pid: number) => void asked.push(pid) }
 }
 const states = () => notStopped().map(({ title, machine, state }) => [title, machine, state])
 
@@ -54,6 +54,12 @@ test('a host of an earlier version is not asked again', async () => {
   assert.deepEqual(states(), [['Fix the login', undefined, 'quit']])
   assert.equal(await endThemAgain([notStopped()[0]!.key]), false)
   assert.equal(host.asked.length, 0)
+  // Where its programs do not end with it, quitting is not said to end them.
+  const elsewhere = hostOf('ssh:build-box', false, false)
+  endAsked(elsewhere, 's_named', 9)
+  mock.timers.tick(ENDING_MS)
+  assert.deepEqual([notStopped()[1]!.state, notStopped()[1]!.pid], ['alone', 9])
+  endedNow(elsewhere, 9)
   // This computer's host takes what it runs with it.
   endingHostGone(host)
   assert.equal(notStopped().length, 0)

@@ -62,11 +62,13 @@ export interface NotStopped {
   title: string
   /** The machine it runs on, by name, when not this computer. */
   machine?: string
+  pid: number
   /**
-   * `again`: it can be asked to end again. `quit`: not by the session host that runs it, one of an
-   * earlier version; it ends with that. `apart`: its machine is not connected, so it cannot be told.
+   * `again`: it can be asked to end again. The session host of an earlier version cannot be asked:
+   * `quit`, on Windows, where its programs end with it; `alone` elsewhere, where they do not.
+   * `apart`: its machine is not connected, so it cannot be told.
    */
-  state: 'again' | 'quit' | 'apart'
+  state: 'again' | 'quit' | 'alone' | 'apart'
 }
 
 /** What a session takes, with everything it has started. */
