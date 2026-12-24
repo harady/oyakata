@@ -41,7 +41,7 @@ export const ASK_AT_ONCE_MS = 2_000
 /** The most kept to be asked about: past it, the first are let go. */
 const OPEN_MOST = 20
 
-const newId = (): string => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('')
+export const newId = (): string => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('')
 
 function readOpen(raw: unknown): OpenMessage[] {
   return (Array.isArray(raw) ? raw : []).filter((m): m is OpenMessage =>

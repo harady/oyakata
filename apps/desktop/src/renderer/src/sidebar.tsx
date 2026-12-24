@@ -108,6 +108,7 @@ import { resetTimeText } from './limitBand'
 import { SubagentDialog } from './subagentDialog'
 import type { RepositoryPullRequest } from './appHooks/usePullRequests'
 import { RowPullRequests } from './rowPullRequests'
+import { rowWidth } from './rowWidth'
 import { ArrowIcon, AttentionBadge, AttentionDot, ClockIcon, ListIcon, MutedIcon, PinIcon, ProjectMark, PlusIcon, PullRequestBadge, PullRequestsBadge, SessionStatusBadge, StatusBadge, WindowIcon } from './badges'
 import type { DraftWorktreeAttempt } from './newSession'
 import { askToRemove, showsChat } from './appHelpers'
@@ -825,7 +826,7 @@ function SidebarLists(props: {
                 setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY, from: e.currentTarget })
               }}
             >
-              <span className="s-line">
+              <span className="s-line" ref={rowWidth}>
                 <AgentMark vendor={s.vendor} size={14} />
                 <span className="s-title">{s.title}</span>
                 <SessionStatusBadge sessionId={s.id} status={statusOf(s.id)} />
@@ -1458,7 +1459,7 @@ function SidebarLists(props: {
                                 props.onDragEnd()
                               }}
                             >
-                              <span className="s-line">
+                              <span className="s-line" ref={rowWidth}>
                                 <AgentMark vendor={s.vendor} size={14} />
                                 <span className="s-title">{s.title}</span>
                                 {machine && <span className="s-machine" title={machine.label}>{machine.name}</span>}
