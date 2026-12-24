@@ -196,7 +196,7 @@ async function open(lang, { stories = {}, sessions, workbenches, settings = {}, 
     // The app gives a hidden window its usual size once it is first drawn, which may come after the one asked for here.
     let right = 0
     await until('the window at its size', async () => {
-      if (await page.evaluate(([w, h]) => Math.abs(innerWidth - w) <= 8 && Math.abs(innerHeight - h) <= 8, size)) return ++right >= 10
+      if (await page.evaluate(([w, h]) => Math.abs(innerWidth - w) <= 20 && Math.abs(innerHeight - h) <= 20, size)) return ++right >= 10
       right = 0
       await fit()
       return false
@@ -364,7 +364,7 @@ const SCENES = {
       sessions: (projects) => [
         { id: 's_old', vendor: 'claude', cwd: join(projects, 'shop-api'), title: w.phoneTitle },
         { id: 's_returns', vendor: 'claude', cwd: join(projects, 'docs'), title: w.phoneDocs },
-        { id: 's_web', vendor: 'claude', cwd: join(projects, 'shop-web'), title: w.web },
+        { id: 's_web', vendor: 'claude', cwd: join(projects, 'shop-web'), title: w.web, worktree: { root: join(projects, 'shop-web'), path: join(projects, 'shop-web'), branch: 'show-more' } },
       ],
       workbenches: [
         { id: 'wb_shop', name: w.shop, layout: split('sp', 'row', pane('p_1', 's_old'), pane('p_2', 's_returns')) },
@@ -389,7 +389,11 @@ const SCENES = {
       const opened = app.waitForEvent('window')
       await app.evaluate(({ BrowserWindow }, url) => {
         const w = new BrowserWindow({ width: 780, height: 1688, useContentSize: true, frame: false, x: -32000, y: -32000, show: false, skipTaskbar: true, focusable: false, webPreferences: { backgroundThrottling: false, zoomFactor: 2 } })
-        w.once('ready-to-show', () => w.showInactive())
+        w.once('ready-to-show', () => {
+          w.showInactive()
+          // Taller than the screen, which a window can only be once it is there.
+          w.setContentSize(780, 1688)
+        })
         void w.loadURL(url)
       }, `http://127.0.0.1:${port}/#pair=${code}`)
       const phone = await opened
@@ -397,6 +401,8 @@ const SCENES = {
       await until('three things in Your turn', async () => (await turns.locator('.turn-list > li').count()) === 3 && (await turns.locator('.approval').count()) === 1, 40_000).catch(async (err) => {
         throw new Error(`${err.message}; the phone shows: ${await phone.locator('body').innerText()}`)
       })
+      await phone.getByRole('button', { name: t('Not now') }).click()
+      await until('the phone at its size', () => phone.evaluate(() => innerHeight >= 830), 10_000)
       await take(app, picture(lang, 'phone-your-turn'), { phone: true, settle: 1500 })
       await phone.locator('.phone-sessions .phone-session', { hasText: w.web }).first().click()
       await phone.locator('.phone-changes').click()
@@ -407,7 +413,9 @@ const SCENES = {
         await list.getByRole('button', { name: t('Refresh') }).click()
         await sleep(1500)
         return false
-      }, 60_000)
+      }, 60_000).catch(async (err) => {
+        throw new Error(`${err.message}; the phone shows: ${await list.innerText()}`)
+      })
       await words.click()
       const thread = list.locator('li', { hasText: w.prComment })
       await thread.getByRole('button', { name: t('Reply…') }).click()
