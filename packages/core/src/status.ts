@@ -132,6 +132,9 @@ export interface BackgroundTask {
   watch?: true
 }
 
+/** Read from what the agent does, not told by a hook: it asked its model or began to write, so a turn goes on. */
+export const TURN_GOES_ON = 'TurnGoesOn'
+
 /** Pure transition function. Unknown events leave the status unchanged. */
 export function nextStatus(prev: SessionStatus, event: StatusEvent): SessionStatus {
   if (event.kind === 'spawned') return 'running'
@@ -161,6 +164,9 @@ export function nextStatus(prev: SessionStatus, event: StatusEvent): SessionStat
     case 'PostToolUseFailure':
     case 'SubagentStart':
       return 'working'
+    // A subagent may wait for the person meanwhile.
+    case TURN_GOES_ON:
+      return prev === 'needs-approval' ? prev : 'working'
     // Asked for with /compact, the agent is busy till it is done. One that begins by itself is
     // not a turn: while the agent waits at its input box it ends with no Stop to follow, so the
     // status stays as it was (a turn that goes on is working already).
