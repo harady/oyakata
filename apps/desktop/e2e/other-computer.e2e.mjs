@@ -275,6 +275,18 @@ try {
   check('a permission is asked for', await until(async () => (await inTab("document.querySelectorAll('.phone-chat .approval button').length")) > 0, 30_000))
   await picture('other-computer-2-approval.png')
 
+  // ---- What the page tells this app of its sessions, to list them here ----
+  let told = null
+  check('the page tells its sessions, with only what a row shows', await until(async () => (told = await inTab('window.oyakataList("")'))?.sessions?.some((x) => x.id === 's_build' && x.title === 'Build' && x.status === 'needs-approval'), 20_000)
+    && told.live === true && told.sessions.length === 2 && told.sessions.every((x) => Object.keys(x).every((k) => ['id', 'title', 'projectName', 'vendor', 'status', 'unread', 'since'].includes(k))), JSON.stringify(told))
+  await inTab(`void (window.nextList = window.oyakataList(${JSON.stringify(told.rev)}).then((l) => l.rev))`)
+  check('asked with what it told, it waits for a change', (await inTab('Promise.race([window.nextList, new Promise((r) => setTimeout(() => r("waiting"), 1000))])')) === 'waiting')
+  // A chat asked for by the app opens as it is, even one that waits in "Your turn".
+  await inTab('history.back()')
+  check('back at the list', await until(async () => (await inTab("document.querySelectorAll('.phone-session').length")) === 2))
+  await inTab("location.hash = '#chat=s_build'")
+  check('#chat= opens that chat', await until(async () => (await inTab("document.querySelectorAll('.phone-chat .approval button').length")) > 0, 10_000), (await text()).slice(0, 300))
+
   // ---- What waits there is told here ----
   const tabCount = () => page.locator('.web-tab .wb-badge').allInnerTexts().then((all) => all.join())
   const benchCount = () => page.locator('.workbench').first().locator('.wb-badge').allInnerTexts().then((all) => all.join())
@@ -289,6 +301,7 @@ try {
   await picture('other-computer-5-waiting.png')
   await inTab("[...document.querySelectorAll('.phone-chat .approval button')].find((b) => /^(Allow|Yes)/.test(b.innerText.trim())).click()")
   check('answered, the permission is no longer counted', await until(async () => !(await benchCount()).includes('!')), await benchCount())
+  check('and the page told the app it changed', typeof (await inTab('window.nextList')) === 'string' && (await inTab('window.nextList')) !== told.rev)
   check('what is done there is counted as waiting', await until(async () => (await benchCount()) === '✓ 1', 20_000), await benchCount())
   await homePage.getByRole('button', { name: 'Settings' }).click()
   await settings.locator('.settings-nav').getByRole('button', { name: 'Phone' }).click()

@@ -2,7 +2,7 @@
 // Settings → Phone there), reached at an address of its own. A computer is known by an ID made from
 // that address alone, so the tab's storage can be tied to it and nothing else.
 
-import type { AttentionSummary } from './status.ts'
+import type { AttentionSummary, SessionStatus } from './status.ts'
 
 import { parseRelayInvite } from './relay.ts'
 
@@ -28,6 +28,89 @@ export function otherComputerTitle(name: string, { needsApproval, waiting }: Att
 export function readOtherComputerTitle(title: string): { name: string } & AttentionSummary {
   const [, , asks, , done, name] = /^\((!(\d{1,4}))? ?(✓(\d{1,4}))?\) (.+)$/s.exec(title) ?? []
   return name && (asks || done) ? { name, needsApproval: Number(asks ?? 0), waiting: Number(done ?? 0) } : { name: title, needsApproval: 0, waiting: 0 }
+}
+
+/**
+ * What another computer's page tells the app whose tab it is in of that computer's sessions, to list
+ * them beside its own (see mobile/pageList.ts). Only what a row shows: no conversation, no folder.
+ */
+export interface ComputerList {
+  /** Which telling this is: asked with it, the page answers once it has another. */
+  rev: string
+  /** Whether the page reaches its computer now; if not, these are the sessions it saw last. */
+  live: boolean
+  sessions: ComputerListSession[]
+}
+
+export interface ComputerListSession {
+  id: string
+  title: string
+  projectName?: string
+  vendor: string
+  /** Missing for a status this app does not know (from a newer one). */
+  status?: SessionStatus
+  unread: boolean
+  /** When it last changed to what it is doing now. */
+  since: number
+}
+
+/** The most sessions taken from one computer. */
+export const COMPUTER_LIST_MAX = 200
+const LIST_REV = /^[a-z0-9]{1,16}:\d{1,12}$/
+const LIST_ID = /^[A-Za-z0-9_-]{1,80}$/
+const LIST_VENDOR = /^[a-z0-9][a-z0-9-]{0,39}$/
+const LIST_TEXT_MAX = 200
+const STATUSES: Record<SessionStatus, true> = { 'not-started': true, running: true, working: true, 'needs-approval': true, waiting: true, background: true, quiet: true, exited: true }
+// Controls and line breaks part words; format characters (those that turn the writing direction among
+// them), private and unassigned ones, halves of a character, and letters drawn as nothing or as a blank go.
+const BREAKS = /[\p{Cc}\p{Zl}\p{Zp}]/gu
+const UNSEEN = /[\p{Cf}\p{Co}\p{Cn}\p{Cs}\p{Default_Ignorable_Code_Point}\u{2800}]/gu
+
+/** Text from another computer as one line that shows all it holds, or null when nothing is left. */
+function listText(value: unknown, max: number): string | null {
+  if (typeof value !== 'string') return null
+  const text = value.slice(0, max * 4).replace(BREAKS, ' ').replace(UNSEEN, '').replace(/\s+/g, ' ').trim()
+  return text ? [...text].slice(0, max).join('') : null
+}
+
+/**
+ * A list another computer's page told, as this app takes it: it comes from another computer, so its
+ * shape is checked, its text made one line without what cannot be seen, and its length held. Null
+ * when it is not a list at all; a session that is not one is left out.
+ */
+export function readComputerList(value: unknown): ComputerList | null {
+  if (!value || typeof value !== 'object') return null
+  const { rev, live, sessions } = value as Record<string, unknown>
+  if (typeof rev !== 'string' || !LIST_REV.test(rev) || typeof live !== 'boolean' || !Array.isArray(sessions)) return null
+  const seen = new Set<string>()
+  const list: ComputerListSession[] = []
+  for (const s of sessions.slice(0, COMPUTER_LIST_MAX)) {
+    if (!s || typeof s !== 'object') continue
+    const { id, title, projectName, vendor, status, unread, since } = s as Record<string, unknown>
+    const name = listText(title, LIST_TEXT_MAX)
+    if (typeof id !== 'string' || !LIST_ID.test(id) || seen.has(id) || !name || typeof vendor !== 'string' || !LIST_VENDOR.test(vendor)) continue
+    seen.add(id)
+    const project = listText(projectName, LIST_TEXT_MAX)
+    list.push({
+      id,
+      title: name,
+      ...(project ? { projectName: project } : {}),
+      vendor,
+      ...(typeof status === 'string' && Object.hasOwn(STATUSES, status) ? { status: status as SessionStatus } : {}),
+      unread: unread === true,
+      since: typeof since === 'number' && Number.isFinite(since) && since > 0 ? since : 0,
+    })
+  }
+  return { rev, live, sessions: list }
+}
+
+/**
+ * The one thing the app runs in another computer's page: ask for its list, answered at once when it
+ * has another than `rev` (none yet: any), else once it has. Null from a page that tells none (an older one).
+ */
+export function computerListAsk(rev: string | null): string {
+  const since = rev !== null && LIST_REV.test(rev) ? rev : ''
+  return `typeof window.oyakataList === 'function' ? window.oyakataList(${JSON.stringify(since)}) : null`
 }
 
 // The scheme, the host and the port, then the computer's own ID where a relay stands between

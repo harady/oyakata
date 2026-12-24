@@ -5,6 +5,7 @@
 
 import { answerPhoneItem, archivePhoneSession, installPhoneBridge, markItemSeen, readItemDone, markTurnRead, phoneFetch, phoneHas, phoneLink, readFromComputer, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, sendTerminalLine, setPhoneFeatures, setPhoneRelay, setPhoneStatuses, setPhoneToken, forgetPhoneMessages, giveBackLeftWaiting, setPhoneConnected, setPhoneSeenAt, settlePhoneMessages, startPhoneSession, takeApprovalEvent, waitingMessages, watchPhoneLink } from './bridge'
 import { pause, tryNow } from './linkWatch'
+import { tellComputerList } from './pageList'
 import { forgetRelay, keepRelay, RelayLink, relayInviteFromPage, RelayUnreached, type LinkFailure, type RelayWay } from './relayLink'
 import { closeNotes, inAppTab, onNoteTapped, refreshPush, showTurnBadge, tidyItemNotes, tidyNotes, turnPushOff } from './pagePush'
 import { PhoneSettings, PushOffer } from './phoneSettings'
@@ -125,6 +126,8 @@ function App() {
   const [answered, setAnswered] = useState<ReadonlyMap<string, number>>(new Map())
   // The session a tapped note named, until the list to find it in has come.
   const [noted, setNoted] = useState<string | null>(null)
+  /** A chat to open, even one that waits in "Your turn" (`#chat=…`, from the app this page is a tab of). */
+  const [wantedChat, setWantedChat] = useState<string | null>(null)
   // A tapped note's item the list does not have yet (it was older than the note): put in front once it does.
   const [wantedItem, setWantedItem] = useState<number | null>(null)
   // The turns and done items told to the computer as read: the list may still have them, so a note
@@ -277,6 +280,11 @@ function App() {
   // Opened at a session or an item's question (`#session=…`, `#item=…`, from a tapped note), or told so by a note tapped while open.
   useEffect(() => {
     const fromAddress = () => {
+      const chat = /(?:^|[#&])chat=([A-Za-z0-9_-]{1,80})/.exec(location.hash)?.[1]
+      if (chat) {
+        history.replaceState(null, '', location.pathname)
+        return setWantedChat(chat)
+      }
       const id = /(?:^|[#&])session=([A-Za-z0-9_-]{1,80})/.exec(location.hash)?.[1]
       const item = /(?:^|[#&])item=(\d{1,9})/.exec(location.hash)?.[1]
       if (!id && !item) return
@@ -308,6 +316,7 @@ function App() {
   }
 
   const sessions = phase.kind === 'live' ? (phase.snapshot?.sessions ?? []) : []
+  useEffect(() => tellComputerList(phase.kind === 'live' && phase.connected, phase.kind === 'live' ? (phase.snapshot?.sessions ?? []) : []), [phase])
   const turns = phoneTurns(sessions).filter((s) => answered.get(s.id) !== s.since)
   // Items' questions, from a computer that has items (an older one sends none).
   const asks = phase.kind === 'live' && phoneHas('items') ? (phase.snapshot?.asks ?? []) : []
@@ -361,6 +370,16 @@ function App() {
     setStarting(false)
     setOpen(null)
   }, [noted, listed])
+  // A chat the app asked for opens as it is, whether or not it waits for the person.
+  useEffect(() => {
+    if (!wantedChat || !listed) return
+    setWantedChat(null)
+    if (!sessions.some((s) => s.id === wantedChat)) return
+    setStarting(false)
+    setSettings(false)
+    if (open) showInstead(wantedChat)
+    else show(wantedChat)
+  }, [wantedChat, listed])
   const itemsNow = [...asks.map(askKey), ...done.map(doneKey), ...doneRest.map((r) => `${r.n}:${r.at}`)].join(' ')
   useEffect(() => {
     if (wantedItem !== null && takeItem(wantedItem)) setWantedItem(null)
