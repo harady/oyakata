@@ -29,6 +29,28 @@ export type * from './api/machines'
 export type * from './api/phone'
 export type * from './api/bots'
 
+/** A message a chat keeps until its agent's turn ends. */
+export interface QueuedMessage {
+  text: string
+  vendor: string
+  /**
+   * Files sent with it, as copies the agent can still read when it is handed over. Kept with the
+   * message, so one with files waits its turn too: going at once, it went before those typed first.
+   */
+  attachments?: readonly ChatAttachment[]
+}
+
+/** Why a session's queued messages wait for the person (Resume), or for the next turn: the last one failed, or the app was closed. */
+export type QueuePause = 'failed' | 'closed'
+
+/** The queued messages a window now gone kept for a session. */
+export interface LeftQueue {
+  messages: readonly QueuedMessage[]
+  pause?: QueuePause
+  /** Files attached to them that are there no more. */
+  missing?: readonly string[]
+}
+
 /** Part of a conversation, from where a line starts to the end of its last whole line. */
 export interface ChatPart {
   entries: ChatEntry[]
@@ -545,6 +567,10 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
    * terminal unasked is done by one window only. Told when it changes.
    */
   onOwnedTerminals(listener: (sessionIds: string[]) => void): () => void
+  /** The messages this window keeps for a session until its agent's turn ends (see main/queuedMessages.ts). */
+  keepQueued(sessionId: string, messages: readonly QueuedMessage[], pause?: QueuePause): void
+  /** What windows now gone kept for these sessions, this one's from now on. `anew`: this page has just loaded. */
+  takeQueued(sessionIds: string[], anew: boolean): Promise<Record<string, LeftQueue>>
   pickFolder(): Promise<string | null>
   /** Where a folder of this computer really is, its links followed; null when that cannot be said, or is on another. */
   realFolder(folder: string): Promise<string | null>
@@ -647,7 +673,7 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
    * while apart, with room on the computer, one a window shows first). `cutOff`: a restart cut it
    * off; null when the person has turned that off in the settings: it is marked unread, not asked.
    */
-  goOnTurn(sessionId: string, shown: boolean, since?: number, cutOff?: boolean): Promise<boolean | null>
+  goOnTurn(sessionId: string, shown: boolean, since?: number, cutOff?: boolean): Promise<boolean | 'never' | null>
   /** What a session the session host ran on with was waiting for that turn for when the app went away, and waits for still: its own turn, or only its work in the background, was cut off. */
   waitsToGoOn(sessionId: string): Promise<'turn' | 'background' | null>
   /**

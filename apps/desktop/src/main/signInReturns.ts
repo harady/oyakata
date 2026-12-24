@@ -93,6 +93,7 @@ async function listen(port: number, over: () => void, times: { open: number; qui
   }
   server.on('error', close)
   const again = (): void => {
+    clearTimeout(quiet)
     clearTimeout(last)
     if (!closed) last = setTimeout(close, times.open)
   }
