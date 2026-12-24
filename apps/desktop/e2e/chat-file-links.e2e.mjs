@@ -49,9 +49,14 @@ for (let row = 0; row < size.height; row++) dots[row * (size.width + 1)] = 0
 writeFileSync(join(cwd, 'white.png'), Buffer.concat([
   Buffer.from('89504e470d0a1a0a', 'hex'), part('IHDR', head), part('IDAT', deflateSync(dots)), part('IEND', Buffer.alloc(0)),
 ]))
+// On Windows, a path with a backslash before a sign that Markdown would take as escaped.
+const dotted = join(cwd, '.notes', '_draft.md')
+mkdirSync(dirname(dotted))
+writeFileSync(dotted, 'A draft')
+const onWindows = process.platform === 'win32'
 const messages = [
   { role: 'user', text: 'Show a section' },
-  { role: 'assistant', text: '[Cursor target](target.md#L40C4) and [Listen to the clip](voice.wav) and [Large picture](white.png) and [Play the clip](clip.webm) and [Plan elsewhere](../plan.md#L40C4)' },
+  { role: 'assistant', text: '[Cursor target](target.md#L40C4) and [Listen to the clip](voice.wav) and [Large picture](white.png) and [Play the clip](clip.webm) and [Plan elsewhere](../plan.md#L40C4)' + (onWindows ? `\n\nIt is at ${dotted} or [Draft link](${dotted})` : '') },
   { role: 'assistant', text: `A video the agent made: ![Demo clip](clip.webm)\n\nBy its full path: ![Same clip](${join(cwd, 'clip.webm').replaceAll('\\', '/')})\n\nAs a file address: ![Third clip](file:///${join(cwd, 'clip.webm').replaceAll('\\', '/').replace(/^\//, '')})\n\nA link, not an image: [Linked clip](file:///${join(cwd, 'clip.webm').replaceAll('\\', '/').replace(/^\//, '')})\n\nNot there: ![Gone clip](gone.webm)` },
 ]
 writeFileSync(join(logs, id + '.jsonl'), messages.map(({ role, text }, i) => JSON.stringify({
@@ -87,6 +92,14 @@ try {
     return [named, 'text' in await window.oyakata.readTextFile(named)]
   }, [file, linked]), [join(linked, 'target.md'), true])
   console.log('PASS a file named by where a linked folder really is opens in the editor')
+  if (onWindows) for (const said of [dotted, 'Draft link']) {
+    const draft = page.locator('.pane .tab.file-tab', { hasText: '_draft.md' })
+    await page.locator('.md .file-link', { hasText: said }).click()
+    await draft.waitFor({ timeout: 10_000 })
+    await draft.locator('.tab-x').click()
+    await draft.waitFor({ state: 'detached' })
+    console.log(`PASS a Windows path keeps its backslashes, and opens (${said === dotted ? 'in words' : 'a link'})`)
+  }
   const link = page.locator('.md .file-link', { hasText: 'Cursor target' })
   const tab = page.locator('.pane .tab.file-tab', { hasText: 'target.md' })
   const closeTab = () => tab.locator('.tab-x').click()
