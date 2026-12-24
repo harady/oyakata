@@ -228,6 +228,9 @@ export const DRAFT_ATTACHMENT_MAX_BYTES = 20 * 1024 * 1024
 /** The largest file given to an agent on another machine: it is sent whole before the message goes. */
 export const FAR_FILE_MAX_BYTES = 100 * 1024 * 1024
 
+/** The longest list of past conversations there is: with more on the computer, the newest of them. */
+export const HISTORY_MAX = 5000
+
 /** How long a History search in the text of past conversations may read, and how many conversations it finds at most. */
 export const BODY_SEARCH_SECONDS = 15
 export const BODY_MATCH_MAX = 40
