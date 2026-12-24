@@ -109,6 +109,18 @@ test('the browser gets back to the command there by the same number, and the por
   assert.ok(await until(() => running.at(-1)!.exitCode !== null || running.at(-1)!.signalCode !== null))
 })
 
+test('a page opened again right after the browser was back has its whole time once more', async () => {
+  const { port, on, got } = await command()
+  await leadReturn(box, port, 's', on, never, { open: 60_000, quiet: 400 })
+  assert.equal(await back(port, '/auth/callback?error=denied'), 'signed in')
+  // Tried again: the person is at the page to sign in at for longer than the port stays after an answer.
+  assert.equal(await leadReturn(box, port, 's', on, never), 'ready')
+  await new Promise((r) => setTimeout(r, 1000))
+  assert.equal(await back(port), 'signed in')
+  assert.equal(got.length, 2)
+  assert.ok(await gone(port))
+})
+
 test('an answer that takes long is waited for', async () => {
   const { port, on } = await command({ answerAfter: 900 })
   await leadReturn(box, port, 's', on, never, { open: 60_000, quiet: 200 })
