@@ -82,7 +82,7 @@ if (replaced) {
   const [next] = hosts()
   assert(next && next !== host, `The session host was not replaced (${was} < ${asked})`)
   assert(!idOf('PING.EXE'), 'The program of the old shell is still there')
-  await until(() => ask(`(Get-CimInstance Win32_Process -Filter 'ParentProcessId = ${next.split(' ')[1]}').Name`).split(/\r?\n/).some((name) => /^(pwsh|powershell|cmd)\.exe$/i.test(name)), 'The shell did not start over')
+  await until(() => ask(`(Get-CimInstance Win32_Process -Filter 'ParentProcessId = ${next.split(' ')[1]}').Name`).split(/\r?\n/).some((name) => /^(pwsh|powershell|cmd)\.exe$/i.test(name)), 'The shell did not start anew')
   await wait(10000)
   assert.deepEqual(hosts(), [next], 'The session host was replaced more than once, or the old one is still there')
   assert.equal(readFileSync(join(data, 'logs', 'main.log'), 'utf8').split('Replaced a session host').length - 1, 1, 'The log does not say once that the session host was replaced')
