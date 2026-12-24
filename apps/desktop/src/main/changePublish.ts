@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { lstat, rm } from 'node:fs/promises'
+import { lstat } from 'node:fs/promises'
 import { basename, isAbsolute, join } from 'node:path'
 import { gitFailureLines } from '@oyakata/core'
 import { branchChanges, folderOk, gitIn, repoOf, type Repo } from './changes'
@@ -355,30 +355,16 @@ async function commitIndex(repo: Repo, message: string, amend: boolean, timeout 
   // Keep the configured hooks and pass no paths, so unstaged edits stay outside the commit.
   const args = ['commit', ...(amend ? ['--amend'] : [])]
   const before = (await headOf(repo))?.oid
-  const began = Date.now()
   const result = message.trim()
     ? await followedWrite(repo, [...args, '--file=-', '--cleanup=verbatim'], message.trim() + '\n', timeout)
     : await followedWrite(repo, [...args, '--no-edit'], undefined, timeout)
   if (result.ok) return { ok: true }
   if (result.err === TRUST_FIRST) return failed(TRUST_FIRST)
-  if (result.stopped) {
-    await dropOwnIndexLock(repo, began)
-    return afterStoppedCommit(repo, before)
-  }
+  // No index lock is left: git lets it go before the hooks of a commit of what is staged.
+  if (result.stopped) return afterStoppedCommit(repo, before)
   // A hook may write its reason to either stream, and a long one is read from its end.
   const detail = gitFailureLines(`${result.out}\n${result.err}`, 30)
   return detail ? { ...failed('Git could not create the commit. A Git hook may have refused it.'), detail } : failed('Git could not create the commit.')
-}
-
-/**
- * A commit ended part way leaves the lock git took on the index (before its hooks run), and every
- * later commit is refused for it. Only one made since this commit began is taken away: git takes
- * it alone, so while the commit held it no other git could have made it.
- */
-async function dropOwnIndexLock(repo: Repo, began: number): Promise<void> {
-  const lock = join(repo.gitDir, 'index.lock')
-  const made = await lstat(lock).catch(() => null)
-  if (made?.isFile() && made.mtimeMs >= began - 1000) await rm(lock, { force: true }).catch(() => {})
 }
 
 /** A commit stopped part way may have been made already: the branch's tip says whether. */

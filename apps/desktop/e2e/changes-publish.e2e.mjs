@@ -184,6 +184,7 @@ try {
   writeFileSync(commitGoOn, '')
   await new Promise((done) => setTimeout(done, 3000))
   check('and its hook was ended with it, not left running', !existsSync(commitEnded))
+  check('and no index lock is left behind', !existsSync(join(repo, '.git', 'index.lock')))
   rmSync(preCommit)
   await commitDialog.getByRole('button', { name: 'Cancel' }).click()
   await commit.click()
