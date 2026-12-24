@@ -23,6 +23,7 @@ import type { ChatWorkerMessage, ChatWorkerRequest } from './chatWorker'
 import type { CodexOver } from './codexHandOver'
 import { StartsOverAndOver } from './startsOverAndOver'
 import { accountHomes, onAccountHomes } from './vendorHome'
+import { workerRest } from './workerRest'
 
 export { conversationFile, readClaudeCompacted, readCodexInfo, type ChatVendor } from './chatRead'
 
@@ -62,8 +63,6 @@ const restarts = new StartsOverAndOver((line) => console.warn(line))
 
 /** How long an answer of the worker is waited for: one stuck (not stopped) leaves its asker no answer. */
 const ASK_WAIT_MS = 30_000
-/** A worker that stopped this many times in a row without passing anything on is not started again. */
-const FAILURES_MAX = 5
 /**
  * With no chat followed and nothing asked for this long, the worker is stopped, and its memory
  * given back (a window hidden to its icon follows none); it starts again when a chat is shown.
@@ -113,6 +112,8 @@ class ChatReader {
   private readonly asked = new Map<number, (result: unknown) => void>()
   /** The worker stopped this many times in a row without passing anything on. */
   private failures = 0
+  /** Set while it rests after that (see workerRest): not started till then. */
+  private resting: ReturnType<typeof setTimeout> | undefined
   private restTimer: ReturnType<typeof setTimeout> | null = null
 
   constructor(machine: Machine | null) {
@@ -143,10 +144,10 @@ class ChatReader {
     this.restTimer.unref()
   }
 
-  /** The worker, started when it is not running; null when it does not run, or its machine is not reached. */
+  /** The worker, started when it is not running; null while it rests, or its machine is not reached. */
   private worker(): ChatLink | null {
     if (this.link) return this.link
-    if (this.failures >= FAILURES_MAX) return null
+    if (this.resting) return null
     const on: ChatLinkEvents = { message: (m) => this.received(m), stopped: (why) => this.stopped(why) }
     if (this.machine) {
       const program = startFarWorker(this.machine)
@@ -162,11 +163,17 @@ class ChatReader {
   private stopped(why: string): void {
     this.link = null
     this.failures++
-    const over = this.failures >= FAILURES_MAX
-    console.warn(`${this.label} stopped (${why})${over ? `; chats are not read until ${this.machine ? 'it is reached anew' : 'the app starts again'}` : ''}`)
+    const rest = workerRest(this.failures)
+    console.warn(`${this.label} stopped (${why})${rest ? `; it is started again in ${rest / 60_000} min` : ''}`)
     for (const answer of this.asked.values()) answer(null)
     this.asked.clear()
-    if (!over && this.watching().length) setTimeout(() => this.followAll(), 1000)
+    if (rest) {
+      this.resting = setTimeout(() => {
+        this.resting = undefined
+        this.followAll()
+      }, rest)
+      this.resting.unref()
+    } else if (this.watching().length) setTimeout(() => this.followAll(), 1000)
   }
 
   private received(m: ChatWorkerMessage): void {
@@ -208,6 +215,8 @@ class ChatReader {
   /** Its machine is reached (again): what could not be read meanwhile is read on. */
   reached(): void {
     this.failures = 0
+    clearTimeout(this.resting)
+    this.resting = undefined
     this.followAll()
   }
 
