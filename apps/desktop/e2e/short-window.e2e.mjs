@@ -142,6 +142,8 @@ const audit = (page, scope) =>
       const r = el.getBoundingClientRect()
       const style = getComputedStyle(el)
       if (r.width < 2 || r.height < 2 || style.visibility === 'hidden' || style.display === 'none' || el.closest('[hidden], [inert], [aria-hidden=true]')) continue
+      // Not seen until its row is pointed at (“+ Also send” over the end of an agent's row).
+      if (style.opacity === '0') continue
       // Folded away in a closed <details> (its summary aside): not drawn, though it may still be given a place.
       if (el.closest('details:not([open])') && !el.closest('summary')) continue
       // Where it can be seen: what lies out of a scrolled area is not on screen, so it is left out.
