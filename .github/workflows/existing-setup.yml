@@ -57,6 +57,7 @@ jobs:
         case: ${{ fromJSON(inputs.cases) }}
     env:
       AGENT: ${{ matrix.case.agent }}
+      CHECK_AGENT: ${{ matrix.case.agent }}
       WAY: ${{ matrix.case.way }}
       VERSION: ${{ matrix.case.version }}
       DO_NOT_TRACK: '1'
@@ -118,6 +119,16 @@ jobs:
           pnpm build
           echo "APP_KIND=source" >> "$GITHUB_ENV"
           echo "APP_DIR=$(cd apps/desktop && node -p 'process.cwd()')" >> "$GITHUB_ENV"
+      # Installed before Oyakata and on the PATH. Where the agents' own installers would put them there is
+      # another program by the same name, that fails: it must not be the one used.
+      - name: The agents as they had them, on the PATH
+        if: inputs.script == 'existing-setup'
+        run: |
+          npm install -g --no-audit --no-fund @anthropic-ai/claude-code @openai/codex
+          mkdir -p "$USERPROFILE/.local/bin"
+          for name in claude codex; do cp /c/Windows/System32/where.exe "$USERPROFILE/.local/bin/$name.exe"; done
+          command -v claude codex
+          powershell -NoProfile -Command "[Environment]::SetEnvironmentVariable('DO_NOT_TRACK', '1', 'User')"
       - name: Walk
         run: |
           if [ "$RUNNER_OS" = Linux ]; then
