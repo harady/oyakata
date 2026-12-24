@@ -181,7 +181,7 @@ const typeScript = (n: number, text: string) => `(() => {
   const tag = el.tagName.toLowerCase()
   const own = ownField(el)
   if (own === 'password') return JSON.stringify({ ok: false, message: 'That is a password field: ask the person with request_secret, and let them type it.' })
-  if (own) return JSON.stringify({ ok: false, message: (own === 'card' ? 'That field is for a payment card' : 'That field is for a one-time code') + ': ask the person to fill it in the tab themselves, and never to give it in the chat.' })
+  if (own) return JSON.stringify({ ok: false, message: (own === 'card' ? 'That field is for a payment card' : 'That field is for a one-time code') + ': ask the person to fill it in the tab themselves and to press what comes after it (pay, send, confirm) too, and never to give it in the chat. Fill the rest of the page before you ask. Go on only after they say it is done: browser_open loads the page anew, and what they typed is gone.' })
   el.scrollIntoView({ block: 'center' })
   el.focus()
   if (tag === 'select') {

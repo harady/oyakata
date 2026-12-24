@@ -227,6 +227,7 @@ try {
     const no = await call('type', String(at(label)), '02')
     check(`the field "${label}" is not filled`, no.ok === false && why.test(no.message), JSON.stringify(no))
   }
+  check('and the person is to go on from there', /pay, send, confirm/.test((await call('type', String(at('Card number')), '1')).message))
   const street = await call('type', String(at('Street')), 'Main street 1')
   check('the one beside them is', street.ok === true && (await call('snapshot')).message.includes('value="Main street 1"'), JSON.stringify(street))
 
