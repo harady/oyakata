@@ -560,7 +560,12 @@ else {
 }
 `)
   writeFileSync(fixture, JSON.stringify([claude, codex(), { vendor: 'grok', state: 'ok', readAt: -MIN, windows: [{ label: 'Week', usedPercent: 40, resetsAt: 1440 * MIN }] },
-    { vendor: 'copilot', state: 'ok', readAt: -MIN, windows: [{ label: 'Month', usedPercent: 50, resetsAt: null }] }]))
+    { vendor: 'copilot', state: 'ok', readAt: -MIN, windows: [{ label: 'Month', usedPercent: 50, resetsAt: null }] },
+    { vendor: 'antigravity', state: 'ok', readAt: -MIN, windows: [{ label: 'Gemini · Week', usedPercent: 30, resetsAt: 1440 * MIN }] }]))
+  // A second account of one agent, beside the four.
+  const withAccount = JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
+  withAccount.settings.accounts = { codex: [{ name: 'Work', folder: join(userData, 'codex-work') }] }
+  writeFileSync(join(userData, 'state.json'), JSON.stringify(withAccount))
   app = await launch()
   await shortenMainWaits(app, { 20_000: 4_000 })
   const busy = await app.firstWindow()
@@ -576,6 +581,9 @@ else {
   check('while its check gave no answer, Grok Build is not on the bar', existsSync(hung) && (await busyGrok.count()) === 0)
   await busyBar.locator('.usage-summary').click()
   check('looking at usage checks it again, and it is on the bar', await busyGrok.waitFor({ timeout: 15_000 }).then(() => true, () => false))
+  await busyBar.locator('.usage-vendor').nth(4).waitFor({ timeout: 15_000 }).catch(() => {})
+  const entries = await busyBar.locator('.usage-vendor').evaluateAll((all) => all.map((e) => e.dataset.vendor))
+  check('four agents and one more account, without GitHub Copilot, are shown in the short form', entries.length === 5 && !entries.includes('copilot') && (await busyBar.locator('.usage-summary.many').count()) === 1, entries.join(','))
   check('GitHub Copilot, with no session of it here, is neither shown nor asked', (await busyBar.locator('.usage-vendor[data-vendor="copilot"]').count()) === 0 && copilotRuns().length === 0, JSON.stringify(copilotRuns()))
   await closeApp(app)
 
