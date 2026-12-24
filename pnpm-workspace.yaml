@@ -29,7 +29,7 @@ overrides:
   'plist@<5.0.1': 5.0.1
 
 patchedDependencies:
-  # node-pty on Windows, patched in two places (and one compiled part of it is replaced after the
+  # node-pty on Windows, patched in three places (and one compiled part of it is replaced after the
   # install: scripts/pty-windows-part.mjs):
   # - When it ends a terminal, it starts a helper (conpty_console_list_agent) without
   #   windowsHide. Started from a process with no console of its own, the helper gets a new
@@ -39,6 +39,9 @@ patchedDependencies:
   #   engine of its own (well over 10 MB each, in the session host). The patch has one worker drain
   #   every terminal's, started with the first terminal and ended with the last
   #   (lib/windowsConoutConnection.js, lib/worker/conoutSocketWorker.js).
+  # - That worker hands what it reads to the main thread as messages, in place of a second pipe, and
+  #   both ends of a terminal's own pipes are opened before its program is started
+  #   (lib/windowsPtyAgent.js too; see apps/desktop/src/terminalPipes.test.ts).
   node-pty@1.1.0: patches/node-pty@1.1.0.patch
   # The Windows installer's check for a running app took a single process for none: in Windows
   # PowerShell 5.1 one CimInstance has no Count. One line, as mended for electron-builder 27
