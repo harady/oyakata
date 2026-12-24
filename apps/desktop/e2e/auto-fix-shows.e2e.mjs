@@ -1,6 +1,6 @@
-// End-to-end check that Auto-fix can be seen: a wrench beside the pull request in the sidebar while it
-// is on, checks failing already put to the agent at once, and what Oyakata wrote shown as its own card
-// in the chat, a line with the failing checks, never as the person's words. Drives a build of the app
+// End-to-end check that Auto-fix can be seen: a wrench for the pull request's icon in the sidebar while
+// it is on, taking no width from the title, checks failing already put to the agent at once, and what Oyakata wrote shown as its own card
+// in the chat, on the phone's page too: a line with the failing checks, never the person's words. Drives a build of the app
 // with Playwright, hidden like layout.e2e.mjs.
 //
 //   pnpm build && pnpm e2e auto-fix-shows
@@ -45,8 +45,10 @@ const checks = file('checks.json', { 48: [
 const watched = file('watched.json', [{ ...pull, headRefOid: git('rev-parse', 'main'), baseRefName: 'main', mergeable: 'MERGEABLE', comments: [],
   statusCheckRollup: [{ __typename: 'CheckRun', name: 'test (windows)', status: 'COMPLETED', conclusion: 'FAILURE', workflowName: 'CI', detailsUrl: page48 }] }])
 
+const port = 20000 + Math.floor(Math.random() * 20000)
 const sentLog = join(userData, 'sent.log')
 const agent = file('agent.mjs', `import { appendFileSync } from 'node:fs'
+if (process.argv.includes('--version')) { console.log('1.0.0'); process.exit(0) }
 const out = (o) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\\n')
 let rest = ''
 process.stdin.setEncoding('utf8').on('data', (d) => {
@@ -55,7 +57,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
   while ((i = rest.indexOf('\\n')) >= 0) {
     const m = JSON.parse(rest.slice(0, i))
     rest = rest.slice(i + 1)
-    if (m.method === 'initialize') out({ id: m.id, result: { protocolVersion: 1, agentInfo: { name: 'Ash', version: '0.1.0' }, agentCapabilities: {}, authMethods: [] } })
+    if (m.method === 'initialize') out({ id: m.id, result: { protocolVersion: 1, agentInfo: { name: 'goose', version: '0.1.0' }, agentCapabilities: {}, authMethods: [] } })
     else if (m.method === 'session/new') out({ id: m.id, result: { sessionId: 'ash-1' } })
     else if (m.method === 'session/prompt') {
       appendFileSync(${JSON.stringify(sentLog)}, JSON.stringify(m.params.prompt.map((p) => p.text ?? '').join('')) + '\\n')
@@ -65,14 +67,20 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
   }
 })
 `)
+// A Claude Code conversation, whose chat the phone shows: the same message goes in it below.
+const claudeHome = join(userData, 'claude-home')
+const conversation = 'd1b2b3b4-c5c6-4d7d-8e8e-f9f9f9f9f9f9'
+mkdirSync(join(claudeHome, 'projects', 'e2e-project'), { recursive: true })
+const claude = file('claude.mjs', `console.log(process.argv[2] === 'auth' ? '{"loggedIn":true}' : '2.1.0 (Claude Code)')\n`)
 const sent = () => (existsSync(sentLog) ? readFileSync(sentLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [])
 file('state.json', {
   version: 2,
   chosenPermissions: true,
-  sessions: [{ id: 's_more', vendor: 'custom-ash', cwd: tree, title: 'Show more orders', createdAt: 1, view: 'chat', chatOnly: true, worktree: { root, path: tree, branch: 'orders-more' } }],
+  sessions: [{ id: 's_more', vendor: 'goose', cwd: tree, title: 'Show more orders', createdAt: 1, view: 'chat', chatOnly: true, worktree: { root, path: tree, branch: 'orders-more' } },
+    { id: 's_claude', vendor: 'claude', cwd: root, title: 'Seen on the phone', createdAt: 2, vendorSessionId: conversation }],
   workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_more' } }],
   activeWorkbenchId: 'wb',
-  settings: { customAgents: [{ id: 'custom-ash', label: 'Ash', command: 'node --version', acp: `node '${agent}'` }] },
+  settings: { mobile: true, commands: { goose: `node '${agent}'`, claude: `node '${claude}'` } },
 })
 
 let failed = 0
@@ -88,7 +96,7 @@ const until = async (fn, ms = 20_000) => {
 const app = await electron.launch({
   executablePath: createRequire(join(appDir, 'package.json'))('electron'),
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_E2E_PULL_REQUESTS: pulls, OYAKATA_E2E_PULL_REQUEST_CHECKS: checks, OYAKATA_E2E_WATCHED_PULL_REQUESTS: watched, OYAKATA_E2E_CHECK_LOGS: file('logs.json', {}) },
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_MOBILE_PORT: String(port), CLAUDE_CONFIG_DIR: claudeHome, OYAKATA_E2E_PULL_REQUESTS: pulls, OYAKATA_E2E_PULL_REQUEST_CHECKS: checks, OYAKATA_E2E_WATCHED_PULL_REQUESTS: watched, OYAKATA_E2E_CHECK_LOGS: file('logs.json', {}) },
 })
 try {
   const page = await app.firstWindow()
@@ -111,9 +119,11 @@ try {
     await item.click()
     await page.keyboard.press('Escape')
   }
+  const widthOff = (await badge.boundingBox()).width
   const from = Date.now()
   await toggle()
   check('on, it has one, and says so', await until(async () => (await badge.locator('.pr-auto-fix').count()) === 1 && (await badge.getAttribute('title')).includes('Auto-fix is on'), 5_000), await badge.getAttribute('title'))
+  check('it takes no more of the row, so the title keeps its width', Math.abs((await badge.boundingBox()).width - widthOff) < 0.5, `${widthOff} then ${(await badge.boundingBox()).width}`)
   check('checks failing already go to the agent at once, not minutes later', await until(() => sent().length === 2, 30_000), JSON.stringify(sent()))
   console.log(`  after ${((Date.now() - from) / 1000).toFixed(1)} s`)
   const card = page.locator('.chat-mail')
@@ -124,6 +134,40 @@ try {
   await captureWindow(app, join(shotsDir, 'auto-fix-shows-2-card.png'))
   await card.getByRole('button', { name: 'Show the message' }).click()
   check('the whole message is a click away', (await card.innerText()).includes('Look into the failing checks of pull request #48') && (await card.getByRole('button', { name: 'Show less' }).count()) === 1)
+  // The phone's page draws the same message the same way.
+  writeFileSync(join(claudeHome, 'projects', 'e2e-project', `${conversation}.jsonl`), [
+    { type: 'user', uuid: 'u1', message: { role: 'user', content: 'Add a button to show more' } },
+    { type: 'assistant', uuid: 'a1', message: { content: [{ type: 'text', text: 'Done.' }] } },
+    { type: 'user', uuid: 'u2', message: { role: 'user', content: sent()[1] } },
+    { type: 'assistant', uuid: 'a2', message: { content: [{ type: 'text', text: 'Fixed.' }] } },
+  ].map((l) => JSON.stringify(l)).join('\n') + '\n')
+  const base = `http://127.0.0.1:${port}`
+  await until(async () => (await fetch(base)).status === 200)
+  const code = await page.evaluate(async () => (await window.oyakata.mobilePair())?.code)
+  const opened = app.waitForEvent('window')
+  await app.evaluate(({ BrowserWindow }, url) => {
+    const w = new BrowserWindow({ width: 390, height: 844, x: -32000, y: -32000, show: false, skipTaskbar: true, focusable: false, webPreferences: { backgroundThrottling: false } })
+    w.once('ready-to-show', () => w.showInactive())
+    void w.loadURL(url)
+  }, `${base}/#pair=${code}`)
+  const phone = await opened
+  await phone.locator('.phone-session', { hasText: 'Seen on the phone' }).click()
+  const phoneCard = phone.locator('.phone-chat .chat-mail')
+  check('the phone shows the card too, within its width', await until(async () => (await phoneCard.innerText()).includes('asked to fix the failing checks of #48') && !(await phoneCard.innerText()).includes('Look into')) && await phoneCard.evaluate((e) => e.getBoundingClientRect().right <= innerWidth && document.documentElement.scrollWidth <= innerWidth), await phone.locator('body').innerText())
+  const png = await app.evaluate(async ({ BrowserWindow }) => {
+    const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
+    w.webContents.invalidate()
+    await new Promise((r) => setTimeout(r, 300))
+    return (await w.webContents.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, 'auto-fix-shows-3-phone.png'), Buffer.from(png, 'base64'))
+  await phoneCard.getByRole('button', { name: 'Show the message' }).click()
+  check('and opens the whole message there', await until(async () => (await phoneCard.innerText()).includes('Look into the failing checks')))
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500).close())
+  // The same words with some of the person's own after them stay as they were sent, nothing hidden.
+  await box.fill(`${sent()[1]}\n\nAnd use tabs.`)
+  await box.press('Enter')
+  check('sent by the person with words added, it is theirs, all of it shown', await until(async () => sent().length === 3 && (await page.locator('.chat-user').count()) === 2 && (await page.locator('.chat-user').last().innerText()).includes('And use tabs.')) && (await card.count()) === 1, String(await card.count()))
   await toggle()
   check('turned off, the wrench goes', await until(async () => (await badge.locator('.pr-auto-fix').count()) === 0, 5_000))
 } catch (err) {

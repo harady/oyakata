@@ -1,6 +1,9 @@
-// What the app writes to an agent about its session's pull request (its failing checks, new review
+// What Auto-fix writes to an agent about its session's pull request (its failing checks, new review
 // comments, a conflict with the base branch), read back, so the chat can say in a line what was asked
 // instead of showing a long message as if the person had typed it.
+
+import { CONFLICTS_END, REVIEW_COMMENTS_END } from './pullRequestAutoFix.ts'
+import { FIX_CHECKS_END, OUTSIDE_BEGIN, OUTSIDE_END, OUTSIDE_NOTE } from './pullRequestChecks.ts'
 
 export interface PullRequestAsk {
   kind: 'checks' | 'review' | 'conflicts'
@@ -9,26 +12,28 @@ export interface PullRequestAsk {
   about: string[]
 }
 
-const LEADS: readonly [PullRequestAsk['kind'], RegExp, string][] = [
-  ['checks', /^Look into the failing checks of pull request #(\d+)[^\n]*, and fix only the failures this branch caused\.\n/, 'Failing checks:'],
-  ['review', /^New review comments came in on pull request #(\d+)[^\n]*\. Look at each and answer it\.\n/, 'Review comments:'],
-  ['conflicts', /^Pull request #(\d+)[^\n]*, conflicts with its base branch[^\n]*\. Resolve the conflicts\.\n/, ''],
+const LEADS: readonly [PullRequestAsk['kind'], RegExp, string, string][] = [
+  ['checks', /^Look into the failing checks of pull request #(\d+)[^\n]*, and fix only the failures this branch caused\.\n/, `\n\n${OUTSIDE_NOTE}\n${OUTSIDE_BEGIN}\nFailing checks:\n`, `\n${OUTSIDE_END}\n\n${FIX_CHECKS_END}`],
+  ['review', /^New review comments came in on pull request #(\d+)[^\n]*\. Look at each and answer it\.\n/, '\n\nReview comments:\n', `\n\n${REVIEW_COMMENTS_END}`],
+  ['conflicts', /^Pull request #(\d+)[^\n]*, conflicts with its base branch[^\n]*\. Resolve the conflicts\.\n/, '', ` ${CONFLICTS_END}`],
 ]
 
 /**
- * The reverse of fixChecksMessage, reviewCommentsMessage and conflictsMessage. Null for anything else,
- * so a person's own words are never taken for one. The wording has not changed since the first of them,
- * so a conversation written before the chat showed them this way is read the same.
+ * The reverse of fixChecksMessage (as Auto-fix has it: with what others wrote marked as such),
+ * reviewCommentsMessage and conflictsMessage. Null for anything else: only the whole message counts,
+ * from its first words to its last, so what a person writes around one is never hidden behind it. So is
+ * the one Fix failing checks puts in the message box, which the person reads, may change, and sends.
  */
 export function parsePullRequestAsk(text: string): PullRequestAsk | null {
-  for (const [kind, lead, heading] of LEADS) {
-    const match = lead.exec(text)
+  const whole = text.trimEnd()
+  for (const [kind, lead, heading, end] of LEADS) {
+    const match = lead.exec(whole)
     if (!match) continue
-    const start = heading ? text.indexOf(`\n${heading}\n`) : -1
-    if (heading && start < 0) return null
+    const start = heading ? whole.indexOf(heading) : -1
+    if (!whole.endsWith(end) || (heading && start < 0)) return null
     const about: string[] = []
     let inLog = false
-    for (const line of start < 0 ? [] : text.slice(start + heading.length + 2).split('\n')) {
+    for (const line of start < 0 ? [] : whole.slice(start + heading.length, whole.length - end.length).split('\n')) {
       if (line === '```') inLog = !inLog
       // The list ends at the first empty line outside a log.
       else if (!inLog && !line) break

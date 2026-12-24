@@ -54,8 +54,7 @@ const ASKED: Record<PullRequestAsk['kind'], (number: string) => string> = {
 const ABOUT_SHOWN = 5
 
 /**
- * What the app asked the agent about its pull request (Auto-fix, or Fix failing checks): in a line,
- * with what it is about. The whole message, written for the agent, is a click away.
+ * What Auto-fix asked the agent about its pull request: in a line, with what it is about. The whole message, written for the agent, is a click away.
  */
 export function PullRequestAskCard(props: { ask: PullRequestAsk; text: string }) {
   const { ask, text } = props

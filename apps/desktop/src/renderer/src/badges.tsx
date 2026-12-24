@@ -81,7 +81,8 @@ export function PullRequestBadge(props: { pr: PullRequest | undefined; autoFix?:
   const label = t('Pull request #{number}: {state}', { number: String(pr.number), state })
   return (
     <span className={`s-pr pr-${pr.state}`} title={label} aria-label={label}>
-      <PullRequestIcon merged={pr.state === 'merged'} />
+      {/* In place of the icon, not beside it: a narrow row has no width to spare, and its title would lose it. */}
+      {fixes ? <WrenchIcon className="pr-auto-fix" /> : <PullRequestIcon merged={pr.state === 'merged'} />}
       #{pr.number}
       {pr.review && (
         <span className={`pr-review pr-review-${pr.review}`} aria-hidden="true">
@@ -90,7 +91,6 @@ export function PullRequestBadge(props: { pr: PullRequest | undefined; autoFix?:
       )}
       {/* Waiting to be merged by GitHub: a clock, as for anything that happens later by itself. */}
       {auto && <ClockIcon className="pr-auto-merge" />}
-      {fixes && <WrenchIcon className="pr-auto-fix" />}
     </span>
   )
 }
