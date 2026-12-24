@@ -36,11 +36,11 @@ export function plainCommand(command: string, args: readonly string[]): string {
   return [command, ...shown].join(' ').replace(ADDRESS, plainAddress)
 }
 
-/** A value named as a secret in a line where the arguments run on: up to the next space, or two words for a header's `Bearer …`. */
-const SECRET_VALUE_WITHIN = new RegExp(`((?:^|[\\s"'=])${SECRET}["']?(?:=|:(?!//)\\s*))(?:"[^"]*"|'[^']*'|(?:(?:Bearer|Basic|Token)\\s+)?[^\\s"']+)`, 'gi')
+/** A value named as a secret in a line where the arguments run on: up to the next space, or a header's, which may hold spaces, up to the next flag. */
+const SECRET_VALUE_WITHIN = new RegExp(`((?:^|[\\s"'=])${SECRET}["']?)(?:(=)(?:"[^"]*"|'[^']*'|[^\\s"']+)|(:(?!//)\\s*)(?:"[^"]*"|'[^']*'|\\S.*?(?=\\s-|$)))`, 'gi')
 
 /** The same for a command line whose arguments are already joined with spaces. */
 export function plainCommandLine(line: string): string {
-  const named = line.replace(ADDRESS, plainAddress).replace(SECRET_FLAG_WITHIN, '$1…').replace(SECRET_VALUE_WITHIN, '$1…')
+  const named = line.replace(ADDRESS, plainAddress).replace(SECRET_FLAG_WITHIN, '$1…').replace(SECRET_VALUE_WITHIN, '$1$2$3…')
   return named.split(' ').map((word) => (withoutApiKeys(word) === word ? word : '…')).join(' ')
 }

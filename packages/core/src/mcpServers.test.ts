@@ -30,6 +30,8 @@ test('a server is listed without the values of what is named as a secret', () =>
   assert.equal(shown('npx tool --api-key made-up --port 80'), 'npx tool --api-key … --port 80')
   assert.equal(shown('npx tool --access-token=made-up --port=80'), 'npx tool --access-token=… --port=80')
   assert.equal(shown('npx tool --header Authorization: Bearer made-up --port 80'), 'npx tool --header Authorization: … --port 80')
+  assert.equal(shown('npx tool --header Authorization: ApiKey made-up --port 80'), 'npx tool --header Authorization: … --port 80')
+  assert.equal(shown('npx tool --header Cookie: a=made-up; b=made-up'), 'npx tool --header Cookie: …')
   assert.equal(shown('docker run -e GITHUB_TOKEN=made-up image'), 'docker run -e GITHUB_TOKEN=… image')
   assert.equal(shown('npx tool ghp_' + 'a1B2c3D4e5F6'.repeat(3) + ' on'), 'npx tool … on')
   assert.equal(shown('https://me:made-up@example.com/mcp?key=made-up (HTTP)'), 'https://example.com/mcp?…')
