@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { AFTER_RESET_MS, LIMIT_OVERDUE_MS, limitAfter, limitHasRoom, limitWaitNow, parseLimitWait, parseSessionLimit, setLimitWait, type LimitWait } from './limitWait.ts'
-import { createInitialState, markCleared, mobileLimit, parseState, savedState, setVendorSessionId, type AppState, type Session, type VendorUsage } from './index.ts'
+import { type ClaudeStreamEvent, createInitialState, markCleared, mobileLimit, parseState, savedState, setVendorSessionId, type AppState, type Session, type VendorUsage } from './index.ts'
 
 const HOUR = 3600_000
 const stoppedAt = 1_800_000_000_000
@@ -67,7 +67,7 @@ test('the choice is saved with the session, and goes with its conversation', () 
 })
 
 test('what a chat says of its limit is kept until the limit is lifted or a reply begins', () => {
-  const hit = { kind: 'rate-limit', status: 'rejected', window: 'five_hour', resetsAt: 9_000, windows: [] } as const
+  const hit: Extract<ClaudeStreamEvent, { kind: 'rate-limit' }> = { kind: 'rate-limit', status: 'rejected', window: 'five_hour', resetsAt: 9_000, windows: [] }
   const at = limitAfter(undefined, hit, 5_000)!
   assert.deepEqual(at, { stoppedAt: 5_000, window: 'five_hour', resetsAt: 9_000 })
   const handed = { ...at, handedTo: { id: 's2', vendor: 'codex' as const } }

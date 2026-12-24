@@ -230,7 +230,7 @@ try {
   await until(async () => (await band.locator('.limit-hand-off').count()) === 1, 40_000)
   await band.locator('.limit-hand-off').click()
   await items.nth(0).click()
-  check('a chat in a workbench not shown is handed off as well', await until(() => brief().includes('User: Tidy the docs'), 40_000) && codexIn('aside') === 1, brief().slice(-200))
+  check('a chat in a workbench not shown is handed off as well', await until(() => brief().includes('User: Tidy the docs') && codexIn('aside') === 1, 40_000), JSON.stringify([codexIn('aside'), brief().slice(-200)]))
   check('and its new session opens on the phone', await until(async () => (await title()) === 'aside → Codex'), await title())
 } finally {
   await app.close().catch(() => {})
