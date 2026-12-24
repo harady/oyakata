@@ -317,6 +317,45 @@ async function toNewWorktree(page) {
   check('a new worktree is offered, the changes to be copied', await until(() => move.isEnabled()) && await dialog.getByRole('radio', { name: 'Copy them to the new worktree' }).isChecked() &&
     await dialog.getByText('Files with uncommitted changes: 2').isVisible(), await dialog.innerText())
   await captureWindow(app, join(shotsDir, 'claude-new-worktree.png'))
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+
+  // Hundreds of files, both lists opened, in the smallest window.
+  const many = join(destination, 'many')
+  mkdirSync(many)
+  for (let i = 0; i < 300; i++) {
+    writeFileSync(join(many, `changed ${i}.txt`), 'x\n')
+    writeFileSync(join(many, `ignored ${i}.skip`), 'x\n')
+  }
+  appendFileSync(join(local, '.git', 'info', 'exclude'), '\n*.skip\n')
+  const size = await app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows()[0]
+    const before = window.getSize()
+    window.setSize(...window.getMinimumSize())
+    return before
+  })
+  await open()
+  await until(() => move.isEnabled())
+  const lists = dialog.locator('.move-sends details')
+  check('long lists are closed at first', await lists.count() === 2 && !(await lists.evaluateAll((all) => all.some((one) => one.open))), await dialog.innerText())
+  await lists.evaluateAll((all) => all.forEach((one) => { one.open = true }))
+  const inView = () => move.evaluate((button) => {
+    const [at, box] = [button.getBoundingClientRect(), button.closest('dialog').getBoundingClientRect()]
+    const seen = button.contains(document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2))
+    return { ok: seen && at.bottom <= innerHeight && box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth, at, box, innerHeight, innerWidth }
+  })
+  const top = await inView()
+  await captureWindow(app, join(shotsDir, 'claude-new-worktree-many.png'))
+  await dialog.evaluate((box) => { box.scrollTop = box.scrollHeight })
+  const end = await inView()
+  const last = await dialog.evaluate((box) => box.querySelector('footer').getBoundingClientRect().top - box.querySelector('footer').previousElementSibling.getBoundingClientRect().bottom)
+  check('with hundreds of files the dialog stays in the window, its button always in view', top.ok && end.ok, JSON.stringify([top, end]))
+  check('and nothing is hidden behind the buttons at the end', last >= 0, String(last))
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setSize(w, h), size)
+  rmSync(many, { recursive: true })
+
+  await open()
+  await until(() => move.isEnabled())
   writeFileSync(join(destination, 'late.txt'), 'saved after the look\n')
   await move.click()
   check('a change made after that look stops the move', await until(async () => (await dialog.getByRole('alert').innerText()) === 'The worktrees changed. Review them again before moving.') &&
