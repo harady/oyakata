@@ -61,6 +61,8 @@ export type WatchRead = { snapshot: PullRequestSnapshot; title?: string; url: st
 
 export interface WatchDeps {
   now: () => number
+  /** Whether the computer has a network: without one, a pull request not read says nothing of it. */
+  online?: () => boolean
   /** Reads the pull requests of one repository, all in one round; a number missing from the answer could not be read. */
   read: (root: string, numbers: number[]) => Promise<Map<number, WatchRead>>
   /** Wakes the bot with the text; false when it cannot be woken now (it is tried again at the next look). */
@@ -291,7 +293,7 @@ export class PullRequestWatches {
     let end: WatchEnd | undefined
     let events: PullRequestEvent[] = []
     if (!read) {
-      end = noteReadFailure(w.memory)
+      end = this.deps.online?.() === false ? undefined : noteReadFailure(w.memory)
       if (!end && now >= w.until) end = 'expired'
     } else {
       const look = lookAtWatch(w, w.memory, read.snapshot, now)
