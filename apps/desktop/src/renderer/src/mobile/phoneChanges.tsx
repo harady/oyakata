@@ -14,12 +14,13 @@ import { agoText } from '../usage'
 import { commitPhoneChanges, phoneHas, readFromComputer } from './bridge'
 import { CommentForm } from './phoneComments'
 import { Over } from './phoneOver'
+import { PhonePush } from './phonePush'
 import { PhoneWords } from './phoneWords'
 import './phoneChanges.css'
 
 /** Asks for a session's changes, or with `file` the diff of that one; undefined when the computer did not answer. */
 const ask = (sessionId: string, file?: MobileFileAsk) =>
-  readFromComputer(mobileChangesPath(sessionId, file)) as Promise<{ changes?: MobileChanges; pull?: MobilePull; checks?: MobileChecks; diff?: MobileFileDiff | null } | undefined>
+  readFromComputer(mobileChangesPath(sessionId, file)) as Promise<{ changes?: MobileChanges; pull?: MobilePull; checks?: MobileChecks; unsent?: number; noOrigin?: true; diff?: MobileFileDiff | null } | undefined>
 
 /** The line above a session's chat, with what it opens. Nothing while the folder has no changes and its branch no open pull request (or it is in no repository). */
 export function PhoneChanges(props: { session: MobileSession }) {
@@ -35,7 +36,10 @@ export function PhoneChanges(props: { session: MobileSession }) {
   const [file, setFile] = useState<MobileFileAsk | null>(null)
   // That the last commit was made, or that no answer came: kept here, as once all is committed the
   // box that asked is gone. Why one failed stays in the box.
-  const [commitSaid, setCommitSaid] = useState('')
+  const [commitSaid, setCommitSaid] = useState<'' | 'made' | 'unanswered'>('')
+  // What is committed and not pushed, and whether there is an address to push it to.
+  const [toPush, setToPush] = useState<{ unsent?: number; noOrigin?: true }>({})
+  const [pushing, setPushing] = useState(false)
 
   // One look at a time; asked again meanwhile, one more after it.
   const turn = useRef({ busy: false, again: false, gone: false })
@@ -53,6 +57,7 @@ export function PhoneChanges(props: { session: MobileSession }) {
       if (now.gone) return
       if (answer?.changes) {
         setChanges(answer.changes)
+        setToPush({ unsent: answer.unsent, noOrigin: answer.noOrigin })
         setChecks(answer.checks)
         // An older computer names it only with its checks.
         setPull(answer.pull ?? answer.checks)
@@ -86,12 +91,30 @@ export function PhoneChanges(props: { session: MobileSession }) {
 
   useEffect(() => {
     if (!open) return
-    const back = () => (file ? setFile(null) : setOpen(false))
+    const back = () => {
+      if (pushing) {
+        setPushing(false)
+        setCommitSaid('')
+        void look()
+      } else if (file) setFile(null)
+      else setOpen(false)
+    }
     window.addEventListener('popstate', back)
     return () => window.removeEventListener('popstate', back)
-  }, [open, file])
+  }, [open, file, pushing, look])
 
   const files = changes?.total.files ?? 0
+  const uncommitted = changes ? changes.uncommitted.length + changes.unlisted.uncommitted : 0
+  const unsent = phoneHas('git-push') ? (toPush.unsent ?? 0) : 0
+  const said = commitSaid === 'unanswered' ? t(COMMIT_WHY.unanswered)
+    : !commitSaid ? ''
+    : phoneHas('git-push') && toPush.noOrigin ? t('Committed. There is nowhere to push it: set origin on the computer.')
+    : phoneHas('git-push') && (looking || unsent) ? t('Committed.')
+    : t('Committed. Push it from the computer.')
+  const openPush = () => {
+    history.pushState({ changes: id, push: true }, '')
+    setPushing(true)
+  }
   // With no file changed, one still open is worth the line; one merged or closed is only named inside.
   const named = !files && pull && pull.state !== 'merged' && pull.state !== 'closed' ? pull : undefined
   if (!open && !files && !named && !machine) return null
@@ -118,7 +141,7 @@ export function PhoneChanges(props: { session: MobileSession }) {
         </button>
       )}
       {open && (
-        <Over title={t('Changes')} detail={props.session.title} inert={!!file} right={
+        <Over title={t('Changes')} detail={props.session.title} inert={!!file || pushing} right={
           <button type="button" className="phone-new" disabled={looking} onClick={() => { setAsked((n) => n + 1); void look() }}>{looking ? t('Refreshing…') : t('Refresh')}</button>
         }>
           <div className="phone-files">
@@ -126,6 +149,12 @@ export function PhoneChanges(props: { session: MobileSession }) {
             {!changes && !failed && <p className="phone-note" role="status">{t('Loading…')}</p>}
             {changes?.apart && !failed && <p className="phone-note" role="status">{t('That machine is not connected.')}</p>}
             {(failed || (changes?.unread && !changes.untrusted && !changes.apart)) && <p className="phone-note" role="status">{t('The changes could not be read from the computer.')}</p>}
+            {unsent > 0 && commitSaid !== 'made' && (
+              <p className="phone-unpushed">
+                <span>{t('Commits not pushed: {n}', { n: unsent })}</span>
+                <button type="button" className="phone-new" onClick={openPush}>{t('Push…')}</button>
+              </p>
+            )}
             {pull && <PullRequest key={pull.number} pull={pull} checks={checks} sessionId={id} asked={asked} />}
             {changes && !changes.total.files && !changes.unread && !changes.untrusted && <p className="phone-note">{t('No changes')}</p>}
             {changes && (['uncommitted', 'committed'] as const).map((group) => (
@@ -135,12 +164,14 @@ export function PhoneChanges(props: { session: MobileSession }) {
               }} />
             ))}
             {changes && changes.uncommitted.length > 0 && changes.stamp && phoneHas('commit')
-              ? <CommitBox sessionId={id} stamp={changes.stamp} count={changes.uncommitted.length} note={commitSaid} onNote={setCommitSaid} onDone={() => void look()} />
-              : commitSaid && <p className="phone-note" role="status">{commitSaid}</p>}
+              ? <CommitBox sessionId={id} stamp={changes.stamp} count={changes.uncommitted.length} note={said} onNote={setCommitSaid} onDone={() => void look()} />
+              : said && <p className="phone-note" role="status">{said}</p>}
+            {commitSaid === 'made' && unsent > 0 && <button type="button" className="phone-new phone-push-next" onClick={openPush}>{t('Push…')}</button>}
             {machine && <p className="phone-note">{t('To commit, or to see the pull request, use the computer.')}</p>}
           </div>
         </Over>
       )}
+      {open && pushing && <PhonePush sessionId={id} title={props.session.title} uncommitted={uncommitted} />}
       {open && file && <FileDiff key={JSON.stringify(file)} sessionId={id} file={file} changes={changes} />}
     </>
   )
@@ -155,17 +186,17 @@ const COMMIT_WHY: Record<MobileCommitWhy | 'unanswered', string> = {
   unanswered: 'No answer came from the computer, so it is not known whether the commit was made. The list shows what is left to commit.',
 }
 
-/** All that is not committed, as one commit with words the person writes. Pushing stays on the computer. */
-function CommitBox(props: { sessionId: string; stamp: string; count: number; note: string; onNote: (note: string) => void; onDone: () => void }) {
+/** All that is not committed, as one commit with words the person writes. */
+function CommitBox(props: { sessionId: string; stamp: string; count: number; note: string; onNote: (note: '' | 'made' | 'unanswered') => void; onDone: () => void }) {
   const [open, setOpen] = useState(false)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   // Why it failed: said here alone, as it goes with the box (what is left to commit).
   const [failed, setFailed] = useState('')
   const said = failed || props.note
-  const setSaid = (text: string) => {
+  const setSaid = (note: '' | 'made' | 'unanswered') => {
     setFailed('')
-    props.onNote(text)
+    props.onNote(note)
   }
   const count = props.count
   const send = async () => {
@@ -177,10 +208,10 @@ function CommitBox(props: { sessionId: string; stamp: string; count: number; not
     if (done.ok) {
       setMessage('')
       setOpen(false)
-      setSaid(t('Committed. Push it from the computer.'))
+      setSaid('made')
     } else if (done.why === 'unanswered') {
       // It may have been made: said beside the list too, which shows what is left.
-      setSaid(t(COMMIT_WHY.unanswered))
+      setSaid('unanswered')
     } else {
       props.onNote('')
       setFailed(done.why === 'git' && done.error ? t(done.error) : t(COMMIT_WHY[done.why]))

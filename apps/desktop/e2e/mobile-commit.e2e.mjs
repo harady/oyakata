@@ -110,12 +110,12 @@ try {
   check('the commit is made, with those words', await until(async () => git('log', '-1', '--format=%s') === 'Change the readme and add notes'), git('log', '--format=%s'))
   check('as one commit of both files', git('show', '--name-only', '--format=', 'HEAD').split('\n').sort().join(',') === 'README.md,notes.txt')
   check('and nothing is left uncommitted', git('status', '--porcelain') === '')
-  check('the screen says so, and that pushing is for the computer', await until(async () => (await screen.getByRole('status').innerText()).includes('Committed. Push it from the computer.')))
+  check('the screen says so, and that there is nowhere to push it', await until(async () => (await screen.getByRole('status').innerText()).includes('There is nowhere to push it')))
   // With nothing left to commit, the box that made it goes: what it said stays, the list read again.
   await until(async () => (await screen.locator('.phone-commit').count()) === 0)
   await screen.getByRole('button', { name: 'Refresh' }).click()
   await until(async () => (await screen.getByRole('button', { name: 'Refresh' }).innerText()) === 'Refresh')
-  check('and still says so once the list is read again', (await screen.getByRole('status').innerText().catch(() => '')).includes('Committed. Push it from the computer.'))
+  check('and still says so once the list is read again', (await screen.getByRole('status').innerText().catch(() => '')).includes('There is nowhere to push it'))
 
   // A secret among the changes is never committed from a phone.
   writeFileSync(join(repo, '.env'), 'TOKEN=do-not-commit\n')

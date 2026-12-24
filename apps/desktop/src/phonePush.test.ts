@@ -48,7 +48,7 @@ function repository(name: string, origin = true) {
   commit('b.txt', 'Second')
   commit('c.txt', 'Third')
   setSessionFolders([root])
-  const there = (branch = 'feature/next') => spawnSyncHidden('git', ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { cwd: bare, encoding: 'utf8' }).stdout.trim()
+  const there = (branch = 'feature/next') => String(spawnSyncHidden('git', ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { cwd: bare, encoding: 'utf8' }).stdout).trim()
   return { root, bare, git, commit, there }
 }
 

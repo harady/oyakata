@@ -28,8 +28,8 @@ export type MobilePushArrived = 'there' | 'missing' | 'unknown'
 /** `unsure`: it was cut off, and origin did not say whether it has it. */
 export type MobilePushResult = { ok: true } | { ok: false; why: MobilePushWhy | 'unsure' }
 
-export const mobilePushPath = (sessionId: string): string => `/api/push?session=${encodeURIComponent(sessionId)}`
-export const mobilePushArrivedPath = (sessionId: string, stamp: string): string => `/api/push-arrived?session=${encodeURIComponent(sessionId)}&stamp=${encodeURIComponent(stamp)}`
+export const mobilePushPath = (sessionId: string): string => `/api/git-push?session=${encodeURIComponent(sessionId)}`
+export const mobilePushArrivedPath = (sessionId: string, stamp: string): string => `/api/git-push-arrived?session=${encodeURIComponent(sessionId)}&stamp=${encodeURIComponent(stamp)}`
 
 /** The stamp as it came from a phone; null when it is not one. */
 export const parsePushStamp = (raw: unknown): string | null => (typeof raw === 'string' && /^[0-9a-f]{20}$/.test(raw) ? raw : null)

@@ -608,14 +608,14 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     if (!sessionId || !asked) return send(res, 400, { error: 'Not something a phone can ask.' })
     return send(res, 200, await hooks.commit(sessionId, asked.message, asked.stamp))
   }
-  if ((req.method === 'GET' || req.method === 'POST') && url === '/api/push' && hooks) {
+  if ((req.method === 'GET' || req.method === 'POST') && url === '/api/git-push' && hooks) {
     const body = req.method === 'POST' ? ((await bodyFrom(device, req)) as { session?: unknown; stamp?: unknown } | null) : null
     const asked = body ? body.session : new URL(req.url ?? '/', 'http://phone').searchParams.get('session')
     const stamp = parsePushStamp(body?.stamp)
     if (typeof asked !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(asked) || (req.method === 'POST' && !stamp)) return send(res, 400, { error: 'Not something a phone can ask.' })
     return send(res, 200, stamp ? await hooks.pushCommits(asked, stamp) : { push: await hooks.push(asked) })
   }
-  if (req.method === 'GET' && url === '/api/push-arrived' && hooks) {
+  if (req.method === 'GET' && url === '/api/git-push-arrived' && hooks) {
     const query = new URL(req.url ?? '/', 'http://phone').searchParams
     const sessionId = query.get('session') ?? ''
     const stamp = parsePushStamp(query.get('stamp'))
