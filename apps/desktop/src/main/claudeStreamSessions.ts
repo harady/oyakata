@@ -56,7 +56,15 @@ import type { Terminal } from './sessionHost'
 
 type OptionRefused = Extract<ClaudeStreamEvent, { kind: 'option-refused' }>
 
+/** A message for Claude Code, with its pictures. */
+interface GivenMessage {
+  body: string
+  pictures: string[]
+}
+
 interface StreamSession {
+  /** What it was given before it has said anything; unset once it has. One that ends so has read none of it. */
+  unheard?: GivenMessage[]
   p: Terminal
   lines: JsonLineSplitter
   /** What it has said of its model and context, for what a status line would say. */
@@ -142,7 +150,7 @@ export function streamStarted(
     if (refused.option === 'model') s.refusedModel = refused.asked
     page('stream:event', sessionId, refused)
   }
-  const s: StreamSession = { p, lines: new JsonLineSplitter(), status: {}, tasks, input: new ClaudeInput(), commands: [], tellPermission, tellRefused, waiting: new Map(), asked: new Map(), browserAsked: new Map() }
+  const s: StreamSession = { p, lines: new JsonLineSplitter(), status: {}, tasks, unheard: [], input: new ClaudeInput(), commands: [], tellPermission, tellRefused, waiting: new Map(), asked: new Map(), browserAsked: new Map() }
   sessions.set(sessionId, s)
   // Its answer names the skills and commands it takes, plugins' and MCP servers' among them, before
   // anything is sent. It answers each time it is asked, so one taken up is asked again.
@@ -151,6 +159,7 @@ export function streamStarted(
     if (sessions.get(sessionId) !== s) return
     // Taken up from the session host: how full its window is, and its model, would be said with the next reply only.
     if (tasksOnly) void askContextFill(sessionId, s, statusLine)
+    s.unheard = undefined
     let tasksChanged = false
     for (const line of s.lines.push(data)) {
       for (const event of parseClaudeStreamLine(line)) {
@@ -287,13 +296,15 @@ export function streamStillAsks(sessionId: string): void {
 }
 
 /** Its process ended. What it asked is let go of. */
-export function streamEnded(sessionId: string, p: Terminal): void {
+/** Its process ended: what it was given and never read, as it had said nothing yet. */
+export function streamEnded(sessionId: string, p: Terminal): GivenMessage[] {
   const s = sessions.get(sessionId)
-  if (s?.p !== p) return
+  if (s?.p !== p) return []
   sessions.delete(sessionId)
   s.tasks.end()
   for (const requestId of [...s.browserAsked.keys()]) dropBrowserAsk(s, requestId)
   releaseSession(sessionId)
+  return s.unheard ?? []
 }
 
 /** The skills and commands a running stream-mode session said it takes (see claudeSessionCommands). */
@@ -337,9 +348,20 @@ export function streamSend(sessionId: string, text: string, attachments: readonl
   const body = chatInput([...named, text].filter((x) => x.trim()).join('\n')) ?? ''
   const shown = images.filter((x): x is string => x !== null)
   if (!body && !shown.length) return false
-  s.p.write(claudeUserMessageLine(body, shown) + '\n')
-  s.input.wrote(body)
+  give(s, { body, pictures: shown })
   return true
+}
+
+function give(s: StreamSession, message: GivenMessage): void {
+  s.p.write(claudeUserMessageLine(message.body, message.pictures) + '\n')
+  s.input.wrote(message.body)
+  s.unheard?.push(message)
+}
+
+/** Gives a session started again what the one before it was given and never read (see streamEnded). */
+export function streamGiveAgain(sessionId: string, messages: readonly GivenMessage[]): void {
+  const s = sessions.get(sessionId)
+  if (s) for (const message of messages) give(s, message)
 }
 
 /** Whether a message written to it is still to be worked through, its turn not begun yet included. */

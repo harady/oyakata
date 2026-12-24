@@ -15,7 +15,7 @@ import { notePrompt, noteStatus } from './attention'
 import { botOfSession } from './bots'
 import { claudeWrote } from './chatRead'
 import { claudeWroteOn, refreshChatFolders } from './chatWatch'
-import { streamEnded, streamStarted } from './claudeStreamSessions'
+import { streamEnded, streamGiveAgain, streamStarted } from './claudeStreamSessions'
 import { claudeVersion } from './claudeVersion'
 import { codexServerEnded, type CodexServerStart, codexServerStarted } from './codexAppServerSessions'
 import { stopWatchingCodexSession, watchCodexSession } from './codexSessions'
@@ -917,10 +917,10 @@ export function createSessionRuntime() {
         codexFailures.delete(req.sessionId)
         if (streamed && acpStart) acpEnded(req.sessionId, p)
         else if (streamed && req.vendor === 'codex') codexServerEnded(req.sessionId, p)
-        else if (streamed) streamEnded(req.sessionId, p)
+        const unheard = streamed && !acpStart && req.vendor === 'claude' ? streamEnded(req.sessionId, p) : []
         // A restart may already have replaced this process; only clean up our own.
         if (ptys.get(req.sessionId) !== p) return
-        if (streamed && firstWords !== null && saysSideloadRefused(error ?? '')) return startWithoutExtras(req)
+        if (streamed && firstWords !== null && saysSideloadRefused(error ?? '')) return startWithoutExtras(req, unheard)
         // An agent that ended without being asked to: kept for when it is asked about later (its
         // pane shows why only while it is open).
         const again = reconnecting(req.sessionId)
@@ -944,8 +944,8 @@ export function createSessionRuntime() {
   /** The starts made again without what the app adds: not made a third time. */
   const withoutExtras = new WeakSet<SpawnRequest>()
 
-  /** Claude Code refused what the app adds to its command (see claudeSideload.ts): started again without it. */
-  function startWithoutExtras(asked: SpawnRequest): void {
+  /** Claude Code refused what the app adds to its command (see claudeSideload.ts): started again without it, and given what a chat was sent meanwhile. */
+  function startWithoutExtras(asked: SpawnRequest, unheard: Parameters<typeof streamGiveAgain>[1] = []): void {
     const { sessionId } = asked
     console.warn(`${sessionId}: an administrator's settings refuse the app's guide and tools (disableSideloadFlags): started again without them`)
     noteSideloadRefused()
@@ -959,7 +959,8 @@ export function createSessionRuntime() {
       if ((stops.get(sessionId) ?? 0) !== stopped) return { ok: false, error: 'Stopped before it started' }
       removeHookSettings(sessionId)
       const reply = await (req.stream ? startStream(req) : startTerminal(req))
-      if (!reply.ok && (stops.get(sessionId) ?? 0) === stopped) sayEnded(sessionId, reply.error)
+      if (reply.ok) streamGiveAgain(sessionId, unheard)
+      else if ((stops.get(sessionId) ?? 0) === stopped) sayEnded(sessionId, reply.error)
       return reply
     }
     const reply = start().catch((err): SpawnReply => ({ ok: false, error: err instanceof Error ? err.message : String(err) }))
