@@ -280,6 +280,9 @@ export function forgetOtherComputer(state: AppState, computer: string): AppState
 function setComputerName(state: AppState, page: BrowserPage, title: string | undefined): AppState {
   const name = otherComputerName(readOtherComputerTitle(title ?? '').name)
   if (!name || name === page.title || name === 'Oyakata' || /^https?:\/\//i.test(name)) return state
+  // A page that did not load is titled with its address.
+  const host = otherComputerHost(page.computer!)
+  if (name === host || name === host.split(':')[0]) return state
   return {
     ...state,
     browserPages: (state.browserPages ?? []).map((p) => (p.computer === page.computer ? { ...p, title: name } : p)),

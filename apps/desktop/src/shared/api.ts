@@ -50,6 +50,15 @@ export interface ChatFound {
 export interface SessionResourcesSnapshot {
   room: SystemRoom | null
   processes: { id: string; pid: number }[]
+  /** The sessions that run on another machine: what they take there is not known here. */
+  elsewhere: string[]
+}
+
+/** What a session takes, with everything it has started. */
+export interface SessionUsage {
+  bytes: number
+  /** Its share of all the computer's processors, 0 to 1. */
+  cpu: number
 }
 
 /** The session host restarted (how many sessions it ran, each starting again), or why it was not. */
@@ -85,7 +94,8 @@ export interface TerminalSize {
   rows: number
 }
 
-export interface ProjectPreview {
+/** A preview the project's configuration gives a command for: it is started, then opened. */
+export interface StartedPreview {
   id: string
   name: string
   executable: string
@@ -95,9 +105,35 @@ export interface ProjectPreview {
   folder?: string
 }
 
-/** A folder's previews. `trust`: the project's folder, which the person has not trusted yet: asked before one starts. */
+/** A preview, or only the address of a server the person runs themselves: that one is opened, and nothing is started. */
+export type ProjectPreview = StartedPreview | { id: string; name: string; url: string }
+
+/** One configuration that cannot be used, by its name or else its place in the file (from 1), and why. */
+export interface PreviewProblem {
+  name?: string
+  place: number
+  why: PreviewProblemWhy
+  /** What `why` speaks of. */
+  values?: Record<string, string>
+}
+
+export type PreviewProblemWhy =
+  | 'It needs a name of up to 120 characters.'
+  | 'It needs a command (runtimeExecutable or program) or a url.'
+  | 'Its {field} could not be read.'
+  | 'Its port must be a number from 1 to 65535.'
+  | 'Its url must be an http or https address without a user name or password.'
+  | 'Its url must be {url} only, without a path or query.'
+  | 'Its url must have the same port as its port setting, {port}.'
+  | 'Without a command, its url must be on this computer.'
+
+/**
+ * A folder's previews. `trust`: the project's folder, which the person has not trusted yet: asked before one starts.
+ * `invalid`: the file itself could not be read. `problems`: those left out, each of itself.
+ */
 export interface ProjectPreviews {
   entries: ProjectPreview[]
+  problems?: PreviewProblem[]
   invalid?: true
   trust?: string
 }
@@ -405,6 +441,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   /** Every running session's status (each told as it changes with onAgentStatus). */
   agentStatuses(): Promise<[string, SessionStatus][]>
   sessionResources(): Promise<SessionResourcesSnapshot>
+  /** What each of these processes takes, with all under it, by process ID; null when it could not be read. Takes a second or two. */
+  sessionUsage(pids: number[]): Promise<Record<number, SessionUsage> | null>
   /**
    * Restarts the session host, for one that has stuck: every session it runs ends, and starts again
    * on a new one, its conversation continued (see onHostRestarted). Resolves once the new one runs.
@@ -684,6 +722,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   onStreamTasks(listener: (sessionId: string, tasks: ClaudeTask[]) => void): () => void
   streamTaskOutput(sessionId: string, taskId: string): Promise<string | null>
   streamStopTask(sessionId: string, taskId: string): Promise<boolean>
+  /** Moves the command or subagent a running tool call of a Claude chat started to the background; false when it could not. */
+  streamBackgroundTask(sessionId: string, toolUseId: string): Promise<boolean>
   /** Changes a running stream-mode session's model or permission mode, without starting it again. */
   streamSetOptions(sessionId: string, change: { model?: string | null; permission?: string }): Promise<{ ok: boolean; model?: string }>
   /** A model, effort or permission for a running Codex chat session's next turn (see codexTurnOverrides), without starting it again. */

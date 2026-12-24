@@ -24,6 +24,9 @@ export class ClaudeTasks {
   private readonly tasks = new Map<string, TaskRow>()
   private readonly stops = new Map<string, StopRequest>()
   private vendorSessionId: string | undefined
+  /** The tool calls whose task runs in the foreground, with its task ID; and who waits for one to start. */
+  private readonly foreground = new Map<string, string>()
+  private readonly foregroundWaits = new Map<string, Set<() => void>>()
 
   private readonly write: (line: string) => void
   private readonly publish: (tasks: ClaudeTask[]) => void
@@ -42,6 +45,16 @@ export class ClaudeTasks {
   }
 
   accept(event: ClaudeTaskEvent): boolean {
+    if (event.kind === 'task-foreground') {
+      this.foreground.set(event.toolUseId, event.id)
+      for (const told of this.foregroundWaits.get(event.toolUseId) ?? []) told()
+      this.foregroundWaits.delete(event.toolUseId)
+      return false
+    }
+    // Moved to the background, or ended: no longer one to move.
+    if (event.kind === 'task-started' || event.kind === 'task-ended') {
+      for (const [toolUseId, id] of this.foreground) if (id === event.id) this.foreground.delete(toolUseId)
+    }
     const row = this.tasks.get(event.id)
     const differentRun = event.runId && row?.view.runId && event.runId !== row.view.runId
     if (event.kind === 'task-started') {
@@ -111,6 +124,25 @@ export class ClaudeTasks {
     })
   }
 
+  /**
+   * Whether the tool call's task runs in the foreground: at once if it does, else once it starts, if
+   * it does within `ms` (a command can wait for a hook or a question before it runs).
+   */
+  foregroundTask(toolUseId: string, ms: number): Promise<boolean> {
+    if (this.foreground.has(toolUseId)) return Promise.resolve(true)
+    return new Promise((resolve) => {
+      const waits = this.foregroundWaits.get(toolUseId) ?? new Set<() => void>()
+      const told = (): void => {
+        clearTimeout(timer)
+        waits.delete(told)
+        resolve(this.foreground.has(toolUseId))
+      }
+      const timer = setTimeout(told, ms)
+      waits.add(told)
+      this.foregroundWaits.set(toolUseId, waits)
+    })
+  }
+
   response(requestId: string, ok: boolean): void {
     const stop = this.stops.get(requestId)
     if (!stop) return
@@ -123,6 +155,10 @@ export class ClaudeTasks {
   }
 
   end(): void {
+    // Cleared first: those still waiting are told the process is gone, not that their task runs.
+    this.foreground.clear()
+    for (const waits of this.foregroundWaits.values()) for (const told of [...waits]) told()
+    this.foregroundWaits.clear()
     for (const stop of this.stops.values()) stop.finish(false)
     if (this.tasks.size) this.publish([])
     this.tasks.clear()

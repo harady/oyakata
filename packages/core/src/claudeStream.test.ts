@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   JsonLineSplitter,
+  claudeBackgroundTaskLine,
   claudeDenyLine,
   claudeInitializeLine,
   claudeInterruptLine,
@@ -912,4 +913,24 @@ test('reads the model a set_model request now runs, which an older Claude Code r
     { kind: 'control-response', requestId: 'options-1', ok: true, model: 'claude-opus-5-5' },
   )
   assert.deepEqual(one(INTERRUPT_OK), { kind: 'control-response', requestId: 'int-1', ok: true })
+})
+
+test('a task the turn waits for can be moved to the background by the tool call that started it', () => {
+  const line = (extra: Record<string, unknown>) => parseClaudeStreamLine(JSON.stringify({
+    type: 'system', subtype: 'task_started', task_id: 'b1', task_type: 'local_bash', description: 'Build', tool_use_id: 'toolu_1', ...extra,
+  }))
+  assert.deepEqual(line({ is_backgrounded: false }), [{ kind: 'task-foreground', id: 'b1', runId: undefined, toolUseId: 'toolu_1' }])
+  // One a subagent started is the subagent's, and one already in the background is listed as before.
+  assert.deepEqual(line({ is_backgrounded: false, parent_task_id: 'a1' }), [])
+  assert.equal((line({ is_backgrounded: true })[0] as { kind: string }).kind, 'task-started')
+  assert.deepEqual(line({ is_backgrounded: false, tool_use_id: 'no spaces allowed' }), [])
+  assert.deepEqual(JSON.parse(claudeBackgroundTaskLine('bg-1', 'toolu_1')),
+    { type: 'control_request', request_id: 'bg-1', request: { subtype: 'background_tasks', tool_use_id: 'toolu_1' } })
+  const answer = (backgrounded: unknown) => parseClaudeStreamLine(JSON.stringify({ type: 'control_response',
+    response: { subtype: 'success', request_id: 'bg-1', response: { backgrounded } } }))[0] as { backgrounded?: boolean }
+  assert.equal(answer(true).backgrounded, true)
+  assert.equal(answer(false).backgrounded, false)
+  assert.equal(answer('yes').backgrounded, undefined)
+  // Asked so, a stop ends the turn and leaves the tasks moved to the background running.
+  assert.equal(JSON.parse(claudeInitializeLine('hello-4')).request.perTaskStopAffordance, true)
 })

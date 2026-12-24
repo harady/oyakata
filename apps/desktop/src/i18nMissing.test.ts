@@ -18,6 +18,7 @@ const SOURCE = fileURLToPath(new URL('./renderer/src', import.meta.url))
 
 /** Texts that are left in English on purpose, each with the reason. */
 const LEFT_IN_ENGLISH: Record<string, string> = {
+  'CPU': 'The same in Japanese.',
   'PID': 'The name of the number as the operating system shows it, the same in every language.',
   'GitHub Releases': 'The name of a service.',
   '{width} px': 'A number and a unit that read the same in every language.',
@@ -66,6 +67,7 @@ test('the words core and the main process hand to a screen have a Japanese trans
     ...VENDORS.flatMap((v) => permissionChoices(v.id).flatMap((p) => [p.label, p.detail])),
     ...[null, 1440, 10080].map(windowLabel),
     FOLDER_NOT_TRUSTED,
+    ...said('./main/projectPreviews.ts', /new NotUsable\('([^']+)'/g),
     ...FOLLOW_UP_CHOICES.map((choice) => choice.label),
     ...Object.values(GOAL_NOTICES),
     ...Object.values(GOAL_STATUS_LABEL),
@@ -84,4 +86,10 @@ test('the words core and the main process hand to a screen have a Japanese trans
 
 test('a text left in English on purpose is still used and still has no translation', () => {
   for (const text of Object.keys(LEFT_IN_ENGLISH)) assert.ok(!(text in ja), `${text} is translated now: remove it from the list`)
+})
+
+test('dates and times are written in the language of the app, not of the computer', () => {
+  const left = sourceFiles(SOURCE).flatMap((path) =>
+    readFileSync(path, 'utf8').split(/\r?\n/).flatMap((line, i) => (/\.toLocale(?:Date|Time)?String\((?:\)|\[\]|undefined)/.test(line) ? [`${path}:${i + 1}`] : [])))
+  assert.deepEqual(left, [], 'Give dateLocale() (see i18n.ts) as the locale.')
 })

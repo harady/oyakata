@@ -162,7 +162,7 @@ function App() {
             // Too far apart to understand the rest of it.
             const old = phoneMismatch(snapshot)
             if (old) return setPhase({ kind: 'mismatch', old })
-            setLanguage(snapshot.language)
+            lookAsComputer(snapshot)
             // Drawn again should the app turn out to do more than it says.
             void setPhoneFeatures(snapshot, first).then((more) => {
               if (more) setPhase((p) => ({ ...p }))
@@ -211,7 +211,7 @@ function App() {
       // What was there last time, until the computer answers.
       const seen = lastSeen()
       if (seen) {
-        setLanguage(seen.snapshot.language)
+        lookAsComputer(seen.snapshot)
         void setPhoneFeatures(seen.snapshot, false)
         setPhoneStatuses(seen.snapshot.sessions)
         setPhoneSeenAt(seen.at)
@@ -1090,6 +1090,13 @@ function ChatScreen(props: { off: boolean; session: MobileSession; lost: React.R
 }
 
 giveBackLeftWaiting()
+
+/** The page speaks the computer's language, and colors changed lines as its settings say. */
+function lookAsComputer(snapshot: MobileSnapshot): void {
+  setLanguage(snapshot.language)
+  if (snapshot.diffColors === 'blue-orange') document.documentElement.dataset.diffColors = 'blue-orange'
+  else delete document.documentElement.dataset.diffColors
+}
 
 // The phone's language until the computer's is known.
 setLanguage(systemLanguage().startsWith('ja') ? 'ja' : 'en')

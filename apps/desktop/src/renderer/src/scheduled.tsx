@@ -27,7 +27,7 @@ import { FolderTrustPath } from './folderTrustPath'
 import { MissingAgentNote, useMissingAgent } from './missingAgent'
 import { trustFolderHere } from './terminalPool'
 import { LaunchOptionFields, useAgentCheck } from './agents'
-import { t } from './i18n'
+import { dateLocale, t } from './i18n'
 import { runDetail } from './ownWords'
 import { PlusIcon } from './badges'
 import { useBots } from './bots'
@@ -68,7 +68,7 @@ function nextWords(task: ScheduledTask): string {
   if (!task.enabled) return t('Paused')
   if (task.schedule.kind === 'manual') return t('Runs when you press Run now')
   const at = nextDue(task.schedule, Date.now())
-  return at === null ? t('Never') : t('Next: {when}', { when: new Date(at).toLocaleString(undefined, { weekday: 'short', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) })
+  return at === null ? t('Never') : t('Next: {when}', { when: new Date(at).toLocaleString(dateLocale(), { weekday: 'short', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) })
 }
 
 const RUN_WORDS: Record<ScheduledRun['status'], string> = {
@@ -82,7 +82,7 @@ const RUN_WORDS: Record<ScheduledRun['status'], string> = {
 
 function lastRunWords(run: ScheduledRun): string {
   const status = t(run.status === 'started' ? 'Started' : run.status === 'completed' ? 'Completed' : run.status === 'failed' ? 'Failed' : 'Skipped')
-  return t('Last run: {status} · {when}', { status, when: new Date(run.at).toLocaleString() })
+  return t('Last run: {status} · {when}', { status, when: new Date(run.at).toLocaleString(dateLocale()) })
 }
 
 /** A new task's starting values: this folder, the first agent, every weekday at 9:00. */
@@ -518,7 +518,7 @@ export function ScheduledPage(props: {
                 {runs.slice(0, runLimit).map((r) => (
                   // A run its own check held back is working as set: its reason (the check's exit code) is on hover, not in the line.
                   <li key={`${r.dueAt}-${r.at}-${r.status}`} className={r.status} title={r.status === 'skipped-check' && r.detail ? runDetail(r.detail, t) : undefined}>
-                    <span className="sr-when">{new Date(r.dueAt).toLocaleString()}</span>
+                    <span className="sr-when">{new Date(r.dueAt).toLocaleString(dateLocale())}</span>
                     <span className="sr-what">
                       {t(RUN_WORDS[r.status])}
                       {r.detail && r.status !== 'skipped-check' ? ` (${runDetail(r.detail, t)})` : ''}

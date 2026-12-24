@@ -54,6 +54,7 @@ import {
   PROJECT_PULL_REQUEST_FIELDS,
   PROJECT_PULL_REQUEST_LIMIT,
   pullRequestActivityArgs,
+  githubWorkItem,
   pullRequestAsked,
   pullRequestToMerge,
   reviewerChoices,
@@ -180,24 +181,51 @@ export async function pullRequestsOf(roots: readonly unknown[], links?: unknown)
 
 /** The answer when no such pull request is there: a text the window translates, with its `{number}`. */
 const NOT_IN_REPOSITORY = 'There is no pull request #{number} in this repository.'
+const NEITHER_IN_REPOSITORY = 'There is no issue or pull request #{number} in this repository.'
+
+/** The address of the issue with this number in a repository, or undefined when there is none. */
+async function issueNumbered(root: string, number: number): Promise<string | undefined> {
+  const stand = process.env.OYAKATA_E2E_GITHUB_ISSUES
+  let url: unknown
+  try {
+    if (stand) url = (JSON.parse(readFileSync(stand, 'utf8')) as { number: number; url: string }[]).find((i) => i.number === number)?.url
+    else {
+      const result = await gh(root, ['issue', 'view', String(number), '--json', 'url'])
+      if (!result.failed) url = (JSON.parse(result.out) as { url?: unknown }).url
+    }
+  } catch {
+    return undefined
+  }
+  const item = githubWorkItem(url)
+  return item?.kind === 'issues' ? item.url : undefined
+}
 
 /**
- * A pull request a person names to tie to a session's branch: "#42", "42" or its page's address. The
- * pull request as found in the session's own repository, or why it cannot be tied.
+ * A pull request a person names to tie to a session's branch, or an issue to link to it: "#42", "42"
+ * or its page's address. The pull request as found in the session's own repository, the issue's
+ * address, or why neither can be linked. An issue's address may be of any repository, and is taken as
+ * it is, as on the New session page.
  */
-export async function pullRequestToTie(root: unknown, text: unknown): Promise<{ ok: true; pullRequest: PullRequest } | { ok: false; error: string; number?: number }> {
+export async function pullRequestToTie(root: unknown, text: unknown): Promise<{ ok: true; pullRequest: PullRequest } | { ok: true; issue: string } | { ok: false; error: string; number?: number }> {
+  const issue = githubWorkItem(text)
+  if (issue?.kind === 'issues') return { ok: true, issue: issue.url }
   const asked = pullRequestAsked(text)
-  if (typeof root !== 'string' || !(isFullPath(root) || isFar(root)) || !asked) return { ok: false, error: 'Give a pull request as its number (#42) or the address of its page.' }
+  if (typeof root !== 'string' || !(isFullPath(root) || isFar(root)) || !asked) return { ok: false, error: 'Give an issue or pull request as its number (#42) or the address of its page.' }
   const stand = process.env.OYAKATA_E2E_PULL_REQUESTS
   let pr: PullRequest | undefined
   if (stand) {
     pr = parsePullRequestNumbers(readFileSync(stand, 'utf8'))[asked.number]
   } else {
     const result = await gh(root, ['pr', 'view', String(asked.number), '--json', PULL_REQUEST_FIELDS])
-    if (result.failed) return result.kind === 'failed' ? { ok: false, error: NOT_IN_REPOSITORY, number: asked.number } : { ok: false, error: GITHUB_READ_MESSAGES[result.kind] }
-    pr = parsePullRequestNumbers(`[${result.out}]`)[asked.number]
+    if (result.failed && result.kind !== 'failed') return { ok: false, error: GITHUB_READ_MESSAGES[result.kind] }
+    if (!result.failed) pr = parsePullRequestNumbers(`[${result.out}]`)[asked.number]
   }
-  if (!pr) return { ok: false, error: NOT_IN_REPOSITORY, number: asked.number }
+  if (!pr) {
+    // Issues and pull requests share their numbers: one that is no pull request may be an issue.
+    const numbered = asked.repo ? undefined : await issueNumbered(root, asked.number)
+    if (numbered) return { ok: true, issue: numbered }
+    return { ok: false, error: asked.repo ? NOT_IN_REPOSITORY : NEITHER_IN_REPOSITORY, number: asked.number }
+  }
   // An address names its repository: the same one the number was found in.
   if (asked.repo && !pr.url.toLowerCase().startsWith(`https://github.com/${asked.repo}/pull/`)) return { ok: false, error: 'That pull request is in another repository.' }
   return { ok: true, pullRequest: pr }

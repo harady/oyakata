@@ -6,6 +6,7 @@ import { isImageFile, isPdfFile, type ChatAttachment, type FileLinkPosition } fr
 import { useEffect, useState } from 'react'
 import { farFile } from './farFile'
 import { t } from './i18n'
+import { askForText } from './outsideFiles'
 import { mediaType } from '../../shared/mediaType'
 
 export const PASTED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
@@ -121,8 +122,8 @@ export async function openPdf(path: string, cwd?: string): Promise<boolean> {
 
 /**
  * Opens a file the chat or terminal names. Images and local PDFs use their viewers. From a
- * chat, a text file in that session's folder opens in the editor. Otherwise use the app the
- * system picks. A relative path is taken from the session's folder.
+ * chat, a text file in that session's folder opens in the editor, and one outside it opens there
+ * to read only. Otherwise use the app the system picks. A relative path is taken from the session's folder.
  */
 export async function openFile(path: string, cwd?: string, origin?: ChatFileOrigin, position?: FileLinkPosition): Promise<string> {
   if (farFile(path, cwd)) return openFarFile(path, cwd, origin, position)
@@ -139,6 +140,15 @@ export async function openFile(path: string, cwd?: string, origin?: ChatFileOrig
     const editorPath = await window.oyakata.chatEditorPath(path, cwd).catch(() => null)
     if (editorPath) {
       window.dispatchEvent(new CustomEvent<OpenChatEditor>(OPEN_CHAT_EDITOR_EVENT, { detail: { editorPath, origin, position } }))
+      return ''
+    }
+  }
+  // A page opens in the browser, as before.
+  if (origin && !VIEWABLE_IMAGE.test(path) && !/\.html?$/i.test(path)) {
+    const outside = await window.oyakata.readOutsideText(path, cwd).catch(() => null)
+    if (outside && 'text' in outside) {
+      askForText(outside.path, outside.real)
+      window.dispatchEvent(new CustomEvent<OpenChatEditor>(OPEN_CHAT_EDITOR_EVENT, { detail: { editorPath: outside.path, origin, position } }))
       return ''
     }
   }

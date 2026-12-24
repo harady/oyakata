@@ -23,6 +23,7 @@ import {
   STATUS_FILTERS,
   WORKBENCH_COLORS,
   type WorkbenchColor,
+  githubWorkItemName,
   pullRequestName,
   type PullRequest,
   type Session,
@@ -275,7 +276,10 @@ export function SessionRowMenu(props: {
   onGitHubIssues: () => void
   /** Opens the list of the open pull requests of the session's project. */
   onProjectPullRequests: () => void
-  /** Opens the dialog to tie a pull request to the session by hand, and (when one is tied) takes it away again. */
+  /** The issue or pull request linked to the session's worktree, to be taken off. */
+  workItem?: string
+  onUnlinkWorkItem: () => void
+  /** Opens the dialog to link an issue or a pull request to the session by hand, and (when a pull request is tied) takes that away again. */
   onLinkPullRequest?: () => void
   onUnlinkPullRequest?: () => void
   onSplit: () => void
@@ -359,7 +363,8 @@ export function SessionRowMenu(props: {
           </Fragment>
         ))}
         {props.unreadLinks.map((url) => <MenuItem key={url} label={t('Unlink {name}', { name: pullRequestName(url) })} onPick={pick(() => props.onUnlinkAddress(url))} />)}
-        {props.onLinkPullRequest && <MenuItem label={t('Link a pull request…')} onPick={pick(props.onLinkPullRequest)} />}
+        {props.workItem && <MenuItem label={t('Unlink {name}', { name: githubWorkItemName(props.workItem) })} onPick={pick(props.onUnlinkWorkItem)} />}
+        {props.onLinkPullRequest && <MenuItem label={t('Link an issue or pull request…')} onPick={pick(props.onLinkPullRequest)} />}
         {props.onUnlinkPullRequest && <MenuItem
           label={t('Use the pull request of its branch')}
           detail={t('Now #{number}, linked by hand', { number: String(worktree?.pullRequest ?? '') })}

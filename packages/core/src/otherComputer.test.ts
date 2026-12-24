@@ -3,12 +3,15 @@ import assert from 'node:assert/strict'
 import {
   addWorkbench,
   closedTabs,
+  computerMayComeBack,
   computerPagesKept,
+  computerRetryDelay,
   computerTooMany,
   createInitialState,
   forgetOtherComputer,
   openComputerPage,
   OTHER_COMPUTERS_MAX,
+  otherComputerHost,
   otherComputerOrigin,
   otherComputerTitle,
   panesOf,
@@ -92,6 +95,31 @@ test('past the most kept, the one opened longest ago with no tab is to be forgot
   // Its key could not be removed: a restart does not lose it from the list.
   assert.equal(parseState(JSON.parse(JSON.stringify(state)))?.settings?.otherComputers?.length, OTHER_COMPUTERS_MAX + 1)
   assert.equal(computerTooMany(forgetOtherComputer(state, at(1))), undefined)
+})
+
+test('a page is loaded again by itself only while its own computer is not there', () => {
+  const id = 'https_desk.example.ts.net_443'
+  const home = 'https://desk.example.ts.net/'
+  for (const error of [-7, -102, -105, -106, -118]) assert.equal(computerMayComeBack(id, home, { error }), true, String(error))
+  assert.equal(computerMayComeBack(id, `${home}#pair=abc`, { error: -102 }), true)
+  // Given up on, held back, a certificate that is not right, too many redirects.
+  for (const error of [-3, -20, -107, -200, -201, -202, -310]) assert.equal(computerMayComeBack(id, home, { error }), false, String(error))
+  for (const status of [502, 503, 504]) assert.equal(computerMayComeBack(id, home, { status }), true, String(status))
+  for (const status of [0, 200, 401, 403, 404, 500]) assert.equal(computerMayComeBack(id, home, { status }), false, String(status))
+  for (const url of ['https://elsewhere.example/', 'http://desk.example.ts.net/', 'https://desk.example.ts.net:8443/', 'about:blank', '']) assert.equal(computerMayComeBack(id, url, { error: -102 }), false, url)
+})
+
+test('it waits longer after each try, and longer yet out of sight', () => {
+  assert.deepEqual([0, 1, 2, 3, 4, 50].map((n) => computerRetryDelay(n, true)), [2_000, 4_000, 8_000, 16_000, 30_000, 30_000])
+  assert.deepEqual([0, 1, 5, 50].map((n) => computerRetryDelay(n, false)), [15_000, 30_000, 300_000, 300_000])
+})
+
+test('a page that did not load does not take the name away', () => {
+  const state = opened()
+  const page = state.browserPages![0]!
+  const named = setBrowserPage(state, page.id, { title: 'Desk' })
+  const host = otherComputerHost(page.computer!)
+  for (const title of [host, host.split(':')[0]!, `https://${host}/`, '']) assert.equal(setBrowserPage(named, page.id, { title }).browserPages![0]!.title, 'Desk', title)
 })
 
 test('the title says how many wait there, and its name is kept without them', () => {

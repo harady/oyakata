@@ -8,6 +8,15 @@ export const sessions: Readonly<Record<string, string>> = {
   '{free} of {total} GiB': '{total} GiB 中 {free} GiB',
   'Stop all': 'すべて停止',
   'Stop {count} running sessions? Their conversations can be resumed later.': '実行中の {count} 件のセッションを停止しますか？ 会話はあとで再開できます。',
+  Memory: 'メモリ',
+  'Stop {title}': '{title} を停止',
+  'Stop "{title}"? Its shell and everything started in it end now.': '「{title}」を停止しますか？ シェルと、その中で起動したものがすべて終了します。',
+  'Stop "{title}"? Its agent and everything the agent started, such as builds and servers, end now. The conversation can be resumed later.': '「{title}」を停止しますか？ エージェントと、エージェントが起動したもの（ビルドやサーバーなど）がすべて終了します。会話はあとで再開できます。',
+  'It is in the middle of its work.': '作業の途中です。',
+  '"{title}" has not stopped yet.': '「{title}」はまだ停止していません。',
+  'On {machine}': '{machine} で実行中',
+  'What the sessions take could not be read.': 'メモリと CPU を読み取れませんでした。',
+  'Memory and CPU include everything a session has started. CPU is its share of the whole computer. Choose Refresh to measure again.': 'メモリと CPU には、セッションが起動したものもすべて含みます。CPU はコンピューター全体に対する割合です。もう一度測るには「更新」を選んでください。',
   'Restart session host': 'セッションホストを再起動',
   'Restarting…': '再起動中…',
   'Restart the session host? Every running session stops and starts again, continuing its conversation. One in the middle of a turn is asked to go on.': 'セッションホストを再起動しますか？ 実行中のセッションはすべていったん止まり、会話を続けたまま起動し直します。作業の途中だったものには、続きを頼みます。',
@@ -301,6 +310,11 @@ export const sessions: Readonly<Record<string, string>> = {
   'A worktree needs a folder in a git repository': 'ワークツリーは、git のリポジトリのフォルダーでだけ使えます',
   'Oyakata could not connect to {machine}, so the worktree of "{title}" there cannot be deleted. Remove the session and keep the worktree? It stays at {path}.':
     '{machine} に接続できなかったため、そこにある「{title}」のワークツリーを削除できません。ワークツリーは残して、セッションだけ削除しますか？ ワークツリーの場所：{path}',
+  'Another session works in the worktree of "{title}" on {machine}, through another path, so it is not deleted. Remove the session and keep the worktree? It stays at {path}.':
+    '{machine} にある「{title}」のワークツリーは、ほかのセッションが別のパスから使っているため、削除しません。ワークツリーは残して、セッションだけ削除しますか？ ワークツリーは {path} に残ります。',
+  'Oyakata cannot tell whether another session works in the worktree of "{title}" on {machine}, so it is not deleted. Remove the session and keep the worktree? It stays at {path}.':
+    '{machine} にある「{title}」のワークツリーは、ほかのセッションが使っているかを確認できないため、削除しません。ワークツリーは残して、セッションだけ削除しますか？ ワークツリーは {path} に残ります。',
+  'Another session may be working in it, so the worktree was kept.': 'ほかのセッションが使っている可能性があるため、ワークツリーは残しました。',
   'What is at {path} on {machine} is not the worktree Oyakata made for "{title}", so it is not deleted. Remove the session and keep what is there?':
     '{machine} の {path} にあるものは、Oyakata が「{title}」のために作ったワークツリーではないため、削除しません。そこにあるものは残して、セッションだけ削除しますか？',
   'That machine is not connected, or was cut off before the command ended. It may still run there.': '接続先とつながっていないか、コマンドが終わる前に切れました。コマンドはまだ動いているかもしれません。',
