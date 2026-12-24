@@ -31,6 +31,7 @@ import { forgetCommandsOn } from './repoSetup'
 import { startMadeWorktrees, worktreeOf } from './worktrees'
 import { agentEndedHere, runsHere } from './sessionRuntime'
 import { farSessionCurrent } from './machineIdentity'
+import { startFarDownloads } from './farDownload'
 import { machineSaidWho } from './machineReady'
 import { whenStarted } from './cliWhenStarted'
 import { cliTokensDir, contextOf, forgetEndedCliTokens, hookSetup, hooksDir, onStatusLine, removeOldGrokHooks, removeQuietly, sessionHooksDir } from './sessionHooks'
@@ -337,6 +338,7 @@ app.whenReady().then(async () => {
     sendStatePatch({ set: { settings: next.settings } })
   })
   startMadeFolders(join(app.getPath('userData'), 'folders-made.json'))
+  startFarDownloads(join(app.getPath('userData'), 'downloads-unfinished.json'))
   protocol.registerSource(APP_SCHEME, {
     routes: [{ match: { host: APP_HOST }, source: { type: 'directory', root: join(__dirname, '../renderer'), index: '' } }],
   })

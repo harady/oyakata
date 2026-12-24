@@ -19,6 +19,7 @@ import { processHasChild, runningBeyondHooks } from './quitBusy'
 import { stopKeepAwake } from './keepAwake'
 import { type AppWindow, closesToTray, hiddenWindow, openWindows, ptys, say, statuses } from './mainContext'
 import { stopMobile } from './mobile'
+import { stopFarDownloads } from './farDownload'
 import { holdQuit, quitHeld } from './quitHold'
 import { setRelay } from './relay'
 import { stopScheduledTasks } from './scheduledTasks'
@@ -300,6 +301,9 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     // Begun while something else was waited for: the app was agreed to quit, and its windows are still there.
     const saves = quitState.sessionEnds ? null : savingFiles()
     if (saves) return waitFor(saves)
+    // Nothing half downloaded is left behind.
+    const downloads = quitState.sessionEnds ? null : stopFarDownloads()
+    if (downloads) return waitFor(downloads)
     // Before the sessions stop, or are left to the host: what is held for them waits for the next start.
     keepMailForNextStart()
     // No bot is woken as the app goes: what is kept for them waits for the next start.

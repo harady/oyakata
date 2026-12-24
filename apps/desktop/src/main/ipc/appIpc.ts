@@ -98,6 +98,7 @@ import { registerWorktreeIpc } from './worktreeIpc'
 import { registerCloneIpc } from './cloneIpc'
 import { registerSettingsFileIpc } from './settingsFileIpc'
 import { registerMachinesIpc } from './machinesIpc'
+import { registerFarDownloadIpc } from './farDownloadIpc'
 import { diskIsFull, onDiskFull, savedFileProblems } from '../fileInPlace'
 
 /** Oyakata's own: a question answered in a copy of the chat, over the box. */
@@ -510,6 +511,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   registerCloneIpc(ipcMain)
   registerSettingsFileIpc(ipcMain)
   registerMachinesIpc(ipcMain)
+  registerFarDownloadIpc(ipcMain)
   ipcMain.handle('preview:configurations', async (_event, folder: unknown) => {
     if (typeof folder !== 'string') return { entries: [] }
     try {
