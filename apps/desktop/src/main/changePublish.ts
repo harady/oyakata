@@ -39,7 +39,7 @@ async function writeGit(repo: Repo, args: string[], input?: string, timeout = 12
  */
 const LONG_WRITE_MS = 30 * 60_000
 /** Where nothing shows how long it runs nor stops it (the phone, a repository being created): as other writes. */
-const SHORT_WRITE_MS = 120_000
+export const SHORT_WRITE_MS = 120_000
 /** The push or commit under way in each repository, by its Git folder: how to stop it, when it began, and the last line it wrote. */
 const pushes = new Map<string, { stop: () => void; began: number; last: string }>()
 const pushKey = (repo: Repo) => (process.platform === 'win32' ? repo.gitDir.toLowerCase() : repo.gitDir)
@@ -267,24 +267,33 @@ export async function changesPublishState(folder: unknown, dialog?: unknown): Pr
   }
 }
 
-/** Whether anything is uncommitted, how far this branch is from origin's copy of it, and whether it is the default branch. */
-async function positionOf(repo: Repo, head: { branch: string; oid: string }) {
-  const remote = `refs/remotes/origin/${head.branch}`
-  const [status, counts, unpublished, base] = await Promise.all([
-    gitIn(repo, ['status', '--porcelain', '--untracked-files=normal']),
-    gitIn(repo, ['rev-list', '--left-right', '--count', `${remote}...HEAD`, '--']),
+/** How far this branch is from origin's copy of it, as last fetched. */
+export async function aheadOf(repo: Repo, head: { branch: string; oid: string }): Promise<{ ahead: number; behind: number }> {
+  const [counts, unpublished] = await Promise.all([
+    gitIn(repo, ['rev-list', '--left-right', '--count', `refs/remotes/origin/${head.branch}...HEAD`, '--']),
     gitIn(repo, ['rev-list', '--count', 'HEAD', '--not', '--remotes=origin', '--']),
-    gitIn(repo, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']),
   ])
-  if (!status.ok || (status.partial && !status.out)) return null
   const [behind = 0, ahead = 0] = counts.ok ? counts.out.trim().split(/\s+/).map(Number) : []
   // With no copy of the branch on origin yet, everything origin has no ref for is still to push.
   const unsent = Number(unpublished.out.trim())
+  return {
+    ahead: head.oid ? (counts.ok ? ahead : Number.isFinite(unsent) ? unsent : 0) : 0,
+    behind: counts.ok ? behind : 0,
+  }
+}
+
+/** Whether anything is uncommitted, how far this branch is from origin's copy of it, and whether it is the default branch. */
+export async function positionOf(repo: Repo, head: { branch: string; oid: string }) {
+  const [status, distance, base] = await Promise.all([
+    gitIn(repo, ['status', '--porcelain', '--untracked-files=normal']),
+    aheadOf(repo, head),
+    gitIn(repo, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']),
+  ])
+  if (!status.ok || (status.partial && !status.out)) return null
   const defaultName = base.ok ? base.out.trim().replace(/^origin\//, '') : ''
   return {
     dirty: status.out.trim() !== '',
-    ahead: head.oid ? (counts.ok ? ahead : Number.isFinite(unsent) ? unsent : 0) : 0,
-    behind: counts.ok ? behind : 0,
+    ...distance,
     isDefault: defaultName ? defaultName === head.branch : head.branch === 'main' || head.branch === 'master',
   }
 }
@@ -410,20 +419,43 @@ export function pushChangesBranch(folder: unknown, revision: unknown): Promise<P
   })
 }
 
+/** ssh as this repository has it set, asking nothing. */
+async function quietSsh(repo: Repo): Promise<{ GIT_SSH_COMMAND: string } | undefined> {
+  const configured = await gitIn(repo, ['config', '--get', 'core.sshCommand'])
+  const ssh = sshWithoutQuestions(process.env, configured.ok ? configured.out : undefined)
+  return ssh ? { GIT_SSH_COMMAND: ssh } : undefined
+}
+
+/** Whether a branch of origin holds a commit now, asked of origin. 'unknown' when it does not answer, or its tip is a commit not here. */
+export async function originHas(repo: Repo, branch: string, oid: string): Promise<'there' | 'missing' | 'unknown'> {
+  const env = await quietSsh(repo)
+  const ref = `refs/heads/${branch}`
+  const asked = await writeGit(repo, ['-c', 'protocol.ext.allow=never', 'ls-remote', '--', 'origin', ref], undefined, 20_000, env ? { env } : undefined)
+  if (!asked.ok) return 'unknown'
+  // The pattern also matches a branch whose name ends the same way.
+  const tip = asked.out.split(/\r?\n/).find((line) => line.endsWith(`\t${ref}`))?.split('\t')[0]
+  if (!tip) return 'missing'
+  if (tip === oid) return 'there'
+  if (!(await gitIn(repo, ['cat-file', '-e', `${tip}^{commit}`])).ok) return 'unknown'
+  return (await gitIn(repo, ['merge-base', '--is-ancestor', oid, tip])).ok ? 'there' : 'missing'
+}
+
+/** `why`: what kept it from being pushed, where it is known: origin has commits that are not here, or it was cut off part way. */
+type PushResult = PublishResult & { why?: 'diverged' | 'stopped' }
+
 /** Push the confirmed commit to one explicit ref, without mirror pushes or extra tags. */
-async function pushTip(repo: Repo, head: Snapshot['head'], expected?: string, timeout = LONG_WRITE_MS): Promise<PublishResult> {
+export async function pushTip(repo: Repo, head: Snapshot['head'], expected?: string, timeout = LONG_WRITE_MS): Promise<PushResult> {
   const ref = `refs/heads/${head.branch}`
   const mode = expected ? `--force-with-lease=${ref}:${expected}` : '--no-force'
   // Never waits for an answer: with no time limit to end it, a question would hold it for good. A
   // password is not asked for (GIT_TERMINAL_PROMPT), and ssh asks nothing either.
-  const configured = await gitIn(repo, ['config', '--get', 'core.sshCommand'])
-  const ssh = sshWithoutQuestions(process.env, configured.ok ? configured.out : undefined)
+  const env = await quietSsh(repo)
   const result = await followedWrite(repo, ['-c', 'protocol.ext.allow=never', '-c', 'remote.origin.mirror=false',
-    'push', mode, '--no-follow-tags', '--recurse-submodules=no', '--', 'origin', `${head.oid}:${ref}`], undefined, timeout, ssh ? { GIT_SSH_COMMAND: ssh } : undefined)
+    'push', mode, '--no-follow-tags', '--recurse-submodules=no', '--', 'origin', `${head.oid}:${ref}`], undefined, timeout, env)
   if (result.ok) return { ok: true }
-  if (result.stopped) return afterStoppedPush(repo, ref, head.oid)
+  if (result.stopped) return { ...await afterStoppedPush(repo, ref, head.oid), why: 'stopped' }
   if (/\[rejected\].*\((non-fast-forward|fetch first|stale info)\)/i.test(result.err)) {
-    return expected ? stale() : failed('Origin has different commits. Integrate them before pushing.')
+    return expected ? stale() : { ...failed('Origin has different commits. Integrate them before pushing.'), why: 'diverged' }
   }
   // A local hook may give its reason on standard output.
   const detail = gitFailureLines(`${result.out}\n${result.err}`)
