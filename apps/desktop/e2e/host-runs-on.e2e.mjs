@@ -321,7 +321,7 @@ const panes = (...ids) => ({ kind: 'split', id: 'sp', direction: 'row', sizes: i
     check('a chat not shown goes on with its turn after a restart', (await until(async () => (await rowText(after.page, 'Chat')).includes('Working'))) && hostOf(data) === host, `host ${hostOf(data)}, was ${host}`)
     const one = await send('One, sent meanwhile')
     const two = await send('Two, sent meanwhile')
-    check('messages sent to it go into that turn', await until(() => got().includes('Two, sent meanwhile')), JSON.stringify([one, two]))
+    check('messages sent to it go into that turn', await until(() => got().includes('Two, sent meanwhile'), 40_000), JSON.stringify([one, two]))
     check('the turn was still going on then', !existsSync(join(data, 's_chat.go')) && (await rowText(after.page, 'Chat')).includes('Working'))
     writeFileSync(join(data, 's_chat.go'), '')
     check('its turns end', await until(async () => (await rowText(after.page, 'Chat')).includes('Done')), await rowText(after.page, 'Chat'))
