@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { jumpItems, pane, type AppState, type Session, type SessionStatus } from './index.ts'
+import { jumpItems, jumpWorkbenches, pane, type AppState, type Session, type SessionStatus } from './index.ts'
 
 const session = (id: string, title: string, lastActiveAt: number, extra: Partial<Session> = {}): Session => ({ id, vendor: 'claude', cwd: `/work/${id}-folder`, title, createdAt: 0, lastActiveAt, ...extra })
 
@@ -61,4 +61,22 @@ test('a pull request is also found by its number without # and by words of its t
   assert.ok(!jumpItems(state, statusOf, 'draft', null, () => ({ number: 1, title: 'Draft' })).some((i) => i.session.id === 'e'))
   // A session with no pull request is not found by the word for a missing number.
   assert.deepEqual(jumpItems(state, statusOf, 'undefined', null, pullRequestOf), [])
+})
+
+test('a workbench is found by its name, also asleep or behind "Show more"; the one in view comes last', () => {
+  const many: AppState = {
+    ...state,
+    workbenches: [
+      { id: 'w1', name: 'Shop front', layout: pane('a') },
+      { id: 'w2', name: 'Shop orders', layout: pane('b'), asleep: true },
+      { id: 'w3', name: 'Shop pages', layout: pane('c'), foldedAt: 5 },
+      { id: 'w4', name: 'Shop helper', layout: pane('d') },
+      { id: 'w5', name: 'Docs', layout: pane(null) },
+    ],
+  }
+  const found = (query: string) => jumpWorkbenches(many, query, new Set(['w4'])).map((w) => w.id)
+  assert.deepEqual(found(' shop '), ['w2', 'w3', 'w1'])
+  assert.deepEqual(found('docs'), ['w5'])
+  assert.deepEqual(found(''), [])
+  assert.deepEqual(found('elsewhere'), [])
 })

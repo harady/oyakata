@@ -1,10 +1,12 @@
 import { claudeInputEmpty, codexInputEmpty, selectorOpen, type ChatAttachment, type TurnSource } from '@oyakata/core'
 import { t } from './i18n'
 import { firstMessageDone, firstMessageWaiting } from './firstMessages'
+import { keepFirstMessage } from './heldMessages'
 import { entries, firstMessages, lastInputAt, mailHolds, isHeld, inputWithin, outputAt, untrusted } from './terminalState'
 import type { Entry, FirstMessage } from './terminalTypes'
 import { replaying, screenLines } from './terminalScreen'
-import { sendMessage } from './terminalSend'
+import { hostSlow } from './hostSlow'
+import { machineOf, sendMessage } from './terminalSend'
 import { sleptThrough } from '../../shared/awakeTimer'
 
 /** The agent counts as ready for its first message once its screen has been still this long. */
@@ -24,6 +26,9 @@ const ownLines = () => new Set([`[${t('Oyakata sends the first message once this
 function endedForGood(sessionId: string, e: Entry | undefined): boolean {
   return e?.status === 'exited' && !(e.starting || untrusted.has(sessionId))
 }
+
+/** Whether a session waits for the session host, which takes long to start. */
+const waitsForHost = (sessionId: string, e: Entry | undefined): boolean => hostSlow() && (e?.starting ?? true) && !machineOf(sessionId)
 
 /**
  * When a terminal taken up as it ran was last drawn, while its screen shows that its agent waits for
@@ -56,6 +61,10 @@ function drawnAt(sessionId: string, e: Entry): number {
  *
  * `mostMs`: given up after this long whatever it waits for (a folder to trust, a sign-in): someone
  * away from the computer is told that it did not go, and it must not go after that.
+ *
+ * One of the person's or of an agent's that nobody hears the end of is kept beyond this page until
+ * it goes (keepFirstMessage). `left`: it is one a page before this one kept, sent as it would have
+ * been, or, with 'box', only put in the agent's box, once that is empty and the agent at rest.
  */
 export function sendWhenReady(
   sessionId: string,
@@ -64,8 +73,12 @@ export function sendWhenReady(
   files: { vendor: string; attachments: readonly ChatAttachment[]; source?: TurnSource } = { vendor: '', attachments: [] },
   turnCome?: () => boolean | 'never',
   mostMs = Infinity,
+  left?: 'send' | 'box',
 ): void {
   const giveUpAt = Date.now() + mostMs
+  if (!onDone && !turnCome && (files.source === 'composer' || files.source === 'session-new')) {
+    keepFirstMessage(sessionId, { text, vendor: files.vendor, ...(files.attachments.length ? { attachments: files.attachments } : {}) })
+  }
   const old = firstMessages.get(sessionId)
   if (old) clearInterval(old.timer)
   // The stream mode takes a message as soon as its process runs: there is no screen to wait for.
@@ -81,11 +94,12 @@ export function sendWhenReady(
       // Time this look came late does not count (see above).
       if (sleptThrough(now - tick)) since += now - tick
       tick = now
-      // Waiting for its worktree's setup, or for the person to trust its folder: the time to get
-      // ready has not begun.
-      if (isHeld(sessionId) || (e && untrusted.has(sessionId))) since = now
+      // Waiting for its worktree's setup, for the person to trust its folder, or for a session host
+      // slow to start: the time to get ready has not begun.
+      if (isHeld(sessionId) || (e && untrusted.has(sessionId)) || waitsForHost(sessionId, e)) since = now
       if (!running && now - since < FIRST_MESSAGE_TIMEOUT_MS && now < giveUpAt && !endedForGood(sessionId, e)) return
       clearInterval(timer)
+      keepFirstMessage(sessionId, null)
       firstMessageDone(sessionId)
       void Promise.resolve(running && sendMessage(sessionId, text, files.vendor, files.attachments, files.source)).then((sent) => onDone?.(sent))
     }, 100)
@@ -97,7 +111,9 @@ export function sendWhenReady(
     vendor: files.vendor,
     attachments: files.attachments,
     waitsForTurn: !!turnCome,
-    lastOutputAt: 0,
+    toBox: left === 'box',
+    // What a session taken up again has drawn may be all it draws until it is answered.
+    lastOutputAt: left === 'send' ? outputAt.get(sessionId) ?? 0 : 0,
     since: tick,
     timer: setInterval(() => {
       const e = entries.get(sessionId)
@@ -106,18 +122,37 @@ export function sendWhenReady(
       // Time this look came late does not count (see above).
       if (sleptThrough(now - tick)) m.since += now - tick
       tick = now
-      const finish = (sent: boolean | Promise<boolean>) => {
+      const finish = (send: false | (() => boolean | Promise<boolean>)) => {
         clearInterval(m.timer)
+        // Before it goes: whatever happens then, it is not sent twice.
+        keepFirstMessage(sessionId, null)
+        const sent = send && send()
         firstMessages.delete(sessionId)
         // The chat shows it as waiting until the conversation has it (see chat.tsx).
         firstMessageDone(sessionId)
         void Promise.resolve(sent).then((went) => onDone?.(went))
       }
-      // Waiting for its worktree's setup, or for the person to trust its folder: the time to get
-      // ready has not begun.
+      // Waiting for its worktree's setup, for the person to trust its folder, or for a session host
+      // slow to start: the time to get ready has not begun.
       // A go-on for a tab not shown yet likewise: nothing is drawn there to be ready, so it is not
       // given up, and counts from when the tab is shown.
-      if (isHeld(sessionId) || (e && untrusted.has(sessionId)) || (turnCome && !d?.opened)) m.since = now
+      if (isHeld(sessionId) || (e && untrusted.has(sessionId)) || waitsForHost(sessionId, e) || (turnCome && !d?.opened)) m.since = now
+      if (m.toBox) {
+        // Nobody waits for it: it is never given up while its session is here, and says nothing.
+        // Put away meanwhile (its worktree sleeps, say): what is kept stays, for when it is taken up again.
+        if (!e) {
+          clearInterval(m.timer)
+          firstMessages.delete(sessionId)
+          return firstMessageDone(sessionId)
+        }
+        // It may have drawn all it does before this began; a shell still starting it has not come to rest.
+        if (!d?.opened || replaying(d) || now - Math.max(m.lastOutputAt, outputAt.get(sessionId) ?? 0) < READY_AFTER_QUIET_MS) return
+        if (!['waiting', 'quiet', ...(m.lastOutputAt ? ['running'] : [])].includes(e.status) || inputWithin(sessionId, READY_AFTER_QUIET_MS) || mailHolds.has(sessionId)) return
+        const screen = screenLines(sessionId)
+        if (!screen.some((line) => line.trim()) || selectorOpen(screen)) return
+        if (e.vendor === 'claude' && claudeInputEmpty(screenLines(sessionId, 40, { withoutDim: true })) === false) return
+        return finish(() => sendMessage(sessionId, m.text, m.vendor, m.attachments, files.source, undefined, undefined, true))
+      }
       if (now - m.since > FIRST_MESSAGE_TIMEOUT_MS || now > giveUpAt || endedForGood(sessionId, e)) {
         d?.term.write(`\r\n\x1b[33m[${t('Oyakata could not send the first message: the agent did not get ready. Once it is ready, type the message here')}]\x1b[0m\r\n`)
         finish(false)
@@ -126,7 +161,7 @@ export function sendWhenReady(
       // A session started a moment ago is known to run in the stream mode only once its pane has
       // made its entry: then it takes the message as soon as it runs, with no screen to wait for.
       if (e?.stream) {
-        if (e.status !== 'not-started' && e.status !== 'exited' && (!turnCome || turnCome() === true)) finish(sendMessage(sessionId, m.text, m.vendor, m.attachments, files.source))
+        if (e.status !== 'not-started' && e.status !== 'exited' && (!turnCome || turnCome() === true)) finish(() => sendMessage(sessionId, m.text, m.vendor, m.attachments, files.source))
         return
       }
       if (!e || !d?.opened || replaying(d) || e.status === 'not-started') return
@@ -186,7 +221,7 @@ export function sendWhenReady(
         m.since = now
         return
       }
-      finish(sendMessage(sessionId, m.text, m.vendor, m.attachments, files.source))
+      finish(() => sendMessage(sessionId, m.text, m.vendor, m.attachments, files.source))
     }, 300),
   }
   firstMessages.set(sessionId, m)

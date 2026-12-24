@@ -49,6 +49,15 @@ export const RUN_FORMS: readonly Form[] = [
   [/^The app is still loading$/, 'The app is still loading'],
   [/^It was not started in time$/, 'It was not started in time'],
   [/^Its last work conversation is in use$/, 'Its last work conversation is in use'],
+  // Of a folder on another machine (see main/farSessionFolder.ts).
+  [/^could not connect to (?<name>.+?), so nothing was started: (?<error>[^]+)$/, 'Could not connect to {name}: {error}'],
+  [/^(?<name>.+?) was reached, but did not say whether the folder is there, so nothing was started: (?<error>[^]+)$/, '{name} did not answer about the folder: {error}'],
+  [/^the folder is not trusted on (?<name>.+?), so nothing was started: (?<folder>[^]+)$/, 'The folder is not trusted on {name}: {folder}. Save the task to be asked about it.'],
+  [/^the folder is not there on (?<name>.+?): (?<folder>[^]+)$/, 'The folder is not there on {name}: {folder}'],
+  [/^the folder cannot be opened on (?<name>.+?): (?<folder>[^]+)$/, 'The folder cannot be opened on {name}: {folder}'],
+  [/^(?<agent>.+?) was not found on (?<name>.+?), so nothing was started$/, '{agent} was not found on {name}'],
+  [/^(?<name>.+?) has nothing of the app's yet; .+$/, 'Oyakata’s parts are not on {name}. Connect to it once from the New session page.'],
+  [/^an earlier Oyakata still runs sessions on (?<name>.+?); .+$/, 'An earlier Oyakata still runs sessions on {name}. Close them, then connect again.'],
 ]
 const RUN_ENDINGS: readonly Form[] = [
   [/^did not end in (?<n>\d+) minutes$/, 'did not end in {n} minutes'],
@@ -85,6 +94,8 @@ export const ITEM_LOG_FORMS: readonly Form[] = [
   [/^Moved to the person$/, 'Moved to the person'],
   [/^Moved to (?<name>[^]+)$/, 'Moved to {name}'],
   [/^Linked (?<links>[^]+)$/, 'Linked {links}'],
+  [/^Comes after #(?<n>\d+)$/, 'Comes after #{n}'],
+  [/^Comes after no other item$/, 'Comes after no other item'],
   [/^Done$/, 'Done'],
   [/^Done \(forced: (?<why>[^]+?)\): (?<result>[^]+)$/, 'Done (forced: {why}): {result}'],
   [/^Done \(forced: (?<why>[^]+?)\)$/, 'Done (forced: {why})'],
@@ -99,7 +110,7 @@ const PHONE_PAGE_FORMS: readonly Form[] = [[/^Port (?<port>\d+) is in use \(anot
 /** Why the phone's page is not open (see main/mobile.ts), else as the system said it. */
 export const phonePageProblem = (error: string, t: Translate): string => formOf(PHONE_PAGE_FORMS, error, t) ?? error
 
-/** Why a worktree was not made, where that names something (see main/worktrees.ts, moveTarget.ts and sessionRuntime.ts). */
+/** Why a worktree was not made, where that names something (see main/worktrees.ts, moveTarget.ts and startOnMachine.ts). */
 export const WORKTREE_FORMS: readonly Form[] = [
   [/^The name (?<name>[^]+) is taken in (?<repo>[^]+)\. Please choose another\.$/, 'The name {name} is taken in {repo}. Please choose another.'],
   [/^The name (?<name>[^]+) is taken\. Please choose another\.$/, 'The name {name} is taken. Please choose another.'],
@@ -132,10 +143,14 @@ const START_FORMS: readonly Form[] = [
   [/^The folder is not there: (?<folder>[^]+)$/, 'The folder is not there: {folder}'],
   [/^(?<machine>[^]+): another machine answers to this name now, so the setup command was not run\.$/, '{machine}: another machine answers to this name now, so the setup command was not run.'],
   [/^The session host on (?<machine>[^]+) must be replaced first, which ends its (?<count>\d+) sessions: its sessions cannot go on with this version \((?<versions>[^)]+)\)$/, 'The session host on {machine} must be replaced first, which ends its {count} sessions: its sessions cannot go on with this version ({versions})'],
+  // A project's preview whose port is taken (see main/previewStart.ts).
+  [/^Port (?<port>\d+) is not free, and \.claude\/launch\.json allows no other \("autoPort" is false\)\. Close the program that uses the port, or change "port" there\.$/, 'Port {port} is not free, and .claude/launch.json allows no other ("autoPort" is false). Close the program that uses the port, or change "port" there.'],
+  [/^Port (?<port>\d+) is not free, and the script "(?<script>[^]+)" in package\.json has it written in, so the server was not started\. Close the program that uses the port, or change the port in both the script and \.claude\/launch\.json\.$/, 'Port {port} is not free, and the script "{script}" in package.json has it written in, so the server was not started. Close the program that uses the port, or change the port in both the script and .claude/launch.json.'],
+  [/^Port (?<port>\d+) is not free, and Oyakata could not tell whether the server can use another, so it was not started\. Close the program that uses the port\. Or, if the server reads its port from PORT, set "autoPort" to true in \.claude\/launch\.json\.$/, 'Port {port} is not free, and Oyakata could not tell whether the server can use another, so it was not started. Close the program that uses the port. Or, if the server reads its port from PORT, set "autoPort" to true in .claude/launch.json.'],
   [/^(?<command>[^]+) was not found on (?<machine>[^]+)\. Install it there, then restart this session\.$/, '{command} was not found on {machine}. Install it there, then restart this session.'],
 ]
 
-/** Why a session did not start (see main/sessionRuntime.ts and machineReady.ts), else as the system said it. On another machine, that one is named first. */
+/** Why a session did not start (see main/sessionRuntime.ts, startOnMachine.ts and machineReady.ts), else as the system said it. On another machine, that one is named first. */
 export function whyNotStarted(error: string, t: Translate): string {
   const whole = formOf(START_FORMS, error, t)
   if (whole !== null) return whole

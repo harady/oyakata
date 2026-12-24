@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, protocol, session, shell, webContents } from 'electron'
+import { app, BrowserWindow, dialog, net, protocol, session, shell, webContents } from 'electron'
 // First of the app's own: every handler set up after it hears only the app's page.
 import './ipcGuard'
 import { APP_HOST, APP_SCHEME } from './ipcSender'
@@ -12,7 +12,7 @@ import { MEDIA_SCHEME } from './mediaPreview'
 import { keepOffOtherComputers } from './otherComputerFiles'
 import { appendFileSync, existsSync, readdirSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
-import { applyStatePatch, createInitialState, diffState, forgetTrustOn, hasChatView, paneHolding, resumePastConversation, savedState, sessionOfConversation, parseState, newId, usesCodexAppServer, type MailNotNow, type AppState, type WindowCliRequest, type Session, conversationIdFromHook, devDataFolderName, installsUpdatesOnQuit, isBrowserToolName, updateChannelOf, updateModeOf, compactsIdleClaude, isHere, isNetworkPath, keepAwakeMode, isWorkbenchColor, sessionsInLayout, readSessionLink, sessionLinkInArgs, argsBesideLink } from '@oyakata/core'
+import { applyStatePatch, createInitialState, diffState, forgetTrustOn, hasChatView, paneHolding, resumePastConversation, savedState, sessionOfConversation, parseState, newId, usesCodexAppServer, type MailNotNow, type AppState, type WindowCliRequest, type Session, conversationIdFromHook, devDataFolderName, installsUpdatesOnQuit, isBrowserToolName, updateChannelOf, updateModeOf, compactsIdleClaude, isHere, isNetworkPath, keepAwakeMode, machineKey, placeText, isWorkbenchColor, sessionsInLayout, readSessionLink, sessionLinkInArgs, argsBesideLink } from '@oyakata/core'
 import { noteSubagentRecord } from './subagentRecords'
 import { logsFolder, startLog } from './appLog'
 import { watchMainThread } from './mainThreadWatch'
@@ -27,6 +27,7 @@ import { startMadeFolders } from './madeFolders'
 import { forgetRepositoriesOn, startFarRepositories } from './farRepositories'
 import { startFarWorktrees } from './farWorktrees'
 import { startMachineIdentities } from './machineIdentity'
+import { onMachineKnown } from './machineReady'
 import { forgetCommandsOn } from './repoSetup'
 import { forgetUsageOn, startUsageElsewhere } from './usageElsewhere'
 import { startMadeWorktrees, worktreeOf } from './worktrees'
@@ -53,6 +54,7 @@ import { pullRequestListCommand } from './cliPullRequest'
 import { conversationSearchCommand } from './cliSearch'
 import { farSessionFolder } from './farSessionFolder'
 import { askedOfMachine } from './farSessionParts'
+import { farTaskParts } from './farTasks'
 import { terminalReadCommand } from './terminalRead'
 import { agentWaits, dropTaskPrompts, heldTaskPrompts, holdTaskPrompt, sendAppWord, taskPromptHeld, mailCompacting, mailNotTaken, mailOnItsWay, mailStatusChanged, botWatchesRemoved, restoreBotWatches, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
 import { watchClaudeNames } from './claudeNames'
@@ -60,12 +62,13 @@ import { watchCodexNames } from './codexNames'
 import { codexTurnEnded, startUsage, usageOf } from './usage'
 import { chatNow } from './scheduledChats'
 import { setupScheduleHere } from './scheduleHere'
-import { botRunFailed, endPullRequestWait, scheduledTaskExists, startScheduledTasks, taskPromptNotSent, wakeTaskForPullRequest } from './scheduledTasks'
+import { botRunFailed, endPullRequestWait, scheduledMachineReached, scheduledTaskExists, startScheduledTasks, taskPromptNotSent, wakeTaskForPullRequest } from './scheduledTasks'
 import { allItems, cancelBotItems, itemsSessionStartedWork, keptItemsGiven, onItemsChanged, startItems } from './items'
 import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBotLooking } from './bots'
 import { botTurnHook, botWakesRemoved, startBotWakes, tellBot } from './botWakes'
 import { pullRequestWatchesRemoved, startPullRequestWatches } from './pullRequestWatching'
 import { personStopped } from './personStopped'
+import { startWorktreeSetups } from './worktreeSetups'
 import { queuedFile, startQueuedMessages } from './queuedMessages'
 import { taskWatcher } from './pullRequestWatches'
 import { lookAroundOnce, stopLookAround } from './lookAround'
@@ -91,7 +94,7 @@ import { claudeSessions, codexSessions, leadWindow, movingSessions, exitedSessio
 import { inFront, sessionLookedAt, turnInFront } from './viewers'
 import { playChosenSound } from './notificationSound'
 import { createWindow, showNotification, showSessionWhenUp, showWindow } from './windowManager'
-import { registerQuitCleanup } from './quit'
+import { quitState, registerQuitCleanup } from './quit'
 import { folderForLink, LINK_PROBLEMS, openedLink } from './sessionLinks'
 import {
   appState,
@@ -717,6 +720,7 @@ app.whenReady().then(async () => {
     },
     changed: attentionChanged,
     language: () => ui.language,
+    leaving: () => quitState.agreed,
   })
   startUsage(app.getPath('userData'), (list) => send('usage:changed', list))
   watchClaudeNames((names) => send('claude:names', names))
@@ -742,6 +746,7 @@ app.whenReady().then(async () => {
   // Bots wake by themselves for what comes in for them (see botWakes.ts).
   startBotWakes(app.getPath('userData'), {
     bots: listBots,
+    online: () => net.isOnline(),
     status: (id) => statuses.get(id)?.status,
     session: (id) => {
       const s = (appState() as AppState | null)?.sessions.find((x) => x.id === id)
@@ -771,6 +776,8 @@ app.whenReady().then(async () => {
   })
   onBotRemoved(botWakesRemoved)
   restoreBotWatches(join(app.getPath('userData'), 'bot-watches.json'))
+  const sessionsNamed = stateNamingSessions()?.sessions
+  startWorktreeSetups(join(app.getPath('userData'), 'worktree-setups.json'), (id) => !webContents.fromId(id) || webContents.fromId(id)!.isCrashed(), sessionsNamed ? new Set(sessionsNamed.map((s) => s.id)) : null)
   onBotRemoved(botWatchesRemoved)
   // The pull requests bots asked to be woken for are looked at while there are any (see pullRequestWatches.ts).
   startPullRequestWatches(join(app.getPath('userData'), 'pull-request-watches.json'), (id) => listBots().some((b) => b.id === id),
@@ -783,7 +790,7 @@ app.whenReady().then(async () => {
       changed: () => send('auto-fix:changed'),
       asks: () => send('auto-fix:asks'),
       personStopped,
-    })
+    }, () => net.isOnline())
   onBotRemoved(pullRequestWatchesRemoved)
   onBotRemoved(stopLookAround)
   onBotRemoved(stopMemoryTidy)
@@ -799,7 +806,9 @@ app.whenReady().then(async () => {
     send('scheduled:changed')
   }, (botId, taskName, prompt, run) => tellBot(botId, { kind: 'schedule', fromTitle: taskName, text: prompt, run }),
   (taskId) => pullRequestWatchesRemoved(taskWatcher(taskId)), (sessionId) => waitingForTrust.has(sessionId) || taskPromptHeld(sessionId), notifyMissedTasks, dropTaskPrompts,
-  { now: chatNow, folder: (chat) => sessionById(chat.sessionId)?.cwd, held: (taskId) => heldTaskPrompts().some((p) => p.taskId === taskId) })
+  { now: chatNow, folder: (chat) => sessionById(chat.sessionId)?.cwd, held: (taskId) => heldTaskPrompts().some((p) => p.taskId === taskId) },
+  farTaskParts)
+  onMachineKnown((machine) => scheduledMachineReached(machineKey(placeText(machine, '/'))!))
   // The windows open when the app last went, each where it was, showing its workbench. Opened at
   // login, it starts by its icon instead, its windows as if folded: they open when it is clicked.
   if (closesToTray && openedAtLogin(launchArgs)) {

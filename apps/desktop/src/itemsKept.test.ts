@@ -4,10 +4,10 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { allItems, changeKeptItem, startItems } from './main/items.ts'
+import { allItems, changeKeptItem, changeSavedItem, startItems } from './main/items.ts'
 
 test('what a newer version saved of the items is written back as it was', () => {
   const dir = mkdtempSync(join(tmpdir(), 'oyakata-items-'))
@@ -30,6 +30,25 @@ test('what a newer version saved of the items is written back as it was', () => 
     // The number of the one not read is not given again.
     assert.equal(allItems().some((i) => i.n === 7), false)
     assert.ok(allItems().every((i) => i.n !== 7) && Math.max(...allItems().map((i) => i.n)) > 7)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('an item the person adds takes the next number, never one given before, and is not there when it could not be saved', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-items-'))
+  const file = join(dir, 'items.json')
+  writeFileSync(file, JSON.stringify({ lastN: 4, items: [] }))
+  try {
+    startItems(dir, () => false)
+    const added = changeSavedItem(0, { kind: 'add', title: 'Mine' }, 'person')
+    assert.equal(added.ok && added.item.n, 5)
+    assert.equal(JSON.parse(readFileSync(file, 'utf8')).lastN, 5)
+    // In the way of the file being put in place: every save of it fails.
+    rmSync(file)
+    mkdirSync(join(file, 'in-the-way'), { recursive: true })
+    assert.deepEqual(changeSavedItem(0, { kind: 'add', title: 'Lost' }, 'person'), { ok: false, error: 'It could not be saved.' })
+    assert.deepEqual(allItems().map((i) => i.title), ['Mine'])
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

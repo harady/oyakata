@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { changeItem, itemsWorkStarted, KEY_IN_COMMAND, type Item, type ItemActor, type ItemChange } from '@oyakata/core'
 import { whyReplaced } from './shared/hostRenewal.ts'
+import { FIXED_PORT, PORT_IN_SCRIPT, PORT_UNKNOWN } from './main/previewStart.ts'
 import { ja } from './renderer/src/i18n.ja.ts'
 import { botProblem, itemLogLines, runDetail, whyNotStarted, worktreeProblem } from './renderer/src/ownWords.ts'
 
@@ -115,6 +116,11 @@ test('why a session did not start, or a bot stopped, is shown in Japanese where 
   assert.match(whyNotStarted('my tool was not found on me@dev-box.example. Install it there, then restart this session.', inJapanese), /^my tool が me@dev-box\.example に見つかりません/)
   assert.match(whyNotStarted(KEY_IN_COMMAND, inJapanese), /[ぁ-ん]/)
   assert.equal(whyNotStarted('spawn claude ENOENT', inJapanese), 'spawn claude ENOENT')
+  // A preview's port, in the words main/previewStart.ts says (previewStart.test.ts has them whole).
+  for (const why of [FIXED_PORT(3000), PORT_IN_SCRIPT(3000, 'dev'), PORT_UNKNOWN(3000)]) {
+    assert.match(whyNotStarted(why, inJapanese), /^ポート 3000 は使用できません。/, why)
+    assert.equal(whyNotStarted(why, en), why)
+  }
   // On another machine: what the app says of it, and what ssh said as it was.
   assert.match(whyNotStarted('devbox: Its session host did not answer', inJapanese), /^devbox: [^a-z]*$/)
   assert.equal(whyNotStarted('devbox: Permission denied (publickey).', inJapanese), 'devbox: Permission denied (publickey).')
@@ -124,4 +130,12 @@ test('why a session did not start, or a bot stopped, is shown in Japanese where 
   assert.equal(whyNotStarted(replace, en), replace)
   assert.equal(botProblem('Its agent stopped (1).', inJapanese), 'エージェントが終了しました（終了コード 1）。')
   assert.equal(botProblem('Not logged in · Please run /login', inJapanese), 'Not logged in · Please run /login')
+})
+
+test('why a run did not start on another machine is shown in the words of the app', () => {
+  assert.equal(runDetail('could not connect to box, so nothing was started: ssh: no route', inJapanese), 'box に接続できませんでした：ssh: no route')
+  assert.equal(runDetail('the folder is not trusted on box, so nothing was started: /home/me/api', inJapanese), 'box のフォルダーが信頼されていません：/home/me/api。スケジュールを保存すると確認できます。')
+  assert.equal(runDetail('the folder is not there on box: /home/me/api', inJapanese), 'box にフォルダーがありません：/home/me/api')
+  assert.equal(runDetail('Codex was not found on box, so nothing was started', inJapanese), 'box に Codex が見つかりません')
+  assert.equal(runDetail("box has nothing of the app's yet; the person connects to it once, from the New session page", en), 'Oyakata’s parts are not on box. Connect to it once from the New session page.')
 })

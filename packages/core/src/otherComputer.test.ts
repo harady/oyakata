@@ -1,6 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  COMPUTER_LIST_MAX,
+  computerListAsk,
+  computerListText,
+  COMPUTER_LIST_TEXT_MAX,
+  readComputerListText,
+  readComputerList,
   addWorkbench,
   closedTabs,
   computerMayComeBack,
@@ -150,4 +156,77 @@ test('a computer in a tab is kept loaded by one window, also while another workb
   const last = third.workbenches.find((w) => w.id !== at && w.id !== next)!.id
   assert.deepEqual([kept({ ...third, activeWorkbenchId: next }, last), kept({ ...third, activeWorkbenchId: last }, next)].filter((k) => k.length).length, 1, 'of two windows, one')
   assert.deepEqual(kept({ ...moved, browserPages: [] }), [])
+})
+
+test('a list another computer tells is taken as rows only', () => {
+  const row = { id: 's_1', title: 'Fix the login', projectName: 'api', vendor: 'claude', status: 'needs-approval', unread: false, since: 1700000000000 }
+  assert.deepEqual(readComputerList({ rev: 'ab12:3', live: true, sessions: [row] }), { rev: 'ab12:3', live: true, sessions: [row] })
+  // What a row does not show is not kept, nor are sessions that are not one.
+  const listed = readComputerList({ rev: 'ab12:3', live: false, sessions: [{ ...row, folder: 'C:/work', vendorSessionId: 'x' }, null, 'text', { ...row, id: '../x' }, { ...row, vendor: 'Bad Agent' }, row] })!
+  assert.deepEqual(listed.sessions, [row], 'once each, with only its own fields')
+  assert.equal(listed.live, false)
+  for (const wrong of [null, 'list', [], { rev: 'x', live: true, sessions: [] }, { rev: 'ab:1', live: 'yes', sessions: [] }, { rev: 'ab:1', live: true, sessions: {} }]) assert.equal(readComputerList(wrong), null, JSON.stringify(wrong))
+})
+
+test('the names of a listed session are one line that shows all it holds', () => {
+  const read = (title: unknown, extra: Record<string, unknown> = {}) => readComputerList({ rev: 'a:1', live: true, sessions: [{ id: 's', title, vendor: 'codex', unread: true, since: 5, ...extra }] })!.sessions[0]
+  assert.equal(read('one\ntwo\r\nthree\u2028four')!.title, 'one two three four')
+  assert.equal(read('safe\u202Egnp.exe')!.title, 'safegnp.exe', 'nothing turns the writing direction')
+  assert.equal(read('a\u200Bb\u2800c')!.title, 'abc')
+  assert.equal(read('\u200B \u2800')!.title, '', 'one with no name to show is kept, to be shown by its agent')
+  assert.equal(read(42)!.title, '')
+  assert.equal([...read('あ'.repeat(500))!.title].length, 200)
+  assert.equal(read('x', { projectName: '\u200B' })!.projectName, undefined)
+  assert.equal(read('x', { status: 'thinking-hard' })!.status, undefined, 'a status this app does not know has no mark')
+  assert.equal(read('x', { since: Number.NaN })!.since, 0)
+  assert.equal(read('x', { unread: 'yes' })!.unread, false)
+})
+
+test('a computer tells at most so many sessions', () => {
+  const sessions = Array.from({ length: COMPUTER_LIST_MAX + 50 }, (_, n) => ({ id: `s${n}`, title: `Session ${n}`, vendor: 'claude', unread: false, since: 1 }))
+  assert.equal(readComputerList({ rev: 'a:1', live: true, sessions })!.sessions.length, COMPUTER_LIST_MAX)
+})
+
+/** Runs what the app runs in a page, in a page whose oyakataList is `list`. */
+async function askIn(list: unknown, rev: string | null = null): Promise<unknown> {
+  const g = globalThis as { window?: unknown }
+  g.window = { oyakataList: list }
+  try {
+    return await (0, eval)(computerListAsk(rev))
+  } finally {
+    delete g.window
+  }
+}
+
+test('what the app runs in the page names no more than a telling it had', async () => {
+  const asked: unknown[] = []
+  await askIn((rev: unknown) => (asked.push(rev), ''), 'k3x:12')
+  await askIn((rev: unknown) => (asked.push(rev), ''))
+  await askIn((rev: unknown) => (asked.push(rev), ''), '"); alert(1); ("')
+  assert.deepEqual(asked, ['k3x:12', '', ''], 'anything else asks from the start')
+})
+
+test('the answer leaves the page only as text no longer than it may be', async () => {
+  const told = computerListText('k3x:1', true, [{ id: 's1', title: 'Build', vendor: 'claude', unread: false, since: 1 }])
+  assert.equal(await askIn(() => told), told)
+  assert.equal(await askIn(async () => told), told, 'once there is another')
+  assert.equal(await askIn(() => 'x'.repeat(COMPUTER_LIST_TEXT_MAX + 1)), '', 'a longer one is not')
+  assert.equal(await askIn(() => ({ rev: 'k3x:1', live: true, sessions: [] })), '', 'nor what is not text')
+  assert.equal(await askIn(() => { throw new Error('no') }), '')
+  assert.equal(await askIn(undefined), null, 'a page that tells none')
+  assert.deepEqual(readComputerListText(told)?.sessions.map((s) => s.title), ['Build'])
+  assert.equal(readComputerListText(''), null)
+  assert.equal(readComputerListText('{'), null)
+})
+
+test('a page tells those that go first, as much as is taken, within the length', () => {
+  const sessions = Array.from({ length: COMPUTER_LIST_MAX + 50 }, (_, n) => ({
+    id: `s${n}`, title: `"\\${'\u0007'.repeat(10)}`.repeat(400), projectName: '"'.repeat(1000), vendor: 'claude', unread: n === 230, since: n + 1,
+  }))
+  const text = computerListText('k3x:1', true, sessions)
+  assert.ok(text.length <= COMPUTER_LIST_TEXT_MAX, `${text.length}`)
+  const list = readComputerListText(text)!
+  assert.equal(list.sessions.length, COMPUTER_LIST_MAX)
+  assert.equal(list.sessions[0]!.id, 's230', 'one waiting for the person first')
+  assert.equal(list.sessions[1]!.id, 's249', 'then the latest')
 })
