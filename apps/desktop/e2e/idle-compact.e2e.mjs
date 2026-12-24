@@ -57,9 +57,10 @@ const hook = (name, more = {}) => {
   const url = hooks[name]?.[0]?.hooks?.[0]?.url
   return url ? fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: 'stand-in-' + who, ...more }) }).catch(() => {}) : Promise.resolve()
 }
-// The status line's address is in the script the app wrote for this session.
+// The status line's address is in the script the app wrote for this session, or (Linux, macOS) in
+// the curl config beside it.
 const script = /'([^']+)'/.exec(settings.statusLine?.command ?? '')?.[1]
-const endpoint = script ? /'(http:[^']+)'/.exec(readFileSync(script, 'utf8'))?.[1] : undefined
+const endpoint = script ? /["'](http:[^"']+)["']/.exec((readFileSync(script, 'utf8') + (existsSync(script.replace(/[.](sh|cmd)$/, '.curl')) ? readFileSync(script.replace(/[.](sh|cmd)$/, '.curl'), 'utf8') : '')))?.[1] : undefined
 writeFileSync(out('statusline'), endpoint ? 'yes' : 'no')
 const size = (used) =>
   endpoint &&
