@@ -693,7 +693,7 @@ try {
   check('the next question is asked of the same fork', await until(async () => (await side.getByText('Side answer only', { exact: true }).count()) === 2) &&
     sent().filter(m => m.method === 'thread/fork' && m.params.ephemeral).length === 1)
   await capture('codex-side-question.png')
-  await side.getByRole('button', { name: 'Start anew' }).click()
+  await side.getByRole('button', { name: 'Start over' }).click()
   await side.locator('textarea').press('Escape')
   writeFileSync(rejectEphemeral, '')
   await box.fill('/side another question')

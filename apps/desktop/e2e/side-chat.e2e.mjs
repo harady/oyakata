@@ -144,8 +144,8 @@ try {
   check('its copy is ended', await until(() => !alive(copies()[0])))
   check('the next copy is told what was said', await ask('Go on.', 'Answer 1: Go on. (told)') && copies().length === 2, await side.innerText())
 
-  await side.getByRole('button', { name: 'Start anew' }).click()
-  check('Start anew empties it', await until(async () => !(await side.innerText()).includes('Answer')))
+  await side.getByRole('button', { name: 'Start over' }).click()
+  check('Start over empties it', await until(async () => !(await side.innerText()).includes('Answer')))
   check('and asks a copy that knows nothing of it', await ask('What is new?', 'Answer 1: What is new?') && !(await side.innerText()).includes('(told)') && copies().length === 3, await side.innerText())
   check('the one before is ended', await until(() => !alive(copies()[1])))
 

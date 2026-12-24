@@ -243,7 +243,7 @@ export const chat: Readonly<Record<string, string>> = {
   'Side chat': 'サイドチャット',
   'Close side chat': 'サイドチャットを閉じる',
   'Ask a follow-up': '続けて質問する',
-  'Start anew': '新しく始める',
+  'Start over': '新しく始める',
   'Starts from the conversation as it is now': '元のチャットの、今の会話から始め直します',
   'Stop side chat': 'サイドチャットを停止',
   'Ask about this conversation while its agent works. Nothing asked here enters it, and no file is changed.': '元のチャットの作業中でも、この会話について質問できます。ここでの質問は元のチャットに入らず、ファイルも変更されません。',

@@ -352,7 +352,7 @@ If you have updated Codex to 0.180.0 or later, update Oyakata too.
 - The hint for a web link in a terminal shows its address.
 
 ### Changed
-- Updating to this version starts every session again, once: agents continue their conversations, and plain terminals start anew.
+- Updating to this version starts every session again, once: agents continue their conversations, and plain terminals start over.
 - The **Bots** group is always in the sidebar, with **New bot**. Hide it from there or in Settings → General.
 - A bot gathers what it is told for three minutes before it wakes, and thirty seconds for an item taken up from its suggestion.
 - Antigravity's bottom bar leads with its Gemini limits.

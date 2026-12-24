@@ -301,7 +301,7 @@ try {
   await asked.pressSequentially('and this part?')
   await asked.press('Enter')
   check('and it is answered there too', await until(async () => (await side.innerText()).toLowerCase().includes(answer('and this part?').replace('got it:', 'beside it:')), 60_000), await shown())
-  await side.getByRole('button', { name: 'Start anew' }).click()
+  await side.getByRole('button', { name: 'Start over' }).click()
   await side.locator('textarea').press('Escape')
 
   const all = read('sent.log')
@@ -334,7 +334,7 @@ try {
       const beside = page.locator('section.side-question')
       check(`a side question is answered (${text})`, await until(async () => (await beside.innerText()).toLowerCase().includes(answer(text).replace('got it:', 'beside it:')), 60_000), await shown())
       // The next question is asked of a copy of its own.
-      await beside.getByRole('button', { name: 'Start anew' }).click()
+      await beside.getByRole('button', { name: 'Start over' }).click()
       await beside.locator('textarea').press('Escape')
       await box.fill('')
       return variables().slice(started).at(-1)

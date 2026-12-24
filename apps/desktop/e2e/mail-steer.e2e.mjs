@@ -314,7 +314,7 @@ const waitForLateRefusals = async (mainClockOffset, ...messages) => {
 const room = join(userData, 'system-room.json')
 writeFileSync(room, JSON.stringify({ freeMB: 32_000, totalMB: 64_000, busy: 0.1 }))
 
-/** The app, started (again, on the same data folder: the sessions start anew). */
+/** The app, started (again, on the same data folder: the sessions start over). */
 const launch = () =>
   electron.launch({
     executablePath: electronPath,

@@ -58,7 +58,7 @@ export function SideChat({ session, frame, onClose }: { session: Session; frame?
       <header>
         <strong title={session.title}>{frame ? t('Side chat') : session.title}</strong>
         {exchanges.length > 0 && (
-          <button type="button" className="mini" title={t('Starts from the conversation as it is now')} onClick={() => startSideChatAnew(session)}>＋ {t('Start anew')}</button>
+          <button type="button" className="mini" title={t('Starts from the conversation as it is now')} onClick={() => startSideChatAnew(session)}>＋ {t('Start over')}</button>
         )}
         {frame && <button type="button" className="mini" aria-label={t('Close side chat')} title={t('Close side chat')} onClick={onClose}>×</button>}
       </header>
