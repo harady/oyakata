@@ -141,7 +141,7 @@ async function installerEnds(t, label) {
     if (now !== last) { last = now; since = Date.now(); return false }
     if (Date.now() - since < 5000) return false
     const tail = now.split('\n').at(-1).trim()
-    if (/^(PS [^>]*>|[^\s]*[@~][^$%#]*[$%#])$/.test(tail)) return true
+    if (/(^PS [^>]*>|~ ?[$%#])$/.test(tail)) return true
     if (/(\[?y(es)?\/n(o)?\]?|\[Y\] Yes|password|choose|select|press|continue|\?)/i.test(now.split('\n').slice(-3).join(' ')) && now !== asked && Date.now() - since > 8000) {
       asked = now
       said.push(tail)
