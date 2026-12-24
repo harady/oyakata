@@ -61,12 +61,12 @@ const record = (o) => {
   appendFileSync(file, JSON.stringify(line) + '\\n')
 }
 const hooks = (() => { try { return JSON.parse(readFileSync(value('--settings'), 'utf8')).hooks ?? {} } catch { return {} } })()
-const hook = async (name) => {
+const hook = async (name, more = {}) => {
   const h = hooks[name]?.[0]?.hooks?.[0]
   if (!h?.url) return
   const headers = { 'content-type': 'application/json' }
   for (const [k, v] of Object.entries(h.headers ?? {})) headers[k] = v.replace(/\\$\\{?([A-Z_][A-Z0-9_]*)\\}?/g, (all, name) => ((h.allowedEnvVars ?? []).includes(name) ? process.env[name] ?? '' : all))
-  await fetch(h.url, { method: 'POST', headers, body: JSON.stringify({ hook_event_name: name, session_id: id, transcript_path: file }) }).catch(() => {})
+  await fetch(h.url, { method: 'POST', headers, body: JSON.stringify({ hook_event_name: name, session_id: id, transcript_path: file, ...more }) }).catch(() => {})
 }
 const out = (o) => process.stdout.write(JSON.stringify({ session_id: id, ...o }) + '\\n')
 if (args.includes('-p')) out({ type: 'system', subtype: 'init', model: 'claude-opus-5-6', permissionMode: 'default', slash_commands: [] })
@@ -92,7 +92,7 @@ const play = async (steps) => {
     if (s.run) tool('Bash', { command: s.run, description: s.reason }, s.says ?? '')
     if (s.say) { const m = begin(); more(s.say); whole(m, s.say) }
     if (s.type !== undefined) { const m = begin(); await typed(s, more); whole(m, s.type) }
-    if (s.ask) { out({ type: 'control_request', request_id: 'ask-' + ++n, request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: s.ask, description: s.reason }, tool_use_id: 'toolu_' + n } }); return }
+    if (s.ask) { out({ type: 'control_request', request_id: 'ask-' + ++n, request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: s.ask, description: s.reason }, tool_use_id: 'toolu_' + n } }); await hook('Notification', { notification_type: 'permission_prompt' }); return }
     if (s.hold) return
   }
   const now = Math.floor(Date.now() / 1000)

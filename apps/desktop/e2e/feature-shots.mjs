@@ -182,14 +182,23 @@ async function open(lang, { stories = {}, sessions, workbenches, settings = {}, 
   })
   try {
     const page = await app.firstWindow({ timeout: 60_000 })
-    await app.evaluate(({ BrowserWindow }, [w, h, scale]) => {
+    const fit = () => app.evaluate(({ BrowserWindow }, [w, h, scale]) => {
       const win = BrowserWindow.getAllWindows()[0]
       win.setContentSize(w * scale, h * scale)
       win.webContents.setZoomFactor(scale)
     }, [...size, scale])
+    await fit()
     await page.evaluate((width) => localStorage.setItem('oyakata.sidebarWidth', String(width)), sidebar)
     await page.reload()
     await page.locator('.sidebar').waitFor()
+    // The app gives a hidden window its usual size once it is first drawn, which may come after the one asked for here.
+    let right = 0
+    await until('the window at its size', async () => {
+      if (await page.evaluate(([w, h]) => Math.abs(innerWidth - w) <= 8 && Math.abs(innerHeight - h) <= 8, size)) return ++right >= 10
+      right = 0
+      await fit()
+      return false
+    })
     // No mark of a build from source: the installed app has none.
     await page.addStyleTag({ content: '.dev-mark { display: none !important; }' })
     const paneOf = (title) => page.locator('.pane', { has: page.locator('.tab-title', { hasText: title }) })
