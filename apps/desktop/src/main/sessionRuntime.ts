@@ -36,7 +36,7 @@ import { adoptOnMachine, adoptTerminal, endFound, foundTerminal, hostHookKeys, m
 import { madeFarWorktree, missingFarFolders, pathsThere } from './farWorktrees'
 import { farClaudeSettings, farCliEnv, farCliFiles, machinePlace, machineTerminal, machineWindowsTerminal, withFarCliCommand, withFarCliPath } from './machineSessions'
 import { machineName } from './farConversations'
-import { noteStartedThere, timesReplaced } from './machineIdentity'
+import { farSessionCurrent, noteStartedThere, timesReplaced } from './machineIdentity'
 import { machineEnv, machineHelper, machineProgram, machineSystem, putMachineFiles, readyMachine } from './machineReady'
 import { hookEndpoints } from '../host/hookServer'
 import type { Machine } from './machineStart'
@@ -161,11 +161,13 @@ export function createSessionRuntime() {
 
   /**
    * Why a session does not start on a machine that is reached: its worktree there is gone, which its
-   * pane offers to make again. Not known in time, it is taken to be there, as one here is.
+   * pane offers to make again, or for a chat (`folderToo`), the folder it starts in. A terminal there
+   * says that itself. Not known in time, it is taken to be there, as one here is.
    */
-  async function worktreeGoneThere(req: SpawnRequest, machine: Machine): Promise<Extract<SpawnReply, { ok: false }> | null> {
-    const path = sessionById(req.sessionId)?.worktree?.path
-    if (!path || !isPlaceIn(req.cwd, path)) return null
+  async function folderGoneThere(req: SpawnRequest, machine: Machine, folderToo: boolean): Promise<Extract<SpawnReply, { ok: false }> | null> {
+    const tree = sessionById(req.sessionId)?.worktree?.path
+    const path = tree && isPlaceIn(req.cwd, tree) ? tree : folderToo ? req.cwd : null
+    if (!path) return null
     const late = new Promise<string[]>((done) => setTimeout(() => done([]), 3000).unref())
     // One just reached says nothing of its folders before its environment is known.
     const asked = machineEnv(machine).then(() => missingFarFolders([path])).catch((): string[] => [])
@@ -253,11 +255,14 @@ export function createSessionRuntime() {
       if (cli && !farEnv) made.env = { ...made.env, ...cli }
       const hooked = claudeHooked && hooks ? { env: hooks.env, statusSource: 'hooks' as const } : codex && codexHooked ? { env: codex.env, statusSource: codexHooked.statusSource } : null
       const spawn = hooked ? { ...made, env: { ...made.env, ...hooked.env }, statusSource: hooked.statusSource } : made
+      const trusted = async (): Promise<boolean> => stillTrusted() && (req.folderTrusted || (await terminalTrusted(savedSettings(), req.vendor, req.cwd)))
+      // What another machine by the same name says it runs is taken up only on the person's word, as a start is.
+      if (onTrust && !run && !farSessionCurrent(req.sessionId, machineName(far.machine)) && !(await trusted())) return { ok: false, error: FOLDER_NOT_TRUSTED }
       const found = adoptOnMachine(far.machine, req.sessionId, spawn.statusSource ?? 'none')
       if (!found && onTrust && !stillTrusted()) return { ok: false, error: run ? `${far.machine.name}: another machine answers to this name now, so the setup command was not run.` : FOLDER_NOT_TRUSTED }
       if (!found && !req.folderTrusted && !(await terminalTrusted(savedSettings(), req.vendor, req.cwd))) return { ok: false, error: FOLDER_NOT_TRUSTED }
       if (!found && isCustomAgentId(req.vendor) && apiKeysIn(req.command).length) return { ok: false, error: KEY_IN_COMMAND }
-      const gone = found ? null : await worktreeGoneThere(req, far.machine)
+      const gone = found ? null : await folderGoneThere(req, far.machine, false)
       if (gone) return gone
       const replacedBefore = timesReplaced(machineName(far.machine))
       // Its hooks' permission questions are held as a Codex session's are, once it is known to start.
@@ -309,7 +314,7 @@ export function createSessionRuntime() {
     try {
       const env = await machineEnv(far.machine)
       if (!stillTrusted()) return { ok: false, error: FOLDER_NOT_TRUSTED }
-      const gone = await worktreeGoneThere(req, far.machine)
+      const gone = await folderGoneThere(req, far.machine, true)
       if (gone) return gone
       // Moved there with its conversation in a file (see workLocation.ts), which is gone on from only while it
       // has no record of its own there: begun from the file again, what was said there since would be left out.
@@ -390,7 +395,7 @@ export function createSessionRuntime() {
       }
       const env = await machineEnv(far.machine)
       if (!stillTrusted()) return { ok: false, error: FOLDER_NOT_TRUSTED }
-      const gone = await worktreeGoneThere(req, far.machine)
+      const gone = await folderGoneThere(req, far.machine, true)
       if (gone) return gone
       // Started without a shell: on Windows, what npm's `.cmd` starts is found there.
       const program = await machineProgram(far.machine, words)
@@ -457,7 +462,7 @@ export function createSessionRuntime() {
       if (left) await endLeft(left)
       const env = await machineEnv(far.machine)
       if (!stillTrusted()) return { ok: false, error: FOLDER_NOT_TRUSTED }
-      const gone = await worktreeGoneThere(req, far.machine)
+      const gone = await folderGoneThere(req, far.machine, true)
       if (gone) return gone
       // Started without a shell: on Windows, what npm's `.cmd` starts is found there.
       // One added in the settings is looked for on any system: the page cannot say before that it is not there.

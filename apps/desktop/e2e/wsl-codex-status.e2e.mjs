@@ -113,7 +113,7 @@ const app = await electron.launch({ executablePath: electronPath, args: [appDir]
 try {
   const page = await app.firstWindow({ timeout: 30_000 })
   // The first time, Node and the host are sent there: some minutes on a slow network.
-  check('Codex starts in a terminal there', await until(() => read('hooks.json') !== '', 240_000), (await page.locator('.pane').first().innerText().catch(() => '')).slice(-400))
+  check('Codex starts in a terminal there', await until(() => read('relays.txt') !== '', 240_000), (await page.locator('.pane').first().innerText().catch(() => '')).slice(-400))
   const hooks = JSON.parse(read('hooks.json') || '{}')
   check('it is given its hooks, by relays there', ['UserPromptSubmit', 'PermissionRequest', 'Stop'].every((e) => typeof hooks[e] === 'string' && hooks[e].startsWith('/')), read('hooks.json'))
   check('and it is given the token in a variable', read('had-token.txt') === 'true', read('had-token.txt'))

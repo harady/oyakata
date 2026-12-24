@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react'
 import { folderName, parsePlace } from '@oyakata/core'
-import type { MoveProblem, MoveSends } from '../../shared/api'
+import type { MoveProblem, MoveSends, WorkLocationPlan } from '../../shared/api'
 import { t } from './i18n'
 
 /** The other machine a folder is on, by its name and how it is reached; null for one of this computer. */
@@ -32,6 +32,29 @@ function Names({ label, names, count = names.length }: { label: string; names: r
   )
 }
 
+const FilesChanged = ({ of }: { of: Pick<MoveSends, 'changed' | 'deleted'> }): ReactNode => (
+  <Names label={t('Files with uncommitted changes: {n}', { n: of.changed.length })} names={of.changed.map((name) => (of.deleted.includes(name) ? t('{name} (deleted)', { name }) : name))} />
+)
+const FilesLeft = ({ names }: { names: readonly string[] }): ReactNode => (
+  <Names label={t('Files Git ignores, such as .env, and repositories inside this one: {n}', { n: names.length })} names={names} />
+)
+
+/** What a new worktree on this computer gets of the changes not committed, and what it does not. */
+export function CopiesList({ copies }: { copies: NonNullable<WorkLocationPlan['copies']> }) {
+  return (
+    <section className="move-sends">
+      <h2>{t('What is copied')}</h2>
+      <ul><FilesChanged of={copies} /></ul>
+      {copies.stays.length > 0 && (
+        <>
+          <h2>{t('What is not copied')}</h2>
+          <ul><FilesLeft names={copies.stays} /></ul>
+        </>
+      )}
+    </section>
+  )
+}
+
 /** `first`: no conversation was sent to this machine yet. */
 export function MoveSendsList({ sends, machine, first }: { sends: MoveSends; machine: string; first: boolean }) {
   return (
@@ -41,13 +64,13 @@ export function MoveSendsList({ sends, machine, first }: { sends: MoveSends; mac
         <ul>
           <li>{t('The record of this conversation ({size})', { size: size(sends.recordBytes) })}</li>
           <Names label={t(sends.back ? 'Commits not here yet: {n}' : 'Commits not there yet: {n}', { n: sends.commits.count })} names={sends.commits.subjects} count={sends.commits.count} />
-          <Names label={t('Files with uncommitted changes: {n}', { n: sends.changed.length })} names={sends.changed.map((name) => (sends.deleted.includes(name) ? t('{name} (deleted)', { name }) : name))} />
+          <FilesChanged of={sends} />
         </ul>
         {sends.stays.length > 0 && (
           <>
             <h2>{t(sends.back ? 'What is not fetched' : 'What is not sent')}</h2>
             <ul>
-              <Names label={t('Files Git ignores, such as .env, and repositories inside this one: {n}', { n: sends.stays.length })} names={sends.stays} />
+              <FilesLeft names={sends.stays} />
             </ul>
           </>
         )}
@@ -89,5 +112,12 @@ const PROBLEMS_BACK: Partial<Record<MoveProblem, string>> = {
   'no-repository-there': 'The chosen folder is not in a Git repository.',
   'other-repository': 'The chosen folder is another repository. Clone this one here, then choose its folder.',
 }
+/** Those said another way of a new worktree on this computer, where the conversation can go without the changes. */
+const PROBLEMS_FRESH: Partial<Record<MoveProblem, string>> = {
+  'under-way': 'A merge, rebase or similar is under way here, so the changes cannot be copied. Finish it first, or move only the conversation.',
+  submodule: 'A submodule here has changes, which cannot be copied. Commit or undo them first, or move only the conversation.',
+  lfs: 'Files kept with Git LFS have changes, which cannot be copied. Commit them first, or move only the conversation.',
+}
+export const freshProblem = (problem: MoveProblem): string => t(PROBLEMS_FRESH[problem] ?? PROBLEMS[problem])
 /** `back`: it would come back from another machine. */
 export const moveProblem = (problem: MoveProblem, back = false): string => t((back && PROBLEMS_BACK[problem]) || PROBLEMS[problem])
