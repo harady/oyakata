@@ -204,7 +204,8 @@ try {
   ;({ app, page } = await start())
   check('what comes once it went on waits for the person', await until(async () => heard().includes('s_chat Oyakata restarted') && (await count()) === 1, 60_000), `${await count()} ${heard()}`)
   await page.locator('.side-turn').click()
-  check('and is what is shown', await until(async () => (await turns.innerText()).includes('A chat') && (await turns.innerText()).includes('Answer to: Oyakata restarted')), await turns.innerText())
+  const shown = () => page.locator('.turn-list').innerText()
+  check('and is what is shown', await until(async () => (await shown()).includes('A chat') && (await shown()).includes('Answer to: Oyakata restarted')), await shown())
 } finally {
   await closeApp(app)
 }
