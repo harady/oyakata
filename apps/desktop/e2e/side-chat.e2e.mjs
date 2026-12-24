@@ -26,9 +26,13 @@ writeFileSync(clock, '0')
 const stories = { s_one: [[{ say: 'Settings are read once, as it starts.' }], [{ hold: true }]], s_two: [[{ say: 'The page has two steps now.' }]] }
 writeFileSync(join(userData, 'claude-chat.mjs'), claudeStandIn({ stories, clock }))
 const pidsFile = join(userData, 'copies.log')
+const agentsFile = join(userData, 'agents.log')
 // A copy says which of its questions it answers, and whether it was told of earlier ones.
 writeFileSync(join(userData, 'claude.mjs'), `import { appendFileSync } from 'node:fs'
-if (!process.argv.includes('--no-session-persistence')) await import('./claude-chat.mjs')
+if (!process.argv.includes('--no-session-persistence')) {
+  if (process.argv.includes('-p')) appendFileSync(${JSON.stringify(agentsFile)}, process.env.OYAKATA_SESSION_ID + ' ' + process.pid + '\\n')
+  await import('./claude-chat.mjs')
+}
 else {
   appendFileSync(${JSON.stringify(pidsFile)}, process.pid + '\\n')
   let rest = ''
@@ -146,9 +150,9 @@ try {
   check('the one before is ended', await until(() => !alive(copies()[1])))
 
   // Restarted: its copy ends with it, and what was said stays.
-  await page.evaluate(() => window.oyakata.kill('s_one', true))
-  check('the copy ends as its chat stops', await until(() => !alive(copies()[2])))
+  process.kill(Number(readFileSync(agentsFile, 'utf8').split('\n').findLast((line) => line.startsWith('s_one ')).split(' ')[1]))
   await page.getByRole('button', { name: 'Restart', exact: true }).first().click()
+  check('the copy ends as its chat is restarted', await until(() => !alive(copies()[2])))
   await until(() => boxOf('Settings').isEnabled(), 60_000)
   check('after a restart it goes on', await ask('Still there?', 'Answer 1: Still there? (told)') && (await side.innerText()).includes('Answer 1: What is new?'), await side.innerText())
 

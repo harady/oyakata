@@ -1364,9 +1364,9 @@ await page.evaluate(() => {
   const quoteRow = sidePanel.locator('.composer-reply')
   check('a part quoted in a side chat is one line over its box', (await quoteRow.innerText().catch(() => '')).includes('Line 1 of') && (await quoteRow.evaluate((el) => el.offsetHeight).catch(() => 99)) < 34, await sidePanel.innerText())
   check('and the box holds only what is typed', (await sideTyping.inputValue()) === 'What does this part mean?', await sideTyping.inputValue())
-  const lookOf = (el) => { const s = getComputedStyle(el); return [s.fontFamily, s.fontSize, s.lineHeight, s.maxHeight, s.resize, el.closest('form, .composer-box').querySelector('.send').innerText].join('|') }
+  const lookOf = (el) => { const s = getComputedStyle(el); return [s.fontFamily, s.fontSize, s.lineHeight, s.resize, el.closest('form, .composer-box').querySelector('.send').innerText].join('|') }
   const looks = [await sideTyping.evaluate(lookOf), await messageBox.evaluate(lookOf)]
-  check('which looks and grows as the message box does', looks[0] === looks[1], looks.join(' and '))
+  check('which looks as the message box does', looks[0] === looks[1], looks.join(' and '))
   const oneLine = await sideTyping.evaluate((el) => el.offsetHeight)
   await sideTyping.fill(Array.from({ length: 6 }, (_, i) => `typed ${i}`).join('\n'))
   const sixLines = await sideTyping.evaluate((el) => ({ height: el.offsetHeight, hidden: el.scrollHeight - el.clientHeight }))

@@ -3,7 +3,7 @@
 :is(.composer-box, .side-box):focus-within { border-color: var(--focus); }
 :is(.composer-box, .side-box) textarea { flex: 1; border: 0; outline: 0; background: transparent; resize: none; font: inherit; line-height: 1.5; max-height: 200px; padding: 2px 0; field-sizing: content; min-height: 1.5em; }
 /* In a pane it grows with a long message to half the pane's height (see halfPane.ts; no less than on a phone, which has no panes). */
-.pane :is(.composer-box, .side-box) textarea { max-height: max(200px, var(--half-pane, 0px)); }
+:is(.pane, .right-side) :is(.composer-box, .side-box) textarea { max-height: max(200px, var(--half-pane, 0px)); }
 :is(.composer-box, .side-box) .send { border-radius: 8px; padding: 2px 10px; font-size: 14px; }
 :is(.composer-box, .side-box) .send:disabled, .composer-box textarea:disabled { opacity: .45; cursor: default; }
 .composer-box .send.stop { font-size: 11px; }
