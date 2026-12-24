@@ -404,7 +404,8 @@ export function signInCheckArgs(vendor: VendorId): string[] | null {
     case 'codex':
       return ['login', 'status']
     case 'grok':
-      // Grok has no status command; `models` starts with "You are logged in with ...".
+      // Grok has no status command; `models` starts with "You are logged in with ...", or with
+      // "You are not authenticated." when signed out (Grok Build 1.0.116), with a network or without.
       return ['models']
     case 'antigravity':
       // Antigravity has none either; `agy models` lists the models only when signed in (and
@@ -429,6 +430,7 @@ export function parseSignIn(vendor: VendorId, output: string): SignInState {
     }
     return 'unknown'
   }
+  if (vendor === 'grok' && /^you are not authenticated\.?\s*$/im.test(output)) return 'signed-out'
   if (vendor === 'codex' || vendor === 'grok') {
     if (/not (logged|signed) in|(log|sign) ?in first|please (log|sign) ?in/i.test(output)) return 'signed-out'
     if (/(logged|signed) in (using|with|as)/i.test(output)) return 'signed-in'
