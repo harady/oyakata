@@ -21,13 +21,14 @@ import type { ChildProcess } from 'node:child_process'
 import { spawnHidden } from '../shared/hiddenChild'
 import { awakeTimeout } from '../shared/awakeTimer'
 import { randomBytes } from 'node:crypto'
-import { readFileSync, rmSync } from 'node:fs'
+import { readFileSync, rmSync, statSync } from 'node:fs'
 import { connect, type Socket } from 'node:net'
+import { uptime } from 'node:os'
 import type { Duplex } from 'node:stream'
 import { dirname, join, relative, sep } from 'node:path'
 import * as pty from 'node-pty'
 import { AGENT_ENDED_MARK, type CliReply } from '@oyakata/core'
-import { HOST_NOT_STARTED, MACHINE_CONNECTION_LOST, type AgentEvent, type StatusSource, type TerminalSize } from '../shared/api'
+import { HOST_NOT_KNOWN, HOST_NOT_STARTED, MACHINE_CONNECTION_LOST, type AgentEvent, type StatusSource, type TerminalSize } from '../shared/api'
 import type { PermissionHolder } from '../host/hookServer'
 import { hostFingerprint, ptyVersion, runtimeLabel } from '../shared/hostFingerprint'
 import { whyReplaced } from '../shared/hostRenewal'
@@ -36,7 +37,7 @@ import type { Machine, startOn } from './machineStart'
 import { holdOpen } from './wslHold'
 import { copyHostFiles, copyOf, hostPipePath, pruneHostFiles, pruneHostSockets, runtimeFolder, type HostRuntime } from './hostFiles'
 import { hideInLog } from './appLog'
-import { isBusy, readWhenFree } from './fileInPlace'
+import { readWhenFree } from './fileInPlace'
 import { endAsked, endedNow, endingHostCame, endingHostGone, titleToKeep } from './notStopped'
 import { StatusTracker, type TrackedStatus } from '../shared/statusTracker'
 import { startAsSession } from '../shared/sessionPriority'
@@ -1043,15 +1044,32 @@ export async function stopSessionHostForUninstall(folder: string, copies: string
  * The host's note, waited for as long as another program holds it: taken for gone, a host would run
  * its sessions on with nobody to see them, and they would be started a second time. Whatever is to be
  * started waits meanwhile, and the windows say so (see noteSlow). It ends when the app quits.
+ * One that cannot be read for another reason (no right to) is not waited for: nothing is started, and
+ * the sessions say why. Null when there is no host: no note, or one from before the computer started.
  */
-async function noteOnceFree(): Promise<string> {
+async function noteOnceFree(): Promise<string | null> {
   for (let said = false; ; said = true) {
     try {
       return await readWhenFree(infoFile())
     } catch (err) {
-      if (!isBusy(err) || hostUnavailable) throw err
-      if (!said) console.warn("The session host's note is held by another program: nothing is started until it can be read")
+      const { code } = err as NodeJS.ErrnoException
+      if (code === 'ENOENT' || hostUnavailable) return null
+      if (code !== 'EBUSY') {
+        if (noteFromBefore()) return null
+        console.warn(`${HOST_INFO_FILE} could not be read (${code}): no session is started, as some may still run`)
+        throw new Error(HOST_NOT_KNOWN)
+      }
+      if (!said) console.warn(`${HOST_INFO_FILE} is held by another program: no session is started until it can be read`)
     }
+  }
+}
+
+/** Whether the note was written before the computer started: its host went with it. A minute is left for the clock. */
+function noteFromBefore(): boolean {
+  try {
+    return statSync(infoFile()).mtimeMs < Date.now() - (uptime() + 60) * 1000
+  } catch {
+    return false
   }
 }
 
@@ -1063,9 +1081,11 @@ async function noteOnceFree(): Promise<string> {
  * program's by now (the computer restarted, say).
  */
 async function findHost(): Promise<HostConnection | null> {
+  const text = await noteOnceFree()
+  if (text === null) return null
   let info: Partial<HostInfo>
   try {
-    info = (JSON.parse(await noteOnceFree()) as Partial<HostInfo> | null) ?? {}
+    info = (JSON.parse(text) as Partial<HostInfo> | null) ?? {}
   } catch {
     return null
   }
@@ -1241,13 +1261,19 @@ async function host(): Promise<HostConnection | null> {
     connecting = null
     if (c) pruneOnce()
     return c
+  }, (err: unknown) => {
+    // Looked for again with the next start.
+    stopLooking()
+    noteSlow(false)
+    connecting = null
+    throw err
   })
   return connecting
 }
 
 /**
  * Finds a host left running, or starts one, now, so the first terminal need not wait for it.
- * Resolves with the sessions whose terminals a host left running has.
+ * Resolves with the sessions whose terminals a host left running has; fails when that cannot be told.
  */
 export async function prepareSessionHost(): Promise<string[]> {
   const c = await host()
@@ -1369,7 +1395,7 @@ export function foundTerminalPids(): { id: string; pid: number }[] {
 
 /** Whether a host left running runs this session's terminal still, to be taken up. */
 export async function adoptable(id: string): Promise<boolean> {
-  const c = await host()
+  const c = await host().catch(() => null)
   return !!c?.found.has(id)
 }
 
@@ -1435,7 +1461,7 @@ let keptOnly = false
 export async function keepOnlySessions(ids: string[]): Promise<void> {
   if (keptOnly) return
   keptOnly = true
-  const c = await host()
+  const c = await host().catch(() => null)
   if (!c) return
   const wanted = new Set(ids)
   const gone = [...c.found.values()].filter(({ id }) => !wanted.has(id))
@@ -1510,7 +1536,7 @@ export async function restartSessionHost(ms: number, beforeEnd: (ids: string[]) 
   beforeEnd(ids)
   // Whatever asks for the host meanwhile (a session started) waits for the new one, rather than
   // finding the one ending by its note and taking it for running.
-  let handOver: (next: HostConnection | null) => void = () => {}
+  let handOver: (next: Promise<HostConnection | null>) => void = () => {}
   connecting = new Promise<HostConnection | null>((done) => {
     handOver = done
   })
@@ -1525,7 +1551,9 @@ export async function restartSessionHost(ms: number, beforeEnd: (ids: string[]) 
   } finally {
     // The next one now, so the sessions starting again need not wait for it.
     connecting = null
-    handOver(await host())
+    const next = host()
+    handOver(next)
+    await next.catch(() => null)
   }
   return ids
 }

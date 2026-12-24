@@ -113,7 +113,7 @@ try {
   await sleep(3000)
   check('its agent was started once', starts().length === 1 && alive(starts()[0]), `starts ${starts()}`)
   check('and the host is the one it was', hostPid() === host && alive(host), `${hostPid()}, was ${host}`)
-  check('the log says what it waited for', read(data, 'logs', 'main.log').includes("The session host's note is held by another program"))
+  check('the log says what it waited for', read(data, 'logs', 'main.log').includes("session-host.json is held by another program"))
   await quit(app)
   app = null
 } finally {

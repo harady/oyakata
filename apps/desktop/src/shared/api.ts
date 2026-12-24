@@ -211,6 +211,9 @@ export const MACHINE_CONNECTION_LOST = 'The connection to its machine was lost'
 /** Why a chat does not start in this run of the app: its session host could not be started. Starting the chat again does not help. */
 export const HOST_NOT_STARTED = 'Oyakata could not finish getting ready, so chats cannot start. Quit Oyakata completely and open it again.'
 
+/** Why no session starts in this run of the app: whether an earlier one left some running cannot be told, and they would run twice. */
+export const HOST_NOT_KNOWN = 'Oyakata could not read session-host.json, so it cannot tell which sessions are still running and starts none. Restart the computer, then open Oyakata again.'
+
 /** Why a session's connection is not made again by itself: how ssh gets to its machine, that it is a distribution of WSL, or how the tries ended. */
 export type NotReconnected = 'jump' | 'proxy' | 'key' | 'agent' | 'wsl' | 'given-up' | 'sign-in' | 'host-key'
 

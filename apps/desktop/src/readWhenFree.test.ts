@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { createServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -67,8 +67,24 @@ test('the host left running is found, however long its note is held, with the ap
   clearInterval(beat)
   for (const socket of sockets) socket.destroy()
   server.close()
+  // The app sees that it went, for the next test.
+  await new Promise((done) => setTimeout(done, 300))
   assert.deepEqual({ greeted: sockets.length, found }, { greeted: 1, found: ['s_1'] })
   assert.ok(stood < 500, `the app stood still for ${Math.round(stood)} ms`)
+})
+
+test('a note that cannot be read starts nothing and says why, unless it is from before the computer started', async () => {
+  const { initSessionHost, prepareSessionHost, spawnPipe } = await import('./main/sessionHost.ts')
+  const { HOST_NOT_KNOWN } = await import('./shared/api.ts')
+  const data = join(dir, 'no-right')
+  const note = join(data, 'session-host.json')
+  // A folder in the file's place: there, and not readable as a file, on every system.
+  mkdirSync(note, { recursive: true })
+  initSessionHost({ dataDir: data, script: join(dir, 'none.js'), runtime: null, home: '', ptyDir: dir, linkRuntime: false, installed: false })
+  await assert.rejects(prepareSessionHost(), { message: HOST_NOT_KNOWN })
+  await assert.rejects(spawnPipe('s_1', {} as Parameters<typeof spawnPipe>[1]), { message: HOST_NOT_KNOWN })
+  utimesSync(note, 1, 1)
+  assert.deepEqual(await prepareSessionHost(), [])
 })
 
 test('what a terminal printed before is there', { skip }, async () => {
