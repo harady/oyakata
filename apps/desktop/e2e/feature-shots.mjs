@@ -371,8 +371,9 @@ const SCENES = {
     const two = (i) => split(`sp_${i}`, 'row', pane(`p_${i}_0`, `s_${i}_0`), split(`sq_${i}`, 'column', pane(`p_${i}_1`, `s_${i}_1`), pane(`p_${i}_2`, `s_${i}_2`)))
     const scene = await open(lang, {
       stories: Object.fromEntries(all.map((s) => [s.id, [[{ read: s.file }, change(s), { say: s.answered }], now(s)]])),
-      size: [1440, 810],
-      scale: 4 / 3,
+      size: [1520, 855],
+      sidebar: 240,
+      scale: 1920 / 1520,
       prepare: ({ projects }) => { for (const s of all) repository(join(projects, s.project), { 'README.md': `# ${s.project}\n` }) },
       sessions: (projects) => all.map((s) => ({ id: s.id, vendor: s.vendor, cwd: join(projects, s.project), title: s.title, ...(s.vendor === 'codex' ? { launch: { model: 'gpt-6.2-sol' } } : {}) })),
       workbenches: benches.map((b, i) => ({ id: `wb_${i}`, name: b.name, layout: i === 1 ? two(i) : row(i) })),
