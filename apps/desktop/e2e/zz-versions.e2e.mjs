@@ -12,8 +12,8 @@ import { perfTarget } from './perf-target.mjs'
 import { ORDERS } from './perf-growing-report.mjs'
 
 if (!process.env.GITHUB_ACTIONS) throw new Error('On a GitHub computer only.')
-const VERSIONS = { previous: 'v0.1.4', candidate: 'v0.3.2', fixed: 'v0.2.6' }
-const NAMES = { previous: '0.1.4', again: '0.1.4 again', fixed: '0.2.6', candidate: '0.3.2' }
+const VERSIONS = { previous: 'v0.3.2', candidate: 'v0.3.4', fixed: 'v0.1.4' }
+const NAMES = { previous: '0.3.2', again: '0.3.2 again', fixed: '0.1.4', candidate: '0.3.4' }
 const SIZES = [1, 10]
 const REST_S = 20
 
