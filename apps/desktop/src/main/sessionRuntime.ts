@@ -26,7 +26,7 @@ import { foldersRefused, giveFolders } from './givenFolders'
 import { stopWatchingGrok } from './grokWatch'
 import { sessionEndedForKeepAwake } from './keepAwake'
 import { botTurnEvent } from './botWakes'
-import { claudeSessions, codexSessions, endedAgents, ending, exitedSessions, lastAgentInfo, markTails, movingSessions, openWindows, ptys, send, sessionFolders, starting, statuses, statusSources, stops, terminalSizes, terminalWindows, unconfirmedCodex, viewers, waitingForTrust } from './mainContext'
+import { agentInfoSaid, claudeSessions, codexSessions, endedAgents, ending, exitedSessions, lastAgentInfo, markTails, movingSessions, openWindows, ptys, send, sessionFolders, starting, statuses, statusSources, stops, terminalSizes, terminalWindows, unconfirmedCodex, viewers, waitingForTrust } from './mainContext'
 import { mobileChanged } from './mobile'
 import { limitEvent, limitSeen } from './sessionLimits'
 import { previewProjectRoot } from './pathChecks'
@@ -1110,6 +1110,7 @@ function forgetSession(sessionId: string, again = false, reconnected = false): v
   markTails.delete(sessionId)
   claudeSessions.delete(sessionId)
   lastAgentInfo.delete(sessionId)
+  agentInfoSaid.delete(sessionId)
   lastContext.delete(sessionId)
   lastStatusLine.delete(sessionId)
   codexSessions.delete(sessionId)

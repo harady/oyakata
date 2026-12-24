@@ -776,6 +776,10 @@ await page.evaluate(() => {
   await box.fill('and back')
   await box.press('Enter')
   check('and the one that answers next, when it is back to the first', await until(async () => /claude-stand-in/.test(await page.locator('.pane .model-chip').innerText())), await page.locator('.pane .model-chip').innerText())
+  // Loaded again (View → Reload), the page is told nothing new by the chat till its next reply: it asks the app what it said.
+  await page.reload()
+  await page.locator('.pane .model-chip').waitFor({ timeout: 30_000 })
+  check('loaded again, the chip names the model it runs still', await until(async () => /claude-stand-in/.test(await page.locator('.pane .model-chip').innerText())), await page.locator('.pane .model-chip').innerText())
 
   // Its tab's menu: no terminal view to switch to, a way to continue in one instead.
   await page.locator('.pane .tab, .pane .pane-title').first().click({ button: 'right' })

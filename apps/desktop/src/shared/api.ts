@@ -855,6 +855,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   onAgentInfo(listener: (sessionId: string, info: AgentInfo) => void): () => void
   /** The same, read from the end of a Codex conversation file. */
   readCodexInfo(vendorSessionId: string, sessionId?: string): Promise<AgentInfo | null>
+  /** All a running session's agent has said about itself so far; null for one not running. */
+  readAgentInfo(sessionId: string): Promise<AgentInfo | null>
   /** The `oyakata` command in a session asks for a change; answer each with `answerCli`. */
   onCliRequest(listener: (id: string, sessionId: string, request: WindowCliRequest) => void): () => void
   answerCli(id: string, reply: CliReply): void
