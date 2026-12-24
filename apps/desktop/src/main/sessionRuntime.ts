@@ -1,8 +1,8 @@
 import { app } from 'electron'
-import { existsSync, readFileSync } from 'node:fs'
-import { basename, join, resolve } from 'node:path'
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
-import { allowsSkippingPermissions, asksTrustForTerminal, CLI_BIN_VAR, isPlaceIn, CLAUDE_FOLDERS_MEMORY_ENV, claudeWordsSkipPermissions, folderArgs, quoteShellArg, terminalTakesFolders, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeHookSettings, HOOK_TOKEN_VAR, claudeOffersSuggestions, claudeShowsThinking, claudeCarriedStart, claudeStreamArgs, FOLDER_NOT_TRUSTED, folderTrustedHere, isHere, isClaudeProgram, isCustomAgentId, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, worktreeLabel, type ClaudeStreamEvent, type ClaudeStreamStart, codexFarRelays, type FarRelays, apiKeysIn, KEY_IN_COMMAND } from '@oyakata/core'
+import { CLAUDE_FOLDERS_MEMORY_ENV, folderArgs, quoteShellArg, terminalTakesFolders, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, CLAUDE_FILE_CHECKPOINTS_ENV, claudeOffersSuggestions, claudeShowsThinking, claudeCarriedStart, claudeStreamArgs, FOLDER_NOT_TRUSTED, isHere, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, worktreeLabel, type ClaudeStreamEvent } from '@oyakata/core'
 import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { noteAgentStarted } from './agentsStarted'
 import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
@@ -14,7 +14,7 @@ import { agentsWorkingChanged, appState, isWorkingStatus, noteWorking, savedSett
 import { notePrompt, noteStatus } from './attention'
 import { botOfSession } from './bots'
 import { claudeWrote } from './chatRead'
-import { claudeWroteOn, refreshChatFolders } from './chatWatch'
+import { refreshChatFolders } from './chatWatch'
 import { streamEnded, streamStarted } from './claudeStreamSessions'
 import { claudeVersion } from './claudeVersion'
 import { codexServerEnded, type CodexServerStart, codexServerStarted } from './codexAppServerSessions'
@@ -33,22 +33,18 @@ import { previewProjectRoot } from './pathChecks'
 import { pipeCommand, wordsCommand } from './pipeCommand'
 import { previewAddress, projectPreviewLaunch, reservePreviewPort } from './projectPreviews'
 import { keepForReturn, noLongerAway, reconnecting, startMachineBack, type AwaySession } from './machineBack'
-import { adoptOnMachine, adoptTerminal, agentEndedOnMachine, endFound, foundTerminal, hostHookKeys, machineHookKeys, spawnOnMachine, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
-import { madeFarWorktree, missingFarFolders, pathsThere } from './farWorktrees'
-import { farClaudeSettings, farCliEnv, farCliFiles, machinePlace, machineTerminal, machineWindowsTerminal, withFarCliCommand, withFarCliPath } from './machineSessions'
-import { machineName } from './farConversations'
-import { farSessionCurrent, noteStartedThere, timesReplaced } from './machineIdentity'
-import { machineEnv, machineHelper, machineProgram, machineSystem, putMachineFiles, readyMachine } from './machineReady'
-import { hookEndpoints } from '../host/hookServer'
-import type { Machine } from './machineStart'
+import { adoptOnMachine, adoptTerminal, agentEndedOnMachine, endFound, foundTerminal, hostHookKeys, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
+import { machinePlace } from './machineSessions'
 import { mailSessionStopped, mailStatusChanged, mailTakenUp } from './sessionMail'
-import { AGENT_VENDORS, codexGuidePointer, hookSetup, lastContext, lastStatusLine, onStatusLine, removeHookSettings, sessionEnvWithCli, sessionHooksDir, userEnv, withAgentGuide, withFarCodexHooks, withStatusHooks } from './sessionHooks'
+import { AGENT_VENDORS, codexGuidePointer, hookSetup, lastContext, lastStatusLine, onStatusLine, removeHookSettings, sessionEnvWithCli, sessionHooksDir, userEnv, withAgentGuide, withStatusHooks } from './sessionHooks'
 import { quitState } from './quit'
 import { shellFor, withoutShell } from './shellLaunch'
 import { recordCodexRateLimits } from './usage'
 import { noteTerminalOutput } from './terminalHistory'
 import { terminalOutput } from './viewers'
 import { sameFolder, worktreeForSetup } from './worktrees'
+import { createStartsOnMachine } from './startOnMachine'
+import { endLeft, startForbidden, acpStartOf, codexStreamProblem } from './startParts'
 
 /** Junie's own variable: the folder is trusted for this run. https://junie.jetbrains.com/docs/environment-variables.html */
 const JUNIE_TRUST = 'JUNIE_TRUST_PROJECT'
@@ -64,20 +60,10 @@ export function stopCodexProcess(p: Terminal): Promise<boolean> {
   })
 }
 
-/** Ends an agent that was left running, and waits for it to end, up to a limit. */
-function endLeft(p: Terminal): Promise<void> {
-  return new Promise((done) => {
-    const timer = setTimeout(done, 5000)
-    p.onExit(() => {
-      clearTimeout(timer)
-      done()
-    })
-    p.kill()
-  })
-}
-
 /** Starts sessions, or takes them up from the session host, and follows them to their end. */
 export function createSessionRuntime() {
+  const { startOnMachine, startStreamOnMachine } = createStartsOnMachine(runTerminal)
+
   /**
    * An earlier version of the app cleared away the settings files of sessions it left running:
    * written again, as a running agent's status line and hooks run scripts there.
@@ -125,394 +111,6 @@ export function createSessionRuntime() {
     runTerminal(req, got.terminal, statusSource)
     if (got.agentEnded && !req.stream) endedAgents.add(req.sessionId)
     return { ok: true, statusSource }
-  }
-
-  /**
-   * Claude Code whose command would start it in Bypass permissions, when Settings forbid that, is
-   * not started: its pane says why. The mode it reports once running is checked too (see App.tsx),
-   * for what its words cannot show (a script that adds the flag, say).
-   */
-  function startForbidden(req: SpawnRequest, words: readonly string[], cwd: string): boolean {
-    if (req.vendor !== 'claude' || allowsSkippingPermissions(savedSettings())) return false
-    const read = (value: string): unknown => {
-      try {
-        return JSON.parse(value.trim().startsWith('{') ? value : readFileSync(resolve(cwd, value), 'utf8'))
-      } catch {
-        return undefined
-      }
-    }
-    return claudeWordsSkipPermissions(words, read)
-  }
-
-  /**
-   * The host on `machine` made ready and reached (one of an earlier version replaced when
-   * `replace`); or why not, as a session's pane says it, and when replacing it would end the
-   * sessions it runs, how many, for the pane to ask.
-   */
-  async function reachFor(machine: Machine, replace = false): Promise<Extract<SpawnReply, { ok: false }> | null> {
-    const reached = await readyMachine(machine, replace)
-    if (reached.ok) return null
-    if (!reached.replacing) return { ok: false, error: `${machine.name}: ${reached.error}` }
-    return {
-      ok: false,
-      error: `The session host on ${machine.name} must be replaced first, which ends its ${reached.replacing.sessions} sessions: ${reached.replacing.why}`,
-      replacing: { machine: machine.name, sessions: reached.replacing.sessions },
-    }
-  }
-
-  /**
-   * Why a session does not start on a machine that is reached: its worktree there is gone, which its
-   * pane offers to make again, or for a chat (`folderToo`), the folder it starts in. A terminal there
-   * says that itself. Not known in time, it is taken to be there, as one here is.
-   */
-  async function folderGoneThere(req: SpawnRequest, machine: Machine, folderToo: boolean): Promise<Extract<SpawnReply, { ok: false }> | null> {
-    const tree = sessionById(req.sessionId)?.worktree?.path
-    const path = tree && isPlaceIn(req.cwd, tree) ? tree : folderToo ? req.cwd : null
-    if (!path) return null
-    const late = new Promise<string[]>((done) => setTimeout(() => done([]), 3000).unref())
-    // One just reached says nothing of its folders before its environment is known.
-    const asked = machineEnv(machine).then(() => missingFarFolders([path])).catch((): string[] => [])
-    return (await Promise.race([asked, late])).length ? { ok: false, error: `The folder is not there: ${path}` } : null
-  }
-
-  /**
-   * The hooks of a Claude Code session on another machine, by a host that takes their token in a
-   * header: the settings there name only the variable it is in (HOOK_TOKEN_VAR), whose value the
-   * session is given; null without such a host, and a terminal there then tells no status.
-   */
-  function farHooks(machine: Machine, sessionId: string): { settings: Record<string, unknown>; env: Record<string, string> } | null {
-    const keys = machineHookKeys(machine)
-    if (!keys?.byHeader) return null
-    const endpoints = hookEndpoints(keys)
-    return {
-      settings: claudeHookSettings(endpoints.headerEndpointFor(sessionId), true, HOOK_TOKEN_VAR),
-      env: { [HOOK_TOKEN_VAR]: endpoints.headerTokenFor(sessionId) },
-    }
-  }
-
-  /**
-   * The relays of a Codex session on another machine (see codexFarRelays), run by the Node the host
-   * runs on there, and the token they send, given in a variable; null without a host that takes it
-   * in a header, and the terminal then tells its status from what it prints.
-   */
-  function farCodexRelays(machine: Machine, sessionId: string, windows: boolean, home: string | undefined): { relays: FarRelays; env: Record<string, string> } | null {
-    const keys = machineHookKeys(machine)
-    const helper = machineHelper(machine)?.[0]
-    if (!keys?.byHeader || !helper || (windows && !home)) return null
-    const endpoints = hookEndpoints(keys)
-    const node = windows ? `${home!.replace(/\\+$/, '')}\\${helper}` : helper
-    const relays = codexFarRelays(endpoints.headerEndpointFor(sessionId), windows ? 'win32' : 'linux', node, HOOK_TOKEN_VAR)
-    return relays && { relays, env: { ...relays.env, [HOOK_TOKEN_VAR]: endpoints.headerTokenFor(sessionId) } }
-  }
-
-  /**
-   * Starts a session's terminal on another machine, in its session host there (see machineSessions.ts):
-   * the one its host runs for it still, if any; else a new one, in the user's login shell there.
-   * Claude Code is given its hooks there, by a host that takes them (see farHooks); else, and for
-   * other agents, its status is read from what it prints.
-   */
-  async function startOnMachine(req: SpawnRequest, far: { machine: Machine; path: string }): Promise<SpawnReply> {
-    // Read as it would start there, as a chat's is.
-    if (req.vendor !== 'shell' && req.command.trim() && startForbidden(req, commandWords(req.command), req.cwd)) return { ok: false, error: SKIPPING_NOT_ALLOWED }
-    const stopped = stops.get(req.sessionId) ?? 0
-    const stillTrusted = trustThere(far.machine)
-    const unreached = await reachFor(far.machine, req.replaceHost === true)
-    if (unreached) return unreached
-    if ((stops.get(req.sessionId) ?? 0) !== stopped) return { ok: false, error: 'Stopped before it started' }
-    try {
-      let command = req.vendor === 'shell' ? '' : req.command
-      // A setup command runs only in the worktree the app made for it.
-      const setup = req.vendor === 'shell' && req.setupCommand?.trim() && req.worktreeSetup ? madeFarWorktree(req.worktreeSetup.root, req.worktreeSetup.path, req.worktreeSetup.branch) : null
-      if (req.vendor === 'shell' && req.setupCommand && !(setup && isPlaceIn(req.cwd, setup.path))) return { ok: false, error: 'Not a worktree of a session' }
-      const { root, path } = setup ? pathsThere(setup) : { root: '', path: '' }
-      const run = setup ? { command: req.setupCommand!, env: { OYAKATA_ROOT_PATH: root, OYAKATA_WORKTREE_PATH: path, OYAKATA_WORKTREE_NAME: worktreeLabel(setup) } } : undefined
-      const windows = machineSystem(far.machine) === 'win32'
-      // What runs on the person's trust waits till that machine has said who it is.
-      const onTrust = !!run || (!!command.trim() && asksTrustForTerminal(req.vendor))
-      const env = windows || onTrust ? await machineEnv(far.machine) : {}
-      // Its hooks' settings, written there, joined with those its command gives (see farClaudeSettings).
-      const hooks = req.vendor === 'claude' && command.trim() ? farHooks(far.machine, req.sessionId) : null
-      const ours = hooks ? { ...hooks.settings, ...(req.fastMode !== undefined ? { fastMode: req.fastMode } : {}) } : null
-      const settings = ours ? farClaudeSettings(commandWords(command), ours) : null
-      // The `oyakata` command, for what runs there (see farCli.ts in @oyakata/core): not for a setup command,
-      // nor a shell alone on Linux, which has it only once its profile is read (see withFarCliCommand).
-      const cliKeys = run || (!windows && !command.trim()) ? null : machineHookKeys(far.machine)
-      const helper = machineHelper(far.machine)
-      // Codex's hooks there post through relays put beside its session's files.
-      const codex = req.vendor === 'codex' && command.trim() ? farCodexRelays(far.machine, req.sessionId, windows, env.USERPROFILE) : null
-      const files = { ...(settings ? { 'claude-settings.json': { text: JSON.stringify(settings, null, 2) } } : {}), ...(cliKeys && helper ? farCliFiles() : {}), ...(codex?.relays.files ?? {}) }
-      // Where they cannot be written there (a full disk), it starts without them: no command, and its status from what it prints.
-      const folder = Object.keys(files).length ? await putMachineFiles(far.machine, req.sessionId, files).catch(() => null) : null
-      const claudeHooked = !!settings && !!folder
-      if (claudeHooked) command = `${command} --settings ${quoteShellArg(`${folder}/claude-settings.json`, windows ? 'win32' : 'linux')}`
-      const codexHooked = codex && folder ? withFarCodexHooks(command, folder, codex.relays, windows ? 'win32' : 'linux') : null
-      if (codexHooked) command = codexHooked.command
-      const farEnv = windows ? env : null
-      const cli = cliKeys && helper && folder ? farCliEnv({ sessionId: req.sessionId, url: hookEndpoints(cliKeys).cliEndpoint(req.sessionId), folder, helper, windows, home: farEnv?.USERPROFILE }) : null
-      // Known once it is reached: a Windows machine runs it in PowerShell, with its own variables.
-      const made = farEnv
-        ? machineWindowsTerminal(far.path, command, req, app.getVersion(), cli ? withFarCliPath({ ...farEnv, ...cli }, cli[CLI_BIN_VAR]!) : farEnv, helper, run)
-        : machineTerminal(far.path, cli ? withFarCliCommand(command) : command, req, app.getVersion(), run)
-      if (cli && !farEnv) made.env = { ...made.env, ...cli }
-      const hooked = claudeHooked && hooks ? { env: hooks.env, statusSource: 'hooks' as const } : codex && codexHooked ? { env: codex.env, statusSource: codexHooked.statusSource } : null
-      const spawn = hooked ? { ...made, env: { ...made.env, ...hooked.env }, statusSource: hooked.statusSource } : made
-      const trusted = async (): Promise<boolean> => stillTrusted() && (req.folderTrusted || (await terminalTrusted(savedSettings(), req.vendor, req.cwd)))
-      // What another machine by the same name says it runs is taken up only on the person's word, as a start is.
-      if (onTrust && !run && !farSessionCurrent(req.sessionId, machineName(far.machine)) && !(await trusted())) return { ok: false, error: FOLDER_NOT_TRUSTED }
-      const found = adoptOnMachine(far.machine, req.sessionId, spawn.statusSource ?? 'none')
-      if (!found && onTrust && !stillTrusted()) return { ok: false, error: run ? `${far.machine.name}: another machine answers to this name now, so the setup command was not run.` : FOLDER_NOT_TRUSTED }
-      if (!found && !req.folderTrusted && !(await terminalTrusted(savedSettings(), req.vendor, req.cwd))) return { ok: false, error: FOLDER_NOT_TRUSTED }
-      if (!found && isCustomAgentId(req.vendor) && apiKeysIn(req.command).length) return { ok: false, error: KEY_IN_COMMAND }
-      const gone = found ? null : await folderGoneThere(req, far.machine, false)
-      if (gone) return gone
-      const replacedBefore = timesReplaced(machineName(far.machine))
-      // Its hooks' permission questions are held as a Codex session's are, once it is known to start.
-      if (codexHooked) codexSessions.add(req.sessionId)
-      const p = found ?? (await spawnOnMachine(far.machine, req.sessionId, spawn))
-      if (!found) noteStartedThere(req.sessionId, replacedBefore)
-      if ((stops.get(req.sessionId) ?? 0) !== stopped) {
-        p.kill()
-        return { ok: false, error: 'Stopped before it started' }
-      }
-      runTerminal(found ? { ...req, adopt: true } : req, p, spawn.statusSource ?? 'none')
-      return { ok: true, statusSource: spawn.statusSource ?? 'none' }
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
-    }
-  }
-
-  /**
-   * Whether what was trusted on `machine` still is, asked once it has said who it is: another one that
-   * answers to its name is not the one the person was asked about, nor the one the page took it for.
-   */
-  function trustThere(machine: Machine): () => boolean {
-    const before = timesReplaced(machineName(machine))
-    return () => process.env.OYAKATA_TRUST_ALL_FOLDERS === '1' || timesReplaced(machineName(machine)) === before
-  }
-
-  /**
-   * A chat on another machine: Claude Code, run there in its stream mode, with the environment the
-   * person's programs have there. Its hooks post to the host there, which passes them on: its
-   * settings file with their addresses is written there. Its conversation is read there (see chatWatch.ts).
-   */
-  async function startStreamOnMachine(req: SpawnRequest, far: { machine: Machine; path: string }): Promise<SpawnReply> {
-    if (!req.stream) return { ok: false, error: 'Not started as a chat' }
-    if (req.vendor === 'codex') return startCodexServerOnMachine(req, far)
-    if (acpAgentArgs(req.vendor)) return startAcpOnMachine(req, far)
-    if (req.vendor !== 'claude') return { ok: false, error: 'This agent does not run as a chat' }
-    // Claude Code's own record of the folders trusted is there, and not read: the folder is asked about here.
-    if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !req.folderTrusted && !folderTrustedHere(savedSettings(), req.cwd)) return { ok: false, error: FOLDER_NOT_TRUSTED }
-    const words = commandWords(req.command.trim() || 'claude')
-    let stream: ClaudeStreamStart = req.stream
-    // Nothing that holds a path of this computer (settings, MCP, the guide), nor what only some
-    // versions take: its version there is not asked.
-    const plainArgs = claudeStreamArgs({ ...req.stream, showThinking: false, promptSuggestions: false })
-    if (startForbidden(req, [...words, ...plainArgs], req.cwd)) return { ok: false, error: SKIPPING_NOT_ALLOWED }
-    const stopped = stops.get(req.sessionId) ?? 0
-    const stillTrusted = trustThere(far.machine)
-    const unreached = await reachFor(far.machine, req.replaceHost === true)
-    if (unreached) return unreached
-    try {
-      const env = await machineEnv(far.machine)
-      if (!stillTrusted()) return { ok: false, error: FOLDER_NOT_TRUSTED }
-      // The one its host there runs for it still (the app was closed, or the connection gone) is taken
-      // up, as a Codex chat there is: a turn under way goes on, rather than being cut off to start again.
-      const found = adoptOnMachine(far.machine, req.sessionId, 'hooks')
-      if (found) {
-        if ((stops.get(req.sessionId) ?? 0) !== stopped) {
-          found.kill()
-          return { ok: false, error: 'Stopped before it started' }
-        }
-        runTerminal({ ...req, adopt: true, stream: {} }, found, 'hooks')
-        return { ok: true, statusSource: 'hooks' }
-      }
-      const gone = await folderGoneThere(req, far.machine, true)
-      if (gone) return gone
-      // Moved there with its conversation in a file (see workLocation.ts), which is gone on from only while it
-      // has no record of its own there: begun from the file again, what was said there since would be left out.
-      if (stream.carried && stream.resume) {
-        const wrote = await claudeWroteOn(far.machine, stream.resume)
-        if (wrote === null) return { ok: false, error: 'Whether the conversation went on there could not be read. Try again.' }
-        if (!wrote) stream = claudeCarriedStart({ ...stream, carried: stream.carried })
-      }
-      // Started without a shell: on Windows, what npm's `.cmd` starts is found there.
-      const program = await machineProgram(far.machine, words)
-      // Without the host's hooks there (an older host), its status is told by what it does.
-      const keys = machineHookKeys(far.machine)
-      // By a host that takes it so, its hooks' token is in a variable, not in the file there.
-      const hooks = farHooks(far.machine, req.sessionId)
-      let settingsFile: string | undefined
-      let cli: Record<string, string> | null = null
-      if (keys) {
-        const ours: Record<string, unknown> = hooks?.settings ?? claudeHookSettings(hookEndpoints(keys).endpointFor(req.sessionId))
-        if (req.fastMode !== undefined) ours.fastMode = req.fastMode
-        const settings = farClaudeSettings(words, ours)
-        // With the `oyakata` command, for the commands it runs there (see farCli.ts in @oyakata/core).
-        const helper = machineHelper(far.machine)
-        const windows = machineSystem(far.machine) === 'win32'
-        const files = { ...(settings ? { 'claude-settings.json': { text: JSON.stringify(settings, null, 2) } } : {}), ...(helper ? farCliFiles() : {}) }
-        const folder = Object.keys(files).length ? await putMachineFiles(far.machine, req.sessionId, files) : null
-        if (settings) settingsFile = `${folder}/claude-settings.json`
-        cli = helper && folder ? farCliEnv({ sessionId: req.sessionId, url: hookEndpoints(keys).cliEndpoint(req.sessionId), folder, helper, windows, home: env.USERPROFILE }) : null
-      }
-      const statusSource: StatusSource = settingsFile ? 'hooks' : 'activity'
-      const streamArgs = claudeStreamArgs({ ...stream, ...(settingsFile ? { settingsFile } : {}), showThinking: false, promptSuggestions: false })
-      if ((stops.get(req.sessionId) ?? 0) !== stopped) return { ok: false, error: 'Stopped before it started' }
-      const replacedBefore = timesReplaced(machineName(far.machine))
-      const p = await spawnOnMachine(
-        far.machine,
-        req.sessionId,
-        { file: program.file, args: [...program.args, ...streamArgs], cols: 0, rows: 0, cwd: far.path, env: { ...(cli ? withFarCliPath({ ...env, ...cli }, cli[CLI_BIN_VAR]!, machineSystem(far.machine) === 'win32' ? ';' : ':') : env), ...userEnv(req.env), ...CLAUDE_FILE_CHECKPOINTS_ENV, ...(settingsFile && hooks ? hooks.env : {}) }, statusSource },
-        'pipe',
-      )
-      noteStartedThere(req.sessionId, replacedBefore)
-      if ((stops.get(req.sessionId) ?? 0) !== stopped) {
-        p.kill()
-        return { ok: false, error: 'Stopped before it started' }
-      }
-      runTerminal(req, p, statusSource)
-      return { ok: true, statusSource }
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
-    }
-  }
-
-  /**
-   * A Codex chat on another machine: `codex app-server` run there, spoken to from here as one here
-   * is (see startCodexServer), with the environment the person's programs have there. Its
-   * conversation is read there (see chatWatch.ts). Nothing that holds a path of this computer is
-   * given: no folders to write in, and no guide.
-   */
-  async function startCodexServerOnMachine(req: SpawnRequest, far: { machine: Machine; path: string }): Promise<SpawnReply> {
-    const wrong = codexStreamProblem(req)
-    if (wrong) return wrong
-    // Codex's own record of the folders it knows is there, and not read: the folder is asked about here.
-    if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !req.folderTrusted && !folderTrustedHere(savedSettings(), req.cwd)) return { ok: false, error: FOLDER_NOT_TRUSTED }
-    const words = commandWords(req.command.trim() || 'codex')
-    const stopped = stops.get(req.sessionId) ?? 0
-    const stillTrusted = trustThere(far.machine)
-    const unreached = await reachFor(far.machine, req.replaceHost === true)
-    if (unreached) return unreached
-    try {
-      // The one its host there runs for it still (the app was closed meanwhile) is taken up, as a
-      // terminal there is: its thread goes on (see retainedCodexThread), with what it asked asked again.
-      const found = adoptOnMachine(far.machine, req.sessionId, 'hooks')
-      if (found) {
-        if ((stops.get(req.sessionId) ?? 0) !== stopped) {
-          found.kill()
-          return { ok: false, error: 'Stopped before it started' }
-        }
-        runTerminal({ ...req, adopt: true }, found, 'hooks')
-        return { ok: true, statusSource: 'hooks' }
-      }
-      const env = await machineEnv(far.machine)
-      if (!stillTrusted()) return { ok: false, error: FOLDER_NOT_TRUSTED }
-      const gone = await folderGoneThere(req, far.machine, true)
-      if (gone) return gone
-      // Started without a shell: on Windows, what npm's `.cmd` starts is found there.
-      const program = await machineProgram(far.machine, words)
-      // With the `oyakata` command, for the commands it runs there (see farCli.ts in @oyakata/core).
-      const keys = machineHookKeys(far.machine)
-      const helper = machineHelper(far.machine)
-      const windows = machineSystem(far.machine) === 'win32'
-      // Where the command cannot be put there (a full disk, say), the chat starts without it.
-      const folder = keys && helper ? await putMachineFiles(far.machine, req.sessionId, farCliFiles()).catch(() => null) : null
-      const cli = keys && helper && folder ? farCliEnv({ sessionId: req.sessionId, url: hookEndpoints(keys).cliEndpoint(req.sessionId), folder, helper, windows, home: env.USERPROFILE }) : null
-      if ((stops.get(req.sessionId) ?? 0) !== stopped) return { ok: false, error: 'Stopped before it started' }
-      const replacedBefore = timesReplaced(machineName(far.machine))
-      const p = await spawnOnMachine(
-        far.machine,
-        req.sessionId,
-        { file: program.file, args: [...program.args, 'app-server'], cols: 0, rows: 0, cwd: far.path, env: { ...(cli ? withFarCliPath({ ...env, ...cli }, cli[CLI_BIN_VAR]!, windows ? ';' : ':') : env), ...userEnv(req.env) }, statusSource: 'hooks', protocol: 'codex-app-server' },
-        'pipe',
-      )
-      noteStartedThere(req.sessionId, replacedBefore)
-      if ((stops.get(req.sessionId) ?? 0) !== stopped) {
-        p.kill()
-        return { ok: false, error: 'Stopped before it started' }
-      }
-      unconfirmedCodex.delete(req.sessionId)
-      runTerminal(req, p, 'hooks', {
-        cwd: far.path,
-        ...(req.stream?.options ? { options: req.stream.options } : {}),
-        ...(req.stream?.resume ? { resume: req.stream.resume } : {}),
-        ...(req.stream?.fork ? { fork: req.stream.fork } : {}),
-        ...(req.stream?.beforeTurn ? { beforeTurn: req.stream.beforeTurn } : {}),
-        version: app.getVersion(),
-        far: true,
-      })
-      return { ok: true, statusSource: 'hooks' }
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
-    }
-  }
-
-  /**
-   * A chat with an ACP agent on another machine: its ACP command run there, spoken to from here as
-   * one here is (see startAcp), with the environment the person's programs have there. Nothing that
-   * holds a path of this computer is given, and what it asks to read or write is declined as here.
-   * Of an agent added in the settings its chat command goes there, as its command does for a terminal:
-   * not the variables set for it here, and not with an API key in it.
-   */
-  async function startAcpOnMachine(req: SpawnRequest, far: { machine: Machine; path: string }): Promise<SpawnReply> {
-    const line = acpCommandLine(req.vendor, req.command, req.stream?.options)
-    if (!line) return { ok: false, error: 'This agent does not run as a chat' }
-    const own = isCustomAgentId(req.vendor)
-    if (own && apiKeysIn(line.command).length) return { ok: false, error: KEY_IN_COMMAND }
-    const { resume, fork } = req.stream ?? {}
-    if (fork !== undefined && (!isValidVendorSessionId(fork) || resume)) return { ok: false, error: 'Invalid conversation to fork' }
-    // The agent's own record of the folders trusted is there, and not read: the folder is asked about here.
-    if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !req.folderTrusted && !folderTrustedHere(savedSettings(), req.cwd)) return { ok: false, error: FOLDER_NOT_TRUSTED }
-    const stopped = stops.get(req.sessionId) ?? 0
-    const stillTrusted = trustThere(far.machine)
-    const unreached = await reachFor(far.machine, req.replaceHost === true)
-    if (unreached) return unreached
-    const stoppedMeanwhile = () => (stops.get(req.sessionId) ?? 0) !== stopped
-    try {
-      // One its host there runs for it still is not taken up halfway, as here (see adoptSession).
-      const left = adoptOnMachine(far.machine, req.sessionId, 'hooks')
-      if (left) await endLeft(left)
-      const env = await machineEnv(far.machine)
-      if (!stillTrusted()) return { ok: false, error: FOLDER_NOT_TRUSTED }
-      const gone = await folderGoneThere(req, far.machine, true)
-      if (gone) return gone
-      // Started without a shell: on Windows, what npm's `.cmd` starts is found there.
-      // One added in the settings is looked for on any system: the page cannot say before that it is not there.
-      const program = await machineProgram(far.machine, commandWords(line.command), own)
-      if (stoppedMeanwhile()) return { ok: false, error: 'Stopped before it started' }
-      const p = await spawnOnMachine(
-        far.machine,
-        req.sessionId,
-        { file: program.file, args: [...program.args, ...line.args], cols: 0, rows: 0, cwd: far.path, env: { ...env, ...line.env, ...userEnv(req.env) }, statusSource: 'hooks', protocol: 'acp' },
-        'pipe',
-      )
-      if (stoppedMeanwhile()) {
-        p.kill()
-        return { ok: false, error: 'Stopped before it started' }
-      }
-      runTerminal(req, p, 'hooks', null, { ...acpStartOf(req, far.path), far: true })
-      return { ok: true, statusSource: 'hooks' }
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
-    }
-  }
-
-  /** How an ACP agent's session is opened in `cwd` (its path where the agent runs), as the request asks. */
-  function acpStartOf(req: SpawnRequest, cwd: string): AcpStart {
-    const { resume, fork, options } = req.stream ?? {}
-    const chosen = resume ? acpLoadMode(req.vendor, options?.permission) : null
-    const mode = chosen?.mode ?? acpSessionMode(req.vendor, options?.permission)
-    const config = acpSessionConfig(req.vendor, options)
-    return { vendor: req.vendor, cwd, ...(resume ? { resume } : {}), ...(fork ? { fork } : {}), ...(mode ? { mode } : {}), ...(chosen && !chosen.required ? { modeOptional: true } : {}), ...(config.length ? { config } : {}), version: app.getVersion() }
-  }
-
-  /** Why a Codex chat cannot start as asked: a conversation to fork or a turn to rewind to that is not one. */
-  function codexStreamProblem(req: SpawnRequest): { ok: false; error: string } | null {
-    const fork = req.stream?.fork
-    if (fork !== undefined && !isValidVendorSessionId(fork)) return { ok: false, error: 'Invalid conversation to fork' }
-    const beforeTurn = req.stream?.beforeTurn
-    if (beforeTurn !== undefined && (!fork || req.stream?.resume || !isValidVendorSessionId(beforeTurn))) return { ok: false, error: 'Invalid turn to rewind to' }
-    return null
   }
 
   /** Starts a session's terminal (see sessionHost.ts). */
