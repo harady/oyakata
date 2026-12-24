@@ -18,6 +18,15 @@ export function whileChecking(status: UpdateStatus): UpdateStatus {
   return status.kind === 'ready' ? status : { kind: 'checking' }
 }
 
+/**
+ * Whether a check downloads what it finds, on a Mac with an update ready: only a version other than
+ * the one ready. There a download, even of the same version, has Squirrel unpack it again, and the
+ * one unpacked before is gone until it has; restarting meanwhile opens the version that runs.
+ */
+export function downloadsOnMac(status: UpdateStatus, found: string | undefined): boolean {
+  return status.kind !== 'ready' || (!!found && found !== status.version)
+}
+
 /** A newer version is offered for download or starts downloading. One ready stays offered. */
 export function onAvailable(status: UpdateStatus, version: string, download = true): UpdateStatus {
   if (status.kind === 'ready') return status
