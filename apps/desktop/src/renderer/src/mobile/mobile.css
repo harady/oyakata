@@ -91,6 +91,11 @@ body { -webkit-text-size-adjust: 100%; }
 .phone-turns .turn-row .mini { min-height: 36px; padding: 0 10px; }
 .phone-turns .turn-list > li > .warn { margin: 0; padding: 0 10px 8px; font-size: 13px; color: var(--ask); }
 .phone-turns .turn-write textarea { font-size: 16px; }
+/* What comes next, and whether a merged one is done (phoneItems.tsx): the words over their buttons. */
+.phone-turns .turn-next { gap: 10px; }
+.phone-turns .turn-next li { flex-wrap: wrap; justify-content: flex-end; }
+.phone-turns .turn-next-title { flex: 1 1 100%; white-space: normal; overflow-wrap: anywhere; }
+.phone-turns .turn-next button, .phone-turns .turn-merged-acts button { min-height: 40px; padding: 0 14px; font-size: 14px; }
 
 /* An offer above the list (install the page): one tap, or put away. */
 .phone-offer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 12px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); font-size: 13px; line-height: 1.5; }

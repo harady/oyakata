@@ -234,7 +234,7 @@ import { NotStoppedBar } from './notStopped'
 import { FileContentPalette, JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
 import { YourTurn } from './yourTurn'
 import { SessionAnnouncements } from './sessionAnnouncements'
-import { itemsMerged, itemsOf, useItemAsks, useItems, useItemsEnded } from './items'
+import { itemsMerged, tellMergedFound, itemsOf, useItemAsks, useItems, useItemsEnded } from './items'
 import { ConversationVisits } from './conversationVisits'
 import { BrowserLayer, guestIdOf, pairComputerPage } from './browser'
 import { OPEN_IN_BROWSER_EVENT } from './browserOpen'
@@ -1779,6 +1779,7 @@ export function App() {
     const s = sessionsById.get(id)
     return s ? [pullRequestOf(s), ...pullRequestsOf(s).map((o) => o.pr), ...linkedPullRequestsOf(s).map((l) => l.pullRequest)].flatMap((pr) => pr ?? []) : []
   }, (id) => paneProps.statusOf(id) === 'working')
+  tellMergedFound(mergedItems)
   const turnCount = turns.length + itemAsks.length + itemsEnded.length + mergedItems.length + pausedBots.length
 
   showSessionRef.current = (id, highlight = false) => {

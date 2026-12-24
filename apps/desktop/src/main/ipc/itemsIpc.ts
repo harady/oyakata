@@ -1,8 +1,9 @@
 import type { IpcMain } from 'electron'
-import { parseState, type ItemChange } from '@oyakata/core'
+import { itemOffered, mobileItemsMerged, parseItemsMerged, parseState, type ItemChange, type ItemMergedFound, type MobileItemAct, type MobileItemActed, type MobileItemMerged } from '@oyakata/core'
 import { appState } from '../appState'
 import { suggestionTakenUp, tellBot } from '../botWakes'
 import { listBots } from '../bots'
+import { mobileChanged } from '../mobile'
 import { allItems, answerKeptItem, changeSavedItem, itemAnswerSent, itemSessionsWorking, seeKeptItem } from '../items'
 
 /**
@@ -15,6 +16,7 @@ import { allItems, answerKeptItem, changeSavedItem, itemAnswerSent, itemSessions
  * (`items:link-session`). The person also adds items (`items:add`), says which one an item comes
  * after (`items:after`), leaves one whose turn came for later (`items:later`), marks one done
  * (`items:done`), cancels one (`items:cancel`) or opens a closed one again (`items:reopen`), or says that its merged pull requests do not make it so (`items:not-done-by`).
+ * The window says which items it asks so of (`items:merged-found`), for the phones to ask too.
  */
 export function registerItemsIpc(ipcMain: IpcMain): void {
   ipcMain.handle('items:list', () => allItems())
@@ -51,6 +53,12 @@ export function registerItemsIpc(ipcMain: IpcMain): void {
     const result = changeSavedItem(n, { kind: 'not-done-by', urls }, 'person')
     return result.ok ? { ok: true } : refused(result.error)
   })
+  ipcMain.on('items:merged-found', (_e, raw: unknown) => {
+    const found = parseItemsMerged(raw)
+    if (!found) return
+    mergedFound = found
+    mobileChanged()
+  })
   ipcMain.handle('items:done', (_e, n: unknown, anyway: unknown) => closeItem(n, { kind: 'done', anyway: anyway === true }, anyway === true))
   ipcMain.handle('items:cancel', (_e, n: unknown, anyway: unknown) => closeItem(n, { kind: 'cancel', reason: 'the person canceled it' }, anyway === true))
   ipcMain.handle('items:reopen', (_e, n: unknown) => reopenItem(n))
@@ -63,16 +71,42 @@ export function registerItemsIpc(ipcMain: IpcMain): void {
 }
 
 const NOT_SAVED = 'It could not be saved.'
+const CHANGED = 'The items changed meanwhile. Look again and retry.'
+
+/** What the window last found of the items' merged pull requests: it reads them, not the main process. */
+let mergedFound: ItemMergedFound[] = []
+
+/** The items asked whether they are done, for the phones: not while a session of one is at work, as in the window. */
+export function itemsMergedNow(): MobileItemMerged[] {
+  return mobileItemsMerged(allItems(), mergedFound).filter(({ n }) => !itemSessionsWorking(allItems().find((i) => i.n === n)!.links.sessions))
+}
+
+/** The person's answer on a phone, to a question that still stands: answered already (there or here), nothing changes. */
+export function itemActFromPhone(act: MobileItemAct): MobileItemActed {
+  if (act.act === 'later') {
+    if (!itemOffered(allItems(), act.n)) return { ok: false, error: CHANGED }
+    const left = changeSavedItem(act.n, { kind: 'later' }, 'person')
+    return left.ok ? { ok: true } : refused(left.error)
+  }
+  if (!mobileItemsMerged(allItems(), mergedFound).some((m) => m.n === act.n)) return { ok: false, error: CHANGED }
+  if (act.act === 'done') {
+    const done = closeItem(act.n, { kind: 'done', anyway: act.anyway === true }, act.anyway === true)
+    if (!done.ok) return done
+  }
+  // Once it is done the question is answered: opened again later, the item is not asked about for the same ones.
+  const said = changeSavedItem(act.n, { kind: 'not-done-by', urls: act.urls }, 'person')
+  return said.ok ? { ok: true } : refused(said.error)
+}
 
 /** Why the person's change was not made: the window offers only what can be, so the items changed since it was drawn. */
 function refused(error: string): { ok: false; error: string } {
   if (error === NOT_SAVED) return { ok: false, error }
   console.warn('Oyakata did not change an item:', error)
-  return { ok: false, error: 'The items changed meanwhile. Look again and retry.' }
+  return { ok: false, error: CHANGED }
 }
 
 /** Whether item n is a session's, or a bot's, that is not there any more. */
-function ownerGone(n: number): boolean {
+export function ownerGone(n: number): boolean {
   const owner = allItems().find((i) => i.n === n)?.owner
   if (!owner || owner === 'person') return false
   if ('bot' in owner) return !listBots().some((b) => b.id === owner.bot)

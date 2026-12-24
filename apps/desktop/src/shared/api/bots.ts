@@ -1,6 +1,6 @@
 // The part of the bridge (see ../api.ts) that is about bots, items and scheduled tasks.
 
-import type { Bot, BotChange, BotDraft, BotLookAround, BotStop, Item, ScheduledRun, ScheduledTask, ScheduleHereAsk } from '@oyakata/core'
+import type { Bot, BotChange, BotDraft, BotLookAround, BotStop, Item, ItemMergedFound, ScheduledRun, ScheduledTask, ScheduleHereAsk } from '@oyakata/core'
 
 /** What a bot's row says of its waking by itself (see main/botWakes.ts). */
 export interface BotWakeInfo {
@@ -39,7 +39,7 @@ export interface BotsApi {
    * Scheduled tasks' runs this window is to start (see startScheduledRun in the main process), and
    * bots' wakes (what came in, for their work conversations: see startBotWork), taken once.
    */
-  scheduledStarts(): Promise<({ n: number; task: ScheduledTask } | { n: number; bot: BotWorkStart })[]>
+  scheduledStarts(): Promise<({ n: number; task: ScheduledTask; item?: number } | { n: number; bot: BotWorkStart })[]>
   /**
    * One of them started (or why not); for a bot's wake, whether what it was given went, or that the
    * work conversation to be replaced is in use, so nothing was changed (`inUse`).
@@ -69,6 +69,8 @@ export interface BotsApi {
   itemSeen(n: number, closedAt: number): void
   /** Takes up a bot's suggestion: its bot is given it. */
   takeItem(n: number): Promise<{ ok: true } | { ok: false; error: string }>
+  /** The items this window finds asked whether their merged pull requests make them done, for the phones to ask too. */
+  itemsMergedFound(found: ItemMergedFound[]): void
   /** Moves an item to a bot (its ID) or to the person ('person'). While its owner is at work it is not moved unless `anyway`: `busy` names them. */
   assignItem(n: number, to: string, anyway?: boolean): Promise<{ ok: true } | { ok: false; error: string; busy?: string }>
   /** Adds an item of the person's own; `after`: the item it comes after, or null. Its number. */

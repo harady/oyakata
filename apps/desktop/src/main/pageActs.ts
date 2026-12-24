@@ -69,13 +69,13 @@ export function actInWindow(sessionId: string, act: MobileAct | SessionMailAct |
 
 // Scheduled tasks' runs, started by a window's page (see scheduledTasks.ts): queued for it to take
 // (scheduled:starts), as a phone's acts are, with what to call once it has started the session.
-export const scheduledQueue = new Map<number, ({ n: number; task: ScheduledTask } | { n: number; bot: BotWorkStart })[]>()
+export const scheduledQueue = new Map<number, ({ n: number; task: ScheduledTask; item?: number } | { n: number; bot: BotWorkStart })[]>()
 export const scheduledDone = new Map<number, (result: ScheduledStart) => void>()
 let scheduledStarts = 0
 
-/** Starts a scheduled task's run, through a window's page: one made again, unseen, if folded. */
-export function startScheduledRun(task: ScheduledTask): Promise<ScheduledStart> {
-  return startInPage({ task }, START_WAIT_MS)
+/** Starts a scheduled task's run, through a window's page: one made again, unseen, if folded. `item`: the item its new session is linked to. */
+export function startScheduledRun(task: ScheduledTask, item?: number): Promise<ScheduledStart> {
+  return startInPage({ task, ...(item !== undefined ? { item } : {}) }, START_WAIT_MS)
 }
 
 /** Gives a bot's work conversation what came in for it, through a window's page; answered once it went (or did not). */
@@ -83,7 +83,7 @@ export function startBotWork(bot: BotWorkStart): Promise<ScheduledStart> {
   return startInPage({ bot }, ANSWER_START_MS)
 }
 
-function startInPage(what: { task: ScheduledTask } | { bot: BotWorkStart }, ms: number): Promise<ScheduledStart> {
+function startInPage(what: { task: ScheduledTask; item?: number } | { bot: BotWorkStart }, ms: number): Promise<ScheduledStart> {
   const w = windowForPhone('')
   if (!w) return Promise.resolve({ ok: false, error: 'The app has no window to start it from yet' })
   const unseen = !w.win.isVisible()

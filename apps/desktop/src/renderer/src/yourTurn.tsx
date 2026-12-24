@@ -8,7 +8,7 @@
 // failed wakes paused is there too, to be resumed or kept paused.
 
 import { useState } from 'react'
-import { ITEM_DONE_SHOWN, runsChatOnly, vendorById, ITEM_LIMITS, type Item, type ItemAsk, type ItemEnded, type Session, type TurnItem } from '@oyakata/core'
+import { ITEM_DONE_SHOWN, runsChatOnly, vendorById, linksFull, type Item, type ItemAsk, type ItemEnded, type Session, type TurnItem } from '@oyakata/core'
 import { AgentMark } from './agentMark'
 import { BotFace, type BotPausedByFailures } from './bots'
 import { t } from './i18n'
@@ -18,6 +18,7 @@ import { Overlay } from './palettes'
 import { takeUp } from './takeUp'
 import * as terminals from './terminalPool'
 import { TurnAnswer } from './turnAnswer'
+import { MergedQuestion, NextItems } from './turnItems'
 import { agoText } from './usage'
 import { ItemAnswer, type ItemAnswerDone, type ItemAnswerGiven } from './itemAnswer'
 
@@ -136,7 +137,7 @@ export function YourTurn(props: {
                     )}
                   </div>
                   {expanded && told && <p className="turn-done">{told}</p>}
-                  {expanded && ended.next.length > 0 && <NextItems items={ended.next} canceled={ended.canceled} onStart={props.onStartSession} />}
+                  {expanded && ended.next.length > 0 && <NextItems items={ended.next} canceled={ended.canceled} full={linksFull} onStart={props.onStartSession} later={leaveForLater} />}
                 </li>
               )
             }
@@ -222,46 +223,12 @@ export function YourTurn(props: {
   )
 }
 
-/** The items to come after one that ended, each to start or leave for later. */
-function NextItems(props: { items: readonly Item[]; canceled: boolean; onStart: (item: Item) => void }) {
-  const [error, setError] = useState('')
-  return (
-    <>
-      <ul className="turn-next" aria-label={t('What comes next')}>
-        {props.items.map((item) => {
-          const full = item.links.sessions.length + item.links.urls.length >= ITEM_LIMITS.links
-          return (
-            <li key={item.n}>
-              <span className="turn-next-title">{t(props.canceled ? 'Was to come next: #{n} {title}' : 'Next: #{n} {title}', { n: item.n, title: item.title })}</span>
-              <button type="button" className="mini" onClick={(e) => {
-                e.currentTarget.closest<HTMLElement>('[role="dialog"]')?.focus()
-                void window.oyakata.leaveItemForLater(item.n).catch(() => ({ ok: false as const, error: 'It could not be saved.' })).then((left) => setError(left.ok ? '' : t(left.error)))
-              }}>{t('Later')}</button>
-              <button type="button" className="primary" disabled={full} title={full ? t('This item has as many links as it can hold.') : undefined} onClick={() => props.onStart(item)}>{t('Start now')}</button>
-            </li>
-          )
-        })}
-      </ul>
-      {error && <p role="alert" className="turn-merged item-note error">{error}</p>}
-    </>
-  )
-}
+const leaveForLater = (n: number): Promise<string | null> =>
+  window.oyakata.leaveItemForLater(n).then((left) => (left.ok ? null : left.error), () => 'It could not be saved.')
 
 /** An item whose pull requests were merged: done by that, or more to do. */
 function MergedRow(props: { of: ItemMerged; ago: string; expanded: boolean; onPick: () => void; onSettled: () => void }) {
   const { item, pullRequests } = props.of
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  /** `change` gives undefined when the person said no to what it asked them: the row stays as it is. */
-  const settle = async (e: { currentTarget: HTMLElement }, change: () => Promise<string | null | undefined>) => {
-    if (busy) return
-    e.currentTarget.closest<HTMLElement>('[role="dialog"]')?.focus()
-    setBusy(true)
-    const why = await change()
-    setBusy(false)
-    setError(why ? t(why) : '')
-    if (why === null) props.onSettled()
-  }
   const notYet = () => window.oyakata.itemNotDoneBy(item.n, pullRequests.map((pr) => pr.url)).then((said) => (said.ok ? null : said.error), () => 'It could not be saved.')
   // Once it is done the question is answered: opened again later, the item is not asked about for the same ones.
   const done = async () => {
@@ -278,16 +245,7 @@ function MergedRow(props: { of: ItemMerged; ago: string; expanded: boolean; onPi
           <span className="turn-meta">{[t('Item'), t('Merged'), props.ago].join(' · ')}</span>
         </button>
       </div>
-      {props.expanded && (
-        <>
-          <p className="turn-merged">{t('Merged: {pullRequests}. Is this item done?', { pullRequests: pullRequests.map((pr) => [`#${pr.number}`, pr.title].filter(Boolean).join(' ')).join(', ') })}</p>
-          <div className="turn-merged-acts items-actions">
-            <button type="button" className="mini" disabled={busy} onClick={(e) => void settle(e, notYet)}>{t('Not yet')}</button>
-            <button type="button" className="primary" disabled={busy} onClick={(e) => void settle(e, done)}>{t('Mark as done')}</button>
-          </div>
-          {error && <p role="alert" className="turn-merged item-note error">{error}</p>}
-        </>
-      )}
+      {props.expanded && <MergedQuestion pullRequests={pullRequests} notYet={notYet} done={done} onSettled={props.onSettled} />}
     </li>
   )
 }

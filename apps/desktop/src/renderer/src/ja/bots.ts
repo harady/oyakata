@@ -188,6 +188,7 @@ export const bots: Readonly<Record<string, string>> = {
   'Will be linked to item #{n}: {title}': '始めると案件 #{n}「{title}」にリンクします',
   'This session could not be linked to item #{n}.': 'このセッションを案件 #{n} にリンクできませんでした。',
   'Do not link': 'リンクしない',
+  'This item was started or left for later meanwhile. Nothing was started.': 'この案件は、その間に始まったか「あとで」になりました。何も始めていません。',
   // An item's log (see ownWords.ts).
   'Comes after #{n}': '#{n} が終わってから、にしました',
   'Comes after no other item': '「これが終わってから」を外しました',

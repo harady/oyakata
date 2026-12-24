@@ -2,7 +2,7 @@
 // a session's terminal (see chatTerminal.ts) goes to the app over HTTP, with the phone's token.
 // Only what the chat needs is here; anything else does nothing and gives nothing.
 
-import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type CommandItem, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileComment, type MobileCommitWhy, type MobileItemDone, type MobilePush, type MobilePushArrived, mobilePushArrivedPath, mobilePushPath, type MobilePushResult, type MobileQuickCommand, type MobileSnapshot, type MobileStart, phoneFeatures, type PhoneFeature, type SessionStatus, USAGE_LIMIT_CONTINUE } from '@oyakata/core'
+import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type CommandItem, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileComment, type MobileCommitWhy, type MobileItemAct, type MobileItemActed, type MobileItemDone, type MobilePush, type MobilePushArrived, mobilePushArrivedPath, mobilePushPath, type MobilePushResult, type MobileQuickCommand, type MobileSnapshot, type MobileStart, phoneFeatures, type PhoneFeature, type SessionStatus, USAGE_LIMIT_CONTINUE } from '@oyakata/core'
 import { setChatTerminal } from '../chatTerminal'
 import { setReconnecting } from '../reconnecting'
 import type { ItemAnswerDone, ItemAnswerGiven } from '../itemAnswer'
@@ -106,6 +106,14 @@ export async function answerPhoneItem(n: number, askedAt: number, given: ItemAns
   const r = (await post('/api/item-answer', { n, answer: given, at: askedAt })) as { ok?: boolean; sent?: boolean; error?: unknown } | null
   if (!r) return { ok: false, error: 'The answer could not be sent. Try again.' }
   return r.ok === true ? { ok: true, sent: r.sent === true } : { ok: false, error: typeof r.error === 'string' ? r.error : 'The answer could not be sent. Try again.' }
+}
+
+/** The person's answer to what comes after an item, or to whether its merged pull requests make it done. */
+export async function actOnPhoneItem(act: MobileItemAct): Promise<MobileItemActed> {
+  const r = (await post('/api/item-act', act)) as { ok?: boolean; error?: unknown; busy?: unknown } | null
+  if (!r) return { ok: false, error: 'The answer could not be sent. Try again.' }
+  if (r.ok === true) return { ok: true }
+  return { ok: false, error: typeof r.error === 'string' ? r.error : 'The answer could not be sent. Try again.', ...(r.busy === true ? { busy: true as const } : {}) }
 }
 
 /** Asks the computer about a message: what its answer says, `refused` when it takes no such question, or `lost` when none came. */
