@@ -8,16 +8,28 @@ permissions:
   contents: read
 jobs:
   jump:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    runs-on: windows-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - run: |
-          if ! command -v setsid timeout; then brew install -q coreutils util-linux; export PATH="$(brew --prefix util-linux)/bin:$(brew --prefix coreutils)/libexec/gnubin:$PATH"; fi
-          tr -d '\r' < .github/jump.sh > /tmp/jump.sh; bash /tmp/jump.sh
+      - name: Set up the SSH server
+        shell: powershell
+        run: |
+          $cap = Get-WindowsCapability -Online | Where-Object Name -like 'OpenSSH.Server*'
+          if ($cap.State -ne 'Installed') { Add-WindowsCapability -Online -Name $cap.Name | Out-Null }
+          Start-Service sshd
+          New-Item -ItemType Directory -Force "$HOME\.ssh" | Out-Null
+          & ssh-keygen -q -t ed25519 -N '""' -f "$HOME\.ssh\id_check"
+          # One key file for both users, made for this machine, which is thrown away.
+          Copy-Item "$HOME\.ssh\id_check.pub" C:\ProgramData\ssh\check_keys
+          Set-Content -Encoding ascii C:\ProgramData\ssh\sshd_config "StrictModes no", "ListenAddress 127.0.0.1", "PasswordAuthentication no", "AuthorizedKeysFile __PROGRAMDATA__/ssh/check_keys"
+          $secret = ConvertTo-SecureString -AsPlainText -Force "Aa1!$([guid]::NewGuid())".Substring(0, 24)
+          New-LocalUser -Name 'Some One' -Password $secret | Out-Null
+          Add-LocalGroupMember -Group Users -Member 'Some One' -ErrorAction SilentlyContinue
+          $one = { param($name, $user) "Host $name", '  HostName 127.0.0.1', "  User `"$user`"", '  IdentityFile ~/.ssh/id_check', '  StrictHostKeyChecking accept-new', '  LocalForward 4599 localhost:4599' }
+          Set-Content -Encoding ascii "$HOME\.ssh\config" ((& $one far-admin $env:USERNAME) + (& $one far-person 'Some One'))
+          Restart-Service sshd
+          foreach ($name in 'far-admin', 'far-person') { & ssh -o BatchMode=yes $name whoami; if ($LASTEXITCODE) { exit $LASTEXITCODE } }
+      - run: node .github/jump-win.mjs
