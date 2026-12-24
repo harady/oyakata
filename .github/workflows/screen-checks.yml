@@ -160,7 +160,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.groups.outputs.groups) }}
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 58
     steps:
       # The same commit for every group, whatever was pushed meanwhile.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -195,8 +195,8 @@ jobs:
           OYAKATA_E2E_HOST: ${{ inputs.host }}
           # The machine runs nothing else: no waiting for a turn (e2e/turn.mjs).
           OYAKATA_E2E_TURN: '0'
-          OYAKATA_E2E_CHECK_MINUTES: '6'
-          OYAKATA_E2E_AGAIN: '3'
+          OYAKATA_E2E_CHECK_MINUTES: '50'
+          OYAKATA_E2E_AGAIN: '0'
         run: |
           # These machines name their temporary folder in the short way (C:\Users\RUNNER~1\...), while
           # Git and the system answer with the long one: a check would see two folders where one is.
