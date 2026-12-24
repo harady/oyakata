@@ -264,13 +264,17 @@ function askBrowser(sessionId: string, s: StreamSession, requestId: string, comm
   s.browserAsked.set(requestId, { drop, shown, ...(agentId ? { agentId } : {}) })
   const say = (no: string | null) => {
     if (!s.browserAsked.delete(requestId) || sessions.get(sessionId) !== s) return
-    if (s.toldOfCard === requestId) {
-      s.toldOfCard = undefined
-      if (!s.asked.size) s.p.approvalAnswered()
-    }
+    cardOver(s, requestId)
     s.p.write((no === null ? claudeAllowLine(requestId, input) : claudeDenyLine(requestId, no)) + '\n')
   }
   answer.then(say, () => say('The browser tab could not be looked at.'))
+}
+
+/** The session was said to need the person for this card (see streamStillAsks): no longer. */
+function cardOver(s: StreamSession, requestId: string): void {
+  if (s.toldOfCard !== requestId) return
+  s.toldOfCard = undefined
+  if (!s.asked.size) s.p.approvalAnswered()
 }
 
 /** Nobody waits for this one any more. `tell`: it ended with no answer, which Claude Code is told; one it took back is past answering. */
@@ -279,12 +283,14 @@ function dropBrowserAsk(s: StreamSession, requestId: string, tell = false): void
   if (!ask) return
   s.browserAsked.delete(requestId)
   ask.drop()
+  cardOver(s, requestId)
   if (tell) s.p.write(claudeDenyLine(requestId, CLAUDE_NOT_ANSWERED) + '\n')
 }
 
 /**
  * The session's turn ended. If a subagent in the background still asks something, the session needs
- * the person, not "done". Said both when the stream and when its hook tells of the end: they arrive apart.
+ * the person, not "done". Said both when the stream and when its hook tells of the end: they arrive apart;
+ * and once another thing it asked was answered, as the card of a site may still be open.
  */
 export function streamStillAsks(sessionId: string): void {
   const s = sessions.get(sessionId)

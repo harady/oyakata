@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { answerApproval, describeApprovalAgent, forgetApprovalAgent, leaveAll, noteApprovalAgent, onApprovals, pendingApprovals, releaseAll } from './main/approvals.ts'
-import { setBrowserAsk, streamEnded, streamStarted } from './main/claudeStreamSessions.ts'
+import { setBrowserAsk, streamEnded, streamStarted, streamStillAsks } from './main/claudeStreamSessions.ts'
 import type { Terminal } from './main/sessionHost.ts'
 
 function chat(id: string) {
@@ -234,15 +234,35 @@ test("a browser tool is answered by the site's card, and no second question show
   assert.deepEqual(c.told.splice(0), ['PermissionRequest agent-1', 'answered'])
   assert.deepEqual(c.answers().at(-1)!.slice(0, 2), ['theirs', 'allow'])
 
+  // Taken back (the subagent was stopped), the person is not needed any more.
+  ask('stopped', { agent_id: 'agent-2' })
+  asked[5]!.shown = true
+  c.say({ type: 'result', subtype: 'success', is_error: false })
+  c.say({ type: 'control_cancel_request', request_id: 'stopped' })
+  asked[5]!.done(null)
+  await settle()
+  assert.deepEqual(c.told.splice(0), ['PermissionRequest agent-2', 'answered'])
+
+  // Beside another thing a subagent asks: that one answered, the card still needs the person.
+  c.ask('file', 'Write', undefined, 'agent-3')
+  ask('site', { agent_id: 'agent-3' })
+  asked[6]!.shown = true
+  c.say({ type: 'result', subtype: 'success', is_error: false })
+  assert.equal(answerApproval(c.open()[0]!.id, { behavior: 'allow' }), true)
+  streamStillAsks('browser')
+  asked[6]!.done(null)
+  await settle()
+  assert.deepEqual(c.told.splice(0), ['PermissionRequest agent-3', 'PermissionRequest agent-3', 'answered'])
+
   // One a rule of the person's settings asks for stays theirs to answer, and says that it waits.
   ask('rule', { decision_reason_type: 'rule' })
-  assert.deepEqual([asked.length, c.open().length], [5, 1])
+  assert.deepEqual([asked.length, c.open().length], [7, 1])
   assert.deepEqual(c.told, ['PermissionRequest undefined'])
   assert.equal(answerApproval(c.open()[0]!.id, { behavior: 'allow' }), true)
 
   // And so does one of a session the app gave no tools: the server is another of that name.
   given = false
   ask('other')
-  assert.deepEqual([asked.length, c.open().length], [5, 1])
+  assert.deepEqual([asked.length, c.open().length], [7, 1])
   c.end()
 })
