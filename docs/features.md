@@ -32,6 +32,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - With OpenCode 1.19.6, use the terminal or update to 2.6.1 or later for chat.
 - Run an agent of your own that speaks ACP as a chat (beta) by giving it a [chat command](agents.md#an-agent-that-is-not-listed). The chat offers only the models, modes and commands the agent names.
 - Type a first message, optionally with images or files attached, or start with an empty conversation.
+- Send the same first message to up to six agents at once: point at another agent on the **New session** page and choose **+ Also send**. Each starts as a chat in a new worktree of its own, one after the other, side by side on a new workbench.
 
 ### Choose where to work
 
