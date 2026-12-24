@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { chromium } from 'playwright-core'
 import { spawnHidden, spawnSyncHidden } from '../src/shared/hiddenChild.ts'
+import { standInModels } from './standInModels.mjs'
 
 const { RUNNER_ENVIRONMENT, GITHUB_ACTIONS, CHECK_ROOT: root, LOCALAPPDATA, SystemRoot, AGENT: agent, APP_KIND: kind, WAY: way, APP_DIR: appDir, APP_EXE } = process.env
 assert(GITHUB_ACTIONS === 'true' && RUNNER_ENVIRONMENT === 'github-hosted' && root)
@@ -194,6 +195,40 @@ await visit('nogit', async (t) => {
   await step(t, 'settings')
   await t.page.keyboard.press('Escape')
 })
+// The first answer, in a chat in the repository: the real CLI, talking to a stand-in on this machine.
+log('installer of Claude Code:', run('/bin/bash', ['-c', 'curl -fsSL https://claude.ai/install.sh | bash'], { timeout: 180000 }).slice(-300))
+log('  OFFER after it:', offers() || 'none')
+clear()
+const models = await standInModels()
+mkdirSync(join(home, '.claude'), { recursive: true })
+writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({ env: { ANTHROPIC_BASE_URL: models.url, ANTHROPIC_AUTH_TOKEN: 'stand-in' } }))
+writeFileSync(join(home, '.claude.json'), JSON.stringify({ hasCompletedOnboarding: true, theme: 'dark' }))
+await visit('chat', async (t) => {
+  await t.page.getByRole('button', { name: 'New session', exact: true }).first().click()
+  await t.form.waitFor()
+  await wait(6000)
+  await t.form.locator('.agent[data-vendor="claude"]').click()
+  await t.form.locator('.pick-item[title]', { hasText: 'repo' }).first().click()
+  await step(t, 'a chat in the repository chosen')
+  await t.form.locator('textarea').fill('Say hello')
+  await t.form.locator('button.start').first().click()
+  for (let i = 0; i < 3 && !await until(() => t.heard('Say hello'), 20); i++) {
+    const trust = t.page.locator('.folder-trust button.primary:visible').first()
+    if (await trust.isVisible()) await trust.click()
+  }
+  check('the first answer shows', await t.heard('Say hello'))
+  await step(t, 'the first answer')
+  if (!await t.page.locator('.right-side').isVisible()) await t.page.locator('.side-toggle').first().click()
+  const tabs = t.page.locator('.right-side-tabs [role=tab]')
+  for (const name of ['Files', 'Changes']) {
+    const tab = tabs.filter({ hasText: name }).first()
+    if (await tab.count()) await tab.click()
+    else log('no tab called', name, await tabs.allInnerTexts())
+    await step(t, 'beside the chat, ' + name)
+  }
+  for (let minute = 1; minute <= 10; minute++) await step(t, 'left alone, minute ' + minute, 60)
+})
+models.close()
 await visit('again', async (t) => step(t, 'opened again', 10))
 if (mac) {
   log('AS A CONTROL, git itself:', run('/usr/bin/git', ['--version'], { timeout: 20000 }))
