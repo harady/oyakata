@@ -78,6 +78,7 @@ import { LoginEndingBar, SignInBar } from './signIn'
 import { UsageLimitBar } from './usageLimit'
 import { WorktreeSetupBar } from './worktreeSetupBar'
 import { WaitingTaskBar } from './waitingTaskBar'
+import { SetupBar } from './setupBar'
 import { AttentionBadge, ClockIcon, ListIcon, PinIcon, PlusIcon, TabStatus } from './badges'
 import type { DraftWorktreeAttempt, JustTrusted } from './newSession'
 import { showsChat } from './appHelpers'
@@ -1169,6 +1170,7 @@ export function Pane(props: {
               onDismiss={() => props.onSetupSkip(session.id)}
             />
           )}
+          {session.vendor === 'shell' && !gone && <SetupBar sessionId={session.id} tabs={props.tabs} onBack={props.onActivate} />}
           {!isDraft && !gone && <WaitingTaskBar key={`task:${session.id}`} sessionId={session.id} />}
           {!isDraft && !gone && (
             <SignInBar key={`sign-in:${session.id}`} session={session} status={props.status} onSignIn={() => props.onSignIn(session)} onContinue={() => terminals.continueAfterSignIn(session)} />

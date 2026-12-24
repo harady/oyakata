@@ -838,9 +838,12 @@ function SidebarLists(props: {
           {!isFolded('section:bots') && !props.bots.length && (
             <div className="bots-empty">
               <button type="button" className="bots-new" onClick={props.onNewBot}><PlusIcon /> {t('New bot')}</button>
+              {/* What a bot is, once an agent has been started: before that it is only more to read. */}
+              {props.state.sessions.some((s) => !s.draft && s.vendor !== 'shell') && <>
               <p>{t('A session that keeps its role and what it learns from one conversation to the next.')}</p>
               <button type="button" className="link-button" onClick={() => props.update((s) => updateSettings(s, { hideBotsSection: true }))}
                 title={t('Turn it back on in Settings, under General.')}>{t('Hide this group')}</button>
+              </>}
             </div>
           )}
           {!isFolded('section:bots') && props.bots.length > 0 && (
