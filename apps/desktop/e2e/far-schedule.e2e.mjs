@@ -83,9 +83,10 @@ try {
   check('the person connects to that machine', connected.ok, JSON.stringify(connected))
   check('the app closes by itself', await closeApp(app, 'first'))
 
-  // A task that was due an hour ago at most, and a machine that does not answer.
+  // A task that was due five minutes ago (so its next time does not come during the check), and a machine that does not answer.
+  const hourly = `${new Date(Date.now() - 5 * 60_000).getMinutes()} * * * *`
   const created = Date.now() - 2 * 60 * 60_000
-  writeFileSync(join(userData, 'scheduled-tasks.json'), JSON.stringify({ tasks: [{ id: 'far', name: 'Look there', enabled: true, schedule: { kind: 'cron', expression: '0 * * * *' }, vendor: 'claude', cwd: place, prompt: 'Look around', createdAt: created }], runs: {}, checkedAt: { far: created } }))
+  writeFileSync(join(userData, 'scheduled-tasks.json'), JSON.stringify({ tasks: [{ id: 'far', name: 'Look there', enabled: true, schedule: { kind: 'cron', expression: hourly }, vendor: 'claude', cwd: place, prompt: 'Look around', createdAt: created }], runs: {}, checkedAt: { far: created } }))
   writeFileSync(down, '')
   app = await launch()
   page = await app.firstWindow({ timeout: 40_000 })
@@ -173,7 +174,7 @@ try {
   const words = JSON.parse(readFileSync(known, 'utf8'))
   check('which machine it was is kept', typeof words['ssh:dev-box'] === 'string', JSON.stringify(Object.keys(words)))
   writeFileSync(known, JSON.stringify({ ...words, 'ssh:dev-box': 'another' }))
-  writeFileSync(join(userData, 'scheduled-tasks.json'), JSON.stringify({ tasks: [{ id: 'far', name: 'Look there', enabled: true, schedule: { kind: 'cron', expression: '0 * * * *' }, vendor: 'shell', cwd: place, prompt: 'echo ran > "$HOME/ran.txt"', createdAt: created }], runs: {}, checkedAt: { far: created } }))
+  writeFileSync(join(userData, 'scheduled-tasks.json'), JSON.stringify({ tasks: [{ id: 'far', name: 'Look there', enabled: true, schedule: { kind: 'cron', expression: hourly }, vendor: 'shell', cwd: place, prompt: 'echo ran > "$HOME/ran.txt"', createdAt: created }], runs: {}, checkedAt: { far: created } }))
   const before = sessions().length
   app = await launch()
   page = await app.firstWindow({ timeout: 40_000 })
