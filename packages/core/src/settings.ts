@@ -7,19 +7,23 @@
 //                 model, effort and permission mode
 //   Agents        the command each agent starts with
 
+import { cleanEnvText, ENV_LINES_MAX, ENV_NAME, ENV_OWN_NAME, ENV_VALUE_MAX } from './envText.ts'
+import { unknownKeys } from './unknownKeys.ts'
 import type { AppState, Session, SessionView, VendorId } from './index.ts'
-import { VENDORS, hasChatView, isCustomAgentId, validCustomAgents, vendorById, type CustomAgent } from './index.ts'
+import { VENDORS, hasChatView, isCustomAgentId, isRemovedAgent, validCustomAgents, vendorById, type CustomAgent } from './index.ts'
 import { acpAgentArgs } from './acpAgents.ts'
-import { machineKey } from './place.ts'
+import { isHere, isOnMachine, machineKey } from './place.ts'
 import { cleanLaunchOptions, hasLaunchOptions, isValidOptionValue, permissionChoices, PERMISSION_LEVELS, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
 import { accountEnv, cleanAccounts, hasAccounts, type AccountVendor, type VendorAccount } from './accounts.ts'
 import { cleanBranchPrefix, DEFAULT_BRANCH_PREFIX } from './worktrees.ts'
 import { parseRepositoryPreferences, type RepositoryPreference } from './repositoryPreferences.ts'
+import { parseWorktreeArchives, type WorktreeArchive } from './worktreeArchive.ts'
 import { parseWorktreeSetups, type WorktreeSetup } from './worktreeSetup.ts'
 import { parseQuickCommands, type QuickCommand } from './quickCommands.ts'
 import { validShortcutKeyChoices, type ShortcutKeyChoices } from './keyboardShortcuts.ts'
 import { cleanTerminalPalette, type TerminalPalette } from './terminalPalette.ts'
 import type { SessionStatus } from './status.ts'
+import { validOtherComputers, type OtherComputer } from './otherComputer.ts'
 
 export type ThemeSetting = 'system' | 'light' | 'dark'
 export const THEME_CHOICES: readonly { id: ThemeSetting; label: string }[] = [
@@ -274,6 +278,8 @@ export interface AppSettings {
   browserProfiles?: BrowserProfile[]
   /** The profile new browser tabs, and the tabs agents open, use. Missing means the built-in one. */
   browserProfile?: string
+  /** Other computers opened in a tab, the one opened last first (see otherComputer.ts). Their keys are not here. */
+  otherComputers?: OtherComputer[]
   /** Text size in the chat view. Missing means standard; only `large` is stored. */
   chatTextSize?: 'large'
   /** How wide the chat's column grows. Missing means standard. */
@@ -323,10 +329,19 @@ export interface AppSettings {
   worktreeFolder?: string
   /** Folders the user trusted for chats here, beyond those Claude Code already trusts. */
   trustedFolders?: string[]
+  /**
+   * Where each of them really is, as far as is known: another place through a link (a junction, a
+   * symbolic link), else the folder itself. Once it is somewhere else, it is asked about again.
+   */
+  trustedPlaces?: Record<string, string>
+  /** Machines (see machineKey in place.ts) a conversation was sent to, once the person had read what goes with it. */
+  conversationMachines?: string[]
   /** What new worktrees' branches start with. Unset: `worktree-`. */
   branchPrefix?: string
   /** Each project's command to run in its new worktrees, by project (see worktreeSetup.ts). */
   worktreeSetups?: Record<string, WorktreeSetup>
+  /** Each project's command to run in a worktree before it is deleted, by project (see worktreeArchive.ts). */
+  worktreeArchives?: Record<string, WorktreeArchive>
   /** Local starting branches and sidebar marks. */
   repositoryPreferences?: RepositoryPreference[]
   /** Commands explicitly saved by the person for a project folder. */
@@ -349,6 +364,8 @@ export interface AppSettings {
   installUpdatesOnQuit?: false
   /** Compact a large Claude Code conversation resting near an hour (see compactsAtRest). Missing means yes; only `false` is stored. */
   compactIdleClaude?: false
+  /** A chat its usage limit stops goes on by itself once that is lifted (see limitWait.ts). Off unless turned on. */
+  continueLimitedChats?: true
   /** A Claude Code chat offers its predicted next message in the empty box. Missing means yes; only `false` is stored. */
   claudePromptSuggestions?: false
   /**
@@ -433,6 +450,11 @@ export function installsUpdatesOnQuit(settings: AppSettings | undefined): boolea
 /** Whether a large Claude Code conversation resting near an hour is compacted (on unless turned off). */
 export function compactsIdleClaude(settings: AppSettings | undefined): boolean {
   return settings?.compactIdleClaude !== false
+}
+
+/** Whether every chat its usage limit stops goes on by itself once that is lifted (off unless turned on). */
+export function continuesLimitedChats(settings: AppSettings | undefined): boolean {
+  return settings?.continueLimitedChats === true
 }
 
 /** Whether a Claude Code chat offers the next message it predicts (on unless turned off). */
@@ -631,10 +653,12 @@ function cleanFontSize(value: unknown): number | undefined {
   return Math.min(TERMINAL_FONT_SIZE.max, Math.max(TERMINAL_FONT_SIZE.min, Math.round(value)))
 }
 
+/** The agent new sessions start with; one since removed from the settings is passed over. */
 export function defaultVendor(settings: AppSettings | undefined, cwd?: string): VendorId {
   const own = cwd ? projectPreference(settings, cwd)?.agent : undefined
-  if (own && isVendorId(own)) return own
-  return settings?.defaultVendor ?? 'claude'
+  if (own && isVendorId(own) && !isRemovedAgent(own)) return own
+  const chosen = settings?.defaultVendor
+  return chosen && !isRemovedAgent(chosen) ? chosen : 'claude'
 }
 
 /** Whether this agent can start in the app's chat, including agents that use ACP. */
@@ -725,6 +749,15 @@ export async function launchToStartAfterReading(
   return launchToStart(settings, vendor, launch, defaults)
 }
 
+/**
+ * What an agent on another machine is started with where nobody looks first: told its permission mode in any
+ * case. Its own settings there cannot be read from here, and may have it never ask.
+ */
+export function toldPermission(vendor: VendorId, launch: LaunchOptions | undefined): LaunchOptions | undefined {
+  const own = VENDOR_DEFAULT_PERMISSION[vendor]
+  return launch?.permission || own === undefined ? launch : { ...launch, permission: own }
+}
+
 /** The saved preferences of the project a folder belongs to (the folder is written the same however it is spelled). */
 export function projectPreference(settings: AppSettings | undefined, cwd: string): RepositoryPreference | undefined {
   const key = permissionFolderKey(cwd)
@@ -741,6 +774,15 @@ function launchWithoutRemembered(settings: AppSettings | undefined, vendor: Vend
   if (!own) return general
   const permission = own.permission && permissionChoices(vendor).some((c) => c.id === own.permission) ? own.permission : undefined
   return { ...general, ...own, ...(permission ? { permission } : own.permission ? { permission: general?.permission } : {}) }
+}
+
+/**
+ * The options of a start nobody looks at first (a scheduled task's, a phone's, which shows no mode):
+ * the project's own, then the general default. The mode last picked in the folder is left out: it
+ * was picked for a session someone was at, and would loosen a task made to ask.
+ */
+export function unattendedDefaults(settings: AppSettings | undefined, vendor: VendorId, project: string): LaunchOptions {
+  return withoutForbiddenPermission(settings, launchWithoutRemembered(settings, vendor, project)) ?? {}
 }
 
 /** The options a new session for this agent starts with, before the user changes them. */
@@ -963,6 +1005,7 @@ export function updateSettings(
     updateChannel?: UpdateChannel
     updateMode?: UpdateMode
     compactIdleClaude?: boolean
+    continueLimitedChats?: boolean
     claudePromptSuggestions?: boolean
     followUps?: FollowUps
     sendWithModifierEnter?: boolean
@@ -1122,6 +1165,10 @@ export function updateSettings(
   if ('compactIdleClaude' in patch) {
     if (patch.compactIdleClaude === false) next.compactIdleClaude = false
     else delete next.compactIdleClaude
+  }
+  if ('continueLimitedChats' in patch) {
+    if (patch.continueLimitedChats === true) next.continueLimitedChats = true
+    else delete next.continueLimitedChats
   }
   if ('claudePromptSuggestions' in patch) {
     if (patch.claudePromptSuggestions === false) next.claudePromptSuggestions = false
@@ -1358,23 +1405,20 @@ export function setShellCommand(state: AppState, command: string): AppState {
   return { ...state, settings }
 }
 
-/** A name an environment variable may have. The app's own (OYAKATA_…) are not the user's to set. */
-const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/
-
 /**
  * `NAME=value` lines, one variable each, as written in settings: blank lines and `#` comments
- * are skipped, and so are lines that are not a usable name and a value.
+ * are skipped, and so are lines that are not a usable name and a value (see envText.ts for what is said of those).
  */
 export function parseEnvLines(text: unknown): Record<string, string> {
   const out: Record<string, string> = {}
   if (typeof text !== 'string') return out
-  for (const raw of text.split(/\r?\n/).slice(0, 64)) {
+  for (const raw of text.split(/\r?\n/).slice(0, ENV_LINES_MAX)) {
     const line = raw.trim()
     if (!line || line.startsWith('#')) continue
     const at = line.indexOf('=')
     const name = at > 0 ? line.slice(0, at).trim() : ''
     const value = at > 0 ? line.slice(at + 1).trim() : ''
-    if (ENV_NAME.test(name) && !/^OYAKATA_/i.test(name) && value.length <= 4096 && !/\0/.test(value)) out[name] = value
+    if (ENV_NAME.test(name) && !ENV_OWN_NAME.test(name) && value.length <= ENV_VALUE_MAX && !/\0/.test(value)) out[name] = value
   }
   return out
 }
@@ -1382,6 +1426,16 @@ export function parseEnvLines(text: unknown): Record<string, string> {
 /** The environment variables a vendor's sessions start with, from settings, and those of the account chosen. */
 export function vendorEnv(settings: AppSettings | undefined, vendor: VendorId, account?: VendorAccount): Record<string, string> {
   return vendor === 'shell' ? {} : { ...parseEnvLines(settings?.agentEnv?.[vendor]), ...accountEnv(vendor, account?.folder) }
+}
+
+/**
+ * The command and the variables a session's agent starts with. On another machine they are that
+ * machine's own: the command set here may be a path of this computer, the account a folder of it,
+ * and a variable may hold a key the person gave to this computer only.
+ */
+export function vendorStart(settings: AppSettings | undefined, session: Pick<Session, 'vendor' | 'cwd' | 'account'>): { command: string; env: Record<string, string> } {
+  const { vendor, cwd, account } = session
+  return isHere(cwd) ? { command: vendorCommand(settings, vendor), env: vendorEnv(settings, vendor, account) } : { command: vendorCommand(undefined, vendor), env: {} }
 }
 
 /** Whether an agent is in the new session list (see AppSettings.hiddenAgents). */
@@ -1403,7 +1457,7 @@ export function setAgentShown(state: AppState, vendor: VendorId, shown: boolean)
 export function setVendorEnv(state: AppState, vendor: VendorId, text: string): AppState {
   if (vendor === 'shell') return state
   const agentEnv = { ...state.settings?.agentEnv }
-  const clean = text.replace(/\r\n/g, '\n').trim().slice(0, 8192)
+  const clean = cleanEnvText(text)
   if (clean && Object.keys(parseEnvLines(clean)).length) agentEnv[vendor] = clean
   else delete agentEnv[vendor]
   const settings: AppSettings = { ...state.settings, agentEnv }
@@ -1422,6 +1476,98 @@ export function setVendorCommand(state: AppState, vendor: VendorId, command: str
 }
 
 // --- Loading -----------------------------------------------------------------
+
+/**
+ * Every key of AppSettings. parseSettings keeps the others as they were (a newer version's, for
+ * going back to it): one it knows and drops, for a value it cannot use, must be named here.
+ */
+const SETTINGS_KEYS = [
+  'accentColor',
+  'accounts',
+  'agentEnv',
+  'agentStatusHooks',
+  'allowSkippingPermissions',
+  'appFontFamily',
+  'archiveFinishedPullRequests',
+  'branchPrefix',
+  'browserDefaultZoom',
+  'browserIdleHours',
+  'browserLinksInApp',
+  'browserProfile',
+  'browserProfiles',
+  'chatTextSize',
+  'chatWidth',
+  'claudePromptSuggestions',
+  'cleanBrowserUserAgent',
+  'commands',
+  'compactIdleClaude',
+  'continueLimitedChats',
+  'conversationMachines',
+  'customAgents',
+  'defaultSessionView',
+  'defaultVendor',
+  'diffColors',
+  'editorFinalNewline',
+  'editorFontFamily',
+  'editorFormatOnSave',
+  'editorMinimap',
+  'editorWordWrap',
+  'followUps',
+  'hiddenAgents',
+  'hideBotsSection',
+  'hideDetachedWorktrees',
+  'installUpdatesOnQuit',
+  'interfaceDensity',
+  'keepAwake',
+  'keepProcessorsFree',
+  'language',
+  'lastAccounts',
+  'lowerAgentPriority',
+  'mobile',
+  'mobileRelay',
+  'newSessionDefaults',
+  'notificationSound',
+  'notificationVolume',
+  'notifyFinished',
+  'notifyNeedsYou',
+  'otherComputers',
+  'quickCommands',
+  'recentModels',
+  'rememberedPermissions',
+  'rememberedWorktrees',
+  'repositoryPreferences',
+  'sendWithModifierEnter',
+  'sessionViews',
+  'shell',
+  'shortcutKeys',
+  'terminalBoldBright',
+  'terminalClipboardWrites',
+  'terminalColorTheme',
+  'terminalCursor',
+  'terminalCursorBlink',
+  'terminalFontFamily',
+  'terminalFontSize',
+  'terminalLineHeight',
+  'terminalPadding',
+  'terminalPalettes',
+  'terminalScrollback',
+  'terminalUrlClick',
+  'terminalYenBackslash',
+  'theme',
+  'trustedFolders',
+  'trustedPlaces',
+  'updateChannel',
+  'updateFolder',
+  'updateMode',
+  'workbenchSort',
+  'worktreeArchives',
+  'worktreeFolder',
+  'worktreeSetups',
+] as const satisfies readonly (keyof AppSettings)[]
+// Fails to compile when a key of AppSettings is not in SETTINGS_KEYS.
+const everySettingsKey: Exclude<keyof AppSettings, (typeof SETTINGS_KEYS)[number]> extends never ? true : never = true
+void everySettingsKey
+const KNOWN_SETTINGS: ReadonlySet<string> = new Set(SETTINGS_KEYS)
 
 /** Reads settings saved on disk, keeping only what is usable. */
 export function parseSettings(raw: unknown): AppSettings {
@@ -1478,6 +1624,7 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.updateChannel === 'latest') settings.updateChannel = 'latest'
   if (r.updateMode === 'notify' || r.updateMode === 'off') settings.updateMode = r.updateMode
   if (r.compactIdleClaude === false) settings.compactIdleClaude = false
+  if (r.continueLimitedChats === true) settings.continueLimitedChats = true
   if (r.claudePromptSuggestions === false) settings.claudePromptSuggestions = false
   if (r.followUps === 'agent' || r.followUps === 'queue' || r.followUps === 'steer') settings.followUps = r.followUps
   if (r.lowerAgentPriority === false) settings.lowerAgentPriority = false
@@ -1489,11 +1636,23 @@ export function parseSettings(raw: unknown): AppSettings {
   if (Array.isArray(r.trustedFolders)) {
     const trusted = [...new Set(r.trustedFolders.map(cleanFolder).filter((f): f is string => !!f))].slice(0, 500)
     if (trusted.length > 0) settings.trustedFolders = trusted
+    const places = r.trustedPlaces && typeof r.trustedPlaces === 'object' ? (r.trustedPlaces as Record<string, unknown>) : {}
+    const led = trusted.flatMap((folder) => {
+      const place = Object.hasOwn(places, folder) ? cleanFolder(places[folder]) : undefined
+      return place ? [[folder, place] as const] : []
+    })
+    if (led.length > 0) settings.trustedPlaces = Object.fromEntries(led)
+  }
+  if (Array.isArray(r.conversationMachines)) {
+    const machines = [...new Set(r.conversationMachines.filter((m): m is string => typeof m === 'string' && /^(?:ssh|wsl):[^\0\r\n]{1,255}$/.test(m)))].slice(0, 100)
+    if (machines.length > 0) settings.conversationMachines = machines
   }
   const branchPrefix = cleanBranchPrefix(r.branchPrefix)
   if (branchPrefix !== undefined && branchPrefix !== DEFAULT_BRANCH_PREFIX) settings.branchPrefix = branchPrefix
   const worktreeSetups = parseWorktreeSetups(r.worktreeSetups)
   if (worktreeSetups) settings.worktreeSetups = worktreeSetups
+  const worktreeArchives = parseWorktreeArchives(r.worktreeArchives)
+  if (worktreeArchives) settings.worktreeArchives = worktreeArchives
   const quickCommands = parseQuickCommands(r.quickCommands)
   if (quickCommands) settings.quickCommands = quickCommands
   const repositoryPreferences = parseRepositoryPreferences(r.repositoryPreferences)
@@ -1526,6 +1685,8 @@ export function parseSettings(raw: unknown): AppSettings {
     settings.browserProfiles = browserProfiles
     if (typeof r.browserProfile === 'string' && browserProfiles.some((p) => p.id === r.browserProfile)) settings.browserProfile = r.browserProfile
   }
+  const otherComputers = validOtherComputers(r.otherComputers)
+  if (otherComputers) settings.otherComputers = otherComputers
   if (r.notifyNeedsYou === false || r.notifyNeedsYou === 'sound') settings.notifyNeedsYou = r.notifyNeedsYou
   if (r.mobile === true) settings.mobile = true
   if (r.mobileRelay === true) settings.mobileRelay = true
@@ -1598,7 +1759,8 @@ export function parseSettings(raw: unknown): AppSettings {
       if (clean && isVendorId(vendor) && vendor !== 'shell') settings.commands![vendor] = clean
     }
   }
-  return settings
+  // What a newer version saved that this one does not know is kept, for going back to it.
+  return { ...unknownKeys(r, KNOWN_SETTINGS), ...settings }
 }
 
 /** A folder path in one form, to compare paths written with either slash and any drive-letter case. */
@@ -1616,9 +1778,27 @@ function insideTrusted(folder: string, trusted: string): boolean {
   return !!t && (f === t || f.startsWith(`${t}/`))
 }
 
+/** Agents whose folder Oyakata asks about before a terminal starts, as before a chat. */
+const TRUST_ASKED_HERE: readonly VendorId[] = ['qwen', 'opencode', 'kilo', 'goose', 'crush', 'aider', 'junie', 'auggie', 'amp', 'minimax']
+/** One the user added is asked about too: whether it asks by itself is not known. */
+export const asksTrustForTerminal = (vendor: VendorId): boolean => TRUST_ASKED_HERE.includes(vendor) || isCustomAgentId(vendor)
+
 /** Whether the user trusted this folder, or a folder it is in, here. */
 export function folderTrustedHere(settings: AppSettings | undefined, folder: string): boolean {
   return (settings?.trustedFolders ?? []).some((trusted) => insideTrusted(folder, trusted))
+}
+
+/** The folders trusted here that hold `folder`, as they are written. */
+export function trustedAround(settings: AppSettings | undefined, folder: string): string[] {
+  return (settings?.trustedFolders ?? []).filter((trusted) => insideTrusted(folder, trusted))
+}
+
+/** Whether one of them is no link as far as is known (see trustedPlaces): for what need not be asked, as a start looks for itself. */
+export function trustedWithoutLook(settings: AppSettings | undefined, folder: string): boolean {
+  return trustedAround(settings, folder).some((trusted) => {
+    const place = settings?.trustedPlaces?.[trusted]
+    return !place || trustKey(place) === trustKey(trusted)
+  })
 }
 
 /**
@@ -1640,8 +1820,9 @@ export function claudeTrustsFolder(claudeJson: string | undefined, folder: strin
  * Whether Codex's own record (its `config.toml`, read as text) says something of one of these
  * folders, trusted or not. Only the folders themselves count, not those they are in, as Codex
  * looks up the folder it works in and the root of its repository. Only read, never written.
+ * `only`: just those it says this of.
  */
-export function codexKnowsFolder(configToml: string | undefined, folders: readonly string[]): boolean {
+export function codexKnowsFolder(configToml: string | undefined, folders: readonly string[], only?: 'trusted' | 'untrusted'): boolean {
   if (!configToml) return false
   const key = (path: string) => trustKey(path.replace(/^\\\\\?\\/, ''))
   const asked = new Set(folders.map(key))
@@ -1658,8 +1839,9 @@ export function codexKnowsFolder(configToml: string | undefined, folders: readon
           project = undefined
         }
       }
-    } else if (project !== undefined && /^\s*trust_level\s*=\s*["'](?:trusted|untrusted)["']/.test(line) && asked.has(key(project))) {
-      return true
+    } else if (project !== undefined && asked.has(key(project))) {
+      const level = /^\s*trust_level\s*=\s*["'](trusted|untrusted)["']/.exec(line)?.[1]
+      if (level && (!only || level === only)) return true
     }
   }
   return false
@@ -1669,16 +1851,61 @@ export function codexKnowsFolder(configToml: string | undefined, folders: readon
 export const FOLDER_NOT_TRUSTED = 'The folder is not trusted yet'
 
 /**
+ * What a start on another machine answers when the command of an agent added in the settings has an
+ * API key in it: the command is all that is sent there of what the person wrote for this computer.
+ */
+export const KEY_IN_COMMAND = 'The command of this agent has an API key in it, which Oyakata does not send to another machine. Take it out in Settings → Agents, and set the key on that machine.'
+
+/**
  * What a Claude Code start answers when its command (its flags, or a `--settings` it names) would
  * start it in Bypass permissions while Settings forbid that (see claudeWordsSkipPermissions).
  */
 export const SKIPPING_NOT_ALLOWED = 'Claude Code’s command starts it in Bypass permissions, which Settings do not allow. Check the command for Claude Code in Settings → Agents.'
 
-/** Marks a folder as trusted for chats here. */
-export function trustFolder(state: AppState, folder: string): AppState {
+/**
+ * Marks a folder as trusted for chats here. `place`: where it really is, which is trusted too when a
+ * link leads there, as what works in it may name it either way. Not known, what was kept of it stays.
+ */
+export function trustFolder(state: AppState, folder: string, place?: string | null): AppState {
   const clean = cleanFolder(folder)
-  if (!clean || folderTrustedHere(state.settings, clean)) return state
-  return { ...state, settings: { commands: {}, ...state.settings, trustedFolders: [...(state.settings?.trustedFolders ?? []), clean] } }
+  if (!clean) return state
+  const real = cleanFolder(place)
+  const known = state.settings?.trustedFolders ?? []
+  const led = real && trustKey(real) !== trustKey(clean) ? real : undefined
+  // One in a folder trusted already needs no entry of its own, unless a link leads to it.
+  if (real ? !led && !known.includes(clean) && trustedWithoutLook(state.settings, clean) : folderTrustedHere(state.settings, clean)) return state
+  const { [clean]: before, ...others } = state.settings?.trustedPlaces ?? {}
+  const trustedFolders = [...new Set([...known, clean, ...(led && !folderTrustedHere(state.settings, led) ? [led] : [])])]
+  if (before === real && trustedFolders.length === known.length) return state
+  const places = real ? { ...others, [clean]: real } : others
+  const { trustedPlaces: _, ...settings } = state.settings ?? { commands: {} }
+  return { ...state, settings: { ...settings, trustedFolders, ...(Object.keys(places).length > 0 ? { trustedPlaces: places } : {}) } }
+}
+
+/** Conversations go to this machine: what goes with one is not told again. */
+export function noteConversationSent(state: AppState, machine: string): AppState {
+  const known = state.settings?.conversationMachines ?? []
+  return known.includes(machine) ? state : { ...state, settings: { commands: {}, ...state.settings, conversationMachines: [...known, machine] } }
+}
+
+/** Keeps where a trusted folder really is, once. The place is not trusted for that. */
+export function notePlaceOfTrusted(state: AppState, folder: string, place: string): AppState {
+  const real = cleanFolder(place)
+  if (!real || !state.settings?.trustedFolders?.includes(folder) || state.settings.trustedPlaces?.[folder]) return state
+  return { ...state, settings: { ...state.settings, trustedPlaces: { ...state.settings.trustedPlaces, [folder]: real } } }
+}
+
+/** What was trusted on a machine (see machineKey in place.ts) no longer is: another one answers to its name. */
+export function forgetTrustOn(before: AppState, machine: string): AppState {
+  const sentTo = before.settings?.conversationMachines
+  const { conversationMachines: _all, ...others } = before.settings ?? { commands: {} }
+  const stillSent = sentTo?.filter((name) => name !== machine) ?? []
+  const state = stillSent.length === (sentTo?.length ?? 0) ? before : { ...before, settings: stillSent.length ? { ...others, conversationMachines: stillSent } : others }
+  const trusted = state.settings?.trustedFolders ?? []
+  const left = trusted.filter((folder) => !isOnMachine(folder, machine))
+  if (left.length === trusted.length) return state
+  const { trustedFolders: _gone, ...settings } = state.settings!
+  return { ...state, settings: left.length ? { ...settings, trustedFolders: left } : settings }
 }
 
 /**

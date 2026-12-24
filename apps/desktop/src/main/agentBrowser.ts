@@ -3,7 +3,8 @@
 // and take a picture, and nothing else of the app's browser: no other tab, no window. The tab is one of
 // the app's browser, so it has the same sign-ins as the person's own tabs (and the same refusals: no
 // camera, no location). The page is not trusted: its text is handed over as the page's, and a page can
-// never fill a password or key through here (a secret is asked for with a card, see secrets.ts).
+// never fill a password or key through here (a secret is asked for with a card, see secrets.ts), nor a field
+// the page marks as one for a payment card or a one-time code: the person fills those in the tab.
 
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -58,8 +59,19 @@ export function answerBrowserAccess(id: unknown, allow: unknown): boolean {
   return true
 }
 
+/** The question a session's card asks now: a call made together with the one that asked waits for the same answer. */
+const asking = new Map<string, Promise<boolean>>()
+
 function askPerson(sessionId: string): Promise<boolean> {
-  for (const p of pending.values()) if (p.request.sessionId === sessionId) return Promise.resolve(false)
+  const now = asking.get(sessionId)
+  if (now) return now
+  const answer = ask(sessionId)
+  asking.set(sessionId, answer)
+  void answer.then(() => asking.delete(sessionId))
+  return answer
+}
+
+function ask(sessionId: string): Promise<boolean> {
   const id = randomBytes(8).toString('hex')
   const request: BrowserAccessRequest = { id, sessionId, expiresAt: Date.now() + BROWSER_ACCESS_WAIT_MS }
   return new Promise((resolve) => {
@@ -119,7 +131,23 @@ function watch(sessionId: string, page: WebContents): void {
   })
 }
 
+/**
+ * The scripts below run apart from the page's own (as browserMemory.ts's do, in a world of their own):
+ * they see the page, but not what its scripts changed (a built-in function, say), nor it their numbers.
+ */
+const WORLD = 1002
+const runOn = (page: WebContents, code: string): Promise<unknown> => page.executeJavaScriptInIsolatedWorld(WORLD, [{ code }]).catch(() => null)
+
+/** Which fields are the person's to fill, as far as the page says so (its `autocomplete` may hold several words). */
+const OWN_FIELD_SCRIPT = `const ownField = (el) => {
+    const marks = String(el.getAttribute('autocomplete') || '').toLowerCase().split(/\\s+/)
+    if (el.type === 'password' || marks.includes('current-password') || marks.includes('new-password')) return 'password'
+    if (marks.some((m) => ['cc-number', 'cc-csc', 'cc-exp', 'cc-exp-month', 'cc-exp-year'].includes(m))) return 'card'
+    return marks.includes('one-time-code') ? 'code' : ''
+  }`
+
 const SNAPSHOT_SCRIPT = `(() => {
+  ${OWN_FIELD_SCRIPT}
   const sel = 'a[href],button,input,select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=tab],[role=menuitem],[contenteditable=""],[contenteditable=true]'
   const shown = (el) => { const r = el.getBoundingClientRect(); if (r.width < 1 || r.height < 1) return false; const c = getComputedStyle(el); return c.visibility !== 'hidden' && c.display !== 'none' }
   const items = []
@@ -130,8 +158,9 @@ const SNAPSHOT_SCRIPT = `(() => {
     const tag = el.tagName.toLowerCase()
     const type = tag === 'input' ? (el.type || 'text') : ''
     const label = one(el.getAttribute('aria-label') || el.innerText || el.placeholder || el.getAttribute('title') || el.getAttribute('alt') || el.name, 80)
-    const value = (tag === 'input' || tag === 'textarea') && type !== 'password' && el.value ? ' value="' + one(el.value, 60) + '"' : ''
-    return '[' + (i + 1) + '] ' + tag + (type ? '(' + type + ')' : '') + ' "' + label + '"' + value + (type === 'password' ? ' (a password: not for the agent)' : '')
+    const own = ownField(el)
+    const value = (tag === 'input' || tag === 'textarea') && !own && el.value ? ' value="' + one(el.value, 60) + '"' : ''
+    return '[' + (i + 1) + '] ' + tag + (type ? '(' + type + ')' : '') + ' "' + label + '"' + value + (own ? { password: ' (a password: not for the agent)', card: ' (of a payment card: for the person to fill)', code: ' (a one-time code: for the person to fill)' }[own] : '')
   })
   return JSON.stringify({ url: location.href, title: document.title, text: String(document.body ? document.body.innerText : '').replace(/[ \\t]+/g, ' ').replace(/\\n{3,}/g, '\\n\\n').trim().slice(0, ${BROWSER_SNAPSHOT_MAX}), items: lines })
 })()`
@@ -145,11 +174,14 @@ const clickScript = (n: number) => `(() => {
 })()`
 
 const typeScript = (n: number, text: string) => `(() => {
+  ${OWN_FIELD_SCRIPT}
   const el = (window.__oyakataRefs || [])[${n - 1}]
   if (!el || !el.isConnected) return JSON.stringify({ ok: false, message: 'That number is not on the page now: take a new browser_snapshot.' })
   const text = ${JSON.stringify(text)}
   const tag = el.tagName.toLowerCase()
-  if (tag === 'input' && el.type === 'password') return JSON.stringify({ ok: false, message: 'That is a password field: ask the person with request_secret, and let them type it.' })
+  const own = ownField(el)
+  if (own === 'password') return JSON.stringify({ ok: false, message: 'That is a password field: ask the person with request_secret, and let them type it.' })
+  if (own) return JSON.stringify({ ok: false, message: (own === 'card' ? 'That field is for a payment card' : 'That field is for a one-time code') + ': ask the person to fill it in the tab themselves and to press what comes after it (pay, send, confirm) too, and never to give it in the chat. Fill the rest of the page before you ask. Go on only after they say it is done: browser_open loads the page anew, and what they typed is gone.' })
   el.scrollIntoView({ block: 'center' })
   el.focus()
   if (tag === 'select') {
@@ -197,6 +229,18 @@ function jsonOf(text: unknown): Record<string, unknown> | null {
   }
 }
 
+/** What a session's calls made together are held to: one after another, on its one tab. */
+const lines = new Map<string, Promise<unknown>>()
+/** The longest a call holds its place: a page that never answers must not stop the calls after it. */
+const CALL_MS = Number(process.env.OYAKATA_BROWSER_CALL_MS) > 0 ? Number(process.env.OYAKATA_BROWSER_CALL_MS) : 60_000
+
+function within(call: Promise<CliReply>): Promise<CliReply> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => resolve(fail('The page did not answer in time. Open an address again with browser_open.')), CALL_MS)
+    call.then(resolve, reject).finally(() => clearTimeout(timer))
+  })
+}
+
 /** `oyakata browser <verb>`: run for the session's agent, on its one tab. */
 export async function browserCommand(sessionId: string, command: BrowserCommand): Promise<CliReply> {
   if (!setup) return fail('oyakata: the browser tools are not available')
@@ -204,6 +248,21 @@ export async function browserCommand(sessionId: string, command: BrowserCommand)
     if (command.verb !== 'open') return fail('The person has not allowed a browser tab in this chat yet: start with browser_open.')
     if (!(await askPerson(sessionId))) return fail('The person did not allow a browser tab in this chat. Go on without it, or say what you needed it for.')
   }
+  // An agent may make several calls at once: two would each open a tab, and mark and unmark it over each other.
+  const before = lines.get(sessionId) ?? Promise.resolve()
+  const run = before.then(() => within(work(sessionId, command)))
+  const after = run.catch(() => {})
+  lines.set(sessionId, after)
+  void after.then(() => {
+    if (lines.get(sessionId) === after) lines.delete(sessionId)
+  })
+  return run
+}
+
+async function work(sessionId: string, command: BrowserCommand): Promise<CliReply> {
+  if (!setup) return fail('oyakata: the browser tools are not available')
+  // The session ended while this call waited its turn.
+  if (!allowed.has(sessionId)) return fail('The person has not allowed a browser tab in this chat yet: start with browser_open.')
   let page = pageOf(sessionId)
   if (command.verb === 'open') {
     if (page) {
@@ -227,14 +286,14 @@ export async function browserCommand(sessionId: string, command: BrowserCommand)
   if (touched.has(sessionId)) return fail('The person is using this tab. Stop and ask them whether you may go on; call browser_open again only after they say so.')
   await mark(sessionId, page)
   if (command.verb === 'snapshot') {
-    const got = jsonOf(await page.executeJavaScript(SNAPSHOT_SCRIPT).catch(() => null))
+    const got = jsonOf(await runOn(page, SNAPSHOT_SCRIPT))
     if (!got) return fail('The page could not be read.')
     const items = Array.isArray(got.items) ? got.items.join('\n') : ''
     return { ok: true, message: `${UNTRUSTED}\n\nURL: ${String(got.url)}\nTitle: ${String(got.title)}\n\nText:\n${String(got.text)}\n\nItems:\n${items || '(none)'}` }
   }
   if (command.verb === 'click' || command.verb === 'type') {
     const script = command.verb === 'click' ? clickScript(command.ref) : typeScript(command.ref, command.text)
-    const got = jsonOf(await page.executeJavaScript(script).catch(() => null))
+    const got = jsonOf(await runOn(page, script))
     if (!got) return fail('That did not work on the page.')
     if (got.ok === true) await settled(page)
     return { ok: got.ok === true, message: String(got.message) }
@@ -256,6 +315,8 @@ export function releaseBrowser(sessionId: string): void {
   for (const p of [...pending.values()]) if (p.request.sessionId === sessionId) p.finish(false)
   allowed.delete(sessionId)
   tabs.delete(sessionId)
+  // Should it be started again, its calls do not wait behind one of before.
+  lines.delete(sessionId)
   touched.delete(sessionId)
   const m = marks.get(sessionId)
   if (m?.timer) clearTimeout(m.timer)

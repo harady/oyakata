@@ -3,13 +3,14 @@ import assert from 'node:assert/strict'
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const userData = tempFolder()
+// As git gives it: the Mac's temporary folder is reached through a link.
+const userData = realpathSync(tempFolder())
 const repo = join(userData, 'project')
 const secondary = join(userData, 'secondary')
 mkdirSync(repo)
@@ -70,15 +71,18 @@ try {
   assert.equal(await command.inputValue(), 'echo retry-ready')
   assert.match(await page.getByRole('alert').innerText(), /try-once-more is taken/i)
   console.log('PASS A failed worktree is reachable from the sidebar with its original input')
-  const image = await app.evaluate(async ({ BrowserWindow }) => {
-    const contents = BrowserWindow.getAllWindows()[0].webContents
-    contents.invalidate()
-    await new Promise((done) => setTimeout(done, 400))
-    return (await contents.capturePage()).toPNG().toString('base64')
-  })
-  const shots = join(appDir, '../..', '.scratch', 'e2e')
-  mkdirSync(shots, { recursive: true })
-  writeFileSync(join(shots, 'worktree-7a-retry.png'), Buffer.from(image, 'base64'))
+  const shot = async (name) => {
+    const image = await app.evaluate(async ({ BrowserWindow }) => {
+      const contents = BrowserWindow.getAllWindows()[0].webContents
+      contents.invalidate()
+      await new Promise((done) => setTimeout(done, 400))
+      return (await contents.capturePage()).toPNG().toString('base64')
+    })
+    const shots = join(appDir, '../..', '.scratch', 'e2e')
+    mkdirSync(shots, { recursive: true })
+    writeFileSync(join(shots, name), Buffer.from(image, 'base64'))
+  }
+  await shot('worktree-7a-retry.png')
 
   git('branch', '-d', branch)
   await page.getByRole('button', { name: 'Retry', exact: true }).click()
@@ -88,6 +92,13 @@ try {
   console.log('PASS Retry creates the chosen worktree and removes the draft row')
 
   // A remote that cannot be reached, with its main branch fetched earlier: said where the session runs.
+  // So is a submodule the main folder uses, whose address cannot be reached either.
+  const library = join(userData, 'no-such-library.git')
+  writeFileSync(join(repo, '.gitmodules'), '[submodule "library"]\n\tpath = libs/library\n\turl = https://example.com/library.git\n')
+  git('add', '.gitmodules')
+  git('update-index', '--add', '--cacheinfo', `160000,${git('rev-parse', 'main').trim()},libs/library`)
+  git('commit', '-q', '-m', 'Use a library')
+  git('config', 'submodule.library.url', library)
   git('remote', 'add', 'origin', join(userData, 'no-such-remote.git'))
   git('update-ref', 'refs/remotes/origin/main', 'main')
   await page.locator('.sidebar .project-head', { hasText: 'project' }).hover()
@@ -99,6 +110,12 @@ try {
   await page.locator('.new-page .start').click()
   const older = page.getByRole('status').filter({ hasText: 'Could not fetch origin/main' })
   await older.waitFor({ timeout: 60_000 })
+  const empty = page.getByRole('status').filter({ hasText: 'Submodules left empty in this worktree: libs/library.' })
+  await empty.waitFor({ timeout: 10_000 })
+  await shot('worktree-7b-submodule.png')
+  await empty.getByRole('button', { name: 'Close', exact: true }).click()
+  await empty.waitFor({ state: 'hidden' })
+  console.log('PASS A submodule that could not be fetched is named, until closed')
   await older.getByRole('button', { name: 'Close', exact: true }).click()
   await older.waitFor({ state: 'hidden' })
   console.log('PASS A worktree made from the copy fetched earlier says so, until closed')

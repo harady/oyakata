@@ -11,7 +11,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -111,6 +111,11 @@ try {
   check('as one commit of both files', git('show', '--name-only', '--format=', 'HEAD').split('\n').sort().join(',') === 'README.md,notes.txt')
   check('and nothing is left uncommitted', git('status', '--porcelain') === '')
   check('the screen says so, and that pushing is for the computer', await until(async () => (await screen.getByRole('status').innerText()).includes('Committed. Push it from the computer.')))
+  // With nothing left to commit, the box that made it goes: what it said stays, the list read again.
+  await until(async () => (await screen.locator('.phone-commit').count()) === 0)
+  await screen.getByRole('button', { name: 'Refresh' }).click()
+  await until(async () => (await screen.getByRole('button', { name: 'Refresh' }).innerText()) === 'Refresh')
+  check('and still says so once the list is read again', (await screen.getByRole('status').innerText().catch(() => '')).includes('Committed. Push it from the computer.'))
 
   // A secret among the changes is never committed from a phone.
   writeFileSync(join(repo, '.env'), 'TOKEN=do-not-commit\n')
@@ -122,6 +127,25 @@ try {
   await screen.getByRole('button', { name: 'Commit', exact: true }).click()
   check('it says to commit on the computer', await until(async () => (await screen.getByRole('status').innerText()).includes('looks like a secret or a key')))
   check('and commits nothing', git('log', '--format=%s').split('\n').length === 2)
+
+  // The commit made, but its answer lost on the way: the screen does not say it failed.
+  rmSync(join(repo, '.env'))
+  await screen.getByRole('button', { name: 'Refresh' }).click()
+  await until(async () => (await screen.locator('.phone-file').count()) === 1)
+  await phone.route('**/api/commit', async (route) => {
+    await route.fetch()
+    await route.abort()
+  })
+  // The box that refused is still open: closed, and opened again.
+  await screen.getByRole('button', { name: 'Cancel' }).click()
+  await screen.getByRole('button', { name: 'Commit all changes' }).click()
+  await screen.getByRole('textbox', { name: 'Commit message' }).fill('Add more')
+  await screen.getByRole('button', { name: 'Commit', exact: true }).click()
+  check('a commit whose answer is lost is made', await until(async () => git('log', '-1', '--format=%s') === 'Add more'), git('log', '--format=%s'))
+  await until(async () => (await screen.locator('.phone-commit').count()) === 0)
+  const lost = await screen.getByRole('status').innerText().catch(() => '')
+  check('and the screen says it is not known whether it was, not that it failed', lost.includes('not known whether the commit was made') && !lost.includes('could not'), lost)
+  await phone.unroute('**/api/commit')
 } finally {
   await app.close().catch(() => {})
 }

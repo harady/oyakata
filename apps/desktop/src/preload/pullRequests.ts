@@ -6,10 +6,14 @@ import type { PullRequestsApi } from '../shared/api'
 export const pullRequestsApi: PullRequestsApi = {
   pullRequests: (roots, links) => ipcRenderer.invoke('pr:list', roots, links),
   checkPullRequestToTie: (root, text) => ipcRenderer.invoke('pr:tie-check', root, text),
+  pullRequestsOverview: (again) => ipcRenderer.invoke('pr:overview', again),
+  linkedPullRequests: (urls) => ipcRenderer.invoke('pr:linked', urls),
   pullRequestChecks: (items) => ipcRenderer.invoke('pr:checks', items),
   listPullRequestReviewComments: (root, number) => ipcRenderer.invoke('pr:review-comments', root, number),
   pullRequestReviewActor: (root, number) => ipcRenderer.invoke('pr:review-actor', root, number),
   writePullRequestReviewComment: (root, number, request) => ipcRenderer.invoke('pr:review-write', root, number, request),
+  pullRequestReviewView: (root, number, url) => ipcRenderer.invoke('pr:review-view', root, number, url),
+  submitPullRequestReview: (root, number, url, login, review) => ipcRenderer.invoke('pr:review-submit', root, number, url, login, review),
   pullRequestActivity: (root, number) => ipcRenderer.invoke('pr:activity', root, number),
   pullRequestParts: (root, number, part) => ipcRenderer.invoke('pr:parts', root, number, part),
   changePullRequestState: (root, branch, confirmedUrl, state) => ipcRenderer.invoke('pr:state', root, branch, confirmedUrl, state),
@@ -23,7 +27,7 @@ export const pullRequestsApi: PullRequestsApi = {
   projectPullRequests: (folder, again) => ipcRenderer.invoke('github:pull-requests', folder, again),
   githubBudget: () => ipcRenderer.invoke('github:budget'),
   pullRequestCheckLog: (root, number, link) => ipcRenderer.invoke('pr:check-log', root, number, link),
-  fixChecksText: (root, number) => ipcRenderer.invoke('pr:fix-checks', root, number),
+  fixChecksText: (root, number, agreed) => ipcRenderer.invoke('pr:fix-checks', root, number, agreed),
   autoFixOn: (sessionId, root, number) => ipcRenderer.invoke('auto-fix:on', sessionId, root, number),
   autoFixOff: (sessionId) => ipcRenderer.invoke('auto-fix:off', sessionId),
   autoFixSessions: () => ipcRenderer.invoke('auto-fix:sessions'),
@@ -31,6 +35,13 @@ export const pullRequestsApi: PullRequestsApi = {
     const handler = () => listener()
     ipcRenderer.on('auto-fix:changed', handler)
     return () => ipcRenderer.removeListener('auto-fix:changed', handler)
+  },
+  takeAutoFixQuestion: () => ipcRenderer.invoke('auto-fix:question'),
+  answerAutoFixQuestion: (sessionId, yes) => ipcRenderer.invoke('auto-fix:answer', sessionId, yes),
+  onAutoFixQuestion: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('auto-fix:asks', handler)
+    return () => ipcRenderer.removeListener('auto-fix:asks', handler)
   },
   openPullRequest: (root, branch) => ipcRenderer.invoke('pr:open', root, branch),
 }

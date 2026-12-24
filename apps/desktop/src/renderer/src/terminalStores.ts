@@ -55,6 +55,11 @@ export function mergeInfo(id: string, next: AgentInfo): void {
 /** A new process, or the session gone: what it said about itself is forgotten. */
 export function clearInfo(sessionId: string): void {
   stoppedSkipping.delete(sessionId)
+  forgetInfo(sessionId)
+}
+
+/** The agent or its process ended: what it said of itself goes, why it was stopped stays (see below). */
+export function forgetInfo(sessionId: string): void {
   if (infos.has(sessionId)) setInfo(sessionId, undefined)
 }
 

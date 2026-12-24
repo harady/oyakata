@@ -4,13 +4,13 @@ import { Terminal } from '@xterm/xterm'
 import { quietSelectionRedraws } from './xtermQuietSelection'
 import { muteReplayReplies } from './xtermReplayInput'
 import type { TerminalLink } from './chatTerminal'
-import { claudePermissionOnScreen, isTerminalShiftEnter, readAgentEndedMark, isTerminalYenKey, osc52Text, terminalClipboardWrites, claudeInputEmpty, claudeInputTyped, codexInputEmpty, selectorOpen, type Session } from '@oyakata/core'
+import { claudePermissionOnScreen, drawsText, isTerminalShiftEnter, readAgentEndedMark, isTerminalYenKey, osc52Text, terminalClipboardWrites, claudeInputEmpty, claudeInputTyped, codexInputEmpty, selectorOpen, type Session } from '@oyakata/core'
 import type { TerminalSize } from '../../shared/api'
 import { t } from './i18n'
 import { droppedFiles } from './files'
 import { entries, currentPool, poolElement, settingsSource, composing, lastInputAt, typedAfterMail, firstMessages, outputAt, startedIn } from './terminalState'
 import type { Drawing, Entry } from './terminalTypes'
-import { mergeInfo } from './terminalStores'
+import { forgetInfo, mergeInfo } from './terminalStores'
 import { hoveredLink, showLinkMenu, openLink, pointAt, providePathLinks } from './terminalLinks'
 import { appearance, terminalTheme } from './terminalAppearance'
 import { replaying, bottomLines, claudeCursorAtPromptStart, screenLines } from './terminalScreen'
@@ -89,11 +89,18 @@ export function drawOutput(id: string, e: Entry, d: Drawing, data: string, again
   }
   if (e.vendor !== 'shell' && !e.agentEnded) {
     const read = readAgentEndedMark(e.agentEndedTail ?? '', data)
-    if (read.seen) e.agentEnded = true
+    if (read.seen) {
+      e.agentEnded = true
+      // Nothing feeds what it said of itself any more (its context count, its model): it is not kept as if it ran.
+      forgetInfo(id)
+    }
     e.agentEndedTail = read.seen ? undefined : read.tail
   }
+  // Until the agent draws something to read, the terminal's and a shell's own codes as it starts
+  // do not count: it reads no keys yet (see drawsText).
   const first = firstMessages.get(id)
-  if (first) first.lastOutputAt = Date.now()
+  const drawing = !!first && (first.lastOutputAt > 0 || drawsText(data))
+  if (drawing) first.lastOutputAt = Date.now()
   d.term.write(data, () => {
     if (e.drawing !== d) return
     if (again) {
@@ -103,14 +110,19 @@ export function drawOutput(id: string, e: Entry, d: Drawing, data: string, again
       if (d.linesBack) d.term.scrollLines(-d.linesBack)
       d.linesBack = 0
     }
-    if (first) first.lastOutputAt = Date.now()
+    if (drawing) first.lastOutputAt = Date.now()
     outputAt.set(id, Date.now())
     if (e.vendor === 'claude') readScreenSoon(id, d)
   })
 }
 
-export function drawExit(d: Drawing, code: number): void {
-  d.term.write(`\r\n\x1b[90m[${t('process exited with code {code}', { code })}]\x1b[0m\r\n`)
+/** What Windows gives a program that Ctrl+C or the closing of its console ended, signed or not. */
+const INTERRUPTED = 0xc000013a
+
+/** `code` is null for one stopped from the app: the code it ended with then says nothing to the person. */
+export function drawExit(d: Drawing, code: number | null): void {
+  const said = code === null || code >>> 0 === INTERRUPTED ? t('process stopped') : t('process exited with code {code}', { code })
+  d.term.write(`\r\n\x1b[90m[${said}]\x1b[0m\r\n`)
 }
 
 /** How long Claude Code's screen is left to settle before its bottom lines are read. */
@@ -233,6 +245,10 @@ export function makeDrawing(session: Session, e: Entry): Drawing {
   // Words being put together with an IME are not in the terminal yet; nothing is typed over them.
   host.addEventListener('compositionstart', () => composing.add(session.id))
   host.addEventListener('compositionend', () => composing.delete(session.id))
+  // Taken out of its pane with the keyboard in it, it hears no end of them, only that the keyboard left.
+  host.addEventListener('focusout', () => {
+    if (!host.contains(document.activeElement)) composing.delete(session.id)
+  })
   // The key handler holds what is the terminal's own: Shift+Enter in an agent's terminal, and a few keys by platform.
   const platformKey = (e: KeyboardEvent): boolean => {
     if (window.oyakata.platform === 'darwin') {
@@ -293,6 +309,7 @@ export function makeDrawing(session: Session, e: Entry): Drawing {
       else if (data === '\x7f' || data === '\b' || data === '\x1b[3~') draftLength = Math.max(0, draftLength - 1)
       else if (isTextKey(data) && (draftLength || data.trim())) draftLength += [...data].length
     }
+    d.typedLength = draftLength
     forwardKeys(session.id, data, e.vendor === 'claude' && isTextKey(data) && sendLeftoverMailFirst(session.id))
     const at = Date.now()
     const previousInputAt = lastInputAt.get(session.id) ?? 0

@@ -16,14 +16,13 @@ By system first, then by agent. If you hit one that is not here, see [Troublesho
 - The sign-in check runs through `cmd.exe` and gives up after 20 seconds.
 - In a terminal session, Claude Code's model, effort, fast mode and context chips come from its status line, which needs a POSIX shell (Git Bash, which Claude Code needs too). Without one, the chips show what the session started with. A chat gets the model and the context from the agent's own events; effort and fast mode are what it started with.
 
-### Windows with WSL
+### WSL and other machines
 
-- Agents inside a WSL distribution are not managed by Oyakata yet. One started there shows no status and cannot use the `oyakata` command, and its chat, history, usage and sign-in are not read. See [Using Oyakata with WSL](wsl.md); if you need it, open an issue.
+- A session can run in a folder inside a WSL distribution, or on a computer over SSH (beta). Most of the `oyakata` command and status from hooks in a terminal for agents other than Claude Code and Codex are not there yet. See [Working on another machine](another-machine.md#what-does-not-work-there-yet); if you need one of these, open an issue.
 
 ### Linux
 
-- The Linux build is experimental.
-- Closing the last window quits the app and stops its agents (on Windows and macOS it stays in the tray). Check for running work before you close it.
+- Closing the last window leaves the agents running, but not the app: scheduled tasks, bots, notifications and the phone wait until it starts again (on Windows and macOS it stays in the tray).
 - The AppImage starts Oyakata without Chromium's sandbox on systems that restrict it. The .deb and .rpm do not have this limit. See [Install and update](install-and-update.md).
 
 ### Claude Code

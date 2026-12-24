@@ -1,6 +1,60 @@
 !include "LogicLib.nsh"
+!include "FileFunc.nsh"
 
 !ifdef BUILD_UNINSTALLER
+  # Something of the app cannot be closed. Ask whether to try again; the error flag is set when not.
+  # The builder makes every uninstall silent once it is confirmed, so the command line tells whether
+  # someone is there to answer: with /S nothing is shown. Without /SD the message shows all the same.
+  Function un.AskToRetry
+    Push $R0
+    Push $R1
+    ${GetParameters} $R0
+    ClearErrors
+    ${GetOptions} $R0 "/S" $R1
+    ${If} ${Errors}
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(appCannotBeClosed)" IDCANCEL stop
+      ClearErrors
+      Goto done
+    ${EndIf}
+    stop:
+      SetErrors
+    done:
+    Pop $R1
+    Pop $R0
+  FunctionEnd
+
+  # Windows keeps a program's file in use until the last process of it is gone. Wait for that, 10
+  # seconds at most; the error flag is set when it is still in use then. Asking to write tells it
+  # (error 32) and changes nothing; asking to delete is allowed even while the program runs.
+  Function un.WaitUntilFree
+    Exch $0
+    Push $1
+    Push $2
+    Push $3
+    StrCpy $3 0
+    ${Do}
+      System::Call 'kernel32::CreateFileW(w r0, i 2, i 7, p 0, i 3, i 0, p 0) p .r1 ?e'
+      Pop $2
+      ${If} $1 <> -1
+        System::Call 'kernel32::CloseHandle(p r1)'
+        ${ExitDo}
+      ${EndIf}
+      ${If} $2 <> 32
+        ${ExitDo}
+      ${EndIf}
+      IntOp $3 $3 + 1
+      Sleep 100
+    ${LoopUntil} $3 >= 100
+    ClearErrors
+    ${If} $3 >= 100
+      SetErrors
+    ${EndIf}
+    Pop $3
+    Pop $2
+    Pop $1
+    Pop $0
+  FunctionEnd
+
   # Check before removing any files if a host without a usable note still holds the runtime.
   Function un.CheckSessionHostRuntime
     ClearErrors
@@ -16,14 +70,13 @@
         System::Call 'kernel32::GetFileAttributesW(w "$0\$2\oyakata-host.exe") i .r3'
         IntOp $3 $3 & 0x410
         ${If} $3 = 0
-          # Open with DELETE access and allow sharing. This does not change the file.
-          System::Call 'kernel32::CreateFileW(w "$0\$2\oyakata-host.exe", i 0x10000, i 7, p 0, i 3, i 0, p 0) p .r3'
-          ${If} $3 = -1
+          Push "$0\$2\oyakata-host.exe"
+          Call un.WaitUntilFree
+          ${If} ${Errors}
             FindClose $1
             SetErrors
             Return
           ${EndIf}
-          System::Call 'kernel32::CloseHandle(p r3)'
         ${EndIf}
       ${EndIf}
       ClearErrors
@@ -88,6 +141,7 @@
         System::Call 'kernel32::GetFileAttributesW(w r0) i .r3'
         IntOp $3 $3 & 0x410
         ${If} $3 = 0x10
+          stopSessionHost:
           ClearErrors
           ${If} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
             ExecWait '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --stop-session-host-for-uninstall' $3
@@ -111,7 +165,10 @@
   Goto sessionHostReady
 
 sessionHostStillRunning:
-  MessageBox MB_OK|MB_ICONEXCLAMATION "$(appCannotBeClosed)" /SD IDOK
+  Call un.AskToRetry
+  ${IfNot} ${Errors}
+    Goto stopSessionHost
+  ${EndIf}
   SetErrorLevel 1
   Abort
 
@@ -139,6 +196,31 @@ sessionHostReady:
       ClearErrors
       Pop $0
     ${EndIf}
+    # The files are removed next, each tried once, and then the entry in the list of installed apps.
+    # Remove the program first, trying again for 10 seconds: a process of it can still be ending (the
+    # app was started a moment ago to stop its host), or a scanner can have it open. If it stays, stop
+    # here, so the entry is still there to uninstall it with.
+    removeProgram:
+    Push $0
+    StrCpy $0 0
+    ${Do}
+      Delete "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+      ${IfNot} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+        ${ExitDo}
+      ${EndIf}
+      IntOp $0 $0 + 1
+      Sleep 100
+    ${LoopUntil} $0 >= 100
+    Pop $0
+    ${If} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+      Call un.AskToRetry
+      ${IfNot} ${Errors}
+        Goto removeProgram
+      ${EndIf}
+      SetErrorLevel 1
+      Abort
+    ${EndIf}
+    ClearErrors
     # Open at login (Settings > General): the app's entry in the user's list of programs run at
     # sign-in, named by its app ID, and the mark Task Manager keeps of whether it is turned on.
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APP_ID}"

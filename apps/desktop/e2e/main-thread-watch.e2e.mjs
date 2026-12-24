@@ -1,5 +1,6 @@
 // The main process held up tells the app's log: one long piece of work, and many small ones keeping
-// it busy for ten seconds (as a page asking for the same thing over and over).
+// it busy for ten seconds (as a page asking for the same thing over and over). A worker of the
+// process kept busy as long (one reads long conversations) tells nothing: the windows answer.
 //
 //   pnpm build && node e2e/main-thread-watch.e2e.mjs
 import assert from 'node:assert/strict'
@@ -39,27 +40,32 @@ try {
   assert.match(held, / warn The main process was held up for \d+(\.\d)? s; its own CPU meanwhile \d+% of a core; the computer just after: \d+ of \d+ MB free, processors \d+% busy$/)
   const late = Number(/held up for ([\d.]+) s/.exec(held)[1])
   assert(late >= 1 && late <= 3.3, held)
-  // Many small pieces, one after another, for 6 s, while the main process's wall clock runs five
-  // times as fast: its looks, 2 s apart, then see 10 s of clock each, so ten seconds of being busy
-  // are told after two of them (a little over 20 s, when the look that told the hold also counts as busy). (The looks are timed by the process's own timers and by CPU time,
-  // which keep their pace.) A thread of the process works alongside, as its CPU time is what is
-  // read: on a computer busy with other things (other checks running at a low priority), the
-  // pieces alone may get less than the share that counts as busy.
+  // From here the main process's wall clock runs five times as fast: its looks, 2 s apart, then see
+  // 10 s of clock each, so ten seconds of being busy are told after two of them (a little over 20 s,
+  // when a look before also counts as busy). (The looks are timed by the process's own timers and by
+  // CPU time, which keep their pace.) A worker busy for three looks and more tells nothing.
   await app.evaluate(() => new Promise((done) => {
-    const { Worker } = process.getBuiltinModule('node:worker_threads')
-    new Worker('const end = Date.now() + 6000; while (Date.now() < end);', { eval: true }).unref()
     const realNow = Date.now
     const began = realNow()
+    globalThis.realNow = realNow
     Date.now = () => began + (realNow() - began) * 5
-    const end = realNow() + 6_000
+    const { Worker } = process.getBuiltinModule('node:worker_threads')
+    new Worker('const end = Date.now() + 7000; while (Date.now() < end);', { eval: true }).once('exit', done)
+  }))
+  assert.deepEqual(lines(/has been busy/), [], 'a busy worker does not count')
+  // Many small pieces, one after another, till they are told: on a computer busy with other things
+  // (other checks running at a low priority), some looks see less than the share that counts as busy.
+  await app.evaluate(() => {
+    const end = globalThis.realNow() + 30_000
     const piece = () => {
-      const until = realNow() + 5
-      while (realNow() < until);
-      if (realNow() < end) setImmediate(piece)
-      else done()
+      const until = globalThis.realNow() + 5
+      while (globalThis.realNow() < until);
+      if (globalThis.realNow() < end && !globalThis.busyTold) setImmediate(piece)
     }
     piece()
-  }))
+  })
+  assert(await until(() => lines(/has been busy/).length > 0, 30_000), 'kept busy is told')
+  await app.evaluate(() => void (globalThis.busyTold = true))
   const told = () => lines(/main process/).join('\n')
   assert(await until(() => lines(/no longer busy/).length > 0, 6_000), 'its end is told:\n' + told())
   const busy = lines(/has been busy/)

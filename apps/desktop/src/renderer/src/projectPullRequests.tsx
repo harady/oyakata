@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { stackDepth, type ProjectPullRequest, type PullRequest } from '@oyakata/core'
 import type { ProjectPullRequestsReply } from '../../shared/api'
-import { t } from './i18n'
+import { dateLocale, t } from './i18n'
 
 type Scope = 'review' | 'mine' | 'all'
 
@@ -97,7 +97,7 @@ export function ProjectPullRequestsDialog({ folder, onOpen, onClose }: {
                 pr.author,
                 pr.head,
               ].filter(Boolean).join(' · ')}
-              {pr.updatedAt && <> · <time dateTime={pr.updatedAt}>{new Date(pr.updatedAt).toLocaleString()}</time></>}
+              {pr.updatedAt && <> · <time dateTime={pr.updatedAt}>{new Date(pr.updatedAt).toLocaleString(dateLocale())}</time></>}
             </p>
           </li>
         })}

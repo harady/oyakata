@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { outsideWindows, placeForDrop, restoreWindowPlace, restoreWindows } from './windowPlace.ts'
+import { outsideWindows, placeForDrop, reachablePlace, restoreWindowPlace, restoreWindows } from './windowPlace.ts'
 
 const screen = { x: 0, y: 0, width: 1920, height: 1040 }
 const right = { x: 1920, y: 0, width: 2560, height: 1400 }
@@ -76,4 +76,14 @@ test('a tab let go outside every window opens one there, whole on that screen', 
   // Near an edge it is moved in, and one larger than the screen fits it.
   assert.deepEqual(placeForDrop({ x: 1900, y: 1030 }, size, [screen, right]), { x: 720, y: 240, ...size })
   assert.deepEqual(placeForDrop({ x: 10, y: 10 }, { width: 2560, height: 1400 }, [screen, right]), { ...screen })
+})
+
+test('a window left on a screen that was unplugged comes back to the main one', () => {
+  // On the right-hand screen, which is gone: centered on the one left, as big as fits.
+  assert.deepEqual(reachablePlace({ x: 2000, y: 100, width: 1200, height: 800 }, [screen]), { x: 360, y: 120, width: 1200, height: 800 })
+  assert.deepEqual(reachablePlace({ x: 2000, y: 100, width: 3000, height: 2000 }, [screen]), { x: 0, y: 0, width: 1920, height: 1040 })
+  // Still shown by a screen: left where it is.
+  assert.equal(reachablePlace({ x: 100, y: 50, width: 1200, height: 800 }, [screen]), null)
+  assert.equal(reachablePlace({ x: 2000, y: 100, width: 1200, height: 800 }, [screen, right]), null)
+  assert.equal(reachablePlace({ x: 2000, y: 100, width: 1200, height: 800 }, []), null)
 })

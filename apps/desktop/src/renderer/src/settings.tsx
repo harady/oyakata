@@ -2,7 +2,7 @@
 // groups on the left and shows one at a time; every change is saved at once,
 // so there is no Save button and nothing to hand-edit.
 
-import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from 'react'
+import { type ClipboardEvent, type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from 'react'
 import {
   BROWSER_IDLE_HOURS,
   BROWSER_ZOOM_STEPS,
@@ -13,6 +13,7 @@ import {
   hasLaunchOptions,
   allowsSkippingPermissions,
   compactsIdleClaude,
+  continuesLimitedChats,
   suggestsPrompts,
   followUpsOf,
   sendsWithModifierEnter,
@@ -46,7 +47,9 @@ import {
   setAgentShown,
   setVendorSessionView,
   canStartAsChat,
+  envFromDotenv,
   setVendorEnv,
+  unusedEnvLines,
   CHAT_TEXT_CHOICES,
   chatTextSize,
   CHAT_WIDTH_CHOICES,
@@ -85,7 +88,9 @@ import {
   projectPreference,
   cleanLaunchOptions,
   type RepositoryPreference,
+  setWorktreeArchive,
   setWorktreeSetup,
+  worktreeArchive,
   worktreeSetup,
   vendorCommand,
   VENDORS,
@@ -109,14 +114,16 @@ import {
   vendorAccounts,
   type AccountVendor,
   type VendorAccount,
+  isHere,
 } from '@oyakata/core'
 import { LaunchOptionFields, SignInNote, useAgentCheck, useAgentUpdate } from './agents'
 import { CopyTextButton } from './chatMarkdown'
 import type { AppInfo, MemorySnapshot, ProjectTools, UpdateStatus } from '../../shared/api'
-import { t, tAt } from './i18n'
+import { dateLocale, t, tAt } from './i18n'
 import { McpServers } from './mcpServers'
 import { InstructionFiles } from './instructionFilesList'
 import { SettingRow, SwitchRow } from './settingRow'
+import { SettingsFileSettings } from './settingsFile'
 import { ProjectFoldersSetting } from './projectFoldersSetting'
 import { PlusIcon } from './badges'
 import { KeepAwakeSetting } from './keepAwake'
@@ -178,6 +185,8 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     resources: ['Memory usage', 'Resources'],
     updates: 'Updates',
     'usage-data': ['Share usage counts', 'Privacy'],
+    'settings-export': ['Export', 'Settings file', 'Backup', 'New computer'],
+    'settings-import': ['Import', 'Settings file', 'Restore', 'New computer'],
     version: 'Version',
     'update-source': 'Update from',
     'update-mode': ['Automatic updates', 'Download automatically', 'Notify only', 'Off'],
@@ -195,6 +204,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'hide-detached-worktrees': 'Hide detached worktrees',
     'repository-preferences': ['Repository preferences', 'Create worktrees from', 'Other folders', 'Sidebar badge'],
     'worktree-setup': 'Setup command for new worktrees',
+    'worktree-archive': 'Archive command',
     'github-budget': 'GitHub API budget',
   },
   agents: {
@@ -203,6 +213,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'agent-status-hooks': 'Agent status hooks',
     'follow-ups': ['Messages sent while an agent works', 'Queue', 'Steer', 'After the turn', 'Into the turn', 'Ctrl+Enter'],
     'compact-idle-claude': ['Compact idle Claude conversations', 'Compact'],
+    'continue-limited-chats': ['Continue chats when the usage limit resets', 'Usage limit'],
     'claude-prompt-suggestions': 'Suggest the next message in Claude Code chats',
     'other-agents': 'Other agents',
     'agent-add': 'Add your own',
@@ -352,7 +363,7 @@ export function SettingsDialog(props: { state: AppState; update: Update; onClose
               </ul>
             ) : <p className="hint" role="status">{t('No settings found')}</p>)}
             <div hidden={searching}>
-              {group === 'general' && <GeneralGroup settings={settings} shareUsageCounts={props.state.shareUsageCounts} update={props.update} />}
+              {group === 'general' && <GeneralGroup state={props.state} settings={settings} shareUsageCounts={props.state.shareUsageCounts} update={props.update} />}
               {group === 'new-sessions' && <NewSessionsGroup state={props.state} settings={settings} update={props.update} folder={props.folder} />}
               {group === 'agents' && <AgentsGroup state={props.state} settings={settings} update={props.update} />}
               {group === 'terminal' && <TerminalGroup settings={settings} update={props.update} />}
@@ -365,7 +376,7 @@ export function SettingsDialog(props: { state: AppState; update: Update; onClose
   )
 }
 
-function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCounts?: boolean; update: Update }) {
+function GeneralGroup(props: { state: AppState; settings: AppSettings | undefined; shareUsageCounts?: boolean; update: Update }) {
   const hiddenUsage = useHiddenUsageVendors()
   const theme = themeSetting(props.settings)
   const language = languageSetting(props.settings)
@@ -579,6 +590,7 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
       <BrowserSettings settings={props.settings} update={props.update} />
       <UpdateSettings settings={props.settings} update={props.update} />
       <UsageDataSetting enabled={props.shareUsageCounts !== false} update={props.update} />
+      <SettingsFileSettings state={props.state} update={props.update} />
     </>
   )
 }
@@ -633,7 +645,7 @@ function UsageDataSetting({ enabled, update }: { enabled: boolean; update: Updat
 function MemorySettings() {
   const [sample, setSample] = useState<MemorySnapshot | null>()
   const [busy, setBusy] = useState(false)
-  const gib = (bytes: number) => (bytes / 1024 ** 3).toLocaleString(undefined, { maximumFractionDigits: 1 })
+  const gib = (bytes: number) => (bytes / 1024 ** 3).toLocaleString(dateLocale(), { maximumFractionDigits: 1 })
   const measure = async () => {
     setBusy(true)
     setSample(await window.oyakata.memorySnapshot().catch(() => null))
@@ -902,7 +914,7 @@ function NewSessionsGroup(props: { state: AppState; settings: AppSettings | unde
       {AGENT_VENDORS.map((v) => (
         <DefaultsRow key={v.id} vendor={v.id} settings={props.settings} update={props.update} />
       ))}
-      <WorktreeSettings settings={props.settings} update={props.update} />
+      <WorktreeSettings state={props.state} settings={props.settings} update={props.update} />
       <GitHubBudgetSetting />
       <WorktreeSetupSettings state={props.state} update={props.update} />
       <RepositoryPreferencesSettings state={props.state} update={props.update} folder={props.folder} />
@@ -927,7 +939,7 @@ function GitHubBudgetSetting() {
   return <SettingRow {...settingTarget('github-budget')} name={t('GitHub API budget')}
     below={result?.ok ? <ul className="github-budget-rows">
       {result.rows.map((row) => <li key={row.kind}>{t('{kind}: {remaining} of {limit} remaining', { kind: names[row.kind], remaining: row.remaining, limit: row.limit })}
-        {row.reset > 0 && <small>{t('Resets at {time}', { time: new Date(row.reset * 1000).toLocaleString() })}</small>}
+        {row.reset > 0 && <small>{t('Resets at {time}', { time: new Date(row.reset * 1000).toLocaleString(dateLocale()) })}</small>}
       </li>)}
     </ul> : result && <p className="hint" role="status">{t(result.error)}</p>}>
     <button type="button" className="mini" disabled={loading} onClick={() => void load()}>{t(loading ? 'Loading…' : 'Check budget')}</button>
@@ -935,8 +947,10 @@ function GitHubBudgetSetting() {
 }
 
 /** Where new sessions' worktrees go, and what their branches start with. */
-function WorktreeSettings(props: { settings: AppSettings | undefined; update: Update }) {
+function WorktreeSettings(props: { state: AppState; settings: AppSettings | undefined; update: Update }) {
   const { folder, branchPrefix } = worktreeOptions(props.settings)
+  // The folder is one of this computer (see createFarWorktree): said to those who work on another machine too.
+  const elsewhere = !!folder && [...props.state.sessions.map((s) => s.cwd), ...(props.settings?.trustedFolders ?? [])].some((place) => !isHere(place))
   const [draft, setDraft] = useState(props.settings?.branchPrefix ?? DEFAULT_BRANCH_PREFIX)
   const usable = cleanBranchPrefix(draft) !== undefined
   const choose = async () => {
@@ -949,7 +963,10 @@ function WorktreeSettings(props: { settings: AppSettings | undefined; update: Up
       <SettingRow {...settingTarget('worktree-location')} name={t('Location')}
         state={<p className="worktree-location" title={folder}>
           {folder ? `${folder}${window.oyakata.platform === 'win32' ? '\\' : '/'}<${t('repository')}>` : t('Inside the repository (.claude/worktrees)')}
-        </p>}>
+        </p>}
+        note={elsewhere ? t(window.oyakata.platform === 'win32'
+          ? 'For folders over SSH or in WSL, inside the repository (.claude/worktrees).'
+          : 'For folders over SSH, inside the repository (.claude/worktrees).') : undefined}>
         <div className="update-row">
           <button onClick={() => void choose()}>{folder ? t('Change folder…') : t('Use a folder…')}</button>
           {folder && (
@@ -1106,10 +1123,11 @@ function ProjectAgentSettings(props: { state: AppState; folder: string; update: 
   )
 }
 
-/** Each project's command for its new worktrees, and whether the agent waits for it. */
+/** Each project's command for its new worktrees, and whether the agent waits for it; and the one before a worktree is deleted. */
 function WorktreeSetupSettings(props: { state: AppState; update: Update }) {
   const platform = window.oyakata.platform
-  const saved = Object.values(props.state.settings?.worktreeSetups ?? {})
+  const settings = props.state.settings
+  const saved = [...Object.values(settings?.worktreeSetups ?? {}), ...Object.values(settings?.worktreeArchives ?? {})]
   // The projects there are sessions in, and those with a command already.
   const folders = new Map<string, string>()
   for (const folder of [...props.state.sessions.map(projectFolder), ...saved.map((s) => s.folder)]) if (folder) folders.set(projectKey(folder, platform), folder)
@@ -1125,6 +1143,12 @@ function WorktreeSetupSettings(props: { state: AppState; update: Update }) {
         : t('Projects show here once they have a session, or one being set up on the New session page.')}</p>
       {sorted.map((folder) => (
         <SetupRow key={projectKey(folder, platform)} folder={folder} settings={props.state.settings} update={props.update} />
+      ))}
+      <h3 className="setting-group" {...settingTarget('worktree-archive')}>{t('Archive command')}</h3>
+      <p className="hint">{t('Runs in a worktree of the project before it is deleted, for example to stop its containers. If it fails or takes more than 2 minutes, the worktree is kept and you are asked.')}</p>
+      <p className="hint">{t('A repository can also carry one in oyakata.yaml (scripts: archive:). It runs after you have seen and allowed it, and only when no command is set here. It receives the same variables.')}</p>
+      {sorted.map((folder) => (
+        <ArchiveRow key={projectKey(folder, platform)} folder={folder} settings={props.state.settings} update={props.update} />
       ))}
     </>
   )
@@ -1154,6 +1178,26 @@ function SetupRow(props: { folder: string; settings: AppSettings | undefined; up
           {t('Start the agent after setup')}
         </label>
       </div>
+    </SettingRow>
+  )
+}
+
+function ArchiveRow(props: { folder: string; settings: AppSettings | undefined; update: Update }) {
+  const platform = window.oyakata.platform
+  const [draft, setDraft] = useState(worktreeArchive(props.settings, [props.folder], platform)?.command ?? '')
+  const name = folderName(props.folder)
+  return (
+    <SettingRow className="setup-row" name={name} title={props.folder}>
+      <input
+        className="setup-command"
+        aria-label={t('Archive command for {folder}', { folder: name })}
+        value={draft}
+        placeholder="docker compose down"
+        spellCheck={false}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => props.update((s) => setWorktreeArchive(s, props.folder, draft, platform))}
+        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+      />
     </SettingRow>
   )
 }
@@ -1213,6 +1257,10 @@ function AgentsGroup(props: { state: AppState; settings: AppSettings | undefined
         note={t('A Claude Code conversation over 200,000 tokens that has waited nearly an hour is compacted before its cache expires, so the next turn does not read it all again.')}
         checked={compactsIdleClaude(props.settings)}
         onChange={(on) => props.update((s) => updateSettings(s, { compactIdleClaude: on }))} />
+      <SwitchRow {...settingTarget('continue-limited-chats')} name={t('Continue chats when the usage limit resets')}
+        note={t('When a usage limit stops a Claude Code or Codex chat, its agent is asked to carry on once the limit is lifted, one chat at a time. Chats already stopped when you turn this on are not included.')}
+        checked={continuesLimitedChats(props.settings)}
+        onChange={(on) => props.update((s) => updateSettings(s, { continueLimitedChats: on }))} />
       <SwitchRow {...settingTarget('claude-prompt-suggestions')} name={t('Suggest the next message in Claude Code chats')}
         note={t('Claude Code predicts what you may send next and shows it faintly in the empty message box; Tab or → puts it in the box. It asks for a short extra request after each reply, which counts toward your plan. Applies when a chat starts.')}
         checked={suggestsPrompts(props.settings)}
@@ -1312,6 +1360,31 @@ function OtherAgentRows(props: { settings: AppSettings | undefined; update: Upda
 function EnvField(props: { vendor: VendorId; settings: AppSettings | undefined; update: Update }) {
   const saved = props.settings?.agentEnv?.[props.vendor] ?? ''
   const [draft, setDraft] = useState(saved)
+  // Said once a text is done with, not at each key: half a line is not a wrong one.
+  const [checked, setChecked] = useState<string | null>(saved)
+  const [leftOut, setLeftOut] = useState<string[]>([])
+  const unused = checked === null ? null : unusedEnvLines(checked)
+  const numbers = (lines: number[]) => lines.join(', ')
+  const notes = [
+    leftOut.length > 0 && t('Left out, as a value must be on one line with no spaces at its ends: {names}', { names: leftOut.join(', ') }),
+    !!unused?.notPairs.length && t('Not used, as not a usable NAME=value: line {lines}', { lines: numbers(unused.notPairs) }),
+    !!unused?.ownNames.length && t('Not used, as names that start with OYAKATA_ are for the app: line {lines}', { lines: numbers(unused.ownNames) }),
+    !!unused?.longValues.length && t('Not used, as the value is longer than 4,096 characters: line {lines}', { lines: numbers(unused.longValues) }),
+    unused?.pastEnd !== undefined && t('Not used from line {line} on: at most 64 lines and 8,192 characters are kept.', { line: unused.pastEnd }),
+  ].filter((note) => typeof note === 'string')
+  /** Lines of a .env file, pasted where a line starts, go in as the lines this box takes. */
+  const paste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const box = e.currentTarget
+    const before = box.value.slice(0, box.selectionStart)
+    const pasted = e.clipboardData.getData('text/plain')
+    if (!pasted || (before && !before.endsWith('\n'))) return
+    const read = envFromDotenv(pasted)
+    if (read.text === pasted && !read.leftOut.length) return
+    e.preventDefault()
+    // As typed, so that undo takes it back.
+    if (read.text) document.execCommand('insertText', false, read.text)
+    setLeftOut(read.leftOut)
+  }
   return (
     <details className="agent-env" open={saved !== '' || undefined}>
       <summary>{t('Environment variables')}</summary>
@@ -1321,10 +1394,12 @@ function EnvField(props: { vendor: VendorId; settings: AppSettings | undefined; 
         placeholder="NAME=value"
         spellCheck={false}
         aria-label={t('Environment variables for {agent}', { agent: vendorProgram(props.vendor) })}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => props.update((s) => setVendorEnv(s, props.vendor, draft))}
+        onChange={(e) => { setDraft(e.target.value); setChecked(null); setLeftOut([]) }}
+        onPaste={paste}
+        onBlur={() => { setChecked(draft); props.update((s) => setVendorEnv(s, props.vendor, draft)) }}
       />
-      <p className="hint">{t('One NAME=value a line. New sessions start with them. They are saved as plain text: keep secrets such as API keys out.')}</p>
+      <div role="status">{notes.map((note) => <p key={note} className="hint warn">{note}</p>)}</div>
+      <p className="hint">{t('One NAME=value a line, or paste a .env file. New sessions start with them. They are saved as plain text: keep secrets such as API keys out.')}</p>
     </details>
   )
 }
@@ -1472,7 +1547,7 @@ function ExtraAgentRow(props: { vendor: VendorId; settings: AppSettings | undefi
 
 /**
  * An agent of the person's own that also speaks the Agent Client Protocol: the command line that
- * starts it so (`mytool acp`), which lets it open as a chat. Experimental: the app shows only what
+ * starts it so (`mytool acp`), which lets it open as a chat. In beta: the app shows only what
  * the agent says of itself.
  */
 function ChatCommandField(props: { vendor: VendorId; settings: AppSettings | undefined; update: Update }) {
@@ -1493,7 +1568,7 @@ function ChatCommandField(props: { vendor: VendorId; settings: AppSettings | und
   const id = `agent-acp-${props.vendor}`
   return (
     <div className="agent-acp">
-      <label htmlFor={id}>{t('Chat command (ACP, experimental)')}</label>
+      <label htmlFor={id}>{t('Chat command (ACP, beta)')}</label>
       <input id={id} value={draft} placeholder={t('For example mytool acp')} spellCheck={false} maxLength={512}
         onChange={(e) => setDraft(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === 'Enter' && save()} />
       <p className="hint">{t('For an agent that speaks the Agent Client Protocol: it can then open as a chat. Sign in to it in a terminal first.')}</p>

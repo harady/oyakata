@@ -39,20 +39,28 @@ function windowsLauncher() {
 
 /**
  * Puts the terminal library the session host uses on other machines beside the main process's code
- * (see src/main/farParts.ts). It is node-pty 1.2.0-beta.13 (`node-pty-windows-part` in package.json),
- * whole: the version the app itself runs on has no ready-made part for Linux, this one has, and
- * its scripts belong to its part. Only read there, never loaded, so it may stay in the app's archive.
+ * (see src/main/farParts.ts), its scripts with the parts that belong to them. For a Linux it is node-pty
+ * 1.2.0-beta.13 (`node-pty-windows-part` in package.json), whole: the version the app itself runs on has
+ * no ready-made part for Linux, this one has. For Windows it is what the app itself runs on there (patched,
+ * see scripts/pty-windows-part.mjs): the newer one tells a terminal's process only later, and the host ends
+ * terminals by it. Only read there, never loaded, so it may stay in the app's archive.
  */
 function farTerminalLibrary() {
   return {
     name: 'oyakata-far-terminal-library',
     writeBundle(output: { dir?: string }) {
       if (!output.dir) return
-      const from = dirname(createRequire(join(__dirname, 'package.json')).resolve('node-pty-windows-part/package.json'))
-      const wanted = /^(package\.json|LICENSE|lib|lib\/.*(?<!\.map)(?<!\.test\.js)|prebuilds|prebuilds\/linux-(x64|arm64)(\/pty\.node)?)$/
-      cpSync(from, resolve(output.dir, 'far/node-pty'), { recursive: true, filter: (path) => path === from || wanted.test(relative(from, path).split(sep).join('/')) })
-      for (const arch of ['x64', 'arm64']) {
-        if (!existsSync(resolve(output.dir, `far/node-pty/prebuilds/linux-${arch}/pty.node`))) throw new Error(`The terminal library has no part for Linux on ${arch}`)
+      for (const { library, to, parts } of [
+        { library: 'node-pty-windows-part', to: 'node-pty', parts: ['x64', 'arm64'].flatMap((arch) => [`linux-${arch}/pty.node`, `darwin-${arch}/pty.node`, `darwin-${arch}/spawn-helper`]) },
+        { library: 'node-pty', to: 'node-pty-win32', parts: ['x64', 'arm64'].flatMap((arch) => ['conpty.node', 'conpty_console_list.node'].map((part) => `win32-${arch}/${part}`)) },
+      ]) {
+        const from = dirname(createRequire(join(__dirname, 'package.json')).resolve(`${library}/package.json`))
+        const wanted = /^(package\.json|LICENSE|lib|lib\/.*(?<!\.map)(?<!\.test\.js))$/
+        cpSync(from, resolve(output.dir, 'far', to), { recursive: true, filter: (path) => path === from || wanted.test(relative(from, path).split(sep).join('/')) })
+        for (const part of parts) {
+          if (!existsSync(join(from, 'prebuilds', part))) throw new Error(`The terminal library has no part ${part}`)
+          cpSync(join(from, 'prebuilds', part), resolve(output.dir, 'far', to, 'prebuilds', part))
+        }
       }
     },
   }
@@ -99,6 +107,7 @@ export default defineConfig({
           far: resolve(__dirname, 'src/host/far.ts'),
           'history-worker': resolve(__dirname, 'src/main/historyWorker.ts'),
           'chat-worker': resolve(__dirname, 'src/main/chatWorker.ts'),
+          'folder-worker': resolve(__dirname, 'src/main/folderWorker.ts'),
           'usage-worker': resolve(__dirname, 'src/main/usageWorker.ts'),
         },
         // Native module: loaded from node_modules at runtime, never bundled.

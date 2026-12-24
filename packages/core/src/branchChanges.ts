@@ -31,6 +31,12 @@ export interface BranchChanges {
   base: string | null
   /** More new files than are listed. */
   more?: true
+  /** Git (or the folder) could not be read: an empty or short list says nothing about what changed. */
+  unread?: true
+  /** The folder is on another machine, which is not connected now (`unread` too). */
+  apart?: true
+  /** The folder is not trusted yet, and some of its changes are not told until it is. */
+  untrusted?: true
 }
 
 /** Which of the two groups a file's change is in. */
@@ -65,6 +71,8 @@ export function parseNumstat(out: string): BranchFile[] {
       path = parts[++i] ?? ''
       if (!oldPath || !path) continue
     }
+    // A file that clashes in a merge is named twice, one after the other: as unmerged, then with its lines.
+    if (!oldPath && files.at(-1)?.path === path) files.pop()
     files.push({ path, ...(oldPath ? { oldPath } : {}), added: binary ? 0 : Number(m[1]), removed: binary ? 0 : Number(m[2]), ...(binary ? { binary: true as const } : {}), ...(created.has(path) ? { created: true as const } : {}) })
   }
   return files

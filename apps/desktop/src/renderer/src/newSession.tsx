@@ -27,9 +27,14 @@ import {
   setupUrlIn,
   vendorById,
   vendorProgram,
+  seenText,
   worktreeNameFrom,
   type AgentReadiness,
   type LaunchOptions,
+  type Machine,
+  parsePlace,
+  placePlatform,
+  placeText,
   type PullRequestToWorkOn,
   githubWorkItem,
   type Session,
@@ -40,30 +45,50 @@ import {
   setupLine,
   acpCommandLine,
 } from '@oyakata/core'
+import { ApiKeyNote } from './apiKeyNote'
 import { ChipMenu, MenuItem, MenuList, SessionOptionsChips, useAgentCheck, useAgentUpdate } from './agents'
 import { AgentMark, BranchIcon } from './agentMark'
 import { openFile } from './files'
+import { machineOf } from './moveSends'
 import { AttachmentList, namedImage, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { CloneFromUrl } from './cloneFromUrl'
+import { FarFolder, farFolderLabel, notInWslText, wslFolder, type WslFolder } from './farFolder'
 import { useHalfPane } from './halfPane'
 import { useMissingGitHint } from './gitHead'
 import { nameInside, useRepositoriesInside } from './appHooks/useRepositoriesInside'
+import { FolderTrustQuestion, trustWords } from './folderTrustPath'
 import { currentLanguage, t } from './i18n'
 import { useSendWithModifierEnter } from './sendKeyChoice'
 import { MissingAgentNote, useMissingAgent, missingMessage } from './missingAgent'
+import { macSignInText, useOnMac } from './onMac'
 
 /** No lookup: a chat that starts the same program as the terminal is looked for once, as the terminal. */
 const noLookup = async (): Promise<boolean> => false
-import { keepNewSession, keptNewSession, newSessionScratch, newSessionText, saveNewSessionScratch, saveNewSessionText } from './newSessionKept'
-import type { WorktreeList } from '../../shared/api'
+import { keepNewSession, keptNewSession, newSessionItem, newSessionPullRequest, newSessionScratch, newSessionText, saveNewSessionItem, saveNewSessionScratch, saveNewSessionText } from './newSessionKept'
+import { useItems } from './items'
+import { TOGETHER_MAX } from './togetherLayout'
+import { untrustedNote } from './worktreeSetupBar'
+import type { StartingPoints, WorktreeList } from '../../shared/api'
 
 export interface DraftWorktreeAttempt {
   creating: boolean
+  /** Its worktree is made once those of the sessions started before it with the same message are ready. */
+  waits?: true
   error?: string
+  /** What is to be trusted before the worktree is made, or before the terminal of `terminal` starts, for a session in `folder`. */
+  trust?: { root: string; folder: string; terminal?: VendorId }
+  /** The pull request from a fork to be trusted before that, for a session in `folder`; `root`: the repository just trusted. */
+  trustPullRequest?: { number: number; title: string; url: string; author?: string; head?: string; changed?: true; folder: string; root?: string }
   message: string
   view: SessionView
   attachments: readonly PendingAttachment[]
   choice?: WorktreeChoiceValue
+}
+
+/** What the person just said they trust: a repository, or a pull request from a fork at the commit they were asked about. */
+export interface JustTrusted {
+  root?: string
+  pullRequest?: { url: string; head?: string }
 }
 
 export function NewSessionPage(props: {
@@ -88,9 +113,13 @@ export function NewSessionPage(props: {
   accounts: readonly VendorAccount[]
   onPickAccount: (account: VendorAccount | null) => void
   /** Starts the session; resolves to why it could not (its worktree could not be made), or null. */
-  onStart: (message: string, view: SessionView, attachments: readonly PendingAttachment[], useWorktree: boolean, choice?: WorktreeChoiceValue) => Promise<string | null>
+  onStart: (message: string, view: SessionView, attachments: readonly PendingAttachment[], useWorktree: boolean, choice?: WorktreeChoiceValue, trusted?: JustTrusted) => Promise<string | null>
+  /** Starts it as a chat, and one for each of `others` with the same message, each in a new worktree; resolves as onStart. */
+  onStartTogether: (others: readonly VendorId[], message: string, attachments: readonly PendingAttachment[], choice?: WorktreeChoiceValue, trusted?: JustTrusted) => Promise<string | null>
   onToggleWorktree: (on: boolean) => void
   onSetup: (step: SetupStep) => void
+  /** Opens a terminal beside the page with a command typed, which the person enters. */
+  onTerminal: (title: string, line: string) => void
 }) {
   const { session, attempt } = props
   const [defaultMenu, setDefaultMenu] = useState<{ vendor: VendorId; anchor: HTMLButtonElement } | null>(null)
@@ -124,8 +153,11 @@ export function NewSessionPage(props: {
       findExtrasAgain()
     }
   }
+  const place = session.cwd ? parsePlace(session.cwd) : null
+  const there = place?.machine ?? null
+  const windowsThere = !!there && placePlatform(session.cwd, '') === 'win32'
   const chat = canStartAsChat(session.vendor)
-  const primaryView = newSessionView(undefined, session.vendor, props.defaultView(session.vendor))
+  const primaryView = chat ? newSessionView(undefined, session.vendor, props.defaultView(session.vendor)) : 'terminal'
   const alternateView = primaryView === 'chat' ? 'terminal' : 'chat'
   // A chat may start another program than the terminal (an agent of one's own with a chat command):
   // each button looks for the one it starts.
@@ -134,9 +166,10 @@ export function NewSessionPage(props: {
   const chatProgram = useMissingAgent(session.vendor, chatCommand ?? command, ownChat ? undefined : noLookup)
   const programFor = (view: SessionView) => (view === 'chat' && ownChat ? chatProgram : program)
   // Only a fresh program lookup can block a start. The sign-in answer may predate installation.
-  const missing = programFor(primaryView).missing
+  // On another machine, whether the program is here says nothing.
+  const missing = !there && programFor(primaryView).missing
   // Either way's program, when only the other way's is missing (see the Check again beside it).
-  const someMissing = missing || (chat && programFor(alternateView).missing)
+  const someMissing = missing || (!there && chat && programFor(alternateView).missing)
   // Chosen though not installed, and installed in a terminal meanwhile: coming back to the window
   // looks again (not more than every ten seconds), as the note's Check again does.
   const checkAgainRef = useRef(checkAgain)
@@ -159,6 +192,9 @@ export function NewSessionPage(props: {
     setTextShown(value)
     saveNewSessionText(session.id, value)
   }
+  // Opened from an item: the session is linked to it when it starts (see draftStart.ts).
+  const [itemNumber, setItemNumber] = useState(() => newSessionItem(session.id))
+  const item = useItems().find((i) => i.n === itemNumber)
   const ref = useRef<HTMLTextAreaElement>(null)
   const label = vendorById(session.vendor).label
   const viewLabel = (view: SessionView) => view === 'chat' ? t('Start chat') : t('Start in the terminal')
@@ -172,6 +208,10 @@ export function NewSessionPage(props: {
   const ready = folderReady && !missing
   const [folderQuery, setFolderQuery] = useState('')
   const [cloning, setCloning] = useState(false)
+  const [picksFar, setPicksFar] = useState<boolean | WslFolder>(false)
+  // A folder chosen in the system's dialog that no session can run in, and why.
+  const [notTaken, setNotTaken] = useState<string | null>(null)
+  useEffect(() => setNotTaken(null), [session.cwd, picksFar])
   const asSearchText = (path: string) => path.replace(/\\/g, '/').toLowerCase()
   const folderNeedle = asSearchText(folderQuery.trim())
   // Files for the agent to start with. A plain shell takes none (a pasted path would run as a
@@ -183,7 +223,10 @@ export function NewSessionPage(props: {
     else addFiles(files)
   }
   const { dropping, handlers: dropHandlers } = useFileDrop(takeFiles)
-  const files = shell ? [] : attachments
+  // A folder of this computer is not on the machine the session is to run on.
+  const runsOn = machineOf(session.cwd ?? '')
+  const folderNotThere = runsOn && !shell ? attachments.find((a) => a.folder) : undefined
+  const files = shell ? [] : runsOn ? attachments.filter((a) => !a.folder) : attachments
   useEffect(() => {
     if (!shell) setRefused(false)
   }, [shell])
@@ -192,17 +235,39 @@ export function NewSessionPage(props: {
   // A worktree is offered for a folder in a git repository: a new one, or one there already
   // (undefined while that is being found out, null outside git).
   const [trees, setTrees] = useState<WorktreeList | null | undefined>(undefined)
+  // The folder's machine is not connected, so they are not known: 'connecting' once the person has it connected here.
+  const [apart, setApart] = useState<boolean | 'connecting'>(false)
   const listed = useRef(0)
   const listTrees = useCallback((cwd: string | undefined, clear: boolean) => {
     const asked = ++listed.current
-    if (clear) setTrees(cwd ? undefined : null)
-    if (cwd) void window.oyakata.listWorktrees(cwd).then((list) => asked === listed.current && setTrees(list))
+    if (clear) {
+      setTrees(cwd ? undefined : null)
+      setApart(false)
+    }
+    if (cwd) void window.oyakata.listWorktrees(cwd).then((list) => {
+      if (asked !== listed.current) return
+      setTrees(list)
+      setApart(false)
+    }, () => asked === listed.current && setApart((was) => was || true))
   }, [])
   useEffect(() => listTrees(session.cwd, true), [session.cwd, listTrees])
+  const elsewhere = !!there
+  useEffect(() => (elsewhere ? window.oyakata.onFoldersElsewhere(() => listTrees(session.cwd, false)) : undefined), [elsewhere, session.cwd, listTrees])
+  const connectThere = async (machine: Machine) => {
+    setApart('connecting')
+    const answer = await window.oyakata.connectMachine(machine, false).catch(() => null)
+    setApart((was) => was && true)
+    // What it needs, or why it cannot be reached, is said where a machine is chosen.
+    if (answer?.ok) listTrees(session.cwd, false)
+    else setPicksFar(true)
+  }
   // A new worktree's name and starting point, as chosen in its menu (unset: chosen for it).
   // One chosen for another folder, or before a name was asked for, is not taken up again.
   const leftChoice = left?.cwd === session.cwd && left.worktreeDraft === props.worktreeDraft ? left.choice : undefined
-  const [choice, setChoice] = useState<WorktreeChoiceValue>(leftChoice ?? attempt?.choice ?? { name: props.worktreeDraft?.name ?? '', from: '' })
+  // Opened from a pull request: on its branch, while it is in that repository.
+  const [forPullRequest] = useState(() => newSessionPullRequest(session.id))
+  const pullRequestChoice: WorktreeChoiceValue | undefined = forPullRequest && forPullRequest.root === session.cwd ? { name: '', from: '', mode: 'pullRequest', pullRequest: forPullRequest.url } : undefined
+  const [choice, setChoice] = useState<WorktreeChoiceValue>(leftChoice ?? attempt?.choice ?? pullRequestChoice ?? { name: props.worktreeDraft?.name ?? '', from: '' })
   const seededChoice = useRef(props.worktreeDraft)
   const [points, setPoints] = useState<StartingPoints | null>(null)
   const choiceFolder = useRef(session.cwd)
@@ -217,17 +282,19 @@ export function NewSessionPage(props: {
     seededChoice.current = props.worktreeDraft
     if (props.worktreeDraft) setChoice({ name: props.worktreeDraft.name, from: '' })
   }, [props.worktreeDraft])
+  // The other agents that get the same message, in the order chosen.
+  const [alsoChosen, setAlsoChosen] = useState<readonly VendorId[]>(left?.also ?? [])
   useEffect(
-    () => keepNewSession(session.id, { attachments, choice, cwd: session.cwd, worktreeDraft: props.worktreeDraft }),
-    [session.id, attachments, choice, session.cwd, props.worktreeDraft],
+    () => keepNewSession(session.id, { attachments, choice, cwd: session.cwd, worktreeDraft: props.worktreeDraft, also: alsoChosen }),
+    [session.id, attachments, choice, session.cwd, props.worktreeDraft, alsoChosen],
   )
   const listPoints = () => {
-    if (session.cwd) void window.oyakata.worktreeStartingPoints(session.cwd).then(setPoints)
+    if (session.cwd) void window.oyakata.worktreeStartingPoints(session.cwd).then(setPoints, () => undefined)
   }
   const repository = trees === undefined ? undefined : (trees?.root ?? null)
-  const gitHint = useMissingGitHint(!!session.cwd && repository === null)
+  const gitHint = useMissingGitHint(!!session.cwd && !there && repository === null)
   // A folder that only holds repositories has no worktree of its own: the menu says so and leads to one that has.
-  const { [session.cwd]: inside = [] } = useRepositoriesInside(repository === null && session.cwd ? [session.cwd] : [], true, false)
+  const { [session.cwd]: inside = [] } = useRepositoriesInside(repository === null && session.cwd && !there ? [session.cwd] : [], true, false)
   const worktree = Boolean(session.useWorktree) && typeof repository === 'string'
   // A folder outside git switches it off: it would read as off, yet be tried on starting.
   const { useWorktree } = session
@@ -235,6 +302,17 @@ export function NewSessionPage(props: {
   useEffect(() => {
     if (repository === null && useWorktree) onToggleWorktree(false)
   }, [repository, useWorktree, onToggleWorktree])
+  const onPullRequest = worktree && choice.mode === 'pullRequest' && choice.pullRequest === forPullRequest?.url ? forPullRequest : undefined
+  // Several agents get one message only where each has a worktree of its own, made for it from one
+  // starting point: they would undo each other's changes in one folder. On this computer, for now.
+  const canGoTogether = chat && !there && !missing && typeof repository === 'string' && !choice.mode && !forPullRequest
+  const also = canGoTogether && worktree ? alsoChosen.filter((v) => v !== session.vendor) : []
+  const toggleAlso = (vendor: VendorId) => {
+    if (also.includes(vendor)) return setAlsoChosen(also.filter((v) => v !== vendor))
+    if (inTree && trees) props.onPickFolder(trees.root)
+    if (!worktree) props.onToggleWorktree(true)
+    setAlsoChosen([...also, vendor])
+  }
   // The worktree there already that the chosen folder is in, if any.
   const inTree = !worktree && session.cwd ? trees?.worktrees.find((w) => isFolderIn(session.cwd, w.path)) : undefined
   // A worktree's folder is listed as its repository's main folder (the worktree itself is chosen
@@ -280,12 +358,15 @@ export function NewSessionPage(props: {
 
   // A new worktree asked for, and whether the folder is in git still being found out: starting waits.
   const checking = Boolean(session.useWorktree) && repository === undefined
-  const start = (view: SessionView) => {
+  const start = (view: SessionView, trusted?: JustTrusted) => {
     if (!folderReady || starting || attempt?.creating) return
     if (checking || (loading && !shell)) return setQueued(view)
     setFailed(null)
     setStarting(true)
-    void programFor(view).check().then((absent) => absent ? null : props.onStart(text, view, files, worktree, worktree ? choice : undefined)).then((error) => {
+    // Several start as chats, however this agent alone would.
+    void (there ? Promise.resolve(false) : programFor(also.length ? 'chat' : view).check()).then((absent) => absent ? null
+      : also.length ? props.onStartTogether(also, text, files, choice, trusted)
+        : props.onStart(text, view, files, worktree, worktree ? choice : undefined, trusted)).then((error) => {
       setStarting(false)
       if (error) setFailed(error)
     })
@@ -303,7 +384,7 @@ export function NewSessionPage(props: {
     // starts the other view, as Ctrl+Enter does otherwise.
     if (modifierSends && !commandKey(e)) return
     e.preventDefault()
-    start(chat && (modifierSends ? e.altKey : commandKey(e)) ? alternateView : primaryView)
+    start(chat && !also.length && (modifierSends ? e.altKey : commandKey(e)) ? alternateView : primaryView)
   }
   // A screenshot or a copied file pasted into the box is attached, not pasted as text.
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -322,14 +403,24 @@ export function NewSessionPage(props: {
       pickListedFolder(p)
     }).catch(() => undefined).finally(() => setMakingScratch(false))
   }
-  const chooseFolder = () => void window.oyakata.pickFolder().then((p) => {
+  const chooseFolder = () => void window.oyakata.pickFolder().then(async (p) => {
     if (!p) return
+    const wsl = await wslFolder(p)
+    setNotTaken(typeof wsl === 'string' ? notInWslText(wsl) : null)
+    if (typeof wsl === 'string') return
+    if (wsl) {
+      setCloning(false)
+      return setPicksFar(wsl)
+    }
     props.onPickFolder(p)
     setFolderQuery('')
   })
   const { found: foundExtras, again: findExtrasAgain } = useFoundExtras(props.commandFor)
   const missingExtras = foundExtras ? allVendors().filter((v) => v.extra && !foundExtras.has(v.id) && v.id !== session.vendor) : []
 
+  if (attempt?.waits) {
+    return <div className="new-page worktree-creating" role="status"><AgentMark vendor={session.vendor} size={16} />{t('{agent} starts once the one before it is ready.', { agent: label })}</div>
+  }
   if (attempt?.creating) {
     return <div className="new-page worktree-creating" role="status"><BranchIcon />{t('Creating a worktree…')}</div>
   }
@@ -351,12 +442,20 @@ export function NewSessionPage(props: {
                   account={v.id === session.vendor ? account : undefined}
                   checked={v.id === session.vendor}
                   isDefault={v.id === props.defaultAgent}
-                  onPick={() => props.onPickVendor(v.id)}
+                  elsewhere={!!there}
+                  onPick={() => {
+                    setAlsoChosen([])
+                    props.onPickVendor(v.id)
+                  }}
                   onMenu={(anchor) => setDefaultMenu({ vendor: v.id, anchor })}
+                  also={canGoTogether && v.id !== session.vendor && canStartAsChat(v.id)
+                    ? { on: also.includes(v.id), full: also.length + 1 >= TOGETHER_MAX, toggle: () => toggleAlso(v.id) }
+                    : undefined}
                 />
               ))}
             </div>
-            <AgentNextStep
+            {/* For a folder on another machine, what its agent needs there is said under the folder. */}
+            {!there && <AgentNextStep
               key={`${session.vendor} ${props.commandFor(session.vendor)} ${account ?? ''} ${checkedAgain[session.vendor] ?? 0}`}
               vendor={session.vendor}
               command={command}
@@ -365,7 +464,7 @@ export function NewSessionPage(props: {
               checking={checkingAgain.has(session.vendor)}
               onCheckAgain={checkAgain}
               onSetup={props.onSetup}
-            />
+            />}
             {/* Other well-known agents not found here, out of the way: a long list would only be in the way. */}
             {missingExtras.length > 0 && (
               <details className="other-agents">
@@ -378,7 +477,7 @@ export function NewSessionPage(props: {
                         <span className="pi-text">
                           <span className="pi-label">{v.label}</span>
                         </span>
-                        <span className="pi-hint">{t('Not installed')}</span>
+                        {!there && <span className="pi-hint">{t('Not installed')}</span>}
                       </button>
                     </li>
                   ))}
@@ -407,7 +506,9 @@ export function NewSessionPage(props: {
               />
             )}
             <div className="pick-list" role="radiogroup" aria-label={t('Folder')}>
-              {matchingFolders.map((f) => (
+              {matchingFolders.map((f) => {
+                const far = parsePlace(f)
+                return (
                 <button
                   key={f}
                   className="pick-item"
@@ -418,15 +519,18 @@ export function NewSessionPage(props: {
                 >
                   <span className="pi-text">
                     <span className="pi-label">{folderName(f)}</span>
-                    <span className="pi-detail">{f}</span>
+                    {/* Cut at its start, and still read from left to right (its first slash too). */}
+                    <span className="pi-detail"><bdi dir="ltr">{far?.path ?? f}</bdi></span>
                   </span>
+                  {far?.machine && <span className="pi-hint">{far.machine.name}</span>}
                   {f === shownFolder && (
                     <span className="pi-check" aria-hidden="true">
                       ✓
                     </span>
                   )}
                 </button>
-              ))}
+                )
+              })}
               {folderNeedle && matchingFolders.length === 0 && <p className="hint" role="status">{t('No matching folders')}</p>}
               <button className="pick-item more" role="radio" aria-checked={scratchSelected} disabled={makingScratch} onClick={startWithoutProject}>
                 <span className="pi-text">
@@ -440,7 +544,8 @@ export function NewSessionPage(props: {
                   <span className="pi-label">{t('Choose a folder…')}</span>
                 </span>
               </button>
-              <button className="pick-item more" aria-expanded={cloning} onClick={() => setCloning((open) => !open)}>
+              {notTaken && <p className="hint clone-error" role="alert">{notTaken}</p>}
+              <button className="pick-item more" aria-expanded={cloning} onClick={() => { setCloning((open) => !open); setPicksFar(false) }}>
                 <span className="pi-text">
                   <span className="pi-label">{t('Clone from URL…')}</span>
                 </span>
@@ -456,10 +561,30 @@ export function NewSessionPage(props: {
                   }}
                 />
               )}
+              <button className="pick-item more" aria-expanded={!!picksFar} onClick={() => { setPicksFar((open) => !open); setCloning(false) }}>
+                <span className="pi-text">
+                  <span className="pi-label">{farFolderLabel()}</span>
+                </span>
+                <span className="pi-hint">{t('Beta')}</span>
+              </button>
+              {picksFar && (
+                <FarFolder
+                  key={picksFar === true ? '' : placeText(picksFar.machine, picksFar.path)}
+                  start={picksFar === true ? undefined : picksFar}
+                  onClose={() => setPicksFar(false)}
+                  onDone={(folder) => {
+                    setPicksFar(false)
+                    props.onPickFolder(folder)
+                    setFolderQuery('')
+                  }}
+                  onTerminal={props.onTerminal}
+                />
+              )}
             </div>
             {/* Beside the choice it is about; an agent that is not here has its own guidance above, so the two do not compete. */}
-            {!shell && shownFolder && <OtherFolders folder={shownFolder} folders={props.otherFoldersOf(shownFolder)} agent={label} givable={primaryView !== 'chat' || chatTakesFolders(session.vendor)} worktree={worktree} ownBranch={!choice.mode} />}
-            {!folderReady && !missing && <p className="new-note" role="note">{t('Choose a folder to start in.')}</p>}
+            {!shell && shownFolder && <OtherFolders folder={shownFolder} folders={props.otherFoldersOf(shownFolder)} agent={label} givable={primaryView !== 'chat' || chatTakesFolders(session.vendor)} worktree={worktree && !there} ownBranch={!choice.mode} />}
+            {there && !shell && <FarAgentNote key={`${there.kind}:${there.name} ${session.vendor}`} machine={there} system={windowsThere ? 'win32' : 'linux'} vendor={session.vendor} onSetup={props.onSetup} />}
+            {!folderReady && !missing && !picksFar && <p className="new-note" role="note">{t('Choose a folder to start in.')}</p>}
           </section>
         </div>
       </div>
@@ -474,6 +599,26 @@ export function NewSessionPage(props: {
             {t('Files cannot be attached to a shell.')}
           </div>
         )}
+        {runsOn && folderNotThere && (
+          <div className="composer-note ask" role="status">
+            {t('{file} is a folder. Only files can be sent to {machine}.', { file: folderNotThere.name, machine: runsOn.name })}
+          </div>
+        )}
+        {attempt?.trust && attempt.trust.folder === session.cwd && (attempt.trust.terminal ? attempt.trust.terminal === session.vendor : worktree) && (
+          <FolderTrustQuestion folder={attempt.trust.root} disabled={starting} onTrust={() => start(attempt.view, { root: attempt.trust?.root })}
+            words={attempt.trust.terminal ? trustWords(session.vendor) : t('Agents read the instructions in this folder and can run what is in it. Trust it only if you know where it came from.')} />
+        )}
+        {attempt?.trustPullRequest && attempt.trustPullRequest.folder === session.cwd && worktree && choice.mode === 'pullRequest' && (
+          <div className="composer-note folder-trust" role="alertdialog" aria-label={t('Trust this pull request?')}>
+            <strong>{t('Do you trust the files in this pull request?')}</strong>
+            {attempt.trustPullRequest.changed && <span>{t('It has changed since you answered.')}</span>}
+            {/* Anyone can write a title: what would not be seen in it is spelled out. */}
+            <span>#{attempt.trustPullRequest.number} {seenText(attempt.trustPullRequest.title)}{attempt.trustPullRequest.author && ` · @${attempt.trustPullRequest.author}`}{attempt.trustPullRequest.head && ` · ${attempt.trustPullRequest.head.slice(0, 7)}`}</span>
+            <code className="folder-trust-path">{attempt.trustPullRequest.url}</code>
+            <span>{t('It comes from a fork. Agents read the instructions on its branch and can run what is in it. Trust it only if you have looked at it or know who wrote it.')}</span>
+            <button type="button" className="primary" disabled={starting} onClick={() => start(attempt.view, { root: attempt.trustPullRequest?.root, pullRequest: attempt.trustPullRequest })}>{t('Trust this pull request')}</button>
+          </div>
+        )}
         {failure && (
           <div className="composer-note ask">
             <span role="alert">{t('Could not create the worktree: {error}', { error: failure })}</span>
@@ -482,6 +627,27 @@ export function NewSessionPage(props: {
             )}
           </div>
         )}
+        {item && (
+          <div className="composer-note" role="note">
+            <span>{t('Will be linked to item #{n}: {title}', { n: item.n, title: item.title })}</span>
+            <button type="button" className="mini" onClick={() => {
+              saveNewSessionItem(session.id, null)
+              setItemNumber(undefined)
+              ref.current?.focus()
+            }}>{t('Do not link')}</button>
+          </div>
+        )}
+        {onPullRequest && (
+          <div className="composer-note" role="note">
+            <span>{t('Starts in a new worktree on the branch of pull request #{n}: {title}', { n: onPullRequest.number, title: seenText(onPullRequest.title) })}</span>
+          </div>
+        )}
+        {also.length > 0 && (
+          <div className="composer-note" role="status">
+            <span>{t('Sends the same message to {count} agents. Each starts in a new worktree of its own, and uses its own plan or credit.', { count: also.length + 1 })}</span>
+          </div>
+        )}
+        <ApiKeyNote text={text} onChange={(value) => { setText(value); ref.current?.focus() }} />
         <div className="composer-box">
           {/* Only pictures open here: a tab for a file would take this page's place, and what is typed with it. */}
           <AttachmentList attachments={files} onRemove={remove} onOpen={(a) => openFile(a.path)} canOpen={(a) => a.image || namedImage(a)} />
@@ -501,19 +667,19 @@ export function NewSessionPage(props: {
             title={missing ? missingMessage(session.vendor) : ready ? undefined : t('Choose a folder first')}
             onClick={() => start(primaryView)}
           >
-            {starting && worktree ? t('Creating a worktree…') : chat ? viewLabel(primaryView) : t('Start')} {!starting && <kbd>{modifierSends ? keysForPlatform('Ctrl+↵') : '↵'}</kbd>}
+            {starting && worktree ? t('Creating a worktree…') : also.length ? t('Start {count} chats', { count: also.length + 1 }) : chat ? viewLabel(primaryView) : t('Start')} {!starting && <kbd>{modifierSends ? keysForPlatform('Ctrl+↵') : '↵'}</kbd>}
           </button>
         </div>
         <div className="new-foot">
-          {chat ? (
+          {chat && !also.length ? (
             <span className="new-alternate">
-              <button className="link-button" disabled={!folderReady || programFor(alternateView).missing || starting}
-                title={programFor(alternateView).missing ? missingMessage(session.vendor) : undefined} onClick={() => start(alternateView)}>
+              <button className="link-button" disabled={!folderReady || (!there && programFor(alternateView).missing) || starting}
+                title={!there && programFor(alternateView).missing ? missingMessage(session.vendor) : undefined} onClick={() => start(alternateView)}>
                 {viewLabel(alternateView)} <kbd>{keysForPlatform(modifierSends ? 'Ctrl+Alt+↵' : 'Ctrl+↵')}</kbd>
               </button>
               {/* Only the other way's program is missing (an agent of one's own whose chat starts another one):
                   the note above says nothing, so it is looked for again from here once installed. */}
-              {!missing && programFor(alternateView).missing && (
+              {!missing && !there && programFor(alternateView).missing && (
                 <button className="link-button" disabled={checkingAgain.has(session.vendor)} title={missingMessage(session.vendor)} onClick={() => void checkAgain()}>
                   {checkingAgain.has(session.vendor) ? t('Checking…') : t('Check again')}
                 </button>
@@ -524,7 +690,7 @@ export function NewSessionPage(props: {
           )}
           <span className="new-chips">
             {/* With which of the agent's accounts: shown only once one was added in the settings. */}
-            {(props.accounts.length > 0 || session.account) && (
+            {!also.length && (props.accounts.length > 0 || session.account) && (
               <ChipMenu className={`account-chip ${session.account ? 'on' : ''}`} title={t('Account')} label={session.account?.name ?? t('Default account')}>
                 {(close) => (
                   <MenuList>
@@ -549,7 +715,7 @@ export function NewSessionPage(props: {
             <ChipMenu
               scrolls
               className={`worktree-chip ${worktree || inTree ? 'on' : ''}`}
-              disabled={(!repository && !(repository === null && inside.length)) || starting}
+              disabled={(!repository && !(repository === null && inside.length) && !(there && apart)) || starting}
               title={gitHint ?? (repository === null && !inside.length ? t('A worktree needs a folder in a git repository') : t('Worktree'))}
               label={
                 <>
@@ -562,7 +728,17 @@ export function NewSessionPage(props: {
               }}
             >
               {(close) =>
-                repository === null && inside.length ? (
+                there && !trees ? (
+                  <MenuList>
+                    <p className="hint worktree-elsewhere" role="note">{t('Not connected to {machine}, so its worktrees are not known.', { machine: there.name })}</p>
+                    <MenuItem
+                      label={apart === 'connecting' ? t('Connecting…') : t('Connect')}
+                      unavailable={apart === 'connecting'}
+                      digit={1}
+                      onPick={() => void connectThere(there)}
+                    />
+                  </MenuList>
+                ) : repository === null && inside.length ? (
                   <MenuList>
                     <p className="hint worktree-elsewhere" role="note">
                       {t('{folder} is in no git repository, so it gets no worktree. Start in one of its repositories instead. To use the others too, first add them to that one in Settings > Repository preferences > Other folders.', { folder: folderName(session.cwd) })}
@@ -589,6 +765,7 @@ export function NewSessionPage(props: {
                       checked={!worktree && !inTree}
                       onPick={() => {
                         if (inTree) props.onPickFolder(trees.root)
+                        setAlsoChosen([])
                         props.onToggleWorktree(false)
                         close()
                       }}
@@ -624,7 +801,7 @@ export function NewSessionPage(props: {
                 )
               }
             </ChipMenu>
-            {hasLaunchOptions(session.vendor) && (
+            {!also.length && hasLaunchOptions(session.vendor) && (
               <SessionOptionsChips
                 onUpdate={() => props.onSetup('update')}
                 session={session}
@@ -646,8 +823,8 @@ export function NewSessionPage(props: {
  * which of the others `../` from them does not reach (see worktreesTogether in main). Null while it
  * is asked, and when `folder` is null.
  */
-function useWorktreesTogether(folder: string | null, others: string[]): { base: string | null; apart: string[]; noTree: string[] } | null {
-  const [found, setFound] = useState<{ key: string; base: string | null; apart: string[]; noTree: string[] } | null>(null)
+function useWorktreesTogether(folder: string | null, others: string[]): { base: string | null; apart: string[]; noTree: string[]; untrusted: string[] } | null {
+  const [found, setFound] = useState<{ key: string; base: string | null; apart: string[]; noTree: string[]; untrusted: string[] } | null>(null)
   const key = folder === null ? '' : [folder, ...others].join('\n')
   useEffect(() => {
     if (folder === null || !others.length) return
@@ -679,6 +856,7 @@ function OtherFolders(props: { folder: string; folders: string[]; agent: string;
       {props.givable && props.worktree && <><br />{trees}</>}
       {withTrees && apart && <><br />{t('From inside the worktrees, ../ does not reach {folders}: their worktrees cannot be put beside this one’s.', { folders: apart })}</>}
       {withTrees && noTree && <><br />{t('From inside the worktrees, ../ does not reach {folders}: they get no worktree.', { folders: noTree })}</>}
+      {withTrees && !!together?.untrusted.length && <><br />{untrustedNote(together.untrusted)}</>}
     </p>
   )
 }
@@ -697,7 +875,6 @@ export interface WorktreeChoiceValue {
   pullRequest?: string
   githubLink?: string
 }
-type StartingPoints = { default: string | null; branches: string[]; inUse: string[] }
 /** The branches listed to start from, at most: more are found by searching. */
 const LISTED_BRANCHES = 30
 
@@ -839,7 +1016,7 @@ function PullRequestChoice(props: { folder: string | undefined; text: string; on
         ) : result.ok ? (
           <>
             <p className="wc-pr-title">
-              #{result.pullRequest.number} {result.pullRequest.title}
+              #{result.pullRequest.number} {seenText(result.pullRequest.title)}
             </p>
             <p className="wc-hint">
               {t(PULL_REQUEST_STATES[result.pullRequest.state])} ·{' '}
@@ -1066,26 +1243,70 @@ function AgentNextStep(props: { vendor: VendorId; command: string; account?: str
   return update ? <p className="agent-next" role="note">{update}</p> : null
 }
 
+/**
+ * Under the folder, when it is on another machine: what the chosen agent needs there before it can
+ * start. Asked again when the window is come back to, as after signing in.
+ */
+function FarAgentNote(props: { machine: Machine; system: 'linux' | 'win32'; vendor: VendorId; onSetup: (step: SetupStep) => void }) {
+  const { machine, vendor } = props
+  const [readiness, setReadiness] = useState<AgentReadiness | null>(null)
+  const needs = readiness === 'not-installed' ? 'install' : readiness === 'needs-sign-in' ? 'sign-in' : null
+  useEffect(() => {
+    let live = true
+    let asked = 0
+    const ask = (): void => {
+      if (Date.now() - asked < 10_000) return
+      asked = Date.now()
+      void window.oyakata.machineAgent(machine, vendor).then((r) => live && setReadiness(r)).catch(() => undefined)
+    }
+    ask()
+    window.addEventListener('focus', ask)
+    return () => {
+      live = false
+      window.removeEventListener('focus', ask)
+    }
+    // The machine by its name: the object is made anew each time the page draws.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [machine.kind, machine.name, vendor])
+  const onMac = useOnMac(needs === 'sign-in' ? machine : null)
+  if (!needs) return null
+  const { name } = machine
+  const agent = vendorById(vendor).label
+  return (
+    <p className="agent-next" role="note">
+      {needs === 'install' ? t('{agent} is not installed on {name}.', { agent, name }) : t('{agent} is not signed in on {name}.', { agent, name })}{' '}
+      {onMac && <>{macSignInText()} </>}
+      {setupLine(vendor, needs, props.system, vendorById(vendor).command) && (
+        <button type="button" className="mini" title={t('Opens a terminal on {name} with the command typed. You press Enter.', { name })} onClick={() => props.onSetup(needs)}>
+          {needs === 'install' ? t('Install') : t('Sign in')}
+        </button>
+      )}
+    </p>
+  )
+}
+
 /** The agents whose setup was started from this page, and when each was last asked about. */
 const setupAsked = new Map<VendorId, number>()
 
 /** One agent in the list, with whether it can be started now, in words. */
-function AgentOption(props: { vendor: VendorId; command: string; account?: string; checked: boolean; isDefault: boolean; onPick: () => void; onMenu: (anchor: HTMLButtonElement) => void }) {
+/** `elsewhere`: the folder chosen is on another machine, so what this computer has says nothing. */
+function AgentOption(props: { vendor: VendorId; command: string; account?: string; checked: boolean; isDefault: boolean; elsewhere: boolean; onPick: () => void; onMenu: (anchor: HTMLButtonElement) => void; also?: { on: boolean; full: boolean; toggle: () => void } }) {
   const { check, reread } = useAgentCheck(props.vendor, props.command, undefined, true, props.account)
   useAskedOnceChosen(props.vendor, props.command, check?.notRun === true, props.checked, reread)
   const v = vendorById(props.vendor)
   const note =
     props.vendor === 'shell'
       ? t('A plain terminal')
-      : !hasLaunchOptions(props.vendor)
+      : !hasLaunchOptions(props.vendor) || props.elsewhere
         ? ''
         : check?.notRun
           ? // Its program is here and nothing more was asked yet: said only once chosen, while it is asked.
             props.checked ? t('Checking…') : ''
           : READINESS_NOTE[check?.readiness ?? 'checking']()
-  return (
+  const also = check?.installed === false ? undefined : props.also
+  const option = (
     <button
-      className={`pick-item agent ${check?.installed === false && props.vendor !== 'shell' && hasLaunchOptions(props.vendor) ? 'missing' : ''}`}
+      className={`pick-item agent ${also?.on ? 'also' : ''} ${check?.installed === false && !props.elsewhere && props.vendor !== 'shell' && hasLaunchOptions(props.vendor) ? 'missing' : ''}`}
       role="radio"
       aria-checked={props.checked}
       data-vendor={props.vendor}
@@ -1104,7 +1325,7 @@ function AgentOption(props: { vendor: VendorId; command: string; account?: strin
       <AgentMark vendor={props.vendor} size={16} />
       <span className="pi-text">
         <span className="pi-label">{props.vendor === 'shell' ? t('Shell') : v.label}</span>
-        {(v.experimentalChat || v.acp) && <span className="pi-hint">{t('Experimental')}</span>}
+        {(v.experimentalChat || v.acp) && <span className="pi-hint">{t('Chat in beta')}</span>}
         {note && <span className="pi-hint">{note}</span>}
       </span>
       {props.isDefault && <span className="pi-hint">{t('Default')}</span>}
@@ -1114,5 +1335,24 @@ function AgentOption(props: { vendor: VendorId; command: string; account?: strin
         </span>
       )}
     </button>
+  )
+  // One tree whether it can be added or not: the row chosen by keyboard keeps the focus.
+  return (
+    <div className="pick-row">
+      {option}
+      {also && (
+        <button
+          type="button"
+          className={`also-toggle ${also.on ? 'on' : ''}`}
+          aria-pressed={also.on}
+          aria-label={t('Also send to {agent}', { agent: v.label })}
+          title={also.on ? t('Leave out {agent}', { agent: v.label }) : also.full ? t('Up to {count} agents at once', { count: TOGETHER_MAX }) : t('Also send to {agent}', { agent: v.label })}
+          disabled={also.full && !also.on}
+          onClick={also.toggle}
+        >
+          {also.on ? '✓' : t('+ Also send')}
+        </button>
+      )}
+    </div>
   )
 }

@@ -1,0 +1,91 @@
+// The open pull requests of every repository the app's sessions work in, for the items' page: those of
+// the sessions (as `oyakata pr list` tells them), and with them those the person opened or is asked to
+// review. Read when the page is shown, never by itself.
+
+import { basename } from 'node:path'
+import { autoFixWillAsk, isHere, parseState, pullRequestRepository, SEARCHED_MOST, type ListedPullRequest } from '@oyakata/core'
+import type { PullRequestsOverview } from '../shared/api'
+import { appState } from './appState'
+import { githubRepositoryOf } from './changePublish'
+import { farRepositoryName } from './farRepositories'
+import { personalPullRequests, pullRequestsOfSessions } from './pullRequests'
+import { pullRequestWatches } from './pullRequestWatching'
+import { sessionWatcher } from './pullRequestWatches'
+
+/** Asked again sooner than this (another window, the page shown again), the last answer is given. */
+const FRESH_MS = 20_000
+let last: { at: number; reply: PullRequestsOverview } | undefined
+let reading: Promise<PullRequestsOverview> | undefined
+
+/** `owner/name` on github.com by main folder, null for one not there; found again when the person asks anew. */
+const names = new Map<string, string | null>()
+
+async function nameOf(root: string): Promise<string | null> {
+  // One on another machine is asked again each time: it may not have been connected.
+  if (!isHere(root)) names.set(root, (await farRepositoryName(root)) ?? null)
+  else if (!names.has(root)) names.set(root, await githubRepositoryOf(root).catch(() => null))
+  return names.get(root) ?? null
+}
+
+/** The window puts each one in its group: it knows how the sessions are now. */
+export function pullRequestsOverview(again: boolean): Promise<PullRequestsOverview> {
+  // Asked anew while one is read (just after a merge, say): that one may have been too early.
+  if (reading) return again ? reading.then(() => pullRequestsOverview(true), () => pullRequestsOverview(true)) : reading
+  if (!again && last && Date.now() - last.at < FRESH_MS) return Promise.resolve(last.reply)
+  reading = read(again).then((reply) => {
+    last = { at: Date.now(), reply }
+    return reply
+  }).finally(() => (reading = undefined))
+  return reading
+}
+
+async function read(again: boolean): Promise<PullRequestsOverview> {
+  const state = parseState(appState())
+  if (!state) return { list: [], unread: [] }
+  if (again) names.clear()
+  const { list, unread, roots, unreadRoots } = await pullRequestsOfSessions(state.sessions, () => undefined, again ? 0 : undefined)
+  const named = await Promise.all(roots.map(nameOf))
+  // Where its pull requests are is not always where it is pushed to (a fork), so those found count too.
+  const repositories = new Map<string, string>()
+  /** The main folder of each repository: the first, when there is more than one. */
+  const rootOf = new Map<string, string>()
+  const offer = (name: string, root: string) => {
+    const had = rootOf.get(name.toLowerCase())
+    // One here comes before one on another machine.
+    if (!had || (isHere(root) && !isHere(had))) rootOf.set(name.toLowerCase(), root)
+  }
+  for (const [i, name] of named.entries()) if (name) {
+    repositories.set(name.toLowerCase(), name)
+    offer(name, roots[i]!)
+  }
+  for (const pr of list) {
+    const at = pullRequestRepository(pr.url)
+    if (!at) continue
+    const name = `${at.owner}/${at.name}`
+    repositories.set(name.toLowerCase(), name)
+    if (pr.at) offer(name, pr.at.root)
+  }
+  const personal = await personalPullRequests([...repositories.values()])
+  const byUrl = new Map<string, ListedPullRequest>(list.map((pr) => [pr.url.toLowerCase(), pr]))
+  for (const { pullRequest, reviewRequested, ...said } of personal.list) {
+    // GitHub's search may still give one merged or closed a moment ago.
+    if (pullRequest.state !== 'open' && pullRequest.state !== 'draft') continue
+    const key = pullRequest.url.toLowerCase()
+    const had = byUrl.get(key)
+    const at = pullRequestRepository(pullRequest.url)
+    // Read a moment later than the sessions' own, so what it says of one counts.
+    byUrl.set(key, {
+      root: at ? rootOf.get(`${at.owner}/${at.name}`.toLowerCase()) : undefined,
+      ...(had ?? { number: pullRequest.number, url: pullRequest.url, sessions: [], author: said.author }),
+      title: pullRequest.title ?? had?.title, draft: pullRequest.state === 'draft', reviewRequested, updatedAt: said.updatedAt,
+      checks: said.checks ?? had?.checks, mergeable: said.mergeable ?? had?.mergeable, review: said.review ?? had?.review,
+    })
+  }
+  // Where Auto-fix is on and has yet to ask about these failures, nothing is to be done but wait for it.
+  const watches = pullRequestWatches()?.all() ?? []
+  const willAsk = (pr: ListedPullRequest) => watches.some((w) => w.number === pr.number && w.root === pr.at?.root && pr.sessions.some((s) => w.by === sessionWatcher(s.id)) && autoFixWillAsk(w.memory, pr.checks))
+  // A repository that is not on GitHub has none to read: that is no failure.
+  // By its folder, not by the folder's name, which another repository may have too.
+  const notRead = [...unreadRoots.filter((root) => names.get(root)).map((root) => basename(root)), ...unread.slice(unreadRoots.length)]
+  return { list: [...byUrl.values()].map((pr) => (willAsk(pr) ? { ...pr, autoFix: true } : pr)), unread: notRead, ...(personal.cut ? { cut: SEARCHED_MOST } : {}), ...(personal.error ? { error: personal.error } : {}) }
+}

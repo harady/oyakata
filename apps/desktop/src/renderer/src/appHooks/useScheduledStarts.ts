@@ -1,11 +1,13 @@
 import { useEffect, useRef, type RefObject } from 'react'
-import { newSessionView, newId, folderName, type SessionWorktree, newSessionDefaults, launchToStartAfterReading, addStartedSession, archiveSession, PHONE_START_TASK_ID, sessionsInLayout, type ScheduledTask, type AppState, projectMuted } from '@oyakata/core'
-import type { BotWorkStart } from '../../../shared/api'
+import { newSessionView, newId, folderName, type SessionWorktree, newSessionDefaults, launchToStartAfterReading, addStartedSession, archiveSession, PHONE_START_TASK_ID, sessionsInLayout, type ScheduledTask, type AppState, projectMuted, projectFolder, runsChatOnly, unattendedDefaults, isHere, toldPermission } from '@oyakata/core'
+import type { BotWorkStart, EmptySubmodule } from '../../../shared/api'
+import { knownPlace } from '../sameProjects'
 import * as terminals from '../terminalPool'
 import { startProblem } from '../missingAgent'
 import { t } from '../i18n'
-import { noteOlderBase } from '../worktreeSetupBar'
-import { makeWorktree, worktreeMade } from './newWorktree'
+import { worktreeProblem } from '../ownWords'
+import { noteEmptySubmodules, noteOlderBase, noteUntrusted } from '../worktreeSetupBar'
+import { makeWorktree, whyNotMade, worktreeMade } from './newWorktree'
 import { setUpWorktree } from './setUpWorktree'
 
 /** Whether a bot's work conversation is at something that would end with it, or is in a pane of any workbench. */
@@ -55,7 +57,7 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
     if (!current) return { ok: false, error: 'The app is still loading' }
     const bot = (await window.oyakata.bots()).find((x) => x.id === b.botId)
     if (!bot) return { ok: false, error: 'The bot is gone' }
-    const problem = await startProblem(current.settings, bot.vendor)
+    const problem = await startProblem(current.settings, bot.vendor, bot.folder, newSessionView(current.settings, bot.vendor, 'chat'))
     if (problem) return { ok: false, error: problem }
     if ((await window.oyakata.missingFolders([bot.folder])).length) return { ok: false, error: `The bot's folder is not there: ${bot.folder}` }
     let session = b.isNew ? undefined : current.sessions.find((s) => s.id === b.sessionId && !s.archived)
@@ -100,8 +102,9 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
     if ((await window.oyakata.missingFolders([task.cwd])).length) return { ok: false, error: `The folder is not there: ${task.cwd}` }
     // A task that goes on in its previous session: its prompt is sent there (the session is started again if it ended).
     const again = task.continueSessionId ? current.sessions.find((s) => s.id === task.continueSessionId && !s.archived && s.vendor === task.vendor && s.cwd === task.cwd) : undefined
+    if (task.chat && !again) return { ok: false, error: 'The chat is not there any more' }
     if (!again || ['not-started', 'exited'].includes(terminals.statusOf(again.id))) {
-      const problem = await startProblem(current.settings, task.vendor)
+      const problem = await startProblem(current.settings, task.vendor, task.cwd, again && (runsChatOnly(again) ? 'chat' : 'terminal'))
       if (problem) return { ok: false, error: problem }
     }
     if (again) {
@@ -113,18 +116,25 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
     let cwd = task.cwd
     let worktree: SessionWorktree | undefined
     let olderBase: string | undefined
+    let emptySubmodules: EmptySubmodule[] | undefined
+    let untrusted: string[] | undefined
+    // The folder's own worktree, if it is in one, read before another may be made for the task.
+    const own = (await window.oyakata.worktreeOf(cwd).catch(() => null)) ?? undefined
+    const project = projectFolder({ cwd, worktree: own })
     if (task.worktree) {
       const settings = stateRef.current?.settings
-      const made = await makeWorktree(settings, cwd, { vendor: task.vendor, view: newSessionView(settings, task.vendor) })
-      if (!made.ok) return { ok: false, error: `Could not create the worktree: ${made.error}` }
+      const made = await makeWorktree(settings, cwd, { vendor: task.vendor, view: newSessionView(settings, task.vendor) }, task.worktreeFrom ? { from: task.worktreeFrom } : {})
+      if (!made.ok) return { ok: false, error: t('Could not create the worktree: {error}', { error: whyNotMade(made, (words) => worktreeProblem(words, t)) }) }
       worktree = worktreeMade(made)
       cwd = made.cwd
       olderBase = made.olderBase
+      emptySubmodules = made.emptySubmodules
+      untrusted = made.untrusted
     } else {
-      worktree = (await window.oyakata.worktreeOf(cwd)) ?? undefined
+      worktree = own
     }
-    const wantedWith = (settings: AppState['settings']) => ({ ...newSessionDefaults(settings, task.vendor), ...task.launch })
-    const launch =
+    const wantedWith = (settings: AppState['settings']) => ({ ...unattendedDefaults(settings, task.vendor, project), ...task.launch })
+    const read =
       task.vendor === 'shell'
         ? undefined
         : await launchToStartAfterReading(
@@ -132,17 +142,20 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
             () => window.oyakata.defaultPermission(task.vendor, cwd),
             () => ({ settings: (stateRef.current ?? current).settings, launch: wantedWith((stateRef.current ?? current).settings) }),
           )
+    const launch = isHere(cwd) ? read : toldPermission(task.vendor, read)
     const view = newSessionView(current.settings, task.vendor)
     const input = { id: newId('s'), vendor: task.vendor, cwd, title: task.name, launch, worktree, now: Date.now(), view }
     const { session } = addStartedSession(stateRef.current ?? current, '', input)
     update((s) => addStartedSession(s, '', input).state)
     if (olderBase) noteOlderBase(session.id, olderBase)
+    noteEmptySubmodules(session.id, emptySubmodules)
+    if (untrusted) noteUntrusted(session.id, untrusted)
     window.oyakata.setUnread(session.id, true, true)
     if (task.worktree && worktree) setUpWorktree(stateRef, update, session.id, worktree, task.cwd)
     terminals.startHidden(session)
     if (task.id === PHONE_START_TASK_ID) terminals.sendForPhone(session.id, task.prompt, { vendor: task.vendor, attachments: [], source: 'phone' })
     else terminals.sendWhenReady(session.id, task.prompt, undefined, { vendor: task.vendor, attachments: [], source: 'schedule' })
-    if (!document.hasFocus() && task.id !== PHONE_START_TASK_ID && !projectMuted((stateRef.current ?? current).settings, session, window.oyakata.platform)) {
+    if (!document.hasFocus() && task.id !== PHONE_START_TASK_ID && !projectMuted((stateRef.current ?? current).settings, session, window.oyakata.platform, knownPlace)) {
       window.oyakata.notify({ sessionId: session.id, title: t('Scheduled: {name}', { name: task.name }), body: t('Started in {folder}', { folder: folderName(cwd) }) })
     }
     return { ok: true, sessionId: session.id }

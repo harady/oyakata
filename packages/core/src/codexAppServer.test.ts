@@ -96,6 +96,17 @@ test('a turn its usage limit ended says so, with which limit and when it resets'
   assert.deepEqual(codexLimitReset({ primary: { usedPercent: 100 } }, undefined, now), {})
 })
 
+test('a turn refused because nobody is signed in says so', () => {
+  const failed = (codexErrorInfo: unknown, url = 'https://api.openai.com/v1/responses') =>
+    (one(JSON.stringify({ method: 'turn/completed', params: { threadId: 't-1', turn: { id: 'u-5', status: 'failed', error: { message: `unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: ${url}, cf-ray: x`, codexErrorInfo } } } })) as { signInFailed?: true }).signInFailed
+  assert.equal(failed('unauthorized'), true)
+  // As codex-cli 0.177.3 ends the first turn of a Codex that was never signed in to.
+  assert.equal(failed({ httpConnectionFailed: { httpStatusCode: 401 } }), true)
+  assert.equal(failed({ httpConnectionFailed: { httpStatusCode: 503 } }), undefined)
+  assert.equal(failed({ httpConnectionFailed: { httpStatusCode: 401 } }, 'http://127.0.0.1:8080/v1/responses'), undefined)
+  assert.equal(failed('other'), undefined)
+})
+
 test('a subagent’s turn is told apart, and leaves the status alone', () => {
   // As codex-cli 0.173.0 sends them: a subagent's turn names the turn it came from.
   const started = one('{"method":"turn/started","params":{"threadId":"t-2","turn":{"id":"a-1","rootTurnId":"u-1","status":"inProgress"}}}')
@@ -125,6 +136,10 @@ test('reads commands, their output, subagents and whole messages from items', ()
   assert.deepEqual(item('completed', { type: 'subAgentActivity', id: 'c-2', kind: 'interacted', agentThreadId: 't-2', agentPath: '/root/reviewer' }), [])
   assert.deepEqual(item('completed', { type: 'agentMessage', id: 'm-1', text: 'hello', phase: 'final_answer' }, 't-2'), [{ kind: 'agent-message', threadId: 't-2', text: 'hello' }])
   assert.deepEqual(item('started', { type: 'agentMessage', id: 'm-1', text: '' }, 't-2'), [{ kind: 'item-start', threadId: 't-2', itemId: 'm-1' }])
+  // A request that failed and is tried again, and one that is not.
+  assert.deepEqual(one('{"method":"error","params":{"threadId":"t-1","turnId":"u-1","willRetry":true,"error":{"message":"Reconnecting... 2/5"}}}'), { kind: 'retrying', threadId: 't-1', attempt: 2, max: 5 })
+  assert.deepEqual(one('{"method":"error","params":{"willRetry":true,"error":{"message":"stream disconnected"}}}'), { kind: 'retrying', attempt: 1 })
+  assert.deepEqual(one('{"method":"error","params":{"willRetry":false,"error":{"message":"stream disconnected"}}}'), { kind: 'error', message: 'stream disconnected' })
   // Compaction says which conversation compacts: an agent's own is not the chat's.
   assert.deepEqual(item('started', { type: 'contextCompaction', id: 'c-9' }, 't-2'), [{ kind: 'compacting', threadId: 't-2', on: true }])
   // Resting in persistent mode (its sleep tool): for how long, when it says.

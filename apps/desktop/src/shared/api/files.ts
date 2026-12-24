@@ -1,6 +1,8 @@
 // The part of the bridge (see ../api.ts) that is about files and folders, and their previews.
 
-import type { CopiedIn, FolderListing, RecordedPatch, SavedFile, TextFile } from '@oyakata/core'
+import type { CopiedIn, FolderApart, FolderListing, ImageFile, OutsideText, RecordedPatch, SavedFile, TextFile } from '@oyakata/core'
+import type { BrowserDownloadAction, FarDownload, FarDownloadProblem } from './browser'
+import type { FileConflict } from './git'
 
 export interface FileContentMatch {
   path: string
@@ -26,9 +28,10 @@ export interface ChangePatch extends RecordedPatch {
   revealed?: RecordedPatch['lines']
 }
 
-export type CreateFolderEntryReply = { path: string } | { error: 'name' | 'exists' | 'unavailable' | 'protected' }
+/** `apart`: the folder is on another machine that is not reached, or was cut off before it said whether it was done. */
+export type CreateFolderEntryReply = { path: string } | { error: 'name' | 'exists' | 'unavailable' | 'protected' | 'apart' }
 
-export type RenameFolderEntryReply = { path: string } | { error: 'name' | 'exists' | 'unavailable' | 'protected' }
+export type RenameFolderEntryReply = CreateFolderEntryReply
 
 export interface FolderTextMatch {
   path: string
@@ -64,7 +67,7 @@ export interface FilesApi {
   /** Of these folders, the ones that are not there. */
   missingFolders(folders: string[]): Promise<string[]>
   /** One folder of a session's folder (`sub` from its top, '' for the top); null when it cannot be read. */
-  folderEntries(folder: string, sub: string): Promise<FolderListing | null>
+  folderEntries(folder: string, sub: string): Promise<FolderListing | FolderApart | null>
   /** Copies files and folders dropped from the file manager into a folder of a session's folder, writing over nothing; null when it is not one. */
   copyIntoFolder(folder: string, sub: string, sources: string[]): Promise<CopiedIn | null>
   /** What git says of a session's folder's files (see parseFileMarks); null outside git. */
@@ -84,6 +87,14 @@ export interface FilesApi {
   /** Puts a dropped or pasted image beside a Markdown file; the link to it from there, or null. */
   addDocumentImage(document: string, source: { path: string } | { data: Uint8Array; mime: string }): Promise<string | null>
   readTextFile(path: string): Promise<TextFile>
+  /** An image file of a session's folder, to show in a tab; without its picture when its time on disk is still `known`. */
+  readImageFile(path: string, known?: number): Promise<ImageFile>
+  /** One image outside the sessions' folders, once the person asked to see it. */
+  readOutsideImage(path: string): Promise<ImageFile>
+  /** One text file outside the sessions' folders, to read only, once the person asked to see it (see OutsideText). */
+  readOutsideText(path: string, cwd?: string, known?: string): Promise<OutsideText>
+  /** What the two sides are of a file Git still calls unmerged; null for any other file. */
+  fileConflict(path: string): Promise<FileConflict | null>
   fileEditorDiff(path: string): Promise<ChangePatch | null>
   /** Who last changed each line of a file; null where it is not said (outside Git, too large, filtered). */
   fileEditorBlame(path: string): Promise<import('@oyakata/core').BlameRow[] | null>
@@ -92,6 +103,13 @@ export interface FilesApi {
   renameFolderEntry(folder: string, path: string, name: string): Promise<RenameFolderEntryReply>
   /** Moves the entry at `path` to the trash; false when it could not. */
   trashFolderEntry(folder: string, path: string): Promise<boolean>
+  /** Deletes the entry at `path` of a folder on another machine for good; `apart` as in CreateFolderEntryReply. */
+  deleteFarEntry(folder: string, path: string): Promise<'deleted' | 'failed' | 'apart'>
+  /** Asks the person where a file on another machine goes, and starts saving it there; why it did not start, or null. */
+  downloadFar(place: string): Promise<FarDownloadProblem | null>
+  farDownloads(): Promise<FarDownload[]>
+  onFarDownloads(cb: (rows: FarDownload[]) => void): () => void
+  actOnFarDownload(id: string, action: BrowserDownloadAction): Promise<boolean>
   searchFolderText(folder: string, sub: string, query: string): Promise<FolderTextSearch | null>
   /**
    * Saves it, only when its text is still `expected` (as last saved or read; null overwrites all the same).
@@ -100,6 +118,8 @@ export interface FilesApi {
   writeTextFile(path: string, text: string, expected: string | null, bom: boolean, anew?: boolean): Promise<SavedFile>
   /** Whether a file is there (a relative path is taken from `cwd`); folders do not count. */
   fileExists(path: string, cwd?: string): Promise<boolean>
+  /** Whether a full path is a folder of this computer. */
+  isFolder(path: string): Promise<boolean>
   findFileContents(folder: string, query: string): Promise<FileContentSearch>
   /** Unsaved file edits and writes still in progress in this window. */
   setFileEdits(dirty: boolean, saving: boolean): void

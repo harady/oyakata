@@ -47,6 +47,28 @@ test('the phone lists the sessions not put away, last active first, with what it
   )
 })
 
+test('a phone is told the colors of changed lines only when they are not the usual ones', () => {
+  const state = createInitialState()
+  const told = (s: AppState) => mobileSnapshot(s, () => 'running', 'en')
+  assert.equal('diffColors' in told(state), false)
+  const set = updateSettings(state, { diffColors: 'blue-orange' })
+  assert.equal(told(set).diffColors, 'blue-orange')
+  assert.equal('diffColors' in told(updateSettings(set, { diffColors: undefined })), false)
+})
+
+test('a session waiting for its folder to be trusted needs the person, and names the whole folder', () => {
+  let state: AppState = createInitialState()
+  state = addSession(state, { vendor: 'claude', cwd: '/work/app', title: 'Plain' }).state
+  state = addSession(state, { vendor: 'claude', cwd: '/trees/app-a', title: 'Tree' }).state
+  state = addSession(state, { vendor: 'claude', cwd: '/work/api', title: 'Other' }).state
+  state = { ...state, sessions: state.sessions.map((s) => (s.title === 'Tree' ? { ...s, worktree: { root: '/work/app', path: '/trees/app-a', branch: 'a' } } : s)) }
+  const waits = new Set(state.sessions.filter((s) => s.title !== 'Other').map((s) => s.id))
+  const snap = mobileSnapshot(state, () => 'exited', 'en', (id) => waits.has(id))
+  const shown = Object.fromEntries(snap.sessions.map((s) => [s.title, [s.status, s.trustFolder]]))
+  // A worktree made for the session: its repository is what is asked about, as on the computer.
+  assert.deepEqual(shown, { Plain: ['needs-approval', '/work/app'], Tree: ['needs-approval', '/work/app'], Other: ['exited', undefined] })
+})
+
 test('a page offers only what the app on the computer does, also one too old to say', () => {
   const of = (...args: Parameters<typeof phoneFeatures>) => [...phoneFeatures(...args)]
   assert.deepEqual(of(PHONE_SAYS), [...PHONE_FEATURES])
@@ -72,6 +94,27 @@ test('a page and an app too far apart say which of them is too old', () => {
   assert.equal(phoneMismatch({ way: { now: 3, oldestPage: 2 } }), 'page')
   assert.equal(phoneMismatch({ way: { now: 3, oldestPage: 1 } }), null)
   assert.equal(phoneMismatch({}, { now: 3, oldestApp: 1 }), 'app')
+})
+
+test('a session on another machine names it to the phone, and one here names none', () => {
+  let state: AppState = createInitialState()
+  for (const cwd of ['/work/app', 'ssh://dev-box/home/me/api', 'wsl://Ubuntu/home/me/api']) state = addSession(state, { vendor: 'claude', cwd, title: cwd }).state
+  const named = Object.fromEntries(mobileSnapshot(state, () => 'running', 'en').sessions.map((s) => [s.title, s.machine]))
+  assert.deepEqual(named, { '/work/app': undefined, 'ssh://dev-box/home/me/api': 'dev-box', 'wsl://Ubuntu/home/me/api': 'Ubuntu' })
+})
+
+test('a phone is offered a folder of another machine only when it was used and is trusted, with its machine named', () => {
+  let state: AppState = createInitialState()
+  state = addSession(state, { vendor: 'claude', cwd: '/work/app', title: 'Here' }).state
+  for (const cwd of ['ssh://dev-box/home/me/api', 'ssh://dev-box/home/me/other', 'wsl://Ubuntu/home/me/api']) state = addSession(state, { vendor: 'claude', cwd, title: 'There' }).state
+  const start = (s: AppState) => mobileSnapshot(s, () => 'running', 'en').start
+  assert.equal(start(state).elsewhere, undefined)
+  state = { ...state, settings: { commands: {}, ...state.settings, trustedFolders: ['ssh://dev-box/home/me/api', 'ssh://dev-box/home/me/unused'] } }
+  assert.deepEqual(start(state).elsewhere, [{ path: 'ssh://dev-box/home/me/api', name: 'api', machine: 'dev-box' }])
+  assert.deepEqual(start(state).folders, [{ path: '/work/app', name: 'app' }])
+  const from = (folder: string) => mobileStartFolder(state, { vendor: 'claude', folder, prompt: 'go' })
+  assert.equal(from('ssh://dev-box/home/me/api'), 'ssh://dev-box/home/me/api')
+  for (const folder of ['ssh://dev-box/home/me/other', 'ssh://dev-box/home/me/unused', 'wsl://Ubuntu/home/me/api', 'ssh://dev-box/home/me/api/src']) assert.equal(from(folder), null, folder)
 })
 
 test('a phone starts a session only in a recent folder, with an agent the app lists', () => {
@@ -128,6 +171,10 @@ test('a phone asks only for what the chat does: a message, keys, or Esc', () => 
   assert.deepEqual(parseMobileAct({ kind: 'message', text: 'go on' }), { kind: 'message', text: 'go on' })
   assert.deepEqual(parseMobileAct({ kind: 'escape' }), { kind: 'escape' })
   assert.deepEqual(parseMobileAct({ kind: 'archive' }), { kind: 'archive' })
+  assert.deepEqual(parseMobileAct({ kind: 'limit-wait', on: true, limit: { stoppedAt: 1 } }), { kind: 'limit-wait', on: true }, 'the limit is the app’s to say')
+  assert.equal(parseMobileAct({ kind: 'limit-wait' }), null)
+  assert.deepEqual(parseMobileAct({ kind: 'hand-off', vendor: 'codex', limit: { stoppedAt: 1 } }), { kind: 'hand-off', vendor: 'codex' })
+  for (const vendor of ['shell', 'no-such-agent', undefined]) assert.equal(parseMobileAct({ kind: 'hand-off', vendor }), null)
   assert.deepEqual(parseMobileAct({ kind: 'unarchive', session: 'x' }), { kind: 'unarchive' })
   // Photos are named by the ids the app gave, up to four, with words or without; never a path.
   assert.deepEqual(parseMobileAct({ kind: 'message', text: 'look', photos: ['abc12345_-XY'] }), { kind: 'message', text: 'look', photos: ['abc12345_-XY'] })
@@ -163,7 +210,8 @@ test('a phone answers an approval only as the chat does', () => {
   assert.deepEqual(parseMobileAnswer({ behavior: 'plan', approve: false, feedback: 'smaller steps' }), { behavior: 'plan', approve: false, feedback: 'smaller steps' })
   assert.deepEqual(parseMobileAnswer({ behavior: 'answer', selections: [{ indices: [1] }, { indices: [], other: 'green' }] }), { behavior: 'answer', selections: [{ indices: [1] }, { indices: [], other: 'green' }] })
   assert.equal((parseMobileAnswer({ behavior: 'allow', suggestion: 'all' }) as { suggestion?: number } | null)?.suggestion, undefined)
-  assert.equal((parseMobileAnswer({ behavior: 'plan', approve: true, mode: 'bypass Permissions!' }) as { mode?: string } | null)?.mode, undefined)
+  assert.deepEqual(parseMobileAnswer({ behavior: 'plan', approve: true, mode: 'default' }), { behavior: 'plan', approve: true, mode: 'default' })
+  for (const mode of ['bypassPermissions', 'plan', 'no mode!', 1]) assert.deepEqual(parseMobileAnswer({ behavior: 'plan', approve: true, mode }), { behavior: 'plan', approve: true })
   assert.equal(parseMobileAnswer({ behavior: 'answer', selections: [{ indices: ['x'] }] }), null)
   assert.equal(parseMobileAnswer({ behavior: 'yes' }), null)
   assert.equal(parseMobileAnswer('allow'), null)
@@ -251,6 +299,24 @@ test('the phone names each session\'s project: a worktree under its repository, 
   assert.equal(named('Four')?.projectName, 'api')
 })
 
+test('a project opened through a link and directly is one on the phone, named as in the sidebar', () => {
+  let state: AppState = createInitialState()
+  for (const [title, cwd] of [['One', '/home/me/shop'], ['Two', '/data/shop'], ['Three', '/old/shop']] as const) state = addSession(state, { vendor: 'claude', cwd, title }).state
+  // The one that names the project was put away: it still does. The newest is worked in last.
+  state = { ...state, sessions: state.sessions.map((s, i) => ({ ...s, createdAt: i + 1, lastActiveAt: i + 1 })) }
+  const list = (now: AppState, of?: (folder: string) => string | undefined) => phoneProjectGroups(mobileSnapshot(now, () => 'running', 'en', undefined, of && { of, platform: 'linux' }).sessions)?.map((g) => [g.name, g.sessions.map((s) => s.title)])
+  const places: Record<string, string> = { '/home/me/shop': '/data/shop', '/data/shop': '/data/shop', '/old/shop': '/old/shop' }
+  assert.deepEqual(list(state, (f) => places[f]), [['old/shop', ['Three']], ['me/shop', ['Two', 'One']]])
+  const away = { ...state, sessions: state.sessions.map((s) => (s.title === 'One' ? { ...s, archived: true as const } : s)) }
+  assert.deepEqual(list(away, (f) => places[f]), [['old/shop', ['Three']], ['me/shop', ['Two']]])
+  // Not known (yet): each path is its own, as before.
+  assert.equal(list(state, () => undefined)?.length, 3)
+  assert.equal(list(state)?.length, 3)
+  // The folders a session may be started in stay the paths they were opened by.
+  const start = mobileSnapshot(state, () => 'running', 'en', undefined, { of: (f) => places[f], platform: 'linux' }).start.folders.map((f) => f.path)
+  assert.deepEqual([...start].sort(), ['/data/shop', '/home/me/shop', '/old/shop'])
+})
+
 test('the phone lists by project only when there are several, with the sessions in the order they come', () => {
   let state: AppState = createInitialState()
   state = addSession(state, { vendor: 'claude', cwd: '/work/app', title: 'One' }).state
@@ -268,4 +334,15 @@ test('a phone may ask for a new worktree, and nothing else of the kind', () => {
   assert.deepEqual(parseMobileStart({ vendor: 'claude', folder: '/work/app', prompt: 'hi', worktree: true }), { vendor: 'claude', folder: '/work/app', prompt: 'hi', worktree: true })
   assert.deepEqual(parseMobileStart({ vendor: 'claude', folder: '/work/app', prompt: 'hi', worktree: 'yes' }), { vendor: 'claude', folder: '/work/app', prompt: 'hi' })
   assert.deepEqual(parseMobileStart({ vendor: 'claude', folder: '/work/app', prompt: 'hi', branch: 'x', path: '/etc' }), { vendor: 'claude', folder: '/work/app', prompt: 'hi' })
+})
+
+test('a phone may choose the model, effort, permission mode and the branch of its worktree, and is refused what is not one', () => {
+  const asked = { vendor: 'claude', folder: '/work/app', prompt: 'hi' }
+  const launch = { model: 'opus[1m]', effort: 'high', permission: 'plan' }
+  assert.deepEqual(parseMobileStart({ ...asked, worktree: true, from: 'origin/next', launch }), { ...asked, worktree: true, from: 'origin/next', launch })
+  assert.deepEqual(parseMobileStart({ ...asked, launch: { model: 'opus', speed: 'priority', args: ['--x'] } }), { ...asked, launch: { model: 'opus' } })
+  assert.deepEqual(parseMobileStart({ ...asked, from: 'next', launch: {} }), asked, 'a branch only with a worktree')
+  // Never started with less than was asked: a mode dropped in silence could be a looser one.
+  for (const bad of [{ permission: '--x' }, { permission: 1 }, { model: 'a b' }, { effort: '' }, null, 'plan']) assert.equal(parseMobileStart({ ...asked, launch: bad }), null)
+  for (const from of ['--upload-pack=x', '../x', 'a b', '', 3]) assert.equal(parseMobileStart({ ...asked, worktree: true, from }), null)
 })

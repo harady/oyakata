@@ -6,13 +6,14 @@ Oyakata runs the coding agents you already use side by side in one window. New h
 
 - [Getting started](getting-started.md): from the installer to your first conversation with an agent.
 - [Features](features.md) — Find what you can do, from starting a session to reviewing changes and scheduling work.
-- [Install and update](install-and-update.md): how updates arrive, and installing builds of your own.
+- [Install and update](install-and-update.md): how updates arrive, installing builds of your own, and what to do on a new computer.
 
 ## Everyday use
 
 - [Workbenches](workbenches.md): named views of the sessions for one piece of work, and how to switch between them.
+- [Working on another machine](another-machine.md) (beta): run a session in a folder over SSH or in WSL, and what is put there.
 - [Bots](bots.md): sessions that keep a role and their notes, started from a template.
-- [Searching past conversations](history.md): find and resume a Claude Code or Codex conversation.
+- [Searching past conversations](history.md): find a conversation by what was said in it, and resume it.
 - [Using the chat](chat.md): sending messages, attaching files, choosing the model and permission mode, and moving to the terminal.
 - [Keyboard shortcuts](keyboard-shortcuts.md): every shortcut of the app.
 - [Using Oyakata from your phone](phone.md): connect a phone, get notes, and answer an agent from its browser.

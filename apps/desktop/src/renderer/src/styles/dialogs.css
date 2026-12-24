@@ -96,6 +96,13 @@
 .pr-view-tabs [role="tab"][aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
 .pr-view-panel .checks-rows { padding: 0; }
 .pr-view-panel .check-log-view pre { max-height: 40vh; }
+.pr-review { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px 12px; margin: 0 0 10px; }
+.pr-review > textarea { display: block; width: 100%; box-sizing: border-box; resize: vertical; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; background: var(--field); color: var(--ink); }
+.pr-review > .hint { margin: 6px 0 0; }
+.pr-review-comments { margin-top: 6px; font-size: 12px; max-height: 30vh; overflow: auto; }
+.pr-review-verdict { border: 0; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.pr-review-moved { display: block; margin-top: 4px; color: var(--ask); }
+.pr-review [role="alert"] { color: var(--ask); margin: 8px 0 0; }
 .pr-commits, .pr-files { list-style: none; margin: 0; padding: 0; }
 .pr-commits li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 6px 0; border-top: 1px solid var(--line); }
 .pr-commit-sha { border: 0; background: none; padding: 0; color: var(--accent); font-family: 'Cascadia Mono', Consolas, monospace; cursor: pointer; }
@@ -117,6 +124,7 @@
 .pr-reviewer-choices { max-height: 30vh; overflow: auto; }
 .pr-reviewer-typed { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
 .pr-land-actions { display: flex; gap: 6px; margin-top: 12px; }
+.link-pr > input { display: block; width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; background: var(--field); color: var(--ink); }
 .pr-activity-section h2 { font-size: 14px; margin: 12px 0 6px; }
 .pr-activity-section ul, .github-budget-rows { list-style: none; margin: 0; padding: 0; }
 .pr-activity-section li { padding: 8px 0; border-top: 1px solid var(--line); }
@@ -140,25 +148,34 @@
 .github-budget-rows { margin-top: 6px; }
 .github-budget-rows small { display: block; }
 .modal-head { display: flex; align-items: center; justify-content: space-between; }
-.session-resources { width: min(680px, calc(100vw - 32px)); color: var(--ink); }
+.session-resources { width: min(820px, calc(100vw - 32px)); color: var(--ink); }
 .session-resources::backdrop { background: var(--backdrop); }
 .session-resource-actions { display: flex; gap: 6px; }
 .session-resource-totals { display: flex; flex-wrap: wrap; gap: 16px 32px; margin: 16px 0; }
 .session-resource-totals dt, .session-resource-folder { color: var(--muted); font-size: 12px; }
 .session-resource-totals dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
 .session-resources table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.session-resources table + .hint { margin-top: 12px; }
 .session-resources th, .session-resources td { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--line); }
-.session-resources th:first-child { width: 60%; }
-.session-resources td:last-child { font-variant-numeric: tabular-nums; }
+.session-resources th:first-child { width: 42%; }
+.session-resources .number { text-align: right; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-resources td button, .session-resource-folder { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .work-location { color: var(--ink); }
 .work-location::backdrop { background: var(--backdrop); }
 .work-location label { display: grid; gap: 6px; }
-.work-location select { width: 100%; }
+.work-location select { width: 100%; padding: 5px 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); }
 .work-location dl { display: grid; gap: 12px; }
 .work-location dt { font-weight: 600; }
 .work-location dd { margin: 3px 0 0; overflow-wrap: anywhere; }
-.work-location footer { display: flex; justify-content: flex-end; gap: 8px; }
+.work-location-takes { margin: 12px 0 0; padding: 0; border: 0; display: grid; gap: 4px; }
+.work-location-takes legend { padding: 0 0 4px; font-weight: 600; }
+.work-location .work-location-takes label { display: flex; align-items: center; }
+.work-location-takes p { margin: 2px 0 0; color: var(--muted); }
+.move-sends ul { margin: 4px 0 0; padding-inline-start: 18px; overflow-wrap: anywhere; }
+.move-sends > ul { padding: 0; list-style: none; display: grid; gap: 4px; }
+.move-sends details ul { max-height: 24vh; overflow: auto; color: var(--muted); }
+/* Stays in view however long the lists above it are; it covers the dialog's own padding below. */
+.work-location footer { position: sticky; bottom: -18px; margin: 0 -18px -18px; padding: 10px 18px 18px; background: var(--panel); display: flex; justify-content: flex-end; gap: 8px; }
 .create-bot { color: var(--ink); }
 .create-bot::backdrop { background: var(--backdrop); }
 .create-bot label, .create-bot-folders { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; font-size: 12px; color: var(--muted); }
@@ -210,6 +227,21 @@
 .browser-page-size form { margin-top: 14px; }
 .browser-page-size input { display: block; margin-top: 5px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); }
 .browser-page-size footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.other-computer { width: min(460px, calc(100vw - 32px)); color: var(--ink); }
+.other-computer::backdrop { background: var(--backdrop); }
+.other-computer input { display: block; box-sizing: border-box; width: 100%; margin: 5px 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: inherit; }
+.other-computer footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.other-computer footer button:not(.primary), .work-location button:not(.primary), .settings-import footer button:not(.primary) { padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px; background: none; color: inherit; }
+.other-computers { list-style: none; margin: 0 0 14px; padding: 0; max-height: 40vh; overflow: auto; }
+.other-computers li { display: flex; align-items: center; gap: 8px; }
+.other-computer-open { flex: 1; min-width: 0; display: grid; gap: 2px; padding: 6px 8px; border: 0; border-radius: 6px; text-align: start; background: none; }
+.other-computer-open:hover { background: var(--off-soft); }
+.other-computer-open > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.other-computer-open small { color: var(--muted); }
+.other-computer-asks { padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
+.other-computer-asks p { margin: 0; overflow-wrap: anywhere; }
+.other-computer-asks p + p { margin-top: 6px; }
+.other-computer-wrong { margin: 0 0 10px; color: var(--ask); }
 .modal h1 { font-size: 16px; margin: 0; }
 .modal h2 { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 14px 0 4px; }
 .modal .hint { font-size: 12px; margin-bottom: 10px; }

@@ -86,6 +86,8 @@ interface CodexSession {
   reviewTurnId?: string
   /** The reply being written, so a new one starts the page's afresh. */
   replyItem: string | null
+  /** The page was told Codex tries a request again, and not yet that it went on. */
+  retrying?: boolean
   /**
    * A model, effort or permission chosen while it runs (see codexTurnOverrides), for the next turn
    * it starts: Codex takes them with a turn, and keeps them for the turns after.
@@ -110,6 +112,8 @@ interface CodexSession {
   followUps: CodexFollowUp[]
   nextFollowUp: number
   advanceFollowUps: boolean
+  /** One of them is being edited: none goes by itself until that is done. */
+  followUpsHeld?: boolean
   reportFollowUps: () => void
   /** Claim the turn at dispatch. The returned function rolls back a rejected request. */
   submitted: (source: unknown) => (() => void) | undefined
@@ -121,6 +125,8 @@ interface CodexSession {
   setGoal: (goal: AgentGoal | null) => void
   /** Codex's limits as it last said them, for when one stops a turn. */
   rateLimits?: unknown
+  /** It runs on another machine: no folder of this computer is given to it. */
+  far: boolean
 }
 
 const sessions = new Map<string, CodexSession>()
@@ -130,6 +136,7 @@ const OWN_ROOTS_WAIT_MS = 5000
 
 /** The folders a session was given to write in besides its own: its bot's, and its project's others. */
 function foldersGiven(sessionId: string): string[] {
+  if (sessions.get(sessionId)?.far) return []
   return [...(botOfSession(sessionId)?.projects ?? []), ...givenFoldersOf(sessionId)]
 }
 
@@ -160,6 +167,8 @@ export interface CodexServerStart {
   developerInstructions?: string
   /** Folders it may write in besides its own: a bot's folders, or its project's others (see codexThreadOptions). */
   writableRoots?: string[]
+  /** It runs on another machine, in `cwd` there. */
+  far?: true
 }
 
 /**
@@ -176,7 +185,7 @@ export function codexServerStarted(
   onRateLimits: (rateLimits: unknown) => void,
   onFailed: (message: string) => void,
   submitted: CodexSession['submitted'],
-  retained?: { id: string; cwd: string },
+  retained?: { id: string; cwd: string; far?: true },
 ): (data: string, again?: boolean) => void {
   const showQueued = (pending: boolean) => page('stream:event', sessionId, { kind: 'send-queued', pending } satisfies ClaudeStreamEvent)
   const approvalIds = new Map<string | number, string>()
@@ -215,6 +224,7 @@ export function codexServerStarted(
     tasks: new CodexTasks((method, params, then) => quietRequest(method, params, then), (list) => page('stream:tasks', sessionId, list)),
     quietAsks: new Set(),
     goal: null,
+    far: !!(start?.far ?? retained?.far),
     setGoal: (goal) => {
       if (JSON.stringify(goal) === JSON.stringify(s.goal)) return
       s.goal = goal
@@ -385,7 +395,12 @@ export function codexServerStarted(
         if (s.tasks.accept(event)) tasksChanged = true
         // An agent it started: its turns and its reply are its task's, not the chat's.
         if ((event.kind === 'turn-start' || event.kind === 'turn-end') && event.subagent) continue
-        if ((event.kind === 'text-delta' || event.kind === 'compacting' || event.kind === 'resting') && event.threadId && s.threadId && event.threadId !== s.threadId) continue
+        if ((event.kind === 'text-delta' || event.kind === 'compacting' || event.kind === 'resting' || event.kind === 'retrying') && event.threadId && s.threadId && event.threadId !== s.threadId) continue
+        // Whatever Codex starts after a failed request means it went through.
+        if (s.retrying && event.kind === 'item-start' && (!s.threadId || event.threadId === s.threadId)) {
+          s.retrying = false
+          page('stream:event', sessionId, { kind: 'retried' } satisfies ClaudeStreamEvent)
+        }
         switch (event.kind) {
           case 'response': {
             const then = s.answers.get(event.id)
@@ -437,7 +452,7 @@ export function codexServerStarted(
               const limit = codexLimitReset(s.rateLimits, event.error, Date.now())
               page('stream:event', sessionId, { kind: 'rate-limit', status: 'rejected', ...limit, windows: [] } satisfies ClaudeStreamEvent)
             }
-            const end: ClaudeStreamEvent = { kind: 'turn-end', isError: event.status === 'failed', interrupted: event.status === 'interrupted', subtype: event.status }
+            const end: ClaudeStreamEvent = { kind: 'turn-end', isError: event.status === 'failed', interrupted: event.status === 'interrupted', subtype: event.status, ...(event.error ? { error: event.error.slice(0, 300) } : {}), ...(event.usageLimit ? { limited: true as const } : {}) }
             page('stream:event', sessionId, end)
             if (compacted && event.status !== 'completed') {
               compactFailed(event.error ?? (event.status === 'interrupted' ? 'Compaction was interrupted.' : 'Codex could not finish compaction.'))
@@ -456,6 +471,10 @@ export function codexServerStarted(
           }
           case 'compacting':
             page('stream:event', sessionId, { kind: 'compacting', on: event.on } satisfies ClaudeStreamEvent)
+            break
+          case 'retrying':
+            s.retrying = true
+            page('stream:event', sessionId, { kind: 'retrying', attempt: event.attempt, ...(event.max !== undefined ? { max: event.max } : {}) } satisfies ClaudeStreamEvent)
             break
           case 'resting':
             page('stream:event', sessionId, { kind: 'resting', on: event.on, ...(event.durationMs !== undefined ? { durationMs: event.durationMs } : {}) } satisfies ClaudeStreamEvent)
@@ -663,6 +682,11 @@ export function editCodexFollowUp(sessionId: string, edit: CodexFollowUpEdit): b
     advanceFollowUps(sessionId, s)
     return true
   }
+  if (edit.kind === 'hold') {
+    s.followUpsHeld = edit.on
+    advanceFollowUps(sessionId, s)
+    return true
+  }
   const at = s.followUps.findIndex(({ id }) => id === edit.id)
   const item = s.followUps[at]
   if (!item) return false
@@ -682,7 +706,7 @@ export function editCodexFollowUp(sessionId: string, edit: CodexFollowUpEdit): b
 }
 
 function advanceFollowUps(sessionId: string, s: CodexSession): void {
-  if (s.advanceFollowUps && !s.turnId && s.followUps.length) sendFollowUp(sessionId, s, 0)
+  if (s.advanceFollowUps && !s.followUpsHeld && !s.turnId && s.followUps.length) sendFollowUp(sessionId, s, 0)
 }
 
 function sendFollowUp(sessionId: string, s: CodexSession, at: number): boolean {
@@ -868,6 +892,12 @@ function startChatTurn(sessionId: string, s: CodexSession, input: ReturnType<typ
  */
 function stillOpening(s: CodexSession): boolean {
   return !s.threadId || (!s.adopted && !s.threadOpened)
+}
+
+/** Whether the session has nothing under way and nothing waiting: a message sent now begins a turn of its own. */
+export function codexServerAtRest(sessionId: string): boolean {
+  const s = sessions.get(sessionId)
+  return !!s && !stillOpening(s) && !s.turnId && !s.startingTurn && !s.reviewTurnId && !s.compaction && !s.queued.length
 }
 
 function drainChatQueue(sessionId: string, s: CodexSession): void {

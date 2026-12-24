@@ -1,7 +1,7 @@
 // The part of the bridge (see index.ts) that is about files and folders, and their previews.
 
 import { ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { FilesApi } from '../shared/api'
+import type { FarDownload, FilesApi } from '../shared/api'
 
 export const filesApi: FilesApi = {
   setFileEdits: (dirty, saving) => ipcRenderer.send('editor:dirty', dirty, saving),
@@ -28,10 +28,23 @@ export const filesApi: FilesApi = {
   },
   addDocumentImage: (document, source) => ipcRenderer.invoke('files:add-image', document, source),
   readTextFile: (path) => ipcRenderer.invoke('files:read', path),
+  readImageFile: (path, known) => ipcRenderer.invoke('files:read-image', path, known),
+  readOutsideImage: (path) => ipcRenderer.invoke('files:read-outside-image', path),
+  readOutsideText: (path, cwd, known) => ipcRenderer.invoke('files:read-outside-text', path, cwd, known),
+  fileConflict: (path) => ipcRenderer.invoke('files:conflict', path),
   fileEditorDiff: (path) => ipcRenderer.invoke('files:editor-diff', path),
   fileEditorBlame: (path) => ipcRenderer.invoke('files:editor-blame', path),
   createFolderEntry: (folder, sub, name, directory) => ipcRenderer.invoke('files:create-entry', folder, sub, name, directory),
   renameFolderEntry: (folder, path, name) => ipcRenderer.invoke('files:rename-entry', folder, path, name),
+  deleteFarEntry: (folder, path) => ipcRenderer.invoke('files:delete-far-entry', folder, path),
+  downloadFar: (place) => ipcRenderer.invoke('files:download', place),
+  farDownloads: () => ipcRenderer.invoke('files:downloads'),
+  onFarDownloads: (cb) => {
+    const listener = (_e: IpcRendererEvent, rows: FarDownload[]) => cb(rows)
+    ipcRenderer.on('files:downloads-changed', listener)
+    return () => ipcRenderer.removeListener('files:downloads-changed', listener)
+  },
+  actOnFarDownload: (id, action) => ipcRenderer.invoke('files:download-action', id, action),
   trashFolderEntry: (folder, path) => ipcRenderer.invoke('files:trash-entry', folder, path),
   searchFolderText: (folder, sub, query) => ipcRenderer.invoke('files:find-text', folder, sub, query),
   writeTextFile: (path, text, expected, bom, anew) => ipcRenderer.invoke('files:write', path, text, expected, bom, anew === true),
@@ -43,5 +56,6 @@ export const filesApi: FilesApi = {
     return () => ipcRenderer.removeListener('files:changed', handler)
   },
   fileExists: (path, cwd) => ipcRenderer.invoke('file:exists', path, cwd),
+  isFolder: (path) => ipcRenderer.invoke('file:is-folder', path),
   findFileContents: (folder, query) => ipcRenderer.invoke('files:find-contents', folder, query),
 }

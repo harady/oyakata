@@ -18,7 +18,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 import { captureWindow } from './captureWindow.mjs'
-import { command, mac } from './commandKey.mjs'
+import { command, mac, shownKeys } from './commandKey.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
@@ -436,9 +436,9 @@ try {
   await queuedCards.first().getByRole('button', { name: 'Save' }).click()
   const interrupt = queuedCards.first().getByRole('button', { name: 'Interrupt & send', exact: true })
   check('the queued action explains the interruption and its shortcut',
-    /Stops the current step.*\((Ctrl|Cmd)\+Shift\+Enter\)/.test(await interrupt.getAttribute('title')))
+    /Stops the current step/.test(await interrupt.getAttribute('title')) && (await interrupt.getAttribute('title')).includes(`(${shownKeys('Ctrl+Shift+Enter')})`))
   check('the composer names the queue and interrupt shortcuts for this agent',
-    /^Queue \(Enter\) · Interrupt & send \((Ctrl|Cmd)\+Enter\)$/.test(await box.getAttribute('title')))
+    (await box.getAttribute('title')) === shownKeys('Queue (Enter) · Interrupt & send (Ctrl+Enter)'))
   await captureWindow(app, join(shotsDir, 'acp-interrupt-and-send.png'))
   await interrupt.click()
   check('Interrupt & send stops the turn', await until(() => sent().filter((m) => m.method === 'session/cancel').length >= 2))
@@ -453,6 +453,21 @@ try {
   check('Send now hides the interruption and marks the message as sent now',
     (await list.locator('.chat-notice', { hasText: 'Interrupted' }).count()) === 1 &&
     (await list.locator('.chat-user.sent-now', { hasText: 'next' }).count()) === 1)
+  await idle(page)
+
+  // Asked to go now while one of them is being changed: they go all the same, not once that is done.
+  await startLongTurn('by hand')
+  for (const text of ['by hand one', 'by hand two']) {
+    await box.fill(text)
+    await box.press('Enter')
+    await queuedCards.filter({ hasText: text }).waitFor()
+  }
+  await queuedCards.filter({ hasText: 'by hand two' }).getByRole('button', { name: 'Edit', exact: true }).click()
+  await queuedCards.getByRole('textbox').waitFor()
+  await interrupt.click()
+  const wentByHand = (text) => sent().some((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === text))
+  check('Interrupt & send sends the queued messages although one is being changed', await until(() => wentByHand('by hand one') && wentByHand('by hand two')))
+  await until(async () => (await list.innerText()).includes('Got it: by hand two.'))
   await idle(page)
 
   // Two messages queued mid-turn go one turn at a time, and a mid-turn attachment queues without splitting the reply.
@@ -697,7 +712,7 @@ try {
   const kimiDraft = page.locator('.new-page')
   await kimiDraft.getByRole('radio', { name: /Kimi Code/ }).click()
   await kimiDraft.locator('[aria-label="Folder"] .pick-item').first().click()
-  check('Kimi Code is marked experimental in the list', (await kimiDraft.getByRole('radio', { name: /Kimi Code/ }).innerText()).includes('Experimental'))
+  check('Kimi Code says its chat is in beta in the list', (await kimiDraft.getByRole('radio', { name: /Kimi Code/ }).innerText()).includes('Chat in beta'))
   check('and still offers the terminal', await kimiDraft.getByRole('button', { name: /Start in the terminal/ }).isVisible())
   await captureWindow(app, join(shotsDir, 'kimi-new-session.png'))
   await kimiDraft.getByRole('textbox').fill('hello Kimi')
@@ -732,7 +747,7 @@ try {
   const clineDraft = page.locator('.new-page')
   await clineDraft.getByRole('radio', { name: /Cline/ }).click()
   await clineDraft.locator('[aria-label="Folder"] .pick-item').first().click()
-  check('Cline is marked experimental in the list', (await clineDraft.getByRole('radio', { name: /Cline/ }).innerText()).includes('Experimental'))
+  check('Cline says its chat is in beta in the list', (await clineDraft.getByRole('radio', { name: /Cline/ }).innerText()).includes('Chat in beta'))
   check('and still offers the terminal', await clineDraft.getByRole('button', { name: /Start in the terminal/ }).isVisible())
   await clineDraft.getByRole('textbox').fill('hello Cline')
   await clineDraft.getByRole('button', { name: /Start chat/ }).click()
@@ -765,7 +780,7 @@ try {
   const kiloDraft = page.locator('.new-page')
   await kiloDraft.getByRole('radio', { name: /Kilo Code/ }).click()
   await kiloDraft.locator('[aria-label="Folder"] .pick-item').first().click()
-  check('Kilo Code is marked experimental in the list', (await kiloDraft.getByRole('radio', { name: /Kilo Code/ }).innerText()).includes('Experimental'))
+  check('Kilo Code says its chat is in beta in the list', (await kiloDraft.getByRole('radio', { name: /Kilo Code/ }).innerText()).includes('Chat in beta'))
   check('and still offers the terminal', await kiloDraft.getByRole('button', { name: /Start in the terminal/ }).isVisible())
   await kiloDraft.getByRole('textbox').fill('hello Kilo')
   await kiloDraft.getByRole('button', { name: /Start chat/ }).click()
@@ -798,7 +813,7 @@ try {
   const qwenDraft = page.locator('.new-page')
   await qwenDraft.getByRole('radio', { name: /Qwen Code/ }).click()
   await qwenDraft.locator('[aria-label="Folder"] .pick-item').first().click()
-  check('Qwen Code is marked experimental in the list', (await qwenDraft.getByRole('radio', { name: /Qwen Code/ }).innerText()).includes('Experimental'))
+  check('Qwen Code says its chat is in beta in the list', (await qwenDraft.getByRole('radio', { name: /Qwen Code/ }).innerText()).includes('Chat in beta'))
   check('and still offers the terminal', await qwenDraft.getByRole('button', { name: /Start in the terminal/ }).isVisible())
   await captureWindow(app, join(shotsDir, 'qwen-new-session.png'))
   await qwenDraft.getByRole('textbox').fill('hello Qwen')

@@ -16,7 +16,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { rootArgs, tempFolder } from './testData.mjs'
-import { command, mac } from './commandKey.mjs'
+import { command, mac, shownKeys } from './commandKey.mjs'
 import { captureWindow } from './captureWindow.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -48,6 +48,8 @@ const releaseFollowUps = join(userData, 'release-follow-ups')
 const finishFirstCompaction = join(userData, 'finish-first-compaction')
 const finishFailedCompaction = join(userData, 'finish-failed-compaction')
 const finishLimit = join(userData, 'finish-limit')
+const networkBack = join(userData, 'network-back')
+const commandGo = join(userData, 'command-go')
 const finishHello = join(userData, 'finish-hello')
 const finishOrdinaryCompactPrompt = join(userData, 'finish-ordinary-compact-prompt')
 const finishRecordedChanges = join(userData, 'finish-recorded-changes')
@@ -145,7 +147,7 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         threadId = m.params.threadId
         file = rollout(threadId)
       }
-      if (m.method === 'thread/resume' && m.params.cwd === ${JSON.stringify(destination)} && existsSync(${JSON.stringify(badResume)})) {
+      if (m.method === 'thread/resume' && m.params.cwd !== ${JSON.stringify(work)} && existsSync(${JSON.stringify(badResume)})) {
         await new Promise((r) => setTimeout(r, 350))
         out({ id: m.id, result: { thread: { id: threadId, cwd: ${JSON.stringify(work)} } } })
       } else {
@@ -269,6 +271,22 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       } else if (text === 'No files need changing' && previousDiffTurn) {
         out({ method: 'turn/diff/updated', params: { threadId, turnId: previousDiffTurn, diff: 'A stale snapshot.' } })
         await reply('No edits in this turn.')
+      } else if (text === 'lose the network') {
+        // As Codex says a request failed and it will try again, until the network is back.
+        out({ method: 'error', params: { threadId, turnId: turn, willRetry: true, error: { message: 'Reconnecting... 2/5', codexErrorInfo: 'other', additionalDetails: null } } })
+        await waitForSignal(${JSON.stringify(networkBack)})
+        // Back, it runs a command before it writes a word.
+        out({ method: 'item/started', params: { threadId, turnId: turn, item: { type: 'commandExecution', id: 'exec-net', processId: 'p-net', source: 'agent', command: 'node --version', commandActions: [{ type: 'unknown', command: 'node --version' }], status: 'inProgress', cwd: process.cwd(), aggregatedOutput: null, exitCode: null, durationMs: null } } })
+        await waitForSignal(${JSON.stringify(commandGo)})
+        await reply('Back online.')
+      } else if (text === 'nobody signed in') {
+        // As codex-cli 0.177.3 ends a turn when nobody signed in to it.
+        const error = { message: 'unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: https://api.openai.com/v1/responses, cf-ray: example', codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 401 } }, additionalDetails: null }
+        out({ method: 'error', params: { threadId, turnId: turn, willRetry: false, error } })
+        const done = turn
+        turn = null
+        recordEvent({ type: 'task_complete', turn_id: done })
+        out({ method: 'turn/completed', params: { threadId, turn: { id: done, status: 'failed', error } } })
       } else if (text === 'hit limit') {
         await waitForSignal(${JSON.stringify(finishLimit)})
         // As codex-cli 0.177.3 ends a turn its usage limit stops: it says its limits first, here
@@ -577,10 +595,13 @@ async function checkAdoptedHandoff() {
   }
 }
 
+// Room on the computer, for what the app sends at a limit's reset (see goOnTurns.ts).
+const roomFile = join(userData, 'room.json')
+writeFileSync(roomFile, JSON.stringify({ freeMB: 20_000, totalMB: 60_000, busy: 0.1 }))
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_MOBILE_PORT: '0', OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CODEX_HOME: codexHome, OYAKATA_KEEP_SESSIONS: '0' },
+  env: { ...process.env, OYAKATA_MOBILE_PORT: '0', OYAKATA_TEST_SYSTEM_ROOM: roomFile, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CODEX_HOME: codexHome, OYAKATA_KEEP_SESSIONS: '0' },
 })
 const capture = (name) => captureWindow(app, join(shotsDir, name))
 try {
@@ -853,6 +874,23 @@ try {
   check('its answer goes back by question', await until(async () => (await page.locator('.chat-list').innerText()).includes('You chose Blue.')))
   await settled(page)
 
+  // The network is lost in the middle of a turn: the chat says it is trying again, and goes on once it is back.
+  await box.fill('lose the network')
+  await box.press('Enter')
+  check('a turn that cannot reach the service says it tries again', await until(async () => (await page.locator('.chat-working').innerText()).includes('Cannot reach the service, trying again (2 of 5)')), await page.locator('.chat-working').innerText().catch(() => 'none'))
+  writeFileSync(networkBack, '')
+  check('once it is back and runs a command, the note goes before any words', await until(async () => (await page.locator('.chat-working').count()) === 1 && !(await page.locator('.chat-working').innerText()).includes('Cannot reach'), 3000), await page.locator('.chat-working').innerText().catch(() => 'none'))
+  writeFileSync(commandGo, '')
+  check('and once it is back the reply comes and the note goes', await until(async () => (await page.locator('.chat-list').innerText()).includes('Back online.') && (await page.locator('.chat-working').count()) === 0))
+  await settled(page)
+
+  await box.fill('nobody signed in')
+  await box.press('Enter')
+  const signInBar = page.locator('.sign-in-bar')
+  check('a turn refused because nobody is signed in offers the sign-in', await until(async () => (await signInBar.innerText().catch(() => '')).includes('Codex is not signed in.')) && await signInBar.getByRole('button', { name: 'Sign in', exact: true }).isVisible())
+  await page.locator('.composer .stop').waitFor({ state: 'hidden' })
+  await settled(page)
+
   // Codex's usage limit ends a turn: the pane says which and when it resets, and goes on then if asked.
   // The page's clock is moved on from here, for the app's own wait of several seconds.
   await page.clock.install()
@@ -1053,6 +1091,42 @@ try {
   check('the same tab can move back to Local', await until(() => currentChat()?.cwd === work && currentChat()?.vendorSessionId === THREAD && !currentChat()?.existingWorktree) && resumes().at(-1)?.processCwd === work)
   await worktreeDialog.waitFor({ state: 'hidden' })
 
+  // To a folder of another project, outside git, and back: a change not committed does not hold it up.
+  const elsewhere = join(userData, 'elsewhere')
+  mkdirSync(elsewhere)
+  const leftBehind = join(work, 'left-behind.txt')
+  writeFileSync(leftBehind, 'not committed\n')
+  const moveTo = (path) => page.evaluate(async (target) => {
+    const plan = await window.oyakata.workLocationPlan('s_codex', target)
+    return plan && window.oyakata.changeWorkLocation('s_codex', target, plan.revision)
+  }, path)
+  const away = await moveTo(elsewhere)
+  check('the thread goes on in another project', away?.ok && currentChat()?.cwd === elsewhere && currentChat()?.vendorSessionId === THREAD &&
+    resumes().at(-1)?.processCwd === elsewhere && resumes().at(-1)?.params.cwd === elsewhere, JSON.stringify(away))
+  const home = await moveTo(work)
+  check('and comes back when moved again', home?.ok && currentChat()?.cwd === work && !currentChat()?.existingWorktree && resumes().at(-1)?.processCwd === work, JSON.stringify(home))
+
+  // To a new worktree, with that change.
+  const toFresh = () => page.evaluate(async (folder) => {
+    const plan = await window.oyakata.workLocationPlan('s_codex', folder, 'changes')
+    return plan && window.oyakata.changeWorkLocation('s_codex', folder, plan.revision, undefined, 'changes')
+  }, work)
+  const checkouts = () => git(local, 'worktree', 'list')
+  const checkoutsBefore = checkouts()
+  writeFileSync(badResume, '')
+  const notFresh = await toFresh()
+  check('a new worktree Codex does not open in is taken away again', notFresh?.ok === false && !notFresh.left && checkouts() === checkoutsBefore && currentChat()?.cwd === work && resumes().at(-1)?.processCwd === work, JSON.stringify(notFresh))
+  rmSync(badResume)
+  const isFresh = await toFresh()
+  check('the thread goes on in a new worktree', isFresh?.ok && isFresh.left === work && currentChat()?.cwd === isFresh.cwd && currentChat()?.worktree?.path === isFresh.made.tree.path && resumes().at(-1)?.processCwd === isFresh.cwd && resumes().at(-1)?.params.threadId === THREAD, JSON.stringify(isFresh))
+  check('with the change, which is still where it was too', readFileSync(join(isFresh.cwd, 'left-behind.txt'), 'utf8').trim() === 'not committed' && existsSync(leftBehind))
+  rmSync(join(isFresh.cwd, 'left-behind.txt'))
+  rmSync(leftBehind)
+  const homeAgain = await moveTo(local)
+  check('and comes back from there', homeAgain?.ok && currentChat()?.cwd === work && !currentChat()?.worktree, JSON.stringify(homeAgain))
+  // Only one worktree is left to choose, as before.
+  git(local, 'worktree', 'remove', '--force', isFresh.made.tree.path)
+
   await box.fill('late start answer')
   await box.press('Enter')
   check('the turn ends before its start response arrives', await until(async () => (await page.locator('.chat-list').innerText()).includes('Got it: late start answer')))
@@ -1099,9 +1173,9 @@ try {
   const immediate = 'read this in the current turn'
   await box.fill(immediate)
   await page.getByRole('button', { name: 'Queue', exact: true }).waitFor()
-  check('Queue tells it does what Ctrl+Enter does', (await page.getByRole('button', { name: 'Queue', exact: true }).getAttribute('title'))?.includes(mac ? 'Cmd+Enter' : 'Ctrl+Enter'))
+  check('Queue tells it does what Ctrl+Enter does', (await page.getByRole('button', { name: 'Queue', exact: true }).getAttribute('title'))?.includes(shownKeys('Ctrl+Enter')))
   check('the composer names the two shortcuts for the running Codex turn',
-    (await box.getAttribute('title')) === `Steer (Enter) · Queue (${mac ? 'Cmd' : 'Ctrl'}+Enter)`)
+    (await box.getAttribute('title')) === shownKeys('Steer (Enter) · Queue (Ctrl+Enter)'))
   await box.press('Enter')
   check('Enter steers the running turn directly, as Codex does unless chosen otherwise', await until(() => sent().some((m) =>
     m.method === 'turn/steer' && m.params.threadId === THREAD && m.params.expectedTurnId &&
@@ -1180,10 +1254,19 @@ try {
   check('Ctrl+Enter in an empty box steers the first follow-up into the running turn', await until(() => sent().some((m) =>
     m.method === 'turn/steer' && m.params.input.some((x) => x.text === 'key follow-up'))))
   check('and the others stay queued', await until(async () => (await records.count()) === 2 && (await records.first().innerText()).includes('edited follow-up')))
+  // The turn ends while the first is being edited: it waits, with those after it, until that is done.
+  await records.first().getByRole('button', { name: 'Edit', exact: true }).click()
+  const openEdit = pending.getByRole('textbox', { name: 'Edit queued message' })
+  await openEdit.fill('edited as the turn ended')
   writeFileSync(releaseFollowUps, '')
+  await page.waitForTimeout(3_000)
+  const keptEdit = await openEdit.inputValue({ timeout: 1_000 }).catch(() => null)
+  check('a follow-up being edited is not sent as the turn ends', keptEdit === 'edited as the turn ended' &&
+    !sent().some((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === 'edited follow-up')), String(keptEdit))
+  if (keptEdit !== null) await pending.getByRole('button', { name: 'Save', exact: true }).click()
   check('the next two turns start in queue order after completion', await until(() => {
     const turns = sent().filter((m) => m.method === 'turn/start')
-    const first = turns.findIndex((m) => m.params.input.some((x) => x.text === 'edited follow-up'))
+    const first = turns.findIndex((m) => m.params.input.some((x) => x.text === 'edited as the turn ended'))
     return first > 0 && turns[first + 1]?.params.input.some((x) => x.text === 'first follow-up') &&
       !turns.some((m) => m.params.input.some((x) => x.text === 'removed follow-up'))
   }))

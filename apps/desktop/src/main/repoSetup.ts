@@ -1,19 +1,18 @@
-// A setup command a repository carries for its new worktrees: `scripts.setup` in an
-// `oyakata.yaml` at the repository's top. It runs commands the person did not type, so it only
+// The commands a repository carries for its worktrees: `scripts.setup` (a new one's) and
+// `scripts.archive` (before one is deleted) in an `oyakata.yaml` at the repository's top. Each runs commands the person did not type, so it only
 // runs once they have seen it: the command is shown, and allowed for that text (a changed
 // command is asked again). What was allowed is kept in a small file beside the other app data.
 
 import { app } from 'electron'
+import { isFar } from './farFiles'
+import { farRepoFile } from './farWorktrees'
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { repoSetupCommand } from './repoSetupText'
+import { readRepoFile, repoSetupCommand, type RepoScript } from './repoSetupText'
 import { writeFileInPlaceSync } from './fileInPlace'
-import { projectKey } from '@oyakata/core'
+import { isOnMachine, projectKey } from '@oyakata/core'
 import { readFileSync } from 'node:fs'
 
-export const REPO_SETUP_FILE = 'oyakata.yaml'
-const FILE_MAX = 64 * 1024
 
 export interface RepoSetup {
   command: string
@@ -24,35 +23,49 @@ export interface RepoSetup {
 }
 
 const hashOf = (command: string) => createHash('sha256').update(command).digest('hex')
-const allowedFile = () => join(app.getPath('userData'), 'repo-setups-allowed.json')
+// One file for each: allowing one command says nothing of the other.
+const allowedFile = (script: RepoScript) => join(app.getPath('userData'), `repo-${script}s-allowed.json`)
 
-function allowedMap(): Record<string, string> {
+function allowedMap(script: RepoScript): Record<string, string> {
   try {
-    const raw = JSON.parse(readFileSync(allowedFile(), 'utf8')) as unknown
+    const raw = JSON.parse(readFileSync(allowedFile(script), 'utf8')) as unknown
     return raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, string>) : {}
   } catch {
     return {}
   }
 }
 
-/** The repository's setup command, and whether it was allowed as it is now; null when it has none. */
-export async function readRepoSetup(root: string): Promise<RepoSetup | null> {
-  let text: string
-  try {
-    text = (await readFile(join(root, REPO_SETUP_FILE), 'utf8')).slice(0, FILE_MAX)
-  } catch {
-    return null
-  }
-  const command = repoSetupCommand(text)
+/**
+ * The repository's command, and whether it was allowed as it is now; null when it has none. For one
+ * on another machine (`root` is its place) this throws while that is not connected.
+ */
+export async function readRepoSetup(root: string, script: RepoScript = 'setup'): Promise<RepoSetup | null> {
+  const text = await (isFar(root) ? farRepoFile(root) : readRepoFile(root))
+  const command = text === null ? undefined : repoSetupCommand(text, script)
   if (!command) return null
   const hash = hashOf(command)
-  return { command, hash, allowed: allowedMap()[projectKey(root, process.platform)] === hash }
+  return { command, hash, allowed: allowedMap(script)[projectKey(root, process.platform)] === hash }
+}
+
+/** Another machine answers to the name of this one (see machineIdentity.ts): what was allowed in its repositories is asked about again. */
+export function forgetCommandsOn(machine: string): void {
+  for (const script of ['setup', 'archive'] as const) {
+    const allowed = Object.entries(allowedMap(script))
+    const left = allowed.filter(([root]) => !isOnMachine(root, machine))
+    if (left.length === allowed.length) continue
+    try {
+      writeFileInPlaceSync(allowedFile(script), JSON.stringify(Object.fromEntries(left)))
+    } catch (e) {
+      // What else is to be forgotten still is.
+      console.warn('The allowed commands could not be written:', e)
+    }
+  }
 }
 
 /** Keeps that this command was allowed for the repository, if the file still says it. */
-export async function allowRepoSetup(root: string, hash: string): Promise<boolean> {
-  const found = await readRepoSetup(root)
+export async function allowRepoSetup(root: string, hash: string, script: RepoScript = 'setup'): Promise<boolean> {
+  const found = await readRepoSetup(root, script)
   if (!found || found.hash !== hash) return false
-  writeFileInPlaceSync(allowedFile(), JSON.stringify({ ...allowedMap(), [projectKey(root, process.platform)]: hash }))
+  writeFileInPlaceSync(allowedFile(script), JSON.stringify({ ...allowedMap(script), [projectKey(root, process.platform)]: hash }))
   return true
 }

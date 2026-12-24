@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
-import { activeWorkbench, panesOf, type AppState, type PullRequest, type PullRequestCheck, type Session } from '@oyakata/core'
+import { activeWorkbench, CHECKS_MOST, isHere, panesOf, type AppState, type PullRequest, type PullRequestCheck, type Session } from '@oyakata/core'
 import { CHECKS_RUNNING_LOOK_MS, openPullRequests, PULL_REQUEST_LOOK_MS } from '../appHelpers'
 import { firstScreen } from '../firstScreen'
 
@@ -44,7 +44,10 @@ export function usePullRequests(state: AppState | null, stateRef: RefObject<AppS
       const onBack = () => look(false)
       window.addEventListener('focus', onBack)
       document.addEventListener('visibilitychange', onBack)
+      // Which repository a folder on another machine is of is known once that machine is reached.
+      const stop = roots.every(isHere) ? undefined : window.oyakata.onFoldersElsewhere(() => look(true))
       return () => {
+        stop?.()
         clearInterval(timer)
         window.removeEventListener('focus', onBack)
         document.removeEventListener('visibilitychange', onBack)
@@ -65,7 +68,13 @@ export function usePullRequests(state: AppState | null, stateRef: RefObject<AppS
   // pane here, every minute too. Never while the window is hidden.
   const [checks, setChecks] = useState<Record<string, PullRequestCheck[]>>({})
   const readChecks = useCallback((items: { root: string; number: number }[]) => {
-    if (items.length) void window.oyakata.pullRequestChecks(items).then((found) => setChecks((before) => ({ ...before, ...found })))
+    if (items.length) void window.oyakata.pullRequestChecks(items).then((found) =>
+      setChecks((before) => {
+        // One asked for and left out cannot be read now and is no longer kept: what was shown is not current.
+        const next = { ...before, ...found }
+        for (const { root, number } of items.slice(0, CHECKS_MOST)) if (!(`${root}\n${number}` in found)) delete next[`${root}\n${number}`]
+        return next
+      }))
   }, [])
   const checksOf = useCallback((s: Session) => {
     const pr = pullRequestOf(s)

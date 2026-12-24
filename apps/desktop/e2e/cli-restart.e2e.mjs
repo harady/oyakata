@@ -108,7 +108,8 @@ function filesHolding(text) {
   const walk = (dir, depth) => {
     for (const { path, stat } of entriesOf(dir)) {
       // Electron keeps links to nothing in its data folder on Linux (SingletonCookie): no file to read.
-      if (stat.isSymbolicLink()) continue
+      // Nor is a session host's socket (Linux and macOS), which cannot be read as a file; the next start removes those left (pruneHostSockets).
+      if (stat.isSymbolicLink() || stat.isSocket()) continue
       if (stat.isDirectory()) {
         if (depth < 4) walk(path, depth + 1)
       } else if (stat.size < 5_000_000) {

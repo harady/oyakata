@@ -12,6 +12,15 @@ export interface BrowserDownload {
   mayOpen?: boolean
 }
 
+/** Why the download of a file on another machine did not start or stopped. */
+export type FarDownloadProblem = 'apart' | 'outside' | 'unreadable' | 'changed' | 'session' | 'busy' | 'space' | 'taken' | 'write' | 'cancelled'
+
+/** A file on another machine being saved here, or saved. */
+export interface FarDownload extends BrowserDownload {
+  machine: string
+  why?: FarDownloadProblem
+}
+
 export type BrowserDownloadAction = 'cancel' | 'open' | 'reveal' | 'dismiss'
 
 export type BrowserStorageType = 'cookies' | 'cache' | 'siteData'
@@ -41,6 +50,8 @@ export interface BrowserApi {
   actOnBrowserDownload(guestId: number, id: string, action: BrowserDownloadAction): Promise<boolean>
   /** Electron can clear these data types only for all time, across browser profiles. */
   clearBrowserStorage(range: 'all', types: BrowserStorageType[]): Promise<BrowserSiteDataResult>
+  /** Removes all another computer's page kept here, its key among it (see otherComputer.ts). */
+  forgetComputer(id: string): Promise<boolean>
   /** Removes all a browser profile kept (it was removed from the settings). */
   forgetBrowserProfile(profile: string): Promise<boolean>
   clearBrowserSiteData(guestId: number, origin: string, cookies: boolean): Promise<BrowserSiteDataResult>

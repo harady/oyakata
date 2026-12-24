@@ -27,6 +27,18 @@ test("with git's raw entries, an added file is told apart from an edited one", (
   ])
 })
 
+test('a file that clashes in a merge, which git names twice, is one file with its lines', () => {
+  const out = [
+    ':000000 100644 0000000 0000000 U', 'a.txt', ':100644 100644 1111111 0000000 M', 'a.txt', ':000000 100644 0000000 0000000 U', 'b.png',
+    '0\t0\ta.txt', '4\t0\ta.txt', '0\t0\tb.png', '-\t-\tb.png', '1\t0\tc.txt', '',
+  ].join('\0')
+  assert.deepEqual(parseNumstat(out), [
+    { path: 'a.txt', added: 4, removed: 0 },
+    { path: 'b.png', added: 0, removed: 0, binary: true },
+    { path: 'c.txt', added: 1, removed: 0 },
+  ])
+})
+
 test("a file's diff keeps the lines' numbers and parts it apart", () => {
   const diff = [
     'diff --git a/a.ts b/a.ts',

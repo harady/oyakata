@@ -7,7 +7,7 @@
 // written over (see copyIntoFolder).
 
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react'
-import { FILE_PATH_DRAG, markFor, parseFileMarks, type FileLinkPosition, type FileMark, type FileMarks, type FolderListing } from '@oyakata/core'
+import { FILE_PATH_DRAG, markFor, parseFileMarks, type FileLinkPosition, type FileMark, type FileMarks, type FolderListing, parsePlace } from '@oyakata/core'
 import { openFile, watchFolder } from './files'
 import { matchAppShortcut } from './shortcutChoices'
 import { FileTreeDialog, type FileTreeAction } from './fileTreeDialog'
@@ -57,6 +57,9 @@ const chainTo = (path: string) => path.split('/').map((_, i, all) => all.slice(0
 
 const joinPath = (folder: string, path: string) => `${folder.replace(/[\\/]+$/, '')}${folder.includes('\\') ? '\\' : '/'}${path.replace(/\//g, folder.includes('\\') ? '\\' : '/')}`
 
+/** A path as its own machine writes it. */
+const pathThere = (place: string) => parsePlace(place)?.path ?? place
+
 /** Why a file or folder dropped in was not copied, in words. */
 const SKIPPED = { link: 'a link, or holds one', inside: 'a folder into itself', failed: 'could not be copied' } as const
 
@@ -66,6 +69,9 @@ const IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i
 /** `onOpen` opens a file as a tab: only looked at, or (`keep`, a double press) kept open. */
 export function FileTree(props: { folder: string; onOpen: (path: string, keep: boolean, position?: FileLinkPosition) => void }) {
   const { folder } = props
+  // On another machine nothing is dropped in, and what is deleted is not in the trash.
+  const machine = parsePlace(folder)?.machine ?? null
+  const [apart, setApart] = useState(false)
   const [listings, setListings] = useState<ReadonlyMap<string, FolderListing | null>>(new Map())
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => openedIn.get(folder) ?? new Set())
   const [marks, setMarks] = useState<FileMarks | null>(null)
@@ -81,7 +87,12 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
 
   const readFolder = useCallback(
     async (sub: string) => {
-      const listing = await window.oyakata.folderEntries(folder, sub).catch(() => null)
+      const answer = await window.oyakata.folderEntries(folder, sub).catch(() => null)
+      const cutOff = !!answer && 'apart' in answer
+      setApart(cutOff)
+      // What was read before the connection was lost stays in view.
+      if (cutOff) return
+      const listing = answer
       setListings((m) => new Map(m).set(sub, listing))
       // A folder holding only a folder is shown with it on one row: the inner one is read too.
       const inner = onlyFolderIn(listing)
@@ -113,6 +124,14 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
       stop()
     }
   }, [folder, readFolder])
+
+  // Cut off, it is asked for again as the window comes back, and when the machine is reached anew (told as a change).
+  useEffect(() => {
+    if (!apart) return
+    const again = () => void Promise.all(['', ...openedRef.current].map(readFolder))
+    window.addEventListener('focus', again)
+    return () => window.removeEventListener('focus', again)
+  }, [apart, readFolder])
 
   /** Opens or closes a row's folder. Opened, all the folders of a compact row are (it may split later). */
   const toggle = useCallback(
@@ -177,7 +196,7 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
   const dropTarget = (row?: Row) => (!row ? '' : row.folder ? row.path : row.path.includes('/') ? row.path.slice(0, row.path.lastIndexOf('/')) : '')
   const onDragOver = (e: DragEvent, row?: Row) => {
     // Only files from the file manager (or another app), not text or the app's own tabs.
-    if (!e.dataTransfer.types.includes('Files')) return
+    if (machine || !e.dataTransfer.types.includes('Files')) return
     e.preventDefault()
     e.stopPropagation()
     e.dataTransfer.dropEffect = 'copy'
@@ -187,7 +206,7 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
     if (!list.current?.contains(e.relatedTarget as Node | null)) setDropAt(null)
   }
   const onDrop = (e: DragEvent, row?: Row) => {
-    if (!e.dataTransfer.types.includes('Files')) return
+    if (machine || !e.dataTransfer.types.includes('Files')) return
     e.preventDefault()
     e.stopPropagation()
     setDropAt(null)
@@ -218,13 +237,13 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
     const item = (kind: FileTreeAction, label: string) => ({ label, run: () => setAction({ kind, sub, from }) })
     const fileActions = [item('file', 'New file…'), item('folder', 'New folder…')]
     if (!at || at.folder) fileActions.push(item('search', 'Find in folder…'))
-    // On an entry: its own name and its removal, to the trash (never for good), as the file managers do.
+    // On an entry: its own name and its removal, to the trash (never for good here), as the file managers do.
     if (at) {
       const own = (kind: FileTreeAction, label: string) => ({ label, run: () => setAction({ kind, sub, from, target: { path: at.path, name: at.name, folder: at.folder } }) })
-      fileActions.push(own('rename', 'Rename…'), own('delete', 'Move to trash…'))
+      fileActions.push(own('rename', 'Rename…'), own('delete', machine ? 'Delete permanently…' : 'Move to trash…'))
     }
     const link: terminals.TerminalLink = { kind: 'file', target: at ? joinPath(folder, at.path) : folder, sessionId: '', cwd: folder }
-    window.dispatchEvent(new CustomEvent(terminals.LINK_MENU_EVENT, { detail: { link, x: e.clientX, y: e.clientY, fileActions } }))
+    window.dispatchEvent(new CustomEvent(terminals.LINK_MENU_EVENT, { detail: { link, x: e.clientX, y: e.clientY, fileActions, isFolder: !at || at.folder } }))
   }
 
   // Up and down move along the rows; right opens a folder (or goes into it), left closes it (or
@@ -261,6 +280,8 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
   }
 
   const top = listings.get('')
+  const cutOff = machine && apart && <p className="changes-note" role="status">{t('Not connected to {machine}. Open or restart a session there to connect.', { machine: machine.name })}</p>
+  if (cutOff && !top) return cutOff
   if (top === null) return <p className="changes-none">{t('This folder cannot be read')}</p>
   if (top === undefined) return <p className="changes-note">{t('Loading…')}</p>
   const tabbable = rows.some((r) => r.path === focused) ? focused : rows[0]?.path
@@ -296,7 +317,7 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
             draggable={!row.more}
             onDragStart={(e) => {
               // To a terminal, which writes the path in (see the pane in App.tsx).
-              e.dataTransfer.setData(FILE_PATH_DRAG, joinPath(folder, row.path))
+              e.dataTransfer.setData(FILE_PATH_DRAG, pathThere(joinPath(folder, row.path)))
               e.dataTransfer.effectAllowed = 'copy'
             }}
             onClick={() => choose(row)}
@@ -331,6 +352,7 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
   )
   return (
     <>
+      {cutOff || (machine && <p className="changes-note">{t('These files are on {machine}.', { machine: machine.name })}</p>)}
       {tree}
       {action && <FileTreeDialog action={action.kind} folder={folder} sub={action.sub} target={action.target} onRenamed={(from) => {
         // A folder renamed or gone is no longer open under its old name (nor what was opened inside it).

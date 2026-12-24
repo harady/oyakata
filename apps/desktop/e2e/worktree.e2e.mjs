@@ -13,7 +13,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
 import { questionsOf } from './dialogs.mjs'
@@ -35,7 +35,7 @@ mkdirSync(repo)
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd, encoding: 'utf8' }).trim()
 git(repo, 'init', '-q', '-b', 'main')
 writeFileSync(join(repo, 'README.md'), '# app\n')
-writeFileSync(join(repo, '.gitignore'), '.env\ndata/\n')
+writeFileSync(join(repo, '.gitignore'), '.env\ndata/\nnotes/\nnode_modules/\n')
 writeFileSync(join(repo, '.worktreeinclude'), '.env\n')
 writeFileSync(join(repo, '.env'), 'SECRET=1\n')
 git(repo, 'add', 'README.md', '.gitignore', '.worktreeinclude')
@@ -69,7 +69,7 @@ writeFileSync(
   pullRequestView,
   JSON.stringify({
     7: { number: 7, title: 'Review me', state: 'OPEN', isDraft: false, url: 'https://github.com/example/app/pull/7', headRefName: 'feature/review-me', isCrossRepository: false },
-    8: { number: 8, title: 'From a fork', state: 'OPEN', isDraft: true, url: 'https://github.com/example/app/pull/8', headRefName: 'main', isCrossRepository: true },
+    8: { number: 8, title: 'From a fork', state: 'OPEN', isDraft: true, url: 'https://github.com/example/app/pull/8', headRefName: 'main', headRefOid: git(other, 'rev-parse', 'forked'), isCrossRepository: true },
     12: {
       comments: [{ author: { login: 'maintainer' }, body: '<b>Conversation comment</b>', createdAt: '2026-01-02T00:00:00Z' }],
       reviews: [{ author: { login: 'reviewer' }, body: '', state: 'APPROVED', submittedAt: '2026-01-03T00:00:00Z' }],
@@ -396,9 +396,13 @@ try {
     await until(page, async () => saved().sessions.some((s) => s.id === second.id) && existsSync(join(second.worktree.path, 'draft.txt')) && (await secondRow.innerText()).includes('Idle')),
     await secondRow.innerText(),
   )
+  // And a commit made on no branch: nothing else would tell of it.
+  git(second.worktree.path, 'switch', '-q', '--detach')
+  git(second.worktree.path, 'commit', '-q', '--allow-empty', '-m', 'on no branch')
   await questions.clear()
   await questions.sayNoTo(null)
   await removeSessionRow(second.title)
+  check('commits on no branch are asked about too', await until(page, async () => (await questions.asked()).some((m) => m.includes('not committed') && m.includes('commits that are on no branch'))), (await questions.asked()).join(' | '))
   check('asked again, and about commits in no other branch', await until(page, async () => (await questions.asked()).some((m) => m.includes('not committed')) && (await questions.asked()).some((m) => m.includes('in no other branch'))), (await questions.asked()).join(' | '))
   check('agreed to, the worktree and the branch go', await until(page, async () => !existsSync(second.worktree.path) && !branches().includes(second.worktree.branch), GIT_CHAIN_MS))
   check('and the session', await until(page, async () => !saved().sessions.some((s) => s.id === second.id)))
@@ -412,13 +416,51 @@ try {
   writeFileSync(join(third.worktree.path, '.env'), 'SECRET=2\n')
   mkdirSync(join(third.worktree.path, 'data'))
   writeFileSync(join(third.worktree.path, 'data', 'rows.csv'), '1,2\n')
+  // A folder the repository has too, with a note only the worktree has. Packages are not asked about.
+  for (const folder of [repo, third.worktree.path]) mkdirSync(join(folder, 'notes'))
+  writeFileSync(join(third.worktree.path, 'notes', 'todo.md'), 'only here\n')
+  mkdirSync(join(third.worktree.path, 'node_modules'))
+  writeFileSync(join(third.worktree.path, 'node_modules', 'index.js'), '')
   await questions.clear()
   await removeSessionRow(third.title)
   check('removing it asks, naming its worktree and branch', await until(page, async () => (await questions.asked()).some((m) => m.includes(third.worktree.branch))), (await questions.asked()).join(' | '))
-  check('a changed ignored file is asked about, and an ignored folder only it has', await until(page, async () => (await questions.asked()).some((m) => m.includes('not committed') && m.includes('.env') && m.includes('data/'))), (await questions.asked()).join(' | '))
+  check('what git ignores is asked about: a changed file, a folder only it has, one with a note only it has', await until(page, async () => (await questions.asked()).some((m) => m.includes('Git ignores') && !m.includes('not committed') && !m.includes('node_modules') && ['.env', 'data/', 'notes/'].every((name) => m.includes(name)))), (await questions.asked()).join(' | '))
   check('the worktree goes', await until(page, async () => !existsSync(third.worktree.path), GIT_CHAIN_MS))
   check('and its branch, with no question about commits', await until(page, async () => !branches().includes(third.worktree.branch), GIT_CHAIN_MS) && !(await questions.asked()).some((m) => m.includes('in no other branch')), branches().join(','))
   check('and the session', await until(page, async () => !saved().sessions.some((s) => s.id === third.id)))
+
+  // One with a submodule: git deletes it only by force, and what is only in the submodule goes too.
+  const library = join(userData, 'library')
+  mkdirSync(library)
+  git(library, 'init', '-q', '-b', 'main')
+  writeFileSync(join(library, 'lib.txt'), 'one\n')
+  git(library, 'add', '.')
+  git(library, 'commit', '-q', '-m', 'library')
+  await newSessionIn('In the repository')
+  await pickWorktree('New worktree')
+  await page.locator('.new-page .start').click()
+  check('one starts in a new worktree, to have a submodule', await until(page, async () => saved().sessions.some((s) => mine(s) && s.id !== third.id), GIT_CHAIN_MS))
+  const fourth = saved().sessions.find((s) => mine(s) && s.id !== third.id)
+  const submodule = join(fourth.worktree.path, 'lib')
+  git(fourth.worktree.path, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', library, 'lib')
+  writeFileSync(join(submodule, 'lib.txt'), 'two\n')
+  git(submodule, 'commit', '-qam', 'only here')
+  git(fourth.worktree.path, 'add', '.')
+  git(fourth.worktree.path, 'commit', '-qm', 'with a library')
+  check('git itself sees no change in it', git(fourth.worktree.path, 'status', '--porcelain', '--ignore-submodules=none') === '')
+  await questions.clear()
+  await questions.sayNoTo('nowhere else')
+  await removeSessionRow(fourth.title)
+  check('a commit only in its submodule is asked about', await until(page, async () => (await questions.asked()).some((m) => m.includes('nowhere else') && m.includes('lib'))), (await questions.asked()).join(' | '))
+  check('a no keeps the session, the worktree and that commit', saved().sessions.some((s) => s.id === fourth.id) && existsSync(join(submodule, 'lib.txt')) && git(submodule, 'log', '-1', '--format=%s') === 'only here')
+  git(submodule, 'push', '-q', 'origin', 'HEAD:refs/heads/kept')
+  await questions.clear()
+  await questions.sayNoTo(null)
+  await removeSessionRow(fourth.title)
+  check('with the commit pushed and nothing changed, the worktree goes with its submodule', await until(page, async () => !existsSync(fourth.worktree.path) && !branches().includes(fourth.worktree.branch), GIT_CHAIN_MS), (await questions.asked()).join(' | '))
+  check('with no question about the submodule or changes, and no error', !(await questions.asked()).some((m) => m.includes('nowhere else') || m.includes('not committed') || m.includes('could not be deleted')), (await questions.asked()).join(' | '))
+  check('and the session', await until(page, async () => !saved().sessions.some((s) => s.id === fourth.id)))
+  check('what was pushed is still in the library', git(library, 'log', '-1', '--format=%s', 'kept') === 'only here')
 
   // Switched on, then a folder outside git chosen: it is off, and the session starts there.
   await newSessionIn('In the repository')
@@ -450,6 +492,8 @@ try {
     const linked = join(held.worktree.path, 'data', 'linked')
     mkdirSync(dirname(linked), { recursive: true })
     symlinkSync(elsewhere, linked, 'junction')
+    // A link alone is nothing to lose: with a file next to it, what git ignores is asked about too.
+    writeFileSync(join(dirname(linked), 'rows.csv'), '1,2\n')
     const stillElsewhere = () => existsSync(join(elsewhere, 'sub', 'keep.txt'))
     // One that cannot be taken away (nobody may delete it) stops it, and the app says which.
     const rights = (...args) => execFileSync('icacls', args, { windowsHide: true, stdio: 'pipe' })
@@ -506,7 +550,7 @@ try {
       // Waiting between its tries with the app standing still, as it once did, takes 7 seconds and more.
       check('the app does not stand still while it tries', stoodStill < 2_500, `${stoodStill} ms`)
       const saysLink = (m) => m.includes('It has links to folders outside it (data/linked). Only the links are deleted')
-      check('both questions said that only its link goes, not what it leads to', (await questions.asked()).some((m) => m.startsWith('Stop and remove') && saysLink(m)) && (await questions.asked()).some((m) => m.includes('not committed (data/)') && saysLink(m)), (await questions.asked()).join(' | '))
+      check('both questions said that only its link goes, not what it leads to', (await questions.asked()).some((m) => m.startsWith('Stop and remove') && saysLink(m)) && (await questions.asked()).some((m) => m.includes('Git ignores') && m.includes('(data/)') && saysLink(m)), (await questions.asked()).join(' | '))
       check('and the session and its branch are kept for another try', saved().sessions.some((s) => s.id === held.id) && branches().includes(held.worktree.branch))
     } finally {
       if (holder.pid && holder.exitCode === null && holder.signalCode === null) {
@@ -549,6 +593,18 @@ try {
     const cleared = await page.evaluate(({ root, path, branch }) => window.oyakata.removeWorktree(root, path, branch, { discardChanges: true }), leftover)
     check('confirmed deletion removes the remaining folder', cleared.ok && !existsSync(leftover.path))
   }
+
+  // Git that cannot read a worktree does not make it clean: what goes with it is marked unread.
+  const unreadable = await page.evaluate((root) => window.oyakata.createWorktree(root, { name: 'unreadable' }), repo)
+  if (!unreadable.ok) throw Error(unreadable.error)
+  const unreadableIndex = resolve(unreadable.path, git(unreadable.path, 'rev-parse', '--git-path', 'index'))
+  const goodIndex = readFileSync(unreadableIndex)
+  writeFileSync(unreadableIndex, 'not an index')
+  check('before a worktree goes, what it would lose is marked unread', (await remaining(unreadable)).unread === true, JSON.stringify(await remaining(unreadable)))
+  check('and it is not taken for one with nothing changed',
+    await page.evaluate(({ root, path }) => window.oyakata.worktreeHasChanges(root, path).then(() => false, () => true), unreadable))
+  writeFileSync(unreadableIndex, goodIndex)
+  await page.evaluate(({ root, path, branch }) => window.oyakata.removeWorktree(root, path, branch), unreadable)
 
   // A turn can start after the confirmation, while the sleep request is still being delivered.
   await page.locator('.pane .tab', { hasText: 'Handed work' }).click()
@@ -881,10 +937,19 @@ try {
     await page.keyboard.type(command)
     await page.keyboard.press('Enter')
   }
-  await typeIn('oyakata session new --agent shell --worktree new --name "From the CLI"')
+  // Named, and from a branch with a commit of its own. (One with no name is made further on, as Elsewhere.)
+  const cliBase = git(repo, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'On the base')
+  git(repo, 'branch', 'cli-base', cliBase)
+  await typeIn('oyakata session new --agent shell --worktree new --worktree-name "CLI fix" --from cli-base --name "From the CLI"')
   check('session new makes a new worktree for the session it starts', await until(page, async () => saved().sessions.some((s) => s.title === 'From the CLI' && s.worktree?.root === repo && /worktree-/.test(s.worktree.branch) && !s.worktree.existing && s.cwd === s.worktree.path), 60000), JSON.stringify(saved().sessions.map((s) => [s.title, s.worktree, s.existingWorktree])))
   const fromCli = saved().sessions.find((s) => s.title === 'From the CLI')
   check('and git made it', existsSync(join(fromCli?.worktree?.path ?? '', 'README.md')) && branches().includes(fromCli?.worktree?.branch))
+  check('a worktree named on the command line has that name and branch', fromCli?.worktree?.branch === 'worktree-cli-fix' && basename(fromCli.cwd) === 'cli-fix', JSON.stringify(fromCli))
+  check('and starts from the branch asked for', git(fromCli?.cwd ?? repo, 'rev-parse', 'HEAD') === cliBase)
+  await typeIn('oyakata session new --agent shell --worktree new --worktree-name cli-fix --name "Twice"')
+  check('the same name again is refused', await until(page, async () => /Thenamecli-fixistaken\.Pleasechooseanother/.test((await repoPane.locator('.xterm-rows').innerText()).replace(/\s/g, '')), 20000), (await repoPane.locator('.xterm-rows').innerText()).slice(-300))
+  await typeIn('oyakata session new --agent shell --worktree new --from no-such-branch --name "From nowhere"')
+  check('so is a branch that is not there, and neither starts a session', await until(page, async () => /Thereisnobranchno-such-branchtostartfrom/.test((await repoPane.locator('.xterm-rows').innerText()).replace(/\s/g, '')), 20000) && !saved().sessions.some((s) => s.title === 'Twice' || s.title === 'From nowhere'), (await repoPane.locator('.xterm-rows').innerText()).slice(-300))
   await typeIn('oyakata session new --agent shell --worktree lane --name "In the lane"')
   check('or starts one in a worktree there already, by its name, keeping it as such', await until(page, async () => saved().sessions.some((s) => s.title === 'In the lane' && s.cwd === lane && s.existingWorktree?.branch === 'feature/lane'), GIT_CHAIN_MS), JSON.stringify(saved().sessions.map((s) => [s.title, s.cwd, s.existingWorktree])))
   await typeIn('oyakata session new --agent shell --worktree nowhere')
@@ -908,6 +973,7 @@ try {
     await modal.getByText('Search: 14 of 30 remaining').isVisible())
   await modal.getByRole('button', { name: 'Use a folder…' }).last().click()
   check('the worktree folder can be one of the user’s own', await until(page, async () => (await modal.locator('.worktree-location').innerText()).startsWith(elsewhere), 5000), await modal.locator('.worktree-location').innerText())
+  check('nothing is said of other machines while none is worked on', await modal.getByText(/For folders over SSH/).count() === 0)
   const prefix = modal.locator('#branch-prefix')
   check('branches start with worktree- unless set', (await prefix.inputValue()) === 'worktree-')
   await prefix.fill('bad..prefix')

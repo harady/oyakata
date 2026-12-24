@@ -79,11 +79,6 @@ export function askAnswerKeys(questions: readonly AskQuestion[], selections: rea
   return steps
 }
 
-/** Whether every question has an answer, so the chat's Submit can be pressed. */
-export function askAnswered(questions: readonly AskQuestion[], selections: readonly AskSelection[]): boolean {
-  return questions.every((_, i) => (selections[i]?.indices.length ?? 0) > 0 || Boolean(selections[i]?.other?.trim()))
-}
-
 /**
  * The numbered choices a selector shows at the bottom of the terminal, such
  * as the plan approval's "1. Yes, and use auto mode". Read from the last
@@ -241,6 +236,10 @@ export function selectorOpen(lines: readonly string[]): boolean {
   const bottom = lines.filter((l) => l.trim()).slice(-8)
   // A screen that ends so has no input box under it, whatever rules it draws above.
   if (ONLY_ESC.test(bottom.at(-1) ?? '') || bottom.slice(-2).some((l) => WAITS_ON_LINE.test(l))) return true
+  // A selector drawn under a rule of its own, as Claude Code 2.1.357 asks whether to trust a folder:
+  // the rule is not the input box's, as no prompt comes right after it and there is no box.
+  const rule = bottom.findLastIndex((l) => INPUT_RULE.test(l))
+  if (rule >= 0 && !PROMPT.test(bottom[rule + 1] ?? '') && !inputBoxShown(apartFromRules(bottom)) && bottom.slice(rule + 1).slice(-2).some((l) => l.includes('·') && SELECTOR_KEY.test(l))) return true
   if (bottom.some((l) => INPUT_RULE.test(l)) || inputBoxShown(apartFromRules(bottom))) return false
   return bottom.slice(-4).some((l) => l.includes('·') && SELECTOR_KEY.test(l))
 }

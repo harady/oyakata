@@ -1,0 +1,41 @@
+// What may be asked about the changes of a folder on another machine, and done with them. Each is the
+// function that does it for a folder here, run there by the folder worker, so its own limits hold
+// there too: a folder of a session, a path that stays in the repository, no filters before it is
+// trusted, and nothing written unless the checkout is still as it was shown.
+
+import { changesPublishState, checkoutBranches, commitAllChanges, commitStagedChanges, confirmHistoryChange, pullRequestFrom, pullChangesBranch, pushChangesBranch, switchBranch } from '../changePublish'
+import { abortGitOperation, branchChanges, changeConflict, changeDiff, changeImages, comparisonBranches, comparisonCommits, continueGitOperation, discardChangeFile, folderOk, gitOperation, stageChangeFile, stageDiffHunk } from '../changes'
+import { repositoriesInside } from '../repositoriesInside'
+import { gitHead } from '../worktrees'
+
+/** Those that only read. */
+export const changeCalls = {
+  'folder:head': async (folder: unknown) => (folderOk(folder) ? gitHead(folder) : null),
+  'changes:repositories': (folders: unknown) => repositoriesInside(Array.isArray(folders) ? folders.filter(folderOk) : []),
+  'changes:list': branchChanges,
+  'changes:branches': comparisonBranches,
+  'changes:commits': comparisonCommits,
+  'changes:operation': gitOperation,
+  'changes:diff': changeDiff,
+  'changes:images': changeImages,
+  'changes:conflict': changeConflict,
+  'changes:publish-state': changesPublishState,
+  /** For a pull request the app makes itself (see farPullRequest.ts). */
+  'changes:pull-request-from': pullRequestFrom,
+  'changes:checkout-branches': checkoutBranches,
+}
+
+/** Those that change the checkout, its branches or its origin, each asked for by a press of the person's. */
+export const changeActions = {
+  'changes:stage': stageChangeFile,
+  'changes:stage-hunk': stageDiffHunk,
+  'changes:discard': discardChangeFile,
+  'changes:continue': continueGitOperation,
+  'changes:abort': abortGitOperation,
+  'changes:commit': commitStagedChanges,
+  'changes:commit-all': commitAllChanges,
+  'changes:confirm-history': confirmHistoryChange,
+  'changes:push': pushChangesBranch,
+  'changes:pull': pullChangesBranch,
+  'changes:switch': switchBranch,
+}

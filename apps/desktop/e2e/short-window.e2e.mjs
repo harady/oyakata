@@ -142,6 +142,8 @@ const audit = (page, scope) =>
       const r = el.getBoundingClientRect()
       const style = getComputedStyle(el)
       if (r.width < 2 || r.height < 2 || style.visibility === 'hidden' || style.display === 'none' || el.closest('[hidden], [inert], [aria-hidden=true]')) continue
+      // Folded away in a closed <details> (its summary aside): not drawn, though it may still be given a place.
+      if (el.closest('details:not([open])') && !el.closest('summary')) continue
       // Where it can be seen: what lies out of a scrolled area is not on screen, so it is left out.
       let seen = { left: 0, top: 0, right: innerWidth, bottom: innerHeight }
       let clipped = false
@@ -273,7 +275,7 @@ for (const language of ['en', 'ja']) {
       await look('the Create a bot dialog', 'dialog.create-bot')
       if (width === SIZES[SIZES.length - 1][0]) {
         // Made, the bot is listed in the sidebar under its long name.
-        await botDialog.getByLabel(language === 'ja' ? '役目' : 'Role', { exact: true }).fill('Read the news every morning.')
+        await botDialog.getByLabel(language === 'ja' ? '役割' : 'Role', { exact: true }).fill('Read the news every morning.')
         await botDialog.locator('footer button.primary').click()
         await page.locator('.side-section.bots button.workbench.bot').first().waitFor({ timeout: 30_000 }).catch(async (error) => { throw new Error(`${error.message}\nThe dialog says: ${(await botDialog.innerText().catch(() => 'nothing: it is gone')).slice(-300)}`) })
         await look('the bot list in the sidebar')

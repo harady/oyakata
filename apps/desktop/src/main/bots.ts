@@ -5,8 +5,9 @@
 
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { botAgentsFile, BOT_CLAUDE_FILE, botFolderName, BOT_MEMORY_FILE, botOfSessionIn, changeBot, cleanBotDraft, isBotId, newBot, newId, parseBot, type Bot, type WorkbenchColor } from '@oyakata/core'
+import { botAgentsFile, BOT_CLAUDE_FILE, botFolderName, BOT_MEMORY_FILE, botOfSessionIn, changeBot, cleanBotDraft, isBotId, newBot, newId, parseBot, unknownKeys, type Bot, type WorkbenchColor } from '@oyakata/core'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace.ts'
+import { keepMade } from './madeFolders.ts'
 
 export type BotReply = { ok: true; bot: Bot } | { ok: false; error: string }
 
@@ -17,24 +18,37 @@ let changed: () => void = () => {}
 let colorsInUse: () => WorkbenchColor[] = () => []
 const removedListeners = new Set<(botId: string) => void>()
 
+/**
+ * What the file holds that this version cannot read: bots a newer version saved in a form it does
+ * not (one with an ID that does not read), and other keys of the file. Written back as they were,
+ * for going back to that version; not shown, and their folders are left alone.
+ */
+let notRead: { bots: unknown[]; keys: Record<string, unknown> } = { bots: [], keys: {} }
+
 function load(): Bot[] {
   try {
     const raw = readJsonKeepingUnreadable(file) as { bots?: unknown } | null
+    const all: unknown[] = Array.isArray(raw?.bots) ? raw.bots : []
     const seen = new Set<string>()
-    return (Array.isArray(raw?.bots) ? raw.bots : []).flatMap((b) => {
+    const read = all.flatMap((b) => {
       const bot = parseBot(b)
       if (!bot || seen.has(bot.id)) return []
       seen.add(bot.id)
       return [bot]
     })
+    const others = all.filter((b) => !parseBot(b) && typeof (b as { id?: unknown } | null)?.id === 'string' && !seen.has((b as { id: string }).id))
+    notRead = { bots: others, keys: raw && typeof raw === 'object' ? unknownKeys(raw, FILE_KEYS) : {} }
+    return read
   } catch {
     return []
   }
 }
 
+const FILE_KEYS: ReadonlySet<string> = new Set(['bots'])
+
 function save(): void {
   try {
-    writeFileInPlaceSync(file, JSON.stringify({ bots }))
+    writeFileInPlaceSync(file, JSON.stringify({ ...notRead.keys, bots: [...bots, ...notRead.bots] }))
   } catch (err) {
     console.warn('Oyakata could not save the bots:', err)
   }
@@ -48,6 +62,7 @@ function save(): void {
 export function startBots(dataDir: string, onChange: () => void, colors: () => WorkbenchColor[] = () => []): void {
   file = join(dataDir, 'bots.json')
   root = join(dataDir, 'bots')
+  notRead = { bots: [], keys: {} }
   bots = load()
   changed = onChange
   colorsInUse = colors
@@ -75,6 +90,9 @@ function isFolder(path: string): boolean {
     return false
   }
 }
+
+/** What Oyakata puts in a bot's folder. */
+const BOT_FILES = ['AGENTS.md', 'CLAUDE.md', 'MEMORY.md', 'memory']
 
 /**
  * Writes the files Oyakata keeps in a bot's folder: its role (AGENTS.md, CLAUDE.md) each time,
@@ -104,6 +122,10 @@ export function createBot(raw: unknown): BotReply {
   const folder = join(root, botFolderName(checked.draft.name, taken))
   const bot = newBot(checked.draft, { id: newId('bot'), folder, workbenchId: newId('wb'), homeSessionId: newId('s'), now: Date.now() }, [...bots, ...colorsInUse().map((color) => ({ color }))])
   try {
+    mkdirSync(root, { recursive: true })
+    // Fails when it is there already: only a folder made here is kept as the app's own.
+    mkdirSync(folder)
+    keepMade(folder, BOT_FILES)
     writeBotFiles(bot)
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) }

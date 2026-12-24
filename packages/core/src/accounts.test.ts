@@ -18,6 +18,7 @@ import {
   startDraft,
   updateDraft,
   vendorEnv,
+  vendorStart,
   type AppState,
   type Session,
 } from './index.ts'
@@ -36,6 +37,10 @@ test("an account's sessions start with its folder, over a variable set by hand; 
   const { settings } = setVendorEnv(withWork(), 'claude', 'CLAUDE_CONFIG_DIR=/by/hand\nA=1')
   assert.deepEqual(vendorEnv(settings, 'claude', work), { CLAUDE_CONFIG_DIR: work.folder, A: '1' })
   assert.deepEqual(vendorEnv(settings, 'claude'), { CLAUDE_CONFIG_DIR: '/by/hand', A: '1' })
+  // On another machine, that machine's own command and account: nothing set here goes there.
+  const own = { ...settings, commands: { claude: 'C:\\Tools\\claude.exe' } }
+  assert.deepEqual(vendorStart(own, { vendor: 'claude', cwd: '/work/app', account: work }), { command: 'C:\\Tools\\claude.exe', env: { CLAUDE_CONFIG_DIR: work.folder, A: '1' } })
+  assert.deepEqual(vendorStart(own, { vendor: 'claude', cwd: 'ssh://dev-box/work/app', account: work }), { command: 'claude', env: {} })
   assert.deepEqual(accountEnv('codex', '/c'), { CODEX_HOME: '/c' })
   assert.deepEqual(accountEnv('grok', '/c'), {})
 })
@@ -81,9 +86,10 @@ test('a copy, a session started by another of its agent, and a past conversation
   const from: Session = { id: 'a', vendor: 'claude', cwd: '/p', title: 'a', createdAt: 1, chatOnly: true, view: 'chat', vendorSessionId: id, account: work }
   const state: AppState = { ...withWork(), sessions: [from] }
   assert.deepEqual(forkClaudeChat(state, 'a', 'copy', 'b')!.session.account, work)
-  const started = (vendor: 'claude' | 'codex') => addStartedSession(state, 'a', { id: 'n', vendor, cwd: '/p', now: 1 }).session.account
+  const started = (vendor: 'claude' | 'codex', cwd = '/p') => addStartedSession(state, 'a', { id: 'n', vendor, cwd, now: 1 }).session.account
   assert.deepEqual(started('claude'), work)
   assert.equal(started('codex'), undefined)
+  assert.equal(started('claude', 'ssh://dev-box/p'), undefined, 'another machine has its own')
   const past = { vendor: 'claude' as const, id: id.replace(/1/g, '2'), cwd: '/p', title: 't' }
   assert.deepEqual(resumePastConversation(state, { ...past, accountFolder: home.folder })!.session.account, home)
   assert.equal(resumePastConversation(state, past)!.session.account, undefined)

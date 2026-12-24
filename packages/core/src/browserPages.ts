@@ -4,7 +4,8 @@
 
 import type { AppState, Workbench } from './index.ts'
 import { newId } from './ids.ts'
-import { panesOf, tabsOf, type LayoutNode } from './layout.ts'
+import { OTHER_COMPUTERS_MAX, otherComputerHost, otherComputerName, otherComputerOrigin, readOtherComputerTitle } from './otherComputer.ts'
+import { closeTab, panesOf, tabsOf, type LayoutNode } from './layout.ts'
 
 export interface BrowserPage {
   id: string
@@ -13,6 +14,8 @@ export interface BrowserPage {
   title?: string
   /** The browser profile it uses (see BrowserProfile). Missing means the built-in one. */
   profile?: string
+  /** Another computer's page, not one of the browser's: its ID (see otherComputer.ts). Its address is always that computer's. */
+  computer?: string
   /** Its sound is off (the user muted its tab). */
   muted?: boolean
   /** Where the reader of a local PDF was (see PdfView). */
@@ -218,12 +221,83 @@ export function openBrowserPage(state: AppState, url: string, id: string = newId
   return { state: { ...state, browserPages: pages }, page }
 }
 
+/** Opens another computer's page, and keeps the computer for next time. */
+export function openComputerPage(state: AppState, computer: string, id: string = newId('w')): { state: AppState; page: BrowserPage } | null {
+  const origin = otherComputerOrigin(computer)
+  if (!origin) return null
+  const known = state.settings?.otherComputers ?? []
+  const entry = known.find((c) => c.id === computer) ?? { id: computer, name: otherComputerHost(computer) }
+  const otherComputers = [entry, ...known.filter((c) => c.id !== computer)]
+  const page: BrowserPage = { id, url: `${origin}/`, title: entry.name, computer }
+  return { state: { ...state, settings: { ...state.settings, otherComputers }, browserPages: [...(state.browserPages ?? []), page].slice(-BROWSER_PAGES_MAX) }, page }
+}
+
+/**
+ * The computer to forget now that the list is too long: the one opened longest ago that has no tab.
+ * It leaves the list as one the person forgets does (see forgetOtherComputer), once its key is gone.
+ */
+export function computerTooMany(state: AppState): string | undefined {
+  const known = state.settings?.otherComputers ?? []
+  if (known.length <= OTHER_COMPUTERS_MAX) return undefined
+  return known.findLast((c) => !state.browserPages?.some((p) => p.computer === c.id))?.id
+}
+
+/**
+ * The pages of other computers a window keeps loaded, to tell what waits there: those in a tab of
+ * the workbench it shows, and those of the workbenches no window shows, which the first of the
+ * windows keeps (by the workbenches' order). In the state's order whatever is shown: a page that
+ * changes places among the others loads again.
+ */
+export function computerPagesKept(state: AppState, elsewhere: ReadonlySet<string>): BrowserPage[] {
+  if (!state.browserPages?.some((p) => p.computer)) return []
+  const own = state.activeWorkbenchId
+  const first = state.workbenches.find((w) => w.id === own || elsewhere.has(w.id))?.id === own
+  const kept = new Set(state.workbenches
+    .filter((w) => w.id === own || (first && !elsewhere.has(w.id) && !w.asleep))
+    .flatMap((w) => webTabsIn(w.layout).map(webTabPage)))
+  return state.browserPages.filter((p) => p.computer && kept.has(p.id))
+}
+
+/** Closes a computer's tabs, in every workbench. */
+export function closeComputerTabs(state: AppState, computer: string): AppState {
+  const tabs = (state.browserPages ?? []).filter((p) => p.computer === computer).map((p) => webTabId(p.id))
+  const workbenches = state.workbenches.map((w) => {
+    let layout = w.layout
+    for (const tab of tabs) for (const pane of panesOf(layout)) if (tabsOf(pane).includes(tab)) layout = closeTab(layout, pane.id, tab)
+    return layout === w.layout ? w : { ...w, layout }
+  })
+  return forgetClosedPages({ ...state, workbenches })
+}
+
+/** Takes a computer off the list, and closes its tabs. What its page kept here is the main process's to remove, first. */
+export function forgetOtherComputer(state: AppState, computer: string): AppState {
+  const { otherComputers, ...settings } = state.settings ?? {}
+  const left = (otherComputers ?? []).filter((c) => c.id !== computer)
+  return closeComputerTabs({ ...state, settings: { ...settings, ...(left.length ? { otherComputers: left } : {}) } }, computer)
+}
+
+/** The name a computer's page gives as its title (an app too old to say one is titled with the app's name). */
+function setComputerName(state: AppState, page: BrowserPage, title: string | undefined): AppState {
+  const name = otherComputerName(readOtherComputerTitle(title ?? '').name)
+  if (!name || name === page.title || name === 'Oyakata' || /^https?:\/\//i.test(name)) return state
+  // A page that did not load is titled with its address.
+  const host = otherComputerHost(page.computer!)
+  if (name === host || name === host.split(':')[0]) return state
+  return {
+    ...state,
+    browserPages: (state.browserPages ?? []).map((p) => (p.computer === page.computer ? { ...p, title: name } : p)),
+    settings: { ...state.settings, otherComputers: (state.settings?.otherComputers ?? []).map((c) => (c.id === page.computer ? { ...c, name } : c)) },
+  }
+}
+
 /** What a page shows now (it went somewhere, or its title changed). */
 export function setBrowserPage(state: AppState, id: string, change: { url?: string; title?: string }): AppState {
   const pages = state.browserPages ?? []
   const at = pages.findIndex((p) => p.id === id)
   if (at < 0) return state
   const was = pages[at]!
+  // The address of another computer never changes (and its pairing code is never kept).
+  if (was.computer) return setComputerName(state, was, change.title)
   const url = change.url !== undefined ? (browserAddress(change.url) ?? was.url) : was.url
   const title = change.title !== undefined ? change.title.slice(0, 300) : was.title
   if (url === was.url && title === was.title) return state
@@ -239,7 +313,7 @@ export function setBrowserPage(state: AppState, id: string, change: { url?: stri
 export function setBrowserPageProfile(state: AppState, id: string, profile: string | undefined): AppState {
   const pages = state.browserPages ?? []
   const at = pages.findIndex((p) => p.id === id)
-  if (at < 0 || pages[at]!.profile === profile) return state
+  if (at < 0 || pages[at]!.computer || pages[at]!.profile === profile) return state
   const { profile: _was, ...rest } = pages[at]!
   const next = [...pages]
   next[at] = profile ? { ...rest, profile } : rest
@@ -293,6 +367,12 @@ export function parseBrowserPages(raw: unknown): BrowserPage[] {
     const p = x as Record<string, unknown>
     const id = typeof p.id === 'string' && /^[\w-]{1,100}$/.test(p.id) ? p.id : ''
     if (!id) continue
+    if (p.computer !== undefined) {
+      const origin = otherComputerOrigin(p.computer)
+      const computer = String(p.computer)
+      if (origin) out.push({ id, url: `${origin}/`, title: otherComputerName(p.title) || otherComputerHost(computer), computer, ...(p.muted === true ? { muted: true } : {}) })
+      continue
+    }
     const url = typeof p.url === 'string' ? (browserAddress(p.url) ?? '') : ''
     const title = typeof p.title === 'string' ? p.title.slice(0, 300) : ''
     const profile = typeof p.profile === 'string' && /^[a-z0-9]{3,12}$/.test(p.profile) ? p.profile : ''

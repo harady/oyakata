@@ -1,10 +1,21 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isHere, isPlaceIn, machineKey, parsePlace, placeText, usableMachineName } from './place.ts'
+import { isHere, isOverSsh, isPlaceIn, machineKey, parsePlace, placePlatform, placeText, usableMachineName, wslFolderOf } from './place.ts'
 import { isFolderIn } from './worktrees.ts'
 import { folderTrustedHere } from './settings.ts'
 import { usableProjectFolder } from './repositoryPreferences.ts'
 import { isNetworkPath } from './terminalLinks.ts'
+
+test('a folder in WSL is known by its path as Windows writes it', () => {
+  const at = (path: string) => { const found = wslFolderOf(path); return found && placeText(found.machine, found.path) }
+  assert.equal(at('\\\\wsl.localhost\\Ubuntu\\home\\me\\my app'), 'wsl://Ubuntu/home/me/my app')
+  assert.equal(at('\\\\wsl$\\Ubuntu-24.04\\srv\\'), 'wsl://Ubuntu-24.04/srv')
+  assert.equal(at('//WSL.LOCALHOST/Ubuntu/home'), 'wsl://Ubuntu/home')
+  assert.equal(at('\\\\?\\UNC\\wsl.localhost\\Ubuntu\\home'), 'wsl://Ubuntu/home')
+  assert.equal(at('\\\\wsl.localhost\\Ubuntu'), 'wsl://Ubuntu/')
+  assert.equal(at('\\\\wsl.localhost\\Ubuntu\\mnt\\c\\work'), 'wsl://Ubuntu/mnt/c/work')
+  for (const other of ['C:\\work', '/home/me', 'wsl://Ubuntu/home', '\\\\host\\share', '\\\\wsl.localhost', '\\\\wsl.localhost.example.com\\Ubuntu\\x', '\\\\wsl.localhost\\-d\\x', '\\\\wsl.localhost\\Ubuntu\\..\\x']) assert.equal(at(other), null, other)
+})
 
 test('a plain path is this computer, as it always was', () => {
   for (const path of ['C:\\work\\app', '/home/me/app', 'D:/x']) {
@@ -29,6 +40,7 @@ test('a place on another machine: its kind, name and path, and back to the same 
   assert.deepEqual(parsePlace('ssh://box'), { machine: { kind: 'ssh', name: 'box' }, path: '/' })
   assert.equal(machineKey('wsl://Ubuntu/home'), 'wsl:Ubuntu')
   assert.equal(isHere('ssh://box/home'), false)
+  assert.deepEqual(['ssh://box/home', 'wsl://Ubuntu/home', '/home/me'].map(isOverSsh), [true, false, false])
 })
 
 test('a head not known, or a name that ssh or wsl.exe would read as something else, is not a place', () => {
@@ -79,11 +91,18 @@ test('a project keeps its other folders on another machine, and another machine 
   for (const path of ['C:\\work', '/home/me', 'src/app.ts']) assert.equal(isNetworkPath(path), false, path)
 })
 
-test('another machine\'s folders are not shown in the side panel, and its case is its own', async () => {
+test('another machine\'s system is told by its paths', () => {
+  assert.equal(placePlatform('C:\\work', 'win32'), 'win32')
+  assert.equal(placePlatform('/home/me', 'darwin'), 'darwin')
+  for (const place of ['ssh://pc/C:/Users/me', 'ssh://pc/d:', placeText({ kind: 'ssh', name: 'pc' }, '\\\\server\\share')]) assert.equal(placePlatform(place, 'linux'), 'win32', place)
+  for (const place of ['ssh://box/home/me', 'ssh://box', 'wsl://Ubuntu/mnt/c']) assert.equal(placePlatform(place, 'win32'), 'linux', place)
+})
+
+test('the side panel shows the folders of the session\'s machine only, whose case is its own', async () => {
   const { viewableFolders } = await import('./projectFolders.ts')
   const { projectKey } = await import('./projects.ts')
   assert.deepEqual(viewableFolders({ trustedFolders: ['/home/me'], repositoryPreferences: [{ folder: '/home/me/web', folders: ['/home/me/api', 'wsl://Ubuntu/home/me/api'] }] }, { cwd: '/home/me/web' }), ['/home/me/web', '/home/me/api'])
-  assert.deepEqual(viewableFolders(undefined, { cwd: 'wsl://Ubuntu/home/me/web' }), [])
+  assert.deepEqual(viewableFolders(undefined, { cwd: 'wsl://Ubuntu/home/me/web' }), ['wsl://Ubuntu/home/me/web'])
   // Linux keeps case, from Windows too; a Windows machine folds it, from Linux too.
   assert.notEqual(projectKey('wsl://Ubuntu/home/me/App', 'win32'), projectKey('wsl://Ubuntu/home/me/app', 'win32'))
   assert.equal(projectKey('ssh://pc/C:/Users/Me/App', 'linux'), projectKey('ssh://pc/C:/Users/me/app', 'linux'))

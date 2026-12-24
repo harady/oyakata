@@ -89,6 +89,9 @@ const pr = (o: Record<string, unknown>) => ({ headRefName: 'feature/a', number: 
 test('GitHub rate limits are distinct from access errors and connection failures', () => {
   assert.equal(gitHubReadError('HTTP 403: API rate limit exceeded'), 'rate-limited')
   assert.equal(gitHubReadError('HTTP 429'), 'rate-limited')
+  // What gh says with no network, and when the way there turns it down (on Windows, in its own words).
+  assert.equal(gitHubReadError('error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com'), 'unreachable')
+  assert.equal(gitHubReadError('proxyconnect tcp: dial tcp 127.0.0.1:9: connectex: No connection could be made because the target machine actively refused it.'), 'unreachable')
   assert.equal(gitHubReadError('HTTP 403: Resource not accessible by integration'), 'forbidden')
   assert.equal(gitHubReadError('HTTP 401: Bad credentials'), 'authentication')
   assert.equal(gitHubReadError('HTTP 404: Not Found'), 'not-found')
@@ -108,11 +111,15 @@ test('the budget shows the three usable counter families and ignores invalid cou
 test('activity keeps recent plain-text comments and reviews with no body', () => {
   const author = { login: 'reviewer' }
   const at = '2026-01-01T00:00:00Z'
-  const comments = Array.from({ length: 31 }, (_, i) => ({ author, body: `<b>Comment ${i}</b>`, createdAt: at }))
+  const comments = Array.from({ length: 31 }, (_, i) => ({ databaseId: 100 + i, author, body: `<b>Comment ${i}</b>`, createdAt: at }))
   const got = parsePullRequestActivity(JSON.stringify({ comments, reviews: [{ author: null, body: '', submittedAt: at, state: 'APPROVED' }] }))
   assert.equal(got?.comments.length, 30)
+  assert.equal(got?.lastComment, 130)
+  assert.equal(parsePullRequestActivity(JSON.stringify({ comments: [], reviews: [] }))?.lastComment, 0)
   assert.deepEqual(got?.comments[0], { author: 'reviewer', body: '<b>Comment 30</b>', at, state: '' })
   assert.deepEqual(got?.reviews, [{ author: '', body: '', at, state: 'APPROVED' }])
+  assert.equal(parsePullRequestActivity(JSON.stringify({ description: '  Adds a page.  ', comments: [], reviews: [] }))?.description, 'Adds a page.')
+  assert.equal('description' in (parsePullRequestActivity(JSON.stringify({ description: '', comments: [], reviews: [] })) ?? {}), false)
   assert.equal(parsePullRequestActivity('{}'), null)
 })
 
@@ -209,6 +216,11 @@ test('a pull request to work on is read from gh pr view: its branch, and whether
   assert.deepEqual(parsePullRequestView(JSON.stringify(view)), { number: 42, title: 'Fix the login', state: 'open', url: view.url, branch: 'feature/login', fork: false, repo: 'owner/app' })
   assert.equal(parsePullRequestView(JSON.stringify({ ...view, isCrossRepository: true, isDraft: true }))?.fork, true)
   assert.equal(parsePullRequestView(JSON.stringify({ ...view, isDraft: true }))?.state, 'draft')
+  assert.equal(parsePullRequestView(JSON.stringify({ ...view, author: { login: 'octo-cat' } }))?.author, 'octo-cat')
+  assert.equal(parsePullRequestView(JSON.stringify({ ...view, author: { login: 'app/some-bot' } }))?.author, 'app/some-bot')
+  assert.equal(parsePullRequestView(JSON.stringify({ ...view, author: { login: 'not a\u202elogin' } }))?.author, undefined)
+  assert.equal(parsePullRequestView(JSON.stringify({ ...view, headRefOid: SHA }))?.head, SHA)
+  assert.equal(parsePullRequestView(JSON.stringify({ ...view, headRefOid: '--upload-pack=x' }))?.head, undefined)
   // What cannot be used is not read.
   assert.equal(parsePullRequestView('nope'), null)
   assert.equal(parsePullRequestView(JSON.stringify({ ...view, headRefName: '../../x' })), null)

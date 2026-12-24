@@ -1,5 +1,5 @@
 import type { RefObject } from 'react'
-import { newId, setupLaunch, shellBeside, shellLaunch, worktreeSetup, type AppState, type SessionWorktree } from '@oyakata/core'
+import { isHere, newId, setupLaunch, shellBeside, shellLaunch, worktreeSetup, type AppState, type SessionWorktree } from '@oyakata/core'
 import * as terminals from '../terminalPool'
 import { t } from '../i18n'
 
@@ -28,6 +28,7 @@ export function setUpWorktree(stateRef: RefObject<AppState | null>, update: Upda
 function runInShell(stateRef: RefObject<AppState | null>, update: Update, sessionId: string, tree: SessionWorktree, command: string, wait: boolean) {
   const shellId = newId('s')
   const launch = setupLaunch(command, window.oyakata.platform, shellLaunch(stateRef.current?.settings))
-  terminals.runSetup(sessionId, shellId, { ...launch, worktree: tree }, wait)
+  // On another machine the shell chosen for this one says nothing: it runs in the person's own there.
+  terminals.runSetup(sessionId, shellId, { ...launch, worktree: tree, ...(isHere(tree.root) ? {} : { command }) }, wait)
   update((s) => shellBeside(s, sessionId, { title: t('Setup: {branch}', { branch: tree.branch }), id: shellId })?.state ?? s)
 }

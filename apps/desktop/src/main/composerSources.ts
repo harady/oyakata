@@ -6,10 +6,11 @@ import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
 import { realpath, stat } from 'node:fs/promises'
 import { readBoundedFile } from './readBoundedFile'
-import { basename, join, relative, sep } from 'node:path'
+import { join, relative, sep } from 'node:path'
 import { insidePath, isNetworkPath, readFrontMatter, type CommandItem } from '@oyakata/core'
 import { git, GIT_LEFT_OUT } from './worktrees'
 import { folderOk } from './changes'
+import { checkLinks, diskOnce, onItsDrive } from './drivePath'
 import type { FileContentMatch, FileContentSearch } from '../shared/api'
 import { claudeHome, codexHome } from './vendorHome.ts'
 
@@ -116,7 +117,7 @@ export async function findFileContents(folder: unknown, query: unknown): Promise
     return { matches, partial: false }
   }
   const root = await realpath(folder)
-  if (isNetworkPath(root)) return { matches, partial: false }
+  if (isNetworkPath(await onItsDrive(folder, root))) return { matches, partial: false }
   const files = [...new Set(await folderFiles(root))]
   const limit = 2_000
   const maxFileBytes = 512 * 1024
@@ -124,10 +125,12 @@ export async function findFileContents(folder: unknown, query: unknown): Promise
   const pattern = new RegExp(escape(query), 'iu')
   let bytesLeft = 32 * 1024 * 1024
   let partial = files.length > limit
+  const disk = diskOnce()
   for (const path of files.slice(0, limit)) {
     if (!insidePath(path)) continue
     let data: Buffer | null
     try {
+      await checkLinks(join(root, path), { given: root, real: root }, disk)
       const real = await realpath(join(root, path))
       if (!insidePath(relative(root, real).split(sep).join('/'))) continue
       const info = await stat(real)
@@ -159,22 +162,3 @@ export async function findFileContents(folder: unknown, query: unknown): Promise
   return { matches, partial }
 }
 
-/** A small picture of an image file for the message box, as a data URL; null when it is not one or too large. */
-export async function imagePreview(path: string): Promise<string | null> {
-  // SVG too: it is shown in an <img>, where its scripts do not run.
-  const types: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' }
-  const type = types[basename(path).split('.').pop()?.toLowerCase() ?? '']
-  if (!type) return null
-  try {
-    // Looked at before it is read: a huge file, or a pipe or device named like an image,
-    // would otherwise hold up the app while it is read.
-    if (!(await stat(path)).isFile()) return null
-    const bytes = await readBoundedFile(path, IMAGE_PREVIEW_MAX)
-    return bytes ? `data:${type};base64,${bytes.toString('base64')}` : null
-  } catch {
-    return null
-  }
-}
-
-/** Largest image shown in the app (a message box thumbnail, the image viewer); a larger one opens elsewhere. */
-const IMAGE_PREVIEW_MAX = 8 * 1024 * 1024

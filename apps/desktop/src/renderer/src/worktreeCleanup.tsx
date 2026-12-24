@@ -1,7 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { ARCHIVED_WORKTREE_DAYS, CLEANUP_DAY_CHOICES } from '@oyakata/core'
-import type { ArchivedWorktreeCandidate, KeptArchivedWorktree, WorktreeCleanupRecord } from '../../shared/api'
-import { t } from './i18n'
+import { ARCHIVED_WORKTREE_DAYS, CLEANUP_DAY_CHOICES, parsePlace, type Machine } from '@oyakata/core'
+import type { ArchivedWorktreeCandidate, ArchivedWorktreesApart, KeptArchivedWorktree, MachineConnected, WorktreeCleanupRecord } from '../../shared/api'
+import { askArchiveCommand, runArchiveCommand } from './archiveCommandDialog'
+import { machineProblemText } from './farFolder'
+import { dateLocale, t } from './i18n'
 
 const KEPT_REASON = {
   changes: 'Has changes not committed',
@@ -10,32 +12,53 @@ const KEPT_REASON = {
   other: 'Could not be checked safely',
 } as const
 
+const machineOf = (path: string): Machine | null => parsePlace(path)?.machine ?? null
+/** Where a worktree is: its machine first, when it is another one. */
+const whereOf = ({ branch, path }: { branch: string; path: string }): string => {
+  const place = parsePlace(path)
+  return [...(place?.machine ? [place.machine.name] : []), branch, place?.path ?? path].join(' · ')
+}
+
 export function WorktreeCleanup({ onClose }: { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const title = useId()
   const [request, setRequest] = useState(0)
   // How long archived a worktree is to be listed: chosen here, not kept (it starts at the usual 30 days).
   const [days, setDays] = useState(ARCHIVED_WORKTREE_DAYS)
-  const [result, setResult] = useState<{ request: number; candidates: ArchivedWorktreeCandidate[] | null; kept: KeptArchivedWorktree[]; records: WorktreeCleanupRecord[] }>()
+  const [result, setResult] = useState<{ request: number; candidates: ArchivedWorktreeCandidate[] | null; kept: KeptArchivedWorktree[]; apart: ArchivedWorktreesApart[]; records: WorktreeCleanupRecord[] }>()
   const [selectedIds, setSelectedIds] = useState<readonly string[]>([])
   const [removing, setRemoving] = useState(false)
-  const [reported, setReported] = useState<{ removed: number; kept: number }>()
+  const [reported, setReported] = useState<{ removed: number; kept: number; cut: { machine: string; names: string[] }[] }>()
+  const [connecting, setConnecting] = useState<string>()
+  const [problem, setProblem] = useState<string>()
   useEffect(() => { dialog.current?.showModal() }, [])
   useEffect(() => {
     let live = true
     void window.oyakata.archivedWorktreeReport(days).then(
-      ({ ready, kept, records }) => { if (live) setResult({ request, candidates: ready, kept, records }) },
-      () => { if (live) setResult({ request, candidates: null, kept: [], records: [] }) },
+      ({ ready, kept, apart, records }) => { if (live) setResult({ request, candidates: ready, kept, apart, records }) },
+      () => { if (live) setResult({ request, candidates: null, kept: [], apart: [], records: [] }) },
     )
     return () => { live = false }
   }, [request, days])
   const waiting = result?.request !== request
   const candidates = result?.candidates
   const kept = result?.kept ?? []
+  const apart = result?.apart ?? []
   const records = result?.records ?? []
+  // One that is connected answers a moment later: looked at again once it can.
+  const waitsForMachine = apart.length > 0 && !removing
+  useEffect(() => (waitsForMachine ? window.oyakata.onFoldersElsewhere(() => setRequest((n) => n + 1)) : undefined), [waitsForMachine])
   const close = () => {
     dialog.current?.close()
     onClose()
+  }
+  const connect = async (machine: Machine) => {
+    setProblem(undefined)
+    setConnecting(machine.name)
+    const answer = await window.oyakata.connectMachine(machine, false).catch((err: unknown): MachineConnected => ({ ok: false, problem: 'unreachable', message: String(err) }))
+    setConnecting(undefined)
+    if (answer.ok) setRequest((n) => n + 1)
+    else setProblem(machineProblemText(machine.name, answer))
   }
   const cleanup = async () => {
     if (removing || waiting) return
@@ -44,13 +67,26 @@ export function WorktreeCleanup({ onClose }: { onClose: () => void }) {
       ? t('Remove {count} selected worktrees? Branches whose pull request was merged ({branches}) are deleted too. Conversations are kept.', { count: selected.length, branches: selected.filter((item) => item.dropsBranch).map((item) => item.branch).join(', ') })
       : t('Remove {count} selected worktrees? Their branches and conversations are kept.', { count: selected.length }))) return
     setRemoving(true)
-    const removedIds = new Set<string>()
+    let removed = 0
+    // By the machines that were cut off meanwhile: what was not removed, or not known to be.
+    const cut = new Map<string, string[]>()
     for (const item of selected) {
-      if (await window.oyakata.cleanArchivedWorktree(item.id, item.head, days).catch(() => false)) removedIds.add(item.id)
+      const name = item.title || item.branch
+      const machine = machineOf(item.path)?.name
+      const left = machine === undefined ? undefined : cut.get(machine)
+      if (left) {
+        left.push(name)
+        continue
+      }
+      const ready = await askArchiveCommand(item.id, name).then((agreed) => runArchiveCommand(item.id, name, agreed)).catch((): false | 'apart' => (machine === undefined ? false : 'apart'))
+      const done = ready === true ? await window.oyakata.cleanArchivedWorktree(item.id, item.head, days).catch(() => false) : ready
+      if (done === true) removed++
+      else if (done === 'apart' && machine !== undefined) cut.set(machine, [name])
     }
     setSelectedIds([])
     setRemoving(false)
-    setReported({ removed: removedIds.size, kept: selected.length - removedIds.size })
+    const lost = [...cut].map(([machine, names]) => ({ machine, names }))
+    setReported({ removed, kept: selected.length - removed - lost.reduce((n, { names }) => n + names.length, 0), cut: lost })
     setRequest((n) => n + 1)
   }
   return (
@@ -80,7 +116,7 @@ export function WorktreeCleanup({ onClose }: { onClose: () => void }) {
                       }} />
                     <span>
                       <strong>{item.title || item.branch}</strong>
-                      <small title={item.path}>{item.branch} · {item.path}</small>
+                      <small title={item.path}>{whereOf(item)}</small>
                       {item.dropsBranch && <small>{t('Its pull request was merged: the branch is deleted too.')}</small>}
                     </span>
                   </label>
@@ -88,6 +124,19 @@ export function WorktreeCleanup({ onClose }: { onClose: () => void }) {
               ))}
             </ul>
           ) : <p className="hint" role="status">{t('No archived worktrees are ready to clean up.')}</p>}
+      {!waiting && apart.length > 0 && (
+        <ul className="worktree-cleanup-list worktree-cleanup-apart">
+          {apart.map(({ machine, count }) => (
+            <li key={`${machine.kind}:${machine.name}`}>
+              <span>{t('Not connected to {machine}. Archived worktrees there: {count}.', { machine: machine.name, count })}</span>
+              <button type="button" className="mini" disabled={removing || connecting !== undefined} onClick={() => void connect(machine)}>
+                {t(connecting === machine.name ? 'Connecting…' : 'Connect')}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {problem && <p className="hint" role="alert">{problem}</p>}
       {kept.length > 0 && (
         <details className="worktree-cleanup-kept">
           <summary>{t('Kept: {count}', { count: kept.length })}</summary>
@@ -96,7 +145,7 @@ export function WorktreeCleanup({ onClose }: { onClose: () => void }) {
               <li key={item.id}>
                 <span>
                   <strong>{item.title || item.branch}</strong>
-                  <small title={item.path}>{t(KEPT_REASON[item.reason])} · {item.branch}</small>
+                  <small title={item.path}>{t(KEPT_REASON[item.reason])} · {[machineOf(item.path)?.name, item.branch].filter(Boolean).join(' · ')}</small>
                 </span>
               </li>
             ))}
@@ -111,14 +160,17 @@ export function WorktreeCleanup({ onClose }: { onClose: () => void }) {
               <li key={`${item.at}-${index}`}>
                 <span>
                   <strong>{item.title || item.branch}</strong>
-                  <small>{new Date(item.at).toLocaleString()} · {t(item.removed ? 'Removed' : 'Kept')} · {item.branch}{item.branchDeleted ? ` · ${t('Branch deleted')}` : ''}</small>
+                  <small>{new Date(item.at).toLocaleString(dateLocale())} · {t(item.removed ? 'Removed' : 'Kept')} · {item.branch}{item.branchDeleted ? ` · ${t('Branch deleted')}` : ''}</small>
                 </span>
               </li>
             ))}
           </ul>
         </details>
       )}
-      {reported && <p role="status">{t('Removed: {removed}. Kept: {kept}.', reported)}</p>}
+      {reported && <p role="status">{t('Removed: {removed}. Kept: {kept}.', { removed: reported.removed, kept: reported.kept })}</p>}
+      {reported?.cut.map(({ machine, names }) => (
+        <p key={machine} role="status">{t('The connection to {machine} was lost. Not removed, or not known to be: {names}. Connect again to see which are left.', { machine, names: names.join(', ') })}</p>
+      ))}
       <footer className="worktree-cleanup-actions">
         <button type="button" className="mini" disabled={waiting || removing} onClick={() => {
           setSelectedIds([])

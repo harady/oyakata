@@ -10,7 +10,7 @@
 // goes when the phone is removed.
 
 import { execFileHidden } from '../shared/hiddenChild.ts'
-import type { PhoneChangesAnswer } from './phoneChanges'
+import type { PhoneChangesAnswer, PhoneCommentResult } from './phoneChanges'
 import type { PhoneCommitResult } from './phoneCommit'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
@@ -33,6 +33,7 @@ import {
   parseMobileAct,
   parseMobileAnswer,
   parseItemAnswer,
+  parseMobileComment,
   parseMobileCommit,
   parseMobileFileAsk,
   parseMobilePathAsk,
@@ -48,17 +49,23 @@ import {
   type ApprovalAnswer,
   type ApprovalRequest,
   type ChatEntry,
+  type HandOffOffer,
   type MobileAct,
   type MobileFile,
+  type MobileActivity,
+  type MobileComment,
   type MobileFileAsk,
   type MobileFolder,
   type MobileSnapshot,
   type MobileItemDone,
   type MobileStart,
+  type MobileStartOptions,
   type PushSubscriptionInfo,
 } from '@oyakata/core'
 import type { MobileDevice, MobilePairing, MobileStatus, TailscaleState } from '../shared/api'
 import { isUnread, readJsonKeepingUnreadable, renameSyncInTime, writeWholeSync } from './fileInPlace.ts'
+import { isMessageId, PhoneMessagesOnce } from './phoneMessagesOnce.ts'
+import { messagesFrom } from './messagesFrom.ts'
 import { pastedImageExtension, saveAttachment, saveFileAttachment } from './attachments.ts'
 
 type Device = StoredMobileDevice
@@ -78,8 +85,10 @@ export interface MobileHooks {
   /** Some tool calls of a session's conversation in full, with their results. */
   chatDetail(sessionId: string, conversation: string, toolIds: string[]): Promise<ChatEntry[]>
   unwatchChat(key: string): void
-  /** Does in a session's terminal what the phone asked (see MobileAct); whether it was done. */
-  act(sessionId: string, act: MobileAct): Promise<boolean>
+  /** Does in a session's terminal what the phone asked (see MobileAct); whether it was done, or 'unsure'. */
+  act(sessionId: string, act: MobileAct): Promise<boolean | 'unsure'>
+  /** Whether the session waits for the person (a permission, a question, its folder's trust). */
+  asksPerson(sessionId: string): boolean
   /** Takes a finished turn off "Your turn", as Mark as read does on the computer; false when it is not the one the phone saw (`since`). */
   markRead(sessionId: string, since: number): boolean
   /** The person has seen that item n, done for them, is done: the ending done at `at`. */
@@ -87,8 +96,13 @@ export interface MobileHooks {
   /** Item n, done for the person and not yet seen (and, given `at`, still that ending), how it ended in full; null when it is not. */
   itemDone(n: number, at?: number): MobileItemDone | null
   agentMissing(vendor: MobileStart['vendor']): Promise<boolean>
+  /** The agents that can take over a chat its usage limit stopped, with how much of theirs is used; none when it cannot be handed off. */
+  handOffOffers(sessionId: string): Promise<HandOffOffer[]>
+  /** What a phone may choose for a new session of an agent in one of the folders it is listed; null when it is not such a one. */
+  startOptions(vendor: string, folder: string): Promise<MobileStartOptions | null>
   /** Starts a new session as a phone asked (see MobileStart); the id of the session, or why not. */
-  startSession(start: MobileStart): Promise<{ ok: true; sessionId: string } | { ok: false; error: string }>
+  /** `machine`: the one `error` speaks of, as {machine}. */
+  startSession(start: MobileStart): Promise<{ ok: true; sessionId: string } | { ok: false; error: string; machine?: string }>
   pendingApprovals(): ApprovalRequest[]
   answerApproval(id: string, answer: ApprovalAnswer): boolean
   /**
@@ -109,13 +123,17 @@ export interface MobileHooks {
    */
   composerList(sessionId: string, kind: 'commands' | 'files' | 'quick-commands'): Promise<unknown[]>
   /** What a session's folder has changed, or the diff of one file of it, to read (see phoneChanges.ts). */
-  changes(sessionId: string, file?: MobileFileAsk): Promise<PhoneChangesAnswer>
+  changes(sessionId: string, file: MobileFileAsk | undefined, phone: string): Promise<PhoneChangesAnswer>
+  /** The description, comments and reviews of the pull request of a session's branch, to read (see phoneChanges.ts). */
+  prActivity(sessionId: string): Promise<MobileActivity | null>
+  /** Words the person wrote on that pull request, posted to GitHub as the account they were shown. */
+  prComment(sessionId: string, asked: MobileComment): Promise<PhoneCommentResult>
   /** All that a session's folder has changed, committed as one (see phoneCommit.ts), when it is still what the phone was shown (`stamp`). */
   commit(sessionId: string, message: string, stamp: string): Promise<PhoneCommitResult>
-  /** One folder of a session's folder (`path` from its top), or null when it cannot be read; to read only (see phoneFiles.ts). */
-  readFolder(sessionId: string, path: string): Promise<MobileFolder | null>
+  /** One folder of a session's folder (`path` from its top), or null when it cannot be read; to read only (see phoneFiles.ts). `apart`: its machine is not connected. `phone`: the ID of the one that asks. */
+  readFolder(sessionId: string, path: string, phone: string): Promise<MobileFolder | 'apart' | null>
   /** One file of a session's folder, as text or a picture. */
-  readFile(sessionId: string, path: string): Promise<MobileFile>
+  readFile(sessionId: string, path: string, phone: string): Promise<MobileFile>
 }
 /** The most a phone is sent of one list: about 1 MB of paths, a few seconds on a mobile network. */
 const COMPOSER_FILES_MOST = 20_000
@@ -176,6 +194,9 @@ function findPhotos(ids: readonly string[]): { path: string; image: boolean }[] 
   }
   return found
 }
+
+/** The phones' messages, so that each goes once. */
+let messagesOnce = new PhoneMessagesOnce()
 
 const hash = (text: string) => createHash('sha256').update(text).digest()
 const token = () => randomBytes(32).toString('base64url')
@@ -442,9 +463,20 @@ function readBody(req: IncomingMessage, limit = 16 * 1024): Promise<unknown> {
 /** The phone was removed while it was still sending what it asks. */
 class PhoneRemoved extends Error {}
 
+/** The page was closed while the request was still on its way; opened again since, it is another's. */
+class PageClosed extends Error {}
+
+/** The opening of the page each request came to. */
+const cameTo = new WeakMap<IncomingMessage, Server>()
+
+function stillOpen(req: IncomingMessage): void {
+  if (!server || cameTo.get(req) !== server) throw new PageClosed()
+}
+
 /** What a paired phone sends with its request, once it is all here; nothing of one removed meanwhile is acted on. */
 async function bodyFrom(device: Device, req: IncomingMessage, limit?: number): Promise<unknown> {
   const body = await readBody(req, limit)
+  stillOpen(req)
   if (!devices.includes(device)) throw new PhoneRemoved()
   return body
 }
@@ -462,6 +494,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   if (!tailscaleCallerAllowed(typeof caller === 'string' ? caller : undefined, caller === undefined ? null : (await ownerNow()).login)) {
     return send(res, 403, { error: 'Not the owner of this computer' })
   }
+  stillOpen(req)
   const url = (req.url ?? '/').split('?')[0]!
   if (req.method === 'GET' && !url.startsWith('/api/')) {
     const file = pageFile(url)
@@ -481,6 +514,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   }
   if (req.method === 'POST' && url === '/api/pair') {
     const body = (await readBody(req)) as { code?: unknown; name?: unknown } | null
+    stillOpen(req)
     const code = typeof body?.code === 'string' ? body.code : ''
     const p = pairing
     if (!p || Date.now() > p.expiresAt || !code) return send(res, 403, { error: 'The pairing code has expired. Show a new one on the computer.' })
@@ -515,6 +549,15 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     if (!vendor) return send(res, 400, { error: 'That agent or folder is not available.' })
     return send(res, 200, { missing: await hooks.agentMissing(vendor) })
   }
+  if (req.method === 'GET' && url === '/api/start-options' && hooks) {
+    const asked = new URL(req.url ?? '/', 'http://phone').searchParams
+    const options = await hooks.startOptions(asked.get('vendor') ?? '', asked.get('folder') ?? '')
+    return options ? send(res, 200, options) : send(res, 400, { error: 'That agent or folder is not available.' })
+  }
+  if (req.method === 'GET' && url === '/api/hand-off' && hooks) {
+    const sessionId = new URL(req.url ?? '/', 'http://phone').searchParams.get('session') ?? ''
+    return send(res, 200, { offers: /^[A-Za-z0-9_-]{1,80}$/.test(sessionId) ? await hooks.handOffOffers(sessionId) : [] })
+  }
   if (req.method === 'GET' && url === '/api/last' && hooks) {
     const sessionId = new URL(req.url ?? '/', 'http://phone').searchParams.get('session') ?? ''
     // Only its end is shown (see turnAnswer.tsx), so only its end is sent.
@@ -544,7 +587,9 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const asksFile = url === '/api/read-file'
     const path = parseMobilePathAsk(query, asksFile)
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(sessionId) || path === null) return send(res, 400, { error: 'Not something a phone can ask.' })
-    return send(res, 200, asksFile ? { file: await hooks.readFile(sessionId, path) } : { folder: await hooks.readFolder(sessionId, path) })
+    if (asksFile) return send(res, 200, { file: await hooks.readFile(sessionId, path, device.id) })
+    const folder = await hooks.readFolder(sessionId, path, device.id)
+    return send(res, 200, folder === 'apart' ? { folder: null, apart: true } : { folder })
   }
   if (req.method === 'POST' && url === '/api/commit' && hooks) {
     const body = (await bodyFrom(device, req, 64 * 1024)) as { session?: unknown } | null
@@ -558,7 +603,19 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const sessionId = query.get('session') ?? ''
     const file = parseMobileFileAsk(query)
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(sessionId) || file === null) return send(res, 400, { error: 'Not something a phone can ask.' })
-    return send(res, 200, await hooks.changes(sessionId, file))
+    return send(res, 200, await hooks.changes(sessionId, file, device.id))
+  }
+  if (req.method === 'GET' && url === '/api/pr-activity' && hooks) {
+    const sessionId = new URL(req.url ?? '/', 'http://phone').searchParams.get('session') ?? ''
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(sessionId)) return send(res, 400, { error: 'Not something a phone can ask.' })
+    return send(res, 200, { activity: await hooks.prActivity(sessionId) })
+  }
+  if (req.method === 'POST' && url === '/api/pr-comment' && hooks) {
+    const body = (await bodyFrom(device, req, 64 * 1024)) as { session?: unknown } | null
+    const sessionId = typeof body?.session === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(body.session) ? body.session : ''
+    const asked = parseMobileComment(body)
+    if (!sessionId || !asked) return send(res, 400, { error: 'Not something a phone can ask.' })
+    return send(res, 200, await hooks.prComment(sessionId, asked))
   }
   // What this phone is called: said by the page each time it opens, and typed by the person in its settings.
   if (req.method === 'POST' && url === '/api/device') {
@@ -663,21 +720,47 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     return send(res, 200, { ok: true, id })
   }
   if (req.method === 'POST' && url === '/api/act' && hooks) {
-    const body = (await bodyFrom(device, req, 256 * 1024)) as { session?: unknown; act?: unknown } | null
+    const body = (await bodyFrom(device, req, 256 * 1024)) as { session?: unknown; act?: unknown; id?: unknown } | null
     const sessionId = typeof body?.session === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(body.session) ? body.session : ''
     const asked = parseMobileAct(body?.act)
-    if (!sessionId || !asked) return send(res, 400, { error: 'Not something a phone can ask.' })
-    let act: MobileAct = asked
-    if (asked.kind === 'message' && asked.photos?.length) {
-      // The photos it names are the files the app saved; one that is gone (kept an hour) is not sent without it.
-      const attachments = findPhotos(asked.photos)
-      if (!attachments) return send(res, 200, { ok: false, error: 'A photo is gone. Send it again.' })
-      act = { kind: 'message', text: asked.text, attachments }
+    const id = body?.id
+    if (!sessionId || !asked || (id !== undefined && (!isMessageId(id) || asked.kind !== 'message'))) return send(res, 400, { error: 'Not something a phone can ask.' })
+    const { act: doAct } = hooks
+    let photoGone = false
+    const doIt = async (): Promise<boolean | 'unsure'> => {
+      let act: MobileAct = asked
+      if (asked.kind === 'message' && asked.photos?.length) {
+        // The photos it names are the files the app saved; one that is gone (kept an hour) is not sent without it.
+        const attachments = findPhotos(asked.photos)
+        if (!attachments) {
+          photoGone = true
+          return false
+        }
+        act = { kind: 'message', text: asked.text, attachments }
+      }
+      if (act.kind === 'message') messagesFrom.fromPhone(sessionId, device.id)
+      const done = await doAct(sessionId, act)
+      // Sent: the photos are the message's now. Not sent, they are kept, so sending again is the same message.
+      if (done === true && asked.kind === 'message') for (const photo of asked.photos ?? []) photos.delete(photo)
+      return done
     }
-    const done = await hooks.act(sessionId, act)
-    // Sent: the photos are the message's now. Not sent, they are kept, so sending again is the same message.
-    if (done && asked.kind === 'message') for (const id of asked.photos ?? []) photos.delete(id)
-    return send(res, 200, { ok: done })
+    // A page from before messages had an ID sends none: done as it comes.
+    const done = id === undefined ? await doIt() : await messagesOnce.send(device.id, id, sessionId, doIt)
+    if (photoGone) return send(res, 200, { ok: false, error: 'A photo is gone. Send it again.' })
+    return send(res, 200, { ok: done === true || done === 'sent', ...(done === 'unsure' ? { unsure: true } : {}) })
+  }
+  // What became of a message whose answer did not reach the phone; one that has not come is not taken any more.
+  if (req.method === 'POST' && url === '/api/message-settle' && hooks) {
+    const body = (await bodyFrom(device, req)) as { session?: unknown; id?: unknown; ago?: unknown } | null
+    if (typeof body?.session !== 'string' || !isMessageId(body.id) || typeof body.ago !== 'number' || !(body.ago >= 0)) return send(res, 400, { error: 'Not something a phone can ask.' })
+    return send(res, 200, { outcome: await messagesOnce.settle(device.id, body.id, body.session, body.ago, device.createdAt) })
+  }
+  // Whether a message the phone kept while it was away may go by itself now, or why the person is to look first.
+  if (req.method === 'POST' && url === '/api/message-waited' && hooks) {
+    const body = (await bodyFrom(device, req)) as { session?: unknown; ago?: unknown; seen?: unknown } | null
+    if (typeof body?.session !== 'string' || typeof body.ago !== 'number' || !(body.ago >= 0) || typeof body.seen !== 'number' || !(body.seen >= 0)) return send(res, 400, { error: 'Not something a phone can ask.' })
+    const why = messagesFrom.mayGo(body.session, device.id, body.ago, body.seen, hooks.asksPerson(body.session))
+    return send(res, 200, why ? { go: false, why } : { go: true })
   }
   if (req.method === 'POST' && url === '/api/read' && hooks) {
     const body = (await bodyFrom(device, req)) as { session?: unknown; since?: unknown } | null
@@ -757,6 +840,7 @@ export function initMobile(options: {
 }): void {
   testTailscale = options.testTailscale ? { state: options.testTailscale, serving: false } : null
   devicesFile = join(options.userData, 'mobile-devices.json')
+  messagesOnce = new PhoneMessagesOnce()
   pushKeysFile = join(options.userData, 'mobile-push.json')
   pushKeys = null
   pageDir = options.pageDir
@@ -776,8 +860,10 @@ export function startMobile(port: number): Promise<MobileStatus> {
   const options = { port }
   return new Promise((done) => {
     const s = createServer((req, res) => {
+      cameTo.set(req, s)
       handle(req, res).catch((err) => {
-        if (err instanceof PhoneRemoved) send(res, 401, NOT_PAIRED)
+        if (err instanceof PageClosed) res.destroy()
+        else if (err instanceof PhoneRemoved) send(res, 401, NOT_PAIRED)
         else if (!res.headersSent) send(res, 500, { error: 'Something went wrong' })
         else res.end()
       })
@@ -796,13 +882,15 @@ export function startMobile(port: number): Promise<MobileStatus> {
   })
 }
 
-/** Closes the phone's page: open streams end, and pairing codes go. */
+/** Closes the phone's page: open streams and connections end, and pairing codes go. */
 export function stopMobile(): void {
   for (const { res } of streams) res.end()
   streams.clear()
   for (const reader of [...chatReaders]) reader.end()
   pairing = null
   server?.close()
+  // With the connections there are, whatever they are in the middle of.
+  server?.closeAllConnections()
   server = null
   listening = { port: 0, error: listening.error }
 }
@@ -933,6 +1021,7 @@ export function renameMobileDevice(id: string, name: string): void {
 /** Unpairs a phone: its token stops working at once, and its open stream ends. */
 export function removeMobileDevice(id: string): void {
   devices = devices.filter((d) => d.id !== id)
+  messagesOnce.removed(id)
   saveRemoval()
   for (const stream of [...streams]) {
     if (stream.deviceId !== id) continue

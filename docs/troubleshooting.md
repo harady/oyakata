@@ -1,6 +1,6 @@
 # Troubleshooting
 
-What follows holds on every system unless a heading or a line names Windows, macOS or Linux. Linux (experimental) has a section of its own, [below](#on-linux-the-app-does-not-start-or-shows-boxes-for-japanese); how to install and update it, and where it runs [without the sandbox](install-and-update.md#the-sandbox), is in [Install and update](install-and-update.md#linux-experimental).
+What follows holds on every system unless a heading or a line names Windows, macOS or Linux. Linux has a section of its own, [below](#on-linux-the-app-does-not-start-or-shows-boxes-for-japanese); how to install and update it, and where it runs [without the sandbox](install-and-update.md#the-sandbox), is in [Install and update](install-and-update.md#linux).
 
 ## Windows stops the installer
 
@@ -46,6 +46,11 @@ On macOS and Linux, an app opened from the Finder, the Dock, Spotlight or a desk
 
 On Windows, Oyakata uses the `PATH` Windows keeps, and looks in those same folders in your user folder too: Claude Code's installer puts the program in `.local\bin` and leaves the `PATH` as it was.
 
+Some agents' install command starts with `npm`, which comes with [Node.js](https://nodejs.org/en/download):
+
+- **`npm` is not found.** Install Node.js, then select **Install** again. If you use nvm on a Mac that has no `~/.zshrc`, run `touch ~/.zshrc` before you install nvm; without that file, new terminals and Oyakata do not find it.
+- **It ends with `EACCES` and a line about permissions.** Node.js from its own macOS installer keeps these programs in a folder only an administrator can write to. npm's guide shows [how to change that](https://docs.npmjs.com/resolving-eacces-permissions-errors-when-installing-packages-globally).
+
 If the command runs in your terminal but the app still says it was not found, check that the command in Settings → Agents is the one you ran, and that it does not need a shell alias, which the app does not read.
 
 ## A running session says the agent is not signed in
@@ -85,15 +90,30 @@ Agents connect to their vendors themselves. Oyakata has no proxy setting of its 
 
 Claude's sign-in lasts a limited time (a few weeks). In the last 3 days Oyakata shows a bar above a Claude session once a day with the date it ends. Choose **Sign in** and finish the sign-in in the terminal before then; when it ends, every Claude session stops until you sign in again. The bar needs a Claude Code that names the date; with an older one, nothing is shown.
 
-## On Windows, a folder on the network or inside WSL does not work
+## A new worktree has empty submodules
 
-Oyakata does not read paths that start with `\\`, which includes network shares and a WSL distribution's `\\wsl.localhost\...`. Use a folder on a drive of this computer. [Using Oyakata with WSL](wsl.md) says what works with WSL.
+Oyakata stops fetching submodules a minute after it began making the worktree, checkout included, so in a very large repository some may be left empty. To fetch them yourself, run `git submodule update --init --recursive` in the worktree's folder. On somebody else's branch, look at `.gitmodules` first: the command also fetches submodules the branch adds, from the addresses it names.
+
+## On Windows, a folder on the network does not work fully
+
+A session can start in a folder whose path starts with `\\`, such as one on a network share, but this is not tested, and Oyakata does not read such paths itself: it shows neither the folder's changes nor its worktrees. For those, connect the share to a drive letter (**Map network drive** in File Explorer) and choose the folder there, such as `Y:\project`; it is slower than a local disk, and a drive that is disconnected shows as a missing folder until it is back. A folder inside WSL is another matter: see [Using Oyakata with WSL](wsl.md).
 
 ## On Linux, the app does not start or shows boxes for Japanese
 
-- **The AppImage says that AppImages require FUSE** or prints `dlopen(): error loading libfuse.so.2`. On Ubuntu 24.04 and 26.04, run `sudo apt install libfuse2t64` and launch the AppImage again. For other systems, see [Install and update](install-and-update.md#linux-experimental).
+- **The AppImage says that AppImages require FUSE** or prints `dlopen(): error loading libfuse.so.2`. On Ubuntu 24.04 and 26.04, run `sudo apt install libfuse2t64` and launch the AppImage again. For other systems, see [Install and update](install-and-update.md#linux).
 - **Starting from a terminal prints `error while loading shared libraries: lib…`.** A library the system lacks is named: install it with your package manager. The .deb and .rpm name what they need, so a package installed with `apt` or `dnf` brings them in; a bare system or container may lack more than a desktop does.
+- **The terminal stays empty on a bare system.** On a system with no fonts at all (a bare container, for one), a test of the terminal never saw its text. Install any font, such as `fonts-dejavu-core`, `dejavu-sans-fonts` or `ttf-dejavu`, and restart Oyakata.
 - **Japanese text appears as empty boxes.** Install a font with Japanese characters, then restart Oyakata. On Debian and Ubuntu, run `sudo apt install fonts-noto-cjk`. On Fedora, install `google-noto-sans-cjk-fonts`.
+
+## Oyakata uses a lot of disk space
+
+Over a long use, the data folder holds mostly what the app keeps down by itself: the pictures of chats (up to 512 MB, and nothing older than a month), the logs (a few MB) and the files of sessions you removed. What can still be large:
+
+- **The built-in browser.** Sites it showed keep a cache and offline data (service workers) in its own profile, often a few hundred MB. Use **Settings → General → Browsing data → Clear browsing data…** and select cached images and files, and site data (this may sign you out of sites).
+- **The installer of an update.** The updater keeps the installer it downloaded (about 120 MB). Oyakata removes it a minute after it starts on that version. A second copy, `installer.exe`, stays: the next update is downloaded against it, and without it each would be downloaded whole.
+- **The session host.** A copy of the program the sessions run on, about 250 MB, is kept in the local data folder; copies no session uses are removed.
+
+Your conversations and drafts are never removed to make room.
 
 ## An update does not arrive
 
@@ -105,7 +125,7 @@ Oyakata does not read paths that start with `\\`, which includes network shares 
 
 The **Help** menu is in the ☰ menu at the left of the top bar.
 
-Use **Help → Copy problem report template** to copy the version and build details along with places to describe what happened. Add the steps to reproduce the problem and what you expected. If the problem came up just after an update, include the previous version if you know it.
+**Help → Report a problem…** opens the form for a new issue in your browser, with the version, the build and the versions of your agents filled in. To write it elsewhere, use **Help → Copy problem report template**, which copies the same details along with places to describe what happened. Add the steps to reproduce the problem and what you expected. If the problem came up just after an update, include the previous version if you know it.
 
 **Help → Save diagnostic bundle…** puts one zip file together to attach. It holds:
 
@@ -116,4 +136,4 @@ In the bundle, session and workbench names, your user name, mail addresses, repo
 
 **Help → Open logs folder** opens the logs themselves. In them your home folder is written as `~` and keys are masked, but other folder and project names are not: remove what you do not want to share.
 
-Nothing is sent for you: report the problem in an [issue](https://github.com/harady/oyakata/issues), with what you chose to attach.
+Nothing is sent until you submit the form: report the problem in an [issue](https://github.com/harady/oyakata/issues), with what you chose to attach.

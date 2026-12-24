@@ -73,6 +73,13 @@ writeFileSync(
     8: [{ bucket: 'fail', name: 'spelling', state: 'FAILURE', link: job(4), workflow: 'Docs' }],
   }),
 )
+// A pull request in another repository, as GitHub says it is, that a session is linked to by address.
+const linkedFile = join(userData, 'linked.json')
+const linkedPage = 'https://github.com/example/api/pull/30'
+// GitHub says nothing of this one.
+const unreadPage = 'https://github.com/example/api/pull/31'
+writeFileSync(linkedFile, JSON.stringify({ [linkedPage]: { number: 30, title: 'Keys', url: linkedPage, state: 'OPEN', isDraft: false, mergeable: 'MERGEABLE', reviewDecision: null,
+  statusCheckRollup: { contexts: { pageInfo: { hasNextPage: false }, nodes: [{ name: 'unit', status: 'COMPLETED', conclusion: 'FAILURE' }] } } } }))
 const reviewView = join(userData, 'pr-view.json')
 writeFileSync(reviewView, JSON.stringify({ 7: { comments: [], reviews: [] } }))
 // The commits and files of pull request #7, as GitHub lists them.
@@ -149,7 +156,7 @@ writeFileSync(
   JSON.stringify({
     version: 2,
     sessions: [
-      { id: 's_loader', vendor: 'codex', cwd: loader, title: 'Loader work', createdAt: 2, existingWorktree: { root: repo, path: loader, branch: 'feature/loader' } },
+      { id: 's_loader', vendor: 'codex', cwd: loader, title: 'Loader work', createdAt: 2, pullRequestLinks: [linkedPage, unreadPage], existingWorktree: { root: repo, path: loader, branch: 'feature/loader' } },
       { id: 's_docs', vendor: 'claude', cwd: docs, title: 'Docs work', createdAt: 1, view: 'chat', existingWorktree: { root: repo, path: docs, branch: 'feature/docs' } },
     ],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_loader' } }],
@@ -179,6 +186,7 @@ const app = await electron.launch({
     CODEX_HOME: join(userData, 'codex-home'),
     OYAKATA_E2E_OUT: userData,
     OYAKATA_E2E_PULL_REQUESTS: pullRequests,
+    OYAKATA_E2E_LINKED_PULL_REQUESTS: linkedFile,
     OYAKATA_E2E_GITHUB_ISSUES: issues,
     OYAKATA_E2E_PROJECT_PULL_REQUESTS: projectPulls,
     OYAKATA_E2E_PULL_REQUEST_CHECKS: checksFile,
@@ -203,6 +211,24 @@ const shot = async (name) => {
 try {
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('codex stand-in ready'), null, { timeout: 30_000 })
   const row = page.locator('.sidebar .session', { hasText: 'Loader work' })
+  // One linked by address besides its branch's own: both in the room of one. Unlinked here, so that the rest is of its own.
+  const both = row.locator('.s-pr')
+  check('a pull request linked from another repository is counted with that of its branch, in the room of one',
+    await until(page, async () => (await both.count()) === 1 && (await both.innerText()) === '×2' && (await row.locator('.s-checks').count()) === 1), await row.innerText())
+  check('in words, each with how its checks stand', await until(page, async () => (await both.getAttribute('aria-label')) === '2 pull requests. example/app#7: Open for review, 1 failed, 1 running, 1 passed. example/api#30: Open for review, 1 failed'), await both.getAttribute('aria-label'))
+  await shot('pr-linked.png')
+  await row.click({ button: 'right' })
+  const rowMenu = page.getByRole('menu', { name: 'Session' })
+  check('its menu opens it', (await rowMenu.getByText('Open example/api#30', { exact: true }).count()) === 1)
+  await rowMenu.getByText('Unlink example/api#30', { exact: true }).click()
+  check('and takes it off', await until(page, async () => (await row.innerText()).includes('#7')), await row.innerText())
+  await row.click({ button: 'right' })
+  const unread = rowMenu.getByText('Unlink example/api#31', { exact: true })
+  check('one that could not be read shows only in the menu, to be taken off', await until(page, async () => (await unread.count()) === 1) && (await rowMenu.getByText('Open example/api#31', { exact: true }).count()) === 0)
+  await unread.click()
+  await row.click({ button: 'right' })
+  check('and is gone from it then', await until(page, async () => (await rowMenu.count()) === 1 && (await unread.count()) === 0))
+  await page.keyboard.press('Escape')
   const mark = row.locator('.s-checks')
   check('a session’s open pull request shows how its checks stand, beside its number', await until(page, async () => (await mark.count()) === 1 && (await mark.innerText()) === '✕'), await row.innerText())
   check('in words for the pointer and a screen reader', (await mark.getAttribute('aria-label')) === 'Checks of pull request #7: 1 failed, 1 running, 1 passed', await mark.getAttribute('aria-label'))
@@ -232,14 +258,14 @@ try {
 
   // A pull request tied by hand is the one shown for the branch, until it is let go.
   const prBadge = row.locator('.s-pr')
-  const linkDialog = page.getByRole('dialog', { name: 'Link a pull request' })
+  const linkDialog = page.getByRole('dialog', { name: 'Link an issue or pull request' })
   await row.click({ button: 'right' })
   check('a session with a branch offers to link a pull request, and no way back while none is linked',
-    await sessionMenu.getByText('Link a pull request…', { exact: true }).isVisible() && (await sessionMenu.getByText('Use the pull request of its branch', { exact: true }).count()) === 0)
-  await sessionMenu.getByText('Link a pull request…', { exact: true }).click()
+    await sessionMenu.getByText('Link an issue or pull request…', { exact: true }).isVisible() && (await sessionMenu.getByText('Use the pull request of its branch', { exact: true }).count()) === 0)
+  await sessionMenu.getByText('Link an issue or pull request…', { exact: true }).click()
   await linkDialog.getByRole('textbox').fill('999')
   await linkDialog.getByRole('button', { name: 'Link', exact: true }).click()
-  check('a number with no pull request is refused in the dialog, and nothing changes', await until(page, async () => /no pull request #999/.test(await linkDialog.innerText())) && (await prBadge.getAttribute('aria-label'))?.startsWith('Pull request #7'))
+  check('a number with no pull request is refused in the dialog, and nothing changes', await until(page, async () => /no issue or pull request #999/.test(await linkDialog.innerText())) && (await prBadge.getAttribute('aria-label'))?.startsWith('Pull request #7'))
   await linkDialog.getByRole('textbox').fill('https://github.com/other/app/pull/8')
   await linkDialog.getByRole('button', { name: 'Link', exact: true }).click()
   check('the address of another repository’s pull request is refused', await until(page, async () => /another repository/.test(await linkDialog.innerText())))
@@ -251,6 +277,27 @@ try {
   await sessionMenu.getByText('Use the pull request of its branch', { exact: true }).click()
   check('letting it go brings back the one found by the branch', await until(page, async () => (await prBadge.getAttribute('aria-label'))?.startsWith('Pull request #7') === true), await prBadge.getAttribute('aria-label'))
   check('and the link is gone from what is saved', await until(page, async () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_loader')?.existingWorktree?.pullRequest === undefined))
+
+  // An issue is linked from the same place, by its number or address, and leaves the pull request alone.
+  const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_loader')?.existingWorktree?.githubLink
+  const issueMark = page.locator('.sidebar li', { hasText: 'Loader work' }).locator('.s-worktree-link')
+  const linkTo = async (text) => {
+    await row.click({ button: 'right' })
+    await sessionMenu.getByText('Link an issue or pull request…', { exact: true }).click()
+    await linkDialog.getByRole('textbox').fill(text)
+    if (text === '#10') await shot('pr-checks-link-issue.png')
+    await linkDialog.getByRole('textbox').press('Enter')
+    return until(page, async () => (await linkDialog.count()) === 0)
+  }
+  check('the number of an issue links the issue, shown in the row', await linkTo('#10') && await until(page, async () => (await issueMark.count()) === 1 && (await issueMark.getAttribute('aria-label')) === 'Linked issue #10'), await row.innerText())
+  check('the pull request of its branch still shows', (await prBadge.getAttribute('aria-label'))?.startsWith('Pull request #7') === true)
+  check('the issue is saved with the session', await until(page, async () => saved() === 'https://github.com/example/app/issues/10'))
+  check('an issue’s address, of another repository too, takes its place', await linkTo('https://github.com/example/api/issues/5#issuecomment-1') && await until(page, async () => (await issueMark.count()) === 1 && (await issueMark.getAttribute('href')) === 'https://github.com/example/api/issues/5'))
+  await shot('pr-checks-issue-row.png')
+  await row.click({ button: 'right' })
+  await shot('pr-checks-unlink-issue.png')
+  await sessionMenu.getByText('Unlink example/api#5', { exact: true }).click()
+  check('the menu takes it off, and it is gone from what is saved', await until(page, async () => (await issueMark.count()) === 0 && saved() === undefined))
 
   // Its list: failing and running first.
   await mark.click()

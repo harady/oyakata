@@ -1,8 +1,8 @@
 // The chat's drafts: a session's unsent message, where its caret was left, and whether a
 // reservation of it is still in flight. Added to from outside the chat, too (App).
 
-import { createListeners } from './listeners'
-import { loadJson, saveJson } from './storage'
+import { createListeners } from './listeners.ts'
+import { loadJson, saveItem, saveJson } from './storage.ts'
 
 // Unsent text stays with its session across tabs, views and restarts in this app's local storage.
 const DRAFTS_KEY = 'oyakata.chatDrafts'
@@ -82,12 +82,24 @@ export function draftText(sessionId: string): string {
   return typeof text === 'string' ? text : ''
 }
 
+/** Every session's draft and what it replies to are let go: the phone's page leaves the computer they were for. */
+export function forgetChatDrafts(): void {
+  saveItem(DRAFTS_KEY, null)
+  saveItem(REPLIES_KEY, null)
+  unsavedReplies.clear()
+  draftCarets.clear()
+}
+
 /** A change to a session's saved draft, reflected in the composer that's showing it. */
 export const CHAT_DRAFT_EVENT = 'oyakata:chat-draft'
 export interface ChatDraftUpdate {
   sessionId: string
   caret?: number
   clearAttachments?: boolean
+  /** Only its words changed: the caret and the keyboard stay where they are. */
+  wordsOnly?: boolean
+  /** Its words had gone after all: nothing is left to say of a message not sent. */
+  sent?: true
 }
 
 /**
@@ -100,6 +112,33 @@ export function addToChatDraft(sessionId: string, text: string): void {
   saveDraftText(sessionId, value)
   if (value.trim()) draftCarets.set(sessionId, value.length)
   window.dispatchEvent(new CustomEvent<ChatDraftUpdate>(CHAT_DRAFT_EVENT, { detail: { sessionId } }))
+}
+
+/** A draft without one of the messages put in it, each apart by a blank line; null when it is not there as it was. */
+export function withoutMessage(draft: string, message: string): string | null {
+  const text = message.trim()
+  const all = draft.trim()
+  if (!text) return null
+  if (all === text) return ''
+  if (all.startsWith(`${text}\n\n`)) return all.slice(text.length).trimStart()
+  if (all.endsWith(`\n\n${text}`)) return all.slice(0, -text.length).trimEnd()
+  const at = all.indexOf(`\n\n${text}\n\n`)
+  return at < 0 ? null : `${all.slice(0, at)}${all.slice(at + text.length + 2)}`
+}
+
+/** Puts messages that were never sent in front of a session's draft, a blank line between each, for the person to read over. */
+export function addBeforeChatDraft(sessionId: string, texts: readonly string[]): void {
+  const now = draftText(sessionId)
+  saveDraftText(sessionId, [...texts, ...(now.trim() ? [now] : [])].join('\n\n'))
+  window.dispatchEvent(new CustomEvent<ChatDraftUpdate>(CHAT_DRAFT_EVENT, { detail: { sessionId, wordsOnly: true } }))
+}
+
+/** A message given back to the box had gone after all: taken out of it again, unless it was changed since. */
+export function takeSentFromDraft(sessionId: string, text: string): void {
+  const left = withoutMessage(draftText(sessionId), text)
+  if (left === null) return
+  saveDraftText(sessionId, left)
+  window.dispatchEvent(new CustomEvent<ChatDraftUpdate>(CHAT_DRAFT_EVENT, { detail: { sessionId, wordsOnly: true, sent: true } }))
 }
 
 /** Adds a file and line reference at the draft's last caret, keeping the rest of the draft. */

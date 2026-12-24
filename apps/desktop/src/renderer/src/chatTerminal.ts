@@ -5,6 +5,7 @@
 import type { ChatAttachment, CodexModelSwitchMenu, KeyStep, MobileQuickCommand, PhoneFeature, Session, SessionStatus } from '@oyakata/core'
 import type { CodexSideReply } from '../../shared/api'
 import type { PendingAttachment } from './attachments'
+import type { WaitingMessages } from './mobile/waitingMessages'
 
 export interface ChatTerminal {
   /**
@@ -17,11 +18,23 @@ export interface ChatTerminal {
   /** On a phone, the saved lines available in this session's project. */
   quickCommands?(sessionId: string): Promise<MobileQuickCommand[]>
   /** Opens a desktop chat's web link according to the browser preference. */
-  openWebLink?(url: string, alternate: boolean): void
+  openWebLink?(url: string, alternate: boolean, sessionId?: string): void
   /** The phone's page only: makes a photo chosen in the message box ready to send; null when it could not be. */
   addPhoto?(file: File): Promise<PendingAttachment | null>
   /** Sends a message to the agent (once it is ready for one); false when it could not be sent. */
-  sendMessage(sessionId: string, text: string, vendor?: string, attachments?: readonly ChatAttachment[]): boolean | Promise<boolean>
+  sendMessage(sessionId: string, text: string, vendor?: string, attachments?: readonly ChatAttachment[]): boolean | Promise<boolean | 'waits'>
+  /** The phone's page only: the messages written while its computer is away (see mobile/waitingMessages.ts). `sendMessage` says 'waits' of one it added. */
+  readonly waiting?: {
+    /** Why this message cannot wait with them, though it would have to: the computer is away, or others wait before it. */
+    refuses(sessionId: string, text: string, files: boolean): 'away' | 'behind' | null
+    connected(): boolean
+    /** The computer's name, once known. */
+    computer(): string | undefined
+    subscribe(listener: () => void): () => void
+    messages: WaitingMessages
+    /** Tells of each that went, to show it as sent; the returned function ends that. */
+    onWent(sessionId: string, listener: (text: string) => void): () => void
+  }
   /** Local desktop only: starts or closes a side question without routing it to the terminal. */
   askCodexSideQuestion?(session: Session, id: string, question: string): Promise<CodexSideReply>
   cancelCodexSideQuestion?(sessionId: string, id: string): void
@@ -42,6 +55,8 @@ export interface ChatTerminal {
   exitError(sessionId: string): string | undefined
   /** Whether a chat waits for the user to say its folder may be trusted. */
   needsFolderTrust?(sessionId: string): boolean
+  /** On a phone: the folder a session waits for the person to trust, on the computer. */
+  waitsForTrustOf?(sessionId: string): string | undefined
   /** The user trusts the chat's folder: it is kept, and the chat starts. */
   trustFolderAndStart?(session: Session): void
   /** The app's own window only: whether a folder was trusted here. */

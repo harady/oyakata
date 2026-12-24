@@ -17,8 +17,10 @@ import { parseCodexRolloutLine } from './codexChat.ts'
 import { codexRolloutInfo } from './agentInfo.ts'
 import { defaultTitle, type AppState, type Session, type SessionView, type VendorId } from './index.ts'
 import { accountOfFolder } from './accounts.ts'
+import { farConversationHeld } from './farConversations.ts'
 import { newId } from './ids.ts'
 import { cleanName } from './names.ts'
+import { isHere } from './place.ts'
 import { isSessionConversationId, isValidVendorSessionId, planLaunch } from './resume.ts'
 import { vendorsWith } from './vendorAbilities.ts'
 import { unarchiveSession } from './sessionFlags.ts'
@@ -69,10 +71,12 @@ export interface PastConversation {
   parent?: string
   /** The folder of the account it was had with, when not the usual one (see accounts.ts). */
   accountFolder?: string
+  /** On another machine it was carried to: the file it is in there (see Session.carried). */
+  carried?: string
 }
 
-/** Whether the app can read a listed conversation itself: one the agent only listed has no file here. */
-export const pastHasRecord = (c: Pick<PastConversation, 'file'>): boolean => !c.file.startsWith('acp:')
+/** Whether the app can read a listed conversation itself: one the agent only listed, or one on another machine, has no file here. */
+export const pastHasRecord = (c: Pick<PastConversation, 'file'>): boolean => !/^(acp|far):/.test(c.file)
 
 /** What the head of a conversation's file says. `done`: all of it was found (else more of the head may tell). */
 export interface PastHead {
@@ -240,6 +244,16 @@ export function pastTail(vendor: HistoryVendor, tail: string, whole: boolean): P
   }
   out.title ||= ai
   return out
+}
+
+/**
+ * What a file's head and tail say, with no more of it than `pastConversation` takes: thousands of
+ * them are kept. The copy holds nothing of the text it was read from, which a part cut out of a
+ * string would keep whole.
+ */
+export function pastKept(head: PastHead, tail: PastTail): { head: PastHead; tail: PastTail } {
+  const last = tail.last === head.first ? '' : oneLine(tail.last, HISTORY_PREVIEW_CHARS)
+  return JSON.parse(JSON.stringify({ head: { ...head, first: oneLine(head.first, HISTORY_PREVIEW_CHARS) }, tail: { ...tail, last } })) as { head: PastHead; tail: PastTail }
 }
 
 /** A conversation from what its file's head and tail say; null when none was had in it. */
@@ -565,7 +579,7 @@ export function sessionOfConversation(state: AppState, vendor: HistoryVendor, id
  */
 export function resumePastConversation(
   state: AppState,
-  c: Pick<PastConversation, 'vendor' | 'id' | 'cwd' | 'title'> & Partial<Pick<PastConversation, 'parent' | 'accountFolder'>> & { worktree?: SessionWorktree },
+  c: Pick<PastConversation, 'vendor' | 'id' | 'cwd' | 'title'> & Partial<Pick<PastConversation, 'parent' | 'accountFolder' | 'carried' | 'updatedAt'>> & { worktree?: SessionWorktree },
   id: string = newId('s'),
   view?: SessionView,
 ): { state: AppState; session: Session; existing: boolean } | null {
@@ -595,8 +609,21 @@ export function resumePastConversation(
     ...(c.vendor === 'codex' ? { titleTracksCodex: true } : {}),
     ...newSessionViewFields(state.settings, c.vendor, byCommand ? view : 'chat'),
     ...(c.worktree ? { worktree: c.worktree } : {}),
+    // Something was said in it: removed again before anything more is, it is still kept for the history.
+    ...(!isHere(c.cwd) && c.updatedAt ? { lastActiveAt: c.updatedAt } : {}),
+    // Read from that file there, by a chat only (see Session.carried).
+    ...(c.carried ? { carried: c.carried } : {}),
   }
-  return { state: { ...state, sessions: [...state.sessions, session] }, session, existing: false }
+  return { state: { ...farConversationHeld(state, session), sessions: [...state.sessions, session] }, session, existing: false }
+}
+
+/** A past conversation, gone on with in a copy of it: a new session, whatever session holds the original, which is left as it is. */
+export function copyPastConversation(state: AppState, c: Parameters<typeof resumePastConversation>[1], title: string, id?: string, view?: SessionView): { state: AppState; session: Session } | null {
+  const made = resumePastConversation({ ...state, sessions: [] }, c, id, view)
+  if (!made || !isValidVendorSessionId(c.id)) return null
+  const { vendorSessionId: _original, ...rest } = made.session
+  const session: Session = { ...rest, title, forkOf: c.id }
+  return { state: { ...state, sessions: [...state.sessions, session] }, session }
 }
 
 /** Notes where a session's conversation was launched from (a vendor session ID), or that its record says nothing of it ('' ). */

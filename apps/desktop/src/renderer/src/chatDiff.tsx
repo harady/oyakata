@@ -1,20 +1,23 @@
-import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { commandKey } from '@oyakata/core'
 import type { DiffLine } from '@oyakata/core'
 import type { DiffHit } from './changesFind'
 import { t } from './i18n'
 import { createListeners } from './listeners'
+import { diffRows } from './diffRows'
 import { loadJson, saveJson } from './storage'
 
-// How diffs are shown, the same for every diff and kept for this viewer: line numbers and wrapping.
+// How diffs are shown, the same for every diff and kept for this viewer: line numbers, wrapping, and
+// the file before and after side by side.
 interface DiffPrefs {
   numbers: boolean
   wrap: boolean
+  split: boolean
 }
 const DIFF_PREFS_KEY = 'oyakata.diffView'
 let diffPrefs: DiffPrefs = (() => {
   const saved = (loadJson(DIFF_PREFS_KEY) ?? {}) as Partial<DiffPrefs>
-  return { numbers: saved.numbers !== false, wrap: saved.wrap !== false }
+  return { numbers: saved.numbers !== false, wrap: saved.wrap !== false, split: saved.split === true }
 })()
 const diffPrefListeners = createListeners()
 function setDiffPrefs(next: DiffPrefs): void {
@@ -38,12 +41,17 @@ function changeRuns(lines: readonly DiffLine[]): { start: number; end: number }[
   return runs
 }
 
+/** The least width a diff is shown side by side in: narrower, it is one column, and the choice is not offered. */
+export const SPLIT_MIN_WIDTH = 600
+
 /** Notes on a diff's lines (see diffNotes.tsx): what shows under a line, and leaving one on it. */
 export interface DiffLineNotes {
   /** Under a line: its notes, and the box while one is being written there. */
   under: (line: DiffLine) => ReactNode
   /** A note begun on a line (one in the file as changed: kept or added). */
   onAdd: (line: DiffLine) => void
+  /** What the + says, when it is not a note for the agent. */
+  addLabel?: (line: number) => string
 }
 
 /**
@@ -63,6 +71,26 @@ export function DiffView(props: {
 }) {
   const prefs = useDiffPrefs()
   const ref = useRef<HTMLPreElement>(null)
+  const box = useRef<HTMLDivElement>(null)
+  const [roomy, setRoomy] = useState(false)
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el) return
+    const look = () => setRoomy(el.clientWidth >= SPLIT_MIN_WIDTH)
+    look()
+    const watch = new ResizeObserver(look)
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [props.lines.length > 0])
+  const split = prefs.split && roomy
+  const rows = useMemo(() => (split ? diffRows(props.lines) : null), [split, props.lines])
+  // The row each line is on, for stepping through the changes.
+  const rowOf = useMemo(() => {
+    if (!rows) return null
+    const of: number[] = []
+    rows.forEach((r, n) => { for (const i of [r.left, r.right, r.gap]) if (i !== undefined) of[i] = n })
+    return of
+  }, [rows])
   const mark = useRef<HTMLElement>(null)
   const [chosen, setAt] = useState(-1)
   const hasNotes = !!props.notes
@@ -90,13 +118,58 @@ export function DiffView(props: {
     const next = at < 0 ? (step > 0 ? 0 : runs.length - 1) : (at + step + runs.length) % runs.length
     setAt(next)
     const pre = ref.current
-    const line = pre?.children[runs[next]!.start] as HTMLElement | undefined
+    const start = runs[next]!.start
+    const line = pre?.children[rowOf ? rowOf[start]! : start] as HTMLElement | undefined
     // The diff is the lines' offset parent (position: relative), so offsetTop is from its top.
     if (pre && line) pre.scrollTop = line.offsetTop - 6
   }
   const current = at >= 0 ? runs[at] : undefined
+  const isCurrent = (i: number | undefined) => i !== undefined && !!current && i >= current.start && i < current.end
+  /**
+   * What a line shows: its controls (`controls`), the + that leaves a note on it, its numbers, its mark and its
+   * text. In one half of a row (`side`), only that side's number, and a note's + only on the file as changed.
+   */
+  const body = (l: DiffLine, i: number, side?: 'left' | 'right', controls = true) => (
+    <>
+      {controls && props.lineControls?.get(i)}
+      {props.notes && l.newNo !== undefined && side !== 'left' && (
+        <button
+          type="button"
+          className="diff-note-add"
+          aria-label={props.notes.addLabel?.(l.newNo) ?? t('Add a note on line {n}', { n: l.newNo })}
+          title={props.notes.addLabel?.(l.newNo) ?? t('Add a note on line {n}', { n: l.newNo })}
+          aria-keyshortcuts="C"
+          onClick={() => props.notes?.onAdd(l)}
+          onKeyDown={(e) => {
+            if (e.key !== 'c' || e.ctrlKey || e.altKey || e.metaKey || e.nativeEvent.isComposing || e.keyCode === 229) return
+            e.preventDefault()
+            if (!e.repeat) props.notes?.onAdd(l)
+          }}
+        />
+      )}
+      {numbers && (side
+        ? <span className="diff-no">{(side === 'left' ? l.oldNo : l.newNo) ?? ''}</span>
+        : <>
+          <span className="diff-no">{l.oldNo ?? ''}</span>
+          <span className="diff-no">{l.newNo ?? ''}</span>
+        </>)}
+      {l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ' '}
+      {' '}{props.findMatch?.line === i ? <>
+        {l.text.slice(0, props.findMatch.start)}
+        <mark className="diff-find-hit" ref={mark}>{l.text.slice(props.findMatch.start, props.findMatch.end)}</mark>
+        {l.text.slice(props.findMatch.end)}
+      </> : l.text}
+      {'\n'}
+    </>
+  )
+  /** One half of a row side by side: the line, or nothing (a line removed or added with none beside it). */
+  const cell = (i: number | undefined, side: 'left' | 'right', controls: boolean) => {
+    if (i === undefined) return <span className="diff-line none">{'\n'}</span>
+    const l = props.lines[i]!
+    return <span className={`diff-line ${l.kind}`}>{body(l, i, side, controls)}</span>
+  }
   return (
-    <div className="diff-box">
+    <div className="diff-box" ref={box}>
       <div className="diff-tools" role="toolbar" aria-label={t('Diff')}>
         {runs.length > 0 && (
           <span className="diff-count" aria-live="polite">
@@ -122,6 +195,11 @@ export function DiffView(props: {
         <button className="mini" aria-pressed={prefs.wrap} title={t('Wrap long lines')} aria-label={t('Wrap long lines')} onClick={() => setDiffPrefs({ ...prefs, wrap: !prefs.wrap })}>
           ↩
         </button>
+        {roomy && (
+          <button className="mini" aria-pressed={split} title={t('Before and after side by side')} aria-label={t('Before and after side by side')} onClick={() => setDiffPrefs({ ...prefs, split: !prefs.split })}>
+            ◫
+          </button>
+        )}
         {props.onToggleIgnoreTrim && (
           <button
             className="mini"
@@ -141,7 +219,7 @@ export function DiffView(props: {
       )}
       <pre
         ref={ref}
-        className={`diff ${prefs.wrap ? '' : 'nowrap'} ${numbers ? 'numbered' : ''}`}
+        className={`diff ${prefs.wrap ? '' : 'nowrap'} ${numbers ? 'numbered' : ''} ${split ? 'side-by-side' : ''}`}
         tabIndex={0}
         aria-label={t('Changes')}
         onKeyDown={(e) => {
@@ -165,42 +243,29 @@ export function DiffView(props: {
           go(e.shiftKey ? -1 : 1)
         }}
       >
-        {props.lines.map((l, i) =>
+        {rows ? rows.map((r, n) => r.gap !== undefined ? (
+          <span key={'gap-' + r.gap} className="diff-line gap">
+            {props.lineControls?.get(r.gap) ?? '⋯'}{'\n'}
+          </span>
+        ) : (
+          <span key={lineKeys?.[r.right ?? r.left!] ?? n} className={`diff-pair ${isCurrent(r.left) || isCurrent(r.right) ? 'current' : ''}`}>
+            {cell(r.left, 'left', r.right !== r.left)}
+            {cell(r.right, 'right', true)}
+            {props.notes && (
+              <span className="diff-pair-notes">
+                {r.left !== undefined && r.left !== r.right && props.notes.under(props.lines[r.left]!)}
+                {r.right !== undefined && props.notes.under(props.lines[r.right]!)}
+              </span>
+            )}
+          </span>
+        )) : props.lines.map((l, i) =>
           l.kind === 'gap' ? (
             <span key={i} className="diff-line gap">
               {props.lineControls?.get(i) ?? '⋯'}{'\n'}
             </span>
           ) : (
-            <span key={lineKeys?.[i] ?? i} className={`diff-line ${l.kind} ${current && i >= current.start && i < current.end ? 'current' : ''}`}>
-              {props.lineControls?.get(i)}
-              {props.notes && l.newNo !== undefined && (
-                <button
-                  type="button"
-                  className="diff-note-add"
-                  aria-label={t('Add a note on line {n}', { n: l.newNo })}
-                  title={t('Add a note on line {n}', { n: l.newNo })}
-                  aria-keyshortcuts="C"
-                  onClick={() => props.notes?.onAdd(l)}
-                  onKeyDown={(e) => {
-                    if (e.key !== 'c' || e.ctrlKey || e.altKey || e.metaKey || e.nativeEvent.isComposing || e.keyCode === 229) return
-                    e.preventDefault()
-                    if (!e.repeat) props.notes?.onAdd(l)
-                  }}
-                />
-              )}
-              {numbers && (
-                <>
-                  <span className="diff-no">{l.oldNo ?? ''}</span>
-                  <span className="diff-no">{l.newNo ?? ''}</span>
-                </>
-              )}
-              {l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ' '}
-              {' '}{props.findMatch?.line === i ? <>
-                {l.text.slice(0, props.findMatch.start)}
-                <mark className="diff-find-hit" ref={mark}>{l.text.slice(props.findMatch.start, props.findMatch.end)}</mark>
-                {l.text.slice(props.findMatch.end)}
-              </> : l.text}
-              {'\n'}
+            <span key={lineKeys?.[i] ?? i} className={`diff-line ${l.kind} ${isCurrent(i) ? 'current' : ''}`}>
+              {body(l, i)}
               {/* Inside the line, so the lines stay the diff's children one for one (stepping through changes counts them). */}
               {props.notes?.under(l)}
             </span>

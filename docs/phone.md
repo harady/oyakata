@@ -17,11 +17,13 @@ Your phone does not connect to a server of ours. Oyakata keeps running on your c
 3. Choose **Show a pairing code**. A QR code appears. It works once, and for 10 minutes; five wrong tries end it.
 4. On the phone, scan it with the camera and open the page. The phone gets a token of its own and the code is taken out of the address. Your sessions are listed, the one active most recently first.
 
+To open it on another computer of yours instead, choose **Copy link** under the QR code; see [Open it on another computer](#open-it-on-another-computer).
+
 To use the page like an app, add it to the phone's home screen from the browser's menu (**Settings → App** in the page says how for your browser).
 
 ## Get a note when an agent needs you
 
-In the page, open **Settings** (the gear), and turn on **Notify this phone when an agent finishes or needs you**. Allow notifications when the browser asks. A note is sent only for what the computer would notify you about while nobody is looking at it there, and tapping it opens that session. Turn off **Show what it is about** to keep the details off the lock screen.
+In the page, open **Settings** (the gear), and turn on **Notify this phone when an agent finishes or needs you**. Allow notifications when the browser asks. A note is sent only for what the computer would notify you about while nobody is looking at it there, and tapping it opens that session. With the session open in front, you count as away once the computer's screen is locked, or its mouse and keyboard have not been touched for three minutes. Turn off **Show what it is about** to keep the details off the lock screen.
 
 On an iPhone, notes arrive only once the page is on the Home Screen; open it from there, then turn the switch on. If you refused notifications for the page, it says they are blocked: allow them in the browser's settings for this site.
 
@@ -30,17 +32,42 @@ Notes pass through the push service of the phone's browser, as [Privacy](privacy
 ## Read, answer and start
 
 - **Read.** Tap a session to open its chat. A project heading groups sessions once there are two or more.
-- **Answer.** When an agent asks for permission, asks a question or shows a plan, the same card as on the computer appears in the chat: allow or deny, choose an option or write your own words. **Your turn** at the top lists what waits for you, and **Mark as read** clears a reply you have seen. A question from an item is answered there too.
-- **Check changes.** A line above a chat says how many files the session's folder has changed. Open it to read the list and each file's diff before you answer. When the session's branch has an open pull request, the same list shows the checks the computer has read for it: how many passed or failed, when they were read, and up to ten failed or running ones by name, linked when GitHub gives a page.
+- **Answer.** When an agent asks for permission, asks a question or shows a plan, the same card as on the computer appears in the chat: allow or deny, choose an option or write your own words. **Your turn** at the top lists what waits for you, and **Mark as read** clears a reply you have seen. A question from an item is answered there too. A session that waits for you to trust its folder says so with the folder's whole path; answer that one on the computer.
+- **Check changes.** A line above a chat says how many files the session's folder has changed. Open it to read the list and each file's diff before you answer. When the session's branch has a pull request, its title and state are at the top; for an open one, the same list shows the checks the computer has read for it: how many passed or failed, when they were read, and up to ten failed or running ones by name, linked when GitHub gives a page. A pull request without checks is there too, and when no file has changed the line above the chat names it instead. A button there reads the pull request's description, comments and reviews from the computer when you ask. Their Markdown is drawn, but a picture is only linked, not loaded, and each link says where it leads. A thread on a line says when it is resolved. You can add a comment, or reply to a comment on a line: it is posted to GitHub as the account the computer's `gh` is signed in to, which is named above the send button. If the connection drops, your words stay on the phone; send them again, and they are looked for on GitHub first. Approving and merging stay on the computer.
+- **Commit.** The same list can commit all that is not committed as one commit, with words you write. Push it from the computer. If a file changed since the phone read the list, or one looks like a secret, nothing is committed: do it on the computer.
+- **Files.** **Files** above a chat opens the session's folder to read only: folders, text files and pictures. Secrets such as `.env` files, and anything outside the folder, are not shown. For a session on [another machine](another-machine.md), **Changes on** and **Files on** that machine read them there once you open them, while the computer is connected to it. They are to read only, and its pull request is not shown.
 - **Send.** The box at the bottom sends a message. Type `/` for commands, skills and saved quick commands, or `@` for files. For Claude Code and Codex, the camera button (**Add a photo or file**) beside the box attaches photos and files (up to 640 KB each, four to a message).
-- **Start.** **New session** starts one: choose an agent, a folder you used lately and a first message. In a folder that is in a Git repository, **New worktree** starts it in a worktree of its own.
+- **Go on after a usage limit.** When a usage limit stops a Claude Code or Codex chat, a line above it says when the limit resets. **Continue when it resets** has the computer continue the chat then, and **Hand off…** passes the conversation to another agent on the computer, whose new session opens on the phone.
+- **Start.** **New session** starts one: choose an agent, a folder you used lately and a first message. In a folder that is in a Git repository, **New worktree** starts it in a worktree of its own. **Options** has the model, effort and permissions, and the branch a new worktree starts from; what you leave alone is as on the computer. Folders you trusted and used on [another machine](another-machine.md) are listed too, with its name; there, **Options** has only the permissions. A mode that never asks is offered only if the computer's settings allow it.
 - **Terminal.** A session with no chat, such as a shell, shows its recent terminal output. Where the computer's Oyakata supports it, **Send** enters one line in the running terminal. A prompt an agent asks only in its terminal is best answered on the computer.
 
-If the connection drops, the page says when it last heard from the computer and tries again; a message that could not be delivered returns to the box.
+If the connection drops, the page says when it last heard from the computer and tries again.
+
+What you write meanwhile waits in a card over the message box and is sent, in order, once the computer is reached with the page open. A card stays, says why and waits for you to tap **Send** when the message was written over 30 minutes ago, something else was sent to the session since you last saw it, the agent is waiting for your answer, or it cannot be told whether the message had arrived. You can edit or remove a waiting message, and the list of sessions says which have some. If the page is closed or reloaded first, what waited is put back in the message box and not sent. Commands, and messages with photos or files, do not wait: send them once reconnected.
+
+## Open it on another computer
+
+From a notebook, say, you can go on with the sessions running in the Oyakata at home: read them, send messages, answer permission prompts and start new ones. The agents, their accounts and the files stay on the computer at home, which must be on with Oyakata running.
+
+1. On the computer at home, set the page up as in [Connect](#connect), show a pairing code and choose **Copy link**.
+2. Send the link to yourself. It works once, within 10 minutes, and whoever has it can pair, so give it to nobody else.
+3. In the notebook's Oyakata, choose **View → Open another computer…**, and paste the link. Check the address it shows, then choose **Connect**. (The menu of a right-click on a pane's **+** has it too.)
+
+The notebook needs Tailscale too, signed in with the same account, unless the computer at home uses the relay.
+
+The tab has the name of the computer at home and can sit beside your other tabs. Closing it stops nothing there. Next time, choose the computer by its name in the same place; no new link is needed. A notebook without Oyakata can open the link in its browser instead.
+
+**What waits for you there** is counted on the tab, and on its workbench in the sidebar, as for the sessions of this computer: **!** for those that need your approval, **✓** for those done and waiting. Another workbench may be in front; as long as the tab is open, it stays connected. While that computer cannot be reached, nothing is counted; a tab loaded then says so, and loads again by itself once it can be. A closed tab or a sleeping workbench counts nothing. Both computers need a version of Oyakata that has this. Something done in a session that is in front on the computer at home counts as seen there.
+
+What the tab can do is what the phone's page can do, so [the same limits](#what-it-cannot-do) apply. It stays at that computer's address, opens links in your usual browser and gives no notifications, and the agents on the notebook cannot reach it.
+
+**If you lose the notebook,** open **Settings → Phone** on the computer at home and choose **Remove** beside it under **Paired devices**. It is cut off at once. To disconnect a notebook you still have, choose **Forget** beside the name on the notebook, and **Remove** at home too.
+
+This is not the same as [a folder over SSH](another-machine.md): there, the Oyakata in front of you starts new sessions on the other machine. Here, you see the sessions the other computer's Oyakata already has.
 
 ## Remove a phone, or use another computer
 
-- To end a phone's access, open **Settings → Phone** on the computer and choose **Remove** beside it under **Paired phones**; it can no longer get in at once. You can **Rename** a phone there too. On the phone, **Settings → Unpair this phone** does the same from its side.
+- To end a phone's access, open **Settings → Phone** on the computer and choose **Remove** beside it under **Paired devices**; it can no longer get in at once. You can **Rename** a phone there too. On the phone, **Settings → Unpair this phone** does the same from its side.
 - To use the phone with another computer, set that computer up as above and scan its pairing code. The page asks first, because a link for another computer is not the one this phone is paired with: **Pair with the other computer** switches, **Stay with the current computer** keeps things as they were. Only switch for a computer you know. To come back, scan a new code on the first one.
 
 ## What it cannot do

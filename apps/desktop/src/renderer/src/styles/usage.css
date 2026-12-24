@@ -51,7 +51,7 @@
 .usage-breakdown-foot { margin: 8px 0 0; }
 .usage-breakdown-foot + .usage-breakdown-foot { margin-top: 2px; }
 .usage-breakdown-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
-.usage-breakdown-reading { color: var(--muted); }
+:is(.usage-breakdown-reading, .usage-breakdown-counted) { color: var(--muted); }
 .usage-breakdown-total { margin-left: auto; font-weight: 600; }
 .usage-breakdown-table { overflow-y: auto; min-height: 0; flex: 1; }
 .usage-breakdown-row { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(80px, 1.4fr) 140px 70px 90px; align-items: center; gap: 12px; padding: 7px 6px; border-top: 1px solid var(--line); }
@@ -78,13 +78,7 @@
 .usage-row-label { color: var(--muted); }
 .usage-reset { grid-column: 2 / -1; color: var(--muted); font-size: 11px; text-align: right; white-space: nowrap; }
 .usage-state { margin: 2px 0 4px; color: var(--muted); }
-/* A narrow pane: the header keeps its buttons whole and drops the folder name and long labels first. */
+/* The header's width does not depend on what is in it, and its buttons stay whole. */
 .pane-head { container-type: inline-size; }
 .pane-head .chip-wrap { flex-shrink: 0; }
-.label-short { display: none; }
-@container (max-width: 640px) {
-  .pane-head .p-folder { display: none; }
-  .pane-head .label-long { display: none; }
-  .pane-head .label-short { display: inline; }
-}
 

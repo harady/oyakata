@@ -23,6 +23,7 @@
 .file-tree-dialog .hint { overflow-wrap: anywhere; }
 .file-tree-form { display: flex; gap: 8px; margin-bottom: 10px; }
 .file-tree-form input { flex: 1; min-width: 0; }
+.file-tree-form button { flex-shrink: 0; white-space: nowrap; }
 .file-search-matches { list-style: none; margin: 0; padding: 0; }
 .file-search-matches button { display: grid; gap: 4px; width: 100%; padding: 6px; border: 0; border-top: 1px solid var(--line); background: transparent; color: inherit; text-align: start; cursor: pointer; }
 .file-search-matches button:hover { background: var(--accent-soft); }
@@ -106,6 +107,7 @@
 .changes-group ul { list-style: none; margin: 0; padding: 0; }
 .changes-folder > summary { padding: 3px 10px; color: var(--muted); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .changes-folder > ul { padding-inline-start: min(10px, 3%); }
+.changes-resolve { margin: 0 0 6px 30px; }
 .changes-conflict { margin: 4px 10px 8px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; }
 .changes-conflict h4 { margin: 0 0 4px; font-size: inherit; }
 .changes-conflict summary { cursor: pointer; }
@@ -118,6 +120,8 @@
 .changes-viewed-count { margin-left: 6px; }
 .changes-publish-actions, .changes-publish-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
 .changes-publish-actions .primary.mini { background: var(--accent); color: var(--on-accent); border: 0; font-weight: 700; }
+/* As far from the panel's edge as the rows below them. */
+.changes-view > :is(.changes-branch, .changes-total, .changes-publish-actions, .changes-publish-status, .changes-publish-error, .changes-git-operation) { margin-inline: 10px; }
 .changes-publish-dialog form { display: grid; gap: 8px; }
 .changes-publish-dialog label { display: grid; gap: 4px; }
 .changes-publish-dialog input, .changes-publish-dialog textarea { width: 100%; box-sizing: border-box; }

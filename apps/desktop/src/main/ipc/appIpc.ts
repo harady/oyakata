@@ -2,29 +2,35 @@
 // windows and workbenches, sessions and their terminals, the oyakata command, phones and more.
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme } from 'electron'
 import { existsSync, readFileSync, type Stats } from 'node:fs'
-import { copyFile, mkdir, stat } from 'node:fs/promises'
-import { randomBytes } from 'node:crypto'
-import { freemem, homedir, totalmem } from 'node:os'
+import { copyFile, stat } from 'node:fs/promises'
+import { homedir, totalmem } from 'node:os'
 import { basename, join } from 'node:path'
-import { acpForksChat, ACCOUNTS_MAX, allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, FOLDER_NOT_TRUSTED, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId, validShortcutKeyChoices } from '@oyakata/core'
+import { AGENT_REMOVED, notePlaceOfTrusted, isRemovedAgent, acpForksChat, ACCOUNTS_MAX, allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, FOLDER_NOT_TRUSTED, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseSessionLimit, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId, validShortcutKeyChoices } from '@oyakata/core'
 import type { AgentEvent, AppInfo, SpawnReply, SpawnRequest } from '../../shared/api'
 import { execFileHidden } from '../../shared/hiddenChild'
 import { answerApproval, pendingApprovals, releaseSession } from '../approvals'
 import { answerSecret, pendingSecrets } from '../secrets'
 import { answerBrowserAccess, pendingBrowserAccess } from '../agentBrowser'
-import { appState, keepState, newPagesFromBefore, savedSettings, sessionById, statePath } from '../appState'
+import { folderTrusted, placeToKeep, previewTrusted, setPlaceKeeper, terminalAsksAbout, TRUST_FIRST } from '../folderTrust'
+import { makeFolder } from '../madeFolders'
+import { appState, keepState, newPagesFromBefore, savedSettings, sessionById, stateNamingSessions, statePath } from '../appState'
 import { lastAnswer } from '../sessionRead'
 import { saveAttachment } from '../attachments'
 import { clearUnread, notePrompt, noteStatus, setUnread, turnEndedAt } from '../attention'
 import { chatImageFile, chatImagePath, grokImageNamed } from '../chatImages'
-import { readCodexInfo } from '../chatWatch'
+import { codexInfoOf } from '../chatWatch'
 import { codexServerPermissions } from '../codexAppServerSessions'
 import { claudeAiTitle } from '../claudeAiTitle'
 import { currentClaudeNames } from '../claudeNames'
 import { cliAnswered } from '../cli'
 import { registerWorkLocationIpc } from '../workLocation'
 import { currentCodexNames } from '../codexNames'
-import { discoveredCommands, findFileContents, folderFiles, imagePreview } from '../composerSources'
+import { discoveredCommands, findFileContents, folderFiles } from '../composerSources'
+import { farImage, farNamed, isFar } from '../farFiles'
+import { showsElsewhere } from '../farPages'
+import { missingFarFolders } from '../farWorktrees'
+import { imagePreview } from '../imagePreview'
+import { localImage } from '../readFiles'
 import { acpCommandNames, acpCommands } from '../acpSessions'
 import { streamCommands } from '../claudeStreamSessions'
 import type { DraftAttachments } from '../draftAttachments'
@@ -33,6 +39,7 @@ import { copyFileToClipboard } from '../fileClipboard'
 import { chatEditorPath, localFileRunsWhenOpened, registerFileIpc, sessionPdfUrl } from '../files'
 import { firstRunSeen, isFirstRun } from '../firstRun'
 import { firstSessionAgent } from '../agentPresence'
+import { freeMemory } from '../freeMemory'
 import { goOnTurn, readSystemRoom, startTurn } from '../goOnTurns'
 import { watchGrokConversation } from '../grokWatch'
 import { restartHostFromApp } from '../hostRestart'
@@ -42,6 +49,7 @@ import { keepAwakeStatus, setKeepAwakeMode } from '../keepAwake'
 import { openAtLogin, setOpenAtLogin } from '../openAtLogin'
 import { type AppWindow, appWindows, closesToTray, ending, exitedSessions, hiddenWindow, isDevBuild, mobilePort, movingSessions, openWindows, phoneActs, phoneUnsentAt, ptys, send, sendStatePatch, starting, statuses, statusSources, stops, terminalWindows, ui, unconfirmedCodex, windowOf, waitingForTrust } from '../mainContext'
 import { mobileChanged } from '../mobile'
+import { limitSaid } from '../sessionLimits'
 import { openLocalPath, openUrl, revealPath } from '../outsideApp'
 import { scheduledDone, scheduledQueue } from '../pageActs'
 import { registerPageStorage } from '../pageStorage'
@@ -56,20 +64,22 @@ import { createInstructionFile, instructionFiles } from '../instructionFiles'
 import { finishFileSaves, HOST_END_WAIT_MS, hostState, quitAfterFileSaves, restartOnceEnded } from '../quit'
 import { lookNow as lookAtScheduledTasks } from '../scheduledTasks'
 import { claudeMessageName, grokRecordSaid, userEnv } from '../sessionHooks'
-import { adoptable, foundTerminalPids, keepOnlySessions } from '../sessionHost'
+import { readProcessUsage } from '../processUsage'
+import { adoptable, foundTerminalPids, keepOnlySessions, leaveMachineHosts } from '../sessionHost'
+import { endThemAgain, notStopped, onNotStopped } from '../notStopped'
 import { keepTerminalHistoryOf, takeTerminalHistory } from '../terminalHistory'
 import { mailNotStartedAgain } from '../sessionMail'
-import { agentEndedHere, createSessionRuntime, killSession, sleepHiddenWorktree, stopSession } from '../sessionRuntime'
+import { agentEndedHere, createSessionRuntime, endSession, killSession, sleepHiddenWorktree, stopSession } from '../sessionRuntime'
 import { findGitBash, hasWindowsWslShell } from '../shellLaunch'
 import { countAgentStart } from '../telemetry'
 import { setTrayWords } from '../tray'
 import { builtInUpdateFolder } from '../updater'
 import { readUsage } from '../usage'
 import { startUsageReading, stopUsageReading, usageBreakdownNow } from '../usageBreakdown'
-import { addViewer, chatsShownChanged, inFront, readWorkbench, setTurnShown } from '../viewers'
+import { addViewer, chatsShownChanged, inFront, readWorkbench, setTurnShown, ownerOf } from '../viewers'
 import { badge, copyToClipboard, foldLater, foldState, openWantedWindows, openWorkbenchWindow, pagesUp, pointerOutside, runMenuAction, setMenuBar, settingsOnLoad, settleWindows, shownElsewhere, showNotification, showOnLoad, showWindow, showWorkbenchIn, stateFor, tellTabDragged, trayWords } from '../windowManager'
 import { playSound } from '../notificationSound'
-import { gitHead, missingFolders } from '../worktrees'
+import { madeFrom, missingFolders } from '../worktrees'
 import { accountFolder, registerAgentCheckIpc } from './agentCheckIpc'
 import { registerBrowserIpc } from './browserIpc'
 import { registerChangesIpc } from './changesIpc'
@@ -87,6 +97,9 @@ import { registerStreamIpc } from './streamIpc'
 import { registerUpdateIpc } from './updateIpc'
 import { registerWorktreeIpc } from './worktreeIpc'
 import { registerCloneIpc } from './cloneIpc'
+import { registerSettingsFileIpc } from './settingsFileIpc'
+import { registerMachinesIpc } from './machinesIpc'
+import { registerFarDownloadIpc } from './farDownloadIpc'
 import { diskIsFull, onDiskFull, savedFileProblems } from '../fileInPlace'
 
 /** Oyakata's own: a question answered in a copy of the chat, over the box. */
@@ -156,7 +169,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('project:instructions-create', (_e, folder: unknown, name: unknown) => createInstructionFile(folder, name))
   const claudeAgent = () => {
     const state = parseState(appState())
-    return { command: vendorCommand(state?.settings, 'claude'), env: { ...process.env, ...vendorEnv(state?.settings, 'claude') } }
+    return { command: vendorCommand(state?.settings, 'claude'), env: { ...process.env, ...vendorEnv(state?.settings, 'claude') }, settings: state?.settings }
   }
   const mcpName = (name: unknown) => typeof name === 'string' ? name : ''
   ipcMain.handle('mcp:list', (_e, folder: unknown) => mcpList(folder, claudeAgent()))
@@ -169,10 +182,13 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('mcp:switch', (_e, folder: unknown, name: unknown, enabled: unknown) => mcpSwitch(folder, mcpName(name), enabled === true))
   ipcMain.handle('app:memory', () => {
     const workingSets = app.getAppMetrics().flatMap((metric) => metric.memory ? [metric.memory.workingSetSize] : [])
-    return { freeBytes: freemem(), totalBytes: totalmem(),
+    return { freeBytes: freeMemory(), totalBytes: totalmem(),
       appWorkingSetBytes: workingSets.length ? workingSets.reduce((total, size) => total + size, 0) * 1024 : null }
   })
-  registerUpdateIpc(ipcMain, { quitAfterFileSaves, restartOnceEnded, hostStays: () => { hostState.left = true }, HOST_END_WAIT_MS })
+  registerUpdateIpc(ipcMain, { quitAfterFileSaves, restartOnceEnded, hostStays: () => { hostState.left = true }, farHostsStay: () => {
+    hostState.farHostsStay = true
+    leaveMachineHosts()
+  }, HOST_END_WAIT_MS })
   // The page asked first whether to stop working agents (see askToQuit).
   // Linux: the page draws the window's buttons (see createWindow); they press the ☰ menu's actions.
   ipcMain.handle('window:maximized', (e) => BrowserWindow.fromWebContents(e.sender)?.isMaximized() ?? false)
@@ -246,15 +262,20 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     return result.canceled ? null : (result.filePaths[0] ?? null)
   })
 
+  ipcMain.handle('folder:real', (_e, folder: unknown) => (typeof folder === 'string' ? placeToKeep(folder) : null))
+  setPlaceKeeper((trusted, place) => {
+    const before = stateNamingSessions()
+    const next = before && notePlaceOfTrusted(before, trusted, place)
+    if (!next || next === before) return
+    const patch: StatePatch = { set: { settings: next.settings } }
+    keepState(applyStatePatch(appState(), patch))
+    sendStatePatch(patch)
+  })
+
   // One folder per session, kept when the session is removed. Outside the app's own data, so an agent
   // working there cannot reach the app's state or the sessions' command tokens by going up a folder.
   // (A folder made and then not used stays empty; it costs nothing.)
-  ipcMain.handle('scratch:create', async () => {
-    const day = new Date().toISOString().slice(0, 10)
-    const folder = join(process.env.OYAKATA_SCRATCH_ROOT || join(homedir(), SCRATCH_PARENT, SCRATCH_FOLDER), `${day}-${randomBytes(4).toString('hex')}`)
-    await mkdir(folder, { recursive: true })
-    return folder
-  })
+  ipcMain.handle('scratch:create', () => makeFolder(process.env.OYAKATA_SCRATCH_ROOT || join(homedir(), SCRATCH_PARENT, SCRATCH_FOLDER)))
 
   registerChatIpc(ipcMain)
   // A whole conversation, once, for handing it to another vendor.
@@ -262,7 +283,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     if (typeof threadId !== 'string') return null
     const live = typeof sessionId === 'string' ? codexServerPermissions(sessionId, threadId) : undefined
     if (live?.codexActivePermission) return live
-    return readCodexInfo(threadId)
+    return codexInfoOf(threadId)
   })
 
   // The window frame, scroll bars and native menus follow the Theme setting.
@@ -289,6 +310,10 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     if (typeof sessionId !== 'string') return
     phoneUnsentAt.set(sessionId, Date.now())
     mobileChanged()
+  })
+  ipcMain.on('limit:said', (e, sessionId: unknown, limit: unknown) => {
+    // Another window drawing it too may have missed what this one did (a hand-off).
+    if (typeof sessionId === 'string' && (ownerOf(sessionId) ?? e.sender.id) === e.sender.id) limitSaid(sessionId, parseSessionLimit(limit))
   })
   ipcMain.on('phone:act-done', (_e, n: unknown, ok: unknown, why: unknown) => {
     if (typeof n === 'number') phoneActs.answer(n, ok === true || ok === 'unsure' ? ok : false, isMailNotNow(why) ? why : undefined)
@@ -320,8 +345,12 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('session:resources', async () => {
     const room = await readSystemRoom()
     // Another machine's processes are not this computer's: their numbers name others here.
-    return { room, processes: [...foundTerminalPids(), ...[...ptys].filter(([, terminal]) => !terminal.machine).map(([id, terminal]) => ({ id, pid: terminal.pid }))] }
+    return { room, processes: [...foundTerminalPids(), ...[...ptys].filter(([, terminal]) => !terminal.machine).map(([id, terminal]) => ({ id, pid: terminal.pid }))], elsewhere: [...ptys].flatMap(([id, terminal]) => (terminal.machine ? [id] : [])) }
   })
+  onNotStopped((list) => send('session:not-stopped-changed', list), (id) => sessionById(id)?.title)
+  ipcMain.handle('session:not-stopped', () => notStopped())
+  ipcMain.handle('session:stop-again', (_e, keys: unknown) => endThemAgain(Array.isArray(keys) ? keys.filter((key): key is string => typeof key === 'string') : []))
+  ipcMain.handle('session:usage', (_e, pids: unknown) => readProcessUsage(Array.isArray(pids) ? pids.filter((pid) => Number.isInteger(pid)) : []))
   ipcMain.handle('host:restart', () => restartHostFromApp())
   // A session to show where another window shows its workbench: that window comes to the front, and shows it.
   ipcMain.on('window:show-session', (_e, workbenchId: unknown, sessionId: unknown, highlight: unknown) => {
@@ -456,9 +485,12 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('attachment:save', (_e, data: unknown, mime: unknown) => saveAttachment(app.getPath('userData'), data, mime))
   registerDraftAttachmentsIpc(ipcMain, draftAttachments)
   registerBrowserIpc(ipcMain)
-  ipcMain.handle('attachment:preview', (_e, path: unknown) => (typeof path === 'string' ? imagePreview(path) : null))
+  // One the person picked may be on another computer: the dialog went there already.
+  const picked = new Set<string>()
+  ipcMain.handle('attachment:preview', (_e, path: unknown) => (typeof path === 'string' && picked.has(path) ? imagePreview(path) : localImage(path)))
   // Whether a file a terminal names is there, so only real files get a link. Folders do not count.
   ipcMain.handle('file:exists', async (_e, path: unknown, cwd: unknown) => {
+    if (isFar(cwd)) return (await farNamed(path, cwd)) !== null
     const full = sessionPath(path, cwd)
     if (!full) return false
     try {
@@ -468,11 +500,13 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
       return false
     }
   })
+  ipcMain.handle('file:is-folder', async (_e, path: unknown) => isFullPath(path) && stat(path).then((found) => found.isDirectory(), () => false))
   // An image the chat names, to show in the app: a data URL, or null when it is not there,
   // not an image the app shows, or too large (it is then opened as any other file).
   ipcMain.handle('file:image', (_e, path: unknown, cwd: unknown) => {
+    if (isFar(path) || isFar(cwd)) return farImage(path, cwd)
     const full = sessionPath(path, cwd)
-    return full ? imagePreview(full) : null
+    return full ? localImage(full) : null
   })
   // A small picture of an image the chat names, for a hover; only inside the session's folder (see imagePeek).
   ipcMain.handle('file:image-peek', (_e, path: unknown, cwd: unknown) => imagePeek(sessionPath(path, cwd), cwd))
@@ -480,19 +514,32 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   registerPullRequestsIpc(ipcMain)
   registerWorktreeIpc(ipcMain)
   registerCloneIpc(ipcMain)
+  registerSettingsFileIpc(ipcMain)
+  registerMachinesIpc(ipcMain)
+  registerFarDownloadIpc(ipcMain)
   ipcMain.handle('preview:configurations', async (_event, folder: unknown) => {
     if (typeof folder !== 'string') return { entries: [] }
     try {
-      return { entries: await projectPreviews(await previewProjectRoot(folder)) }
+      const root = await previewProjectRoot(folder)
+      const { entries, problems } = await projectPreviews(root)
+      // Only what runs something of the folder asks for trust in it: an address is opened as it is shown.
+      return { entries, problems, ...(entries.some((entry) => 'command' in entry) && !(await previewTrusted(root)) ? { trust: madeFrom(root) ?? root } : {}) }
     } catch {
       return { entries: [], invalid: true }
     }
   })
+  ipcMain.handle('terminal:trust', (_e, vendor: unknown, folder: unknown, worktree: unknown) =>
+    typeof vendor === 'string' && typeof folder === 'string' ? terminalAsksAbout(vendor as VendorId, folder, worktree === true) : null)
   registerHistoryIpc(ipcMain)
-  ipcMain.handle('folder:head', (_e, folder: unknown) => (isLocalPath(folder) ? gitHead(folder) : null))
-  ipcMain.handle('folder:missing', (_e, folders: unknown) =>
-    Array.isArray(folders) ? missingFolders(folders.filter(isFullPath).slice(0, 500)) : [],
-  )
+  ipcMain.handle('folder:missing', async (e, folders: unknown) => {
+    if (!Array.isArray(folders)) return []
+    const asked = folders.slice(0, 500)
+    // Of those on another machine only sessions' worktrees, which can be made again there.
+    const far = asked.filter(isFar)
+    const trees = far.length ? new Set(parseState(appState())?.sessions.map((s) => s.worktree?.path)) : null
+    if (far.length) showsElsewhere(e.sender)
+    return (await Promise.all([missingFolders(asked.filter(isFullPath)), missingFarFolders(far.filter((folder) => trees?.has(folder)))])).flat()
+  })
   // Opens a file a session names (a file the chat lists, a link in a terminal) in the app the
   // system has for it. A file that would run when opened (a program, a script, a shortcut) is
   // only shown in its folder: a link in a program's output must never start a program.
@@ -511,7 +558,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   // The code editors installed here, to open a file or a session's folder in.
   ipcMain.handle('editors:list', () => installedEditors(hiddenWindow).map(({ id, label }) => ({ id, label })))
   ipcMain.handle('file:pdf', (_e, path: unknown, cwd: unknown) => sessionPdfUrl(sessionPath(path, cwd)))
-  ipcMain.handle('file:chat-editor-path', (_e, path: unknown, cwd: unknown) => chatEditorPath(sessionPath(path, cwd), cwd))
+  ipcMain.handle('file:chat-editor-path', (_e, path: unknown, cwd: unknown) => (isFar(path) || isFar(cwd) ? farNamed(path, cwd) : chatEditorPath(sessionPath(path, cwd), cwd)))
   ipcMain.handle('file:open', async (_e, path: unknown, cwd: unknown, how: unknown, at: unknown) => {
     const full = sessionPath(path, cwd)
     if (!full) return 'No file'
@@ -534,7 +581,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
         () => `${editor.label} could not be opened`,
       )
     }
-    const onlyShow = found.isFile() && localFileRunsWhenOpened(full, found.mode)
+    // A program on macOS is a folder, which starts when opened.
+    const onlyShow = found.isFile() ? localFileRunsWhenOpened(full, found.mode) : process.platform === 'darwin' && /\.app$/i.test(full)
     if (onlyShow) {
       revealPath(full)
       return ''
@@ -545,7 +593,9 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     const w = BrowserWindow.fromWebContents(e.sender)
     if (!w) return []
     const result = await dialog.showOpenDialog(w, { properties: ['openFile', 'multiSelections'] })
-    return result.canceled ? [] : result.filePaths
+    if (result.canceled) return []
+    for (const path of result.filePaths) picked.add(path)
+    return result.filePaths
   })
   // The chat box's pickers: an agent's commands and skills (those a chat with no terminal said it
   // takes, then those on disk), and a folder's files.
@@ -615,11 +665,19 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     }
     // Taken up from the session host, it is drawn from what it printed lately.
     addViewer(req.sessionId, e.sender.id, !!req.adopt)
-    const start = (): Promise<SpawnReply> => {
-      if (req.adopt) return adoptSession(req)
-      // A bot's conversation reads its role and memory from its folder as it starts: written now.
-      botSessionStarting(req.sessionId)
-      return req.stream ? startStream(req) : startTerminal(req)
+    const start = async (): Promise<SpawnReply> => {
+      try {
+        if (req.adopt) return await adoptSession(req)
+        // A bot's conversation reads its role and memory from its folder as it starts: written now.
+        botSessionStarting(req.sessionId)
+        // Never a plain shell under the tab of an agent that is gone.
+        if (isRemovedAgent(req.vendor)) return { ok: false, error: AGENT_REMOVED }
+        return await (req.stream ? startStream(req) : startTerminal(req))
+      } catch (err) {
+        // Its files could not be written (no room on the disk, say): told as any start that failed,
+        // or its tab would say it is starting for good.
+        return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      }
     }
     // Its last run told to stop and not ended yet: started once that has, never beside it (its
     // files may be being put back meanwhile).
@@ -652,7 +710,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
         else {
           // Nobody may be looking: one started by a schedule, a bot or a phone waits here too.
           waitingForTrust.add(req.sessionId)
-          noteStatus(req.sessionId, 'not-started', 'needs-approval')
+          noteStatus(req.sessionId, 'not-started', 'needs-approval', 'trust')
           mobileChanged()
         }
         // Shown in its pane only: kept for when it is asked about later.
@@ -662,7 +720,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     countAgentStart(req.vendor, !!req.stream, req.freshStart, started)
     return started
   })
-  registerPtyIpc(ipcMain, { hiddenWindow, killSession, stopSession, sleepHiddenWorktree })
+  registerPtyIpc(ipcMain, { hiddenWindow, killSession, stopSession, endSession, sleepHiddenWorktree })
   // Running already (in the session host since the app last ran, or started by another window):
   // taken up as it runs.
   ipcMain.handle('host:adoptable', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? ptys.has(sessionId) || starting.has(sessionId) || adoptable(sessionId) : false))
@@ -712,18 +770,19 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   registerStreamIpc(ipcMain)
   // A chat's files put back as they were before one of its messages, by Claude Code itself (its
   // session stopped first: see the renderer's onRewind). What it said is returned.
-  ipcMain.handle('claude:rewind-files', (_e, req: { command: string; cwd: string; env?: Record<string, string>; conversation: string; messageId: string }) => {
+  ipcMain.handle('claude:rewind-files', async (_e, req: { command: string; cwd: string; env?: Record<string, string>; conversation: string; messageId: string }) => {
     const rewind = claudeRewindFilesArgs(req.conversation, req.messageId)
     if (!rewind || !req.cwd || !existsSync(req.cwd)) return { ok: false, output: 'Nothing to put back.' }
     const env = { ...process.env, ...userEnv(req.env), ...CLAUDE_FILE_CHECKPOINTS_ENV }
+    if (!(await folderTrusted(savedSettings(), 'claude', req.cwd, env))) return { ok: false, output: TRUST_FIRST }
     let program: { file: string; args: string[] }
     try {
-      program = pipeCommand(req.command.trim() || 'claude', env)
+      program = pipeCommand(req.command.trim() || 'claude', env, { args: rewind, cwd: req.cwd })
     } catch (err) {
       return { ok: false, output: err instanceof Error ? err.message : String(err) }
     }
     return new Promise<{ ok: boolean; output: string }>((resolve) => {
-      execFileHidden(program.file, [...program.args, ...rewind], { cwd: req.cwd, env, timeout: 120_000 }, (error, stdout, stderr) =>
+      execFileHidden(program.file, program.args, { cwd: req.cwd, env, timeout: 120_000 }, (error, stdout, stderr) =>
         resolve({ ok: !error, output: `${stdout}${stderr}`.trim().slice(0, 2000) }),
       )
     })

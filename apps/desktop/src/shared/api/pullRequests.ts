@@ -1,18 +1,27 @@
 // The part of the bridge (see ../api.ts) that is about pull requests and issues on GitHub.
 
-import type { GitHubBudgetRow, GithubReference, MergeMethod, ProjectPullRequest, PullRequest, PullRequestActivity, PullRequestCheck, PullRequestCommit, PullRequestFile, PullRequestToMerge } from '@oyakata/core'
+import type { GitHubBudgetRow, GithubReference, LinkedPullRequest, ListedPullRequest, MergeMethod, ProjectPullRequest, PullRequest, PullRequestActivity, PullRequestCheck, PullRequestCommit, PullRequestFile, PullRequestToMerge, ReviewToSubmit } from '@oyakata/core'
 import type { GITHUB_REACTIONS } from '../api'
+
+/** The open pull requests of every repository sessions work in. `unread`: what could not be read; `error`: why the person's own, and those they are asked to review, could not; `cut`: there are more than these, only the last changed of each were read. */
+export interface PullRequestsOverview { list: ListedPullRequest[]; unread: string[]; cut?: number; error?: string }
 
 export type PullRequestStateReply = { ok: true; pullRequest: PullRequest } | { ok: false; error: string }
 
-/** A pull request's commits or files, as read for its view; `more` when there are more than were read. */
+/** A pull request's commits or files, as read for its view; `more` when there are more than were read. `head`: the commit the files' diffs are of. */
 export type PullRequestPartsReply =
   | { ok: true; part: 'commits'; commits: PullRequestCommit[]; more: boolean }
-  | { ok: true; part: 'files'; files: PullRequestFile[]; more: boolean }
+  | { ok: true; part: 'files'; files: PullRequestFile[]; more: boolean; head?: string }
   | { ok: false; error: string }
 
 /** A pull request as it stands for merging, and the account the merge would be made as. */
 export type PullRequestMergeView = { ok: true; merge: PullRequestToMerge; login: string } | { ok: false; error: string }
+
+/** An open pull request as it stands for the person's own review: its latest commit, the account it would be sent as, and whether it is that account's own. */
+export type PullRequestReviewView = { ok: true; head: string; login: string; own: boolean } | { ok: false; error: string }
+
+/** Whether a review was sent. `said`: GitHub's own words for a refusal; `moved`: there are commits the person has not seen. */
+export type PullRequestReviewSent = { ok: true } | { ok: false; error: string; said?: string; moved?: boolean }
 
 /** Who has been asked to review a pull request, and who else could be. */
 export type PullRequestReviewers = { ok: true; requested: string[]; candidates: string[]; login: string } | { ok: false; error: string }
@@ -42,23 +51,48 @@ export interface PullRequestReviewComment {
   /** GitHub's author_association of the author, and whether the author is a bot (a GitHub App). */
   association?: string
   bot?: boolean
+  at?: string
+  /** The last lines of the diff it was written under, each with its mark; the last is the line it is about. */
+  under?: string[]
 }
 
-export type ReviewCommentWrite = { id: number; login: string; url: string } & (
-  { kind: 'reply'; body: string } | { kind: 'reaction'; reaction: typeof GITHUB_REACTIONS[number] }
+/**
+ * One write as this account: a comment on the pull request itself, a reply under a comment on its
+ * lines (`id`), or a reaction to one. `above` is the newest comment the person had been shown when
+ * they first sent these words, by which one whose answer was lost is found (see commentArrived).
+ */
+export type ReviewCommentWrite = { login: string; url: string } & (
+  { kind: 'comment'; body: string; above: number } | { kind: 'reply'; id: number; body: string; above: number } |
+  { kind: 'reaction'; id: number; reaction: typeof GITHUB_REACTIONS[number] }
 )
+
+/**
+ * What the person agrees to before what GitHub says of a pull request goes to an agent on another
+ * machine: that machine says its folder is this repository. `before`: the one agreed to until now.
+ */
+export interface RepositoryToAgree { repository: string; machine: string; path: string; before?: string }
+
+/** The message asking an agent to fix failing checks; or why there is none, or what to agree to first. */
+export type FixChecksReply = { ok: true; text: string } | { ok: false; error: string; agree?: RepositoryToAgree }
 
 /** What the window can ask for and is told of pull requests and issues on GitHub. */
 export interface PullRequestsApi {
   /** The pull requests of these repositories (their main folders), by branch, as the GitHub CLI reports them; none without it. */
   pullRequests(roots: string[], links?: { root: string; branch: string; number: number }[]): Promise<Record<string, Record<string, PullRequest>>>
-  /** A pull request a person typed to tie to a session's branch (a number or its page's address), as found in that repository. */
-  checkPullRequestToTie(root: string, text: string): Promise<{ ok: true; pullRequest: PullRequest } | { ok: false; error: string; number?: number }>
+  /** What a person typed to link to a session (a number or a page's address): a pull request as found in that repository, or an issue's address. */
+  checkPullRequestToTie(root: string, text: string): Promise<{ ok: true; pullRequest: PullRequest } | { ok: true; issue: string } | { ok: false; error: string; number?: number }>
+  /** Every repository's together: as read a moment ago, or read now when `again`. */
+  pullRequestsOverview(again?: boolean): Promise<PullRequestsOverview>
+  /** The pull requests at these addresses on github.com with their checks, by address in small letters; one never read is left out. */
+  linkedPullRequests(urls: string[]): Promise<Record<string, LinkedPullRequest>>
   /** The checks (CI) of some pull requests (each its repository and number), by `<root>\n<number>`. */
   pullRequestChecks(items: { root: string; number: number }[]): Promise<Record<string, PullRequestCheck[]>>
-  listPullRequestReviewComments(root: string, number: number): Promise<{ ok: true; comments: PullRequestReviewComment[] } | { ok: false; error: string }>
+  listPullRequestReviewComments(root: string, number: number): Promise<{ ok: true; more: boolean; comments: PullRequestReviewComment[] } | { ok: false; error: string }>
   pullRequestReviewActor(root: string, number: number): Promise<{ ok: true; login: string } | { ok: false; error: string }>
   writePullRequestReviewComment(root: string, number: number, request: ReviewCommentWrite): Promise<{ ok: true } | { ok: false; error: string }>
+  pullRequestReviewView(root: string, number: number, url: string): Promise<PullRequestReviewView>
+  /** Sends the person's review in one request, as this account, only while the pull request's head is the commit they saw. */
+  submitPullRequestReview(root: string, number: number, url: string, login: string, review: ReviewToSubmit): Promise<PullRequestReviewSent>
   pullRequestActivity(root: string, number: number): Promise<{ ok: true; activity: PullRequestActivity } | { ok: false; error: string }>
   /** A pull request's commits or the files it changes (with their diffs), read when its view shows them. */
   pullRequestParts(root: string, number: number, part: 'commits' | 'files'): Promise<PullRequestPartsReply>
@@ -83,7 +117,8 @@ export interface PullRequestsApi {
   githubBudget(): Promise<{ ok: true; rows: GitHubBudgetRow[] } | { ok: false; error: string }>
   /** The message asking an agent to fix a pull request's failing checks (with the ends of their logs), or why there is none. */
   pullRequestCheckLog(root: string, number: number, link: string): Promise<{ ok: true; text: string } | { ok: false; error: string }>
-  fixChecksText(root: string, number: number): Promise<{ ok: true; text: string } | { ok: false; error: string }>
+  /** `agreed`: the repository the person agreed to, when the answer before asked for that. */
+  fixChecksText(root: string, number: number, agreed?: string): Promise<FixChecksReply>
   /** Auto-fix on for a session's pull request: kept by the app, which answers while no window is open, and across a restart. */
   autoFixOn(sessionId: string, root: string, number: number): Promise<void>
   /** Auto-fix off for a session. */
@@ -92,6 +127,12 @@ export interface PullRequestsApi {
   autoFixSessions(): Promise<string[]>
   /** Told when that set changed without a window asking (the pull request ended, the session went). */
   onAutoFixChanged(listener: () => void): () => void
+  /** The next question Auto-fix waits for an answer to, given to one window only; null when there is none. */
+  takeAutoFixQuestion(): Promise<{ sessionId: string; agree: RepositoryToAgree } | null>
+  /** The person's answer to it: Auto-fix goes on, or is turned off for that session. */
+  answerAutoFixQuestion(sessionId: string, yes: boolean): Promise<void>
+  /** Told when Auto-fix has a question. */
+  onAutoFixQuestion(listener: () => void): () => void
   /** Opens the page of a branch's pull request in the browser. False when none was found. */
   openPullRequest(root: string, branch: string): Promise<boolean>
 }

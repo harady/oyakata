@@ -473,7 +473,9 @@ let goneShell = 0
     const gone = inPane(page, 1)
     await until(async () => /\S/.test(await kept.text()) && /\S/.test(await gone.text()))
     await waitForPrompt(kept.text, gone.text)
-    await kept.run(process.platform === 'win32' ? "$kept = 'kept-7'; " + selfLine('SELF') : 'kept=kept-7; ' + selfLine('SELF'))
+    // A short prompt: the shell writes the one it is at again when the terminal's size changes, and one
+    // longer than a line (a computer's long name in it) goes over the line above it, in any terminal.
+    await kept.run(process.platform === 'win32' ? "$kept = 'kept-7'; " + selfLine('SELF') : "PS1='$ '; kept=kept-7; " + selfLine('SELF'))
     await until(async () => (keptShell = Number(/SELF=(\d+)=END/.exec(await kept.text())?.[1] ?? 0)) > 0)
     await gone.run(selfLine('GONE'))
     await until(async () => (goneShell = Number(/GONE=(\d+)=END/.exec(await gone.text())?.[1] ?? 0)) > 0)

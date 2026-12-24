@@ -6,10 +6,16 @@ import { MenuItem, MenuList } from './agents'
 import { openFileWith, useEditors } from './files'
 import { t } from './i18n'
 import { openInBrowser } from './browserOpen'
+import { downloadFar } from './farDownload'
+import { farFile } from './farFile'
+import { farLinkText, openFromSession } from './farLinks'
 import { fileAddress, folderName, insidePath } from '@oyakata/core'
 import * as terminals from './terminalPool'
 import { ATTACH_EVENT, chatTakesFiles } from './attachments'
 import { useInWindow, useMenuDismiss } from './popup'
+
+/** The search counts no further than this (its default limit of marked matches), and gives no number to one past it. */
+const COUNTED_MAX = 1000
 
 /**
  * A search box over a session's terminal, at its top right. Typing finds as you go, marking
@@ -52,7 +58,8 @@ export function TerminalSearch(props: { sessionId: string; focusRequest: number;
       terminals.find(sessionId, query, { caseSensitive, regex }, e.shiftKey ? -1 : 1)
     }
   }
-  const count = !query ? '' : !results || results.count === 0 ? t('No results') : `${results.index + 1} / ${results.count}`
+  const total = results && results.count >= COUNTED_MAX ? `${COUNTED_MAX}+` : results?.count
+  const count = !query ? '' : !results || results.count === 0 ? t('No results') : results.index < 0 ? total : `${results.index + 1} / ${total}`
   return (
     <div className="terminal-search" role="search" onMouseDown={(e) => e.stopPropagation()}>
       <input
@@ -124,6 +131,8 @@ export function TerminalLinkMenu(props: {
   keepUrlMenuOnCopy?: boolean
   onQuickCommands?: () => void
   fileActions?: readonly { label: string; run: () => void }[]
+  /** It is a folder, not a file, as far as is known. */
+  isFolder?: boolean
   onClose: () => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -139,11 +148,14 @@ export function TerminalLinkMenu(props: {
     fn()
   }
   // What the app's browser opens of it: a web page's address, or an HTML file (made absolute from where it was printed).
-  const absolute = /^([a-z]:[\\/]|[\\/])/i.test(link.target) ? link.target : `${(link.cwd ?? '').replace(/[\\/]+$/, '')}/${link.target}`
-  const inApp = isUrl ? (/^https?:\/\//i.test(link.target) ? link.target : null) : /\.html?$/i.test(link.target) ? fileAddress(absolute) : null
-  const paths = isUrl ? null : pathsOf(absolute, link.cwd)
-  const previewable = paths?.relative && insidePath(paths.relative) && /\.html?$/i.test(absolute)
-  const chat = paths && props.chatSession && chatTakesFiles(props.chatSession) ? props.chatSession : null
+  const far = isUrl ? null : farFile(link.target, link.cwd)
+  const absolute = far?.place ?? (/^([a-z]:[\\/]|[\\/])/i.test(link.target) ? link.target : `${(link.cwd ?? '').replace(/[\\/]+$/, '')}/${link.target}`)
+  const inApp = isUrl ? (/^https?:\/\//i.test(link.target) ? link.target : null) : !far && /\.html?$/i.test(link.target) ? fileAddress(absolute) : null
+  const paths = isUrl ? null : { ...pathsOf(absolute, link.cwd), ...(far ? { full: far.path } : {}) }
+  const previewable = !far && paths?.relative && insidePath(paths.relative) && /\.html?$/i.test(absolute)
+  // A file of another machine is opened here to read, and no program of this computer is given it.
+  const here = !isUrl && !far
+  const chat = here && paths && props.chatSession && chatTakesFiles(props.chatSession) ? props.chatSession : null
   return (
     <div
       className="options-menu tab-menu link-menu"
@@ -154,18 +166,20 @@ export function TerminalLinkMenu(props: {
       onMouseDown={(e) => e.stopPropagation()}
     >
       <MenuList>
-        <MenuItem label={isUrl ? t('Open link') : t('Open file')} detail={link.target} onPick={pick(() => terminals.openTerminalLink(link))} />
+        <MenuItem label={isUrl ? t('Open link') : t('Open file')} detail={(isUrl && farLinkText(link.target, link.sessionId)) || link.target} onPick={pick(() => terminals.openTerminalLink(link))} />
         {/* A web page, or an HTML file: in the app's browser too, beside the session. */}
         {previewable && <MenuItem label={t('Open preview to the side')} onPick={pick(() => props.onPreviewHtml(absolute))} />}
-        {inApp && <MenuItem label={t('Open in Oyakata')} onPick={pick(() => (props.onOpenBrowser ?? openInBrowser)(inApp))} />}
-        {!isUrl && editors.map((editor) => (
+        {inApp && <MenuItem label={t('Open in Oyakata')} onPick={pick(() => openFromSession(inApp, link.sessionId, props.onOpenBrowser ?? openInBrowser))} />}
+        {here && editors.map((editor) => (
           <MenuItem key={editor.id} label={t('Open in {editor}', { editor: editor.label })} onPick={pick(() => void openFileWith(link.target, link.cwd, `editor:${editor.id}`, link.position).then(sayWhy))} />
         ))}
-        {!isUrl && <MenuItem label={revealLabel()} onPick={pick(() => void openFileWith(link.target, link.cwd, 'reveal').then(sayWhy))} />}
+        {here && <MenuItem label={revealLabel()} onPick={pick(() => void openFileWith(link.target, link.cwd, 'reveal').then(sayWhy))} />}
+        {/* One of another machine is saved on this computer first. */}
+        {far && !props.isFolder && <MenuItem label={t('Download…')} onPick={pick(() => void downloadFar(far.place))} />}
         {/* To the agent: the file in the chat's message box, as if dropped on it. */}
         {chat && paths && <MenuItem label={t('Attach to chat')} onPick={pick(() => window.dispatchEvent(new CustomEvent(ATTACH_EVENT, { detail: { sessionId: chat, paths: [paths.full] } })))} />}
         {/* The file itself, to paste in the file manager; beside it, its path as text. */}
-        {!isUrl && <MenuItem label={t('Copy')} detail={t('The file itself, to paste')} onPick={pick(() => void window.oyakata.copyFile(link.target).then(sayWhy))} />}
+        {here && <MenuItem label={t('Copy')} detail={t('The file itself, to paste')} onPick={pick(() => void window.oyakata.copyFile(link.target).then(sayWhy))} />}
         {paths ? (
           <>
             <MenuItem label={t('Copy path')} onPick={pick(() => window.oyakata.copyText(paths.full))} />

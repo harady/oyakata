@@ -24,7 +24,7 @@ export interface SessionWorktree {
   path: string
   /** Its branch: the one made for it, or the one it was on; '' when on none (a detached HEAD). */
   branch: string
-  /** A GitHub issue or pull request explicitly linked when the checkout was created. */
+  /** A GitHub issue or pull request a person linked, when the checkout was created or later from the session's menu. */
   githubLink?: string
   /** A pull request a person tied to this session by hand, when the one found by its branch is not the one meant. */
   pullRequest?: number
@@ -35,7 +35,10 @@ export interface SessionWorktree {
    * deletes the worktree with it, never the branch.
    */
   keepsBranch?: true
-  /** Made with it, under the same name, in the repositories of its project's other folders (see projectFolders.ts). */
+  /**
+   * Made with it, under the same name, in the repositories of its project's other folders (see
+   * projectFolders.ts). An existing one's are only worked in: none is deleted with the session.
+   */
   others?: OtherWorktree[]
   /**
    * Its name, when its folder is not called so: made side by side with the others, each folder is
@@ -113,13 +116,15 @@ export function worktreeNameFrom(text: unknown): string | undefined {
 }
 
 /**
- * A starting point the user picked for a new worktree: a branch as git names it (main,
- * origin/main, feature/x). Undefined for anything that is not plainly one.
+ * A starting point the user picked for a new worktree: a branch by any name git lets one have
+ * (main, origin/main, fix/#12, one in any script; see git check-ref-format). Undefined for anything
+ * else: what git would read as an option, a revision (`main~1`, `@{-1}`) or a refspec (`+x`, `a:b`).
  */
 export function cleanStartingPoint(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
   const ref = value.trim()
-  if (!/^[\w./-]{1,200}$/.test(ref) || /^[-./]|\.\.|\/\/|@\{|\.lock(\/|$)|\/$/.test(ref)) return undefined
+  if (!ref || ref.length > 250 || ref === '@' || /[\p{Cc}\s~^:?*[\\]/u.test(ref)) return undefined
+  if (/^[-+/]|(^|\/)\.|\.\.|\/\/|@\{|\.lock(\/|$)|[/.]$/.test(ref)) return undefined
   return ref
 }
 
@@ -146,6 +151,12 @@ export function githubWorkItem(value: unknown): { url: string; kind: 'issues' | 
   return { url: `https://github.com/${owner}/${repo}/${kind}/${number}`, kind, number }
 }
 
+/** What a linked issue or pull request is called: `owner/repo#42`, or its address when it is not one. */
+export function githubWorkItemName(url: string): string {
+  const [, owner, repo] = githubWorkItem(url)?.url.match(/^https:\/\/github\.com\/([^/]+)\/([^/]+)\//) ?? []
+  return owner && repo ? `${owner}/${repo}#${githubWorkItem(url)!.number}` : url
+}
+
 /** A session's worktree as stored, or undefined when it is not a usable one. */
 export function cleanWorktree(raw: unknown): SessionWorktree | undefined {
   if (!raw || typeof raw !== 'object') return undefined
@@ -164,7 +175,7 @@ export function cleanWorktree(raw: unknown): SessionWorktree | undefined {
   if (existing === true) tree.existing = true
   else if (keepsBranch === true) tree.keepsBranch = true
   if (typeof name === 'string' && isWorktreeName(name)) tree.name = name
-  if (!tree.existing && Array.isArray(others)) {
+  if (Array.isArray(others)) {
     const clean = others.slice(0, 16).map(cleanWorktree).filter((o) => o !== undefined).map((o) => ({ root: o.root, path: o.path, branch: o.branch }))
     if (clean.length) tree.others = clean
   }
@@ -177,26 +188,70 @@ export function isFolderIn(folder: string, parent: string): boolean {
 }
 
 /**
+ * A folder's real place, for what is about to be deleted. Undefined: it has none to compare (it is
+ * not there, or is on another machine), so its path is compared. Null: it may have one, but it is
+ * not known, so what it could be in is not deleted.
+ */
+export type PlaceToldOf = (folder: string) => string | null | undefined
+
+const othersWorkIn = (path: string, sessions: readonly Pick<Session, 'id' | 'cwd'>[], id: string, placeOf?: PlaceToldOf): boolean | null =>
+  isWorkedIn(path, sessions.filter((s) => s.id !== id).map((s) => s.cwd), placeOf)
+
+/**
+ * Whether one of these folders, of other sessions, is in a worktree, also when it was opened by
+ * another path (a link); null when that is not known.
+ */
+export function isWorkedIn(path: string, folders: readonly string[], placeOf?: PlaceToldOf): boolean | null {
+  const own = placeOf?.(path)
+  const others = folders.map((cwd) => ({ cwd, place: placeOf?.(cwd) }))
+  if (others.some((s) => isFolderIn(s.cwd, path) || (own !== null && s.place !== null && isFolderIn(s.place ?? s.cwd, own ?? path)))) return true
+  // One that is not there, or on another machine, is not in it by another name.
+  const unsure = own === null ? others.some((s) => s.place !== undefined) : own !== undefined && others.some((s) => s.place === null)
+  return unsure ? null : false
+}
+
+/**
  * The worktree that removing `session` deletes with it: the one made for it, unless another
  * session (handed off from it, or started in its folder) still works in it. Null when none,
- * and for a worktree that was there already.
+ * and for a worktree that was there already. Without `placeOf`, a session that opened the worktree
+ * through a link is not seen.
  */
-export function worktreeToDelete(sessions: readonly Pick<Session, 'id' | 'cwd' | 'worktree'>[], session: Pick<Session, 'id' | 'cwd' | 'worktree'>): SessionWorktree | null {
+export function worktreeToDelete(sessions: readonly Pick<Session, 'id' | 'cwd' | 'worktree'>[], session: Pick<Session, 'id' | 'cwd' | 'worktree'>, placeOf?: PlaceToldOf): SessionWorktree | null {
   const tree = session.worktree
   if (!tree || tree.existing) return null
-  const shared = sessions.some((s) => s.id !== session.id && isFolderIn(s.cwd, tree.path))
-  return shared ? null : tree
+  return othersWorkIn(tree.path, sessions, session.id, placeOf) === false ? tree : null
 }
 
 /**
  * All the worktrees that removing `session` deletes with it, its own last: those made with it go
  * with it, but for one another session works in. None when its own stays.
  */
-export function worktreesToDelete(sessions: readonly Pick<Session, 'id' | 'cwd' | 'worktree'>[], session: Pick<Session, 'id' | 'cwd' | 'worktree'>): SessionWorktree[] {
-  const tree = worktreeToDelete(sessions, session)
+export function worktreesToDelete(sessions: readonly Pick<Session, 'id' | 'cwd' | 'worktree'>[], session: Pick<Session, 'id' | 'cwd' | 'worktree'>, placeOf?: PlaceToldOf): SessionWorktree[] {
+  const tree = worktreeToDelete(sessions, session, placeOf)
   if (!tree) return []
-  const others = (tree.others ?? []).filter((o) => !sessions.some((s) => s.id !== session.id && isFolderIn(s.cwd, o.path)))
+  const others = (tree.others ?? []).filter((o) => othersWorkIn(o.path, sessions, session.id, placeOf) === false)
   return [...others, tree]
+}
+
+/**
+ * Of the worktrees that removing `session` would delete, those that stay only because it is not
+ * known whether another session works in them. When its own stays, all do, and only it is told of.
+ */
+export function worktreesNotTold(sessions: readonly Pick<Session, 'id' | 'cwd' | 'worktree'>[], session: Pick<Session, 'id' | 'cwd' | 'worktree'>, placeOf?: PlaceToldOf): SessionWorktree[] {
+  const tree = session.worktree
+  if (!tree || tree.existing) return []
+  const notTold = (path: string) => othersWorkIn(path, sessions, session.id, placeOf) === null
+  if (notTold(tree.path)) return [tree]
+  return worktreeToDelete(sessions, session, placeOf) ? (tree.others ?? []).filter((o) => notTold(o.path)) : []
+}
+
+/**
+ * A worktree found there already, with those another session had made with it: one more session in it
+ * works on the same change, so in the same worktrees of the other repositories, not in their main folders.
+ */
+export function withWorktreesMadeWith(found: SessionWorktree, sessions: readonly Pick<Session, 'worktree'>[]): SessionWorktree {
+  const others = sessions.find(({ worktree: w }) => w?.others && w.branch === found.branch && isFolderIn(w.path, found.path) && isFolderIn(found.path, w.path))?.worktree?.others
+  return others ? { ...found, others } : found
 }
 
 /** `folder`, which is `from` or in it, at the same place in `to`. */
@@ -216,4 +271,12 @@ export function projectFolder(session: Pick<Session, 'cwd' | 'worktree'>): strin
   const tree = session.worktree
   if (!tree) return session.cwd
   return isFolderIn(session.cwd, tree.path) ? sameFolderIn(session.cwd, tree.path, tree.root) : tree.root
+}
+
+/**
+ * The folder a person is asked to trust for a session: for one in a worktree made for it, the
+ * repository's, as the next session gets another worktree of the same files and would ask again.
+ */
+export function folderToTrust(session: Pick<Session, 'cwd' | 'worktree'>): string {
+  return session.worktree && !session.worktree.existing ? projectFolder(session) : session.cwd
 }

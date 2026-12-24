@@ -14,8 +14,9 @@ export const kiro: AcpVendor = {
     args: () => ['acp'],
     start: { program: 'kiro-cli' },
     signInWords: 'Kiro is not signed in. Run kiro-cli login in a terminal, then try again.',
-    // Its terminal command is `kiro-cli chat --tui`, which signing in does not take.
-    signIn: () => 'kiro-cli login',
+    // Its terminal command is `kiro-cli chat --tui`, which signing in does not take: those words come off,
+    // and the program is the one the agent is set to run, as it is for the others.
+    signIn: (command) => `${command.replace(/\s+chat\s+--tui\s*$/, '').trim() || 'kiro-cli'} login`,
     // It keeps its own agent and trust settings; a request is answered in the chat.
     permissions: [],
   },

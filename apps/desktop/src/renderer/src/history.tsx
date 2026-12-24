@@ -3,9 +3,9 @@
 // the tab is shown and when refreshed; nothing of it runs while the tab is not shown (see
 // main/history.ts for how little of each file is read).
 
-import { type CSSProperties, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { folderName, HISTORY_VENDORS, nestPastConversations, pastConversationIn, pastConversationMatches, pastHasRecord, planLaunch, vendorById, type HistoryVendor, type PastConversation, type PastConversationDetails, type PastTranscript, type VendorId } from '@oyakata/core'
+import { folderName, HISTORY_VENDORS, isFarConversation, nestPastConversations, pastConversationIn, pastConversationMatches, parsePlace, pastHasRecord, planLaunch, vendorById, withFarConversations, type FarConversation, type HistoryVendor, type PastConversation, type PastConversationDetails, type PastTranscript, type VendorId } from '@oyakata/core'
 import { AgentMark } from './agentMark'
 import { ChipMenu, MenuItem, MenuList, menuKeys } from './agents'
 import { t } from './i18n'
@@ -43,6 +43,9 @@ export function HistoryView(props: {
   projectFolder: string | null
   /** The conversations sessions of the app hold (see conversationKey). */
   inApp: ReadonlySet<string>
+  /** Those kept of other machines (see core's farConversations.ts): listed without asking the machines. */
+  far?: readonly FarConversation[]
+  onForgetFar: (c: PastConversation) => void
   onResume: (c: PastConversation, view?: 'terminal') => void
   commandFor: (vendor: VendorId) => string
 }) {
@@ -105,11 +108,11 @@ export function HistoryView(props: {
   const folders = scope === 'all' ? null : scope === 'project' ? (props.projectFolder ? [props.projectFolder] : []) : props.workbenchFolders
   const foldersKey = folders === null ? '*' : folders.join('\n')
   const shown = useMemo(
-    () => (list?.conversations ?? [])
+    () => (list ? withFarConversations(list.conversations, props.far) : [])
       .filter((c) => vendors.includes(c.vendor) && pastConversationIn(c, folders) && (pastConversationMatches(c, query) || snippets?.has(c.file) === true))
       .sort((a, b) => b[sort] - a[sort]),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [list, foldersKey, query, sort, vendors, snippets],
+    [list, props.far, foldersKey, query, sort, vendors, snippets],
   )
   const now = Date.now()
   // Runs of scheduled tasks are one group of rows (a row a task), unless a search is looking for them.
@@ -129,20 +132,27 @@ export function HistoryView(props: {
   }, [shown, grouped, groupBy])
   const [tasksOpen, setTasksOpen] = useState(false)
   const [taskOpen, setTaskOpen] = useState<string | null>(null)
+  // What a row does, by the latest render: the rows get the same functions each time, so that one
+  // that shows the same is not drawn again (see HistoryRow).
+  const latest = useRef({ load, onResume: props.onResume, onForgetFar: props.onForgetFar, commandFor: props.commandFor })
+  latest.current = { load, onResume: props.onResume, onForgetFar: props.onForgetFar, commandFor: props.commandFor }
+  const [acts] = useState<HistoryRowActs>(() => ({
+    onToggle: (c) => setOpen((file) => file === c.file ? null : c.file),
+    onResume: (c, view) => latest.current.onResume(c, view),
+    onForget: (c) => { setOpen(null); latest.current.onForgetFar(c) },
+    onDeleted: () => { setOpen(null); latest.current.load(true) },
+    commandFor: (vendor) => latest.current.commandFor(vendor),
+  }))
   const row = (c: PastConversation, depth = 0) => (
     <HistoryRow
       key={c.file}
       c={c}
       depth={depth}
-      now={now}
-      time={c[sort]}
+      when={agoText(c[sort], now)}
       snippet={pastConversationMatches(c, query) ? undefined : snippets?.get(c.file)}
       open={open === c.file}
       inApp={props.inApp.has(conversationKey(c.vendor, c.id))}
-      onToggle={() => setOpen(open === c.file ? null : c.file)}
-      onResume={(view) => props.onResume(c, view)}
-      onDeleted={() => { setOpen(null); load(true) }}
-      commandFor={props.commandFor}
+      acts={acts}
     />
   )
   return (
@@ -264,11 +274,31 @@ export function HistoryView(props: {
   )
 }
 
-function HistoryRow(props: {
-  c: PastConversation; depth: number; now: number; time: number; open: boolean; inApp: boolean; snippet?: string
-  onToggle: () => void; onResume: (view?: 'terminal') => void; onDeleted: () => void; commandFor: (vendor: VendorId) => string
-}) {
-  const { c } = props
+interface HistoryRowActs {
+  onToggle: (c: PastConversation) => void
+  onResume: (c: PastConversation, view?: 'terminal') => void
+  /** Takes one of another machine off the list. */
+  onForget: (c: PastConversation) => void
+  onDeleted: () => void
+  commandFor: (vendor: VendorId) => string
+}
+
+interface HistoryRowProps {
+  c: PastConversation; depth: number; when: string; open: boolean; inApp: boolean; snippet?: string; acts: HistoryRowActs
+}
+
+/** Whether a row shows the same: each list asked for has its conversations as new objects, most of them saying what they said. */
+function sameRow(a: HistoryRowProps, b: HistoryRowProps): boolean {
+  const same = <T extends object>(x: T, y: T, but?: keyof T) => {
+    const keys = Object.keys(x) as (keyof T)[]
+    return keys.length === Object.keys(y).length && keys.every((k) => k === but || Object.is(x[k], y[k]))
+  }
+  return same(a, b, 'c') && (a.c === b.c || same(a.c, b.c))
+}
+
+/** Drawn again only when it shows something else: a list may have thousands of rows. */
+const HistoryRow = memo(function HistoryRow(props: HistoryRowProps) {
+  const { c, acts } = props
   const row = useRef<HTMLButtonElement>(null)
   const [at, setAt] = useState<{ x: number; y: number } | null>(null)
   const [readingTranscript, setReadingTranscript] = useState(false)
@@ -277,7 +307,8 @@ function HistoryRow(props: {
     setAt(null)
     if (restoreFocus) row.current?.focus()
   }, [])
-  const meta = [folderName(c.cwd), c.branch].filter(Boolean).join(' · ')
+  const far = isFarConversation(c)
+  const meta = [far && parsePlace(c.cwd)?.machine?.name, folderName(c.cwd), c.branch].filter(Boolean).join(' · ')
   return (
     <li className={`history-row${props.open ? ' open' : ''}${props.depth ? ' started-here' : ''}`} style={props.depth ? ({ '--depth': props.depth } as CSSProperties) : undefined}>
       <button
@@ -285,8 +316,8 @@ function HistoryRow(props: {
         type="button"
         className="history-head"
         aria-expanded={props.open}
-        onClick={props.onToggle}
-        onDoubleClick={() => props.onResume()}
+        onClick={() => acts.onToggle(c)}
+        onDoubleClick={() => acts.onResume(c)}
         onContextMenu={(e) => {
           e.preventDefault()
           e.stopPropagation()
@@ -301,20 +332,21 @@ function HistoryRow(props: {
       >
         <AgentMark vendor={c.vendor} size={14} />
         <span className="history-title">{c.title}</span>
-        <span className="history-when">{agoText(props.time, props.now)}</span>
+        <span className="history-when">{props.when}</span>
         <span className="history-meta">
           {meta}
           {props.inApp && <span className="history-in-app">{t('In the app')}</span>}
         </span>
         {props.snippet && <span className="history-snippet">{props.snippet}</span>}
       </button>
-      {props.open && <HistoryDetails c={c} inApp={props.inApp} onResume={props.onResume} />}
-      {at && <HistoryMenu conversation={c} at={at} command={props.commandFor(c.vendor)} close={close}
-        openTranscript={() => setReadingTranscript(true)} resumeInTerminal={props.inApp ? undefined : () => props.onResume('terminal')}
-        deleteConversation={props.inApp || (c.vendor !== 'claude' && c.vendor !== 'codex') ? undefined : () => setDeleting(true)} trashes={c.vendor !== 'codex'} />}
+      {props.open && <HistoryDetails c={c} inApp={props.inApp} onResume={() => acts.onResume(c)} />}
+      {at && <HistoryMenu conversation={c} at={at} command={acts.commandFor(c.vendor)} close={close}
+        openTranscript={() => setReadingTranscript(true)} resumeInTerminal={props.inApp ? undefined : () => acts.onResume(c, 'terminal')}
+        forget={far ? () => acts.onForget(c) : undefined}
+        deleteConversation={far || props.inApp || (c.vendor !== 'claude' && c.vendor !== 'codex') ? undefined : () => setDeleting(true)} trashes={c.vendor !== 'codex'} />}
       {deleting && <HistoryDeleteDialog conversation={c} onClose={(deleted) => {
         setDeleting(false)
-        if (deleted) props.onDeleted()
+        if (deleted) acts.onDeleted()
         else row.current?.focus()
       }} />}
       {readingTranscript && <HistoryTranscriptDialog conversation={c} onClose={() => {
@@ -323,11 +355,11 @@ function HistoryRow(props: {
       }} />}
     </li>
   )
-}
+}, sameRow)
 
 function HistoryMenu(props: {
   conversation: PastConversation; at: { x: number; y: number }; command: string; close: (restoreFocus: boolean) => void
-  openTranscript: () => void; resumeInTerminal?: () => void; deleteConversation?: () => void; trashes?: boolean
+  openTranscript: () => void; resumeInTerminal?: () => void; forget?: () => void; deleteConversation?: () => void; trashes?: boolean
 }) {
   const menu = useRef<HTMLDivElement>(null)
   const { close, conversation: c } = props
@@ -376,6 +408,9 @@ function HistoryMenu(props: {
           void window.oyakata.openFile(c.file, undefined, 'reveal').then((why) => { if (why) window.alert(t(why)) })
         }}>{t('Reveal transcript')}</button>
         </>}
+        {props.forget && (
+          <button type="button" className="menu-item" role="menuitem" onClick={() => { close(false); props.forget?.() }}>{t('Remove from history')}</button>
+        )}
         {props.deleteConversation && (
           <button type="button" className="menu-item" role="menuitem" onClick={() => { close(false); props.deleteConversation?.() }}>
             {t(props.trashes ? 'Move conversation to Trash…' : 'Delete conversation permanently…')}
@@ -470,7 +505,9 @@ function HistoryDetails(props: { c: PastConversation; inApp: boolean; onResume: 
         {c.cwd}
       </p>
       {!recorded ? (
-        <p className="history-note">{t('{agent} keeps this conversation. Resume it to read it.', { agent })}</p>
+        <p className="history-note">{isFarConversation(c)
+          ? t('This conversation is on {machine}. Resume it to connect and read it.', { machine: parsePlace(c.cwd)?.machine?.name ?? '' })
+          : t('{agent} keeps this conversation. Resume it to read it.', { agent })}</p>
       ) : details === undefined ? (
         <p className="history-note">{t('Reading…')}</p>
       ) : details === null ? (

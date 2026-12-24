@@ -1,7 +1,9 @@
 // Quitting: asked first while agents work, and after the file edits a window holds; and what is
 // stopped, written or left to the session host once it was agreed to.
-import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Notification } from 'electron'
+import { existsSync, writeFileSync } from 'node:fs'
 import { createConnection } from 'node:net'
+import { join } from 'node:path'
 import { leaveAll, releaseAll } from './approvals'
 import { stateWriteOnItsWay, writeStateNow } from './appState'
 import { stopAsks } from './ask'
@@ -10,15 +12,19 @@ import { stopWatchingClaudeNames } from './claudeNames'
 import { stopWatchingCodexNames } from './codexNames'
 import { stopAllCodexWatches } from './codexSessions'
 import type { DraftAttachments } from './draftAttachments'
+import { stopArchiveCommands } from './archiveCommand'
 import { endPseudoconsoles, stopHiddenRuns } from './hiddenRun'
+import { appState } from './appState'
+import { processHasChild, runningBeyondHooks } from './quitBusy'
 import { stopKeepAwake } from './keepAwake'
 import { type AppWindow, closesToTray, hiddenWindow, openWindows, ptys, say, statuses } from './mainContext'
 import { stopMobile } from './mobile'
+import { stopFarDownloads } from './farDownload'
 import { holdQuit, quitHeld } from './quitHold'
 import { setRelay } from './relay'
 import { stopScheduledTasks } from './scheduledTasks'
 import { hooksDir, hookSetup, removeQuietly } from './sessionHooks'
-import { leaveSessionHost, sessionHostRunning, stopSessionHostAndWait } from './sessionHost'
+import { leaveSessionHost, sessionHostRunning, stopMachineHostsAndWait, stopSessionHostAndWait } from './sessionHost'
 import { keepMailForNextStart } from './sessionMail'
 import { stopBotWakes } from './botWakes'
 import { stopPullRequestWatches } from './pullRequestWatching'
@@ -34,7 +40,7 @@ import { showWindow } from './windowManager'
  * whether to stop it; it says it is asking, or a page that does not answer (stuck, gone)
  * would keep the app from quitting, so without that word in a few seconds the app quits.
  */
-export const quitState = { agreed: false, asked: false, sessionEnds: false }
+export const quitState = { agreed: false, asked: false, sessionEnds: false, farHostsStopped: false }
 const QUIT_ASK_WAIT_MS = 3_000
 let quitAskTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -82,6 +88,7 @@ function savingFiles(): Promise<unknown> | null {
 }
 
 let quitWaitingForFileSaves = false
+let leavingAfterFileSaves = false
 
 /** Wait for the renderer to report the final draft state before offering to discard it. */
 export function quitAfterFileSaves(quit: () => void): void {
@@ -127,16 +134,23 @@ export function askToQuit(): void {
  * and is answered no while globalThis.oyakataTestMainSayNo is set.
  */
 function askHere(): void {
-  const n = [...statuses.values()].filter((s) => s.source === 'hooks' && (s.status === 'working' || s.status === 'needs-approval' || s.status === 'background')).length
+  const byHooks = [...statuses].filter(([, s]) => s.source === 'hooks' && (s.status === 'working' || s.status === 'needs-approval' || s.status === 'background')).map(([id]) => id)
+  const running = runningOnQuit()
+  const n = new Set([...byHooks, ...running]).size
   if (!n) return quitNow()
   if (quitState.asked) return
   quitState.asked = true
-  const message = say(
-    n === 1
-      ? '1 session is working. Quit anyway? It stops now, and is asked to go on when Oyakata starts again.'
-      : `${n} sessions are working. Quit anyway? They stop now, and are asked to go on when Oyakata starts again.`,
-    `${n} 件のセッションが作業中です。それでも終了しますか？いったん止まり、次に Oyakata を起動したときに、続きを頼みます。`,
-  )
+  const message = running.length
+    ? say(
+      n === 1 ? '1 session is working or running a command. Quit anyway? It stops now.' : `${n} sessions are working or running a command. Quit anyway? They stop now.`,
+      `${n} 件のセッションで、作業かコマンドが動いています。それでも終了しますか？いったん止まります。`,
+    )
+    : say(
+      n === 1
+        ? '1 session is working. Quit anyway? It stops now, and is asked to go on when Oyakata starts again.'
+        : `${n} sessions are working. Quit anyway? They stop now, and are asked to go on when Oyakata starts again.`,
+      `${n} 件のセッションが作業中です。それでも終了しますか？いったん止まり、次に Oyakata を起動したときに、続きを頼みます。`,
+    )
   const answered = (yes: boolean) => {
     quitState.asked = false
     if (yes) quitNow()
@@ -158,6 +172,23 @@ export function forgetQuitQuestion(): void {
   quitState.asked = false
 }
 
+/**
+ * Linux: the sessions quitting cuts off besides those whose hooks say they work (see quitBusy.ts).
+ * None elsewhere, where the app asks as it did.
+ */
+export function runningOnQuit(): string[] {
+  if (process.platform !== 'linux') return []
+  const sessions = (appState() as { sessions?: { id?: unknown; vendor?: unknown }[] } | null)?.sessions ?? []
+  const vendors = new Map(sessions.flatMap((s) => (typeof s.id === 'string' && typeof s.vendor === 'string' ? [[s.id, s.vendor] as const] : [])))
+  return runningBeyondHooks({
+    terminals: [...ptys].map(([id, t]) => ({ id, pid: t.pid, machine: t.machine })),
+    vendorOf: (id) => vendors.get(id),
+    statusOf: (id) => statuses.get(id),
+    hasChild: (pid) => processHasChild(pid),
+  })
+}
+ipcMain.handle('app:quit-running', () => runningOnQuit())
+
 // The page is about to ask: the app waits for the answer, and the window, which may be closed
 // to its icon, comes back to show the question.
 ipcMain.handle('app:quit-asking', () => {
@@ -174,6 +205,8 @@ ipcMain.on('app:quit-answer', (_e, answer: unknown) => {
 
 /** How long quitting waits for the session host to end (an update may be installed next). */
 export const HOST_END_WAIT_MS = 5_000
+/** How long quitting waits, at most, to be told the hosts of other machines stopped (all at once). */
+const FAR_HOST_END_WAIT_MS = 3_000
 /** How long quitting waits for the commands it stopped to end: it goes on then, whatever they do. */
 const COMMANDS_END_WAIT_MS = 2_000
 let commandsEnded = false
@@ -204,7 +237,7 @@ export function restartOnceEnded(ending: Promise<unknown>, restart: () => void):
  * The session host on quitting: tests leave it running with its terminals, to be found again
  * (`keepSessionsOnQuit`); `left` once it has been told it stays (see keepSessionsOnQuit and update:restart).
  */
-export const hostState = { keepSessionsOnQuit: process.env.OYAKATA_KEEP_SESSIONS === '1', left: false }
+export const hostState = { keepSessionsOnQuit: process.env.OYAKATA_KEEP_SESSIONS === '1', left: false, farHostsStay: false }
 
 /** Windows is shutting down or signing out, and ends the app next: what waits to be written is written at once. */
 export function writeAsSessionEnds(): void {
@@ -268,6 +301,9 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     // Begun while something else was waited for: the app was agreed to quit, and its windows are still there.
     const saves = quitState.sessionEnds ? null : savingFiles()
     if (saves) return waitFor(saves)
+    // Nothing half downloaded is left behind.
+    const downloads = quitState.sessionEnds ? null : stopFarDownloads()
+    if (downloads) return waitFor(downloads)
     // Before the sessions stop, or are left to the host: what is held for them waits for the next start.
     keepMailForNextStart()
     // No bot is woken as the app goes: what is kept for them waits for the next start.
@@ -310,7 +346,15 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
       stopKeepAwake()
       stopAsks()
       stopHiddenRuns()
+      stopArchiveCommands()
       return
+    }
+    // The hosts of other machines stop, their sessions with them, as this computer's does; but not
+    // for an update, which changes nothing there: the new version takes them up as they run.
+    // Windows shutting down is not held up for them.
+    if (!quitState.farHostsStopped && !hostState.farHostsStay) {
+      quitState.farHostsStopped = true
+      return waitFor(stopMachineHostsAndWait(quitState.sessionEnds ? 0 : FAR_HOST_END_WAIT_MS))
     }
     // The session host ends first: an update installed on quitting must not find the app's
     // files held by it. Quitting goes on once it has ended (or after a few seconds).
@@ -318,9 +362,12 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     writeStateNow()
     saveTerminalHistoryNow()
     stopTray()
-    for (const p of ptys.values()) p.kill()
+    // Those on other machines that stay for an update are left to their hosts there, and what they
+    // asked is left unanswered, for the new version to ask again.
+    const staying = new Set(hostState.farHostsStay ? [...ptys].filter(([, p]) => p.machine).map(([id]) => id) : [])
+    for (const [id, p] of ptys) if (!staying.has(id)) p.kill()
     ptys.clear()
-    releaseAll()
+    releaseAll(staying)
     hookSetup.ownHookServer?.close()
     stopAllCodexWatches()
     stopWatchingClaudeNames()
@@ -330,6 +377,7 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     stopKeepAwake()
     stopAsks()
     stopHiddenRuns()
+    stopArchiveCommands()
     // The relay is told this computer has gone, so its phones are told at once.
     setRelay(false)
     stopMobile()
@@ -342,4 +390,53 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     if (closesToTray) return
     if (process.platform !== 'darwin') app.quit()
   })
+}
+
+/**
+ * The last window closed on Linux, with no icon to fold the app to: the app goes, and its sessions
+ * run on in the session host, found again when it starts. Quit completely (in the app's menu) stops
+ * them, as it asks. False where it is not so (another system, no host to run them): asked as before.
+ * Checks close windows to end the app, so only one that asks for it (OYAKATA_LEAVE_ON_CLOSE).
+ * `closeAgain`: closes the window again, once the files it is saving are saved (see savingFiles).
+ */
+export function leaveSessionsOnClose(closeAgain: () => void = () => {}): boolean {
+  if (process.platform !== 'linux' || !sessionHostRunning() || quitState.agreed) return false
+  if (hiddenWindow && process.env.OYAKATA_LEAVE_ON_CLOSE !== '1') return false
+  // Files being saved are waited for, as on quitting: asked now, a save under way would read as an edit to discard.
+  const saving = savingFiles()
+  if (saving) {
+    if (!leavingAfterFileSaves) {
+      leavingAfterFileSaves = true
+      void saving.then(() => {
+        leavingAfterFileSaves = false
+        closeAgain()
+      })
+    }
+    return true
+  }
+  // Unsaved file edits are asked about as on quitting; kept, the window stays.
+  if (!allowDiscardOnQuit()) return true
+  hostState.keepSessionsOnQuit = true
+  quitState.agreed = true
+  tellSessionsRunOn()
+  app.quit()
+  return true
+}
+
+/** The first time the sessions are left running, it says so, and how to stop them. */
+function tellSessionsRunOn(): void {
+  const told = join(app.getPath('userData'), 'told-of-closing')
+  if (existsSync(told)) return
+  const title = 'Oyakata'
+  const body = say(
+    'The sessions keep running after the window closes. To stop them, open Oyakata, then ☰ → File → Quit completely.',
+    'ウィンドウを閉じても、セッションは動き続けます。止めるときは Oyakata を開き、☰ → ファイル → 完全に終了',
+  )
+  // A check is shown nothing: it sees the note that it was said.
+  if (!hiddenWindow && Notification.isSupported()) new Notification({ title, body }).show()
+  try {
+    writeFileSync(told, '')
+  } catch {
+    // Not kept: it is said again next time.
+  }
 }

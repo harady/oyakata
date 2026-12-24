@@ -10,9 +10,14 @@ body { -webkit-text-size-adjust: 100%; }
 /* Why nothing new comes: a line of its own under the title, whatever the page. */
 .phone-lost { flex: 0 0 100%; margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--field); color: var(--ink); font-size: 13px; line-height: 1.5; }
 .phone-lost span { display: block; color: var(--muted); font-size: 12px; }
-/* Out of reach: what is shown is as last seen, and what would be sent cannot be pressed. */
+/* Out of reach: what is shown is as last seen, and what would be sent at once cannot be pressed. */
 .phone.off .phone-sessions, .phone.off .turn-list { opacity: 0.6; }
-.phone-chat.off .composer, .phone-chat.off .approval, .phone-chat.off .question-card { opacity: 0.5; pointer-events: none; }
+/* A mark that says something is going on right now is not shown once the link is lost: it was true when last seen. */
+.phone.off .st-working, .phone.off .st-background, .phone.off .st-needs-approval { visibility: hidden; }
+.phone-chat.off :is(.approval, .question-card, .composer .plus, .send.stop) { opacity: 0.5; }
+.phone-chat.off .composer { pointer-events: none; }
+/* A message can still be written: it waits over the box until the computer is reached. */
+.phone-chat.off .composer :is(.composer-box textarea, .send:not(.stop), .chat-waiting, .composer-reply) { pointer-events: auto; }
 .phone-new:disabled { opacity: 0.5; }
 .phone-answer { border: 0; margin: 0; padding: 0; min-width: 0; }
 .phone .approval-no .mini, .phone .approval-reason button { min-height: 40px; min-width: 40px; }
@@ -31,6 +36,7 @@ body { -webkit-text-size-adjust: 100%; }
 .ps-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .phone-session.unread .ps-title { font-weight: 700; }
 .ps-detail { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ps-waits { color: var(--ask); white-space: normal; }
 .phone-session .status, .phone-head .status { flex: 0 0 auto; font-size: 12px; padding: 2px 8px; }
 
 /* A session's chat: the whole screen, the conversation scrolling above the message box. Scrolling
@@ -59,9 +65,18 @@ body { -webkit-text-size-adjust: 100%; }
 .phone-new { flex: none; border: 1px solid var(--line); background: var(--field); color: var(--ink); border-radius: 8px; padding: 6px 12px; font: inherit; font-size: 13px; }
 .phone-new-form { display: flex; flex-direction: column; gap: 14px; padding: 16px; }
 .phone-new-form label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
+.phone-first-message { display: flex; flex-direction: column; gap: 6px; }
 .phone-new-form .phone-worktree { flex-direction: row; align-items: center; gap: 10px; color: var(--ink); }
 .phone-new-form .phone-worktree input { width: 18px; height: 18px; flex: none; }
 .phone-new-form select, .phone-new-form textarea { font: inherit; font-size: 16px; color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+.phone-new-form input[type=search] { font: inherit; font-size: 16px; color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+.phone-new-form select { min-width: 0; max-width: 100%; }
+/* Folded: what is chosen is said on the same line, cut when long. Open: the fields, spaced as the form's. */
+.phone-start-options summary { padding: 10px 0; font-size: 14px; color: var(--ink); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.phone-start-options .so-said { margin-left: 10px; color: var(--muted); }
+.phone-start-options > label, .phone-start-options .so-branch { margin-top: 10px; }
+.phone-start-options .so-branch { display: flex; flex-direction: column; gap: 6px; }
+.phone-start-options .so-note { margin: 0; font-size: 13px; color: var(--muted); }
 .phone-new-form .warn { color: var(--ask); margin: 0; }
 .phone-start { border: 0; border-radius: 8px; background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 700; padding: 12px; }
 .phone-start:disabled { opacity: 0.5; }
@@ -78,7 +93,7 @@ body { -webkit-text-size-adjust: 100%; }
 .phone-turns .turn-write textarea { font-size: 16px; }
 
 /* An offer above the list (install the page): one tap, or put away. */
-.phone-offer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); font-size: 13px; line-height: 1.5; }
+.phone-offer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 12px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); font-size: 13px; line-height: 1.5; }
 .phone-offer p { flex: 1 1 100%; margin: 0; }
 .phone-offer button { min-height: 40px; border-radius: 8px; padding: 0 14px; font: inherit; }
 .phone-offer-yes { border: 0; background: var(--accent); color: var(--on-accent); font-weight: 700; }
@@ -141,3 +156,15 @@ body { -webkit-text-size-adjust: 100%; }
 .phone .approval-detail { max-height: min(160px, 25vh); }
 .phone .question-step, .phone .question-dismiss { width: 44px; height: 44px; }
 .phone .question-other { min-height: 44px; }
+
+/* A chat its usage limit stopped: its two ways on, and the agents to hand off to, in a sheet at the foot of the page. */
+.phone .limit-bar { padding: 10px 16px; font-size: 13px; border-bottom: 1px solid var(--line); }
+.phone .limit-bar > .mini, .phone .limit-bar .options-chip { min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); color: var(--ink); font-size: 13px; }
+.phone .limit-bar .options-menu { inset: auto 0 0 0 !important; width: auto; max-width: none; max-height: 80vh; padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); border-radius: 14px 14px 0 0; border-width: 1px 0 0; box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.4); }
+.phone .limit-bar .menu-shade { position: fixed; inset: 0; z-index: -1; }
+.phone .limit-bar .menu-title { margin: 0 8px 6px; font-weight: 700; }
+.phone .limit-bar .menu-list, .phone .limit-bar .menu-note, .phone .limit-bar .menu-title { position: relative; }
+.phone .limit-bar .menu-item { min-height: 48px; font-size: 15px; }
+.phone .limit-bar .menu-item[aria-disabled] { opacity: 0.5; }
+.phone .limit-bar .mi-hint { font-size: 13px; }
+.phone .limit-bar .menu-note { margin: 8px; font-size: 13px; }

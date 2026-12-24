@@ -14,12 +14,12 @@
 // The format is Codex's own and changes between versions, so everything here is defensive: a line
 // that cannot be understood is skipped, never fatal.
 
-import { codexPreset } from './agentInfo.ts'
 import type { AskQuestion, AskSelection } from './agentPrompts.ts'
 import type { ApprovalAnswer, ApprovalRequest, PermissionSuggestion, TurnPermissions } from './approval.ts'
 import type { AgentHookEvent } from './status.ts'
 import type { LaunchOptions } from './launch.ts'
 import { codexToolSummary } from './codexChat.ts'
+import { isRecord, num, recordOfLine, str } from './records.ts'
 
 type RpcId = number | string
 
@@ -70,6 +70,8 @@ export type CodexServerEvent =
   | { kind: 'context'; usedTokens: number; contextWindow?: number }
   | { kind: 'rate-limits'; rateLimits: unknown }
   | { kind: 'error'; message: string }
+  /** A request failed (the network, the service) and Codex tries again: which try, and how many at most when it says. */
+  | { kind: 'retrying'; threadId?: string; attempt: number; max?: number }
   /** The conversation's goal changed (`goal`, a ThreadGoal as Codex gives it) or was cleared (null). */
   | { kind: 'goal'; threadId: string; goal: unknown }
 
@@ -88,25 +90,29 @@ export const CODEX_OVERLONG_LINE = '\u0000codex-overlong-line'
 // Keep at most one small snapshot of the turn, even when a large rewrite is reported.
 const MAX_TURN_DIFF = 512 * 1024
 const DETAIL_LIMIT = 4000
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
-const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined)
-const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
 const rpcId = (v: unknown): RpcId | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.length <= 200 ? v : undefined)
 
 const APPROVALS = new Set(['item/commandExecution/requestApproval', 'item/fileChange/requestApproval', 'execCommandApproval', 'applyPatchApproval'])
 const PERMISSIONS_APPROVAL = 'item/permissions/requestApproval'
 
+/**
+ * Whether signing in is what a failed turn needs. A Codex nobody signed in to does not say
+ * `unauthorized`: its service refuses the request, and only the HTTP status says why. Another
+ * provider's 401 is about that provider's own key, which signing in to Codex does not change.
+ */
+function needsSignIn(error: Record<string, unknown>): boolean {
+  const info = error.codexErrorInfo
+  if (info === 'unauthorized') return true
+  const refused = isRecord(info) && Object.values(info).some((why) => isRecord(why) && why.httpStatusCode === 401)
+  return refused && /\burl: (?:https|wss):\/\/(?:api\.openai\.com|chatgpt\.com)\//.test(str(error.message) ?? '')
+}
+
 /** Reads one line from `codex app-server`. Lines the app has no use for give nothing. */
 export function parseCodexServerLine(line: string): CodexServerEvent[] {
   if (!line) return []
   if (line === CODEX_OVERLONG_LINE || line.length > MAX_LINE) return [{ kind: 'line-too-large' }]
-  let o: unknown
-  try {
-    o = JSON.parse(line)
-  } catch {
-    return []
-  }
-  if (!isRecord(o)) return []
+  const o = recordOfLine(line)
+  if (!o) return []
   const method = str(o.method)
   const id = rpcId(o.id)
   if (!method) {
@@ -159,7 +165,7 @@ export function parseCodexServerLine(line: string): CodexServerEvent[] {
       const status = turn ? str(turn.status) : undefined
       if (!turnId || !threadId || (status !== 'completed' && status !== 'interrupted' && status !== 'failed')) return []
       const error = turn && isRecord(turn.error) ? str(turn.error.message) : undefined
-      const signInFailed = turn && isRecord(turn.error) && turn.error.codexErrorInfo === 'unauthorized'
+      const signInFailed = turn && isRecord(turn.error) && needsSignIn(turn.error)
       const usageLimit = turn && isRecord(turn.error) && turn.error.codexErrorInfo === 'usageLimitExceeded'
       return [{
         kind: 'turn-end', threadId, turnId, status,
@@ -203,6 +209,14 @@ export function parseCodexServerLine(line: string): CodexServerEvent[] {
     }
     case 'error': {
       const message = isRecord(p.error) ? str(p.error.message) : undefined
+      if (p.willRetry === true) {
+        // Said as "Reconnecting... 2/5".
+        const tries = message?.match(/(\d{1,3})\s*\/\s*(\d{1,3})/)
+        const attempt = tries ? Number(tries[1]) : 1
+        const max = tries && Number(tries[2]) >= attempt ? Number(tries[2]) : undefined
+        const threadId = str(p.threadId)
+        return [{ kind: 'retrying', ...(threadId ? { threadId } : {}), attempt, ...(max !== undefined ? { max } : {}) }]
+      }
       return message ? [{ kind: 'error', message }] : []
     }
     default:
@@ -561,15 +575,6 @@ export function codexThreadOptions(cwd: string, options: LaunchOptions | undefin
   const preset = options?.permission ? PRESETS[options.permission] : undefined
   if (preset) Object.assign(params, preset)
   return params
-}
-
-/**
- * The preset an opened thread runs in, of what Codex says of it. One whose workspace requests Codex
- * reviews itself is none of them: a preset that asks, asks the person.
- */
-export function codexThreadPreset(approval: unknown, sandbox: unknown, reviewer: unknown): string | undefined {
-  const preset = codexPreset(approval, sandbox)
-  return preset === 'workspace-write' && (reviewer === 'auto_review' || reviewer === 'guardian_subagent') ? undefined : preset
 }
 
 /** The sandbox of each preset as a turn takes it (`turn/start`'s `sandboxPolicy`). */

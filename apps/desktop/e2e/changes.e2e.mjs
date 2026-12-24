@@ -245,6 +245,34 @@ try {
   // feature.ts +3 (committed), README.md +1 −1 and notes.md +2 (not committed).
   check('in lines added and removed over both groups, with how many files', (await chip.textContent()).replace(/\s+/g, ' ').trim() === `${linked ? 4 : 3} files +6 −1`, await chip.textContent())
   check('and how many files, for the pointer and a screen reader', (await chip.getAttribute('aria-label')) === `${linked ? 4 : 3} files changed: 6 lines added, 1 removed`, await chip.getAttribute('aria-label'))
+  const lefts = await frame.evaluate((side) => ['.changes-branch', '.changes-total', '.changes-publish-actions', '.changes-review'].map((name) => Math.round(side.querySelector(`.changes-view > ${name}`).getBoundingClientRect().left - side.querySelector('.changes-view').getBoundingClientRect().left)))
+  check('the branch, the total and the buttons start where the rows below them do, off the edge of the panel', lefts.every((x) => x === lefts[3]) && lefts[3] > 0, lefts.join())
+  // Made wide, the panel takes up to half the window and at most 1000 pixels; as the window narrows, so does
+  // it, and the middle keeps at least 380 pixels (MIDDLE_MIN), with nothing past the window's edge.
+  const columns = () => page.evaluate(() => {
+    const [left, middle, side] = getComputedStyle(document.querySelector('.body')).gridTemplateColumns.split(' ').map((w) => Math.round(parseFloat(w)))
+    return { left, middle, side, window: innerWidth, past: document.documentElement.scrollWidth > innerWidth }
+  })
+  const sizeBefore = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize())
+  const widen = async () => {
+    const edge = await page.locator('.right-side-resizer').boundingBox()
+    await page.mouse.move(edge.x + edge.width / 2, edge.y + edge.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(10, edge.y + edge.height / 2, { steps: 8 })
+    await page.mouse.up()
+  }
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(2400, 900))
+  await until(page, async () => (await columns()).window > 1500)
+  await widen()
+  const wide = await columns()
+  // A screen narrower than the window asked for keeps it smaller: the most is then half of it.
+  const most = Math.min(1000, Math.floor(wide.window / 2), wide.window - wide.left - 380)
+  check('made wide in a wide window, the panel stops at the smaller of 1000 pixels and half the window', wide.side === most && wide.side > 640 && !wide.past, JSON.stringify(wide))
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1100, 900))
+  const narrowed = await until(page, async () => { const c = await columns(); return c.window < 1200 && c.side < 1000 }).then(() => columns())
+  check('as the window narrows, the panel narrows with it, the middle keeps its least, and nothing goes past the edge',
+    narrowed.side <= Math.floor(narrowed.window / 2) && narrowed.middle >= 380 && !narrowed.past, JSON.stringify(narrowed))
+  await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(size[0], size[1]), sizeBefore)
   // The branch at the top of the panel switches the checkout, and makes a branch by name.
   const branchName = frame.locator('.changes-branch button')
   const branchMenu = page.getByRole('menu', { name: 'Switch branch' })
@@ -824,7 +852,7 @@ try {
   await nestedDiff.waitFor()
   await nestedFolder.locator('summary').click()
   check('a changed folder can collapse without discarding its loaded diff', !await nestedRow.isVisible())
-  await uncommitted.getByRole('button', { name: /a\.txt/ }).press(command('Control+f'))
+  await uncommitted.getByRole('button', { name: /^a\.txt/ }).press(command('Control+f'))
   await find.fill('nested review text')
   check('find reopens the folders for a result in a loaded diff',
     await until(page, async () => await nestedDiff.locator('mark').isVisible()))
@@ -838,6 +866,11 @@ try {
   check('viewing a conflict leaves the index and the working file intact',
     git(localTree, 'ls-files', '--unmerged') === conflictIndex && readFileSync(join(localTree, 'a.txt'), 'utf8').includes('<<<<<<<'))
   await shot('changes-conflict.png', frame)
+  await frame.getByLabel('Show uncommitted changes').selectOption('unstaged')
+  const clashing = frame.getByRole('button', { name: 'Stage a.txt', exact: true })
+  await clashing.first().waitFor()
+  check('a file that clashes is listed once among the unstaged changes', await clashing.count() === 1, String(await clashing.count()))
+  await frame.getByLabel('Show uncommitted changes').selectOption('all')
   const abortMerge = frame.getByRole('button', { name: 'Abort merge…' })
   await page.evaluate(() => { globalThis.oyakataTestSayNoTo = 'Abort the merge?' })
   await abortMerge.click()
@@ -867,10 +900,35 @@ try {
   const held = await page.evaluate((folder) => window.oyakata.gitOperation(folder), localTree)
   check('a merge with conflicts cannot be continued', await page.evaluate(([folder, token]) =>
     window.oyakata.continueGitOperation(folder, 'merge', token), [localTree, held.token]) === 'stale')
+  // A file with conflict markers left in it is staged, or committed by a continue, only when that is meant.
+  const shownScope = frame.getByLabel('Show uncommitted changes')
+  await shownScope.selectOption('unstaged')
+  const stageConflict = frame.getByRole('button', { name: 'Stage a.txt', exact: true }).last()
+  const questions = () => page.evaluate(() => globalThis.oyakataTestDialogs.filter((text) => text.includes('conflict markers')).length)
+  await page.evaluate(() => { globalThis.oyakataTestSayNoTo = 'conflict markers' })
+  await stageConflict.click()
+  check('staging a file with conflict markers left asks, and no leaves it',
+    await until(page, async () => await questions() === 1 && await stageConflict.isEnabled()) && git(localTree, 'ls-files', '--unmerged') !== '', git(localTree, 'status', '--porcelain'))
+  await page.evaluate(() => { globalThis.oyakataTestSayNoTo = null })
+  if (git(localTree, 'ls-files', '--unmerged')) await stageConflict.click()
+  check('yes stages it as it is', await until(page, () => git(localTree, 'ls-files', '--unmerged') === '') && git(localTree, 'show', ':a.txt').includes('<<<<<<<'))
+  await shownScope.selectOption('all')
+  // Staged outside the panel, by an agent say: asked about before it is committed.
+  writeFileSync(join(localTree, 'a.txt'), '<<<<<<< HEAD\nleft by an agent\n=======\n>>>>>>> main\n')
+  git(localTree, 'add', 'a.txt')
+  await look()
+  const askedBefore = await questions()
+  await page.evaluate(() => { globalThis.oyakataTestSayNoTo = 'conflict markers' })
+  await continueMerge.click()
+  check('continue asks about conflict markers that are staged, and no commits nothing',
+    await until(page, async () => await questions() === askedBefore + 1 && await continueMerge.isEnabled()) && (await latestQuestion()).includes('a.txt') && existsSync(resolve(localTree, git(localTree, 'rev-parse', '--git-path', 'MERGE_HEAD'))),
+    git(localTree, 'log', '-1', '--format=%s'))
+  await page.evaluate(() => { globalThis.oyakataTestSayNoTo = null })
   writeFileSync(join(localTree, 'a.txt'), 'resolved text\n')
   git(localTree, 'add', 'a.txt')
   await look()
   await continueMerge.click()
+  check('and asks nothing once they are gone', await until(page, async () => !await abortMerge.count()) && await questions() === askedBefore + 1)
   check('continue merge commits the resolution',
     await until(page, async () => !await abortMerge.count()) &&
     git(localTree, 'log', '-1', '--format=%s').startsWith('Merge ') && git(localTree, 'rev-list', '--parents', '-1', 'HEAD').split(' ').length === 3)
@@ -885,9 +943,16 @@ try {
   check('a merge token cannot abort a rebase', await page.evaluate(([folder, token]) =>
     window.oyakata.abortGitOperation(folder, 'merge', token), [localTree, merge.token]) === 'stale')
   await abortRebase.click()
-  check('abort rebase asks and returns to the original branch', (await latestQuestion()).includes('Abort the rebase?') &&
-    await until(page, async () => !await abortRebase.count() &&
-      git(localTree, 'branch', '--show-current') === 'side' && git(localTree, 'ls-files', '--unmerged') === ''))
+  const abortAsked = (await latestQuestion()).includes('Abort the rebase?')
+  // The page may have looked while git was between the two commits it moves: it then refuses the
+  // abort, as the rebase has gone on since, looks again, and is asked again here.
+  const goneOn = frame.getByText('The Git operation has changed. Review it and try again.')
+  check('abort rebase asks and returns to the original branch', abortAsked &&
+    await until(page, async () => {
+      if (await goneOn.count() && await abortRebase.isEnabled().catch(() => false)) await abortRebase.click({ timeout: 2000 }).catch(() => {})
+      return !await abortRebase.count() &&
+        git(localTree, 'branch', '--show-current') === 'side' && git(localTree, 'ls-files', '--unmerged') === ''
+    }))
 
   // The sidebar follows the tab shown, a session not on a branch of its own too: its own folder's.
   await page.locator('.pane .tab', { hasText: 'In the repository' }).click()
@@ -897,6 +962,26 @@ try {
     (await frame.count()) ? await frame.textContent() : 'no frame',
   )
   await shot('changes-2-repository.png')
+  // Git that cannot read is not a folder with nothing changed: the list says so.
+  const gitIndexOf = (folder) => resolve(folder, git(folder, 'rev-parse', '--git-path', 'index'))
+  const kept = [repo].map((folder) => [gitIndexOf(folder), readFileSync(gitIndexOf(folder))])
+  const lookNow = async () => {
+    await advancePageTime(page, 5_500)
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  }
+  const unread = frame.getByRole('alert').filter({ hasText: 'The changes could not be read from the computer.' })
+  try {
+    for (const [index] of kept) writeFileSync(index, 'not an index')
+    await lookNow()
+    check('a folder git cannot read says so, not that nothing changed',
+      await until(page, async () => await unread.count() === 1) && await frame.getByText('No changes', { exact: true }).count() === 0, await frame.textContent())
+    await shot('changes-unread.png')
+    check('and no next step is guessed for it', await page.evaluate((root) => window.oyakata.changesPublishState(root), repo) === null)
+  } finally {
+    for (const [index, bytes] of kept) writeFileSync(index, bytes)
+  }
+  await lookNow()
+  check('the list comes back once git can read again', await until(page, async () => await unread.count() === 0 && await frame.locator('.changes-name').count() > 0), await frame.textContent())
   const worktreeImage = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNQSFjwHwAD5AIge4YO3AAAAABJRU5ErkJggg=='
   writeFileSync(join(tree, 'icon.png'), Buffer.from(worktreeImage, 'base64'))
   await page.locator('.pane .tab', { hasText: 'In the worktree' }).click()
@@ -1031,6 +1116,8 @@ try {
   git(nestedRepo, 'checkout', '-q', '--orphan', 'unborn')
   writeFileSync(join(nestedRepo, 'first.html'), '<title>First</title>\n')
   git(nestedRepo, 'add', 'first.html')
+  const unborn = await page.evaluate((folder) => window.oyakata.branchChanges(folder), nestedRepo)
+  check('a branch with no commit yet lists its new file and is not unread', !unborn.unread && unborn.uncommitted.some((file) => file.path === 'first.html'), JSON.stringify(unborn))
   for (const scope of ['all', 'staged']) {
     const sides = await page.evaluate(([folder, scope]) =>
       window.oyakata.openChangePreviews(folder, 'uncommitted', 'first.html', undefined, scope, undefined, undefined), [nestedRepo, scope])

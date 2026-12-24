@@ -17,6 +17,11 @@ export const gitApi: GitApi = {
   gitMissing: () => ipcRenderer.invoke('git:missing'),
   gitHead: (folder) => ipcRenderer.invoke('folder:head', folder),
   repositoriesInside: (folders) => ipcRenderer.invoke('changes:repositories', folders),
+  onFoldersElsewhere: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('changes:look-again', handler)
+    return () => ipcRenderer.removeListener('changes:look-again', handler)
+  },
   branchChanges: (folder, scope, comparison) => ipcRenderer.invoke('changes:list', folder, scope, comparison),
   comparisonBranches: (folder) => ipcRenderer.invoke('changes:branches', folder),
   checkoutBranches: (folder) => ipcRenderer.invoke('changes:checkout-branches', folder),
@@ -28,6 +33,7 @@ export const gitApi: GitApi = {
   publishChangesRepository: (folder, revision, draft) => ipcRenderer.invoke('changes:publish-repository', folder, revision, draft),
   githubRepositoryOf: (folder) => ipcRenderer.invoke('changes:github-repository', folder),
   commitStagedChanges: (folder, revision, message) => ipcRenderer.invoke('changes:commit', folder, revision, message),
+  commitAllChanges: (folder, revision, message) => ipcRenderer.invoke('changes:commit-all', folder, revision, message),
   pushChangesBranch: (folder, revision) => ipcRenderer.invoke('changes:push', folder, revision),
   pullChangesBranch: (folder, revision) => ipcRenderer.invoke('changes:pull', folder, revision),
   previewChangesPullRequest: (folder, revision) => ipcRenderer.invoke('changes:preview-pr', folder, revision),
@@ -35,14 +41,15 @@ export const gitApi: GitApi = {
   draftChangesText: (folder, revision, kind, sessionId, base) => ipcRenderer.invoke('changes:draft-text', folder, revision, kind, sessionId, base),
   discardChangeFile: (folder, path, untracked) => ipcRenderer.invoke('changes:discard', folder, path, untracked),
   gitOperation: (folder) => ipcRenderer.invoke('changes:operation', folder),
-  continueGitOperation: (folder, kind, token) => ipcRenderer.invoke('changes:continue', folder, kind, token),
+  continueGitOperation: (folder, kind, token, withMarks) => ipcRenderer.invoke('changes:continue', folder, kind, token, withMarks),
   abortGitOperation: (folder, kind, token) => ipcRenderer.invoke('changes:abort', folder, kind, token),
-  stageChangeFile: (folder, stage, path, oldPath) => ipcRenderer.invoke('changes:stage', folder, stage, path, oldPath),
+  stageChangeFile: (folder, stage, path, oldPath, withMarks) => ipcRenderer.invoke('changes:stage', folder, stage, path, oldPath, withMarks),
   stageDiffHunk: (folder, scope, path, revision, hunk) => ipcRenderer.invoke('changes:stage-hunk', folder, scope, path, revision, hunk),
   openChangePreviews: (folder, group, path, oldPath, scope, comparison, known) =>
     ipcRenderer.invoke('html-preview:open-change', folder, group, path, oldPath, scope, comparison, known),
   changeFilePath: (folder, path) => ipcRenderer.invoke('files:change-path', folder, path),
   changeImages: (folder, group, path, oldPath, scope, comparison) => ipcRenderer.invoke('changes:images', folder, group, path, oldPath, scope, comparison),
   changeConflict: (folder, path) => ipcRenderer.invoke('changes:conflict', folder, path),
+  conflictPlaces: (folder, path) => ipcRenderer.invoke('changes:conflict-places', folder, path),
   changeDiff: (folder, group, path, oldPath, scope, comparison, context) => ipcRenderer.invoke('changes:diff', folder, group, path, oldPath, scope, comparison, context),
 }

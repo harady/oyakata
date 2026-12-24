@@ -116,11 +116,13 @@ test('each saved setting is in the document, or listed here as not on the settin
     hideDetachedWorktrees: 'Hide detached worktrees',
     hideBotsSection: 'Show Bots in the sidebar',
     worktreeSetups: 'Setup command for new worktrees',
+    worktreeArchives: 'Archive command',
     repositoryPreferences: 'Repository preferences',
     allowSkippingPermissions: 'Allow agents to run without asking',
     agentStatusHooks: 'Agent status hooks',
     followUps: 'Messages sent while an agent works',
     compactIdleClaude: 'Compact idle Claude conversations',
+    continueLimitedChats: 'Continue chats when the usage limit resets',
     claudePromptSuggestions: 'Suggest the next message in Claude Code chats',
     commands: 'the command it starts with',
     accounts: 'Accounts',
@@ -137,10 +139,13 @@ test('each saved setting is in the document, or listed here as not on the settin
     'recentModels', // remembered from the model menu
     'rememberedPermissions', // remembered from the permission chip, per folder
     'rememberedWorktrees', // remembered when a session starts, per folder
+    'conversationMachines', // noted when a conversation is moved to a machine
     'trustedFolders', // answered when a chat asks to trust a folder
+    'trustedPlaces', // kept with that answer
     'quickCommands', // saved from the Quick commands menu
     'editorWordWrap', // Alt+Z in the editor
     'shortcutKeys', // the keyboard shortcuts dialog (docs/keyboard-shortcuts.md)
+    'otherComputers', // remembered from Open another computer… (docs/phone.md)
     'workbenchSort', // chosen from the Workbenches heading in the sidebar (docs/workbenches.md)
   ]
   const saved = between(read('../../../packages/core/src/settings.ts'), 'export interface AppSettings {', '\n}\n')

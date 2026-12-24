@@ -8,7 +8,7 @@ import { TERMINAL_WINDOW_PREFIX } from '../shared/api'
 import { aboutFacts, showAbout } from './about'
 import { logsFolder } from './appLog'
 import { appState, savedSettings } from './appState'
-import { type AttentionNote, seen } from './attention'
+import type { AttentionNote } from './attention'
 import { guardWebviews } from './browser'
 import { acpUnwatchPage } from './acpSessions'
 import { unwatchChatsOf } from './chatWatch'
@@ -19,10 +19,10 @@ import { playChosenSound } from './notificationSound'
 import { macMenuBar } from './macMenuBar'
 import { openLocalPath, openUrl } from './outsideApp'
 import { writePageStorageNow } from './pageStorage'
-import { askToQuit, confirmDiscardFileEdits, finishFileSaves, forgetQuitQuestion, quitNow, quitState, writeAsSessionEnds } from './quit'
+import { askToQuit, confirmDiscardFileEdits, finishFileSaves, forgetQuitQuestion, leaveSessionsOnClose, quitNow, quitState, writeAsSessionEnds } from './quit'
 import { quitHeld } from './quitHold'
 import { tellFromTray, type TrayWords } from './tray'
-import { chatsShownChanged, dropViewer, inFront, readWorkbench } from './viewers'
+import { chatsShownChanged, dropViewer, readOnReturn, readTerminalWindow, readWorkbench } from './viewers'
 import { withDot } from './windowMark'
 import { keepWindowPlace, type KeptEntry, keptWindowsAway, windowGone, windowPlacesChanged } from './windowPlace'
 
@@ -152,7 +152,8 @@ export function createWindow(workbenchId?: string, again?: { place: WindowPlace;
     // Automated tests: ask for a position far off screen, skip the taskbar and never
     // take focus. On macOS, index.ts also makes the window invisible before it is shown.
     // It is still shown (inactive), because a window that is never shown stops painting.
-    ...(hiddenWindow ? { x: -32000, y: -32000, skipTaskbar: true, focusable: false, show: false } : unseen ? { show: false } : {}),
+    // A Mac keeps a window within its screen otherwise, and the machines that run the tests have a low one.
+    ...(hiddenWindow ? { enableLargerThanScreen: true, x: -32000, y: -32000, skipTaskbar: true, focusable: false, show: false } : unseen ? { show: false } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       // Sandboxed: the preload uses only the electron module (see preload/index.ts), so nothing of Node reaches the page.
@@ -283,7 +284,8 @@ export function createWindow(workbenchId?: string, again?: { place: WindowPlace;
       readWorkbench(me)
       if (!w.isDestroyed() && !w.isVisible() && !terminalWindows.size) foldLater()
     })
-    const seenInWindow = () => { if (inFront(child)) seen([id]) }
+    const seenInWindow = () => readTerminalWindow(child, id)
+    readOnReturn(child, seenInWindow)
     for (const event of ['focus', 'show', 'restore'] as const) child.on(event as 'focus', seenInWindow)
     if (hiddenWindow) child.showInactive()
     seenInWindow()
@@ -342,7 +344,7 @@ export function createWindow(workbenchId?: string, again?: { place: WindowPlace;
     }
     e.preventDefault()
     if (closesToTray) closeToTray(w)
-    else askToQuit()
+    else if (!leaveSessionsOnClose(() => !w.isDestroyed() && !quitState.agreed && w.close())) askToQuit()
   })
   // Windows is shutting down or signing out: it is not held up with a question.
   // (Set when it is certain: a shutdown can still be called off after it is asked about.)
@@ -359,6 +361,7 @@ export function createWindow(workbenchId?: string, again?: { place: WindowPlace;
 
   // In front again, what it shows is read.
   for (const event of ['focus', 'show', 'restore'] as const) w.on(event as 'focus', () => readWorkbench(me))
+  readOnReturn(w, () => readWorkbench(me))
 
   w.on('closed', () => {
     appWindows.delete(me.pageId)
@@ -559,13 +562,13 @@ async function fold(): Promise<void> {
   const open = openWindows()
   const w = open.length === 1 ? open[0]!.win : null
   if (!w || w.isVisible() || quitState.asked || terminalWindows.size) return
-  const view = await new Promise<unknown>((resolve) => {
-    const done = (v: unknown) => {
+  const { view, stay } = await new Promise<{ view: unknown; stay?: boolean }>((resolve) => {
+    const done = (v: unknown, stay = false) => {
       clearTimeout(timer)
       ipcMain.removeListener('app:folded', onAnswer)
-      resolve(v)
+      resolve({ view: v, stay })
     }
-    const onAnswer = (e: Electron.IpcMainEvent, v: unknown) => e.sender === w.webContents && done(v ?? null)
+    const onAnswer = (e: Electron.IpcMainEvent, v: unknown, stay: unknown) => e.sender === w.webContents && done(v ?? null, stay === true)
     const timer = setTimeout(() => done(null), FOLD_ASK_MS)
     ipcMain.on('app:folded', onAnswer)
     if (w.webContents.isCrashed()) done(null)
@@ -574,6 +577,8 @@ async function fold(): Promise<void> {
   // Opened again meanwhile (or another window), or quitting: not folded.
   if (leadWindow() !== w || openWindows().length !== 1 || w.isVisible() || quitState.asked || terminalWindows.size) return
   if (open[0]?.hasFileEdits || open[0]?.fileSaves) return
+  // A message it keeps for an agent would go with it: asked again later.
+  if (stay) return foldLater()
   try {
     foldState.view = view !== null && JSON.stringify(view).length <= FOLDED_VIEW_MAX ? view : null
   } catch {

@@ -1,8 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  parseCopilotQuota,
+  takeFramedMessages,
   antigravityBarWindows,
-  CLAUDE_READING_FRESH_MS,
   claudePlanName,
   claudeReadingIsNew,
   parseClaudePlanText,
@@ -13,9 +14,12 @@ import {
   windowElapsedPercent,
   windowLengthMs,
   fullestWindow,
+  usageForTakingOver,
   parseAgyUsage,
   parseAgyUsageText,
   keepClaudeWindows,
+  claudeReadingLost,
+  CLAUDE_READING_FRESH_MS,
   parseClaudeResetTime,
   parseClaudeUsageText,
   parseClaudeStatusLineUsage,
@@ -353,6 +357,19 @@ test('claude reset times: no year means the next one that comes, in the zone nam
   assert.equal(parseClaudeResetTime('Dec 12, 11am (Nowhere/Land)', now), null)
 })
 
+test('who takes over is chosen by the limit that holds for all an agent does', () => {
+  const win = (label: string, usedPercent: number, resetsAt = NOW + 86_400_000) => ({ label, usedPercent, resetsAt })
+  const usage = (vendor: 'claude' | 'antigravity', ...windows: ReturnType<typeof win>[]) => ({ vendor, state: 'ok' as const, windows, readAt: NOW })
+  assert.equal(usageForTakingOver(usage('claude', win('5h', 34), win('Week', 60)), NOW)?.label, 'Week')
+  // One model's own limit leaves the others.
+  assert.equal(usageForTakingOver(usage('claude', win('5h', 34), win('Fable · Week', 100)), NOW)?.usedPercent, 34)
+  assert.equal(usageForTakingOver(usage('antigravity', win('Gemini · 5h', 20), win('Claude/GPT · Week', 100)), NOW)?.usedPercent, 20)
+  // One that has reset since says nothing, nor does usage that could not be read.
+  assert.equal(usageForTakingOver(usage('claude', win('5h', 100, NOW - 1)), NOW), null)
+  assert.equal(usageForTakingOver({ ...usage('claude', win('5h', 34)), state: 'unavailable' }, NOW), null)
+  assert.equal(usageForTakingOver(undefined, NOW), null)
+})
+
 test('the bar shows the Gemini windows; the other group joins only when past normal', () => {
   const day = 86_400_000
   const win = (label: string, usedPercent: number) => ({ label, usedPercent, resetsAt: NOW + day })
@@ -369,4 +386,93 @@ test('the bar shows the Gemini windows; the other group joins only when past nor
   assert.deepEqual(labels(agy()), [])
   // A Gemini window that has reset no longer counts.
   assert.deepEqual(labels(agy({ label: 'Gemini · 5h', usedPercent: 90, resetsAt: NOW - 1 }, win('Claude/GPT · Week', 3))), ['Claude/GPT · Week'])
+})
+
+test('a reset time without a date that has passed is tomorrow at that time of day, across a clock change too', () => {
+  // Los Angeles jumps from 02:00 to 03:00 on 8 March 2026, and goes back on 1 November.
+  const spring = parseClaudeResetTime('3am (America/Los_Angeles)', Date.parse('2026-03-07T12:00Z'))
+  assert.equal(spring, Date.parse('2026-03-08T10:00Z'))
+  const autumn = parseClaudeResetTime('3am (America/Los_Angeles)', Date.parse('2026-10-31T12:00Z'))
+  assert.equal(autumn, Date.parse('2026-11-01T11:00Z'))
+})
+
+test('a claude window with no reset time is carried only so long', () => {
+  const old = { vendor: 'claude' as const, state: 'ok' as const, readAt: NOW, windows: [
+    { label: '5h', usedPercent: 100, resetsAt: null }, { label: 'Week', usedPercent: 40, resetsAt: null }] }
+  const hours = (n: number) => NOW + n * 3600_000
+  const later = keepClaudeWindows([], old, hours(4))
+  assert.deepEqual(later.map((w) => [w.label, w.readAt]), [['5h', NOW], ['Week', NOW]])
+  // Carried again, its time of reading stays: the newer reading around it does not make it newer.
+  const carried = { ...old, readAt: hours(4), windows: later }
+  assert.deepEqual(keepClaudeWindows([], carried, hours(6)).map((w) => w.label), ['Week'])
+  assert.deepEqual(keepClaudeWindows([], carried, hours(25)), [])
+  assert.equal(parseVendorUsage(JSON.parse(JSON.stringify(carried)))?.windows[0]?.readAt, NOW)
+  // A reading marked as not current gives its windows to the next one too.
+  assert.deepEqual(keepClaudeWindows([], { ...old, state: 'unavailable' }, hours(1)).map((w) => w.label), ['5h', 'Week'])
+})
+
+test('a claude reading is lost only when no session has said usage lately either', () => {
+  const current = { vendor: 'claude' as const, state: 'ok' as const, readAt: NOW, windows: [{ label: 'Week', usedPercent: 4, resetsAt: null }] }
+  const after = NOW + CLAUDE_READING_FRESH_MS + 1
+  assert.equal(claudeReadingLost(current, after, 0), true)
+  assert.equal(claudeReadingLost(current, after, after - 1000), false)
+  assert.equal(claudeReadingLost(current, NOW + 1000, 0), false)
+  assert.equal(claudeReadingLost({ ...current, state: 'waiting' }, after, 0), false)
+})
+
+const copilotSnapshot = (more: object = {}) => ({ isUnlimitedEntitlement: false, entitlementRequests: 300, usedRequests: 75, usageAllowedWithExhaustedQuota: false, overage: 0, overageAllowedWithExhaustedQuota: false, remainingPercentage: 75, hasQuota: true, ...more })
+
+test('Copilot shows one window, the month of premium requests, else of chat', () => {
+  const ends = '2026-02-01T00:00:00.000Z'
+  const paid = parseCopilotQuota({ quotaSnapshots: { chat: copilotSnapshot({ isUnlimitedEntitlement: true, entitlementRequests: -1, remainingPercentage: 100 }), premium_interactions: copilotSnapshot({ resetDate: ends }) } }, NOW)
+  assert.deepEqual(paid, { vendor: 'copilot', state: 'ok', windows: [{ label: 'Month', usedPercent: 25, resetsAt: Date.parse(ends) }], readAt: NOW })
+  // A free plan: no premium requests to be had, and only chat says when the month ends.
+  for (const premium of [{ entitlementRequests: 0, usedRequests: 0, remainingPercentage: 0, hasQuota: false }, { usedRequests: 0, remainingPercentage: 100, hasQuota: false }]) {
+    const free = parseCopilotQuota({ quotaSnapshots: { premium_interactions: copilotSnapshot(premium), completions: copilotSnapshot(), chat: copilotSnapshot({ remainingPercentage: 40, resetDate: ends }) } }, NOW)
+    assert.deepEqual(free.windows, [{ label: 'Month', usedPercent: 60, resetsAt: Date.parse(ends) }])
+  }
+  // The end of the month is the same for them all.
+  assert.equal(parseCopilotQuota({ quotaSnapshots: { chat: copilotSnapshot({ resetDate: ends }), premium_interactions: copilotSnapshot() } }, NOW).windows[0]?.resetsAt, Date.parse(ends))
+  // Used up, and past it.
+  assert.equal(parseCopilotQuota({ quotaSnapshots: { premium_interactions: copilotSnapshot({ remainingPercentage: -8, usedRequests: 324, hasQuota: false }) } }, NOW).windows[0]?.usedPercent, 100)
+})
+
+test('Copilot’s newer answer is read by its meters, the month only', () => {
+  const read = (meters: unknown, quotaSnapshots: object = {}) => parseCopilotQuota({ meters, quotaSnapshots }, NOW)
+  const premium = { id: 'premium_interactions', percentRemaining: 90, unlimited: false, windowDuration: 'P1M', resetsAt: '2026-02-01T00:00:00Z' }
+  assert.deepEqual(read([{ ...premium, windowDuration: 'P1W', percentRemaining: 5 }, premium]).windows, [{ label: 'Month', usedPercent: 10, resetsAt: Date.parse('2026-02-01T00:00:00Z') }])
+  assert.equal(read([{ ...premium, percentRemaining: null }]).state, 'unavailable')
+  assert.equal(read([{ ...premium, percentRemaining: 0 }, { ...premium, id: 'chat', percentRemaining: 50 }], { premium_interactions: copilotSnapshot({ entitlementRequests: 0 }) }).windows[0]?.usedPercent, 50)
+})
+
+test('Copilot without a limit, or with an answer not understood, shows no number', () => {
+  const unlimited = copilotSnapshot({ isUnlimitedEntitlement: true, entitlementRequests: -1, remainingPercentage: 100 })
+  assert.deepEqual(parseCopilotQuota({ quotaSnapshots: { chat: unlimited, premium_interactions: unlimited } }, NOW), { vendor: 'copilot', state: 'no-limits', windows: [], readAt: NOW })
+  assert.equal(parseCopilotQuota({ meters: [{ id: 'chat', percentRemaining: null, unlimited: true }], quotaSnapshots: {} }, NOW).state, 'no-limits')
+  for (const answer of [null, undefined, 'x', [], {}, { meters: [], quotaSnapshots: {} }, { meters: 'x', quotaSnapshots: 3 }, { quotaSnapshots: { other: copilotSnapshot() } }, { quotaSnapshots: { chat: {} } }, { quotaSnapshots: { chat: { remainingPercentage: '40' } } }]) {
+    assert.deepEqual(parseCopilotQuota(answer, NOW), { vendor: 'copilot', state: 'unavailable', windows: [], readAt: NOW }, JSON.stringify(answer))
+  }
+})
+
+test('messages under a length are taken whole, however the pieces come', () => {
+  const frame = (m: unknown) => {
+    const body = Buffer.from(JSON.stringify(m))
+    return Buffer.concat([Buffer.from(`Content-Length: ${body.length}\r\n\r\n`), body])
+  }
+  const all = Buffer.concat([frame({ id: 1, name: '枠' }), frame({ id: 2 })])
+  for (const size of [1, 7, all.length]) {
+    let rest: Uint8Array = new Uint8Array()
+    const got: unknown[] = []
+    for (let i = 0; i < all.length; i += size) {
+      const taken = takeFramedMessages(Buffer.concat([rest, all.subarray(i, i + size)]))
+      assert.ok(taken)
+      got.push(...taken.messages)
+      rest = taken.rest
+    }
+    assert.deepEqual(got, [{ id: 1, name: '枠' }, { id: 2 }])
+    assert.equal(rest.length, 0)
+  }
+  assert.equal(takeFramedMessages(Buffer.from("error: unknown option '--headless'\r\n\r\n")), null)
+  assert.equal(takeFramedMessages(Buffer.from('Content-Length: 3\r\n\r\n{x}')), null)
+  assert.equal(takeFramedMessages(Buffer.alloc(2000, 'a')), null)
 })

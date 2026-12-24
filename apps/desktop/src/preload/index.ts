@@ -4,9 +4,11 @@ import type { AgentEvent, KeepAwakeStatus, OyakataApi, SessionAnnouncement, Stat
 import { botsApi } from './bots'
 import { phoneApi } from './phone'
 import { gitApi } from './git'
+import { machinesApi } from './machines'
 import { pullRequestsApi } from './pullRequests'
 import { worktreesApi } from './worktrees'
 import { filesApi } from './files'
+import { settingsFileApi } from './settingsFile'
 import { browserApi } from './browser'
 import { usageApi } from './usage'
 
@@ -14,13 +16,14 @@ const api: OyakataApi = {
   ...usageApi,
   ...browserApi,
   ...filesApi,
+  ...settingsFileApi,
   ...worktreesApi,
   ...pullRequestsApi,
   ...gitApi,
+  ...machinesApi,
   ...phoneApi,
   ...botsApi,
   platform: process.platform,
-  testRun: process.env.OYAKATA_HIDDEN === '1',
   // Tests set OYAKATA_LANGUAGE=en so they read the same words on any system.
   languageOverride: process.env.OYAKATA_LANGUAGE ?? '',
   appInfo: () => ipcRenderer.invoke('app:info'),
@@ -59,6 +62,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('app:quit-asked', handler)
   },
   quitAsking: () => ipcRenderer.invoke('app:quit-asking'),
+  runningOnQuit: () => ipcRenderer.invoke('app:quit-running'),
   answerQuit: (answer) => ipcRenderer.send('app:quit-answer', answer),
   checkForUpdates: () => ipcRenderer.send('update:check'),
   downloadUpdate: () => ipcRenderer.send('update:download'),
@@ -103,6 +107,14 @@ const api: OyakataApi = {
   workbenchesElsewhere: () => ipcRenderer.invoke('window:elsewhere'),
   agentStatuses: () => ipcRenderer.invoke('agent:statuses'),
   sessionResources: () => ipcRenderer.invoke('session:resources'),
+  notStopped: () => ipcRenderer.invoke('session:not-stopped'),
+  onNotStopped: (listener) => {
+    const handler = (_e: unknown, list: Parameters<typeof listener>[0]) => listener(list)
+    ipcRenderer.on('session:not-stopped-changed', handler)
+    return () => ipcRenderer.removeListener('session:not-stopped-changed', handler)
+  },
+  stopAgain: (keys) => ipcRenderer.invoke('session:stop-again', keys),
+  sessionUsage: (pids) => ipcRenderer.invoke('session:usage', pids),
   restartSessionHost: () => ipcRenderer.invoke('host:restart'),
   onHostRestarted: (listener) => {
     const handler = (_e: IpcRendererEvent, sessionIds: string[], working: string[]) => listener(sessionIds, working)
@@ -147,6 +159,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('pty:owns', handler)
   },
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
+  realFolder: (folder) => ipcRenderer.invoke('folder:real', folder),
   createScratchFolder: () => ipcRenderer.invoke('scratch:create'),
   agentMissing: (vendor, command, refresh) => ipcRenderer.invoke('agent:missing', vendor, command, refresh === true),
   checkAgent: (vendor, command, force, cwd, light, account) => ipcRenderer.invoke('agent:check', vendor, command, force === true, cwd, light === true, account),
@@ -213,6 +226,7 @@ const api: OyakataApi = {
   deletePastConversation: (file, vendor) => ipcRenderer.invoke('history:delete', file, vendor),
   launchParent: (vendorSessionId) => ipcRenderer.invoke('history:launchParent', vendorSessionId),
   conversationGone: (vendor, conversationId, command) => ipcRenderer.invoke('history:gone', vendor, conversationId, command),
+  conversationOpenElsewhere: (vendor, conversationId) => ipcRenderer.invoke('history:openElsewhere', vendor, conversationId),
   pastTranscript: (file, vendor) => ipcRenderer.invoke('history:transcript', file, vendor),
   agentChildTurns: (sessionId, agentId) => ipcRenderer.invoke('agent:child-turns', sessionId, agentId),
   pickFiles: () => ipcRenderer.invoke('dialog:pickFiles'),
@@ -277,6 +291,7 @@ const api: OyakataApi = {
   restoreTerminalView: (sessionId) => ipcRenderer.send('pty:restore-view', sessionId),
   kill: (sessionId, again) => ipcRenderer.send('pty:kill', sessionId, again),
   stopProcess: (sessionId, again) => ipcRenderer.invoke('pty:stop', sessionId, again),
+  endProcess: (sessionId) => ipcRenderer.invoke('pty:end', sessionId),
   rewindClaudeFiles: (req) => ipcRenderer.invoke('claude:rewind-files', req),
   onData: (listener) => {
     const handler = (_e: IpcRendererEvent, id: string, data: string, again: boolean, size?: TerminalSize) => listener(id, data, again, size)
@@ -289,11 +304,11 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('pty:size', handler)
   },
   onExit: (listener) => {
-    const handler = (_e: IpcRendererEvent, id: string, code: number, error?: string, tail?: string) => listener(id, code, error, tail)
+    const handler = (_e: IpcRendererEvent, id: string, code: number | null, error?: string, tail?: string) => listener(id, code, error, tail)
     ipcRenderer.on('pty:exit', handler)
     return () => ipcRenderer.removeListener('pty:exit', handler)
   },
-  streamSend: (sessionId, text, attachments, source) => ipcRenderer.invoke('stream:send', sessionId, text, attachments, source),
+  streamSend: (sessionId, text, attachments, source, onlyAtRest) => ipcRenderer.invoke('stream:send', sessionId, text, attachments, source, onlyAtRest),
   codexSideQuestion: (req) => ipcRenderer.invoke('codex:side-question', req),
   cancelCodexSideQuestion: (sessionId, id) => ipcRenderer.send('codex:side-question:cancel', sessionId, id),
   claudeSideQuestion: (req) => ipcRenderer.invoke('claude:side-question', req),
@@ -324,6 +339,7 @@ const api: OyakataApi = {
   streamTasks: (sessionId) => ipcRenderer.invoke('stream:tasks', sessionId),
   streamTaskOutput: (sessionId, taskId) => ipcRenderer.invoke('stream:task-output', sessionId, taskId),
   streamStopTask: (sessionId, taskId) => ipcRenderer.invoke('stream:stop-task', sessionId, taskId),
+  streamBackgroundTask: (sessionId, toolUseId) => ipcRenderer.invoke('stream:background-task', sessionId, toolUseId),
   onStreamTasks: (listener) => {
     const handler = (_e: IpcRendererEvent, id: string, tasks: ClaudeTask[]) => listener(id, tasks)
     ipcRenderer.on('stream:tasks', handler)
@@ -360,7 +376,7 @@ const api: OyakataApi = {
     ipcRenderer.on('app:fold', handler)
     return () => ipcRenderer.removeListener('app:fold', handler)
   },
-  folded: (view) => ipcRenderer.send('app:folded', view),
+  folded: (view, stay) => ipcRenderer.send('app:folded', view, stay),
   foldedView: () => ipcRenderer.invoke('app:folded-view'),
   pendingNotificationClick: () => ipcRenderer.invoke('notify:pending'),
   onNotificationClick: (listener) => {

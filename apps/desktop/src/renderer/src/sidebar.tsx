@@ -1,6 +1,6 @@
 // The sidebar: the workbenches and the sessions of each, grouped, sorted and filtered as this
 // window keeps it, with their rows' menus and drags.
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import {
   activeWorkbench,
   type AgentChild,
@@ -14,7 +14,9 @@ import {
   folderName,
   listedSessions,
   setSessionPinned,
+  setSessionGithubLink,
   setSessionPullRequest,
+  unlinkPullRequest,
   setSessionFolded,
   sessionsBehindMore,
   putBehindMore,
@@ -23,12 +25,17 @@ import {
   groupSessions,
   DEFAULT_LIST_VIEW,
   parseListView,
+  listedProjectKey,
   projectKey,
   NO_PROJECT_KEY,
   type ListView,
   parseShelf,
   setProjectPinned,
+  projectMuted,
+  setProjectMuted,
+  shelfAsListed,
   archiveProject,
+  shelfKeysOf,
   unarchiveProject,
   projectsComingBack,
   shelveGroups,
@@ -38,6 +45,11 @@ import {
   sessionsToSleep,
   sleepWorkbench,
   setWorkbenchFolded,
+  setWorkbenchGroup,
+  renameWorkbenchGroup,
+  removeWorkbenchGroup,
+  moveWorkbenchGroup,
+  workbenchGroupNames,
   behindMoreWorkbench,
   listedWorkbenches,
   moveWorkbench,
@@ -46,6 +58,8 @@ import {
   parentsInList,
   vendorById,
   workbenchAttention,
+  webTabPage,
+  webTabsIn,
   sessionsInLayout,
   setWorkbenchColor,
   workbenchesShowing,
@@ -54,6 +68,7 @@ import {
   botWorkSessions,
   type AppState,
   type Bot,
+  type LinkedPullRequest,
   type PullRequest,
   type PullRequestCheck,
   type Session,
@@ -64,6 +79,7 @@ import {
   shortcutKeysNow,
   isClosed,
 } from '@oyakata/core'
+import { useComputersWaiting } from './browser'
 import * as terminals from './terminalPool'
 import { AgentMark, BranchIcon } from './agentMark'
 import { ArchivedView } from './archivedView'
@@ -75,16 +91,19 @@ import { GitHubIssuesDialog } from './githubIssues'
 import { ProjectPullRequestsDialog } from './projectPullRequests'
 import { LinkPullRequestDialog } from './linkPullRequest'
 import { useDetachedWorktreePaths } from './gitHead'
+import { knownPlace, useSameProjects } from './sameProjects'
 import { ScheduledTaskLinks } from './scheduled'
 import { BotFace, botStopText, useBotWakes } from './bots'
-import { resetTimeText } from './usageLimit'
+import { resetTimeText } from './limitBand'
 import { SubagentDialog } from './subagentDialog'
 import type { RepositoryPullRequest } from './appHooks/usePullRequests'
+import { RowPullRequests } from './rowPullRequests'
 import { ArrowIcon, AttentionBadge, AttentionDot, ClockIcon, ListIcon, MutedIcon, PinIcon, ProjectMark, PlusIcon, PullRequestBadge, PullRequestsBadge, StatusBadge, WindowIcon } from './badges'
 import type { DraftWorktreeAttempt } from './newSession'
 import { askToRemove, showsChat } from './appHelpers'
 import { DRAG_TYPE } from './appTypes'
-import { ListViewMenu, PaneActionsMenu, SessionRowMenu, WorkbenchRowMenu, WorkbenchSortMenu } from './menus'
+import { machineOf, placeName } from './moveSends'
+import { ListViewMenu, PaneActionsMenu, SessionRowMenu, WorkbenchGroupMenu, WorkbenchRowMenu, WorkbenchSortMenu } from './menus'
 import { loadItem, loadJson, saveJson } from './storage'
 
 // Which projects are folded in the sidebar. A view preference of this window only, so it is not part of the saved state.
@@ -151,6 +170,9 @@ function SidebarLists(props: {
   /** Puts a message asking its agent to fix the failing checks in its box: why it could not be, or null. */
   /** For a session that works in several repositories: the pull request in each (see usePullRequests). */
   pullRequestsOf: (session: Session) => RepositoryPullRequest[]
+  /** The pull requests linked to it by address that are to be shown with it. */
+  linkedPullRequestsOf: (session: Session) => LinkedPullRequest[]
+  unreadLinksOf: (session: Session) => string[]
   checksAt: (root: string, number: number) => readonly PullRequestCheck[] | undefined
   /** `of`: the one of another repository than the session's own. */
   onFixChecks: (session: Session, of?: RepositoryPullRequest) => Promise<string | null>
@@ -178,7 +200,9 @@ function SidebarLists(props: {
   onRemoveBot: (id: string) => void
   /** Opens the scheduled tasks' page, choosing a task when given. */
   onScheduled: (taskId?: string) => void
-  /** Opens the items' page; offered once there is an item. */
+  /** A session has an open pull request: the items' page shows those too. */
+  hasOpenPullRequest: boolean
+  /** Opens the items' page; offered once there is an item, or a pull request. */
   onItems: () => void
   /** How many sessions wait for the person, and the way to answer them in turn. */
   turns: number
@@ -224,6 +248,11 @@ function SidebarLists(props: {
   const [editingWb, setEditingWb] = useState<string | null>(null)
   const [wbMenu, setWbMenu] = useState<{ workbenchId: string; x: number; y: number } | null>(null)
   const closeWbMenu = useCallback(() => setWbMenu(null), [])
+  // A group's name being typed: a new one for a workbench (from null) or the one it has now.
+  const [groupEdit, setGroupEdit] = useState<{ from: string | null; workbenchId?: string } | null>(null)
+  const groupEditCancelled = useRef(false)
+  const [groupMenu, setGroupMenu] = useState<{ name: string; x: number; y: number } | null>(null)
+  const closeGroupMenu = useCallback(() => setGroupMenu(null), [])
   const menuWorkbench = wbMenu ? props.state.workbenches.find((w) => w.id === wbMenu.workbenchId) : undefined
   const [botMenu, setBotMenu] = useState<{ botId: string; x: number; y: number; from: HTMLElement } | null>(null)
   const closeBotMenu = useCallback(() => setBotMenu(null), [])
@@ -279,6 +308,13 @@ function SidebarLists(props: {
   // How many sessions each project has in this window's workbench, taken only when the window opens and when
   // another workbench is switched to: the projects it works in come first, and adding a tab later moves nothing.
   const [inWorkbench, setInWorkbench] = useState<ReadonlyMap<string, number>>(() => new Map())
+  const preferences = props.state.settings?.repositoryPreferences
+  const mutedFolders = useMemo(() => (preferences ?? []).filter((saved) => saved.muted).map((saved) => saved.folder), [preferences])
+  const { same, known: sameKnown } = useSameProjects(props.state.sessions, mutedFolders)
+  // What was saved of a project is under the path it had then: looked up under each path it has.
+  const shelfListed = shelfAsListed(shelf, same)
+  const orderListed = [...new Set(projectOrder.map((key) => same.get(key)?.key ?? key))]
+  const pathsOf = (key: string) => [key, ...[...same].filter(([, listed]) => listed.key === key).map(([path]) => path)]
   const loaded = props.state.workbenches.length > 0 && props.state.sessions.length > 0
   // The workbench the counts were last taken for; null until the first time, so opening the window is not a switch.
   const countedFor = useRef<string | null>(null)
@@ -292,7 +328,7 @@ function SidebarLists(props: {
     const counts = new Map<string, number>()
     for (const s of sessions) {
       if (!shown.has(s.id)) continue
-      const key = projectKey(projectFolder(s), window.oyakata.platform)
+      const key = listedProjectKey(projectFolder(s), window.oyakata.platform, same)
       counts.set(key, (counts.get(key) ?? 0) + 1)
     }
     setInWorkbench(counts)
@@ -308,7 +344,7 @@ function SidebarLists(props: {
         return next
       })
     }
-  }, [props.state.activeWorkbenchId, loaded])
+  }, [props.state.activeWorkbenchId, loaded, JSON.stringify([...same])])
   // While the pointer is over the list or pressed on it, the order stays as it was shown (a row
   // does not move away as it is about to be pressed); it follows the new order once the pointer leaves.
   const [sessionsPointerOver, setSessionsPointerOver] = useState(false)
@@ -363,7 +399,7 @@ function SidebarLists(props: {
   const listed = props.bots.length ? allListed.filter((s) => !isBotSession(s)) : allListed
   const hideDetached = hidesDetachedWorktrees(props.state.settings)
   const detachedWorktrees = useDetachedWorktreePaths(listed, hideDetached)
-  const worktreeDrafts = props.state.sessions.filter((s) => s.draft && props.worktreeAttempts.has(s.id))
+  const worktreeDrafts = props.state.sessions.filter((s) => s.draft && props.worktreeAttempts.has(s.id) && !props.worktreeAttempts.get(s.id)?.trust?.terminal)
   // The archived session being read: it stays archived until Unarchive is pressed.
   const [reading, setReading] = useState<string | null>(null)
   const readingSession = reading ? props.state.sessions.find((x) => x.id === reading && x.archived) : undefined
@@ -459,7 +495,7 @@ function SidebarLists(props: {
   const worktreeCanSleep = sleepTargets.length > 0 && sleepGroup.every((s) =>
     !openWindowTabs?.has(s.id) && !detachedTerminals.has(s.id) &&
     !['working', 'background', 'needs-approval'].includes(statusOf(s.id)))
-  const listContext = { platform: window.oyakata.platform, statusOf, detachedWorktrees, hideDetached, startOfToday: new Date().setHours(0, 0, 0, 0) }
+  const listContext = { platform: window.oyakata.platform, statusOf, detachedWorktrees, hideDetached, sameProjects: same, startOfToday: new Date().setHours(0, 0, 0, 0) }
   const groups = groupSessions(listed, listView, listContext)
   const workbenchSort = props.state.settings?.workbenchSort
   const botWorkbenches = botWorkbenchIds(props.bots)
@@ -471,21 +507,47 @@ function SidebarLists(props: {
   const held = workbenchSort === 'recent' && heldWorkbenches
   const workbenchOrder = (held ? [...orderedNow].sort((a, b) => held.indexOf(a.id) - held.indexOf(b.id)) : [...orderedNow]).sort((a, b) => Number(behindWb(a)) - Number(behindWb(b)))
   const asleepCount = workbenchOrder.filter(behindWb).length
+  const computersWaiting = useComputersWaiting(props.state.browserPages ?? [])
+  /** What waits in a workbench, on the other computers it has in a tab too. */
+  const withComputers = (w: Workbench) => webTabsIn(w.layout).reduce((sum, id) => {
+    const there = computersWaiting.get(webTabPage(id))
+    return there ? { needsApproval: sum.needsApproval + there.needsApproval, waiting: sum.waiting + there.waiting } : sum
+  }, workbenchAttention(w, statusOf))
   // What waits in those behind it (also those asleep), said on its row while it is closed.
   const behindAttention = workbenchOrder.filter(behindWb).reduce((sum, w) => {
-    const a = workbenchAttention(w, statusOf)
+    const a = withComputers(w)
     return { needsApproval: sum.needsApproval + a.needsApproval, waiting: sum.waiting + a.waiting }
   }, { needsApproval: 0, waiting: 0 })
   const sleepingOpen = isFolded('open:wb-asleep')
   // Those awake, then, while it is open, those asleep, and last the "Show more" row (null), so its button is under what it shows.
-  const workbenchRows: (Workbench | null)[] = [
-    ...workbenchOrder.filter((w) => !behindWb(w)),
+  // A group's heading, with those in it; closed, only the one a window shows stays under it. The heading with
+  // `fresh` is the field for a new group's name. Those in no group are listed first, as before.
+  type WorkbenchRow = Workbench | null | { heading: string; members: Workbench[]; fresh?: true }
+  const visibleWorkbenches = workbenchOrder.filter((w) => !behindWb(w))
+  const groupNames = workbenchGroupNames(props.state)
+  const workbenchGroupRows: WorkbenchRow[] = groupNames.flatMap((name) => {
+    const members = visibleWorkbenches.filter((w) => w.group === name)
+    if (!members.length) return []
+    const shown = isFolded(`closed:wbg:${name}`) ? members.filter((w) => w.id === props.state.activeWorkbenchId || props.elsewhere.has(w.id)) : members
+    return [{ heading: name, members }, ...shown]
+  })
+  const workbenchRows: WorkbenchRow[] = [
+    ...visibleWorkbenches.filter((w) => !w.group),
+    ...(groupEdit?.from === null ? [{ heading: '', members: [], fresh: true as const }] : []),
+    ...workbenchGroupRows,
     ...(sleepingOpen ? workbenchOrder.filter(behindWb) : []),
     ...(asleepCount ? [null] : []),
   ]
+  const commitGroupName = (value: string) => {
+    const edit = groupEdit
+    setGroupEdit(null)
+    if (groupEditCancelled.current) { groupEditCancelled.current = false; return }
+    if (!edit) return
+    props.update((s) => (edit.from === null ? (edit.workbenchId ? setWorkbenchGroup(s, edit.workbenchId, value) : s) : renameWorkbenchGroup(s, edit.from, value)))
+  }
   const projectChoices = () => groupSessions(listed, { ...DEFAULT_LIST_VIEW, sortBy: 'name', ascending: true }, listContext)
   if (listView.groupBy === 'folder' && projectOrder.length) {
-    const ranks = new Map(projectOrder.map((key, i) => [key, i]))
+    const ranks = new Map(orderListed.map((key, i) => [key, i]))
     const rank = (key: string) => ranks.get(key) ?? ranks.size
     groups.sort((a, b) => rank(a.key) - rank(b.key))
   }
@@ -495,23 +557,28 @@ function SidebarLists(props: {
   // The pinned projects first; the archived ones leave the list and are under Archived. One with a session
   // started since it was archived comes back, and is taken off the shelf below.
   const shelvable = (g: { key: string; label: string; detail?: string }) => g.label !== '' && !!g.detail && g.key !== NO_PROJECT_KEY
-  const muted = (g: { detail?: string }) => !!g.detail && repositoryPreference(props.state.settings, g.detail, window.oyakata.platform)?.muted === true
-  const toggleMuted = (g: { detail?: string }) => props.update((s) => setRepositoryPreference(s, g.detail!, { muted: muted(g) ? undefined : true }, window.oyakata.platform))
+  const foldersOf = (g: { detail?: string; sessions: Session[] }) => [...new Set([...(g.detail ? [g.detail] : []), ...g.sessions.map(projectFolder)])]
+  const preferencesOf = (g: { detail?: string; sessions: Session[] }) => foldersOf(g).map((folder) => repositoryPreference(props.state.settings, folder, window.oyakata.platform))
+  const muted = (g: { detail?: string; sessions: Session[] }) => !!g.detail && foldersOf(g).some((folder) => projectMuted(props.state.settings, { cwd: folder }, window.oyakata.platform, knownPlace))
+  const toggleMuted = (g: { detail?: string; sessions: Session[] }) => props.update((s) => setProjectMuted(s, foldersOf(g), !muted(g), window.oyakata.platform, knownPlace))
   // Whether a project comes back is judged on the whole project, whatever a filter hides: a session of it
   // that runs again (resumed under its old id) brings it back too.
-  const comingBack = listView.groupBy === 'folder' && Object.keys(shelf.archived).length
-    ? projectsComingBack(groupSessions(listed, DEFAULT_LIST_VIEW, { ...listContext, hideDetached: false }), shelf, shelvable, statusOf)
+  const back = (from: typeof shelf, sameProjects: typeof same | undefined) => listView.groupBy === 'folder' && Object.keys(from.archived).length
+    ? projectsComingBack(groupSessions(listed, DEFAULT_LIST_VIEW, { ...listContext, hideDetached: false, sameProjects }), from, shelvable, statusOf)
     : undefined
-  const shelved = listView.groupBy === 'folder' ? shelveGroups(groups, shelf, shelvable, comingBack) : null
+  // Told path by path: one put away under another path before they were one, with nothing new in it, stays saved.
+  // With a session that runs or is new, all the paths are taken off, once it is known which they are.
+  const comingBack = back(shelf, undefined)
+  const shelved = listView.groupBy === 'folder' ? shelveGroups(groups, shelfListed, shelvable, same.size ? back(shelfListed, same) : comingBack) : null
   if (shelved) groups.splice(0, groups.length, ...shelved.shown)
   const archivedProjects = shelved?.archived ?? []
   useEffect(() => {
-    if (comingBack?.size) changeShelf((latest) => [...comingBack].reduce(unarchiveProject, latest))
+    if (comingBack?.size && sameKnown) changeShelf((latest) => shelfKeysOf(comingBack, latest, same).reduce(unarchiveProject, latest))
   })
   // What the user chose (the view, a pin, a move under another, a session added or removed) shows at once;
   // only the movement that comes of activity (what was last active) waits: while the pointer is on the list,
   // and then three seconds more, all of what changed meanwhile shown at once.
-  const orderBasis = JSON.stringify([listView, hideDetached, projectOrder, shelf, [...inWorkbench], listed.map((s) => [s.id, s.pinned, s.archived, s.nestedUnder, s.foldedAt])])
+  const orderBasis = JSON.stringify([listView, hideDetached, orderListed, shelfListed, [...inWorkbench], listed.map((s) => [s.id, s.pinned, s.archived, s.nestedUnder, s.foldedAt])])
   const holding = sessionsPointerOver || sessionsPressed || !!rowMenu
   const orderOf = (keys: string[], rows: Map<string, string[]>) => JSON.stringify(keys.map((key) => [key, rows.get(key)]))
   const kept = shownOrder.current
@@ -620,7 +687,7 @@ function SidebarLists(props: {
     if (!ids || target.draft || target.archived) return false
     return ids.every((id) => {
       const one = props.state.sessions.find((s) => s.id === id)
-      return !!one && id !== target.id && projectKey(projectFolder(one), window.oyakata.platform) === projectKey(projectFolder(target), window.oyakata.platform) && !underOf(target.id, id)
+      return !!one && id !== target.id && listedProjectKey(projectFolder(one), window.oyakata.platform, same) === listedProjectKey(projectFolder(target), window.oyakata.platform, same) && !underOf(target.id, id)
     })
   }
   const endNestDrag = () => {
@@ -670,7 +737,7 @@ function SidebarLists(props: {
       setShelfNote({ key: g.key, text: t('Not archived: {project} has sessions running. Stop or archive them first.', { project: g.label }) })
       return
     }
-    changeShelf((latest) => archiveProject(latest, g.key, all.map((s) => s.id)))
+    changeShelf((latest) => pathsOf(g.key).reduce((next, path) => archiveProject(next, path, all.map((s) => s.id)), latest))
   }
   const canReorderProjects = listView.groupBy === 'folder' && !listView.statusFilter && groups.length > 1
   const saveProjectOrder = (keys: string[]) => {
@@ -679,7 +746,7 @@ function SidebarLists(props: {
   }
   const moveProject = (source: string, target: string, after: boolean) => {
     if (source === target) return
-    const keys = [...new Set([...projectOrder, ...groups.map((group) => group.key)])].filter((key) => key !== source)
+    const keys = [...new Set([...orderListed, ...groups.map((group) => group.key)])].filter((key) => key !== source)
     const at = keys.indexOf(target)
     if (at < 0) return
     keys.splice(at + Number(after), 0, source)
@@ -744,7 +811,7 @@ function SidebarLists(props: {
         </button>
       </div>
       {showScheduledTasks && <ScheduledTaskLinks chosen={props.selectedScheduledTask} onChoose={props.onScheduled} />}
-      {allItems.length > 0 ? (
+      {allItems.length > 0 || props.hasOpenPullRequest ? (
         <button className="side-nav" onClick={props.onItems}>
           <ListIcon />
           {t('Items')}
@@ -839,7 +906,7 @@ function SidebarLists(props: {
                         </span>
                         {props.elsewhere.has(b.workbenchId) && <WindowIcon className="wb-elsewhere" label={t('In another window')} />}
                         {own.open.length > 0 && <span className="wb-count" title={t('{n} open items', { n: own.open.length })}>{own.open.length}</span>}
-                        {w && <AttentionBadge summary={workbenchAttention(w, statusOf)} />}
+                        {w && <AttentionBadge summary={withComputers(w)} />}
                       </button>
                     </li>
                     {open && w && work.length > 0 && <li className="wb-sessions">{workbenchSessionList(work, w, (id) => props.onOpenBot(b.id, id))}</li>}
@@ -880,6 +947,67 @@ function SidebarLists(props: {
             onPointerEnter={() => { if (workbenchSort === 'recent') setHeldWorkbenches(orderedNow.map((w) => w.id)) }}
             onPointerLeave={() => setHeldWorkbenches(null)}>
             {workbenchRows.map((w) => {
+              if (w && 'heading' in w) {
+                const name = w.heading
+                const closed = isFolded(`closed:wbg:${name}`)
+                if (w.fresh || groupEdit?.from === name) return (
+                  <li key={w.fresh ? 'group:new' : 'group:' + name} className="wb-group">
+                    <input
+                      className="wb-edit"
+                      autoFocus
+                      defaultValue={w.fresh ? '' : name}
+                      aria-label={t('Group name')}
+                      onBlur={(e) => commitGroupName(e.currentTarget.value)}
+                      onKeyDown={(e) => {
+                        if (e.nativeEvent.isComposing || e.keyCode === 229) return
+                        if (e.key === 'Enter') e.currentTarget.blur()
+                        if (e.key === 'Escape') { groupEditCancelled.current = true; e.currentTarget.blur() }
+                      }}
+                    />
+                  </li>
+                )
+                const attention = w.members.reduce((sum, m) => {
+                  const a = withComputers(m)
+                  return { needsApproval: sum.needsApproval + a.needsApproval, waiting: sum.waiting + a.waiting }
+                }, { needsApproval: 0, waiting: 0 })
+                return (
+                  <li key={'group:' + name} className={['wb-group', workbenchDrop === 'group:' + name ? 'project-drop-before' : ''].filter(Boolean).join(' ')}
+                    onDragOver={(event) => {
+                      if (!draggedWorkbench.current || !event.dataTransfer.types.includes(WORKBENCH_DRAG_TYPE)) return
+                      event.preventDefault()
+                      event.dataTransfer.dropEffect = 'move'
+                      setWorkbenchDrop('group:' + name)
+                    }}
+                    onDragLeave={(event) => {
+                      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setWorkbenchDrop(null)
+                    }}
+                    onDrop={(event) => {
+                      const from = draggedWorkbench.current
+                      if (!from || !event.dataTransfer.types.includes(WORKBENCH_DRAG_TYPE)) return
+                      event.preventDefault()
+                      props.update((s) => setWorkbenchGroup(s, from.id, name))
+                      draggedWorkbench.current = null
+                      setWorkbenchDrop(null)
+                    }}>
+                    <button
+                      type="button"
+                      className="wb-group-head"
+                      aria-expanded={!closed}
+                      title={t('Click to fold or open. Right-click for more.')}
+                      onClick={() => toggleFolded(`closed:wbg:${name}`)}
+                      onContextMenu={(e) => {
+                        e.preventDefault()
+                        setGroupMenu({ name, x: e.clientX, y: e.clientY })
+                      }}
+                    >
+                      <span className="chevron" aria-hidden="true">{closed ? '›' : '⌄'}</span>
+                      <span className="wb-name">{name}</span>
+                      {closed && <span className="wb-count" title={t('{n} workbenches', { n: w.members.length })}>{w.members.length}</span>}
+                      {closed && <AttentionBadge summary={attention} />}
+                    </button>
+                  </li>
+                )
+              }
               // Those asleep are behind this, as a project's quiet sessions are.
               if (!w) return (
                 <li key="more" className="more-sessions">
@@ -925,7 +1053,12 @@ function SidebarLists(props: {
                   if (!from || !event.dataTransfer.types.includes(WORKBENCH_DRAG_TYPE)) return
                   event.preventDefault()
                   const after = afterMiddle(event)
-                  props.update((s) => moveWorkbench(s, from.id, w.id, after))
+                  // Dropped among another group's, it joins that group (or leaves its own, among those in none).
+                  props.update((s) => {
+                    const moved = moveWorkbench(s, from.id, w.id, after)
+                    const group = s.workbenches.find((x) => x.id === w.id)?.group
+                    return s.workbenches.find((x) => x.id === from.id)?.group === group ? moved : setWorkbenchGroup(moved, from.id, group ?? null, true)
+                  })
                   draggedWorkbench.current = null
                   setWorkbenchDrop(null)
                 }}
@@ -981,7 +1114,7 @@ function SidebarLists(props: {
                         {inIt.length}
                       </span>
                     )}
-                    <AttentionBadge summary={workbenchAttention(w, statusOf)} />
+                    <AttentionBadge summary={withComputers(w)} />
                   </button>
                 )}
                 {props.state.workbenches.length > 1 && editingWb !== w.id && (
@@ -1011,7 +1144,7 @@ function SidebarLists(props: {
         <ul className="sessions" aria-label={t('New worktrees')}>
           {worktreeDrafts.map((s) => {
             const attempt = props.worktreeAttempts.get(s.id)!
-            const label = attempt.creating ? t('Creating a worktree…') : t('Worktree creation failed')
+            const label = attempt.waits ? t('Waiting its turn') : attempt.creating ? t('Creating a worktree…') : attempt.trust ? t('Trust this folder?') : attempt.trustPullRequest ? t('Trust this pull request?') : t('Worktree creation failed')
             return (
               <li key={s.id}>
                 <button className="session" title={s.cwd} onClick={() => props.onShowDraft(s.id)}>
@@ -1054,7 +1187,7 @@ function SidebarLists(props: {
               // Folder names are the user's own; status and date headings are the app's words.
               const heading = listView.groupBy === 'folder' && g.key !== NO_PROJECT_KEY ? g.label : t(g.label)
               const badge = listView.groupBy === 'folder' && g.detail
-                ? repositoryPreference(props.state.settings, g.detail, window.oyakata.platform)?.badge : undefined
+                ? preferencesOf(g).find((saved) => saved?.badge)?.badge : undefined
               return (
                 <section key={g.key} className="project" aria-label={g.label ? heading : t('All sessions')}>
                   {g.label !== '' && (
@@ -1123,7 +1256,7 @@ function SidebarLists(props: {
                         }}
                       >
                         <span className={`project-name${listView.groupBy === 'folder' && g.sessions.some((s) => s.worktree && s.unread) ? ' unread' : ''}`}>{heading}</span>
-                        {shelf.pinned.includes(g.key) && shelvable(g) && <PinIcon />}
+                        {shelfListed.pinned.includes(g.key) && shelvable(g) && <PinIcon />}
                         {shelvable(g) && muted(g) && <MutedIcon />}
                         <span className="chevron" aria-hidden="true">
                           {folded ? '›' : '⌄'}
@@ -1204,6 +1337,7 @@ function SidebarLists(props: {
                           </li>
                         )
                         const workItem = githubWorkItem(s.worktree?.githubLink)
+                        const machine = machineOf(s.cwd)
                         if (renaming === s.id) {
                           return (
                             <li key={s.id} className={startedDepth ? "started-here" : undefined} style={startedDepth ? ({ "--depth": startedDepth } as CSSProperties) : undefined}>
@@ -1251,7 +1385,7 @@ function SidebarLists(props: {
                                 e.preventDefault()
                                 setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY, from: e.currentTarget })
                               }}
-                              title={`${s.title}${s.note ? `\n${t('Note: {note}', { note: s.note })}` : ''}\n${vendorById(s.vendor).label} · ${folderName(s.cwd)} · ${shownIn.length ? t('In: {names}', { names: shownIn.join(', ') }) : t('Not in any workbench')}${s.startedBy ? `\n${t('Started by {name}', { name: s.startedBy })}` : ''}\n${t('Click to show in the focused pane, or drag onto a pane (edges open a new pane)')}\n${t('Double-click to rename')}`}
+                              title={`${s.title}${s.note ? `\n${t('Note: {note}', { note: s.note })}` : ''}\n${vendorById(s.vendor).label} · ${machine ? placeName(s.cwd) : folderName(s.cwd)} · ${shownIn.length ? t('In: {names}', { names: shownIn.join(', ') }) : t('Not in any workbench')}${s.startedBy ? `\n${t('Started by {name}', { name: s.startedBy })}` : ''}\n${t('Click to show in the focused pane, or drag onto a pane (edges open a new pane)')}\n${t('Double-click to rename')}`}
                               draggable
                               onDragStart={(e) => {
                                 e.dataTransfer.setData(DRAG_TYPE, s.id)
@@ -1267,14 +1401,22 @@ function SidebarLists(props: {
                             >
                               <AgentMark vendor={s.vendor} size={14} />
                               <span className="s-title">{s.title}</span>
-                              {s.worktree?.others?.length ? (
+                              {machine && <span className="s-machine" title={machine.label}>{machine.name}</span>}
+                              {props.linkedPullRequestsOf(s).length ? (
+                                <RowPullRequests of={[
+                                  ...(s.worktree?.others?.length
+                                    ? props.pullRequestsOf(s).flatMap((o) => (o.pr ? [{ root: o.root, pr: o.pr, checks: props.checksAt(o.root, o.pr.number), onFix: () => props.onFixChecks(s, o) }] : []))
+                                    : [props.pullRequestOf(s)].flatMap((pr) => (pr ? [{ root: s.worktree?.root, pr, checks: props.checksOf(s), autoFix: props.autoFixOn(s), onFix: () => props.onFixChecks(s) }] : []))),
+                                  ...props.linkedPullRequestsOf(s).map((o) => ({ pr: o.pullRequest, checks: o.checks })),
+                                ]} />
+                              ) : s.worktree?.others?.length ? (
                                 <>
                                   <PullRequestsBadge of={props.pullRequestsOf(s)} />
                                   {props.pullRequestsOf(s).map((o) => o.pr && <ChecksMark key={o.root} root={o.root} pr={o.pr} checks={props.checksAt(o.root, o.pr.number)} onFix={() => props.onFixChecks(s, o)} />)}
                                 </>
                               ) : (
                                 <>
-                                  <PullRequestBadge pr={props.pullRequestOf(s)} />
+                                  <PullRequestBadge pr={props.pullRequestOf(s)} autoFix={props.autoFixOn(s)} />
                                   {props.pullRequestOf(s) && <ChecksMark root={s.worktree?.root} pr={props.pullRequestOf(s)!} checks={props.checksOf(s)} onFix={() => props.onFixChecks(s)} />}
                                 </>
                               )}
@@ -1376,7 +1518,7 @@ function SidebarLists(props: {
                         <button
                           className="session archived-project"
                           title={t('Unarchive project: {folder}', { folder: g.detail ?? g.label })}
-                          onClick={() => changeShelf((latest) => unarchiveProject(latest, g.key))}
+                          onClick={() => changeShelf((latest) => pathsOf(g.key).reduce(unarchiveProject, latest))}
                         >
                           <span className="s-title">{g.label}</span>
                         </button>
@@ -1440,10 +1582,27 @@ function SidebarLists(props: {
           }}
           onOpen={() => window.oyakata.openWindow(menuWorkbench.id)}
           onRename={() => setEditingWb(menuWorkbench.id)}
+          groups={{
+            names: workbenchGroupNames(props.state),
+            current: menuWorkbench.group,
+            onPick: (name) => props.update((st) => setWorkbenchGroup(st, menuWorkbench.id, name)),
+            onNew: () => setGroupEdit({ from: null, workbenchId: menuWorkbench.id }),
+          }}
           color={menuWorkbench.color}
           onColor={(color) => props.update((st) => setWorkbenchColor(st, menuWorkbench.id, color))}
           onRemove={() => props.onRemoveWorkbench(menuWorkbench.id)}
           onClose={closeWbMenu}
+        />
+      )}
+      {groupMenu && (
+        <WorkbenchGroupMenu
+          at={groupMenu}
+          canMoveUp={workbenchGroupNames(props.state).indexOf(groupMenu.name) > 0}
+          canMoveDown={workbenchGroupNames(props.state).indexOf(groupMenu.name) < workbenchGroupNames(props.state).length - 1}
+          onRename={() => setGroupEdit({ from: groupMenu.name })}
+          onMove={(down) => props.update((st) => moveWorkbenchGroup(st, groupMenu.name, down))}
+          onRemove={() => props.update((st) => removeWorkbenchGroup(st, groupMenu.name))}
+          onClose={closeGroupMenu}
         />
       )}
       {botMenu && menuBot && (
@@ -1452,6 +1611,8 @@ function SidebarLists(props: {
           label={menuBot.name}
           actions={[
             ...(menuBotHome && !menuBotHome.archived ? [{ label: t('Show in this workbench'), run: () => props.onShow(menuBotHome.id) }] : []),
+            // What it did by itself (given by a schedule or another session) was said there, not in the conversation with the person.
+            ...(props.state.sessions.some((s) => s.id === menuBot.workSessionId && !s.archived) ? [{ label: t('Open its work conversation'), run: () => props.onOpenBot(menuBot.id, menuBot.workSessionId) }] : []),
             { label: t('New conversation'), run: () => props.onNewBotConversation(menuBot.id) },
             { label: t('Bot settings…'), run: () => props.onBotSettings(menuBot.id) },
             // Past its wakes for today: ten more, for today only.
@@ -1466,7 +1627,7 @@ function SidebarLists(props: {
           target={{ tab: null, x: projectMenu.x, y: projectMenu.y, from: projectMenu.from }}
           label={menuProject.label}
           actions={[
-            { label: t(shelf.pinned.includes(menuProject.key) ? 'Unpin' : 'Pin to the top'), run: () => changeShelf((latest) => setProjectPinned(latest, menuProject.key, !shelf.pinned.includes(menuProject.key))) },
+            { label: t(shelfListed.pinned.includes(menuProject.key) ? 'Unpin' : 'Pin to the top'), run: () => changeShelf((latest) => pathsOf(menuProject.key).reduce((next, path) => setProjectPinned(next, path, !shelfListed.pinned.includes(menuProject.key)), latest)) },
             { label: t(muted(menuProject) ? 'Unmute notifications' : 'Mute notifications'), run: () => toggleMuted(menuProject) },
             ...(menuProject.detail ? [{ label: t('Project settings'), run: () => props.onProjectSettings(menuProject.detail!) }] : []),
             { label: t('Archive'), run: () => archiveGroup(menuProject) },
@@ -1516,12 +1677,17 @@ function SidebarLists(props: {
           onSplit={() => props.onShow(menuSession.id, true)}
           pullRequest={props.pullRequestOf(menuSession)}
           otherPullRequests={props.pullRequestsOf(menuSession).slice(1)}
+          linkedPullRequests={props.linkedPullRequestsOf(menuSession).map((o) => o.pullRequest)}
+          unreadLinks={props.unreadLinksOf(menuSession)}
+          onUnlinkAddress={(url) => props.update((st) => unlinkPullRequest(st, menuSession.id, url))}
           onPullRequestActivity={(root, pr) => setPrActivity({ root, pr, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           onPullRequestState={props.onPullRequestState}
           onPullRequestLand={(kind, root, branch, pr) => setPrLand({ kind, root, branch, pr, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           autoFix={showsChat(menuSession) ? { on: props.autoFixOn(menuSession), toggle: () => props.onToggleAutoFix(menuSession) } : undefined}
           onGitHubIssues={() => setIssues({ folder: menuSession.cwd, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           onProjectPullRequests={() => setProjectPulls({ folder: menuSession.cwd, from: rowMenu.keyboardFrom ?? rowMenu.from })}
+          workItem={menuSession.worktree?.githubLink}
+          onUnlinkWorkItem={() => props.update((st) => setSessionGithubLink(st, menuSession.id, null))}
           // Only a session that knows its branch has a pull request to tie.
           onLinkPullRequest={!menuSession.archived && menuSession.worktree?.branch ? () => setLinkPull({ sessionId: menuSession.id, root: menuSession.worktree!.root, from: rowMenu.keyboardFrom ?? rowMenu.from }) : undefined}
           onUnlinkPullRequest={menuSession.worktree?.pullRequest ? () => props.update((st) => setSessionPullRequest(st, menuSession.id, null)) : undefined}
@@ -1560,8 +1726,8 @@ function SidebarLists(props: {
           projectPulls.from?.focus()
         }} />}
       {linkPull && <LinkPullRequestDialog root={linkPull.root}
-        onLinked={(pr) => {
-          props.update((st) => setSessionPullRequest(st, linkPull.sessionId, pr.number))
+        onLinked={(found) => {
+          props.update((st) => ('issue' in found ? setSessionGithubLink(st, linkPull.sessionId, found.issue) : setSessionPullRequest(st, linkPull.sessionId, found.pullRequest.number)))
           setLinkPull(null)
           linkPull.from?.focus()
         }}

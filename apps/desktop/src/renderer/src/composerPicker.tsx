@@ -8,6 +8,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type K
 import { applyPick, builtInCommands, enterPicksCommand, messageOpensOwnScreen, pickerTrigger, groupCommands, rankFiles, rankReferences, referenceToken, runsChatOnly, sessionMentions, vendorById, withFolderMentions, type CommandItem, type GithubReference, type MobileQuickCommand, type PickerTrigger, type Session } from '@oyakata/core'
 import { t } from './i18n'
 import { chatTerminal } from './chatTerminal'
+import { onPointerMoved } from './pointerMoved'
 import { sessionsSource } from './terminalState'
 
 /** A folder's file list is read again when the picker opens after this long. */
@@ -262,11 +263,9 @@ export function PickerList(props: { picker: Picker }) {
             role="option"
             aria-selected={i === picker.index}
             className={i === picker.index ? 'on' : ''}
-            // Only a pointer that really moved chooses: a list opening or scrolling under a resting
-            // pointer sends mouse events too, and would take the choice from the keys.
-            onMouseMove={(e) => {
-              if ((e.movementX || e.movementY) && i !== picker.index) picker.setIndex(i)
-            }}
+            onMouseMove={onPointerMoved(() => {
+              if (i !== picker.index) picker.setIndex(i)
+            })}
             // Keep the box focused, so the pick lands where the caret is.
             onMouseDown={(e) => {
               e.preventDefault()

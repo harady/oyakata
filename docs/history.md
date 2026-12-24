@@ -1,6 +1,6 @@
 # Searching past conversations
 
-**History** lists the Claude Code and Codex conversations you have had, and searches inside what was said, not only the titles.
+**History** lists the conversations you have had with Claude Code, Codex, Grok Build and Antigravity, and searches inside what was said, not only the titles. Those of [OpenCode and Kimi Code](#opencode-and-kimi-code) are listed too, with less to do on them.
 
 ![The History tab with a search for "onboarding" and the match with the words around it](images/history-search.png)
 
@@ -9,4 +9,37 @@
 3. Above the results, choose **Workbench**, **Project** or **All** to widen or narrow where it looks.
 4. Choose a result to resume that conversation. The search says when it could not look in every conversation.
 
-A conversation no session holds can also be removed from here: Claude Code conversations go to the Trash, Codex conversations are deleted permanently.
+An agent can search them too, with [`oyakata search`](cli.md#oyakata-search-words-options).
+
+A Claude Code or Codex conversation that no session holds can also be removed from here: Claude Code conversations go to the Trash, Codex conversations are deleted permanently. Those of other agents cannot be removed here.
+
+## OpenCode and Kimi Code
+
+Their conversations are listed once you have started a session of that agent in Oyakata. They can be resumed and found by their title, but not searched by what was said, previewed or removed. Which ones each agent lists is in [Supported agents](agents.md#the-agents). The conversations of other agents are not listed.
+
+## Conversations on another machine
+
+When you remove a session in a folder in WSL or on another machine, its conversation stays there, and **History** goes on listing it with the machine's name.
+
+- Resuming it connects to that machine. Showing the list or searching connects to nothing, so these conversations are found by title and folder, not by what was said.
+- When the agent has no record of it there any more, the session says so as it is resumed.
+- Right-click it and choose **Remove from history** to take it off the list. Its record on that machine stays.
+- The newest 200 are listed. Conversations that no session in Oyakata had there are not listed, nor is one whose worktree was deleted with its session.
+
+## Conversations started in other apps
+
+Conversations started in a terminal are listed too, and so are those of other programs that run the same agents, when they are kept on this computer. Conversations that are only on the web are not.
+
+Go on with a conversation in one place at a time:
+
+- **Claude Code** lets two programs write to one conversation, and [messages from one of them can then go missing](https://code.claude.com/docs/en/sessions#branch-a-session). When Oyakata finds that another program has it open, it asks first. **Continue in a copy** keeps both: the copy has everything said so far, and the original stays as it is.
+- **Codex** lets only one program write to a conversation. The chat says that it is open somewhere else: close it there and click **Restart**, or choose **Continue in a copy**.
+
+## Going on without Oyakata
+
+Claude Code and Codex keep these conversations themselves, in their own folders, so you can go on with one in a terminal, also after uninstalling Oyakata. End its session in Oyakata first, then open a terminal in the conversation's folder:
+
+- **Codex**: `codex resume` lists them all, those started in Oyakata too.
+- **Claude Code**: `claude --resume` lists those started in a terminal. It leaves out a conversation started as a chat in Oyakata, as it does [every one started with `claude -p`](https://code.claude.com/docs/en/sessions), so give its ID: `claude --resume <id>`. To get that command, right-click the conversation in **History** and choose **Copy resume command**. Without Oyakata, the ID is the name of the conversation's file in `~/.claude/projects`, in the folder named after yours.
+
+Claude Code deletes old conversations, after 30 days unless `cleanupPeriodDays` in its settings says otherwise.

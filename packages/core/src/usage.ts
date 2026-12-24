@@ -6,6 +6,7 @@
 //   for its own sessions that forwards the payload and then runs the user's
 //   own status line, so the terminal looks the same as before.
 // - Codex answers `account/rateLimits/read` through `codex app-server`.
+// - GitHub Copilot answers `account.getQuota` through `copilot --headless --stdio`.
 
 import { accountKey } from './accounts.ts'
 import type { VendorId } from './index.ts'
@@ -17,6 +18,8 @@ export interface UsageWindow {
   usedPercent: number
   /** When the window resets, in milliseconds since the epoch. */
   resetsAt: number | null
+  /** When it was read, on a window with no reset time carried into a later reading (see keepClaudeWindows). */
+  readAt?: number
 }
 
 export type UsageState =
@@ -153,7 +156,8 @@ export function parseClaudeResetTime(text: string, now: number): number | null {
     return at > now ? at : zoneTime(zone, today.getUTCFullYear() + 1, month, day, hour, minute)
   }
   const at = zoneTime(zone, today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate(), hour, minute)
-  return at > now ? at : at + 24 * 3600_000
+  // Tomorrow at the same time of day, which is not 24 hours later when the clocks change between.
+  return at > now ? at : zoneTime(zone, today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + 1, hour, minute)
 }
 
 /**
@@ -180,13 +184,29 @@ export function parseClaudeUsageText(output: string, readAt: number): VendorUsag
   return windows.length ? { vendor: 'claude', state: 'ok', windows, readAt } : null
 }
 
+/** How long a window with no reset time is carried after it was read: the 5 hour window its own length, the others a day. */
+const unresetKeptMs = (label: string): number => (label === '5h' ? 5 : 24) * 3600_000
+
 /**
  * A new Claude reading with the windows of the last one that it does not name (the status line has no
- * model's week, `/usage` may leave out the 5 hour window), except those whose reset has passed.
+ * model's week, `/usage` may leave out the 5 hour window), except those whose reset has passed, and
+ * those with no reset time that were read too long ago.
  */
 export function keepClaudeWindows(fresh: UsageWindow[], old: VendorUsage | undefined, now: number): UsageWindow[] {
-  if (old?.state !== 'ok') return fresh
-  return [...fresh, ...old.windows.filter((w) => !fresh.some((x) => x.label === w.label) && (w.resetsAt === null || w.resetsAt > now))]
+  if (old?.state !== 'ok' && old?.state !== 'unavailable') return fresh
+  const kept = old.windows
+    .filter((w) => !fresh.some((x) => x.label === w.label))
+    .map((w) => (w.resetsAt === null ? { ...w, readAt: w.readAt ?? old.readAt } : w))
+    .filter((w) => (w.resetsAt === null ? now - w.readAt! <= unresetKeptMs(w.label) : w.resetsAt > now))
+  return [...fresh, ...kept]
+}
+
+/**
+ * Whether a Claude reading is to be marked as not current after `/usage` could not be read: no
+ * session's status line has said usage lately either (`spokeAt`, as in claudeReadingIsNew).
+ */
+export function claudeReadingLost(current: VendorUsage | undefined, now: number, spokeAt: number): boolean {
+  return current?.state === 'ok' && current.windows.length > 0 && now - Math.max(spokeAt, current.readAt) > CLAUDE_READING_FRESH_MS
 }
 
 /** How long a Claude reading counts as current, when another session's first status line differs from it. */
@@ -370,6 +390,69 @@ export function parseGrokBilling(answer: unknown, readAt: number): VendorUsage {
   return { vendor: 'grok', state: windows.length ? 'ok' : 'no-limits', windows, readAt, ...(plan ? { plan } : {}) }
 }
 
+/** The allowances of Copilot's month, the one its plans are sold by first. */
+const COPILOT_ALLOWANCES = ['premium_interactions', 'chat'] as const
+
+/**
+ * Reads the Copilot CLI's answer to `account.getQuota`: one window, the month's. Newer versions list
+ * `meters`; those before (and beside them) name `quotaSnapshots`. The window is the first allowance the
+ * plan has of its own: premium requests, else chat (a free plan answers with no premium requests). One
+ * without a limit is no share of anything, and one whose share is not said is not read as none used:
+ * neither shows a number.
+ */
+export function parseCopilotQuota(answer: unknown, readAt: number): VendorUsage {
+  const none = (state: UsageState): VendorUsage => ({ vendor: 'copilot', state, windows: [], readAt })
+  const object = (v: unknown): Record<string, unknown> | undefined => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined)
+  const a = object(answer)
+  const snapshots = object(a?.quotaSnapshots) ?? {}
+  const meters = (Array.isArray(a?.meters) ? (a.meters as unknown[]) : []).map(object).filter((m) => m !== undefined)
+  const isMonth = (m: Record<string, unknown>) => m.windowDuration === undefined || m.windowDuration === null || m.windowDuration === 'P1M'
+  let unlimited = false
+  for (const id of COPILOT_ALLOWANCES) {
+    const old = object(snapshots[id])
+    const meter = meters.find((m) => m.id === id && isMonth(m))
+    if (!old && !meter) continue
+    // Not part of the plan: nothing is allowed, or nothing is to be had though nothing was used.
+    if (old && (old.entitlementRequests === 0 || (old.hasQuota === false && old.usedRequests === 0))) continue
+    if (meter ? meter.unlimited === true : old?.isUnlimitedEntitlement === true || old?.entitlementRequests === -1) {
+      unlimited = true
+      continue
+    }
+    const left = finite(meter ? meter.percentRemaining : old?.remainingPercentage)
+    if (left === null) return none('unavailable')
+    // Not every allowance says when the month ends; they all end with it.
+    const ends = toMillis(meter?.resetsAt) ?? toMillis(old?.resetDate) ?? Object.values(snapshots).reduce<number | null>((at, s) => at ?? toMillis(object(s)?.resetDate), null)
+    return { vendor: 'copilot', state: 'ok', windows: [{ label: 'Month', usedPercent: clampPercent(100 - left), resetsAt: ends }], readAt }
+  }
+  return none(unlimited ? 'no-limits' : 'unavailable')
+}
+
+/**
+ * The whole messages at the start of `buffer`, each under a `Content-Length` header, and what is left
+ * for the next piece. Null when it is no such stream.
+ */
+export function takeFramedMessages(buffer: Uint8Array): { messages: unknown[]; rest: Uint8Array } | null {
+  const text = new TextDecoder()
+  const messages: unknown[] = []
+  let rest = buffer
+  for (;;) {
+    // A header is short and ASCII: looked for in the first bytes only.
+    const head = String.fromCharCode(...rest.subarray(0, 1024))
+    const end = head.indexOf('\r\n\r\n')
+    if (end < 0) return rest.length >= 1024 ? null : { messages, rest }
+    const length = /^content-length: *(\d+)\s*$/im.exec(head.slice(0, end))?.[1]
+    if (length === undefined) return null
+    const from = end + 4
+    if (rest.length < from + Number(length)) return { messages, rest }
+    try {
+      messages.push(JSON.parse(text.decode(rest.subarray(from, from + Number(length)))))
+    } catch {
+      return null
+    }
+    rest = rest.subarray(from + Number(length))
+  }
+}
+
 /**
  * The windows as they stand now: a window whose reset time has passed is
  * dropped, since its old share no longer holds.
@@ -399,6 +482,17 @@ export function antigravityBarWindows(usage: VendorUsage, now: number): UsageWin
   if (!gemini) return all.length ? [fullest(all)!] : []
   const other = fullest(all.filter((w) => !isGemini(w)))
   return other && usageLevel(other.usedPercent) !== 'normal' ? [gemini, other] : [gemini]
+}
+
+/**
+ * How far the limit of an agent is used, for choosing who takes over from another: the fullest of the
+ * windows that hold for all it does (one of a single model leaves the others), and for Antigravity what
+ * the bar leads with. Null when it was not read, or no window holds now.
+ */
+export function usageForTakingOver(usage: VendorUsage | undefined, now: number): UsageWindow | null {
+  if (usage?.state !== 'ok') return null
+  if (usage.vendor === 'antigravity') return antigravityBarWindows(usage, now)[0] ?? null
+  return fullestWindow({ ...usage, windows: usage.windows.filter((w) => !w.label.includes(' · ')) }, now)
 }
 
 export type UsageLevel = 'normal' | 'warn' | 'high'
@@ -485,7 +579,8 @@ export function parseVendorUsage(raw: unknown): VendorUsage | null {
     const x = w as Partial<UsageWindow>
     const used = finite(x.usedPercent)
     if (typeof x.label !== 'string' || used === null) continue
-    windows.push({ label: x.label, usedPercent: clampPercent(used), resetsAt: finite(x.resetsAt) })
+    const windowReadAt = finite(x.readAt)
+    windows.push({ label: x.label, usedPercent: clampPercent(used), resetsAt: finite(x.resetsAt), ...(windowReadAt !== null ? { readAt: windowReadAt } : {}) })
   }
   const states: UsageState[] = ['ok', 'signed-out', 'no-limits', 'waiting', 'unavailable']
   if (!states.includes(u.state as UsageState)) return null

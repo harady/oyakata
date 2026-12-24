@@ -10,14 +10,19 @@
 import { turnSince } from './yourTurn.ts'
 import type { PushSubscriptionInfo } from './webPush.ts'
 import type { PullRequestCheck } from './pullRequestChecks.ts'
-import { folderName, hasChatView, recentFolders, vendorById, VENDORS, type AppState, type VendorId } from './index.ts'
+import { mobileThreads, type MobileThread } from './pullRequestComments.ts'
+import type { PullRequestActivity, PullRequestState } from './pullRequests.ts'
+import { unknownKeys } from './unknownKeys.ts'
+import { canHandOffNow, folderName, folderTrustedHere, hasChatView, isHere, isOverSsh, parsePlace, recentFolders, recentFoldersHere, vendorById, VENDORS, type AppState, type Session, type VendorId } from './index.ts'
 import type { SessionStatus } from './status.ts'
-import { isScratchFolder, NO_PROJECT_KEY, projectKey } from './projects.ts'
-import { projectFolder } from './worktrees.ts'
+import { isScratchFolder, NO_PROJECT_KEY, projectKey, sameProjects, type SameProjects } from './projects.ts'
+import { cleanStartingPoint, folderToTrust, projectFolder } from './worktrees.ts'
 import { itemAsks, itemsDoneUnseen, type Item } from './items.ts'
 import type { KeyStep } from './agentPrompts.ts'
+import type { SessionLimit } from './limitWait.ts'
 import { DENIAL_REASON_MAX, type ApprovalAnswer } from './approval.ts'
 import type { ChatAttachment } from './chat.ts'
+import { isValidOptionValue, type LaunchOptions } from './launch.ts'
 
 /** The port the app serves the phone's page on, on this computer only (a build in development uses the next one). */
 export const MOBILE_PORT = 7832
@@ -33,11 +38,17 @@ export interface MobileSession {
   /** The agent's name, as the app shows it. */
   agent: string
   folder: string
+  /** It runs on a machine reached over ssh. */
+  overSsh?: true
+  /** The name of the other machine it runs on (over ssh or in WSL): its changes and files are asked for there, once they are opened. */
+  machine?: string
   /** The project it belongs to (a worktree's repository), to list it with the others of the project. Missing from an older app. */
   project?: string
   /** The project's name; the same name as another project's is shown with its parent folder. */
   projectName?: string
   status: SessionStatus
+  /** It has not started: it waits for the person to trust this folder (its whole path), which is answered on the computer. */
+  trustFolder?: string
   unread: boolean
   /** With `unread`: what it finished was a turn another agent asked for. */
   forAgent?: true
@@ -49,6 +60,37 @@ export interface MobileSession {
   vendorSessionId?: string
   /** When a message a phone started it with last did not go (its agent ended, or was not ready in time); it will not go later. */
   unsentAt?: number
+  /** Its agent's usage limit stopped it. */
+  limit?: MobileLimit
+}
+
+/** The limit that stopped a chat, with what a phone may do about it. */
+export interface MobileLimit {
+  window?: string
+  resetsAt?: number
+  /** The person chose that it go on by itself once the limit resets. */
+  goesOn?: true
+  /** It was to go on by itself, and that time is long past. */
+  overdue?: true
+  /** The session that took over from it, while that one is listed. */
+  handedTo?: { id: string; vendor: VendorId }
+  /** Its conversation can be handed to another agent (which ones are there is asked for apart, /api/hand-off). */
+  canHandOff?: true
+}
+
+/** What a phone is told of a chat's limit: `seen` since the app started, else what is saved with a choice to go on. */
+export function mobileLimit(session: Session, seen: SessionLimit | undefined, listed: (sessionId: string) => boolean): MobileLimit | undefined {
+  const limit: SessionLimit | undefined = seen ?? session.limitWait
+  if (!limit) return undefined
+  const handedTo = limit.handedTo && listed(limit.handedTo.id) ? limit.handedTo : undefined
+  return {
+    ...(limit.window ? { window: limit.window } : {}),
+    ...(limit.resetsAt ? { resetsAt: limit.resetsAt } : {}),
+    ...(session.limitWait ? { goesOn: true as const } : {}),
+    ...(limit.overdue ? { overdue: true as const } : {}),
+    ...(handedTo ? { handedTo } : {}),
+    ...(canHandOffNow(session) ? { canHandOff: true as const } : {}),
+  }
 }
 
 /**
@@ -59,6 +101,9 @@ export interface MobileSession {
  * only the app itself says: the session is not running, so it is started for the message. `untilSent`,
  * the app's too: the page says whether it went once it did or did not (an item's answer), not as
  * soon as it takes it to send once the agent is ready.
+ * `limit-wait` chooses that a chat its usage limit stopped goes on by itself at the reset, or takes that
+ * back; `hand-off` has another agent take over from it. `limit`, the app's own, is the limit it is at:
+ * a window made since does not know it.
  */
 export type MobileAct =
   | { kind: 'message'; text: string; photos?: string[]; attachments?: ChatAttachment[]; start?: true; untilSent?: true }
@@ -66,6 +111,8 @@ export type MobileAct =
   | { kind: 'escape' }
   | { kind: 'archive' }
   | { kind: 'unarchive' }
+  | { kind: 'limit-wait'; on: boolean; limit?: SessionLimit }
+  | { kind: 'hand-off'; vendor: VendorId; limit?: SessionLimit }
 
 /** A phone's answer to an approval as it came, checked; null when it is not one. */
 export function parseMobileAnswer(raw: unknown): ApprovalAnswer | null {
@@ -82,7 +129,8 @@ export function parseMobileAnswer(raw: unknown): ApprovalAnswer | null {
     }
     return a.saveCodexRule === true ? null : { behavior: 'allow' }
   }
-  if (a.behavior === 'plan' && a.approve === true) return typeof a.mode === 'string' && /^[A-Za-z]{1,40}$/.test(a.mode) ? { behavior: 'plan', approve: true, mode: a.mode } : { behavior: 'plan', approve: true }
+  // The modes its buttons offer; with any other the plan is approved and the mode left to the agent.
+  if (a.behavior === 'plan' && a.approve === true) return a.mode === 'acceptEdits' || a.mode === 'default' ? { behavior: 'plan', approve: true, mode: a.mode } : { behavior: 'plan', approve: true }
   if (a.behavior === 'plan' && a.approve === false && typeof a.feedback === 'string' && a.feedback.length <= 20_000) return { behavior: 'plan', approve: false, feedback: a.feedback }
   if (a.behavior === 'answer' && Array.isArray(a.selections) && a.selections.length <= 20) {
     const ok = a.selections.every(
@@ -141,6 +189,11 @@ export function parseMobileAct(raw: unknown): MobileAct | null {
   }
   if (a.kind === 'escape') return { kind: 'escape' }
   if (a.kind === 'archive' || a.kind === 'unarchive') return { kind: a.kind }
+  if (a.kind === 'limit-wait' && typeof a.on === 'boolean') return { kind: 'limit-wait', on: a.on }
+  if (a.kind === 'hand-off') {
+    const to = VENDORS.find((v) => v.id === a.vendor && v.id !== 'shell')
+    return to ? { kind: 'hand-off', vendor: to.id } : null
+  }
   if (a.kind === 'keys' && Array.isArray(a.steps) && a.steps.length > 0 && a.steps.length <= 200) {
     const steps: KeyStep[] = []
     for (const s of a.steps) {
@@ -159,12 +212,16 @@ export function parseMobileAct(raw: unknown): MobileAct | null {
 export interface MobileStartChoices {
   /** `git`: the folder is in a Git repository, so a session can start in a new worktree of it (said by an app that knows; see `new-worktree`). */
   folders: { path: string; name: string; git?: true }[]
+  /** Folders on other machines, each with its machine's name: apart from `folders`, so that a page too old to show the name offers none. */
+  elsewhere?: { path: string; name: string; machine: string }[]
   agents: { id: VendorId; label: string }[]
 }
 
 export interface MobileSnapshot {
   sessions: MobileSession[]
   language: 'en' | 'ja'
+  /** The colors of added and removed lines, as the computer's settings have them; absent for red and green, and from an app too old to say. */
+  diffColors?: 'blue-orange'
   start: MobileStartChoices
   /** The computer the sessions are on; absent from an app too old to say. */
   computer?: { name: string; version: string }
@@ -256,7 +313,7 @@ export function mobileItemAsks(items: readonly Item[], titleOf: (sessionId: stri
  * of different versions as a rule when a relay serves the page: add a name here with each new thing
  * a page asks for, and have the page offer it only where phoneFeatures has it.
  */
-export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands', 'terminal-screen', 'terminal-message', 'items-done', 'agent-presence', 'files', 'new-worktree', 'read-files', 'archive', 'commit'] as const
+export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands', 'terminal-screen', 'terminal-message', 'items-done', 'agent-presence', 'files', 'new-worktree', 'read-files', 'archive', 'commit', 'pr-comment', 'start-options', 'message-once', 'message-waits', 'usage-limit', 'read-elsewhere'] as const
 
 /** Only the computer adds Enter. A paste must not carry another Enter or a terminal key. */
 export function isMobileTerminalLine(text: unknown): text is string {
@@ -304,18 +361,60 @@ export interface MobileStart {
   prompt: string
   /** In a new worktree of the folder's repository, named and branched as the app does for a new session. */
   worktree?: true
+  /** The branch that worktree starts from, when not the one it would. */
+  from?: string
+  /** What was chosen of the model, effort and permission mode (see mobileStart.ts); the rest is as the app starts it. */
+  launch?: Pick<LaunchOptions, 'model' | 'effort' | 'permission'>
+}
+
+/** What a phone chose of the options, or null when any of it is not such a choice: it is refused, never started with less than was asked. */
+function startLaunch(raw: unknown): MobileStart['launch'] | null {
+  if (raw === undefined) return {}
+  if (!raw || typeof raw !== 'object') return null
+  const chosen = raw as Record<string, unknown>
+  const launch: NonNullable<MobileStart['launch']> = {}
+  for (const key of ['model', 'effort', 'permission'] as const) {
+    const value = chosen[key]
+    if (value === undefined) continue
+    if (!isValidOptionValue(value)) return null
+    launch[key] = value
+  }
+  return launch
 }
 
 export function parseMobileStart(raw: unknown): MobileStart | null {
   const a = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
   if (!a || typeof a.vendor !== 'string' || typeof a.folder !== 'string' || typeof a.prompt !== 'string') return null
   if (!a.vendor || a.folder.length > 1000 || !a.prompt.trim() || a.prompt.length > 100_000) return null
-  return { vendor: a.vendor as VendorId, folder: a.folder, prompt: a.prompt, ...(a.worktree === true ? { worktree: true as const } : {}) }
+  const launch = startLaunch(a.launch)
+  const from = a.worktree === true && a.from !== undefined ? cleanStartingPoint(a.from) : undefined
+  if (!launch || (a.worktree === true && a.from !== undefined && !from)) return null
+  return {
+    vendor: a.vendor as VendorId,
+    folder: a.folder,
+    prompt: a.prompt,
+    ...(a.worktree === true ? { worktree: true as const } : {}),
+    ...(from ? { from } : {}),
+    ...(Object.keys(launch).length ? { launch } : {}),
+  }
+}
+
+/** Only those the person trusted: nobody at a phone can be asked whether a folder there is to be. */
+function foldersElsewhere(state: AppState, limit = 6): NonNullable<MobileStartChoices['elsewhere']> {
+  return recentFolders(state.sessions.filter((s) => !isHere(s.cwd)), Infinity)
+    .filter((path) => folderTrustedHere(state.settings, path))
+    .slice(0, limit)
+    .flatMap((path) => {
+      const machine = parsePlace(path)?.machine
+      return machine ? [{ path, name: folderName(path), machine: machine.name }] : []
+    })
 }
 
 function startChoices(state: AppState): MobileStartChoices {
+  const elsewhere = foldersElsewhere(state)
   return {
-    folders: recentFolders(state.sessions).map((path) => ({ path, name: folderName(path) })),
+    folders: recentFoldersHere(state.sessions).map((path) => ({ path, name: folderName(path) })),
+    ...(elsewhere.length ? { elsewhere } : {}),
     agents: VENDORS.filter((v) => !v.extra && v.id !== 'shell').map((v) => ({ id: v.id, label: v.label })),
   }
 }
@@ -327,7 +426,7 @@ function startChoices(state: AppState): MobileStartChoices {
 export function mobileStartFolder(state: AppState, start: MobileStart): string | null {
   const choices = startChoices(state)
   if (!choices.agents.some((a) => a.id === start.vendor)) return null
-  return choices.folders.find((f) => f.path === start.folder)?.path ?? null
+  return [...choices.folders, ...(choices.elsewhere ?? [])].find((f) => f.path === start.folder)?.path ?? null
 }
 
 /** A folder's key for telling projects apart: the case folded when it is a Windows path. */
@@ -376,12 +475,28 @@ export function phoneProjectGroups(sessions: readonly MobileSession[]): { key: s
   return groups.size > 1 ? [...groups.values()] : null
 }
 
-/** The sessions a phone lists: those not put away, last active first. */
-export function mobileSnapshot(state: AppState, statusOf: (sessionId: string) => SessionStatus, language: 'en' | 'ja'): MobileSnapshot {
+function machineNamed(cwd: string): { machine?: string } {
+  const machine = parsePlace(cwd)?.machine
+  return machine ? { machine: machine.name } : {}
+}
+
+/**
+ * The sessions a phone lists: those not put away, last active first. One that waits for its folder to be
+ * trusted (`waitsForTrust`) needs the person, whatever its status says. `places` tells the projects opened
+ * by more than one path, listed as one as in the sidebar.
+ */
+export function mobileSnapshot(state: AppState, statusSaid: (sessionId: string) => SessionStatus, language: 'en' | 'ja', waitsForTrust: (sessionId: string) => boolean = () => false, places?: { of: (folder: string) => string | undefined; platform: string }): MobileSnapshot {
+  const statusOf = (id: string): SessionStatus => (waitsForTrust(id) ? 'needs-approval' : statusSaid(id))
   const listed = state.sessions
     .filter((s) => !s.draft && !s.archived)
     .sort((a, b) => (b.lastActiveAt ?? b.createdAt) - (a.lastActiveAt ?? a.createdAt))
-  const projects = projectNames(listed.map((s) => projectFolder(s)))
+  // Of all the sessions, those put away too: the oldest names the project, as in the sidebar.
+  const same: SameProjects = places ? sameProjects(state.sessions.filter((s) => !s.draft), places.of, places.platform) : new Map()
+  const listedFolder = (s: Session): string => {
+    const own = projectFolder(s)
+    return places ? (same.get(projectKey(own, places.platform))?.folder ?? own) : own
+  }
+  const projects = projectNames(listed.map(listedFolder))
   const sessions = listed.map(
       (s): MobileSession => ({
         id: s.id,
@@ -389,8 +504,11 @@ export function mobileSnapshot(state: AppState, statusOf: (sessionId: string) =>
         vendor: s.vendor,
         agent: vendorById(s.vendor).label,
         folder: folderName(s.cwd),
-        ...projects.get(projectFolder(s)),
+        ...(isOverSsh(s.cwd) ? { overSsh: true as const } : {}),
+        ...machineNamed(s.cwd),
+        ...projects.get(listedFolder(s)),
         status: statusOf(s.id),
+        ...(waitsForTrust(s.id) ? { trustFolder: folderToTrust(s) } : {}),
         unread: Boolean(s.unread),
         ...(s.unread && !s.personReply ? { forAgent: true as const } : {}),
         since: turnSince(s, statusOf(s.id)),
@@ -398,7 +516,8 @@ export function mobileSnapshot(state: AppState, statusOf: (sessionId: string) =>
         ...(s.vendorSessionId ? { vendorSessionId: s.vendorSessionId } : {}),
       }),
   )
-  return { sessions, language, start: startChoices(state), ...PHONE_SAYS }
+  const diffColors = state.settings?.diffColors
+  return { sessions, language, ...(diffColors ? { diffColors } : {}), start: startChoices(state), ...PHONE_SAYS }
 }
 
 /** A paired phone's name, from what it says it is: short, one line. */
@@ -448,6 +567,14 @@ export interface MobileChecks {
   listed: { name: string; state: 'fail' | 'cancelled' | 'pending'; link?: string }[]
 }
 
+/** The pull request of the branch a session's folder is on, whether or not it has checks. */
+export interface MobilePull {
+  number: number
+  url: string
+  title?: string
+  state?: PullRequestState
+}
+
 export function mobileChecks(held: { number: number; url: string; at: number; checks: readonly PullRequestCheck[] }): MobileChecks {
   const { number, url, at, checks } = held
   const count = (...states: PullRequestCheck['state'][]) => checks.filter((c) => states.includes(c.state)).length
@@ -463,6 +590,62 @@ export function mobileChecks(held: { number: number; url: string; at: number; ch
       .flatMap(({ name, state, link }) => (state === 'fail' || state === 'cancelled' || state === 'pending' ? [{ name, state, ...(link ? { link } : {}) }] : []))
       .slice(0, MOBILE_CHECKS_LISTED),
   }
+}
+
+/** What a phone reads of a pull request: its description and the latest comments and reviews, as written (Markdown), newest first. */
+export interface MobileActivity {
+  number: number
+  url: string
+  description?: string
+  comments: { author: string; body: string; at: string }[]
+  reviews: { author: string; body: string; at: string; state: string }[]
+  /** The comments on its lines, or why they could not be read. */
+  threads?: MobileThread[]
+  threadsError?: string
+  /** Of some of those threads it is not known whether they are resolved. */
+  resolvedUnread?: true
+  /** Not all there is was read or sent: older comments, or the end of a long one. */
+  more?: boolean
+  /** Who a comment would be posted as (or why none can be), and the newest comments there were. Absent where none can be written. */
+  write?: { login?: string; error?: string; lastComment: number; lastLine: number }
+}
+
+const MOBILE_ACTIVITY_ROWS = 10
+const MOBILE_ACTIVITY_BODY = 1500
+
+/** Where a phone asks for the pull request of a session's branch to be read. */
+export const mobileActivityPath = (sessionId: string): string => `/api/pr-activity?${new URLSearchParams({ session: sessionId })}`
+
+/** `lines` and `actor`: the comments on its lines and the account signed in, each as read (or why not); without an account to ask for, only to read. */
+export function mobileActivity(
+  held: { number: number; url: string },
+  activity: PullRequestActivity,
+  lines?: { ok: true; more?: boolean; comments: Parameters<typeof mobileThreads>[0]; resolved?: ReadonlyMap<number, boolean> } | { ok: false; error: string },
+  actor?: { ok: true; login: string } | { ok: false; error: string },
+): MobileActivity {
+  let short = false
+  const cut = (text: string) => {
+    if (text.length <= MOBILE_ACTIVITY_BODY) return text
+    short = true
+    return `${text.slice(0, MOBILE_ACTIVITY_BODY)}…`
+  }
+  const threads = lines?.ok ? mobileThreads(lines.comments, cut, lines.resolved) : []
+  const threadsSent = threads.slice(0, MOBILE_ACTIVITY_ROWS)
+  const answer: MobileActivity = {
+    number: held.number,
+    url: held.url,
+    ...(activity.description ? { description: cut(activity.description) } : {}),
+    comments: activity.comments.slice(0, MOBILE_ACTIVITY_ROWS).map((c) => ({ author: c.author, body: cut(c.body), at: c.at })),
+    reviews: activity.reviews.slice(0, MOBILE_ACTIVITY_ROWS).map((r) => ({ author: r.author, body: cut(r.body), at: r.at, state: r.state })),
+    ...(!lines ? {} : lines.ok ? { threads: threadsSent, ...(threadsSent.some((thread) => !lines.resolved?.has(thread.id)) ? { resolvedUnread: true as const } : {}) } : { threadsError: lines.error }),
+    ...(actor ? { write: {
+      ...(actor.ok ? { login: actor.login } : { error: actor.error }),
+      lastComment: activity.lastComment,
+      lastLine: lines?.ok ? Math.max(0, ...lines.comments.map((c) => c.id)) : 0,
+    } } : {}),
+  }
+  const more = short || (lines?.ok && lines.more) || [activity.comments, activity.reviews, threads].some((list) => list.length > MOBILE_ACTIVITY_ROWS)
+  return more ? { ...answer, more } : answer
 }
 
 /** A paired phone as the app keeps it (mobile-devices.json). */
@@ -481,15 +664,29 @@ export interface StoredMobileDevice {
 /** The most subscriptions a phone keeps; a new one beyond them takes the place of the oldest. */
 export const PUSH_PER_DEVICE = 4
 
-/** The phones kept in the file, as read: one that is not whole is left out. `subscriptionOf` checks a push subscription (null: not one this app takes). */
+// The keys of a paired phone this version reads: the others are kept as they were (see unknownKeys).
+// Held to the type: one missing fails to compile.
+const DEVICE_KEY_LIST = ['id', 'name', 'named', 'tokenHash', 'createdAt', 'lastSeenAt', 'push'] as const satisfies readonly (keyof StoredMobileDevice)[]
+const everyDeviceKey: Exclude<keyof StoredMobileDevice, (typeof DEVICE_KEY_LIST)[number]> extends never ? true : never = true
+void everyDeviceKey
+const DEVICE_KEYS: ReadonlySet<string> = new Set(DEVICE_KEY_LIST)
+
+/**
+ * The phones kept in the file, as read: one that is not whole is left out. `subscriptionOf` checks a
+ * push subscription (null: not one this app takes). A phone keeps what a newer version saved of it
+ * that this one does not know. One this version cannot read is not kept, unlike what the other files
+ * keep: it could not be seen or removed here, and a phone removed here must stay removed.
+ */
 export function parseMobileDevices(raw: unknown, subscriptionOf: (raw: unknown) => PushSubscriptionInfo | null): StoredMobileDevice[] {
   if (!Array.isArray(raw)) return []
   return raw.flatMap((d): StoredMobileDevice[] => {
+    if (!d || typeof d !== 'object') return []
     const x = d as Partial<StoredMobileDevice>
     const push = Array.isArray(x.push) ? x.push.flatMap((p) => subscriptionOf(p) ?? []).slice(-PUSH_PER_DEVICE) : []
     return typeof x.id === 'string' && typeof x.tokenHash === 'string' && typeof x.createdAt === 'number'
       ? [
           {
+            ...unknownKeys(x, DEVICE_KEYS),
             id: x.id,
             name: mobileDeviceName(x.name),
             ...(x.named === true ? { named: true as const } : {}),

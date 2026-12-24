@@ -22,8 +22,156 @@ export function requestDetail(request: { toolName: string; summary: string; deta
     .join('\n')
 }
 
-/** What a scheduled run's history says about it: the app's own count of missed times, else as recorded. */
-export function runDetail(detail: string, t: Translate): string {
-  const missed = /^(\d+) times missed up to this one$/.exec(detail)
-  return missed ? t('{count} times missed up to this one', { count: missed[1]! }) : detail
+/**
+ * The forms of the lines the app keeps in a history, in English, as the words of a text with places
+ * in it: `{name}` stands for what a person, an agent or the system said, which stays as it is.
+ */
+type Form = readonly [RegExp, string]
+
+const formOf = (forms: readonly Form[], line: string, t: Translate): string | null => {
+  for (const [form, text] of forms) {
+    const found = form.exec(line)
+    if (found) return t(text, found.groups)
+  }
+  return null
 }
+
+/** What a scheduled run's history says of how it went (see main/scheduledTasks.ts and useScheduledStarts.ts). A command's last line may follow how it ended. */
+export const RUN_FORMS: readonly Form[] = [
+  [/^(?<count>\d+) times missed up to this one$/, '{count} times missed up to this one'],
+  [/^The folder is not there: (?<folder>[^]+)$/, 'The folder is not there: {folder}'],
+  [/^The bot's folder is not there: (?<folder>[^]+)$/, "The bot's folder is not there: {folder}"],
+  [/^Given to the bot$/, 'Given to the bot'],
+  [/^Given to the bot: (?<what>[^]+)$/, 'Given to the bot: {what}'],
+  [/^The bot is not there any more$/, 'The bot is not there any more'],
+  [/^The bot is gone$/, 'The bot is gone'],
+  [/^The session stopped before the prompt could be sent$/, 'The session stopped before the prompt could be sent'],
+  [/^The app is still loading$/, 'The app is still loading'],
+  [/^It was not started in time$/, 'It was not started in time'],
+  [/^Its last work conversation is in use$/, 'Its last work conversation is in use'],
+]
+const RUN_ENDINGS: readonly Form[] = [
+  [/^did not end in (?<n>\d+) minutes$/, 'did not end in {n} minutes'],
+  [/^did not end in (?<n>\d+) seconds$/, 'did not end in {n} seconds'],
+  [/^could not start$/, 'could not start'],
+  [/^exit code (?<code>-?\d+)$/, 'exit code {code}'],
+]
+
+/** What a scheduled run's history says about it, in the app's own words where they are the app's, else as recorded. */
+export function runDetail(detail: string, t: Translate): string {
+  const whole = formOf(RUN_FORMS, detail, t)
+  if (whole !== null) return whole
+  const colon = detail.indexOf(': ')
+  const ending = formOf(RUN_ENDINGS, colon < 0 ? detail : detail.slice(0, colon), t)
+  return ending === null ? detail : colon < 0 ? ending : `${ending}${detail.slice(colon)}`
+}
+
+/** What an item's log says (see core's items.ts and main/items.ts). A note in an agent's own words is in none of these forms. */
+export const ITEM_LOG_FORMS: readonly Form[] = [
+  [/^Added$/, 'Added'],
+  [/^Suggested$/, 'Suggested'],
+  [/^Taken up by the person$/, 'Taken up'],
+  [/^Canceled: Dismissed$/, 'Passed on'],
+  [/^Canceled: the bot was removed$/, 'Canceled: the bot was removed'],
+  [/^Canceled: (?<why>[^]+)$/, 'Canceled: {why}'],
+  [/^In progress$/, 'In progress'],
+  [/^In progress: a session it links to started work$/, 'In progress: a session it links to started work'],
+  [/^Planned$/, 'Planned'],
+  [/^Opened again$/, 'Opened again'],
+  [/^Waiting: (?<what>[^]+)$/, 'Waiting: {what}'],
+  [/^Asked: (?<question>[^]+)$/, 'Asked: {question}'],
+  [/^Answered: (?<answer>[^]+)$/, 'Answered: {answer}'],
+  [/^The open question was dropped: (?<question>[^]+)$/, 'The open question was dropped: {question}'],
+  [/^Moved to the person$/, 'Moved to the person'],
+  [/^Moved to (?<name>[^]+)$/, 'Moved to {name}'],
+  [/^Linked (?<links>[^]+)$/, 'Linked {links}'],
+  [/^Done$/, 'Done'],
+  [/^Done \(forced: (?<why>[^]+?)\): (?<result>[^]+)$/, 'Done (forced: {why}): {result}'],
+  [/^Done \(forced: (?<why>[^]+?)\)$/, 'Done (forced: {why})'],
+  [/^Done: (?<result>[^]+)$/, 'Done: {result}'],
+  [/^The answer was sent to the session that asked$/, 'The answer was sent to the session that asked'],
+  [/^The answer could not be sent to the session that asked; it is kept here$/, 'The answer could not be sent to the session that asked; it is kept here'],
+  [/^The session that asked was not running; it was started to take the answer$/, 'The session that asked was not running; it was started to take the answer'],
+]
+
+const PHONE_PAGE_FORMS: readonly Form[] = [[/^Port (?<port>\d+) is in use \(another Oyakata\?\)$/, 'Port {port} is in use (another Oyakata?)']]
+
+/** Why the phone's page is not open (see main/mobile.ts), else as the system said it. */
+export const phonePageProblem = (error: string, t: Translate): string => formOf(PHONE_PAGE_FORMS, error, t) ?? error
+
+/** Why a worktree was not made, where that names something (see main/worktrees.ts, moveTarget.ts and sessionRuntime.ts). */
+export const WORKTREE_FORMS: readonly Form[] = [
+  [/^The name (?<name>[^]+) is taken in (?<repo>[^]+)\. Please choose another\.$/, 'The name {name} is taken in {repo}. Please choose another.'],
+  [/^The name (?<name>[^]+) is taken\. Please choose another\.$/, 'The name {name} is taken. Please choose another.'],
+  [/^The name (?<name>[^]+) is taken\. Please try again\.$/, 'The name {name} is taken. Please try again.'],
+  [/^The folder for worktrees is not there: (?<folder>[^]+)$/, 'The folder for worktrees is not there: {folder}'],
+  [/^There is no branch (?<branch>[^]+) to start from\.$/, 'There is no branch {branch} to start from.'],
+  [/^There is no branch (?<branch>[^]+)\.$/, 'There is no branch {branch}.'],
+  [/^Its branch (?<branch>[^]+) is not there either\.$/, 'Its branch {branch} is not there either.'],
+  [/^The branch (?<branch>[^]+) is checked out in another worktree\.$/, 'The branch {branch} is checked out in another worktree.'],
+  [/^The branch (?<branch>[^]+) here and the pull request have gone separate ways\. Rename or delete that branch, then try again\.$/, 'The branch {branch} here and the pull request have gone separate ways. Rename or delete that branch, then try again.'],
+  [/^The branch (?<branch>[^:]+) could not be fetched: it is not on the remote\.$/, 'The branch {branch} could not be fetched: it is not on the remote.'],
+  [/^The branch (?<branch>[^:]+) could not be fetched: (?<error>[^]+)$/, 'The branch {branch} could not be fetched: {error}'],
+  [/^The pull request could not be fetched: (?<error>[^]*)$/, 'The pull request could not be fetched: {error}'],
+  [/^The branch (?<branch>[^]+) there has commits of its own\.$/, 'The branch {branch} there has commits of its own.'],
+  [/^The branch (?<branch>[^]+) there changed\. Look at it again before moving\.$/, 'The branch {branch} there changed. Look at it again before moving.'],
+  [/^The repository (?<folder>[^]+) is not there\.$/, 'The repository {folder} is not there.'],
+]
+
+/** Why a worktree was not made, in the app's own words where they are the app's; git's own stay as they are. In one of several repositories, that one is named first. */
+export function worktreeProblem(error: string, t: Translate): string {
+  const whole = formOf(WORKTREE_FORMS, error, t)
+  if (whole !== null) return whole
+  const own = t(error)
+  if (own !== error) return own
+  const of = /^(?<repo>[^:\n]+): (?<said>[^]+)$/.exec(error)?.groups
+  return of ? `${of.repo}: ${formOf(WORKTREE_FORMS, of.said!, t) ?? t(of.said!)}` : error
+}
+
+const START_FORMS: readonly Form[] = [
+  [/^The folder is not there: (?<folder>[^]+)$/, 'The folder is not there: {folder}'],
+  [/^(?<machine>[^]+): another machine answers to this name now, so the setup command was not run\.$/, '{machine}: another machine answers to this name now, so the setup command was not run.'],
+  [/^The session host on (?<machine>[^]+) must be replaced first, which ends its (?<count>\d+) sessions: its sessions cannot go on with this version \((?<versions>[^)]+)\)$/, 'The session host on {machine} must be replaced first, which ends its {count} sessions: its sessions cannot go on with this version ({versions})'],
+  [/^(?<command>[^]+) was not found on (?<machine>[^]+)\. Install it there, then restart this session\.$/, '{command} was not found on {machine}. Install it there, then restart this session.'],
+]
+
+/** Why a session did not start (see main/sessionRuntime.ts and machineReady.ts), else as the system said it. On another machine, that one is named first. */
+export function whyNotStarted(error: string, t: Translate): string {
+  const whole = formOf(START_FORMS, error, t)
+  if (whole !== null) return whole
+  const own = t(error)
+  if (own !== error) return own
+  const on = /^(?<machine>[^:\n]+): (?<said>[^]+)$/.exec(error)?.groups
+  return on ? `${on.machine}: ${t(on.said!)}` : error
+}
+
+const BOT_FORMS: readonly Form[] = [[/^Its agent stopped \((?<code>[^)]+)\)\.$/, 'Its agent stopped ({code}).']]
+
+/** Why a bot could not wake or look around (see main/botWakes.ts and lookAround.ts), else as its agent said it. */
+export const botProblem = (why: string, t: Translate): string => formOf([...BOT_FORMS, ...START_FORMS], why, t) ?? worktreeProblem(why, t)
+
+/** Whether an answer was sent: said in the answer's own line, after it. */
+export const ITEM_ANSWER_ENDS: Readonly<Record<string, string>> = {
+  'The answer was sent to the session that asked': '(sent to the session that asked)',
+  'The answer could not be sent to the session that asked; it is kept here': '(it could not be sent to the session that asked)',
+  'The session that asked was not running; it was started to take the answer': '(the session that asked was started to take it)',
+}
+
+/** An item's log as shown, newest first: the app's own words translated, an answer and whether it was sent in one line. */
+export function itemLogLines(log: readonly { at: number; by: string; what: string }[], t: Translate): { at: number; by: string; what: string }[] {
+  const lines: { at: number; by: string; what: string }[] = []
+  let answer = false
+  for (const entry of log) {
+    const last = lines.at(-1)
+    if (last && answer && Object.hasOwn(ITEM_ANSWER_ENDS, entry.what)) {
+      last.what += ` ${t(ITEM_ANSWER_ENDS[entry.what]!)}`
+      continue
+    }
+    answer = entry.what.startsWith('Answered: ')
+    lines.push({ ...entry, what: formOf(ITEM_LOG_FORMS, entry.what, t) ?? entry.what })
+  }
+  return lines.reverse()
+}
+
+/** Every text the forms above are shown as, for the test for missing translations. */
+export const HISTORY_TEXTS: readonly string[] = [...[...RUN_FORMS, ...RUN_ENDINGS, ...ITEM_LOG_FORMS, ...PHONE_PAGE_FORMS, ...WORKTREE_FORMS, ...START_FORMS, ...BOT_FORMS].map(([, text]) => text), ...Object.values(ITEM_ANSWER_ENDS)]

@@ -5,9 +5,38 @@
 // session IDs, see layout.ts). Switching workbenches re-arranges views. It never restarts or
 // stops a session, and one session may appear in several workbenches.
 
-export { VENDORS, allVendors, isCustomAgentId, newCustomAgentId, setCustomAgents, setupUrlIn, validCustomAgents, vendorById, vendorProgram, type CustomAgent, type CustomAgentId, type Vendor, type VendorId } from './vendors.ts'
+export { AGENT_REMOVED, VENDORS, allVendors, isCustomAgentId, isRemovedAgent, newCustomAgentId, setCustomAgents, setupUrlIn, validCustomAgents, vendorById, vendorProgram, type CustomAgent, type CustomAgentId, type Vendor, type VendorId } from './vendors.ts'
+import { unknownKeys } from './unknownKeys.ts'
 import { vendorById, type VendorId } from './vendors.ts'
 import { vendorSupports } from './vendorAbilities.ts'
+
+/**
+ * The folder of this computer a conversation left for another machine, as it was then. For a way
+ * back: only when it is still so has nobody gone on in it.
+ */
+export interface MovedFrom {
+  cwd: string
+  commit: string
+  /** Unset: no branch was checked out. */
+  branch?: string
+  /** Its files with the changes not committed, as a tree of git's; unset: there were none. */
+  tree?: string
+  /** The worktree the session had there. */
+  worktree?: SessionWorktree
+}
+
+const GIT_ID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/
+
+function cleanMovedFrom(saved: unknown): MovedFrom | undefined {
+  if (!saved || typeof saved !== 'object') return undefined
+  const { cwd, commit, branch, tree, worktree } = saved as Record<string, unknown>
+  const text = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 4096 && !/[\0\r\n]/.test(v)
+  // Told in part it would say that a folder is as it was when it is not.
+  if (!text(cwd) || !isHere(cwd) || typeof commit !== 'string' || !GIT_ID.test(commit)) return undefined
+  if ((branch !== undefined && !text(branch)) || (tree !== undefined && !(typeof tree === 'string' && GIT_ID.test(tree)))) return undefined
+  const own = cleanWorktree(worktree)
+  return { cwd, commit, ...(branch ? { branch } : {}), ...(tree ? { tree: tree as string } : {}), ...(own ? { worktree: own } : {}) }
+}
 
 export interface Session {
   id: string
@@ -63,6 +92,15 @@ export interface Session {
    * turn. Unset: copy the whole conversation.
    */
   forkAt?: string
+  /**
+   * Claude Code, moved to another machine or back from one: the file on the machine it is on now with
+   * the conversation as it was when it left the other.
+   * Claude Code goes on in a copy of it, and writes that copy's own record only once something is said
+   * in it: until then it starts from this file each time, and the chat shows what is in it.
+   */
+  carried?: string
+  /** Moved to another machine from this computer: where from, and how it was then (see MovedFrom). */
+  movedFrom?: MovedFrom
   /** When the session last did something: a prompt, a reply, a request for approval. Unset until then. */
   lastActiveAt?: number
   /**
@@ -118,25 +156,35 @@ export interface Session {
   launchChecked?: true
   /** What it is doing now, in a line or few, as its agent set it with `oyakata session note` (see cleanNote). */
   note?: string
+  /** The addresses of the pull requests it made outside its own branch, newest last (see pullRequestLinks.ts). */
+  pullRequestLinks?: string[]
   /**
    * The permission mode a person last chose for it: on the New session page, from its chip,
    * as the settings' default, or as `oyakata session new` gave it. Unlike `launch.permission`,
    * which follows what the agent reports about itself, the agent cannot raise it.
    */
   chosenPermission?: string
+  /** Its usage limit stopped it, and the person chose that it go on by itself once that is lifted (see limitWait.ts). */
+  limitWait?: LimitWait
 }
 
 export type SessionView = 'terminal' | 'chat'
 
 import type { SessionWorktree } from './worktrees.ts'
-import { cleanWorktree } from './worktrees.ts'
+import { cleanWorktree, githubWorkItem } from './worktrees.ts'
+import { parseLimitWait, type LimitWait } from './limitWait.ts'
 import { parseTabOrigin, type TabOrigin } from './tabWindow.ts'
 export * from './about.ts'
+export * from './limitWait.ts'
+export * from './handOffOffers.ts'
 export * from './draftText.ts'
 export * from './secretRequest.ts'
 export * from './browserCommand.ts'
 export * from './blame.ts'
 export * from './logLine.ts'
+export * from './pullRequestReview.ts'
+export * from './pullRequestComments.ts'
+export * from './apiKeysInText.ts'
 export * from './diagnostics.ts'
 export * from './gitFailure.ts'
 export * from './status.ts'
@@ -168,18 +216,29 @@ export * from './claudePeers.ts'
 export * from './branchChanges.ts'
 export * from './pullRequests.ts'
 export * from './pullRequestChecks.ts'
+export * from './pullRequestList.ts'
+export * from './conversationSearch.ts'
+export * from './pullRequestLinks.ts'
 export * from './ciResult.ts'
 export * from './projectPullRequests.ts'
+export * from './pullRequestAsk.ts'
 export * from './pullRequestAutoFix.ts'
 export * from './pullRequestWatch.ts'
 export * from './pullRequestCommand.ts'
 export * from './composerPicker.ts'
 export * from './compaction.ts'
+export * from './conflicts.ts'
 export * from './signIn.ts'
 export * from './cliUpdate.ts'
+export * from './worktreeArchive.ts'
 export * from './worktreeSetup.ts'
 export * from './repositoryPreferences.ts'
 export * from './place.ts'
+export * from './seenText.ts'
+export * from './farPort.ts'
+import { isHere } from './place.ts'
+import { isCarriedRecord } from './resume.ts'
+import { cleanPullRequestLinks } from './pullRequestLinks.ts'
 export * from './quickCommands.ts'
 export * from './toolRuns.ts'
 export * from './agentPrompts.ts'
@@ -191,6 +250,7 @@ export * from './yourTurn.ts'
 export * from './worktrees.ts'
 export * from './sessionFlags.ts'
 export * from './sessionFold.ts'
+export * from './workbenchGroups.ts'
 export * from './chatQuote.ts'
 export * from './agentInfo.ts'
 export * from './terminalLinks.ts'
@@ -204,7 +264,9 @@ export * from './quickOpen.ts'
 export * from './agentDefaults.ts'
 export * from './projects.ts'
 export * from './projectShelf.ts'
+export * from './envText.ts'
 export * from './settings.ts'
+export * from './settingsFile.ts'
 export * from './terminalPalette.ts'
 export * from './osc52.ts'
 export * from './usage.ts'
@@ -212,8 +274,11 @@ export * from './usageCount.ts'
 export * from './handoff.ts'
 export * from './windowPlace.ts'
 export * from './history.ts'
+export * from './farConversations.ts'
 export * from './diffNotes.ts'
+export * from './documentNotes.ts'
 export * from './browserPages.ts'
+export * from './otherComputer.ts'
 export * from './closedTabs.ts'
 export * from './pageNotes.ts'
 export * from './statePatch.ts'
@@ -223,7 +288,10 @@ export * from './botWakes.ts'
 export * from './mobile.ts'
 export * from './mobileChanges.ts'
 export * from './botMemoryTidy.ts'
+export * from './secretFiles.ts'
 export * from './mobileFiles.ts'
+export * from './mobileElsewhere.ts'
+export * from './mobileStart.ts'
 export * from './relay.ts'
 export * from './webPush.ts'
 export * from './devData.ts'
@@ -231,6 +299,8 @@ export * from './cli.ts'
 export * from './sessionNewLaunch.ts'
 export * from './ask.ts'
 export * from './sessionSend.ts'
+export * from './flags.ts'
+export * from './farCli.ts'
 export * from './delegatedTurns.ts'
 export * from './agentGuide.ts'
 export * from './accounts.ts'
@@ -238,6 +308,7 @@ export * from './names.ts'
 export * from './hookPaths.ts'
 export * from './hostHeader.ts'
 export * from './scheduled.ts'
+export * from './unknownKeys.ts'
 export * from './scheduleCommand.ts'
 export * from './items.ts'
 export * from './lookAround.ts'
@@ -249,6 +320,7 @@ export * from './sessionCompact.ts'
 export * from './projectFolders.ts'
 import { cleanAccount, hasAccounts, lastAccount, type VendorAccount } from './accounts.ts'
 import { cleanName, cleanNote } from './names.ts'
+import { workbenchGroupNames } from './workbenchGroups.ts'
 import { isScratchFolder } from './projects.ts'
 import { parseDiffNotes, type DiffNote } from './diffNotes.ts'
 import { isWorkbenchColor, nextWorkbenchColor, withWorkbenchColors, type WorkbenchColor } from './workbenchColors.ts'
@@ -261,6 +333,7 @@ import { acpAgentArgs, acpCopiesForTerminal, acpForksChat, acpStartLaunch, usesA
 import { cleanLaunchOptions, handOffPermission, type LaunchOptions } from './launch.ts'
 import { newSessionViewFields, parseSettings, permissionAfterFolderPick, permissionFolderKey, windowsShellPreset, withoutForbiddenPermission, type AppSettings, type WindowsShellPreset } from './settings.ts'
 import { cleanProjectFolders } from './repositoryPreferences.ts'
+import { keepFarConversation, parseFarConversations, type FarConversation } from './farConversations.ts'
 import {
   gridLayout,
   keepKnownSessions,
@@ -299,6 +372,8 @@ export interface Workbench {
    * One shown on a screen stays in the list while it is.
    */
   foldedAt?: number
+  /** The heading it is listed under in the sidebar (see workbenchGroups.ts); none: listed at the top. */
+  group?: string
   /** When it was last switched to or away from (ms since 1970), for the list's "Recently used" order. */
   usedAt?: number
   /** Its colour, for the dots that say which workbench a session is open in (see workbenchColors.ts). */
@@ -332,6 +407,8 @@ export interface AppState {
   browserPages?: BrowserPage[]
   /** Notes on parts of those pages, for an agent (see pageNotes.ts). Unset when there are none. */
   pageNotes?: PageNote[]
+  /** Conversations on other machines whose session was removed (see farConversations.ts). Unset when there are none. */
+  farConversations?: FarConversation[]
 }
 
 export function createInitialState(): AppState {
@@ -406,7 +483,9 @@ export function listedWorkbenches(state: AppState): Workbench[] {
   const sorted = [...state.workbenches]
   if (sort === 'recent') sorted.sort((a, b) => (b.usedAt ?? 0) - (a.usedAt ?? 0))
   if (sort === 'name') sorted.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
-  return [...sorted.filter((w) => !behindMoreWorkbench(w)), ...sorted.filter(behindMoreWorkbench)]
+  const awake = sorted.filter((w) => !behindMoreWorkbench(w))
+  // Those in no group first, then each group's, as the sidebar lists them under their headings.
+  return [...awake.filter((w) => !w.group), ...workbenchGroupNames(state).flatMap((name) => awake.filter((w) => w.group === name)), ...sorted.filter(behindMoreWorkbench)]
 }
 
 /** Whether a workbench is behind the list's "Show more": asleep, or put there by hand (before one shown on a screen is kept in the list). */
@@ -520,6 +599,8 @@ export function handOffSession(
     ...newSessionViewFields(state.settings, toVendor),
     // Taking over the work in its worktree: neither is removed with the worktree while the other is there.
     ...(from.worktree ? { worktree: from.worktree } : {}),
+    // The work may be in the folders added to the source as well.
+    ...(from.addedFolders ? { addedFolders: from.addedFolders } : {}),
   }
   // It takes over asking as much as the source was set to: never less (see handOffPermission).
   const permission = handOffPermission(from.vendor, from.chosenPermission, toVendor)
@@ -624,6 +705,7 @@ function copyConversationToTab(state: AppState, from: Session, id: string, chatT
     title: chatTitle ?? from.title,
     createdAt: Date.now(),
     ...(copy ? { vendorSessionId: copy } : { forkOf: from.vendorSessionId }),
+    ...(from.carried && !copy ? { carried: from.carried } : {}),
     ...(from.vendor === 'codex' ? { titleTracksCodex: true } : {}),
     ...(forkAt ? { forkAt } : {}),
     ...(chatTitle === undefined ? {} : { chatOnly: true, view: 'chat' }),
@@ -631,6 +713,7 @@ function copyConversationToTab(state: AppState, from: Session, id: string, chatT
     ...(from.account ? { account: from.account } : {}),
     ...(from.chosenPermission ? { chosenPermission: from.chosenPermission } : {}),
     ...(from.worktree ? { worktree: from.worktree } : {}),
+    ...(from.addedFolders ? { addedFolders: from.addedFolders } : {}),
   }
   const withSession = { ...state, sessions: [...state.sessions, session] }
   const layoutOf = (l: LayoutNode) => {
@@ -671,7 +754,7 @@ function mainFolderOf(s: Pick<Session, 'cwd' | 'worktree'>): string {
  * A worktree's folder is not listed on its own: it counts as the repository's main folder
  * (a worktree is chosen from that folder's own worktree menu).
  */
-export function recentFolders(sessions: Session[], limit = 6): string[] {
+export function recentFolders(sessions: readonly Session[], limit = 6): string[] {
   const used = sessions
     .filter((s) => !s.draft && s.cwd)
     .map((s) => ({ cwd: mainFolderOf(s), at: s.lastActiveAt ?? s.createdAt }))
@@ -686,6 +769,16 @@ export function recentFolders(sessions: Session[], limit = 6): string[] {
     if (out.length === limit) break
   }
   return out
+}
+
+/** The same, of this computer only: for what cannot start a session on another machine yet (a schedule, a phone). */
+export function recentFoldersHere(sessions: readonly Session[], limit = 6): string[] {
+  return recentFolders(sessions.filter((s) => isHere(s.cwd)), limit)
+}
+
+/** The same, of the other machines only: the main folders of the repositories sessions there are in. */
+export function mainFoldersThere(sessions: readonly Session[]): string[] {
+  return recentFolders(sessions.filter((s) => !isHere(s.cwd)), Infinity)
 }
 
 /**
@@ -889,6 +982,20 @@ export function setSessionPullRequest(state: AppState, id: string, number: numbe
   }
 }
 
+/** Links a GitHub issue (by its address) to a session in place of the one it had, or with `null` takes the link away. */
+export function setSessionGithubLink(state: AppState, id: string, url: string | null): AppState {
+  const item = url === null ? null : githubWorkItem(url)
+  if (item === undefined) return state
+  return {
+    ...state,
+    sessions: state.sessions.map((s) => {
+      if (s.id !== id || !s.worktree) return s
+      const { githubLink: _old, ...tree } = s.worktree
+      return { ...s, worktree: item ? { ...tree, githubLink: item.url } : tree }
+    }),
+  }
+}
+
 export function setSessionNote(state: AppState, id: string, note: string): AppState {
   const clean = cleanNote(note)
   return {
@@ -934,10 +1041,15 @@ export function setSessionView(state: AppState, id: string, view: SessionView): 
   }
 }
 
-/** Removes a session everywhere. The caller is responsible for stopping its process. */
-export function removeSession(state: AppState, id: string): AppState {
+/**
+ * Removes a session everywhere. The caller is responsible for stopping its process. A conversation
+ * on another machine is kept for the history, unless its folder was deleted too (`folderGone`):
+ * it could not be resumed there.
+ */
+export function removeSession(state: AppState, id: string, options: { folderGone?: boolean } = {}): AppState {
+  const session = state.sessions.find((s) => s.id === id)
   return {
-    ...state,
+    ...(session && !options.folderGone ? keepFarConversation(state, session) : state),
     sessions: state.sessions.filter((s) => s.id !== id),
     workbenches: state.workbenches.map((w) => ({ ...w, layout: clearSession(w.layout, id) })),
   }
@@ -1047,6 +1159,34 @@ export function draftIds(raw: unknown): string[] {
   return (sessions as ({ id?: unknown; draft?: unknown } | null)[]).flatMap((x) => (x?.draft && typeof x.id === 'string' ? [x.id] : []))
 }
 
+/** A workbench as saved, as parseState reads it: a key it reads goes here, and in WORKBENCH_KEYS. */
+interface SavedWorkbench { id: string; name: string; layout: unknown; asleep?: unknown; foldedAt?: unknown; group?: unknown; usedAt?: unknown; recentLocalPages?: unknown; recentLocalPageTimes?: unknown; color?: unknown; focusedPaneId?: unknown; from?: unknown }
+
+// The keys this version reads, of a workbench and of the state: the others are kept as they were
+// (see unknownKeys). A key read and not named here would be kept unchecked, so each list is held to
+// its type, and fails to compile when a key of the type is missing.
+const WORKBENCH_KEY_LIST = ['id', 'name', 'layout', 'asleep', 'foldedAt', 'group', 'usedAt', 'recentLocalPages', 'recentLocalPageTimes', 'color', 'focusedPaneId', 'from'] as const satisfies readonly (keyof SavedWorkbench)[]
+const STATE_KEY_LIST = ['version', 'sessions', 'workbenches', 'activeWorkbenchId', 'settings', 'shareUsageCounts', 'chosenPermissions', 'diffNotes', 'browserPages', 'pageNotes', 'farConversations'] as const satisfies readonly (keyof AppState)[]
+const everyKeyListed: [Exclude<keyof SavedWorkbench, (typeof WORKBENCH_KEY_LIST)[number]>, Exclude<keyof AppState, (typeof STATE_KEY_LIST)[number]>] extends [never, never] ? true : never = true
+void everyKeyListed
+const WORKBENCH_KEYS: ReadonlySet<string> = new Set(WORKBENCH_KEY_LIST)
+const STATE_KEYS: ReadonlySet<string> = new Set(STATE_KEY_LIST)
+
+
+/**
+ * The versions of the state this version reads. Through 1.x none is added: a version before one
+ * that adds it could not read the state, so going back would lose it. A change goes in under new
+ * keys instead.
+ */
+export const STATE_VERSIONS: readonly number[] = [1, 2]
+
+/** What a state read from disk is to this version: a later version number is one a newer version wrote. */
+export function stateVerdict(raw: unknown): 'usable' | 'newer' | 'unusable' {
+  const version = raw && typeof raw === 'object' ? (raw as { version?: unknown }).version : undefined
+  if (typeof version === 'number' && Number.isInteger(version) && version > Math.max(...STATE_VERSIONS)) return 'newer'
+  return parseState(raw, { drafts: true }) ? 'usable' : 'unusable'
+}
+
 /**
  * Validates state loaded from disk. Returns null if it is unusable. State
  * saved before free layout (version 1, fixed grids) is converted.
@@ -1058,17 +1198,17 @@ export function draftIds(raw: unknown): string[] {
 export function parseState(raw: unknown, options: { drafts?: boolean } = {}): AppState | null {
   if (!raw || typeof raw !== 'object') return null
   const s = raw as { version?: unknown; sessions?: unknown; workbenches?: unknown; activeWorkbenchId?: unknown; chosenPermissions?: unknown; shareUsageCounts?: unknown }
-  if ((s.version !== 1 && s.version !== 2) || !Array.isArray(s.sessions) || !Array.isArray(s.workbenches)) return null
+  if (!STATE_VERSIONS.includes(s.version as number) || !Array.isArray(s.sessions) || !Array.isArray(s.workbenches)) return null
   // An entry that is not an object (a `null` where a session was, from a list with a hole in it when it was
   // written), or a session with no ID, would stop every read of the state, the app's start too: it is left out.
   const entries = <T,>(list: unknown[], keep: (x: object) => boolean): T[] => list.filter((x): x is T => !!x && typeof x === 'object' && keep(x))
   const savedSessions = entries<Session>(s.sessions, (x) => typeof (x as { id?: unknown }).id === 'string')
-  const savedWorkbenches = entries<{ id: string; name: string; layout: unknown; asleep?: unknown; foldedAt?: unknown; usedAt?: unknown; recentLocalPages?: unknown; recentLocalPageTimes?: unknown; color?: unknown; focusedPaneId?: unknown; from?: unknown }>(s.workbenches, () => true)
+  const savedWorkbenches = entries<SavedWorkbench>(s.workbenches, () => true)
   if (savedWorkbenches.length === 0) return null
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
   const sessions = savedSessions.filter((x) => options.drafts || !x.draft).map((x) => {
-    const { vendorSessionId, clearedAt, addedFolders, account, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, foldedAt, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, yourTurnAt, askedByAgent, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, chosenPermission, ...rest } = x as Session & {
+    const { vendorSessionId, clearedAt, addedFolders, account, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, foldedAt, carried, movedFrom, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, yourTurnAt, askedByAgent, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, pullRequestLinks, chosenPermission, limitWait, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
@@ -1089,6 +1229,8 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
       if (typeof archivedAt === 'number' && Number.isFinite(archivedAt) && archivedAt > 0) out.archivedAt = archivedAt
     } else {
       if (personPending === true) out.personPending = true
+      const wait = parseLimitWait(limitWait)
+      if (wait) out.limitWait = wait
       if (pinned === true) out.pinned = true
       if (unread === true) {
         out.unread = true
@@ -1114,6 +1256,8 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     if (typeof nestedUnder === 'string' && (nestedUnder === '' || /^[\w-]{1,100}$/.test(nestedUnder))) out.nestedUnder = nestedUnder
     if (launchChecked === true || out.launchedFrom) out.launchChecked = true
     if (typeof note === 'string' && cleanNote(note)) out.note = cleanNote(note)
+    const links = cleanPullRequestLinks(pullRequestLinks)
+    if (links) out.pullRequestLinks = links
     if (typeof chosenPermission === 'string' && /^[\w-]{1,40}$/.test(chosenPermission)) out.chosenPermission = chosenPermission
     if (isSessionConversationId(out.vendor, vendorSessionId)) out.vendorSessionId = vendorSessionId
     const folders = Array.isArray(addedFolders) ? cleanProjectFolders(addedFolders, out.cwd) : undefined
@@ -1131,6 +1275,9 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
       out.forkOf = forkOf
       if ((out.vendor === 'claude' || out.chatOnly) && isValidVendorSessionId(forkAt)) out.forkAt = forkAt
     }
+    if (out.vendor === 'claude' && out.chatOnly && (out.vendorSessionId || out.forkOf) && isCarriedRecord(carried)) out.carried = carried
+    const from = out.vendor === 'claude' && out.chatOnly && !isHere(out.cwd) ? cleanMovedFrom(movedFrom) : undefined
+    if (from) out.movedFrom = from
     return out
   })
   // Archived sessions are in no workbench (an older version that knew no archive may have put one back).
@@ -1138,11 +1285,14 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   const workbenches = withWorkbenchColors(savedWorkbenches.map((w): Workbench => {
     const layout = keepKnownSessions((s.version === 1 ? migrateGrid(w.layout) : usableLayout(w.layout)) ?? gridLayout(2, 1), ids)
     return {
+      // What a newer version saved that this one does not know is kept, for going back to it.
+      ...unknownKeys(w, WORKBENCH_KEYS),
       id: w.id,
       name: w.name,
       layout,
       ...(w.asleep === true ? { asleep: true } : {}),
       ...(typeof w.foldedAt === 'number' && Number.isFinite(w.foldedAt) ? { foldedAt: w.foldedAt } : {}),
+      ...(typeof w.group === 'string' && cleanName(w.group) ? { group: cleanName(w.group) } : {}),
       ...(typeof w.usedAt === 'number' && Number.isFinite(w.usedAt) ? { usedAt: w.usedAt } : {}),
       ...(isWorkbenchColor(w.color) ? { color: w.color } : {}),
       ...parseLocalHistory(w.recentLocalPages, w.recentLocalPageTimes),
@@ -1159,7 +1309,9 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   const browserPages = parseBrowserPages((raw as { browserPages?: unknown }).browserPages)
   // Notes on pages still open.
   const pageNotes = parsePageNotes((raw as { pageNotes?: unknown }).pageNotes).filter((n) => browserPages.some((p) => p.id === n.pageId))
+  const farConversations = parseFarConversations((raw as { farConversations?: unknown }).farConversations)
   const state: AppState = {
+    ...unknownKeys(raw, STATE_KEYS),
     version: 2,
     ...(s.shareUsageCounts !== undefined ? { shareUsageCounts: s.shareUsageCounts === true } : {}),
     sessions,
@@ -1170,6 +1322,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     ...(diffNotes.length ? { diffNotes } : {}),
     ...(browserPages.length ? { browserPages } : {}),
     ...(pageNotes.length ? { pageNotes } : {}),
+    ...(farConversations.length ? { farConversations } : {}),
   }
   // A page whose tab is in no layout (closed by a version that knew no pages) is let go.
   return forgetClosedPages(state)
@@ -1179,6 +1332,7 @@ export * from './cloneAddress.ts'
 /** A file the app keeps that was found damaged or could not be read as it started. */
 export interface SavedFileProblem {
   name: string
-  /** restored: the copy before it is used; lost: there is none; held: not read, and not written over. */
-  what: 'restored' | 'lost' | 'held'
+  /** restored: the copy before it is used; lost: there is none; held: not read, and not written over;
+   * newer: a newer version wrote it, and it is not written over. */
+  what: 'restored' | 'lost' | 'held' | 'newer'
 }

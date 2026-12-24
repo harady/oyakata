@@ -6,22 +6,45 @@
 // (now, or by GitHub's auto-merge once checks and reviews allow), and ask people to review it.
 
 import { execFileHidden } from '../shared/hiddenChild'
-import { appendFileSync, existsSync, readFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import {
+  type ChecksAnswer,
   type GithubReference,
+  type LinkedPullRequest,
+  type ListedPullRequest,
+  type Session,
+  type SessionStatus,
   actionsJobOf,
   failingChecks,
   FIX_LOG_CHECKS,
   fixChecksMessage,
-  gitHubReadError,
+  filesHead, gitHubReadError,
   isGitHubLogin,
   logTail,
   MERGE_METHODS,
   mergeMethodOf,
+  type MergeMethod,
   parseGitHubBudget,
+  COMMENT_MAX,
+  commentArrived,
+  linesUnder,
+  parseResolvedThreads,
+  RESOLVED_THREADS_QUERY,
+  type CommentThere,
   parsePullRequestActivity,
   parsePullRequestChecks,
+  parseChecksAnswer,
+  parsePersonalAnswer,
+  personalAnswerCut,
+  personalQuestion,
+  checksQuestion,
+  CHECKS_MOST,
+  CHECKS_PER_QUESTION,
+  pullRequestAddress,
+  pullRequestName,
+  pullRequestRepository,
+  checksStillShown,
   parsePullRequestCommits,
   parsePullRequestFiles,
   parsePullRequestNumbers,
@@ -31,6 +54,7 @@ import {
   PROJECT_PULL_REQUEST_FIELDS,
   PROJECT_PULL_REQUEST_LIMIT,
   pullRequestActivityArgs,
+  githubWorkItem,
   pullRequestAsked,
   pullRequestToMerge,
   reviewerChoices,
@@ -47,10 +71,13 @@ import {
   type PullRequestCheck,
   type PullRequestToWorkOn,
 } from '@oyakata/core'
+import { isFar } from './farFiles'
+import { farRepositoryName, repositoryToAgree } from './farRepositories'
+import { farHeadOfOurs, farRepositoryRoot } from './farWorktrees'
 import { isFullPath, isLocalPath } from './pathChecks'
 import { git, repositoryRoot, SAFE_GIT_ENV } from './worktrees'
 import { headOfOurs, type WatchRead } from './pullRequestWatches'
-import { GITHUB_REACTIONS, type GithubReferencesReply, type GitHubIssue, type PullRequestReviewComment, type PullRequestStateReply, type PullRequestMergeView, type PullRequestPartsReply, type PullRequestReviewers, type ProjectPullRequestsReply, type PublishResult, type PullRequestDraft, type PullRequestDraftResult, type RepositoryDraft, type ReviewCommentWrite } from '../shared/api'
+import { GITHUB_REACTIONS, type FixChecksReply, type GithubReferencesReply, type GitHubIssue, type PullRequestReviewComment, type PullRequestStateReply, type PullRequestMergeView, type PullRequestPartsReply, type PullRequestReviewers, type ProjectPullRequestsReply, type PublishResult, type PullRequestDraft, type PullRequestDraftResult, type RepositoryDraft, type ReviewCommentWrite } from '../shared/api'
 
 /** After a failed lookup (no gh, signed out, offline, rate limited), the repository is left alone this long. */
 const RETRY_AFTER_MS = 10 * 60_000
@@ -64,6 +91,7 @@ const tied = new Map<string, Map<string, number>>()
 /** What each repository's lookup last used of `tied`: a change of it is looked up again at once. */
 const tiedSeen = new Map<string, string>()
 const failedAt = new Map<string, number>()
+const lookedAt = new Map<string, number>()
 const looking = new Map<string, Promise<void>>()
 const changing = new Set<string>()
 
@@ -95,6 +123,7 @@ function look(root: string): Promise<void> {
   if (running) return running
   const wanted = tied.get(root)
   tiedSeen.set(root, tiedKey(root))
+  lookedAt.set(root, Date.now())
   const p = listOf(root)
     .then(async (json) => {
       const byBranch = parsePullRequests(json)
@@ -127,7 +156,10 @@ const tiedKey = (root: string) => JSON.stringify([...(tied.get(root) ?? [])].sor
  * GitHub finds by the branch's name.
  */
 export async function pullRequestsOf(roots: readonly unknown[], links?: unknown): Promise<Record<string, Record<string, PullRequest>>> {
-  const wanted = [...new Set(roots.filter(isFullPath))].slice(0, 50)
+  const given = [...new Set(roots.filter((root): root is string => isFullPath(root) || isFar(root)))].slice(0, 50)
+  // One on a machine that has not said which repository it is, or that is not on GitHub, is not asked about: that is no failure.
+  const named = await Promise.all(given.map(async (root) => !isFar(root) || Boolean(await farRepositoryName(root)) || Boolean(process.env.OYAKATA_E2E_PULL_REQUESTS)))
+  const wanted = given.filter((_, i) => named[i])
   if (Array.isArray(links)) {
     for (const root of wanted) tied.delete(root)
     for (const link of links.slice(0, 500)) {
@@ -149,24 +181,51 @@ export async function pullRequestsOf(roots: readonly unknown[], links?: unknown)
 
 /** The answer when no such pull request is there: a text the window translates, with its `{number}`. */
 const NOT_IN_REPOSITORY = 'There is no pull request #{number} in this repository.'
+const NEITHER_IN_REPOSITORY = 'There is no issue or pull request #{number} in this repository.'
+
+/** The address of the issue with this number in a repository, or undefined when there is none. */
+async function issueNumbered(root: string, number: number): Promise<string | undefined> {
+  const stand = process.env.OYAKATA_E2E_GITHUB_ISSUES
+  let url: unknown
+  try {
+    if (stand) url = (JSON.parse(readFileSync(stand, 'utf8')) as { number: number; url: string }[]).find((i) => i.number === number)?.url
+    else {
+      const result = await gh(root, ['issue', 'view', String(number), '--json', 'url'])
+      if (!result.failed) url = (JSON.parse(result.out) as { url?: unknown }).url
+    }
+  } catch {
+    return undefined
+  }
+  const item = githubWorkItem(url)
+  return item?.kind === 'issues' ? item.url : undefined
+}
 
 /**
- * A pull request a person names to tie to a session's branch: "#42", "42" or its page's address. The
- * pull request as found in the session's own repository, or why it cannot be tied.
+ * A pull request a person names to tie to a session's branch, or an issue to link to it: "#42", "42"
+ * or its page's address. The pull request as found in the session's own repository, the issue's
+ * address, or why neither can be linked. An issue's address may be of any repository, and is taken as
+ * it is, as on the New session page.
  */
-export async function pullRequestToTie(root: unknown, text: unknown): Promise<{ ok: true; pullRequest: PullRequest } | { ok: false; error: string; number?: number }> {
+export async function pullRequestToTie(root: unknown, text: unknown): Promise<{ ok: true; pullRequest: PullRequest } | { ok: true; issue: string } | { ok: false; error: string; number?: number }> {
+  const issue = githubWorkItem(text)
+  if (issue?.kind === 'issues') return { ok: true, issue: issue.url }
   const asked = pullRequestAsked(text)
-  if (typeof root !== 'string' || !isFullPath(root) || !asked) return { ok: false, error: 'Give a pull request as its number (#42) or the address of its page.' }
+  if (typeof root !== 'string' || !(isFullPath(root) || isFar(root)) || !asked) return { ok: false, error: 'Give an issue or pull request as its number (#42) or the address of its page.' }
   const stand = process.env.OYAKATA_E2E_PULL_REQUESTS
   let pr: PullRequest | undefined
   if (stand) {
     pr = parsePullRequestNumbers(readFileSync(stand, 'utf8'))[asked.number]
   } else {
     const result = await gh(root, ['pr', 'view', String(asked.number), '--json', PULL_REQUEST_FIELDS])
-    if (result.failed) return result.kind === 'failed' ? { ok: false, error: NOT_IN_REPOSITORY, number: asked.number } : { ok: false, error: GITHUB_READ_MESSAGES[result.kind] }
-    pr = parsePullRequestNumbers(`[${result.out}]`)[asked.number]
+    if (result.failed && result.kind !== 'failed') return { ok: false, error: GITHUB_READ_MESSAGES[result.kind] }
+    if (!result.failed) pr = parsePullRequestNumbers(`[${result.out}]`)[asked.number]
   }
-  if (!pr) return { ok: false, error: NOT_IN_REPOSITORY, number: asked.number }
+  if (!pr) {
+    // Issues and pull requests share their numbers: one that is no pull request may be an issue.
+    const numbered = asked.repo ? undefined : await issueNumbered(root, asked.number)
+    if (numbered) return { ok: true, issue: numbered }
+    return { ok: false, error: asked.repo ? NOT_IN_REPOSITORY : NEITHER_IN_REPOSITORY, number: asked.number }
+  }
   // An address names its repository: the same one the number was found in.
   if (asked.repo && !pr.url.toLowerCase().startsWith(`https://github.com/${asked.repo}/pull/`)) return { ok: false, error: 'That pull request is in another repository.' }
   return { ok: true, pullRequest: pr }
@@ -209,7 +268,7 @@ export function pullRequestPage(root: unknown, branch: unknown): string | null {
  * A pull request the app has found in the repository, by its number: a session's branch's, or one
  * its project's list read. Only these are read or written by number, never one the page names.
  */
-function knownPullRequest(root: string, number: number): PullRequest | undefined {
+export function knownPullRequest(root: string, number: number): PullRequest | undefined {
   const ofBranch = Object.values(found.get(root) ?? {}).find((pr) => pr.number === number)
   if (ofBranch) return ofBranch
   const listed = projectPullsRead.get(root)?.reply
@@ -233,17 +292,29 @@ async function viewOf(root: string, n: number): Promise<{ json: string } | { err
   return { error: GITHUB_READ_MESSAGES[result.kind] }
 }
 
+/** The repository a folder is in, here or on another machine; or why there is none. */
+async function repositoryOf(folder: unknown): Promise<{ root: string } | { error: string }> {
+  if (!isLocalPath(folder) && !isFar(folder)) return { error: 'There is no folder.' }
+  try {
+    const root = await (isFar(folder) ? farRepositoryRoot(folder) : repositoryRoot(folder))
+    return root ? { root } : { error: 'The folder is not in a git repository.' }
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) }
+  }
+}
+
 /**
  * The pull request a person names (its number, its page, or `gh pr checkout <n>`), in the
  * repository of a folder, as GitHub has it: to show before a worktree is made on it, and to make it.
  */
 export async function viewPullRequest(folder: unknown, text: unknown): Promise<{ ok: true; pullRequest: PullRequestToWorkOn } | { ok: false; error: string }> {
-  if (!isFullPath(folder)) return { ok: false, error: 'There is no folder.' }
+  if (!isFullPath(folder) && !isFar(folder)) return { ok: false, error: 'There is no folder.' }
   const asked = pullRequestAsked(text)
   if (!asked) return { ok: false, error: 'Enter a pull request number (#42) or URL.' }
-  const root = await repositoryRoot(folder)
-  if (!root) return { ok: false, error: 'The folder is not in a git repository.' }
-  const got = await viewOf(root, asked.number)
+  const of = isFar(folder) ? await repositoryOf(folder) : { root: await repositoryRoot(folder) }
+  if ('error' in of) return { ok: false, error: of.error }
+  if (!of.root) return { ok: false, error: 'The folder is not in a git repository.' }
+  const got = await viewOf(of.root, asked.number)
   if ('error' in got) return { ok: false, error: got.error }
   const pullRequest = parsePullRequestView(got.json)
   if (!pullRequest) return { ok: false, error: 'The pull request could not be read.' }
@@ -258,7 +329,7 @@ const CHECKS_FRESH_MS = 20_000
 const checksRead = new Map<string, { at: number; checks: PullRequestCheck[] }>()
 const checksReading = new Map<string, Promise<PullRequestCheck[] | null>>()
 
-const GITHUB_READ_MESSAGES: Record<GitHubReadError, string> = {
+export const GITHUB_READ_MESSAGES: Record<GitHubReadError, string> = {
   'missing-cli': 'The GitHub CLI (gh) is needed, signed in to GitHub. Install it from cli.github.com, then run gh auth login.',
   authentication: 'Sign in to GitHub with the GitHub CLI first (gh auth login).',
   forbidden: 'GitHub did not allow access. Check with gh auth status that the signed-in account can reach this repository.',
@@ -268,16 +339,36 @@ const GITHUB_READ_MESSAGES: Record<GitHubReadError, string> = {
   failed: 'The GitHub request failed.',
 }
 
-/** A rate limit applies across repositories. The budget probe is still available on request. */
-function gh(root: string | undefined, args: string[], maxBuffer = 4 * 1024 * 1024, budgetProbe = false, credential?: { token?: string; input?: string }):
-  Promise<{ out: string; failed: false } | { out: string; err: string; kind: GitHubReadError; failed: true }> {
+type GhResult = { out: string; failed: false } | { out: string; err: string; kind: GitHubReadError; failed: true }
+
+/** The commands of gh that find their repository by the folder they run in; the others name it, or need none. */
+const BY_FOLDER = ['pr', 'issue']
+
+/** A write that ended with no answer from GitHub: neither refused by it nor never sent, so it may be done all the same. */
+const noAnswer = (sent: Extract<GhResult, { failed: true }>) =>
+  !['rate-limited', 'missing-cli', 'authentication'].includes(sent.kind) && !/HTTP 4\d\d/.test(sent.err)
+
+/**
+ * A rate limit applies across repositories. The budget probe is still available on request. For a
+ * repository on another machine it runs here all the same, told only which one it is (see farRepositories.ts).
+ */
+export async function gh(root: string | undefined, args: string[], maxBuffer = 4 * 1024 * 1024, budgetProbe = false, credential?: { token?: string; input?: string }): Promise<GhResult> {
+  if (root === undefined || !isFar(root)) return runGh({ cwd: root }, args, maxBuffer, budgetProbe, credential)
+  if (!BY_FOLDER.includes(args[0]!) || args.includes('--repo')) return runGh({}, args, maxBuffer, budgetProbe, credential)
+  const name = await farRepositoryName(root)
+  // As gh says it of a folder here, for those that tell the two apart.
+  if (!name) return { out: '', err: name === null ? 'none of the git remotes point to GitHub' : 'That machine is not connected.', kind: 'failed', failed: true }
+  return runGh({ repository: name }, args, maxBuffer, budgetProbe, credential)
+}
+
+function runGh(where: { cwd?: string; repository?: string }, args: string[], maxBuffer: number, budgetProbe: boolean, credential?: { token?: string; input?: string }): Promise<GhResult> {
   if (!budgetProbe && Date.now() < rateLimitedUntil) {
     return Promise.resolve({ out: '', err: GITHUB_READ_MESSAGES['rate-limited'], kind: 'rate-limited', failed: true })
   }
   return new Promise((resolve) => {
     // gh runs git in the repository to find it on GitHub: no command its configuration names runs.
-    const child = execFileHidden('gh', args, { cwd: root, timeout: GH_TIMEOUT_MS, maxBuffer,
-      env: { ...process.env, ...SAFE_GIT_ENV, GH_PROMPT_DISABLED: '1', ...(credential?.token ? { GH_TOKEN: credential.token } : {}) },
+    const child = execFileHidden('gh', args, { cwd: where.cwd, timeout: GH_TIMEOUT_MS, maxBuffer,
+      env: { ...process.env, ...SAFE_GIT_ENV, GH_PROMPT_DISABLED: '1', ...(where.repository ? { GH_REPO: `github.com/${where.repository}` } : {}), ...(credential?.token ? { GH_TOKEN: credential.token } : {}) },
     }, (err, stdout, stderr) => {
       const out = String(stdout ?? '')
       if (!err) return resolve({ out, failed: false })
@@ -327,13 +418,13 @@ export async function pullRequestActivity(root: unknown, number: unknown): Promi
   return activity ? { ok: true, activity } : { ok: false, error: GITHUB_READ_MESSAGES.failed }
 }
 
-type ReviewCommentResult = { ok: true; comments: PullRequestReviewComment[] } | { ok: false; error: string }
+type ReviewCommentResult = { ok: true; /** There may be older ones, not read. */ more: boolean; comments: PullRequestReviewComment[] } | { ok: false; error: string }
 type ReviewActorResult = { ok: true; login: string } | { ok: false; error: string }
 type ReviewWriteResult = { ok: true } | { ok: false; error: string }
 const REVIEW_COMMENTS_LIMIT = 30
 const writingReviewComments = new Set<string>()
 
-function reviewResource(root: unknown, number: unknown) {
+export function reviewResource(root: unknown, number: unknown) {
   if (typeof root !== 'string' || typeof number !== 'number') return null
   const pr = knownPullRequest(root, number)
   const asked = pullRequestAsked(pr?.url)
@@ -344,7 +435,7 @@ function reviewResource(root: unknown, number: unknown) {
 function reviewRow(raw: unknown, pull: string): PullRequestReviewComment | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as { id?: number; in_reply_to_id?: number; path?: string; line?: number; original_line?: number;
-    body?: string; user?: { login?: string; type?: string }; author_association?: string; reactions?: { total_count?: number }; pull_request_url?: string }
+    body?: string; user?: { login?: string; type?: string }; author_association?: string; reactions?: { total_count?: number }; pull_request_url?: string; created_at?: string; diff_hunk?: string }
   if (typeof r.pull_request_url !== 'string' || r.pull_request_url.toLowerCase() !== `https://api.github.com/${pull}`.toLowerCase() ||
       !Number.isSafeInteger(r.id) || r.id! <= 0 || typeof r.path !== 'string' || typeof r.body !== 'string') return null
   const line = r.line ?? r.original_line
@@ -352,14 +443,78 @@ function reviewRow(raw: unknown, pull: string): PullRequestReviewComment | null 
     path: r.path.slice(0, 1000), line: Number.isSafeInteger(line) ? line : undefined,
     body: r.body.slice(0, 8000), author: typeof r.user?.login === 'string' ? r.user.login.slice(0, 100) : '',
     reactions: Number.isSafeInteger(r.reactions?.total_count) ? r.reactions!.total_count! : 0,
-    association: typeof r.author_association === 'string' ? r.author_association.slice(0, 40) : undefined, bot: r.user?.type === 'Bot' || undefined }
+    association: typeof r.author_association === 'string' ? r.author_association.slice(0, 40) : undefined, bot: r.user?.type === 'Bot' || undefined,
+    at: typeof r.created_at === 'string' && Number.isFinite(Date.parse(r.created_at)) ? r.created_at : undefined,
+    under: typeof r.diff_hunk === 'string' ? linesUnder(r.diff_hunk) : undefined }
 }
 
 /** Fixtures serve the same REST records as gh. Never send a request while the review fixture is active. */
-function reviewFixture(): { login: string; comments: unknown[]; fail?: boolean } | undefined {
+interface ReviewFixture { login: string; comments: unknown[]; fail?: boolean; /** The first comments of the resolved threads; 'fail' when that cannot be read. */ resolved?: number[] | 'fail'; /** The answer to the next write is lost, after it arrived or before. */ lose?: 'after' | 'before' }
+function reviewFixture(): ReviewFixture | undefined {
   const stand = process.env.OYAKATA_E2E_REVIEW_COMMENTS
   if (stand) return JSON.parse(readFileSync(stand, 'utf8'))
 }
+
+/** A comment sent in the isolated test: written down, and there from then on unless it was lost on its way. */
+function standInWrite(stand: ReviewFixture, asked: ReviewCommentWrite, body: string, pull: string): Awaited<ReturnType<typeof gh>> {
+  const path = process.env.OYAKATA_E2E_REVIEW_COMMENTS!
+  appendFileSync(path + '.writes', JSON.stringify(asked) + '\n')
+  const { lose, ...rest } = stand
+  if (lose !== 'before' && asked.kind === 'reply') {
+    const root = stand.comments.find((c) => (c as { id?: unknown }).id === asked.id) as object
+    rest.comments = [{ ...root, id: Date.now(), in_reply_to_id: asked.id, body, user: { login: stand.login }, reactions: undefined, created_at: new Date().toISOString() }, ...stand.comments]
+  } else if (lose !== 'before' && asked.kind === 'comment' && process.env.OYAKATA_E2E_PULL_REQUEST_VIEW) {
+    const view = process.env.OYAKATA_E2E_PULL_REQUEST_VIEW
+    const all = JSON.parse(readFileSync(view, 'utf8')) as Record<string, { comments: unknown[] }>
+    all[pull.split('/').pop()!]!.comments.push({ databaseId: Date.now(), author: { login: stand.login }, body, createdAt: new Date().toISOString() })
+    writeFileSync(view, JSON.stringify(all))
+  }
+  writeFileSync(path, JSON.stringify(rest))
+  return lose ? { out: '', err: 'timed out', kind: 'unreachable', failed: true } : { out: '{}', failed: false }
+}
+
+const CONVERSATION_QUERY = 'query($owner:String!,$repo:String!,$number:Int!) { repository(owner:$owner,name:$repo) { pullRequest(number:$number) {' +
+  ' comments(last:50) { nodes { databaseId author { login } body } } } } }'
+
+/** The newest comments there are now where one goes: under the comments on lines, or on the pull request itself. */
+async function commentsThere(target: NonNullable<ReturnType<typeof reviewResource>>, onLines: boolean, stand: ReviewFixture | undefined, token?: string):
+  Promise<{ ok: true; there: CommentThere[] } | { ok: false; error: string }> {
+  const [, owner, repo] = target.repository.split('/')
+  const number = target.pull.split('/').pop()!
+  const read = stand ? { out: onLines ? JSON.stringify(stand.comments) : JSON.stringify((JSON.parse(readFileSync(process.env.OYAKATA_E2E_PULL_REQUEST_VIEW!, 'utf8')) as Record<string, { comments: unknown[] }>)[number]!.comments), failed: false } as const
+    : await gh(target.root, onLines ? ['api', '--hostname', 'github.com', `${target.pull}/comments?per_page=100&sort=created&direction=desc`]
+      : ['api', 'graphql', '--hostname', 'github.com', '-f', `query=${CONVERSATION_QUERY}`, '-f', `owner=${owner}`, '-f', `repo=${repo}`, '-F', `number=${number}`,
+        '--jq', '.data.repository.pullRequest.comments.nodes'], 16 * 1024 * 1024, false, { token })
+  if (read.failed) return { ok: false, error: GITHUB_READ_MESSAGES[read.kind] }
+  const list: unknown = JSON.parse(read.out)
+  if (!Array.isArray(list)) return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+  return { ok: true, there: list.flatMap((raw): CommentThere[] => {
+    const c = raw as { id?: number; databaseId?: number; body?: string; user?: { login?: string }; author?: { login?: string }; in_reply_to_id?: number } | null
+    const id = c?.databaseId ?? c?.id
+    return typeof id === 'number' && typeof c?.body === 'string' ? [{ id, body: c.body, login: (c.author ?? c.user)?.login ?? '', ...(c.in_reply_to_id ? { replyTo: c.in_reply_to_id } : {}) }] : []
+  }) }
+}
+
+/** Whether each thread on the lines of a pull request is resolved, by its first comment; undefined when that cannot be read. */
+export async function resolvedThreads(root: unknown, number: unknown): Promise<ReadonlyMap<number, boolean> | undefined> {
+  const target = reviewResource(root, number)
+  if (!target) return undefined
+  try {
+    const stand = reviewFixture()
+    if (stand) {
+      const done = stand.resolved ?? []
+      return done === 'fail' ? undefined : new Map(stand.comments.map((c) => (c as { id: number }).id).map((id) => [id, done.includes(id)]))
+    }
+    const [, owner, repo] = target.repository.split('/')
+    const read = await gh(target.root, ['api', 'graphql', '--hostname', 'github.com', '-f', `query=${RESOLVED_THREADS_QUERY}`, '-f', `owner=${owner}`, '-f', `repo=${repo}`,
+      '-F', `number=${target.pull.split('/').pop()!}`, '--jq', '.data.repository.pullRequest.reviewThreads.nodes'])
+    return read.failed ? undefined : parseResolvedThreads(JSON.parse(read.out)) ?? undefined
+  } catch {
+    return undefined
+  }
+}
+
+const LOOK_AGAIN_MS = 1500
 
 export async function listPullRequestReviewComments(root: unknown, number: unknown): Promise<ReviewCommentResult> {
   const target = reviewResource(root, number)
@@ -371,7 +526,7 @@ export async function listPullRequestReviewComments(root: unknown, number: unkno
     if (result?.failed) return { ok: false, error: GITHUB_READ_MESSAGES[result.kind] }
     const list: unknown = stand?.comments ?? JSON.parse(result?.out ?? 'null')
     if (!Array.isArray(list)) return { ok: false, error: GITHUB_READ_MESSAGES.failed }
-    return { ok: true, comments: list.slice(0, REVIEW_COMMENTS_LIMIT)
+    return { ok: true, more: list.length >= REVIEW_COMMENTS_LIMIT, comments: list.slice(0, REVIEW_COMMENTS_LIMIT)
       .map((row) => reviewRow(row, target.pull)).filter((row) => row !== null) }
   } catch {
     return { ok: false, error: GITHUB_READ_MESSAGES.failed }
@@ -395,13 +550,14 @@ export async function pullRequestReviewActor(root: unknown, number: unknown, tok
 export async function writePullRequestReviewComment(root: unknown, number: unknown, request: unknown): Promise<ReviewWriteResult> {
   const target = reviewResource(root, number)
   if (!target || !request || typeof request !== 'object') return { ok: false, error: GITHUB_READ_MESSAGES.failed }
-  const asked = request as Partial<ReviewCommentWrite>
+  const asked = request as ReviewCommentWrite
   if (asked.url !== target.url) return { ok: false, error: 'The pull request changed. Open its menu again.' }
-  if (!Number.isSafeInteger(asked.id) || asked.id! <= 0 || typeof asked.login !== 'string' || !/^[\w-]{1,100}$/.test(asked.login))
+  if ((asked.kind !== 'comment' && (!Number.isSafeInteger(asked.id) || asked.id <= 0)) || typeof asked.login !== 'string' || !/^[\w-]{1,100}$/.test(asked.login))
     return { ok: false, error: GITHUB_READ_MESSAGES.failed }
   const body = 'body' in asked && typeof asked.body === 'string' ? asked.body.trim() : ''
   const reaction = 'reaction' in asked ? asked.reaction : undefined
-  if (asked.kind === 'reply' ? !body || body.length > 8000 : asked.kind !== 'reaction' || !GITHUB_REACTIONS.some((value) => value === reaction)) {
+  const written = asked.kind === 'comment' || asked.kind === 'reply'
+  if (written ? !body || body.length > COMMENT_MAX || !Number.isSafeInteger(asked.above) || asked.above < 0 : asked.kind !== 'reaction' || !GITHUB_REACTIONS.some((value) => value === reaction)) {
     return { ok: false, error: GITHUB_READ_MESSAGES.failed }
   }
   const key = target.pull
@@ -418,25 +574,39 @@ export async function writePullRequestReviewComment(root: unknown, number: unkno
     const actor = await pullRequestReviewActor(root, number, token)
     if (!actor.ok) return actor
     if (actor.login.toLowerCase() !== asked.login.toLowerCase()) return { ok: false, error: 'The GitHub account changed. Reopen this action and try again.' }
-    const comment = `${target.repository}/pulls/comments/${asked.id}`
-    const read = stand ? null : await gh(target.root, ['api', '--hostname', 'github.com', comment], 1024 * 1024, false, { token })
-    if (read?.failed) return { ok: false, error: GITHUB_READ_MESSAGES[read.kind] }
-    const row = reviewRow(stand?.comments.find((record) => (record as { id?: unknown })?.id === asked.id) ??
-      JSON.parse(read?.out ?? 'null'), target.pull)
-    if (!row || row.id !== asked.id || (asked.kind === 'reply' && row.replyTo !== undefined)) {
-      return { ok: false, error: 'This review comment is no longer available.' }
+    let resource = `${target.repository}/issues/${number as number}/comments`
+    if (asked.kind !== 'comment') {
+      const comment = `${target.repository}/pulls/comments/${asked.id}`
+      const read = stand ? null : await gh(target.root, ['api', '--hostname', 'github.com', comment], 1024 * 1024, false, { token })
+      if (read?.failed) return { ok: false, error: GITHUB_READ_MESSAGES[read.kind] }
+      const row = reviewRow(stand?.comments.find((record) => (record as { id?: unknown })?.id === asked.id) ??
+        JSON.parse(read?.out ?? 'null'), target.pull)
+      if (!row || row.id !== asked.id || (asked.kind === 'reply' && row.replyTo !== undefined)) {
+        return { ok: false, error: 'This review comment is no longer available.' }
+      }
+      resource = asked.kind === 'reply' ? `${target.pull}/comments/${asked.id}/replies` : comment + '/reactions'
     }
-    if (stand) {
-      if (stand.fail) return { ok: false, error: GITHUB_READ_MESSAGES.failed }
-      // Keep the request available for the isolated test. Results are read from its fixture.
-      appendFileSync(process.env.OYAKATA_E2E_REVIEW_COMMENTS + '.writes', JSON.stringify(asked) + '\n')
-      return { ok: true }
+    // Sent before and its answer lost, the same words are there already: they are not sent again.
+    const look = async () => {
+      if (asked.kind === 'reaction') return { ok: true, arrived: false } as const
+      const now = await commentsThere(target, asked.kind === 'reply', reviewFixture(), token)
+      return now.ok ? { ok: true, arrived: commentArrived({ login: actor.login, body, above: asked.above, ...(asked.kind === 'reply' ? { replyTo: asked.id } : {}) }, now.there) } as const : now
     }
-    const resource = asked.kind === 'reply' ? `${target.pull}/comments/${asked.id}/replies` : comment + '/reactions'
-    const input = JSON.stringify(asked.kind === 'reply' ? { body } : { content: reaction })
-    const sent = await gh(target.root, ['api', '--hostname', 'github.com', '--method', 'POST', resource, '--input', '-'],
-      1024 * 1024, false, { token, input })
-    return sent.failed ? { ok: false, error: GITHUB_READ_MESSAGES[sent.kind] } : { ok: true }
+    const before = await look()
+    if (!before.ok) return before
+    if (before.arrived) return { ok: true }
+    if (stand?.fail) return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+    const sent = stand ? standInWrite(stand, asked, body, target.pull)
+      : await gh(target.root, ['api', '--hostname', 'github.com', '--method', 'POST', resource, '--input', '-'],
+        1024 * 1024, false, { token, input: JSON.stringify(written ? { body } : { content: reaction }) })
+    if (!sent.failed) return { ok: true }
+    // Refused, or a reaction (GitHub keeps one of each a person, however often it is sent).
+    if (!written || !noAnswer(sent)) return { ok: false, error: GITHUB_READ_MESSAGES[sent.kind] }
+    // No answer: it may be there all the same.
+    await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS))
+    const after = await look().catch(() => ({ ok: false }) as const)
+    if (after.ok && after.arrived) return { ok: true }
+    return { ok: false, error: after.ok ? 'GitHub did not answer, and the comment is not there. Try again.' : 'GitHub did not answer, so it is not known whether the comment was sent. Trying again looks for it first.' }
   } catch {
     return { ok: false, error: GITHUB_READ_MESSAGES.failed }
   } finally {
@@ -469,7 +639,7 @@ export async function pullRequestParts(root: unknown, number: unknown, part: unk
     const more = list.length >= PARTS_LIMIT
     return part === 'commits'
       ? { ok: true, part, commits: parsePullRequestCommits(list.slice(0, PARTS_LIMIT)), more }
-      : { ok: true, part, files: parsePullRequestFiles(list.slice(0, PARTS_LIMIT)), more }
+      : { ok: true, part, files: parsePullRequestFiles(list.slice(0, PARTS_LIMIT)), more, head: filesHead(list) }
   } catch {
     return { ok: false, error: GITHUB_READ_MESSAGES.failed }
   }
@@ -482,7 +652,7 @@ const createFixture = (): CreateFixture | undefined => {
   if (fixture) return JSON.parse(readFileSync(fixture, 'utf8'))
 }
 
-async function githubCredential(root: string): Promise<string | null> {
+export async function githubCredential(root: string): Promise<string | null> {
   const inherited = process.env.GH_TOKEN || process.env.GITHUB_TOKEN
   if (inherited) return inherited
   const auth = await gh(root, ['auth', 'token', '--hostname', 'github.com'], 32 * 1024)
@@ -594,16 +764,39 @@ async function pullRequestTarget(root: string, repo: string, branch: string, hea
   return { ok: true, login, base }
 }
 
+/** The subject of the commit a pull request would have when it has just one, as GitHub titles it itself; empty otherwise, or when GitHub does not say. */
+async function onlyCommitSubject(root: string, repo: string, base: string, head: string): Promise<string> {
+  const ref = base.split('/').map(encodeURIComponent).join('/')
+  const found = await gh(root, ['api', '--hostname', 'github.com', `repos/${repo}/compare/${ref}...${head}`, '--jq', 'if .total_commits == 1 then .commits[0].commit.message else "" end'], 1024 * 1024)
+  return found.failed ? '' : found.out.trim().split('\n')[0]!.trim()
+}
+
 export async function prepareGitHubPullRequest(root: string, repo: string, branch: string, head: string): Promise<PullRequestDraftResult> {
   try {
     const context = await pullRequestTarget(root, repo, branch, head, createFixture())
-    return context.ok ? { ok: true, draft: { login: context.login, base: context.base, title: branch.slice(0, 256), body: '' } } : context
+    if (!context.ok) return context
+    const title = (createFixture() ? '' : await onlyCommitSubject(root, repo, context.base, head)) || branch
+    return { ok: true, draft: { login: context.login, base: context.base, repository: repo, branch, head, title: title.slice(0, 256), body: '' } }
   } catch {
     return publishProblem(GITHUB_READ_MESSAGES.failed)
   }
 }
 
+/** The open pull request of a branch into `base`: null when there is none, undefined when GitHub does not say. */
+async function openPullRequest(root: string, repo: string, branch: string, base: string, token?: string): Promise<{ title?: unknown; html_url?: unknown } | null | undefined> {
+  const query = new URLSearchParams({ state: 'open', head: `${repo.split('/')[0]}:${branch}`, base })
+  const found = await gh(root, ['api', '--hostname', 'github.com', `repos/${repo}/pulls?${query}`], 4 * 1024 * 1024, false, { token })
+  if (found.failed) return undefined
+  try {
+    const list: unknown = JSON.parse(found.out)
+    return Array.isArray(list) ? list[0] ?? null : undefined
+  } catch {
+    return undefined
+  }
+}
+
 export async function createGitHubPullRequest(root: string, repo: string, branch: string, head: string, draft: PullRequestDraft): Promise<PublishResult> {
+  if (repo.toLowerCase() !== draft.repository.toLowerCase()) return publishProblem('Origin is another repository now. Reopen this action and try again.')
   try {
     const fixture = createFixture()
     const token = fixture ? undefined : await githubCredential(root) ?? undefined
@@ -621,8 +814,21 @@ export async function createGitHubPullRequest(root: string, repo: string, branch
       // The REST endpoint creates from the published ref; gh does not push or fork along the way.
       const sent = await gh(root, ['api', '--hostname', 'github.com', '--method', 'POST', `repos/${repo}/pulls`, '--input', '-'],
         1024 * 1024, false, { token, input: JSON.stringify(input) })
-      if (sent.failed) return publishProblem(GITHUB_READ_MESSAGES[sent.kind])
-      url = (JSON.parse(sent.out) as { html_url?: unknown }).html_url
+      if (sent.failed) {
+        const refused = /HTTP 422/.test(sent.err)
+        if (!refused && !noAnswer(sent)) return publishProblem(GITHUB_READ_MESSAGES[sent.kind])
+        // No answer: it may be there all the same. GitHub keeps one open for a branch and its base,
+        // and refuses another.
+        if (!refused) await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS))
+        const there = await openPullRequest(root, repo, branch, context.base, token)
+        if (there && (refused || there.title !== input.title)) return publishProblem('This branch already has an open pull request.')
+        if (!there) {
+          return publishProblem(refused ? GITHUB_READ_MESSAGES[sent.kind]
+            : there === null ? 'GitHub did not answer. Oyakata checked, and the pull request is not there. Try again.'
+              : 'GitHub did not answer, so it is not known whether the pull request was created. Look at GitHub before you try again.')
+        }
+        url = there.html_url
+      } else url = (JSON.parse(sent.out) as { html_url?: unknown }).html_url
     }
     const created = pullRequestAsked(url)
     return typeof url === 'string' && created?.repo === repo.toLowerCase() ? { ok: true, url } : publishProblem(GITHUB_READ_MESSAGES.failed)
@@ -700,6 +906,13 @@ async function ghRead(root: string, resource: string): Promise<{ ok: true; value
   return result.failed ? { ok: false, error: GITHUB_READ_MESSAGES[result.kind] } : { ok: true, value: JSON.parse(result.out) }
 }
 
+/** What GitHub holds of a pull request now, after a write to it: undefined when GitHub does not say. */
+async function pullNow(root: string, pull: string): Promise<{ merged: boolean; autoMerge?: MergeMethod } | undefined> {
+  const read = await ghRead(root, pull).catch(() => undefined)
+  const now = read?.ok ? read.value as { merged?: unknown; auto_merge?: { merge_method?: unknown } | null } | null : undefined
+  return typeof now?.merged === 'boolean' ? { merged: now.merged, autoMerge: mergeMethodOf(now.auto_merge?.merge_method) } : undefined
+}
+
 /** The signed-in account, which merges and asks for reviews. */
 async function ghLogin(root: string, stand: LandFixture | undefined): Promise<{ ok: true; login: string } | { ok: false; error: string }> {
   const user = stand ? { ok: true as const, value: { login: stand.login } } : await ghRead(root, 'user')
@@ -750,11 +963,20 @@ export async function mergePullRequest(root: unknown, branch: unknown, confirmed
     } else {
       const sent = await gh(target.root, ['api', '--hostname', 'github.com', '--method', 'PUT', `${target.pull}/merge`, '--input', '-', '--jq', '.merged'],
         64 * 1024, false, { input: JSON.stringify({ merge_method: method, sha: head }) })
-      if (sent.failed) {
+      const lost = sent.failed ? noAnswer(sent) : sent.out.trim() !== 'true'
+      if (sent.failed && !lost) {
         refused = /HTTP 409/.test(sent.err) ? 'moved' : /HTTP 405/.test(sent.err) ? 'not-ready' : undefined
         if (!refused) return { ok: false, error: GITHUB_READ_MESSAGES[sent.kind] }
-      } else if (sent.out.trim() !== 'true') {
-        return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+      }
+      // With no answer it may be merged all the same; one merged already is refused as not ready.
+      if (lost || refused === 'not-ready') {
+        if (lost) await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS))
+        const now = await pullNow(target.root, target.pull)
+        if (now?.merged) refused = undefined
+        else if (lost) {
+          return { ok: false, error: now ? 'GitHub did not answer. Oyakata checked, and the pull request is not merged. Try again.'
+            : 'GitHub did not answer, so it is not known whether the pull request was merged. Look at GitHub before you try again.' }
+        }
       }
     }
     if (refused === 'moved') return { ok: false, error: 'The pull request has new commits. Open it again to see them before merging.' }
@@ -823,7 +1045,21 @@ export async function autoMergePullRequest(root: unknown, branch: unknown, confi
           : /clean status/i.test(said) ? 'clean'
           : /head (?:oid|sha|ref)|expected.*head/i.test(said) ? 'moved'
           : /GraphQL|"errors"/.test(said) ? 'not-ready' : undefined
-        if (!refused) return { ok: false, error: GITHUB_READ_MESSAGES[sent.kind] }
+        if (!refused && !noAnswer(sent)) return { ok: false, error: GITHUB_READ_MESSAGES[sent.kind] }
+        if (!refused) {
+          await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS))
+          const now = await pullNow(target.root, target.pull)
+          if (now?.merged) {
+            const pullRequest: PullRequest = { ...target.pr, state: 'merged' }
+            found.set(target.root, { ...found.get(target.root), [target.branch]: pullRequest })
+            return { ok: true, pullRequest }
+          }
+          if (!now || now.autoMerge !== (on ? method : undefined)) {
+            return { ok: false, error: now ? 'GitHub did not answer. Oyakata checked, and auto-merge has not changed. Try again.'
+              : 'GitHub did not answer, so it is not known whether auto-merge changed. Look at GitHub before you try again.' }
+          }
+          answer = { data: { x: { pullRequest: { autoMergeRequest: now.autoMerge ? { mergeMethod: now.autoMerge } : null } } } }
+        }
       } else {
         answer = JSON.parse(sent.out)
       }
@@ -903,9 +1139,9 @@ const ISSUE_LIMIT = 50
 
 /** Fetch a bounded list only when its project menu is used. */
 export async function githubIssues(folder: unknown): Promise<{ ok: true; issues: GitHubIssue[] } | { ok: false; error: string }> {
-  if (!isLocalPath(folder)) return { ok: false, error: 'There is no folder.' }
-  const root = await repositoryRoot(folder)
-  if (!root) return { ok: false, error: 'The folder is not in a git repository.' }
+  const of = await repositoryOf(folder)
+  if ('error' in of) return { ok: false, error: of.error }
+  const { root } = of
   try {
     const fixture = process.env.OYAKATA_E2E_GITHUB_ISSUES
     const result = fixture
@@ -996,9 +1232,9 @@ let signedInLogin: Promise<string> | undefined
  * call, which brings each one's checks along. Nothing reads it on a timer.
  */
 export async function projectPullRequests(folder: unknown, again: unknown): Promise<ProjectPullRequestsReply> {
-  if (!isLocalPath(folder)) return { ok: false, error: 'There is no folder.' }
-  const root = await repositoryRoot(folder)
-  if (!root) return { ok: false, error: 'The folder is not in a git repository.' }
+  const of = await repositoryOf(folder)
+  if ('error' in of) return { ok: false, error: of.error }
+  const { root } = of
   // Opened again soon, the list is the one just read; reading again asks GitHub anew.
   const had = projectPullsRead.get(root)
   if (again !== true && had && Date.now() - had.at < PROJECT_PULLS_FRESH_MS) return had.reply
@@ -1032,14 +1268,14 @@ async function readProjectPullRequests(root: string): Promise<ProjectPullRequest
 }
 
 /** A pull request's checks as gh reports them; null when they cannot be read (no gh, offline), [] when it has none. */
-function readChecks(root: string, n: number): Promise<PullRequestCheck[] | null> {
+function readChecks(root: string | undefined, n: number | string, repo?: string): Promise<PullRequestCheck[] | null> {
   // The checks drive a stand-in: a file of each pull request's checks, by number, read anew each time.
   const stand = process.env.OYAKATA_E2E_PULL_REQUEST_CHECKS
   if (stand) {
     const all = JSON.parse(readFileSync(stand, 'utf8')) as Record<string, unknown>
     return Promise.resolve(parsePullRequestChecks(JSON.stringify(all[String(n)] ?? [])))
   }
-  return gh(root, ['pr', 'checks', String(n), '--json', PULL_REQUEST_CHECK_FIELDS]).then((r) => {
+  return gh(root, ['pr', 'checks', String(n), ...(repo ? ['--repo', `github.com/${repo}`] : []), '--json', PULL_REQUEST_CHECK_FIELDS]).then((r) => {
     // gh ends with an error code while checks fail or run; its JSON is what it says.
     const checks = parsePullRequestChecks(r.out)
     if (checks.length || /^\s*\[/.test(r.out)) return checks
@@ -1049,12 +1285,56 @@ function readChecks(root: string, n: number): Promise<PullRequestCheck[] | null>
 
 const checksKey = (root: string, n: number) => `${root}\n${n}`
 
-/** The checks last read for a branch's open pull request: what is held, nothing asked of GitHub. */
-export function heldChecks(root: string, branch: string): { number: number; url: string; at: number; checks: PullRequestCheck[] } | undefined {
+/** What else GitHub said of a pull request as its checks were last read. */
+const mergeRead = new Map<string, Pick<ChecksAnswer, 'mergeable' | 'review' | 'updatedAt'>>()
+
+/** Pull requests asked of gh one by one at a time, at most: each takes a gh of its own. */
+const CHECKS_ONE_BY_ONE = 20
+
+/**
+ * The checks of several pull requests, by checksKey, null for one that cannot be read. Those on github.com
+ * are asked for together; one by one only those elsewhere, those with very many checks, and all of them
+ * when GitHub could not answer that much at once.
+ */
+async function readChecksTogether(wanted: readonly { root: string; number: number }[]): Promise<Map<string, PullRequestCheck[] | null>> {
+  const read = new Map<string, PullRequestCheck[] | null>(wanted.map((w) => [checksKey(w.root, w.number), null]))
+  const alone: { root: string; number: number }[] = []
+  const together: { root: string; number: number; owner: string; name: string }[] = []
+  for (const w of wanted) {
+    // Said again only by an answer of now.
+    mergeRead.delete(checksKey(w.root, w.number))
+    const url = Object.values(found.get(w.root) ?? {}).find((pr) => pr.number === w.number)?.url
+    const repo = url && !process.env.OYAKATA_E2E_PULL_REQUEST_CHECKS ? pullRequestRepository(url) : null
+    if (repo) together.push({ ...w, ...repo })
+    else alone.push(w)
+  }
+  const parts = Array.from({ length: Math.ceil(together.length / CHECKS_PER_QUESTION) }, (_, i) => together.slice(i * CHECKS_PER_QUESTION, (i + 1) * CHECKS_PER_QUESTION))
+  await Promise.all(parts.map(async (part) => {
+    const r = await gh(part[0]!.root, ['api', '--hostname', 'github.com', 'graphql', '-f', `query=${checksQuestion(part)}`], 16 * 1024 * 1024)
+    // gh ends with an error code when one of them is gone; the others are answered all the same.
+    const answers = parseChecksAnswer(r.out, part)
+    if (!answers) {
+      if (r.failed && r.kind === 'failed') alone.push(...part)
+      return
+    }
+    part.forEach((w, i) => {
+      const answer = answers[i]!
+      const key = checksKey(w.root, w.number)
+      if (answer) mergeRead.set(key, { mergeable: answer.mergeable, review: answer.review, updatedAt: answer.updatedAt })
+      if (answer?.checks === 'more') alone.push(w)
+      else read.set(key, answer?.checks ?? null)
+    })
+  }))
+  await Promise.all(alone.slice(0, CHECKS_ONE_BY_ONE).map(async (w) => read.set(checksKey(w.root, w.number), await readChecks(w.root, w.number))))
+  return read
+}
+
+/** A branch's pull request, with its checks as last read if it is open and has any: what is held, nothing asked of GitHub. */
+export function heldPullRequest(root: string, branch: string): { number: number; url: string; title?: string; state: PullRequest['state']; read?: { at: number; checks: PullRequestCheck[] } } | undefined {
   const pr = found.get(root)?.[branch]
-  if (!pr || (pr.state !== 'open' && pr.state !== 'draft')) return undefined
-  const had = checksRead.get(checksKey(root, pr.number))
-  return had?.checks.length ? { number: pr.number, url: pr.url, ...had } : undefined
+  if (!pr) return undefined
+  const had = pr.state === 'open' || pr.state === 'draft' ? checksRead.get(checksKey(root, pr.number)) : undefined
+  return { number: pr.number, url: pr.url, title: pr.title, state: pr.state, ...(had?.checks.length ? { read: had } : {}) }
 }
 
 /**
@@ -1065,37 +1345,160 @@ export async function pullRequestChecks(items: unknown): Promise<Record<string, 
   const wanted = (Array.isArray(items) ? items : [])
     .flatMap((i) => {
       const o = (i ?? {}) as { root?: unknown; number?: unknown }
-      return isFullPath(o.root) && typeof o.number === 'number' && Number.isInteger(o.number) && o.number > 0 ? [{ root: o.root, number: o.number }] : []
+      return (isFullPath(o.root) || isFar(o.root)) && typeof o.number === 'number' && Number.isInteger(o.number) && o.number > 0 ? [{ root: o.root, number: o.number }] : []
     })
-    .slice(0, 20)
+    .slice(0, CHECKS_MOST)
   const out: Record<string, PullRequestCheck[]> = {}
+  const fresh = (key: string) => Date.now() - (checksRead.get(key)?.at ?? 0) < CHECKS_FRESH_MS
+  const ask = wanted.filter(({ root, number }) => !fresh(checksKey(root, number)) && !checksReading.has(checksKey(root, number)))
+  if (ask.length) {
+    const together = readChecksTogether(ask)
+    for (const { root, number } of ask) {
+      const key = checksKey(root, number)
+      checksReading.set(key, together.then((read) => read.get(key) ?? null).finally(() => checksReading.delete(key)))
+    }
+  }
   await Promise.all(
     wanted.map(async ({ root, number }) => {
       const key = checksKey(root, number)
       const had = checksRead.get(key)
-      if (had && Date.now() - had.at < CHECKS_FRESH_MS) {
-        out[key] = had.checks
-        return
-      }
-      let reading = checksReading.get(key)
+      const reading = checksReading.get(key)
       if (!reading) {
-        reading = readChecks(root, number).finally(() => checksReading.delete(key))
-        checksReading.set(key, reading)
+        if (had) out[key] = had.checks
+        return
       }
       const checks = await reading
       if (checks) {
         checksRead.set(key, { at: Date.now(), checks })
         out[key] = checks
-      } else if (had) out[key] = had.checks
+      } else if (had && checksStillShown(had.at, Date.now())) out[key] = had.checks
     }),
   )
   return out
 }
 
-/** How a failing GitHub Actions job's log ends; '' when it cannot be read. */
-async function failedLog(root: string, check: PullRequestCheck): Promise<string> {
+/** What was last read of the pull requests sessions are linked to by address, by address in small letters. */
+const linkedRead = new Map<string, { at: number; read: LinkedPullRequest }>()
+/** One look at a time: the next one finds what the last one read. */
+let linkedReading: Promise<unknown> = Promise.resolve()
+
+/**
+ * The pull requests at these addresses on github.com with their checks, by address in small letters. One
+ * read in the last few seconds, or merged, is not asked for again. One that cannot be read now is told as
+ * it was last read, without its checks once those are old; one never read is left out.
+ */
+export function linkedPullRequests(urls: unknown): Promise<Record<string, LinkedPullRequest>> {
+  const wanted = [...new Set((Array.isArray(urls) ? urls : []).flatMap((u) => pullRequestAddress(u)?.toLowerCase() ?? []))].slice(0, CHECKS_MOST)
+  const look = linkedReading.then(() => readLinked(wanted.filter((url) => {
+    const had = linkedRead.get(url)
+    return !had || (had.read.pullRequest.state !== 'merged' && Date.now() - had.at >= CHECKS_FRESH_MS)
+  })))
+  linkedReading = look.catch(() => {})
+  return look.then(() => Object.fromEntries(wanted.flatMap((url) => {
+    const had = linkedRead.get(url)
+    return had ? [[url, checksStillShown(had.at, Date.now()) || had.read.pullRequest.state === 'merged' ? had.read : { ...had.read, checks: undefined }]] : []
+  })))
+}
+
+async function readLinked(urls: readonly string[]): Promise<void> {
+  const targets = urls.map((url) => ({ url, ...pullRequestRepository(url)!, number: Number(url.slice(url.lastIndexOf('/') + 1)) }))
+  const parts = Array.from({ length: Math.ceil(targets.length / CHECKS_PER_QUESTION) }, (_, i) => targets.slice(i * CHECKS_PER_QUESTION, (i + 1) * CHECKS_PER_QUESTION))
+  await Promise.all(parts.map(async (part) => {
+    // The checks drive a stand-in: a file of what GitHub says of each, by address, read anew each time.
+    const stand = process.env.OYAKATA_E2E_LINKED_PULL_REQUESTS
+    const said = stand ? (JSON.parse(readFileSync(stand, 'utf8')) as Record<string, unknown>) : undefined
+    const out = said ? JSON.stringify({ data: Object.fromEntries(part.map((t, i) => [`p${i}`, { pullRequest: said[t.url] ?? null }])) })
+      : (await gh(undefined, ['api', '--hostname', 'github.com', 'graphql', '-f', `query=${checksQuestion(part)}`], 16 * 1024 * 1024)).out
+    const answers = parseChecksAnswer(out, part) ?? []
+    await Promise.all(part.map(async ({ url }, i) => {
+      const answer = answers[i]
+      if (!answer?.pullRequest) return
+      const checks = answer.checks === 'more' ? ((await readChecks(undefined, url)) ?? undefined) : answer.checks
+      linkedRead.set(url, { at: Date.now(), read: { ...answer, pullRequest: answer.pullRequest, checks } })
+    }))
+  }))
+}
+
+/** How many repositories one personalQuestion names. */
+const REPOSITORIES_PER_QUESTION = 20
+export type PersonalPullRequest = Omit<ChecksAnswer, 'checks' | 'pullRequest'> & { pullRequest: PullRequest; checks?: PullRequestCheck[]; reviewRequested: boolean }
+
+/**
+ * The open pull requests of these repositories on github.com (`owner/name`) that the person signed in
+ * opened, or is asked to review; why not all of them could be read, when so. `cut`: there are more, not changed as lately.
+ */
+export async function personalPullRequests(repositories: readonly string[]): Promise<{ list: PersonalPullRequest[]; cut: boolean; error?: string }> {
+  const parts = Array.from({ length: Math.ceil(repositories.length / REPOSITORIES_PER_QUESTION) }, (_, i) => repositories.slice(i * REPOSITORIES_PER_QUESTION, (i + 1) * REPOSITORIES_PER_QUESTION))
+  let error: string | undefined
+  let cut = false
+  const read = await Promise.all(parts.map(async (part) => {
+    // The checks drive a stand-in: a file of GitHub's answer, read anew each time.
+    const stand = process.env.OYAKATA_E2E_PERSONAL_PULL_REQUESTS
+    const r = stand ? { out: readFileSync(stand, 'utf8'), failed: false } as const
+      : await gh(undefined, ['api', '--hostname', 'github.com', 'graphql', '-f', `query=${personalQuestion(part)}`], 16 * 1024 * 1024)
+    const answers = parsePersonalAnswer(r.out)
+    cut ||= personalAnswerCut(r.out)
+    if (!answers) error ??= GITHUB_READ_MESSAGES[r.failed ? r.kind : 'failed']
+    return Promise.all((answers ?? []).map(async (a): Promise<PersonalPullRequest> =>
+      ({ ...a, checks: a.checks === 'more' ? ((await readChecks(undefined, a.pullRequest.url)) ?? undefined) : a.checks })))
+  }))
+  return { list: read.flat(), cut, ...(error ? { error } : {}) }
+}
+
+/** The list of a repository's pull requests is asked for again no sooner than this for `oyakata pr list`. */
+const LISTED_FRESH_MS = 60_000
+
+/**
+ * The open pull requests of these sessions, of their branches or linked to them, with what each stands at:
+ * one for each however many sessions work on it; and the repositories GitHub told nothing of.
+ */
+export async function pullRequestsOfSessions(sessions: readonly Session[], statusOf: (sessionId: string) => SessionStatus | undefined, freshMs = LISTED_FRESH_MS): Promise<{ list: ListedPullRequest[]; unread: string[]; roots: string[]; unreadRoots: string[] }> {
+  const trees = sessions.flatMap((session) => {
+    const own = session.draft || session.archived ? undefined : session.worktree
+    return own?.branch ? [own, ...(own.others ?? [])].map(({ root, branch }) => ({ root, branch, session })) : []
+  }).filter((t) => (isFullPath(t.root) || isFar(t.root)) && t.branch)
+  const roots = [...new Set(trees.map((t) => t.root))]
+  const linking = sessions.filter((s) => !s.draft && !s.archived && s.pullRequestLinks)
+  const linkedNow = linkedPullRequests(linking.flatMap((s) => s.pullRequestLinks!))
+  const old = roots.filter((root) => Date.now() - (lookedAt.get(root) ?? 0) >= freshMs)
+  const links = trees.flatMap(({ root, branch, session }) => (session.worktree?.pullRequest && root === session.worktree.root ? [{ root, branch, number: session.worktree.pullRequest }] : []))
+  if (old.length) await pullRequestsOf(old, links)
+  await Promise.all(roots.map((root) => looking.get(root)))
+  const byKey = new Map<string, ListedPullRequest & { root: string }>()
+  for (const { root, branch, session } of trees) {
+    const pr = found.get(root)?.[branch]
+    if (!pr || (pr.state !== 'open' && pr.state !== 'draft')) continue
+    const listed = byKey.get(pr.url) ?? { root, at: { root, branch }, number: pr.number, url: pr.url, title: pr.title, draft: pr.state === 'draft', review: pr.review, sessions: [] }
+    byKey.set(pr.url, listed)
+    listed.sessions.push({ id: session.id, name: session.title, status: statusOf(session.id) })
+  }
+  const checks = await pullRequestChecks([...byKey.values()].map(({ root, number }) => ({ root, number })))
+  const list: ListedPullRequest[] = [...byKey.values()].map(({ root, ...pr }) => {
+    const key = checksKey(root, pr.number)
+    const more = mergeRead.get(key)
+    return { ...pr, checks: checks[key], mergeable: more?.mergeable, review: more?.review ?? pr.review, updatedAt: more?.updatedAt }
+  })
+  const linked = await linkedNow
+  const unreadLinks = new Set<string>()
+  for (const session of linking) {
+    for (const url of session.pullRequestLinks!) {
+      const read = linked[url.toLowerCase()]
+      if (!read) unreadLinks.add(pullRequestName(url))
+      const pr = read?.pullRequest
+      if (!read || !pr || (pr.state !== 'open' && pr.state !== 'draft')) continue
+      let listed = list.find((l) => l.url.toLowerCase() === pr.url.toLowerCase())
+      if (!listed) list.push(listed = { number: pr.number, url: pr.url, title: pr.title, draft: pr.state === 'draft', checks: read.checks, mergeable: read.mergeable, review: read.review, updatedAt: read.updatedAt, sessions: [] })
+      if (!listed.sessions.some((s) => s.id === session.id)) listed.sessions.push({ id: session.id, name: session.title, status: statusOf(session.id) })
+    }
+  }
+  const unreadRoots = roots.filter((root) => failedAt.has(root) || !found.has(root))
+  return { list, unread: unreadRoots.map((root) => basename(root)).concat([...unreadLinks]), roots, unreadRoots }
+}
+
+/** How a failing GitHub Actions job's log ends; '' when it cannot be read. `only`: of a job of this repository, whatever the check links to. */
+async function failedLog(root: string, check: PullRequestCheck, only?: string): Promise<string> {
   const job = actionsJobOf(check.link)
-  if (!job) return ''
+  if (!job || (only && job.repo.toLowerCase() !== only.toLowerCase())) return ''
   const args = ['run', 'view', job.run, '--repo', `github.com/${job.repo}`, '--job', job.job, '--log-failed']
   const stand = process.env.OYAKATA_E2E_CHECK_LOGS
   if (stand) return logTail(String((JSON.parse(readFileSync(stand, 'utf8')) as Record<string, unknown>)[JSON.stringify(args)] ?? ''))
@@ -1119,12 +1522,15 @@ export async function pullRequestCheckLog(root: unknown, number: unknown, link: 
 /**
  * The message asking a session's agent to fix its pull request's failing checks (see
  * fixChecksMessage in @oyakata/core): the checks read anew, and the logs of the first failing
- * GitHub Actions jobs. Only of a pull request the app has found for a branch.
+ * GitHub Actions jobs. Only of a pull request the app has found for a branch. For an agent on another
+ * machine the person agrees to its repository first (see farRepositories.ts): `agreed` is the one they did.
  */
-export async function fixChecksText(root: unknown, number: unknown): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
+export async function fixChecksText(root: unknown, number: unknown, agreed?: unknown): Promise<FixChecksReply> {
   if (typeof root !== 'string' || typeof number !== 'number') return { ok: false, error: 'There is no such pull request.' }
   const pr = knownPullRequest(root, number)
   if (!pr) return { ok: false, error: 'There is no such pull request.' }
+  const agree = repositoryToAgree(root, pr.url, agreed)
+  if (agree) return agree.repository ? { ok: false, error: '', agree } : { ok: false, error: 'There is no such pull request.' }
   return fixChecksTextOf(root, { number, title: pr.title ?? '', url: pr.url })
 }
 
@@ -1134,14 +1540,17 @@ export async function fixChecksText(root: unknown, number: unknown): Promise<{ o
  */
 export async function fixChecksTextOf(root: string, pr: { number: number; title: string; url: string }, fenced = false): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
   const number = pr.number
+  // For another machine, of the very repository the person agreed to, whatever that machine calls its own by now.
+  const of = isFar(root) ? pullRequestRepository(pr.url) : null
+  const only = of ? `${of.owner}/${of.name}` : undefined
   checksRead.delete(checksKey(root, number))
-  const checks = (await pullRequestChecks([{ root, number }]))[checksKey(root, number)]
+  const checks = only ? await readChecks(root, number, only) : (await pullRequestChecks([{ root, number }]))[checksKey(root, number)]
   if (!checks) return { ok: false, error: Date.now() < rateLimitedUntil ? GITHUB_READ_MESSAGES['rate-limited'] : 'Its checks could not be read.' }
   const failing = failingChecks(checks)
   const logs: Record<string, string> = {}
   await Promise.all(
     failing.slice(0, FIX_LOG_CHECKS).map(async (c) => {
-      const log = await failedLog(root, c)
+      const log = await failedLog(root, c, only)
       if (log) logs[c.name] = log
     }),
   )
@@ -1151,7 +1560,7 @@ export async function fixChecksTextOf(root: string, pr: { number: number; title:
 // What a look at the pull requests bots watch reads (see pullRequestWatches.ts): one `gh pr list` for
 // a repository, whatever the number of its watched pull requests. A pull request's comments are read
 // again only when GitHub says it was updated, and the branch only when its head moved.
-const WATCH_LIST_FIELDS = 'number,title,url,state,isDraft,headRefOid,updatedAt,statusCheckRollup'
+const WATCH_LIST_FIELDS = 'number,title,url,state,isDraft,headRefOid,baseRefName,updatedAt,statusCheckRollup,mergeable'
 const watchRead = new Map<string, { updatedAt: string; comments: AutoFixComment[] }>()
 const watchHeads = new Map<string, { head: string; known: boolean }>()
 let watchActor: string | undefined
@@ -1233,7 +1642,10 @@ async function listWatchLines(root: string, pull: string): Promise<PullRequestRe
 
 export async function readWatchedPullRequests(root: string, numbers: number[]): Promise<Map<number, WatchRead>> {
   const out = new Map<number, WatchRead>()
-  const list = await gh(root, ['pr', 'list', '--state', 'all', '--limit', '100', '--json', WATCH_LIST_FIELDS], 8 * 1024 * 1024)
+  // The checks drive a stand-in instead of gh: the list, each with its `comments`; the account is "me".
+  const stand = process.env.OYAKATA_HIDDEN === '1' ? process.env.OYAKATA_E2E_WATCHED_PULL_REQUESTS : undefined
+  if (stand) watchActor = 'me'
+  const list = stand ? { out: readFileSync(stand, 'utf8'), failed: false } : await gh(root, ['pr', 'list', '--state', 'all', '--limit', '100', '--json', WATCH_LIST_FIELDS], 8 * 1024 * 1024)
   if (list.failed) return out
   let rows: unknown[]
   try {
@@ -1266,7 +1678,8 @@ export async function readWatchedPullRequests(root: string, numbers: number[]): 
     if (state === 'open' || state === 'draft') {
       const updatedAt = typeof row.updatedAt === 'string' ? row.updatedAt : ''
       const had = watchRead.get(key)
-      if (had && had.updatedAt === updatedAt) comments = had.comments
+      if (stand) comments = row.comments as AutoFixComment[]
+      else if (had && had.updatedAt === updatedAt) comments = had.comments
       else {
         comments = await readWatchComments(root, url, n)
         if (comments) watchRead.set(key, { updatedAt, comments })
@@ -1276,7 +1689,7 @@ export async function readWatchedPullRequests(root: string, numbers: number[]): 
       const seen = watchHeads.get(key)
       if (seen?.head === head) headKnown = seen.known
       else if (/^[0-9a-f]{7,64}$/.test(head)) {
-        headKnown = await headOfOurs((args) => git(root, args, 10_000, undefined, { optional: true }), head)
+        headKnown = isFar(root) ? await farHeadOfOurs(root, head) : await headOfOurs((args) => git(root, args, 10_000, undefined, { optional: true }), head)
         if (headKnown !== undefined) watchHeads.set(key, { head, known: headKnown })
       }
     }
@@ -1293,6 +1706,8 @@ export async function readWatchedPullRequests(root: string, numbers: number[]): 
         ...(comments && watchActor !== undefined ? { comments } : {}),
         actor: watchActor ?? '',
         ...(headKnown !== undefined ? { headKnown } : {}),
+        ...(row.mergeable === 'CONFLICTING' ? { mergeable: 'conflict' as const } : row.mergeable === 'MERGEABLE' ? { mergeable: 'yes' as const } : row.mergeable === 'UNKNOWN' ? { mergeable: 'checking' as const } : {}),
+        ...(typeof row.baseRefName === 'string' && row.baseRefName ? { baseName: row.baseRefName } : {}),
       } satisfies PullRequestSnapshot,
     })
   }

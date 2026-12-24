@@ -1,9 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import { codexInitializeLines, codexRequestLine, codexServerDeclineLine, codexUserInput, isValidVendorSessionId, JsonLineSplitter } from '@oyakata/core'
 import type { CodexSideQuestion, CodexSideReply } from '../shared/api'
-import { spawnHidden } from '../shared/hiddenChild'
-import { startAsSession } from '../shared/sessionPriority'
-import { pipeCommand } from './pipeCommand'
+import type { StartPiped } from '../shared/pipedProgram'
 
 const timeoutMs = 120_000
 const maxAnswer = 64 * 1024
@@ -49,7 +47,7 @@ export function cancelCodexSideQuestion(sessionId: string, id?: string): void {
 /** The side server has no link to the session host or the main chat's status and event handlers. */
 export async function askCodexSideQuestion(
   req: CodexSideQuestion,
-  { cwd, command, env, version }: { cwd: string; command: string; env: NodeJS.ProcessEnv; version: string },
+  { cwd, start: startProgram, version }: { cwd: string; start: StartPiped; version: string },
 ): Promise<CodexSideReply> {
   if (!isValidVendorSessionId(req.threadId) || !req.model || !req.question.trim() || req.question.length > 8000) return { ok: false, error: 'not-ready' }
   if (active.has(req.sessionId)) return { ok: false, error: 'busy' }
@@ -58,9 +56,6 @@ export async function askCodexSideQuestion(
   const timeout = setTimeout(() => stop.abort(), timeoutMs)
 
   try {
-    const { file, args } = pipeCommand(command || 'codex', env)
-    // As a session's agent is: below normal priority unless turned off (see sessionPriority.ts).
-    const child = startAsSession(() => spawnHidden(file, [...args, 'app-server'], { cwd, env }))
     const lines = new JsonLineSplitter()
     let nextId = 2
     let forkId: string | undefined
@@ -72,7 +67,7 @@ export async function askCodexSideQuestion(
     const done = new Promise<CodexSideReply>(resolve => { finish = resolve })
     const fail = () => finish({ ok: false, error: 'failed' })
     const abort = () => finish({ ok: false, error: 'stopped' })
-    const write = (line: string) => child.stdin?.write(line + '\n')
+    const write = (line: string) => program.write(line + '\n')
     const checkTurn = () => {
       if (turnId === undefined || finishedTurn?.id !== turnId) return
       if (finishedTurn.status !== 'completed' || !answer.trim()) fail()
@@ -85,10 +80,7 @@ export async function askCodexSideQuestion(
         write(codexRequestLine(id, method, params))
       })
     }
-    child.once('error', fail)
-    child.once('exit', fail)
-    child.stderr?.resume()
-    child.stdout?.setEncoding('utf8').on('data', (data: string) => {
+    const program = startProgram(['app-server'], { ended: fail, output: (data) => {
       for (const line of lines.push(data)) {
         let message: Record<string, unknown> | undefined
         try { message = asObject(JSON.parse(line)) } catch { continue }
@@ -117,7 +109,7 @@ export async function askCodexSideQuestion(
           checkTurn()
         }
       }
-    })
+    } })
     stop.signal.addEventListener('abort', abort, { once: true })
 
     const start = async () => {
@@ -158,10 +150,10 @@ export async function askCodexSideQuestion(
     } finally {
       pending.clear()
       if (forkId) write(codexRequestLine(nextId++, 'thread/unsubscribe', { threadId: forkId }))
-      child.stdin?.end()
+      program.end()
       // EOF lets Codex discard the ephemeral thread. Bound the wait even if the CLI is stuck.
       await delay(500, undefined, { ref: false })
-      if (child.exitCode === null && child.signalCode === null) child.kill()
+      program.stop()
     }
   } catch {
     return { ok: false, error: 'failed' }

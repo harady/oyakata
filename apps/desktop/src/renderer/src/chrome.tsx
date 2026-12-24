@@ -166,6 +166,7 @@ export function TopBar(props: {
   onQuickOpen?: () => void
   onFindFileContents?: () => void
   onSwitchBrowser: () => void
+  onOtherComputer: () => void
   onShortcuts: () => void
   onSessionResources: () => void
   /** The workbench this window shows, named by the bar so windows can be told apart. */
@@ -182,6 +183,7 @@ export function TopBar(props: {
         onQuickOpen={props.onQuickOpen}
         onFindFileContents={props.onFindFileContents}
         onSwitchBrowser={props.onSwitchBrowser}
+        onOtherComputer={props.onOtherComputer}
         onShortcuts={props.onShortcuts}
         onSessionResources={props.onSessionResources}
         onSettings={() => setShowSettings(true)}

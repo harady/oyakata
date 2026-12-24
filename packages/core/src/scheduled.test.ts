@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addRuns, cleanCatchUpMinutes, lastLine, cleanPrecheck, decideDue, dueBetween, nextDue, parseCron, parseSchedule, parseTask, SCHEDULED_RUNS_KEPT, type ScheduledRun, type Schedule } from './scheduled.ts'
+import { addRuns, cleanCatchUpMinutes, lastLine, cleanPrecheck, decideDue, dueBetween, lastRunGivenToBot, nextDue, parseCron, parseSchedule, parseTask, runsUnseenCommand, SCHEDULED_RUNS_KEPT, type ScheduledRun, type Schedule } from './scheduled.ts'
 
 // Local times, so the checks read the same in any time zone. 2026-12-07 is a Monday.
 const at = (y: number, mo: number, d: number, h = 0, mi = 0, s = 0) => new Date(y, mo - 1, d, h, mi, s).getTime()
@@ -125,4 +125,32 @@ test('a task keeps its pull request trigger only when it is a number, with the s
   assert.deepEqual(parseTask({ ...base, pullRequest: { number: 9 } })?.pullRequest, { number: 9 })
   for (const bad of [{ number: 0 }, { number: 1.5 }, { number: '4' }, 'x', null]) assert.equal(parseTask({ ...base, pullRequest: bad })?.pullRequest, undefined)
   assert.equal(parseTask({ ...base, vendor: 'shell', pullRequest: { number: 9 } })?.pullRequest, undefined)
+})
+
+test('a task due every minute, back after more than a week, still runs for the latest minute', () => {
+  const now = new Date(2027, 0, 20, 12, 0, 30).getTime()
+  const every = { id: 't', enabled: true, schedule: { kind: 'cron' as const, expression: '* * * * *' }, catchUpMinutes: 5 }
+  const decision = decideDue(every, now - 10 * 24 * 60 * 60_000, now, false)
+  assert.equal(decision.run, new Date(2027, 0, 20, 12, 0).getTime())
+})
+
+test('a task runs a command unseen in the background, or as its check', () => {
+  const task = { vendor: 'shell' as const, schedule: { kind: 'hourly' as const, minute: 0 } }
+  assert.equal(runsUnseenCommand(task), false)
+  assert.equal(runsUnseenCommand({ ...task, background: true }), true)
+  assert.equal(runsUnseenCommand({ ...task, precheck: 'exit 0' }), true)
+  assert.equal(runsUnseenCommand({ ...task, precheck: ' ' }), false)
+  // The check of a task run by hand only is never run.
+  assert.equal(runsUnseenCommand({ ...task, precheck: 'exit 0', schedule: { kind: 'manual' } }), false)
+})
+
+test('the last run given to a bot is not one from before the task was the bot’s', () => {
+  const run = (at: number, more: Partial<ScheduledRun>): ScheduledRun => ({ taskId: 't', dueAt: at, at, status: 'completed', ...more })
+  const session = run(1, { sessionId: 's_1' })
+  const command = run(2, { detail: 'exit code 0' })
+  assert.equal(lastRunGivenToBot([command, session]), undefined)
+  const given = run(3, { detail: 'Given to the bot' })
+  const changed = run(4, { detail: 'Given to the bot: #12 was merged' })
+  assert.equal(lastRunGivenToBot([given, command, session]), given)
+  assert.equal(lastRunGivenToBot([run(5, { status: 'failed', detail: 'The bot is not there any more' }), changed, given]), changed)
 })

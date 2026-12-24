@@ -15,7 +15,7 @@ import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createServer, get } from 'node:http'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -239,6 +239,9 @@ try {
     })
     writeFileSync(join(shotsDir, 'mobile-1-settings.png'), Buffer.from(png, 'base64'))
   }
+  await modal.getByRole('button', { name: 'Copy link' }).click()
+  check('the same code is copied as a link, for another computer', await until(async () => (await app.evaluate(() => globalThis.oyakataTestClipboard)) === qrText))
+  check('and it says so', await until(async () => (await modal.getByRole('button', { name: 'Copied', exact: true }).count()) === 1))
   check('a wrong code pairs nothing', (await ask('/api/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: 'not-the-code-at-all', name: 'Someone' }) })).status === 403)
 
   // The phone: a window of its size, with no bridge to the app, opens the address with the code.
@@ -258,6 +261,9 @@ try {
   check('the code is taken out of the address', !(await phone.evaluate(() => location.hash)).includes('pair'))
   check('the code works once', (await ask('/api/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'Again' }) })).status === 403)
   check('the computer lists the phone paired', await until(async () => (await modal.locator('.mobile-devices li').count()) === 1))
+  // The window that stands in for the phone says it is a computer's browser.
+  const system = { win32: 'Windows', darwin: 'Mac', linux: 'Linux' }[process.platform]
+  check('and calls one on a computer by its system, not a phone', (await modal.locator('.mobile-devices .md-name').innerText()).startsWith(system), await modal.locator('.mobile-devices .md-name').innerText())
   {
     // A second phone leaves by itself; the first goes on.
     const second = await modal.evaluate(() => window.oyakata.mobilePair())
@@ -364,6 +370,11 @@ try {
   await phoneBox.fill('hello from the phone')
   await phoneBox.press('Enter')
   check('a message sent from the phone reaches the agent, and its answer shows', await until(async () => (await chat.innerText()).includes('Echo: hello from the phone'), 20_000), (await chat.innerText()).slice(-200))
+  // As the computer sends it: a folder dropped on the box there goes as its path, before the words.
+  const record = (type, content) => appendFileSync(join(claudeHome, 'projects', 'e2e-project', conversation + '.jsonl'), JSON.stringify({ uuid: 'folder-' + type, timestamp: new Date().toISOString(), type, message: { role: type, content } }) + '\n')
+  record('user', docsSite + '\nWhat is in this folder?')
+  record('assistant', [{ type: 'text', text: 'Looked in the folder' }])
+  check('a message sent with a folder shows where the folder is', await until(async () => (await chat.innerText()).includes('Looked in the folder') && (await chat.locator('.chat-user').last().innerText()).includes(docsSite), 20_000), (await chat.innerText()).slice(-300))
   {
     // A photo from the phone's library: too big for one frame of the relay, so it is shrunk before it is sent.
     const big = await phone.evaluate(async () => {
@@ -872,7 +883,7 @@ try {
   check('marked read for an ending other than the one shown, it stays unseen', olderEnding.ok === false && summary()?.doneUnseen === true, JSON.stringify(olderEnding))
   // Marked read right after the screenshot and while other rows may move: it goes.
   await doneRow.getByRole('button', { name: 'Mark as read' }).click()
-  check('marked read on the phone, it leaves "Your turn" and is seen on the computer', await until(async () => (await doneRow.count()) === 0 && !summary()?.doneUnseen), (await doneRow.innerText().catch(() => 'no row')) + ' ' + JSON.stringify(summary()?.log.slice(-2)))
+  check('marked read on the phone, it leaves "Your turn" and is seen on the computer', await until(async () => (await doneRow.count()) === 0 && !summary()?.doneUnseen), (await doneRow.innerText({ timeout: 500 }).catch(() => 'no row')) + ' ' + JSON.stringify(summary()?.log.slice(-2)))
   // Another, its note shown on the phone, marked read on the computer: its note goes.
   const notesN = Number((await asHelper('item', 'add', 'Tidy the notes')).message?.match(/item (\d+)/)?.[1])
   await asHelper('item', 'done', String(notesN), '--result', 'Tidied')
@@ -948,7 +959,7 @@ try {
   await new Promise((r) => setTimeout(r, 300))
   await phone.evaluate(() => window.seenGates.send.open())
   await until(() => phone.evaluate(() => window.seenAnswered === 2))
-  check('marked read, its row goes though its note was tapped', await until(async () => (await lastRow.count()) === 0), await lastRow.innerText().catch(() => 'no row'))
+  check('marked read, its row goes though its note was tapped', await until(async () => (await lastRow.count()) === 0), await lastRow.innerText({ timeout: 500 }).catch(() => 'no row'))
   await lastDone('Batch 100, fifth time')
   check('a note tapped before the list has its newer ending opens that once it comes', await until(() => lastIs('Batch 100, fifth time'), 20_000), await lastRow.innerText().catch(() => 'no row'))
   check('marked read on the computer, its note on the phone goes', await until(async () => !(await phone.evaluate((n) => window.notesShown.some((x) => x.data.item === n), notesN)), 20_000))

@@ -19,12 +19,20 @@ export const botsApi: BotsApi = {
     ipcRenderer.on('scheduled:waiting', handler)
     return () => ipcRenderer.removeListener('scheduled:waiting', handler)
   },
+  scheduleHereAsks: () => ipcRenderer.invoke('schedule-here:list'),
+  answerScheduleHere: (id, yes) => ipcRenderer.invoke('schedule-here:answer', id, yes),
+  onScheduleHereChanged: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('schedule-here:changed', handler)
+    return () => ipcRenderer.removeListener('schedule-here:changed', handler)
+  },
   scheduledTasks: () => ipcRenderer.invoke('scheduled:list'),
   items: () => ipcRenderer.invoke('items:list'),
   answerItem: (n, answer, askedAt) => ipcRenderer.invoke('items:answer', n, answer, askedAt),
   itemAnswerSent: (n, sent) => ipcRenderer.send('items:answer-sent', n, sent),
   itemSeen: (n, closedAt) => ipcRenderer.send('items:seen', n, closedAt),
   takeItem: (n) => ipcRenderer.invoke('items:take', n),
+  linkItemSession: (n, sessionId) => ipcRenderer.invoke('items:link-session', n, sessionId),
   dismissItem: (n) => ipcRenderer.invoke('items:dismiss', n),
   assignItem: (n, to, anyway) => ipcRenderer.invoke('items:assign', n, to, anyway),
   onItemsChanged: (listener) => {
@@ -32,9 +40,17 @@ export const botsApi: BotsApi = {
     ipcRenderer.on('items:changed', handler)
     return () => ipcRenderer.removeListener('items:changed', handler)
   },
+  scheduledTaskTrust: (task) => ipcRenderer.invoke('scheduled:trust', task),
   saveScheduledTask: (task, editing) => ipcRenderer.invoke('scheduled:save', task, editing),
   removeScheduledTask: (id) => ipcRenderer.invoke('scheduled:remove', id),
   runScheduledTaskNow: (id) => ipcRenderer.invoke('scheduled:run-now', id),
+  waitingTaskPrompts: () => ipcRenderer.invoke('scheduled:waiting'),
+  cancelWaitingTaskPrompt: (taskId) => ipcRenderer.invoke('scheduled:cancel-waiting', taskId),
+  onWaitingTaskPromptsChanged: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('scheduled:waiting-changed', handler)
+    return () => ipcRenderer.removeListener('scheduled:waiting-changed', handler)
+  },
   onScheduledChanged: (listener) => {
     const handler = () => listener()
     ipcRenderer.on('scheduled:changed', handler)

@@ -10,7 +10,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -69,7 +69,7 @@ try {
   const agents = draft.getByRole('radiogroup', { name: 'Agent' })
   const copilot = agents.getByRole('radio', { name: /GitHub Copilot/ })
   check('an agent found here is offered with the others', await copilot.waitFor({ timeout: 20000 }).then(() => true, () => false))
-  check('Copilot is marked experimental in the agent picker', await copilot.getByText('Experimental', { exact: true }).isVisible())
+  check('Copilot says its chat is in beta in the agent picker', await copilot.getByText('Chat in beta', { exact: true }).isVisible())
   const names = await agents.locator('.pi-label').allTextContents()
   check('after the agents known well, before Shell', names.indexOf('GitHub Copilot') > names.indexOf('Antigravity') && names.indexOf('GitHub Copilot') < names.indexOf('Shell'), names.join(','))
   const others = draft.locator('details.other-agents')
@@ -134,6 +134,37 @@ try {
   check('its variables are shown, unfolded once set', (await env.getAttribute('open')) !== null && (await env.locator('textarea').inputValue()).startsWith('GREETING=hello-from-settings'))
   check('an agent with none keeps them folded', (await fold.locator('[data-setting="agent-pi"]').locator('details.agent-env').getAttribute('open')) === null)
   await shot('agents-2-settings.png')
+
+  // The lines of a .env file, pasted: they become the lines the box takes, and what is not used is said.
+  const envBox = env.getByRole('textbox')
+  const said = () => env.getByRole('status').innerText()
+  check('a saved line that is not used is said when the settings open', /OYAKATA_ are for the app: line 2/.test(await said()), await said())
+  await envBox.focus()
+  await envBox.selectText()
+  const file = '# from .env\nexport GREETING="hello again" # words\nCERT="first\nsecond"\nMY-NAME=x\n'
+  await envBox.evaluate((box, text) => {
+    const data = new DataTransfer()
+    data.setData('text/plain', text)
+    box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  }, file)
+  check('a .env file pasted goes in as plain lines, without what a line cannot hold', (await envBox.inputValue()) === '# from .env\nGREETING=hello again\nMY-NAME=x\n', JSON.stringify(await envBox.inputValue()))
+  check('and the value left out is named', /on one line.*: CERT/.test(await said()), await said())
+  await envBox.blur()
+  check('a line that is no variable is said once the box is left', /not a usable NAME=value: line 3/.test(await said()), await said())
+  await env.scrollIntoViewIfNeeded()
+  await shot('agents-env-pasted.png')
+  const savedEnv = async () => {
+    for (let i = 0; i < 40; i++) {
+      if (JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).settings.agentEnv?.copilot === '# from .env\nGREETING=hello again\nMY-NAME=x') return true
+      await page.waitForTimeout(250)
+    }
+    return false
+  }
+  check('and it is saved', await savedEnv())
+  // Typed by hand, a value is taken as it is.
+  await envBox.fill('GREETING="kept"')
+  await envBox.blur()
+  check('typed quotes stay part of the value', (await envBox.inputValue()) === 'GREETING="kept"' && (await said()) === '')
 
   // An agent of one's own: a name and a command (the stand-in again), found like the others.
   const add = fold.locator('.agent-add')

@@ -1,12 +1,15 @@
 // The items' page, a tab like the scheduled tasks' page: every item in groups by state (the ones
 // that need the person first), filtered by the bot that owns them. An item opens to its goal, its
 // question (answered there, with the same part as in Your turn), its answer, its links and its log.
+// Beside them, the open pull requests of every repository (see itemsPullRequests.tsx).
 
 import { useEffect, useState } from 'react'
-import { isClosed, sortItems, type Bot, type Item, type ItemOwner, type Session } from '@oyakata/core'
-import { t } from './i18n'
+import { isClosed, ITEM_LIMITS, sortItems, type Bot, type Item, type ItemOwner, type Session } from '@oyakata/core'
+import { dateLocale, t } from './i18n'
 import { useItems } from './items'
+import { itemLogLines } from './ownWords'
 import { ItemAnswer } from './itemAnswer'
+import { PullRequestGroups, useOverview, type PullRequestsPageProps } from './itemsPullRequests'
 import { answerOnComputer } from './yourTurn'
 
 type Group = { key: string; label: string; open: boolean; has: (item: Item) => boolean }
@@ -34,43 +37,31 @@ function useBots(): Bot[] {
 /** A time: only the time of day when it is today. */
 function timeText(at: number): string {
   const when = new Date(at)
-  return when.toDateString() === new Date().toDateString() ? when.toLocaleTimeString() : when.toLocaleString()
+  return when.toDateString() === new Date().toDateString() ? when.toLocaleTimeString(dateLocale()) : when.toLocaleString(dateLocale())
 }
 
-const SENT = 'The answer was sent to the session that asked'
-const NOT_SENT = 'The answer could not be sent to the session that asked; it is kept here'
-const STARTED = 'The session that asked was not running; it was started to take the answer'
-const MERGED: Record<string, string> = {
-  [SENT]: ' (sent to the session that asked)',
-  [NOT_SENT]: ' (it could not be sent to the session that asked)',
-  [STARTED]: ' (the session that asked was started to take it)',
-}
-
-/** What became of a suggestion, as the log keeps it and as it is shown. */
-const SUGGESTION_WORDS: Record<string, string> = { Suggested: 'Suggested', 'Taken up by the person': 'Taken up', 'Canceled: Dismissed': 'Passed on' }
-
-/** The log as shown, newest first: an answer and whether it was sent are one line. */
-function logLines(log: Item['log']): { at: number; by: string; what: string }[] {
-  const lines: { at: number; by: string; what: string }[] = []
-  for (const entry of log) {
-    const last = lines.at(-1)
-    if (last && last.what.startsWith('Answered: ') && Object.hasOwn(MERGED, entry.what)) {
-      last.what += MERGED[entry.what]
-      continue
-    }
-    lines.push({ ...entry })
-  }
-  return lines.reverse()
-}
+/** Which of the two was last shown; kept for the page shown again. */
+let lastView: 'items' | 'pull-requests' | undefined
 
 export function ItemsPage(props: {
   sessions: readonly Session[]
+  pullRequests: PullRequestsPageProps
   onOpenSession: (sessionId: string) => void
+  /** Opens the New session page for an item: its title and goal as the first message, started by the person. */
+  onStartSession: (item: Item) => void
 }) {
   const items = useItems()
   const bots = useBots()
   const [bot, setBot] = useState<string>('')
   const [opened, setOpened] = useState<number | null>(null)
+  const [chosenView, setChosenView] = useState(lastView)
+  const view = chosenView ?? (items.length === 0 && props.pullRequests.known ? 'pull-requests' : 'items')
+  const choose = (next: 'items' | 'pull-requests') => {
+    lastView = next
+    setChosenView(next)
+  }
+  const overview = useOverview(view === 'pull-requests')
+  const openItems = items.filter((i) => !isClosed(i)).length
   const sessionTitle = (id: string) => props.sessions.find((s) => s.id === id)?.title
   const ownerName = (owner: ItemOwner) =>
     owner === 'person' ? t('You') : 'bot' in owner ? (bots.find((b) => b.id === owner.bot)?.name ?? t('A removed bot')) : (sessionTitle(owner.session) ?? t('A closed session'))
@@ -85,14 +76,25 @@ export function ItemsPage(props: {
     <div className="items-page">
       <div className="items-head">
         <h1>{t('Items')}</h1>
-        {owning.length > 0 && (
+        <div className="segmented" role="radiogroup" aria-label={t('What to show')}>
+          <button type="button" role="radio" aria-checked={view === 'items'} className={view === 'items' ? 'on' : ''} onClick={() => choose('items')}>
+            {t('Items')}{openItems > 0 && <span className="items-count">{openItems}</span>}
+          </button>
+          <button type="button" role="radio" aria-checked={view === 'pull-requests'} className={view === 'pull-requests' ? 'on' : ''} onClick={() => choose('pull-requests')}>
+            {t('Pull requests')}{!!overview.overview?.list.length && <span className="items-count">{overview.overview.list.length}</span>}
+          </button>
+        </div>
+        {view === 'pull-requests' && <button type="button" className="mini items-again" disabled={overview.reading} onClick={overview.again}>{t('Refresh')}</button>}
+        {view === 'items' && owning.length > 0 && (
           <select aria-label={t('Bot')} value={chosen} onChange={(e) => setBot(e.target.value)}>
             <option value="">{t('All')}</option>
             {owning.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
           </select>
         )}
       </div>
-      {shown.length === 0 ? (
+      {view === 'pull-requests' ? (
+        <PullRequestGroups {...props.pullRequests} overview={overview} sessions={props.sessions} onOpenSession={props.onOpenSession} />
+      ) : shown.length === 0 ? (
         <p className="items-empty">{t('No items yet. An agent keeps work you care about here with oyakata item, and asks you about it in Your turn.')}</p>
       ) : (
         GROUPS.map((group) => {
@@ -106,7 +108,7 @@ export function ItemsPage(props: {
               <ul>
                 {inGroup.map((item) => (
                   <ItemRow key={item.n} item={item} open={opened === item.n} onToggle={() => setOpened(opened === item.n ? null : item.n)}
-                    ownerName={ownerName} byName={byName} bots={bots} sessions={props.sessions} onOpenSession={props.onOpenSession} />
+                    ownerName={ownerName} byName={byName} bots={bots} sessions={props.sessions} onOpenSession={props.onOpenSession} onStartSession={props.onStartSession} />
                 ))}
               </ul>
             </details>
@@ -126,8 +128,10 @@ function ItemRow(props: {
   bots: readonly Bot[]
   sessions: readonly Session[]
   onOpenSession: (sessionId: string) => void
+  onStartSession: (item: Item) => void
 }) {
   const { item } = props
+  const full = item.links.sessions.length + item.links.urls.length >= ITEM_LIMITS.links
   const sessionTitle = (id: string) => props.sessions.find((s) => s.id === id)?.title
   const asker = item.ask ? props.sessions.find((s) => s.id === item.ask!.by) : undefined
   const [error, setError] = useState('')
@@ -157,15 +161,16 @@ function ItemRow(props: {
     if (!done.ok) setError(t(done.error))
   }
   const passedOn = item.state === 'canceled' && item.log.at(-1)?.what === 'Canceled: Dismissed'
+  const result = item.state === 'canceled' && item.result === 'the bot was removed' ? t('the bot was removed') : item.result
   // What the row says after its title: the question, or what it waits for, or how it ended.
-  const said = item.ask?.question ?? item.suggested?.why ?? (item.waitingFor ? t('Waits for {what}', { what: item.waitingFor.text }) : passedOn ? t('Passed on') : item.result)
+  const said = item.ask?.question ?? item.suggested?.why ?? (item.waitingFor ? t('Waits for {what}', { what: item.waitingFor.text }) : passedOn ? t('Passed on') : result)
   return (
     <li className={`items-row ${props.open ? 'open' : ''}`}>
       <button type="button" className="items-pick" aria-expanded={props.open} onClick={props.onToggle}>
         <span className="item-mark" aria-hidden>#{item.n}</span>
         <span className="items-title">{item.title}</span>
         {said && <span className="items-said">{said}</span>}
-        <span className="items-owner">{props.ownerName(item.owner)}</span>
+        <span className="items-owner" title={props.ownerName(item.owner)}>{props.ownerName(item.owner)}</span>
       </button>
       {props.open && (
         <div className="items-detail">
@@ -200,7 +205,7 @@ function ItemRow(props: {
           {item.answer && (
             <p><span className="items-label">{t('Your answer')}</span> {item.answer.text} <span className="items-at">{timeText(item.answer.at)}</span></p>
           )}
-          {item.result && <p><span className="items-label">{t(item.state === 'canceled' ? 'Why' : 'Result')}</span> {passedOn ? t('Passed on') : item.result}</p>}
+          {item.result && <p><span className="items-label">{t(item.state === 'canceled' ? 'Why' : 'Result')}</span> {passedOn ? t('Passed on') : result}</p>}
           {(item.links.sessions.length > 0 || item.links.urls.length > 0) && (
             <div className="items-links">
               {item.links.sessions.map((id) => {
@@ -210,9 +215,15 @@ function ItemRow(props: {
               {item.links.urls.map((url) => <a key={url} href={url} target="_blank" rel="noreferrer">{url}</a>)}
             </div>
           )}
+          {/* A suggestion is taken up first, with its own buttons above. */}
+          {!isClosed(item) && !item.suggested && (
+            <div className="items-actions">
+              <button type="button" className="mini" disabled={full} title={full ? t('This item has as many links as it can hold.') : undefined} onClick={() => props.onStartSession(item)}>{t('Start session')}</button>
+            </div>
+          )}
           <ol className="items-log" aria-label={t('Log')}>
-            {logLines(item.log).map((entry, i) => (
-              <li key={i}><span className="items-at">{timeText(entry.at)}</span> {props.byName(entry.by)}: {Object.hasOwn(SUGGESTION_WORDS, entry.what) ? t(SUGGESTION_WORDS[entry.what]!) : entry.what}</li>
+            {itemLogLines(item.log, t).map((entry, i) => (
+              <li key={i}><span className="items-at">{timeText(entry.at)}</span> {props.byName(entry.by)}: {entry.what}</li>
             ))}
           </ol>
         </div>

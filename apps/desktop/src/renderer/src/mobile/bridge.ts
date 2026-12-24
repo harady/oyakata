@@ -2,13 +2,16 @@
 // a session's terminal (see chatTerminal.ts) goes to the app over HTTP, with the phone's token.
 // Only what the chat needs is here; anything else does nothing and gives nothing.
 
-import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type CommandItem, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileCommitWhy, type MobileItemDone, type MobileQuickCommand, type MobileSnapshot, type MobileStart, phoneFeatures, type PhoneFeature, type SessionStatus } from '@oyakata/core'
+import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type CommandItem, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileComment, type MobileCommitWhy, type MobileItemDone, type MobileQuickCommand, type MobileSnapshot, type MobileStart, phoneFeatures, type PhoneFeature, type SessionStatus, USAGE_LIMIT_CONTINUE } from '@oyakata/core'
 import { setChatTerminal } from '../chatTerminal'
 import type { ItemAnswerDone, ItemAnswerGiven } from '../itemAnswer'
-import { addToChatDraft } from '../chatDraft'
+import { addBeforeChatDraft, addToChatDraft, takeSentFromDraft } from '../chatDraft'
 import { firstMessageDone, firstMessageNotSent, firstMessageWaiting, forgetUnsent } from '../firstMessages'
 import { isPhotoFile, phoneFile, phonePhoto } from './phonePhoto'
 import { ANSWER_NOW_MS, LinkWatch, pause, tryNow } from './linkWatch'
+import { MessagesOnce, type Delivery, type MessageAnswer } from './messagesOnce'
+import { takeLeftWaiting, WaitingMessages, type StoppedWhy } from './waitingMessages'
+import { loadJson, saveItem, saveJson } from '../storage'
 import { shrinkPhoto, toBase64 } from './photo'
 import { RelayUnreached, type RelayLink } from './relayLink'
 
@@ -104,10 +107,93 @@ export async function answerPhoneItem(n: number, askedAt: number, given: ItemAns
   return r.ok === true ? { ok: true, sent: r.sent === true } : { ok: false, error: typeof r.error === 'string' ? r.error : 'The answer could not be sent. Try again.' }
 }
 
-/** Sends a reply to a session's agent; whether the computer could. */
-export async function sendPhoneMessage(sessionId: string, text: string): Promise<boolean> {
-  return (await post('/api/act', { session: sessionId, act: { kind: 'message', text } }))?.ok === true
+/** Asks the computer about a message: what its answer says, `refused` when it takes no such question, or `lost` when none came. */
+async function askOfMessage(path: string, body: unknown, read: (answer: { ok?: unknown; unsure?: unknown; outcome?: unknown }) => MessageAnswer, refused: MessageAnswer): Promise<MessageAnswer> {
+  try {
+    const res = await phoneFetch(path, { method: 'POST', headers: headers(true), body: JSON.stringify(body) })
+    if (res.ok) return read(await res.json())
+    return res.status < 500 ? refused : 'lost'
+  } catch {
+    return 'lost'
+  }
 }
+
+const OPEN_MESSAGES_KEY = 'oyakata-phone-open-messages'
+const messages = new MessagesOnce({
+  can: () => phoneHas('message-once'),
+  send: (session, text, photos, id) =>
+    askOfMessage('/api/act', { session, act: { kind: 'message', text, ...(photos.length ? { photos } : {}) }, ...(id ? { id } : {}) }, (a) => (a.ok === true ? 'sent' : a.unsure === true ? 'unsure' : 'not'), 'not'),
+  settle: (m, ago) =>
+    askOfMessage('/api/message-settle', { session: m.sessionId, id: m.id, ago }, (a) => (a.outcome === 'sent' || a.outcome === 'not' ? a.outcome : 'unsure'), 'unsure'),
+  load: () => loadJson(OPEN_MESSAGES_KEY),
+  save: (open) => saveJson(OPEN_MESSAGES_KEY, open),
+  settled: (m, answer) => waitingMessages.settled(m.id, answer),
+  // One with photos stays in the box with them: sent again from there, it is found to have gone.
+  arrived: (m) => {
+    if (!m.photos.length) takeSentFromDraft(m.sessionId, m.text)
+  },
+})
+
+/** The computer is reached: what became of the messages whose answers were lost is asked for. */
+export const settlePhoneMessages = (): void => void messages.reached()
+
+let connected = false
+let computerName: string | undefined
+/** While away: when what the page shows was last true (0: it shows nothing yet). */
+let seenAt = 0
+/** As the page opens: when what it shows until the computer answers is from. */
+export function setPhoneSeenAt(at: number): void {
+  seenAt = at
+}
+/** Whether the page has the computer now; reached again, the messages that waited for it go. */
+export function setPhoneConnected(now: boolean): void {
+  if (connected && !now) seenAt = phoneLink.lastHeard()
+  connected = now
+  waitingMessages.tell()
+  if (now) waitingMessages.runAll()
+}
+
+const WAITING_MESSAGES_KEY = 'oyakata-phone-waiting-messages'
+const waitingKept = {
+  load: () => loadJson(WAITING_MESSAGES_KEY),
+  save: (all: unknown[] | null) => (all ? saveJson(WAITING_MESSAGES_KEY, all) : saveItem(WAITING_MESSAGES_KEY, null)),
+}
+/** Told of a message that waited and went, to show it in its chat as sent. */
+const wentListeners = new Set<(sessionId: string, text: string) => void>()
+
+const STOPPED: readonly unknown[] = ['late', 'other', 'asking', 'unknown'] satisfies StoppedWhy[]
+
+/** The messages written while the computer is away. */
+export const waitingMessages: WaitingMessages = new WaitingMessages({
+  ...waitingKept,
+  connected: () => connected,
+  heardAt: () => (connected ? phoneLink.lastHeard() : seenAt),
+  can: () => phoneHas('message-waits'),
+  check: async (session, ago, seen) => {
+    const said = (await post('/api/message-waited', { session, ago, seen })) as { go?: unknown; why?: unknown } | null
+    if (!said) return null
+    return said.go === true ? { go: true } : { go: false, why: STOPPED.includes(said.why) ? (said.why as StoppedWhy) : 'unknown' }
+  },
+  send: (sessionId, text) => deliver(sessionId, text, []),
+  went: (m) => {
+    for (const listener of wentListeners) listener(m.sessionId, m.text)
+  },
+  wentElsewhere: (m) => takeSentFromDraft(m.sessionId, m.text),
+})
+
+/** As the page opens: what waited in one closed before goes back to the message box, the first written first. */
+export function giveBackLeftWaiting(): void {
+  for (const [sessionId, texts] of takeLeftWaiting(waitingKept)) addBeforeChatDraft(sessionId, texts)
+}
+
+/** The phone leaves the computer, or is paired with another: the messages of the one before are let go. */
+export function forgetPhoneMessages(): void {
+  messages.forget()
+  waitingMessages.forget()
+}
+
+/** Sends a reply to a session's agent; whether the computer could. */
+export const sendPhoneMessage = (sessionId: string, text: string): Promise<boolean> => messages.send(sessionId, text)
 
 export async function sendTerminalLine(sessionId: string, text: string): Promise<boolean> {
   return phoneHas('terminal-message') && (await post(`/api/terminal?session=${encodeURIComponent(sessionId)}`, { text }))?.ok === true
@@ -160,11 +246,11 @@ export async function sendFile(data: Uint8Array, name: string): Promise<string |
 }
 
 /** Asks the app to start a session (see MobileStart): its id, or why it could not. */
-export async function startPhoneSession(start: MobileStart): Promise<{ ok: true; sessionId: string } | { ok: false; error: string }> {
+export async function startPhoneSession(start: MobileStart): Promise<{ ok: true; sessionId: string } | { ok: false; error: string; machine?: string }> {
   try {
     const res = await phoneFetch('/api/new', { method: 'POST', headers: headers(true), body: JSON.stringify(start) })
-    const body = (await res.json().catch(() => null)) as { ok?: boolean; sessionId?: string; error?: string } | null
-    if (!res.ok || !body?.ok || !body.sessionId) return { ok: false, error: body?.error ?? '' }
+    const body = (await res.json().catch(() => null)) as { ok?: boolean; sessionId?: string; error?: string; machine?: string } | null
+    if (!res.ok || !body?.ok || !body.sessionId) return { ok: false, error: body?.error ?? '', machine: body?.machine }
     startingFor(body.sessionId, start.prompt)
     return { ok: true, sessionId: body.sessionId }
   } catch {
@@ -195,6 +281,7 @@ let asked = { changes: false, composer: false }
  */
 export async function setPhoneFeatures(snapshot: MobileSnapshot, first: boolean): Promise<boolean> {
   features = phoneFeatures(snapshot, asked)
+  computerName = snapshot.computer?.name
   if (snapshot.can || snapshot.computer || !first) return false
   // It refuses a question without a session, or does not know of such a thing at all.
   const status = (path: string) => phoneFetch(path, { headers: headers() }).then((res) => res.status, () => 0)
@@ -230,14 +317,18 @@ export async function readLines(res: Response, take: (message: Record<string, un
 // --- What the sessions are doing, from the app's stream (see main.tsx) -------------------------------
 
 const statuses = new Map<string, SessionStatus>()
+/** The folders sessions wait for the person to trust (see MobileSession.trustFolder). */
+const trustFolders = new Map<string, string>()
 
 /** When a message each session was started with last did not go, as the computer says (see MobileSession). */
 const unsentAt = new Map<string, number>()
 
-export function setPhoneStatuses(list: readonly { id: string; status: SessionStatus; unsentAt?: number }[]): void {
+export function setPhoneStatuses(list: readonly { id: string; status: SessionStatus; trustFolder?: string; unsentAt?: number }[]): void {
   statuses.clear()
+  trustFolders.clear()
   for (const s of list) {
     statuses.set(s.id, s.status)
+    if (s.trustFolder) trustFolders.set(s.id, s.trustFolder)
     if (s.unsentAt) unsentAt.set(s.id, s.unsentAt)
   }
   for (const id of [...starting.keys()]) giveBackUnsent(id)
@@ -399,6 +490,21 @@ async function act(sessionId: string, what: MobileAct): Promise<boolean> {
   return (await post('/api/act', { session: sessionId, act: what }))?.ok === true
 }
 
+/** A command is of the moment: it is not kept to go later. */
+const isCommand = (text: string): boolean => text.trimStart().startsWith('/')
+
+/** Sends a message to a session's agent, started for it when it is not running. */
+async function deliver(sessionId: string, text: string, photos: string[]): Promise<Delivery> {
+  const status = statuses.get(sessionId) ?? 'not-started'
+  const starts = phoneHas('start-stopped') && !starting.has(sessionId) && (status === 'not-started' || status === 'exited')
+  if (starts) startingFor(sessionId, text, photos.length, unsentAt.get(sessionId))
+  const done = await messages.deliver(sessionId, text, photos)
+  const taken = done.answer === 'sent'
+  if (starts && !taken) started(sessionId)
+  if (!starts && taken) forgetUnsent(sessionId)
+  return done
+}
+
 setChatTerminal({
   remote: true,
   can: phoneHas,
@@ -408,17 +514,36 @@ setChatTerminal({
   sendMessage: async (sessionId, text, _vendor, attachments = []) => {
     const photos = attachments.map((a) => a.path)
     if (!text.trim() && !photos.length) return false
-    const status = statuses.get(sessionId) ?? 'not-started'
-    const starts = phoneHas('start-stopped') && !starting.has(sessionId) && (status === 'not-started' || status === 'exited')
-    if (starts) startingFor(sessionId, text, photos.length, unsentAt.get(sessionId))
-    // One that did not reach the computer is given back to the message box, with a word that it was not sent
-    // (and its photos stay in it).
-    const taken = await act(sessionId, { kind: 'message', text, ...(photos.length ? { photos } : {}) })
-    if (starts && !taken) started(sessionId)
-    if (!starts && taken) forgetUnsent(sessionId)
-    return taken
+    const waits = !photos.length && !isCommand(text)
+    if (waits && waitingMessages.waits(sessionId)) {
+      waitingMessages.add(sessionId, text)
+      return 'waits'
+    }
+    const { answer, open } = await deliver(sessionId, text, photos)
+    // The computer went away as it was sent: it waits, with what became of it to be asked first. When the
+    // computer cannot tell whether it went, the person looks before it is sent again.
+    if (waits && (answer === 'unsure' || (answer === 'lost' && phoneHas('message-once')))) {
+      waitingMessages.add(sessionId, text, { sentAs: open, unsure: answer === 'unsure' })
+      return 'waits'
+    }
+    // Any other that did not reach the computer is given back to the message box, with a word that it was
+    // not sent (and its photos stay in it).
+    return answer === 'sent'
+  },
+  waiting: {
+    refuses: (sessionId, text, files) => ((files || isCommand(text)) && waitingMessages.waits(sessionId) ? (connected ? 'behind' : 'away') : null),
+    subscribe: waitingMessages.subscribe,
+    connected: () => connected,
+    computer: () => computerName,
+    messages: waitingMessages,
+    onWent: (sessionId, listener) => {
+      const heard = (id: string, text: string) => id === sessionId && listener(text)
+      wentListeners.add(heard)
+      return () => void wentListeners.delete(heard)
+    },
   },
   statusOf: (sessionId) => statuses.get(sessionId) ?? 'not-started',
+  waitsForTrustOf: (sessionId) => trustFolders.get(sessionId),
   sendEscape: (sessionId) => void act(sessionId, { kind: 'escape' }),
   typeKeys: (sessionId, steps) => {
     void act(sessionId, { kind: 'keys', steps: [...steps] })
@@ -479,6 +604,7 @@ const known: Record<string, unknown> = {
   // These are answered on the computer, whatever is open there.
   pendingSecrets: async () => [],
   pendingBrowserAccess: async () => [],
+  scheduleHereAsks: async () => [],
   // Nothing on this phone is attached, opened or looked up on the computer.
   pickFiles: async () => [],
   pathForFile: () => '',
@@ -494,6 +620,7 @@ const known: Record<string, unknown> = {
   imagePreview: async () => null,
   openFile: async () => '',
   fileExists: async () => false,
+  isFolder: async () => false,
   // The phone has no player for a file on the computer (a video in a reply shows its description there; see ChatVideo).
   openMedia: undefined,
   editors: async () => [],
@@ -524,9 +651,27 @@ export async function archivePhoneSession(sessionId: string, back = false): Prom
   return phoneHas('archive') && (await post('/api/act', { session: sessionId, act: { kind: back ? 'unarchive' : 'archive' } }))?.ok === true
 }
 
+/** Asks for one of the two ways on of a chat at its usage limit: done, not done, or no answer in time (it may be done yet). */
+export async function askOfLimit(sessionId: string, what: Extract<MobileAct, { kind: 'limit-wait' | 'hand-off' }>): Promise<'done' | 'no' | 'unknown'> {
+  const r = (await post('/api/act', { session: sessionId, act: what })) as { ok?: boolean; unsure?: boolean } | null
+  return r?.ok === true ? 'done' : !r || r.unsure ? 'unknown' : 'no'
+}
+
+/** Has a chat whose limit is past go on now; whether that was sent. */
+export const continueAfterLimit = (sessionId: string): Promise<boolean> => act(sessionId, { kind: 'message', text: USAGE_LIMIT_CONTINUE })
+
+/** Posts what the person wrote on the pull request of a session's branch. With no answer it may have gone all the same: the computer looks for it when it is sent again. */
+export async function sendPhoneComment(sessionId: string, comment: MobileComment): Promise<{ ok: true } | { ok: false; error: string }> {
+  const r = (await post('/api/pr-comment', { session: sessionId, ...comment })) as { ok?: boolean; error?: string } | null
+  if (r?.ok === true) return { ok: true }
+  return { ok: false, error: r?.error ?? 'The computer did not answer, so it is not known whether the comment was sent. Trying again looks for it first.' }
+}
+
 /** Commits all of a session's changes as one, with the words the person wrote and the stamp of the list they were shown (`changes.stamp`). */
-export async function commitPhoneChanges(sessionId: string, message: string, stamp: string): Promise<{ ok: true } | { ok: false; why: MobileCommitWhy; error?: string }> {
+export async function commitPhoneChanges(sessionId: string, message: string, stamp: string): Promise<{ ok: true } | { ok: false; why: MobileCommitWhy | 'unanswered'; error?: string }> {
   const r = (await post('/api/commit', { session: sessionId, message, stamp })) as { ok?: boolean; why?: MobileCommitWhy; error?: string } | null
   if (r?.ok === true) return { ok: true }
+  // No answer (the connection broke, say): the commit may have been made all the same.
+  if (!r) return { ok: false, why: 'unanswered' }
   return { ok: false, why: r?.why ?? 'git', ...(typeof r?.error === 'string' ? { error: r.error } : {}) }
 }

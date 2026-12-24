@@ -1,9 +1,11 @@
 // The app's one set of pull requests bots watch (see pullRequestWatches.ts): started with the bots,
 // stopped as the app quits. A watch wakes its bot through the bot's inbox, as a scheduled task does.
 
-import { reviewCommentsMessage } from '@oyakata/core'
+import { conflictsMessage, reviewCommentsMessage } from '@oyakata/core'
 import { PullRequestWatches, sessionOfWatcher, taskOfWatcher } from './pullRequestWatches.ts'
-import { fixChecksTextOf, readWatchedPullRequests } from './pullRequests'
+import { repositoryToAgree } from './farRepositories'
+import { fixChecksTextOf, knownPullRequest, readWatchedPullRequests } from './pullRequests'
+import type { RepositoryToAgree } from '../shared/api/pullRequests'
 
 let watching: PullRequestWatches | null = null
 
@@ -26,6 +28,67 @@ export interface SessionWatching {
   send: (sessionId: string, text: string) => Promise<boolean>
   /** The sessions Auto-fix is on for changed, with no window having asked. */
   changed: () => void
+  /** Auto-fix has a question for the person (see takeAutoFixQuestion). */
+  asks: () => void
+  /** The person stopped its agent's work and has not written to it since (see personStopped.ts). */
+  personStopped: (sessionId: string) => boolean
+}
+
+/**
+ * The questions of Auto-fix for sessions on other machines: whether what GitHub says of a repository may go
+ * there (see farRepositories.ts). Until it is answered nothing is sent. `given`: a window has it.
+ */
+const questions = new Map<string, { root: string; url: string; agree: RepositoryToAgree; given?: boolean }>()
+let tellAsks = (): void => {}
+
+/** Whether the person must agree before anything of this pull request goes to the session; if so they are asked, once. */
+function mustAgree(sessionId: string, pr: { root: string; url: string }): boolean {
+  const agree = repositoryToAgree(pr.root, pr.url)
+  if (!agree) {
+    questions.delete(sessionId)
+    return false
+  }
+  if (agree.repository && questions.get(sessionId)?.agree.repository !== agree.repository) {
+    questions.set(sessionId, { root: pr.root, url: pr.url, agree })
+    tellAsks()
+  }
+  return true
+}
+
+/** The next question no window has yet. */
+export function takeAutoFixQuestion(): { sessionId: string; agree: RepositoryToAgree } | null {
+  for (const [sessionId, question] of questions) {
+    if (question.given) continue
+    question.given = true
+    return { sessionId, agree: question.agree }
+  }
+  return null
+}
+
+/** The person's answer; true when it turned Auto-fix off for the session. */
+export function answerAutoFixQuestion(sessionId: string, yes: boolean): boolean {
+  const question = questions.get(sessionId)
+  if (!question?.given) return false
+  questions.delete(sessionId)
+  if (!yes) return watching?.unwatchSession(sessionId) ?? false
+  repositoryToAgree(question.root, question.url, question.agree.repository)
+  return false
+}
+
+/** Auto-fix on for a session's pull request; the person is asked at once what must be agreed to. True when it was not on for it. */
+export function autoFixOn(sessionId: string, root: string, number: number): boolean {
+  if (!watching?.watchSession(sessionId, root, number)) return false
+  const pr = knownPullRequest(root, number)
+  if (pr) mustAgree(sessionId, { root, url: pr.url })
+  // Checks failing now are answered now, not at the next look, minutes later.
+  void watching.look()
+  return true
+}
+
+/** Auto-fix off for a session; true when it was on. */
+export function autoFixOff(sessionId: string): boolean {
+  questions.delete(sessionId)
+  return watching?.unwatchSession(sessionId) ?? false
 }
 
 /**
@@ -34,6 +97,7 @@ export interface SessionWatching {
  */
 export function startPullRequestWatches(file: string, botExists: (botId: string) => boolean, tell: (botId: string, text: string) => boolean, tasks: TaskWatching, sessions: SessionWatching): void {
   watching?.stop()
+  tellAsks = sessions.asks
   watching = new PullRequestWatches({
     now: Date.now,
     read: readWatchedPullRequests,
@@ -44,19 +108,25 @@ export function startPullRequestWatches(file: string, botExists: (botId: string)
     ended: (watch) => {
       const task = taskOfWatcher(watch.by)
       if (task) tasks.ended(task)
-      if (sessionOfWatcher(watch.by)) sessions.changed()
+      const session = sessionOfWatcher(watch.by)
+      if (!session) return
+      questions.delete(session)
+      sessions.changed()
     },
     autoFix: {
       alive: sessions.alive,
+      holdsConflict: sessions.personStopped,
       say: async (id, ask, pr) => {
         if (!sessions.waits(id)) return false
+        if (mustAgree(id, pr)) return false
         let text: string
         if (ask.kind === 'checks') {
           // The logs are read first and may take a while: the agent may be at work again by then.
           const made = await fixChecksTextOf(pr.root, { number: pr.number, title: pr.title ?? '', url: pr.url }, true)
           if (!made.ok) return false
           text = made.text
-        } else text = reviewCommentsMessage(pr, ask.comments)
+        } else if (ask.kind === 'conflict') text = conflictsMessage(pr, ask.baseName)
+        else text = reviewCommentsMessage(pr, ask.comments)
         return sessions.waits(id) && sessions.send(id, text)
       },
     },

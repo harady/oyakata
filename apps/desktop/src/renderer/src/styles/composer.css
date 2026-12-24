@@ -13,6 +13,21 @@
 .queued-message-row { flex-wrap: wrap; }
 .queued-message-row :is(.chat-sent-text, .codex-follow-up-text, textarea) { flex: 1 1 16ch; min-width: 0; }
 .queued-message-actions { display: flex; flex-wrap: wrap; align-items: center; gap: inherit; max-width: 100%; }
+/* On the phone, a message waiting for the computer: when it goes, or why not, takes a line of its own. */
+.waiting-message { flex-wrap: wrap; gap: 4px 8px; }
+.waiting-message .chat-sent-state { flex: 1 1 100%; }
+.waiting-message .chat-sent-text { flex: 1 1 14ch; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 4.5em; overflow: auto; }
+.waiting-message textarea { flex: 1 1 100%; min-width: 0; min-height: 4.5em; }
+.waiting-message .mini { min-height: 36px; min-width: 40px; }
+/* One that may not have arrived is read whole there too, before it is put back or closed. */
+.phone .chat-sent-card.lost { flex-wrap: wrap; gap: 4px 8px; }
+.phone .chat-sent-card.lost .chat-sent-state { flex: 1 1 100%; }
+.phone .chat-sent-card.lost .chat-sent-text { flex: 1 1 14ch; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 4.5em; overflow: auto; }
+.phone .chat-sent-card.lost .mini { min-height: 36px; min-width: 40px; }
+.waiting-message .primary.mini { background: var(--accent); color: var(--on-accent); border: 0; font-weight: 700; }
+/* The cards keep their height, and scroll past a part of the screen, unless the agent asks for something below them. */
+.composer:has(> .chat-waiting):not(:has(> :is(.approval, .question-card))) { flex-shrink: 0; }
+.composer > .chat-waiting { max-height: 35dvh; margin-top: 6px; }
 /* The turn going on, at the end of the conversation: how long, and what the agent is doing now. */
 /* Of a set height: the mark's shapes come from whichever font has each, of different heights, and
    a row that grew and shrank with them moved the whole conversation by a pixel back and forth. */
@@ -59,6 +74,8 @@
 .menu-list { display: flex; flex-direction: column; }
 .tab-menu.quick-commands-menu { width: 360px; max-height: calc(100vh - 16px); overflow: auto; }
 .quick-commands-head { padding: 6px 8px; font-size: 12px; font-weight: 600; }
+.preview-trust { display: flex; padding: 4px 8px 8px; font-size: 12px; line-height: 1.5; }
+.preview-trust-command { overflow-wrap: anywhere; white-space: pre-wrap; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); user-select: text; }
 .quick-command-row { display: flex; align-items: center; gap: 4px; padding-right: 4px; }
 .quick-command-row .menu-item { min-width: 0; flex: 1; }
 .quick-command-row .mi-detail { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

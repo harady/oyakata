@@ -6,13 +6,18 @@
 
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { addRuns, lastLine, decideDue, nextDue, parseTask, quoteShellArg, sessionEnv, type ScheduledRun, type ScheduledTask } from '@oyakata/core'
+import { addRuns, lastLine, decideDue, nextDue, parseTask, quoteShellArg, sessionEnv, taskToSave, unknownKeys, type ChatPause, type ScheduledChat, type ScheduledRun, type ScheduledTask } from '@oyakata/core'
 import { withDeadline } from '../shared/childEnd'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
 import { runHidden } from './hiddenRun'
 
 /** What starting a run gave: the session it started, or why it did not (`inUse`: the bot's work conversation to be replaced is in use, so it was left as it is). */
 export type ScheduledStart = { ok: true; sessionId: string; sent?: boolean } | { ok: false; error: string; inUse?: true }
+
+/** How the chat a task goes on in is now: `free` also while it is at work (the prompt waits for it, see holdTaskPrompt) or its agent has ended. */
+export type ChatNow = 'free' | 'limit' | Exclude<ChatPause, 'over'>
+
+const SAVED_KEYS: ReadonlySet<string> = new Set(['tasks', 'runs', 'checkedAt', 'waiting', 'orphans'] satisfies (keyof Saved)[])
 
 interface Saved {
   tasks: ScheduledTask[]
@@ -40,17 +45,44 @@ const WAITING_LOOK_MS = Number(process.env.OYAKATA_SCHEDULED_WAITING_LOOK_MS) > 
 const LONGEST_WAIT_MS = 6 * 60 * 60_000
 let file = ''
 let saved: Saved = { tasks: [], runs: {}, checkedAt: {}, waiting: {} }
+/**
+ * What the file holds that this version cannot read: tasks of a kind a newer version added (a
+ * schedule it does not know), and other keys of the file. Written back as they were, with their
+ * runs, for going back to that version.
+ */
+let notRead: { tasks: unknown[]; keys: Record<string, unknown> } = { tasks: [], keys: {} }
 let startRun: (task: ScheduledTask) => Promise<ScheduledStart> = async () => ({ ok: false, error: 'Not ready' })
 let isWorking: (sessionId: string) => boolean = () => false
-/** Gives a bot a task's prompt, as what came in for it; false when there is no such bot. */
-let giveBot: (botId: string, taskName: string, prompt: string) => boolean = () => false
+/** Whether a session waits for the person to trust its folder: its run is not over, but nothing of it runs. */
+let waitsForTrust: (sessionId: string) => boolean = () => false
+/** Whether a run's session is still at it, so the task's next run is not started beside it. */
+const isGoingOn = (sessionId: string) => isWorking(sessionId) || waitsForTrust(sessionId)
+/** Gives a bot a task's prompt, as what came in for it (`run`: the run it is, see botRunFailed); false when there is no such bot. */
+let giveBot: (botId: string, taskName: string, prompt: string, run: { taskId: string; at: number }) => boolean = () => false
+export interface ChatParts {
+  now(chat: ScheduledChat): ChatNow | Promise<ChatNow>
+  /** The folder the chat is in now. */
+  folder(chat: ScheduledChat): string | undefined
+  /** Whether a prompt of this task waits for its chat. */
+  held(taskId: string): boolean
+}
+const NO_CHATS: ChatParts = { now: () => 'gone', folder: () => undefined, held: () => false }
+let chats = NO_CHATS
 let changed: () => void = () => {}
+/** Takes back what a task has waiting for the session it goes on in (see holdTaskPrompt); the sessions it was for. */
+let dropPrompts: (taskId: string) => readonly string[] = () => []
+/** Prompts said not to be sent before the runs were read, as the app starts (see taskPromptNotSent); null once they are. */
+let notSentEarly: Parameters<typeof taskPromptNotSent>[] | null = []
 /** Told when a task that waited for a pull request no longer does (removed, or changed to another pull request). */
 let triggerDropped: (taskId: string) => void = () => {}
+/** Told, once a look, which tasks came due while the app was not running or the computer slept and are not run for it. */
+let tellMissed: (tasks: readonly ScheduledTask[]) => void = () => {}
 let timer: ReturnType<typeof setTimeout> | null = null
 let looking = false
 /** Background runs at work (their tasks): there is no session to ask. */
 const backgroundRunning = new Set<string>()
+/** Tasks a run is being started for (its check, then its session): at work already, though no run of them is recorded yet. */
+const starting = new Set<string>()
 /** The app is quitting: no run is started, and one whose check or command is cut short by it is not recorded. */
 let stopping = false
 /** What the look going on found due, and the run it is at now (its check, or its start). */
@@ -62,11 +94,17 @@ const BACKGROUND_MS = 60 * 60_000
 function load(): Saved {
   try {
     const raw = (readJsonKeepingUnreadable(file) ?? {}) as Partial<Saved>
-    const tasks = (Array.isArray(raw.tasks) ? raw.tasks : []).flatMap((t) => {
+    const all: unknown[] = Array.isArray(raw.tasks) ? raw.tasks : []
+    const tasks = all.flatMap((t) => {
       const task = parseTask(t)
       return task ? [task] : []
     })
-    const ids = new Set(tasks.map((t) => t.id))
+    // Only one with an ID: one with none is no task of any version's.
+    // One of an ID a task read has is not kept: it would be written back beside it.
+    const read = new Set(tasks.map((t) => t.id))
+    const others = all.filter((t) => !parseTask(t) && typeof (t as { id?: unknown } | null)?.id === 'string' && !read.has((t as { id: string }).id))
+    notRead = { tasks: others, keys: unknownKeys(raw, SAVED_KEYS) }
+    const ids = new Set([...tasks.map((t) => t.id), ...others.map((t) => (t as { id: string }).id)])
     const keep = <T>(map: unknown): Record<string, T> =>
       Object.fromEntries(Object.entries(map && typeof map === 'object' ? (map as Record<string, T>) : {}).filter(([id]) => ids.has(id)))
     return { tasks, runs: keep<ScheduledRun[]>(raw.runs), checkedAt: keep<number>(raw.checkedAt), waiting: keep<number>(raw.waiting), orphans: raw.orphans && typeof raw.orphans === 'object' ? (raw.orphans as Record<string, number>) : {} }
@@ -77,7 +115,7 @@ function load(): Saved {
 
 function save(): void {
   try {
-    writeFileInPlaceSync(file, JSON.stringify(saved))
+    writeFileInPlaceSync(file, JSON.stringify({ ...notRead.keys, ...saved, tasks: [...saved.tasks.map(taskToSave), ...notRead.tasks] }))
   } catch (err) {
     console.warn('Oyakata could not save the scheduled tasks:', err)
   }
@@ -88,17 +126,27 @@ function save(): void {
 /**
  * Starts looking after the scheduled tasks kept in `dataDir`. `start` starts a run's session;
  * `working` says whether a session's agent is still at work (a run still going); `onChange` is told
- * when the tasks or their runs change.
+ * when the tasks or their runs change; `waits` says whether a session waits for its folder to be trusted;
+ * `missed` is told of the tasks whose time passed with no run for it. `drop` takes back a prompt still waiting for its session;
+ * `inChats` tells of the chats some go on in.
  */
-export function startScheduledTasks(dataDir: string, start: typeof startRun, working: typeof isWorking, onChange: () => void, give: typeof giveBot = () => false, dropped: typeof triggerDropped = () => {}): void {
+export function startScheduledTasks(dataDir: string, start: typeof startRun, working: typeof isWorking, onChange: () => void, give: typeof giveBot = () => false, dropped: typeof triggerDropped = () => {}, waits: typeof waitsForTrust = () => false, missed: typeof tellMissed = () => {}, drop: typeof dropPrompts = () => [], inChats: ChatParts = NO_CHATS): void {
   file = join(dataDir, 'scheduled-tasks.json')
+  notRead = { tasks: [], keys: {} }
   saved = existsSync(file) ? load() : { tasks: [], runs: {}, checkedAt: {}, waiting: {} }
   stopping = false
   startRun = start
   isWorking = working
+  waitsForTrust = waits
+  tellMissed = missed
+  dropPrompts = drop
+  chats = inChats
   changed = onChange
   giveBot = give
   triggerDropped = dropped
+  const early = notSentEarly ?? []
+  notSentEarly = null
+  for (const one of early) taskPromptNotSent(...one)
   // Back from sleep: what came due meanwhile is looked at at once.
   // (Loaded when asked, so this file can be run by a test outside the app.)
   void import('electron').then((e) => e.powerMonitor?.on('resume', () => void lookNow()), () => {})
@@ -145,14 +193,21 @@ export async function lookNow(now = Date.now()): Promise<void> {
   if (looking || !file || stopping) return
   looking = true
   dueNow = new Map()
+  const missed: ScheduledTask[] = []
   try {
     for (const task of saved.tasks) {
       const since = saved.checkedAt[task.id] ?? task.createdAt
-      const last = saved.runs[task.id]?.findLast((r) => r.status === 'started')
-      const decision = decideDue(task, since, now, backgroundRunning.has(task.id) || (!!last?.sessionId && isWorking(last.sessionId)))
+      if (task.chat && task.enabled && now >= (task.chat.until ?? Infinity)) pauseChat(task.id, 'over')
+      if (!saved.tasks.some((t) => t.id === task.id && t.enabled)) {
+        saved.checkedAt[task.id] = Math.max(since, now)
+        continue
+      }
+      const decision = decideDue(task, since, now, goingOn(task))
       // Never back: a clock set back does not make the times since then due again.
       saved.checkedAt[task.id] = Math.max(since, now)
       if (decision.skipped.length) saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], decision.skipped)
+      // One that runs now for the latest time makes up for those before it; one skipped for a run still going is at work.
+      if (decision.skipped.at(-1)?.status === 'skipped-missed' && decision.run === null) missed.push(task)
       // Its latest due time replaces an older one still waiting.
       if (decision.run !== null) {
         saved.waiting[task.id] = decision.run
@@ -162,6 +217,8 @@ export async function lookNow(now = Date.now()): Promise<void> {
     await startWaiting()
     // With no task, nothing is written (nor is any timer set).
     if (saved.tasks.length) save()
+    // Saved first: what was told of is not looked at again at the next start.
+    if (missed.length && !stopping) tellMissed(missed)
   } finally {
     looking = false
   }
@@ -173,10 +230,18 @@ function dueAgain(taskId: string, dueAt: number): void {
   saved.checkedAt[taskId] = dueAt - 1
 }
 
-/** How many tasks have a run still at work. */
+/** Pauses a task whose chat it cannot go on in, saying why; what waited for the chat is let go. */
+function pauseChat(taskId: string, why: ChatPause): void {
+  saved.tasks = saved.tasks.map((t) => (t.id === taskId && t.chat ? { ...t, enabled: false, chat: { ...t.chat, paused: why } } : t))
+  delete saved.waiting[taskId]
+  cancelWaitingPrompt(taskId)
+}
+
+/** How many tasks have a run still at work. One in a chat is not counted: what the chat is at may be the person's. */
 function runningCount(): number {
   const orphans = Object.entries(saved.orphans ?? {}).filter(([id, at]) => Date.now() - at < SETTLE_MS || isWorking(id)).length
   return orphans + saved.tasks.filter((t) => {
+    if (t.chat) return false
     // The latest run the schedule started: one started by hand is not counted.
     const last = saved.runs[t.id]?.findLast((r) => r.status === 'started' && !!r.sessionId && !r.manual)
     return !!last?.sessionId && (Date.now() - last.at < SETTLE_MS || isWorking(last.sessionId))
@@ -189,7 +254,7 @@ async function startWaiting(): Promise<void> {
   if (saved.orphans) saved.orphans = Object.fromEntries(Object.entries(saved.orphans).filter(([id, at]) => Date.now() - at < SETTLE_MS || isWorking(id)))
   while (runningCount() < MAX_RUNNING) {
     // The one that was due first, not the first one listed.
-    const next = Object.entries(saved.waiting).sort((a, b) => a[1] - b[1])[0]
+    const next = Object.entries(saved.waiting).filter(([id]) => !starting.has(id)).sort((a, b) => a[1] - b[1])[0]
     if (!next || stopping) return
     delete saved.waiting[next[0]]
     // Removed or paused while it waited.
@@ -259,8 +324,49 @@ function checkFailure(task: ScheduledTask): Promise<string | null> {
   })
 }
 
-/** `check`: a run the schedule asked for looks at the task's check first; one asked for by hand does not. */
+/** The turn a bot was given a task's run in failed: the run is recorded so, with why. */
+export function botRunFailed(run: { taskId: string; at: number }, why: string): void {
+  const runs = saved.runs[run.taskId]
+  if (!runs?.some((r) => r.at === run.at && r.status === 'completed')) return
+  saved.runs[run.taskId] = runs.map((r) => (r.at === run.at && r.status === 'completed' ? { ...r, status: 'failed', detail: `Given to the bot: ${why}` } : r))
+  save()
+}
+
+/** The latest run a task started in a session becomes another: its prompt never reached the agent. */
+function notSent(taskId: string, sessionId: string, to: Pick<ScheduledRun, 'status' | 'detail'>): void {
+  const runs = saved.runs[taskId]
+  const at = runs?.findLastIndex((r) => r.status === 'started' && r.sessionId === sessionId) ?? -1
+  if (at < 0) return
+  saved.runs[taskId] = runs!.map((r, i) => (i === at ? { ...r, detail: undefined, ...to } : r))
+  save()
+}
+
+/** The person takes back a task's prompt that waits for its session. */
+export function cancelWaitingPrompt(taskId: unknown): boolean {
+  if (typeof taskId !== 'string') return false
+  const dropped = dropPrompts(taskId)
+  for (const sessionId of dropped) notSent(taskId, sessionId, { status: 'skipped-canceled' })
+  return dropped.length > 0
+}
+
+/** A task's prompt will not be sent: the session it waited for stopped first, or (`late`) did not run again in time. */
+export function taskPromptNotSent(taskId: string, sessionId: string, late = false): void {
+  if (notSentEarly) return void notSentEarly.push([taskId, sessionId, late])
+  notSent(taskId, sessionId, { status: 'failed', detail: late ? 'It was not started in time' : 'The session stopped before the prompt could be sent' })
+}
+
+/** Runs a task, counted as at work from here until the run is recorded. */
 async function run(task: ScheduledTask, dueAt: number, check = false, trigger?: string): Promise<ScheduledRun | null> {
+  starting.add(task.id)
+  try {
+    return await start(task, dueAt, check, trigger)
+  } finally {
+    starting.delete(task.id)
+  }
+}
+
+/** `check`: a run the schedule asked for looks at the task's check first; one asked for by hand does not. */
+async function start(task: ScheduledTask, dueAt: number, check = false, trigger?: string): Promise<ScheduledRun | null> {
   // Its check and a background run are started here, not by a page that would say it: a folder that is gone is said as it is, not as a command that could not start.
   if (((check && task.precheck) || (task.vendor === 'shell' && task.background)) && !existsSync(task.cwd)) {
     const failed: ScheduledRun = { taskId: task.id, dueAt, at: Date.now(), status: 'failed', detail: `The folder is not there: ${task.cwd}` }
@@ -279,19 +385,40 @@ async function run(task: ScheduledTask, dueAt: number, check = false, trigger?: 
   }
   // A task for a bot starts no session: the bot is given the prompt, and wakes as for anything that comes in for it.
   if (task.botId) {
-    const given = giveBot(task.botId, task.name, task.prompt)
+    const at = Date.now()
+    const given = giveBot(task.botId, task.name, task.prompt, { taskId: task.id, at })
     const record: ScheduledRun = given
-      ? { taskId: task.id, dueAt, at: Date.now(), status: 'completed', detail: trigger ? `Given to the bot: ${trigger}` : 'Given to the bot', ...(check || trigger ? {} : { manual: true }) }
-      : { taskId: task.id, dueAt, at: Date.now(), status: 'failed', detail: 'The bot is not there any more' }
+      ? { taskId: task.id, dueAt, at, status: 'completed', detail: trigger ? `Given to the bot: ${trigger}` : 'Given to the bot', ...(check || trigger ? {} : { manual: true }) }
+      : { taskId: task.id, dueAt, at, status: 'failed', detail: 'The bot is not there any more' }
     if (saved.tasks.some((x) => x.id === task.id)) saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [record])
     return record
+  }
+  if (task.chat) {
+    const now = await chats.now(task.chat)
+    // Removed or paused meanwhile.
+    if (!saved.tasks.some((x) => x.id === task.id && (x.enabled || !check))) return null
+    if (now === 'limit') {
+      const skipped: ScheduledRun = { taskId: task.id, dueAt, at: Date.now(), status: 'skipped-limit', ...(check ? {} : { manual: true }) }
+      saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [skipped])
+      return skipped
+    }
+    if (now !== 'free') {
+      pauseChat(task.id, now)
+      return null
+    }
+    // The chat may have moved to another folder here since: the task goes with it.
+    const cwd = chats.folder(task.chat)
+    if (cwd && cwd !== task.cwd) {
+      task = { ...task, cwd }
+      saved.tasks = saved.tasks.map((t) => (t.id === task.id ? { ...t, cwd } : t))
+    }
   }
   // A shell task kept in the background has no session: it is started here, and recorded when it ends.
   if (task.vendor === 'shell' && task.background) return runInBackground(task, dueAt, !check)
   let started: ScheduledStart
   try {
     // Going on in the previous run's session (the page starts a new one when it is gone).
-    const previous = task.reuseSession ? saved.runs[task.id]?.findLast((r) => r.status === 'started' && !!r.sessionId)?.sessionId : undefined
+    const previous = task.chat ? task.chat.sessionId : task.reuseSession ? saved.runs[task.id]?.findLast((r) => r.status === 'started' && !!r.sessionId)?.sessionId : undefined
     started = await startRun(previous ? { ...task, continueSessionId: previous } : task)
   } catch (err) {
     started = { ok: false, error: err instanceof Error ? err.message : String(err) }
@@ -328,19 +455,25 @@ export function saveScheduledTask(value: unknown, editing = false): ScheduledTas
   const at = saved.tasks.findIndex((t) => t.id === parsed.id)
   if (editing && at < 0) return null
   const before = at < 0 ? undefined : saved.tasks[at]
-  const task = editing ? { ...parsed, enabled: before!.enabled } : parsed
+  const kept = editing ? { ...parsed, enabled: before!.enabled } : parsed
+  // Going on again, it is not paused for anything.
+  const { paused: _why, ...chat } = kept.chat ?? {}
+  const task = kept.chat && kept.enabled ? { ...kept, chat: chat as NonNullable<ScheduledTask['chat']> } : kept
   saved.tasks = at < 0 ? [...saved.tasks, task] : saved.tasks.map((t, i) => (i === at ? task : t))
   saved.checkedAt[task.id] = Date.now()
   // What it waited for is not what it waits for now (or it waits for nothing): the watch is dropped.
   if (before?.pullRequest && JSON.stringify(before.pullRequest) !== JSON.stringify(task.pullRequest)) triggerDropped(task.id)
   // The run it waits for belongs to its old schedule: paused, or with another schedule, it is dropped.
   if (!task.enabled || task.schedule.kind === 'manual' || (before && JSON.stringify(before.schedule) !== JSON.stringify(task.schedule))) delete saved.waiting[task.id]
+  // Nor does one that waits for its session go in once the task is paused.
+  if (before?.enabled && !task.enabled) cancelWaitingPrompt(task.id)
   save()
   return task
 }
 
 export function removeScheduledTask(id: unknown): void {
   if (typeof id !== 'string') return
+  dropPrompts(id)
   // Its run may still be at work: it keeps its place until it ends, though the task is gone.
   const last = saved.runs[id]?.findLast((r) => r.status === 'started' && !!r.sessionId && !r.manual)
   if (last?.sessionId && (Date.now() - last.at < SETTLE_MS || isWorking(last.sessionId))) saved.orphans = { ...saved.orphans, [last.sessionId]: last.at }
@@ -356,9 +489,8 @@ export function removeScheduledTask(id: unknown): void {
 export async function runScheduledTaskNow(id: unknown): Promise<ScheduledRun | null> {
   const task = saved.tasks.find((t) => t.id === id)
   if (!task) return null
-  const last = saved.runs[task.id]?.findLast((r) => r.status === 'started')
   const now = Date.now()
-  if (backgroundRunning.has(task.id) || (last?.sessionId && isWorking(last.sessionId))) {
+  if (goingOn(task)) {
     const skipped: ScheduledRun = { taskId: task.id, dueAt: now, at: now, status: 'skipped-running' }
     saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [skipped])
     save()
@@ -369,10 +501,14 @@ export async function runScheduledTaskNow(id: unknown): Promise<ScheduledRun | n
   return record
 }
 
-/** Whether a task is still going on with its last run (a session at work, or a command in the background). */
+/**
+ * Whether a task is still going on with its last run (a session at work, or a command in the background).
+ * One in a chat is only while its prompt waits: what the chat is at may be the person's, and the next waits for it.
+ */
 function goingOn(task: ScheduledTask): boolean {
+  if (task.chat) return starting.has(task.id) || chats.held(task.id)
   const last = saved.runs[task.id]?.findLast((r) => r.status === 'started')
-  return backgroundRunning.has(task.id) || !!(last?.sessionId && isWorking(last.sessionId))
+  return starting.has(task.id) || backgroundRunning.has(task.id) || !!(last?.sessionId && isGoingOn(last.sessionId))
 }
 
 /** Whether a task exists (a pull request is watched for it only while it does). */

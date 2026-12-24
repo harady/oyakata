@@ -1,22 +1,25 @@
 // What a session has changed, on the phone's page: a line above its chat says how much, and opens
-// the list of files; a file opens its diff. Only to read, as the Changes panel on the computer
-// shows it (changes.tsx). Both lie over the chat, which stays where it was: looked at before
+// the list of files; a file opens its diff, as the Changes panel on the computer shows it
+// (changes.tsx). Both lie over the chat, which stays where it was: looked at before
 // answering a prompt there, it is one step back.
 //
 // Only the file opened is sent, since the relay carries small pieces (see relay.ts in @oyakata/core).
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { mobileChangesPath, phonePathHidden, type MobileCommitWhy, type BranchFile, type ChangeGroup, type MobileChanges, type MobileChecks, type MobileFileAsk, type MobileFileDiff, type MobileSession } from '@oyakata/core'
+import { mobileActivityPath, mobileChangesPath, phonePathHidden, type MobileCommitWhy, type BranchFile, type ChangeGroup, type MobileActivity, type MobileChanges, type MobileChecks, type MobileFileAsk, type MobileFileDiff, type MobilePull, type MobileSession } from '@oyakata/core'
 import { DiffView } from '../chatDiff'
 import { t } from '../i18n'
+import { PULL_REQUEST_STATE_LABEL, reviewStateText } from '../reviewState'
 import { agoText } from '../usage'
 import { commitPhoneChanges, phoneHas, readFromComputer } from './bridge'
+import { CommentForm } from './phoneComments'
+import { PhoneWords } from './phoneWords'
 import './phoneChanges.css'
 
 /** Asks for a session's changes, or with `file` the diff of that one; undefined when the computer did not answer. */
 const ask = (sessionId: string, file?: MobileFileAsk) =>
-  readFromComputer(mobileChangesPath(sessionId, file)) as Promise<{ changes?: MobileChanges; checks?: MobileChecks; diff?: MobileFileDiff | null } | undefined>
+  readFromComputer(mobileChangesPath(sessionId, file)) as Promise<{ changes?: MobileChanges; pull?: MobilePull; checks?: MobileChecks; diff?: MobileFileDiff | null } | undefined>
 
 /** How many of these screens are open over the chat now. */
 let screens = 0
@@ -53,15 +56,21 @@ export function Over(props: { title: string; detail?: string; right?: ReactNode;
   )
 }
 
-/** The line above a session's chat, with what it opens. Nothing while the folder has no changes (or is in no repository). */
+/** The line above a session's chat, with what it opens. Nothing while the folder has no changes and its branch no open pull request (or it is in no repository). */
 export function PhoneChanges(props: { session: MobileSession }) {
-  const { id, status } = props.session
+  const { id, status, machine } = props.session
   const [changes, setChanges] = useState<MobileChanges | null>(null)
   const [checks, setChecks] = useState<MobileChecks>()
+  const [pull, setPull] = useState<MobilePull>()
   const [looking, setLooking] = useState(false)
   const [failed, setFailed] = useState(false)
   const [open, setOpen] = useState(false)
+  /** How often the person asked for all to be read again. */
+  const [asked, setAsked] = useState(0)
   const [file, setFile] = useState<MobileFileAsk | null>(null)
+  // That the last commit was made, or that no answer came: kept here, as once all is committed the
+  // box that asked is gone. Why one failed stays in the box.
+  const [commitSaid, setCommitSaid] = useState('')
 
   // One look at a time; asked again meanwhile, one more after it.
   const turn = useRef({ busy: false, again: false, gone: false })
@@ -80,6 +89,8 @@ export function PhoneChanges(props: { session: MobileSession }) {
       if (answer?.changes) {
         setChanges(answer.changes)
         setChecks(answer.checks)
+        // An older computer names it only with its checks.
+        setPull(answer.pull ?? answer.checks)
       }
       setFailed(!answer?.changes)
     } while (now.again)
@@ -94,16 +105,19 @@ export function PhoneChanges(props: { session: MobileSession }) {
     }
   }, [])
   // Looked at when the chat opens, each time its agent starts, stops or asks, and when the page is back.
+  // Another machine is asked only while they are open.
+  const looks = !machine || open
   useEffect(() => {
-    void look()
-  }, [look, status])
+    if (looks) void look()
+  }, [look, looks, status])
   useEffect(() => {
+    if (!looks) return
     const back = () => {
       if (!document.hidden) void look()
     }
     document.addEventListener('visibilitychange', back)
     return () => document.removeEventListener('visibilitychange', back)
-  }, [look])
+  }, [look, looks])
 
   useEffect(() => {
     if (!open) return
@@ -112,35 +126,53 @@ export function PhoneChanges(props: { session: MobileSession }) {
     return () => window.removeEventListener('popstate', back)
   }, [open, file])
 
-  if (!open && !changes?.total.files) return null
+  const files = changes?.total.files ?? 0
+  // With no file changed, one still open is worth the line; one merged or closed is only named inside.
+  const named = !files && pull && pull.state !== 'merged' && pull.state !== 'closed' ? pull : undefined
+  if (!open && !files && !named && !machine) return null
   return (
     <>
-      {!!changes?.total.files && (
+      {machine ? (
         <button type="button" className="phone-changes" onClick={() => {
           history.pushState({ changes: id }, '')
           setOpen(true)
+        }}>
+          <span>{t('Changes on {machine}', { machine })}</span>
+          <span className="phone-changes-open" aria-hidden="true">›</span>
+        </button>
+      ) : changes && (!!files || named) && (
+        <button type="button" className="phone-changes" onClick={() => {
+          history.pushState({ changes: id }, '')
+          setOpen(true)
+          setCommitSaid('')
           void look()
         }}>
-          <span>{t(changes.total.files === 1 ? '1 changed file' : '{n} changed files', { n: changes.total.files })}</span>
-          <LineCounts {...changes.total} />
+          <span>{named ? t('Pull request #{number}', { number: String(named.number) }) : t(files === 1 ? '1 changed file' : '{n} changed files', { n: files })}</span>
+          {!!files && <LineCounts {...changes.total} />}
           <span className="phone-changes-open" aria-hidden="true">›</span>
         </button>
       )}
       {open && (
         <Over title={t('Changes')} detail={props.session.title} inert={!!file} right={
-          <button type="button" className="phone-new" disabled={looking} onClick={() => void look()}>{looking ? t('Refreshing…') : t('Refresh')}</button>
+          <button type="button" className="phone-new" disabled={looking} onClick={() => { setAsked((n) => n + 1); void look() }}>{looking ? t('Refreshing…') : t('Refresh')}</button>
         }>
           <div className="phone-files">
-            {failed && <p className="phone-note" role="status">{t('The changes could not be read from the computer.')}</p>}
-            {changes && !changes.total.files && <p className="phone-note">{t('No changes')}</p>}
-            {checks && <Checks checks={checks} />}
+            {changes?.untrusted && <p className="phone-note" role="status">{t('Some changes are not shown until this folder is trusted. Start a chat in it and trust it.')}</p>}
+            {!changes && !failed && <p className="phone-note" role="status">{t('Loading…')}</p>}
+            {changes?.apart && !failed && <p className="phone-note" role="status">{t('That machine is not connected.')}</p>}
+            {(failed || (changes?.unread && !changes.untrusted && !changes.apart)) && <p className="phone-note" role="status">{t('The changes could not be read from the computer.')}</p>}
+            {pull && <PullRequest key={pull.number} pull={pull} checks={checks} sessionId={id} asked={asked} />}
+            {changes && !changes.total.files && !changes.unread && !changes.untrusted && <p className="phone-note">{t('No changes')}</p>}
             {changes && (['uncommitted', 'committed'] as const).map((group) => (
               <FileGroup key={group} group={group} changes={changes} onOpen={(chosen) => {
                 history.pushState({ changes: id, file: chosen.path }, '')
                 setFile(chosen)
               }} />
             ))}
-            {changes && changes.uncommitted.length > 0 && changes.stamp && phoneHas('commit') && <CommitBox sessionId={id} stamp={changes.stamp} count={changes.uncommitted.length} onDone={() => void look()} />}
+            {changes && changes.uncommitted.length > 0 && changes.stamp && phoneHas('commit')
+              ? <CommitBox sessionId={id} stamp={changes.stamp} count={changes.uncommitted.length} note={commitSaid} onNote={setCommitSaid} onDone={() => void look()} />
+              : commitSaid && <p className="phone-note" role="status">{commitSaid}</p>}
+            {machine && <p className="phone-note">{t('To commit, or to see the pull request, use the computer.')}</p>}
           </div>
         </Over>
       )}
@@ -149,20 +181,27 @@ export function PhoneChanges(props: { session: MobileSession }) {
   )
 }
 
-const COMMIT_WHY: Record<MobileCommitWhy, string> = {
+const COMMIT_WHY: Record<MobileCommitWhy | 'unanswered', string> = {
   none: 'There is nothing to commit.',
   changed: 'The changes changed after this list was read. Refresh and look again.',
   many: 'There are more changed files than a phone lists. Commit them on the computer.',
   secret: 'A changed file looks like a secret or a key. Commit on the computer.',
   git: 'Git could not make the commit.',
+  unanswered: 'No answer came from the computer, so it is not known whether the commit was made. The list shows what is left to commit.',
 }
 
 /** All that is not committed, as one commit with words the person writes. Pushing stays on the computer. */
-function CommitBox(props: { sessionId: string; stamp: string; count: number; onDone: () => void }) {
+function CommitBox(props: { sessionId: string; stamp: string; count: number; note: string; onNote: (note: string) => void; onDone: () => void }) {
   const [open, setOpen] = useState(false)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
-  const [said, setSaid] = useState('')
+  // Why it failed: said here alone, as it goes with the box (what is left to commit).
+  const [failed, setFailed] = useState('')
+  const said = failed || props.note
+  const setSaid = (text: string) => {
+    setFailed('')
+    props.onNote(text)
+  }
   const count = props.count
   const send = async () => {
     if (!message.trim() || busy) return
@@ -174,7 +213,13 @@ function CommitBox(props: { sessionId: string; stamp: string; count: number; onD
       setMessage('')
       setOpen(false)
       setSaid(t('Committed. Push it from the computer.'))
-    } else setSaid(done.why === 'git' && done.error ? t(done.error) : t(COMMIT_WHY[done.why]))
+    } else if (done.why === 'unanswered') {
+      // It may have been made: said beside the list too, which shows what is left.
+      setSaid(t(COMMIT_WHY.unanswered))
+    } else {
+      props.onNote('')
+      setFailed(done.why === 'git' && done.error ? t(done.error) : t(COMMIT_WHY[done.why]))
+    }
     props.onDone()
   }
   return (
@@ -196,34 +241,129 @@ function CommitBox(props: { sessionId: string; stamp: string; count: number; onD
   )
 }
 
-/** The pull request's checks as the computer last saw them; each not passed opens its page on GitHub. */
-function Checks({ checks }: { checks: MobileChecks }) {
+/** The branch's pull request: its checks, if it has any, as the computer last saw them (each not passed opens its page on GitHub), and its words. */
+function PullRequest({ pull, checks, sessionId, asked }: { pull: MobilePull; checks?: MobileChecks; sessionId: string; asked: number }) {
+  // Read only when asked: the computer asks GitHub for it.
+  const [activity, setActivity] = useState<'idle' | 'reading' | 'failed' | MobileActivity>('idle')
+  const answer = async () => {
+    const read = ((await readFromComputer(mobileActivityPath(sessionId)).catch(() => undefined)) as { activity?: MobileActivity | null } | undefined)?.activity
+    // The folder may be on another pull request by now: its words are not shown under this one's heading, nor answered there.
+    return read?.number === pull.number ? read : undefined
+  }
+  const read = async () => {
+    setActivity('reading')
+    setActivity((await answer()) ?? 'failed')
+  }
+  // After something was written, or on Refresh once they are shown: what is shown stays when it cannot be read.
+  const [stale, setStale] = useState(false)
+  const readAgain = async () => {
+    const now = await answer()
+    if (now) setActivity(now)
+    setStale(!now)
+  }
+  const seenAsked = useRef(asked)
+  useEffect(() => {
+    if (seenAsked.current === asked) return
+    seenAsked.current = asked
+    if (typeof activity === 'object') void readAgain()
+  })
   // How long ago they were read goes on while the screen stays open.
   const [, setTick] = useState(0)
   useEffect(() => {
     const timer = setInterval(() => setTick((n) => n + 1), 30_000)
     return () => clearInterval(timer)
   }, [])
-  const summary = ([
+  const summary = checks && ([
     [checks.failed, '{n} failed'],
     [checks.running, '{n} running'],
     [checks.passed, '{n} passed'],
     [checks.skipped, '{n} skipped'],
   ] as const).flatMap(([n, words]) => (n ? [t(words, { n })] : [])).join(', ')
-  const title = t('Checks of pull request #{number}', { number: String(checks.number) })
+  const title = t(checks ? 'Checks of pull request #{number}' : 'Pull request #{number}', { number: String(pull.number) })
   return (
     <section className="phone-checks" aria-label={title}>
-      <h2 className="phone-heading"><a href={checks.url} target="_blank" rel="noreferrer">{title}</a></h2>
-      <p>{summary} · {agoText(checks.at, Date.now())}</p>
+      {pull.title && <p className="phone-pr-title"><b>{pull.title}</b>{pull.state && <> <small>{t(PULL_REQUEST_STATE_LABEL[pull.state])}</small></>}</p>}
+      <h2 className="phone-heading"><a href={pull.url} target="_blank" rel="noreferrer">{title}</a></h2>
+      {checks && (
+        <>
+          <p>{summary} · {agoText(checks.at, Date.now())}</p>
+          <ul>
+            {checks.listed.map((c, i) => (
+              <li key={`${c.name}\n${i}`} className={`check-${c.state}`}>
+                <span className="check-icon" aria-hidden="true">{c.state === 'pending' ? '●' : '✕'}</span>
+                {c.link ? <a href={c.link} target="_blank" rel="noreferrer">{c.name}</a> : <span>{c.name}</span>}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {activity === 'idle' || activity === 'reading' || activity === 'failed' ? (
+        <>
+          <button type="button" className="phone-new" disabled={activity === 'reading'} onClick={() => void read()}>
+            {activity === 'reading' ? t('Reading…') : t('Read the description, comments and reviews')}
+          </button>
+          {activity === 'failed' && <p role="status">{t('They could not be read from the computer.')}</p>}
+        </>
+      ) : (
+        <>
+          {stale && <p role="status">{t('They could not be read from the computer.')}</p>}
+          <PullRequestWords key={activity.number} activity={activity} sessionId={sessionId} onRead={() => void readAgain()} />
+        </>
+      )}
+    </section>
+  )
+}
+
+/** A pull request's words (see PhoneWords), with the box to add a comment kept in view under them. */
+function PullRequestWords({ activity, sessionId, onRead }: { activity: MobileActivity; sessionId: string; onRead: () => void }) {
+  const write = phoneHas('pr-comment') ? activity.write : undefined
+  const form = (replyTo?: number) => write?.login && <CommentForm sessionId={sessionId} activity={activity} login={write.login} replyTo={replyTo} onRead={onRead} />
+  const rows = [
+    ...activity.reviews.map((r) => ({ ...r, kind: r.state })),
+    ...activity.comments.map((c) => ({ ...c, kind: '' })),
+  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+  return (
+    <div className="phone-pr-words">
+      {activity.description && <PhoneWords text={activity.description} />}
+      {!activity.description && !rows.length && <p>{t('No description, comments or reviews')}</p>}
       <ul>
-        {checks.listed.map((c, i) => (
-          <li key={`${c.name}\n${i}`} className={`check-${c.state}`}>
-            <span className="check-icon" aria-hidden="true">{c.state === 'pending' ? '●' : '✕'}</span>
-            {c.link ? <a href={c.link} target="_blank" rel="noreferrer">{c.name}</a> : <span>{c.name}</span>}
+        {rows.map((r, i) => (
+          <li key={i}>
+            <b>{r.author || '?'}</b>{r.kind ? ` · ${reviewStateText(r.kind) ?? r.kind.toLowerCase().replace(/_/g, ' ')}` : ''}{r.at ? ` · ${agoText(Date.parse(r.at), Date.now())}` : ''}
+            {r.body && <PhoneWords text={r.body} />}
           </li>
         ))}
       </ul>
-    </section>
+      {(!!activity.threads?.length || activity.threadsError) && <h3>{t('Inline review comments')}</h3>}
+      {activity.threadsError && <p role="status">{t(activity.threadsError)}</p>}
+      {activity.resolvedUnread && <p role="status">{t('Which of these are resolved could not be read from GitHub.')}</p>}
+      <ul>
+        {activity.threads?.map((thread) => (
+          <li key={thread.id}>
+            <code>{thread.path}{thread.line ? `:${thread.line}` : ''}</code>{thread.resolved && <> <small className="phone-resolved">{t('Resolved')}</small></>}
+            {thread.under && (
+              <pre className="phone-pr-lines">
+                {thread.under.map((line, i) => <span key={i} className={`diff-line${line[0] === '+' ? ' add' : line[0] === '-' ? ' del' : ''}`}>{line}</span>)}
+              </pre>
+            )}
+            {thread.rows.map((r, i) => (
+              <div key={i}>
+                <b>{r.author || '?'}</b>{r.at ? ` · ${agoText(Date.parse(r.at), Date.now())}` : ''}
+                <PhoneWords text={r.body} />
+              </div>
+            ))}
+            {form(thread.id)}
+          </li>
+        ))}
+      </ul>
+      {activity.more && <p><a href={activity.url} target="_blank" rel="noreferrer">{t('Not everything is shown here. See the rest on GitHub.')}</a></p>}
+      {write && (
+        <div className="phone-pr-add">
+          {form()}
+          {write.error && <p role="status">{t(write.error)}</p>}
+        </div>
+      )}
+    </div>
   )
 }
 

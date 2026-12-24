@@ -5,6 +5,7 @@
 
 import { mobileChanges, phonePathHidden, type MobileCommitWhy } from '@oyakata/core'
 import { branchChanges, repoOf } from './changes'
+import { TRUST_FIRST } from './folderTrust'
 import { commitStamp } from './phoneStamp'
 import { commitEverything } from './changePublish'
 
@@ -12,6 +13,8 @@ export type PhoneCommitResult = { ok: true } | { ok: false; why: MobileCommitWhy
 
 export async function phoneCommit(folder: string | undefined, stamp: string, message: string): Promise<PhoneCommitResult> {
   const changes = mobileChanges(await branchChanges(folder))
+  if (changes.unread && changes.untrusted) return { ok: false, why: 'git', error: TRUST_FIRST }
+  if (changes.unread) return { ok: false, why: 'git', error: 'The changes could not be read from the computer.' }
   if (!changes.uncommitted.length) return { ok: false, why: 'none' }
   // More files than are listed cannot be looked at all: the person commits those on the computer.
   if (changes.more || changes.unlisted.uncommitted) return { ok: false, why: 'many' }

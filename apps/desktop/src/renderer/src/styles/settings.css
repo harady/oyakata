@@ -8,6 +8,7 @@
 .agent-env > summary { cursor: pointer; color: var(--muted); }
 .agent-env textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font-family: Consolas, monospace; font-size: 12px; resize: vertical; background: var(--panel); color: inherit; }
 .agent-env .hint { margin: 2px 0 0; }
+.agent-env .hint.warn { color: var(--ask); overflow-wrap: anywhere; }
 .agent-accounts ul { list-style: none; margin: 4px 0 0; padding: 0; }
 .agent-accounts li { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 2px 0; }
 .agent-accounts li code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
@@ -71,7 +72,7 @@
 .link { border: 0; background: none; color: var(--accent); padding: 0; text-decoration: underline; }
 .setting-group { font-size: 14px; margin: 28px 0 2px; }
 .update-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
-.update-row > button:not(.primary):not(.link), .setting-control > button:not(.primary):not(.link) { border: 1px solid var(--line); background: var(--field); border-radius: 6px; padding: 5px 12px; }
+.update-row > button:not(.primary):not(.link), .setting-control > button:not(.primary):not(.link), .mobile-copy-link { border: 1px solid var(--line); background: var(--field); border-radius: 6px; padding: 5px 12px; }
 .update-row > button:disabled, .setting-control > button:disabled { opacity: .5; cursor: default; }
 .update-version { font-weight: 700; font-variant-numeric: tabular-nums; }
 .update-row > button { white-space: nowrap; }
@@ -88,3 +89,14 @@
 .defaults-row label { display: flex; flex-direction: column; gap: 3px; font-weight: 600; }
 .defaults-row input, .defaults-row select { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); }
 
+
+/* Reading a settings file: what it changes, shown before anything does. */
+.settings-import { color: var(--ink); }
+.settings-import::backdrop { background: var(--backdrop); }
+.settings-import-list { list-style: none; margin: 0 0 10px; padding: 0; }
+.settings-import-list li { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.settings-import-old { color: var(--muted); }
+.settings-import .wb-dot { display: inline-block; }
+.settings-import-path { overflow-wrap: anywhere; user-select: text; }
+.settings-import footer { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; }
+.settings-file-said { margin: 0; overflow-wrap: anywhere; user-select: text; }

@@ -79,13 +79,25 @@ export interface HostTerminal {
   source?: StatusSource
 }
 
+/** A program the host was asked to end and that runs still, as it tells a client that comes. */
+export interface HostEnding {
+  id: string
+  pid: number
+  cwd?: string
+  /** Its session's title, as the app gave it when it asked. */
+  title?: string
+}
+
 /** From the app to the host. `rid` pairs a request with its reply. */
 export type ToHost =
   | { t: 'hello'; token: string; protocol: number }
   | { t: 'spawn'; rid: number; id: string; kind: HostProcessKind; spawn: HostSpawn }
   | { t: 'write'; id: string; data: string }
   | { t: 'resize'; id: string; cols: number; rows: number }
-  | { t: 'kill'; id: string }
+  /** `title`: the session's, told again to a client that comes while it is ending (see HostEnding). */
+  | { t: 'kill'; id: string; title?: string }
+  /** Ends one again that was asked to end and has not. Only for a host that says what it is ending (`ending` in hello). */
+  | { t: 'end-again'; id: string; pid: number }
   /** The app is quitting: every terminal ends, with all it started, and so does the host. */
   | { t: 'stop' }
   /**
@@ -132,8 +144,10 @@ export type FromHost =
    * files (see hostFiles.ts).
    * `keepsStatus`: it keeps each terminal's status and says it (`status`); a host of an earlier
    * version does not, and the app keeps the statuses of its terminals itself.
+   * `ending`: what it was asked to end and has not ended; a host of an earlier version says none,
+   * and cannot be asked again.
    */
-  | { t: 'hello'; protocol: number; pid: number; terminals?: HostTerminal[]; hooks?: HostHooks; fingerprint?: string; renewal?: number; execPath?: string; keepsStatus?: boolean; shellAfter?: boolean; reads?: boolean }
+  | { t: 'hello'; protocol: number; pid: number; terminals?: HostTerminal[]; hooks?: HostHooks; fingerprint?: string; renewal?: number; execPath?: string; keepsStatus?: boolean; shellAfter?: boolean; reads?: boolean; ending?: HostEnding[] }
   | { t: 'spawned'; rid: number; ok: true; pid: number }
   | { t: 'spawned'; rid: number; ok: false; error: string }
   /** Each terminal's own, by its process: one started again under the same ID is another. */
@@ -167,6 +181,8 @@ export interface HostHooks {
   port: number
   secret: string
   sharedKey: string
+  /** Its endpoint takes a session's token in a header. */
+  byHeader?: boolean
 }
 
 /** What the host writes to HOST_INFO_FILE, readable by this user only: how to reach it again. */

@@ -1,16 +1,16 @@
 // One message of a chat's conversation: what the user sent (with what was pasted, and the offer to
 // rewind to it), what the agent answered, and what a command printed.
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { chatInput, parseHandoff, parseSessionMail, type ChatItem, type Session } from '@oyakata/core'
+import { chatInput, parseHandoff, parsePullRequestAsk, parseSessionMail, type ChatItem, type Session } from '@oyakata/core'
 import { ChatFindTarget, ReplyTo, Rewind, SentNow, UndoClear, type RewindRequest } from './chatContexts'
 import { compactNumber } from './chatFormat'
 import { isReplyLocked, subscribeQueueing } from './chatDraft'
 import { CopyTextButton, MessageText } from './chatMarkdown'
 import { chatTerminal } from './chatTerminal'
 import { ChatImage, LineCounts, ThinkingRow, ToolRow } from './chatToolRows'
-import { t } from './i18n'
+import { dateLocale, t } from './i18n'
 import { standIn } from './ownWords'
-import { SessionMailCard } from './sessionMailCard'
+import { PullRequestAskCard, SessionMailCard } from './sessionMailCard'
 import { agoText } from './usage'
 
 /** Text pasted into a message beside typed words: a card marked Pasted, its first lines until opened. */
@@ -259,7 +259,7 @@ function SentTime(props: { at: number }) {
   }, [])
   const when = new Date(props.at)
   return (
-    <time ref={ref} className="chat-sent-at" dateTime={when.toISOString()} title={when.toLocaleString()}>
+    <time ref={ref} className="chat-sent-at" dateTime={when.toISOString()} title={when.toLocaleString(dateLocale())}>
       {agoText(props.at, now)}
     </time>
   )
@@ -301,6 +301,14 @@ export function ChatMessage(props: { item: ChatItem }) {
         return (
           <div className="chat-mail-row" data-chat-find-current={findCurrent ? '' : undefined}>
             <SessionMailCard mail={handoff} handoff />
+          </div>
+        )
+      }
+      const ask = item.images.length === 0 ? parsePullRequestAsk(item.text) : null
+      if (ask) {
+        return (
+          <div className="chat-mail-row" data-chat-find-current={findCurrent ? '' : undefined}>
+            <PullRequestAskCard ask={ask} text={item.text} />
           </div>
         )
       }

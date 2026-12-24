@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { askAnswered, askAnswerKeys, claudeAsksAfterBox, claudeBoxRows, claudeInputEmpty, claudePasting, claudeInputHolds, claudeInputTyped, codexInputEmpty, codexModelSwitchMenu, isFeedbackChoice, parseAskQuestions, parsePermissionRequest, screenChoices, screenShape, selectorOpen } from './index.ts'
+import { askAnswerKeys, claudeAsksAfterBox, claudeBoxRows, claudeInputEmpty, claudePasting, claudeInputHolds, claudeInputTyped, codexInputEmpty, codexModelSwitchMenu, isFeedbackChoice, parseAskQuestions, parsePermissionRequest, screenChoices, screenShape, selectorOpen } from './index.ts'
 
 const color = { question: 'Which color?', options: [{ label: 'Red' }, { label: 'Blue' }], multiSelect: false }
 const toppings = { question: 'Which toppings?', options: [{ label: 'Egg' }, { label: 'Leek' }, { label: 'Pork' }], multiSelect: true }
@@ -26,8 +26,6 @@ test('answers become the keys a person would press', () => {
   assert.deepEqual(askAnswerKeys([toppings], [{ indices: [0, 2] }]), [{ raw: '1' }, { raw: '3' }, { raw: '\x1b[C' }, { raw: '\r' }])
   // Several questions end on Submit too.
   assert.deepEqual(askAnswerKeys([color, toppings], [{ indices: [0] }, { indices: [1] }]), [{ raw: '1' }, { raw: '2' }, { raw: '\x1b[C' }, { raw: '\r' }])
-  assert.equal(askAnswered([color, toppings], [{ indices: [0] }, { indices: [] }]), false)
-  assert.equal(askAnswered([color], [{ indices: [], other: 'Green' }]), true)
 })
 
 test('the choices a selector shows are read off the screen, in order from 1', () => {
@@ -229,6 +227,15 @@ test('an input box whose rules run the full width is read as well', () => {
   // A menu that has closed, its hint still above the box: the box is back, so none is open.
   const wide = '─'.repeat(147)
   assert.equal(selectorOpen(['  Select model', '  Enter to confirm · Esc to exit', `${wide}❯ `, `${wide}  [model]`]), false)
+  // Claude Code 2.1.357 asks whether to trust a new folder under a rule of its own: a selector,
+  // for all the rule, whichever choice its arrow is on.
+  const trust = (first: string, second: string) => [wide, ' Trust this folder?', ' /home/me/work', '', ' Files here can run code without asking. Learn more', '', ` ${first} No, exit`, ` ${second} Yes, I trust this folder`, '', ' enter to confirm · esc to cancel']
+  assert.equal(selectorOpen(trust('❯', ' ')), true)
+  assert.equal(selectorOpen(trust(' ', '❯')), true)
+  assert.equal(selectorOpen([...trust(' ', '❯').slice(0, 2), ' '.repeat(2) + 'C:\\Users\\me\\a folder with a long name', ...trust(' ', '❯').slice(2)]), true)
+  // The input box, its bottom rule and footer last, is none, nor one with a hint of a menu above it.
+  assert.equal(selectorOpen(['● Done', '', wide, '❯ ', wide, '  ? for shortcuts']), false)
+  assert.equal(selectorOpen(['  Enter to confirm · Esc to exit', wide, '❯ ', wide, '  ⏵⏵ accept edits on (shift+tab to cycle)']), false)
 })
 
 test("Claude Code's input box is found with its buddy drawn beside it, and all across", () => {

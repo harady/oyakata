@@ -1,0 +1,165 @@
+// The scheduled tasks keep what a newer version saved that this one does not know (docs/development.md,
+// Saved data): a task's unknown keys, a task of a kind it cannot read with its runs, and the file's
+// other keys are written back as they were, for going back to that version.
+
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { register } from 'node:module'
+
+// The app's files import each other without an extension (its bundler adds it): this test lets Node do the same.
+register(
+  'data:text/javascript,' +
+    encodeURIComponent(`export async function resolve(specifier, context, next) {
+  try { return await next(specifier, context) } catch (err) {
+    if (err?.code === 'ERR_MODULE_NOT_FOUND' && specifier.startsWith('.')) return next(specifier + '.ts', context)
+    throw err
+  }
+}`),
+)
+const { botRunFailed, cancelWaitingPrompt, lookNow, taskPromptNotSent, removeScheduledTask, runScheduledTaskNow, saveScheduledTask, scheduledTasks, startScheduledTasks, stopScheduledTasks } = await import('./main/scheduledTasks.ts')
+
+test('a prompt said not to be sent before the runs are read is recorded once they are', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-stk-'))
+  const task = { id: 't1', name: 'Look', enabled: true, schedule: { kind: 'manual' }, vendor: 'claude', cwd: dir, prompt: 'Look', reuseSession: true, createdAt: 1 }
+  writeFileSync(join(dir, 'scheduled-tasks.json'), JSON.stringify({ tasks: [task], runs: { t1: [{ taskId: 't1', dueAt: 1, at: 1, status: 'started', sessionId: 's_1' }] }, checkedAt: {}, waiting: {} }))
+  taskPromptNotSent('t1', 's_1', true)
+  startScheduledTasks(dir, async () => ({ ok: false, error: 'not here' }), () => false, () => {})
+  try {
+    assert.deepEqual(scheduledTasks().runs.t1!.map((r) => [r.status, r.detail]), [['failed', 'It was not started in time']])
+  } finally {
+    stopScheduledTasks()
+  }
+})
+
+test('what a newer version saved in the scheduled tasks is written back as it was', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-stk-'))
+  const file = join(dir, 'scheduled-tasks.json')
+  const known = { id: 't1', name: 'Known', enabled: false, schedule: { kind: 'manual' }, vendor: 'claude', cwd: dir, prompt: 'Look', createdAt: 1, fromLater: { a: 1 } }
+  const ofLaterKind = { id: 't2', name: 'Later', enabled: true, schedule: { kind: 'when-the-moon-is-full' }, vendor: 'claude', cwd: dir, prompt: 'Look', createdAt: 2 }
+  const runs = { t1: [{ at: 1 }], t2: [{ at: 2 }] }
+  // One not read with the ID of one read is not written back beside it.
+  const sameId = { ...ofLaterKind, id: 't1' }
+  writeFileSync(file, JSON.stringify({ tasks: [known, ofLaterKind, sameId], runs, checkedAt: { t2: 5 }, waiting: {}, laterKey: true }))
+  startScheduledTasks(dir, async () => ({ ok: false, error: 'not here' }), () => false, () => {})
+  try {
+    // Only what it reads is shown.
+    assert.deepEqual(scheduledTasks().tasks.map((t) => t.id), ['t1'])
+    // A change saves the file: what it did not read goes back with it.
+    saveScheduledTask({ ...scheduledTasks().tasks[0], name: 'Renamed' }, true)
+    const written = JSON.parse(readFileSync(file, 'utf8'))
+    assert.equal(written.laterKey, true)
+    assert.deepEqual(written.tasks.find((t: { id: string }) => t.id === 't2'), ofLaterKind)
+    assert.deepEqual(written.runs.t2, runs.t2)
+    assert.equal(written.checkedAt.t2, 5)
+    const t1 = written.tasks.find((t: { id: string }) => t.id === 't1')
+    assert.equal(t1.name, 'Renamed')
+    assert.equal(written.tasks.filter((t: { id: string }) => t.id === 't1').length, 1)
+    assert.deepEqual(t1.fromLater, { a: 1 })
+    // One removed here goes, with what it did not know.
+    removeScheduledTask('t1')
+    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).tasks.map((t: { id: string }) => t.id), ['t2'])
+  } finally {
+    stopScheduledTasks()
+  }
+})
+
+test('tasks whose time passed with no run for it are told of together, once, also over a start of the app', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-stk-'))
+  const hour = 3_600_000
+  const made = new Date(2026, 11, 7, 9, 30).getTime()
+  const hourly = { enabled: true, schedule: { kind: 'hourly', minute: 0 }, vendor: 'claude', cwd: dir, prompt: 'Look', createdAt: made }
+  writeFileSync(join(dir, 'scheduled-tasks.json'), JSON.stringify({
+    tasks: [
+      { ...hourly, id: 'late', name: 'Late', catchUpMinutes: 5 },
+      { ...hourly, id: 'later', name: 'Later', catchUpMinutes: 10 },
+      { ...hourly, id: 'caught', name: 'Caught up' },
+      { ...hourly, id: 'paused', name: 'Paused', enabled: false, catchUpMinutes: 5 },
+    ],
+    // Looked at last at a time far ahead: the looks below are the only ones.
+    checkedAt: Object.fromEntries(['late', 'later', 'caught', 'paused'].map((id) => [id, Date.now() + 1000 * hour])),
+    runs: {}, waiting: {},
+  }))
+  const told: string[][] = []
+  const start = async () => {
+    startScheduledTasks(dir, async () => ({ ok: false, error: 'not here' }), () => false, () => {}, undefined, undefined, undefined, (tasks) => told.push(tasks.map((t) => t.name)))
+    // It looks at once itself: no other look is taken meanwhile.
+    await new Promise((r) => setImmediate(r))
+  }
+  await start()
+  try {
+    const due = new Date(Date.now() + 1003 * hour)
+    due.setMinutes(30, 0, 0)
+    // Three times missed, and half an hour late for the last: too late for two, not for the third.
+    await lookNow(due.getTime())
+    assert.deepEqual(told.splice(0), [['Late', 'Later']])
+    await lookNow(due.getTime() + 60_000)
+    assert.equal(told.length, 0)
+    stopScheduledTasks()
+    await start()
+    await lookNow(due.getTime() + 120_000)
+    assert.equal(told.length, 0)
+    // On time, nothing was missed.
+    due.setHours(due.getHours() + 1, 1)
+    await lookNow(due.getTime())
+    assert.equal(told.length, 0)
+  } finally {
+    stopScheduledTasks()
+  }
+})
+
+test('a run given to a bot is recorded as failed once its turn failed', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-stk-'))
+  let given: { taskId: string; at: number } | undefined
+  startScheduledTasks(dir, async () => ({ ok: false, error: 'not here' }), () => false, () => {}, (_bot, _name, _prompt, run) => ((given = run), true))
+  try {
+    saveScheduledTask({ id: 't1', name: 'Look', enabled: true, schedule: { kind: 'manual' }, vendor: 'claude', cwd: dir, prompt: 'Look', botId: 'bot_a', createdAt: 1 })
+    await runScheduledTaskNow('t1')
+    const last = () => scheduledTasks().runs.t1?.at(-1)
+    assert.equal(last()?.status, 'completed')
+    botRunFailed({ taskId: 't1', at: given!.at + 1 }, 'Another')
+    botRunFailed({ taskId: 'gone', at: 1 }, 'Another')
+    assert.equal(last()?.status, 'completed')
+    botRunFailed(given!, 'Not logged in')
+    assert.equal(last()?.status, 'failed')
+    assert.equal(last()?.detail, 'Given to the bot: Not logged in')
+  } finally {
+    stopScheduledTasks()
+  }
+})
+
+test('a prompt that waits for its session: canceled, paused or never sent, its run says so, and the next run is not stacked on it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-stk-'))
+  const held = new Set<string>()
+  startScheduledTasks(dir, async (task) => (held.add(task.id), { ok: true, sessionId: 's_1' }), () => false, () => {}, undefined, undefined, () => held.size > 0, undefined, (id) => (held.delete(id) ? ['s_1'] : []))
+  try {
+    const task = { id: 't1', name: 'Look', enabled: true, schedule: { kind: 'daily', hour: 9, minute: 0 }, vendor: 'claude', cwd: dir, prompt: 'Look', reuseSession: true, createdAt: 1 }
+    saveScheduledTask(task)
+    const runs = () => scheduledTasks().runs.t1!.map((r) => r.status)
+    await runScheduledTaskNow('t1')
+    await runScheduledTaskNow('t1')
+    assert.deepEqual(runs(), ['started', 'skipped-running'])
+    assert.equal(cancelWaitingPrompt('t1'), true)
+    assert.equal(cancelWaitingPrompt('t1'), false)
+    assert.deepEqual(runs(), ['skipped-canceled', 'skipped-running'])
+    await runScheduledTaskNow('t1')
+    // An edit keeps it waiting; pausing the task does not.
+    saveScheduledTask({ ...task, name: 'Look again' }, true)
+    assert.equal(held.size, 1)
+    saveScheduledTask({ ...task, enabled: false })
+    assert.deepEqual([held.size, runs().at(-1)], [0, 'skipped-canceled'])
+    await runScheduledTaskNow('t1')
+    held.clear()
+    taskPromptNotSent('t1', 's_1')
+    assert.equal(runs().at(-1), 'failed')
+    await runScheduledTaskNow('t1')
+    taskPromptNotSent('t1', 's_1', true)
+    assert.equal(scheduledTasks().runs.t1!.at(-1)!.detail, 'It was not started in time')
+    removeScheduledTask('t1')
+    assert.equal(held.size, 0)
+  } finally {
+    stopScheduledTasks()
+  }
+})

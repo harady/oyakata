@@ -1,6 +1,6 @@
 // The part of the bridge (see ../api.ts) that is about bots, items and scheduled tasks.
 
-import type { Bot, BotChange, BotDraft, BotLookAround, BotStop, Item, ScheduledRun, ScheduledTask } from '@oyakata/core'
+import type { Bot, BotChange, BotDraft, BotLookAround, BotStop, Item, ScheduledRun, ScheduledTask, ScheduleHereAsk } from '@oyakata/core'
 
 /** What a bot's row says of its waking by itself (see main/botWakes.ts). */
 export interface BotWakeInfo {
@@ -50,6 +50,11 @@ export interface BotsApi {
   onScheduledWaiting(listener: () => void): () => void
   /** One of them the main process stopped waiting for: it is not to be done now. */
   onScheduledExpired(listener: (n: number) => void): () => void
+  /** The cards agents opened to have their chat go on at set times (see main/scheduleHere.ts). */
+  scheduleHereAsks(): Promise<ScheduleHereAsk[]>
+  /** Null once it is done; else what keeps the task from being made: its name is taken, or it could not be saved. */
+  answerScheduleHere(id: string, yes: boolean): Promise<string | null>
+  onScheduleHereChanged(listener: () => void): () => void
   /** The scheduled tasks and their latest runs. */
   scheduledTasks(): Promise<{ tasks: ScheduledTask[]; runs: Record<string, ScheduledRun[]> }>
   /** The items (see main/items.ts), and each change to them. */
@@ -66,8 +71,12 @@ export interface BotsApi {
   takeItem(n: number): Promise<{ ok: true } | { ok: false; error: string }>
   /** Moves an item to a bot (its ID) or to the person ('person'). While its owner is at work it is not moved unless `anyway`: `busy` names them. */
   assignItem(n: number, to: string, anyway?: boolean): Promise<{ ok: true } | { ok: false; error: string; busy?: string }>
+  /** Links a session the person starts from an item to it. */
+  linkItemSession(n: number, sessionId: string): Promise<{ ok: true } | { ok: false; error: string }>
   /** Dismisses a bot's suggestion. */
   dismissItem(n: number): Promise<{ ok: true } | { ok: false; error: string }>
+  /** The folder the person is asked to trust before a task is saved, if any. */
+  scheduledTaskTrust(task: ScheduledTask): Promise<string | null>
   /** Adds a task or replaces the one with its ID; null when it is not a valid task. */
   /** `editing`: the form of a task that exists is being saved, so whether it is paused stays as it is. */
   saveScheduledTask(task: ScheduledTask, editing?: boolean): Promise<ScheduledTask | null>
@@ -75,6 +84,11 @@ export interface BotsApi {
   /** Runs a task now, apart from its schedule. */
   runScheduledTaskNow(id: string): Promise<ScheduledRun | null>
   onScheduledChanged(listener: () => void): () => void
+  /** The scheduled tasks' prompts that wait for the session they go on in; `draft`: for words not sent yet in its input box. */
+  waitingTaskPrompts(): Promise<{ sessionId: string; taskId: string; name: string; draft: boolean }[]>
+  /** Takes a waiting one back; false when it went in meanwhile. */
+  cancelWaitingTaskPrompt(taskId: string): Promise<boolean>
+  onWaitingTaskPromptsChanged(listener: () => void): () => void
   /** The bots made (see bots.ts in the main process). */
   bots(): Promise<Bot[]>
   /** Makes a bot and its folder. Its workbench and first conversation are then the page's to add, with the ids given. */

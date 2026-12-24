@@ -10,9 +10,10 @@
 // A full disk fails the write and leaves the file as it was. What could not be written is kept and
 // tried again a little later, for as long as something waits, and the window says so meanwhile.
 
-import { open, rename, unlink, type FileHandle } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { access, chmod, chown, constants, open, readFile, rename, stat, unlink, type FileHandle } from 'node:fs/promises'
 import { closeSync, copyFileSync, existsSync, fsyncSync, linkSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
-import { basename } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import type { SavedFileProblem } from '@oyakata/core'
 
 /** Whether a failed rename is one a moment later may not meet. */
@@ -150,32 +151,109 @@ type Write = (handle: FileHandle, data: Uint8Array, position: number) => Promise
 
 const writeSome: Write = async (handle, data, position) => (await handle.write(data, 0, data.length, position)).bytesWritten
 
+/** What a file open now holds, up to `length` bytes. */
+async function readStart(handle: FileHandle, length: number): Promise<Uint8Array> {
+  const read = Buffer.alloc(length)
+  let got = 0
+  while (got < length) {
+    const { bytesRead } = await handle.read(read, got, length - got, got)
+    if (!bytesRead) break
+    got += bytesRead
+  }
+  return read.subarray(0, got)
+}
+
+const same = (one: Uint8Array, other: Uint8Array): boolean => Buffer.compare(one, other) === 0
+
 /**
  * Writes over a file where it is, for one that is the person's own (its rights and its other names
- * stay). Unlike a plain write, which empties the file first, a full disk leaves it as it was: what
- * makes it longer is written first, and only then what is already there.
+ * stay), only when it still holds `expected` (null: whatever it holds). Unlike a plain write, which
+ * empties the file first, a full disk leaves it as it was: what was there is put back, which takes
+ * no more room than it had.
+ *
+ * Another program may write the file at any moment, and no system call compares and writes in one.
+ * So the file is compared right before it is written, and written in one go: that moment is all
+ * that is left for the two to meet. A file that is not this save's afterwards is the other
+ * program's: it is left as it is, and the save says 'changed'.
  */
-export async function writeOver(file: string, data: Uint8Array, write: Write = writeSome): Promise<void> {
+export async function writeOver(file: string, data: Uint8Array, expected: Uint8Array | null, write: Write = writeSome): Promise<'written' | 'changed'> {
   const handle = await open(file, 'r+')
-  const writeAt = async (from: number, to: number): Promise<void> => {
-    for (let at = from; at < to; ) at += await write(handle, data.subarray(at, to), at)
-  }
+  const size = async (): Promise<number> => (await handle.stat()).size
   try {
-    const before = (await handle.stat()).size
-    if (data.length > before) {
-      try {
-        await writeAt(before, data.length)
-      } catch (err) {
-        await handle.truncate(before).catch(() => {})
-        throw err
+    const before = await readStart(handle, await size())
+    if (expected && !same(before, expected)) return 'changed'
+    let at = 0
+    try {
+      while (at < data.length) {
+        // Cut by another program between two parts: the next one would leave zeros before it.
+        if (at && (await size()) < at) return 'changed'
+        at += await write(handle, data.subarray(at), at)
       }
+    } catch (err) {
+      await putBack(handle, before, data.subarray(0, at)).catch(() => {})
+      throw err
     }
-    await writeAt(0, Math.min(before, data.length))
-    // Only ever cut: asked to make it longer (another program cut it meanwhile), it would be
-    // filled out with zeros.
-    if ((await handle.stat()).size > data.length) await handle.truncate(data.length)
+    // What is longer than the new text is cut, right after a look at the whole of it: what another
+    // program wrote by then is not. Never made longer, which would fill it out with zeros.
+    const rest = before.subarray(data.length)
+    const whole = Buffer.concat([data, rest])
+    // One byte more than that, for what was added to its end.
+    if (!same(await readStart(handle, whole.length + 1), whole)) return 'changed'
+    if (rest.length) await handle.truncate(data.length)
+    return 'written'
   } finally {
     await handle.close()
+  }
+}
+
+/** Puts back what a file held before a write that stopped after `written`, unless another program wrote it since. */
+async function putBack(handle: FileHandle, before: Uint8Array, written: Uint8Array): Promise<void> {
+  const now = Buffer.concat([written, before.subarray(written.length)])
+  if (!same(await readStart(handle, now.length), now)) return
+  const over = before.subarray(0, written.length)
+  for (let at = 0; at < over.length; ) at += await writeSome(handle, over.subarray(at), at)
+  if ((await handle.stat()).size > before.length) await handle.truncate(before.length)
+}
+
+/** Thrown out of a rename that is not to be done after all. */
+const CHANGED = Symbol('changed')
+
+/**
+ * As writeOver, for a save that may be stopped at any point, as on another machine whose connection
+ * is lost: the text is written under another name beside the file and put in its place whole, right
+ * after one more look at what is there. The new file gets the rights of the old one. Where that would
+ * take something from the file (it has other names, or is someone else's) or the folder takes no
+ * new file, it is written over where it is.
+ */
+export async function replaceFile(file: string, data: Uint8Array, expected: Uint8Array | null, doRename: (from: string, to: string) => Promise<void> = rename): Promise<'written' | 'changed'> {
+  const found = await stat(file)
+  // A rename would replace even a file that may not be written.
+  await access(file, constants.W_OK)
+  if (found.nlink > 1 || (process.getuid && found.uid !== process.getuid())) return writeOver(file, data, expected)
+  const asExpected = async (): Promise<boolean> => !expected || same(await readFile(file), expected)
+  if (!(await asExpected())) return 'changed'
+  const part = join(dirname(file), `.${basename(file).slice(0, 40)}.${randomUUID().slice(0, 8)}.oyakata-part`)
+  try {
+    try {
+      await writeWhole(part, data, 0o600)
+      if (process.getuid && (await stat(part)).gid !== found.gid) await chown(part, found.uid, found.gid)
+      await chmod(part, found.mode & 0o7777)
+    } catch (err) {
+      if (isDiskFull(err)) throw err
+      await unlink(part).catch(() => {})
+      return await writeOver(file, data, expected)
+    }
+    await renameInTime(part, file, undefined, async (from, to) => {
+      if (!(await asExpected())) throw CHANGED
+      await doRename(from, to)
+    })
+    return 'written'
+  } catch (err) {
+    await unlink(part).catch(() => {})
+    if (err === CHANGED) return 'changed'
+    // Another program has it open, on Windows: it may be written all the same, only not replaced.
+    if (isBusy(err)) return writeOver(file, data, expected)
+    throw err
   }
 }
 
@@ -254,11 +332,11 @@ const parse = (text: string): { data: unknown } | null => {
   }
 }
 
-function readBackup(file: string): { text: string; data: unknown } | null {
+function readBackup(file: string, judge: (data: unknown) => JsonVerdict): { text: string; data: unknown } | null {
   try {
     const text = readFileSync(backupOf(file), 'utf8')
     const read = parse(text)
-    return read && { text, data: read.data }
+    return read && judge(read.data) === 'usable' ? { text, data: read.data } : null
   } catch {
     return null
   }
@@ -282,14 +360,22 @@ function asideName(file: string): string {
   return existsSync(first) ? `${first}-${Date.now()}` : first
 }
 
+/** What a file's reader makes of the JSON in it (see readJsonKeepingUnreadable). */
+export type JsonVerdict = 'usable' | 'newer' | 'unusable'
+
 /**
  * What a JSON file holds: null when there is none. A file that is there but is not JSON (cut off
  * by a crash, empty, written over) is put aside as its name with `.unreadable` added, not left
  * for the next write to replace, so what was in it can still be got back by hand; its backup is
  * read in its place. A file that could not be read at all (held by another program, no rights) is
  * left where it is and not written over in this run; its backup stands in for it.
+ *
+ * `judge` says what the JSON is to the reader. Unusable JSON (of a shape it cannot read) is put
+ * aside as a damaged file is. JSON a newer version wrote (a version number this one does not know)
+ * is left where it is and not written over in this run, and its backup is not used: going back to
+ * that version finds it as it was.
  */
-export function readJsonKeepingUnreadable(file: string): unknown {
+export function readJsonKeepingUnreadable(file: string, judge: (data: unknown) => JsonVerdict = () => 'usable'): unknown {
   if (!existsSync(file)) return null
   let text: string
   try {
@@ -297,11 +383,17 @@ export function readJsonKeepingUnreadable(file: string): unknown {
   } catch (err) {
     unread.add(file)
     noteProblem(file, 'held', `could not be read, and is not written over until the next start: ${String(err)}`)
-    return readBackup(file)?.data ?? null
+    return readBackup(file, judge)?.data ?? null
   }
   const read = parse(text)
-  if (read) return read.data
-  const kept = readBackup(file)
+  const verdict = read ? judge(read.data) : 'unusable'
+  if (read && verdict === 'usable') return read.data
+  if (verdict === 'newer') {
+    unread.add(file)
+    noteProblem(file, 'newer', 'was saved by a newer version, and is not written over until the next start')
+    return null
+  }
+  const kept = readBackup(file, judge)
   const aside = asideName(file)
   try {
     renameSync(file, aside)

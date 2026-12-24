@@ -12,12 +12,13 @@
 //   workbench (agyUsage.ts).
 // - Grok Build: its billing (cli-chat-proxy.grok.com/v1/billing), asked with the token Grok Build
 //   saved (~/.grok/auth.json). The token goes only there.
+// - GitHub Copilot: its CLI is asked the same way, for the month (copilotUsage.ts).
 // - Claude Code's plan: named as `claude auth status --text` names it.
 //
 // An account beside an agent's usual one (core's accounts.ts) is read the same way, with its folder
 // named to the CLI, and kept on its own.
 //
-// When Codex, Antigravity and Grok Build are asked is in usageSources.ts.
+// When Codex, Antigravity, GitHub Copilot and Grok Build are asked is in usageSources.ts.
 
 import { net } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
@@ -25,10 +26,11 @@ import { join } from 'node:path'
 import { accountSignInAnswer, claudePlanText, signInAnswer } from './agentCheck'
 import { agySaidSignedOut, askAgy, askAgyChat } from './agyUsage'
 import { askClaude } from './claudeUsage'
+import { askCopilot } from './copilotUsage'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
 import { isTestRun, runHidden } from './hiddenRun'
 import { USAGE_SOURCES, usageAsker, usageRestores, type AskedVendor } from './usageSources'
-import { accountEnv, accountKey, claudePlanName, claudeReadingIsNew, keepClaudeWindows, parseClaudeStatusLineUsage, parseCodexRateLimits, parseGrokBilling, parseVendorUsage, sessionEnv, staleUsage, usageKey, vendorById, type UsageWindow, type VendorId, type VendorUsage } from '@oyakata/core'
+import { accountEnv, accountKey, claudePlanName, claudeReadingIsNew, claudeReadingLost, keepClaudeWindows, parseClaudeStatusLineUsage, parseCodexRateLimits, parseGrokBilling, parseVendorUsage, sessionEnv, staleUsage, usageKey, vendorById, type UsageWindow, type VendorId, type VendorUsage } from '@oyakata/core'
 import { accountHomes, grokHome, onAccountHomes } from './vendorHome.ts'
 
 const CODEX_TIMEOUT_MS = 20_000
@@ -156,8 +158,18 @@ async function readClaudeAccount(command: string, inFront: () => boolean, accoun
   const old = readings.get(usageKey('claude', account))
   const plan = signIn.plan ?? old?.plan
   if (reading) return { ...reading, windows: keepClaudeWindows(reading.windows, old, reading.readAt), ...(plan ? { plan } : {}) }
+  const lost = lostClaude(inFront, account)
+  if (lost) return lost
   // Signed in, with nothing said yet: no longer "not signed in".
   return old?.windows.length ? null : { vendor: 'claude', state: 'waiting', windows: [], readAt: Date.now(), ...(plan ? { plan } : {}) }
+}
+
+/** Claude Code's last reading marked as not current, when `/usage` gave none and its sessions have said none lately; else null. */
+function lostClaude(inFront: () => boolean, account?: string): VendorUsage | null {
+  const key = usageKey('claude', account)
+  // Not asked while no window is in front (see askClaude): nothing was found out.
+  if (!inFront() || !claudeReadingLost(readings.get(key), Date.now(), claudeSpokeAt.get(key) ?? 0)) return null
+  return stale('claude', 'The last reading could not be taken.', account)
 }
 
 const ask = usageAsker(
@@ -173,7 +185,7 @@ const ask = usageAsker(
         const reading = await askClaude(command, dataFolder || process.cwd(), inFront)
         const plan = readings.get('claude')?.plan
         const old = readings.get('claude')
-        return reading ? { ...reading, windows: keepClaudeWindows(reading.windows, old, reading.readAt), ...(plan ? { plan } : {}) } : null
+        return reading ? { ...reading, windows: keepClaudeWindows(reading.windows, old, reading.readAt), ...(plan ? { plan } : {}) } : lostClaude(inFront)
       },
     },
     antigravity: {
@@ -184,6 +196,12 @@ const ask = usageAsker(
       waitsForPress: agySaidSignedOut,
     },
     codex: { read: (command, _inFront, account) => askCodex(command, account) },
+    copilot: {
+      read: async (command) => {
+        const reading = await askCopilot(command)
+        return reading?.state === 'unavailable' ? stale('copilot', reading.detail ?? 'The last reading could not be taken.') : reading
+      },
+    },
     grok: { read: () => readGrok() },
   },
   (vendor, account) => {
@@ -231,9 +249,10 @@ export async function readUsage(
   }
   await Promise.all(waits)
   // Claude Code's plan, as its sign-in check says it, beside the usage its sessions report.
-  const claude = readings.get('claude')
   const claudeCommand = own('claude', commands.claude?.trim()) ? undefined : commands.claude?.trim()
   const { plan } = claudeCommand && selected('claude') ? await claudeSignIn(() => signInAnswer('claude', claudeCommand), claudeCommand) : { plan: undefined }
+  // Looked up after the wait above: usage may have been read during it.
+  const claude = readings.get('claude')
   // Before any session replied, the plan shows with "after a reply".
   if (plan && claude?.plan !== plan) store(claude ? { ...claude, plan } : { vendor: 'claude', state: 'waiting', windows: [], readAt: Date.now(), plan })
   return list()

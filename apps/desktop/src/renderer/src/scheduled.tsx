@@ -9,6 +9,7 @@ import {
   folderName,
   worktreeLabel,
   hasLaunchOptions,
+  lastRunGivenToBot,
   newId,
   nextDue,
   parseCron,
@@ -21,16 +22,19 @@ import {
   type VendorId,
 } from '@oyakata/core'
 import type { WorktreeList } from '../../shared/api'
+import { notHereText } from './farFolder'
+import { FolderTrustPath } from './folderTrustPath'
 import { MissingAgentNote, useMissingAgent } from './missingAgent'
+import { trustFolderHere } from './terminalPool'
 import { LaunchOptionFields, useAgentCheck } from './agents'
-import { t } from './i18n'
+import { dateLocale, t } from './i18n'
 import { runDetail } from './ownWords'
+import { DAY_NAMES, pad, scheduleWords } from './scheduleWords'
 import { PlusIcon } from './badges'
 import { useBots } from './bots'
 
 type Kind = Schedule['kind']
 const KINDS: Kind[] = ['hourly', 'daily', 'weekdays', 'weekly', 'cron', 'manual']
-const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 /** The agents a task can run: those known well (other CLIs and a plain shell are left out). */
 const AGENTS = VENDORS.filter((v) => !v.extra)
 const RUNS_PER_PAGE = 10
@@ -39,32 +43,13 @@ type LastRunFilter = 'all' | 'started' | 'failed' | 'skipped' | 'never'
 type TaskOrder = 'added' | 'name' | 'last-run'
 const EMPTY_TASKS: { tasks: ScheduledTask[]; runs: Record<string, ScheduledRun[]> } = { tasks: [], runs: {} }
 
-const pad = (n: number) => String(n).padStart(2, '0')
-
-/** A schedule in words, as the list and the page say it. */
-export function scheduleWords(s: Schedule): string {
-  switch (s.kind) {
-    case 'hourly':
-      return t('Every hour at :{minute}', { minute: pad(s.minute) })
-    case 'daily':
-      return t('Every day at {time}', { time: `${s.hour}:${pad(s.minute)}` })
-    case 'weekdays':
-      return t('Weekdays at {time}', { time: `${s.hour}:${pad(s.minute)}` })
-    case 'weekly':
-      return t('{days} at {time}', { days: s.days.map((d) => t(DAY_NAMES[d]!)).join(', '), time: `${s.hour}:${pad(s.minute)}` })
-    case 'cron':
-      return t('Custom ({expression})', { expression: s.expression })
-    case 'manual':
-      return t('Manual')
-  }
-}
 
 /** When it runs next, in words; or that it does not. */
 function nextWords(task: ScheduledTask): string {
   if (!task.enabled) return t('Paused')
   if (task.schedule.kind === 'manual') return t('Runs when you press Run now')
   const at = nextDue(task.schedule, Date.now())
-  return at === null ? t('Never') : t('Next: {when}', { when: new Date(at).toLocaleString(undefined, { weekday: 'short', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) })
+  return at === null ? t('Never') : t('Next: {when}', { when: new Date(at).toLocaleString(dateLocale(), { weekday: 'short', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) })
 }
 
 const RUN_WORDS: Record<ScheduledRun['status'], string> = {
@@ -72,13 +57,15 @@ const RUN_WORDS: Record<ScheduledRun['status'], string> = {
   'skipped-running': 'Skipped: the previous run was still going',
   'skipped-missed': 'Skipped: missed while Oyakata was not running or the computer slept',
   'skipped-check': 'Skipped by its check before the run',
+  'skipped-limit': 'Skipped: usage limit reached',
+  'skipped-canceled': 'Skipped: canceled while it waited to be sent',
   completed: 'Completed',
   failed: 'Failed',
 }
 
 function lastRunWords(run: ScheduledRun): string {
   const status = t(run.status === 'started' ? 'Started' : run.status === 'completed' ? 'Completed' : run.status === 'failed' ? 'Failed' : 'Skipped')
-  return t('Last run: {status} · {when}', { status, when: new Date(run.at).toLocaleString() })
+  return t('Last run: {status} · {when}', { status, when: new Date(run.at).toLocaleString(dateLocale()) })
 }
 
 /** A new task's starting values: this folder, the first agent, every weekday at 9:00. */
@@ -137,6 +124,8 @@ export function ScheduledPage(props: {
   chosen: string | null
   onChoose: (id: string | null) => void
   onOpenSession: (sessionId: string) => void
+  /** Whether a session is there still, to be opened. */
+  hasSession: (sessionId: string) => boolean
   /** The command an agent starts with (as the settings say), for its models. */
   commandFor: (vendor: VendorId) => string
 }) {
@@ -144,6 +133,8 @@ export function ScheduledPage(props: {
   const bots = useBots()
   const [draft, setDraft] = useState<ScheduledTask | null>(null)
   const [problem, setProblem] = useState('')
+  /** The folder asked about before the draft is saved, and the draft it was asked for. */
+  const [trust, setTrust] = useState<{ folder: string; draft: ScheduledTask } | null>(null)
   const [search, setSearch] = useState('')
   const taskRows = useRef<HTMLUListElement>(null)
   const [statusFilter, setStatusFilter] = useState<TaskStatusFilter>('all')
@@ -167,7 +158,7 @@ export function ScheduledPage(props: {
   useEffect(() => {
     if (!draftFolder) return
     let current = true
-    void window.oyakata.listWorktrees(draftFolder).then((list) => {
+    void window.oyakata.listWorktrees(draftFolder).catch(() => null).then((list) => {
       if (current) setCheckouts({ folder: draftFolder, list })
     })
     return () => {
@@ -180,6 +171,8 @@ export function ScheduledPage(props: {
   const folders = [...new Set([draftFolder, checkoutList?.root ?? '', ...props.folders])]
     .filter((folder) => folder && !existingPaths.has(folder))
   const runs = draft ? (list.runs[draft.id] ?? []).slice().reverse() : []
+  const botWork = draft?.botId ? bots.find((b) => b.id === draft.botId)?.workSessionId : undefined
+  const lastGiven = botWork && props.hasSession(botWork) ? lastRunGivenToBot(runs) : undefined
   const runLimit = history && history.taskId === draft?.id ? history.limit : RUNS_PER_PAGE
   const isNew = !!draft && !list.tasks.some((x) => x.id === draft.id)
   const query = search.trim().toLocaleLowerCase()
@@ -213,6 +206,13 @@ export function ScheduledPage(props: {
     taskRows.current?.children.item(next)?.scrollIntoView({ block: 'nearest' })
   }
   const change = (patch: Partial<ScheduledTask>) => setDraft((d) => (d ? { ...d, ...patch } : d))
+  const otherFolder = async () => {
+    const folder = await window.oyakata.pickFolder()
+    if (!folder) return
+    const why = notHereText(folder)
+    setProblem(why ?? '')
+    if (!why) change({ cwd: folder })
+  }
   const changeSchedule = (s: Schedule) => change({ schedule: s })
   const s = draft?.schedule
   const at = s && 'hour' in s ? `${pad(s.hour)}:${pad(s.minute)}` : '09:00'
@@ -229,7 +229,7 @@ export function ScheduledPage(props: {
     else if (kind === 'manual') changeSchedule({ kind })
     else changeSchedule({ kind, hour, minute })
   }
-  const save = async () => {
+  const save = async (trusted?: string) => {
     if (!draft) return
     if (!draft.prompt.trim()) return setProblem(t('Write what the agent is to do.'))
     if (!draft.cwd) return setProblem(t('Choose a folder.'))
@@ -237,9 +237,13 @@ export function ScheduledPage(props: {
     if (draft.catchUpMinutes !== undefined && cleanCatchUpMinutes(draft.catchUpMinutes) === undefined) {
       return setProblem(t('Enter catch-up minutes from 1 to {max}, or leave blank for one week.', { max: SCHEDULED_CATCH_UP_MAX_MINUTES }))
     }
+    if (trusted) trustFolderHere(trusted)
+    const asks = trusted ? null : await window.oyakata.scheduledTaskTrust(draft)
+    setTrust(asks ? { folder: asks, draft } : null)
+    if (asks) return setProblem('')
     // Whether it is paused is changed by Pause and Resume, not by saving the rest.
     // Looked at again now: the earlier look may not have ended (or was for another folder).
-    const repository = draft.worktree ? (await window.oyakata.listWorktrees(draft.cwd)) !== null : false
+    const repository = draft.worktree ? (await window.oyakata.listWorktrees(draft.cwd).catch(() => null)) !== null : false
     const done = await window.oyakata.saveScheduledTask({ ...draft, launch: cleanLaunchOptions(draft.launch), worktree: repository ? true : undefined }, !!saved)
     if (!done) return setProblem(t('It could not be saved.'))
     setProblem('')
@@ -377,7 +381,7 @@ export function ScheduledPage(props: {
                 )}
               </select>
             </label>
-            <button onClick={() => void window.oyakata.pickFolder().then((f) => f && change({ cwd: f }))}>{t('Other folder…')}</button>
+            <button onClick={() => void otherFolder()}>{t('Other folder…')}</button>
           </div>
           )}
           {draft.vendor === 'shell' && (
@@ -465,6 +469,17 @@ export function ScheduledPage(props: {
             </label>
           )}
           {problem &&<p className="scheduled-problem">{problem}</p>}
+          {trust?.draft === draft && (
+            <div className="composer-note folder-trust" role="alertdialog" aria-label={t('Trust this folder?')}>
+              <strong>{t('Do you trust the files in this folder?')}</strong>
+              <FolderTrustPath folder={trust.folder} />
+              <span>{t('This scheduled task runs a command in this folder. Trust it only if you know where it came from.')}</span>
+              <span className="folder-trust-answers">
+                <button type="button" className="mini" onClick={() => setTrust(null)}>{t('Cancel')}</button>
+                <button type="button" className="primary" onClick={() => void save(trust.folder)}>{t('Trust and save')}</button>
+              </span>
+            </div>
+          )}
           <div className="scheduled-actions">
             <button className="primary" onClick={() => void save()}>
               {t('Save')}
@@ -486,13 +501,19 @@ export function ScheduledPage(props: {
                 {runs.slice(0, runLimit).map((r) => (
                   // A run its own check held back is working as set: its reason (the check's exit code) is on hover, not in the line.
                   <li key={`${r.dueAt}-${r.at}-${r.status}`} className={r.status} title={r.status === 'skipped-check' && r.detail ? runDetail(r.detail, t) : undefined}>
-                    <span className="sr-when">{new Date(r.dueAt).toLocaleString()}</span>
+                    <span className="sr-when">{new Date(r.dueAt).toLocaleString(dateLocale())}</span>
                     <span className="sr-what">
                       {t(RUN_WORDS[r.status])}
                       {r.detail && r.status !== 'skipped-check' ? ` (${runDetail(r.detail, t)})` : ''}
                     </span>
                     {r.sessionId && (
                       <button className="link-button" onClick={() => props.onOpenSession(r.sessionId!)}>
+                        {t('Open session')}
+                      </button>
+                    )}
+                    {/* A bot's runs start no session: the last one was given to its work conversation (an earlier one may be another by now). */}
+                    {botWork && r === lastGiven && (
+                      <button className="link-button" onClick={() => props.onOpenSession(botWork)}>
                         {t('Open session')}
                       </button>
                     )}

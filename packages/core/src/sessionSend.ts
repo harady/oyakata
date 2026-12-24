@@ -5,6 +5,7 @@
 // then the app holds it. This file decides what is asked and what is typed; the app does the rest.
 
 import { allVendors, vendorById, type AppState, type Session, type VendorId } from './index.ts'
+import { firstValues, readFlags } from './flags.ts'
 import { vendorsWith } from './vendorAbilities.ts'
 import { isBotId } from './bots.ts'
 import { STATUS_LABEL, type SessionStatus } from './status.ts'
@@ -57,6 +58,8 @@ export interface SessionMailAct {
    * sends meanwhile.
    */
   midTurn?: true
+  /** The prompt of a scheduled task that goes on in this session: sent as one. */
+  scheduled?: true
 }
 
 /** The longest message `oyakata session send` takes. */
@@ -135,30 +138,16 @@ type Refused = { ok: false; message: string }
  * --name, so what works for `send` works here too; and the command's own options (`options`).
  */
 function readNamed(rest: readonly string[], command: 'read' | 'watch' | 'terminal read', usage: string, options: readonly string[]): { name: string; given: Map<string, string> } | Refused {
-  const given = new Map<string, string>()
-  const words: string[] = []
-  const named: string[] = []
-  for (let i = 0; i < rest.length; i++) {
-    const word = rest[i]!
-    // After --, everything is the name (one that starts with -- itself).
-    if (word === '--') {
-      words.push(...rest.slice(i + 1))
-      break
-    }
-    if (!word.startsWith('--')) {
-      words.push(word)
-      continue
-    }
-    const eq = word.indexOf('=')
-    const flag = eq >= 0 ? word.slice(2, eq) : word.slice(2)
-    const names = flag === 'to' || flag === 'name'
-    if (!names && !options.includes(flag)) return { ok: false, message: `oyakata: unknown option "--${flag}" for ${command.includes(' ') ? command : `session ${command}`}; ${usage}` }
-    const value = eq >= 0 ? word.slice(eq + 1) : rest[++i]
-    if (value === undefined) return { ok: false, message: `oyakata: --${flag} needs a value, ${usage}` }
-    if (names) named.push(value)
-    else if (given.has(flag)) return { ok: false, message: `oyakata: give --${flag} once` }
-    else given.set(flag, value)
-  }
+  // After --, everything is the name (one that starts with -- itself). --to and --name are counted below.
+  const read = readFlags(rest, { valued: ['to', 'name', ...options], key: { to: 'name' }, many: ['name'] }, {
+    unknown: (flag) => `oyakata: unknown option "--${flag}" for ${command.includes(' ') ? command : `session ${command}`}; ${usage}`,
+    noValue: (flag) => `oyakata: --${flag} needs a value, ${usage}`,
+    twice: (flag) => `oyakata: give --${flag} once`,
+  })
+  if ('ok' in read) return read
+  const { words } = read
+  const named = read.values.name ?? []
+  const given = new Map(Object.entries(firstValues(read.values)).filter(([flag]) => flag !== 'name'))
   if (named.length + (words.length ? 1 : 0) > 1) return { ok: false, message: `oyakata: give the name once, ${usage}` }
   const name = (named[0] ?? words.join(' ')).trim()
   if (!name) return { ok: false, message: `oyakata: give the session to ${command} (its name or ID; see oyakata session list), ${usage}` }
@@ -242,39 +231,17 @@ export function sessionReadText(session: Pick<Session, 'title' | 'vendor'>, stat
 /** Reads the words after `oyakata session send`: options first or anywhere, the rest is the message. */
 export function parseSessionSend(rest: readonly string[]): SessionSendRequest | { ok: false; message: string } {
   const usage = 'as in: oyakata session send --to "Docs" "The tests pass now"'
-  const given: Record<string, string> = {}
-  const words: string[] = []
-  let compact = false
-  let wait = false
-  for (let i = 0; i < rest.length; i++) {
-    const word = rest[i]!
-    // After --, everything is the message (one that starts with -- itself).
-    if (word === '--') {
-      words.push(...rest.slice(i + 1))
-      break
-    }
-    if (!word.startsWith('--')) {
-      words.push(word)
-      continue
-    }
-    if (word === '--wait') {
-      if (wait) return { ok: false, message: 'oyakata: give --wait once' }
-      wait = true
-      continue
-    }
-    if (word === '--compact') {
-      if (compact) return { ok: false, message: 'oyakata: give --compact once' }
-      compact = true
-      continue
-    }
-    const eq = word.indexOf('=')
-    const flag = eq >= 0 ? word.slice(2, eq) : word.slice(2)
-    if (!['to', 'message', 'file', 'timeout'].includes(flag)) return { ok: false, message: `oyakata: unknown option "--${flag}" for session send; ${usage}` }
-    const value = eq >= 0 ? word.slice(eq + 1) : rest[++i]
-    if (value === undefined) return { ok: false, message: `oyakata: --${flag} needs a value, ${usage}` }
-    if (given[flag] !== undefined) return { ok: false, message: `oyakata: give --${flag} once` }
-    given[flag] = value
-  }
+  // After --, everything is the message (one that starts with -- itself).
+  const read = readFlags(rest, { valued: ['to', 'message', 'file', 'timeout'], bare: ['wait', 'compact'] }, {
+    unknown: (flag) => `oyakata: unknown option "--${flag}" for session send; ${usage}`,
+    noValue: (flag) => `oyakata: --${flag} needs a value, ${usage}`,
+    twice: (flag) => `oyakata: give --${flag} once`,
+  })
+  if ('ok' in read) return read
+  const { words } = read
+  const given = firstValues(read.values)
+  const wait = read.flags.has('wait')
+  const compact = read.flags.has('compact')
   if (!wait && given.timeout !== undefined) return { ok: false, message: 'oyakata: --timeout requires --wait' }
   const seconds = given.timeout === undefined ? DEFAULT_SEND_WAIT_SECONDS : Number(given.timeout)
   if (given.timeout !== undefined && (!/^\d+$/.test(given.timeout) || seconds < 1 || seconds > MAX_SEND_WAIT_SECONDS)) {

@@ -10,7 +10,7 @@ Names are as the screen shows them in English; with Japanese chosen, the screen 
 | --- | --- | --- |
 | **Theme** | The look of the app: Match the system, Light or Dark. | Match the system |
 | **Accent color** | The app's accent color: Default, Blue or Purple. | Default |
-| **Diff colors** | The colors of added and removed lines, their counts and the marks on added and deleted files: Red & green, or Blue & orange for those who do not tell red from green apart. | Red & green |
+| **Diff colors** | The colors of added and removed lines, their counts and the marks on added and deleted files: Red & green, or Blue & orange for those who do not tell red from green apart. A paired phone shows the same ones. | Red & green |
 | **Interface density** | The spacing of the app: Standard or Compact spacing. | Standard |
 | **Language** | The language of the app's own words: Match the system, English or 日本語. Agents, terminals and conversations are never translated. | Match the system |
 | **Interface font** | The font of the app's own text. Empty uses the system font. | System font |
@@ -23,9 +23,9 @@ Names are as the screen shows them in English; with Japanese chosen, the screen 
 | **Chat text size** | The size of the text in the chat view: Standard or Large. | Standard |
 | **Chat width** | How wide the chat's messages and message box grow in a large window: Standard, Wide, or Full. | Standard |
 | **Send messages with** | Turn on to send a message with Ctrl+Enter (Cmd+Enter on macOS) and use Enter for a new line. Applies to the message box, the new session page and side chats. While on, Ctrl+Alt+Enter does what Ctrl+Enter does otherwise (the other way to send while an agent works, or the other view on the new session page). | Off: Enter sends, Shift+Enter adds a new line |
-| **Notifications** | What happens **when an agent finishes** and **when an agent needs you**, each one: System notification, Sound only, or Unread mark only. Nothing is sent for the session you are viewing while Oyakata is in front. | System notification, for both |
+| **Notifications** | What happens **when an agent finishes** and **when an agent needs you**, each one: System notification, Sound only, or Unread mark only. Nothing is sent for the session you are viewing while Oyakata is in front, unless the screen is locked or you have not touched the computer for three minutes. | System notification, for both |
 | **Notification sound** | The sound of a notification: your computer's own, Two tone, Ding, Blip or Bong. With one of the last four, the system notification is silent, so only that sound is heard. | System default |
-| **Sound volume** | How loud the chosen sound is. Your computer's own sound is not changed. At 0%, a notification makes no sound. | 100% |
+| **Sound volume** | How loud the chosen sound is. Shown once you choose one of those four; your computer's own sound is not changed. At 0%, a notification makes no sound. | 100% |
 | **Open at login** | Windows and macOS. Oyakata starts as you sign in to the computer, by its icon (at the bottom right on Windows, in the menu bar on macOS) and without a window, so your phone and scheduled tasks reach it after a restart; click the icon to open the window. The system keeps this setting, in its list of startup apps (Task Manager's Startup apps on Windows, Login Items on macOS): turned off there, it shows off here too. Uninstalling the app on Windows removes it from the list. Development builds do not open at login. | Off |
 | **Keep computer awake** | Whether Oyakata keeps the computer from sleeping: On (while Oyakata is open), Agent (while an agent is working, not while it waits for your answer) or Off. On Windows the display stays on as well. | Off |
 | **Run agents at low priority** | Agents, and everything they start (builds, tests, installs), run below normal priority: they give way to what you are doing and still use the time you leave unused. A change applies at once to agents running and what they have started; on macOS and Linux, turning it off applies to agents started next (the system lets only an administrator raise a priority again). | On |
@@ -60,6 +60,19 @@ Names are as the screen shows them in English; with Japanese chosen, the screen 
 | --- | --- | --- |
 | **Share usage counts** | Sends daily counts of features used and failures and, at most once an hour, a sign that the app is in use, with a random installation ID. The receiver works out your approximate location from the connection. See [Usage counts](telemetry.md) for exactly what is and is not sent. | On, in a release that is set up to send them |
 
+### Settings file
+
+| Setting | What it changes | Default |
+| --- | --- | --- |
+| **Export** | **Export…** saves your settings and workbenches as one JSON file where you choose, to take to another computer or keep as a copy. | (A button) |
+| **Import** | **Import…** reads such a file. It lists each setting that would change, as it is and as it would be, and the workbenches it would add; nothing changes until you press **Import**. | (A button) |
+
+- **In the file:** how the app, chats, terminals and the editor look and work; the agent, model and effort for new sessions; the branch prefix (which may be your name); notifications, updates and keyboard shortcuts; and each workbench's name, color, group and place in the list.
+- **Never in the file:** environment variables, commands (those of agents, quick commands, setup and archive commands), the shell and agents you added; accounts, trusted folders and any other folder; permission modes, whether agents may run without asking, and whether programs in a terminal may copy to the clipboard; the phone's access; a model given by a server's address or a cloud account; sessions and conversations. Written into the file by hand, they are not imported either.
+- Importing only adds workbenches, with empty panes. One with the name of a workbench you have is not added.
+- Before it imports, Oyakata saves your settings to `settings-before-import.json` in its data folder, in place of the one from the import before, and shows where it is. Import that file to put the settings back. Workbenches and terminal themes that were added stay; remove them by hand if you do not want them.
+- Keyboard shortcuts are imported only on the same operating system. Settings this version does not know, or cannot use, are skipped and counted.
+
 ## New sessions
 
 How new sessions start. Agents that only support a terminal always use it.
@@ -74,7 +87,7 @@ How new sessions start. Agents that only support a terminal always use it.
 
 | Setting | What it changes | Default |
 | --- | --- | --- |
-| **Location** | Where the worktrees of new sessions are created: inside the repository (`.claude/worktrees`), or in a folder you choose, with one subfolder for each repository. | Inside the repository |
+| **Location** | Where the worktrees of new sessions are created: inside the repository (`.claude/worktrees`), or in a folder you choose, with one subfolder for each repository. For a repository over SSH or in WSL it is always inside the repository, on that machine. | Inside the repository |
 | **Branch prefix** | What the branch of a new worktree starts with. A new worktree's branch is the prefix followed by its name. Existing worktrees stay as they are. | `worktree-` |
 | **Archive when the pull request is finished** | Archives a session that waits for a prompt once the pull request of its branch is merged or closed. A session whose worktree has changes not committed stays; the files are kept. | Off |
 | **Hide detached worktrees** | Leaves the sessions in worktrees with no branch checked out out of the sidebar list. | Off |
@@ -98,6 +111,18 @@ scripts:
 ```
 
 The command is used only when no command is set here for the project. Because it comes from the repository, not from you, the first time it would run, and whenever its text changes, the session shows the command and waits: **Run it** allows exactly that text (kept in the app's data folder), **Don't run it** starts the agent without it. The agent waits for an allowed command to finish. It receives the same variables as above.
+
+### Archive command
+
+For each project that has a session, a command that runs in a worktree the app made before that worktree is deleted: when its session is removed, and when archived worktrees are cleaned up. Use it to stop a database or a container started for the worktree, or to keep a copy of something in it. It receives the same variables as the setup command. It does not run when a session is only archived (its files stay), nor in a worktree that was there before its session.
+
+| Setting | What it changes | Default |
+| --- | --- | --- |
+| **The command** | The command to run. | Empty (no command) |
+
+If the command ends with an error or has not ended after 2 minutes, the worktree is kept and its output is shown: **Run it again**, **Delete anyway** or **Keep the worktree**. With several commands, the shell reports how the last one ended.
+
+A repository can carry this one too, as `scripts: archive:` in its `oyakata.yaml`. It is used only when no command is set here, and it is shown before it first runs and whenever its text changes: **Run it** allows exactly that text, **Delete without running it** deletes the worktree without it, **Cancel** leaves the session as it is.
 
 ### Repository preferences
 
@@ -127,10 +152,11 @@ For work that spans repositories, such as a website and its server, add the othe
 A session still starts in the project's own folder; each agent is given the others by its own option when it starts, so a change here applies the next time a session starts or restarts.
 
 - Oyakata asks once whether you trust a folder before adding it. A folder that is not trusted, or not there, is not given to an agent; the lower left of the pane shows how many were given and how many were not.
+- A new worktree is made in another folder's repository only when you trust the repository itself, not just one folder in it. Otherwise the agent works in the folder where it is, and Oyakata says so.
 - To see an added folder's files and changes, and to commit, push or open a pull request there, choose it at the top of the sidebar at the right. **All folders** shows the changes of all of them together.
 - A folder that holds repositories and is in none itself, such as `shop` with `web` and `api` in it, needs nothing added: the Changes tab shows those of each repository in it (up to 20, at most two folders down), and each can be chosen there. A new worktree is made only when you start in one of those repositories.
 - In the sidebar, a session with a worktree in several repositories shows how many of them have a pull request for its branch, such as 1/2. Auto-fix and the notices about checks follow the pull request of the project's own repository.
-- A session started in a new worktree on a new branch gets one in each other repository too, with the same name and branch; if one cannot be made, none is. They are removed with the session, after the same questions about changes. A setup command runs only in the session's own.
+- A session started in a new worktree on a new branch gets one in each other repository too, with the same name and branch; if one cannot be made, none is. They are removed with the session, after the same questions about changes. A setup command runs only in the session's own. Another session started in that worktree works in the same ones, and takes none of them away when it is removed.
 - When the repositories are all in one folder, such as `dev` with `web` and `api` in it, their worktrees are put side by side in `dev/.worktrees/<name>`, so `../api` works from inside them too; with **Location** set, they go in that folder instead. The new session page says where.
 - Folders that are in no repository, or whose repository has no commit yet, are changed where they are. So are all the others when the worktree is on an existing branch or a pull request's.
 - Claude Code also reads the `CLAUDE.md` of these folders. Codex can write in them in the Workspace permission mode, besides the `writable_roots` in your own Codex settings.
@@ -146,6 +172,7 @@ The command each agent starts with, as you would type it in a terminal, with any
 | **Agent status hooks** | Lets Claude Code and Codex report whether they are working, need approval or are waiting for you. When off, status is estimated from terminal activity. Applies to terminals started after the change. | On |
 | **Messages sent while an agent works** | What Enter does with a message typed while an agent works. **After the turn** keeps it until the turn ends, and you can edit, move or cancel it until then. **Into the turn** hands it to the agent now, to read in the turn under way: Claude Code reads it after its current step, and Codex adds it to the turn. **Per agent** keeps each agent's own way: Claude Code's messages wait, and Codex's go into the turn. Ctrl+Enter does the other for that message. Agents that take one turn at a time (Grok Build, Antigravity and the like) always wait, and Ctrl+Enter stops their turn to send. A message never goes into a terminal asking for your answer. | Into the turn |
 | **Compact idle Claude conversations** | Compacts a Claude Code conversation over 200,000 tokens that has waited nearly an hour, before its cache expires, so the next turn does not read it all again. | On |
+| **Continue chats when the usage limit resets** | When a usage limit stops a Claude Code or Codex chat, asks its agent to carry on once the limit is lifted, one chat at a time, without choosing it in each chat. Applies to chats stopped after you turn it on; for one already stopped, choose **Continue when it resets** in the chat. After continuing three times in a row without a message from you, a chat waits for you. | Off |
 | **Suggest the next message in Claude Code chats** | Shows the message Claude Code predicts you may send next, faintly in the empty message box; Tab or → puts it in the box. It asks for a short extra request after each reply, which counts toward your plan. Applies when a chat starts. | On |
 
 For each agent (Claude Code, Codex, Grok Build, Antigravity) there is a row with:
@@ -155,17 +182,17 @@ For each agent (Claude Code, Codex, Grok Build, Antigravity) there is a row with
 - A note when a newer release of Claude Code, Codex or Antigravity is out, with the command to type in a terminal (`<command> update`) and a button that copies it. The same note, with an **Update** button that opens a terminal with the command typed, shows when you choose the agent on the New session page. Nothing is updated unless you press Enter in that terminal.
 - **Show on the New session page**, to leave out an agent you do not use.
 - **Accounts** (Claude Code and Codex), to run sessions with another account beside the usual one: a name, and the full path of a folder of its own (`~/` is your home folder), made if it is not there. The CLI keeps that account's sign-in, settings and conversations there. Choose the account on the New session page and sign in there once, with the CLI's own command. The usage bar shows its limits beside the usual account's. **Remove** takes it off the list; its folder and conversations stay, and sessions started with it go on using it. The MCP servers shown under **Project tools** are the usual account's.
-- **Environment variables**, one `NAME=value` a line, that new sessions of that agent start with. They are saved as plain text: keep secrets such as API keys out.
+- **Environment variables**, one `NAME=value` a line, that new sessions of that agent start with. They are saved as plain text: keep secrets such as API keys out. Lines pasted from a `.env` file lose `export`, the quotes around a value and a comment after it (`#` with a space before it); a value of several lines is left out. Typed by hand, a value is taken as it is, quotes too. The box names the lines it does not use, and keeps at most 64 lines. Sessions on another machine do not get them: see [Environment variables there](another-machine.md#environment-variables-there).
 
 **Shell** has a row of its own, with only the shell and arguments that Shell sessions run and, on Windows, **Shell preset** (System default, Windows PowerShell, Command Prompt, and WSL and Git Bash when found). Agents keep starting in the default shell. Shell is always shown on the New session page.
 
-**Other agents** (folded away) lists other well-known agent CLIs: the command each starts with, and whether it is found on this computer. Once found, they appear on the New session page. Most run only in a terminal. For OpenCode, **Start sessions in** also offers **Chat**. **Add your own** adds a program of your own, with a name and the command it starts with (up to 12); **Remove** takes it away again. For one that speaks the Agent Client Protocol, **Chat command (ACP, experimental)** in its row takes the command line that starts it so (such as `mytool acp`); it can then also start as a chat. See [Supported agents](agents.md#an-agent-that-is-not-listed).
+**Other agents** (folded away) lists other well-known agent CLIs: the command each starts with, and whether it is found on this computer. Once found, they appear on the New session page. Many run only in a terminal. One that can also chat, such as GitHub Copilot or OpenCode, has **Start sessions in** too once found, with **Chat** or **Terminal**. **Add your own** adds a program of your own, with a name and the command it starts with (up to 12); **Remove** takes it away again. For one that speaks the Agent Client Protocol, **Chat command (ACP, beta)** in its row takes the command line that starts it so (such as `mytool acp`); it can then also start as a chat. See [Supported agents](agents.md#an-agent-that-is-not-listed).
 
 Under **Project tools**, choose a **Session folder** and select **Show project tools** to see the MCP servers (`.mcp.json`), skills and plugins the folder declares. The agent decides which entries it loads. For Claude Code, **Check servers** starts the servers to check their status and shows actions such as **Sign in** and **Remove** where available. Use **Add a server** to set up another one. Below them, the folder's instruction files are listed to open: `AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md` and `GEMINI.md` in the project (a missing `AGENTS.md` or `CLAUDE.md` has **Create**, which makes an empty file), the files for every project in your home folder (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/AGENTS.md`), and the `MEMORY.md` Claude Code keeps for the folder. A file of the project opens in Oyakata's own editor when a session of that folder is open; the others open as a link to a file does.
 
 ## Phone
 
-**Open Oyakata on the phone** serves your sessions to the phone's browser, which can keep it on its home screen. It is served on this computer only, and the phone reaches it through Tailscale in your own tailnet; nothing is served while it is off (default: off). The page shows whether Tailscale is installed and running, and **Serve over Tailscale** / **Stop serving**; it needs HTTPS certificates turned on in Tailscale's admin console. **Show a pairing code** gives a QR code, valid once for 10 minutes, to scan with the phone's camera; **Paired phones** lists the phones paired and lets you remove one.
+**Open Oyakata on the phone** serves your sessions to the phone's browser, which can keep it on its home screen. It is served on this computer only, and the phone reaches it through Tailscale in your own tailnet; nothing is served while it is off (default: off). The page shows whether Tailscale is installed and running, and **Serve over Tailscale** / **Stop serving**; it needs HTTPS certificates turned on in Tailscale's admin console. **Show a pairing code** gives a QR code, valid once for 10 minutes, to scan with the phone's camera, and **Copy link** under it copies the same as a link, to [open it on another computer](phone.md#open-it-on-another-computer) of yours; **Paired devices** lists what is paired and lets you remove one.
 
 Where a relay is set up on this computer (a `relay.json` in the app's data folder, with the relay's address and an invitation it takes), **Reach it through the relay too** lets a phone reach the page from anywhere, without Tailscale (default: off; nothing is shown where no relay is set up). While the page is open, the app keeps one connection open to the relay, and the page says whether it is connected, how many phones are through it, and why the relay refused if it did. What passes is encrypted between the phone and this computer, and the relay cannot read it. While the relay is connected, **Show a pairing code** gives a QR code for the relay's page instead of the Tailscale address.
 

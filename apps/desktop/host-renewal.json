@@ -1,7 +1,7 @@
 {
   "renewal": 2,
-  "why": "The host's script changed only in how it finds the programs it starts itself. The app gives it the programs of sessions by their full path, before and after; the running sessions stay as they are.",
-  "script": "22ad532d7b41ee5d",
-  "terminalLibrary": "1.1.0, patch 18151dfd08c5191c, Windows part npm:node-pty@1.2.0-beta.13",
+  "why": "For its sessions, what a host does and what it says to the app are the same as in 0.2.7. The files it shares with the app gained words of oyakata commands (#913, #919, #926, #937), of which the host reads only session send, unchanged; one more kind of line of a Claude chat, which gives the host no status (#912); the lines of environment variables, read as before (#946); and what the app saves and tells phones (#916, #922, #932, #941, #947, #948). The helper for other machines (#897, #922, #933) is sent with each version and is not the host. Running sessions stay in the hosts they are in. What did change is how a host on a Windows machine over SSH ends an agent where taskkill is refused (#971): sessions running there go on without it as before, and a host that runs none is replaced at the next connection, so it is not worth starting every session again on every machine.",
+  "script": "443d6dcc7aa4356c",
+  "terminalLibrary": "1.1.0, patch 778e30e9e6b047fa, Windows part npm:node-pty@1.2.0-beta.13",
   "electron": "45.6.1"
 }

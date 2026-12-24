@@ -7,7 +7,9 @@ import { useCallback, useEffect, useState } from 'react'
 import { relayInviteUrl, updateSettings, type AppSettings, type AppState } from '@oyakata/core'
 import qrcode from 'qrcode-generator'
 import type { MobileDevice, MobilePairing, MobileStatus, RelayStatus, TailscaleState } from '../../shared/api'
-import { t } from './i18n'
+import { dateLocale, t } from './i18n'
+import { useForAWhile } from './forAWhile'
+import { phonePageProblem } from './ownWords'
 import { SettingRow, SwitchRow } from './settingRow'
 
 type Update = (fn: (s: AppState) => AppState) => void
@@ -83,7 +85,7 @@ export function PhoneGroup(props: { settings: AppSettings | undefined; update: U
       <h2>{t('Phone')}</h2>
       <p className="hint">{t('See your sessions on your phone, from its browser. Kept on its home screen, it opens like an app.')}</p>
       <SwitchRow data-setting="phone" tabIndex={-1} name={t('Open Oyakata on the phone')}
-        state={on && status?.error && <p className="hint setting-note warn" role="alert">{status.error}</p>}
+        state={on && status?.error && <p className="hint setting-note warn" role="alert">{phonePageProblem(status.error, t)}</p>}
         note={t('Served on this computer only; the phone reaches it through Tailscale, in your own tailnet. When off, nothing is served.')}
         checked={on} disabled={busy} onChange={(next) => void toggle(next)} />
       {on && status?.open && (
@@ -111,14 +113,14 @@ export function PhoneGroup(props: { settings: AppSettings | undefined; update: U
               </button>
             </SettingRow>
           )}
-          <SettingRow name={t('Paired phones')} note={devices.length === 0 ? t('None yet.') : undefined}
-            state={status.removalUnsaved && <p className="hint setting-note warn" role="alert">{t('A phone was removed, but that could not be saved yet. Oyakata keeps trying; until it is saved, leave the app open.')}</p>}
+          <SettingRow name={t('Paired devices')} note={devices.length === 0 ? t('None yet.') : undefined}
+            state={status.removalUnsaved && <p className="hint setting-note warn" role="alert">{t('A device was removed, but that could not be saved yet. Oyakata keeps trying; until it is saved, leave the app open.')}</p>}
             below={devices.length > 0 ? (
               <ul className="mobile-devices">
                 {devices.map((d) => (
                   <li key={d.id}>
                     {renaming?.id === d.id ? (
-                      <input className="md-rename" autoFocus value={renaming.name} aria-label={t('Name of this phone')} maxLength={60}
+                      <input className="md-rename" autoFocus value={renaming.name} aria-label={t('Name of this device')} maxLength={60}
                         onChange={(e) => setRenaming({ id: d.id, name: e.currentTarget.value })}
                         onBlur={() => {
                           // Only a name that was changed is kept as typed: one left as it was still follows the phone's own.
@@ -134,8 +136,8 @@ export function PhoneGroup(props: { settings: AppSettings | undefined; update: U
                       <button type="button" className="md-name" title={t('Rename')} onClick={() => setRenaming({ id: d.id, name: d.name })}>{d.name}</button>
                     )}
                     <span className="hint md-when">
-                      {t('Paired {date}', { date: new Date(d.createdAt).toLocaleDateString() })}
-                      {d.connected ? ` · ${t('Connected')}` : d.lastSeenAt ? ` · ${t('last seen {date}', { date: new Date(d.lastSeenAt).toLocaleString() })}` : ''}
+                      {t('Paired {date}', { date: new Date(d.createdAt).toLocaleDateString(dateLocale()) })}
+                      {d.connected ? ` · ${t('Connected')}` : d.lastSeenAt ? ` · ${t('last seen {date}', { date: new Date(d.lastSeenAt).toLocaleString(dateLocale()) })}` : ''}
                     </span>
                     <button className="link" onClick={() => void window.oyakata.removeMobileDevice(d.id)}>
                       {t('Remove')}
@@ -144,7 +146,7 @@ export function PhoneGroup(props: { settings: AppSettings | undefined; update: U
                 ))}
               </ul>
             ) : undefined} />
-          {devices.length > 0 && <p className="hint setting-note">{t('Each browser a phone pairs with is listed on its own.')}</p>}
+          {devices.length > 0 && <p className="hint setting-note">{t('Each browser that pairs is listed on its own.')}</p>}
         </>
       )}
     </>
@@ -190,7 +192,7 @@ function TailscaleRow(props: { tailscale: TailscaleState | null; busy: boolean; 
             : t('Only the devices in your tailnet reach it, never the internet.')
   return (
     <SettingRow name={t('Tailscale')} note={note}
-      state={props.error && <p className="hint setting-note warn" role="alert">{props.error}</p>}>
+      state={props.error && <p className="hint setting-note warn" role="alert">{t(props.error)}</p>}>
       {ready && (
         <button disabled={props.busy} onClick={() => props.onServe(!ts.url)}>
           {ts.url ? t('Stop serving') : t('Serve over Tailscale')}
@@ -200,9 +202,10 @@ function TailscaleRow(props: { tailscale: TailscaleState | null; busy: boolean; 
   )
 }
 
-/** A pairing code as a QR code, with the time left. */
+/** A pairing code as a QR code, with the time left, and as a link for a computer, which has no camera to scan with. */
 function PairingCode(props: { url: string; expiresAt: number; onExpired: () => void }) {
   const [now, setNow] = useState(Date.now())
+  const [copied, showCopied] = useForAWhile<true>(1500)
   const { expiresAt, onExpired } = props
   useEffect(() => {
     const timer = setInterval(() => {
@@ -217,6 +220,13 @@ function PairingCode(props: { url: string; expiresAt: number; onExpired: () => v
     <div className="mobile-pairing">
       <QrCode text={props.url} />
       <p className="hint setting-note">{t('Scan it with the phone’s camera, and open the page. It works once, for {minutes} more minutes.', { minutes: left })}</p>
+      <button type="button" className="mobile-copy-link" onClick={() => {
+        window.oyakata.copyText(props.url)
+        showCopied(true)
+      }}>
+        {copied ? t('Copied') : t('Copy link')}
+      </button>
+      <p className="hint setting-note">{t('To open it on another computer of yours, choose View → Open another computer… in its Oyakata and paste this link. Whoever has the link can pair once, so send it only to yourself.')}</p>
     </div>
   )
 }

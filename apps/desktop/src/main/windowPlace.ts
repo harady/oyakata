@@ -8,7 +8,7 @@
 import { app, screen, type BrowserWindow } from 'electron'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { restoreWindows, type KeptWindow, type WindowPlace } from '@oyakata/core'
+import { reachablePlace, restoreWindows, type KeptWindow, type ScreenArea, type WindowPlace } from '@oyakata/core'
 import { readJsonKeepingUnreadable, renameSyncInTime } from './fileInPlace'
 
 const file = (): string => join(app.getPath('userData'), 'window.json')
@@ -60,6 +60,31 @@ function write(): void {
   } catch (err) {
     console.error('Could not save the window places:', err)
   }
+}
+
+/**
+ * Puts each open window that no screen shows any more (a monitor unplugged while the app ran) back
+ * on the main screen. Screens are those listed, the main one first.
+ */
+export function bringWindowsIntoReach(screens: ScreenArea[] = [screen.getPrimaryDisplay(), ...screen.getAllDisplays().filter((d) => d.id !== screen.getPrimaryDisplay().id)].map((d) => d.workArea)): void {
+  for (const k of kept) {
+    const w = k.win
+    if (!w || w.isDestroyed() || w.isMaximized() || w.isFullScreen() || w.isMinimized()) continue
+    const place = reachablePlace(w.getBounds(), screens)
+    if (place) w.setBounds({ x: place.x!, y: place.y!, width: place.width, height: place.height })
+  }
+}
+
+/** Watches the screens: a window left on one that was unplugged is brought back (the system does not always). */
+export function keepWindowsReachable(): void {
+  let later: ReturnType<typeof setTimeout> | undefined
+  const soon = () => {
+    clearTimeout(later)
+    // The system moves windows itself first, where it does; this only catches those it leaves.
+    later = setTimeout(() => bringWindowsIntoReach(), 400)
+  }
+  screen.on('display-removed', soon)
+  screen.on('display-metrics-changed', soon)
 }
 
 /** Saved shortly: after a window moved, was resized, or shows another workbench. */

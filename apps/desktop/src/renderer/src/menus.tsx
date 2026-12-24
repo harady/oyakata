@@ -1,11 +1,13 @@
 // The right-click and ⋯ menus of the app's window: a pane's actions, a workbench's and a session's
 // row in the sidebar, how the sidebar lists sessions, and a tab's.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   keysForPlatform,
   WINDOWS_SHELL_PRESETS,
   type WindowsShellPreset,
+  acpCopiesForTerminal,
   acpForksChat,
+  isHere,
   canContinueInTerminal,
   usesClaudeStream,
   usesCodexAppServer,
@@ -21,6 +23,8 @@ import {
   STATUS_FILTERS,
   WORKBENCH_COLORS,
   type WorkbenchColor,
+  githubWorkItemName,
+  pullRequestName,
   type PullRequest,
   type Session,
   type Workbench,
@@ -28,11 +32,10 @@ import {
 } from '@oyakata/core'
 import { MenuItem, MenuList, menuKeys } from './agents'
 import { MenuSub } from './menuSub'
-import { fileManagerName, openFileWith, useEditors } from './files'
+import { editorsKnownYet, fileManagerName, openFileWith, useEditors } from './files'
 import { t } from './i18n'
 import { useTranscriptViewOptions } from './chatViewState'
-import { handOffTargets } from './handoff'
-import { PULL_REQUEST_STATE_LABEL } from './badges'
+import { PULL_REQUEST_STATE_LABEL } from './reviewState'
 import { removeDetail } from './appHelpers'
 import { useInWindow, useMenuDismiss } from './popup'
 import type { ContinueIn, NewTabSearch, PaneMenuTarget } from './appTypes'
@@ -43,13 +46,16 @@ import type { ContinueIn, NewTabSearch, PaneMenuTarget } from './appTypes'
  */
 function OpenInItems(props: { folder: string; pick: (fn: () => void) => () => void }) {
   const editors = useEditors()
+  // Only the first menu of a run: they are asked for once.
+  const [asking] = useState(() => !editorsKnownYet())
   const say = (why: string) => why && alert(t(why))
   return (
     <>
       <hr />
       <MenuItem label={fileManagerName()} onPick={props.pick(() => void window.oyakata.openFile(props.folder).then(say))} />
-      {editors.length > 0 && (
-        <MenuSub label={t('Open in')}>
+      {/* Its place is kept, also when there turn out to be none, so the items below do not move under the pointer. */}
+      {(editors.length > 0 || asking) && (
+        <MenuSub label={t('Open in')} unavailable={!editors.length}>
           {editors.map((e) => (
             <MenuItem key={e.id} label={e.label} onPick={props.pick(() => void openFileWith(props.folder, undefined, `editor:${e.id}`).then(say))} />
           ))}
@@ -144,6 +150,8 @@ export function WorkbenchRowMenu(props: {
   more?: { behind: boolean; toggle: () => void }
   onOpen: () => void
   onRename: () => void
+  /** The groups there are, the one it is in, and putting it in one (null: out of its group) or in a new one. */
+  groups: { names: string[]; current: string | undefined; onPick: (name: string | null) => void; onNew: () => void }
   color: WorkbenchColor | undefined
   onColor: (color: WorkbenchColor) => void
   onRemove: () => void
@@ -172,6 +180,13 @@ export function WorkbenchRowMenu(props: {
           !props.here && <MenuItem label={t('Open in new window')} onPick={pick(props.onOpen)} />
         )}
         <MenuItem label={t('Rename…')} onPick={pick(props.onRename)} />
+        <MenuSub label={t('Move to group')}>
+          {props.groups.names.map((name) => (
+            <MenuItem key={name} label={name} checked={props.groups.current === name} onPick={pick(() => props.groups.onPick(name))} />
+          ))}
+          <MenuItem label={t('New group…')} onPick={pick(props.groups.onNew)} />
+          {props.groups.current !== undefined && <MenuItem label={t('Take out of its group')} onPick={pick(() => props.groups.onPick(null))} />}
+        </MenuSub>
         <div className="wb-colors" role="radiogroup" aria-label={t('Color')}>
           {WORKBENCH_COLORS.map((c) => (
             <button
@@ -208,6 +223,36 @@ export function WorkbenchRowMenu(props: {
   )
 }
 
+/** A group heading's menu in the list of workbenches (right-click on it). */
+export function WorkbenchGroupMenu(props: {
+  at: { x: number; y: number }
+  canMoveUp: boolean
+  canMoveDown: boolean
+  onRename: () => void
+  onMove: (down: boolean) => void
+  onRemove: () => void
+  onClose: () => void
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  useMenuDismiss(ref, props.onClose)
+  const place = useInWindow(ref, props.at.x, props.at.y)
+  const pick = (fn: () => void) => () => {
+    props.onClose()
+    fn()
+  }
+  return (
+    <div ref={ref} className="options-menu tab-menu workbench-menu" role="menu" aria-label={t('Group')} style={place} onMouseDown={(e) => e.stopPropagation()}>
+      <MenuList>
+        <MenuItem label={t('Rename…')} onPick={pick(props.onRename)} />
+        <MenuItem label={t('Move up')} unavailable={!props.canMoveUp} onPick={pick(() => props.onMove(false))} />
+        <MenuItem label={t('Move down')} unavailable={!props.canMoveDown} onPick={pick(() => props.onMove(true))} />
+        <hr />
+        <MenuItem label={t('Remove group')} detail={t('Its workbenches stay in the list')} onPick={pick(props.onRemove)} />
+      </MenuList>
+    </div>
+  )
+}
+
 /** A session's menu in the sidebar (right-click on its row). */
 export function SessionRowMenu(props: {
   at: { x: number; y: number }
@@ -217,6 +262,11 @@ export function SessionRowMenu(props: {
   onPullRequestActivity: (root: string, pr: PullRequest) => void
   /** Those of the other repositories the session works in (one with none has no `pr`). */
   otherPullRequests: readonly { root: string; branch: string; pr: PullRequest | undefined }[]
+  /** Those linked to it by address, and what takes one off. */
+  linkedPullRequests: readonly PullRequest[]
+  /** The addresses of those that could not be read (yet). */
+  unreadLinks: readonly string[]
+  onUnlinkAddress: (url: string) => void
   onPullRequestState: (root: string, branch: string, pr: PullRequest) => Promise<void>
   /** Opens the dialog to merge the pull request, or to ask people to review it. */
   onPullRequestLand: (kind: 'merge' | 'reviewers', root: string, branch: string, pr: PullRequest) => void
@@ -225,7 +275,10 @@ export function SessionRowMenu(props: {
   onGitHubIssues: () => void
   /** Opens the list of the open pull requests of the session's project. */
   onProjectPullRequests: () => void
-  /** Opens the dialog to tie a pull request to the session by hand, and (when one is tied) takes it away again. */
+  /** The issue or pull request linked to the session's worktree, to be taken off. */
+  workItem?: string
+  onUnlinkWorkItem: () => void
+  /** Opens the dialog to link an issue or a pull request to the session by hand, and (when a pull request is tied) takes that away again. */
   onLinkPullRequest?: () => void
   onUnlinkPullRequest?: () => void
   onSplit: () => void
@@ -286,7 +339,7 @@ export function SessionRowMenu(props: {
               <MenuItem label={t('Request review…')} onPick={pick(() => props.onPullRequestLand('reviewers', worktree.root, worktree.branch, pullRequest))} />
               <MenuItem label={t('Merge pull request…')} onPick={pick(() => props.onPullRequestLand('merge', worktree.root, worktree.branch, pullRequest))} />
               {props.autoFix && <MenuItem toggle checked={props.autoFix.on} label={t('Auto-fix')}
-                detail={t('Its agent answers failing checks and new review comments by itself, when it is waiting')} onPick={pick(props.autoFix.toggle)} />}
+                detail={t('Its agent answers failing checks, conflicts with the base branch and new review comments by itself, when it is waiting')} onPick={pick(props.autoFix.toggle)} />}
             </>}
             {pullRequest.state !== 'merged' && <MenuItem
               label={t(pullRequest.state === 'closed' ? 'Reopen pull request…' : 'Close pull request…')}
@@ -302,7 +355,15 @@ export function SessionRowMenu(props: {
             onPick={pick(() => void window.oyakata.openPullRequest(root, branch))}
           />
         ))}
-        {props.onLinkPullRequest && <MenuItem label={t('Link a pull request…')} onPick={pick(props.onLinkPullRequest)} />}
+        {props.linkedPullRequests.map((pr) => (
+          <Fragment key={pr.url}>
+            <MenuItem label={t('Open {name}', { name: pullRequestName(pr.url) })} detail={t(PULL_REQUEST_STATE_LABEL[pr.state])} onPick={pick(() => void window.open(pr.url))} />
+            <MenuItem label={t('Unlink {name}', { name: pullRequestName(pr.url) })} onPick={pick(() => props.onUnlinkAddress(pr.url))} />
+          </Fragment>
+        ))}
+        {props.unreadLinks.map((url) => <MenuItem key={url} label={t('Unlink {name}', { name: pullRequestName(url) })} onPick={pick(() => props.onUnlinkAddress(url))} />)}
+        {props.workItem && <MenuItem label={t('Unlink {name}', { name: githubWorkItemName(props.workItem) })} onPick={pick(props.onUnlinkWorkItem)} />}
+        {props.onLinkPullRequest && <MenuItem label={t('Link an issue or pull request…')} onPick={pick(props.onLinkPullRequest)} />}
         {props.onUnlinkPullRequest && <MenuItem
           label={t('Use the pull request of its branch')}
           detail={t('Now #{number}, linked by hand', { number: String(worktree?.pullRequest ?? '') })}
@@ -628,6 +689,8 @@ export function TabMenu(props: {
   // The name other Claude Code sessions send messages to.
   const [messageName, setMessageName] = useState<string | null>(null)
   const { vendor, vendorSessionId } = props.session
+  // The copy that some agents make for a terminal is made on this computer.
+  const copiedHere = isHere(props.session.cwd) || !acpCopiesForTerminal(vendor)
   useEffect(() => {
     if (vendor !== 'claude' || !vendorSessionId) return
     let live = true
@@ -657,7 +720,7 @@ export function TabMenu(props: {
         {!props.session.draft && vendor === 'claude' && (view === 'chat' || runsChatOnly(props.session)) && (
           <TranscriptViewItems session={props.session} onClose={onClose} />
         )}
-        {!props.session.draft && runsChatOnly(props.session) && !!props.session.vendorSessionId && canContinueInTerminal(vendor) && (
+        {!props.session.draft && runsChatOnly(props.session) && !!props.session.vendorSessionId && canContinueInTerminal(vendor) && (copiedHere || acpForksChat(vendor)) && (
           <>
             {acpForksChat(props.session.vendor) && (
               <MenuItem
@@ -676,11 +739,13 @@ export function TabMenu(props: {
             {(usesCodexAppServer(props.session) || usesClaudeStream(props.session)) && (
               <MenuItem label={t('Change working location…')} onPick={pick(() => props.onContinueIn('change-worktree'))} />
             )}
-            <MenuItem
-              label={t('Continue in terminal')}
-              detail={t('A new terminal tab with a copy of this conversation. This chat stays.')}
-              onPick={pick(() => props.onContinueIn('terminal'))}
-            />
+            {copiedHere && (
+              <MenuItem
+                label={t('Continue in terminal')}
+                detail={t('A new terminal tab with a copy of this conversation. This chat stays.')}
+                onPick={pick(() => props.onContinueIn('terminal'))}
+              />
+            )}
             <hr />
           </>
         )}
@@ -701,8 +766,10 @@ export function TabMenu(props: {
           </>
         )}
         {/* The rarer entries sit in lists beside their item, so the menu stays short. */}
-        {(messageName || showsSessionId || (branch && folder)) && (
-          <MenuSub label={t('Copy')}>
+        {/* The branch and the name are read as the menu opens: what is there for them from the start does not move
+            the items below under the pointer, which would close the list it opened. */}
+        {(folder || showsSessionId || (vendor === 'claude' && vendorSessionId)) && (
+          <MenuSub label={t('Copy')} unavailable={!messageName && !showsSessionId && !(branch && folder)}>
             {messageName && <MenuItem label={t('Copy message name')} detail={messageName} onPick={pick(() => window.oyakata.copyText(messageName))} />}
             {showsSessionId && <MenuItem label={t('Copy session ID')} onPick={pick(() => window.oyakata.copyText(props.session.id))} />}
             {branch && folder && (

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { setupLine, setupUrlIn, vendorById, vendorCommand, vendorProgram, type AppState, type VendorId } from '@oyakata/core'
+import { acpCommandLine, AGENT_REMOVED, isHere, isRemovedAgent, newSessionView, setupLine, setupUrlIn, vendorById, vendorCommand, vendorProgram, type AppState, type SessionView, type VendorId } from '@oyakata/core'
 import { currentLanguage, t } from './i18n'
 
 /** A failed lookup is not evidence that an agent is absent. Never test a shell this way. */
@@ -12,9 +12,16 @@ export function missingMessage(vendor: VendorId): string {
   return t('{program} is not installed here.', { program: vendorProgram(vendor) })
 }
 
-/** Before allocating a session or a worktree. Do not send the configured command to a phone. */
-export async function startProblem(settings: AppState['settings'], vendor: VendorId): Promise<string | null> {
-  const command = vendorCommand(settings, vendor)
+/**
+ * Before allocating a session or a worktree. Do not send the configured command to a phone. In a
+ * folder of another machine (`cwd`), nothing is said: it is looked for there, as it starts.
+ * `view`: what it starts as, when not as a new session does; a chat can start a program of its own.
+ */
+export async function startProblem(settings: AppState['settings'], vendor: VendorId, cwd?: string, view: SessionView = newSessionView(settings, vendor)): Promise<string | null> {
+  if (isRemovedAgent(vendor)) return t(AGENT_REMOVED)
+  if (cwd && !isHere(cwd)) return null
+  const own = vendorCommand(settings, vendor)
+  const command = (view === 'chat' && acpCommandLine(vendor, own)?.command) || own
   if (!(await missing(vendor, command))) return null
   // It may have been installed since the app read its PATH: look again, with that read again, before saying no.
   return (await missing(vendor, command, true)) ? missingMessage(vendor) : null

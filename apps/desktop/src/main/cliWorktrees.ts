@@ -1,7 +1,7 @@
-import { isAbsolute, resolve } from 'node:path'
-import { realpath } from 'node:fs/promises'
+import { isAbsolute, normalize, resolve } from 'node:path'
 import { isNetworkPath, type CliReply, type CliWorktreeRequest } from '@oyakata/core'
 import type { WorktreeList } from '../shared/api'
+import { onItsDrive, realPlace } from './drivePath'
 import { isInRealDirectory } from './realDirectory'
 import { git, listRepositoryCheckouts, sameFolder } from './worktrees'
 
@@ -9,16 +9,16 @@ type Checkout = WorktreeList['worktrees'][number]
 
 const display = (checkout: Checkout) => `${checkout.branch || '(detached)'}\t${checkout.path.replace(/[\r\n\t]/g, (mark) => JSON.stringify(mark).slice(1, -1))}`
 
-async function checkoutByPath(checkouts: Checkout[], path: string): Promise<Checkout | undefined> {
+export async function checkoutByPath(checkouts: Checkout[], path: string): Promise<Checkout | undefined> {
   if (isNetworkPath(path)) return
   const exact = checkouts.find((entry) => sameFolder(entry.path, path))
   if (exact) return exact
-  const physical = await realpath(path).catch(() => null)
+  const physical = await realPlace(path).catch(() => null)
   if (!physical || isNetworkPath(physical)) return
   for (const entry of checkouts) {
     if (isNetworkPath(entry.path)) continue
     if (sameFolder(entry.path, physical)) return entry
-    const registeredPath = await realpath(entry.path).catch(() => null)
+    const registeredPath = await realPlace(entry.path).catch(() => null)
     if (registeredPath && sameFolder(registeredPath, physical)) return entry
   }
 }
@@ -30,7 +30,7 @@ export async function currentCheckout(from: string, checkouts: Checkout[]): Prom
     if (isNetworkPath(checkout.path) || !(await isInRealDirectory(from, checkout.path))) continue
     // A folder inside one checkout can be the root of a different repository.
     const top = await git(from, ['rev-parse', '--show-toplevel'], 5_000, undefined, { optional: true })
-    if (top.ok) return checkoutByPath(checkouts, top.out.replace(/\r?\n$/, ''))
+    if (top.ok) return checkoutByPath(checkouts, await onItsDrive(from, normalize(top.out.replace(/\r?\n$/, ''))))
     return
   }
 }

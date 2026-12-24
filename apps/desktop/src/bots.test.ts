@@ -3,7 +3,10 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { botOfSession, botSessionStarting, createBot, listBots, newBotConversation, onBotRemoved, removeBot, startBots, updateBot } from './main/bots.ts'
+import { loadAsBuilt } from './mainImports.ts'
+
+loadAsBuilt()
+const { botOfSession, botSessionStarting, createBot, listBots, newBotConversation, onBotRemoved, removeBot, startBots, updateBot } = await import('./main/bots.ts')
 
 // The bots are kept once per process, so this file holds a single story.
 test('a bot is made with its folder, keeps its role there at each start, and outlives a restart; removed, its folder stays', () => {
@@ -65,6 +68,30 @@ test('a bot is made with its folder, keeps its role there at each start, and out
     assert.ok(again.ok)
     assert.equal(again.bot.folder, join(data, 'bots', 'news-2'))
     assert.deepEqual(removeBot('bot_none'), { ok: false, error: 'There is no such bot.' })
+  } finally {
+    rmSync(data, { recursive: true, force: true })
+  }
+})
+
+test('what a newer version saved of the bots is written back as it was', () => {
+  const data = mkdtempSync(join(tmpdir(), 'oyakata-bots-'))
+  const file = join(data, 'bots.json')
+  const folder = join(data, 'bots', 'helper')
+  mkdirSync(folder, { recursive: true })
+  const known = { id: 'bot_known1', name: 'Helper', color: 'orange', role: 'Helps', folder, projects: [], vendor: 'claude', workbenchId: 'wb_1', limits: {}, createdAt: 1, fromLater: { a: 1 } }
+  // A folder of a form this version does not read.
+  const ofLaterForm = { id: 'bot_later1', name: 'Far', folder: 'wsl://Ubuntu/home/me/bot', vendor: 'claude', workbenchId: 'wb_2', createdAt: 2 }
+  writeFileSync(file, JSON.stringify({ bots: [known, ofLaterForm], laterKey: true }))
+  try {
+    startBots(data, () => {})
+    assert.deepEqual(listBots().map((b) => b.id), ['bot_known1'])
+    assert.equal(updateBot('bot_known1', { name: 'Renamed' }).ok, true)
+    const written = JSON.parse(readFileSync(file, 'utf8'))
+    assert.equal(written.laterKey, true)
+    assert.deepEqual(written.bots.find((b: { id: string }) => b.id === 'bot_later1'), ofLaterForm)
+    const b1 = written.bots.find((b: { id: string }) => b.id === 'bot_known1')
+    assert.equal(b1.name, 'Renamed')
+    assert.deepEqual(b1.fromLater, { a: 1 })
   } finally {
     rmSync(data, { recursive: true, force: true })
   }

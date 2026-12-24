@@ -232,7 +232,7 @@ try {
   // Right-click: a workbench no window shows opens in a new one; this window's own cannot.
   await wbRow(first, 'Main').locator('.workbench').click({ button: 'right' })
   const wbMenu = first.locator('.workbench-menu')
-  check('this window’s workbench offers no new window', (await wbMenu.locator('.mi-label').allInnerTexts()).join(',') === 'Rename…,Move to “Show more”,Sleep,Remove…', (await wbMenu.locator('.mi-label').allInnerTexts()).join(','))
+  check('this window’s workbench offers no new window', (await wbMenu.locator('.mi-label').allInnerTexts()).join(',') === 'Rename…,Move to group,Move to “Show more”,Sleep,Remove…', (await wbMenu.locator('.mi-label').allInnerTexts()).join(','))
   await first.keyboard.press('Escape')
   await wbRow(first, 'Docs').locator('.workbench').click({ button: 'right' })
   check('one another window shows goes to it', (await wbMenu.locator('.mi-label').allInnerTexts())[0] === 'Go to its window')
@@ -398,6 +398,25 @@ try {
   await workbenchName.fill('設計メモ')
   await workbenchName.press('Enter')
   check('renaming from another window updates the right native title', await until(async () => (await nativeTitle(main)) === workbenchTitle('設計メモ') && (await nativeTitle(other)) === workbenchTitle('Main')))
+  // A monitor unplugged while the app runs: a window left where no screen shows it comes back to the
+  // main one; one a screen still shows stays. The screens are a list given here (the real ones are not touched).
+  // Last: it moves and resizes a window, which the checks before it measure.
+  {
+    // The window is where a real screen can show it: a Mac moves back at once one put outside its screens.
+    const main = { x: 0, y: 0, width: 880, height: 1040 }
+    const right = { x: 880, y: 0, width: 2560, height: 1400 }
+    const boundsAfter = (screens, at) => app.evaluate(({ BrowserWindow }, { screens, at }) => {
+      const w = BrowserWindow.getAllWindows()[0]
+      w.setBounds(at)
+      globalThis.oyakataBringWindowsIntoReach(screens)
+      return w.getBounds()
+    }, { screens, at })
+    const at = { x: 940, y: 100, width: 800, height: 500 }
+    const stays = await boundsAfter([main, right], at)
+    check('a window a screen still shows is left where it is', stays.x === 940 && stays.y === 100, JSON.stringify(stays))
+    const moved = await boundsAfter([main], at)
+    check('one on the screen that was unplugged comes back to the main one', moved.x >= 0 && moved.x + moved.width <= 880 && moved.y >= 0 && moved.y + moved.height <= 1040, JSON.stringify(moved))
+  }
 } finally {
   check('the app closes at the end', await closeApp(app, 'windows end'))
 }

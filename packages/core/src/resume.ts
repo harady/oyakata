@@ -137,7 +137,12 @@ export function conversationIdFromHook(event: AgentHookEvent & { vendorSessionId
  */
 export function markCleared(state: AppState, sessionId: string, at: number): AppState {
   if (!state.sessions.some((s) => s.id === sessionId && s.vendor === 'claude' && s.vendorSessionId && !s.clearedAt)) return state
-  return { ...state, sessions: state.sessions.map((s) => (s.id === sessionId ? { ...s, clearedAt: at } : s)) }
+  return { ...state, sessions: state.sessions.map((s) => {
+    if (s.id !== sessionId) return s
+    // Nothing is left there to go on with.
+    const { limitWait: _wait, ...rest } = s
+    return { ...rest, clearedAt: at }
+  }) }
 }
 
 /** Goes back to the conversation a session cleared: started again, it resumes it. */
@@ -148,6 +153,11 @@ export function undoClear(state: AppState, sessionId: string): AppState {
     const { clearedAt: _undone, ...back } = s
     return back
   }) }
+}
+
+/** Whether a path can be that of a conversation carried from one machine to another (see Session.carried): a whole one, on the machine it is on. */
+export function isCarriedRecord(path: unknown): path is string {
+  return typeof path === 'string' && path.length <= 4096 && /^(?:\/|[A-Za-z]:[\\/])[^\0\r\n]*\.jsonl$/.test(path)
 }
 
 /**
@@ -163,9 +173,13 @@ export function setVendorSessionId(state: AppState, sessionId: string, vendorSes
     const next: Session = { ...s }
     delete next.forkOf
     delete next.clearedAt
+    // What was carried is of the conversation it goes on from (see Session.carried).
+    if (s.vendorSessionId !== vendorSessionId) delete next.carried
     if (s.vendor === 'codex') delete next.forkAt
     // The conversation it leaves is remembered: another one may have been launched from it.
     if (isValidVendorSessionId(s.vendorSessionId) && s.vendorSessionId !== vendorSessionId) {
+      // The one its limit stopped is not the one it has now.
+      delete next.limitWait
       next.earlierVendorSessionIds = [...(s.earlierVendorSessionIds ?? []).filter((v) => v !== s.vendorSessionId && v !== vendorSessionId), s.vendorSessionId].slice(-20)
     }
     if (vendorSessionId === null) delete next.vendorSessionId
@@ -173,6 +187,16 @@ export function setVendorSessionId(state: AppState, sessionId: string, vendorSes
     return next
   })
   return changed ? { ...state, sessions } : state
+}
+
+/** Has a session go on in a copy of its conversation, started next; the conversation itself is left as it is. */
+export function goOnInCopy(state: AppState, sessionId: string, title: string): AppState {
+  const sessions = state.sessions.map((s) => {
+    if (s.id !== sessionId || !isValidVendorSessionId(s.vendorSessionId)) return s
+    const { vendorSessionId: from, forkOf: _forkOf, forkAt: _forkAt, ...rest } = s
+    return { ...rest, title, forkOf: from }
+  })
+  return sessions.some((s, i) => s !== state.sessions[i]) ? { ...state, sessions } : state
 }
 
 /**

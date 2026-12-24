@@ -7,7 +7,7 @@
 // one must be replaced (HOST_RENEWAL in src/shared/hostRenewal.ts): then it is replaced once, and the
 // shell starts anew. Which of the two is to happen is read from the sources of the two versions.
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { chromium } from 'playwright-core'
@@ -95,14 +95,34 @@ if (replaced) {
 assert(!existsSync(join(data, 'telemetry-counts.json')), 'The updated app collects usage counts')
 console.log(`Updated from ${before} to ${after}; ${replaced ? `the session host was replaced once (${was} < ${asked}) and the shell started anew` : 'the shell and the program in it went on'}`)
 
+// The uninstaller goes on in a copy of itself (Un_A.exe) and returns at once, so how it ended is asked of the copy.
+const watcher = spawnHidden('pwsh.exe', ['-NoProfile', '-NonInteractive', '-Command',
+  `'watching'; for ($i = 0; $i -lt 6000; $i++) { $copy = Get-Process -Name 'Un_*' -ErrorAction SilentlyContinue | Select-Object -First 1; if ($copy) { $null = $copy.Handle; $copy.WaitForExit(); "ended with $($copy.ExitCode) after $([int]($copy.ExitTime - $copy.StartTime).TotalMilliseconds) ms"; break }; Start-Sleep -Milliseconds 10 }`],
+{ stdio: ['ignore', 'pipe', 'ignore'] })
+let copy = ''
+watcher.stdout.on('data', (chunk) => { copy += chunk })
+await until(() => copy.includes('watching'), 'The uninstaller could not be watched')
+/** What tells an uninstaller that gave up (all files and the entry are there) from one that could not remove a file. */
+const aftermath = () => {
+  const files = existsSync(installed) ? readdirSync(installed, { recursive: true }) : []
+  const entry = ask("(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' | Where-Object DisplayName -eq 'Oyakata').DisplayVersion")
+  const processes = ask(`Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'Un_*' -or $_.ExecutablePath -like '${LOCALAPPDATA}\\*oyakata*' } | ForEach-Object { "$($_.Name) $($_.ProcessId) $($_.CommandLine)" }`)
+  return [
+    `The uninstaller's copy: ${copy.replace('watching', '').trim() || 'no end seen'}`,
+    `In the list of installed apps: ${entry || 'no'}`,
+    `Files left: ${files.length}${files.length ? ` (${files.slice(0, 20).join(', ')})` : ''}`,
+    `Processes left: ${processes || 'none'}`,
+  ].join('\n')
+}
 assert.equal(run(join(installed, 'Uninstall Oyakata.exe'), ['/S']), 0, 'Uninstaller failed')
 await until(() => !existsSync(exe) && running().length === 0, 'The app or what it ran is still there')
+  .catch((error) => { throw Error(`${error.message}: ${[...(existsSync(exe) ? ['the program file'] : []), ...running()].join(', ')}\n${aftermath()}`) })
 const left = { application: installed, updates: join(LOCALAPPDATA, 'oyakata-updater'), host: join(LOCALAPPDATA, 'Oyakata', 'host') }
 // Up to 0.1.21 the empty folder the host's was in may stay.
 if (after.localeCompare('0.1.21.0', 'en', { numeric: true }) > 0) left.hostParent = join(LOCALAPPDATA, 'Oyakata')
 // The uninstaller can finish before the login entry and the folders are gone, so wait for them and name what stays.
 const remaining = () => [...(runKey() ? ['Open at login'] : []), ...Object.entries(left).filter(([, path]) => existsSync(path)).map(([label]) => label)]
-await until(() => remaining().length === 0, 'Left after uninstalling', 30).catch((error) => { throw Error(`${error.message}: ${remaining().join(', ')}`) })
+await until(() => remaining().length === 0, 'Left after uninstalling', 30).catch((error) => { throw Error(`${error.message}: ${remaining().join(', ')}\n${aftermath()}`) })
 assert.equal(JSON.parse(readFileSync(join(data, 'state.json'), 'utf8')).sessions[0].title, 'Example')
 console.log('Uninstalled as it ran: no process, program, update or login entry is left; the data is kept')
 process.exit(0)

@@ -16,14 +16,20 @@ export interface WorktreeSetup {
 
 const COMMAND_MAX = 2000
 
-function cleanSetup(raw: unknown): WorktreeSetup | undefined {
+/** A project's folder and the command kept for it, as they may be saved; undefined when either is missing. */
+export function cleanWorktreeCommand(raw: unknown): { folder: string; command: string } | undefined {
   if (!raw || typeof raw !== 'object') return undefined
   const r = raw as Record<string, unknown>
   const folder = typeof r.folder === 'string' ? r.folder : ''
   // One line, as typed in the field.
   const command = typeof r.command === 'string' ? r.command.replace(/[\0\r\n]+/g, ' ').trim() : ''
   if (!folder || folder.length > 1024 || !command || command.length > COMMAND_MAX) return undefined
-  return { folder, command, ...(r.wait === true ? { wait: true as const } : {}) }
+  return { folder, command }
+}
+
+function cleanSetup(raw: unknown): WorktreeSetup | undefined {
+  const clean = cleanWorktreeCommand(raw)
+  return clean && { ...clean, ...((raw as { wait?: unknown }).wait === true ? { wait: true as const } : {}) }
 }
 
 /** The setups kept in saved settings, by project (see `projectKey`); undefined for none. */

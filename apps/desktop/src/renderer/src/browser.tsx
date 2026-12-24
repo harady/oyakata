@@ -8,13 +8,14 @@
 // may do is kept apart from the app by the main process (main/browser.ts).
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
-import { BROWSER_ZOOM_STEPS, browserAddressOrSearch, DEFAULT_BROWSER_IDLE_HOURS, isLocalPdfAddress, isPdfFile, matchLocalBrowserPages, pdfViewAddress, type BrowserPage, type BrowserProfile, type PdfView } from '@oyakata/core'
+import { BROWSER_ZOOM_STEPS, browserAddressOrSearch, computerMayComeBack, computerRetryDelay, DEFAULT_BROWSER_IDLE_HOURS, isLocalPdfAddress, isPdfFile, matchLocalBrowserPages, pdfViewAddress, readOtherComputerTitle, type AttentionSummary, type BrowserPage, type BrowserProfile, type PdfView } from '@oyakata/core'
 import { browserOrigin } from '../../shared/browserOrigin'
 import { browserIdleDelay, type BrowserPosition } from '../../shared/browserMemory'
 import { ChipMenu, MenuItem, MenuList, menuKeys } from './agents'
 import { BrowserDownloads } from './browserDownloads'
 import { BrowserSiteDataDialog } from './browserSiteData'
 import { browserPartition } from '../../shared/browserProfile'
+import { COMPUTER_TAB_AGENT, computerPartition } from '../../shared/otherComputer'
 import { t } from './i18n'
 import { CANCEL_PICK_SCRIPT, PICK_SCRIPT, type PickResult } from './pagePick'
 import { createListeners } from './listeners'
@@ -102,6 +103,11 @@ const views = new Map<string, WebviewElement>()
 const ready = new Set<string>()
 // An address can be confirmed before its webview is ready to load it.
 const pendingAddressLoads = new Map<string, (view: WebviewElement) => void>()
+/** The pairing link another computer's page is to load, by page: in memory only, until its document is there. */
+const computerLinks = new Map<string, string>()
+/** How often each was given one: its page is made again for each. */
+const computerLoads = new Map<string, number>()
+const computerListeners = createListeners()
 const navs = new Map<string, PageNav>()
 const listeners = createListeners()
 const changed = listeners.tell
@@ -212,7 +218,7 @@ function followZoom(pageId: string, zoom: number): void {
 }
 
 /** Steps this page's own zoom (null: back to the zoom pages start at). */
-function stepPageZoom(pageId: string, step: 1 | -1 | null): void {
+export function stepPageZoom(pageId: string, step: 1 | -1 | null): void {
   const view = views.get(pageId)
   if (!view || !ready.has(pageId)) return
   const now = ownZoom(pageId)
@@ -366,6 +372,13 @@ function browserUserAgent(clean: boolean): string {
 
 type Rect = { left: number; top: number; width: number; height: number }
 
+/** Loads a pairing link in another computer's page (its tab open already, or about to be). */
+export function pairComputerPage(pageId: string, link: string): void {
+  computerLinks.set(pageId, link)
+  computerLoads.set(pageId, (computerLoads.get(pageId) ?? 0) + 1)
+  computerListeners.tell()
+}
+
 /** The profile a page uses: its own while it is still in the list, else the built-in one (undefined). */
 export function profileOf(page: BrowserPage, profiles: readonly BrowserProfile[] | undefined): string | undefined {
   return page.profile && profiles?.some((p) => p.id === page.profile) ? page.profile : undefined
@@ -417,10 +430,18 @@ export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?:
     for (const id of viewportSizes.keys()) if (!open.has(id)) viewportSizes.delete(id)
     for (const id of pendingAddressLoads.keys()) if (!open.has(id)) pendingAddressLoads.delete(id)
   }, [props.openPages])
+  useEffect(() => {
+    if (!computerLoads.size) return
+    const open = new Set(props.openPages?.map((page) => page.id))
+    for (const id of computerLoads.keys()) if (!open.has(id)) {
+      computerLoads.delete(id)
+      computerLinks.delete(id)
+    }
+  }, [props.openPages])
   return (
     <div className="web-layer">
       {props.pages.map((p) => (
-        <PageFrame key={p.id} page={p} idleHours={props.idleHours ?? DEFAULT_BROWSER_IDLE_HOURS} partition={browserPartition(profileOf(p, props.profiles))} rect={rects.get(p.id) ?? null} defaultZoom={startZoom} cleanUserAgent={props.cleanUserAgent} onChange={props.onChange} />
+        <PageFrame key={p.id} page={p} idleHours={p.computer ? 0 : props.idleHours ?? DEFAULT_BROWSER_IDLE_HOURS} partition={p.computer ? computerPartition(p.computer) : browserPartition(profileOf(p, props.profiles))} rect={rects.get(p.id) ?? null} defaultZoom={startZoom} cleanUserAgent={props.cleanUserAgent && !p.computer} onChange={props.onChange} />
       ))}
     </div>
   )
@@ -492,6 +513,7 @@ function PageFrame(props: FrameProps & { idleHours: number }) {
 function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) {
   const { page } = props
   const viewport = useViewportSize(page.id)
+  const load = useSyncExternalStore(computerListeners.subscribe, () => computerLoads.get(page.id) ?? 0)
   const nav = useNav(page.id)
   const shrink = useShrinks(browserOrigin(nav.url))
   const onChange = useRef(props.onChange)
@@ -502,8 +524,10 @@ function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) 
   muted.current = page.muted === true
   const holder = useRef<HTMLDivElement>(null)
   // A page that did not load shows nothing by itself (offline, a server that is not there).
-  /** A page that could not be loaded, or (`gone`) whose page process ended, crashed or killed. */
-  const [failed, setFailed] = useState<{ url: string; reason: string; gone?: true } | null>(null)
+  /** A page that could not be loaded, or (`gone`) whose page process ended, crashed or killed. `away`: another computer's, which is loaded again by itself. */
+  const [failed, setFailed] = useState<{ url: string; reason: string; gone?: true; away?: true } | null>(null)
+  /** How often it was loaded again by itself since it last was there, or was last looked at. */
+  const tries = useRef(0)
   useLayoutEffect(() => {
     const box = holder.current
     if (!box) return
@@ -514,7 +538,12 @@ function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) 
     view.setAttribute('partition', props.partition)
     const cleanAtAttach = cleanUserAgent.current
     if (cleanAtAttach) view.setAttribute('useragent', browserUserAgent(true))
+    // So that the page knows it is in a tab, not on a phone.
+    if (page.computer) view.setAttribute('useragent', `${navigator.userAgent} ${COMPUTER_TAB_AGENT}`)
     const id = page.id
+    /** How many documents this page has begun to load, and which of them came from that computer itself. */
+    let loads = 0
+    let answered = -1
     const update = () => {
       if (!ready.has(id)) return
       navs.set(id, { guestId: view.getWebContentsId(), url: view.getURL(), title: view.getTitle(), loading: view.isLoading(), canBack: view.canGoBack(), canForward: view.canGoForward() })
@@ -548,22 +577,38 @@ function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) 
         view.setUserAgent(browserUserAgent(cleanUserAgent.current))
       }
       ready.add(id)
+      computerLinks.delete(id)
       update()
       const loadAddress = pendingAddressLoads.get(id)
       pendingAddressLoads.delete(id)
       loadAddress?.(view)
+      // Whether that computer answered, or what stands before it did (a load that failed says 0).
+      const load = loads
+      if (page.computer) void view.executeJavaScript("performance.getEntriesByType('navigation')[0]?.responseStatus").then((status: unknown) => {
+        if (views.get(id) !== view || load !== loads || typeof status !== 'number' || !status) return
+        const url = view.getURL()
+        if (computerMayComeBack(page.computer!, url, { status })) return setFailed({ url, reason: `HTTP ${status}`, away: true })
+        tries.current = 0
+        answered = load
+        onChange.current(id, { title: view.getTitle() })
+        setFailed((f) => (f?.away ? null : f))
+      }).catch(() => {})
     })
     view.addEventListener('did-navigate', went)
     view.addEventListener('did-navigate-in-page', went)
     view.addEventListener('page-title-updated', (e) => {
       update()
+      // Another computer is named by its own page only, not by one shown in its place.
+      if (page.computer && answered !== loads) return
       onChange.current(id, { title: (e as Event & { title?: string }).title ?? '' })
     })
     view.addEventListener('did-start-loading', update)
     view.addEventListener('did-start-navigation', (e) => {
       const { isMainFrame, isInPlace } = e as Event & { isMainFrame?: boolean; isInPlace?: boolean }
       if (isMainFrame && !isInPlace) {
-        setFailed(null)
+        loads++
+        // What is said of a computer that is away stays until it is there: it does not come and go with each try.
+        setFailed((f) => (f?.away ? f : null))
         for (const fn of documentListeners) fn(id)
       }
     })
@@ -571,7 +616,10 @@ function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) 
       const { errorCode, errorDescription, validatedURL, isMainFrame } = e as Event & { errorCode: number; errorDescription: string; validatedURL: string; isMainFrame: boolean }
       // -3 is a load given up on (Stop, or another address asked for): the page there stays.
       // An address of another kind (mailto:) leaves it there too.
-      if (isMainFrame && errorCode !== -3 && /^(https?|file):/i.test(validatedURL)) setFailed({ url: validatedURL, reason: errorDescription })
+      if (isMainFrame && errorCode !== -3 && /^(https?|file):/i.test(validatedURL)) {
+        const away = page.computer && computerMayComeBack(page.computer, validatedURL, { error: errorCode })
+        setFailed({ url: validatedURL, reason: errorDescription, ...(away ? { away: true } : {}) })
+      }
     })
     view.addEventListener('did-stop-loading', update)
     // The page's own process ended (a crash, out of memory, killed): it would stay a blank area.
@@ -587,7 +635,7 @@ function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) 
       void view.executeJavaScript(`window.scrollTo({left:${position.x},top:${position.y},behavior:'instant'})`).catch(() => {})
     }, { once: true })
     // A local PDF opens where it was read (its zoom and place), as the reader's open parameters say.
-    view.src = pdfViewAddress(page.url, page.pdfView) || 'about:blank'
+    view.src = computerLinks.get(id) ?? (pdfViewAddress(page.url, page.pdfView) || 'about:blank')
     navs.set(id, { ...NO_NAV, url: page.url, title: page.title ?? '' })
     box.appendChild(view)
     views.set(id, view)
@@ -599,11 +647,13 @@ function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) 
       fitFactors.delete(id)
       ready.delete(id)
       view.remove()
+      // Another page is made in its place (a new link, say): what is said of this one goes.
+      setFailed(null)
     }
     // Made once for the page: its address changing (it went somewhere) does not load it again.
     // Another profile makes it again, loading where the page is.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page.id, props.partition])
+  }, [page.id, props.partition, load])
   useLayoutEffect(() => {
     const view = views.get(page.id)
     if (view && ready.has(page.id)) view.setUserAgent(browserUserAgent(props.cleanUserAgent))
@@ -641,6 +691,22 @@ function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) 
   // The browser keeps one zoom per site, shared by its pages: a page is put back to its own zoom when it is
   // shown and as it loads, so that zooming another page of the site does not leave it zoomed.
   const shown = props.rect !== null
+  // Another computer's page that is away is loaded again by itself: soon when it comes in sight or this
+  // computer is on a network again, then less and less often. Each try that fails sets the next.
+  useEffect(() => { if (shown) tries.current = 0 }, [shown])
+  useEffect(() => {
+    if (!failed?.away) return
+    const again = () => {
+      tries.current++
+      void views.get(page.id)?.loadURL(failed.url).catch(() => {})
+    }
+    const timer = setTimeout(again, computerRetryDelay(tries.current, shown))
+    window.addEventListener('online', again)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('online', again)
+    }
+  }, [page.id, failed, shown])
   useEffect(() => {
     const view = views.get(page.id)
     if (!shown || !view || !ready.has(page.id) || nav.loading || shrinkRef.current || shrunk.current) return
@@ -686,12 +752,14 @@ function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) 
     <div ref={holder} className={`web-frame${r ? '' : ' hidden'}${viewport ? ' sized' : ''}`} data-page={page.id} style={style}>
       {failed && (
         <div className="web-failed" role="alert">
-          <p>{failed.gone ? t('This page stopped working.') : t('This page could not be loaded.')}</p>
+          <p>{failed.gone ? t('This page stopped working.') : failed.away ? t('{name} cannot be reached. This tab loads again once it can be.', { name: page.title || page.url }) : t('This page could not be loaded.')}</p>
           {failed.reason && <p className="web-failed-reason">{failed.reason}</p>}
           <button type="button" onClick={() => {
             const view = views.get(page.id)
             // A page whose process ended is loaded anew in a new one.
             if (failed.gone) setFailed(null)
+            // The next try by itself waits for this one.
+            if (failed.away) setFailed({ ...failed })
             void view?.loadURL(failed.url).catch(() => {})
           }}>{failed.gone ? t('Reload') : t('Try again')}</button>
         </div>
@@ -1200,6 +1268,8 @@ export function BrowserDownloadShelf(props: { pageId: string }) {
 
 /** A page's tab title: its title, else where it is, else a new tab. */
 export function pageTabTitle(page: BrowserPage | undefined, nav?: PageNav): string {
+  // Another computer's page: the name kept for it, never its address with a pairing code.
+  if (page?.computer) return page.title || page.url
   const url = nav?.url || page?.url || ''
   // A page with no title of its own is given its address as one: that is no title.
   const title = [nav?.title, page?.title].find((t) => t && t !== url && t !== 'about:blank')
@@ -1213,6 +1283,12 @@ export function pageTabTitle(page: BrowserPage | undefined, nav?: PageNav): stri
 }
 
 /** A page's tab title, following the page. */
+/** How many wait for the person on each other computer whose page is loaded. */
+export function useComputersWaiting(pages: readonly BrowserPage[]): ReadonlyMap<string, AttentionSummary> {
+  useSyncExternalStore(listeners.subscribe, () => pages.map((p) => (p.computer ? navs.get(p.id)?.title : '')).join('\n'))
+  return new Map(pages.flatMap((p) => (p.computer ? [[p.id, readOtherComputerTitle(navs.get(p.id)?.title ?? '')] as const] : [])))
+}
+
 export function usePageTabTitle(page: BrowserPage | undefined): string {
   const nav = useNav(page?.id ?? '')
   return pageTabTitle(page, page ? nav : undefined)

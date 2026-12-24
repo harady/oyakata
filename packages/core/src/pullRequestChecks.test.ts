@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { actionsJobOf, checksMark, ciResultAfter, failingChecks, fixChecksMessage, logTail, parsePullRequestChecks, parsePullRequests } from './index.ts'
+import { actionsJobOf, checksMark, checksQuestion, checksStillShown, CHECKS_KEPT_MS, ciResultAfter, failingChecks, fixChecksMessage, logTail, parseChecksAnswer, parsePersonalAnswer, personalAnswerCut, parsePullRequestChecks, parsePullRequests, personalQuestion, pullRequestRepository } from './index.ts'
 
 test('a pull request’s checks are read from gh, failing and running ones first', () => {
   const json = JSON.stringify([
@@ -86,4 +86,69 @@ test('a CI result is told when the checks that were running have all finished, a
   assert.equal(ciResultAfter(undefined, [c('pass')]), null)
   assert.equal(ciResultAfter([c('pass')], [c('fail')]), null)
   assert.equal(ciResultAfter([c('pending')], []), null)
+})
+
+test('checks that cannot be read again are shown for a while, then not, instead of a pending mark for ever', () => {
+  const at = 1_000_000
+  assert.equal(checksStillShown(at, at + 60_000), true)
+  assert.equal(checksStillShown(at, at + CHECKS_KEPT_MS), false)
+  assert.equal(checksStillShown(at, at + 8 * 3_600_000), false)
+})
+
+test('the checks of pull requests in several repositories are asked for in one question', () => {
+  const targets = [{ owner: 'o', name: 'web', number: 7 }, { owner: 'o', name: 'api', number: 8 }, { owner: 'o', name: 'gone', number: 9 }, { owner: 'o', name: 'none', number: 10 }, { owner: 'o', name: 'many', number: 11 }]
+  const question = checksQuestion(targets)
+  assert.match(question, /p0: repository\(owner: "o", name: "web"\) \{ pullRequest\(number: 7\)/)
+  assert.match(question, /p4: repository\(owner: "o", name: "many"\) \{ pullRequest\(number: 11\)/)
+  const run = (name: string, status: string, conclusion: string | null, startedAt: string, job: number, event = 'pull_request') =>
+    ({ name, status, conclusion, startedAt, detailsUrl: `https://github.com/o/web/actions/runs/1/job/${job}`, checkSuite: { workflowRun: { event, workflow: { name: 'CI' } } } })
+  const rollup = (nodes: unknown[], hasNextPage = false) => ({ pullRequest: { statusCheckRollup: { contexts: { pageInfo: { hasNextPage }, nodes } } } })
+  const answers = parseChecksAnswer(JSON.stringify({
+    data: {
+      // The same check ran twice: the newer run counts, wherever it is in the list. For another event it is a check of its own.
+      p0: { pullRequest: { mergeable: 'CONFLICTING', reviewDecision: 'REVIEW_REQUIRED', ...rollup([run('test', 'COMPLETED', 'FAILURE', '2026-01-01T00:00:00Z', 1), run('test', 'IN_PROGRESS', null, '2026-01-01T01:00:00Z', 2), run('test', 'COMPLETED', 'SUCCESS', '2026-01-01T00:00:00Z', 3, 'push'), run('note', 'COMPLETED', 'NEUTRAL', '2026-01-01T00:00:00Z', 4)]).pullRequest } },
+      p1: rollup([{ context: 'ci/outside', state: 'ERROR', targetUrl: 'https://ci.example.com/1' }, { ...run('apart', 'COMPLETED', 'SUCCESS', '', 5), checkSuite: { workflowRun: null } }]),
+      p2: null,
+      p3: { pullRequest: { mergeable: 'UNKNOWN', reviewDecision: null, statusCheckRollup: null } },
+      p4: rollup([], true),
+    },
+    errors: [{ message: 'Could not resolve to a Repository' }],
+  }), targets)
+  assert.deepEqual(answers, [
+    { checks: [
+      { name: 'test', state: 'pending', link: 'https://github.com/o/web/actions/runs/1/job/2', workflow: 'CI' },
+      { name: 'test', state: 'pass', link: 'https://github.com/o/web/actions/runs/1/job/3', workflow: 'CI' },
+      { name: 'note', state: 'skipped', link: 'https://github.com/o/web/actions/runs/1/job/4', workflow: 'CI' },
+    ], mergeable: 'conflict', review: 'required' },
+    { checks: [{ name: 'ci/outside', state: 'fail', link: 'https://ci.example.com/1' }, { name: 'apart', state: 'pass', link: 'https://github.com/o/web/actions/runs/1/job/5' }] },
+    // One GitHub does not show is not one without checks.
+    null,
+    { checks: [], mergeable: 'checking' },
+    { checks: 'more' },
+  ])
+  assert.equal(parseChecksAnswer('<html>502</html>', targets), null)
+  assert.equal(parseChecksAnswer('{"errors":[{"message":"no"}]}', targets), null)
+})
+
+test('only a pull request on github.com goes into the question', () => {
+  assert.deepEqual(pullRequestRepository('https://github.com/an-owner/a.repo_1/pull/3'), { owner: 'an-owner', name: 'a.repo_1' })
+  for (const url of ['https://github.example.com/o/r/pull/3', 'https://github.com/o/r/issues/3', 'https://github.com/o/../pull/3', 'https://github.com/o"/r/pull/3', '']) assert.equal(pullRequestRepository(url), null, url)
+})
+
+test("the person's own open pull requests, and those that ask for their review, come from one question", () => {
+  const question = personalQuestion(['o/web', 'o/api'])
+  assert.match(question, /mine: search\(type: ISSUE, first: 50, query: "is:pr is:open author:@me sort:updated-desc repo:o\/web repo:o\/api"\)/)
+  assert.match(question, /asked: search\(.* user-review-requested:@me /)
+  const node = (number: number, more = {}) => ({ number, title: `T${number}`, url: `https://github.com/o/web/pull/${number}`, state: 'OPEN', isDraft: false, updatedAt: '2026-01-02T03:04:05Z', author: { login: 'someone' }, mergeable: 'MERGEABLE', reviewDecision: null, statusCheckRollup: null, ...more })
+  const read = parsePersonalAnswer(JSON.stringify({ data: { mine: { nodes: [node(1), node(2), {}] }, asked: { nodes: [node(2), node(3, { author: { login: '<b>' } })] } } }))
+  assert.deepEqual(read?.map((r) => [r.pullRequest.number, r.reviewRequested, r.author, r.updatedAt]), [[2, true, 'someone', Date.UTC(2026, 0, 2, 3, 4, 5)], [3, true, undefined, Date.UTC(2026, 0, 2, 3, 4, 5)], [1, false, 'someone', Date.UTC(2026, 0, 2, 3, 4, 5)]])
+  assert.deepEqual([read?.[0]?.checks, read?.[0]?.mergeable], [[], 'yes'])
+  // Without conflicts, the rules of its base branch can still hold it back.
+  const merges = (more: object) => parsePersonalAnswer(JSON.stringify({ data: { mine: { nodes: [node(9, more)] }, asked: { nodes: [] } } }))?.[0]?.mergeable
+  assert.deepEqual([merges({ mergeStateStatus: 'BLOCKED' }), merges({ mergeStateStatus: 'BEHIND' }), merges({ mergeStateStatus: 'UNSTABLE' }), merges({ mergeable: 'CONFLICTING', mergeStateStatus: 'BLOCKED' })], ['blocked', 'behind', 'yes', 'conflict'])
+  for (const none of ['', '{"data":null}', '{"data":{"mine":{"nodes":[]}}}']) assert.equal(parsePersonalAnswer(none), null)
+  // More than were asked for is told of, of either kind.
+  assert.match(question, /asked: search\(.*\) \{ issueCount nodes/)
+  const counts = (mine: number, asked: number) => personalAnswerCut(JSON.stringify({ data: { mine: { issueCount: mine, nodes: [] }, asked: { issueCount: asked, nodes: [] } } }))
+  assert.deepEqual([counts(50, 0), counts(51, 0), counts(0, 51), personalAnswerCut('{"data":null}'), personalAnswerCut('')], [false, true, true, false, false])
 })

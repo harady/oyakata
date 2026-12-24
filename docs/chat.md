@@ -9,9 +9,10 @@ Type in the box at the bottom and press **Enter**. **Shift+Enter** starts a new 
 - In an empty box with no attachments or queued messages, the **Up arrow** recalls your previous message.
 - When the box suggests a next prompt (shown in grey), **Tab** or the **Right arrow** accepts it.
 - Type `/` to list the agent's commands and skills, and `@` to mention a file in the session's folder (in Claude Code, a folder too). Arrows move, **Enter** or **Tab** picks, **Esc** closes the list. In a Claude chat with no terminal, the list also has the skills Claude Code says it takes when it starts: its bundled ones, and those of its plugins and MCP servers.
-- The **＋** menu in the box attaches files or photos and opens either list. In a running Claude Code session that has a terminal, while the box is empty, it also adds a working folder.
-- To ask in a **side chat**, which does not enter the main conversation, type `/btw` and the question (in Codex, `/side` also works). Codex uses a temporary copy of the conversation, as does Claude Code in a session started as a chat. Antigravity answers in plan mode and keeps the copy in its conversation history. In these chats, **Ctrl+;** (**Cmd+;** on a Mac) opens the side chat above the box, and **Ask in side chat** beside text selected in a reply opens it with that text quoted. For Claude Code running in a terminal, use `/btw` to get the answer on its own screen. The side chat steps back through the last 20 answers with ‹ ›, copies an answer, and **Put in the message box** adds the question and its answer to the box to read over and send. With an agent that has no side chat, the shortcut says so.
+- The **＋** menu in the box attaches files or photos and opens either list. In a running Claude Code or Codex session it also adds a working folder (for Claude Code in a terminal, while the box is empty), as it does for another agent that says it takes more folders. [Features](features.md#while-the-agent-works) says when the agent gets it.
+- To ask in a **side chat**, which does not enter the main conversation, type `/btw` and the question (in Codex, `/side` also works). Codex uses a temporary copy of the conversation, as does Claude Code in a session started as a chat. Antigravity answers in plan mode and keeps the copy in its conversation history. For a session on [another machine](another-machine.md), the copy is made and answers there. In these chats, **Ctrl+;** (**Cmd+;** on a Mac) opens the side chat above the box, and **Ask in side chat** beside text selected in a reply opens it with that text quoted. For Claude Code running in a terminal, use `/btw` to get the answer on its own screen. The side chat steps back through the last 20 answers with ‹ ›, copies an answer, and **Put in the message box** adds the question and its answer to the box to read over and send. With an agent that has no side chat, the shortcut says so.
 - In a Claude chat with no terminal, `/mcp` opens a panel above the box that shows how each of its MCP servers stands (connected, sign-in needed, failed, off) and turns one off or on, connects it again, or signs in to it (through Claude Code's own `claude mcp login`, after which the chat connects it again). Adding and removing servers is in Settings → Agents → Project tools. Where Claude Code runs in a terminal, `/mcp` opens its own screen.
+- When what you typed or pasted looks like an API key, a line above the box says so, showing only how the key begins, and **Remove** takes it out. Nothing stops you from sending it. It knows the keys of Anthropic, OpenAI, OpenRouter, GitHub, Google, AWS (access key IDs), Stripe (live keys), npm and Slack by their form; it does not notice passwords or other keys. Examples such as `sk-xxxx…` and variables a web page shows to everyone (`VITE_…`, `NEXT_PUBLIC_…`) are passed over.
 - Hover over a message you sent to see how long ago it was; point at that for the exact date and time.
 
 ## Send while the agent is working
@@ -19,6 +20,7 @@ Type in the box at the bottom and press **Enter**. **Shift+Enter** starts a new 
 You do not have to wait for a turn to finish. What happens to a message sent in the middle of a turn depends on the agent (see the table below). For Claude Code:
 
 - By default, **Enter** sends your message into the running turn. Claude Code reads it after its current step. Until then it shows above the box as **Waiting to be read**; hover over that to see when it is read. Press **Ctrl+Enter** to queue a message for the next turn. Queued messages show as **Queued**, keep their attachments and reach the agent in the order you sent them. If a turn fails, the queue pauses. Select **Resume** to start sending again.
+- Select **Edit** to change a queued message where it waits, and **↑** or **↓** to move it.
 - Select **×** to cancel a queued message before it is sent. Its text and files go back into the box, in front of anything you have typed, so you can change it and send it again. **Up** on the first line of the box does the same with the last queued message. **Copy message** puts a message's text on the clipboard.
 - Select **Steer** (or press **Ctrl+Shift+Enter**) to hand queued messages to Claude Code without stopping it. It reads them after its current step. To stop the step yourself, press **Esc** or select **■**. For an agent that takes one turn at a time, such as Grok Build or Antigravity, the queued action is **Interrupt & send**. It stops the current step and sends the queued messages.
 - Hover over the message box to see what **Enter** and **Ctrl+Enter** do with a draft while the agent works. With **Send messages with** turned on, the two shortcuts are **Ctrl+Enter** and **Ctrl+Alt+Enter**. The actions follow your **Settings → Agents** choice and the agent's capabilities. On Mac, use **Cmd** in place of **Ctrl** and **Option** in place of **Alt**.
@@ -34,6 +36,7 @@ You do not have to wait for a turn to finish. What happens to a message sent in 
 ## Attach files and images
 
 - Drop files or images anywhere on the chat, or paste them into the box. Choose **＋ › Add files or photos…** to pick them from a dialog.
+- Drop or paste a folder to tell the agent where it is. Only its location goes in the message, not what is in it, and it gives the agent no new permission: whether it may read a folder outside its own is asked or refused as usual. To let a session work in one more folder, choose **＋ › Add working folder…** instead.
 - Attached files wait in the box with your draft until you send. They are kept if you switch to another session and back.
 - Press an attached file to look at it before you send: a picture opens over the app, and a text file in the session's folder opens in an editor tab. Other files open as a file the chat names does. On the New session page, only pictures open.
 - Pasting 32 KB or more of text attaches it as a file (`pasted.txt`) instead of filling the box. Press **Ctrl+Shift+V** to paste it as ordinary text instead.
@@ -45,11 +48,15 @@ You do not have to wait for a turn to finish. What happens to a message sent in 
 
 Select text in the agent's reply and choose **Add to chat**. The selection is quoted in the box, so you can answer that part. Only the agent's replies can be selected this way, not tool calls or your own messages. To go on from a message you sent, choose **Reply** under it: a line above the box names it (× takes it off), and the next message goes with an excerpt of up to 500 characters quoted. A command (`/` or `!`) goes as typed, and the reply waits for the message after it. Text selected in a terminal can be quoted too (the same button beside the selection): it goes to the chat last used in the workbench, as plain quoted text, and nothing is offered where the workbench has no chat. A quote is cut at 20,000 characters.
 
+In a Claude chat with no terminal, a command or subagent that has run for two seconds shows **Run in background** at the end of its row. The turn then goes on without waiting for it.
+
 Code blocks have a **Copy code** button. Replies and your own messages have a **Copy message** button.
 
 ## Choose the model, effort and permission mode
 
 These sit at the bottom right of the pane, under the box. Select one to open its menu. **Alt+M**, **Ctrl+Shift+E** and **Ctrl+Shift+M** open the model, effort and permission menus from the keyboard. What is offered comes from the agent itself.
+
+For Codex, **Workspace** and **Read only** ask you, even if your own Codex settings have Codex review requests itself. To keep your own settings, leave the permission mode at **Agent default**.
 
 ## Move between chat and terminal
 
@@ -59,13 +66,43 @@ A session started as a chat has no terminal of its own. For agents that support 
 
 ## Move a chat to a worktree
 
-To keep a Claude Code or Codex chat's work apart after it has begun, right-click its tab and choose **Change working location…**. You can move it to a worktree that is there already, and from a worktree back to the repository's own folder. The same conversation goes on there.
+To keep a Claude Code or Codex chat's work apart after it has begun, right-click its tab and choose **Change working location…**. You can move it to a new worktree, to one that is there already, and from a worktree back to the repository's own folder. The same conversation goes on there.
 
-- Nothing is copied between the folders. Both must be on the same commit, with no uncommitted changes.
+- For a **New worktree**, choose what happens to changes you have not committed: copy them there, staged ones still staged, or move only the conversation. Either way they also stay in the folder the chat leaves, so you can compare the two before you discard them.
+- What is copied is listed first. Files Git ignores, such as `.env`, are not, unless the repository's `.worktreeinclude` names them. The project's [setup command](settings.md#setup-command-for-new-worktrees) runs in the new worktree, as for any other.
+- If the move fails, the chat goes on where it was, and the folder it was in is unchanged. The new worktree is removed again, unless something was written in it meanwhile; then you are told where it is.
+- Changes cannot be copied in the middle of a merge or rebase, nor changes in a submodule or in files kept with Git LFS. The conversation can still go without them.
+- For a worktree that is there already, nothing is copied between the folders. Both must be on the same commit, with no uncommitted changes.
 - Wait until the agent has finished, background work included.
 - A worktree that was made for the chat stays when the chat moves out of it.
 - What the chat watches with `oyakata session watch`, and what watches it, goes on after the move.
 - Claude Code's rewind leaves files from before the move as they are. The chat tells you when it does.
+
+## Move a chat to another project
+
+When a Claude Code or Codex chat was started in the wrong project, the same menu item moves it: right-click its tab, choose **Change working location…**, and pick the project under **Other projects**, or **Other folder…** for a folder not in the list.
+
+- The same conversation goes on in the folder you picked, with that folder's instructions.
+- Files stay where they are, and so do changes you have not committed. A worktree made for the chat stays too.
+- If you have not said that you trust the folder, you are asked first. Nothing moves until you answer.
+- Wait until the agent has finished, background work included.
+- The permission mode stays the same.
+- To go back, move the chat again and pick the folder it was in.
+
+To go on on another computer, see [Move a chat to another machine](another-machine.md#move-a-chat-to-another-machine).
+
+A bot's conversations, a chat you began on another machine and a session shown in a terminal cannot be moved. A chat you moved to another machine can [come back](another-machine.md#move-it-back-to-this-computer).
+
+## Resolve a merge conflict
+
+When a merge or a rebase stops at a conflict, the **Changes** panel marks the files. Choose **Ask agent to resolve conflicts** to leave it to the agent, or resolve them yourself:
+
+1. Choose **Compare and resolve** beside the file. It opens in the editor at the first conflict, with both sides colored and named by their branches.
+2. At each conflict, choose **Use current**, **Use incoming** or **Use both**, or edit the text. Each choice can be undone.
+3. When none is left, choose **Mark as resolved**, which stages the file.
+4. When all files are done, choose **Continue merge** or **Continue rebase** in Changes.
+
+In a rebase, "current" is the branch your commits are put on, and "incoming" is your own. A file deleted on one side has no such choices yet.
 
 ## What differs between agents
 

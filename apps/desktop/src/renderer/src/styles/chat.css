@@ -61,6 +61,7 @@
 .chat-mail-from.link { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; text-decoration-color: var(--line);  color: var(--ink); }
 .chat-mail-from.link:hover { text-decoration-color: currentColor; }
 .chat-mail-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-mail-about { margin: 0; padding-left: 18px; overflow-wrap: anywhere; }
 .chat-mail-more { align-self: flex-start; }
 /* Rewind to here: under a message the user typed, shown while the pointer is on it (or its menu is open). */
 .chat-rewind { position: relative; display: flex; justify-content: flex-end; height: 18px; margin-top: -4px; }
@@ -194,6 +195,10 @@
 /* On a line of its own under the heading, cut to that line; the whole text is in the opened row. */
 .chat-tool.blocked:not(.chat-tool-run) > summary { flex-wrap: wrap; }
 .chat-tool.blocked:not(.chat-tool-run) > summary .tool-summary { flex: 1 1 0; }
+/* Moving a running command or subagent to the background: at the end of its row. */
+.chat-tool .tool-background-slot { margin-left: auto; flex-shrink: 0; align-self: center; height: 0; display: flex; align-items: center; }
+.chat-tool .tool-background { padding: 0 6px; font-size: 11px; line-height: 16px; }
+.chat-tool .tool-background-failed { margin-right: 6px; white-space: nowrap; color: var(--warn); font-size: 12px; }
 .chat-tool .tool-stopped { flex: 0 0 100%; box-sizing: border-box; padding-left: 18px; color: var(--warn); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tool-loading { margin: 4px 0 4px 18px; color: var(--muted); font-size: var(--chat-code, 12px); }
 /* A question put to the user: the question and its answer on the row. */
@@ -241,7 +246,12 @@
 .composer-stopped { flex-direction: column; align-items: stretch; gap: 4px; }
 .folder-trust { flex-direction: column; align-items: stretch; gap: 6px; }
 .folder-trust-path { overflow-wrap: anywhere; opacity: 0.85; }
-.folder-trust button { align-self: flex-start; }
+.folder-trust-wait { color: var(--ink); display: flex; flex-direction: column; gap: 6px; line-height: 1.5; }
+.folder-trust button, .composer-stopped button { align-self: flex-start; }
+.open-elsewhere button:not(.primary) { border: 1px solid var(--line); background: var(--field); border-radius: 6px; padding: 5px 12px; }
+.open-elsewhere-choice { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; margin: 14px 0; }
+.open-elsewhere-choice span { color: var(--muted); font-size: 12px; }
+.open-elsewhere footer { display: flex; justify-content: flex-end; }
 .composer-error { margin: 0; max-height: 120px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* A permission prompt answered from the chat. */
 .approval { border: 1px solid var(--ask); border-left-width: 4px; border-radius: 8px; background: var(--panel); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
@@ -249,6 +259,13 @@
 .approval-head { display: flex; align-items: baseline; gap: 6px; font-size: var(--chat-text, 13px); }
 .approval-mark { flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--ask); color: var(--on-accent); font-weight: 800; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
 .approval-summary { color: var(--muted); }
+.schedule-here-card dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; }
+.schedule-here-card dt { color: var(--muted); }
+.schedule-here-card dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.schedule-here-prompt { max-height: 160px; overflow: auto; white-space: pre-wrap; }
+/* Its scrollbar always shows, also where they hide themselves: a long message must not look whole. */
+.schedule-here-prompt::-webkit-scrollbar { width: 8px; }
+.schedule-here-prompt::-webkit-scrollbar-thumb { background: var(--muted); border-radius: 4px; }
 .approval-detail { margin: 0; max-height: 160px; overflow: auto; font-family: Consolas, 'Cascadia Mono', monospace; font-size: var(--chat-code, 12px); background: var(--off-soft); border-radius: 6px; padding: 6px 8px; white-space: pre-wrap; word-break: break-word; }
 .approval-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .composer > .approval > .approval-review { flex-shrink: 1; min-height: 3em; max-height: 30vh; overflow: auto; margin: 0; padding-inline-start: 2em; }
@@ -277,6 +294,12 @@
 .setup-ask-command { flex-basis: 100%; order: 1; margin: 0; max-height: 9em; overflow: auto; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); font: 12px ui-monospace, Consolas, monospace; font-weight: 400; white-space: pre-wrap; }
 .sign-in-bar.setup-ask button { order: 2; }
 .sign-in-bar.usage-limit { background: var(--side); color: var(--ink); font-weight: 400; }
+/* In a narrow pane the buttons go under the words, at the right, where their menu has room. */
+.sign-in-bar.limit-bar { flex-wrap: wrap; justify-content: flex-end; gap: 6px 10px; }
+.sign-in-bar.limit-bar > span { flex: 1 1 280px; }
+.limit-bar .menu-item span { flex: none; }
+.limit-bar .menu-item .mi-text { flex: 1; }
+.pane[data-vendor] .limit-bar .options-chip { border-color: var(--line); background: var(--field); color: var(--ink); padding: 0 7px; }
 .sign-in-bar.login-ending { font-weight: 700; }
 .sign-in-bar.signed-in { background: var(--side); color: var(--ink); }
 .setup-row .setup-command { flex: 1; width: 220px; max-width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; background: var(--panel); color: inherit; }

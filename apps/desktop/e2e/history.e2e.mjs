@@ -26,11 +26,12 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 
 const printArgs = join(userData, 'print-args.mjs')
 const starts = join(userData, 'starts.jsonl')
-writeFileSync(printArgs, `import { appendFileSync } from 'node:fs'
+writeFileSync(printArgs, `import { appendFileSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 const args = process.argv.slice(2)
 const record = (value) => appendFileSync(${JSON.stringify(starts)}, JSON.stringify(value) + '\\n')
 record(args)
+if (process.env.OYAKATA_CLI_URL) writeFileSync(${JSON.stringify(join(userData, 'where-'))} + process.env.OYAKATA_SESSION_ID + '.json', JSON.stringify(process.env.OYAKATA_CLI_URL))
 if (args.includes('stdio') || args.includes('acp')) {
   createInterface({ input: process.stdin }).on('line', (line) => {
     const request = JSON.parse(line)
@@ -55,6 +56,7 @@ mkdirSync(app)
 mkdirSync(other)
 const gone = join(userData, 'gone')
 
+const farId = '5a1e0000-4444-4222-8333-444455556666'
 const ids = {
   readme: '11111111-1111-4111-8111-111111111111',
   slow: '22222222-2222-4222-8222-222222222222',
@@ -325,6 +327,27 @@ try {
   await search.fill('')
   await shot('history-1-list.png')
 
+  // The same from a session, with `oyakata search`: asked at the session's own address, as the command does.
+  const where = join(userData, 'where-s_held.json')
+  check('the session has the address of the command', await until(page, async () => existsSync(where)))
+  const cliUrl = JSON.parse(readFileSync(where, 'utf8'))
+  const searchFrom = (...args) => fetch(cliUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: 's_held', args: ['search', ...args] }) }).then((r) => r.json())
+  const said = await searchFrom('headings are in order')
+  check('oyakata search finds a conversation of the project by what was said, and says how to read it', said.ok && said.message.startsWith('1 conversation in this session\'s project') && said.message.includes('"Readme tidy"') && said.message.includes('the headings are in order now') && said.message.includes(JSON.stringify(readmeFile)), said.message)
+  const notHere = await searchFrom('join on orders')
+  check('one of another folder is not found, and it says how to look there', notHere.ok && notHere.message.startsWith('No other conversation in this session\'s project') && notHere.message.includes('--all looks in every folder'), notHere.message)
+  const everywhere = await searchFrom('join on orders', '--all')
+  check('with --all it is', everywhere.ok && everywhere.message.includes('Find the slow query in the report'), everywhere.message)
+  const itself = await searchFrom('Held by a session already', '--all')
+  check('the conversation that asks is left out', itself.ok && itself.message.startsWith('No other conversation in any folder'), itself.message)
+  const some = JSON.parse((await searchFrom('Archived example', '--all', '--limit', '3', '--json')).message)
+  check('no more than asked for, and it says there are more', some.conversations.length === 3 && some.complete === false && some.notes.some((n) => n.includes('more than these 3')), JSON.stringify(some))
+  // The panel's search still goes by its own list after a command has looked further.
+  await search.fill('join on orders')
+  check('the History tab searches as before', await until(page, async () => (await titles()).join('|') === 'Find the slow query in the report'))
+  await search.fill('')
+  await until(page, async () => (await rows.count()) >= 30)
+
   const readmeHead = readmeRow.locator('.history-head')
   const copyMenu = page.getByRole('menu', { name: 'Conversation actions' })
   const copy = async (label, expected) => {
@@ -521,6 +544,59 @@ try {
     saved().sessions.some((session) => session.vendor === 'opencode' && session.vendorSessionId === 'ses_historyPlan1' && session.cwd === app)))
   await search2.fill('')
 
+  // Left open in another program, with what Claude Code keeps of its live sessions: asked about first.
+  const liveSessions = join(claudeHome, 'sessions')
+  mkdirSync(liveSessions, { recursive: true })
+  const openIn = (pid, sessionId, startedAt = Date.now()) => {
+    const file = join(liveSessions, `${pid}.json`)
+    writeFileSync(file, JSON.stringify({ pid, sessionId, startedAt }))
+    return file
+  }
+  const elsewhere = page.locator('dialog.open-elsewhere')
+  const sessionsOf = (id) => saved().sessions.filter((session) => session.vendorSessionId === id || session.forkOf === id)
+  const argsWith = (id) => launches().filter((args) => Array.isArray(args) && args[args.indexOf('--resume') + 1] === id)
+  const resumeFromHistory = async (title) => {
+    await search2.fill(title)
+    const row = rows.filter({ hasText: title })
+    await row.first().waitFor()
+    if (!(await row.first().getByRole('button', { name: 'Resume', exact: true }).count())) await row.first().locator('.history-head').click()
+    await row.first().getByRole('button', { name: 'Resume', exact: true }).click()
+  }
+  const openId = '12121212-1212-4212-8212-000000000001'
+  const bothId = '12121212-1212-4212-8212-000000000002'
+  const leftId = '12121212-1212-4212-8212-000000000003'
+  claudeFile(openId, app, [user(openId, app, 'Plan the harbor tour', 'o1'), agent(openId, app, 'Three stops.', 'o2')])
+  claudeFile(bothId, app, [user(bothId, app, 'Count the lanterns', 'o3'), agent(bothId, app, 'Twelve.', 'o4')])
+  claudeFile(leftId, app, [user(leftId, app, 'Sort the postcards', 'o5'), agent(leftId, app, 'Sorted.', 'o6')])
+  await page.getByRole('button', { name: 'Refresh', exact: true }).first().click()
+  let live = openIn(process.pid, openId)
+  await resumeFromHistory('Plan the harbor tour')
+  check('a conversation open in another program is asked about before going on with it', await until(page, () => elsewhere.isVisible()) && !sessionsOf(openId).length && !argsWith(openId).length)
+  check('it says how to go on with the original', (await elsewhere.innerText()).includes('To go on with the original, close it there first.'))
+  await shot('history-6-open-elsewhere.png')
+  check('going on in a copy is what Enter does', await elsewhere.getByRole('button', { name: 'Continue in a copy' }).evaluate((button) => button === document.activeElement))
+  await elsewhere.getByRole('button', { name: 'Cancel' }).click()
+  check('cancelling starts nothing', !(await elsewhere.count()) && !sessionsOf(openId).length && !argsWith(openId).length)
+  await resumeFromHistory('Plan the harbor tour')
+  await elsewhere.waitFor()
+  await page.keyboard.press('Enter')
+  check('a copy is a session of its own, that forks the conversation', await until(page, () => argsWith(openId).length === 1 && argsWith(openId)[0].includes('--fork-session')) &&
+    // Started, it goes by the ID of the copy.
+    await until(page, () => saved().sessions.some((session) => session.title === 'Plan the harbor tour (fork)' && argsWith(openId)[0].includes(session.vendorSessionId))) && !saved().sessions.some((session) => session.vendorSessionId === openId), JSON.stringify([argsWith(openId), saved().sessions]))
+  live = openIn(process.pid, bothId)
+  await resumeFromHistory('Count the lanterns')
+  await elsewhere.getByRole('button', { name: 'Continue anyway' }).click()
+  check('going on anyway resumes the conversation itself', await until(page, () => argsWith(bothId).length === 1 && !argsWith(bothId)[0].includes('--fork-session') && saved().sessions.some((session) => session.vendorSessionId === bothId)), JSON.stringify(argsWith(bothId)))
+  rmSync(live)
+  // Left by a program that was killed: one whose number is now another's, and one whose number is nobody's.
+  live = openIn(process.pid, leftId, Date.now() - 24 * 3_600_000)
+  const nobody = openIn(99_999_999, leftId)
+  await resumeFromHistory('Sort the postcards')
+  check('a record left behind asks nothing', await until(page, () => argsWith(leftId).length === 1 && saved().sessions.some((session) => session.vendorSessionId === leftId)) && !(await elsewhere.count()), JSON.stringify(argsWith(leftId)))
+  rmSync(live)
+  rmSync(nobody)
+  await search2.fill('')
+
   const outsideId = 'dca8ae18-6bf7-48d6-a9a8-38bf62fd076b'
   claudeFile(outsideId, app, [user(outsideId, app, 'Resume me from the shell', 'resume1')])
   const records = join(claudeHome, 'sessions')
@@ -535,13 +611,14 @@ try {
   check('a shell launch refuses a conversation still open outside the app', await until(page, async () =>
     (await electronApp.evaluate(() => globalThis.oyakataTestResumeProblems ?? [])).some((message) => message.includes('other terminal'))) &&
     !saved().sessions.some((session) => session.vendorSessionId === outsideId))
-  rmSync(liveRecord)
+  // From here on, one left by a killed program, whose number is another's now.
+  writeFileSync(liveRecord, JSON.stringify({ sessionId: outsideId, pid: process.pid, startedAt: Date.now() - 24 * 3_600_000 }))
   await page.getByRole('button', { name: 'New session', exact: true }).click()
   check('a new session draft has reached the running app', await until(page, () => page.evaluate(async () =>
     (await window.oyakata.loadState())?.sessions.some((session) => session.draft))))
   await askDesktop()
   const launchesOf = (id) => launches().filter((args) => Array.isArray(args) && args.includes('--resume') && args[args.indexOf('--resume') + 1] === id)
-  check('a shell launch opens the same local conversation, using its existing ID', await until(page, async () =>
+  check('a shell launch opens the same local conversation past a record left behind, using its existing ID', await until(page, async () =>
     saved().sessions.some((session) => session.vendorSessionId === outsideId) && launchesOf(outsideId).length === 1 &&
     (await page.locator('.pane .tab.on').innerText()).includes('Resume me from the shell')))
   check('opening a conversation from the shell leaves the other draft in its tab', await page.evaluate(async () =>
@@ -562,6 +639,47 @@ try {
   check('a shell launch also resumes the conversation when the app is closed', await until(started, async () =>
     (await started.locator('.pane .tab.on').innerText()).includes('Resume as the app opens') &&
     launchesOf(coldId).length === 1))
+
+  // One had on another machine, whose session was removed: kept with the state, and listed
+  // (without reaching that machine: see far-removed-sessions.e2e.mjs).
+  await runningApp.close()
+  runningApp = null
+  const FAR = 'Tidy the boat list'
+  const withFar = saved()
+  withFar.farConversations = [{ id: `far:claude:${farId}`, vendor: 'claude', conversation: farId, cwd: 'ssh://dev-box/work/boats', title: FAR, createdAt: 1, updatedAt: Date.now() }]
+  writeFileSync(join(userData, 'state.json'), JSON.stringify(withFar))
+  runningApp = await launch()
+  const page3 = await runningApp.firstWindow()
+  await page3.waitForSelector('.pane')
+  if (!(await page3.locator('.right-side').isVisible())) await page3.locator('.side-toggle').click()
+  const side3 = page3.locator('.right-side')
+  await side3.getByRole('tab', { name: 'History' }).click()
+  await side3.getByRole('radio', { name: 'All' }).click()
+  const farRow = side3.locator('.history-row').filter({ hasText: FAR })
+  check('one on another machine is listed, with the machine', await until(page3, async () => (await farRow.count()) === 1 && (await farRow.locator('.history-meta').innerText()).startsWith('dev-box · boats')), await side3.innerText())
+  await farRow.locator('.history-head').click()
+  check('opened, it says where it is', await until(page3, async () => (await farRow.innerText()).includes('This conversation is on dev-box.')), await farRow.innerText())
+  await side3.getByRole('searchbox').fill('boat list')
+  check('a search finds it by its title', await until(page3, async () => (await side3.locator('.history-row').count()) === 1 && (await farRow.count()) === 1))
+
+  // The diagnostic bundle says nothing of it, not even where the log does.
+  await runningApp.evaluate((_, title) => console.error('Failed on', title, 'in ssh://dev-box/work/boats'), FAR)
+  await page3.locator('.app-menu-button').click()
+  await page3.getByRole('menuitem', { name: 'Help' }).click()
+  await page3.locator('.app-menu-sub').getByRole('menuitem', { name: 'Save diagnostic bundle…' }).click()
+  let bundle = ''
+  await until(page3, async () => (bundle = JSON.stringify(await runningApp.evaluate(() => globalThis.oyakataTestDiagnostics ?? ''))).includes('Version:'), 30_000)
+  check('its title and folder are not in the diagnostic bundle', bundle.includes('Failed on') && !bundle.includes(FAR) && !bundle.includes('boats'), bundle.split('Failed on')[1]?.slice(0, 200))
+
+  await farRow.locator('.history-head').click({ button: 'right' })
+  const farMenu = page3.getByRole('menu', { name: 'Conversation actions' })
+  check('its menu has nothing that needs its record here', !/transcript|Trash|permanently/.test(await farMenu.innerText()), await farMenu.innerText())
+  await farMenu.getByRole('menuitem', { name: 'Remove from history' }).click()
+  check('removed from the history, it is gone from the list', await until(page3, async () => (await farRow.count()) === 0))
+  check('and its title from the saved state', await until(page3, async () => !readFileSync(join(userData, 'state.json'), 'utf8').includes(FAR) && !('farConversations' in saved())))
+  // The copy of the state before the last change goes on with the next one.
+  await page3.getByRole('button', { name: 'New session', exact: true }).click()
+  check('and from the copy kept beside it', await until(page3, async () => !existsSync(join(userData, 'state.json.bak')) || !readFileSync(join(userData, 'state.json.bak'), 'utf8').includes(FAR)))
 } finally {
   await runningApp?.close().catch(() => {})
 }

@@ -1,21 +1,34 @@
 import { createHash } from 'node:crypto'
 import { lstat } from 'node:fs/promises'
 import { basename, isAbsolute, join } from 'node:path'
-import { draftPrompt, gitFailureLines, parseCommitDraft, parsePullRequestDraft, type DraftKind } from '@oyakata/core'
-import { folderOk, gitIn, repoOf, type Repo } from './changes'
-import { git, repositoryRoot, sameFolder } from './worktrees'
+import { gitFailureLines } from '@oyakata/core'
+import { branchChanges, folderOk, gitIn, repoOf, type Repo } from './changes'
+import { marksInFolder } from './conflictMarks'
+import { commitStamp } from './phoneStamp'
+import { git, repositoryRoot, sameFolder, type GitResult } from './worktrees'
 import { createGitHubPullRequest, createGitHubRepository, prepareGitHubPullRequest, repositoryOwner } from './pullRequests'
-import { sessionById } from './appState'
-import { askAgentOnce, DRAFT_AGENTS, isDraftAgent } from './draftAgent'
-import type { ChangesPublishState, ChangesTextDraftResult, CheckoutBranches, SwitchBranchResult, HistoryChange, PublishResult, PullRequestDraft, PullRequestDraftResult, RepositoryDraft, RepositoryDraftResult } from '../shared/api'
+import { TRUST_FIRST } from './folderTrust'
+import { ownFiltersBeforeTrust } from './repoFilters'
+import type { ChangesPublishState, CommitEverything, CheckoutBranches, SwitchBranchResult, HistoryChange, PublishResult, PullRequestDraft, PullRequestDraftResult, RepositoryDraft, RepositoryDraftResult } from '../shared/api'
 
 const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 const active = new Set<string>()
-const failed = (error: string): { ok: false; error: string } => ({ ok: false, error })
-const stale = () => failed('The branch or its changes changed. Review the current state and try again.')
-const hash = (...fields: (string | null)[]) => createHash('sha256').update(JSON.stringify(fields)).digest('hex')
+export const failed = (error: string): { ok: false; error: string } => ({ ok: false, error })
+export const stale = () => failed('The branch or its changes changed. Review the current state and try again.')
+export const hash = (...fields: (string | null)[]) => createHash('sha256').update(JSON.stringify(fields)).digest('hex')
 
-function writeGit(repo: Repo, args: string[], input?: string, timeout = 120_000) {
+/** Git's own words, to go with the app's sentence. */
+const detailOf = (output: string): { detail?: string } => {
+  const detail = gitFailureLines(output)
+  return detail ? { detail } : {}
+}
+
+/** Commands that take files from disk through their filters, or put them there. */
+const FILTERS_FILES = new Set(['add', 'commit', 'merge', 'switch'])
+
+async function writeGit(repo: Repo, args: string[], input?: string, timeout = 120_000): Promise<GitResult> {
+  // Left out, a filter would have the wrong text committed: nothing is written until the folder is trusted.
+  if (FILTERS_FILES.has(args[0]!) && await ownFiltersBeforeTrust(repo.top)) return { ok: false, out: '', err: TRUST_FIRST }
   return git(repo.top, [`--git-dir=${repo.gitDir}`, `--work-tree=${repo.top}`, ...args], timeout, input, { optional: true })
 }
 
@@ -30,8 +43,13 @@ async function headOf(repo: Repo): Promise<{ branch: string; oid: string } | nul
 }
 
 async function stagedOf(repo: Repo) {
+  const out = await readStaged(repo)
+  return 'failure' in out ? null : out
+}
+
+async function readStaged(repo: Repo): Promise<{ fingerprint: string; files: string[] } | { failure: string }> {
   const out = await gitIn(repo, ['diff', '--cached', '--raw', '--no-abbrev', '--no-renames', '--no-ext-diff', '--no-textconv', '-z', '--'])
-  if (!out.ok) return null
+  if (!out.ok) return { failure: out.err }
   const fields = out.out.split('\0')
   return { fingerprint: out.out, files: fields.filter((_, i) => i % 2 === 1) }
 }
@@ -87,7 +105,7 @@ async function originOf(repo: Repo) {
   return endpoint ? { raw, fetchRaw: fetchOk ? fetchRaw : null, ...endpoint } : null
 }
 
-async function snapshot(repo: Repo) {
+export async function snapshot(repo: Repo) {
   const [head, index, origin, occupied] = await Promise.all([headOf(repo), stagedOf(repo), originOf(repo), writeInProgress(repo)])
   if (!head) return null
   const revision = hash(repo.top, head.branch, head.oid, origin?.raw ?? null, origin?.fetchRaw ?? null)
@@ -159,6 +177,18 @@ async function historyOf(repo: Repo, state: Snapshot, action: 'commit' | 'push')
   return { kind: 'lease', head: head.oid, expected, replaced, revision: hash('lease', revision, expected) }
 }
 
+/** Every path of the files, a moved one's old one too. */
+const pathsOf = (files: CommitEverything['files']): string[] => [...new Set(files.flatMap((f) => (f.oldPath ? [f.path, f.oldPath] : [f.path])))]
+
+/** All the changes of a checkout with nothing staged, or why they are not offered as one commit: only what the person can look through is. */
+async function everythingIn(repo: Repo, folder: unknown, revision: string): Promise<CommitEverything | 'conflict' | 'unlisted'> {
+  const { uncommitted, more, unread, untrusted } = await branchChanges(folder)
+  if (unread || untrusted || more || !uncommitted.length) return 'unlisted'
+  const files = uncommitted.map((f) => ({ path: f.path, ...(f.oldPath ? { oldPath: f.oldPath } : {}), ...(f.untracked || f.created ? { isNew: true as const } : {}) }))
+  if (await marksInFolder(repo, pathsOf(files))) return 'conflict'
+  return { files, revision: hash('everything', revision, await commitStamp(repo.top, uncommitted, false)) }
+}
+
 // A missing or unreadable origin is not enough. Another remote may already be in use.
 async function noRemotes(repo: Repo): Promise<boolean> {
   const listed = await gitIn(repo, ['remote'])
@@ -171,13 +201,19 @@ export async function changesPublishState(folder: unknown, dialog?: unknown): Pr
   if (!state) return null
   const { head, index, origin, occupied, revision } = state
   const where = await positionOf(repo, head)
+  // Whether anything is uncommitted is not told: no next step is offered from a guess.
+  if (!where) return null
+  // A file that clashes (a stash put back does that with no merge going on) is among the staged ones to Git, which then refuses every commit.
+  const clashes = dialog === 'commit' && !occupied && !!index && / U\0/.test(index.fingerprint)
+  const everything = clashes ? 'conflict' : dialog === 'commit' && !occupied && index && !index.files.length && where.dirty ? await everythingIn(repo, folder, revision) : undefined
   return {
     branch: head.branch,
     revision,
     staged: index?.files ?? [],
     noRemotes: !origin && await noRemotes(repo),
-    commitRevision: !occupied && index?.files.length ? hash(revision, index.fingerprint) : undefined,
-    history: dialog === 'commit' || (dialog === 'push' && where.ahead && where.behind)
+    commitRevision: !occupied && !clashes && index?.files.length ? hash(revision, index.fingerprint) : undefined,
+    ...(typeof everything === 'string' ? { notEverything: everything } : everything ? { everything } : {}),
+    history: (dialog === 'commit' && !clashes) || (dialog === 'push' && where.ahead && where.behind)
       ? await historyOf(repo, state, dialog) : undefined,
     origin: head.oid ? origin?.display : undefined,
     github: head.oid ? origin?.github : undefined,
@@ -194,12 +230,13 @@ async function positionOf(repo: Repo, head: { branch: string; oid: string }) {
     gitIn(repo, ['rev-list', '--count', 'HEAD', '--not', '--remotes=origin', '--']),
     gitIn(repo, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']),
   ])
+  if (!status.ok || (status.partial && !status.out)) return null
   const [behind = 0, ahead = 0] = counts.ok ? counts.out.trim().split(/\s+/).map(Number) : []
   // With no copy of the branch on origin yet, everything origin has no ref for is still to push.
   const unsent = Number(unpublished.out.trim())
   const defaultName = base.ok ? base.out.trim().replace(/^origin\//, '') : ''
   return {
-    dirty: status.ok && status.out.trim() !== '',
+    dirty: status.out.trim() !== '',
     ahead: head.oid ? (counts.ok ? ahead : Number.isFinite(unsent) ? unsent : 0) : 0,
     behind: counts.ok ? behind : 0,
     isDefault: defaultName ? defaultName === head.branch : head.branch === 'main' || head.branch === 'master',
@@ -212,7 +249,7 @@ export async function githubRepositoryOf(folder: unknown): Promise<string | null
   return (repo && (await originOf(repo))?.github) ?? null
 }
 
-async function inCheckout<T>(folder: unknown, work: (repo: Repo) => Promise<T>): Promise<T | { ok: false; error: string }> {
+export async function inCheckout<T>(folder: unknown, work: (repo: Repo) => Promise<T>): Promise<T | { ok: false; error: string }> {
   const repo = folderOk(folder) ? await repoOf(folder) : null
   if (!repo) return failed('There is no Git checkout for this session.')
   const key = process.platform === 'win32' ? repo.gitDir.toLowerCase() : repo.gitDir
@@ -236,6 +273,16 @@ export function commitStagedChanges(folder: unknown, revision: unknown, message:
   })
 }
 
+/** Commits every change as the person was shown them, with nothing staged then or now. */
+export async function commitAllChanges(folder: unknown, revision: unknown, message: unknown): Promise<PublishResult> {
+  const repo = folderOk(folder) ? await repoOf(folder) : null
+  const state = repo && await snapshot(repo)
+  if (!repo || !state || state.occupied || !state.index || state.index.files.length) return stale()
+  const now = await everythingIn(repo, folder, state.revision)
+  if (typeof now === 'string' || now.revision !== revision) return stale()
+  return commitEverything(folder, message, pathsOf(now.files))
+}
+
 /** Stages the given changed files (every path of them, a moved file's old one too) and commits them as one (the hooks run as they do for any commit). */
 export function commitEverything(folder: unknown, message: unknown, paths: readonly string[]): Promise<PublishResult> {
   if (typeof message !== 'string' || !message.trim() || message.includes('\0') || message.length > 16000) {
@@ -244,11 +291,14 @@ export function commitEverything(folder: unknown, message: unknown, paths: reado
   return inCheckout(folder, async (repo): Promise<PublishResult> => {
     const state = await snapshot(repo)
     if (!state || state.occupied) return stale()
+    // A stash put back can clash with no merge going on: its conflict markers are not committed from here.
+    if (await marksInFolder(repo, paths)) return failed('A file still has conflict markers, so nothing was committed. Resolve them, or commit the file as it is, on the computer.')
     // Only the files that were looked at, each as itself: a file written since is not taken in unseen.
     const staged = await writeGit(repo, ['add', '-A', '--', ...paths.map((p) => `:(top,literal)${p}`)])
-    if (!staged.ok) return failed('Git could not stage the changes.')
-    const index = await stagedOf(repo)
-    if (!index || index.files.length !== new Set(index.files).size || index.files.some((f) => !paths.includes(f)) || paths.some((p) => !index.files.includes(p))) {
+    if (!staged.ok) return staged.err === TRUST_FIRST ? failed(TRUST_FIRST) : { ...failed('Git could not stage the changes.'), ...detailOf(staged.err) }
+    const index = await readStaged(repo)
+    if ('failure' in index) return { ...failed('Git could not read what is staged, so nothing was committed. Try again.'), ...detailOf(index.failure) }
+    if (index.files.length !== new Set(index.files).size || index.files.some((f) => !paths.includes(f)) || paths.some((p) => !index.files.includes(p))) {
       return failed('What is staged is not what was shown, so nothing was committed. Look at the changes on the computer.')
     }
     return commitIndex(repo, message, false)
@@ -262,6 +312,7 @@ async function commitIndex(repo: Repo, message: string, amend: boolean): Promise
     ? await writeGit(repo, [...args, '--file=-', '--cleanup=verbatim'], message.trim() + '\n')
     : await writeGit(repo, [...args, '--no-edit'])
   if (result.ok) return { ok: true }
+  if (result.err === TRUST_FIRST) return failed(TRUST_FIRST)
   // A hook may write its reason to either stream, and a long one is read from its end.
   const detail = gitFailureLines(`${result.out}\n${result.err}`, 30)
   return detail ? { ...failed('Git could not create the commit. A Git hook may have refused it.'), detail } : failed('Git could not create the commit.')
@@ -338,6 +389,7 @@ export function pullChangesBranch(folder: unknown, revision: unknown): Promise<P
     const merged = await writeGit(repo, ['merge', '--ff-only', '--no-edit', '--no-stat', '--no-autostash', '--no-overwrite-ignore',
       `refs/remotes/origin/${branch}`, '--'])
     if (merged.ok) return { ok: true }
+    if (merged.err === TRUST_FIRST) return failed(TRUST_FIRST)
     const text = `${merged.out}\n${merged.err}`
     if (/not possible to fast-forward|diverging/i.test(text)) return failed('Origin has different commits. Pull only brings in new commits on top of yours: integrate them another way.')
     if (/would be overwritten|local changes|untracked working tree/i.test(text)) return failed('Your uncommitted changes clash with the new commits. Nothing was changed: commit or set them aside first.')
@@ -390,6 +442,7 @@ export async function switchBranch(folder: unknown, name: unknown, create: unkno
     }
     const done = await writeGit(repo, ['switch', '--no-overwrite-ignore', ...(create ? ['--create', name] : [name])])
     if (done.ok) return { ok: true }
+    if (done.err === TRUST_FIRST) return failed(TRUST_FIRST)
     return { ...failed('Git could not switch the branch.'), detail: done.err.trim() }
   })
 }
@@ -452,75 +505,45 @@ export function publishChangesRepository(folder: unknown, revision: unknown, dra
   })
 }
 
+/** What a pull request of the checkout is made from: the repository of its origin, its branch and commit. */
+export interface PullRequestFrom { repository: string; branch: string; head: string }
+
+/** The same for the app to make one elsewhere: null when the checkout is not as it was shown. */
+export async function pullRequestFrom(folder: unknown, revision: unknown): Promise<PullRequestFrom | null> {
+  const repo = folderOk(folder) ? await repoOf(folder) : null
+  return repo && fromOf(repo, revision)
+}
+
+async function fromOf(repo: Repo, revision: unknown): Promise<PullRequestFrom | null> {
+  const state = await snapshot(repo)
+  if (!state?.origin?.github || !state.head.oid || state.revision !== revision) return null
+  return { repository: state.origin.github, branch: state.head.branch, head: state.head.oid }
+}
+
 export function previewChangesPullRequest(folder: unknown, revision: unknown): Promise<PullRequestDraftResult> {
   return inCheckout(folder, async (repo): Promise<PullRequestDraftResult> => {
-    const state = await snapshot(repo)
-    if (!state?.origin?.github || !state.head.oid || state.revision !== revision) return stale()
-    return prepareGitHubPullRequest(repo.top, state.origin.github, state.head.branch, state.head.oid)
+    const from = await fromOf(repo, revision)
+    return from ? prepareGitHubPullRequest(repo.top, from.repository, from.branch, from.head) : stale()
   })
 }
+
+/** What the person wrote and was shown for a pull request, when it can be one. */
+export function pullRequestDraftOf(draft: unknown): PullRequestDraft | null {
+  const input = (draft && typeof draft === 'object' ? draft : {}) as Partial<PullRequestDraft>
+  return typeof input.login !== 'string' || !/^[\w-]{1,100}$/.test(input.login) ||
+    typeof input.base !== 'string' || !input.base || input.base.length > 1000 || typeof input.repository !== 'string' ||
+    typeof input.branch !== 'string' || typeof input.head !== 'string' ||
+    typeof input.title !== 'string' || !input.title.trim() || input.title.length > 256 || /[\r\n\0]/.test(input.title) ||
+    typeof input.body !== 'string' || input.body.length > 65000 || input.body.includes('\0') ? null : input as PullRequestDraft
+}
+
+export const BAD_DRAFT = failed('Check the pull request title and description.')
 
 export function publishChangesPullRequest(folder: unknown, revision: unknown, draft: unknown): Promise<PublishResult> {
-  if (!draft || typeof draft !== 'object') return Promise.resolve(failed('The pull request could not be created.'))
-  const input = draft as Partial<PullRequestDraft>
-  if (typeof input.login !== 'string' || !/^[\w-]{1,100}$/.test(input.login) ||
-      typeof input.base !== 'string' || !input.base || input.base.length > 1000 ||
-      typeof input.title !== 'string' || !input.title.trim() || input.title.length > 256 || /[\r\n\0]/.test(input.title) ||
-      typeof input.body !== 'string' || input.body.length > 65000 || input.body.includes('\0')) {
-    return Promise.resolve(failed('Check the pull request title and description.'))
-  }
+  const input = pullRequestDraftOf(draft)
+  if (!input) return Promise.resolve(BAD_DRAFT)
   return inCheckout(folder, async (repo): Promise<PublishResult> => {
-    const state = await snapshot(repo)
-    if (!state?.origin?.github || !state.head.oid || state.revision !== revision) return stale()
-    return createGitHubPullRequest(repo.top, state.origin.github, state.head.branch, state.head.oid, input as PullRequestDraft)
-  })
-}
-
-/**
- * A draft of the commit message, or of the pull request's title and description, written by the
- * session's agent (Claude Code or Codex) from the changes it would commit or send. It is
- * only text for the person to read and edit; nothing is committed or posted.
- */
-export function draftChangesText(folder: unknown, revision: unknown, kind: unknown, sessionId: unknown, base: unknown): Promise<ChangesTextDraftResult> {
-  if ((kind !== 'commit' && kind !== 'pr') || typeof sessionId !== 'string' || typeof revision !== 'string') return Promise.resolve(failed('A draft could not be written.'))
-  const what: DraftKind = kind
-  const session = sessionById(sessionId)
-  const agent = session?.vendor
-  if (!isDraftAgent(agent)) return Promise.resolve(failed('Drafts are written by Claude Code or Codex only.'))
-  if (what === 'pr' && (typeof base !== 'string' || !/^[\w][\w./-]{0,199}$/.test(base) || base.includes('..'))) return Promise.resolve(failed('A draft could not be written.'))
-  return inCheckout(folder, async (repo): Promise<ChangesTextDraftResult> => {
-    const state = await snapshot(repo)
-    if (!state) return stale()
-    const input = { kind: what, branch: state.head.branch, stat: '', diff: '', commits: undefined as string[] | undefined }
-    if (what === 'commit') {
-      if (!state.index?.files.length || hash(state.revision, state.index.fingerprint) !== revision) return stale()
-      const [stat, diff] = await Promise.all([
-        gitIn(repo, ['diff', '--cached', '--stat', '--no-ext-diff', '--no-textconv']),
-        gitIn(repo, ['diff', '--cached', '--no-ext-diff', '--no-textconv', '--no-color']),
-      ])
-      if (!stat.ok || !diff.ok) return failed('Git could not read the changes.')
-      input.stat = stat.out
-      input.diff = diff.out
-    } else {
-      if (state.revision !== revision) return stale()
-      const range = `origin/${base as string}`
-      const [stat, diff, log] = await Promise.all([
-        gitIn(repo, ['diff', '--stat', '--no-ext-diff', '--no-textconv', `${range}...HEAD`, '--']),
-        gitIn(repo, ['diff', '--no-ext-diff', '--no-textconv', '--no-color', `${range}...HEAD`, '--']),
-        gitIn(repo, ['log', '--format=%s', '-n', '30', `${range}..HEAD`, '--']),
-      ])
-      if (!stat.ok || !diff.ok) return failed('Git could not read the changes.')
-      input.stat = stat.out
-      input.diff = diff.out
-      input.commits = log.ok ? log.out.split('\n').filter(Boolean) : undefined
-    }
-    const answer = await askAgentOnce(agent, draftPrompt(input), repo.top)
-    if (!answer.ok) return failed(answer.error)
-    if (what === 'commit') {
-      const message = parseCommitDraft(answer.text)
-      return message ? { ok: true, message } : failed(`${DRAFT_AGENTS[agent]} did not give a draft.`)
-    }
-    const pr = parsePullRequestDraft(answer.text)
-    return pr ? { ok: true, title: pr.title, body: pr.body } : failed(`${DRAFT_AGENTS[agent]} did not give a draft.`)
+    const from = await fromOf(repo, revision)
+    return from ? createGitHubPullRequest(repo.top, from.repository, from.branch, from.head, input) : stale()
   })
 }

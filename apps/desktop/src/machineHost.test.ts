@@ -12,7 +12,7 @@ import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt()
 const { machineArgs, machineEnv, shellWord, startOn } = await import('./main/machineStart.ts')
-const { openMachineHost, CLI_FROM_MACHINE } = await import('./main/machineHost.ts')
+const { openMachineHost } = await import('./main/machineHost.ts')
 
 const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'oyakata-machine-')))
 after(() => rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
@@ -26,6 +26,11 @@ test('WSL runs the command as it is; SSH gives the other shell one line, quoted'
   assert.deepEqual(ssh.args.slice(-3), ['--', 'me@box', `'~/.oyakata/node' 'it'\\''s' 'a;b'`])
   for (const option of ['BatchMode=yes', 'RemoteCommand=none', 'ClearAllForwardings=yes']) assert.ok(ssh.args.includes(option), option)
   assert.ok(ssh.args.some((a) => a.startsWith('ConnectTimeout=')))
+  // With a port led here, which clearing would drop too: at 127.0.0.1 only, and not ended by one of the person's own that is taken.
+  const led = machineArgs({ kind: 'ssh', name: 'me@box' }, ['x'], { here: 3001, there: 3000, at: '127.0.0.1' }).args
+  assert.equal(led[led.indexOf('-L') + 1], '127.0.0.1:3001:127.0.0.1:3000')
+  assert.ok(machineArgs({ kind: 'ssh', name: 'me@box' }, ['x'], { here: 3001, there: 3000, at: '::1' }).args.includes('127.0.0.1:3001:[::1]:3000'))
+  assert.ok(led.includes('ExitOnForwardFailure=no') && !led.includes('ClearAllForwardings=yes'))
   assert.equal(machineEnv({ kind: 'wsl', name: 'Ubuntu' }, {}).WSL_UTF8, '1')
   assert.equal(machineEnv({ kind: 'ssh', name: 'box' }, {}).WSL_UTF8, undefined)
   assert.equal(shellWord('plain/path-1.js'), 'plain/path-1.js')
@@ -120,8 +125,4 @@ test('what it says on its standard output, as wsl.exe does, is the answer too', 
   const opened = await openMachineHost({ kind: 'wsl', name: 'Nowhere' }, ['connect'], { fingerprint: 'a' }, (machine, command) =>
     startOn(machine, command, () => spawn(process.execPath, [script], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })), 10_000)
   assert.deepEqual(opened, { error: 'WSL_E_DISTRO_NOT_FOUND' })
-})
-
-test('a session on another machine is told the app does not take its requests yet', () => {
-  assert.match(CLI_FROM_MACHINE, /^oyakata: /)
 })

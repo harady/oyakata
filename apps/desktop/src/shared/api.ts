@@ -9,9 +9,11 @@ import type { ChatOutline } from './chatOutline'
 import type { BotsApi } from './api/bots'
 import type { PhoneApi } from './api/phone'
 import type { GitApi } from './api/git'
+import type { MachinesApi } from './api/machines'
 import type { PullRequestsApi } from './api/pullRequests'
 import type { WorktreesApi } from './api/worktrees'
 import type { FilesApi } from './api/files'
+import type { SettingsFileApi } from './api/settingsFile'
 import type { BrowserApi } from './api/browser'
 import type { UsageApi } from './api/usage'
 
@@ -19,9 +21,11 @@ import type { UsageApi } from './api/usage'
 export type * from './api/usage'
 export type * from './api/browser'
 export type * from './api/files'
+export type * from './api/settingsFile'
 export type * from './api/worktrees'
 export type * from './api/pullRequests'
 export type * from './api/git'
+export type * from './api/machines'
 export type * from './api/phone'
 export type * from './api/bots'
 
@@ -46,6 +50,32 @@ export interface ChatFound {
 export interface SessionResourcesSnapshot {
   room: SystemRoom | null
   processes: { id: string; pid: number }[]
+  /** The sessions that run on another machine: what they take there is not known here. */
+  elsewhere: string[]
+}
+
+/** A session asked to end whose program had not ended after a while (see notStopped.ts). */
+export interface NotStopped {
+  /** Which program, for `stopAgain`. */
+  key: string
+  /** Empty when it is not known. */
+  title: string
+  /** The machine it runs on, by name, when not this computer. */
+  machine?: string
+  pid: number
+  /**
+   * `again`: it can be asked to end again. The session host of an earlier version cannot be asked:
+   * `quit`, on Windows, where its programs end with it; `alone` elsewhere, where they do not.
+   * `apart`: its machine is not connected, so it cannot be told.
+   */
+  state: 'again' | 'quit' | 'alone' | 'apart'
+}
+
+/** What a session takes, with everything it has started. */
+export interface SessionUsage {
+  bytes: number
+  /** Its share of all the computer's processors, 0 to 1. */
+  cpu: number
 }
 
 /** The session host restarted (how many sessions it ran, each starting again), or why it was not. */
@@ -81,13 +111,57 @@ export interface TerminalSize {
   rows: number
 }
 
-export interface ProjectPreview {
+/** A preview the project's configuration gives a command for: it is started, then opened. */
+export interface StartedPreview {
   id: string
   name: string
   executable: string
+  /** All it runs, with the variables it sets, as the person reads it before trusting the folder: nothing in it is hidden or left out. */
+  command: string
+  /** The folder in the project it runs in, when that is not the project's own. */
+  folder?: string
 }
 
-export type SpawnReply = { ok: true; statusSource: StatusSource; previewUrl?: string } | { ok: false; error: string }
+/** A preview, or only the address of a server the person runs themselves: that one is opened, and nothing is started. */
+export type ProjectPreview = StartedPreview | { id: string; name: string; url: string }
+
+/** One configuration that cannot be used, by its name or else its place in the file (from 1), and why. */
+export interface PreviewProblem {
+  name?: string
+  place: number
+  why: PreviewProblemWhy
+  /** What `why` speaks of. */
+  values?: Record<string, string>
+}
+
+export type PreviewProblemWhy =
+  | 'It needs a name of up to 120 characters.'
+  | 'It needs a command (runtimeExecutable or program) or a url.'
+  | 'Its {field} could not be read.'
+  | 'Its port must be a number from 1 to 65535.'
+  | 'Its url must be an http or https address without a user name or password.'
+  | 'Its url must be {url} only, without a path or query.'
+  | 'Its url must have the same port as its port setting, {port}.'
+  | 'Without a command, its url must be on this computer.'
+
+/**
+ * A folder's previews. `trust`: the project's folder, which the person has not trusted yet: asked before one starts.
+ * `invalid`: the file itself could not be read. `problems`: those left out, each of itself.
+ */
+export interface ProjectPreviews {
+  entries: ProjectPreview[]
+  problems?: PreviewProblem[]
+  invalid?: true
+  trust?: string
+}
+
+/** Why a session on another machine ended: the connection to the session host there went (the machine stopped, the network went). */
+export const MACHINE_CONNECTION_LOST = 'The connection to its machine was lost'
+
+export type SpawnReply =
+  | { ok: true; statusSource: StatusSource; previewUrl?: string }
+  /** `replacing`: the session host on another machine is of an earlier version, and replacing it ends the sessions it runs there. */
+  | { ok: false; error: string; replacing?: { machine: string; sessions: number } }
 
 export interface SpawnRequest {
   /** Starting a fresh agent conversation, as opposed to restoring one. */
@@ -95,8 +169,10 @@ export interface SpawnRequest {
   sessionId: string
   vendor: VendorId
   cwd: string
-  /** A Claude chat: the user already trusted this folder here (Claude Code's own record is read in the main process). */
+  /** A Claude chat, or a project's preview: the user already trusted this folder here (Claude Code's own record is read in the main process). */
   folderTrusted?: boolean
+  /** On another machine: its session host, of an earlier version, is replaced first, the sessions it runs ending (the person agreed). */
+  replaceHost?: boolean
   /** The other folders of its project, for its agent to work in too. Those not there, or not trusted, are left out. */
   folders?: string[]
   /** Command to start inside the user's shell. Empty starts a plain shell. */
@@ -122,6 +198,8 @@ export interface SpawnRequest {
   projectPreview?: string
   /** The worktree a setup shell is preparing. */
   worktreeSetup?: SessionWorktree
+  /** On another machine: the setup command itself, which runs in the person's own shell there. */
+  setupCommand?: string
   /**
    * Take up the terminal a session host left running for this session (see `adoptable`) instead of
    * starting one; the reply is not ok when there is none any more.
@@ -135,6 +213,8 @@ export interface SpawnRequest {
 }
 
 export const DRAFT_ATTACHMENT_MAX_BYTES = 20 * 1024 * 1024
+/** The largest file given to an agent on another machine: it is sent whole before the message goes. */
+export const FAR_FILE_MAX_BYTES = 100 * 1024 * 1024
 
 /** How long a History search in the text of past conversations may read, and how many conversations it finds at most. */
 export const BODY_SEARCH_SECONDS = 15
@@ -145,6 +225,15 @@ export interface DraftAttachment extends ChatAttachment {
   name: string
   /** Its size in bytes, so the message box can say what will not go as it is. */
   size: number
+  /** A folder: only where it is is kept and sent, and `path` is the folder itself. */
+  folder?: true
+}
+
+/** A folder given to a session on another machine, whose agent could not find it there. */
+export interface RefusedFolder {
+  refused: 'folder'
+  name: string
+  machine: string
 }
 
 /** `named`: an image the agent gets by its path, not as a picture (one of the chat's, in the conversation already). */
@@ -166,6 +255,8 @@ export type CodexFollowUpEdit =
   | { kind: 'edit'; id: number; text: string }
   | { kind: 'move'; id: number; by: -1 | 1 }
   | { kind: 'delete' | 'send'; id: number }
+  /** While one is being edited (`on`), the end of a turn sends none of them. */
+  | { kind: 'hold'; on: boolean }
 
 /**
  * Where a session's status comes from: the vendor's hooks, an estimate from
@@ -234,7 +325,8 @@ export interface ClaudeSideQuestion {
 
 export type CodexSideReply =
   | { ok: true; answer: string }
-  | { ok: false; error: 'not-ready' | 'busy' | 'stopped' | 'failed' }
+  /** `apart`: its session is on another machine, which is not connected. */
+  | { ok: false; error: 'not-ready' | 'untrusted' | 'apart' | 'busy' | 'stopped' | 'failed' }
 
 export type CodexReviewResult = 'started' | 'busy' | 'not-ready' | 'permissions-pending' | 'failed'
 
@@ -272,7 +364,7 @@ export interface SessionAnnouncement {
   reason: import('@oyakata/core').Attention
 }
 
-export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, PhoneApi, PullRequestsApi, UsageApi, WorktreesApi {
+export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, MachinesApi, PhoneApi, PullRequestsApi, SettingsFileApi, UsageApi, WorktreesApi {
   projectTools(folder: string): Promise<ProjectTools | null>
   /** The instruction files and memory of a session's folder: those there, and the project's that can be made. */
   instructionFiles(folder: string): Promise<InstructionFile[] | null>
@@ -297,8 +389,6 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Phone
   streamMcp(sessionId: string, op: StreamMcpOp): Promise<StreamMcpResult>
   memorySnapshot(): Promise<MemorySnapshot>
   platform: string
-  /** An automated test drives this window (it is hidden, and counts as the one in front). */
-  testRun: boolean
   /** OYAKATA_LANGUAGE, when set: the language to use as the system's (tests use English). Empty otherwise. */
   languageOverride: string
   appInfo(): Promise<AppInfo>
@@ -318,6 +408,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Phone
   onQuitAsked(listener: () => void): () => void
   /** The page is about to ask the user: the app waits, and the window (closed, maybe) is shown first. */
   quitAsking(): Promise<void>
+  /** Linux: the sessions quitting cuts off besides those whose hooks say they work (a shell running a command, an agent read by its activity that prints). None elsewhere. */
+  runningOnQuit(): Promise<string[]>
   /** Whether to quit. */
   answerQuit(answer: boolean): void
   /** Checks for an update now. The result arrives through onUpdateStatus. */
@@ -375,6 +467,13 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Phone
   /** Every running session's status (each told as it changes with onAgentStatus). */
   agentStatuses(): Promise<[string, SessionStatus][]>
   sessionResources(): Promise<SessionResourcesSnapshot>
+  /** The sessions asked to end that have not; told again each time that changes. */
+  notStopped(): Promise<NotStopped[]>
+  onNotStopped(listener: (list: NotStopped[]) => void): () => void
+  /** Asks for these to end again; true once all have, false when one had not after a while. */
+  stopAgain(keys: string[]): Promise<boolean>
+  /** What each of these processes takes, with all under it, by process ID; null when it could not be read. Takes a second or two. */
+  sessionUsage(pids: number[]): Promise<Record<number, SessionUsage> | null>
   /**
    * Restarts the session host, for one that has stuck: every session it runs ends, and starts again
    * on a new one, its conversation continued (see onHostRestarted). Resolves once the new one runs.
@@ -399,6 +498,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Phone
    */
   onOwnedTerminals(listener: (sessionIds: string[]) => void): () => void
   pickFolder(): Promise<string | null>
+  /** Where a folder of this computer really is, its links followed; null when that cannot be said, or is on another. */
+  realFolder(folder: string): Promise<string | null>
   /** Makes a folder of its own for a session started without a project. */
   createScratchFolder(): Promise<string>
   /** Asks for files to attach; empty when none were chosen. */
@@ -414,7 +515,7 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Phone
   chatImagePath(image: string, source?: string, readAt?: number): Promise<string | null>
   /** The address of an image a Grok Build reply names (`images/<name>`) in its conversation; null when it holds none of that name. */
   grokImageNamed(conversation: string, name: string): Promise<string | null>
-  projectPreviews(folder: string): Promise<{ entries: ProjectPreview[]; invalid?: true }>
+  projectPreviews(folder: string): Promise<ProjectPreviews>
   /**
    * The newest past conversations of the agents (Claude Code, Codex), from their own files, and
    * whether there are older ones. A list found lately is given again unless `fresh`.
@@ -455,6 +556,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Phone
   agentMissing(vendor: VendorId, command: string, refresh?: boolean): Promise<boolean>
   /** Whether a conversation's record is in none of the folders its agent may keep it in. False also when that cannot be told. */
   conversationGone(vendor: VendorId, conversationId: string, command: string): Promise<boolean>
+  /** Whether another program surely has a conversation open. False also when that cannot be told. */
+  conversationOpenElsewhere(vendor: VendorId, conversationId: string): Promise<boolean>
   /**
    * Installed and signed in? Cached until `force`; the model lists and default
    * settings are read again each time. `cwd` adds that folder's own settings. `light`: for a list
@@ -522,7 +625,7 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Phone
   /** Saves a pasted image that has no file, and returns where; null when it is not an image this accepts. */
   saveAttachment(data: Uint8Array, mime: string): Promise<string | null>
   draftAttachments(sessionId: string): Promise<DraftAttachment[]>
-  addDraftAttachment(sessionId: string, source: DraftAttachmentSource): Promise<DraftAttachment | null>
+  addDraftAttachment(sessionId: string, source: DraftAttachmentSource): Promise<DraftAttachment | RefusedFolder | null>
   removeDraftAttachments(sessionId: string, ids: string[]): Promise<boolean>
   prepareDraftAttachment(sessionId: string, id: string): Promise<PreparedDraftAttachment | null>
   finishDraftSend(sessionId: string, ids: string[], sent: boolean): Promise<void>
@@ -615,6 +718,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Phone
   kill(sessionId: string, again?: boolean): void
   /** As kill, waiting for it: true once it has ended, false if it had not after a few seconds. */
   stopProcess(sessionId: string, again?: boolean): Promise<boolean>
+  /** As stopProcess, for a session that stays open: every window then shows that it has ended, with the way to start it again. */
+  endProcess(sessionId: string): Promise<boolean>
   /**
    * Puts a Claude Code conversation's files back as they were before one of its messages (its
    * session stopped first), by Claude Code's own rewind of files. `output`: what it said.
@@ -622,9 +727,13 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Phone
   rewindClaudeFiles(req: { command: string; cwd: string; env?: Record<string, string>; conversation: string; messageId: string }): Promise<{ ok: boolean; output: string }>
   onData(listener: (sessionId: string, data: string, again: boolean, size?: TerminalSize) => void): () => void
   /** `error`: why a stream-mode session's process failed, when it said. */
-  onExit(listener: (sessionId: string, exitCode: number, error?: string, tail?: string) => void): () => void
-  /** A message from the chat to a stream-mode session. False when it is not running. */
-  streamSend(sessionId: string, text: string, attachments: readonly ChatAttachment[], source: TurnSource): Promise<boolean>
+  /** `exitCode` is null for a session stopped from the app. */
+  onExit(listener: (sessionId: string, exitCode: number | null, error?: string, tail?: string) => void): () => void
+  /**
+   * A message from the chat to a stream-mode session. False when it is not running, or, with
+   * `onlyAtRest`, when it is at work or has a message it has not begun on.
+   */
+  streamSend(sessionId: string, text: string, attachments: readonly ChatAttachment[], source: TurnSource, onlyAtRest?: true): Promise<boolean>
   codexSideQuestion(req: CodexSideQuestion): Promise<CodexSideReply>
   cancelCodexSideQuestion(sessionId: string, id: string): void
   claudeSideQuestion(req: ClaudeSideQuestion): Promise<CodexSideReply>
@@ -647,6 +756,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Phone
   onStreamTasks(listener: (sessionId: string, tasks: ClaudeTask[]) => void): () => void
   streamTaskOutput(sessionId: string, taskId: string): Promise<string | null>
   streamStopTask(sessionId: string, taskId: string): Promise<boolean>
+  /** Moves the command or subagent a running tool call of a Claude chat started to the background; false when it could not. */
+  streamBackgroundTask(sessionId: string, toolUseId: string): Promise<boolean>
   /** Changes a running stream-mode session's model or permission mode, without starting it again. */
   streamSetOptions(sessionId: string, change: { model?: string | null; permission?: string }): Promise<{ ok: boolean; model?: string }>
   /** A model, effort or permission for a running Codex chat session's next turn (see codexTurnOverrides), without starting it again. */
@@ -673,7 +784,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Phone
   /** A notification was clicked: the window is in front; show its session. */
   /** The window, closed to its icon a while, is about to be folded: the page says what it keeps of its view (`folded`). */
   onFoldAsked(listener: () => void): () => void
-  folded(view: unknown): void
+  /** `stay`: it holds a message no agent has taken yet, so it is not to be let go now. */
+  folded(view: unknown, stay: boolean): void
   /** What the page folded last kept of its view, once, for the page loaded after it. */
   foldedView(): Promise<unknown>
   /** A notification clicked while the window was folded: its session, once. */

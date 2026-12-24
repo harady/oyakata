@@ -3,15 +3,19 @@
 // Reading changes leaves the repository alone. Explicit stage and unstage actions update its
 // index. Only folders of the app's own sessions are looked at.
 
-import { lstat, readFile, realpath, unlink } from 'node:fs/promises'
+import { lstat, readFile, stat, unlink } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { addedFile, insidePath, isHere, isNetworkPath, parseNumstat, parseUnifiedDiff, type BranchChanges, type BranchFile, type ChangeGroup } from '@oyakata/core'
 import { HUNK_TEXT_MAX, indexedDiff, indexedHunkPatch } from './indexedHunk'
+import { LeadsElsewhere, realInside, realPlace } from './drivePath'
 import { readBoundedFile } from './readBoundedFile'
+import { TRUST_FIRST } from './folderTrust'
+import { ownFiltersBeforeTrust } from './repoFilters'
 import { git } from './worktrees'
-import type { ChangeConflict, ChangeContextRequest, ChangePatch, ComparisonCommit, ConflictVersion, GitOperation, ImageChange, OperationResult, StageChangeResult, StageHunkResult } from '../shared/api'
+import { clashed, marksToCommit, rememberMeant, withMarks } from './conflictMarks'
+import type { ChangeConflict, ChangeContextRequest, ChangePatch, ComparisonCommit, ConflictVersion, ContinueResult, GitOperation, ImageChange, OperationResult, StageChangeResult, StageHunkResult } from '../shared/api'
 
 /** A repository's folder (its top, or a worktree's) and its git folder. */
 export interface Repo {
@@ -95,6 +99,24 @@ export function sessionFolderHolding(path: string): string | null {
   return inside.sort((a, b) => b.length - a.length)[0] ?? null
 }
 
+/**
+ * A file as its session names it. A shell or an agent may name a session's folder by where it really
+ * is, when it was opened through a link; the app goes by the name it was opened with. `path` itself
+ * when it is in no session's folder either way. `only`: the one session's folder it may be in.
+ */
+export async function asSessionNames(path: string, only?: string): Promise<string> {
+  if (only === undefined ? sessionFolderHolding(path) : staysInsideFolder(relative(only, path))) return path
+  // Its folder only: a file that is a link itself keeps its name, and is looked at as one when it is read.
+  const real = await realPlace(dirname(path)).catch(() => null)
+  if (!real) return path
+  const named = await Promise.all((only === undefined ? sessionFolders : [only]).map(async (folder) => {
+    const root = await realPlace(folder).catch(() => null)
+    const inside = root === null ? null : relative(root, real)
+    return inside !== null && staysInsideFolder(inside) ? { depth: root!.length, path: join(folder, inside, basename(path)) } : null
+  }))
+  return named.filter((n) => n !== null).sort((a, b) => b.depth - a.depth)[0]?.path ?? path
+}
+
 /** Whether a folder is one the app may read changes of: a session's own, or a repository found in it, on this computer. */
 export function folderOk(folder: unknown): folder is string {
   return typeof folder === 'string' && isAbsolute(folder) && !isNetworkPath(folder) &&
@@ -131,7 +153,8 @@ async function disabledFilters(repo: Repo, checkout: boolean): Promise<string[] 
 }
 
 /** Update just the named file in the index, with both sides in the same operation for a rename. */
-export async function stageChangeFile(folder: unknown, stage: unknown, path: unknown, oldPath: unknown): Promise<StageChangeResult> {
+/** `withMarksToo`: the person said to stage it with the conflict markers left in it. */
+export async function stageChangeFile(folder: unknown, stage: unknown, path: unknown, oldPath: unknown, withMarksToo?: unknown): Promise<StageChangeResult> {
   if (!folderOk(folder) || typeof stage !== 'boolean' || !indexPath(path)) return 'failed'
   if (oldPath !== undefined && (!indexPath(oldPath) || oldPath === path)) return 'failed'
   const repo = await repoOf(folder)
@@ -139,8 +162,11 @@ export async function stageChangeFile(folder: unknown, stage: unknown, path: unk
   const paths = oldPath ? [oldPath, path] : [path]
   const filters = stage ? await indexFilterOptions(repo, paths) : []
   if (typeof filters === 'string') return filters
+  const marked = stage && (await clashed(repo)).now.includes(path) && (await withMarks(repo, [path])).length > 0
+  if (marked && withMarksToo !== true) return 'marks'
   const outcome = await gitIn(repo, [...NO_INDEX_HOOKS, ...filters, ...(stage ? ['add'] : ['reset', '--no-refresh']),
     '--', ...paths.map((path) => exactIndexPathspec(path))])
+  if (outcome.ok && marked) await rememberMeant(repo, path)
   return outcome.ok ? 'ok' : 'failed'
 }
 
@@ -151,6 +177,13 @@ export async function discardChangeFile(folder: unknown, path: unknown, untracke
   if (!repo) return 'failed'
   try {
     const file = join(repo.top, path)
+    // Its folder before itself: a link on the way is not gone through to another computer.
+    const away = await realInside(repo.top, dirname(file)).then(() => false, (error) => {
+      if (error.code === 'ENOENT') return false
+      if (error instanceof LeadsElsewhere) return true
+      throw error
+    })
+    if (away) return 'stale'
     const metadata = await lstat(file).catch((error) => {
       if (error.code === 'ENOENT') return null
       throw error
@@ -159,8 +192,7 @@ export async function discardChangeFile(folder: unknown, path: unknown, untracke
     const selector = exactIndexPathspec(path)
     if (untracked) {
       if (!metadata || (!metadata.isFile() && !metadata.isSymbolicLink())) return 'stale'
-      const root = await realpath(repo.top)
-      const parent = await realpath(dirname(file))
+      const [root, parent] = await realInside(repo.top, dirname(file))
       if (!sameFolder(parent, resolve(root, dirname(path)))) return 'stale'
       const current = await newFiles(repo, selector)
       if (!current?.includes(path)) return 'stale'
@@ -220,6 +252,7 @@ export async function abortGitOperation(folder: unknown, kind: unknown, token: u
   if (!folderOk(folder) || (kind !== 'merge' && kind !== 'rebase') || typeof token !== 'string') return 'failed'
   const repo = await repoOf(folder)
   if (!repo) return 'failed'
+  if (await ownFiltersBeforeTrust(repo.top)) return 'filtered'
   const filters = await disabledFilters(repo, true)
   if (filters === 'failed') return filters
   const current = await operationOf(repo)
@@ -228,15 +261,21 @@ export async function abortGitOperation(folder: unknown, kind: unknown, token: u
   return result.ok ? 'ok' : /required filter|external filter/i.test(result.err) ? 'filtered' : 'failed'
 }
 
-/** Carries the merge or rebase on once its conflicts are staged, as `--continue` does in a terminal. */
-export async function continueGitOperation(folder: unknown, kind: unknown, token: unknown): Promise<OperationResult> {
+/**
+ * Carries the merge or rebase on once its conflicts are staged, as `--continue` does in a terminal.
+ * Files staged with conflict markers left are named instead, unless `withMarksToo`.
+ */
+export async function continueGitOperation(folder: unknown, kind: unknown, token: unknown, withMarksToo?: unknown): Promise<ContinueResult> {
   if (!folderOk(folder) || (kind !== 'merge' && kind !== 'rebase') || typeof token !== 'string') return 'failed'
   const repo = await repoOf(folder)
   if (!repo) return 'failed'
+  if (await ownFiltersBeforeTrust(repo.top)) return 'filtered'
   const filters = await disabledFilters(repo, true)
   if (filters === 'failed') return filters
   const found = await gitOperation(folder)
   if (found?.kind !== kind || found.token !== token || found.conflicts.length) return 'stale'
+  const marks = withMarksToo === true ? [] : await marksToCommit(repo)
+  if (marks.length) return { marks }
   // The configured hooks stay, as for a commit, and Git's own message is taken without an editor.
   const result = await git(repo.top, [`--git-dir=${repo.gitDir}`, `--work-tree=${repo.top}`, ...filters, kind, '--continue'],
     120_000, undefined, { localObjectsOnly: true, env: { GIT_EDITOR: 'true' } })
@@ -373,11 +412,11 @@ function committedDiff(range: CommittedRange, options: string[], paths: string[]
   return [...diff, ...options, '-M', '--no-color', '--no-ext-diff', '--no-textconv', ...refs, '--', ...paths]
 }
 
-async function committedChanges(repo: Repo, comparison?: unknown): Promise<Pick<BranchChanges, 'committed' | 'base'>> {
+async function committedChanges(repo: Repo, comparison?: unknown): Promise<Pick<BranchChanges, 'committed' | 'base' | 'unread'>> {
   const range = await committedRange(repo, comparison)
   if (!range) return { committed: [], base: null }
   const out = await gitIn(repo, committedDiff(range, ['--raw', '--numstat', '-z']))
-  return out.ok ? { committed: parseNumstat(out.out), base: range.label } : { committed: [], base: null }
+  return out.ok ? { committed: parseNumstat(out.out), base: range.label } : { committed: [], base: null, unread: true }
 }
 
 /**
@@ -389,10 +428,11 @@ async function newFileText(root: string, path: string): Promise<string | 'binary
   const file = join(root, path)
   try {
     // Never through a link: it could point anywhere.
+    await realInside(root, dirname(file))
     const found = await lstat(file)
     if (!found.isFile() || found.size > NEW_FILE_MAX) return null
-    const real = await realpath(file)
-    const inside = relative(await realpath(root), real)
+    const [top, real] = await realInside(root, file)
+    const inside = relative(top, real)
     if (!inside || !staysInsideFolder(inside)) return null
     const data = await readFile(real)
     return data.includes(0) ? 'binary' : data.toString('utf8')
@@ -457,13 +497,19 @@ export async function checkedOutBranch(folder: unknown): Promise<string | undefi
   return ref.ok ? ref.out.trim() : undefined
 }
 
-/** The changes of a session's folder. None outside git, or when git cannot tell. */
+/** The changes of a session's folder. None outside git; marked unread when the folder or git cannot tell. */
 export async function branchChanges(folder: unknown, scope?: unknown, comparison?: unknown): Promise<BranchChanges> {
+  // A folder named by its share is not looked at (see isNetworkPath): that says nothing of its changes.
+  if (typeof folder === 'string' && isHere(folder) && isNetworkPath(folder)) return { ...NONE, unread: true }
   if (!folderOk(folder)) return NONE
+  // Gone: looking up from it would find a repository around it, and tell its changes as these.
+  if (!(await stat(folder).catch(() => null))) return { ...NONE, unread: true }
   const repo = await repoOf(folder)
   if (!repo) return NONE
   if (comparison !== undefined) return { uncommitted: [], ...await committedChanges(repo, comparison) }
   const head = await gitIn(repo, ['rev-parse', '--verify', '--quiet', 'HEAD'], 10_000)
+  // Status 1 is "no commit yet"; any other failure says nothing, and comparing with nothing would list every file as new.
+  if (!head.ok && head.code !== 1) return { ...NONE, unread: true }
   const compare = !head.ok && scope !== 'staged' && scope !== 'unstaged'
     ? await emptyComparison(repo) : uncommittedArgs(scope)
   const [tracked, untracked, committed] = await Promise.all([
@@ -478,7 +524,9 @@ export async function branchChanges(folder: unknown, scope?: unknown, comparison
     if (text !== null && text !== 'binary') read += text.length
     uncommitted.push(describeNewFile(path, text))
   }
-  return { uncommitted, ...committed, ...((untracked?.length ?? 0) > NEW_FILES_MAX ? { more: true as const } : {}) }
+  const unread = !tracked.ok || (scope !== 'staged' && !untracked) || committed.unread
+  return { uncommitted, ...committed, ...((untracked?.length ?? 0) > NEW_FILES_MAX ? { more: true as const } : {}), ...(unread ? { unread: true as const } : {}),
+    ...(tracked.partial || tracked.err === TRUST_FIRST ? { untrusted: true as const } : {}) }
 }
 
 const CONTEXT_BATCH = 50
@@ -646,10 +694,11 @@ async function workingSide(repo: Repo, folder: string, path: string, max: number
   if (!listed.ok || !listed.out.split('\0').includes(path)) return null
   const file = join(repo.top, path)
   try {
+    await realInside(folder, dirname(file))
     const info = await lstat(file)
     if (!info.isFile() || info.size > max) return 'unavailable'
-    const real = await realpath(file)
-    if (!insidePath(toSlash(relative(await realpath(folder), real)))) return 'unavailable'
+    const [root, real] = await realInside(folder, file)
+    if (!insidePath(toSlash(relative(root, real)))) return 'unavailable'
     const data = await readBoundedFile(real, max)
     return data === null ? 'unavailable' : data.toString('base64')
   } catch (e) {

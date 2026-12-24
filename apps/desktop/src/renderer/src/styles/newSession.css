@@ -2,12 +2,17 @@
 .new-page { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .worktree-creating { justify-content: center; align-items: center; gap: 8px; color: var(--muted); }
 .worktree-draft-status { color: var(--muted); font-size: 11px; }
-.worktree-cleanup { color: var(--ink); }
+.worktree-cleanup, .archive-command { color: var(--ink); }
+.archive-command::backdrop { background: var(--backdrop); }
+.archive-command p { margin: 10px 0; font-size: 13px; }
+.archive-command .archive-output { margin-top: 8px; max-height: 30vh; }
 .worktree-cleanup-age { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-size: 13px; color: var(--muted); }
 .worktree-cleanup::backdrop { background: var(--backdrop); }
 .worktree-cleanup-list { padding: 0; margin: 0; list-style: none; }
 .worktree-cleanup-list label { display: flex; align-items: center; gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--line); }
 .worktree-cleanup-list span { min-width: 0; }
+.worktree-cleanup-apart { font-size: 13px; }
+.worktree-cleanup-apart li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--line); }
 .worktree-cleanup-list small { display: block; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .worktree-cleanup-kept { margin-top: 10px; }
 .worktree-cleanup-kept summary { cursor: pointer; color: var(--muted); }
@@ -23,6 +28,14 @@
 /* Only for the keyboard (never for the pointer): where it is has to be seen, as on the other buttons. */
 .pick-item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .pick-item[aria-checked='true'] { background: var(--accent-soft); }
+/* Another agent for the same message: shown on its row under the pointer or with the focus, and once added. */
+.pick-row { position: relative; display: flex; }
+.pick-item.also { background: var(--accent-soft); padding-right: 36px; }
+.also-toggle { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: inherit; font: inherit; font-size: 11px; padding: 2px 8px; white-space: nowrap; opacity: 0; }
+.pick-row:hover .also-toggle, .pick-row:focus-within .also-toggle, .also-toggle.on { opacity: 1; }
+.pick-row:hover .also-toggle:disabled, .pick-row:focus-within .also-toggle:disabled { opacity: .5; }
+.also-toggle.on { right: 1px; border-color: transparent; background: transparent; padding: 2px 6px; font-size: inherit; color: var(--accent); font-weight: 800; }
+.also-toggle.on:hover { border-color: var(--line); }
 .pick-item.more { color: var(--muted); border-top: 1px solid var(--line); border-radius: 0 0 6px 6px; margin-top: 2px; }
 .clone-form { display: flex; flex-direction: column; gap: 5px; padding: 6px 4px 2px; border-top: 1px solid var(--line); }
 .clone-form .pick-filter { margin-bottom: 0; }
@@ -30,6 +43,9 @@
 .clone-place .pick-filter { flex: 1 1 auto; min-width: 0; }
 .clone-place button, .clone-actions button:not(.primary) { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 6px 12px; color: inherit; font: inherit; }
 .clone-actions { display: flex; gap: 6px; }
+.far-folder .clone-actions { flex-wrap: wrap; }
+.far-folder .clone-actions button { white-space: nowrap; }
+.far-folder .pick-list { max-height: 220px; overflow-y: auto; }
 .clone-form .hint { overflow-wrap: anywhere; white-space: pre-wrap; }
 .clone-problem, .clone-error { color: var(--warn); }
 .pick-item.agent.missing .pi-label { color: var(--muted); }

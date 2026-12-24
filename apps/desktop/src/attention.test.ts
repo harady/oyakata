@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { attentionMarks, delegated, goalChanged, notePrompt, noteState, noteStatus, notifyItemAsk, seen, startAttention, turnEndedAt } from './main/attention.ts'
+import { attentionMarks, delegated, goalChanged, notePrompt, noteState, noteStatus, notifyItemAsk, notifyMissedTasks, notifyTaskWaits, seen, startAttention, turnEndedAt } from './main/attention.ts'
 
 test('session announcements batch changes once, even with notifications off, and repeat for a new turn', ({ mock }) => {
   mock.timers.enable({ apis: ['setTimeout'] })
@@ -51,6 +51,33 @@ test('a muted project is not notified of, in a worktree of it too', () => {
   for (const id of ['muted', 'muted-tree', 'heard']) noteStatus(id, 'working', 'needs-approval')
   assert.deepEqual(told, ['phone heard', 'heard'])
   assert.deepEqual(['muted', 'muted-tree', 'heard'].filter((id) => !attentionMarks().unread.includes(id)), [])
+})
+
+test('a session waiting for its folder to be trusted says so, with the whole folder', () => {
+  const told: { title: string; body: string }[] = []
+  let language: 'en' | 'ja' = 'en'
+  startAttention({
+    looking: () => false, changed: () => {}, language: () => language,
+    notify: () => {}, sound: () => {}, push: ({ title, body }) => told.push({ title, body }),
+  })
+  const tree = { root: '/code/web', path: '/code/trees/web-a', branch: 'a' }
+  noteState({
+    sessions: [
+      { id: 'trust-en', title: 'Docs', vendor: 'claude', cwd: '/code/docs' },
+      { id: 'trust-ja', title: 'Web', vendor: 'codex', cwd: tree.path, worktree: tree },
+      { id: 'trust-not', title: 'Api', vendor: 'claude', cwd: '/code/api' },
+    ],
+    settings: {},
+  })
+  noteStatus('trust-en', 'not-started', 'needs-approval', 'trust')
+  noteStatus('trust-not', 'working', 'needs-approval')
+  language = 'ja'
+  noteStatus('trust-ja', 'not-started', 'needs-approval', 'trust')
+  assert.deepEqual(told, [
+    { title: 'Docs - Waiting for you to trust the folder', body: '/code/docs' },
+    { title: 'Api - Claude needs you', body: 'In api' },
+    { title: 'Web - フォルダーの信頼を待っています', body: '/code/web' },
+  ])
 })
 
 test('incomplete saved entries neither stop notifications nor mute what the sidebar shows as heard', () => {
@@ -207,6 +234,42 @@ test('the end of the person\'s turn is kept while unread, whatever another agent
   assert.equal(turnEndedAt('untimed'), undefined)
 })
 
+
+test('scheduled tasks that did not run are told of once for all of them, by name when it is one', () => {
+  const told: string[] = []
+  startAttention({ looking: () => false, changed: () => {}, language: () => 'en', notify: (note) => told.push(`${note.sessionId} ${note.title}`), sound: () => told.push('sound') })
+  const [docs, api, quiet] = ['docs', 'api', 'quiet'].map((name) => ({ name, cwd: `/code/${name}` })) as [{ name: string; cwd: string }, { name: string; cwd: string }, { name: string; cwd: string }]
+  const muted = { repositoryPreferences: [{ folder: '/code/quiet', muted: true }] }
+  noteState({ sessions: [], settings: muted })
+  notifyMissedTasks([docs, api, quiet])
+  notifyMissedTasks([docs, quiet])
+  notifyMissedTasks([quiet])
+  assert.deepEqual(told.splice(0), ['scheduled:missed 2 scheduled tasks did not run', 'scheduled:missed docs - did not run'])
+  noteState({ sessions: [], settings: { notifyNeedsYou: 'sound' } })
+  notifyMissedTasks([docs, api])
+  assert.deepEqual(told.splice(0), ['sound'])
+  noteState({ sessions: [], settings: { notifyNeedsYou: false } })
+  notifyMissedTasks([docs])
+  assert.equal(told.length, 0)
+})
+
+test('a scheduled prompt that waits for its session is told of as that session, by why it waits', () => {
+  const told: string[] = []
+  startAttention({ looking: () => false, changed: () => {}, language: () => 'en', notify: (note) => told.push(`${note.sessionId} ${note.title} | ${note.body}`), sound: () => told.push('sound') })
+  const sessions = [{ id: 'quiet', vendor: 'claude', cwd: '/code/quiet' }, { id: 'loud', vendor: 'claude', cwd: '/code/loud' }]
+  const muted = { repositoryPreferences: [{ folder: '/code/quiet', muted: true }] }
+  noteState({ sessions, settings: muted })
+  notifyTaskWaits({ name: 'Look', sessionId: 'loud', draft: true })
+  notifyTaskWaits({ name: 'Look', sessionId: 'loud', draft: false })
+  notifyTaskWaits({ name: 'Look', sessionId: 'quiet', draft: true })
+  notifyTaskWaits({ name: 'Look', sessionId: 'gone', draft: true })
+  assert.deepEqual(told.splice(0), ['loud Look - waiting to be sent | There is unsent text in the input box', 'loud Look - waiting to be sent | It is sent once the session is free'])
+  noteState({ sessions, settings: { notifyNeedsYou: 'sound' } })
+  notifyTaskWaits({ name: 'Look', sessionId: 'loud', draft: true })
+  noteState({ sessions, settings: { notifyNeedsYou: false } })
+  notifyTaskWaits({ name: 'Look', sessionId: 'loud', draft: true })
+  assert.deepEqual(told, ['sound'])
+})
 
 test('an item\'s question is told the way a session that needs the person is, and not while Your turn is in front', () => {
   const told: string[] = []
