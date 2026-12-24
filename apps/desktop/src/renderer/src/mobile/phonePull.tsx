@@ -84,7 +84,7 @@ export function PhoneMerge(props: { sessionId: string; pull: MobilePull; onChang
     if (!pull || !act || sending || (act !== 'auto-off' && !chosen)) return
     setSending(true)
     setSaid(undefined)
-    const done = await askOfPull(sessionId, { act, number, head: pull.head, base: pull.base, login: pull.login, ...(act === 'auto-off' ? {} : { method: chosen }) })
+    const done = await askOfPull(sessionId, { act, number, head: pull.head, base: pull.base, login: pull.login, ...(act === 'auto-off' ? {} : { method: chosen }), ...(pull.failing ? { failing: true } : {}) })
     // Also when this screen was left meanwhile: the list under it says how the pull request stands.
     onChanged()
     if (gone.current) return

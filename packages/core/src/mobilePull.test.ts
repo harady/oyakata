@@ -48,9 +48,17 @@ test('that a review arrived is kept with it, and who opened the pull request is 
 })
 
 test('other commits, another branch to go into or another account: not what was shown', () => {
-  const now = { head, base: 'main', login: 'dana' }
+  const now = { act: 'merge' as const, head, base: 'main', login: 'dana' }
   assert.equal(pullChangedSince({ ...now, login: 'Dana' }, now), null)
   assert.match(pullChangedSince(now, { ...now, head: 'b'.repeat(40) })!, /new commits/)
   assert.match(pullChangedSince(now, { ...now, base: 'release' })!, /another branch/)
   assert.match(pullChangedSince(now, { ...now, login: 'eve' })!, /account/)
+})
+
+test('held back, or a check not passed, since it was shown: not merged, but auto-merge can be turned on', () => {
+  const asked = { act: 'merge' as const, head, base: 'main', login: 'dana' }
+  assert.match(pullChangedSince(asked, { ...asked, blocker: 'blocked' })!, /does not let it merge/)
+  assert.equal(pullChangedSince({ ...asked, act: 'auto-on' }, { ...asked, blocker: 'blocked' }), null)
+  assert.match(pullChangedSince(asked, { ...asked, failing: true })!, /has not passed/)
+  assert.equal(pullChangedSince({ ...asked, failing: true }, { ...asked, failing: true }), null)
 })
