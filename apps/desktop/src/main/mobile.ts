@@ -152,7 +152,7 @@ export interface MobileHooks {
    */
   composerList(sessionId: string, kind: 'commands' | 'files' | 'quick-commands'): Promise<unknown[]>
   /** What a session's folder has changed, or the diff of one file of it, to read (see phoneChanges.ts). */
-  changes(sessionId: string, file: MobileFileAsk | undefined, phone: string): Promise<PhoneChangesAnswer>
+  changes(sessionId: string, file: MobileFileAsk | undefined, phone: string, anew: boolean): Promise<PhoneChangesAnswer>
   /** The description, comments and reviews of the pull request of a session's branch, to read (see phoneChanges.ts). */
   prActivity(sessionId: string): Promise<MobileActivity | null>
   /** Words the person wrote on that pull request, posted to GitHub as the account they were shown. */
@@ -771,7 +771,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const sessionId = query.get('session') ?? ''
     const file = parseMobileFileAsk(query)
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(sessionId) || file === null) return send(res, 400, { error: 'Not something a phone can ask.' })
-    return send(res, 200, await hooks.changes(sessionId, file, device.id))
+    return send(res, 200, await hooks.changes(sessionId, file, device.id, query.get('pull') === 'anew'))
   }
   if (req.method === 'GET' && url === '/api/pr-activity' && hooks) {
     const sessionId = new URL(req.url ?? '/', 'http://phone').searchParams.get('session') ?? ''

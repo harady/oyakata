@@ -34,6 +34,7 @@ import { makePhonePull, phoneCanMakePull, phoneNewPull, phonePullWords } from '.
 import { phonePush, phonePushArrived, pushFromPhone } from './phonePush'
 import { phoneCommit } from './phoneCommit'
 import { phonePull, phonePullAct, phoneReview } from './phonePull'
+import { tiedPullRequests } from './pullRequests'
 import { changesElsewhere, fileElsewhere, folderElsewhere, isElsewhere } from './phoneElsewhere'
 import { phoneHistory, phonePastDetails, phoneResume } from './phoneHistory'
 import { phoneFile, phoneFolder } from './phoneFiles'
@@ -352,10 +353,10 @@ export function startPhone({ phoneTerminal, recentOutput }: {
         }
         return [...streamCommands(sessionId), ...acpCommands(sessionId), ...discoveredCommands(session.vendor, session.cwd, session.account?.folder)]
       },
-      changes: (sessionId, file, phone) => {
+      changes: (sessionId, file, phone, anew) => {
         const session = sessionById(sessionId)
         if (isElsewhere(session)) return changesElsewhere(() => sessionById(sessionId), phone, file)
-        return phoneChanges(session?.cwd, file, session?.worktree, (branch) => phoneCanMakePull(session?.cwd, session?.worktree, branch))
+        return phoneChanges(session?.cwd, file, session?.worktree, (branch) => phoneCanMakePull(session?.cwd, session?.worktree, branch), anew ? tiedPullRequests(parseState(appState())?.sessions ?? []) : undefined)
       },
       prActivity: (sessionId) => {
         const session = sessionById(sessionId)

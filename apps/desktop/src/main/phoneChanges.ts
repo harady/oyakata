@@ -8,7 +8,10 @@ import { mobileActivity, mobileChanges, mobileChecks, mobileFileDiff, phonePathH
 import { branchChanges, changeDiff, checkedOutBranch, repoOf } from './changes'
 import { phoneUnsent } from './phonePush'
 import { commitStamp } from './phoneStamp'
-import { heldPullRequest, listPullRequestReviewComments, pullRequestActivity, pullRequestReviewActor, resolvedThreads, reviewResource, writePullRequestReviewComment } from './pullRequests'
+import { heldPullRequest, listPullRequestReviewComments, pullRequestActivity, pullRequestReviewActor, resolvedThreads, readPullRequestAnew, reviewResource, writePullRequestReviewComment, type TiedPullRequest } from './pullRequests'
+
+/** The phone waits no longer than this for GitHub. */
+const ANEW_MOST_MS = 8_000
 
 /** `unsent`: how many commits are not on origin; `noOrigin`: there is no address to push them to. `canMake`: the branch is on origin and has no pull request, so one can be made. */
 export type PhoneChangesAnswer = { changes: MobileChanges; pull?: MobilePull; checks?: MobileChecks; unsent?: number; noOrigin?: true; canMake?: true } | { diff: MobileFileDiff | null }
@@ -42,9 +45,16 @@ export async function phoneComment(folder: string | undefined, worktree: { root:
   return writePullRequestReviewComment(target.root, asked.number, { login, body, above, url: target.url, ...(replyTo ? { kind: 'reply', id: replyTo } : { kind: 'comment' }) })
 }
 
-/** The changes of a session's folder, or with `file` the diff of that one; a null diff cannot be shown line by line. `canMakePull`: see phoneCanMakePull. */
-export async function phoneChanges(folder: string | undefined, file?: MobileFileAsk, worktree?: { root: string }, canMakePull?: (branch: string | undefined) => Promise<boolean>): Promise<PhoneChangesAnswer> {
+/** The changes of a session's folder, or with `file` the diff of that one; a null diff cannot be shown line by line. `canMakePull`: see phoneCanMakePull. `anew`: its pull request is read of GitHub first; the pull requests tied by hand (see tiedPullRequests). */
+export async function phoneChanges(folder: string | undefined, file?: MobileFileAsk, worktree?: { root: string }, canMakePull?: (branch: string | undefined) => Promise<boolean>, anew?: TiedPullRequest[]): Promise<PhoneChangesAnswer> {
   if (!file) {
+    const now = anew && worktree && (await checkedOutBranch(folder))
+    if (now) {
+      // GitHub may be slow: then what was read before is told.
+      let late: NodeJS.Timeout | undefined
+      await Promise.race([readPullRequestAnew(worktree.root, now, anew), new Promise((done) => (late = setTimeout(done, ANEW_MOST_MS)))])
+      clearTimeout(late)
+    }
     const changes = mobileChanges(await branchChanges(folder))
     const repo = folder && changes.uncommitted.length ? await repoOf(folder) : null
     if (repo) changes.stamp = await commitStamp(repo.top, changes.uncommitted, !!changes.more)
