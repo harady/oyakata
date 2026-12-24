@@ -9,6 +9,8 @@ export const PHONE_HISTORY_FIRST = 32
 export const PHONE_HISTORY_STEP = 100
 /** The most rows a phone is sent. */
 export const PHONE_HISTORY_MAX = 1000
+/** The longest search a phone may ask for. */
+export const HISTORY_WORD_MAX = 200
 /** From how many letters the text of the conversations is searched too, as on the computer. */
 export const HISTORY_TEXT_FROM = 2
 
@@ -65,7 +67,7 @@ export type MobileResume = { ok: true; sessionId: string } | { ok: false; error:
 
 export function parseMobileHistoryAsk(raw: unknown): MobileHistoryAsk | null {
   const { word, limit, text, agents } = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
-  if (typeof word !== 'string' || word.length > 200 || typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1) return null
+  if (typeof word !== 'string' || word.length > HISTORY_WORD_MAX || typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1) return null
   return { word: word.trim(), limit: Math.min(limit, PHONE_HISTORY_MAX), ...(text === true ? { text: true as const } : {}), ...(agents === true ? { agents: true as const } : {}) }
 }
 

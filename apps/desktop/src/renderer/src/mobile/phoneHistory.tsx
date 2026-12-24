@@ -3,7 +3,7 @@
 // nothing of it is kept in the phone's browser.
 
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react'
-import { HISTORY_TEXT_FROM, PHONE_HISTORY_FIRST, PHONE_HISTORY_MAX, PHONE_HISTORY_STEP, vendorById, type MobileHistory, type MobilePastConversation, type MobilePastDetails } from '@oyakata/core'
+import { HISTORY_TEXT_FROM, HISTORY_WORD_MAX, PHONE_HISTORY_FIRST, PHONE_HISTORY_MAX, PHONE_HISTORY_STEP, vendorById, type MobileHistory, type MobilePastConversation, type MobilePastDetails } from '@oyakata/core'
 import { BODY_SEARCH_SECONDS } from '../../../shared/api'
 import { AgentMark } from '../agentMark'
 import { t } from '../i18n'
@@ -100,7 +100,7 @@ export function PhoneHistory(props: { connected: boolean; link: React.ReactNode;
         {props.link}
       </header>
       <div className="phone-past-search">
-        <input type="search" value={query} placeholder={t('Search conversations')} aria-label={t('Search conversations')} autoComplete="off" autoCapitalize="off" spellCheck={false} onChange={(e) => setQuery(e.currentTarget.value)} />
+        <input type="search" value={query} maxLength={HISTORY_WORD_MAX} placeholder={t('Search conversations')} aria-label={t('Search conversations')} autoComplete="off" autoCapitalize="off" spellCheck={false} onChange={(e) => setQuery(e.currentTarget.value)} />
       </div>
       {note && <p className="phone-past-note" role="status">{note}</p>}
       {(failed || !connected) && (

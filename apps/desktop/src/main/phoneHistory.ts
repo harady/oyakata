@@ -139,6 +139,8 @@ export async function phoneResume(vendor: HistoryVendor, id: string, parts: Phon
   const now = parts.state()
   const meanwhile = open(now)
   if (meanwhile) return meanwhile
+  // The one put away was removed meanwhile: its folder was looked at, and the record may be of another.
+  if (put && now && !sessionOfConversation(now, vendor, id)) return phoneResume(vendor, id, parts)
   let sessionId = ''
   parts.change((state) => {
     const again = sessionOfConversation(state, vendor, id)

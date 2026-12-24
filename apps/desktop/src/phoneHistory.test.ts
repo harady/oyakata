@@ -76,6 +76,16 @@ test('one that is open is shown, whatever else is in the way; one put away is br
   assert.ok(!state.sessions[0]!.archived && state.sessions.length === 1)
 })
 
+test('one put away and removed while its folder is looked at: the folder of the record is looked at too', async () => {
+  const put = { ...state, sessions: [session(1, { archived: true, cwd: '/work/elsewhere' })] }
+  let looks = 0
+  const bare = state
+  // There at the first look, gone after it.
+  const r = await phoneResume('claude', id(1), parts({ state: () => (looks++ ? state : put), stillPaired: () => { world.trusted = false; return true } }))
+  assert.ok(!r.ok && /not trusted/.test(r.error), JSON.stringify(r))
+  assert.equal(state, bare)
+})
+
 test('with something in the way it says what, and changes nothing', async () => {
   const before = state
   const stopped = async (change: Partial<typeof world>, said: RegExp, more = {}) => {
