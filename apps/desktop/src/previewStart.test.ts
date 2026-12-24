@@ -48,15 +48,32 @@ test('a preview whose port is taken gets another, unless its script would go on 
     await writeFile(join(cwd, 'package.json'), '{')
     await stays(PORT_UNKNOWN(port), 'npm', ['run', 'dev'])
 
-    // Free: started as written, whatever the script says.
+  } finally {
     taken.close()
-    await once(taken, 'close')
-    for (const autoPort of [undefined, true, false]) {
-      const started = await start('npm', ['run', 'fixed'], autoPort)
-      assert.deepEqual([started.port, started.args], [port, ['run', 'fixed']])
+    await rm(cwd, { recursive: true, force: true })
+  }
+})
+
+test('a preview whose port is free starts there as written, whatever its script is', async () => {
+  const cwd = await mkdtemp(join(tmpdir(), 'oyakata-preview-'))
+  const probe = createServer().listen(0, '127.0.0.1')
+  try {
+    await once(probe, 'listening')
+    const { port } = probe.address() as AddressInfo
+    probe.close()
+    await once(probe, 'close')
+    await writeFile(join(cwd, 'package.json'), JSON.stringify({ scripts: { fixed: `vite --port ${port}` } }))
+    for (const [executable, ...args] of [
+      ['npm', 'run', 'fixed'], ['pnpm', '--filter', 'web', 'dev'], ['yarn', 'workspace', 'web', 'dev'], ['npm', 'run', 'missing'], ['npm', 'run', 'dev', '--', '--port', String(port)],
+    ] as [string, ...string[]][]) {
+      for (const autoPort of [undefined, true, false]) {
+        const started = await previewStart({ executable, args, autoPort, cwd, port })
+        started.release()
+        assert.deepEqual([started.port, started.args], [port, args], `${executable} ${args.join(' ')}, autoPort ${autoPort}`)
+      }
     }
   } finally {
-    if (taken.listening) taken.close()
+    if (probe.listening) probe.close()
     await rm(cwd, { recursive: true, force: true })
   }
 })
