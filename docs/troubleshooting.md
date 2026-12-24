@@ -98,6 +98,12 @@ Oyakata stops fetching submodules a minute after it began making the worktree, c
 
 A session can start in a folder whose path starts with `\\`, such as one on a network share, but this is not tested, and Oyakata does not read such paths itself: it shows neither the folder's changes nor its worktrees. For those, connect the share to a drive letter (**Map network drive** in File Explorer) and choose the folder there, such as `Y:\project`; it is slower than a local disk, and a drive that is disconnected shows as a missing folder until it is back. A folder inside WSL is another matter: see [Using Oyakata with WSL](wsl.md).
 
+## On a Mac, a window offers to install the command line developer tools
+
+macOS opens it when a program runs `git` and Git is not installed. Oyakata does not run `git` on such a Mac. Codex runs `git` itself, with or without Oyakata, so the window can still open when you use Codex in a Git repository.
+
+Install Git, with the button in that window or any other installer, and the window no longer opens. If **Changes** still says that Git was not found, quit Oyakata completely and open it again.
+
 ## On Linux, the app does not start or shows boxes for Japanese
 
 - **The AppImage says that AppImages require FUSE** or prints `dlopen(): error loading libfuse.so.2`. On Ubuntu 24.04 and 26.04, run `sudo apt install libfuse2t64` and launch the AppImage again. For other systems, see [Install and update](install-and-update.md#linux).
