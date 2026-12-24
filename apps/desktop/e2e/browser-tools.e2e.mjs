@@ -241,18 +241,25 @@ try {
   const hung = await never
   check('and the one that never ends is answered', hung.ok === false && /in time/.test(hung.message), JSON.stringify(hung))
 
-  // The person closes the tab while a press is still waited for: at once, and once the app has looked how the page is.
+  // The page goes while a press is still waited for: before the app looks how it is (0.4 seconds; too soon for a
+  // press on the tab here, so it is closed from inside), and later, by the person.
   for (const [when, ms] of [['at once', 0], ['a moment later', 1000]]) {
     await call('open', `${address}leave`)
     const link = Number((await call('snapshot')).message.match(/\[(\d+)\] a "Go on"/)?.[1])
     const asked = neverAsked
+    if (!ms) await app.evaluate(({ webContents }) => {
+      const guest = webContents.getAllWebContents().find((w) => w.getType() === 'webview')
+      guest.once('did-start-loading', () => setTimeout(() => guest.close(), 100))
+      globalThis.oyakataTestPageGone = new Promise((resolve) => guest.once('destroyed', () => resolve(Date.now())))
+    })
     const going = call('click', String(link))
     check('the press starts a load', await until(() => neverAsked > asked, 10000))
     await new Promise((r) => setTimeout(r, ms))
-    await page.locator('.pane .tab.web-tab').first().click({ button: 'middle' })
-    const closedAt = Date.now()
+    if (ms) await page.locator('.pane .tab.web-tab').first().click({ button: 'middle' })
+    const closedAt = ms ? Date.now() : await app.evaluate(() => globalThis.oyakataTestPageGone)
     const ended = await going
     check(`a call whose tab is closed ${when} is answered soon`, typeof ended.message === 'string' && Date.now() - closedAt < 4000, `${Date.now() - closedAt} ms ${JSON.stringify(ended)}`)
+    if (!ms) await page.locator('.pane .tab.web-tab').first().click({ button: 'middle', timeout: 5000 }).catch(() => {})
     await until(async () => (await page.locator('webview').count()) === 0)
     // Longer than the app's own look at the page: an error there fails the check at its end.
     await new Promise((r) => setTimeout(r, 600))
