@@ -584,6 +584,8 @@ try {
   await dialog.getByRole('button', { name: 'Close' }).click()
   check('with all that was said, once, here too', await until(async () => isHereNow() && whole(await wholeChat()) && (await chat()).includes('Got it: home again'), 60_000), await pane())
 
+  // On a branch of its own: the one before went on there.
+  git(local, 'switch', '-q', '-c', 'tidy-login')
   await checkCodexMove({ app, page, check, until, title: 'Tidy the login', session: () => session('s_codex'), place, machine, there, inThere, codexHere, codexThere: `${home}/.codex`, record: codexRecord, plain, say, shotsDir, systemThere })
 } catch (err) {
   check('the check ran to its end', false, String(err?.stack ?? err))
