@@ -27,6 +27,29 @@ export function downloadsOnMac(status: UpdateStatus, found: string | undefined):
   return status.kind !== 'ready' || (!!found && found !== status.version)
 }
 
+/**
+ * On a Mac, a version other than the one ready, from its download to Squirrel's unpacking of it.
+ * While it downloads, the one ready stays unpacked, and Restart installs it at once. Once it is
+ * downloaded, Squirrel unpacks it (when updates install on quit), the one before gone meanwhile:
+ * a restart asked for then waits until Squirrel says it is unpacked. Whatever ends the way (a failed
+ * download, Squirrel's error, too long a wait) forgets a restart asked for: none comes later unasked.
+ */
+export interface MacUnpack { downloading: boolean; unpacking: boolean; restartAsked: boolean }
+export const MAC_UNPACK_NONE: MacUnpack = { downloading: false, unpacking: false, restartAsked: false }
+export type MacUnpackEvent = 'download' | 'downloaded' | 'downloaded-unstaged' | 'unpacked' | 'ended' | 'restart'
+
+/** The next state, and whether to restart now. */
+export function onMacUnpack(state: MacUnpack, event: MacUnpackEvent): { state: MacUnpack; restartNow: boolean } {
+  switch (event) {
+    case 'download': return { state: { downloading: true, unpacking: false, restartAsked: false }, restartNow: false }
+    case 'downloaded': return { state: { downloading: false, unpacking: state.downloading, restartAsked: false }, restartNow: false }
+    case 'downloaded-unstaged': return { state: MAC_UNPACK_NONE, restartNow: false }
+    case 'unpacked': return { state: MAC_UNPACK_NONE, restartNow: state.unpacking && state.restartAsked }
+    case 'ended': return { state: MAC_UNPACK_NONE, restartNow: false }
+    case 'restart': return state.unpacking ? { state: { ...state, restartAsked: true }, restartNow: false } : { state, restartNow: true }
+  }
+}
+
 /** A newer version is offered for download or starts downloading. One ready stays offered. */
 export function onAvailable(status: UpdateStatus, version: string, download = true): UpdateStatus {
   if (status.kind === 'ready') return status
