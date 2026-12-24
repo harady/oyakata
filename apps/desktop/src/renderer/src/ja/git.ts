@@ -102,6 +102,7 @@ export const git: Readonly<Record<string, string>> = {
   'Codex on this computer is too old to go on with this conversation. Update it, then try again.': 'このコンピューターの Codex が古いため、この会話を引き継げません。更新してから、もう一度お試しください。',
   'Codex here did not take the conversation, so it stays where it was.': 'このコンピューターの Codex に会話を渡せなかったので、会話は元の作業場所のままです。',
   'Codex here did not take the conversation, so it stays where it was. A worktree made for it is still there:': 'このコンピューターの Codex に会話を渡せなかったので、会話は元の作業場所のままです。移動用に作ったワークツリーが残っています：',
+  'Another machine answers to this name now, so the conversation stays where it was.': 'この名前で別のコンピューターが応答しているため、会話は元の作業場所のままです。',
   'The conversation was not found here.': 'このコンピューターに会話が見つかりません。',
   'Claude Code is not signed in there.': '移動先の Claude Code にサインインしていません。移動先でサインインしてから、もう一度お試しください。',
   'The new location could not be saved, so the conversation stays where it was. A worktree made for it is still there:': '移動先を保存できなかったので、会話は元の作業場所のままです。移動用に作ったワークツリーが残っています：',

@@ -20,7 +20,7 @@ import { processHasChild, runningBeyondHooks } from './quitBusy'
 import { stopKeepAwake } from './keepAwake'
 import { allPagesWithDrafts } from './pageLeaving'
 import { type AppWindow, closesToTray, hiddenWindow, openWindows, ptys, say, statuses } from './mainContext'
-import { stopMobile } from './mobile'
+import { stopMobile, unserveMobile } from './mobile'
 import { stopFarDownloads } from './farDownload'
 import { holdQuit, quitHeld } from './quitHold'
 import { setRelay } from './relay'
@@ -44,7 +44,7 @@ import { closeSideChats } from './sideChats'
  * whether to stop it; it says it is asking, or a page that does not answer (stuck, gone)
  * would keep the app from quitting, so without that word in a few seconds the app quits.
  */
-export const quitState = { agreed: false, asked: false, sessionEnds: false, farHostsStopped: false }
+export const quitState = { agreed: false, asked: false, sessionEnds: false, farHostsStopped: false, unserved: false }
 const QUIT_ASK_WAIT_MS = 3_000
 let quitAskTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -348,6 +348,13 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     if (stateWriting) return waitFor(stateWriting)
     const draftWrites = draftAttachments.flushing()
     if (draftWrites) return waitFor(draftWrites)
+    // What Tailscale serves of the phone's page is undone as the page goes.
+    // Windows shutting down is not held up for it.
+    if (!quitState.unserved) {
+      quitState.unserved = true
+      const unserving = quitState.sessionEnds ? null : unserveMobile()
+      if (unserving) return waitFor(unserving)
+    }
     // Left running for the next start (only in tests for now): its terminals, and their settings
     // files, stay. Quitting goes on once the host has been told.
     if (hostState.keepSessionsOnQuit && !hostState.left) {

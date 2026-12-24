@@ -36,6 +36,16 @@ export const CODEX_PERMISSION_TIMEOUT_SEC = 600
 export interface RelayScript {
   fileName: string
   content: string
+  /**
+   * On Linux and macOS, the file beside the script that curl reads the address from (`-K`), to be
+   * written readable by its user only.
+   */
+  config?: { fileName: string; content: string }
+}
+
+/** The curl config that gives the address, for a relay script of Linux or macOS (see RelayScript). */
+export function curlUrlConfig(endpoint: string): string {
+  return `url = "${endpoint}"\n`
 }
 
 /**
@@ -52,7 +62,8 @@ export function codexHookRelay(endpoint: string, platform: string): RelayScript 
   }
   return {
     fileName: 'codex-hook.sh',
-    content: `#!/bin/sh\nexec curl -s -m 3 -o /dev/null -X POST -H 'Content-Type: application/json' --data-binary @- '${endpoint}'\n`,
+    content: `#!/bin/sh\nexec curl -s -m 3 -o /dev/null -X POST -H 'Content-Type: application/json' --data-binary @- -K "$(dirname "$0")/codex-hook.curl"\n`,
+    config: { fileName: 'codex-hook.curl', content: curlUrlConfig(endpoint) },
   }
 }
 
@@ -72,7 +83,8 @@ export function codexPermissionRelay(endpoint: string, platform: string): RelayS
   }
   return {
     fileName: 'codex-permission.sh',
-    content: `#!/bin/sh\nexec curl -s -m ${wait} -X POST -H 'Content-Type: application/json' --data-binary @- '${endpoint}'\n`,
+    content: `#!/bin/sh\nexec curl -s -m ${wait} -X POST -H 'Content-Type: application/json' --data-binary @- -K "$(dirname "$0")/codex-hook.curl"\n`,
+    config: { fileName: 'codex-hook.curl', content: curlUrlConfig(endpoint) },
   }
 }
 

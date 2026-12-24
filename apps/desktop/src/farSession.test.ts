@@ -250,6 +250,28 @@ test('a file given to an agent there is sent whole, under a name of its own', { 
     for (const answer of [path, `${data}/sessions/one/given.bin`, { path }, null]) {
       await assert.rejects(putFarFile(answers(answer), far, 'one', { path, name: 'given.bin', bytes: bytes.length }), /not put where/)
     }
+    // Given only to the machine it is meant for, once that has said so.
+    await farEnv(here(), far)
+    const word = readFileSync(join(data, 'machine-word'), 'utf8').trim()
+    const known = await putFarFile(here(), far, 'three', { path, name: 'given.bin', bytes: bytes.length }, word)
+    assert.deepEqual(readFileSync(known), bytes)
+    let given = 0
+    const counted: StartFar = (command) => {
+      const program = here()(command)
+      const write = program.input.write.bind(program.input) as (chunk: Buffer, ...rest: unknown[]) => boolean
+      program.input.write = ((chunk: Buffer, ...rest: unknown[]) => { given += chunk.length; return write(chunk, ...rest) }) as typeof program.input.write
+      return program
+    }
+    await putFarFile(counted, far, 'three', { path, name: 'given.bin', bytes: bytes.length }, word)
+    assert.equal(given, bytes.length)
+    given = 0
+    await assert.rejects(putFarFile(counted, far, 'four', { path, name: 'given.bin', bytes: bytes.length }, 'of another'), /Another machine answers/)
+    assert.equal(given, 0)
+    const empty = join(data, 'empty.txt')
+    writeFileSync(empty, '')
+    await assert.rejects(putFarFile(here(), far, 'five', { path: empty, name: 'empty.txt', bytes: 0 }, 'of another'), /Another machine answers/)
+    assert.equal(readFileSync(await putFarFile(here(), far, 'five', { path: empty, name: 'empty.txt', bytes: 0 }, word), 'utf8'), '')
+    for (const folder of readdirSync(join(data, 'sessions', 'four'))) assert.deepEqual(readdirSync(join(data, 'sessions', 'four', folder)), [])
     await keepFarFilesOf(here(), far, ['two'])
     assert.equal(existsSync(first), false)
   } finally {

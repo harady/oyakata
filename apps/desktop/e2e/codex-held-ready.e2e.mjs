@@ -34,7 +34,7 @@ const show = (text) => process.stdout.write('\x1b[2J\x1b[H\x1b[?2004h' + text + 
 const box = (content) => show(content + '\r\n\r\n  model · ~/work')
 const readyBox = () => box('› \x1b[2mAsk Codex to do anything\x1b[22m')
 const relay = join(data, 'session-hooks', process.env.OYAKATA_SESSION_ID, process.platform === 'win32' ? 'codex-hook.cmd' : 'codex-hook.sh')
-const url = /["'](http:[^"']+)["']/.exec(readFileSync(relay, 'utf8'))?.[1]
+const url = /["'](http:[^"']+)["']/.exec((readFileSync(relay, 'utf8') + (existsSync(relay.replace(/[.](sh|cmd)$/, '.curl')) ? readFileSync(relay.replace(/[.](sh|cmd)$/, '.curl'), 'utf8') : '')))?.[1]
 const hook = (name, extra) => fetch(url, {
   method: 'POST', headers: { 'content-type': 'application/json' },
   body: JSON.stringify({ hook_event_name: name, session_id: 'test-conversation', ...extra }),

@@ -140,6 +140,8 @@ export interface SessionNewRequest {
    * Set by the app (see AGENT_ENDED_MARK), never from the request; it only lowers what the caller may.
    */
   callerEnded?: true
+  /** With `cwd` on another machine: which one answered to its name as the folder was looked for. Set by the app, never from the request. */
+  replacedSeen?: number
 }
 
 /** `oyakata open <file or folder>`: shown in the app, beside the session that asked. */
@@ -1056,7 +1058,11 @@ const post = (body, to, again, done) => {
   })
   req.end(body)
 }
-const call = (args, done) => post(JSON.stringify({ session, args, cwd: process.cwd() }), url, true, done)
+// The port the app is on now is read first; the one it started with only when nothing says another.
+const call = (args, done) => {
+  const moved = movedUrl(url)
+  post(JSON.stringify({ session, args, cwd: process.cwd() }), moved ?? url, !moved, done)
+}
 if (args[0] !== 'mcp') {
   call(args, (ok, message, exitCode) => {
     if (!ok) fail(message, exitCode)
