@@ -1,8 +1,8 @@
 // End-to-end check of a Claude Code chat on a Windows machine reached over SSH: a chat whose folder
 // is there (ssh://<host>/C:/...) starts what npm's `claude.cmd` there starts, in that folder, as
 // the user there; what is sent reaches it, its hooks reach the host there, and its answer shows.
-// Then the app closes and, opened again, shows the conversation read from its file there. Hidden
-// like layout.e2e.mjs.
+// Then the app closes and, opened again, shows the conversation read from its file there.
+// Removed, it is resumed from the History tab. Hidden like layout.e2e.mjs.
 //
 // The machine is this one, through its own OpenSSH server, as a host of ~/.ssh/config (see the
 // `ssh` job in .github/workflows/screen-checks.yml, and far-windows.e2e.mjs, which runs before it
@@ -14,12 +14,13 @@
 
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { changedRepository, checkChangesThere, gitIn } from './farChanges.mjs'
 import { checkFilesThere, nameFileInChat } from './farFiles.mjs'
+import { checkHistoryThere } from './farHistory.mjs'
 import { closeApp, tempFolder } from './testData.mjs'
 
 const host = process.platform === 'win32' ? process.argv[2] || null : null
@@ -67,6 +68,10 @@ const id = value('--session-id') ?? value('--resume') ?? 'none'
 const dir = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects', 'e2e-project')
 mkdirSync(dir, { recursive: true })
 const file = join(dir, id + '.jsonl')
+if (args.includes('--resume') && !existsSync(file)) {
+  console.error('No conversation found with session ID: ' + id)
+  process.exit(1)
+}
 let n = 0
 let last = null
 const record = (o) => {
@@ -252,6 +257,11 @@ try {
     mkdirSync(dirname(join(folder, name)), { recursive: true })
     writeFileSync(join(folder, name), text)
   }, place: `ssh://${host}/${slashed(folder)}`, chat: true })
+  const record = (id) => join(home, '.claude', 'projects', 'e2e-project', `${id}.jsonl`)
+  await checkHistoryThere(page, check, until, {
+    title: 'Chat on Windows', machine: host, said: answer,
+    readRecord: (id) => readFileSync(record(id), 'utf8'), deleteRecord: (id) => rmSync(record(id)),
+  })
 } finally {
   check('the app closes by itself', await closeApp(app, 'second'))
   there(`[Environment]::SetEnvironmentVariable('Path', ${pathBefore ? psText(pathBefore) : '$null'}, 'User')`)
