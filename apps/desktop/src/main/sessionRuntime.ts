@@ -54,6 +54,9 @@ import { sameFolder, worktreeForSetup } from './worktrees'
 /** Junie's own variable: the folder is trusted for this run. https://junie.jetbrains.com/docs/environment-variables.html */
 const JUNIE_TRUST = 'JUNIE_TRUST_PROJECT'
 
+/** Why an agent left running was not taken up, when nothing is wrong: its page starts it at once, loading its conversation. */
+export const STARTED_AGAIN = 'Started again'
+
 export function stopCodexProcess(p: Terminal): Promise<boolean> {
   return new Promise((done) => {
     const timer = setTimeout(() => done(false), 5000)
@@ -117,7 +120,7 @@ export function createSessionRuntime() {
     // it is ended, and the session starts again, loading its conversation, which replays it.
     if (req.stream && acpAgentArgs(req.vendor)) {
       await endLeft(got.terminal)
-      return { ok: false, error: 'Started again' }
+      return { ok: false, error: STARTED_AGAIN }
     }
     // Told to the page again; what the agent was started with stays.
     giveFolders(req, !!req.stream || terminalTakesFolders(req.vendor))
