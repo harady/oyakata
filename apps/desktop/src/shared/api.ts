@@ -705,7 +705,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   rewindClaudeFiles(req: { command: string; cwd: string; env?: Record<string, string>; conversation: string; messageId: string }): Promise<{ ok: boolean; output: string }>
   onData(listener: (sessionId: string, data: string, again: boolean, size?: TerminalSize) => void): () => void
   /** `error`: why a stream-mode session's process failed, when it said. */
-  onExit(listener: (sessionId: string, exitCode: number, error?: string, tail?: string) => void): () => void
+  /** `exitCode` is null for a session stopped from the app. */
+  onExit(listener: (sessionId: string, exitCode: number | null, error?: string, tail?: string) => void): () => void
   /**
    * A message from the chat to a stream-mode session. False when it is not running, or, with
    * `onlyAtRest`, when it is at work or has a message it has not begun on.

@@ -10,6 +10,7 @@ export function SessionResources(props: {
   onShowSession: (id: string) => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const closeButton = useRef<HTMLButtonElement>(null)
   const title = useId()
   const [read, setRead] = useState(0)
   const [stopping, setStopping] = useState<true | string>()
@@ -18,7 +19,11 @@ export function SessionResources(props: {
   const [restarting, setRestarting] = useState(false)
   const [restartError, setRestartError] = useState<string>()
   const [result, setResult] = useState<{ read: number; snapshot: SessionResourcesSnapshot | null }>()
-  useEffect(() => { dialog.current?.showModal() }, [])
+  useEffect(() => {
+    dialog.current?.showModal()
+    // Opening it puts the focus on its first button that can be pressed, which restarts the session host.
+    closeButton.current?.focus()
+  }, [])
   useEffect(() => {
     let live = true
     void window.oyakata.sessionResources().then(
@@ -104,7 +109,7 @@ export function SessionResources(props: {
           <button type="button" className="mini" onClick={() => void stopAll()} disabled={busy || !!stopping || restarting || !running.length}>{t('Stop all')}</button>
           <button type="button" className="mini" onClick={() => void restartHost()} disabled={!!stopping || restarting}>{t(restarting ? 'Restarting…' : 'Restart session host')}</button>
           <button type="button" className="mini" onClick={() => setRead(read + 1)} disabled={busy}>{t('Refresh')}</button>
-          <button type="button" className="mini" onClick={close} autoFocus aria-label={t('Close')} title={t('Close')}>×</button>
+          <button type="button" className="mini" ref={closeButton} onClick={close} aria-label={t('Close')} title={t('Close')}>×</button>
         </div>
       </header>
       {room && (
