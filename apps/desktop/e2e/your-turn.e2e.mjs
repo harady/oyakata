@@ -297,6 +297,12 @@ try {
   )
   await turn.click()
   check('it shows the answer to you, not the later one', await until(page, async () => (await box.locator('.turn-last').innerText()).includes('Which one should I use?')), await box.locator('.turn-last').innerText().catch(() => ''))
+  // A reply not sent yet outlives the page.
+  await reply.fill('Half a reply')
+  await page.reload()
+  await page.waitForSelector('.pane .xterm')
+  await turn.click()
+  check('a reply begun is there after the page is loaded again', await until(page, async () => (await reply.inputValue()) === 'Half a reply'), await reply.inputValue().catch(() => 'no box'))
 } finally {
   await app.close().catch(() => {})
 }
