@@ -161,6 +161,15 @@ test('a list that goes with its last item keeps what another window added to it,
   }
 })
 
+test('a list whose last item goes is not in the state any more; the sessions and the workbenches always are', () => {
+  for (const list of ['diffNotes', 'browserPages', 'pageNotes', 'farConversations', 'archivedWorkbenches'] as const) {
+    const before = { ...base, [list]: [{ id: 'x1' }] }
+    assert.deepEqual(applyStatePatch(before, diffState(before, base)!), base, list)
+  }
+  const bare = { ...base, sessions: [], workbenches: [] }
+  assert.deepEqual(applyStatePatch(base, diffState(base, bare)!), bare)
+})
+
 test('a list left empty and none at all are the same: nothing to send', () => {
   const none = { ...base }
   const empty = { ...base, browserPages: [] }
