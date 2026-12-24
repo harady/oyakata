@@ -259,6 +259,8 @@ If you go back to an earlier version, workbench groups are lost (the workbenches
 
 ## [0.1.33] - 2026-12-23
 
+In earlier versions, starting a Codex chat in a folder could mark that folder as trusted in Codex's settings without asking you. Please check your Codex settings file (~/.codex/config.toml) for any folder you don't recognize. To stop trusting one, set its trust_level to "untrusted" in that file.
+
 ### Changed
 - On Windows, Oyakata starts `git`, `gh` and the other programs it uses by their full path, found on your `PATH`. Terminals and the command line of a scheduled task work as before.
 

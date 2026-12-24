@@ -30,8 +30,9 @@ Closing the window leaves Oyakata running by its icon in the menu bar. To stop i
 To remove Oyakata, quit it completely and move it from **Applications** to the Trash. Your sessions, settings and logs stay in `~/Library/Application Support/Oyakata`; delete that folder to remove them too.
 
 <a id="linux-experimental"></a>
+<a id="linux-beta"></a>
 
-## Linux (beta)
+## Linux
 
 [Releases](https://github.com/harady/oyakata/releases/latest) has the Linux build for x86_64 in three forms. [What differs from Windows](#what-differs-from-windows) is below.
 
@@ -41,11 +42,17 @@ To remove Oyakata, quit it completely and move it from **Applications** to the T
 
 On an Arm computer (aarch64), the .deb and .rpm are `Oyakata-<version>-arm64.deb` and `Oyakata-<version>-aarch64.rpm`, and update from their own file. There is no AppImage for Arm yet.
 
-When 0.1.28 was published, it was installed, started and given a command in its terminal on a fresh Ubuntu 22.04 and 24.04 and Debian 12 (the .deb), Fedora, openSUSE Leap 15.6 and Tumbleweed (the .rpm), and Ubuntu 24.04 and Arch Linux (the AppImage), each in a container under a virtual screen. Other systems may work and have not been checked.
-
 The packages install Oyakata to `/opt/Oyakata`, with a menu entry and the `oyakata` command. Where you can, choose a package over the AppImage: it keeps [the sandbox](#the-sandbox) on.
 
 Each updates itself from GitHub Releases: **Update x.y.z ready · Restart** appears in the top bar, as on Windows, and each takes the new version in its own form. A package is updated by the system's package manager (dpkg or apt; zypper, dnf, yum or rpm), so installing the update asks for an administrator's password, when you press **Restart** or when you quit. The AppImage replaces its file instead; when its name carries a version, the new file is named after the new one, so a shortcut to the old name has to be pointed at it.
+
+### What was checked
+
+- **Installing:** version 0.1.28 was installed, started and given a command in its terminal on a fresh Ubuntu 22.04 and 24.04 and Debian 12 (the .deb), Fedora, openSUSE Leap 15.6 and Tumbleweed (the .rpm), and Ubuntu 24.04 and Arch Linux (the AppImage), each in a container under a virtual screen.
+- **Updating:** 0.2.2 updated itself to 0.2.3 as a .deb and an AppImage on Ubuntu, and as an .rpm on Fedora and openSUSE Tumbleweed.
+- **On a desktop:** a build of 0.3.0 was used under GNOME Shell 50, and version 0.2.4 under KDE Plasma 6.6, both on Wayland and on a test machine with no screen of its own: resizing the window, typing Japanese with an input method, copying and pasting, opening links, and the notification when the last window closes.
+
+Not checked: a computer with a real screen and graphics card, display scaling, how notifications look, where the list of suggested words of an input method appears under KDE Plasma, the window that asks for the password when a package updates, and using it on an Arm computer. If something is wrong there, please [open an issue](https://github.com/harady/oyakata/issues). Other systems may work and have not been checked.
 
 ### The sandbox
 

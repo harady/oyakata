@@ -362,7 +362,15 @@ try {
   await signedOut.evaluate(() => localStorage.removeItem('oyakata.usageHidden.antigravity'))
   await signedOut.reload()
   const agyUnavailable = signedOut.locator('.usage-vendor[data-vendor="antigravity"]')
-  await agyUnavailable.waitFor({ timeout: 15000 })
+  // When it does not show, what tells why: whether the window counts as in front (a reading of Antigravity is
+  // asked only then), what the bar shows, and what readings are saved.
+  if (!(await agyUnavailable.waitFor({ timeout: 15000 }).then(() => true, () => false))) {
+    const win = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => ({ visible: w.isVisible(), minimized: w.isMinimized(), focused: w.isFocused() })))
+    const shown = await signedOut.evaluate(() => ({ hidden: document.hidden, vendors: [...document.querySelectorAll('.usage-vendor')].map((el) => el.getAttribute('data-vendor')), agyHidden: localStorage.getItem('oyakata.usageHidden.antigravity') }))
+    let saved = null
+    try { saved = JSON.parse(readFileSync(join(userData, 'usage.json'), 'utf8')).map((r) => `${r.vendor}:${r.state}`) } catch {}
+    check('the signed-out Antigravity shows on the bar within 15 s', false, JSON.stringify({ win, shown, saved }))
+  }
   check('no CLI starts when the account is signed out', (await text(agyUnavailable)).includes('Not signed in') && !existsSync(agyRan))
   const codexSaved = () => {
     try { return JSON.parse(readFileSync(join(userData, 'usage.json'), 'utf8')).find((r) => r.vendor === 'codex') } catch { return undefined }
