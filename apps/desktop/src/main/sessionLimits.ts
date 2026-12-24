@@ -2,7 +2,7 @@
 // while no window is open, and as a window's page has them (one handed off, or taken back there; see
 // usageLimit.tsx).
 
-import { limitAfter, type ClaudeStreamEvent, type SessionLimit } from '@oyakata/core'
+import { limitAfter, type ClaudeStreamEvent, type SessionLimit, type TurnEnd } from '@oyakata/core'
 import { mobileChanged } from './mobile'
 
 const limits = new Map<string, SessionLimit>()
@@ -15,6 +15,16 @@ function put(sessionId: string, limit: SessionLimit | undefined): void {
 }
 
 export const limitSeen = (sessionId: string): SessionLimit | undefined => limits.get(sessionId)
+
+/** A limit whose end its agent did not say is taken to hold this long. */
+const LIMIT_UNSAID_MS = 5 * 60 * 60_000
+
+/** Whether a limit still holds: it is kept past its reset, until the agent says it is lifted or a reply begins. */
+export const limitHolds = (limit: SessionLimit | undefined, now: number): boolean => !!limit && now < (limit.resetsAt ?? limit.stoppedAt + LIMIT_UNSAID_MS)
+
+/** How a turn ended, as its status says it: one that failed while a limit its stream told of holds was stopped by it. */
+export const endWithLimit = (sessionId: string, end: TurnEnd | undefined, now = Date.now()): TurnEnd | undefined =>
+  end === 'failed' && limitHolds(limitSeen(sessionId), now) ? 'limit' : end
 
 /** What a chat's stream says. */
 export function limitEvent(sessionId: string, event: ClaudeStreamEvent): void {

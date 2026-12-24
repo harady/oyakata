@@ -62,7 +62,7 @@ export function pasteWithoutSending(sessionId: string, text: string): boolean {
 }
 
 /** The name of the other machine a session runs on, which cannot read this computer's files; null on this computer. */
-function machineOf(sessionId: string): string | null {
+export function machineOf(sessionId: string): string | null {
   const cwd = sessionsSource().find((s) => s.id === sessionId)?.cwd
   return (cwd && parsePlace(cwd)?.machine?.name) || null
 }
