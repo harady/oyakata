@@ -25,6 +25,19 @@ async function until(test, reason, seconds = 60) {
   for (const end = Date.now() + seconds * 1000; Date.now() < end; await wait(500)) if (await test()) return
   throw Error(reason)
 }
+// What the system's installer wrote, and when each process of the app came and went.
+const seen = new Map()
+const tell = () => {
+  for (const line of processes().filter((one) => /yakata|ShipIt/.test(one) && !/--type=|mac-updates/.test(one))) if (!seen.has(line)) seen.set(line, new Date().toISOString())
+}
+const watching = setInterval(tell, 500)
+process.on('exit', () => {
+  clearInterval(watching)
+  console.log('--- processes, first seen'); for (const [line, at] of seen) console.log(at, line.slice(0, 160))
+  const cache = join(homedir(), 'Library', 'Caches', 'io.github.harady.oyakata.ShipIt')
+  for (const file of [join(cache, 'ShipIt_stderr.log'), join(cache, 'ShipIt_stdout.log'), join(data, 'logs', 'main.log')]) if (existsSync(file)) console.log('--- ' + file.split('/').at(-1) + '\n' + readFileSync(file, 'utf8').slice(-5000))
+  console.log('--- end')
+})
 async function open(port) {
   const app = spawnHidden(exe, ['--remote-debugging-port=' + port, '--remote-debugging-address=127.0.0.1'], { env, stdio: 'ignore' })
   let browser, page
