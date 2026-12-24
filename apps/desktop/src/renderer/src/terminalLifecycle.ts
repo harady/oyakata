@@ -397,7 +397,13 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
       if (waits && !messageComes(session.id) && asksToGoOn(session.id)) {
         const cut = waits === 'background' ? 'app-background' : 'app'
         if (e.stream) goOnInTurn(session, e, cut)
-        else goOnWhenReady(session, cut)
+        else {
+          goOnWhenReady(session, cut)
+          // Its screen was drawn again before this began to wait. An agent at its prompt prints
+          // nothing more until it is given something, so what is drawn counts as its output.
+          const first = firstMessages.get(session.id)
+          if (first && !first.lastOutputAt) first.lastOutputAt = Date.now()
+        }
       }
       return
     }

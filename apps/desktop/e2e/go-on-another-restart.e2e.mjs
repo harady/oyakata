@@ -28,7 +28,9 @@ for (const how of ['runs on', 'resumed', 'turned off', 'background']) {
   const runsOn = how === 'runs on'
   const userData = tempFolder('go-on-again-')
   const roomFile = join(userData, 'room.json')
-  writeFileSync(roomFile, JSON.stringify({ freeMB: 20_000, totalMB: 60_000, busy: 0.1 }))
+  const room = (busy) => writeFileSync(roomFile, JSON.stringify({ freeMB: 20_000, totalMB: 60_000, busy }))
+  // No room at first: the one shown is ready, and waits for its turn, before any other is started.
+  room(1)
   const session = (id, conversation, more = {}) => ({ id, title: id, cwd: join(userData, id), vendor: 'claude', view: 'terminal', vendorSessionId: conversation, lastActiveAt: 1, ...more })
   const sessions = [
     session('shown', '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d'),
@@ -105,12 +107,16 @@ if (kind === 'claude' && !args.includes('auth')) {
     await new Promise((done) => setTimeout(done, 3000))
     assert.equal(asked('terminal') + asked('chat') + asked('told'), 0, `${who} should not be asked`)
   }
+  const waits = () => JSON.parse(readFileSync(cutOff, 'utf8')).map((one) => one.waits).filter(Boolean).sort().join()
   let app = await start(runsOn)
   try {
+    assert(await until(() => waits() === 'shown'), `the one shown should wait for its turn: ${readFileSync(cutOff, 'utf8')}`)
+    room(0.1)
     assert(await until(() => asked('shown') === 1, 60_000), `the one shown should be asked first: ${sessions.map(({ id }) => `${id} ${lines(id, 'runs').length} ${lines(id, 'submitted').join('|')}`).join(', ')}; ${readFileSync(cutOff, 'utf8')}; ${(await app.windows()[0].locator('.pane').first().innerText()).slice(0, 400)}`)
     assert(await until(() => ['terminal', 'chat', 'told', 'resting'].every((id) => lines(id, 'runs').length === 1)), 'the others should have started')
-    // Both wait for their turn, and are kept as waiting for it.
-    const waits = () => JSON.parse(readFileSync(cutOff, 'utf8')).map((one) => one.waits).filter(Boolean).sort().join()
+    // No room again: however long the others take to be ready, none is asked yet. They wait for
+    // their turn, and are kept as waiting for it.
+    room(1)
     if (runsOn) assert(await until(() => waits() === 'chat,terminal,told'), `they should be kept as waiting: ${readFileSync(cutOff, 'utf8')}`)
     assert.equal(asked('terminal') + asked('chat') + asked('told'), 0, 'none of them should have been asked yet')
     // One that was not cut off asks for the same turns (a chat waiting for its usage limit does): it is not kept as cut off.
@@ -126,6 +132,7 @@ if (kind === 'claude' && !args.includes('auth')) {
         const page = BrowserWindow.getAllWindows()[0].webContents
         for (const status of ['working', 'waiting']) page.send('agent:status', 'terminal', status, 'hooks', false)
       })
+      room(0.1)
       await advanceMainTime(app, GAP_MS)
       assert(await until(() => stopped('chat') + stopped('told') === 1), 'one should be told')
       await advanceMainTime(app, GAP_MS)
@@ -141,6 +148,7 @@ if (kind === 'claude' && !args.includes('auth')) {
       await page.locator('.modal').getByRole('checkbox', { name: 'Continue interrupted work after a restart' }).uncheck()
       assert(await until(() => saved().settings?.continueAfterRestart === false), 'the choice should be kept')
       assert(await until(() => unread() === 'chat,terminal,told'), `those still waiting should be marked unread: ${unread()}`)
+      room(0.1)
       await noneAsked(app, 'those waiting as it was turned off')
       assert.equal(readFileSync(cutOff, 'utf8'), '[]', 'none is kept as waiting any more')
     }
@@ -167,7 +175,7 @@ if (kind === 'claude' && !args.includes('auth')) {
   }
 
   // No room to start or ask any: the message is there before its session's turn comes.
-  writeFileSync(roomFile, JSON.stringify({ freeMB: 20_000, totalMB: 60_000, busy: 1 }))
+  room(1)
   app = await start(false)
   try {
     await app.evaluate(({ ipcMain, BrowserWindow }, task) => {
@@ -177,7 +185,7 @@ if (kind === 'claude' && !args.includes('auth')) {
       for (const win of BrowserWindow.getAllWindows()) win.webContents.send('scheduled:waiting')
     }, { id: 'task', name: 'Task', vendor: 'claude', cwd: join(userData, 'told'), prompt: 'Water the plants', continueSessionId: 'told' })
     assert(await until(() => lines('told', 'submitted').some((line) => line.includes('Water the plants')), 60_000), `the message on its way should have come (sessions ran on: ${runsOn}): ${lines('told', 'submitted').join('|')}`)
-    writeFileSync(roomFile, JSON.stringify({ freeMB: 20_000, totalMB: 60_000, busy: 0.1 }))
+    room(0.1)
     assert(await until(() => asked('terminal') + asked('chat') === 1), `one that waited should be asked once the app is back (sessions ran on: ${runsOn})`)
     await advanceMainTime(app, GAP_MS)
     assert(await until(() => asked('terminal') === 1 && asked('chat') === 1), `the other should be asked after it (${asked('terminal')} ${asked('chat')}, sessions ran on: ${runsOn})`)
