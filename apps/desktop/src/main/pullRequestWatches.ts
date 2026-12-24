@@ -110,6 +110,7 @@ export function parseWatch(value: unknown): StoredWatch | null {
     commentWakes: Number.isSafeInteger(m.commentWakes) ? (m.commentWakes as number) : 0,
     readFailures: Number.isSafeInteger(m.readFailures) ? (m.readFailures as number) : 0,
     ...(m.ended === true ? { ended: true } : {}),
+    ...(Array.isArray(m.conflicts) ? { conflicts: strings(m.conflicts).slice(-50) } : {}),
   }
   const held = Array.isArray(value.held) ? value.held.flatMap(parseEvent) : []
   return {

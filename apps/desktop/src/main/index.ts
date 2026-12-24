@@ -58,6 +58,7 @@ import { allItems, cancelBotItems, itemsSessionStartedWork, keptItemsGiven, onIt
 import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBotLooking } from './bots'
 import { botTurnHook, botWakesRemoved, startBotWakes, tellBot } from './botWakes'
 import { pullRequestWatchesRemoved, startPullRequestWatches } from './pullRequestWatching'
+import { personStopped } from './personStopped'
 import { taskWatcher } from './pullRequestWatches'
 import { lookAroundOnce, stopLookAround } from './lookAround'
 import { stopMemoryTidy, tidyMemoryOnce } from './memoryTidy'
@@ -672,6 +673,7 @@ app.whenReady().then(async () => {
       send: sendAppWord,
       changed: () => send('auto-fix:changed'),
       asks: () => send('auto-fix:asks'),
+      personStopped,
     })
   onBotRemoved(pullRequestWatchesRemoved)
   onBotRemoved(stopLookAround)

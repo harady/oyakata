@@ -1,7 +1,7 @@
 // The app's one set of pull requests bots watch (see pullRequestWatches.ts): started with the bots,
 // stopped as the app quits. A watch wakes its bot through the bot's inbox, as a scheduled task does.
 
-import { reviewCommentsMessage } from '@oyakata/core'
+import { conflictsMessage, reviewCommentsMessage } from '@oyakata/core'
 import { PullRequestWatches, sessionOfWatcher, taskOfWatcher } from './pullRequestWatches.ts'
 import { repositoryToAgree } from './farRepositories'
 import { fixChecksTextOf, knownPullRequest, readWatchedPullRequests } from './pullRequests'
@@ -30,6 +30,8 @@ export interface SessionWatching {
   changed: () => void
   /** Auto-fix has a question for the person (see takeAutoFixQuestion). */
   asks: () => void
+  /** The person stopped its agent's work and has not written to it since (see personStopped.ts). */
+  personStopped: (sessionId: string) => boolean
 }
 
 /**
@@ -113,6 +115,8 @@ export function startPullRequestWatches(file: string, botExists: (botId: string)
       alive: sessions.alive,
       say: async (id, ask, pr) => {
         if (!sessions.waits(id)) return false
+        // Not counted: asked again at a later look, once the person has written to it.
+        if (ask.kind === 'conflict' && sessions.personStopped(id)) return false
         if (mustAgree(id, pr)) return false
         let text: string
         if (ask.kind === 'checks') {
@@ -120,7 +124,8 @@ export function startPullRequestWatches(file: string, botExists: (botId: string)
           const made = await fixChecksTextOf(pr.root, { number: pr.number, title: pr.title ?? '', url: pr.url }, true)
           if (!made.ok) return false
           text = made.text
-        } else text = reviewCommentsMessage(pr, ask.comments)
+        } else if (ask.kind === 'conflict') text = conflictsMessage(pr, ask.baseName)
+        else text = reviewCommentsMessage(pr, ask.comments)
         return sessions.waits(id) && sessions.send(id, text)
       },
     },

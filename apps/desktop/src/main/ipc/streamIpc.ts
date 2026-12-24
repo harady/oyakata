@@ -17,6 +17,7 @@ import type { StartPiped } from '../../shared/pipedProgram'
 import { movingSessions, ptys, unconfirmedCodex } from '../mainContext'
 import { isFullPath } from '../pathChecks'
 import { chatKind } from '../sessionKind'
+import { notePersonStopped, notePersonWrote } from '../personStopped'
 
 /**
  * Where the copy of a session's conversation that answers a side question runs: beside it, on this
@@ -55,6 +56,7 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     const codex = kind === 'codex'
     // Asked here, as it is sent: a message from another window or the phone may have come just before.
     if (onlyAtRest === true && (acp || !(codex ? codexServerAtRest(sessionId) : streamAtRest(sessionId)))) return false
+    notePersonWrote(sessionId)
     if (codex) return codexServerSend(sessionId, text, clean, source)
     const sent = acp ? acpSend(sessionId, text, clean, source) : streamSend(sessionId, text, clean)
     if (sent && (text.trim() || clean.length)) notePrompt(sessionId, source)
@@ -62,6 +64,7 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
   })
   ipcMain.handle('stream:interrupt', (_e, sessionId: unknown) => {
     if (typeof sessionId !== 'string') return false
+    notePersonStopped(sessionId)
     const kind = chatKind(sessionId)
     return kind === 'acp' ? acpCancel(sessionId) : kind === 'codex' ? codexServerInterrupt(sessionId) : streamInterrupt(sessionId)
   })
