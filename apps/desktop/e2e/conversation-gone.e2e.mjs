@@ -152,10 +152,19 @@ const CASES = [
   { id: 's_unsaid_claude_chat', vendor: 'claude', title: 'Never written to, Claude', chat: true, unsaid: true },
   { id: 's_unsaid_codex_chat', vendor: 'codex', title: 'Never written to, Codex', chat: true, unsaid: true },
 ].map((c, i) => ({ ...c, conversation: conversation(i + 1) }))
+// Archived ones, read in a window of their own without their agent: what each says when there is nothing to show.
+const ARCHIVED = [
+  { title: 'Archived, Claude deleted it', vendor: 'claude', says: 'Claude found no record of this conversation. It deletes old conversations after 30 days by default.' },
+  { title: 'Archived, Codex has none', vendor: 'codex', says: 'Codex found no record of this conversation.' },
+  { title: 'Archived, with nothing in it', vendor: 'claude', record: true, says: 'There is nothing to read in this conversation.' },
+  { title: 'Archived, never written to', vendor: 'claude', unsaid: true, says: 'There is nothing to read in this conversation.' },
+  { title: 'Archived, on another machine', vendor: 'claude', cwd: 'ssh://dev-box/work', says: 'The conversation could not be read.' },
+].map((c, i) => ({ ...c, id: `s_archived_${i}`, conversation: conversation(i + 50) }))
 const byId = (id) => CASES.find((c) => c.id === id).conversation
 const claudeRecords = join(claudeHome, 'projects', 'e2e-project')
 const codexRecords = join(codexHome, 'sessions', '2026', '11', '30')
 writeFileSync(join(claudeRecords, `${byId('s_unreadable_terminal')}.jsonl`), '')
+for (const c of ARCHIVED) if (c.record) writeFileSync(join(claudeRecords, `${c.conversation}.jsonl`), '')
 writeFileSync(join(claudeRecords, `${byId('s_unreadable_terminal')}.denied`), '')
 writeFileSync(join(codexRecords, `rollout-2026-11-30T09-00-00-${byId('s_unreadable_chat')}.jsonl`), '')
 writeFileSync(join(codexRecords, `${byId('s_unreadable_chat')}.denied`), '')
@@ -172,7 +181,8 @@ writeFileSync(
   JSON.stringify({
     version: 2,
     chosenPermissions: true,
-    sessions: CASES.map((c, i) => ({ id: c.id, vendor: c.vendor, cwd: folder, title: c.title, createdAt: i + 1, ...(c.unsaid ? {} : { lastActiveAt: i + 1 }), vendorSessionId: c.conversation, ...(c.chat ? { view: 'chat', chatOnly: true } : { view: 'terminal' }) })),
+    sessions: CASES.map((c, i) => ({ id: c.id, vendor: c.vendor, cwd: folder, title: c.title, createdAt: i + 1, ...(c.unsaid ? {} : { lastActiveAt: i + 1 }), vendorSessionId: c.conversation, ...(c.chat ? { view: 'chat', chatOnly: true } : { view: 'terminal' }) }))
+      .concat(ARCHIVED.map((c, i) => ({ id: c.id, vendor: c.vendor, cwd: c.cwd ?? folder, title: c.title, createdAt: i + 50, ...(c.unsaid ? {} : { lastActiveAt: i + 50 }), vendorSessionId: c.conversation, view: 'chat', chatOnly: true, archived: true, archivedAt: Date.now() }))),
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_0', sessionId: CASES[0].id, tabs: CASES.map((c) => c.id) } }],
     activeWorkbenchId: 'wb_main',
     settings: {
@@ -209,6 +219,17 @@ try {
   page.setDefaultTimeout(20000)
   const bar = page.locator('.sign-in-bar.conversation-gone')
   const stopped = page.locator('.pane-head').getByRole('button', { name: 'Restart' })
+  await page.locator('.project.archived .project-toggle').click({ timeout: 40000 })
+  const reader = page.locator('dialog.archived-view')
+  for (const c of ARCHIVED) {
+    await page.locator('.project.archived .session', { hasText: c.title }).click()
+    const note = reader.locator('.archived-items [role=status]')
+    check(`${c.title}: "${c.says}"`, await until(async () => (await note.innerText()) === c.says), await reader.innerText())
+    if (c === ARCHIVED[0]) await shot('archived')
+    await reader.getByRole('button', { name: 'Close', exact: true }).last().click()
+    await reader.waitFor({ state: 'detached' })
+  }
+  check('reading them starts none', ARCHIVED.every((c) => !starts(c.id).length))
   for (const c of CASES) {
     const tab = page.locator('.tab', { hasText: c.title })
     await tab.waitFor({ timeout: 40000 })
