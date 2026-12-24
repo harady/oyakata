@@ -449,7 +449,7 @@ if (args.includes('--no-session-persistence')) {
         hookSaid = url ? await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: 'PermissionRequest', session_id: id, tool_name: 'Write', tool_input: { file_path: 'note.txt', content: 'hi' } }) }).then((r) => r.text()).catch(() => 'failed') : 'none'
         const rid = 'r' + ++n
         asked.set(rid, 'write')
-        out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'Write', input: { file_path: 'note.txt', content: 'hi' }, permission_suggestions: [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }], tool_use_id: 'toolu_' + rid } })
+        out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'Write', input: { file_path: text === 'write' ? 'note.txt' : join(process.cwd(), 'sub', 'note.txt'), content: 'hi' }, permission_suggestions: [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }], tool_use_id: 'toolu_' + rid } })
       } else if (text === '/compact') {
         // Keep the turn open until the check has seen the compacting state.
         await waitForSignal(${JSON.stringify(finishCompact)})
@@ -1161,6 +1161,8 @@ await page.evaluate(() => {
   const allow = page.locator('.composer .approval').filter({ hasText: 'wants to use' })
   const explain = allow.getByRole('button', { name: 'Decline with reason' })
   await explain.waitFor()
+  const named = allow.locator('.approval-summary')
+  check('a file in the folder is named by its path there, with the whole path on hover', await until(async () => (await named.innerText()).trim() === '— ' + join('sub', 'note.txt')) && (await named.getAttribute('title')).endsWith(join('work', 'sub', 'note.txt')), await named.innerText())
   await box.fill('A separate follow-up')
   await box.press(command('Control+Enter'))
   const followUp = page.locator('.chat-sent-card').filter({ hasText: 'A separate follow-up' })
