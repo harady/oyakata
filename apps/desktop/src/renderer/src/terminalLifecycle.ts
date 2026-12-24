@@ -64,6 +64,7 @@ import { FIRST_MESSAGE_TIMEOUT_MS, sendWhenReady } from './terminalFirstMessage'
 import { dropGoOnWaiting, sendMessage, SUBMIT_CHECK_MS, unsentInBox, goOnWords } from './terminalSend'
 import { NO_CHILDREN, setChildren, childrenOf, infoOf, mergeInfo, clearInfo, forgetInfo, noteStoppedSkipping } from './terminalStores'
 import { clearHoveredFor } from './terminalLinks'
+import { noteRefused } from './ownNotices'
 import { replaying } from './terminalScreen'
 import { screenChanged, drawOutput, drawExit, followSize, safeFit, makeDrawing, openTerminal } from './terminalDrawing'
 type VendorSessionListener = (sessionId: string, vendorSessionId: string) => void
@@ -141,6 +142,7 @@ function wireIpc(): void {
   window.oyakata.onStreamEvent((id, event) => {
     if (event.kind === 'turn-end') queueTurnEnded(id, event.isError && !event.interrupted)
     noteUsageLimit(id, event)
+    if (event.kind === 'option-refused') noteRefused(id, event)
     if (event.kind === 'compacting' || event.kind === 'turn-end') noteCompacting(id, event.kind === 'compacting' && event.on)
     const news = event.kind === 'sign-in-failed' ? 'failed' : event.kind === 'turn-end' && !event.isError && !event.interrupted ? 'worked' : null
     const session = news ? sessionsSource().find((s) => s.id === id) : undefined
