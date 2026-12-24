@@ -52,7 +52,7 @@ test('a chat worker that stopped over and over rests, longer each time, and then
   assert.equal(started.length, 6)
   // Still not well: twice as long, and no longer than ten minutes.
   for (const minutes of [2, 4, 8, 10, 10]) {
-    const before = started.length
+    const before: number = started.length
     last().stop('out of memory')
     t.mock.timers.tick(minutes * MINUTE - 1)
     assert.equal(started.length, before)
