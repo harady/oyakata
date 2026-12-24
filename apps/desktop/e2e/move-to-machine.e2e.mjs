@@ -484,7 +484,7 @@ try {
   mkdirSync(join(local, '.claude'), { recursive: true })
   writeFileSync(join(local, '.claude', 'worktrees'), '')
   await fetchIt.click()
-  check('a move back that fails says so', await until(async () => (await dialog.getByRole('alert').count()) === 1, 120_000), await dialog.innerText())
+  check('a move back that fails says so', await until(async () => (await dialog.getByRole('alert').count()) === 1, 120_000) && !(await dialog.getByRole('alert').innerText()).includes('did not stop'), await dialog.innerText())
   rmSync(join(local, '.claude'), { recursive: true })
   const kept = () => (existsSync(join(userData, 'carried')) ? readdirSync(join(userData, 'carried')) : [])
   check('and leaves nothing here', leftHere() === wasHere && !git(local, 'for-each-ref', '--format=%(refname)').includes('fix-login-2') && !git(local, 'for-each-ref').includes('refs/oyakata') && kept().length === 0, kept().join())
