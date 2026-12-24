@@ -290,6 +290,51 @@ const panes = (...ids) => ({ kind: 'split', id: 'sp', direction: 'row', sizes: i
   for (const pid of [oldHost, oldShell, newShell]) endPid(pid)
 }
 
+// --- A message to a chat still at its turn that no window has taken up ----------------------------
+{
+  const data = newData([{ id: 's_agent', vendor: 'claude', title: 'Agent' }, { id: 's_chat', vendor: 'claude', title: 'Chat', view: 'chat', chatOnly: true }], panes('s_agent', 's_chat'))
+  const got = () => read(data, 's_chat.got')
+  const send = (message) =>
+    fetch(read(data, 's_agent.url').trim(), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: 's_agent', cwd: join(data, 'work'), args: ['session', 'send', '--to', 'Chat', '--message', message] }) }).then(
+      (r) => r.json(),
+      (e) => ({ ok: false, message: String(e) }),
+    )
+  let host = 0
+  const before = await launch(data)
+  try {
+    await until(() => read(data, 's_agent.url') !== '' && read(data, 's_chat.starts') !== '')
+    const box = before.page.locator('.composer textarea').last()
+    await box.fill('A long question, wait for it')
+    await box.press('Enter')
+    await until(() => got().includes('A long question'))
+    await until(async () => (await rowText(before.page, 'Chat')).includes('Working'))
+    host = hostOf(data)
+  } finally {
+    await quit(before)
+  }
+  // Behind the others as the app opens again: nothing shows it, so no window takes it up.
+  const state = JSON.parse(read(data, 'state.json'))
+  for (const w of state.workbenches) w.layout = { kind: 'pane', id: 'p_0', sessionId: 's_agent' }
+  writeFileSync(join(data, 'state.json'), JSON.stringify(state))
+  const after = await launch(data, { OYAKATA_KEEP_SESSIONS: '' })
+  try {
+    check('a chat not shown goes on with its turn after a restart', (await until(async () => (await rowText(after.page, 'Chat')).includes('Working'))) && hostOf(data) === host, `host ${hostOf(data)}, was ${host}`)
+    const one = await send('One, sent meanwhile')
+    const two = await send('Two, sent meanwhile')
+    check('messages sent to it go into that turn', await until(() => got().includes('Two, sent meanwhile')), JSON.stringify([one, two]))
+    check('the turn was still going on then', !existsSync(join(data, 's_chat.go')) && (await rowText(after.page, 'Chat')).includes('Working'))
+    writeFileSync(join(data, 's_chat.go'), '')
+    check('its turns end', await until(async () => (await rowText(after.page, 'Chat')).includes('Done')), await rowText(after.page, 'Chat'))
+    await sleep(1000)
+    check('each went in once, in order', count(got(), 'One, sent') === 1 && count(got(), 'Two, sent') === 1 && got().indexOf('One, sent') < got().indexOf('Two, sent'), got().slice(0, 600))
+    check('and the chat was not started again', count(read(data, 's_chat.starts'), '\n') === 1)
+  } finally {
+    await quit(after)
+  }
+  await until(() => !alive(host))
+  endPid(host)
+}
+
 // --- A host whose number is too low ---------------------------------------------------------------
 {
   const data = newData([{ id: 's_shell', vendor: 'shell', title: 'Shell' }, { id: 's_agent', vendor: 'claude', title: 'Agent' }], panes('s_shell', 's_agent'))
