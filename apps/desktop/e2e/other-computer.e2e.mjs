@@ -466,7 +466,7 @@ try {
   const inUse = '.workbench-list:not(.archived-workbenches)'
   const fromMenu = async (row, item) => {
     await row.click({ button: 'right' })
-    await page.locator('[role="menu"]').getByRole('menuitem', { name: item }).click()
+    await page.locator('.menu-item, [role="menuitem"]').filter({ hasText: item }).first().click()
   }
   const yes = (d) => void d.accept()
   page.on('dialog', yes)
