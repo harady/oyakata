@@ -67,6 +67,7 @@ import { botTurnHook, botWakesRemoved, startBotWakes, tellBot } from './botWakes
 import { pullRequestWatchesRemoved, startPullRequestWatches } from './pullRequestWatching'
 import { personStopped } from './personStopped'
 import { startWorktreeSetups } from './worktreeSetups'
+import { queuedFile, startQueuedMessages } from './queuedMessages'
 import { taskWatcher } from './pullRequestWatches'
 import { lookAroundOnce, stopLookAround } from './lookAround'
 import { stopMemoryTidy, tidyMemoryOnce } from './memoryTidy'
@@ -721,8 +722,10 @@ app.whenReady().then(async () => {
   startUsage(app.getPath('userData'), (list) => send('usage:changed', list))
   watchClaudeNames((names) => send('claude:names', names))
   watchCodexNames((names) => send('codex:names', names))
-  cleanAttachments(app.getPath('userData'))
-  void draftAttachments.prune().catch(() => {})
+  // Read before old copies of attached files go: those of a message still queued stay.
+  startQueuedMessages(join(app.getPath('userData'), 'queued-messages.json'), (id) => !webContents.fromId(id) || webContents.fromId(id)!.isCrashed())
+  cleanAttachments(app.getPath('userData'), queuedFile)
+  void draftAttachments.prune(queuedFile).catch(() => {})
   startPhone({ phoneTerminal, recentOutput })
   // Read before any page asks for them; each page is told when they change.
   startBots(app.getPath('userData'), () => send('bots:changed'), () => {

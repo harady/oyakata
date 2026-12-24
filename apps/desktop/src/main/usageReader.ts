@@ -341,6 +341,17 @@ export function conversationsUsed(said: unknown): ConversationUse[] {
   })
 }
 
+/** Counts kept of another machine without those older than USAGE_KEEP_MS; as given, when there are none. */
+export function withoutOldUse(conversations: ConversationUse[], now: number): ConversationUse[] {
+  const old = (used: UsedByTime): boolean => Object.keys(used).some((start) => now - Number(start) > USAGE_KEEP_MS)
+  if (!conversations.some((c) => [c.used, ...Object.values(c.copied ?? {})].some(old))) return conversations
+  return conversations.flatMap(({ copied: before, ...c }) => {
+    const used = tidied(c.used, now)
+    const copied = Object.entries(before ?? {}).map(([of, u]) => [of, tidied(u, now)] as const).filter(([, u]) => Object.keys(u).length)
+    return copied.length || Object.keys(used).length ? [{ ...c, used, ...(copied.length ? { copied: Object.fromEntries(copied) } : {}) }] : []
+  })
+}
+
 /** What one conversation used in a time. */
 export interface SessionUsage {
   vendor: UsageVendor
@@ -357,8 +368,8 @@ export interface SessionUsage {
 /**
  * What each conversation used from `from` on: each hour or day that starts then or later. Older than
  * two days, only whole days are known, so a time longer than that is to start at the start of a day.
- * What a conversation was copied with counts for the one it came from; for the copy only when that
- * one was never read (deleted before, say).
+ * What a conversation was copied with counts for the one it came from; when that one was never read
+ * (deleted before, say), for one copy of it: the one that holds the most.
  * `elsewhere`: what other machines counted, by their names. The same conversation on two of them (one
  * machine under two names, or folders they share) counts once, where it was used last.
  */
@@ -371,10 +382,20 @@ export function usageBySession(cache: UsageReadCache, from: number, elsewhere: R
       if (!known || (c.lastAt ?? 0) > (known.lastAt ?? 0)) all.set(`${c.vendor}:${c.session}`, { ...c, machine })
     }
   }
+  const calls = (used: UsedByTime): number => Object.values(used).reduce((n, models) => Object.values(models).reduce((m, k) => m + k[6], n), 0)
+  /** By the ID of a conversation never read: the copy that counts for it. */
+  const copies = new Map<string, { by: ConversationUse; calls: number }>()
+  for (const c of all.values()) {
+    for (const [of, used] of Object.entries(c.copied ?? {})) {
+      if (all.has(`claude:${of}`)) continue
+      const n = calls(used)
+      if (n > (copies.get(of)?.calls ?? 0)) copies.set(of, { by: c, calls: n })
+    }
+  }
   const sessions: SessionUsage[] = []
   for (const c of all.values()) {
     const models: SessionUsage['models'] = {}
-    const copied = Object.entries(c.copied ?? {}).flatMap(([of, used]) => (all.has(`claude:${of}`) ? [] : Object.entries(used)))
+    const copied = Object.entries(c.copied ?? {}).flatMap(([of, used]) => (copies.get(of)?.by === c ? Object.entries(used) : []))
     for (const [start, used] of [...Object.entries(c.used), ...copied]) {
       if (Number(start) < from) continue
       for (const [model, k] of Object.entries(used)) models[model] = addTokens(models[model] ?? noTokens(), keptTokens(k))
