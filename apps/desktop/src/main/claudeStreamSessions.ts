@@ -431,6 +431,9 @@ export async function streamSetOptions(sessionId: string, change: { model?: stri
       const { before } = changing
       const refused = claudeChangeRefused({ permission }, reply?.error)
       if (!refused || sessions.get(sessionId) !== s) return
+      // One chosen after it, not answered yet, goes back to a mode it runs in, not to this one.
+      const later = s.changing
+      if (later && later.before === mode) later.before = before
       if (before && s.permission === mode) s.tellPermission(before)
       s.tellRefused(refused)
     })
