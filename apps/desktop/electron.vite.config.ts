@@ -95,7 +95,7 @@ function monacoCurrentDompurify() {
  * process keeps the text of what it loads, so this takes some 15 MB less memory with ten sessions open. The
  * names stay as they are, so that an error in the log or in a report can still be read.
  */
-const compact = (shortNames = false) => ({ minify: { compress: true, mangle: shortNames, codegen: { removeWhitespace: true } } })
+const compact = (shortNames = false) => ({ minify: { compress: { keepNames: { function: true, class: true } }, mangle: shortNames, codegen: { removeWhitespace: true } } })
 
 export default defineConfig({
   main: {
