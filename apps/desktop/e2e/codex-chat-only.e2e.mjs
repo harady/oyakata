@@ -688,16 +688,22 @@ try {
   check('the side question and answer never enter the original record or rendered conversation',
     originalBytes.equals(readFileSync(originalRollout)) && !(await page.locator('.chat-list').innerText()).includes('Side answer only') &&
     !sent().some(m => m.params?.threadId === THREAD && m.params.input?.some(input => input.text?.includes('Which sample was it?'))))
-  check('the fork is unsubscribed after its answer', await until(() => sent().some(m => m.method === 'thread/unsubscribe' && m.params.threadId === SIDE)))
+  await side.getByRole('textbox', { name: 'Ask a side question' }).fill('And the one after it?')
+  await side.getByRole('button', { name: 'Ask', exact: true }).click()
+  check('the next question is asked of the same fork', await until(async () => (await side.getByText('Side answer only', { exact: true }).count()) === 2) &&
+    sent().filter(m => m.method === 'thread/fork' && m.params.ephemeral).length === 1)
   await capture('codex-side-question.png')
-  await side.getByRole('button', { name: 'Close side chat' }).click()
+  await side.getByRole('button', { name: 'Start anew' }).click()
+  await side.locator('textarea').press('Escape')
   writeFileSync(rejectEphemeral, '')
   await box.fill('/side another question')
   await box.press('Enter')
   check('an unsupported fork sends no side turn and never falls back to the main chat', await until(() => side.getByRole('alert').isVisible()) &&
-    sent().filter(m => m.method === 'turn/start' && m.params.threadId === SIDE).length === 1 &&
+    sent().filter(m => m.method === 'turn/start' && m.params.threadId === SIDE).length === 2 &&
     !sent().some(m => m.params?.threadId === THREAD && m.params.input?.some(input => input.text?.includes('another question'))))
-  await side.getByRole('button', { name: 'Close side chat' }).click()
+  check('the earlier fork is unsubscribed as another side chat starts', await until(() => sent().some(m => m.method === 'thread/unsubscribe' && m.params.threadId === SIDE)))
+  await side.locator('textarea').fill('')
+  await side.locator('textarea').press('Escape')
   rmSync(rejectEphemeral)
 
   const compactRequests = () => sent().filter((m) => m.method === 'thread/compact/start')

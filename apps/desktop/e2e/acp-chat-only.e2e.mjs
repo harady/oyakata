@@ -267,14 +267,14 @@ try {
   check('selecting text in a reply offers Ask in side chat', await until(async () => (await aside.count()) === 1))
   await aside.click()
   check('which opens the side chat with the text quoted', (await until(() => side.locator('.composer-reply').isVisible())) && (await side.locator('textarea').inputValue()) === '')
-  await side.getByRole('button', { name: 'Close side chat' }).click()
+  await side.locator('textarea').press('Escape')
   // /btw asks a side question in a copy of the conversation, in plan mode, and the chat does not show it.
   await box.fill('/btw what is this about?')
   await box.press('Enter')
   check('/btw shows the answer beside the chat', await until(async () => (await side.innerText().catch(() => '')).includes('Aside: what is this about?')), await side.innerText().catch(() => 'none'))
   check('it was asked of a copy, put in plan mode', sent().some((m) => m.method === 'session/set_mode' && m.params.sessionId === COPY && m.params.modeId === 'plan') && sent().some((m) => m.method === 'session/prompt' && m.params.sessionId === COPY))
   check('and the chat does not show it', !(await list.innerText()).includes('what is this about?'))
-  await side.getByRole('button', { name: 'Close side chat' }).click()
+  await side.locator('textarea').press('Escape')
   // Its terminal has no option to copy a conversation: the agent copies it, and the terminal opens the copy.
   const forks = () => sent().filter((m) => m.method === 'session/fork').length
   const forksBefore = forks()

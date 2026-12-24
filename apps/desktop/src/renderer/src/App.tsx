@@ -2332,6 +2332,7 @@ export function App() {
             onOpenFile={openFileTab}
             onPreviewHtml={previewHtmlBeside}
             history={historyProps}
+            session={shownSession}
             notes={sideNotes}
             onAskToResolve={sideFolder && shownSession && shownSession.vendor !== 'shell' ? (paths) => draftForAgent(shownSession, aboutFolder(shownSession, sideFolder,
               ['Review and resolve the Git conflicts in this checkout.',

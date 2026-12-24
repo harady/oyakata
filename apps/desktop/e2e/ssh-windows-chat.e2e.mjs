@@ -56,12 +56,15 @@ const args = process.argv.slice(2)
 appendFileSync('started.log', JSON.stringify(args) + '\\n')
 const value = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined)
 if (args.includes('--no-session-persistence')) {
-  // A side question: it answers once, in the copy it was given, and leaves no record.
-  let question = ''
-  process.stdin.setEncoding('utf8').on('data', (d) => { question += d }).on('end', () => {
-    console.log(JSON.stringify({ type: 'result', is_error: false, result: 'Side answer: ' + question.trim().split('\\n').pop() + ' | ' + process.cwd() + ' | ' + (process.env.USERNAME ?? '-') }))
-    process.exit(0)
-  })
+  // Side questions: it answers them in the copy it was given, and leaves no record.
+  let rest = ''
+  process.stdin.setEncoding('utf8').on('data', (d) => {
+    rest += d
+    for (let i; (i = rest.indexOf('\\n')) >= 0; rest = rest.slice(i + 1)) {
+      const question = JSON.parse(rest.slice(0, i)).message.content[0].text
+      console.log(JSON.stringify({ type: 'result', is_error: false, result: 'Side answer: ' + question.trim().split('\\n').pop() + ' | ' + process.cwd() + ' | ' + (process.env.USERNAME ?? '-') }))
+    }
+  }).on('end', () => process.exit(0))
   return
 }
 const id = value('--session-id') ?? value('--resume') ?? 'none'
@@ -220,7 +223,7 @@ try {
   const asides = () => read('started.log').split('\n').filter((line) => line.includes('--no-session-persistence')).map((line) => JSON.parse(line))
   check('from a copy of the conversation, with no tools', asides().length === 1 && asides()[0].includes('--fork-session') && asides()[0][asides()[0].indexOf('--tools') + 1] === '', JSON.stringify(asides()))
   check('and the conversation goes on without it', !(await page.locator('.pane .chat-list').first().innerText()).includes('Side answer'))
-  await side.getByRole('button', { name: 'Close side chat' }).click()
+  await side.locator('textarea').press('Escape')
   // Text selected in a reply is asked about in the same way, by a copy there.
   await page.locator('.chat-list .md[data-quotable] p').last().click({ clickCount: 3 })
   const aside = page.locator('.quote-selection', { hasText: 'Ask in side chat' })
@@ -231,7 +234,7 @@ try {
   await asked.pressSequentially('and this part?')
   await asked.press('Enter')
   check('and it is answered there too', await until(async () => (await side.innerText()).toLowerCase().includes(`Side answer: and this part? | ${folder} | ${user}`.toLowerCase()), 60_000), await side.innerText().catch(() => 'no panel'))
-  await side.getByRole('button', { name: 'Close side chat' }).click()
+  await side.locator('textarea').press('Escape')
   check('nothing says Claude Code is not installed', !(await page.locator('body').innerText()).includes('is not installed'))
 
   await nameFileInChat(page, check, until)

@@ -37,7 +37,7 @@ import {
   type Session,
   type SessionStatus,
 } from '@oyakata/core'
-import { DRAFT_ATTACHMENT_MAX_BYTES, type CodexFollowUpEdit, type CodexSideReply, type RefusedFolder } from '../../shared/api'
+import { DRAFT_ATTACHMENT_MAX_BYTES, type CodexFollowUpEdit, type RefusedFolder } from '../../shared/api'
 import * as approvals from './approvals'
 import { ApiKeyNote } from './apiKeyNote'
 import { ScheduleHereCard, useScheduleHereAsk } from './scheduleHereCard'
@@ -51,7 +51,7 @@ import { openFile } from './files'
 import { useFilesThere } from './filesThere'
 import { ApprovalCard, PlanCard, QuestionCard, TaskPanel, TerminalModelChoice, useTerminalSelector } from './chatCards'
 import { CHAT_DRAFT_EVENT, draftCaret, draftReply, draftText, isDraftQueueing, isReplyLocked, saveDraftReply, saveDraftText, setDraftCaret, setDraftQueueing, setDraftSending, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
-import { CopyTextButton, MessageText } from './chatMarkdown'
+import { CopyTextButton } from './chatMarkdown'
 import { chatTerminal, FORK_CHAT_EVENT, OPEN_CHIP_EVENT, phoneCan } from './chatTerminal'
 import { CodexFollowUpList, useCodexFollowUps } from './codexFollowUps'
 import { GoalRow, useCodexGoal, type GoalActions } from './chatGoal'
@@ -68,7 +68,9 @@ import { ADD_FOLDER_EVENT, type AddFolderRequest } from './paneLocation'
 import { dropPromptSuggestion, usePromptSuggestion } from './promptSuggestions'
 import { useAgentInfo } from './agents'
 import { McpPanel } from './mcpPanel'
-import { SIDE_HISTORY_MAX, SIDE_QUESTION_EVENT, sideQuestionText, sideQuote, sideTextMax, type SideAsked, type SideQuestionRequest } from './sideQuestion'
+import { SideChat } from './sideChat'
+import { askSideChat, leaveSideChat, openSideChat } from './sideChats'
+import { firstLine, MESSAGE_BOX_EVENT, SIDE_QUESTION_EVENT, type MessageBoxRequest, type SideQuestionRequest } from './sideQuestion'
 import { changeHeld, heldOf, keepWhileChanging, releaseByHand, releaseFirstOnly, useQueuePaused, type HeldMessage } from './heldMessages'
 import { cancelLimitContinuation } from './usageLimit'
 import { QueuedMessageRows } from './queuedMessageRows'
@@ -129,7 +131,6 @@ function onFirstLine(box: HTMLTextAreaElement): boolean {
 }
 
 /** What a quote's one line shows of it. */
-const firstLine = (quote: string) => quote.split('\n').find((line) => line.trim())
 
 /** The message box. Enter sends, Shift+Enter starts a new line. */
 export function Composer(props: {
@@ -260,40 +261,19 @@ export function Composer(props: {
   // the agent opens its own screen.
   const mcpDraft = session.vendor === 'claude' && runsChatOnly(session) && typeof window.oyakata?.streamMcp === 'function' && /^\/mcp\s*$/.test(text.trim())
   const [mcpOpen, setMcpOpen] = useState(false)
-  const [sideOpen, setSideOpen] = useState(false)
-  const [sideText, setSideText] = useState('')
-  /** The part of a reply the question is about, shown in a line over its box. */
-  const [quoted, setQuoted] = useState('')
-  /** What is being asked now. */
-  const [sideAsked, setSideAsked] = useState<SideAsked>()
-  const [sideReply, setSideReply] = useState<CodexSideReply>()
+  /** The side chat is over the message box, as the window has no room beside the panes (see sideChat.tsx). */
+  const [sideFrame, setSideFrame] = useState(false)
   const [sideError, setSideError] = useState<string>()
   /** The command typed that this agent has not got: it was not sent, and the words stay in the box. */
   const [missingCommand, setMissingCommand] = useState<string>()
   useEffect(() => setMissingCommand(undefined), [text])
-  const [sidePending, setSidePending] = useState(false)
-  const sideRequest = useRef<string | null>(null)
-  const cancelSide = useCallback(() => {
-    if (sideRequest.current) chatTerminal().cancelCodexSideQuestion?.(session.id, sideRequest.current)
-    sideRequest.current = null
-  }, [session.id])
-  // The answers given so far, to step back through (kept while the chat is shown, and when the frame
-  // is closed and opened again), and which of them is shown (none: the latest).
-  const [sideHistory, setSideHistory] = useState<(SideAsked & { answer: string })[]>([])
-  const [sideBack, setSideBack] = useState<number | null>(null)
-  useEffect(() => {
-    setSideOpen(false)
-    setSideText('')
-    setQuoted('')
-    setSideReply(undefined)
-    setSidePending(false)
-    setSideHistory([])
-    setSideBack(null)
-    return cancelSide
-  }, [session.vendorSessionId, cancelSide])
-  // The shortcut and the offer beside a selected reply open the frame (see sideQuestion.ts), or say there is none.
+  useEffect(() => setSideFrame(false), [session.id, session.vendorSessionId])
+  // The shortcut and the offer beside a selected reply open the side chat (see sideQuestion.ts), or say there is none.
   const sideAvailable = useRef(false)
   sideAvailable.current = hasSide
+  const showSide = useRef((_quote?: string): void => {})
+  showSide.current = (quote) => setSideFrame(!openSideChat(session, quote))
+  const { addQuote } = props
   useEffect(() => {
     const open = (e: Event) => {
       const { sessionId, quote } = (e as CustomEvent<SideQuestionRequest>).detail
@@ -304,68 +284,21 @@ export function Composer(props: {
         return
       }
       setSideError(undefined)
-      setSideOpen(true)
-      if (quote) setQuoted(sideQuote(quote))
-      setSideBack(null)
-      requestAnimationFrame(() => sideBox.current?.focus())
+      showSide.current(quote)
     }
+    const back = (e: Event) => {
+      const { sessionId, quote } = (e as CustomEvent<MessageBoxRequest>).detail
+      if (sessionId !== session.id) return
+      if (quote) addQuote.current?.(quote)
+      else ref.current?.focus()
+    }
+    window.addEventListener(MESSAGE_BOX_EVENT, back)
     window.addEventListener(SIDE_QUESTION_EVENT, open)
-    return () => window.removeEventListener(SIDE_QUESTION_EVENT, open)
-  }, [session.id])
-  const sideBox = useRef<HTMLTextAreaElement>(null)
-  useHalfPane(sideBox, sideOpen)
-
-  const askSide = async (asked: SideAsked) => {
-    if (!askCodexSideQuestion || !asked.text.trim() || sideRequest.current) return
-    const id = crypto.randomUUID()
-    sideRequest.current = id
-    setSideReply(undefined)
-    setSideBack(null)
-    setSidePending(true)
-    setSideAsked(asked)
-    let reply: CodexSideReply
-    try {
-      reply = await askCodexSideQuestion(session, id, sideQuestionText(asked))
-    } catch {
-      reply = { ok: false, error: 'failed' }
+    return () => {
+      window.removeEventListener(SIDE_QUESTION_EVENT, open)
+      window.removeEventListener(MESSAGE_BOX_EVENT, back)
     }
-    if (sideRequest.current !== id) return
-    sideRequest.current = null
-    setSidePending(false)
-    setSideReply(reply)
-    if (reply.ok) return setSideHistory((now) => [...now, { ...asked, answer: reply.answer }].slice(-SIDE_HISTORY_MAX))
-    // Not answered: what was asked goes back in the box, to ask again, unless something else is typed there by now.
-    if (sideBox.current?.value) return
-    setSideText(asked.text)
-    setQuoted((now) => now || asked.quote)
-  }
-  /** Asks what is typed in the frame's box, which is then empty for the next question. */
-  const askTyped = () => {
-    if (!sideText.trim() || sideRequest.current) return
-    setSideText('')
-    setQuoted('')
-    void askSide({ quote: quoted, text: sideText })
-  }
-  const closeSide = () => {
-    cancelSide()
-    setSideOpen(false)
-    setSideText('')
-    setQuoted('')
-    setSideReply(undefined)
-    setSidePending(false)
-    setSideBack(null)
-    ref.current?.focus()
-  }
-  // The answer shown: one stepped back to, or the one just given.
-  const sideShown = sideBack !== null ? sideHistory[sideBack] : sideReply?.ok ? sideHistory[sideHistory.length - 1] : undefined
-  /** The question over it, or over the wait for its answer. */
-  const sideHeading = sideShown ?? (sidePending ? sideAsked : undefined)
-  const sideShownAt = sideBack ?? (sideReply?.ok ? sideHistory.length - 1 : sideHistory.length)
-  const stepSide = (delta: -1 | 1) => {
-    const to = sideShownAt + delta
-    if (to < 0 || to >= sideHistory.length) return
-    setSideBack(to === sideHistory.length - 1 && sideReply?.ok ? null : to)
-  }
+  }, [session.id, addQuote])
   const followUps = useCodexFollowUps(session.id, codex)
   const queuePaused = useQueuePaused(session.id)
   const [followUpError, setFollowUpError] = useState(false)
@@ -633,12 +566,11 @@ export function Composer(props: {
       return false
     }
     if (codexSideDraft) {
-      if (sideRequest.current) return false
       const question = codexSideDraft[1]?.trim() ?? ''
-      setSideOpen(true)
-      setSideReply(undefined)
+      showSide.current()
+      // Still answering another: the words stay in the box.
+      if (question && !askSideChat(session, { quote: '', text: question })) return false
       setText('')
-      if (question) void askSide({ quote: '', text: question })
       return false
     }
     if (claudeSideDraft && !props.onShowTerminal) {
@@ -1183,91 +1115,11 @@ export function Composer(props: {
       {sideError && <div className="composer-note ask" role="alert">{t(sideError)}</div>}
       {missingCommand && <div className="composer-note ask" role="alert">{t('{agent} has no /{name}, so the message was not sent.', { agent: label, name: missingCommand })}</div>}
       {mcpOpen && <McpPanel sessionId={session.id} folder={session.cwd} onClose={() => setMcpOpen(false)} />}
-      {sideOpen && (
-        <section className="side-question" aria-label={t('Side chat')} onKeyDown={(event) => {
-          if (event.key !== 'Escape' || event.nativeEvent.isComposing) return
-          event.preventDefault()
-          event.stopPropagation()
-          closeSide()
-        }}>
-          <header>
-            <strong>{t('Side chat')}</strong>
-            {sideHistory.length > 1 && (
-              <span className="side-pager">
-                <button type="button" className="mini" aria-label={t('Previous answer')} title={t('Previous answer')} disabled={sideShownAt <= 0} onClick={() => stepSide(-1)}>‹</button>
-                <span aria-live="polite">{Math.min(sideShownAt + 1, sideHistory.length)} / {sideHistory.length}</span>
-                <button type="button" className="mini" aria-label={t('Next answer')} title={t('Next answer')} disabled={sideShownAt >= sideHistory.length - 1} onClick={() => stepSide(1)}>›</button>
-              </span>
-            )}
-            <button type="button" className="mini" aria-label={t('Close side chat')} title={t('Close side chat')} onClick={closeSide}>×</button>
-          </header>
-          <ApiKeyNote text={sideText} onChange={(value) => { setSideText(value); sideBox.current?.focus() }} />
-          <form className="side-box" onSubmit={(event) => { event.preventDefault(); askTyped() }}>
-            {quoted && (
-              <div className="composer-note composer-reply" role="group" aria-label={t('Quoted text')}>
-                <span className="composer-reply-words" title={quoted}>
-                  <b>{t('Quoted text')}</b> <span dir="auto">{firstLine(quoted)}</span>
-                </span>
-                <button type="button" aria-label={t('Remove quote')} title={t('Remove quote')} onClick={() => { setQuoted(''); sideBox.current?.focus() }}>×</button>
-              </div>
-            )}
-            <textarea
-              ref={sideBox}
-              dir="auto"
-              aria-label={t('Ask a side question')}
-              placeholder={t('Ask a side question')}
-              autoFocus
-              rows={1}
-              maxLength={sideTextMax(quoted)}
-              value={sideText}
-              onChange={(event) => setSideText(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
-                if (modifierSends && !(event.ctrlKey || event.metaKey)) return
-                event.preventDefault()
-                askTyped()
-              }}
-            />
-            <button type="submit" className="primary send" aria-label={t('Ask')} title={t('Ask')} disabled={sidePending || !sideText.trim()}>↑</button>
-          </form>
-          <div className="side-answer">
-            {sideHeading && (
-              <div className="side-asked">
-                {sideHeading.quote && <p className="side-asked-quote" title={sideHeading.quote} dir="auto">{firstLine(sideHeading.quote)}</p>}
-                <p dir="auto">{sideHeading.text}</p>
-              </div>
-            )}
-            {sideShown && (
-              <>
-                <MessageText text={sideShown.answer} />
-                <div className="side-actions">
-                  <CopyTextButton label="Copy answer" read={() => sideShown.answer} />
-                  <button
-                    type="button"
-                    className="mini"
-                    title={t('Put the question and its answer in the message box, to read over and send')}
-                    onClick={() => {
-                      props.addQuote.current?.(formatChatQuote(`${sideQuestionText(sideShown)}\n\n${sideShown.answer}`))
-                      closeSide()
-                    }}
-                  >
-                    {t('Put in the message box')}
-                  </button>
-                </div>
-              </>
-            )}
-            {sidePending && <p role="status">{t('Answering in side chat…')}</p>}
-            {sideReply && !sideReply.ok && (
-            <p role="alert">{t(sideReply.error === 'not-ready'
-              ? (session.vendor === 'claude' ? 'Wait for Claude Code to save the conversation, then ask again.' : 'Wait for Codex to save the conversation, then ask again.')
-              : sideReply.error === 'untrusted' ? 'This folder is not trusted yet. Start a chat in it and trust it first.'
-              : sideReply.error === 'apart' ? 'Not connected to {machine}. Open or restart a session there to connect.'
-              : sideReply.error === 'stopped' ? 'The side chat stopped.'
-                : 'Could not answer in side chat.', { machine: parsePlace(session.cwd)?.machine?.name ?? '' })}</p>
-            )}
-          </div>
-        </section>
-      )}
+      {sideFrame && <SideChat session={session} frame onClose={() => {
+        setSideFrame(false)
+        leaveSideChat(session.id)
+        ref.current?.focus()
+      }} />}
       <ApiKeyNote text={text} onChange={(value) => { setText(value); ref.current?.focus() }} />
       <div className="composer-box">
         <PickerList picker={picker} />

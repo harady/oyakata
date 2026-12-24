@@ -1,6 +1,6 @@
-// A side question: a short question to an agent that stays out of the main conversation, asked in a
-// small frame over the message box (see chatComposer.tsx). These are the ways in besides typing `/btw`:
-// the keyboard shortcut and the offer beside text selected in a reply.
+// A side question: one to an agent that stays out of the main conversation, asked in the chat's side chat
+// (see sideChat.tsx). These are the ways in besides typing `/btw`: the keyboard shortcut and the offer
+// beside text selected in a reply.
 
 import { acpForksChat, formatChatQuote, runsChatOnly, usesAcp, type Session } from '@oyakata/core'
 
@@ -12,12 +12,25 @@ export interface SideQuestionRequest {
   quote?: string
 }
 
-/** Opens the side question frame of a chat (or says that it has none), with a quote of a reply when given. */
+/** Opens the side chat of a chat (or says that it has none), with a quote of a reply when given. */
 export function askAside(sessionId: string, quote?: string): void {
   window.dispatchEvent(new CustomEvent<SideQuestionRequest>(SIDE_QUESTION_EVENT, { detail: { sessionId, ...(quote ? { quote } : {}) } }))
 }
 
-/** Whether a chat has a side question frame: Codex, Claude Code shown as a chat, and an Antigravity chat with a conversation. */
+export const MESSAGE_BOX_EVENT = 'oyakata:message-box'
+
+export interface MessageBoxRequest {
+  sessionId: string
+  /** Added to what is typed there. */
+  quote?: string
+}
+
+/** Goes to a chat's message box, with something said in its side chat when given. */
+export function putInMessageBox(sessionId: string, quote?: string): void {
+  window.dispatchEvent(new CustomEvent<MessageBoxRequest>(MESSAGE_BOX_EVENT, { detail: { sessionId, ...(quote ? { quote } : {}) } }))
+}
+
+/** Whether a chat has a side chat: Codex, Claude Code shown as a chat, and an Antigravity chat with a conversation. */
 export function hasSideQuestion(session: Session, canAsk: boolean): boolean {
   if (!canAsk) return false
   if (usesAcp(session)) return acpForksChat(session.vendor) && !!session.vendorSessionId
@@ -43,11 +56,13 @@ export interface SideAsked {
   text: string
 }
 
+export const firstLine = (quote: string): string | undefined => quote.split('\n').find((line) => line.trim())
+
 /** What the agent is sent: the quote, then the question. */
 export const sideQuestionText = ({ quote, text }: SideAsked): string => `${formatChatQuote(quote)}${text}`
 
 /** How long the question may be beside its quote. */
 export const sideTextMax = (quote: string): number => SIDE_QUESTION_MAX - formatChatQuote(quote).length
 
-/** The most exchanges a chat's frame goes back through. */
+/** The most exchanges a new copy of the conversation is told of. */
 export const SIDE_HISTORY_MAX = 20
