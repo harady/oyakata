@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addFileTab, fileTabId, gridLayout, parseCliArgs, sessionsInLayout, type AppState, type Session } from './index.ts'
+import { addFileTab, addFolderPage, fileTabId, gridLayout, parseCliArgs, sessionsInLayout, type AppState, type Session } from './index.ts'
 
 const session = (id: string, title: string): Session => ({ id, vendor: 'claude', cwd: `/work/${id}`, title, createdAt: 1 })
 const state = (): AppState => ({
@@ -49,4 +49,33 @@ test('open refuses when no workbench shows the session', () => {
   const answer = addFileTab(s, 's_b', '/work/x.md')
   assert.equal(answer.reply.ok, false)
   assert.equal(answer.state, s)
+})
+
+const page = { vendor: 'claude' as const }
+const tabs = (s: AppState) => s.workbenches.map((w) => sessionsInLayout(w.layout))
+
+test('open on a folder adds its New session page as a tab, starting nothing, and what is shown stays', () => {
+  const { state: next, reply } = addFolderPage(state(), 's_a', '/work/my web', page, 's_new')
+  assert.deepEqual([reply.ok, /^Opened a New session page for \/work\/my web beside "A"/.test(reply.message)], [true, true])
+  const made = next.sessions.find((s) => s.id === 's_new')
+  assert.deepEqual([made?.draft, made?.cwd], [true, '/work/my web'])
+  assert.deepEqual(tabs(next), [['s_a', 's_new', 's_b']])
+  assert.match(JSON.stringify(next.workbenches[0]!.layout), /"sessionId":"s_a"/)
+  assert.ok(!JSON.stringify(next.workbenches[0]!.layout).includes('"sessionId":"s_new"'))
+})
+
+test('a page open for that folder is left where it is, and one for another folder is not moved to it', () => {
+  const once = addFolderPage(state(), 's_a', '/work/web', page, 's_web').state
+  const again = addFolderPage(once, 's_a', '/work/web/', page, 's_again')
+  assert.match(again.reply.message, /^Already open/)
+  assert.equal(again.state, once)
+  const other = addFolderPage(once, 's_a', '/work/api', page, 's_api').state
+  assert.deepEqual(other.sessions.filter((s) => s.draft).map((s) => [s.id, s.cwd]), [['s_web', '/work/web'], ['s_api', '/work/api']])
+})
+
+test('the page goes on the workbench of the session that asked, and the one on screen stays', () => {
+  const two: AppState = { ...state(), workbenches: [{ id: 'w1', name: 'Main', layout: gridLayout(1, 1, ['s_a']) }, { id: 'w2', name: 'Other', layout: gridLayout(1, 1, ['s_b']) }] }
+  const { state: next } = addFolderPage(two, 's_b', '/work/web', page, 's_new')
+  assert.equal(next.activeWorkbenchId, 'w1')
+  assert.deepEqual(tabs(next), [['s_a'], ['s_b', 's_new']])
 })

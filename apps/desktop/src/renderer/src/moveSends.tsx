@@ -1,4 +1,4 @@
-// What goes to another machine with a conversation, shown before it is sent (see workLocation.tsx).
+// What goes to another machine with a conversation, or comes back with it, shown before it does (see workLocation.tsx).
 
 import type { ReactNode } from 'react'
 import { folderName, parsePlace } from '@oyakata/core'
@@ -37,23 +37,25 @@ export function MoveSendsList({ sends, machine, first }: { sends: MoveSends; mac
   return (
     <>
       <section className="move-sends">
-        <h2>{t('What is sent')}</h2>
+        <h2>{t(sends.back ? 'What is fetched' : 'What is sent')}</h2>
         <ul>
           <li>{t('The record of this conversation ({size})', { size: size(sends.recordBytes) })}</li>
-          <Names label={t('Commits not there yet: {n}', { n: sends.commits.count })} names={sends.commits.subjects} count={sends.commits.count} />
+          <Names label={t(sends.back ? 'Commits not here yet: {n}' : 'Commits not there yet: {n}', { n: sends.commits.count })} names={sends.commits.subjects} count={sends.commits.count} />
           <Names label={t('Files with uncommitted changes: {n}', { n: sends.changed.length })} names={sends.changed.map((name) => (sends.deleted.includes(name) ? t('{name} (deleted)', { name }) : name))} />
         </ul>
         {sends.stays.length > 0 && (
           <>
-            <h2>{t('What is not sent')}</h2>
+            <h2>{t(sends.back ? 'What is not fetched' : 'What is not sent')}</h2>
             <ul>
               <Names label={t('Files Git ignores, such as .env, and repositories inside this one: {n}', { n: sends.stays.length })} names={sends.stays} />
             </ul>
           </>
         )}
       </section>
-      <p>{t('Claude Code there goes on with the same conversation, with its own sign-in. The files and the record here stay as they are.')}</p>
-      {first && (
+      <p>{sends.back
+        ? t('The same conversation goes on here in a new worktree. The folder on {machine} and the one the chat left here both stay as they are.', { machine })
+        : t('Claude Code there goes on with the same conversation, with its own sign-in. The files and the record here stay as they are.')}</p>
+      {first && !sends.back && (
         <p className="composer-note ask" role="note">
           {t('The record also holds what the agent read in files and what commands printed. Send it only if you trust {machine}.', { machine })}
         </p>
@@ -76,5 +78,16 @@ const PROBLEMS: Record<MoveProblem, string> = {
   ahead: 'The branch of the same name there has commits that are not here. Bring them together first, then try again.',
   'no-agent': 'Claude Code is not installed there.',
   'signed-out': 'Claude Code is not signed in there.',
+  'no-record': 'The record of this conversation was not found there.',
 }
-export const moveProblem = (problem: MoveProblem): string => t(PROBLEMS[problem])
+/** Those said another way of a chat that would come back. */
+const PROBLEMS_BACK: Partial<Record<MoveProblem, string>> = {
+  'no-repository': 'The folder this chat is in there is not in a Git repository, so it cannot be moved.',
+  'under-way': 'A merge, rebase or similar is under way there. Finish it, then try again.',
+  submodule: 'A submodule there has changes. Commit and push them, or undo them, then try again.',
+  lfs: 'Files kept with Git LFS have changes that are not here yet. Push them there and get them here first, then try again.',
+  'no-repository-there': 'The chosen folder is not in a Git repository.',
+  'other-repository': 'The chosen folder is another repository. Clone this one here, then choose its folder.',
+}
+/** `back`: it would come back from another machine. */
+export const moveProblem = (problem: MoveProblem, back = false): string => t((back && PROBLEMS_BACK[problem]) || PROBLEMS[problem])

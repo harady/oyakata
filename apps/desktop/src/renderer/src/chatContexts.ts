@@ -11,6 +11,9 @@ export const ChatLocation = createContext<{ folder: string; origin?: ChatFileOri
 /** Whether the agent is not running now (after a restart, say): a call with no result then did not finish, and shows as stopped. */
 export const ToolsStopped = createContext(false)
 
+/** The session whose running commands and subagents can be moved to the background (a Claude chat here); null when none can. */
+export const BackgroundTools = createContext<string | null>(null)
+
 /** The user's messages Send now brought into a turn, marked as such. */
 export const NO_STEERED_MESSAGES: ReadonlySet<string> = new Set()
 export const SentNow = createContext(NO_STEERED_MESSAGES)

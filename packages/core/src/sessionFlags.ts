@@ -3,6 +3,7 @@
 // looking), archived (put away: out of the list and every workbench, kept to
 // come back to).
 
+import { farConversationHeld } from './farConversations.ts'
 import { clearSession, putTabBack, tabPlace, type TabPlace } from './layout.ts'
 import type { AppState, Session, SessionStatus } from './index.ts'
 
@@ -105,7 +106,7 @@ export function putSessionBack(state: AppState, before: SessionBefore): AppState
   if (state.sessions.some((s) => s.id === session.id)) return state
   const sessions = [...state.sessions]
   sessions.splice(Math.min(before.index, sessions.length), 0, session)
-  return placeBack({ ...state, sessions }, before)
+  return placeBack({ ...farConversationHeld(state, session), sessions }, before)
 }
 
 /** Shows a session again where it was shown before (see sessionBefore), in the workbenches still there. */

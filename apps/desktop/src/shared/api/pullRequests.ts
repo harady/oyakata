@@ -79,8 +79,8 @@ export type FixChecksReply = { ok: true; text: string } | { ok: false; error: st
 export interface PullRequestsApi {
   /** The pull requests of these repositories (their main folders), by branch, as the GitHub CLI reports them; none without it. */
   pullRequests(roots: string[], links?: { root: string; branch: string; number: number }[]): Promise<Record<string, Record<string, PullRequest>>>
-  /** A pull request a person typed to tie to a session's branch (a number or its page's address), as found in that repository. */
-  checkPullRequestToTie(root: string, text: string): Promise<{ ok: true; pullRequest: PullRequest } | { ok: false; error: string; number?: number }>
+  /** What a person typed to link to a session (a number or a page's address): a pull request as found in that repository, or an issue's address. */
+  checkPullRequestToTie(root: string, text: string): Promise<{ ok: true; pullRequest: PullRequest } | { ok: true; issue: string } | { ok: false; error: string; number?: number }>
   /** Every repository's together: as read a moment ago, or read now when `again`. */
   pullRequestsOverview(again?: boolean): Promise<PullRequestsOverview>
   /** The pull requests at these addresses on github.com with their checks, by address in small letters; one never read is left out. */

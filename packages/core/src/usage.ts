@@ -420,6 +420,17 @@ export function antigravityBarWindows(usage: VendorUsage, now: number): UsageWin
   return other && usageLevel(other.usedPercent) !== 'normal' ? [gemini, other] : [gemini]
 }
 
+/**
+ * How far the limit of an agent is used, for choosing who takes over from another: the fullest of the
+ * windows that hold for all it does (one of a single model leaves the others), and for Antigravity what
+ * the bar leads with. Null when it was not read, or no window holds now.
+ */
+export function usageForTakingOver(usage: VendorUsage | undefined, now: number): UsageWindow | null {
+  if (usage?.state !== 'ok') return null
+  if (usage.vendor === 'antigravity') return antigravityBarWindows(usage, now)[0] ?? null
+  return fullestWindow({ ...usage, windows: usage.windows.filter((w) => !w.label.includes(' · ')) }, now)
+}
+
 export type UsageLevel = 'normal' | 'warn' | 'high'
 
 export function usageLevel(percent: number): UsageLevel {

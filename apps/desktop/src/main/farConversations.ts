@@ -15,11 +15,14 @@ export function machinesOf(sessions: readonly { cwd?: unknown }[]): Set<string> 
 }
 
 let conversations = new Map<string, Machine>()
-/** By machineName: the file each conversation carried there is in, by its ID (see Session.carried in core). */
+/** By machineName: the file each conversation carried there, or back here, is in, by its ID (see Session.carried in core). */
 let carried: Record<string, Record<string, string>> = {}
+/** This computer in `carried`: no machine's name (see machineName). */
+const HERE = ''
 const listeners: (() => void)[] = []
 
-export const carriedOn = (machine: Machine): Record<string, string> => carried[machineName(machine)] ?? {}
+/** Null: this computer, for those that came back to it. */
+export const carriedOn = (machine: Machine | null): Record<string, string> => carried[machine ? machineName(machine) : HERE] ?? {}
 export function onCarried(listener: () => void): void {
   listeners.push(listener)
 }
@@ -29,10 +32,10 @@ export function noteFarConversations(sessions: readonly { cwd?: unknown; vendorS
   const next = new Map<string, Machine>()
   const records: typeof carried = {}
   for (const s of sessions) {
-    const machine = typeof s?.vendorSessionId === 'string' && typeof s.cwd === 'string' ? parsePlace(s.cwd)?.machine : null
-    if (!machine) continue
-    next.set(s.vendorSessionId as string, machine)
-    if (isCarriedRecord(s.carried)) (records[machineName(machine)] ??= {})[s.vendorSessionId as string] = s.carried
+    if (typeof s?.vendorSessionId !== 'string' || typeof s.cwd !== 'string') continue
+    const machine = parsePlace(s.cwd)?.machine ?? null
+    if (machine) next.set(s.vendorSessionId, machine)
+    if (isCarriedRecord(s.carried)) (records[machine ? machineName(machine) : HERE] ??= {})[s.vendorSessionId] = s.carried
   }
   conversations = next
   if (JSON.stringify(records) === JSON.stringify(carried)) return

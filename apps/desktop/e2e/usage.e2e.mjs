@@ -46,7 +46,8 @@ const codex = (state = 'ok') => ({
 writeFileSync(fixture, JSON.stringify([claude, codex()]))
 // Claude Code's settings folder is a temporary one, so a stand-in answers the sign-in check as signed in.
 const fakeClaude = join(userData, 'fake-claude.mjs')
-// Asked for text, it names the plan in its own words (a name the app does not know), beside the account.
+// Asked for text, it names the plan in its own words (a name the app does not know), beside the account,
+// and takes longer over it than over `/usage`: the usage it said meanwhile is kept.
 // Asked for `/usage`, it prints what Claude Code prints (a model's week besides the week of all) and records how it was asked.
 const claudeRan = join(userData, 'claude-ran')
 writeFileSync(fakeClaude, `import { appendFileSync } from 'node:fs'
@@ -54,9 +55,8 @@ const args = process.argv.slice(2)
 if (args.includes('-p')) appendFileSync(${JSON.stringify(claudeRan)}, JSON.stringify({ args, cwd: process.cwd() }) + '\\n')
 if (args[0] === '--version') process.stdout.write('2.1.345 (Claude Code)\\n')
 else if (args.includes('-p')) process.stdout.write('You are currently using your subscription to power your Claude Code usage\\n\\nCurrent week (all models): 16% used · day 7 of 7 · resets Dec 12, 11am (Asia/Tokyo)\\nCurrent week (Fable): 7% used · resets Dec 12, 11am (Asia/Tokyo)\\n')
-else process.stdout.write(args.includes('--text')
-  ? 'Login method: Claude Orbit account\\nEmail: someone@example.com\\n'
-  : JSON.stringify({ loggedIn: true, subscriptionType: 'max' }) + '\\n')\n`)
+else if (args.includes('--text')) setTimeout(() => process.stdout.write('Login method: Claude Orbit account\\nEmail: someone@example.com\\n'), 6000)
+else process.stdout.write(JSON.stringify({ loggedIn: true, subscriptionType: 'max' }) + '\\n')\n`)
 const fakeCodex = join(userData, 'fake-codex.mjs')
 // Asked as `app-server`, it answers the usage questions and records that it was started.
 const codexRan = join(userData, 'codex-ran')

@@ -1,9 +1,10 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react'
-import { archiveSession, folderName, parsePlace, removeSession, sessionBefore, withoutOtherWorktrees, worktreesToDelete, type AppState, type Session, type SessionBefore, type SessionWorktree } from '@oyakata/core'
+import { archiveSession, folderName, isPlaceIn, parsePlace, removeSession, sessionBefore, withoutOtherWorktrees, worktreesNotTold, worktreesToDelete, type AppState, type Session, type SessionBefore, type SessionWorktree } from '@oyakata/core'
 import { askArchiveCommand, runArchiveCommand } from '../archiveCommandDialog'
 import * as terminals from '../terminalPool'
 import { t } from '../i18n'
-import { fileList, linksNote } from '../appHelpers'
+import { fileList, linksNote, sayStayed } from '../appHelpers'
+import { placesNow } from '../sameProjects'
 
 /**
  * Sessions just archived or removed, as they were (see SessionBefore), to put back with Undo. A
@@ -93,10 +94,14 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
     const session = (stateRef.current ?? state).sessions.find((s) => s.id === id)
     if (!session) return null
     // With those made with it in its project's other repositories, its own last.
-    const first = worktreesToDelete((stateRef.current ?? state).sessions, session)
+    const placesOf = async (sessions: readonly Session[]) => (session.worktree ? placesNow(sessions) : undefined)
+    const placeOf = await placesOf((stateRef.current ?? state).sessions)
+    const first = worktreesToDelete((stateRef.current ?? state).sessions, session, placeOf)
     if (!first.length) {
       terminals.dispose(id)
-      return removeFromState(session)
+      const was = removeFromState(session)
+      sayStayed(id, worktreesNotTold((stateRef.current ?? state).sessions, session, placeOf))
+      return was
     }
     // Submodules with commits or stashes that would go too, among the files under a key no file has.
     const onlyHere = new Map<string, string>()
@@ -126,8 +131,9 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
       return confirm(links ? `${question}\n\n${links}` : question)
     }
     // What each would lose; with more than one, a file says which repository it is in.
+    const used = () => (stateRef.current ?? state).sessions.filter((s) => s.id !== id && s.cwd).map((s) => s.cwd)
     const look = async (trees: readonly SessionWorktree[]) => Promise.all(trees.map(async (tree) => {
-      const found = await window.oyakata.worktreeState(tree.root, tree.path, tree.branch)
+      const found = await window.oyakata.worktreeState(tree.root, tree.path, tree.branch, used())
       const named = (file: string) => (first.length > 1 ? `${folderName(tree.root)}/${file}` : file)
       const submodules = (found.submodules ?? []).map((submodule) => {
         const key = `submodule:\0${named(submodule)}`
@@ -144,12 +150,14 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
       })
       return { tree, files: [...found.changes.map(named), ...local, ...submodules, ...commits], unmerged: found.unmerged, unread: found.unread, repositoryGone: found.repositoryGone, kept: found.kept }
     }))
-    // On another machine, one that cannot be deleted now, or that is not the app's any more: the
+    // On another machine, one that cannot be deleted now, is not the app's any more, or that another session works in: the
     // session can go without it, so that one of a machine that is gone for good is not kept for ever.
     const keptThere = (found: Awaited<ReturnType<typeof look>>) => found.find((o) => o.kept)
     const leaveThere = ({ tree, kept }: Awaited<ReturnType<typeof look>>[number]) => {
       const { machine, path } = parsePlace(tree.path) ?? { machine: null, path: tree.path }
       const about = { title: session.title, machine: machine?.name ?? '', path }
+      if (kept === 'used') return confirm(t('Another session works in the worktree of "{title}" on {machine}, through another path, so it is not deleted. Remove the session and keep the worktree? It stays at {path}.', about))
+      if (kept === 'unsure') return confirm(t('Oyakata cannot tell whether another session works in the worktree of "{title}" on {machine}, so it is not deleted. Remove the session and keep the worktree? It stays at {path}.', about))
       return confirm(kept === 'apart'
         ? t('Oyakata could not connect to {machine}, so the worktree of "{title}" there cannot be deleted. Remove the session and keep the worktree? It stays at {path}.', about)
         : t('What is at {path} on {machine} is not the worktree Oyakata made for "{title}", so it is not deleted. Remove the session and keep what is there?', about))
@@ -206,9 +214,15 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
     // Before the last look: what the command leaves in the worktree is asked about like any change.
     if (!(await runArchiveCommand(id, session.title, archive))) return null
     // As things are now: another session may have come into the worktree meanwhile.
+    const placeNow = await placesOf((stateRef.current ?? state).sessions)
     const now = stateRef.current
-    const trees = now ? worktreesToDelete(now.sessions, now.sessions.find((s) => s.id === id) ?? session) : []
-    if (!trees.length) return removeFromState(now?.sessions.find((s) => s.id === id) ?? session)
+    const trees = now ? worktreesToDelete(now.sessions, now.sessions.find((s) => s.id === id) ?? session, placeNow) : []
+    const notTold = now ? worktreesNotTold(now.sessions, now.sessions.find((s) => s.id === id) ?? session, placeNow) : []
+    if (!trees.length) {
+      const was = removeFromState(now?.sessions.find((s) => s.id === id) ?? session)
+      sayStayed(id, notTold)
+      return was
+    }
     const found = await look(trees)
     const cutOff = keptThere(found)
     if (cutOff) return leaveThere(cutOff) ? removeFromState(stateRef.current?.sessions.find((s) => s.id === id) ?? session) : null
@@ -227,11 +241,15 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
     }
     for (const { tree, files, unmerged } of lost) {
       const dropBranch = !tree.keepsBranch && (unmerged === false || (unmerged === true && agreed.has(tree.path)))
-      let removed = await window.oyakata.removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: files.length > 0, dropBranch })
+      let removed = await window.oyakata.removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: files.length > 0, dropBranch, used: used() })
       // Changed since it was asked (the agent wrote as it stopped): asked again; a no keeps it, stopped.
       if (!removed.ok && removed.reason === 'changes') {
         if (!(await askChanges(filesOf(await look([tree]))))) return stays()
-        removed = await window.oyakata.removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: true, dropBranch })
+        removed = await window.oyakata.removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: true, dropBranch, used: used() })
+      }
+      if (!removed.ok && removed.reason === 'used') {
+        alert(t('Another session may be working in it, so the worktree was kept.'))
+        return stays()
       }
       if (!removed.ok && removed.reason === 'link') {
         alert(t('The worktree was not deleted. {path} is a link to a folder outside it and could not be removed, and deleting the worktree would delete what is in that folder too.', { path: removed.error ?? '' }))
@@ -248,11 +266,14 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
     if (!gone.length) {
       const was = removeFromState(stateRef.current?.sessions.find((s) => s.id === id) ?? session)
       sayLeft(found)
+      sayStayed(id, notTold)
       return was
     }
     // Its worktree's files went with it: that is not undone.
-    update((s) => removeSession(s, id))
+    const folderGone = gone.some((path) => isPlaceIn(session.cwd, path))
+    update((s) => removeSession(s, id, { folderGone }))
     sayLeft(found)
+    sayStayed(id, notTold)
     return null
   }
   return { archiveSessions, archiveWithWorktree, removeSelectedWithWorktrees, removeWithWorktree }

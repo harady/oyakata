@@ -18,6 +18,8 @@ export type ClaudeTaskEvent = { id: string; runId?: string } & (
   | { kind: 'task-ended'; status: Exclude<ClaudeTaskStatus, 'running'>; summary?: string; outputFile?: string }
   | { kind: 'task-agent-text'; text: string }
   | { kind: 'task-shell-file'; outputFile: string }
+  /** A task the turn waits for (a command, a subagent), started by the tool call `toolUseId`: one that can be moved to the background. */
+  | { kind: 'task-foreground'; toolUseId: string }
 )
 
 const record = (item: unknown): item is Record<string, unknown> =>
@@ -47,11 +49,18 @@ function started(value: Record<string, unknown>): ClaudeTaskEvent[] {
     : []
 }
 
+/** Of the conversation's own turn only: one a subagent started is not its to move. */
+function foreground(value: Record<string, unknown>): ClaudeTaskEvent[] {
+  const id = taskId(value.task_id)
+  const toolUseId = taskId(value.tool_use_id)
+  return id && toolUseId && value.parent_task_id === undefined ? [{ kind: 'task-foreground', id, runId: taskId(value.run_id), toolUseId }] : []
+}
+
 export function claudeTaskSystemEvents(value: Record<string, unknown>): ClaudeTaskEvent[] {
   if (value.subtype === 'background_tasks_changed' && Array.isArray(value.tasks)) {
     return value.tasks.flatMap((task) => record(task) ? started(task) : [])
   }
-  if (value.subtype === 'task_started') return value.is_backgrounded === false ? [] : started(value)
+  if (value.subtype === 'task_started') return value.is_backgrounded === false ? foreground(value) : started(value)
   const id = taskId(value.task_id)
   if (!id) return []
   const runId = taskId(value.run_id)
@@ -90,6 +99,14 @@ export function claudeTaskShellFile(value: Record<string, unknown>): ClaudeTaskE
     if (end > prefix.length) return [{ kind: 'task-shell-file', id, outputFile: block.content.slice(prefix.length, end) }]
   }
   return []
+}
+
+/**
+ * Moves the command or subagent the tool call `toolUseId` started to the background, as Ctrl+B does in
+ * the terminal: the turn goes on, and the task is told of when it ends. Answered with `backgrounded`.
+ */
+export function claudeBackgroundTaskLine(requestId: string, toolUseId: string): string {
+  return JSON.stringify({ type: 'control_request', request_id: requestId, request: { subtype: 'background_tasks', tool_use_id: toolUseId } })
 }
 
 export function claudeStopTaskLine(requestId: string, id: string): string {
