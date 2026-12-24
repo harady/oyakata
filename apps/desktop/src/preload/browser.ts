@@ -22,6 +22,13 @@ export const browserApi: BrowserApi = {
     ipcRenderer.on('browser:audible', listener)
     return () => ipcRenderer.removeListener('browser:audible', listener)
   },
+  onBrowserLeaving: (cb) => {
+    const listener = (_e: IpcRendererEvent, guestId: number, byPerson: boolean) => cb(guestId, byPerson)
+    ipcRenderer.on('browser:leaving', listener)
+    return () => ipcRenderer.removeListener('browser:leaving', listener)
+  },
+  leaveBrowserPage: (guestId, again) => ipcRenderer.invoke('browser:leave-page', guestId, again),
+  browserPagesWithDrafts: (guestIds) => ipcRenderer.invoke('browser:pages-with-drafts', guestIds),
   setBrowserShortcutKeys: (choices) => ipcRenderer.send('browser:shortcut-keys', choices),
   onBrowserReopen: (cb) => {
     const listener = () => cb()
