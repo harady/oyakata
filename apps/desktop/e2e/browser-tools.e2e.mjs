@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { questionsOf } from './dialogs.mjs'
 import { closeApp, rootArgs, tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -97,6 +98,7 @@ const site = createServer((req, res) => {
   if (url.pathname === '/pay') {
     return res.end('<title>Pay</title><input name="street" placeholder="Street" autocomplete="shipping street-address"><input id="card" placeholder="Card number" value="4000 0000" autocomplete="section-a billing CC-Number"><input id="csc" placeholder="Security code" autocomplete="cc-csc"><select id="month" aria-label="Month" autocomplete="cc-exp-month"><option>01</option><option>02</option></select><input id="code" placeholder="Code" autocomplete="one-time-code"><input id="shown" placeholder="Shown password" autocomplete="current-password">')
   }
+  if (url.pathname === '/draft') return res.end("<title>Draft</title><p>Half written</p><script>addEventListener('beforeunload', (e) => e.preventDefault())</script>")
   // Never answered: a load of it does not end.
   if (url.pathname === '/never') return
   res.end(
@@ -128,6 +130,7 @@ const app = await electron.launch({
 
 try {
   const page = await app.firstWindow()
+  const questions = questionsOf(page)
   await page.waitForSelector('.chat', { timeout: 40000 })
   check('Claude Code is started', await until(() => existsSync(log), 30000))
   check('pictures of a session that is gone are removed at start', await until(() => !existsSync(leftover), 30000))
@@ -210,6 +213,18 @@ try {
     const read = await call('snapshot')
     check(`opening again goes on after ${name}`, again.ok === true && read.ok === true, JSON.stringify([again, read]))
   }
+
+  // A page the person used, with something unsaved, is not taken from under them; the agent is told, and no question waits.
+  await call('open', `${address}draft`)
+  await touch([{ type: 'mouseDown', x: 5, y: 5, button: 'left', clickCount: 1 }, { type: 'mouseUp', x: 5, y: 5, button: 'left', clickCount: 1 }])
+  await new Promise((r) => setTimeout(r, 300))
+  const before = (await questions.asked()).length
+  const held = await call('open', address)
+  const stayed = await app.evaluate(({ webContents }) => webContents.getAllWebContents().find((w) => w.getType() === 'webview').getURL())
+  check('a page with something unsaved stays, and the agent is told', held.ok === false && /unsaved/.test(held.message) && stayed === `${address}draft`, JSON.stringify([held, stayed]))
+  check('and the person is not asked', (await questions.asked()).length === before)
+  await page.locator('.pane .tab.web-tab').first().click({ button: 'middle' })
+  await until(async () => (await page.locator('webview').count()) === 0)
 
   const never = call('open', `${address}never`)
   await new Promise((r) => setTimeout(r, 500))

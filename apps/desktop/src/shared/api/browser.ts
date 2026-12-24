@@ -38,6 +38,12 @@ export interface BrowserApi {
   onBrowserShortcut(cb: (guestId: number, action: BrowserShortcut) => void): () => void
   /** A page of the app's browser began or stopped making sound. */
   onBrowserAudible(cb: (guestId: number, audible: boolean) => void): () => void
+  /** A page holding something unsaved was about to be left, and stayed. `byPerson`: they used it since they were last asked. */
+  onBrowserLeaving(cb: (guestId: number, byPerson: boolean) => void): () => void
+  /** The page may be left now. `again`: what the page itself set out to do (a link, say) is done again. */
+  leaveBrowserPage(guestId: number, again: boolean): Promise<void>
+  /** Of these pages, about to be closed, the names (site or file) of those holding something unsaved. */
+  browserPagesWithDrafts(guestIds: number[]): Promise<string[]>
   /** The keys chosen for shortcuts (settings.shortcutKeys), so a page of the browser answers to them too. */
   setBrowserShortcutKeys(choices: ShortcutKeyChoices | undefined): void
   /** Ctrl+Shift+T pressed inside a page: the app reopens the last closed page. */

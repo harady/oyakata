@@ -17,6 +17,7 @@ import { endPseudoconsoles, stopHiddenRuns } from './hiddenRun'
 import { appState } from './appState'
 import { processHasChild, runningBeyondHooks } from './quitBusy'
 import { stopKeepAwake } from './keepAwake'
+import { allPagesWithDrafts } from './pageLeaving'
 import { type AppWindow, closesToTray, hiddenWindow, openWindows, ptys, say, statuses } from './mainContext'
 import { stopMobile } from './mobile'
 import { stopFarDownloads } from './farDownload'
@@ -87,12 +88,28 @@ function savingFiles(): Promise<unknown> | null {
   return Promise.all(saving.map(({ saves }) => saves.done)).then(() => clearTimeout(late))
 }
 
+/** Asks before pages of the browser holding something unsaved go with the app. */
+async function mayLeavePages(names: string[]): Promise<boolean> {
+  if (!names.length || quitState.sessionEnds) return true
+  const pages = names.join(', ')
+  const message = say(`Leave ${pages}? Changes you made may not be saved.`, `${pages} を離れますか？変更が保存されない可能性があります。`)
+  if (hiddenWindow) {
+    const test = globalThis as { oyakataTestMainQuestions?: string[]; oyakataTestMainSayNo?: boolean }
+    test.oyakataTestMainQuestions = [...(test.oyakataTestMainQuestions ?? []), message]
+    return !test.oyakataTestMainSayNo
+  }
+  showWindow()
+  const asked = { type: 'question' as const, message, buttons: say(['Quit', 'Cancel'], ['終了', 'キャンセル']), defaultId: 1, cancelId: 1, noLink: true }
+  return (await dialog.showMessageBox(asked)).response === 0
+}
+
+let quitAskingPages = false
 let quitWaitingForFileSaves = false
 let leavingAfterFileSaves = false
 
 /** Wait for the renderer to report the final draft state before offering to discard it. */
 export function quitAfterFileSaves(quit: () => void): void {
-  if (quitState.agreed || quitWaitingForFileSaves) return
+  if (quitState.agreed || quitWaitingForFileSaves || quitAskingPages) return
   const saves = openWindows().flatMap((entry) => entry.fileSaves ? [entry.fileSaves.done] : [])
   if (saves.length) {
     quitWaitingForFileSaves = true
@@ -102,12 +119,20 @@ export function quitAfterFileSaves(quit: () => void): void {
     })
     return
   }
-  if (!allowDiscardOnQuit()) {
-    forgetQuitQuestion()
-    return
+  const goOn = () => {
+    if (!allowDiscardOnQuit()) return forgetQuitQuestion()
+    quitState.agreed = true
+    quit()
   }
-  quitState.agreed = true
-  quit()
+  const pages = allPagesWithDrafts()
+  if (!pages) return goOn()
+  quitAskingPages = true
+  void pages.then(mayLeavePages).catch(() => true).then((yes) => {
+    quitAskingPages = false
+    if (quitState.agreed) return
+    if (yes) goOn()
+    else forgetQuitQuestion()
+  })
 }
 
 export function quitNow(): void {

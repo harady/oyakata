@@ -16,6 +16,7 @@ import { BrowserDownloads } from './browserDownloads'
 import { BrowserSiteDataDialog } from './browserSiteData'
 import { browserPartition } from '../../shared/browserProfile'
 import { COMPUTER_TAB_AGENT, computerPartition } from '../../shared/otherComputer'
+import { leavingPageName } from '../../shared/leavingPage'
 import { t } from './i18n'
 import { CANCEL_PICK_SCRIPT, PICK_SCRIPT, type PickResult } from './pagePick'
 import { createListeners } from './listeners'
@@ -324,6 +325,31 @@ function BrowserPageSizeDialog(props: {
 }
 
 /** The id of the page a tab shows, once it is ready (for the main process, which works an agent's tab). */
+/** What the person last asked of a page from its bar, to be done again once they agree to leave it. */
+const barActions = new Map<string, { run: () => void; at: number }>()
+function fromBar(pageId: string, run: () => void): void {
+  barActions.set(pageId, { run, at: Date.now() })
+  run()
+}
+
+/** What is asked before a page with something unsaved is left or closed. `pages`: their sites or files. */
+export const leavingQuestion = (pages: readonly string[]): string =>
+  t('Leave {pages}? Changes you made may not be saved.', { pages: pages.join(', ') })
+
+/** A page stayed because something in it is not saved: asks, and on a yes does again what was asked of it. */
+function askToLeave(guestId: number, byPerson: boolean): void {
+  const id = [...attached].find(([, guest]) => guest === guestId)?.[0]
+  const url = id && views.get(id)?.getURL()
+  if (!id || !url) return
+  const bar = barActions.get(id)
+  barActions.delete(id)
+  const action = bar && Date.now() - bar.at < 10_000 ? bar.run : null
+  // A page out of sight, or one leaving again and again by itself, stays without a question.
+  if (!slots.has(id) || (!action && !byPerson)) return
+  if (!confirm(leavingQuestion([leavingPageName(url)]))) return
+  void window.oyakata.leaveBrowserPage(guestId, !action).then(() => action?.())
+}
+
 export function guestIdOf(pageId: string): number | undefined {
   return navs.get(pageId)?.guestId
 }
@@ -418,6 +444,7 @@ export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?:
     else audibleGuests.delete(guestId)
     changed()
   }), [])
+  useEffect(() => window.oyakata.onBrowserLeaving(askToLeave), [])
   // A page let go of (its tab closed) is forgotten.
   const ids = props.pages.map((p) => p.id).join('\n')
   useEffect(() => {
@@ -607,6 +634,7 @@ function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) 
       const { isMainFrame, isInPlace } = e as Event & { isMainFrame?: boolean; isInPlace?: boolean }
       if (isMainFrame && !isInPlace) {
         loads++
+        barActions.delete(id)
         // What is said of a computer that is away stays until it is there: it does not come and go with each try.
         setFailed((f) => (f?.away ? f : null))
         for (const fn of documentListeners) fn(id)
@@ -1053,7 +1081,7 @@ export function BrowserBar(props: {
     const load = (target: WebviewElement, wasDeferred: boolean) => {
       // Keep any new text typed while waiting, and leave focus where the user moved it.
       setTyped((value) => value === typed ? null : value)
-      void target.loadURL(address).then(() => props.onVisitAddress(address)).catch(() => {})
+      fromBar(props.pageId, () => void target.loadURL(address).then(() => props.onVisitAddress(address)).catch(() => {}))
       if (!wasDeferred || field === document.activeElement) target.focus()
     }
     const target = view()
@@ -1082,10 +1110,10 @@ export function BrowserBar(props: {
   return (
     <div className="web-controls" ref={controls}>
       <div className="web-bar" role="toolbar" aria-label={t('Browser')}>
-        <button className="mini" disabled={!nav.canBack} aria-label={t('Back')} title={t('Back')} onClick={() => view()?.goBack()}>
+        <button className="mini" disabled={!nav.canBack} aria-label={t('Back')} title={t('Back')} onClick={() => fromBar(props.pageId, () => view()?.goBack())}>
           ←
         </button>
-        <button className="mini" disabled={!nav.canForward} aria-label={t('Forward')} title={t('Forward')} onClick={() => view()?.goForward()}>
+        <button className="mini" disabled={!nav.canForward} aria-label={t('Forward')} title={t('Forward')} onClick={() => fromBar(props.pageId, () => view()?.goForward())}>
           →
         </button>
         {nav.loading ? (
@@ -1095,10 +1123,10 @@ export function BrowserBar(props: {
         ) : (
           <ReloadButton
             disabled={!url || !ready.has(props.pageId)}
-            onReload={(ignoreCache) => {
+            onReload={(ignoreCache) => fromBar(props.pageId, () => {
               if (ignoreCache) view()?.reloadIgnoringCache()
               else view()?.reload()
-            }}
+            })}
           />
         )}
         <div ref={addressField} className={`web-address${refused ? ' refused' : ''}`}>
