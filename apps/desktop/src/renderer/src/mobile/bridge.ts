@@ -9,6 +9,7 @@ import type { ItemAnswerDone, ItemAnswerGiven } from '../itemAnswer'
 import { addBeforeChatDraft, addToChatDraft, takeSentFromDraft } from '../chatDraft'
 import { firstMessageDone, firstMessageNotSent, firstMessageWaiting, forgetUnsent } from '../firstMessages'
 import { isPhotoFile, phoneFile, phonePhoto } from './phonePhoto'
+import { askAgain } from './askAgain'
 import { ANSWER_NOW_MS, LinkWatch, pause, tryNow } from './linkWatch'
 import { MessagesOnce, type Delivery, type MessageAnswer } from './messagesOnce'
 import { takeLeftWaiting, WaitingMessages, type StoppedWhy } from './waitingMessages'
@@ -101,10 +102,21 @@ async function post(path: string, body: unknown): Promise<{ ok?: boolean } | nul
   }
 }
 
-/** The person's answer to an item's question: kept on the item by the computer, and typed to the session that asked. */
+/**
+ * The person's answer to an item's question: kept on the item by the computer, and typed to the session
+ * that asked, which may have to start first. The connection lost meanwhile, the same is asked again: the
+ * computer gives it once, and tells what became of it (see the main process's phoneItemAnswers.ts).
+ */
 export async function answerPhoneItem(n: number, askedAt: number, given: ItemAnswerGiven): Promise<ItemAnswerDone> {
-  const r = (await post('/api/item-answer', { n, answer: given, at: askedAt })) as { ok?: boolean; sent?: boolean; error?: unknown } | null
-  if (!r) return { ok: false, error: 'The answer could not be sent. Try again.' }
+  const r = await askAgain(async (): Promise<{ ok?: boolean; sent?: boolean; error?: unknown } | null | 'lost'> => {
+    try {
+      const res = await phoneFetch('/api/item-answer', { method: 'POST', headers: headers(true), body: JSON.stringify({ n, answer: given, at: askedAt }) })
+      return res.ok ? await res.json() : null
+    } catch {
+      return 'lost'
+    }
+  }, pause)
+  if (!r || r === 'lost') return { ok: false, error: 'The answer could not be sent. Try again.' }
   return r.ok === true ? { ok: true, sent: r.sent === true } : { ok: false, error: typeof r.error === 'string' ? r.error : 'The answer could not be sent. Try again.' }
 }
 

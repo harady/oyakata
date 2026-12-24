@@ -89,6 +89,7 @@ import {
 } from '@oyakata/core'
 import type { MobileDevice, MobilePairing, MobileStatus, TailscaleState } from '../shared/api'
 import { isUnread, readJsonKeepingUnreadable, renameSyncInTime, writeWholeSync } from './fileInPlace.ts'
+import { PhoneItemAnswers } from './phoneItemAnswers.ts'
 import { isMessageId, PhoneMessagesOnce } from './phoneMessagesOnce.ts'
 import { messagesFrom } from './messagesFrom.ts'
 import { pastedImageExtension, saveAttachment, saveFileAttachment } from './attachments.ts'
@@ -242,6 +243,8 @@ function findPhotos(ids: readonly string[]): { path: string; image: boolean }[] 
 
 /** The phones' messages, so that each goes once. */
 let messagesOnce = new PhoneMessagesOnce()
+/** Their answers to items' questions, the same. */
+let itemAnswers = new PhoneItemAnswers()
 
 const hash = (text: string) => createHash('sha256').update(text).digest()
 const token = () => randomBytes(32).toString('base64url')
@@ -995,7 +998,10 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const answer = parseItemAnswer(body?.answer)
     if (typeof body?.n !== 'number' || !Number.isInteger(body.n) || !answer) return send(res, 400, { error: 'Not an answer.' })
     // The question's time names which of the item's questions it answers.
-    return send(res, 200, await hooks.answerItem(body.n, answer, typeof body.at === 'number' ? body.at : undefined))
+    const { n, at } = body
+    if (typeof at !== 'number') return send(res, 200, await hooks.answerItem(n, answer))
+    const { answerItem } = hooks
+    return send(res, 200, await itemAnswers.give(device.id, n, at, answer, () => answerItem(n, answer, at)))
   }
   if (req.method === 'POST' && url === '/api/shown' && hooks) {
     const body = (await bodyFrom(device, req)) as { sessions?: unknown } | null
@@ -1045,6 +1051,7 @@ export function initMobile(options: {
   devicesFile = join(options.userData, 'mobile-devices.json')
   servedFile = join(options.userData, 'mobile-served.json')
   messagesOnce = new PhoneMessagesOnce()
+  itemAnswers = new PhoneItemAnswers()
   pushKeysFile = join(options.userData, 'mobile-push.json')
   pushKeys = null
   pageDir = options.pageDir
@@ -1230,6 +1237,7 @@ export function renameMobileDevice(id: string, name: string): void {
 export function removeMobileDevice(id: string): void {
   devices = devices.filter((d) => d.id !== id)
   messagesOnce.removed(id)
+  itemAnswers.removed(id)
   saveRemoval()
   for (const stream of [...streams]) {
     if (stream.deviceId !== id) continue
