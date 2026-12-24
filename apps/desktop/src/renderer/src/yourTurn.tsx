@@ -223,7 +223,7 @@ export function YourTurn(props: {
 }
 
 /** How long an answer waits for a chat to open its conversation, before it is told as not sent (and is not sent after). */
-const ANSWER_WAIT_MS = 90_000
+export const ANSWER_WAIT_MS = 90_000
 
 /** The items to come after one that ended, each to start or leave for later. */
 function NextItems(props: { items: readonly Item[]; canceled: boolean; onStart: (item: Item) => void }) {
