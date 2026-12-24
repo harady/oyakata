@@ -138,7 +138,7 @@ export function WorkLocationDialog({ session, projects, there, sentTo, onSent, o
     if (result.ok && !result.stays) return onClose()
     setMoving(false)
     if (result.ok) return setReturned({ cwd: result.cwd, stays: result.stays!, left: result.left })
-    setError(result.left ? `${worktreeProblem(result.error, t)} ${result.left}` : result.error)
+    setError(!result.left ? result.error : fresh ? t('{why} The new worktree was kept, as something else was written in it: {folder}', { why: worktreeProblem(result.error, t), folder: result.left }) : `${worktreeProblem(result.error, t)} ${result.left}`)
     setRefresh((n) => n + 1)
     setPlan(null)
   }

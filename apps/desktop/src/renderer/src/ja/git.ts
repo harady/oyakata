@@ -39,6 +39,7 @@ export const git: Readonly<Record<string, string>> = {
   'A submodule here has changes, which cannot be copied. Commit or undo them first, or move only the conversation.': 'サブモジュールの変更はコピーできません。先にコミットするか元に戻すか、会話だけを移動してください。',
   'Files kept with Git LFS have changes, which cannot be copied. Commit them first, or move only the conversation.': 'Git LFS のファイルの変更はコピーできません。先にコミットするか、会話だけを移動してください。',
   'The new worktree did not come out like this folder, so the conversation stays where it was.': '新しいワークツリーの中身が今のフォルダーと一致しなかったため、会話は移動していません。',
+  '{why} The new worktree was kept, as something else was written in it: {folder}': '{why}新しいワークツリーには、ほかの書き込みがあったため残しました：{folder}',
   'Files changed while they were copied. Review them again before moving.': 'コピーしている間にファイルが変わりました。もう一度確認してから移動してください。',
   'Checking {machine}…': '{machine} を確認中…',
   '{n} more not shown': 'ほか {n} 件',
