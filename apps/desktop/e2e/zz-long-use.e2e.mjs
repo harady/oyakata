@@ -151,6 +151,11 @@ async function runOnce(name, userData, sessions, shape, turn) {
   try {
     await app.evaluate(async () => {
       const { Session } = process.getBuiltinModule('node:inspector')
+      globalThis.trialGh = []
+      process.getBuiltinModule('node:diagnostics_channel').subscribe('child_process', ({ process: child }) => {
+        const one = { at: performance.now() }
+        child.once('exit', () => { if (/gh(\.exe)?$/i.test(child.spawnfile ?? '')) globalThis.trialGh.push({ ...one, end: performance.now() }) })
+      })
       const s = (globalThis.trialProfile = new Session())
       s.connect()
       s.post('Profiler.enable')
@@ -223,6 +228,9 @@ async function runOnce(name, userData, sessions, shape, turn) {
       const top = (o, n) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, us]) => k + ' ' + Math.round(us / 1000)).join(' | ')
       done(runs.sort((a, b) => b.us - a.us).slice(0, 3).map((x) => Math.round(x.us / 1000) + ' ms. self: ' + top(x.self, 8) + ' || whole: ' + top(x.whole, 22)))
     }))).catch((e) => ['no profile: ' + e.message])
+    const gh = await app.evaluate(() => globalThis.trialGh)
+    if (gh.length) console.log(`GH ${name} ${turn}: ${gh.length} lookups, last started ${Math.round(Math.max(...gh.map((g) => g.at)) - Math.min(...gh.map((g) => g.at)))} ms after the first, all over after ${Math.round(Math.max(...gh.map((g) => g.end)) - Math.min(...gh.map((g) => g.at)))} ms, one takes ${Math.round(gh.map((g) => g.end - g.at).sort((a, b) => a - b)[Math.floor(gh.length / 2)])} ms`)
+    else console.log(`GH ${name} ${turn}: none seen`)
     for (const line of stretches) console.log(`BUSY ${name} ${turn}: ${line}`)
     await memory('memory at rest (MB)')
     const before = await metrics()
