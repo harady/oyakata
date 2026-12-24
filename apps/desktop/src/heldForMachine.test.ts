@@ -29,11 +29,13 @@ test('a message held for a session goes in once its machine is known, and never 
   const status = new Map<string, 'waiting' | 'working'>()
   const on = new Map<string, 'this' | 'another' | 'unknown'>([['s_same', 'unknown'], ['s_other', 'unknown'], ['s_silent', 'unknown']])
   const typed: string[] = []
+  const lostTasks: string[] = []
   mail.startSessionMail({
     state: () => ({ sessions, workbenches: [] }) as unknown as AppState,
     status: (id) => status.get(id),
     agentEnded: () => false,
     delegated: () => {},
+    taskPromptLost: (task, id) => { lostTasks.push(`${task} ${id}`) },
     meantFor: (id) => on.get(id) ?? 'this',
     type: async (id, text) => { typed.push(`${id}: ${text}`); return true },
   }, file)
@@ -74,6 +76,16 @@ test('a message held for a session goes in once its machine is known, and never 
   t.mock.timers.tick(2000)
   await settled()
   assert.ok(toOther(), typed.join('\n'))
+  // A scheduled task whose prompt is let go hears of it once, as a sender does.
+  on.set('s_other', 'unknown')
+  mail.holdTaskPrompt({ id: 't1', name: 'Nightly', vendor: 'grok', cwd: 'ssh://dev/work', prompt: 'the task' }, 's_other')
+  await settled()
+  assert.equal(mail.heldTaskPrompts().length, 1)
+  on.set('s_other', 'another')
+  t.mock.timers.tick(2000)
+  await settled()
+  assert.equal(mail.heldTaskPrompts().length, 0)
+  assert.deepEqual(lostTasks, ['t1 s_other'])
 })
 
 test('one cut off on another machine is not asked to go on, and one on the same is once its turn comes', async () => {
