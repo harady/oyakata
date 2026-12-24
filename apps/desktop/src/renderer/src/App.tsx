@@ -245,7 +245,7 @@ import { closedSince, noteClosed } from './closedSince'
 import { ImageViewer } from './imageViewer'
 import { MediaViewer } from './mediaViewer'
 import { RequestedChangeContext } from './requestedChange'
-import { ALL_FOLDERS, RightSidebar, sideWidth, toggleSide, toggleSideTab, useSide, type SideFolder } from './rightSidebar'
+import { ALL_FOLDERS, RightSidebar, toggleSide, toggleSideTab, useSide, useSideWidth, type SideFolder } from './rightSidebar'
 import { nameInside, useRepositoriesInside } from './appHooks/useRepositoriesInside'
 import { hasFileEdits, setEditorFinalNewline, setEditorFormatter } from './editorDocument'
 import { formattingChanges } from './editorFormat'
@@ -338,6 +338,7 @@ export function App() {
     if (!drag) setEdgeOver(null)
   }, [drag])
   const [sidebarWidth, setSidebarWidth] = useState(loadSidebarWidth)
+  const rightWidth = useSideWidth(sidebarWidth)
   const side = useSide()
   // Counted when the changes are brought up, not when the app opens with them already shown.
   const changesShown = side.open && side.tab === 'changes'
@@ -2155,7 +2156,7 @@ export function App() {
         onSessionResources={() => setOverlay('resources')}
       />
       <SavedFilesBar />
-      <div className="body" style={{ gridTemplateColumns: side.open ? `${sidebarWidth}px 1fr ${sideWidth(side)}px` : `${sidebarWidth}px 1fr` }}>
+      <div className="body" style={{ gridTemplateColumns: side.open ? `${sidebarWidth}px 1fr ${rightWidth}px` : `${sidebarWidth}px 1fr` }}>
         <SidebarResizer width={sidebarWidth} onChange={setSidebarWidth} />
         <ErrorBoundary place="sidebar">
           <Sidebar
