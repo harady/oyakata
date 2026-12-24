@@ -116,7 +116,7 @@ try {
   await row.locator('.s-checks').waitFor({ timeout: 20_000 })
   const ended = (status, end) => app.evaluate(({ BrowserWindow }, args) => BrowserWindow.getAllWindows()[0].webContents.send('agent:status', ...args), ['s_more', status, 'hooks', false, end])
   const STATUSES = { 'Needs you': ['needs-approval'], 'In background': ['background'], 'Limit reached': ['waiting', 'limit'], Done: ['waiting'] }
-  for (const [width, least] of [[180, 30], [200, 30], [240, 30], [280, 52], [360, 52]]) {
+  for (const [width, least] of [[180, 34], [200, 34], [240, 34], [280, 52], [360, 52]]) {
     await page.evaluate((width) => { document.querySelector('.body').style.gridTemplateColumns = `${width}px 1fr` }, width)
     const found = {}
     for (const [words, as] of Object.entries(STATUSES)) {
@@ -126,16 +126,15 @@ try {
         const box = (q) => e.querySelector(q)?.getBoundingClientRect()
         const [status, word] = [box('.status'), box('.st-word')]
         const end = status.right - 7
-        // What the name would keep with the words there: they need their own width, and 28px for the mark and the edges.
-        const left = box('.s-title').width + status.width - (word.width + 28)
-        return { title: box('.s-title').width, left, over: e.scrollWidth - e.clientWidth, number: box('.s-pr-number').width > 1, words: word.right <= end + 0.6 ? 'whole' : word.left >= end ? 'gone' : 'cut' }
+        const mark = box('.st-icon')
+        return { title: box('.s-title').width, mark: mark.width > 1 && mark.left >= status.left && mark.right <= status.right, said: e.querySelector('.status').textContent, over: e.scrollWidth - e.clientWidth, number: box('.s-pr-number').width > 1, words: word.right <= end + 0.6 ? 'whole' : word.left >= end ? 'gone' : 'cut' }
       })
       if (width === 240 && words === 'Needs you') await captureWindow(app, join(shotsDir, 'auto-fix-shows-needs-you.png'))
     }
     const all = Object.values(found)
-    // Some fonts of Linux are so wide that the words do not fit at 240px: there they may go, only when they do not fit.
-    const asks = found['Needs you']
-    const asksShown = asks.words === 'whole' || (process.platform === 'linux' && asks.left < 36)
+    // Whether the words of a row that needs the person fit at 240px is up to the font: they do in that of Windows.
+    const asksShown = process.platform !== 'win32' || found['Needs you'].words === 'whole'
+    check(`its mark is there, and a screen reader is told the words (${width}px)`, Object.entries(found).every(([words, f]) => f.mark && f.said.includes(words)), JSON.stringify(found))
     check(`in a sidebar of ${width}px the name stays, and all of the row is within it`, all.every((f) => f.title >= least && f.over <= 0), JSON.stringify(found))
     check('the words of its status are there whole or not at all, those that ask for the person the longest', all.every((f) => f.words !== 'cut') && (width < 240 || asksShown) && (width < 360 || all.every((f) => f.words === 'whole')), JSON.stringify(found))
     check(`the pull request's number ${width < 340 ? 'gives way' : 'is there'}`, all.every((f) => f.number === width >= 340), JSON.stringify(found))

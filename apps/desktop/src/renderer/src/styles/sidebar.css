@@ -188,8 +188,7 @@
 .s-line .status:has(.st-word) > * { flex: none; }
 .s-line .st-icon { min-width: 10px; text-align: center; }
 .s-line .s-title { min-width: var(--name); }
-/* 30px, as at the sidebar's usual width (240px) “Needs you” then fits beside a pull request and its checks in the Mac's font too. */
-.s-line:has(.st-needs-approval) { --name: 30px; }
+.s-line:has(.st-needs-approval) { --name: 34px; }
 .session .st-gone { flex: 0 1 auto; display: block; overflow: hidden; text-overflow: ellipsis; }
 /* With a pull request, its number and the workbenches' dots go first. */
 @container (max-width: 280px) {
