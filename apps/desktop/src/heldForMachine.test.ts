@@ -16,14 +16,14 @@ loadAsBuilt({ electron: `export const app = { getVersion: () => '0', getPath: ()
 const mail = await import('./main/sessionMail.ts')
 
 test('a message held for a session goes in once its machine is known, and never into another', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() })
   const file = join(dir, 'held.json')
   const at = Date.now() - 1000
   const from = { id: 's_from', title: 'Lead' }
-  writeFileSync(file, JSON.stringify({ messages: [{ to: 's_same', from, text: 'for the same', at, id: 'm1' }, { to: 's_other', from, text: 'for the other', at, id: 'm2' }] }))
-  const sessions = ['s_from', 's_same', 's_other'].map((id) => ({ id, title: id, vendor: 'grok', cwd: 'ssh://dev/work' }))
+  writeFileSync(file, JSON.stringify({ messages: [{ to: 's_same', from, text: 'for the same', at, id: 'm1' }, { to: 's_other', from, text: 'for the other', at, id: 'm2' }, { to: 's_silent', from, text: 'for the silent', at, id: 'm3' }] }))
+  const sessions = ['s_from', 's_same', 's_other', 's_silent'].map((id) => ({ id, title: id, vendor: 'grok', cwd: 'ssh://dev/work' }))
   const status = new Map<string, 'waiting'>()
-  const on = new Map<string, 'this' | 'another' | 'unknown'>([['s_same', 'unknown'], ['s_other', 'unknown']])
+  const on = new Map<string, 'this' | 'another' | 'unknown'>([['s_same', 'unknown'], ['s_other', 'unknown'], ['s_silent', 'unknown']])
   const typed: string[] = []
   mail.startSessionMail({
     state: () => ({ sessions, workbenches: [] }) as unknown as AppState,
@@ -35,7 +35,7 @@ test('a message held for a session goes in once its machine is known, and never 
   }, file)
   await mail.restoreHeldMail()
   const settled = () => new Promise((done) => setImmediate(done))
-  for (const id of ['s_from', 's_same', 's_other']) { status.set(id, 'waiting'); mail.mailStatusChanged(id, 'waiting') }
+  for (const id of ['s_from', 's_same', 's_other', 's_silent']) { status.set(id, 'waiting'); mail.mailStatusChanged(id, 'waiting') }
   await settled()
   assert.equal(typed.length, 0)
   on.set('s_same', 'this').set('s_other', 'another')
@@ -45,6 +45,14 @@ test('a message held for a session goes in once its machine is known, and never 
   assert.deepEqual(typed.filter((what) => what.includes('for the')), ['s_same: for the same'])
   // Its sender is told, as for one whose session stopped first.
   assert.ok(typed.some((what) => /^s_from: .*"s_other" was not delivered/.test(what)), typed.join('\n'))
+  // One that never says is not waited for without end.
+  const silent = () => typed.some((what) => what.includes('"s_silent" was not delivered'))
+  for (let s = 0; s < 80 && !silent(); s += 2) {
+    assert.ok(s < 70, 'its sender was not told')
+    t.mock.timers.tick(2000)
+    await settled()
+  }
+  assert.ok(!typed.some((what) => what.startsWith('s_silent')))
 })
 
 test('one cut off on another machine is not asked to go on, and one on the same is once its turn comes', async () => {

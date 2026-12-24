@@ -181,6 +181,10 @@ const STILL_HELD_MS = 5 * 60_000
 const LOOK_AGAIN_MS = 60_000
 /** How soon it is looked at again while the session's machine has not said yet who it is: it does within seconds. */
 const MACHINE_LOOK_MS = 2000
+/** One that has not said by now is not waited for: what was held is not delivered, and each sender is told so. */
+const MACHINE_WAIT_MS = 60_000
+/** Since when each session's machine is waited for to say who it is. */
+const machineWaits = new Map<string, number>()
 const LONG_HELD_MS = 30 * 60_000
 /** How long to wait before trying again to give one at work a message its input could not take just now (see MailParts.steer's 'later'). */
 const MID_TURN_AGAIN_MS = 10_000
@@ -649,9 +653,13 @@ async function deliver(sessionId: string): Promise<boolean> {
     return deliver(sessionId)
   }
   if (queue.some((m) => p.meantFor?.(sessionId, m.at) === 'unknown')) {
-    later(sessionId, MACHINE_LOOK_MS)
+    const since = machineWaits.get(sessionId) ?? Date.now()
+    machineWaits.set(sessionId, since)
+    if (Date.now() - since < MACHINE_WAIT_MS) later(sessionId, MACHINE_LOOK_MS)
+    else lost(sessionId)
     return false
   }
+  machineWaits.delete(sessionId)
   // Mid-turn only while it works: never on a question it asks (needs-approval), as at rest.
   // Never into a compaction asked here: what goes in while it runs is lost.
   const midTurn = status === 'working' && !noSteer.has(sessionId) && !compactingStill(sessionId) && !!p.steer && !!p.midTurn?.(sessionId)
@@ -1107,6 +1115,7 @@ function lost(sessionId: string): void {
   if (going) return
   const queue = held.get(sessionId) ?? []
   held.delete(sessionId)
+  machineWaits.delete(sessionId)
   keep()
   clearTimeout(timers.get(sessionId))
   timers.delete(sessionId)
