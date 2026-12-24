@@ -17,6 +17,8 @@ const there = {
   /** What the machine answers when asked next. */
   answer: (async () => ({ env: {}, word: null })) as (before: Said | null) => Promise<Said>,
   asked: 0,
+  /** What was asked of the host there to keep: the sessions the app has. */
+  kept: [] as string[][],
 }
 ;(globalThis as unknown as { there: typeof there }).there = there
 
@@ -29,14 +31,14 @@ loadAsBuilt({
   electron: `export const app = { getPath: () => ${JSON.stringify(dir)} }; export const net = {}`,
   './sessionHost': `export const machineConnection = () => there.connection
 export const connectToMachine = async () => { there.connection ??= {}; return { ok: true } }
-${none('keepOnlyOnMachine')}`,
+export const keepOnlyOnMachine = (machine, ids) => { there.kept.push(ids) }`,
   './farParts': `export class FarError extends Error {}
 export const farId = () => 'app'
 export const prepareFar = async () => ({ system: 'linux', helper: ['helper'], data: 'data', connect: [], fingerprint: '' })`,
   './farSession': `export const farEnv = (start, far, before) => { there.asked++; return there.answer(before) }
 ${none('farProgram', 'farProgramProblem', 'keepFarFilesOf', 'putFarFiles')}
 export const tidyFar = async () => {}`,
-  './appState': none('stateNamingSessions'),
+  './appState': `export const stateNamingSessions = () => ({ sessions: [{ id: 's_here', cwd: '/work' }] })`,
   './chatWatch': none('setStartFarWorker', 'chatMachineReached'),
   './farChat': none('startFarChat'),
   './farFolder': none('farFoldersReached', 'setStartFarFolder', 'startFarFolder'),
@@ -102,4 +104,24 @@ test('what it said before is passed on, and one that does not answer is asked ag
   // Connected to anew, and not asked yet: what the one before said does not count.
   there.connection = {}
   assert.equal(await machineSaidWho('ssh:box'), false)
+})
+
+test('what the app no longer has is ended there once the machine has said it is the same one', async () => {
+  const settled = () => new Promise((done) => setImmediate(done))
+  const reach = async (word: string): Promise<number[]> => {
+    there.connection = null
+    there.kept = []
+    let say = (): void => {}
+    there.answer = () => new Promise((done) => (say = () => done({ env: {}, word })))
+    await readyMachine(box)
+    await settled()
+    const before = there.kept.length
+    say()
+    await machineEnv(box)
+    await settled()
+    return [before, there.kept.length]
+  }
+  assert.deepEqual(await reach('two'), [0, 1])
+  assert.deepEqual(there.kept, [['s_here']])
+  assert.deepEqual(await reach('three'), [0, 0])
 })

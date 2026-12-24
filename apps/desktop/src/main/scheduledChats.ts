@@ -1,10 +1,29 @@
 // The chats scheduled tasks go on in, as the app has them now (see start in scheduledTasks.ts).
 
-import { isHere, sessionPermissionLevel, type ScheduledChat } from '@oyakata/core'
+import { isHere, launchToStart, projectFolder, sessionPermissionLevel, toldPermission, unattendedDefaults, type ScheduledChat, type ScheduledTask } from '@oyakata/core'
 import { defaultPermission } from './agentCheck'
-import { sessionById } from './appState'
+import { savedSettings, sessionById } from './appState'
 import type { ChatNow } from './scheduledTasks'
 import { limitHolds, limitSeen } from './sessionLimits'
+
+/**
+ * Whether the session a task goes on in (reuseSession) may do more now than a session the task starts
+ * itself (its options as useScheduledStarts.ts makes them): the person changed its mode since. One
+ * gone is not: the task starts a new one. The settings of an agent on another machine are not read.
+ */
+export async function reusedLooser(sessionId: string, task: Pick<ScheduledTask, 'vendor' | 'launch'>): Promise<boolean> {
+  const before = sessionById(sessionId)
+  if (!before || before.archived || before.vendor !== task.vendor) return false
+  const here = isHere(before.cwd)
+  const defaults = here ? await defaultPermission(before.vendor, before.cwd, before.account?.folder) : undefined
+  const session = sessionById(sessionId)
+  if (!session || session.archived) return false
+  const settings = savedSettings()
+  const asked = launchToStart(settings, task.vendor, { ...unattendedDefaults(settings, task.vendor, projectFolder(session)), ...task.launch }, defaults)
+  const launch = here ? asked : toldPermission(task.vendor, asked)
+  const own = sessionPermissionLevel({ vendor: task.vendor, launch, ...(launch?.permission ? { chosenPermission: launch.permission } : {}) }, defaults)
+  return sessionPermissionLevel(session, defaults) > own
+}
 
 export async function chatNow({ sessionId, level }: ScheduledChat): Promise<ChatNow> {
   const before = sessionById(sessionId)

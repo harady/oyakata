@@ -107,3 +107,15 @@ test('its page gone: what it had not taken is not done, what it took and never a
   assert.deepEqual(a.take(PAGE), [])
   assert.equal(a.take(PAGE + 1).length, 1)
 })
+
+test('asked for one no longer to be served (a phone removed meanwhile): not taken, and not done', async (t) => {
+  t.after(() => mock.timers.reset())
+  const a = acts()
+  let paired = true
+  const removed = a.ask(PAGE, 's_a', 'type hi', TAKE_WITHIN, () => paired)
+  const kept = a.ask(PAGE, 's_a', 'type more', TAKE_WITHIN, () => true)
+  paired = false
+  assert.deepEqual(a.take(PAGE).map((q) => q.act), ['type more'])
+  assert.deepEqual(await settled(removed), { ok: false })
+  assert.equal(await settled(kept), 'pending')
+})

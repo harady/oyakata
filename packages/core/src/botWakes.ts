@@ -158,11 +158,15 @@ function clock(at: number): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
+/** A name on one line: a task named after its prompt can have line breaks. */
+const oneLine = (text: string) => text.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ')
+
+/** Where an entry came from, on one line. */
 function entryHead(e: BotInboxEntry): string {
-  const who = e.from ? `"${e.fromTitle ?? e.from}" (session ${e.from})` : ''
+  const who = e.from ? `"${oneLine(e.fromTitle ?? e.from)}" (session ${oneLine(e.from)})` : ''
   if (e.kind === 'report') return `Report from ${who}`
   if (e.kind === 'mail') return `Message from ${who}`
-  if (e.kind === 'schedule') return `Scheduled task "${e.fromTitle ?? ''}"`
+  if (e.kind === 'schedule') return `Scheduled task "${oneLine(e.fromTitle ?? '')}"`
   if (e.kind === 'pull-request') return 'News of a pull request you watch'
   return `Item #${e.item ?? '?'}`
 }
@@ -179,7 +183,8 @@ export function botWakeMessage(entries: readonly BotInboxEntry[]): { text: strin
   let length = 0
   let left = 0
   for (const [i, e] of sorted.entries()) {
-    const part = `${i + 1}. ${entryHead(e)}, ${clock(e.at)}:\n${clip(e.text.trim(), BOT_ENTRY_TEXT_MAX)}`
+    // Its words are indented under its head.
+    const part = `${i + 1}. ${entryHead(e)}, ${clock(e.at)}:\n   ${clip(e.text.trim(), BOT_ENTRY_TEXT_MAX).replace(/\r\n|[\r\n\v\f\u0085\u2028\u2029]/g, '\n   ')}`
     if (length + part.length > BOT_WAKE_TEXT_MAX && parts.length > 0) {
       left = sorted.length - i
       break
