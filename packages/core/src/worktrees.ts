@@ -24,7 +24,7 @@ export interface SessionWorktree {
   path: string
   /** Its branch: the one made for it, or the one it was on; '' when on none (a detached HEAD). */
   branch: string
-  /** A GitHub issue or pull request explicitly linked when the checkout was created. */
+  /** A GitHub issue or pull request a person linked, when the checkout was created or later from the session's menu. */
   githubLink?: string
   /** A pull request a person tied to this session by hand, when the one found by its branch is not the one meant. */
   pullRequest?: number
@@ -149,6 +149,12 @@ export function githubWorkItem(value: unknown): { url: string; kind: 'issues' | 
   if (!owner || !repo || !number || [owner, repo].some((part) => part === '.' || part === '..')) return undefined
   const kind = target!.toLowerCase() === 'issues' ? 'issues' : 'pull'
   return { url: `https://github.com/${owner}/${repo}/${kind}/${number}`, kind, number }
+}
+
+/** What a linked issue or pull request is called: `owner/repo#42`, or its address when it is not one. */
+export function githubWorkItemName(url: string): string {
+  const [, owner, repo] = githubWorkItem(url)?.url.match(/^https:\/\/github\.com\/([^/]+)\/([^/]+)\//) ?? []
+  return owner && repo ? `${owner}/${repo}#${githubWorkItem(url)!.number}` : url
 }
 
 /** A session's worktree as stored, or undefined when it is not a usable one. */

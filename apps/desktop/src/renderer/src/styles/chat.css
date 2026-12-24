@@ -197,7 +197,7 @@
 /* Moving a running command or subagent to the background: at the end of its row. */
 .chat-tool .tool-background-slot { margin-left: auto; flex-shrink: 0; align-self: center; height: 0; display: flex; align-items: center; }
 .chat-tool .tool-background { padding: 0 6px; font-size: 11px; line-height: 16px; }
-.chat-tool .tool-background.failed { color: var(--warn); font-size: 12px; }
+.chat-tool .tool-background-failed { margin-right: 6px; white-space: nowrap; color: var(--warn); font-size: 12px; }
 .chat-tool .tool-stopped { flex: 0 0 100%; box-sizing: border-box; padding-left: 18px; color: var(--warn); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tool-loading { margin: 4px 0 4px 18px; color: var(--muted); font-size: var(--chat-code, 12px); }
 /* A question put to the user: the question and its answer on the row. */

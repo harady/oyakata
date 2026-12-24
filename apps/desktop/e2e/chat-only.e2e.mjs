@@ -163,6 +163,7 @@ if (args.includes('--no-session-persistence')) {
   const shellFile = join(taskDir, 'shell-proof.output')
   const foreignFile = join(${JSON.stringify(appTemp)}, 'outside-proof.output')
   let stops = 0
+  let backgrounds = 0
   const waitForSignal = async (file) => {
     while (!existsSync(file)) await new Promise((r) => setTimeout(r, 50))
   }
@@ -252,7 +253,8 @@ if (args.includes('--no-session-persistence')) {
       // A command the turn waits for, moved to the background by the tool call that started it, as Ctrl+B does.
       if (m.type === 'control_request' && m.request.subtype === 'background_tasks') {
         appendFileSync(${JSON.stringify(join(userData, 'controls.log'))}, JSON.stringify(m.request) + '\\n')
-        const moved = m.request.tool_use_id === 'toolu_build'
+        // The first is refused, as one sent before the command runs is.
+        const moved = m.request.tool_use_id === 'toolu_build' && ++backgrounds > 1
         if (moved) {
           out({ type: 'system', subtype: 'task_started', task_id: 'build-proof', task_type: 'local_bash', description: 'Long build', tool_use_id: 'toolu_build', is_backgrounded: true })
           record({ type: 'user', uuid: 'lbr' + ++n, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_build', content: 'Command running in background with ID: build-proof.' }] } })
@@ -940,6 +942,10 @@ try {
   await buildRow.evaluate((el, was) => { el.closest('.pane').style.cssText = was }, paneStyle)
   await toBackground.click()
   check('pressed, it asks Claude Code to move the very call that runs', await until(() => controls().some((c) => c.subtype === 'background_tasks' && c.tool_use_id === 'toolu_build')))
+  const refused = buildRow.getByRole('alert')
+  check('refused, it says so, and the button stays to be pressed again', await until(async () => (await refused.count()) === 1 && await toBackground.isEnabled()))
+  await toBackground.click()
+  check('pressed again, it asks again, and what was said goes', await until(async () => controls().filter((c) => c.subtype === 'background_tasks').length === 2 && (await refused.count()) === 0))
   const movedChip = tasks.getByRole('button', { name: 'Background tasks (1 running)', exact: true })
   check('the command is listed under the background tasks, and its button goes', await until(async () => (await movedChip.count()) === 1 && (await toBackground.count()) === 0))
   check('the turn goes on meanwhile', (await page.locator('.composer .stop').count()) === 1)
