@@ -7,6 +7,8 @@ import {
   moveTabToWindow,
   shellBeside,
   setupLine,
+  signInCommand,
+  windowsTerminalLine,
   type SetupStep,
   setupLaunch,
   shellLaunch,
@@ -1459,15 +1461,17 @@ export function App() {
     onDraftSetup: async (session: Session, step: SetupStep) => {
       // On another machine the terminal is there, by the agent's usual name: a command set in the settings is of this computer.
       const there = session.cwd !== '' && !isHere(session.cwd)
-      const line = setupLine(session.vendor, step, placePlatform(session.cwd, window.oyakata.platform), there ? vendorById(session.vendor).command : vendorCommand(stateRef.current?.settings, session.vendor))
-      if (!line) return
+      const wanted = setupLine(session.vendor, step, placePlatform(session.cwd, window.oyakata.platform), there ? vendorById(session.vendor).command : vendorCommand(stateRef.current?.settings, session.vendor))
+      if (!wanted) return
+      const onWindows = !there && window.oyakata.platform === 'win32'
+      const { line, windowsShell: itsShell } = onWindows ? windowsTerminalLine(wanted) : { line: wanted }
       const cwd = session.cwd || (await window.oyakata.homeFolder())
       const id = newId('s')
       const agent = vendorById(session.vendor).label
       const titles = { install: t('Install {agent}', { agent }), 'sign-in': t('Sign in to {agent}', { agent }), update: t('Update {agent}', { agent }) }
       const title = titles[step]
       // The Windows installers are PowerShell commands, whatever shell is set.
-      const windowsShell = step === 'install' && !there && window.oyakata.platform === 'win32' ? ('powershell' as const) : undefined
+      const windowsShell = step === 'install' && onWindows ? ('powershell' as const) : itsShell
       terminals.startShellWithAccount(id, session)
       update((s) => shellBeside(s, session.id, { id, title, cwd, windowsShell, asTab: true })?.state ?? s)
       terminals.typeWhenReady(id, line)
@@ -1585,10 +1589,13 @@ export function App() {
         setTimeout(() => terminals.focusSession(session.id), 0)
         return
       }
+      const wanted = signInCommand(session.vendor, vendorCommand(state.settings, session.vendor))
+      if (!wanted) return
+      const { line, windowsShell } = window.oyakata.platform === 'win32' && isHere(session.cwd) ? windowsTerminalLine(wanted) : { line: wanted }
       const id = newId('s')
       const title = t('Sign in to {agent}', { agent: vendorById(session.vendor).label })
-      update((s) => shellBeside(s, session.id, { title, id })?.state ?? s)
-      terminals.signInBeside(session, id, vendorCommand(state.settings, session.vendor))
+      update((s) => shellBeside(s, session.id, { title, id, windowsShell })?.state ?? s)
+      terminals.signInBeside(session, id, line)
     },
     // Back to before one of its messages. Its files first, where asked (by Claude Code itself, the
     // session stopped meanwhile); then its conversation: it goes on in a copy up to there, with
