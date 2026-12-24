@@ -39,6 +39,7 @@ function built(dir: string): { scripts: string; ptyDir: string } {
   put('far.js', '"far"')
   put('chat-worker.js', '"chat"')
   put('folder-worker.js', '"folder"')
+  put('usage-worker.js', '"usage"')
   put('chunks/shared.js', '"shared"')
   put('chunks/own.js', '"own"')
   put('index.js', '"the app"')
@@ -76,6 +77,7 @@ test('the code holds the scripts of the host and of its connection, and the part
     'node_modules/node-pty/lib/worker/w.js',
     'node_modules/node-pty/package.json',
     'node_modules/node-pty/prebuilds/linux-x64/pty.node',
+    'usage-worker.js',
   ])
   assert.match(x64.folder, /^code-[0-9a-f]{16}$/)
   const arm64 = farCode(scripts, ptyDir, 'linux-arm64')

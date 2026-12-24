@@ -17,6 +17,7 @@ import { mobileChanged } from './mobile'
 import { noteCpuShare } from './sessionCpu'
 import { machinesOf, noteFarConversations } from './farConversations'
 import { keepPortsTo } from './farPorts'
+import { noteUsageMachines } from './usageElsewhere'
 import { accountHomes, makeAccountFolder, onAccountHomes, setAccountHomes } from './vendorHome'
 
 // The app's state as the main process keeps it, read from its file and written back.
@@ -40,6 +41,7 @@ export function noteSessionFolders(state: unknown): void {
   const known = parseSettings(settings)
   noteTrustSettings(known)
   if (!Array.isArray(sessions)) return
+  noteUsageMachines(sessions)
   const folders = [...new Set(sessions.flatMap((s) => (s && typeof s.cwd === 'string' ? viewableFolders(known, { cwd: s.cwd, worktree: savedWorktree(s), addedFolders: cleanProjectFolders(s.addedFolders) }) : [])))]
   setSessionFolders(folders)
   setFarFolders(folders, known.trustedFolders ?? [])
