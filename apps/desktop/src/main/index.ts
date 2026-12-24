@@ -64,7 +64,7 @@ import { allItems, cancelBotItems, itemsSessionStartedWork, keptItemsGiven, onIt
 import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBotLooking } from './bots'
 import { botTurnHook, botWakesRemoved, startBotWakes, tellBot } from './botWakes'
 import { pullRequestWatchesRemoved, startPullRequestWatches } from './pullRequestWatching'
-import { personStopped } from './personStopped'
+import { personStopped, startPersonStopped } from './personStopped'
 import { taskWatcher } from './pullRequestWatches'
 import { lookAroundOnce, stopLookAround } from './lookAround'
 import { stopMemoryTidy, tidyMemoryOnce } from './memoryTidy'
@@ -767,6 +767,8 @@ app.whenReady().then(async () => {
   onBotRemoved(botWakesRemoved)
   restoreBotWatches(join(app.getPath('userData'), 'bot-watches.json'))
   onBotRemoved(botWatchesRemoved)
+  const namedSessions = stateNamingSessions()?.sessions
+  startPersonStopped(join(app.getPath('userData'), 'stopped-sessions.json'), namedSessions ? new Set(namedSessions.map((s) => s.id)) : null)
   // The pull requests bots asked to be woken for are looked at while there are any (see pullRequestWatches.ts).
   startPullRequestWatches(join(app.getPath('userData'), 'pull-request-watches.json'), (id) => listBots().some((b) => b.id === id),
     (botId, text) => tellBot(botId, { kind: 'pull-request', fromTitle: 'Pull request', text }),
