@@ -94,6 +94,17 @@ test('only the conversation goes: the worktree is as the last commit, and no cha
   assert.deepEqual(everything(root), before)
 })
 
+test('an ignored file that every new worktree gets is not said to stay', async () => {
+  const { root, session } = repository()
+  write(root, { '.worktreeinclude': '.env\n', '.gitignore': '.env\n.local\n', '.local': 'x\n' })
+  const { plan, fresh } = await planned(session, 'changes')
+  assert.deepEqual(plan.copies?.stays, ['.local'])
+  const made = await makeFresh(session, plan, fresh)
+  assert.ok(made.ok, JSON.stringify(made))
+  assert.equal(readFileSync(join(made.tree.path, '.env'), 'utf8'), 'SECRET=1\n')
+  assert.ok(!existsSync(join(made.tree.path, '.local')))
+})
+
 test('a merge under way keeps the changes here, and the conversation can still go', async () => {
   const { root, session } = repository()
   writeFileSync(join(root, '.git/MERGE_HEAD'), git(root, 'rev-parse', 'HEAD'))

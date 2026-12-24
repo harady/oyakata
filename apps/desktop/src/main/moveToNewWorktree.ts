@@ -14,7 +14,7 @@ import type { EmptySubmodule, MoveProblem, NewWorktreeWith, WorkLocationPlan } f
 import { savedSettings } from './appState'
 import { changedOnly, contentsOf, lookAtSource, packSource, treeOf, type Contents, type MoveSource } from './moveSource'
 import { moveIn } from './moveTarget'
-import { git, placeNow, removeWorktree, repositoryRoot } from './worktrees'
+import { git, includedFiles, placeNow, removeWorktree, repositoryRoot, sameFolder } from './worktrees'
 
 /** What a plan was made from, for the move itself. */
 interface Fresh {
@@ -38,6 +38,11 @@ export async function planFresh(session: Pick<Session, 'cwd' | 'vendorSessionId'
       const look = await lookAtSource(session.cwd)
       if (!look.ok) return blockedBy(look.problem)
       source = look.source
+      // A new worktree gets these from the repository's own folder, as any does.
+      if (sameFolder(source.top, root)) {
+        const come = new Set(await includedFiles(root))
+        source = { ...source, stays: source.stays.filter((name) => !come.has(name)) }
+      }
     }
     return {
       root,

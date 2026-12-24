@@ -1,6 +1,7 @@
 // End-to-end check of moving a Claude Code chat between the repository's own folder and a worktree:
 // the same conversation goes on there, and nothing is moved while there is a change to lose. And to
-// another project and back, once its folder is trusted. Hidden
+// another project and back, once its folder is trusted. And to a new worktree, with the changes not
+// committed or without them, where it waits for the project's setup command. Hidden
 // like layout.e2e.mjs. The same move of a Codex chat is checked in codex-chat-only.e2e.mjs.
 //
 // No real agent is started: the stand-in below speaks stream-json, keeps its conversation file as
@@ -30,6 +31,14 @@ const finishSlow = join(userData, 'finish-slow')
 const beginKept = join(userData, 'begin-kept')
 const beginLate = join(userData, 'begin-late')
 const stateFile = join(userData, 'state.json')
+// A setup command that says where it ran, and ends once it may.
+const setupScript = join(userData, 'setup.mjs')
+const setupRan = join(userData, 'setup-ran')
+const setupGo = join(userData, 'setup-go')
+writeFileSync(setupScript, `import { existsSync, writeFileSync } from 'node:fs'
+writeFileSync(${JSON.stringify(setupRan)}, process.cwd())
+while (!existsSync(${JSON.stringify(setupGo)})) await new Promise((r) => setTimeout(r, 50))
+`)
 
 // The chat works in a folder inside its repository: it goes on in the same folder of the worktree.
 const local = join(userData, 'local')
@@ -277,6 +286,87 @@ async function toAnotherProject(page) {
   check('and answers there again', await say('home again'), await page.locator('.pane').innerText())
 }
 
+/** The chat, in a worktree with changes not committed, goes on to new worktrees. */
+async function toNewWorktree(page) {
+  page.setDefaultTimeout(20000)
+  await page.waitForSelector('.chat', { timeout: 40000 })
+  const list = page.locator('.chat-list')
+  const box = page.locator('.composer textarea')
+  const say = async (text) => {
+    await box.fill(text)
+    await box.press('Enter')
+    return until(async () => (await list.innerText()).includes('Got it: ' + text) && (await page.locator('.composer .stop').count()) === 0)
+  }
+  check('the chat answers before it leaves', await say('ready to leave'), await page.locator('.pane').innerText())
+  const dialog = page.locator('.work-location')
+  const move = dialog.getByRole('button', { name: 'Move conversation' })
+  const open = async () => {
+    await page.locator('.pane .tab', { hasText: 'Claude chat' }).click({ button: 'right' })
+    await page.locator('.tab-menu').getByText('Change working location…').click()
+    await dialog.locator('select').selectOption({ label: 'New worktree' })
+  }
+  const worktrees = () => git(local, 'worktree', 'list', '--porcelain').split('\n').filter((line) => line.startsWith('worktree ')).length
+  writeFileSync(join(destination, 'staged.txt'), 'staged\n')
+  git(worktree, 'add', 'project/staged.txt')
+  const status = (at) => git(at, 'status', '--porcelain', '-uall')
+  const changes = status(worktree)
+  const count = worktrees()
+  const before = starts().length
+
+  await open()
+  check('a new worktree is offered, the changes to be copied', await until(() => move.isEnabled()) && await dialog.getByRole('radio', { name: 'Copy them to the new worktree' }).isChecked() &&
+    await dialog.getByText('Files with uncommitted changes: 2').isVisible(), await dialog.innerText())
+  await captureWindow(app, join(shotsDir, 'claude-new-worktree.png'))
+  writeFileSync(join(destination, 'late.txt'), 'saved after the look\n')
+  await move.click()
+  check('a change made after that look stops the move', await until(async () => (await dialog.getByRole('alert').innerText()) === 'The worktrees changed. Review them again before moving.') &&
+    worktrees() === count && starts().length === before && current().cwd === destination, await dialog.innerText())
+  rmSync(join(destination, 'late.txt'))
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+
+  // The app's state cannot be written: what was made for the chat goes again.
+  const kept = stateFile + '.kept'
+  await open()
+  await until(() => move.isEnabled())
+  renameSync(stateFile, kept)
+  mkdirSync(join(stateFile, 'in-the-way'), { recursive: true })
+  await move.click()
+  const why = await dialog.getByRole('alert').innerText()
+  rmSync(stateFile, { recursive: true })
+  renameSync(kept, stateFile)
+  check('a move that cannot be saved leaves no worktree behind', why === 'The new location could not be saved, so the conversation stays where it was.' && worktrees() === count && status(worktree) === changes, why)
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  check('and Claude goes on where it was', await until(() => starts().length === before + 1) && starts().at(-1).cwd === real(destination) && await say('stayed'), JSON.stringify(starts()))
+
+  await open()
+  await until(() => move.isEnabled())
+  await move.click()
+  const after = page.getByRole('dialog', { name: 'The chat is in a new worktree' })
+  await after.waitFor()
+  check('it is said where the changes still are', (await after.innerText()).includes(destination), await after.innerText())
+  await captureWindow(app, join(shotsDir, 'claude-new-worktree-done.png'))
+  await after.getByRole('button', { name: 'Close' }).click()
+  const made = current().worktree
+  check('the chat is kept as in a worktree made for it', !!made && !current().existingWorktree && current().cwd === join(made.path, 'project') && worktrees() === count + 1, JSON.stringify(current()))
+  check('the changes are there, staged as they were, and still in the folder it left', status(made.path) === changes && status(worktree) === changes, status(made.path))
+  check('the setup command runs there', await until(() => existsSync(setupRan) && real(readFileSync(setupRan, 'utf8')) === real(made.path)), existsSync(setupRan) ? readFileSync(setupRan, 'utf8') : 'not run')
+  await page.waitForTimeout(1500)
+  check('and Claude waits for it', starts().length === before + 1, JSON.stringify(starts()))
+  writeFileSync(setupGo, '')
+  check('then starts there once, going on in the same conversation', await until(() => starts().length === before + 2) && starts().at(-1).cwd === real(current().cwd) && starts().at(-1).resumed && starts().at(-1).id === conversation, JSON.stringify(starts()))
+  check('and answers there', await say('in the new worktree') && starts().length === before + 2, await page.locator('.pane').innerText())
+
+  await open()
+  await dialog.getByRole('radio', { name: 'Move only the conversation' }).click()
+  await until(() => move.isEnabled())
+  await move.click()
+  await after.waitFor()
+  await after.getByRole('button', { name: 'Close' }).click()
+  const second = current().worktree
+  check('without the changes, the new worktree is clean and they stay', second.path !== made.path && status(second.path) === '' && status(made.path) === changes, status(second.path))
+  check('and it answers there too', await until(() => starts().length === before + 3) && await say('without the changes') && starts().at(-1).cwd === real(current().cwd), JSON.stringify(starts()))
+}
+
 let app = await launch()
 try {
   const page = await app.firstWindow()
@@ -470,6 +560,13 @@ try {
   writeFileSync(stateFile, JSON.stringify(saved))
   app = await launch({ OYAKATA_TRUST_ALL_FOLDERS: '' })
   await toAnotherProject(await app.firstWindow())
+  await closeApp(app)
+
+  const withSetup = JSON.parse(readFileSync(stateFile, 'utf8'))
+  withSetup.settings = { ...withSetup.settings, worktreeSetups: { any: { folder: local, command: `node ${setupScript.replaceAll('\\', '/')}`, wait: true } } }
+  writeFileSync(stateFile, JSON.stringify(withSetup))
+  app = await launch()
+  await toNewWorktree(await app.firstWindow())
 } finally {
   await closeApp(app)
 }
