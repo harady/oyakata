@@ -53,6 +53,7 @@ import { botOfSession } from './bots'
 import { CodexTasks } from './codexTasks'
 import { givenFoldersOf } from './givenFolders'
 import { keepCodexQueue, leftCodexQueue } from './queuedMessages'
+import type { OnceOpen } from './sentOnceOpen'
 import type { Terminal } from './sessionHost'
 import { sameFolder } from './worktrees'
 import type { CodexFollowUp, CodexFollowUpEdit, CodexReviewResult, CodexTurnDiff } from '../shared/api'
@@ -86,7 +87,7 @@ interface CodexSession {
   steering: Set<() => void>
   compact: () => void
   /** Chat messages waiting to start a regular turn, including those sent during a review. */
-  queued: { input: ReturnType<typeof codexUserInput>; source: unknown }[]
+  queued: { input: ReturnType<typeof codexUserInput>; source: unknown; onceOpen?: OnceOpen }[]
   showQueued: (pending: boolean) => void
   startingTurn?: StartingTurn
   reviewTurnId?: string
@@ -644,7 +645,7 @@ export function codexServerEnded(sessionId: string, p: Terminal): void {
     s.followUps = []
     s.reportFollowUps()
   }
-  s.queued.length = 0
+  for (const kept of s.queued.splice(0)) kept.onceOpen?.lost()
   if (s.startingTurn) s.answers.get(s.startingTurn.id)?.(undefined)
   // What it never said it took did not go in, as far as is known.
   for (const stopped of [...s.steering]) stopped()
@@ -864,13 +865,15 @@ export function codexPlanMode(sessionId: string, toggle: boolean): { enabled: bo
 
 /**
  * Sends a message from the chat: a new turn, or more for the turn under way. Images go by their
- * paths; other files are named at its top. False when the session does not run.
+ * paths; other files are named at its top. False when the session does not run. `onceOpen` hears what
+ * became of one that waits for the conversation to open (see codexServerOpening).
  */
-export function codexServerSend(sessionId: string, text: string, attachments: readonly ChatAttachment[], source: unknown, onRejected?: () => void): boolean {
+export function codexServerSend(sessionId: string, text: string, attachments: readonly ChatAttachment[], source: unknown, onRejected?: () => void, onceOpen?: OnceOpen): boolean {
   const s = sessions.get(sessionId)
   if (!s) return false
   if (!onRejected && isCodexCompactCommand(text, attachments.length)) {
     s.compact()
+    onceOpen?.goes()
     return true
   }
   const images = attachments.filter((a) => a.image).map((a) => a.path)
@@ -880,7 +883,7 @@ export function codexServerSend(sessionId: string, text: string, attachments: re
   const input = codexUserInput(body, images)
   if (stillOpening(s) || s.startingTurn || s.reviewTurnId || s.compaction || s.queued.length) {
     if (onRejected) return false
-    s.queued.push({ input, source })
+    s.queued.push({ input, source, ...(onceOpen ? { onceOpen } : {}) })
     if (s.queued.length === 1) s.showQueued(true)
   } else if (s.turnId) {
     // A regular turn can be steered. A review must finish before any chat message goes through.
@@ -1033,6 +1036,12 @@ function stillOpening(s: CodexSession): boolean {
   return !s.threadId || (!s.adopted && !s.threadOpened)
 }
 
+/** Whether the session's server runs and has not opened the conversation yet: a message waits until then, and goes with it if that fails. */
+export function codexServerOpening(sessionId: string): boolean {
+  const s = sessions.get(sessionId)
+  return !!s && stillOpening(s)
+}
+
 /** Whether the session has nothing under way and nothing waiting: a message sent now begins a turn of its own. */
 export function codexServerAtRest(sessionId: string): boolean {
   const s = sessions.get(sessionId)
@@ -1041,9 +1050,10 @@ export function codexServerAtRest(sessionId: string): boolean {
 
 function drainChatQueue(sessionId: string, s: CodexSession): void {
   if (stillOpening(s) || s.turnId || s.startingTurn || s.reviewTurnId || s.compaction) return
-  const next = s.queued.shift()
-  if (!next) return
-  startChatTurn(sessionId, s, next.input, next.source)
+  if (!s.queued.length) return
+  let next = s.queued.shift()
+  while (next?.onceOpen?.goes() === false) next = s.queued.shift()
+  if (next) startChatTurn(sessionId, s, next.input, next.source)
   if (!s.queued.length) s.showQueued(false)
 }
 

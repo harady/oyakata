@@ -3,11 +3,11 @@ import { acpAgentArgs, acpAnnouncesOptions, acpCommandLine, acpCopiesForTerminal
 import type { AcpSideQuestion, ClaudeSideQuestion, CodexSideQuestion, CodexSideReply, SideExchange } from '../../shared/api'
 import { folderTrusted } from '../folderTrust'
 import { copyAcpConversation } from '../acpCopy'
-import { acpCancel, acpSend, acpSetOptions } from '../acpSessions'
+import { acpCancel, acpOpening, acpSend, acpSetOptions } from '../acpSessions'
 import { appState, savedSettings } from '../appState'
 import { notePrompt, goalChanged } from '../attention'
 import { streamAddDirectory, streamAtRest, streamContext, streamInterrupt, streamMcp, streamSend, streamSetOptions, streamBackgroundTask, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
-import { changeCodexGoal, codexFollowUps, codexGoalOf, codexPlanMode, codexServerAtRest, codexServerInterrupt, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStopTask, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
+import { changeCodexGoal, codexFollowUps, codexGoalOf, codexPlanMode, codexServerAtRest, codexServerInterrupt, codexServerOpening, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStopTask, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
 import { openClaudeSideCopy } from '../claudeSideQuestion'
 import { openAcpSideCopy } from '../acpSideQuestion'
 import { openCodexSideCopy } from '../codexSideQuestion'
@@ -17,6 +17,7 @@ import { sideProgramHere } from '../sideProgram'
 import type { StartPiped } from '../../shared/pipedProgram'
 import { movingSessions, ptys, unconfirmedCodex } from '../mainContext'
 import { isFullPath } from '../pathChecks'
+import { sentOnceOpen, type OnceOpen } from '../sentOnceOpen'
 import { chatKind } from '../sessionKind'
 import { notePersonStopped, notePersonWrote } from '../personStopped'
 
@@ -70,7 +71,7 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
       : []
     return files.map((a) => ({ path: a.path, image: a.image === true }))
   }
-  ipcMain.handle('stream:send', (_e, sessionId: unknown, text: unknown, attachments: unknown, source: unknown, onlyAtRest: unknown) => {
+  ipcMain.handle('stream:send', (_e, sessionId: unknown, text: unknown, attachments: unknown, source: unknown, onlyAtRest: unknown, whileOpening: unknown) => {
     if (typeof sessionId !== 'string' || typeof text !== 'string' || movingSessions.has(sessionId) || unconfirmedCodex.has(sessionId)) return false
     // Told to stop, it may still take what is written to it for as long as it takes to end, and never read it.
     if (!ptys.has(sessionId)) return false
@@ -80,11 +81,16 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     const codex = kind === 'codex'
     // Asked here, as it is sent: a message from another window or the phone may have come just before.
     if (onlyAtRest === true && (acp || !(codex ? codexServerAtRest(sessionId) : streamAtRest(sessionId)))) return false
+    const opening = codex ? codexServerOpening(sessionId) : acp && acpOpening(sessionId)
+    if (opening && whileOpening === 'refuse') return false
     if (PERSON_SOURCES.has(source as string)) notePersonWrote(sessionId)
-    if (codex) return codexServerSend(sessionId, text, clean, source)
-    const sent = acp ? acpSend(sessionId, text, clean, source) : streamSend(sessionId, text, clean)
-    if (sent && (text.trim() || clean.length)) notePrompt(sessionId, source)
-    return sent
+    const send = (onceOpen?: OnceOpen): boolean => {
+      if (codex) return codexServerSend(sessionId, text, clean, source, undefined, onceOpen)
+      const sent = acp ? acpSend(sessionId, text, clean, source, onceOpen) : streamSend(sessionId, text, clean)
+      if (sent && (text.trim() || clean.length)) notePrompt(sessionId, source)
+      return sent
+    }
+    return opening && typeof whileOpening === 'number' ? sentOnceOpen(Math.min(Math.max(whileOpening, 0), 600_000), send) : send()
   })
   ipcMain.handle('stream:interrupt', (_e, sessionId: unknown) => {
     if (typeof sessionId !== 'string') return false

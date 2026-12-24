@@ -183,6 +183,9 @@ import { cleanWorktree, githubWorkItem } from './worktrees.ts'
 import { parseLimitWait, type LimitWait } from './limitWait.ts'
 import { cleanCodexNextTurn, type CodexNextTurn } from './codexAppServer.ts'
 import { parseTabOrigin, type TabOrigin } from './tabWindow.ts'
+import { archivedWorkbenchStands, type ArchivedWorkbench } from './archivedWorkbenches.ts'
+export * from './archivedWorkbenches.ts'
+export * from './sameShape.ts'
 export * from './about.ts'
 export * from './limitWait.ts'
 export * from './handOffOffers.ts'
@@ -302,6 +305,7 @@ export * from './mobileChanges.ts'
 export * from './mobilePull.ts'
 export * from './mobilePush.ts'
 export * from './mobileNewPull.ts'
+export * from './mobileHistory.ts'
 export * from './botMemoryTidy.ts'
 export * from './secretFiles.ts'
 export * from './mobileFiles.ts'
@@ -424,6 +428,8 @@ export interface AppState {
   pageNotes?: PageNote[]
   /** Conversations on other machines whose session was removed (see farConversations.ts). Unset when there are none. */
   farConversations?: FarConversation[]
+  /** Workbenches put away whole (see archivedWorkbenches.ts). Unset when there are none. */
+  archivedWorkbenches?: ArchivedWorkbench[]
 }
 
 export function createInitialState(): AppState {
@@ -1183,12 +1189,57 @@ interface SavedWorkbench { id: string; name: string; layout: unknown; asleep?: u
 // (see unknownKeys). A key read and not named here would be kept unchecked, so each list is held to
 // its type, and fails to compile when a key of the type is missing.
 const WORKBENCH_KEY_LIST = ['id', 'name', 'layout', 'asleep', 'foldedAt', 'group', 'usedAt', 'recentLocalPages', 'recentLocalPageTimes', 'color', 'focusedPaneId', 'from'] as const satisfies readonly (keyof SavedWorkbench)[]
-const STATE_KEY_LIST = ['version', 'sessions', 'workbenches', 'activeWorkbenchId', 'settings', 'shareUsageCounts', 'chosenPermissions', 'diffNotes', 'browserPages', 'pageNotes', 'farConversations'] as const satisfies readonly (keyof AppState)[]
+const STATE_KEY_LIST = ['version', 'sessions', 'workbenches', 'activeWorkbenchId', 'settings', 'shareUsageCounts', 'chosenPermissions', 'diffNotes', 'browserPages', 'pageNotes', 'farConversations', 'archivedWorkbenches'] as const satisfies readonly (keyof AppState)[]
 const everyKeyListed: [Exclude<keyof SavedWorkbench, (typeof WORKBENCH_KEY_LIST)[number]>, Exclude<keyof AppState, (typeof STATE_KEY_LIST)[number]>] extends [never, never] ? true : never = true
 void everyKeyListed
 const WORKBENCH_KEYS: ReadonlySet<string> = new Set(WORKBENCH_KEY_LIST)
 const STATE_KEYS: ReadonlySet<string> = new Set(STATE_KEY_LIST)
 
+/** A saved workbench with its layout read, checked key by key. */
+function readWorkbench(w: SavedWorkbench, layout: LayoutNode): Workbench {
+  return {
+    // What a newer version saved that this one does not know is kept, for going back to it.
+    ...unknownKeys(w, WORKBENCH_KEYS),
+    id: w.id,
+    name: w.name,
+    layout,
+    ...(w.asleep === true ? { asleep: true } : {}),
+    ...(typeof w.foldedAt === 'number' && Number.isFinite(w.foldedAt) ? { foldedAt: w.foldedAt } : {}),
+    ...(typeof w.group === 'string' && cleanName(w.group) ? { group: cleanName(w.group) } : {}),
+    ...(typeof w.usedAt === 'number' && Number.isFinite(w.usedAt) ? { usedAt: w.usedAt } : {}),
+    ...(isWorkbenchColor(w.color) ? { color: w.color } : {}),
+    ...parseLocalHistory(w.recentLocalPages, w.recentLocalPageTimes),
+    // Only while that pane is still there.
+    ...(typeof w.focusedPaneId === 'string' && findPane(layout, w.focusedPaneId) ? { focusedPaneId: w.focusedPaneId } : {}),
+    ...(parseTabOrigin(w.from) ? { from: parseTabOrigin(w.from) } : {}),
+  }
+}
+
+/**
+ * Archived workbenches as saved, cleaned. Their sessions stay in their layouts though they are archived:
+ * that is what puts them back where they were. One with nothing left in it is let go.
+ */
+function parseArchivedWorkbenches(raw: unknown, sessions: readonly Session[]): ArchivedWorkbench[] {
+  if (!Array.isArray(raw)) return []
+  const ids = new Set<string>()
+  return raw.flatMap((x: unknown): ArchivedWorkbench[] => {
+    const w = x as SavedWorkbench & { archivedAt?: unknown; pages?: unknown; pageNotes?: unknown }
+    const layout = x && typeof x === 'object' && typeof w.id === 'string' && w.id && !ids.has(w.id) && typeof w.name === 'string' ? usableLayout(w.layout) : null
+    if (!layout) return []
+    const { archivedAt, pages: savedPages, pageNotes: savedNotes, ...rest } = w
+    const pages = parseBrowserPages(savedPages)
+    const pageNotes = parsePageNotes(savedNotes).filter((n) => pages.some((p) => p.id === n.pageId))
+    const read: ArchivedWorkbench = {
+      ...readWorkbench(rest, layout),
+      archivedAt: typeof archivedAt === 'number' && Number.isFinite(archivedAt) && archivedAt > 0 ? archivedAt : 0,
+      ...(pages.length ? { pages } : {}),
+      ...(pageNotes.length ? { pageNotes } : {}),
+    }
+    if (!archivedWorkbenchStands(read, sessions)) return []
+    ids.add(w.id)
+    return [read]
+  })
+}
 
 /**
  * The versions of the state this version reads. Through 1.x none is added: a version before one
@@ -1302,25 +1353,8 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   })
   // Archived sessions are in no workbench (an older version that knew no archive may have put one back).
   const ids = new Set(sessions.filter((x) => !x.archived).map((x) => x.id))
-  const workbenches = withWorkbenchColors(savedWorkbenches.map((w): Workbench => {
-    const layout = keepKnownSessions((s.version === 1 ? migrateGrid(w.layout) : usableLayout(w.layout)) ?? gridLayout(2, 1), ids)
-    return {
-      // What a newer version saved that this one does not know is kept, for going back to it.
-      ...unknownKeys(w, WORKBENCH_KEYS),
-      id: w.id,
-      name: w.name,
-      layout,
-      ...(w.asleep === true ? { asleep: true } : {}),
-      ...(typeof w.foldedAt === 'number' && Number.isFinite(w.foldedAt) ? { foldedAt: w.foldedAt } : {}),
-      ...(typeof w.group === 'string' && cleanName(w.group) ? { group: cleanName(w.group) } : {}),
-      ...(typeof w.usedAt === 'number' && Number.isFinite(w.usedAt) ? { usedAt: w.usedAt } : {}),
-      ...(isWorkbenchColor(w.color) ? { color: w.color } : {}),
-      ...parseLocalHistory(w.recentLocalPages, w.recentLocalPageTimes),
-      // Only while that pane is still there.
-      ...(typeof w.focusedPaneId === 'string' && findPane(layout, w.focusedPaneId) ? { focusedPaneId: w.focusedPaneId } : {}),
-      ...(parseTabOrigin(w.from) ? { from: parseTabOrigin(w.from) } : {}),
-    }
-  }))
+  const workbenches = withWorkbenchColors(savedWorkbenches.map((w) =>
+    readWorkbench(w, keepKnownSessions((s.version === 1 ? migrateGrid(w.layout) : usableLayout(w.layout)) ?? gridLayout(2, 1), ids))))
   const activeWorkbenchId = workbenches.some((w) => w.id === s.activeWorkbenchId)
     ? (s.activeWorkbenchId as string)
     : workbenches[0]!.id
@@ -1330,6 +1364,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // Notes on pages still open.
   const pageNotes = parsePageNotes((raw as { pageNotes?: unknown }).pageNotes).filter((n) => browserPages.some((p) => p.id === n.pageId))
   const farConversations = parseFarConversations((raw as { farConversations?: unknown }).farConversations)
+  const archivedWorkbenches = parseArchivedWorkbenches((raw as { archivedWorkbenches?: unknown }).archivedWorkbenches, sessions)
   const state: AppState = {
     ...unknownKeys(raw, STATE_KEYS),
     version: 2,
@@ -1343,6 +1378,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     ...(browserPages.length ? { browserPages } : {}),
     ...(pageNotes.length ? { pageNotes } : {}),
     ...(farConversations.length ? { farConversations } : {}),
+    ...(archivedWorkbenches.length ? { archivedWorkbenches } : {}),
   }
   // A page whose tab is in no layout (closed by a version that knew no pages) is let go.
   return forgetClosedPages(state)
