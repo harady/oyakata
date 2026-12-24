@@ -58,7 +58,8 @@ back.startMachineBack({
   ended: ({ id }) => void ended.push(id),
 })
 const settle = () => new Promise((r) => setImmediate(r))
-const away = () => Object.keys(back.reconnectingNow())
+const away = () => Object.entries(back.reconnectingNow()).flatMap(([id, { left }]) => (left ? [] : [id]))
+const why = (id: string) => back.reconnectingNow()[id]?.left
 const until = async (what: () => boolean) => {
   for (const end = Date.now() + 5_000; Date.now() < end && !what(); await new Promise((r) => setTimeout(r, 10)));
   assert.ok(what())
@@ -96,7 +97,7 @@ beforeEach(() => {
 
 test('what runs on there is taken up, and what ended there has ended', async () => {
   await cut(box, 'a', 'b')
-  assert.deepEqual(back.reconnectingNow(), { a: 'box', b: 'box' })
+  assert.deepEqual(back.reconnectingNow(), { a: { machine: 'box' }, b: { machine: 'box' } })
   assert.equal(back.reconnecting('a'), true)
   there.runs.delete('b')
   await until(() => !away().length)
@@ -120,7 +121,7 @@ test('turned away, it has ended, and is taken up once the person reaches the mac
   there.answers = [{ ok: false, error: 'Connection closed by UNKNOWN port 65535', said: 'me@box: Permission denied (publickey).\nConnection closed by UNKNOWN port 65535' }]
   await cut(box, 'a')
   assert.equal(await back.reconnectNow('a'), 'ended')
-  assert.deepEqual([ended, away(), there.tries], [['a'], [], 1])
+  assert.deepEqual([ended, away(), there.tries, why('a')], [['a'], [], 1, 'sign-in'])
   there.connection = {}
   there.reached(box)
   await settle()
@@ -132,6 +133,7 @@ test('a machine that may ask, or a distribution of WSL, is left to the person', 
   await cut({ kind: 'ssh', name: 'behind' }, 'a')
   await cut({ kind: 'wsl', name: 'Ubuntu' }, 'b')
   assert.deepEqual([away(), back.reconnecting('a'), back.reconnecting('b')], [[], false, false])
+  assert.deepEqual([why('a'), why('b')], ['jump', 'wsl'])
   // Said to have ended by the terminals themselves, as before.
   assert.deepEqual(ended, [])
 })

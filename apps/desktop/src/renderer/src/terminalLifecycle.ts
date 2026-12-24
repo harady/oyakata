@@ -44,11 +44,11 @@ import {
   accountEnv,
   type ChatAttachment,
 } from '@oyakata/core'
-import { MACHINE_CONNECTION_LOST, TERMINAL_WINDOW_PREFIX } from '../../shared/api'
+import { MACHINE_CONNECTION_LOST, TERMINAL_WINDOW_PREFIX, type NotReconnected } from '../../shared/api'
 import { dateLocale, t } from './i18n'
 import { whyNotStarted } from './ownWords'
 import { hostReplaceAsk } from './hostReplaceAsk'
-import { reconnectingIds, reconnectingTo, reconnectingWords, setReconnecting } from './reconnecting'
+import { connectionLostWords, notReconnectedWhy, reconnectingIds, reconnectingTo, reconnectingWords, setReconnecting } from './reconnecting'
 import { noteSignIn, signInStateOf } from './signIn'
 import { forgetUsageLimit, noteUsageLimit } from './usageLimit'
 import { heldOf, noteQueueState, releaseHeld } from './heldMessages'
@@ -117,7 +117,7 @@ function wireIpc(): void {
   let heardReconnecting = false
   window.oyakata.onReconnecting((sessions) => {
     heardReconnecting = true
-    for (const id of reconnectingIds()) if (!sessions[id]) notReconnected(id)
+    for (const id of reconnectingIds()) if (!sessions[id] || sessions[id].left) notReconnected(id, sessions[id]?.left)
     setReconnecting(sessions)
   })
   void window.oyakata.reconnecting().then((sessions) => {
@@ -282,10 +282,10 @@ async function restoreHistory(id: string, d: Drawing): Promise<void> {
 }
 
 /** What a session of another machine says when the connection to it went: it may run on there, and Restart connects again. */
-function connectionLost(sessionId: string): string {
+function connectionLost(sessionId: string, why = notReconnectedWhy(sessionId)): string {
   const cwd = sessionsSource().find((s) => s.id === sessionId)?.cwd
   const machine = (cwd && parsePlace(cwd)?.machine?.name) || '?'
-  return t('The connection to {machine} was lost. Restart connects again.', { machine })
+  return connectionLostWords(machine, why)
 }
 
 /** Drops the words of a cut, and draws a session's terminal from what it printed: it runs here again (see the main process's machineBack.ts). */
@@ -304,10 +304,10 @@ function drawTakenUp(id: string): void {
 }
 
 /** The connection of a session was not made again, or it had ended there: as any that ended, its Restart is offered. */
-function notReconnected(id: string): void {
+function notReconnected(id: string, why?: NotReconnected): void {
   const e = entries.get(id)
   if (e?.status !== 'exited' || e.starting) return
-  const words = connectionLost(id)
+  const words = connectionLost(id, why)
   if (e.stream) e.exitError = words
   else e.drawing?.term.write(`\r\n\x1b[33m${words}\x1b[0m\r\n`)
 }

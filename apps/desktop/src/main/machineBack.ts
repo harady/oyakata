@@ -9,14 +9,14 @@
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { usesAcp, type SessionStatus } from '@oyakata/core'
-import type { ReconnectNow, SpawnRequest, StatusSource } from '../shared/api'
+import type { CutSession, NotReconnected, ReconnectNow, SpawnRequest, StatusSource } from '../shared/api'
 import { execFileHidden } from '../shared/hiddenChild'
 import { sessionById } from './appState'
 import { claudeSessions, codexSessions, endedAgents, ptys, send, starting, statuses, statusSources } from './mainContext'
 import { machineName } from './farConversations'
 import { timesReplaced } from './machineIdentity'
 import { machineSaidWho, onMachineReached, reachQuietly } from './machineReady'
-import { mayAsk, reconnect, whyUnreached, type Reconnect, type ReconnectAnswer } from './machineReconnect'
+import { mayAsk, reconnect, whyRefused, whyUnreached, type Reconnect, type ReconnectAnswer } from './machineReconnect'
 import type { Machine } from './machineStart'
 import { mobileChanged } from './mobile'
 import { machineConnection, onMachineLost, runsOnMachine } from './sessionHost'
@@ -39,6 +39,8 @@ export interface AwaySession {
   codex: boolean
   /** Said to have ended: it is not being reconnected (any more). It is taken up all the same, once the machine is reached. */
   told: boolean
+  /** Why it is not reconnected, where that is known. */
+  left?: NotReconnected
   /** How often another machine had answered to the name of its own by then (see timesReplaced). */
   replaced: number
 }
@@ -48,6 +50,10 @@ interface Line {
   link: Reconnect
   /** Known once ssh has said how it gets there; until then, it is not automatic. */
   automatic: boolean
+  /** Why it is not, once known. */
+  why?: NotReconnected
+  /** Why the last try was turned away, where ssh said so. */
+  refusal?: NotReconnected
   connection: object | null
   away: Map<string, AwaySession>
   waiters: { id: string; done(answer: ReconnectNow): void }[]
@@ -74,9 +80,9 @@ export const reconnecting = (id: string): boolean => awayOf(id)?.told === false
 /** Whether a session that a host there says it runs is to be taken up here (see takeUpAll): nothing else is done about it. */
 export const takenUpSoon = (id: string): boolean => !!awayOf(id)?.req
 
-/** The sessions being reconnected, each with the name of its machine. */
-export function reconnectingNow(): Record<string, string> {
-  return Object.fromEntries([...lines.values()].flatMap((line) => [...line.away.values()].filter((a) => !a.told).map((a) => [a.id, line.machine.name])))
+/** The sessions being reconnected, and those left to the person with why. */
+export function reconnectingNow(): Record<string, CutSession> {
+  return Object.fromEntries([...lines.values()].flatMap((line) => [...line.away.values()].filter((a) => !a.told || a.left).map((a) => [a.id, { machine: line.machine.name, ...(a.left ? { left: a.left } : {}) }])))
 }
 
 let toldLast = '{}'
@@ -100,20 +106,21 @@ function answerWaiters(line: Line, away: boolean): void {
 }
 
 /** Not waited for any longer: each has ended, as far as the person is told. */
-function giveUp(line: Line): void {
+function giveUp(line: Line, why?: NotReconnected): void {
   for (const a of line.away.values()) {
     if (a.told) continue
     a.told = true
+    a.left = why
     parts?.ended(a)
   }
 }
 
 function linkOf(line: Line): Reconnect {
   const link = reconnect({
-    attempt: () => attempt(line.machine),
+    attempt: () => attempt(line),
     changed: (state) => {
       if (line.link !== link) return
-      if (state === 'given-up' || state === 'refused') giveUp(line)
+      if (state === 'given-up' || state === 'refused') giveUp(line, state === 'refused' ? line.refusal : state)
       tell()
       if (state !== 'connected' && state !== 'trying') answerWaiters(line, state === 'waiting')
     },
@@ -127,20 +134,26 @@ function linkOf(line: Line): Reconnect {
   return link
 }
 
-async function attempt(machine: Machine): Promise<ReconnectAnswer> {
+async function attempt(line: Line): Promise<ReconnectAnswer> {
+  line.refusal = undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<ReconnectAnswer>((done) => {
     timer = setTimeout(() => done('refused'), TRY_MS)
   })
-  const tried = reachQuietly(machine, TRY_MS).then((r): ReconnectAnswer => (r.ok ? 'connected' : r.replacing ? 'refused' : whyUnreached(r.said ?? r.error)))
+  const tried = reachQuietly(line.machine, TRY_MS).then((r): ReconnectAnswer => {
+    if (r.ok) return 'connected'
+    const said = r.said ?? r.error
+    line.refusal = whyRefused(said)
+    return r.replacing ? 'refused' : whyUnreached(said)
+  })
   return Promise.race([tried, late]).finally(() => clearTimeout(timer))
 }
 
-/** Whether ssh could ask the person something on the way to `name`, by its own settings; true when they cannot be read. */
-function asksOnTheWay(name: string): Promise<boolean> {
+/** What ssh could ask the person about on the way to `name`, by its own settings; null for nothing, undefined when they cannot be read. */
+function asksOnTheWay(name: string): Promise<ReturnType<typeof mayAsk> | undefined> {
   const there = (file: string): boolean => existsSync(file.replace(/^~(?=[\\/])/, homedir()))
   return new Promise((done) => {
-    execFileHidden('ssh', ['-G', '--', name], { timeout: SETTINGS_MS, maxBuffer: 1 << 20 }, (err, said) => done(!!err || mayAsk(String(said), there)))
+    execFileHidden('ssh', ['-G', '--', name], { timeout: SETTINGS_MS, maxBuffer: 1 << 20 }, (err, said) => done(err ? undefined : mayAsk(String(said), there)))
   })
 }
 
@@ -160,7 +173,11 @@ function reached(machine: Machine): void {
   line.connection = connection
   line.link.connected()
   // A distribution of WSL stops when the person stops it: connecting would start it again.
-  if (machine.kind === 'ssh') void asksOnTheWay(machine.name).then((asks) => void (line.automatic = !asks))
+  if (machine.kind === 'ssh') void asksOnTheWay(machine.name).then((asks) => {
+    line.automatic = asks === null
+    line.why = asks ?? undefined
+  })
+  else line.why = 'wsl'
   if (line.away.size) void takeUpAll(line)
 }
 
@@ -201,7 +218,7 @@ function lost(key: string, ids: readonly string[]): void {
     if (!session || session.archived || usesAcp(session) || line.away.has(id)) continue
     line.away.set(id, {
       id, status: statuses.get(id)?.status, source: statusSources.get(id) ?? 'none', agentEnded: endedAgents.has(id),
-      claude: claudeSessions.has(id), codex: codexSessions.has(id), told: !line.automatic, replaced: timesReplaced(key),
+      claude: claudeSessions.has(id), codex: codexSessions.has(id), told: !line.automatic, ...(line.automatic || !line.why ? {} : { left: line.why }), replaced: timesReplaced(key),
     })
   }
   if (line.automatic && [...line.away.values()].some((a) => !a.told)) line.link.lost()

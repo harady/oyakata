@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mayAsk, reconnect, RECONNECT_FOR_MS, whyUnreached, type ReconnectAnswer } from './main/machineReconnect.ts'
+import { mayAsk, reconnect, RECONNECT_FOR_MS, whyRefused, whyUnreached, type ReconnectAnswer } from './main/machineReconnect.ts'
 
 /** A clock of its own, and a machine that answers as told. */
 function trial(answer: () => ReconnectAnswer | Promise<ReconnectAnswer> = () => 'unreached') {
@@ -168,15 +168,24 @@ test('what ssh says tells a machine that is away from one that turns the app awa
   ]) assert.equal(whyUnreached(said), 'refused', said)
 })
 
+test('why it was turned away is said only when ssh leaves no doubt', () => {
+  assert.equal(whyRefused('me@box: Permission denied (publickey,password).'), 'sign-in')
+  assert.equal(whyRefused('Received disconnect from 10.0.0.5 port 22:2: Too many authentication failures'), 'sign-in')
+  assert.equal(whyRefused('@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\nHost key verification failed.'), 'host-key')
+  assert.equal(whyRefused('WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!\nme@box: Permission denied (publickey).'), 'host-key')
+  // An unknown key says only this; a program there may be denied a file; and it may not have answered at all.
+  for (const said of ['Host key verification failed.', 'sh: 1: node: Permission denied', 'Its session host did not answer', '']) assert.equal(whyRefused(said), undefined, said)
+})
+
 test('a connection that may ask is known by its settings', () => {
   const none = () => false
   const usual = 'user me\nhostname dev-box\nidentityfile ~/.ssh/id_ed25519\nidentityfile ~/.ssh/id_ed25519_sk\nbatchmode no'
-  assert.equal(mayAsk(usual, none), false)
-  assert.equal(mayAsk(usual, (file) => file === '~/.ssh/id_ed25519_sk'), true)
-  assert.equal(mayAsk(usual, (file) => file === '~/.ssh/id_ed25519'), false)
-  assert.equal(mayAsk('proxycommand sign-in-tool access ssh --hostname %h', none), true)
-  assert.equal(mayAsk('proxycommand none\r\nproxyjump none', none), false)
-  assert.equal(mayAsk('user me\r\nproxyjump jump', none), true)
-  assert.equal(mayAsk('pkcs11provider /usr/lib/card.so', none), true)
-  assert.equal(mayAsk('', none), false)
+  assert.equal(mayAsk(usual, none), null)
+  assert.equal(mayAsk(usual, (file) => file === '~/.ssh/id_ed25519_sk'), 'key')
+  assert.equal(mayAsk(usual, (file) => file === '~/.ssh/id_ed25519'), null)
+  assert.equal(mayAsk('proxycommand sign-in-tool access ssh --hostname %h', none), 'proxy')
+  assert.equal(mayAsk('proxycommand none\r\nproxyjump none', none), null)
+  assert.equal(mayAsk('user me\r\nproxyjump jump', none), 'jump')
+  assert.equal(mayAsk('pkcs11provider /usr/lib/card.so', none), 'key')
+  assert.equal(mayAsk('', none), null)
 })

@@ -1,27 +1,44 @@
-// The sessions whose connection to their machine went and is being made again (see the main process's
-// machineBack.ts), as the app says, or the computer to a phone. Such a session has not ended.
+// The sessions whose connection to their machine went, and whether it is being made again (see the main process's
+// machineBack.ts), as the app says, or the computer to a phone. One being reconnected has not ended.
 
 import { useSyncExternalStore } from 'react'
+import type { CutSession, NotReconnected } from '../../shared/api'
 import { t } from './i18n'
 import { createListeners } from './listeners'
 
-let machines: Readonly<Record<string, string>> = {}
+let cut: Readonly<Record<string, CutSession>> = {}
 const { subscribe, tell } = createListeners()
 
-/** `sessions`: each with the name of its machine. */
-export function setReconnecting(sessions: Readonly<Record<string, string>>): void {
-  if (JSON.stringify(sessions) === JSON.stringify(machines)) return
-  machines = sessions
+export function setReconnecting(sessions: Readonly<Record<string, CutSession>>): void {
+  if (JSON.stringify(sessions) === JSON.stringify(cut)) return
+  cut = sessions
   tell()
 }
 
 /** The machine a session is being reconnected to, if it is. */
-export const reconnectingTo = (sessionId: string): string | undefined => machines[sessionId]
+export const reconnectingTo = (sessionId: string): string | undefined => (cut[sessionId]?.left ? undefined : cut[sessionId]?.machine)
 
-export const reconnectingIds = (): string[] => Object.keys(machines)
+export const reconnectingIds = (): string[] => Object.keys(cut).filter((id) => !cut[id]?.left)
+
+/** Why a session's connection is not made again by itself, where that is known. */
+export const notReconnectedWhy = (sessionId: string): NotReconnected | undefined => cut[sessionId]?.left
 
 export function useReconnecting(sessionId: string): string | undefined {
   return useSyncExternalStore(subscribe, () => reconnectingTo(sessionId))
 }
 
 export const reconnectingWords = (machine: string): string => t('The connection to {machine} was lost. Reconnecting…', { machine })
+
+const WHY_LEFT: Record<NotReconnected, string> = {
+  jump: 'Oyakata does not reconnect by itself through a jump host (ProxyJump).',
+  proxy: 'Oyakata does not reconnect by itself through a ProxyCommand.',
+  key: 'Oyakata does not reconnect by itself with a security key.',
+  wsl: 'Oyakata does not reconnect to WSL by itself.',
+  'given-up': 'It could not be reached for 10 minutes, so Oyakata stopped trying.',
+  'sign-in': 'The machine did not accept the key or password, so Oyakata stopped trying.',
+  'host-key': 'The machine’s host key has changed, so Oyakata stopped trying.',
+}
+
+/** What a session says that is left to the person: Restart connects again. */
+export const connectionLostWords = (machine: string, why?: NotReconnected): string =>
+  why ? t('The connection to {machine} was lost. {why} Restart connects again.', { machine, why: t(WHY_LEFT[why]) }) : t('The connection to {machine} was lost. Restart connects again.', { machine })

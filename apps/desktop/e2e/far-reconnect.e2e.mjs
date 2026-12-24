@@ -107,8 +107,8 @@ if (windows) {
   // Its settings, when asked for them; else what it is given is run here, unless the machine is away.
   writeFileSync(join(root, 'ours', 'ssh'), `#!/bin/sh
 if [ "$1" = -G ]; then printf 'user me\\nhostname dev-box\\nidentityfile ~/.ssh/id_ed25519\\n'; exit 0; fi
-echo "\${SSH_ASKPASS_REQUIRE:-asks}" >> '${tries}'
-if [ -e '${refuses}' ]; then echo 'me@dev-box: Permission denied (publickey).' >&2; exit 255; fi
+echo "\${SSH_ASKPASS_REQUIRE:-asks} $*" | tr '\\n' ' ' | cut -c1-2000 >> '${tries}'
+if [ -e '${refuses}' ]; then cat '${refuses}' >&2; exit 255; fi
 if [ -e '${down}' ]; then echo 'ssh: connect to host dev-box port 22: Network is unreachable' >&2; exit 255; fi
 for last; do :; done
 export HOME='${home}'
@@ -254,16 +254,31 @@ try {
   check('the connections did not add up', await until(() => connections('connect').length === atFirst), `${atFirst} at first, now ${connections('connect').length}`)
 
   if (!windows) {
-    const tried = () => lines(tries)
-    check('no try could have asked for a passphrase in a window', tried().includes('never'), tried().slice(-20).join(' '))
-    // Turned away: not tried again, but offered.
-    writeFileSync(refuses, '')
-    cut()
-    check('turned away, the sessions offer Restart', await until(async () => (await restarts(chat)) === 1 && (await restarts(shell)) === 1), await said())
-    const before = tried().length
-    await wait(6000)
-    check('and it is not tried again', tried().length === before, `${tried().length - before} more`)
-    rmSync(refuses)
+    // The tries of its own, which let ssh ask nothing.
+    const tried = () => lines(tries).filter((line) => line.startsWith('never '))
+    check('its own tries could not have asked for a passphrase in a window', tried().length >= CUTS && tried().every((line) => line.includes('BatchMode=yes')), lines(tries).slice(-20).join('\n').slice(0, 2000))
+    // Turned away: not tried again, but offered, with why. A changed host key is not passed over by Restart either.
+    for (const [what, ssh, words] of [
+      ['its key is not taken', 'me@dev-box: Permission denied (publickey).\n', 'The machine did not accept the key or password, so Oyakata stopped trying.'],
+      ['its host key has changed', '@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\nHost key verification failed.\n', 'The machine’s host key has changed, so Oyakata stopped trying.'],
+    ]) {
+      writeFileSync(refuses, ssh)
+      cut()
+      check(`${what}: the sessions offer Restart, and say why`, await until(async () => (await restarts(chat)) === 1 && (await reconnecting()) === 0 && (await chat.innerText()).includes(words)), await said())
+      check(`${what}: in a terminal too`, (await screen(shell)).replace(/\s+/g, '').includes(words.replace(/\s+/g, '')), await said())
+      const before = tried().length
+      await wait(6000)
+      check(`${what}: it is not tried again`, tried().length === before, tried().slice(before).join('\n').slice(0, 2000))
+      if (what.includes('host key')) {
+        await shell.getByRole('button', { name: 'Restart', exact: true }).click()
+        check(`${what}: Restart does not connect either`, await until(async () => (await screen(shell)).replace(/\s+/g, '').includes('Hostkeyverificationfailed.')), await said())
+        check(`${what}: and nothing told ssh to pass over it`, !read(tries).includes('StrictHostKeyChecking') && !read(tries).includes('KnownHosts'))
+      }
+      rmSync(refuses)
+      if (what.includes('host key')) break
+      await shell.getByRole('button', { name: 'Restart', exact: true }).click()
+      check(`${what}: accepted again, they come back`, await until(async () => !(await restarts(chat)) && !(await restarts(shell)) && (await box.isEnabled()), 60_000), await said())
+    }
     await shell.getByRole('button', { name: 'Restart', exact: true }).click()
     check('one restarted, the machine is reached and the others come back', await until(async () => !(await restarts(chat)) && !(await restarts(shell)) && (await box.isEnabled()), 60_000), await said())
     check('as they ran', starts() === 1 && (await pidOf(shell, 'last')) === shellPid, `${starts()} ${await said()}`)

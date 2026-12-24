@@ -325,7 +325,7 @@ const trustFolders = new Map<string, string>()
 const unsentAt = new Map<string, number>()
 
 export function setPhoneStatuses(list: readonly { id: string; status: SessionStatus; trustFolder?: string; unsentAt?: number; machine?: string; reconnecting?: true }[]): void {
-  setReconnecting(Object.fromEntries(list.flatMap((s) => (s.reconnecting ? [[s.id, s.machine ?? '']] : []))))
+  setReconnecting(Object.fromEntries(list.flatMap((s) => (s.reconnecting ? [[s.id, { machine: s.machine ?? '' }]] : []))))
   statuses.clear()
   trustFolders.clear()
   for (const s of list) {

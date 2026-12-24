@@ -150,26 +150,37 @@ export function whyUnreached(said: string): 'unreached' | 'refused' {
   return UNREACHED.test(said) ? 'unreached' : 'refused'
 }
 
+/** Why a try was turned away, by all that ssh said, only where its words leave no doubt. */
+export function whyRefused(said: string): 'host-key' | 'sign-in' | undefined {
+  // First: after a changed key, ssh may also say that it will not sign in with a password.
+  if (/remote host identification has changed/i.test(said)) return 'host-key'
+  return /: permission denied \([\w,-]+\)|too many authentication failures/i.test(said) ? 'sign-in' : undefined
+}
+
 /**
- * Whether connecting may ask the person something, by what `ssh -G <machine>` says of it: a command of
+ * What on the way there may ask the person something, or null, by what `ssh -G <machine>` says of it: a command of
  * the person's own that leads there may open a page to sign in, and a key on a device waits to be
  * touched. ssh names the usual files of such keys whether or not they are there, so `there` is asked (`~`
  * is the home folder). A jump host is reached by an ssh of its own, which BatchMode does not reach: on Windows
  * it waits, unseen, for a passphrase or a yes, and ends in the words of a machine that is away.
  */
-export function mayAsk(settings: string, there: (file: string) => boolean): boolean {
-  return settings.split(/\r?\n/).some((line) => {
+export function mayAsk(settings: string, there: (file: string) => boolean): 'jump' | 'proxy' | 'key' | null {
+  for (const line of settings.split(/\r?\n/)) {
     const [, name = '', value = ''] = /^(\S+)\s+(.*)$/.exec(line.trim()) ?? []
+    const set = value !== '' && value.toLowerCase() !== 'none'
     switch (name.toLowerCase()) {
       case 'proxycommand':
+        if (set) return 'proxy'
+        break
       case 'proxyjump':
-        return value !== '' && value.toLowerCase() !== 'none'
+        if (set) return 'jump'
+        break
       case 'identityfile':
-        return /_sk$/i.test(value) && there(value)
+        if (/_sk$/i.test(value) && there(value)) return 'key'
+        break
       case 'pkcs11provider':
-        return value !== '' && value.toLowerCase() !== 'none'
-      default:
-        return false
+        if (set) return 'key'
     }
-  })
+  }
+  return null
 }
