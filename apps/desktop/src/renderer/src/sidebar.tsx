@@ -80,6 +80,7 @@ import {
   SHORTCUTS,
   shortcutKeysNow,
   isClosed,
+  vendorCommand,
 } from '@oyakata/core'
 import { useComputersWaiting } from './browser'
 import * as terminals from './terminalPool'
@@ -1570,6 +1571,7 @@ function SidebarLists(props: {
         <ArchivedView
           key={readingSession.id}
           session={readingSession}
+          command={vendorCommand(props.state.settings, readingSession.vendor)}
           onUnarchive={() => {
             props.onUnarchive([readingSession.id])
             props.onShow(readingSession.id)
