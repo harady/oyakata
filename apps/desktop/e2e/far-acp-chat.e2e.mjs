@@ -366,11 +366,24 @@ try {
 
   if (setThere) {
     // The same once the connection is made again while the app runs.
+    const again = () => page.locator('.pane').getByRole('button', { name: 'Restart', exact: true }).locator('visible=true').first()
+    for (let n = 1; n <= 10; n++) {
+      // Cut at different moments of its start: at once, and once it has settled.
+      const wait = [0, 300, 1000, 3000][n % 4]
+      await page.waitForTimeout(wait)
+      const had = loads()
+      cut()
+      const at = Date.now()
+      const came = await until(() => again().isVisible(), 40_000)
+      check(`TRY ${n} (${wait} ms after its start): Restart shows`, came, await shown())
+      console.log('  after', Date.now() - at, 'ms')
+      if (!came) { await captureWindow(app, join(shotsDir, `cut-${n}.png`)).catch(() => {}); break }
+      await again().click()
+      check(`TRY ${n}: loaded again`, await until(() => loads() > had, 60_000), await shown())
+    }
+    process.exit(0)
     writeThere(word, '00000000-0000-4000-8000-000000000002\n')
     before = loads()
-    cut()
-    await until(() => restart.isVisible(), 60_000)
-    await page.locator('.pane').getByRole('button', { name: 'Restart', exact: true }).locator('visible=true').first().click()
     check('connected to again, another by the same name is asked about too', (await until(async () => (await trust().count()) === 1, 60_000)) && loads() === before, await shown())
     await trust().click()
     check('and a yes starts it there', await until(() => loads() > before, 120_000), await shown())
