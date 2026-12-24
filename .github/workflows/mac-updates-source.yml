@@ -1,0 +1,96 @@
+# A trial, not for main: the update of a build from this branch, signed with a certificate made for the run.
+name: Mac updates from source
+on:
+  push:
+    branches: [trial/mac-updates-source]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - name: Build
+        working-directory: apps/desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          pnpm exec electron-vite build
+          pnpm exec electron-builder --mac zip --arm64 --publish never
+          ls -la dist
+      - name: Sign with a certificate of its own
+        run: |
+          cd "$RUNNER_TEMP"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 7 -keyout key.pem -out trial.cer -subj "/CN=Oyakata trial" \
+            -addext "keyUsage=critical,digitalSignature" -addext "extendedKeyUsage=critical,codeSigning" -addext "basicConstraints=critical,CA:false"
+          openssl pkcs12 -export -legacy -inkey key.pem -in trial.cer -out trial.p12 -passout pass:trial || openssl pkcs12 -export -inkey key.pem -in trial.cer -out trial.p12 -passout pass:trial
+          security create-keychain -p trial trial.keychain
+          security set-keychain-settings trial.keychain
+          security unlock-keychain -p trial trial.keychain
+          security import trial.p12 -k trial.keychain -P trial -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k trial trial.keychain > /dev/null
+          security list-keychains -d user -s trial.keychain login.keychain
+          sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain trial.cer
+          app="$GITHUB_WORKSPACE/apps/desktop/dist/mac-arm64/Oyakata.app"
+          codesign --force --deep --sign "Oyakata trial" --keychain trial.keychain "$app"
+          codesign --verify --deep --strict -v "$app"; codesign -d -r- "$app"
+          v=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
+          mkdir files; ditto -ck --keepParent "$app" "files/Oyakata-$v-arm64.zip"
+          sum=$(openssl dgst -sha512 -binary "files/Oyakata-$v-arm64.zip" | base64)
+          printf 'version: %s\nfiles:\n  - url: Oyakata-%s-arm64.zip\n    sha512: %s\n    size: %s\npath: Oyakata-%s-arm64.zip\nsha512: %s\nreleaseDate: 2026-12-24T00:00:00.000Z\n' "$v" "$v" "$sum" "$(stat -f %z "files/Oyakata-$v-arm64.zip")" "$v" "$sum" > files/latest-mac.yml
+          cat files/latest-mac.yml; cp trial.cer files/; echo "$v" > files/version
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: files
+          path: ${{ runner.temp }}/files
+          compression-level: 0
+          retention-days: 1
+  update:
+    needs: build
+    name: ${{ matrix.way }} ${{ matrix.time }}
+    runs-on: macos-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        way: [waited, checked-again, newer-came]
+        time: [1, 2]
+    env:
+      WAY: ${{ matrix.way }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: files
+          path: files
+      - run: |
+          sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain files/trial.cer
+          v=$(cat files/version); ditto -xk "files/Oyakata-$v-arm64.zip" /Applications
+          echo "FROM=$v" >> "$GITHUB_ENV"; echo "TO=$v" >> "$GITHUB_ENV"
+      - env:
+          FILES: ${{ github.workspace }}/files
+          SHOTS: ${{ runner.temp }}/shots
+          SELF_SIGNED: '1'
+        run: node --experimental-strip-types --no-warnings apps/desktop/e2e/mac-updates.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: shots-${{ matrix.way }}-${{ matrix.time }}
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+          retention-days: 7

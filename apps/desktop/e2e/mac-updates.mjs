@@ -16,7 +16,7 @@ import { chromium } from 'playwright-core'
 import { spawnHidden, spawnSyncHidden } from '../src/shared/hiddenChild.ts'
 
 // Up to this version a second look unpacks the update again, and Restart pressed in those seconds misses it.
-const FAULT_UP_TO = '0.3.2'
+const FAULT_UP_TO = '0.0.0'
 
 const { FROM: from, TO: to, WAY: way, FILES: files, SHOTS: shots, GITHUB_ACTIONS } = process.env
 assert(GITHUB_ACTIONS === 'true' && process.platform === 'darwin', 'Only on a GitHub Mac: it replaces the app in /Applications')
@@ -105,7 +105,7 @@ async function update() {
   assert.deepEqual(hosts(), before.hosts, 'The sessions were ended')
   assert(alive(shell), 'The shell was ended')
   const signature = spawnSyncHidden('/usr/sbin/spctl', ['-a', '-vv', bundle], { encoding: 'utf8' }).stderr
-  assert.match(signature, /accepted[\s\S]*Notarized Developer ID/)
+  if (!process.env.SELF_SIGNED) assert.match(signature, /accepted[\s\S]*Notarized Developer ID/)
 }
 
 const older = (a, b) => a.localeCompare(b, 'en', { numeric: true }) <= 0
