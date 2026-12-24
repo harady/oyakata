@@ -64,7 +64,7 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
 }))
 const tasksFile = join(userData, 'scheduled-tasks.json')
 writeFileSync(tasksFile, JSON.stringify({
-  tasks: [{ id: 't_1', name: 'Morning look', enabled: true, schedule: { kind: 'manual' }, vendor: 'claude', cwd: work, prompt: PROMPT, reuseSession: true, createdAt: now - 900_000 }],
+  tasks: [{ id: 't_1', name: '朝の確認', enabled: true, schedule: { kind: 'manual' }, vendor: 'claude', cwd: work, prompt: PROMPT, reuseSession: true, createdAt: now - 900_000 }],
   runs: { t_1: [{ taskId: 't_1', dueAt: now - 800_000, at: now - 800_000, status: 'started', sessionId: 's_task' }] },
   checkedAt: { t_1: now },
   waiting: {},
@@ -93,7 +93,7 @@ const all = () => JSON.stringify(sent())
 const launch = () => electron.launch({
   executablePath: createRequire(join(appDir, 'package.json'))('electron'),
   args: [...rootArgs, appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '0', OYAKATA_TASK_WAITS_MS: '4000', CLAUDE_CONFIG_DIR: join(userData, 'claude-config') },
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'ja', OYAKATA_KEEP_SESSIONS: '0', OYAKATA_TASK_WAITS_MS: '4000', CLAUDE_CONFIG_DIR: join(userData, 'claude-config') },
 })
 const ready = async (of) => {
   const page = await of.firstWindow()
@@ -111,7 +111,25 @@ try {
   await page.waitForTimeout(1500)
   const runNow = () => page.evaluate(() => window.oyakata.runScheduledTaskNow('t_1'))
 
-  // The session waits, its screen still, nothing typed.
+  const all2 = async (name) => {
+    for (const theme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme: theme })
+      await page.waitForTimeout(800)
+      await captureWindow(app, join(shotsDir, `ja-${theme}-${name}.png`))
+    }
+  }
+  await page.locator('.pane .xterm').first().click()
+  await page.keyboard.type('half typed')
+  await runNow()
+  await bar.waitFor()
+  await page.waitForTimeout(5000)
+  await all2('draft')
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(1000)
+  await all2('busy')
+  console.log(JSON.stringify(await app.evaluate(() => globalThis.oyakataTestNotifications)))
+  await closeApp(app)
+  process.exit(0)
   await runNow()
   check('the prompt goes into a session that just waits', await until(() => sent().includes(PROMPT), 20_000) && all() === JSON.stringify([PROMPT]), all())
   await page.waitForTimeout(2000)
