@@ -105,9 +105,9 @@ export function keepFirstMessage(sessionId: string, message: Omit<QueuedMessage,
 
 /**
  * What a first message that a page now gone kept is given to. `anew`: it is not sent unasked, as its
- * agent was started again since, or a file that goes with it is gone.
+ * agent was started again since ('closed'), or a file that goes with it is gone ('file').
  */
-type FirstTaker = (sessionId: string, message: QueuedMessage, anew: boolean) => void
+type FirstTaker = (sessionId: string, message: QueuedMessage, anew: 'closed' | 'file' | false) => void
 let firstTaker: FirstTaker = () => {}
 export function setFirstTaker(taker: FirstTaker): void {
   firstTaker = taker
@@ -119,7 +119,7 @@ function takeFirst(sessionId: string, message: QueuedMessage, closed: boolean, l
   firsts.set(sessionId, message)
   const give = () => {
     // Sent, or another written, meanwhile.
-    if (firsts.get(sessionId) === message) firstTaker(sessionId, message, lacksFile || (closed && !ranOn.has(sessionId)))
+    if (firsts.get(sessionId) === message) firstTaker(sessionId, message, lacksFile ? 'file' : closed && !ranOn.has(sessionId) && 'closed')
   }
   if (closed) setTimeout(give, RAN_ON_KNOWN_MS)
   else give()
