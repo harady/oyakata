@@ -29,6 +29,32 @@ export type * from './api/machines'
 export type * from './api/phone'
 export type * from './api/bots'
 
+/** What the shell made for a new worktree's setup command starts with, in place of a shell. */
+export interface SetupShell {
+  file: string
+  args: string[]
+  worktree: SessionWorktree
+  command?: string
+}
+
+/** How the setup command of a session's new worktree goes, kept beyond the page the session waits in. */
+export interface KeptSetup {
+  /**
+   * 'looking': whether its repository asks for one; 'asking': the person, whether to run that one;
+   * 'closed': Oyakata was closed as it ran, and how it ended is not known.
+   */
+  state: 'looking' | 'asking' | 'running' | 'failed' | 'closed'
+  /** The shell session running the command; '' before there is one. */
+  shellId: string
+  /** The session's agent waits for it. */
+  waiting: boolean
+  /** With `shellId`: what the shell runs. */
+  launch?: SetupShell
+  /** Before that: the worktree, and the folder the session was asked to work in, to look and ask again. */
+  tree?: SessionWorktree
+  from?: string
+}
+
 /** A message a chat keeps until its agent's turn ends. */
 export interface QueuedMessage {
   text: string
@@ -578,6 +604,10 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
    * terminal unasked is done by one window only. Told when it changes.
    */
   onOwnedTerminals(listener: (sessionIds: string[]) => void): () => void
+  /** Keeps how the setup of a session's new worktree goes beyond this page; null: nothing to keep. */
+  keepSetup(sessionId: string, setup: KeptSetup | null): void
+  /** What a window now gone kept so, this one's from now on; 'elsewhere' while the session waits for it in another window. */
+  takeSetup(sessionId: string): Promise<KeptSetup | 'elsewhere' | null>
   /** The messages this window keeps for a session until its agent's turn ends (see main/queuedMessages.ts). */
   keepQueued(sessionId: string, messages: readonly QueuedMessage[], pause?: QueuePause): void
   /** What windows now gone kept for these sessions, this one's from now on. `anew`: this page has just loaded. */

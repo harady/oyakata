@@ -337,6 +337,7 @@ export const git: Readonly<Record<string, string>> = {
   'No branch checked out (a detached HEAD), at {ref}: commit {commit}': 'ブランチに乗っていません（detached HEAD）。{ref} の位置、コミット {commit}',
   'No branch checked out (a detached HEAD), at commit {commit}': 'ブランチに乗っていません（detached HEAD）。コミット {commit}',
   // A new worktree's setup command.
+  'Oyakata was closed while the setup command ran.': '準備のコマンドの途中で Oyakata が終了しました。［もう一度］で実行し直すか、［このまま開始］で準備なしに始めます。',
   'The setup command failed.': '準備のコマンドが失敗しました。［もう一度］で実行し直すか、［このまま開始］で準備なしに始めます。',
   'Could not fetch {branch}: the worktree starts from the copy fetched earlier.': '{branch} を取り寄せられませんでした。ワークツリーは、前に取り寄せた写しから始まります。',
   'Submodules left empty in this worktree: {names}. {reason}': 'このワークツリーでは、次のサブモジュールが空のままです：{names}。{reason}',

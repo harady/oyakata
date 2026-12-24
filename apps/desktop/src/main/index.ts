@@ -66,6 +66,7 @@ import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBot
 import { botTurnHook, botWakesRemoved, startBotWakes, tellBot } from './botWakes'
 import { pullRequestWatchesRemoved, startPullRequestWatches } from './pullRequestWatching'
 import { personStopped } from './personStopped'
+import { startWorktreeSetups } from './worktreeSetups'
 import { queuedFile, startQueuedMessages } from './queuedMessages'
 import { taskWatcher } from './pullRequestWatches'
 import { lookAroundOnce, stopLookAround } from './lookAround'
@@ -772,6 +773,8 @@ app.whenReady().then(async () => {
   })
   onBotRemoved(botWakesRemoved)
   restoreBotWatches(join(app.getPath('userData'), 'bot-watches.json'))
+  const sessionsNamed = stateNamingSessions()?.sessions
+  startWorktreeSetups(join(app.getPath('userData'), 'worktree-setups.json'), (id) => !webContents.fromId(id) || webContents.fromId(id)!.isCrashed(), sessionsNamed ? new Set(sessionsNamed.map((s) => s.id)) : null)
   onBotRemoved(botWatchesRemoved)
   // The pull requests bots asked to be woken for are looked at while there are any (see pullRequestWatches.ts).
   startPullRequestWatches(join(app.getPath('userData'), 'pull-request-watches.json'), (id) => listBots().some((b) => b.id === id),
