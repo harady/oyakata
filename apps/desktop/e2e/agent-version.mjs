@@ -86,7 +86,7 @@ async function allow(page, command) {
 
 /** What the agents ask in a terminal the first time, answered as someone who wants to go on. */
 const QUESTIONS = [
-  [/Trust this folder\?|Do you trust/, /(❯|›|>)\s*(\d\. )?Yes/],
+  [/Trust this folder\?|Do you trust|Quick safety check/, /(❯|›|>)\s*(\d\. )?(Yes|Trust and continue)/],
   [/Set up the Codex agent sandbox/, /(❯|›|>)\s*(\d\. )?Use non-admin sandbox/],
 ]
 async function answerQuestions(page) {
@@ -120,7 +120,11 @@ await withApp('chat', async (page) => {
     const rows = page.locator('.options-menu .menu-scroll .menu-item')
     assert(await until(async () => await rows.count() > 2, 30), 'No models are listed')
     console.log('Models: ' + (await rows.allInnerTexts()).map((text) => text.replace(/\s+/g, ' ').trim()).join(' | '))
-    await rows.last().click()
+    // The models follow the default, which is the first row; one running that no list names is added last.
+    const other = await until(async () => {
+      for (let i = await rows.count() - 1; i > 0; i--) if (await rows.nth(i).getAttribute('aria-checked') !== 'true') return rows.nth(i)
+    })
+    await other.click()
     await wait(3000)
     await say(page, 'Paint the oars black')
     await heard(page, 'Paint the oars black')
