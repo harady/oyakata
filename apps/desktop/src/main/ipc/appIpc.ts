@@ -32,7 +32,7 @@ import { missingFarFolders } from '../farWorktrees'
 import { imagePreview } from '../imagePreview'
 import { localImage } from '../readFiles'
 import { acpCommandNames, acpCommands } from '../acpSessions'
-import { streamCommands } from '../claudeStreamSessions'
+import { streamCommands, streamStillAsks } from '../claudeStreamSessions'
 import type { DraftAttachments } from '../draftAttachments'
 import { editorById, editorPosition, editorUrl, installedEditors } from '../editors'
 import { copyFileToClipboard } from '../fileClipboard'
@@ -768,7 +768,9 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     ptys.get(sessionId)?.statusHook({ ...(e as AgentEvent), sessionId: '' })
   })
   ipcMain.on('agent:approval-answered', (_e, sessionId: unknown) => {
-    if (typeof sessionId === 'string' && !pendingApprovals().some((r) => r.sessionId === sessionId)) ptys.get(sessionId)?.approvalAnswered()
+    if (typeof sessionId !== 'string' || pendingApprovals().some((r) => r.sessionId === sessionId)) return
+    ptys.get(sessionId)?.approvalAnswered()
+    streamStillAsks(sessionId)
   })
   ipcMain.on('host:keep-only', (_e, ids: unknown) => {
     if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) return
