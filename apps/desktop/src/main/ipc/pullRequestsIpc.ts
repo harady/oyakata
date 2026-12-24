@@ -6,7 +6,8 @@ import { openUrl } from '../outsideApp'
 import { answerAutoFixQuestion, autoFixOff, autoFixOn, pullRequestWatches, takeAutoFixQuestion } from '../pullRequestWatching'
 import { send } from '../mainContext'
 import { pullRequestReviewView, submitPullRequestReview } from '../pullRequestReview'
-import { autoMergePullRequest, changePullRequestState, fixChecksText, githubBudget, githubIssues, githubReferences, linkedPullRequests, listPullRequestReviewComments, mergePullRequest, pullRequestActivity, pullRequestCheckLog, pullRequestChecks, pullRequestMergeView, pullRequestPage, pullRequestParts, pullRequestReviewActor, pullRequestReviewers, projectPullRequests, pullRequestsOf, pullRequestToTie, requestPullRequestReviewers, writePullRequestReviewComment } from '../pullRequests'
+import { changePullRequestState, fixChecksText, githubBudget, githubIssues, githubReferences, linkedPullRequests, listPullRequestReviewComments, pullRequestActivity, pullRequestCheckLog, pullRequestChecks, pullRequestPage, pullRequestParts, pullRequestReviewActor, projectPullRequests, pullRequestsOf, pullRequestToTie, writePullRequestReviewComment } from '../pullRequests'
+import { autoMergePullRequest, mergePullRequest, pullRequestMergeView, pullRequestReviewers, requestPullRequestReviewers } from '../pullRequestMerge'
 
 export function registerPullRequestsIpc(ipcMain: IpcMain): void {
   // Those of every repository together, for the items' page.
@@ -32,7 +33,7 @@ export function registerPullRequestsIpc(ipcMain: IpcMain): void {
   ipcMain.handle('pr:activity', (_e, root: unknown, number: unknown) => pullRequestActivity(root, number))
   ipcMain.handle('pr:parts', (_e, root: unknown, number: unknown, part: unknown) => pullRequestParts(root, number, part))
   ipcMain.handle('pr:state', (_e, root, branch, confirmedUrl, state) => changePullRequestState(root, branch, confirmedUrl, state))
-  ipcMain.handle('pr:merge-view', (_e, root, branch, confirmedUrl) => pullRequestMergeView(root, branch, confirmedUrl))
+  ipcMain.handle('pr:merge-view', (_e, root, branch, confirmedUrl, settled) => pullRequestMergeView(root, branch, confirmedUrl, settled === true))
   ipcMain.handle('pr:merge', (_e, root, branch, confirmedUrl, method, head) => mergePullRequest(root, branch, confirmedUrl, method, head))
   ipcMain.handle('pr:auto-merge', (_e, root, branch, confirmedUrl, method, head) => autoMergePullRequest(root, branch, confirmedUrl, method, head))
   ipcMain.handle('pr:reviewers', (_e, root, branch, confirmedUrl) => pullRequestReviewers(root, branch, confirmedUrl))

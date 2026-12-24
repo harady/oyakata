@@ -76,6 +76,8 @@ interface BotTurn {
 
 export interface BotWakeParts {
   bots(): Bot[]
+  /** Whether the computer has a network: without one, no bot is woken, nor looks around, as its turn could only fail. */
+  online?(): boolean
   status(sessionId: string): SessionStatus | undefined
   session(sessionId: string): { title: string; archived?: boolean; lastActiveAt?: number } | undefined
   context(sessionId: string): ContextUsage | undefined
@@ -438,6 +440,8 @@ export async function tick(now = Date.now()): Promise<void> {
   const p = parts
   if (!p || stopped) return
   lookForQuietItems(now)
+  // Kept as it came in, till a look that finds one (the timer goes on).
+  if (p.online?.() === false) return
   let next = Infinity
   for (const bot of p.bots()) {
     const k = kept.get(bot.id)

@@ -32,7 +32,7 @@ export function typeMail(sessionId: string, text: string, vendor: string, midTur
   const source = scheduled ? 'schedule' : 'mail'
   if (entries.get(sessionId)?.stream) {
     // Kept by a chat still opening its conversation, it would be lost, told as sent, if that failed.
-    return Promise.resolve(sendMessage(sessionId, text, vendor, [], source, undefined, undefined, 'refuse')).then((sent) => {
+    return Promise.resolve(sendMessage(sessionId, text, vendor, [], source, undefined, undefined, false, 'refuse')).then((sent) => {
       if (!sent) mailNotTyped.set(sessionId, { why: 'opening', at: Date.now() })
       return sent
     })

@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { answerApproval, describeApprovalAgent, forgetApprovalAgent, leaveAll, noteApprovalAgent, onApprovals, pendingApprovals, releaseAll } from './main/approvals.ts'
-import { setBrowserAsk, streamEnded, streamStarted } from './main/claudeStreamSessions.ts'
+import { setBrowserAsk, streamEnded, streamStarted, streamStillAsks } from './main/claudeStreamSessions.ts'
 import type { Terminal } from './main/sessionHost.ts'
 
 function chat(id: string) {
   const written: string[] = []
   const told: string[] = []
-  const terminal = { pid: 1, write: (data: string) => void written.push(data), statusHook: (e: { name: string; agentId?: string }) => void told.push(`${e.name} ${e.agentId}`) } as unknown as Terminal
+  const terminal = { pid: 1, write: (data: string) => void written.push(data), statusHook: (e: { name: string; agentId?: string }) => void told.push(`${e.name} ${e.agentId}`), approvalAnswered: () => void told.push('answered') } as unknown as Terminal
   onApprovals({ request: () => {}, cleared: () => {} })
   const feed = streamStarted(id, terminal, () => {}, () => {})
   const say = (o: Record<string, unknown>) => feed(JSON.stringify(o) + '\n')
@@ -186,11 +186,11 @@ test('a background subagent’s question named in the hello’s answer is asked 
 
 test("a browser tool is answered by the site's card, and no second question shows", async () => {
   let given = true
-  const asked: { command: unknown; done: (no: string | null) => void; dropped: boolean }[] = []
+  const asked: { command: unknown; done: (no: string | null) => void; dropped: boolean; shown: boolean }[] = []
   setBrowserAsk((_id, command) => {
-    const one = { command, done: (_no: string | null) => {}, dropped: false }
+    const one = { command, done: (_no: string | null) => {}, dropped: false, shown: false }
     asked.push(one)
-    return { answer: new Promise((r) => (one.done = r)), drop: () => void (one.dropped = true) }
+    return { answer: new Promise((r) => (one.done = r)), drop: () => void (one.dropped = true), shown: () => one.shown }
   }, () => given)
   const c = chat('browser')
   const ask = (id: string, more: Record<string, unknown> = {}) =>
@@ -222,15 +222,47 @@ test("a browser tool is answered by the site's card, and no second question show
   assert.equal(asked[3]!.dropped, true)
   assert.deepEqual(c.answers().slice(2).map(([id, behavior]) => [id, behavior]), [['late', 'deny']])
 
+  // A subagent in the background waits past the turn's end: the person is needed while its card is open.
+  ask('theirs', { agent_id: 'agent-1' })
+  c.say({ type: 'result', subtype: 'success', is_error: false })
+  assert.deepEqual(c.told, [], 'no card yet')
+  asked[4]!.shown = true
+  c.say({ type: 'result', subtype: 'success', is_error: false })
+  assert.deepEqual(c.told, ['PermissionRequest agent-1'])
+  asked[4]!.done(null)
+  await settle()
+  assert.deepEqual(c.told.splice(0), ['PermissionRequest agent-1', 'answered'])
+  assert.deepEqual(c.answers().at(-1)!.slice(0, 2), ['theirs', 'allow'])
+
+  // Taken back (the subagent was stopped), the person is not needed any more.
+  ask('stopped', { agent_id: 'agent-2' })
+  asked[5]!.shown = true
+  c.say({ type: 'result', subtype: 'success', is_error: false })
+  c.say({ type: 'control_cancel_request', request_id: 'stopped' })
+  asked[5]!.done(null)
+  await settle()
+  assert.deepEqual(c.told.splice(0), ['PermissionRequest agent-2', 'answered'])
+
+  // Beside another thing a subagent asks: that one answered, the card still needs the person.
+  c.ask('file', 'Write', undefined, 'agent-3')
+  ask('site', { agent_id: 'agent-3' })
+  asked[6]!.shown = true
+  c.say({ type: 'result', subtype: 'success', is_error: false })
+  assert.equal(answerApproval(c.open()[0]!.id, { behavior: 'allow' }), true)
+  streamStillAsks('browser')
+  asked[6]!.done(null)
+  await settle()
+  assert.deepEqual(c.told.splice(0), ['PermissionRequest agent-3', 'PermissionRequest agent-3', 'answered'])
+
   // One a rule of the person's settings asks for stays theirs to answer, and says that it waits.
   ask('rule', { decision_reason_type: 'rule' })
-  assert.deepEqual([asked.length, c.open().length], [4, 1])
+  assert.deepEqual([asked.length, c.open().length], [7, 1])
   assert.deepEqual(c.told, ['PermissionRequest undefined'])
   assert.equal(answerApproval(c.open()[0]!.id, { behavior: 'allow' }), true)
 
   // And so does one of a session the app gave no tools: the server is another of that name.
   given = false
   ask('other')
-  assert.deepEqual([asked.length, c.open().length], [4, 1])
+  assert.deepEqual([asked.length, c.open().length], [7, 1])
   c.end()
 })

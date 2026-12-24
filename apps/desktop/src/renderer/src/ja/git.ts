@@ -158,6 +158,7 @@ export const git: Readonly<Record<string, string>> = {
   'Enable auto-merge': '自動マージを有効にする',
   'Turn off auto-merge': '自動マージを取り消す',
   'With auto-merge, GitHub merges it by itself once they allow.': '自動マージにすると、そろった時点で GitHub が自分でマージします。',
+  'Commits pushed after this are merged with it.': 'このあと push されたコミットも、いっしょにマージされます。',
   'Auto-merge is on: GitHub will merge it ({method}) once its checks and reviews allow.': '自動マージが有効です。チェックとレビューがそろうと、GitHub がマージします（{method}）。',
   'Turned on by @{login}.': '@{login} が有効にしました。',
   'This will turn on auto-merge on GitHub as @{login} using gh. The branch is kept.': 'gh を使い、GitHub に @{login} として自動マージを有効にします。ブランチは残ります。',
@@ -337,6 +338,7 @@ export const git: Readonly<Record<string, string>> = {
   'No branch checked out (a detached HEAD), at {ref}: commit {commit}': 'ブランチに乗っていません（detached HEAD）。{ref} の位置、コミット {commit}',
   'No branch checked out (a detached HEAD), at commit {commit}': 'ブランチに乗っていません（detached HEAD）。コミット {commit}',
   // A new worktree's setup command.
+  'Oyakata was closed while the setup command ran.': '準備のコマンドの途中で Oyakata が終了しました。［もう一度］で実行し直すか、［このまま開始］で準備なしに始めます。',
   'The setup command failed.': '準備のコマンドが失敗しました。［もう一度］で実行し直すか、［このまま開始］で準備なしに始めます。',
   'Could not fetch {branch}: the worktree starts from the copy fetched earlier.': '{branch} を取り寄せられませんでした。ワークツリーは、前に取り寄せた写しから始まります。',
   'Submodules left empty in this worktree: {names}. {reason}': 'このワークツリーでは、次のサブモジュールが空のままです：{names}。{reason}',

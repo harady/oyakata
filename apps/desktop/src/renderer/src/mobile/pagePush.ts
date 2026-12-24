@@ -8,6 +8,7 @@ import { phoneNoteStands, type MobileSession } from '@oyakata/core'
 import { t } from '../i18n'
 import { loadItem, saveItem } from '../storage'
 import { phoneFetch } from './bridge'
+import { NOTES_HIDDEN_KEY } from './phoneKeeps'
 
 export type PushState = 'unsupported' | 'blocked' | 'off' | 'on'
 
@@ -106,17 +107,15 @@ export async function refreshPush(token: string): Promise<void> {
   }
 }
 
-const HIDDEN_KEY = 'oyakata-phone-notes-hidden'
-
 /** Whether notes here say what they are about: a lock screen is read by others too. */
-export const notesSayWhat = (): boolean => loadItem(HIDDEN_KEY) !== '1'
+export const notesSayWhat = (): boolean => loadItem(NOTES_HIDDEN_KEY) !== '1'
 
 /** Has notes here say what they are about, or only that an agent waits. Kept on this phone, whatever the computer's version: the service worker puts the words in. */
 export async function setNotesSayWhat(on: boolean): Promise<void> {
   const kept = await caches.open('oyakata-phone-notes')
   if (on) await kept.delete('/note-words')
   else await kept.put('/note-words', new Response(JSON.stringify({ body: t('An agent is waiting for you.') })))
-  saveItem(HIDDEN_KEY, on ? null : '1')
+  saveItem(NOTES_HIDDEN_KEY, on ? null : '1')
 }
 
 /** Takes away the notes shown on this phone up to `before` of the sessions `done` says need none any more. */

@@ -163,6 +163,10 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
 })
 setInterval(() => {}, 1000)`)
   const started = (): number[] => readFileSync(pids, 'utf8').split('\n').filter(Boolean).map(Number)
+  /** One seen to have ended is not asked about again: Windows soon gives its number to another program. */
+  const over = new Set<number>()
+  const left = (): number[] => started().filter((pid) => !over.has(pid) && (alive(pid) || !over.add(pid)))
+  const allEnded = async (): Promise<void> => assert.ok(await until(() => left().length === 0), `${left().join()} of ${started().join()} still run`)
   const start = there(folder, `${node} "${agent}"`)
   const open = () => name === 'Codex' ? openCodexSideCopy({ threadId: CONVERSATION, model: 'm' }, { cwd: folder, start, version: '1' })
     : name === 'Antigravity' ? openAcpSideCopy(CONVERSATION, { cwd: folder, start, args: [], version: '1' })
@@ -185,7 +189,17 @@ setInterval(() => {}, 1000)`)
     // Another conversation, or model, is asked in a copy of its own, told what was said.
     assert.deepEqual(await ask('and now?', said, { of: 'd' }), { ok: true, answer: '1 Said in this side chat before:\n\nQuestion: which été?\nAnswer: the first\n\nThe side question now:\n\nand now?' })
     closeSideChat(name)
-    assert.ok(await until(() => started().every((pid) => !alive(pid))))
+    await allEnded()
+  })
+
+  test(`${name}: a copy that answered other questions than those shown is not gone on with`, async () => {
+    await ask('which été?')
+    // Begun anew in another window: that copy knows nothing of what this one shows.
+    await ask('something else')
+    const reply = await ask('and then?', said)
+    assert.ok(reply.ok && reply.answer.startsWith('1 Said in this side chat before:') && reply.answer.includes('the first'), JSON.stringify(reply))
+    closeSideChats()
+    await allEnded()
   })
 
   test(`${name}: one not asked for a while ends, and the next question is told what was said`, async () => {
@@ -194,7 +208,7 @@ setInterval(() => {}, 1000)`)
     const reply = await ask('and then?', said)
     assert.ok(reply.ok && reply.answer.startsWith('1 Said in this side chat before:') && reply.answer.endsWith('and then?'), JSON.stringify(reply))
     closeSideChats()
-    assert.ok(await until(() => started().every((pid) => !alive(pid))))
+    await allEnded()
   })
 
   test(`${name}: a question can be stopped, takes only so long, and may fail; no process is left`, async () => {
@@ -207,7 +221,7 @@ setInterval(() => {}, 1000)`)
     assert.deepEqual(await ask('fail'), { ok: false, error: 'failed' })
     assert.deepEqual(await ask('again', said).then((r) => r.ok), true)
     closeSideChats()
-    assert.ok(await until(() => started().every((pid) => !alive(pid))))
+    await allEnded()
   })
 }
 

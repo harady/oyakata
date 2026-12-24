@@ -7,12 +7,12 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-const worktrees = readFileSync(new URL('./main/worktrees.ts', import.meta.url), 'utf8')
+const gitRun = readFileSync(new URL('./main/gitRun.ts', import.meta.url), 'utf8')
 
 test('every git the app runs, and every git run for gh, turns long paths on', () => {
-  assert.match(worktrees, /const SAFE_GIT = \[[^\]]*'core\.longpaths=true'/)
-  assert.match(worktrees, /SAFE_GIT_ENV[^\n]*GIT_CONFIG_KEY_1: 'core\.longpaths', GIT_CONFIG_VALUE_1: 'true'/)
-  assert.match(worktrees, /SAFE_GIT_ENV[^\n]*GIT_CONFIG_COUNT: '2'/)
+  assert.match(gitRun, /const SAFE_GIT = \[[^\]]*'core\.longpaths=true'/)
+  assert.match(gitRun, /SAFE_GIT_ENV[^\n]*GIT_CONFIG_KEY_1: 'core\.longpaths', GIT_CONFIG_VALUE_1: 'true'/)
+  assert.match(gitRun, /SAFE_GIT_ENV[^\n]*GIT_CONFIG_COUNT: '2'/)
 })
 
 const base = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com']

@@ -23,12 +23,14 @@ import {
   codexInitializeLines,
   codexPreset,
   codexRequestLine,
+  codexRequirementsRefuse,
   codexServerAnswerLine,
   codexServerApproval,
   codexServerDeclineLine,
   codexThreadActive,
   codexThreadAtRest,
   codexTurnNamed,
+  codexNextTurnStill,
   codexOwnWritableRoots,
   codexThreadOptions,
   codexThreadPreset,
@@ -42,6 +44,7 @@ import {
   type ChatAttachment,
   type ClaudeStreamEvent,
   type CodexGoalChange,
+  type CodexNextTurn,
   type LaunchOptions,
   type AgentInfo,
 } from '@oyakata/core'
@@ -98,6 +101,8 @@ interface CodexSession {
    * it starts: Codex takes them with a turn, and keeps them for the turns after.
    */
   nextTurn: Record<string, unknown>
+  /** Keeps it with the session, for the app that takes the chat up after a restart; undefined: nothing waits. */
+  keepNextTurn: (waits: CodexNextTurn | undefined) => void
   /** Folders the user's own Codex settings let it write in, once read: kept when the session is given more. */
   ownRoots: string[]
   /**
@@ -105,10 +110,14 @@ interface CodexSession {
    * ('starting': chosen before Codex named it). Codex takes the permission only with the next turn.
    */
   allowTurn?: string
+  /** The last request for what an administrator's requirements allow (see checkRequirements). */
+  requirementsAsked?: number
   /** The chat was told requests were allowed for full access, until the next turn starts. */
   toldAllowed?: boolean
   permissions: ServerPermissions
   reportPermissions: (info: ServerPermissions) => void
+  /** Says in the chat that the requirements do not allow a permission. */
+  tellRefused: (permission: string) => void
   model?: string
   effort: string | null
   /** The speed tier its turns run with (Codex's own when unset). */
@@ -192,7 +201,8 @@ export function codexServerStarted(
   onRateLimits: (rateLimits: unknown) => void,
   onFailed: (message: string) => void,
   submitted: CodexSession['submitted'],
-  retained?: { id: string; cwd: string; far?: true },
+  keepNextTurn: CodexSession['keepNextTurn'],
+  retained?: { id: string; cwd: string; far?: true; nextTurn?: CodexNextTurn; launch?: LaunchOptions },
 ): (data: string, again?: boolean) => void {
   const showQueued = (pending: boolean) => page('stream:event', sessionId, { kind: 'send-queued', pending } satisfies ClaudeStreamEvent)
   const approvalIds = new Map<string | number, string>()
@@ -215,12 +225,14 @@ export function codexServerStarted(
     showQueued,
     replyItem: null,
     nextTurn: {},
+    keepNextTurn,
     ownRoots: [],
     permissions: {},
     reportPermissions: (info) => {
       Object.assign(s.permissions, info)
       page('agent:info', sessionId, s.permissions)
     },
+    tellRefused: (asked) => page('stream:event', sessionId, { kind: 'option-refused', vendor: 'codex', option: 'permission', asked } satisfies ClaudeStreamEvent),
     model: start?.options?.model,
     effort: start?.options?.effort ?? null,
     speed: start?.options?.speed,
@@ -373,6 +385,16 @@ export function codexServerStarted(
     write(hello!)
     if (!start.beforeTurn) openThread()
   } else if (retained) {
+    if (retained.nextTurn) {
+      const { now, turn } = codexNextTurnStill(retained.nextTurn, retained.launch)
+      s.model = now.model
+      s.effort = now.effort ?? null
+      s.speed = now.speed
+      s.nextTurn = turn
+      reportTurnOptions(s)
+      const permission = overridePermission(turn)
+      if (permission) s.reportPermissions({ codexNextPermission: permission })
+    }
     if (foldersGiven(sessionId).length) readOwnRoots(retained.cwd, () => {})
     let recovering: Promise<void> | undefined
     s.recoverThread = () => recovering ??= readThread(sessionId, s, retained.id, retained.cwd).then((now) => {
@@ -558,7 +580,7 @@ export function codexServerStarted(
             // Said of its own settings too, when nothing was chosen here.
             if (!refusedSaid && start?.options?.permission) {
               refusedSaid = true
-              page('stream:event', sessionId, { kind: 'option-refused', vendor: 'codex', option: 'permission', asked: start.options.permission } satisfies ClaudeStreamEvent)
+              s.tellRefused(start.options.permission)
             }
             break
           case 'request-resolved': {
@@ -913,13 +935,15 @@ export function codexServerSteer(sessionId: string, text: string, later: (what: 
 }
 
 function startChatTurn(sessionId: string, s: CodexSession, input: ReturnType<typeof codexUserInput>, source: unknown, onRejected?: () => void, onStarted?: () => void): void {
-  const overrides = s.nextTurn
+  const folders = foldersGiven(sessionId)
+  const overrides = withCodexWritableRoots(s.nextTurn, folders.length ? [...new Set([...s.ownRoots, ...folders])] : [])
   const model = typeof overrides.model === 'string' ? overrides.model : s.model
   const effort = typeof overrides.effort === 'string' ? overrides.effort : s.effort
   // The mode's settings take precedence over separate model and effort fields.
   const collaborationMode = s.mode && model ? { mode: s.mode, settings: { model, reasoning_effort: effort, developer_instructions: null } } : undefined
   const params = { ...overrides, threadId: s.threadId, input, collaborationMode }
   s.advanceFollowUps = false
+  const chosen = s.nextTurn
   s.nextTurn = {}
   startTurn(sessionId, s, 'turn/start', params, source, (result, error) => {
     if (result === 'started') {
@@ -933,7 +957,7 @@ function startChatTurn(sessionId: string, s: CodexSession, input: ReturnType<typ
       onStarted?.()
     } else {
       // A rejected start never applied these settings. Preserve choices made while it was pending.
-      s.nextTurn = { ...overrides, ...s.nextTurn }
+      s.nextTurn = { ...chosen, ...s.nextTurn }
       reportTurnOptions(s)
       onRejected?.()
       if (collaborationMode && error) s.report({ kind: 'codex-plan-mode', enabled: s.mode === 'plan', error })
@@ -1014,23 +1038,70 @@ function startTurn(
 /**
  * A model, effort or permission chosen while the session runs: it goes with the next turn, and
  * the turn under way goes on as it was (starting the session again would end it with nothing to
- * say so). False when the session does not run.
+ * say so). False when the session does not run, 'refused' when an administrator's requirements do
+ * not allow the permission: the one before it stays.
  */
-export function codexServerSetTurnOptions(sessionId: string, overrides: Record<string, unknown>): boolean {
+export async function codexServerSetTurnOptions(sessionId: string, overrides: Record<string, unknown>): Promise<boolean | 'refused'> {
   const s = sessions.get(sessionId)
   if (!s) return false
-  const folders = foldersGiven(sessionId)
-  s.nextTurn = { ...s.nextTurn, ...withCodexWritableRoots(overrides, folders.length ? [...new Set([...s.ownRoots, ...folders])] : []) }
+  const before = s.nextTurn
+  s.nextTurn = { ...s.nextTurn, ...overrides }
   reportTurnOptions(s)
   const next = overridePermission(overrides)
   if (next) {
     s.reportPermissions({ codexNextPermission: next })
-    // The turn under way keeps its permission, but what it asks from now on is allowed for it.
-    // Requests already shown wait for the person, who saw them under the permission before.
-    s.allowTurn = next === 'full-access' && (s.turnId || s.startingTurn) ? (s.turnId ?? STARTING) : undefined
+    s.allowTurn = undefined
+    return (await checkRequirements(s, overrides, before, next === 'full-access' ? { turnId: s.turnId ?? undefined } : null)) ? 'refused' : true
   }
   return true
 }
+
+/**
+ * Asks Codex what an administrator's requirements allow, once a permission is chosen: Codex keeps
+ * the turns it starts within them, and what the app does for the person must stay within them too.
+ * One they refuse is not chosen for the next turn, which takes the one chosen `before` it. `allow`:
+ * full access was chosen, in this turn. True when they refuse it; a slow answer still takes effect here.
+ */
+function checkRequirements(s: CodexSession, chosen: Record<string, unknown>, before: Record<string, unknown>, allow: { turnId?: string } | null): Promise<boolean> {
+  const asked = s.nextId++
+  s.requirementsAsked = asked
+  const during = !!(s.turnId || s.startingTurn)
+  let tell: (refused: boolean) => void = () => {}
+  const told = new Promise<boolean>((resolve) => { tell = resolve })
+  const late = setTimeout(() => tell(false), REQUIREMENTS_WAIT_MS)
+  s.answers.set(asked, (result, error) => {
+    s.answers.delete(asked)
+    clearTimeout(late)
+    const refused = !error && s.requirementsAsked === asked && codexRequirementsRefuse(result, chosen)
+    tell(refused)
+    // Another one was chosen meanwhile.
+    if (s.requirementsAsked !== asked) return
+    // An older Codex does not know the request, and says so. With no answer, nothing is allowed for the person.
+    if (error ? !/unknown|not found/i.test(error) : !result) return
+    if (refused) {
+      const permission = overridePermission(chosen)
+      if (permission) s.tellRefused(permission)
+      // A turn started meanwhile took it along, and Codex kept that turn within the requirements.
+      if (s.nextTurn.sandboxPolicy) {
+        const { approvalPolicy: _policy, approvalsReviewer: _reviewer, sandboxPolicy: _sandbox, ...rest } = s.nextTurn
+        const kept = Object.fromEntries(['approvalPolicy', 'approvalsReviewer', 'sandboxPolicy'].filter((k) => before[k] !== undefined).map((k) => [k, before[k]]))
+        s.nextTurn = { ...rest, ...kept }
+      }
+      // Also what is kept with the session, so a restart of the app does not bring it back.
+      reportTurnOptions(s)
+      s.reportPermissions({ codexNextPermission: overridePermission(s.nextTurn) ?? null })
+      return
+    }
+    // The turn under way keeps its permission, but what it asks from now on is allowed for it.
+    // Requests already shown wait for the person, who saw them under the permission before.
+    if (allow && during && (allow.turnId ? s.turnId === allow.turnId : s.turnId || s.startingTurn)) s.allowTurn = s.turnId ?? STARTING
+  })
+  s.p.write(codexRequestLine(asked, 'configRequirements/read', {}) + '\n')
+  return told
+}
+
+/** How long the choice of a permission waits to hear whether it is refused. */
+const REQUIREMENTS_WAIT_MS = 5_000
 
 /** The turn full access was chosen in, before Codex said its ID. */
 const STARTING = 'starting'
@@ -1041,6 +1112,7 @@ const STARTING = 'starting'
  */
 function reportTurnOptions(s: CodexSession): void {
   const now = { model: s.model, effort: s.effort ?? undefined, speed: s.speed }
+  s.keepNextTurn(Object.keys(s.nextTurn).length ? { now, turn: s.nextTurn } : undefined)
   const nextOf = (v: unknown, current: string | undefined, standard?: string) => {
     const value = typeof v === 'string' ? v : v === null ? standard : undefined
     return value === undefined || value === (current ?? standard) ? undefined : value
