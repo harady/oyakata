@@ -18,6 +18,8 @@
 // Only counts are kept, never what was said. The cost is worked out from the counts when shown, so a
 // corrected price applies to what was counted before too.
 
+import type { Machine } from './place.ts'
+
 /** The tokens of one or more requests to a model. */
 export interface UsageTokens {
   /** Input not read from the cache. */
@@ -331,7 +333,7 @@ export interface UsageConversation {
   /** The session here it belongs to, and that session's name. */
   sessionId?: string
   title?: string
-  /** The folder it worked in. */
+  /** The folder it worked in, as a place (see place.ts) when it is on another machine. */
   cwd?: string
   lastAt?: number
   /** Model (and how it was priced) → tokens. */
@@ -346,6 +348,8 @@ export interface UsageBreakdownRow {
   label: string
   /** Under a session's name: its folder. (A conversation with no session here is named after its folder.) */
   detail?: string
+  /** The folder it worked in last, for a session or a conversation. */
+  cwd?: string
   vendor?: UsageCountedVendor
   /** The session to open, for a row that is one. */
   sessionId?: string
@@ -400,7 +404,12 @@ export function usageBreakdown(conversations: readonly UsageConversation[], by: 
         r.priced = true
       }
       r.tokens += tokensInAll(t)
-      if (c.lastAt && (!r.lastAt || c.lastAt > r.lastAt)) r.lastAt = c.lastAt
+      const last = !r.lastAt || (!!c.lastAt && c.lastAt > r.lastAt)
+      if (last) r.lastAt = c.lastAt
+      if (last && by === 'session') {
+        r.cwd = c.cwd
+        if (c.title) r.detail = usageFolderLabel(c.cwd)
+      }
     }
   }
   const all = [...rows.values()].filter((r) => r.tokens > 0)
@@ -426,8 +435,17 @@ export interface UsageReadProgress {
   readAt: number
 }
 
+/** Another machine sessions here are on. `countedAt`: when what it used was counted last, which is what is shown; unset when it never was. */
+export interface UsageMachine {
+  machine: Machine
+  countedAt?: number
+  /** It is counting now. */
+  counting?: true
+}
+
 /** What the breakdown is given: each conversation's use as counted so far, and how far reading has got. */
 export interface UsageBreakdownAnswer {
   conversations: UsageConversation[]
   progress: UsageReadProgress
+  machines: UsageMachine[]
 }

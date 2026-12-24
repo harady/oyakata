@@ -60,8 +60,8 @@ export const phone: Readonly<Record<string, string>> = {
   'Tailscale is not installed. Install it on this computer and on the phone, signed in with the same account.':
     'Tailscale がインストールされていません。このコンピューターとスマートフォンにインストールして、同じアカウントでサインインしてください。',
   'Tailscale is not running on this computer. Start it and sign in.': 'このコンピューターで Tailscale が動いていません。起動してサインインしてください。',
-  'Turn on HTTPS certificates in Tailscale’s admin console (DNS, HTTPS Certificates): the phone’s browser needs HTTPS. This computer’s name then appears in public certificate logs.':
-    'Tailscale の管理画面で HTTPS の証明書を有効にしてください（DNS → HTTPS Certificates）。スマートフォンのブラウザーには HTTPS が要ります。有効にすると、このコンピューターの名前が証明書の公開記録に載ります。',
+  'The phone’s browser needs HTTPS. Once it is on, this computer’s name in Tailscale appears in public certificate logs and cannot be taken out again. If your real name or the like is in it, change it first, under Machines in Tailscale’s admin console. Then turn on HTTPS certificates there (DNS, HTTPS Certificates).':
+    'スマートフォンのブラウザーには HTTPS が要ります。有効にすると、このコンピューターの Tailscale での名前が証明書の公開記録に載り、後から消せません。本名などが入っていれば、先に Tailscale の管理画面の Machines で変えてください。そのあと、DNS → HTTPS Certificates で HTTPS の証明書を有効にしてください。',
   'Served in your tailnet at': 'tailnet 内で公開中：',
   'Stop serving': '公開を停止',
   'Serve over Tailscale': 'Tailscale で公開',

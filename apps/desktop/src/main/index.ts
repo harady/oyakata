@@ -12,7 +12,7 @@ import { MEDIA_SCHEME } from './mediaPreview'
 import { keepOffOtherComputers } from './otherComputerFiles'
 import { appendFileSync, existsSync, readdirSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
-import { applyStatePatch, createInitialState, diffState, forgetTrustOn, hasChatView, paneHolding, resumePastConversation, savedState, sessionOfConversation, parseState, newId, type MailNotNow, type AppState, type WindowCliRequest, type Session, conversationIdFromHook, devDataFolderName, installsUpdatesOnQuit, updateChannelOf, updateModeOf, compactsIdleClaude, isHere, isNetworkPath, keepAwakeMode, isWorkbenchColor, sessionsInLayout } from '@oyakata/core'
+import { applyStatePatch, createInitialState, diffState, forgetTrustOn, hasChatView, paneHolding, resumePastConversation, savedState, sessionOfConversation, parseState, newId, type MailNotNow, type AppState, type WindowCliRequest, type Session, conversationIdFromHook, devDataFolderName, installsUpdatesOnQuit, updateChannelOf, updateModeOf, compactsIdleClaude, isHere, isNetworkPath, keepAwakeMode, isWorkbenchColor, sessionsInLayout, readSessionLink, sessionLinkInArgs, argsBesideLink } from '@oyakata/core'
 import { noteSubagentRecord } from './subagentRecords'
 import { logsFolder, startLog } from './appLog'
 import { watchMainThread } from './mainThreadWatch'
@@ -28,6 +28,7 @@ import { forgetRepositoriesOn, startFarRepositories } from './farRepositories'
 import { startFarWorktrees } from './farWorktrees'
 import { startMachineIdentities } from './machineIdentity'
 import { forgetCommandsOn } from './repoSetup'
+import { forgetUsageOn, startUsageElsewhere } from './usageElsewhere'
 import { startMadeWorktrees, worktreeOf } from './worktrees'
 import { agentEndedHere, runsHere } from './sessionRuntime'
 import { farSessionCurrent } from './machineIdentity'
@@ -88,6 +89,7 @@ import { inFront, sessionLookedAt, turnInFront } from './viewers'
 import { playChosenSound } from './notificationSound'
 import { createWindow, showNotification, showSessionWhenUp, showWindow } from './windowManager'
 import { registerQuitCleanup } from './quit'
+import { folderForLink, LINK_PROBLEMS, openedLink } from './sessionLinks'
 import {
   appState,
   attentionChanged,
@@ -143,11 +145,14 @@ if (envProxy) {
 }
 lookForPageStorage()
 const draftAttachments = new DraftAttachments(app.getPath('userData'))
-const launchResume = claudeResumeArg(process.argv.slice(process.defaultApp ? 2 : 1))
+const launchArgs = argsBesideLink(process.argv)
+const launchResume = claudeResumeArg(launchArgs.slice(process.defaultApp ? 2 : 1))
+// A link opened outside the app: a New session page with its message. Read before a folder, which it is not.
+const launchLink = sessionLinkInArgs(process.argv)
 // A folder the program was started with (`Oyakata ~/work`): a New session page is opened for it.
-const launchFolder = folderLaunchArg(process.argv, process.cwd(), process.defaultApp === true)
-const isFirstInstance = app.requestSingleInstanceLock(launchResume ? { claudeResume: launchResume.id ?? '' } : launchFolder ? { folder: launchFolder } : {})
-const uninstalling = process.platform === 'win32' && app.isPackaged && process.argv.includes('--stop-session-host-for-uninstall')
+const launchFolder = folderLaunchArg(launchArgs, process.cwd(), process.defaultApp === true)
+const isFirstInstance = app.requestSingleInstanceLock(launchResume ? { claudeResume: launchResume.id ?? '' } : launchLink ? { link: launchLink } : launchFolder ? { folder: launchFolder } : {})
+const uninstalling = process.platform === 'win32' && app.isPackaged && launchArgs.includes('--stop-session-host-for-uninstall')
 // The person's shell's PATH (macOS and Linux: see loginShellEnv.ts), asked for at once, while
 // Electron starts.
 const loginShellEnv = isFirstInstance && !uninstalling ? takeLoginShellEnv() : Promise.resolve()
@@ -198,6 +203,14 @@ protocol.registerSchemesAsPrivileged([
 
 const resumeRequests: (string | null)[] = launchResume ? [launchResume.id] : []
 const folderRequests: string[] = launchFolder ? [launchFolder] : []
+const linkRequests: string[] = launchLink ? [launchLink] : []
+// macOS hands over a link this way, also before the app is ready.
+app.on('open-url', (event, url) => {
+  event.preventDefault()
+  if (uninstalling || !isFirstInstance) return
+  linkRequests.push(url)
+  void drainLinkRequests()
+})
 // macOS hands over a folder this way (`open -a Oyakata ~/work`), also before the app is ready.
 app.on('open-file', (event, path) => {
   event.preventDefault()
@@ -208,7 +221,7 @@ app.on('open-file', (event, path) => {
 let desktopStarted = false
 let resuming = false
 
-function resumeProblem(en: string, ja: string): void {
+function resumeProblem(en: string, ja: string): void | Promise<unknown> {
   const message = say(en, ja)
   console.warn(message)
   if (hiddenWindow) {
@@ -216,7 +229,7 @@ function resumeProblem(en: string, ja: string): void {
     tests.oyakataTestResumeProblems = [...(tests.oyakataTestResumeProblems ?? []), message]
     return
   }
-  void dialog.showMessageBox({ type: 'info', message })
+  return dialog.showMessageBox({ type: 'info', message })
 }
 
 // A file tab can be in front of the session, so the visible sessions alone are not enough.
@@ -299,12 +312,44 @@ async function drainFolderRequests(): Promise<void> {
   }
 }
 
+/** Links opened faster than this are not all shown: the last of them is. */
+let openingLink = false
+let linkProblemShown = false
+
+/** Shows the New session page with a link's message, in the window in front. Nothing starts there by itself. */
+async function drainLinkRequests(): Promise<void> {
+  if (!desktopStarted || openingLink) return
+  openingLink = true
+  try {
+    while (linkRequests.length) {
+      const read = readSessionLink(linkRequests.splice(0).at(-1))
+      if (!read.ok) {
+        // A page may open one after another: they do not stack up questions.
+        if (linkProblemShown) continue
+        linkProblemShown = true
+        void Promise.resolve(resumeProblem(...LINK_PROBLEMS[read.reason])).finally(() => { linkProblemShown = false })
+        continue
+      }
+      const state = parseState(appState(), { drafts: true })
+      const folder = state ? await folderForLink(read.link, state.sessions, state.settings) : null
+      showWindow()
+      const w = openWindows().find((o) => o.win === leadWindow()) ?? openWindows()[0]
+      if (w) showSessionWhenUp(w, `link:${JSON.stringify(openedLink(read.link, folder))}`)
+    }
+  } finally {
+    openingLink = false
+  }
+}
+
 app.on('second-instance', (_event, args, _cwd, data) => {
   // Opened at login while already running (signed out and in again quickly): it stays as it is.
   if (uninstalling || args.includes(OPENED_AT_LOGIN_ARG)) return
   if (data && typeof data === 'object' && 'claudeResume' in data) {
     resumeRequests.push(checkedClaudeResumeId(data.claudeResume))
     void drainClaudeResumeRequests()
+  } else if (data && typeof data === 'object' && 'link' in data && typeof data.link === 'string') {
+    linkRequests.push(data.link)
+    void drainLinkRequests()
   } else if (data && typeof data === 'object' && 'folder' in data && typeof data.folder === 'string') {
     folderRequests.push(data.folder)
     void drainFolderRequests()
@@ -327,9 +372,11 @@ app.whenReady().then(async () => {
   startMadeWorktrees(join(app.getPath('userData'), 'worktrees-made.json'))
   startFarWorktrees(join(app.getPath('userData'), 'worktrees-made-elsewhere.json'))
   startFarRepositories(join(app.getPath('userData'), 'repositories-agreed.json'))
+  startUsageElsewhere(join(app.getPath('userData'), 'usage-elsewhere.json'))
   startMachineIdentities(join(app.getPath('userData'), 'machines-known.json'), (name) => {
     forgetRepositoriesOn(name)
     forgetCommandsOn(name)
+    forgetUsageOn(name)
     // Before the settings: what a page still holds of its own goes too, also when nothing was saved.
     send('machines:replaced', name)
     const before = appState() as AppState | null
@@ -723,7 +770,7 @@ app.whenReady().then(async () => {
   { now: chatNow, folder: (chat) => sessionById(chat.sessionId)?.cwd, held: (taskId) => heldTaskPrompts().some((p) => p.taskId === taskId) })
   // The windows open when the app last went, each where it was, showing its workbench. Opened at
   // login, it starts by its icon instead, its windows as if folded: they open when it is clicked.
-  if (closesToTray && openedAtLogin(process.argv)) {
+  if (closesToTray && openedAtLogin(launchArgs)) {
     console.log('Opened at login: by the icon, with no window until asked')
     keepWindowsAway(windowsToOpen())
   } else for (const k of windowsToOpen()) createWindow(k.workbenchId, { place: k })
@@ -740,6 +787,7 @@ app.whenReady().then(async () => {
   desktopStarted = true
   void drainClaudeResumeRequests()
   void drainFolderRequests()
+  void drainLinkRequests()
 })
 
 registerQuitCleanup(isFirstInstance, draftAttachments)

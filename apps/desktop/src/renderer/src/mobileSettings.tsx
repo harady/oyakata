@@ -187,7 +187,7 @@ function TailscaleRow(props: { tailscale: TailscaleState | null; busy: boolean; 
   const note = !ts ? t('Checking…')
     : !ts.installed ? t('Tailscale is not installed. Install it on this computer and on the phone, signed in with the same account.')
       : !ts.running ? t('Tailscale is not running on this computer. Start it and sign in.')
-        : !ts.httpsReady ? t('Turn on HTTPS certificates in Tailscale’s admin console (DNS, HTTPS Certificates): the phone’s browser needs HTTPS. This computer’s name then appears in public certificate logs.')
+        : !ts.httpsReady ? t('The phone’s browser needs HTTPS. Once it is on, this computer’s name in Tailscale appears in public certificate logs and cannot be taken out again. If your real name or the like is in it, change it first, under Machines in Tailscale’s admin console. Then turn on HTTPS certificates there (DNS, HTTPS Certificates).')
           : ts.url ? <>{t('Served in your tailnet at')} <code className="mobile-url">{ts.url}</code></>
             : t('Only the devices in your tailnet reach it, never the internet.')
   return (

@@ -1,10 +1,11 @@
 // The usage breakdown: what each session, project folder or model used, as the same use would cost
-// on the API, counted from the agents' records on this computer. Opened from the usage panel; its
-// records are read only while it is open.
+// on the API, counted from the agents' records on this computer and on the machines sessions run on.
+// Opened from the usage panel; the records are read only while it is open.
 
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { usageBreakdown, USAGE_PRICES_DATE, type UsageBreakdownAnswer, type UsageGroupBy } from '@oyakata/core'
+import { usageBreakdown, USAGE_PRICES_DATE, type UsageBreakdownAnswer, type UsageGroupBy, type UsageMachine } from '@oyakata/core'
 import { dateLocale, t } from './i18n'
+import { machineLabel, machineOf } from './moveSends'
 import { agoText } from './usage'
 
 type Period = '24h' | '7d' | '30d'
@@ -51,6 +52,12 @@ export function tokenText(n: number): string {
   return String(n)
 }
 
+function machineText({ machine, countedAt, counting }: UsageMachine, now: number): string {
+  const name = machineLabel(machine)
+  if (counting) return t('{machine}: counting…', { machine: name })
+  return countedAt ? t('{machine}: counted {ago}', { machine: name, ago: agoText(countedAt, now) }) : t('{machine}: not counted yet', { machine: name })
+}
+
 export function UsageBreakdown(props: { onClose: () => void; onOpenSession: (id: string) => void; sessionIds: ReadonlySet<string> }) {
   const [period, setPeriod] = useState<Period>('7d')
   const [by, setBy] = useState<UsageGroupBy>('session')
@@ -72,7 +79,7 @@ export function UsageBreakdown(props: { onClose: () => void; onOpenSession: (id:
       if (stop) return
       setAnswer(next && { ...next, period })
       setNow(at)
-      timer = setTimeout(() => void ask(), !next || next.progress.reading ? ASK_READING_MS : ASK_READ_MS)
+      timer = setTimeout(() => void ask(), !next || next.progress.reading || next.machines.some((m) => m.counting) ? ASK_READING_MS : ASK_READ_MS)
     }
     void ask()
     return () => {
@@ -115,7 +122,8 @@ export function UsageBreakdown(props: { onClose: () => void; onOpenSession: (id:
   const { rows, totalUsd } = usageBreakdown(answer?.conversations ?? [], by)
   // Told for the period it was asked for: another one just chosen is not known yet.
   const progress = answer?.period === period ? answer.progress : undefined
-  const reading = !progress || progress.reading
+  const machines = answer?.machines ?? []
+  const reading = !progress || progress.reading || machines.some((m) => m.counting)
   const open = (id: string | undefined) => {
     if (!id || !props.sessionIds.has(id)) return
     props.onOpenSession(id)
@@ -139,12 +147,15 @@ export function UsageBreakdown(props: { onClose: () => void; onOpenSession: (id:
           </button>
         </header>
         <p className="usage-breakdown-note">
-          {window.oyakata.platform === 'win32'
+          {machines.length
+            ? t("From the conversation records on this computer and on the machines your sessions run on. Use on other computers or on the web is not in it, and it can be lower than the agents' own figures.")
+            : window.oyakata.platform === 'win32'
             ? t("From the conversation records on this computer. Use in WSL, on other computers or on the web is not in it, and it can be lower than the agents' own figures.")
             : t("From the conversation records on this computer. Use on other computers or on the web is not in it, and it can be lower than the agents' own figures.")}
           {' '}
           {reading ? t('Closed now, it goes on from here next time.') : t('Updated {ago}.', { ago: agoText(progress.readAt, now) })}
         </p>
+        {machines.length > 0 && <p className="usage-breakdown-note usage-breakdown-machines">{machines.map((m) => machineText(m, now)).join(' · ')}</p>}
         <div className="usage-breakdown-bar">
           <span className="usage-switch" role="group" aria-label={t('Group by')}>
             {GROUPS.map((g) => (
@@ -154,7 +165,7 @@ export function UsageBreakdown(props: { onClose: () => void; onOpenSession: (id:
             ))}
           </span>
           <span className={reading ? 'usage-breakdown-reading' : 'usage-breakdown-counted'} role="status">
-            {!reading ? t('All of this period is counted') : progress && progress.total > 0 ? t('Reading the records… {done} of {total}', { done: progress.done, total: progress.total }) : t('Reading the records…')}
+            {!reading ? t('All of this period is counted') : progress?.reading && progress.total > 0 ? t('Reading the records… {done} of {total}', { done: progress.done, total: progress.total }) : t('Reading the records…')}
           </span>
           <span className="usage-breakdown-total">{t(reading ? 'Total so far {cost} estimated API cost' : 'Total {cost} estimated API cost', { cost: costText(totalUsd) })}</span>
         </div>
@@ -168,6 +179,8 @@ export function UsageBreakdown(props: { onClose: () => void; onOpenSession: (id:
           </div>
           {rows.map((r) => {
             const opens = !!r.sessionId && props.sessionIds.has(r.sessionId)
+            const folder = by === 'project' ? r.detail : r.cwd
+            const detail = [by === 'session' ? r.detail : '', folder && machineOf(folder)?.label].filter(Boolean).join(' · ')
             return (
               <div
                 key={r.key}
@@ -188,7 +201,7 @@ export function UsageBreakdown(props: { onClose: () => void; onOpenSession: (id:
                   {r.vendor && <span className="usage-dot" aria-hidden="true" />}
                   <span>
                     <span className="label" title={by === 'project' ? r.detail : undefined}>{r.label || (by === 'model' ? t('Model not recorded') : t('Unknown folder'))}</span>
-                    {by === 'session' && r.detail && <span className="detail">{r.detail}</span>}
+                    {detail && <span className="detail">{detail}</span>}
                   </span>
                 </span>
                 <span role="cell">
