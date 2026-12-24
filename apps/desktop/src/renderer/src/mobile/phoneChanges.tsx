@@ -13,16 +13,17 @@ import { PULL_REQUEST_STATE_LABEL, reviewStateText } from '../reviewState'
 import { agoText } from '../usage'
 import { commitPhoneChanges, phoneHas, readFromComputer } from './bridge'
 import { CommentForm } from './phoneComments'
+import { PhoneNewPull } from './phoneNewPull'
 import { Over } from './phoneOver'
 import { checksText, PhoneMerge } from './phonePull'
-import { PhonePush } from './phonePush'
 import { PhoneReview } from './phoneReview'
+import { PhonePush } from './phonePush'
 import { PhoneWords } from './phoneWords'
 import './phoneChanges.css'
 
 /** Asks for a session's changes, or with `file` the diff of that one; undefined when the computer did not answer. */
 const ask = (sessionId: string, file?: MobileFileAsk) =>
-  readFromComputer(mobileChangesPath(sessionId, file)) as Promise<{ changes?: MobileChanges; pull?: MobilePull; checks?: MobileChecks; unsent?: number; noOrigin?: true; diff?: MobileFileDiff | null } | undefined>
+  readFromComputer(mobileChangesPath(sessionId, file)) as Promise<{ changes?: MobileChanges; pull?: MobilePull; checks?: MobileChecks; unsent?: number; noOrigin?: true; canMake?: true; diff?: MobileFileDiff | null } | undefined>
 
 /** The line above a session's chat, with what it opens. Nothing while the folder has no changes and its branch no open pull request (or it is in no repository). */
 export function PhoneChanges(props: { session: MobileSession }) {
@@ -37,12 +38,14 @@ export function PhoneChanges(props: { session: MobileSession }) {
   const [asked, setAsked] = useState(0)
   const [file, setFile] = useState<MobileFileAsk | null>(null)
   /** The screen over the list for its pull request. */
-  const [acting, setActing] = useState<{ act: 'merge' | 'review'; pull: MobilePull } | null>(null)
+  const [acting, setActing] = useState<{ act: 'merge' | 'review'; pull: MobilePull } | { act: 'new' } | null>(null)
+  // That its pull request was made from here, said over it.
+  const [made, setMade] = useState(false)
   // That the last commit was made, or that no answer came: kept here, as once all is committed the
   // box that asked is gone. Why one failed stays in the box.
   const [commitSaid, setCommitSaid] = useState<'' | 'made' | 'unanswered'>('')
   // What is committed and not pushed, and whether there is an address to push it to.
-  const [toPush, setToPush] = useState<{ unsent?: number; noOrigin?: true }>({})
+  const [toPush, setToPush] = useState<{ unsent?: number; noOrigin?: true; canMake?: true }>({})
   const [pushing, setPushing] = useState(false)
 
   // One look at a time; asked again meanwhile, one more after it.
@@ -61,7 +64,7 @@ export function PhoneChanges(props: { session: MobileSession }) {
       if (now.gone) return
       if (answer?.changes) {
         setChanges(answer.changes)
-        setToPush({ unsent: answer.unsent, noOrigin: answer.noOrigin })
+        setToPush({ unsent: answer.unsent, noOrigin: answer.noOrigin, canMake: answer.canMake })
         setChecks(answer.checks)
         // An older computer names it only with its checks.
         setPull(answer.pull ?? answer.checks)
@@ -96,7 +99,8 @@ export function PhoneChanges(props: { session: MobileSession }) {
   useEffect(() => {
     if (!open) return
     const back = () => {
-      if (pushing) {
+      if (acting) setActing(null)
+      else if (pushing) {
         setPushing(false)
         setCommitSaid('')
         void look()
@@ -116,6 +120,14 @@ export function PhoneChanges(props: { session: MobileSession }) {
     : phoneHas('git-push') && toPush.noOrigin ? t('Committed. There is nowhere to push it: set origin on the computer.')
     : phoneHas('git-push') && (looking || unsent) ? t('Committed.')
     : t('Committed. Push it from the computer.')
+  const canMake = phoneHas('new-pull') && !!toPush.canMake && !pull
+  /** Over the list; in place of the push that led to it. */
+  const openNewPull = () => {
+    history[pushing ? 'replaceState' : 'pushState']({ changes: id, act: 'new' }, '')
+    setPushing(false)
+    setCommitSaid('')
+    setActing({ act: 'new' })
+  }
   const openPush = () => {
     history.pushState({ changes: id, push: true }, '')
     setPushing(true)
@@ -147,7 +159,7 @@ export function PhoneChanges(props: { session: MobileSession }) {
       )}
       {open && (
         <Over title={t('Changes')} detail={props.session.title} inert={!!file || !!acting || pushing} right={
-          <button type="button" className="phone-new" disabled={looking} onClick={() => { setAsked((n) => n + 1); void look() }}>{looking ? t('Refreshing…') : t('Refresh')}</button>
+          <button type="button" className="phone-new" disabled={looking} onClick={() => { setAsked((n) => n + 1); setMade(false); void look() }}>{looking ? t('Refreshing…') : t('Refresh')}</button>
         }>
           <div className="phone-files">
             {changes?.untrusted && <p className="phone-note" role="status">{t('Some changes are not shown until this folder is trusted. Start a chat in it and trust it.')}</p>}
@@ -160,7 +172,13 @@ export function PhoneChanges(props: { session: MobileSession }) {
                 <button type="button" className="phone-new" onClick={openPush}>{t('Push…')}</button>
               </p>
             )}
-            {pull && <PullRequest key={pull.number} pull={pull} checks={checks} sessionId={id} asked={asked} onAct={(act) => {
+            {canMake && (
+              <p className="phone-unpushed">
+                <span>{t('No pull request yet')}</span>
+                <button type="button" className="phone-new" onClick={openNewPull}>{t('Create pull request…')}</button>
+              </p>
+            )}
+            {pull && <PullRequest key={pull.number} pull={pull} made={made} checks={checks} sessionId={id} asked={asked} onAct={(act) => {
               history.pushState({ changes: id, act }, '')
               setActing({ act, pull })
             }} />}
@@ -181,7 +199,8 @@ export function PhoneChanges(props: { session: MobileSession }) {
       )}
       {open && acting?.act === 'merge' && <PhoneMerge sessionId={id} pull={acting.pull} onChanged={() => void look()} />}
       {open && acting?.act === 'review' && <PhoneReview sessionId={id} pull={acting.pull} onChanged={() => setAsked((n) => n + 1)} />}
-      {open && pushing && <PhonePush sessionId={id} title={props.session.title} uncommitted={uncommitted} />}
+      {open && pushing && <PhonePush sessionId={id} title={props.session.title} uncommitted={uncommitted} onSent={() => void look()} onMakePull={canMake ? openNewPull : undefined} />}
+      {open && acting?.act === 'new' && <PhoneNewPull sessionId={id} title={props.session.title} onFound={(made) => { setMade(made); void look() }} />}
       {open && file && <FileDiff key={JSON.stringify(file)} sessionId={id} file={file} changes={changes} />}
     </>
   )
@@ -248,7 +267,7 @@ function CommitBox(props: { sessionId: string; stamp: string; count: number; not
 }
 
 /** The branch's pull request: its checks, if it has any, as the computer last saw them (each not passed opens its page on GitHub), and its words. */
-function PullRequest({ pull, checks, sessionId, asked, onAct }: { pull: MobilePull; checks?: MobileChecks; sessionId: string; asked: number; onAct: (act: 'merge' | 'review') => void }) {
+function PullRequest({ pull, checks, sessionId, asked, made, onAct }: { pull: MobilePull; made: boolean; checks?: MobileChecks; sessionId: string; asked: number; onAct: (act: 'merge' | 'review') => void }) {
   // Read only when asked: the computer asks GitHub for it.
   const [activity, setActivity] = useState<'idle' | 'reading' | 'failed' | MobileActivity>('idle')
   const answer = async () => {
@@ -284,6 +303,7 @@ function PullRequest({ pull, checks, sessionId, asked, onAct }: { pull: MobilePu
   const title = t(checks ? 'Checks of pull request #{number}' : 'Pull request #{number}', { number: String(pull.number) })
   return (
     <section className="phone-checks" aria-label={title}>
+      {made && <p role="status">{t('Pull request created.')}</p>}
       {pull.title && <p className="phone-pr-title"><b>{pull.title}</b>{pull.state && <> <small>{t(PULL_REQUEST_STATE_LABEL[pull.state])}</small></>}</p>}
       <h2 className="phone-heading"><a href={pull.url} target="_blank" rel="noreferrer">{title}</a></h2>
       {checks && (

@@ -55,14 +55,14 @@ export function ArchivedView(props: { session: Session; command: string; onUnarc
         <h1 id={title}>{t('Archived: {title}', { title: session.title })}</h1>
         <button type="button" className="mini" aria-label={t('Close')} title={t('Close')} onClick={close}>×</button>
       </header>
-      <p className="history-note">{t('It stays archived and its agent is not started. Unarchive it to send a message.')}</p>
+      {items !== 'gone' && <p className="history-note">{t('It stays archived and its agent is not started. Unarchive it to send a message.')}</p>}
       <div className="archived-items">
         {items === undefined ? (
           <p role="status" className="history-note">{t('Reading…')}</p>
         ) : items === null ? (
           <p role="status" className="history-note">{t('The conversation could not be read.')}</p>
         ) : items === 'gone' ? (
-          <p role="status" className="history-note">{noRecordWords(session.vendor)}</p>
+          <p role="status" className="history-note">{noRecordWords(session.vendor)} {t('Unarchived, it cannot go on: only a new conversation can be started there.')}</p>
         ) : items.length === 0 ? (
           <p role="status" className="history-note">{t('There is nothing to read in this conversation.')}</p>
         ) : (

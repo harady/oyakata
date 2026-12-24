@@ -714,3 +714,21 @@ export function codexUserInput(text: string, imagePaths: readonly string[] = [])
   if (text) input.push({ type: 'text', text, text_elements: [] })
   return input
 }
+
+/** The names an administrator's requirements give the sandboxes a turn is asked to run in. */
+const SANDBOX_MODES: Record<string, string> = { dangerFullAccess: 'danger-full-access', workspaceWrite: 'workspace-write', readOnly: 'read-only' }
+
+/**
+ * Whether an administrator's requirements (Codex's answer to `configRequirements/read`; checked with
+ * 0.180.0) refuse what a turn would be asked to run with. Codex then runs it with something stricter.
+ */
+export function codexRequirementsRefuse(answer: unknown, turn: { approvalPolicy?: unknown; sandboxPolicy?: unknown }): boolean {
+  const record = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {})
+  const required = record(record(answer).requirements)
+  const sandbox = SANDBOX_MODES[String(record(turn.sandboxPolicy).type)]
+  if (Array.isArray(required.allowedApprovalPolicies) && typeof turn.approvalPolicy === 'string' && !required.allowedApprovalPolicies.includes(turn.approvalPolicy)) return true
+  if (Array.isArray(required.allowedSandboxModes) && sandbox && !required.allowedSandboxModes.includes(sandbox)) return true
+  // Permission profiles take the place of the sandbox modes; a custom one may stand for the narrower two.
+  const profiles = required.allowedPermissionProfiles
+  return !!profiles && typeof profiles === 'object' && sandbox === 'danger-full-access' && record(profiles)[':danger-full-access'] !== true
+}

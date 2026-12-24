@@ -52,7 +52,7 @@ import { hostReplaceAsk } from './hostReplaceAsk'
 import { connectionLostWords, notReconnectedWhy, reconnectingIds, reconnectingTo, reconnectingWords, setReconnecting } from './reconnecting'
 import { noteSignIn, signInStateOf } from './signIn'
 import { forgetUsageLimit, noteUsageLimit } from './usageLimit'
-import { heldOf, keepFirstMessage, noteQueueState, queueRanOn, releaseHeld, setFirstTaker, setQueueKeeper, takeLeftQueues } from './heldMessages'
+import { keepFirstMessage, noteQueueState, pauseStopped, queuePause, queueRanOn, releaseHeld, setFirstTaker, setQueueKeeper, takeLeftQueues } from './heldMessages'
 import { addToChatDraft } from './chatDraft'
 import { restoredSentCards } from './sentCards'
 import { noteCompacting } from './compacting'
@@ -78,6 +78,8 @@ const clearedListeners = new Set<(sessionId: string) => void>()
 let wired = false
 
 function queueTurnEnded(id: string, failed: boolean): void {
+  // The turn it was stopped in: one begun since has taken the pause away.
+  if (queuePause(id) === 'stopped') return
   const changed = noteQueueState(id, failed ? 'failed' : undefined)
   // Esc can report idle before the result or cancellation hook. A hidden chat will
   // have no render or further status change to release its queue.
@@ -431,6 +433,8 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
       // The mark may be long gone from what is drawn again: ask the app, which has kept it.
       if (session.vendor !== 'shell' && await window.oyakata.agentEnded(session.id).catch(() => false)) e.agentEnded = true
       e.statusSource = res.statusSource
+      // What it said of itself before this page was there (loaded again, or another window's) is not said again: the app kept it.
+      void window.oyakata.readAgentInfo(session.id).then((info) => info && entries.get(session.id) === e && !e.agentEnded && mergeInfo(session.id, info), () => {})
       if (session.vendor === 'shell') takenUp.set(session.id, null)
       // The agent does not wait: only its setup's own terminal is gone on with.
       else if (session.worktree) void mayStart(session)
@@ -1370,7 +1374,7 @@ function forgetTerminal(sessionId: string): void {
   forgetGoOn(sessionId)
   forgetResumeAgain(sessionId)
   forgetUsageLimit(sessionId, false)
-  if (!heldOf(sessionId).length) noteQueueState(sessionId, undefined)
+  pauseStopped(sessionId)
   entered.delete(sessionId)
   setChildren(sessionId, NO_CHILDREN)
   if (e) {
