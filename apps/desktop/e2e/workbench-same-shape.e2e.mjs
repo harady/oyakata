@@ -55,7 +55,7 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2,
   chosenPermissions: true,
   sessions: [session('s_app', 'claude', 'shop-app', 'Coupon page'), session('s_api', 'codex', 'shop-api', 'Discount sums'), session('s_logs', 'shell', 'shop-logs', 'Logs')],
-  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } }, sale],
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } }, sale, { id: 'wb_later', name: 'Later', group: 'Shop', layout: { kind: 'pane', id: 'p_2', sessionId: null } }],
   activeWorkbenchId: 'wb_main',
   settings: { commands: { claude: `node "${agent}"`, codex: `node "${agent}"` } },
 }))
@@ -75,7 +75,8 @@ try {
   await page.keyboard.press('Escape')
   await row('Winter sale').click({ button: 'right' })
   await item.click()
-  check('a new workbench is shown', await until(async () => (await page.locator('.workbench-list li.on .wb-name').textContent().catch(() => '')) === 'Workbench 3'))
+  check('a new workbench is shown', await until(async () => (await page.locator('.workbench-list li.on .wb-name').textContent().catch(() => '')) === 'Workbench 4'))
+  check('right below the other, in its group', await until(() => JSON.stringify(saved().workbenches.map((w) => [w.name, w.group ?? ''])) === JSON.stringify([['Main', ''], ['Winter sale', 'Shop'], ['Workbench 4', 'Shop'], ['Later', 'Shop']])), JSON.stringify(saved().workbenches.map((w) => [w.name, w.group ?? ''])))
   const panes = page.locator('.pane')
   check('it has the panes of the other', await until(async () => (await panes.count()) === 3), String(await panes.count()))
   /** What each pane's New session page has chosen: its agent and its folder. */
@@ -87,7 +88,7 @@ try {
   check('the keyboard is in the first pane, the one in use', await until(async () => JSON.stringify(await typedIn()) === JSON.stringify([[true, true], [false, false], [false, false]])), JSON.stringify(await typedIn()))
   const heldIn = (w) => JSON.stringify([w.name, w.layout.sizes, w.layout.children[0].sessionId, w.layout.children[1].sizes, w.layout.children[1].children.map((p) => p.sessionId)])
   const sizes = (w) => JSON.stringify([w?.layout.sizes, w?.layout.children?.[1]?.sizes])
-  check('at the same sizes', await until(() => sizes(saved().workbenches.find((w) => w.name === 'Workbench 3')) === sizes(sale)), JSON.stringify(saved().workbenches))
+  check('at the same sizes', await until(() => sizes(saved().workbenches.find((w) => w.name === 'Workbench 4')) === sizes(sale)), JSON.stringify(saved().workbenches))
   check('the one it is made from is as it was', heldIn(saved().workbenches.find((w) => w.id === 'wb_sale')) === heldIn(sale) && ['s_app', 's_api', 's_logs'].every((id) => saved().sessions.some((s) => s.id === id)), heldIn(saved().workbenches.find((w) => w.id === 'wb_sale')))
   const png = await app.evaluate(async ({ BrowserWindow }) => {
     const contents = BrowserWindow.getAllWindows()[0].webContents

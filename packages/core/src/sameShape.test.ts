@@ -22,6 +22,7 @@ const start = (): AppState => {
           { kind: 'split', id: 'n2', direction: 'column', sizes: [0.6, 0.4], children: [pane('p2', ['tree', 'bot'], 'bot'), pane('p3', ['logs'])] },
         ] },
       },
+      { id: 'wb_later', name: 'Later', color: 'green', group: 'Shop', layout: pane('p4', []) },
     ],
     activeWorkbenchId: 'wb_main',
   })
@@ -34,7 +35,8 @@ test('the new one has the panes, folders and agents of the other, and none of it
   const made = addWorkbenchLike(state, 'wb_sale', 'Workbench 3', new Set(['bot']), 100)
   const w = activeWorkbench(made)
   const byId = new Map(made.sessions.map((s) => [s.id, s]))
-  assert.deepEqual([w.name, w.group, made.workbenches.length], ['Workbench 3', undefined, 3])
+  assert.deepEqual([w.name, w.group, made.workbenches.length], ['Workbench 3', 'Shop', 4])
+  assert.deepEqual(made.workbenches.map((x) => x.name), ['Main', 'Winter sale', 'Workbench 3', 'Later'])
   assert.deepEqual(panesOf(w.layout).map((p) => tabsOf(p).map((id) => [byId.get(id)?.vendor, byId.get(id)?.cwd])), [
     [['claude', '/work/app'], ['codex', '/work/api']], [['claude', '/work/site/docs']], [['shell', '/work/logs']],
   ])

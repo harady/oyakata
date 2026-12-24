@@ -29,7 +29,7 @@ function pageLike(state: AppState, s: Session, now: number): Session {
   }
 }
 
-/** Adds a workbench in the shape of `id` and shows it. The one it is made from is left as it is. */
+/** Adds a workbench in the shape of `id`, right below it and in its group, and shows it. The one it is made from is left as it is. */
 export function addWorkbenchLike(state: AppState, id: string, name: string, skip: ReadonlySet<string> = new Set(), now = Date.now()): AppState {
   const like = state.workbenches.find((w) => w.id === id)
   const sessions = shapedSessions(state, id, skip)
@@ -46,6 +46,7 @@ export function addWorkbenchLike(state: AppState, id: string, name: string, skip
   const nodeLike = (node: LayoutNode): LayoutNode =>
     node.kind === 'pane' ? paneLike(node) : { ...node, id: newId('n'), children: node.children.map(nodeLike), sizes: [...node.sizes] }
   const layout = nodeLike(like.layout)
-  const w: Workbench = { id: newId('wb'), name: name.trim() || 'Workbench', layout, color: nextWorkbenchColor(state.workbenches), ...(focusedPaneId ? { focusedPaneId } : {}) }
-  return setActiveWorkbench({ ...state, sessions: [...state.sessions, ...pages.values()], workbenches: [...state.workbenches, w] }, w.id, now)
+  const w: Workbench = { id: newId('wb'), name: name.trim() || 'Workbench', layout, color: nextWorkbenchColor(state.workbenches), ...(like.group ? { group: like.group } : {}), ...(focusedPaneId ? { focusedPaneId } : {}) }
+  const workbenches = state.workbenches.flatMap((x) => (x === like ? [x, w] : [x]))
+  return setActiveWorkbench({ ...state, sessions: [...state.sessions, ...pages.values()], workbenches }, w.id, now)
 }
