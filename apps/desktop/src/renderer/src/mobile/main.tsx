@@ -402,7 +402,17 @@ function App() {
   const needsApproval = live ? turns.filter((s) => s.status === 'needs-approval').length : 0
   const waiting = live ? turns.length - needsApproval + asks.length + done.length + doneMore : 0
   useEffect(() => {
-    if (inAppTab && computerName) document.title = otherComputerTitle(computerName, { needsApproval, waiting })
+    if (!inAppTab || !computerName) return
+    const title = otherComputerTitle(computerName, { needsApproval, waiting })
+    // A change of the address's #… is a step of its own in the tab's history, which starts with no
+    // title: the same one is said again, for the app to read it.
+    const say = () => {
+      document.title = ''
+      document.title = title
+    }
+    say()
+    window.addEventListener('hashchange', say)
+    return () => window.removeEventListener('hashchange', say)
   }, [computerName, needsApproval, waiting])
   useTurnBadge(phase.kind === 'unpaired' ? 0 : live && !showTurns ? turns.length + asks.length + done.length + doneMore : null)
   // Nothing that would be sent can be pressed, and what is shown is marked as old.
