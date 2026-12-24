@@ -13,11 +13,19 @@ const interrupted = () =>
     (cut) => new Map<string, GoOnCause>(cut.map(({ sessionId, background }) => [sessionId, background ? 'app-background' : 'app'])),
     () => new Map<string, GoOnCause>(),
   ))
+/** Those to be asked whatever the main process has of them (see interruptedStill). */
+const stillCut = new Set<string>()
 /** What cut a session's turn short when it last stopped, if anything did; told once per session. */
 export async function wasInterrupted(sessionId: string): Promise<GoOnCause | null> {
   const cut = await interrupted()
   const cause = cut.get(sessionId) ?? null
   cut.delete(sessionId)
+  // The first look may be long ago: one that got to work since (given a message, or asked as it ran
+  // on) has nothing left to go on with.
+  if (cause?.startsWith('app') && !stillCut.delete(sessionId)) {
+    const now = await window.oyakata.workingAtStart().catch(() => null)
+    if (now && !now.some((one) => one.sessionId === sessionId)) return null
+  }
   return cause && asksToGoOn(sessionId) ? cause : null
 }
 
@@ -83,6 +91,7 @@ export function forgetGoOn(sessionId: string): void {
 
 /** A start that ended before its agent read anything: the next one is asked to go on instead, for the same reason. */
 export function interruptedStill(id: string, cause: GoOnCause): void {
+  stillCut.add(id)
   void interruptedAtStart?.then((cut) => cut.set(id, cause))
 }
 
