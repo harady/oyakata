@@ -577,7 +577,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
         () => `${editor.label} could not be opened`,
       )
     }
-    const onlyShow = found.isFile() && localFileRunsWhenOpened(full, found.mode)
+    // A program on macOS is a folder, which starts when opened.
+    const onlyShow = found.isFile() ? localFileRunsWhenOpened(full, found.mode) : process.platform === 'darwin' && /\.app$/i.test(full)
     if (onlyShow) {
       revealPath(full)
       return ''
