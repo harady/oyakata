@@ -775,6 +775,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   })
   ipcMain.on('host:keep-only', (_e, ids: unknown) => {
     if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) return
+    // A copy standing in for a list not read lacks what came since: what it does not name is not gone.
+    if (!stateNamingSessions()) return
     void keepOnlySessions(ids)
     keepTerminalHistoryOf(ids)
   })
