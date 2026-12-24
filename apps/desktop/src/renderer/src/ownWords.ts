@@ -85,6 +85,8 @@ export const ITEM_LOG_FORMS: readonly Form[] = [
   [/^Moved to the person$/, 'Moved to the person'],
   [/^Moved to (?<name>[^]+)$/, 'Moved to {name}'],
   [/^Linked (?<links>[^]+)$/, 'Linked {links}'],
+  [/^Comes after #(?<n>\d+)$/, 'Comes after #{n}'],
+  [/^Comes after no other item$/, 'Comes after no other item'],
   [/^Done$/, 'Done'],
   [/^Done \(forced: (?<why>[^]+?)\): (?<result>[^]+)$/, 'Done (forced: {why}): {result}'],
   [/^Done \(forced: (?<why>[^]+?)\)$/, 'Done (forced: {why})'],
@@ -132,6 +134,10 @@ const START_FORMS: readonly Form[] = [
   [/^The folder is not there: (?<folder>[^]+)$/, 'The folder is not there: {folder}'],
   [/^(?<machine>[^]+): another machine answers to this name now, so the setup command was not run\.$/, '{machine}: another machine answers to this name now, so the setup command was not run.'],
   [/^The session host on (?<machine>[^]+) must be replaced first, which ends its (?<count>\d+) sessions: its sessions cannot go on with this version \((?<versions>[^)]+)\)$/, 'The session host on {machine} must be replaced first, which ends its {count} sessions: its sessions cannot go on with this version ({versions})'],
+  // A project's preview whose port is taken (see main/previewStart.ts).
+  [/^Port (?<port>\d+) is not free, and \.claude\/launch\.json allows no other \("autoPort" is false\)\. Close the program that uses the port, or change "port" there\.$/, 'Port {port} is not free, and .claude/launch.json allows no other ("autoPort" is false). Close the program that uses the port, or change "port" there.'],
+  [/^Port (?<port>\d+) is not free, and the script "(?<script>[^]+)" in package\.json has it written in, so the server was not started\. Close the program that uses the port, or change the port in both the script and \.claude\/launch\.json\.$/, 'Port {port} is not free, and the script "{script}" in package.json has it written in, so the server was not started. Close the program that uses the port, or change the port in both the script and .claude/launch.json.'],
+  [/^Port (?<port>\d+) is not free, and Oyakata could not tell whether the server can use another, so it was not started\. Close the program that uses the port\. Or, if the server reads its port from PORT, set "autoPort" to true in \.claude\/launch\.json\.$/, 'Port {port} is not free, and Oyakata could not tell whether the server can use another, so it was not started. Close the program that uses the port. Or, if the server reads its port from PORT, set "autoPort" to true in .claude/launch.json.'],
   [/^(?<command>[^]+) was not found on (?<machine>[^]+)\. Install it there, then restart this session\.$/, '{command} was not found on {machine}. Install it there, then restart this session.'],
 ]
 

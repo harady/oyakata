@@ -7,8 +7,7 @@
 
 import { parseRelayInvite, RELAY_CLOSE, relayPhoneHello, relayPhonePath, type RelayChannel, type RelayInvite, type RelayMessage } from '@oyakata/core'
 import { loadItem, saveItem } from '../storage'
-
-const INVITE_KEY = 'oyakata-relay'
+import { INVITE_KEY } from './phoneKeeps'
 
 /** A computer to reach, and the pairing code its link came with. */
 export interface RelayWay {

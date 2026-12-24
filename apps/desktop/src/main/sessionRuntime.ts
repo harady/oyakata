@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
-import { CLAUDE_FOLDERS_MEMORY_ENV, folderArgs, quoteShellArg, terminalTakesFolders, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, CLAUDE_FILE_CHECKPOINTS_ENV, claudeOffersSuggestions, claudeShowsThinking, claudeCarriedStart, claudeStreamArgs, FOLDER_NOT_TRUSTED, isHere, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, worktreeLabel, type ClaudeStreamEvent } from '@oyakata/core'
+import { CLAUDE_FOLDERS_MEMORY_ENV, folderArgs, quoteShellArg, terminalTakesFolders, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, CLAUDE_FILE_CHECKPOINTS_ENV, claudeOffersSuggestions, claudeShowsThinking, claudeCarriedStart, claudeStreamArgs, FOLDER_NOT_TRUSTED, isHere, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, worktreeLabel, type ClaudeStreamEvent, applyStatePatch, type CodexNextTurn, type LaunchOptions, type StatePatch } from '@oyakata/core'
 import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { noteAgentStarted } from './agentsStarted'
 import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
@@ -10,12 +10,12 @@ import { forgetApprovalAgent, pendingApprovals, releaseSession } from './approva
 import { openScheduleAsks, releaseScheduleHere } from './scheduleHere'
 import { releaseSecrets } from './secrets'
 import { releaseBrowser } from './agentBrowser'
-import { agentsWorkingChanged, appState, isWorkingStatus, noteRanOn, noteWorking, savedSettings, sessionAccountFolder, sessionById } from './appState'
+import { agentsWorkingChanged, appState, isWorkingStatus, keepState, noteRanOn, noteWorking, savedSettings, sessionAccountFolder, sessionById } from './appState'
 import { notePrompt, noteStatus } from './attention'
 import { botOfSession } from './bots'
 import { claudeWrote } from './chatRead'
 import { refreshChatFolders } from './chatWatch'
-import { streamEnded, streamStarted } from './claudeStreamSessions'
+import { streamEnded, streamGiveAgain, streamStarted } from './claudeStreamSessions'
 import { claudeVersion } from './claudeVersion'
 import { codexServerEnded, type CodexServerStart, codexServerStarted } from './codexAppServerSessions'
 import { stopWatchingCodexSession, watchCodexSession } from './codexSessions'
@@ -26,12 +26,13 @@ import { foldersRefused, giveFolders } from './givenFolders'
 import { stopWatchingGrok } from './grokWatch'
 import { sessionEndedForKeepAwake } from './keepAwake'
 import { botTurnEvent } from './botWakes'
-import { claudeSessions, codexSessions, endedAgents, ending, exitedSessions, lastAgentInfo, markTails, movingSessions, openWindows, ptys, send, sessionFolders, starting, statuses, statusSources, stops, terminalSizes, terminalWindows, unconfirmedCodex, viewers, waitingForTrust } from './mainContext'
+import { claudeSessions, codexSessions, endedAgents, ending, exitedSessions, lastAgentInfo, markTails, movingSessions, openWindows, ptys, send, sendStatePatch, sessionFolders, starting, statuses, statusSources, stops, terminalSizes, terminalWindows, unconfirmedCodex, viewers, waitingForTrust } from './mainContext'
 import { mobileChanged } from './mobile'
 import { limitEvent, limitSeen } from './sessionLimits'
 import { previewProjectRoot } from './pathChecks'
 import { pipeCommand, wordsCommand } from './pipeCommand'
-import { previewAddress, projectPreviewLaunch, reservePreviewPort } from './projectPreviews'
+import { previewStart } from './previewStart'
+import { previewAddress, projectPreviewLaunch } from './projectPreviews'
 import { keepForReturn, noLongerAway, reconnecting, startMachineBack, type AwaySession } from './machineBack'
 import { adoptOnMachine, adoptTerminal, agentEndedOnMachine, endFound, foundTerminal, hostHookKeys, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
 import { endReturnsOf } from './signInReturns'
@@ -153,7 +154,7 @@ export function createSessionRuntime() {
         env.OYAKATA_WORKTREE_NAME = worktreeLabel(made)
       }
     }
-    let reservation: Awaited<ReturnType<typeof reservePreviewPort>> | undefined
+    let reservation: Awaited<ReturnType<typeof previewStart>> | undefined
     let previewUrl: string | undefined
     try {
       let launchCwd = cwd
@@ -166,9 +167,9 @@ export function createSessionRuntime() {
         launchCwd = preview.cwd
         Object.assign(env, preview.env)
         const executable = /[\\/]/.test(preview.executable) ? resolve(launchCwd, preview.executable) : preview.executable
-        launch = wordsCommand([executable, ...preview.args], { ...process.env, ...env })
-        reservation = await reservePreviewPort(preview.port, preview.autoPort)
+        reservation = await previewStart(preview)
         env.PORT = String(reservation.port)
+        launch = wordsCommand([executable, ...reservation.args], { ...process.env, ...env })
         previewUrl = previewAddress(preview, reservation.port)
         if (stop.stopped()) {
           reservation.release()
@@ -354,13 +355,23 @@ export function createSessionRuntime() {
   /** Why a Codex session's app-server was let go of, to say with its end. */
   const codexFailures = new Map<string, string>()
 
-  function retainedCodexThread(req: SpawnRequest): { id: string; cwd: string; far?: true } | undefined {
+  /** What waits for a Codex chat's next turn is kept with the session, so that a restart of the app does not lose it. */
+  function keepCodexNextTurn(id: string, waits: CodexNextTurn | undefined): void {
+    const saved = sessionById(id)
+    if (!saved || JSON.stringify(saved.codexNextTurn) === JSON.stringify(waits)) return
+    const patch: StatePatch = { sessions: { change: [{ id, set: waits ? { codexNextTurn: waits } : {}, unset: waits ? [] : ['codexNextTurn'] }] } }
+    keepState(applyStatePatch(appState(), patch))
+    sendStatePatch(patch)
+  }
+
+  function retainedCodexThread(req: SpawnRequest): { id: string; cwd: string; far?: true; nextTurn?: CodexNextTurn; launch?: LaunchOptions } | undefined {
     if (!req.adopt) return undefined
     const saved = sessionById(req.sessionId)
     if (!saved || !sameFolder(saved.cwd, req.cwd) || !isValidVendorSessionId(saved.vendorSessionId)) return undefined
     // On another machine, Codex knows the folder by its path there.
     const far = machinePlace(req.cwd)
-    return far ? { id: saved.vendorSessionId, cwd: far.path, far: true } : { id: saved.vendorSessionId, cwd: req.cwd }
+    const waits = { ...(saved.codexNextTurn ? { nextTurn: saved.codexNextTurn } : {}), ...(saved.launch ? { launch: saved.launch } : {}) }
+    return far ? { id: saved.vendorSessionId, cwd: far.path, far: true, ...waits } : { id: saved.vendorSessionId, cwd: req.cwd, ...waits }
   }
 
   /**
@@ -419,6 +430,7 @@ export function createSessionRuntime() {
                 else p.kill()
               },
               (source) => notePrompt(req.sessionId, source),
+              (waits) => keepCodexNextTurn(req.sessionId, waits),
               retainedCodexThread(req),
             )
           : streamStarted(req.sessionId, p, page, (payload) => onStatusLine(payload, req.sessionId), req.stream.resume ?? req.stream.sessionId, req.adopt ? undefined : req.stream.options?.permission)
@@ -500,10 +512,10 @@ export function createSessionRuntime() {
         codexFailures.delete(req.sessionId)
         if (streamed && acpStart) acpEnded(req.sessionId, p)
         else if (streamed && req.vendor === 'codex') codexServerEnded(req.sessionId, p)
-        else if (streamed) streamEnded(req.sessionId, p)
+        const unheard = streamed && !acpStart && req.vendor === 'claude' ? streamEnded(req.sessionId, p) : []
         // A restart may already have replaced this process; only clean up our own.
         if (ptys.get(req.sessionId) !== p) return
-        if (streamed && firstWords !== null && saysSideloadRefused(error ?? '')) return startWithoutExtras(req)
+        if (streamed && firstWords !== null && saysSideloadRefused(error ?? '')) return startWithoutExtras(req, unheard)
         // An agent that ended without being asked to: kept for when it is asked about later (its
         // pane shows why only while it is open).
         const again = reconnecting(req.sessionId)
@@ -527,8 +539,8 @@ export function createSessionRuntime() {
   /** The starts made again without what the app adds: not made a third time. */
   const withoutExtras = new WeakSet<SpawnRequest>()
 
-  /** Claude Code refused what the app adds to its command (see claudeSideload.ts): started again without it. */
-  function startWithoutExtras(asked: SpawnRequest): void {
+  /** Claude Code refused what the app adds to its command (see claudeSideload.ts): started again without it, and given what a chat was sent meanwhile. */
+  function startWithoutExtras(asked: SpawnRequest, unheard: Parameters<typeof streamGiveAgain>[1] = []): void {
     const { sessionId } = asked
     console.warn(`${sessionId}: an administrator's settings refuse the app's guide and tools (disableSideloadFlags): started again without them`)
     noteSideloadRefused()
@@ -541,7 +553,8 @@ export function createSessionRuntime() {
       await ended
       if (stop.stopped()) return STOPPED_FIRST
       removeHookSettings(sessionId)
-      const reply = await (req.stream ? startStream(req) : startTerminal(req))
+      streamGiveAgain(sessionId, unheard)
+      const reply = await (req.stream ? startStream(req) : startTerminal(req)).finally(() => streamGiveAgain(sessionId, []))
       if (!reply.ok && !stop.stopped()) sayEnded(sessionId, reply.error)
       return reply
     }
