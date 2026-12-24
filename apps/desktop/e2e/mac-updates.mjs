@@ -76,7 +76,27 @@ console.log('signature:', spawnSyncHidden('/usr/sbin/spctl', ['-a', '-vv', '/App
 for (const pid of now) process.kill(Number(pid), 'SIGTERM')
 await until(() => !running().length, 'It did not quit', 40)
 const second = await open(9302)
-await shell(second.page, "echo still''-$kept", keeps ? 'still-before' : 'still-')
+const look = async (when) => {
+  const page = second.page
+  await page.screenshot({ path: join(root, 'shots', when + '.png') })
+  console.log(when, JSON.stringify(await page.evaluate(() => ({ focus: document.activeElement?.className + ' ' + document.activeElement?.tagName, hasFocus: document.hasFocus(), dialogs: [...document.querySelectorAll('dialog[open], [role=dialog], [role=alertdialog]')].map((e) => e.innerText.slice(0, 200)) }))), 'windows:', page.context().pages().map((one) => one.url().slice(-30)).join(' '))
+  console.log((await page.locator('.pane .xterm-rows').first().innerText()).trimEnd().split('\n').slice(-4).join('\n'))
+}
+let good = 0
+for (let i = 1; i <= 6; i++) {
+  const line = 'echo t' + i + "''-$kept"
+  await second.page.locator('.pane .xterm').first().click()
+  await second.page.keyboard.type(line, { delay: i > 3 ? 60 : 0 })
+  await wait(400)
+  await look('typed-' + i)
+  await second.page.keyboard.press('Enter')
+  await wait(2500)
+  const ok = (await second.page.locator('.pane .xterm-rows').first().innerText()).includes('t' + i + '-before')
+  console.log(ok ? 'PASS' : 'FAIL', 'line', i)
+  if (ok) good++
+}
+await look('end')
+assert.equal(good, 6, 'Not every line was taken')
 console.log('PASS the shell answers in the new version')
 await second.page.screenshot({ path: join(root, 'shots', '2-after.png') })
 await second.page.evaluate(() => window.oyakata.menuAction('quit')).catch(() => {})
