@@ -26,9 +26,11 @@ import { reconnecting } from './machineBack'
 import { machineEnv, partsReady } from './machineReady'
 import { initMobile, mobileChanged, mobilePaired, mobilePushItem, mobileStatus, startMobile } from './mobile'
 import { askPlaces, knownPlace } from './realPlaces'
+import { isDraftAgent } from './draftAgent'
 import { isLocalPath } from './pathChecks'
 import { initRelay, relayAfterSleep, relayPhonesChanged, relayStatus, setRelay } from './relay'
 import { phoneActivity, phoneChanges, phoneComment } from './phoneChanges'
+import { makePhonePull, phoneCanMakePull, phoneNewPull, phonePullWords } from './phoneNewPull'
 import { phonePush, phonePushArrived, pushFromPhone } from './phonePush'
 import { phoneCommit } from './phoneCommit'
 import { phonePull, phonePullAct, phoneReview } from './phonePull'
@@ -323,7 +325,7 @@ export function startPhone({ phoneTerminal, recentOutput }: {
       changes: (sessionId, file, phone) => {
         const session = sessionById(sessionId)
         if (isElsewhere(session)) return changesElsewhere(() => sessionById(sessionId), phone, file)
-        return phoneChanges(session?.cwd, file, session?.worktree)
+        return phoneChanges(session?.cwd, file, session?.worktree, (branch) => phoneCanMakePull(session?.cwd, session?.worktree, branch))
       },
       prActivity: (sessionId) => {
         const session = sessionById(sessionId)
@@ -353,6 +355,9 @@ export function startPhone({ phoneTerminal, recentOutput }: {
       push: async (sessionId) => phonePush(pushedFrom(sessionId)),
       pushCommits: async (sessionId, stamp) => pushFromPhone(pushedFrom(sessionId), stamp),
       pushArrived: async (sessionId, stamp) => phonePushArrived(pushedFrom(sessionId), stamp),
+      newPull: async (sessionId) => phoneNewPull(pushedFrom(sessionId), sessionById(sessionId)?.worktree, isDraftAgent(sessionById(sessionId)?.vendor)),
+      makePull: async (sessionId, asked) => makePhonePull(pushedFrom(sessionId), sessionById(sessionId)?.worktree, asked),
+      pullWords: async (sessionId, stamp) => phonePullWords(pushedFrom(sessionId), sessionId, stamp),
       readFolder: async (sessionId, path, phone) => {
         const session = sessionById(sessionId)
         if (isElsewhere(session)) return folderElsewhere(() => sessionById(sessionId), phone, path)

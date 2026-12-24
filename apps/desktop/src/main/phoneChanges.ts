@@ -10,8 +10,8 @@ import { phoneUnsent } from './phonePush'
 import { commitStamp } from './phoneStamp'
 import { heldPullRequest, listPullRequestReviewComments, pullRequestActivity, pullRequestReviewActor, resolvedThreads, reviewResource, writePullRequestReviewComment } from './pullRequests'
 
-/** `unsent`: how many commits are not on origin; `noOrigin`: there is no address to push them to. */
-export type PhoneChangesAnswer = { changes: MobileChanges; pull?: MobilePull; checks?: MobileChecks; unsent?: number; noOrigin?: true } | { diff: MobileFileDiff | null }
+/** `unsent`: how many commits are not on origin; `noOrigin`: there is no address to push them to. `canMake`: the branch is on origin and has no pull request, so one can be made. */
+export type PhoneChangesAnswer = { changes: MobileChanges; pull?: MobilePull; checks?: MobileChecks; unsent?: number; noOrigin?: true; canMake?: true } | { diff: MobileFileDiff | null }
 
 /** The description, comments and reviews of the pull request of the branch checked out in a session's folder; null when there is none or it cannot be read. */
 export async function phoneActivity(folder: string | undefined, worktree?: { root: string }): Promise<MobileActivity | null> {
@@ -42,8 +42,8 @@ export async function phoneComment(folder: string | undefined, worktree: { root:
   return writePullRequestReviewComment(target.root, asked.number, { login, body, above, url: target.url, ...(replyTo ? { kind: 'reply', id: replyTo } : { kind: 'comment' }) })
 }
 
-/** The changes of a session's folder, or with `file` the diff of that one; a null diff cannot be shown line by line. */
-export async function phoneChanges(folder: string | undefined, file?: MobileFileAsk, worktree?: { root: string }): Promise<PhoneChangesAnswer> {
+/** The changes of a session's folder, or with `file` the diff of that one; a null diff cannot be shown line by line. `canMakePull`: see phoneCanMakePull. */
+export async function phoneChanges(folder: string | undefined, file?: MobileFileAsk, worktree?: { root: string }, canMakePull?: (branch: string | undefined) => Promise<boolean>): Promise<PhoneChangesAnswer> {
   if (!file) {
     const changes = mobileChanges(await branchChanges(folder))
     const repo = folder && changes.uncommitted.length ? await repoOf(folder) : null
@@ -52,7 +52,7 @@ export async function phoneChanges(folder: string | undefined, file?: MobileFile
     // Of the branch checked out now, which may no longer be the one the worktree was made with.
     const branch = worktree && (await checkedOutBranch(folder))
     const held = worktree && branch ? heldPullRequest(worktree.root, branch) : undefined
-    if (!held) return { changes, ...toPush }
+    if (!held) return { changes, ...toPush, ...(toPush.unsent === 0 && !changes.uncommitted.length && (await canMakePull?.(branch || undefined)) ? { canMake: true } : {}) }
     const { number, url, title, state, read } = held
     return { changes, ...toPush, pull: { number, url, ...(title ? { title: title.slice(0, 300) } : {}), state }, ...(read ? { checks: mobileChecks({ number, url, ...read }) } : {}) }
   }

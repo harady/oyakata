@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { keysForPlatform, canSendDiffNote, STATUS_SHORT_LABEL, vendorById, type DiffNote, type SessionStatus, type VendorId } from '@oyakata/core'
 import { ChipMenu, MenuItem } from './agents'
 import { t } from './i18n'
+import { keptWords } from './keptWords'
 import { useForAWhile } from './forAWhile'
 
 /** A session notes can be sent to. */
@@ -35,16 +36,28 @@ export interface ChangesNotes {
 /**
  * What is being written in a note's box, by a key of its own: the diff drawn anew (its lines side by side or in
  * one column) puts the box under another parent, where it is made again; it starts from this, not empty.
+ * Kept over a restart too.
  */
-const noteDrafts = new Map<string, string>()
+const noteDrafts = keptWords('oyakata.noteDrafts')
 
 /** Whether a note's box with this key is open: one made again stays open. */
 export function noteDraftOpen(key: string): boolean {
   return noteDrafts.has(key)
 }
 
-export function NoteEditor(props: { initial?: string; quote?: string; draftKey?: string; saveLabel: string; label?: string; placeholder?: string; onChange?: (body: string) => void; onSave: (body: string) => void; onCancel: () => void }) {
+/** The box of a new note on a line of a file's changes. */
+export const newNoteKey = (folder: string, group: string, file: string, line: number): string => JSON.stringify(['new', folder, group, file, line])
+
+/** The lines of a file's changes with a new note left unfinished. */
+export function unfinishedNoteLines(folder: string, group: string, file: string): number[] {
+  const start = JSON.stringify(['new', folder, group, file]).slice(0, -1) + ','
+  return noteDrafts.names().flatMap((name) => (name.startsWith(start) && noteDrafts.get(name)?.trim() ? [Number(name.slice(start.length, -1))] : []))
+}
+
+export function NoteEditor(props: { initial?: string; quote?: string; draftKey?: string; left?: boolean; saveLabel: string; label?: string; placeholder?: string; onChange?: (body: string) => void; onSave: (body: string) => void; onCancel: () => void }) {
   const { draftKey } = props
+  // Left from before the app was opened again: nobody has asked for the keyboard to go there now.
+  const [left] = useState(() => props.left ?? (draftKey !== undefined && noteDrafts.left(draftKey)))
   const [body, setBody] = useState(() => (draftKey !== undefined ? noteDrafts.get(draftKey) : undefined) ?? props.initial ?? '')
   useEffect(() => {
     if (draftKey !== undefined && !noteDrafts.has(draftKey)) noteDrafts.set(draftKey, body)
@@ -54,6 +67,7 @@ export function NoteEditor(props: { initial?: string; quote?: string; draftKey?:
   }
   const ref = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
+    if (left) return
     const el = ref.current
     el?.focus()
     el?.setSelectionRange(el.value.length, el.value.length)
