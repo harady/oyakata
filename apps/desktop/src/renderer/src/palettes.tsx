@@ -513,7 +513,7 @@ export function JumpPalette(props: {
   useEffect(() => {
     if (!searchWorktrees || (conversations && !conversations.more)) return
     let live = true
-    void window.oyakata.pastConversations(conversations ? HISTORY_MAX : HISTORY_STEP).then((l) => live && setConversations(l))
+    void window.oyakata.pastConversations(conversations ? HISTORY_MAX : HISTORY_STEP).then((l) => live && setConversations(conversations ? { ...l, more: false } : l))
     return () => {
       live = false
     }
