@@ -124,6 +124,41 @@ for (const [kind, message, card] of [['permission', 'build', '.composer .approva
     await closeApp(app)
   }
 }
+// A narrow pane, as after a few splits: the message box keeps a width to type in, and its buttons stay in the pane.
+{
+  const userData = tempFolder()
+  const fake = join(userData, 'fake-claude.mjs')
+  writeFileSync(fake, standIn)
+  writeFileSync(join(userData, 'state.json'), JSON.stringify({
+    version: 2,
+    chosenPermissions: true,
+    sessions: ['one', 'two'].map((id, i) => ({ id: `s_${id}`, vendor: 'claude', cwd: userData, title: id, createdAt: i + 1, view: 'chat', chatOnly: true })),
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'split', id: 'n1', direction: 'row', sizes: [0.12, 0.88], children: [{ kind: 'pane', id: 'p1', sessionId: 's_one' }, { kind: 'pane', id: 'p2', sessionId: 's_two' }] } }],
+    activeWorkbenchId: 'wb_main',
+    settings: { commands: { claude: `node "${fake}"` } },
+  }))
+  const app = await electron.launch({
+    executablePath: electronPath,
+    args: [appDir],
+    env: { ...process.env, OYAKATA_USER_DATA: userData, CLAUDE_CONFIG_DIR: join(userData, 'claude-config'), OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_TRUST_ALL_FOLDERS: '1' },
+  })
+  try {
+    const page = await app.firstWindow()
+    const pane = page.locator('.pane').first()
+    const box = pane.locator('.composer-box textarea')
+    await box.waitFor({ state: 'attached' })
+    await page.waitForTimeout(1500)
+    const wide = await box.evaluate((el) => [el.closest('.pane').clientWidth, el.clientWidth])
+    check('in a narrow pane, the message box keeps a width to type in', wide[1] >= 60, `pane ${wide[0]}, box ${wide[1]}`)
+    await box.fill('build', { timeout: 5000 }).catch(() => {})
+    check('and takes a message', (await box.inputValue()) === 'build')
+    check('its send button can be pressed', await reachable(pane.locator('.composer .send')))
+    await captureWindow(app, join(shotsDir, 'narrow-pane.png'))
+  } finally {
+    await closeApp(app)
+  }
+}
+
 // A walk through the main screens at the sizes of a small laptop: 1366x768 at 125% and 150% scaling
 // leaves about 1093x614 and 911x512. In English and Japanese, each screen is looked at for what
 // cannot be pressed (outside the window with nothing to scroll), what is cut off at the side, what
