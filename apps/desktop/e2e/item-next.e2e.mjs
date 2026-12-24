@@ -100,6 +100,30 @@ try {
   check('about its item, naming it', await until(async () => (await box.locator('.turn-merged').innerText().catch(() => '')).includes('#128 Suggest searches sooner')), await box.innerText())
   check('nothing after an open item is asked about', (await next.count()) === 0)
   await shot('item-merged.png')
+  // A session starts work just as it is marked done (the first answer to that is stood in for): said no
+  // to, nothing is kept, and it is still asked about.
+  await app.evaluate(({ ipcMain }) => {
+    const own = ipcMain._invokeHandlers.get('items:done')
+    ipcMain.removeHandler('items:done')
+    ipcMain.handle('items:done', () => {
+      ipcMain.removeHandler('items:done')
+      ipcMain.handle('items:done', own)
+      return { ok: false, error: 'at work', busy: true }
+    })
+  })
+  await page.evaluate(() => {
+    const own = window.confirm
+    window.confirm = (message) => {
+      window.confirm = own
+      window.doneAsked = message
+      return false
+    }
+  })
+  await box.getByRole('button', { name: 'Mark as done' }).click()
+  const asked = () => page.evaluate(() => window.doneAsked ?? '')
+  check('marked done as a session starts work, the person is asked first', await until(async () => /is at work now/.test(await asked())), await asked())
+  await new Promise((r) => setTimeout(r, 1_000))
+  check('said no to, it is not kept as “Not yet”, and is still asked about', !item(4).notDoneBy && item(4).state === 'active' && (await box.locator('.turn-merged').first().isVisible()), JSON.stringify(item(4)))
   await box.getByRole('button', { name: 'Not yet' }).click()
   check('“Not yet” keeps the item under way, and is not asked again', await until(async () => item(4).notDoneBy?.[0] === url && item(4).state === 'active' && (await turn.count()) === 0), JSON.stringify(item(4)))
   await page.keyboard.press('Escape')
@@ -137,6 +161,27 @@ try {
   check('the other item is done', finished.ok, finished.error)
   await openTurn()
   check('what comes after it is asked about', await until(async () => (await next.allInnerTexts()).join('|').includes(`Next: #5 ${TITLES[4]}`)), await box.innerText())
+  await next.getByRole('button', { name: 'Later' }).click()
+  await page.keyboard.press('Escape')
+
+  // One added by mistake is canceled: what came after it takes its place, and nothing is asked.
+  await page.evaluate(() => window.oyakata.addItem('By mistake', '', 5))
+  await page.evaluate(() => window.oyakata.addItem('Last one', '', 6))
+  await page.locator('.sidebar .side-nav', { hasText: 'Items' }).click()
+  await listed(6).locator('.items-pick').click()
+  await listed(6).getByRole('button', { name: 'Cancel item' }).click()
+  check('one canceled leaves the line, and the one after it takes its place', await until(async () => item(6).state === 'canceled' && item(7).after === 5 && (await listed(7).locator('.items-said').innerText()) === 'After #5'), JSON.stringify(item(7)))
+  check('nothing is asked about it', (await turn.count()) === 0)
+  await page.locator('.items-group', { hasText: 'Closed items' }).locator('summary').click()
+  check('it says so', (await listed(6).locator('.items-said').innerText()) === 'Canceled')
+  if ((await listed(6).locator('.items-pick').getAttribute('aria-expanded')) !== 'true') await listed(6).locator('.items-pick').click()
+  await listed(6).getByRole('button', { name: 'Open again' }).click()
+  check('opened again, it is planned as before', await until(() => item(6).state === 'planned' && item(6).after === 5), JSON.stringify(item(6)))
+  // One done by mistake.
+  await listed(1).locator('.items-pick').click()
+  await listed(1).getByRole('button', { name: 'Open again' }).click()
+  check('one a session was on is in progress again, and what came after it waits', await until(async () => item(1).state === 'active' && (await listed(3).locator('.items-said').innerText()) === 'After #1'), JSON.stringify(item(1)))
+  await shot('item-reopened.png')
 } finally {
   await closeApp(app)
 }

@@ -80,7 +80,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - With Claude Code or Codex, you can send a queued message into a running turn without interrupting it.
 - With Grok Build or Antigravity, **Interrupt & send** stops the current step to send queued messages.
 - If a turn fails, unsent messages stay in the queue. Choose **Resume** to send them or let the next successful turn release them.
-- Messages queued in a Claude Code, Grok Build or Antigravity chat are kept when [Oyakata restarts or its window is closed](chat.md#send-while-the-agent-is-working). If the session ran on, they go as its turn ends; if it was stopped, they wait for you.
+- Queued messages are kept when [Oyakata restarts or its window is closed](chat.md#send-while-the-agent-is-working). If the session ran on, they go as its turn ends; if it was stopped, they wait for you.
 - Use `/goal` in a Claude Code or Codex chat to keep the agent working toward a goal across turns. Edit or clear the goal above the message box, or pause and resume it in Codex.
 - Use the controls at the bottom of the pane to change the model, effort or permission mode. For Codex models with speed options, choose one under **Speed**.
 - The model menu lists the newest model of each family and keeps older ones under **Other model**.
@@ -141,6 +141,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Open a workbench in its own window, or drag a single tab out. Closing a detached tab's window puts the tab back.
 - Drag workbenches into your preferred order or sort by name or last use.
 - Put a workbench to sleep to stop its sessions and keep their conversations. Sessions shared with another awake workbench keep running.
+- Archive a workbench when its job is done, and find it by its name and day under **Archived**. Restored, it comes back with its sessions, panes and tabs [as you left them](workbenches.md#archive).
 - Move a workbench behind **Show more** to tidy the list while its sessions keep running. The row there shows how many replies or approvals wait.
 - Gather workbenches under headings: right-click one and choose **Move to group**, or drag it onto a heading. Fold a heading to see how many it holds and how many wait for you; the one a window shows stays visible.
 
@@ -247,13 +248,13 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Leave notes on diff lines and send them together to the agent. You can also ask it to resolve a merge conflict.
 - Resolve a conflict yourself with **Compare and resolve** in Changes: choose a side, or both, at each place in the editor. See [Resolve a merge conflict](chat.md#resolve-a-merge-conflict).
 - When the conflicts of a merge or rebase are resolved and staged, **Continue** in Changes carries it on with Git's own commit message. A file that still has conflict markers is asked about before it is staged or committed.
-- Stage, unstage or discard edits, then commit, push and open a pull request from Changes. The main button suggests the next step.
+- Stage, unstage or discard edits, then commit, push and open a pull request from Changes, as a draft if you like. The main button suggests the next step.
 - **Commit** with nothing staged lists every change, new files marked, for you to look through before **Stage all and commit**. If a file changes meanwhile, nothing is committed and the list is shown again.
 - With no remotes, **Publish to GitHub** creates a repository under your signed-in GitHub CLI account and pushes the current branch. It defaults to private and keeps `origin` if you need to retry the push.
 - On a non-default branch, **Amend last commit** updates an unpublished commit with staged changes or a new message. Leave the message blank to keep the original.
 - After a local history rewrite, **Force push with lease** appears in the push dialog only for a recognized rewrite on a non-default branch. Review the destination and commits before confirming.
 - **Pull** only fast-forwards the branch. It stops if the incoming commits conflict with your uncommitted work.
-- In a Claude Code or Codex session, **Write a draft** suggests a commit message or pull request title and description for you to review.
+- In a Claude Code or Codex session, **Generate with AI** suggests a commit message or pull request title and description for you to review.
 - If a Git hook blocks a commit or push, **Ask the agent to fix this** puts the output in your message box to review and send.
 
 ### Pull requests
@@ -297,6 +298,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 
 - Choose **Add item** in **Items** to note work of your own, with **Comes after** for the item it waits its turn behind. Nothing starts by itself, and **Mark as done** closes an item.
 - When the item before it ends, **Your turn** asks about the next one: **Start now** opens the New session page for it, **Later** leaves it in **Planned** as ready to start. A merged pull request asks whether its item is done.
+- **Cancel item** takes an item out of the line: those after it come after the one before it, or after none. **Open again** on a closed item brings it back.
 - An agent can use `oyakata item` to record a goal and track its progress. Open **Items** in the sidebar to see questions, linked sessions and a log for each item.
 - Answer an item's question in **Items** or **Your turn**: choose an option or write your own answer to send it to the session that asked.
 - A new question from an item notifies you as a session that needs you does, unless **Your turn** is open in front or the project is muted. Clicking the notification opens **Your turn**.
@@ -343,6 +345,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - In [Settings → Phone](settings.md#phone), enable access and scan the pairing code; the [phone guide](phone.md) goes through it step by step. Use your Tailscale network or enable the optional relay if configured.
 - Read conversations in the phone's browser or add the page to your home screen. Rename or unpair phones in Settings.
 - **View → Open another computer…** shows the sessions of the Oyakata on another computer of yours in a tab, to read, send to and answer, and counts on the tab and its workbench what waits for you there. Copy the link for it with **Copy link** under that computer's pairing code; see [Open it on another computer](phone.md#open-it-on-another-computer).
+- The sessions of another computer open in a tab are listed in the sidebar under its name, those waiting for you first; click one to open its chat in the tab. See [Open it on another computer](phone.md#open-it-on-another-computer).
 - Open **Your turn** to answer a prompt, respond to an item or mark a reply as read. Check the session's file changes and read diffs before answering.
 - The phone lists sessions under a heading for each project once there are two or more.
 - Press and hold a session in the phone's list to pick it, tap others to add them, then **Archive** or **Mark as read** the picked ones. Archiving asks first, as on the computer, and **Undo** brings them back for a few seconds; removing sessions stays on the computer.
@@ -353,6 +356,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - On the phone, **Review…** in a session's changes sends a review of its pull request: a comment, an approval or changes asked for, with words on the whole. Sending it again after a lost answer looks for it on GitHub first.
 - On the phone, **Merge…** in a session's changes merges its pull request, or turns GitHub's auto-merge on or off: only the commit, into the branch and as the account the screen shows, and once. With no answer it says that it is not known.
 - On the phone, the changes screen can commit all that is not committed as one commit, with words you write. [**Push…**](phone.md) then shows where the commits go and which they are, and sends them when you press.
+- On the phone, once a branch is pushed and has no pull request, **Create pull request…** makes one: it shows the repository, both branches and the account first, and Claude Code or Codex can write the title and description for you to change. If what it showed has changed since, none is made; with no answer it says that it is not known, and looks when you ask.
 - A commit from the phone takes only the files it was shown, as they were then. A list or a file that changed since it was read, more files than a phone lists, or a file that looks like a secret is left for the computer.
 - On the phone, **Files** above a session's chat opens the session's folder to read only: folders, text files (the start of a long one) and pictures. Links, secrets such as `.env` files and keys, and anything outside the folder are not shown, nor are the changed lines of such a file.
 - On the phone, read what changed in the folder of a session on [another machine](another-machine.md), and its files (beta). That machine is asked only once you open them, and while the computer is connected to it.

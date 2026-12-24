@@ -146,6 +146,8 @@ export function WorkbenchRowMenu(props: {
   /** Put to sleep already. */
   asleep: boolean
   onSleep: () => void
+  /** Putting it away whole, and how many sessions that stops; not offered for one that cannot be. */
+  archive?: { sessions: number; run: () => void }
   /** Putting it behind "Show more" (or back in the list), its sessions running as before; not offered for one asleep, which is behind it already. */
   more?: { behind: boolean; toggle: () => void }
   onOpen: () => void
@@ -211,6 +213,11 @@ export function WorkbenchRowMenu(props: {
           <MenuItem label={t('Sleep')} unavailable={props.here || props.elsewhere}
             detail={props.here || props.elsewhere ? t('It can’t sleep while a window shows it.') : t('Stops its sessions to free memory and CPU. Opening it wakes it.')}
             onPick={pick(props.onSleep)} />
+        )}
+        {props.archive && (
+          <MenuItem label={t('Archive workbench')}
+            detail={props.archive.sessions ? t('Stops its sessions ({n}) and puts the job away whole. You can restore it later.', { n: props.archive.sessions }) : t('Puts the job away whole. You can restore it later.')}
+            onPick={pick(props.archive.run)} />
         )}
         {props.canRemove && (
           <>

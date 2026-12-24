@@ -26,7 +26,7 @@ import { foldersRefused, giveFolders } from './givenFolders'
 import { stopWatchingGrok } from './grokWatch'
 import { sessionEndedForKeepAwake } from './keepAwake'
 import { botTurnEvent } from './botWakes'
-import { claudeSessions, codexSessions, endedAgents, ending, exitedSessions, lastAgentInfo, markTails, movingSessions, openWindows, ptys, send, sendStatePatch, sessionFolders, starting, statuses, statusSources, stops, terminalSizes, terminalWindows, unconfirmedCodex, viewers, waitingForTrust } from './mainContext'
+import { agentInfoSaid, claudeSessions, codexSessions, endedAgents, ending, exitedSessions, lastAgentInfo, markTails, movingSessions, openWindows, ptys, send, sendStatePatch, sessionFolders, starting, statuses, statusSources, stops, terminalSizes, terminalWindows, unconfirmedCodex, viewers, waitingForTrust } from './mainContext'
 import { mobileChanged } from './mobile'
 import { endWithLimit, limitEvent } from './sessionLimits'
 import { previewProjectRoot } from './pathChecks'
@@ -131,6 +131,8 @@ export function createSessionRuntime() {
     // Its settings files are written once the old ones have been cleared away, with the addresses
     // of the hooks' endpoint (the session host's, or the app's own).
     await hookSetup.oldSettingsCleared
+    // Stopped meanwhile: what it would be given is not written, as nothing would take it away.
+    if (stop.stopped()) return STOPPED_FIRST
     const { command: hooked, statusSource } = withStatusHooks(req)
     const folders = req.command ? giveFolders(req, terminalTakesFolders(req.vendor)) : []
     const command = [withAgentGuide(hooked, req), ...folderArgs(req.vendor, folders).map((word) => quoteShellArg(word, process.platform))].join(' ')
@@ -203,6 +205,8 @@ export function createSessionRuntime() {
     } catch (err) {
       reservation?.release()
       removeHookSettings(req.sessionId)
+      claudeSessions.delete(req.sessionId)
+      codexSessions.delete(req.sessionId)
       return notStarted(err)
     }
   }
@@ -216,19 +220,21 @@ export function createSessionRuntime() {
     if (far) return startStreamOnMachine(req, far)
     if (!req.cwd || !isHere(req.cwd) || !existsSync(req.cwd)) return { ok: false, error: `The folder is not there: ${req.cwd}` }
     if (!req.stream) return { ok: false, error: 'Not started as a chat' }
+    // Read before anything is waited for, so a stop asked meanwhile counts.
+    const stop = stopsFromNow(req.sessionId)
     noteAgentStarted(req.vendor)
     // Its settings files (the address of its `oyakata` command among them) are written once the old
     // ones have been cleared away, so the clearing never takes away a new one.
     await hookSetup.oldSettingsCleared
-    if (req.vendor === 'codex') return startCodexServer(req)
-    if (acpAgentArgs(req.vendor)) return startAcp(req)
+    if (req.vendor === 'codex') return startCodexServer(req, undefined, stop)
+    if (acpAgentArgs(req.vendor)) return startAcp(req, stop)
     if (req.vendor !== 'claude') return { ok: false, error: 'This agent does not run as a chat' }
     // Run as `claude -p`, Claude Code asks nothing before the folder's hooks and MCP servers run.
     // So the folder is asked about first: it starts once Claude Code's own record (only read) or
     // the user here says it is trusted.
-    // Read before anything is waited for, so a stop asked meanwhile counts.
-    const stop = stopsFromNow(req.sessionId)
     if (!(await chatFolderTrusted(req, userEnv(req.env)))) return { ok: false, error: FOLDER_NOT_TRUSTED }
+    // Before its settings are written, as for a terminal.
+    if (stop.stopped()) return STOPPED_FIRST
     // Come back from another machine with its conversation in a file: as in startStreamOnMachine.
     const { carried, resume } = req.stream
     const stream = carried && resume && !claudeWrote(resume) ? claudeCarriedStart({ ...req.stream, carried }) : req.stream
@@ -275,18 +281,17 @@ export function createSessionRuntime() {
    * Starts a Codex session through `codex app-server` (see codexAppServerSessions.ts): a pipe in
    * the session host, its status read from the protocol itself, and no shell in between.
    */
-  async function startCodexServer(req: SpawnRequest, ready?: (error?: string) => void): Promise<SpawnReply> {
+  async function startCodexServer(req: SpawnRequest, ready?: (error?: string) => void, stop = stopsFromNow(req.sessionId)): Promise<SpawnReply> {
     const base = req.command.trim() || 'codex'
     const wrong = codexStreamProblem(req)
     if (wrong) return wrong
     const fork = req.stream?.fork
     const beforeTurn = req.stream?.beforeTurn
     const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)) }
-    // Read before anything is waited for, so a stop asked meanwhile counts.
-    const stop = stopsFromNow(req.sessionId)
     // `codex app-server` does not ask about a folder as Codex's terminal does, so the folder is asked
     // about first: it starts once Codex's own record (only read) or the user here knows it.
     if (!(await chatFolderTrusted(req, userEnv(req.env)))) return { ok: false, error: FOLDER_NOT_TRUSTED }
+    if (stop.stopped()) return STOPPED_FIRST
     try {
       const p = await spawnPipe(req.sessionId, {
         ...pipeCommand(base, env, { args: ['app-server'], cwd: req.cwd }),
@@ -323,15 +328,16 @@ export function createSessionRuntime() {
    * Starts a session over the Agent Client Protocol (see acpSessions.ts): the agent's own ACP
    * command as a pipe in the session host, with no shell in between.
    */
-  async function startAcp(req: SpawnRequest): Promise<SpawnReply> {
+  async function startAcp(req: SpawnRequest, stop: ReturnType<typeof stopsFromNow>): Promise<SpawnReply> {
     const line = acpCommandLine(req.vendor, req.command, req.stream?.options)
     if (!line) return { ok: false, error: 'Not an ACP agent' }
+    const fork = req.stream?.fork
+    if (fork !== undefined && (!isValidVendorSessionId(fork) || req.stream?.resume)) return { ok: false, error: 'Invalid conversation to fork' }
     const agentEnv = { ...line.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)) }
     const env = { ...process.env, ...agentEnv }
-    // Read before anything is waited for, so a stop asked meanwhile counts.
-    const stop = stopsFromNow(req.sessionId)
     // Asked about in the same way for every agent, whatever its own ACP server does.
     if (!(await chatFolderTrusted(req))) return { ok: false, error: FOLDER_NOT_TRUSTED }
+    if (stop.stopped()) return STOPPED_FIRST
     try {
       const p = await spawnPipe(req.sessionId, {
         ...pipeCommand(line.command, env, { args: line.args, cwd: req.cwd }),
@@ -343,8 +349,6 @@ export function createSessionRuntime() {
         protocol: 'acp',
       })
       if (stop.ends(p)) return STOPPED_FIRST
-      const fork = req.stream?.fork
-      if (fork !== undefined && (!isValidVendorSessionId(fork) || req.stream?.resume)) return { ok: false, error: 'Invalid conversation to fork' }
       runTerminal(req, p, 'hooks', null, { ...acpStartOf(req, req.cwd), folders: giveFolders(req, true) })
       return { ok: true, statusSource: 'hooks' }
     } catch (err) {
@@ -381,6 +385,10 @@ export function createSessionRuntime() {
    */
   function runTerminal(req: SpawnRequest, p: Terminal, statusSource: StatusSource, codexStart: CodexServerStart | null = null, acpStart: AcpStart | null = null, codexReady?: (error?: string) => void): void {
       let acpFailure: string | undefined
+      // What the process before said as it went is not this one's: only the folders given for this start are.
+      const folders = agentInfoSaid.get(req.sessionId)?.folders
+      agentInfoSaid.delete(req.sessionId)
+      if (folders) agentInfoSaid.set(req.sessionId, { folders })
       // What a chat's stream says goes to the pages; how a turn the app gave a bot ended is noted here too.
       const page = (channel: string, ...args: unknown[]): void => {
         if (channel === 'stream:event') {
@@ -689,6 +697,7 @@ function forgetSession(sessionId: string, again = false, reconnected = false): v
   markTails.delete(sessionId)
   claudeSessions.delete(sessionId)
   lastAgentInfo.delete(sessionId)
+  agentInfoSaid.delete(sessionId)
   lastContext.delete(sessionId)
   lastStatusLine.delete(sessionId)
   codexSessions.delete(sessionId)

@@ -7,7 +7,8 @@ import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt({ electron: 'export const powerMonitor = undefined' })
 process.env.OYAKATA_SCHEDULED_APART_TRY_MS = '3600000'
-const { lookNow, runScheduledTaskNow, saveScheduledTask, scheduledMachineReached, scheduledTasks, startScheduledTasks, stopScheduledTasks } = await import('./main/scheduledTasks.ts')
+const { endPullRequestWait, lookNow, runScheduledTaskNow, saveScheduledTask, scheduledMachineReached, scheduledTasks, startScheduledTasks, stopScheduledTasks, wakeTaskForPullRequest } = await import('./main/scheduledTasks.ts')
+const { PullRequestWatches, taskOfWatcher, taskWatcher } = await import('./main/pullRequestWatches.ts')
 
 const HOUR = 3_600_000
 /** The last full hour: an hourly task was due then. */
@@ -24,15 +25,20 @@ async function setup(answers: Record<string, No>, over: Record<string, Record<st
   const started: string[] = []
   const told: [string, number][] = []
   const stopped: string[] = []
+  const prompts: string[] = []
+  const news = { given: 0, give: () => {} }
   const untrusted = new Set<string>()
-  startScheduledTasks(dir, async (t) => (started.push(t.id), { ok: true, sessionId: `s-${t.id}` }), () => false, () => {}, undefined, undefined, undefined, undefined, undefined, undefined, {
+  const startedOn: (number | undefined)[] = []
+  startScheduledTasks(dir, async (t, replacedSeen) => (started.push(t.id), prompts.push(t.prompt), startedOn.push(replacedSeen), { ok: true, sessionId: `s-${t.id}` }), () => false, () => {}, undefined, undefined, undefined, undefined, undefined, undefined, {
     reach: async (t) => (asked.push(t.id), answers[t.id]!),
     untrusted: (t) => (untrusted.has(t.id) ? NOT_TRUSTED : null),
+    replacedSeen: () => 3,
     waits: (t, at) => told.push([t.id, at]),
     stopped: (t) => stopped.push(t.id),
+    giveNews: () => (news.given++, news.give()),
   })
   await settled()
-  return { asked, started, told, stopped, untrusted, answers, kept: () => JSON.parse(readFileSync(join(dir, 'scheduled-tasks.json'), 'utf8')) }
+  return { dir, asked, started, startedOn, prompts, news, told, stopped, untrusted, answers, kept: () => JSON.parse(readFileSync(join(dir, 'scheduled-tasks.json'), 'utf8')) }
 }
 const runs = (id: string) => (scheduledTasks().runs[id] ?? []).map((r) => r.status)
 const NOT_TRUSTED = 'the folder is not trusted on box, so nothing was started: /home/me'
@@ -183,11 +189,137 @@ test('trust taken back between a machine being reached and the run starting stop
   stopScheduledTasks()
 })
 
+test('a run starts only on the machine whose folder was found trusted, looked at again as it starts', async () => {
+  const { started, startedOn } = await setup({ 'box-1': null })
+  assert.deepEqual([started, startedOn], [['box-1'], [3]])
+  stopScheduledTasks()
+  // Not trusted by the time its machine has answered for it, asked for by hand.
+  const by = await setup({ 'box-2': APART })
+  by.answers['box-2'] = null
+  by.untrusted.add('box-2')
+  const run = await runScheduledTaskNow('box-2')
+  assert.deepEqual([by.started, run?.status, run?.detail], [[], 'failed', NOT_TRUSTED])
+  stopScheduledTasks()
+})
+
 test('a machine that was away for a run no longer waiting is forgotten as the app starts', async () => {
   const long = { since: due - HOUR, triedAt: due - HOUR }
   const { kept } = await setup({ 'box-1': APART, 'box-2': APART }, { 'box-1': { enabled: false } }, { waiting: { 'box-2': due }, apart: { 'box-1': long, 'box-2': long } })
   await lookNow()
   await settled()
   assert.deepEqual(Object.keys(kept().apart), ['box-2'])
+  stopScheduledTasks()
+})
+
+/** A task that waits for a pull request, and for no time. */
+const onPr = { schedule: { kind: 'manual' }, pullRequest: { number: 7 } }
+
+test('news of a pull request waits for the machine too, and runs once it is reached', async () => {
+  const { asked, started, prompts, told, news, answers, kept } = await setup({ 'box-1': APART }, { 'box-1': onPr })
+  assert.equal(await wakeTaskForPullRequest('box-1', 'ONE'), false)
+  await settled()
+  const cameAt = kept().news['box-1']
+  assert.deepEqual([asked.length, told, runs('box-1'), scheduledTasks().apart], [1, [['box-1', cameAt]], [], { 'box-1': cameAt }])
+  // Given again at every look at the pull request: not tried each time, and told once.
+  assert.equal(await wakeTaskForPullRequest('box-1', 'ONE'), false)
+  assert.equal(await wakeTaskForPullRequest('box-1', 'ONE and TWO'), false)
+  await settled()
+  assert.deepEqual([asked.length, told.length, news.given], [1, 1, 0])
+  answers['box-1'] = null
+  scheduledMachineReached('ssh:box')
+  assert.equal(news.given, 1)
+  assert.equal(await wakeTaskForPullRequest('box-1', 'ONE and TWO'), false)
+  await settled()
+  assert.deepEqual([asked.length, news.given, started.length], [2, 2, 0])
+  assert.equal(await wakeTaskForPullRequest('box-1', 'ONE and TWO'), true)
+  assert.deepEqual([prompts, runs('box-1')], [['Look\n\nONE and TWO'], ['started']])
+  assert.deepEqual([kept().news, kept().apart, scheduledTasks().apart], [{}, {}, {}])
+  stopScheduledTasks()
+})
+
+test('news that waited past the time a run may be caught up with is let go, saying so', async () => {
+  const old = Date.now() - 10 * 60_000
+  const { started, kept } = await setup({ 'box-1': APART }, { 'box-1': { ...onPr, catchUpMinutes: 5 } }, { news: { 'box-1': old }, apart: { 'box-1': { since: old, triedAt: old } } })
+  // Its machine is tried once more first, as the app was closed.
+  assert.equal(await wakeTaskForPullRequest('box-1', 'ONE'), false)
+  await settled()
+  assert.equal(await wakeTaskForPullRequest('box-1', 'ONE'), true)
+  const [run] = scheduledTasks().runs['box-1']!
+  assert.deepEqual([run!.status, run!.detail, run!.dueAt, started.length], ['skipped-apart', 'box', old, 0])
+  assert.deepEqual([kept().news, kept().apart], [{}, {}])
+  stopScheduledTasks()
+})
+
+test('newer news starts the wait anew', async () => {
+  const old = Date.now() - 10 * 60_000
+  await setup({ 'box-1': APART }, { 'box-1': { ...onPr, catchUpMinutes: 5 } }, { news: { 'box-1': old }, apart: { 'box-1': { since: old, triedAt: old } } })
+  assert.equal(await wakeTaskForPullRequest('box-1', 'ONE'), false)
+  await settled()
+  assert.equal(await wakeTaskForPullRequest('box-1', 'ONE and TWO'), false)
+  assert.ok(scheduledTasks().apart['box-1']! > old)
+  assert.deepEqual(runs('box-1'), [])
+  stopScheduledTasks()
+})
+
+test('what waiting does not mend is said of news too, and the news is let go', async () => {
+  const { started, stopped, untrusted } = await setup({ 'box-1': { why: NOT_TRUSTED, apart: false } }, { 'box-1': onPr })
+  untrusted.add('box-1')
+  assert.equal(await wakeTaskForPullRequest('box-1', 'ONE'), false)
+  await settled()
+  assert.equal(await wakeTaskForPullRequest('box-1', 'ONE'), true)
+  assert.deepEqual([runs('box-1'), scheduledTasks().runs['box-1']![0]!.detail, stopped, started.length], [['failed'], NOT_TRUSTED, ['box-1'], 0])
+  stopScheduledTasks()
+})
+
+test('paused, or with its pull request over, a task waits for no machine for news', async () => {
+  for (const over of [() => saveScheduledTask({ ...scheduledTasks().tasks[0]!, enabled: false }), () => endPullRequestWait('box-1')]) {
+    const { kept } = await setup({ 'box-1': APART }, { 'box-1': onPr })
+    await wakeTaskForPullRequest('box-1', 'ONE')
+    await settled()
+    assert.equal(Object.keys(scheduledTasks().apart).length, 1)
+    over()
+    assert.deepEqual([scheduledTasks().apart, kept().news, kept().apart], [{}, {}, {}])
+    stopScheduledTasks()
+  }
+})
+
+test('the last word on a pull request is not held: it is not given again', async () => {
+  const { started, told } = await setup({ 'box-1': APART }, { 'box-1': onPr })
+  assert.equal(await wakeTaskForPullRequest('box-1', 'OVER', true), true)
+  assert.deepEqual([runs('box-1'), started.length, told.length, scheduledTasks().apart], [['failed'], 0, 0, {}])
+  stopScheduledTasks()
+})
+
+test('all that came of a pull request while the machine was away goes in one run', async () => {
+  const { dir, prompts, news, answers } = await setup({ 'box-1': APART }, { 'box-1': onPr })
+  let now = Date.now()
+  let snapshot: Record<string, unknown> = {}
+  const watches = new PullRequestWatches({
+    now: () => now,
+    read: async () => new Map([[7, { url: 'https://github.com/o/r/pull/7', snapshot: { state: 'open', head: 'h1', checks: [], comments: [], actor: 'me', ...snapshot } as never }]]),
+    wake: (by, text, last) => wakeTaskForPullRequest(taskOfWatcher(by)!, text, last),
+  })
+  watches.restore(join(dir, 'pr-watches.json'), () => true)
+  news.give = () => watches.lookSoon()
+  watches.add({ root: '/r', number: 7, by: taskWatcher('box-1') })
+  const look = async () => {
+    now += 120_000
+    await watches.look()
+    await settled()
+  }
+  await look()
+  snapshot = { checks: [{ name: 'lint', state: 'fail', link: 'https://github.com/o/r/actions/runs/1/job/1' }] }
+  await look()
+  snapshot = { head: 'h2', checks: [{ name: 'unit', state: 'fail', link: 'https://github.com/o/r/actions/runs/2/job/1' }] }
+  await look()
+  assert.equal(prompts.length, 0)
+  answers['box-1'] = null
+  scheduledMachineReached('ssh:box')
+  for (let i = 0; i < 20 && !prompts.length; i++) await settled()
+  assert.equal(prompts.length, 1)
+  assert.match(prompts[0]!, /lint[\s\S]*unit/)
+  await look()
+  assert.equal(prompts.length, 1)
+  watches.stop()
   stopScheduledTasks()
 })

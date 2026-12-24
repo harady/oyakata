@@ -7,6 +7,7 @@ export const browser: Readonly<Record<string, string>> = {
   'This page stopped working.': 'このページは動かなくなりました。再読み込みしてください。',
   'Open another computer…': '別のコンピューターを開く…',
   'Open another computer': '別のコンピューターを開く',
+  'To list them, update Oyakata on {name}.': '一覧を出すには、{name} の Oyakata を更新してください。',
   'See and answer the sessions in the Oyakata of another computer of yours. They keep running there.': '自分の別のコンピューターの Oyakata にあるセッションを見て、返事ができます。セッションはそのコンピューターで動き続けます。',
   'Link from the other computer': '別のコンピューターでコピーしたリンク',
   'On that computer, open Settings → Phone, show a pairing code and choose Copy link.': 'そのコンピューターで「設定」→「スマートフォン」を開き、ペアリングコードを表示して「リンクをコピー」を選びます。',
