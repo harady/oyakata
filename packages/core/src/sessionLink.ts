@@ -83,12 +83,20 @@ export function readSessionLink(raw: unknown): SessionLinkRead {
   return { ok: true, link: { prompt, ...(repo ? { repo } : {}), cleaned } }
 }
 
+const isLink = (arg: string): boolean => /^oyakata:/i.test(arg)
+
+/**
+ * The arguments the person, or the app itself, started the program with: none when a link is among
+ * them. Windows puts a link into a command line as it is, so one with a quotation mark in it can add
+ * arguments of its own, such as one that stops the running sessions.
+ */
+export const argsBesideLink = (args: readonly string[]): readonly string[] => (args.some(isLink) ? args.slice(0, 1) : args)
+
 /**
  * The link among the arguments the system started the app with. It is the last one when the app was
  * started to open it: a link anywhere else, or with others, is not from there.
  */
 export function sessionLinkInArgs(args: readonly string[]): string | null {
-  const isLink = (arg: string) => /^oyakata:/i.test(arg)
   const last = args.at(-1)
   return last !== undefined && isLink(last) && args.filter(isLink).length === 1 ? last : null
 }

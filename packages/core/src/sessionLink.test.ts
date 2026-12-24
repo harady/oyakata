@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { filesNamedIn, gitHubRepoName, readSessionLink, sameGitHubRepo, SESSION_LINK_PROMPT_MAX, sessionLinkInArgs } from './sessionLink.ts'
+import { argsBesideLink, filesNamedIn, gitHubRepoName, readSessionLink, sameGitHubRepo, SESSION_LINK_PROMPT_MAX, sessionLinkInArgs } from './sessionLink.ts'
 
 const link = (prompt: string, more = '') => `oyakata://new?prompt=${encodeURIComponent(prompt)}${more}`
 const read = (raw: unknown) => {
@@ -84,4 +84,11 @@ test('the link is taken only from where the system puts it', () => {
   assert.equal(sessionLinkInArgs(['app', 'oyakata://x', 'oyakata://new?prompt=a']), null)
   assert.equal(sessionLinkInArgs(['app', 'C:\\folder']), null)
   assert.equal(sessionLinkInArgs([]), null)
+})
+
+test('nothing that comes with a link is taken as an argument', () => {
+  assert.deepEqual(argsBesideLink(['app', '--stop', 'C:\\folder']), ['app', '--stop', 'C:\\folder'])
+  assert.deepEqual(argsBesideLink(['app', 'oyakata://new?prompt=a']), ['app'])
+  assert.deepEqual(argsBesideLink(['app', 'OYAKATA://new?prompt=a', '--', '--stop', '']), ['app'])
+  assert.deepEqual(argsBesideLink(['app', '--', 'oyakata:x', '--stop', 'oyakata://new?prompt=a']), ['app'])
 })
