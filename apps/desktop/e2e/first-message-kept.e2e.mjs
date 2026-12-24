@@ -1,7 +1,8 @@
 // End-to-end check that the first message of a session in a terminal, waiting for its agent to be ready
 // (here for the folder to be trusted, which the agent asks), is not lost as the app closes. The agent
 // ran on: it goes once the question is answered, as it would have. The agent was closed too: it is
-// put in the agent's box for the person to send, and never sent by itself.
+// put in the agent's box for the person to send, and never sent by itself. One kept for a chat no pane
+// had shown is put in the chat's box likewise.
 //
 //   pnpm build && node e2e/first-message-kept.e2e.mjs
 //
@@ -68,6 +69,28 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
   typed += d.replace(/\\x1b\\[20[01]~/g, '')
   if (typed.includes('\\r')) typed = ''
   box(typed)
+})
+`
+
+/** Claude Code as a chat runs it: writes down each message it is given. */
+const chatStandIn = `import { appendFileSync } from 'node:fs'
+import { join } from 'node:path'
+const args = process.argv.slice(2)
+if (args[0] === 'auth' || args.includes('--version')) {
+  console.log(args[0] === 'auth' ? '{"loggedIn":true}' : '2.1.351 (Claude Code)')
+  process.exit(0)
+}
+const out = (o) => process.stdout.write(JSON.stringify({ session_id: 'stand-in', ...o }) + '\\n')
+out({ type: 'system', subtype: 'init', model: 'stand-in', permissionMode: 'default', slash_commands: [] })
+if (args.includes('--settings')) appendFileSync(join(process.env.OYAKATA_E2E_DIR, 'started.log'), 'started\\n')
+let rest = ''
+process.stdin.setEncoding('utf8').on('data', (d) => {
+  rest += d
+  for (let i; (i = rest.indexOf('\\n')) >= 0; rest = rest.slice(i + 1)) {
+    const m = JSON.parse(rest.slice(0, i))
+    if (m.type === 'control_request') out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: m.request.subtype === 'initialize' ? { commands: [], models: [] } : {} } })
+    if (m.type === 'user') appendFileSync(join(process.env.OYAKATA_E2E_DIR, 'received.log'), JSON.stringify(m.message.content) + '\\n')
+  }
 })
 `
 
@@ -180,6 +203,36 @@ const quit = async ({ proc, browser, page }) => {
     check('nor kept any more', !kept(data).includes(MESSAGE), kept(data))
     await trust(page)
     check('Enter sends it', await until(() => keys(data).endsWith('\r') && keys(data).split(MESSAGE).length === 2), JSON.stringify(keys(data)))
+  } finally {
+    await closeApp(app)
+  }
+}
+
+// ---- The same, for a chat ----------------------------------------------------------------------
+// A chat that a pane showed has its message as a card, kept by itself (chat-sent-restart.e2e.mjs).
+{
+  const data = tempFolder()
+  for (const dir of ['work', 'claude-home']) mkdirSync(join(data, dir))
+  writeFileSync(join(data, 'chat.mjs'), chatStandIn)
+  writeFileSync(join(data, 'queued-messages.json'), JSON.stringify({ s_chat: { messages: [{ text: MESSAGE, vendor: 'claude', first: true }] } }))
+  writeFileSync(join(data, 'state.json'), JSON.stringify({
+    version: 2,
+    chosenPermissions: true,
+    sessions: [{ id: 's_chat', vendor: 'claude', title: 'Docs', view: 'chat', chatOnly: true, cwd: join(data, 'work'), createdAt: 1 }],
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_0', sessionId: 's_chat' } }],
+    activeWorkbenchId: 'wb_main',
+    settings: { commands: { claude: `node '${join(data, 'chat.mjs')}'` } },
+  }))
+  const app = await electron.launch({ executablePath: electronPath, args: [...rootArgs, appDir], env: envOf(data, { OYAKATA_KEEP_SESSIONS: '0' }) })
+  try {
+    const page = await app.firstWindow()
+    const box = page.locator('.chat .composer-box textarea')
+    check('in a chat, the message is in its box', await until(async () => (await box.inputValue({ timeout: 1000 })) === MESSAGE, 40_000), await box.inputValue({ timeout: 1000 }).catch((err) => String(err)))
+    check('and its agent runs', await until(() => read(data, 'started.log') !== ''))
+    await sleep(3000)
+    check('which is not sent it by itself', read(data, 'received.log') === '' && !kept(data).includes(MESSAGE), `${read(data, 'received.log')} ${kept(data)}`)
+    await box.press('Enter')
+    check('Enter sends it to it', await until(() => read(data, 'received.log').split(MESSAGE).length === 2), read(data, 'received.log'))
   } finally {
     await closeApp(app)
   }
