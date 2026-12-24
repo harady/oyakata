@@ -34,6 +34,33 @@ test('with nothing else gone, one deleted by hand is forgotten and its branch de
   assert.deepEqual(listed(old), ['main'])
 })
 
+test('a worktree on a drive that is not connected goes on as it was once it is back', async () => {
+  // Beside the repository, as one kept on another drive.
+  const away = join(base, 'drive', 'away')
+  git(old, 'worktree', 'add', '-q', '-b', 'away', away)
+  writeFileSync(join(away, 'file.txt'), 'not committed\n')
+  renameSync(join(base, 'drive'), join(base, 'unplugged'))
+  add(old, 'here')
+  assert.deepEqual(await removeWorktree(old, treeIn(old, 'here'), 'here', {}), { ok: true, branch: 'deleted' })
+  add(old, 'by-hand')
+  rmSync(treeIn(old, 'by-hand'), { recursive: true })
+  assert.deepEqual(await removeWorktree(old, treeIn(old, 'by-hand'), 'by-hand', {}), { ok: true, branch: 'deleted' })
+  renameSync(join(base, 'unplugged'), join(base, 'drive'))
+  assert.deepEqual(listed(old), ['away', 'main'])
+  assert.equal(git(away, 'status', '--short'), 'M file.txt')
+  assert.deepEqual(await removeWorktree(old, away, 'away', { discardChanges: true }), { ok: true, branch: 'deleted' })
+})
+
+test('a folder left there without git’s part of it is forgotten, when no other would be with it', async () => {
+  add(old, 'part')
+  rmSync(join(treeIn(old, 'part'), '.git'))
+  await removeWorktree(old, treeIn(old, 'part'), 'part', { discardChanges: true })
+  assert.ok(!existsSync(join(treeIn(old, 'part'), '.git')))
+  rmSync(treeIn(old, 'part'), { recursive: true, force: true })
+  assert.deepEqual((await removeWorktree(old, treeIn(old, 'part'), 'part', {})).ok, true)
+  assert.deepEqual(listed(old), ['main'])
+})
+
 test('in a repository that was moved, worktrees are deleted and made again without the others being forgotten', async () => {
   add(old, 'kept')
   writeFileSync(join(treeIn(old, 'kept'), 'file.txt'), 'not committed\n')

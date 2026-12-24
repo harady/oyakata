@@ -482,12 +482,15 @@ async function registered(root: string, path: string): Promise<boolean | null> {
 
 /**
  * Has git forget a worktree whose folder is gone, and only that one. `git worktree prune` forgets
- * all whose folder it does not find: those of a repository that was moved, or on a drive that is not
- * connected, could then not be taken up again by `git worktree repair`, nor what was not committed there.
+ * all whose folder it does not find: one on a drive that is not connected, or of a repository that
+ * was moved, would be no worktree any more once it is back, and `git worktree repair` could not help.
  */
 async function forgetWorktree(root: string, path: string): Promise<void> {
-  const others = (await registeredWorktrees(root)).slice(1).some((entry) => !entry.bare && !sameFolder(entry.path, path) && !existsSync(join(entry.path, '.git')))
-  await git(root, others ? ['worktree', 'remove', '--force', '--', path] : ['worktree', 'prune'], 30_000)
+  // Only with its folder gone: by force, git would delete one that is there.
+  if (!existsSync(path) && (await git(root, ['worktree', 'remove', '--force', '--', path], 30_000)).ok) return
+  // Forgotten already, or a folder left there without git's part of it, which only this forgets: when it would take no other.
+  const would = await git(root, ['worktree', 'prune', '--dry-run', '--verbose'], 30_000)
+  if (would.ok && `${would.out}\n${would.err}`.split('\n').filter((line) => line.trim()).length === 1 && (await registered(root, path)) === true) await git(root, ['worktree', 'prune'], 30_000)
 }
 
 /**
