@@ -88,13 +88,13 @@ function claudeProjectFiles(cwd: string, vendorSessionId: string): string[] {
   return homesOfConversation('claude', vendorSessionId).map((home) => join(home, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${vendorSessionId}.jsonl`))
 }
 
-/** On another machine: the files conversations were carried there in, by ID (see Session.carried in core). */
+/** The files conversations were carried to this machine in, by ID (see Session.carried in core). */
 let carriedRecords: Readonly<Record<string, string>> = {}
 export function setCarriedRecords(records: typeof carriedRecords): void {
   carriedRecords = records
 }
 
-/** The file a conversation was carried in, while Claude Code there has none of its own of it. */
+/** The file a conversation was carried in, while Claude Code has none of its own of it. */
 function carriedRecord(vendorSessionId: string): string | null {
   const path = Object.hasOwn(carriedRecords, vendorSessionId) ? carriedRecords[vendorSessionId]! : null
   return path && existsSync(path) ? path : null
