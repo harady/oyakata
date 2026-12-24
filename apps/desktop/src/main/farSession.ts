@@ -5,7 +5,7 @@
 import { randomBytes } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { posix, win32 } from 'node:path'
-import type { Readable } from 'node:stream'
+import { Readable } from 'node:stream'
 import { agentReadiness, parseSignIn, signInCheckArgs, vendorById, type AgentReadiness, type VendorId } from '@oyakata/core'
 import { FAR_ANSWER, type FarChecked, type FarCheckJob, type FarEnvironments, type FarFile, type FarFolders, type FarProgram, type FarProgramJob, type FilesJob } from '../shared/farJobs'
 import { isWindowsProgram, windowsWord } from './farWindows'
@@ -122,16 +122,51 @@ export async function putFarFiles(start: StartFar, far: FarHome, sessionId: stri
 
 /**
  * Sends a file of this computer to a machine, for a session there, and gives its path there. In a
- * folder of its own, so that one of the same name sent before stays as it is.
+ * folder of its own, so that one of the same name sent before stays as it is. `word`: the machine's own,
+ * when it is known (see machineIdentity.ts); the file is sent only once it has said that one.
  */
-export async function putFarFile(start: StartFar, far: FarHome, sessionId: string, file: { path: string; name: string; bytes: number }, quietMs = QUIET_MS): Promise<string> {
+export async function putFarFile(start: StartFar, far: FarHome, sessionId: string, file: { path: string; name: string; bytes: number }, word: string | null = null, quietMs = QUIET_MS): Promise<string> {
   if (!PLAIN_NAME.test(sessionId)) throw new Error(`Not a file's name: ${sessionId}`)
   const folder = `${far.data}/sessions/${sessionId}/attached-${randomBytes(4).toString('hex')}`
-  const at = await ask(start, far, ['file', folder, Buffer.from(file.name).toString('base64url'), String(file.bytes)], undefined, quietMs, createReadStream(file.path))
+  const job = ['file', folder, Buffer.from(file.name).toString('base64url'), String(file.bytes)]
+  const at = word === null ? await ask(start, far, job, undefined, quietMs, createReadStream(file.path)) : await sentTo(word, start, far, job, file.path, quietMs)
   // Written there with that system's separators.
   const plain = (path: string): string => posix.normalize(path.replaceAll('\\', '/'))
   if (typeof at !== 'string' || plain(at) !== plain(`${folder}/${file.name}`)) throw new Error('The file was not put where it was to go')
   return at
+}
+
+/** What was to be sent to one machine came to another. */
+export class AnotherMachine extends Error {}
+
+/** Has the helper there take the file at `path`, given to it once it has said `word`. */
+async function sentTo(word: string, start: StartFar, far: FarHome, job: string[], path: string, quietMs: number): Promise<unknown> {
+  let another = false
+  let heard: (line: string | null) => void = () => {}
+  const first = new Promise<string | null>((done) => (heard = done))
+  const listening: StartFar = (command) => {
+    const program = start(command)
+    let said = ''
+    program.output.on('data', (text: Buffer | string) => {
+      said += text
+      const line = said.split('\n').slice(0, -1).find((l) => l.startsWith(FAR_ANSWER))
+      if (line) heard(line.slice(FAR_ANSWER.length))
+    })
+    void program.ended.then(() => heard(null))
+    return program
+  }
+  async function* body(): AsyncGenerator<Buffer> {
+    const line = await first
+    if (line === null) return
+    another = (JSON.parse(line) as { word?: unknown } | null)?.word !== word
+    if (!another) yield* createReadStream(path)
+  }
+  const answer = await ask(listening, far, [...job, far.data], undefined, quietMs, Readable.from(body())).catch((err: unknown) => {
+    if (!another) throw err
+  })
+  // An empty file is whole there without its being sent.
+  if (another) throw new AnotherMachine('Another machine answers to this name now')
+  return answer
 }
 
 /** Removes the files there of every session but these: those that ended while the app was away too. */

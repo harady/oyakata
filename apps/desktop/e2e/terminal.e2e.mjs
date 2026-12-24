@@ -52,7 +52,7 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const agent = join(userData, 'stand-in-claude.mjs')
 writeFileSync(
   agent,
-  `import { appendFileSync, mkdirSync, readFileSync } from 'node:fs'
+  `import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 const args = process.argv.slice(2)
 // The sign-in and version checks get an answer at once.
 if (args[0] === 'auth' || args.includes('--version')) {
@@ -63,7 +63,7 @@ const arg = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : unde
 const settings = arg('--settings') ? JSON.parse(readFileSync(arg('--settings'), 'utf8')) : {}
 // The relay's address is in the status line script the app wrote for this session.
 const script = /'([^']+)'/.exec(settings.statusLine?.command ?? '')?.[1]
-const endpoint = script ? /'(http:[^']+)'/.exec(readFileSync(script, 'utf8'))?.[1] : undefined
+const endpoint = script ? /["'](http:[^"']+)["']/.exec((readFileSync(script, 'utf8') + (existsSync(script.replace(/[.](sh|cmd)$/, '.curl')) ? readFileSync(script.replace(/[.](sh|cmd)$/, '.curl'), 'utf8') : '')))?.[1] : undefined
 const report = (model, name, effort, fast, used) =>
   endpoint &&
   fetch(endpoint, {

@@ -9,9 +9,8 @@ import { farRepoFile } from './farWorktrees'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { readRepoFile, repoSetupCommand, type RepoScript } from './repoSetupText'
-import { writeFileInPlaceSync } from './fileInPlace'
+import { readInTime, writeFileInPlaceSync } from './fileInPlace'
 import { isOnMachine, projectKey } from '@oyakata/core'
-import { readFileSync } from 'node:fs'
 
 
 export interface RepoSetup {
@@ -26,11 +25,14 @@ const hashOf = (command: string) => createHash('sha256').update(command).digest(
 // One file for each: allowing one command says nothing of the other.
 const allowedFile = (script: RepoScript) => join(app.getPath('userData'), `repo-${script}s-allowed.json`)
 
-function allowedMap(script: RepoScript): Record<string, string> {
+/** `held`: called when the file is there and could not be read, so that what it allows is not known. */
+function allowedMap(script: RepoScript, held?: () => void): Record<string, string> {
   try {
-    const raw = JSON.parse(readFileSync(allowedFile(script), 'utf8')) as unknown
+    const raw = JSON.parse(readInTime(allowedFile(script))) as unknown
     return raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, string>) : {}
-  } catch {
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code
+    if (code && code !== 'ENOENT') held?.()
     return {}
   }
 }
@@ -47,10 +49,11 @@ export async function readRepoSetup(root: string, script: RepoScript = 'setup'):
   return { command, hash, allowed: allowedMap(script)[projectKey(root, process.platform)] === hash }
 }
 
-/** Another machine answers to the name of this one (see machineIdentity.ts): what was allowed in its repositories is asked about again. */
-export function forgetCommandsOn(machine: string): void {
+/** Another machine answers to the name of this one (see machineIdentity.ts): what was allowed in its repositories is asked about again. False when a file could not be made to say so. */
+export function forgetCommandsOn(machine: string): boolean {
+  let done = true
   for (const script of ['setup', 'archive'] as const) {
-    const allowed = Object.entries(allowedMap(script))
+    const allowed = Object.entries(allowedMap(script, () => { done = false }))
     const left = allowed.filter(([root]) => !isOnMachine(root, machine))
     if (left.length === allowed.length) continue
     try {
@@ -58,8 +61,10 @@ export function forgetCommandsOn(machine: string): void {
     } catch (e) {
       // What else is to be forgotten still is.
       console.warn('The allowed commands could not be written:', e)
+      done = false
     }
   }
+  return done
 }
 
 /** Keeps that this command was allowed for the repository, if the file still says it. */

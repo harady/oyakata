@@ -92,7 +92,7 @@ const hooks = settingsAt >= 0 ? JSON.parse(readFileSync(args[settingsAt + 1], 'u
 const hookUrl = (name) => hooks[name]?.[0]?.hooks?.[0]?.url
 // How full its context is, sent once to the status line the app set up, as Claude Code does.
 const statusScript = settingsAt >= 0 ? /'([^']+)'/.exec(JSON.parse(readFileSync(args[settingsAt + 1], 'utf8')).statusLine?.command ?? '')?.[1] : undefined
-const statusUrl = statusScript ? /'(http:[^']+)'/.exec(readFileSync(statusScript, 'utf8'))?.[1] : undefined
+const statusUrl = statusScript ? /["'](http:[^"']+)["']/.exec((readFileSync(statusScript, 'utf8') + (existsSync(statusScript.replace(/[.](sh|cmd)$/, '.curl')) ? readFileSync(statusScript.replace(/[.](sh|cmd)$/, '.curl'), 'utf8') : '')))?.[1] : undefined
 if (statusUrl) {
   const context_window = { context_window_size: 200000, current_usage: { input_tokens: 48000, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }, used_percentage: 60 }
   fetch(statusUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session_id: id, model: { id: 'claude-opus-5-5', display_name: 'Opus 5.5' }, context_window }) }).catch(() => {})
