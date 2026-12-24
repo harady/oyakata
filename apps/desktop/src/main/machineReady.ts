@@ -115,10 +115,10 @@ setStartFarFolder((machine) => {
   return r?.env && askedAtThis(r) ? startFarFolder(r.start, r.far, r.env) : null
 })
 
-// And what counts what its conversations used, while the usage breakdown is open. Not on a Windows yet.
+// And what counts what its conversations used, while the usage breakdown is open.
 setStartFarUsage((machine) => {
   const r = reached.get(machineName(machine))
-  return r?.env && askedAtThis(r) && r.far.system !== 'win32' ? startFarUsage(r.start, r.far, r.env) : null
+  return r?.env && askedAtThis(r) ? startFarUsage(r.start, r.far, r.env) : null
 })
 
 /** What waited for `machine` to be reached goes on: its chats, and the panels that show folders there. */
