@@ -212,7 +212,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 ### Branches and worktrees
 
 - Start in an existing worktree or create one on a new branch, an existing branch or a pull request branch. If fetching the base fails, Oyakata warns you when it uses an earlier copy. A worktree is checked out on every core of the machine, which makes it much faster on a large repository (a hundred thousand files took about 15 seconds instead of 26 on a hosted Windows machine); if you set `checkout.workers` in your Git configuration, your value is used.
-- Right-click a Claude Code or Codex chat's tab and choose **Change working location…** to continue the same conversation in an existing worktree, back in the repository's own folder, or [in another project](chat.md#move-a-chat-to-another-project). For a move within a repository, both folders must be on the same commit with no uncommitted changes (see [Move a chat to a worktree](chat.md#move-a-chat-to-a-worktree)).
+- Right-click a Claude Code or Codex chat's tab and choose **Change working location…** to continue the same conversation in a new or existing worktree, back in the repository's own folder, or [in another project](chat.md#move-a-chat-to-another-project). A new worktree can start with a copy of your uncommitted changes; see [Move a chat to a worktree](chat.md#move-a-chat-to-a-worktree).
 - Move a Claude Code chat from this computer to one over SSH, or to WSL (beta): the conversation goes on there in a new worktree, with the commits and changes that were only here. What is sent is shown first; see [Move a chat to another machine](another-machine.md#move-a-chat-to-another-machine).
 - Move that chat back to this computer (beta), always into a new worktree, with the commits and changes made there. The folders it was in stay as they are; see [Move it back to this computer](another-machine.md#move-it-back-to-this-computer).
 - Add other folders to a project, such as the repository of its server, and the agents that start in it can read and change them too; a new worktree is made in each repository, side by side when they are in one folder. See [Other folders of a project](settings.md#other-folders-of-a-project).
@@ -229,6 +229,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - The branch name at the top of the Changes panel opens a searchable list to switch branches or create one. Git's refusal is shown as it is, nothing is stashed, and you are asked first while an agent is working in that folder.
 - A changed HTML file in the Changes panel can be shown as its rendered pages, before and after side by side. They are drawn like the HTML preview, without scripts or network access, with the styles and pictures as they are now.
 - Expand a file to read its diff and mark it viewed to collapse it. A new change to that file clears the mark.
+- A diff at least 600 pixels wide can show its lines before and after side by side, with **◫** above it; a narrower one stays in one column.
 - Added and removed lines are red and green, or blue and orange for those who do not tell red from green apart (**Diff colors** in Settings).
 - Leave notes on diff lines and send them together to the agent. You can also ask it to resolve a merge conflict.
 - Resolve a conflict yourself with **Compare and resolve** in Changes: choose a side, or both, at each place in the editor. See [Resolve a merge conflict](chat.md#resolve-a-merge-conflict).
@@ -319,6 +320,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Add a check command to skip a run when there is nothing to do.
 - If quitting interrupts that check, the run is due again the next time Oyakata starts, provided the task is still within its catch-up window.
 - Start a new session each time or reuse the previous one if available. Reuse is unavailable for shells and tasks that create a new worktree each run.
+- A prompt for a reused session that is open waits until its agent is free and nothing you typed is left unsent in its input box, then goes as a message of its own. A line over the session says so and lets you cancel sending it; after a minute a notification tells you too.
 
 ### Pair a phone
 
@@ -344,7 +346,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 ## Running in the background
 
 - On Windows and macOS, closing the window leaves Oyakata and its sessions running in the background. Choose **Quit completely** to stop them.
-- On Linux, closing the last window ends the app and leaves its sessions running; **Quit completely** in the **⋯** menu stops them. See [Install and update](install-and-update.md) for platform differences.
+- On Linux, closing the last window ends the app and leaves its sessions running; **Quit completely** in the **☰** menu, under **File**, stops them. See [Install and update](install-and-update.md) for platform differences.
 - On Windows and macOS, **Open at login** starts Oyakata in the background so scheduled tasks and phone access can work after a restart.
 - Sessions keep running through updates unless the session host needs replacing. The release notes tell you when that will happen.
 - After the computer or the session host restarts, a terminal shows what it printed before above its new start, up to its scrollback. It is saved now and then and as Oyakata quits, and removed with the session.
