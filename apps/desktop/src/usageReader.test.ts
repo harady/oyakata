@@ -121,8 +121,9 @@ test('what other machines counted is summed with what is here, a conversation on
   try {
     // Moved here from there: it starts with what was said there.
     const moved = (id: string, session: string, output: number) => JSON.stringify({ ...JSON.parse(reply(id, '2026-12-20T10:00:00Z', output)), sessionId: session }) + '\n'
-    writeFileSync(join(h.project, SESSION + '.jsonl'), moved('m1', 'first', 7) + moved('m2', SESSION, 5))
+    writeFileSync(join(h.project, SESSION + '.jsonl'), moved('m1', 'first', 7).replace('/work/api', '/there') + moved('m2', SESSION, 5) + moved('m3', SESSION, 0).replace('/work/api', '/work/api/inside'))
     const cache = await readAll(h, emptyUsageCache())
+    assert.equal(usageBySession(cache, 0)[0]?.cwd, '/work/api', 'the folder it went on in')
     const sum = (elsewhere: Record<string, ConversationUse[]>, from = 0) => Object.fromEntries(usageBySession(cache, from, elsewhere).map((s) => [`${s.machine ?? 'here'}/${s.session}`, Object.values(s.models).reduce((n, t) => n + t.output, 0)]))
     assert.deepEqual(sum({}), { [`here/${SESSION}`]: 12 })
     assert.deepEqual(sum({ 'ssh:box': [use('first', 7, 3)] }), { [`here/${SESSION}`]: 5, 'ssh:box/first': 7 })

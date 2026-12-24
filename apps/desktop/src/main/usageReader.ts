@@ -249,7 +249,9 @@ export async function readUsageRecord(file: UsageRecordFile, before: UsageRecord
       for (let end = all.indexOf(10); end !== -1; end = all.indexOf(10, from)) {
         const line = all.toString('utf8', from, end)
         read.cwd ??= recordCwd(line)
-        const request = (claude ?? codex ?? antigravity!).line(line)
+        const request: ReturnType<ClaudeRecordCounter['line']> = (claude ?? codex ?? antigravity!).line(line)
+        // A copy starts with lines of the folder the first conversation was in, on another machine even: its own is where it went on.
+        if (request && read.copied && !Object.keys(read.used).length && (request.session ?? read.session) === read.session) read.cwd = recordCwd(line) ?? read.cwd
         if (request) noteRequest(read, request, now)
         read.offset += end + 1 - from
         from = end + 1

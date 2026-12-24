@@ -180,7 +180,7 @@ if (distribution) {
   setThere('first')
   writeFileSync(join(there, '.bash_profile'), '. ~/.bashrc\n')
   writeFileSync(join(there, 'bin', 'agy'), `#!/usr/bin/env node\n${agent}`, { mode: 0o755 })
-  writeFileSync(join(bin, 'ssh'), `#!/bin/sh\nfor last; do :; done\nexport HOME='${there}'\ncd && exec /bin/sh -c "$last"\n`, { mode: 0o755 })
+  writeFileSync(join(bin, 'ssh'), `#!/bin/sh\nfor last; do :; done\nunset CLAUDE_CONFIG_DIR CODEX_HOME\nexport HOME='${there}'\ncd && exec /bin/sh -c "$last"\n`, { mode: 0o755 })
   env = { HOME: home, PATH: `${bin}${delimiter}${process.env.PATH}` }
 }
 const notes = join(userData, 'my notes.txt')
@@ -424,9 +424,9 @@ try {
   ]
   own.settings.agentEnv = { 'custom-mytool': 'OWN_SECRET=kept-here' }
   own.sessions.push(...['gone', 'keyed'].map((name, i) => ({ id: `s_${name}`, vendor: `custom-${name}`, cwd: place, title: name, createdAt: 3 + i, view: 'chat', chatOnly: true })))
-  const claudeHere = join(windows ? userData : env.HOME, '.claude')
+  const claudeHere = join(userData, '.claude')
   writeUsageRecords({ claudeHere, homeThere, makeThere, writeThere, slash: windows && !distribution ? '\\' : '/' })
-  const usage = { OYAKATA_USAGE_FIXTURE: usageFixture(userData), ...(windows ? { CLAUDE_CONFIG_DIR: claudeHere } : {}) }
+  const usage = { OYAKATA_USAGE_FIXTURE: usageFixture(userData), CLAUDE_CONFIG_DIR: claudeHere }
   own.workbenches = [{ id: 'wb_main', name: 'Main', layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [0.5, 0.5], children: ['gone', 'keyed'].map((name) => ({ kind: 'pane', id: `p_${name}`, sessionId: `s_${name}` })) } }]
   own.activeWorkbenchId = 'wb_main'
   writeFileSync(join(userData, 'state.json'), JSON.stringify(own))
