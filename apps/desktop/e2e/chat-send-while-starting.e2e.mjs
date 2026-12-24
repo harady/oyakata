@@ -166,9 +166,26 @@ try {
   check('a message sent while Codex opens waits in the chat', await until(async () => (await card('lost with the first start').count()) === 1))
   await pause(700)
   check('and is not given to Codex yet', received('turn/start').length === 0, JSON.stringify(received('turn/start')))
+  // A picture with no words, too.
+  const box = page.locator('.composer textarea')
+  const pictures = page.locator('.composer-attachments li')
+  await box.evaluate((el) => {
+    const clipboardData = new DataTransfer()
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAEklEQVR4nGP4z8CAB+GTG8HSALfKY52fTcuYAAAAAElFTkSuQmCC'
+    clipboardData.items.add(new File([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))], 'shot.png', { type: 'image/png' }))
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+  })
+  await until(async () => (await pictures.count()) === 1)
+  await box.press('Enter')
+  check('a picture sent alone waits as well', await until(async () => (await card('1 attached').count()) === 1))
   await page.clock.install()
   writeFileSync(endNow, '')
   check('ended before it opened, the message shows as not delivered', await shownAsLost('lost with the first start'))
+  check('so does the picture', await shownAsLost('1 attached'))
+  await card('1 attached').getByRole('button', { name: 'Put back in the box' }).click()
+  check('which goes back into the box', await until(async () => (await pictures.count()) === 1 && (await card('1 attached').count()) === 0))
+  await pictures.getByRole('button').last().click()
+  await until(async () => (await pictures.count()) === 0)
 
   rmSync(endNow)
   await restart()

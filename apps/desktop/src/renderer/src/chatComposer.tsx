@@ -144,7 +144,7 @@ export function Composer(props: {
   status: SessionStatus
   sent: readonly SentMessage[]
   previousPrompt: () => string
-  onSent: (text: string, files: number) => void
+  onSent: (text: string, files: number, paths?: readonly string[]) => void
   /** Takes a message off the list of those not shown yet. */
   onDropSent: (id: number) => void
   /** Messages kept back while the agent works (Claude Code cannot take one back once it has it). */
@@ -711,8 +711,10 @@ export function Composer(props: {
     if (replying) setReply('')
     let accepted = false
     let waits = false
+    let paths: string[] = []
     try {
       accepted = await sendWithAttachments(session.id, attachments, async (prepared) => {
+        paths = prepared.map((a) => a.path)
         const sent = await chatTerminal().sendMessage(session.id, outgoing, session.vendor, prepared)
         waits = sent === 'waits'
         return sent !== false
@@ -736,7 +738,7 @@ export function Composer(props: {
       dropPromptSuggestion(session.id)
       // Codex's compaction is an operation on the conversation, not a message it will record.
       if (!claudeSideDraft && (session.vendor !== 'codex' || !runsChatOnly(session) || !isCodexCompactCommand(text, attachments.length))) {
-        props.onSent(outgoing.trim(), attachments.length)
+        props.onSent(outgoing.trim(), attachments.length, chatTerminal().remote ? undefined : paths)
       }
       // A command that opens the agent's own screen (a picker, a dialog) is answered in the terminal.
       if (picker.opensInTerminal(text)) props.onShowTerminal?.()
@@ -915,7 +917,8 @@ export function Composer(props: {
   // A message that did not arrive goes back into the box, after anything typed since.
   const putBack = (m: SentMessage) => {
     typedInBox(session.id)
-    setText(text.trim() ? `${text}\n${m.text}` : m.text)
+    if (m.text) setText(text.trim() ? `${text}\n${m.text}` : m.text)
+    if (m.paths?.length) props.onAddPaths(m.paths)
     props.onDropSent(m.id)
     ref.current?.focus()
   }
