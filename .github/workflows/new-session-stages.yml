@@ -1,7 +1,7 @@
 name: Steps of a new session, and work of growing chats
 on:
   push:
-    branches: [try/start-and-growth-counts]
+    branches: [try/sidebar-style-arms]
 permissions:
   contents: read
 jobs:
@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        computer: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        computer: [1, 2, 3, 4, 5, 6, 7, 8]
     defaults:
       run:
         shell: bash
@@ -33,37 +33,20 @@ jobs:
             (cd $t && pnpm install --frozen-lockfile >/dev/null && cd apps/desktop && node -e "require('electron')" && cd ../.. && OYAKATA_E2E_TURN=0 pnpm build >/dev/null)
           done
       - run: |
-          for i in 1 2 3 4 5 6 7 8; do
-            order="old new"; [ $(( (i + ${{ matrix.computer }}) % 2 )) = 0 ] && order="new old"
-            for t in $order; do (cd $t/apps/desktop && OYAKATA_E2E_TURN=0 timeout 300 node e2e/perf.mjs --sample 2>&1) | grep -E 'NEWSESSION|^PAGE|Error' | head -3 | sed "s/^/$t /"; done
+          cp -r new/apps/desktop/out out-new
+          for a in nohas nocont onecont; do
+            (cd new && git checkout -q -- apps/desktop/src/renderer/src/styles/sidebar.css)
+            node here/.github/new-session-stages/arm.mjs new $a
+            (cd new && OYAKATA_E2E_TURN=0 pnpm build >/dev/null)
+            cp -r new/apps/desktop/out out-$a
           done
-  growth:
-    runs-on: windows-latest
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        computer: [1, 2, 3, 4]
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with: { ref: 6bb85102cb2cb885da28a1245387cf57180e3f61, path: old, persist-credentials: false }
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with: { ref: d7e48d9c3d927f75a7781dd94bbf2d3b9d80c39e, path: new, persist-credentials: false }
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with: { ref: c65e6c204e0a0d9b595c92684f94cf3371e5041f, path: fix, persist-credentials: false }
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
-        with: { package_json_file: new/package.json }
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with: { node-version: 22 }
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with: { path: here, persist-credentials: false }
       - run: |
-          for t in old new fix; do (cd $t && pnpm install --frozen-lockfile >/dev/null && cd apps/desktop && node -e "require('electron')" && cd ../.. && OYAKATA_E2E_TURN=0 pnpm build >/dev/null); done
-          cp here/.github/new-session-stages/growth-count.mjs new/apps/desktop/e2e/growth-count.mjs
-      - run: |
-          for order in "old new fix" "fix new old" "new old fix" "fix old new"; do
-            for t in $order; do (cd new/apps/desktop && OYAKATA_PERF_APP_DIR="$(cygpath -m "$GITHUB_WORKSPACE/$t/apps/desktop")" timeout 400 node e2e/growth-count.mjs 2>&1) | grep -E 'GROWTH|Error' | sed "s/^/$t /"; done
+          arms=(old new nohas nocont onecont)
+          for i in 0 1 2 3 4; do
+            for j in 0 1 2 3 4; do
+              a=${arms[$(( (i + j * (1 + ${{ matrix.computer }} % 2) + ${{ matrix.computer }}) % 5 ))]}
+              t=new; [ $a = old ] && t=old
+              [ $a = old ] || { rm -rf new/apps/desktop/out; cp -r out-$a new/apps/desktop/out; }
+              (cd $t/apps/desktop && OYAKATA_E2E_TURN=0 timeout 300 node e2e/perf.mjs --sample 2>&1) | grep -E 'NEWSESSION|^PAGE|Error' | head -3 | sed "s/^/$a /"
+            done
           done

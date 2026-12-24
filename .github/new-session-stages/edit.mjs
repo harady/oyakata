@@ -36,7 +36,7 @@ const add = `    {
       const said = stages.filter(([step, began, took]) => began + took >= wall && took >= least).map(([step, began, took]) => step.replaceAll(' ', '_') + '@' + (began - wall) + '+' + took)
       console.log('NEWSESSION page,pressed,tab,screen ' + at.join(',') + ' stood page,main,check ' + [await page.evaluate(() => globalThis.stood), await app.evaluate(() => globalThis.stood), globalThis.stood].join(',') + ' stages ' + (said.join(' ') || 'none'))
       const after = await spent()
-      console.log('PAGE ' + ['TaskDuration', 'ScriptDuration', 'RecalcStyleDuration', 'LayoutDuration'].map((k) => k + '=' + ((after[k] - before[k]) * 1000).toFixed(1)).join(' '))
+      console.log('PAGE ' + ['TaskDuration', 'ScriptDuration', 'RecalcStyleDuration', 'LayoutDuration', 'RecalcStyleCount', 'LayoutCount'].map((k) => k + '=' + ((after[k] - before[k]) * 1000).toFixed(1)).join(' '))
       await app.close()
       process.exit(0)
     }
