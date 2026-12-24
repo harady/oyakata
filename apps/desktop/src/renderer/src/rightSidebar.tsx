@@ -6,6 +6,8 @@
 import { keysForPlatform } from '@oyakata/core'
 import { useSyncExternalStore, type MouseEvent as ReactMouseEvent } from 'react'
 import { AllChanges, ChangesView } from './changes'
+import { onDownloadStarted } from './farDownload'
+import { FarDownloads } from './farDownloads'
 import { FileTree } from './fileTree'
 import { HistoryView } from './history'
 import type { FarConversation, FileLinkPosition, PastConversation, VendorId } from '@oyakata/core'
@@ -74,6 +76,11 @@ export function toggleSide(): void {
 export function toggleSideTab(tab: SideTab): void {
   set(side.open && side.tab === tab ? { open: false } : { open: true, tab })
 }
+
+// A download shows how it goes on below the files.
+onDownloadStarted(() => {
+  if (!side.open || side.tab !== 'files') set({ open: true, tab: 'files' })
+})
 
 /**
  * Keeps the width between its least and the smallest of its most, half the window, and what leaves the
@@ -202,6 +209,7 @@ export function RightSidebar(props: {
             onOpenFile={props.onOpenFile} onPreviewHtml={props.onPreviewHtml} />
         )}
       </div>
+      {s.tab === 'files' && <FarDownloads />}
     </aside>
   )
 }

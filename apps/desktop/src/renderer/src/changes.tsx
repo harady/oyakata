@@ -1022,7 +1022,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
               notes={
                 notes && {
                   onAdd: (line) => setWriting(line),
-                  under: (line) => <LineNotes line={line} notes={fileNotes} writing={writing} onDone={() => setWriting(null)} all={notes} group={props.group} file={file.path} />,
+                  under: (line) => <LineNotes line={line} notes={fileNotes} writing={writing} onDone={() => setWriting(null)} all={notes} folder={props.folder} group={props.group} file={file.path} />,
                 }
               }
             />
@@ -1037,7 +1037,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
 }
 
 /** Under a line of the diff: its notes, and the box while one is being written on it. */
-function LineNotes(props: { line: DiffLine; notes: readonly DiffNote[]; writing: DiffLine | null; onDone: () => void; all: ChangesNotes; group: ChangeGroup; file: string }) {
+function LineNotes(props: { line: DiffLine; notes: readonly DiffNote[]; writing: DiffLine | null; onDone: () => void; all: ChangesNotes; folder: string; group: ChangeGroup; file: string }) {
   const { line } = props
   if (line.newNo === undefined) return null
   const here = props.notes.filter((n) => n.line === line.newNo)
@@ -1051,6 +1051,7 @@ function LineNotes(props: { line: DiffLine; notes: readonly DiffNote[]; writing:
       ))}
       {open && (
         <NoteEditor
+          draftKey={JSON.stringify(['new', props.folder, props.group, props.file, line.newNo])}
           saveLabel={t('Add note')}
           onSave={(body) => {
             props.all.add({ group: props.group, file: props.file, line: line.newNo!, text: line.text, body })

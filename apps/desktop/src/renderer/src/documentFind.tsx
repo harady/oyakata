@@ -32,7 +32,7 @@ function matchedRanges(root: Element, query: string): Range[] {
       continue
     }
     const node = item as Text
-    if (!node.length || node.parentElement?.closest('.diagram')) continue
+    if (!node.length || node.parentElement?.closest('.diagram, .diff-notes')) continue
     const container = node.parentElement?.closest(BLOCKS) ?? root
     if (block && block !== container) {
       text += '\n'

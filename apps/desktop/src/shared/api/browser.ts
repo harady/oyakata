@@ -12,6 +12,15 @@ export interface BrowserDownload {
   mayOpen?: boolean
 }
 
+/** Why the download of a file on another machine did not start or stopped. */
+export type FarDownloadProblem = 'apart' | 'outside' | 'unreadable' | 'changed' | 'session' | 'busy' | 'space' | 'taken' | 'write' | 'cancelled'
+
+/** A file on another machine being saved here, or saved. */
+export interface FarDownload extends BrowserDownload {
+  machine: string
+  why?: FarDownloadProblem
+}
+
 export type BrowserDownloadAction = 'cancel' | 'open' | 'reveal' | 'dismiss'
 
 export type BrowserStorageType = 'cookies' | 'cache' | 'siteData'

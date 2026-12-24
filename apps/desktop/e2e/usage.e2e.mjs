@@ -106,6 +106,25 @@ else {
   ] } } }))
 }
 `)
+// GitHub Copilot, asked for a moment in its headless form: records its folder and how it was started, and answers.
+const fakeCopilot = join(userData, 'fake-copilot.mjs')
+const copilotRan = join(userData, 'copilot-ran')
+writeFileSync(fakeCopilot, `
+import { appendFileSync } from 'node:fs'
+appendFileSync(${JSON.stringify(copilotRan)}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd() }) + '\\n')
+const say = (m) => { const b = JSON.stringify({ jsonrpc: '2.0', ...m }); process.stdout.write('Content-Length: ' + Buffer.byteLength(b) + '\\r\\n\\r\\n' + b) }
+let text = ''
+process.stdin.on('data', (d) => {
+  text += d
+  for (let m; (m = /^Content-Length: (\\d+)\\r\\n\\r\\n/.exec(text)) && text.length >= m[0].length + Number(m[1]); ) {
+    const { id, method } = JSON.parse(text.slice(m[0].length, m[0].length + Number(m[1])))
+    text = text.slice(m[0].length + Number(m[1]))
+    if (method === 'connect') say({ id, result: { ok: true } })
+    else say({ id, result: { quotaSnapshots: { premium_interactions: { isUnlimitedEntitlement: false, entitlementRequests: 300, usedRequests: 75, remainingPercentage: 75, hasQuota: true } } } })
+  }
+}).on('end', () => process.exit(0))
+`)
+const copilotRuns = () => (existsSync(copilotRan) ? readFileSync(copilotRan, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : [])
 writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({
@@ -113,7 +132,7 @@ writeFileSync(
     sessions: [{ id: 's_one', vendor: 'shell', cwd: repo, title: 'One', createdAt: Date.now() }],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_one' } }],
     activeWorkbenchId: 'wb_main',
-    settings: { commands: { claude: `node "${fakeClaude}"`, codex: `node "${fakeCodex}"`, grok: `node "${fakeGrok}"`, antigravity: `node "${fakeAgy}"` } },
+    settings: { commands: { claude: `node "${fakeClaude}"`, codex: `node "${fakeCodex}"`, grok: `node "${fakeGrok}"`, antigravity: `node "${fakeAgy}"`, copilot: `node "${fakeCopilot}"` } },
   }),
 )
 
@@ -540,7 +559,13 @@ else {
   setInterval(() => {}, 1000)
 }
 `)
-  writeFileSync(fixture, JSON.stringify([claude, codex(), { vendor: 'grok', state: 'ok', readAt: -MIN, windows: [{ label: 'Week', usedPercent: 40, resetsAt: 1440 * MIN }] }]))
+  writeFileSync(fixture, JSON.stringify([claude, codex(), { vendor: 'grok', state: 'ok', readAt: -MIN, windows: [{ label: 'Week', usedPercent: 40, resetsAt: 1440 * MIN }] },
+    { vendor: 'copilot', state: 'ok', readAt: -MIN, windows: [{ label: 'Month', usedPercent: 50, resetsAt: null }] },
+    { vendor: 'antigravity', state: 'ok', readAt: -MIN, windows: [{ label: 'Gemini · Week', usedPercent: 30, resetsAt: 1440 * MIN }] }]))
+  // A second account of one agent, beside the four.
+  const withAccount = JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
+  withAccount.settings.accounts = { codex: [{ name: 'Work', folder: join(userData, 'codex-work') }] }
+  writeFileSync(join(userData, 'state.json'), JSON.stringify(withAccount))
   app = await launch()
   await shortenMainWaits(app, { 20_000: 4_000 })
   const busy = await app.firstWindow()
@@ -556,6 +581,27 @@ else {
   check('while its check gave no answer, Grok Build is not on the bar', existsSync(hung) && (await busyGrok.count()) === 0)
   await busyBar.locator('.usage-summary').click()
   check('looking at usage checks it again, and it is on the bar', await busyGrok.waitFor({ timeout: 15_000 }).then(() => true, () => false))
+  await busyBar.locator('.usage-vendor').nth(4).waitFor({ timeout: 15_000 }).catch(() => {})
+  const entries = await busyBar.locator('.usage-vendor').evaluateAll((all) => all.map((e) => e.dataset.vendor))
+  check('four agents and one more account, without GitHub Copilot, are shown in the short form', entries.length === 5 && !entries.includes('copilot') && (await busyBar.locator('.usage-summary.many').count()) === 1, entries.join(','))
+  check('GitHub Copilot, with no session of it here, is neither shown nor asked', (await busyBar.locator('.usage-vendor[data-vendor="copilot"]').count()) === 0 && copilotRuns().length === 0, JSON.stringify(copilotRuns()))
+  await closeApp(app)
+
+  const kept = JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
+  kept.sessions.push({ id: 's_copilot', vendor: 'copilot', cwd: repo, title: 'Copilot', createdAt: Date.now() - 3 * 86_400_000 })
+  writeFileSync(join(userData, 'state.json'), JSON.stringify(kept))
+  app = await launch('')
+  const using = await app.firstWindow()
+  const copilotPart = using.locator('.usage-vendor[data-vendor="copilot"]')
+  await copilotPart.waitFor({ timeout: 30_000 }).catch(() => {})
+  check('once a session of it is here, the bar shows its month', (await copilotPart.count()) === 1 && (await text(copilotPart)) === 'GitHub Copilot Month 25%', (await copilotPart.count()) ? await text(copilotPart) : 'not there')
+  const asked = copilotRuns()
+  check('its CLI is started once, in a folder of its own that is gone after', asked.length === 1 && asked[0].args.join(' ') === '--headless --stdio --no-auto-update --log-level none --log-dir .' &&
+    await (async () => { for (let i = 0; i < 50 && existsSync(asked[0].cwd); i++) await using.waitForTimeout(100); return !existsSync(asked[0].cwd) })(), JSON.stringify(asked))
+  await using.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await using.waitForTimeout(1000)
+  check('coming back to the window does not start it again within five minutes', copilotRuns().length === 1)
+  await captureWindow(app, join(shotsDir, 'usage-7-copilot.png'))
 } finally {
   await closeApp(app).catch(() => {})
 }

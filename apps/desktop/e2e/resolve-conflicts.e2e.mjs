@@ -127,8 +127,10 @@ try {
   await lines.locator('.view-line', { hasText: '=======' }).click()
   await page.keyboard.press('End')
   await page.keyboard.press(command('Control+Backspace'))
-  check('no choice is offered where a marker is missing', await says('Some conflict markers are incomplete') && await choices.count() === 0 && await editor.locator('.conflict-current').count() === 0 &&
-    await bar.getByRole('button').count() === 0, await bar.innerText())
+  // The colors go as the editor is drawn next, a frame after the bar says so.
+  const left = async () => [await choices.count(), await editor.locator('.conflict-current').count(), await bar.getByRole('button').count()].join()
+  const seen = []
+  check('no choice is offered where a marker is missing', await says('Some conflict markers are incomplete') && await until(page, async () => { const n = await left(); seen.push(n); return n === '0,0,0' }), `${await bar.innerText()} ${seen.join(' ')}`)
   await page.keyboard.press(command('Control+z'))
   check('it is offered again once the marker is back', await says('Conflicts left: 1') && await until(page, async () => await choices.count() === 1))
 

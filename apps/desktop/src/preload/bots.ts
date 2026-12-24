@@ -37,6 +37,13 @@ export const botsApi: BotsApi = {
   saveScheduledTask: (task, editing) => ipcRenderer.invoke('scheduled:save', task, editing),
   removeScheduledTask: (id) => ipcRenderer.invoke('scheduled:remove', id),
   runScheduledTaskNow: (id) => ipcRenderer.invoke('scheduled:run-now', id),
+  waitingTaskPrompts: () => ipcRenderer.invoke('scheduled:waiting'),
+  cancelWaitingTaskPrompt: (taskId) => ipcRenderer.invoke('scheduled:cancel-waiting', taskId),
+  onWaitingTaskPromptsChanged: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('scheduled:waiting-changed', handler)
+    return () => ipcRenderer.removeListener('scheduled:waiting-changed', handler)
+  },
   onScheduledChanged: (listener) => {
     const handler = () => listener()
     ipcRenderer.on('scheduled:changed', handler)

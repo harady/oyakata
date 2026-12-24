@@ -2,11 +2,11 @@
 // terminals and queued turns can read its path after the composer has been cleared.
 
 import { createHash, randomUUID } from 'node:crypto'
-import { copyFile, mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import { writeWhole } from './fileInPlace.ts'
 import { isImageFile } from '@oyakata/core'
-import { DRAFT_ATTACHMENT_MAX_BYTES, type DraftAttachment, type PreparedDraftAttachment } from '../shared/api'
+import { DRAFT_ATTACHMENT_MAX_BYTES, type DraftAttachment, type PreparedDraftAttachment, type RefusedFolder } from '../shared/api'
 import { pastedImageExtension } from './attachments'
 import { isFullPath } from './pathChecks'
 import { readBoundedFile } from './readBoundedFile'
@@ -15,8 +15,10 @@ const MAX_DRAFT = 64 * 1024 * 1024
 const MAX_FILES = 32
 const KEEP_MS = 7 * 24 * 60 * 60 * 1000
 // `named-`: an image the agent is given by its path, not as a picture (one of the chat's, already in the conversation).
-const FILE_ID = /^(?:pasted-|named-)?[0-9a-f-]{36}$/
-const TEMP_ID = /^(?:pasted-|named-)?[0-9a-f-]{36}\.tmp$/
+// `folder-`: a folder, of which only the path is kept, in FOLDER_PATH: what is in it is never copied.
+const FILE_ID = /^(?:pasted-|named-|folder-)?[0-9a-f-]{36}$/
+const TEMP_ID = /^(?:pasted-|named-|folder-)?[0-9a-f-]{36}\.tmp$/
+const FOLDER_PATH = 'path.txt'
 const SESSION_KEY = /^[0-9a-f]{64}$/
 
 async function directories(path: string): Promise<string[]> {
@@ -31,6 +33,15 @@ async function savedFile(dir: string, id: string) {
   const info = await stat(path).catch(() => null)
   return info && { id, path, name: file.name, image: isImageFile(file.name) && !id.startsWith('named-'), size: info.size, savedAt: info.mtimeMs }
 }
+
+/** The folder a draft names; null once it is not there, or cannot be reached. */
+async function savedFolder(dir: string, id: string): Promise<string | null> {
+  const path = await readFile(join(dir, id, FOLDER_PATH), 'utf8').catch(() => '')
+  return isFullPath(path) && (await stat(path).then((found) => found.isDirectory(), () => false)) ? path : null
+}
+
+/** A drive's root has no name but its path. */
+const folderName = (path: string): string => basename(path) || path
 
 export class DraftAttachments {
   private pending: Promise<unknown> | null = null
@@ -69,11 +80,25 @@ export class DraftAttachments {
   }
 
   list(sessionId: string): Promise<DraftAttachment[]> {
-    return this.run(async () => (await this.files(this.folder(sessionId), Date.now()))
-      .map(({ id, path, name, image, size }) => ({ id, path, name, image, size })))
+    return this.run(async () => {
+      const dir = this.folder(sessionId)
+      const files: DraftAttachment[] = []
+      for (const { id, path, name, image, size } of await this.files(dir, Date.now())) {
+        if (!id.startsWith('folder-')) {
+          files.push({ id, path, name, image, size })
+          continue
+        }
+        // One that is gone would send the agent to a place that is not there.
+        const folder = await savedFolder(dir, id)
+        if (folder) files.push({ id, path: folder, name: folderName(folder), image: false, size: 0, folder: true })
+        else await rm(join(dir, id), { recursive: true, force: true }).catch(() => {})
+      }
+      return files
+    })
   }
 
-  add(sessionId: string, source: unknown): Promise<DraftAttachment | null> {
+  /** `machine`: the other machine the session is on, by its name; a folder of this computer is not there. */
+  add(sessionId: string, source: unknown, machine?: string): Promise<DraftAttachment | RefusedFolder | null> {
     return this.run(async () => {
       if (!source || typeof source !== 'object') return null
       const dir = this.folder(sessionId)
@@ -84,14 +109,19 @@ export class DraftAttachments {
       let name: string
       let id: string = randomUUID()
       let content: Uint8Array
+      let folder: string | undefined
       if (isFullPath(path)) {
         const info = await stat(path).catch(() => null)
-        if (!info?.isFile() || info.size > room) return null
-        const bytes = await readBoundedFile(path, room)
+        if (info?.isDirectory()) {
+          if (machine) return { refused: 'folder' as const, name: folderName(path), machine }
+          folder = path
+        } else if (!info?.isFile() || info.size > room) return null
+        const bytes = folder === undefined ? await readBoundedFile(path, room) : Buffer.from(folder)
         if (!bytes) return null
-        name = basename(path)
+        name = folder === undefined ? basename(path) : FOLDER_PATH
         content = bytes
-        if (named === true) id = 'named-' + id
+        if (folder !== undefined) id = 'folder-' + id
+        else if (named === true) id = 'named-' + id
       } else {
         const extension = mime === 'text/plain' ? 'txt' : pastedImageExtension(mime)
         if (!extension || !(data instanceof Uint8Array) || !data.byteLength || data.byteLength > room) return null
@@ -107,6 +137,7 @@ export class DraftAttachments {
       } finally {
         await rm(temporary, { recursive: true, force: true }).catch(() => {})
       }
+      if (folder !== undefined) return { id, path: folder, name: folderName(folder), image: false, size: 0, folder: true as const }
       return { id, path: join(dir, id, name), name, image: isImageFile(name) && !id.startsWith('named-'), size: content.byteLength }
     }).catch(() => null)
   }
@@ -125,6 +156,10 @@ export class DraftAttachments {
   prepare(sessionId: string, id: string): Promise<PreparedDraftAttachment | null> {
     return this.run(async () => {
       if (!FILE_ID.test(id)) return null
+      if (id.startsWith('folder-')) {
+        const path = await savedFolder(this.folder(sessionId), id)
+        return path === null ? null : { id, path }
+      }
       const file = await savedFile(this.folder(sessionId), id)
       if (!file) return null
       const sendId = randomUUID()

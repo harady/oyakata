@@ -79,6 +79,11 @@ export interface BotsApi {
   /** Runs a task now, apart from its schedule. */
   runScheduledTaskNow(id: string): Promise<ScheduledRun | null>
   onScheduledChanged(listener: () => void): () => void
+  /** The scheduled tasks' prompts that wait for the session they go on in; `draft`: for words not sent yet in its input box. */
+  waitingTaskPrompts(): Promise<{ sessionId: string; taskId: string; name: string; draft: boolean }[]>
+  /** Takes a waiting one back; false when it went in meanwhile. */
+  cancelWaitingTaskPrompt(taskId: string): Promise<boolean>
+  onWaitingTaskPromptsChanged(listener: () => void): () => void
   /** The bots made (see bots.ts in the main process). */
   bots(): Promise<Bot[]>
   /** Makes a bot and its folder. Its workbench and first conversation are then the page's to add, with the ids given. */
