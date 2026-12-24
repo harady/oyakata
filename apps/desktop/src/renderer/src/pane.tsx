@@ -49,6 +49,7 @@ import {
 } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
 import { FolderTrustQuestion, trustWords } from './folderTrustPath'
+import { draggedFromList } from './dragOut'
 import * as terminals from './terminalPool'
 import { PaneTabStrip, sharedTitlePrefixes } from './paneTabStrip'
 import { AcpSessionOptions, SessionOptionsChips } from './agents'
@@ -1231,12 +1232,12 @@ export function Pane(props: {
                   className={`pane-body ${chat ? 'hidden' : ''}`}
                   ref={bodyRef}
                   onDragOver={(e) => {
-                    if (!e.dataTransfer.types.includes(FILE_PATH_DRAG)) return
+                    if (!draggedFromList() && !e.dataTransfer.types.includes(FILE_PATH_DRAG)) return
                     e.preventDefault()
                     e.dataTransfer.dropEffect = 'copy'
                   }}
                   onDrop={(e) => {
-                    const dropped = e.dataTransfer.getData(FILE_PATH_DRAG)
+                    const dropped = draggedFromList() ?? e.dataTransfer.getData(FILE_PATH_DRAG)
                     if (!dropped || !session) return
                     // A file from the file tree: its path is written where the cursor is, as typed.
                     e.preventDefault()

@@ -158,7 +158,9 @@ test('what git left of a worktree goes only after confirmation, without what its
   assert.equal(existsSync(path), false)
   target.kept()
   // The test runs in Node, whose rmSync leaves them; the one of the app does not.
-  assert.doesNotMatch(readFileSync(new URL('./main/worktrees.ts', import.meta.url), 'utf8'), /\brmSync\(/)
+  for (const file of ['./main/worktrees.ts', './main/worktreeRemoval.ts']) {
+    assert.doesNotMatch(readFileSync(new URL(file, import.meta.url), 'utf8'), /\brmSync\(/, file)
+  }
 })
 
 test('a link git counts as a change is one: the worktree stays, with its link', async () => {

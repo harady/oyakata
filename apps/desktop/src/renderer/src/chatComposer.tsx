@@ -79,7 +79,7 @@ import { QueuedMessageRows } from './queuedMessageRows'
 import { WaitingMessageRows } from './waitingMessageRows'
 import { recordSteer } from './steers'
 import { useFollowUps } from './followUpsChoice'
-import { forgetUnsent, onFirstMessage, unsentAsClosed, unsentFirstMessage, waitingFirstMessage } from './firstMessages'
+import { forgetUnsent, onFirstMessage, unsentFirstMessage, unsentWords, waitingFirstMessage } from './firstMessages'
 import { useSendWithModifierEnter } from './sendKeyChoice'
 
 export const RUNNING: readonly SessionStatus[] = ['running', 'working', 'needs-approval', 'waiting', 'background', 'quiet']
@@ -1049,7 +1049,7 @@ export function Composer(props: {
       )}
       {startsIt && !reconnecting && !waitingFirstMessage(session.id) && <div className="composer-note" role="status">{t('{agent} is not running. Your message starts it again.', { agent: label })}</div>}
       {filesGoing.to && <div className="composer-note" role="status">{t('Sending the files to {machine}…', { machine: filesGoing.to })}</div>}
-      {((failed && running) || firstUnsent) && <div className="composer-note ask">{filesGoing.refused ?? (firstUnsent && unsentAsClosed(session.id) ? t('Not sent yet, because Oyakata was closed. Send it when you are ready.') : t('The message could not be sent. Try again in a moment.'))}</div>}
+      {((failed && running) || firstUnsent) && <div className="composer-note ask">{filesGoing.refused ?? t((firstUnsent && unsentWords(session.id)) || 'The message could not be sent. Try again in a moment.')}</div>}
       {goal && <GoalRow goal={goal} actions={goalActions} editing={editingGoal} onEditing={setEditingGoal} disabled={!running} />}
       {goalError && <div className="composer-note ask" role="alert">{t(goalError)}</div>}
       {(plan || showChecklist) && <TaskPanel plan={plan} todos={showChecklist ? checklist : []} latest={!!plan || session.vendor === 'codex'} />}

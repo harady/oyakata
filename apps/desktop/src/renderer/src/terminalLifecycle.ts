@@ -52,7 +52,7 @@ import { hostReplaceAsk } from './hostReplaceAsk'
 import { connectionLostWords, notReconnectedWhy, reconnectingIds, reconnectingTo, reconnectingWords, setReconnecting } from './reconnecting'
 import { noteSignIn, signInStateOf } from './signIn'
 import { forgetUsageLimit, noteUsageLimit } from './usageLimit'
-import { keepFirstMessage, noteQueueState, pauseStopped, queuePause, queueRanOn, releaseHeld, setFirstTaker, setQueueKeeper, takeLeftQueues } from './heldMessages'
+import { giveFirstBack, keepFirstMessage, noteQueueState, pauseStopped, queuePause, queueRanOn, releaseHeld, setFirstTaker, setQueueKeeper, takeLeftQueues } from './heldMessages'
 import { addToChatDraft } from './chatDraft'
 import { restoredSentCards } from './sentCards'
 import { noteCompacting } from './compacting'
@@ -287,6 +287,7 @@ export function ensure(session: Session): Entry {
   }
   entries.set(session.id, entry)
   forgetDrawnElsewhere(session.id)
+  giveFirstBack(session.id)
   return entry
 }
 
@@ -609,7 +610,7 @@ function untilAtWork(session: Session, then: () => void): void {
  * trusted, say): it goes as it would have. Started again since (`anew`), it is given back to the
  * person to send: in the chat's message box, or in the agent's own.
  */
-function takeFirstMessage(id: string, m: QueuedMessage, anew: 'closed' | 'file' | false): void {
+function takeFirstMessage(id: string, m: QueuedMessage, anew: 'closed' | 'away' | 'file' | false): void {
   const chat = sessionsSource().find((s) => s.id === id)?.view === 'chat'
   const attachments = m.attachments ?? []
   if (anew && (chat || entries.get(id)?.stream)) {
@@ -617,7 +618,7 @@ function takeFirstMessage(id: string, m: QueuedMessage, anew: 'closed' | 'file' 
     // The chat shows it as not delivered, to put back in the box.
     if (restoredSentCards(id).some((c) => c.text === m.text)) return
     addToChatDraft(id, chatPastes(m.vendor, m.text, attachments).join('\n'))
-    firstMessageNotSent(id, m.text, anew === 'closed')
+    firstMessageNotSent(id, m.text, anew === 'file' ? undefined : anew)
     return
   }
   sendWhenReady(id, m.text, undefined, { vendor: m.vendor, attachments, source: 'composer' }, undefined, Infinity, anew ? 'box' : 'send')

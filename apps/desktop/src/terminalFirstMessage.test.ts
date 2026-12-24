@@ -16,8 +16,9 @@ export const isHeld = () => false, inputWithin = () => false`,
   './hostSlow': 'export const hostSlow = () => false',
   './terminalSend': 'export const machineOf = () => null, sendMessage = (_id, text) => { page.sent.push(text); return true }',
 })
-mock.timers.enable({ apis: ['setInterval', 'Date'], now: 1_000_000 })
+mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: 1_000_000 })
 const { sendWhenReady } = await import('./renderer/src/terminalFirstMessage.ts')
+const { giveFirstBack, keepFirstMessage, setFirstTaker } = await import('./renderer/src/heldMessages.ts')
 // @ts-expect-error stood in for above
 const { entries, firstMessages, outputAt } = await import('./terminalState')
 
@@ -82,4 +83,31 @@ test('one with words being written in its box is left alone', () => {
 test('one that waited for the person is asked once its box is empty, however long that takes', () => {
   assert.equal(askedWith(claude('and then the'), { then: claude() }), 1)
   assert.equal(askedWith([' Which one?', ' ❯ 1. This', '   2. That', ' Enter to select · Esc to cancel'], { then: claude() }), 1)
+})
+
+test('one whose session is put away before its agent is ready is given back once it is taken up again', () => {
+  const given: unknown[] = []
+  setFirstTaker((id, message, anew) => given.push([id, message.text, anew]))
+  for (const stream of [false, true]) {
+    page.screen = [' Do you trust the files in this folder?', ' ❯ 1. Yes, proceed', '   2. No, exit', ' Enter to confirm · Esc to cancel']
+    page.sent = []
+    const started = { vendor: 'claude', status: stream ? 'not-started' : 'running', stream, drawing: { opened: true, term: { write: () => {} } } }
+    entries.set('s', started)
+    outputAt.set('s', Date.now())
+    sendWhenReady('s', 'First words', undefined, { vendor: 'claude', attachments: [], source: 'session-new' })
+    mock.timers.tick(3000)
+    entries.delete('s')
+    // Asleep for longer than an agent has to get ready.
+    for (let i = 0; i < 400; i++) mock.timers.tick(300)
+    entries.set('s', { ...started, status: 'running' })
+    giveFirstBack('s')
+    giveFirstBack('s')
+    mock.timers.tick(3000)
+    assert.deepEqual(given.splice(0), [['s', 'First words', 'away']])
+    assert.deepEqual(page.sent, [])
+    keepFirstMessage('s', null)
+    giveFirstBack('s')
+    mock.timers.tick(3000)
+    assert.deepEqual(given, [], 'and not twice')
+  }
 })
