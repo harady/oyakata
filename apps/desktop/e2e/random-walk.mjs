@@ -313,31 +313,44 @@ async function walk({ steps: given, seed, until }) {
     const unread = await page.locator('.sidebar .session.unread .s-title').allInnerTexts().catch(() => [])
     return { chips, unread: unread.map((t) => t.trim()) }
   }
-  /** Whether a chat's chips say what it runs with: until its agent has said, they say they are checking. */
+  /**
+   * Whether a chat's chips say what it runs with: until its agent has said, they say they are
+   * checking. A chat not started shows what was chosen, with no "…", so its agent must run too.
+   */
   const settled = (chip) => !chip.endsWith('…')
+  const agentsRunning = () => new Set(running().filter(Boolean).map((agent) => agent.session))
   /** Quits and opens again, then says what did not come back as it was, and how many chats it compared. */
   const restartAndCompare = async () => {
     // What a chat just started or reloaded shows is read once its agent has said what it runs with.
     let before = await snapshot()
     await waitFor(async () => [...(before = await snapshot()).chips.values()].every(settled), 20_000)
+    const ran = agentsRunning()
     for (const [id, chip] of before.chips) {
-      if (settled(chip)) continue
-      // One whose agent is not running says nothing more: it is not compared.
-      console.log(`  ${id} still showed "${chip}" after 20 seconds, so it is not compared`)
-      before.chips.delete(id)
+      // One whose agent is not running says nothing more, or only what was chosen: it is not compared.
+      if (!ran.has(id)) before.chips.delete(id)
+      else if (!settled(chip)) {
+        console.log(`  ${id} still showed "${chip}" after 20 seconds, so it is not compared`)
+        before.chips.delete(id)
+      }
     }
     await quit()
     await launch()
     // Each chat shown before is waited for till it is shown again and its agent has said what it
     // runs with, as a person would see it: one not there yet is not taken for one that came back right.
     let after = await snapshot()
-    const back = (a) => [...before.chips.keys()].every((id) => a.chips.has(id) && settled(a.chips.get(id)))
+    // Its agent running again, the page is given a moment to hear of it: till then its chips show what
+    // was chosen, which is not what it says.
+    const back = (a) => { const now = agentsRunning(); return [...before.chips.keys()].every((id) => now.has(id) && a.chips.has(id) && settled(a.chips.get(id))) }
     const same = (a) => back(a) && [...before.chips].every(([id, chip]) => a.chips.get(id) === chip)
-    if (await waitFor(async () => back(after = await snapshot()), 30_000)) await waitFor(async () => same(after = await snapshot()), 10_000)
+    if (await waitFor(async () => back(after = await snapshot()), 30_000)) {
+      await page.waitForTimeout(2000)
+      await waitFor(async () => same(after = await snapshot()), 10_000)
+    }
     let compared = 0
     for (const [id, chip] of before.chips) {
       const now = after.chips.get(id)
       if (now === undefined) problems.push(`opened again, ${id} was not shown again within 30 seconds`)
+      else if (!agentsRunning().has(id)) problems.push(`opened again, the agent of ${id} was not running again within 30 seconds`)
       else if (!settled(now)) problems.push(`opened again, ${id} still showed "${now}" after 30 seconds`)
       else if (now !== chip) problems.push(`opened again, ${id} showed "${now}", not "${chip}" as before`)
       else compared++
