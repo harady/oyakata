@@ -25,17 +25,22 @@ import {
   claudeDenyLine,
   claudeBackgroundTaskLine,
   claudeInitializeLine,
+  CLAUDE_NOT_ANSWERED,
+  claudeAllowLine,
   claudeInterruptLine,
   claudePermissionFromHook,
   claudeStreamAnswerLine,
   claudeStreamAnswerMode,
   claudeStreamApproval,
+  claudeChangeRefused,
   claudeStreamLiveChangeLines,
   claudeAddDirectoriesLine,
   claudeGetSettingsLine,
   claudeStreamStatusLine,
   claudeUserMessageLine,
+  isBrowserToolName,
   parseClaudeStreamLine,
+  type BrowserCommand,
   type ChatAttachment,
   type ClaudeContextBreakdown,
   type ClaudeStreamEvent,
@@ -48,6 +53,8 @@ import { pictureData } from './attachedPicture.ts'
 import { ClaudeInput } from './claudeInput.ts'
 import { ClaudeTasks } from './claudeTasks.ts'
 import type { Terminal } from './sessionHost'
+
+type OptionRefused = Extract<ClaudeStreamEvent, { kind: 'option-refused' }>
 
 interface StreamSession {
   p: Terminal
@@ -68,12 +75,27 @@ interface StreamSession {
    * with each message, not before the first), and each one an answer or the chip puts it in.
    */
   tellPermission: (permission: string) => void
+  tellRefused: (refused: OptionRefused) => void
+  /** The model its settings last refused, said once. */
+  refusedModel?: string
   /** The mode last told so. */
   permission?: string
   /** Who waits for the answer to a request of the app's own, by its id. */
   waiting: Map<string, (event: Extract<ClaudeStreamEvent, { kind: 'control-response' }>) => void>
   /** The chat's approval for each thing it asked and still waits for, by its request. */
   asked: Map<string, { approvalId: string; agentId?: string }>
+  /** What it asked of the browser tools and the card of the site is to answer, by its request. */
+  browserAsked: Map<string, { drop: () => void; agentId?: string }>
+}
+
+/** Finds out whether the person allows a use of the browser tab: null, or why not. `drop`: nobody waits for it any more. */
+export type BrowserAsk = (sessionId: string, command: BrowserCommand) => { answer: Promise<string | null>; drop: () => void }
+let browserAsk: BrowserAsk | null = null
+let hasOwnTools: (sessionId: string) => boolean = () => false
+/** `given`: whether the app gave the session its tools. Without them, a server of that name is another one. */
+export function setBrowserAsk(ask: BrowserAsk, given: (sessionId: string) => boolean): void {
+  browserAsk = ask
+  hasOwnTools = given
 }
 
 const sessions = new Map<string, StreamSession>()
@@ -104,6 +126,8 @@ export function streamStarted(
   /** Takes what a status line would have passed in (the stream mode runs none): the model, the context, the limits. */
   statusLine: (payload: Record<string, unknown>) => void,
   vendorSessionId?: string,
+  /** The permission mode it was just started in; unset for one taken up. */
+  startedIn?: string,
 ): (data: string, tasksOnly?: boolean) => void {
   sessions.get(sessionId)?.tasks.end()
   const tasks = new ClaudeTasks((line) => p.write(line), (list) => page('stream:tasks', sessionId, list))
@@ -112,7 +136,13 @@ export function streamStarted(
     s.permission = permission
     page('agent:info', sessionId, { permission })
   }
-  const s: StreamSession = { p, lines: new JsonLineSplitter(), status: {}, tasks, input: new ClaudeInput(), commands: [], tellPermission, waiting: new Map(), asked: new Map() }
+  const tellRefused = (refused: OptionRefused) => {
+    // Said again as its next turn begins.
+    if (refused.option === 'model' && s.refusedModel === refused.asked) return
+    if (refused.option === 'model') s.refusedModel = refused.asked
+    page('stream:event', sessionId, refused)
+  }
+  const s: StreamSession = { p, lines: new JsonLineSplitter(), status: {}, tasks, input: new ClaudeInput(), commands: [], tellPermission, tellRefused, waiting: new Map(), asked: new Map(), browserAsked: new Map() }
   sessions.set(sessionId, s)
   // Its answer names the skills and commands it takes, plugins' and MCP servers' among them, before
   // anything is sent. It answers each time it is asked, so one taken up is asked again.
@@ -155,7 +185,13 @@ export function streamStarted(
         }
         // Its answer to the hello names the mode it runs in before anything is sent: its own
         // settings and the flags of the command it was started with may differ from what was chosen.
-        if (event.kind === 'control-response' && event.permissionMode) tellPermission(event.permissionMode)
+        if (event.kind === 'control-response' && event.permissionMode) {
+          tellPermission(event.permissionMode)
+          // Settings that turn this mode off start it in another without a word.
+          if (startedIn === 'bypassPermissions' && event.permissionMode !== startedIn) tellRefused({ kind: 'option-refused', vendor: 'claude', option: 'permission', asked: startedIn, own: true })
+          startedIn = undefined
+        }
+        if (event.kind === 'option-refused') tellRefused(event)
         const told = claudeStreamStatusLine(s.status, event)
         s.status = told.status
         if (told.payload) {
@@ -170,6 +206,7 @@ export function streamStarted(
         // (it takes it back when the subagent is stopped).
         if (event.kind === 'turn-end') {
           for (const { approvalId, agentId } of [...s.asked.values()]) if (!agentId) releaseApproval(approvalId)
+          for (const [requestId, { agentId }] of [...s.browserAsked]) if (!agentId) dropBrowserAsk(s, requestId, true)
           streamStillAsks(sessionId)
         }
         // Ask for the full window and compaction threshold once per model, even if the ring stays closed;
@@ -187,15 +224,22 @@ export function streamStarted(
           const ask = s.asked.get(event.requestId)
           s.asked.delete(event.requestId)
           if (ask) dropApproval(ask.approvalId)
+          dropBrowserAsk(s, event.requestId)
         }
         // One it asks again (see controlResponse) that is shown already.
-        if ((event.kind === 'question' || event.kind === 'plan' || event.kind === 'permission') && s.asked.has(event.requestId)) continue
+        if ((event.kind === 'question' || event.kind === 'plan' || event.kind === 'permission') && (s.asked.has(event.requestId) || s.browserAsked.has(event.requestId))) continue
+        if (event.kind === 'permission' && event.browser && browserAsk && hasOwnTools(sessionId)) {
+          askBrowser(sessionId, s, event.requestId, event.browser, event.input, event.agentId)
+          continue
+        }
         if (event.kind === 'question' || event.kind === 'plan' || event.kind === 'permission') {
           const request = claudeStreamApproval(`stream-${randomBytes(8).toString('hex')}`, sessionId, event)
           if (!request) {
             p.write(claudeDenyLine(event.requestId, 'Oyakata could not show this.') + '\n')
             continue
           }
+          // Its hook says nothing of the session's state for these (see index.ts), as the site's card may have been the answer.
+          if (event.kind === 'permission' && isBrowserToolName(event.toolName)) p.statusHook({ name: 'PermissionRequest', sessionId: '', ...(event.agentId ? { agentId: event.agentId } : {}) })
           s.asked.set(event.requestId, { approvalId: request.id, ...(event.agentId ? { agentId: event.agentId } : {}) })
           holdStreamApproval(request, (answer) => {
             s.asked.delete(event.requestId)
@@ -210,6 +254,26 @@ export function streamStarted(
     }
     if (tasksChanged) page('stream:tasks', sessionId, tasks.list())
   }
+}
+
+function askBrowser(sessionId: string, s: StreamSession, requestId: string, command: BrowserCommand | { ok: false; message: string }, input: Record<string, unknown>, agentId?: string): void {
+  if ('ok' in command) return void s.p.write(claudeDenyLine(requestId, command.message) + '\n')
+  const { answer, drop } = browserAsk!(sessionId, command)
+  s.browserAsked.set(requestId, { drop, ...(agentId ? { agentId } : {}) })
+  const say = (no: string | null) => {
+    if (!s.browserAsked.delete(requestId) || sessions.get(sessionId) !== s) return
+    s.p.write((no === null ? claudeAllowLine(requestId, input) : claudeDenyLine(requestId, no)) + '\n')
+  }
+  answer.then(say, () => say('The browser tab could not be looked at.'))
+}
+
+/** Nobody waits for this one any more. `tell`: it ended with no answer, which Claude Code is told; one it took back is past answering. */
+function dropBrowserAsk(s: StreamSession, requestId: string, tell = false): void {
+  const ask = s.browserAsked.get(requestId)
+  if (!ask) return
+  s.browserAsked.delete(requestId)
+  ask.drop()
+  if (tell) s.p.write(claudeDenyLine(requestId, CLAUDE_NOT_ANSWERED) + '\n')
 }
 
 /**
@@ -228,6 +292,7 @@ export function streamEnded(sessionId: string, p: Terminal): void {
   if (s?.p !== p) return
   sessions.delete(sessionId)
   s.tasks.end()
+  for (const requestId of [...s.browserAsked.keys()]) dropBrowserAsk(s, requestId)
   releaseSession(sessionId)
 }
 
@@ -300,10 +365,22 @@ export async function streamSetOptions(sessionId: string, change: { model?: stri
   const asked = model !== undefined
     ? askStream(s, 'options', (id) => claudeStreamLiveChangeLines({ model }, () => id)[0]!, 10_000) // a model change is always one line
     : null
-  for (const line of claudeStreamLiveChangeLines(rest, () => `options-${randomBytes(6).toString('hex')}`)) s.p.write(line + '\n')
+  const { permission } = rest
+  const before = s.permission
+  if (permission && claudeStreamLiveChangeLines({ permission }, () => 'x').length) {
+    void askStream(s, 'options', (id) => claudeStreamLiveChangeLines({ permission }, () => id)[0]!, 10_000).then((reply) => {
+      const refused = claudeChangeRefused({ permission }, reply?.error)
+      if (!refused || sessions.get(sessionId) !== s) return
+      if (before && s.permission === mode) s.tellPermission(before)
+      s.tellRefused(refused)
+    })
+  }
   const mode = claudePermissionFromHook(change.permission)
   if (mode) s.tellPermission(mode)
   const answer = await asked
+  const refused = model ? claudeChangeRefused({ model }, answer?.error) : null
+  if (model !== undefined) s.refusedModel = undefined
+  if (refused && sessions.get(sessionId) === s) s.tellRefused(refused)
   return { ok: true, ...(answer?.ok && answer.model ? { model: answer.model } : {}) }
 }
 

@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
+import type { CodexMcpAdd, CodexMcpServer, LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
 import type { StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, SecretRequest, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, ChatAttachment, ClaudeContextBreakdown, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PastTurn, ChatItem } from '@oyakata/core'
 import type { TurnEnd, TurnSource, AgentGoal, CodexGoalChange, SavedFileProblem, SystemRoom, UpdateChannel, UpdateMode } from '@oyakata/core'
 import type { ChatFindHit } from './chatFindText'
@@ -376,6 +376,12 @@ export type McpListResult = { ok: true; servers: McpServerInfo[] } | { ok: false
 export type StreamMcpOp = { kind: 'status' } | { kind: 'reconnect'; name: string } | { kind: 'toggle'; name: string; enabled: boolean }
 export type StreamMcpResult = { ok: true; servers: LiveMcpServer[] } | { ok: false; error: string }
 export type McpResult = { ok: true } | { ok: false; error: string }
+export type CodexMcpListResult = { ok: true; servers: CodexMcpServer[] } | { ok: false; error: string }
+/** A change to the Codex servers in the person's own settings, which every folder has. */
+export type CodexMcpChange =
+  | { kind: 'add'; server: CodexMcpAdd }
+  | { kind: 'remove' | 'login' | 'logout'; name: string }
+  | { kind: 'switch'; name: string; on: boolean }
 
 export interface MemorySnapshot {
   freeBytes: number
@@ -388,6 +394,10 @@ export interface SessionAnnouncement {
   title: string
   reason: import('@oyakata/core').Attention
 }
+
+/** `failed`: the computer refused the last one. `unsupported`: it has nothing that shows any. */
+export type NotificationHealth = 'ok' | 'failed' | 'unsupported'
+export type NotificationTest = 'sent' | 'failed' | 'unsupported'
 
 export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, MachinesApi, PhoneApi, PullRequestsApi, SettingsFileApi, UsageApi, WorktreesApi {
   projectTools(folder: string): Promise<ProjectTools | null>
@@ -403,6 +413,9 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   mcpLogin(folder: string, name: string): Promise<McpResult>
   mcpLogout(folder: string, name: string): Promise<McpResult>
   mcpSwitch(folder: string, name: string, enabled: boolean): Promise<McpResult>
+  /** Codex's MCP servers in a folder, as Codex lists them. It starts none of them. */
+  codexMcpList(folder: string): Promise<CodexMcpListResult>
+  codexMcpChange(folder: string, change: CodexMcpChange): Promise<McpResult>
   /** Ask a running chat what fills its context without sending a message. */
   streamContext(sessionId: string): Promise<ClaudeContextBreakdown | null>
   /** Lets a running Claude chat work in one more folder. False when it did not take. */
@@ -633,6 +646,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
    * while apart, with room on the computer, one a window shows first).
    */
   goOnTurn(sessionId: string, shown: boolean, since?: number): Promise<boolean>
+  /** Whether a session the session host ran on with was waiting for that turn when the app went away, and waits for it still. */
+  waitsToGoOn(sessionId: string): Promise<boolean>
   /**
    * Asked again and again before the next agent of those started in turn starts (`since`: when
    * the window began to wait): true lets it start, decided for every window together (one at a
@@ -811,6 +826,12 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   onVendorSession(listener: (sessionId: string, vendorSessionId: string) => void): () => void
   /** Shows the computer's notification for a session (it finished, or needs the user). */
   notify(note: { sessionId: string; title: string; body: string }): void
+  /** Whether the computer showed the last notification, as far as it says. */
+  notificationHealth(): Promise<NotificationHealth>
+  /** Sends one to try, and tells what the computer said of it. */
+  testNotification(): Promise<NotificationTest>
+  /** Opens the computer's own settings for notifications (Windows and macOS). */
+  openNotificationSettings(): void
   /** Plays one of the app's notification sounds at a volume in percent, to try it. */
   playNotificationSound(sound: string, volume: number): void
   /** Puts the number of unread sessions on the taskbar button (`overlay` is its picture, a PNG data URL, for Windows). 0 takes it off. */

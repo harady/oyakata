@@ -121,11 +121,33 @@ Over a long use, the data folder holds mostly what the app keeps down by itself:
 
 Your conversations and drafts are never removed to make room.
 
+## Notifications do not arrive
+
+Open **Settings → General → Notifications** and select **Send a test notification**. If a line says that the computer did not show it, or nothing appears:
+
+- **Windows:** open **Settings → System → Notifications**. Turn on **Notifications**, and **Oyakata** in the list of apps. While **Do not disturb** is on, notifications wait in the notification center, and Oyakata is not told of it.
+- **macOS:** open **System Settings → Notifications → Oyakata** and turn on **Allow notifications**. A **Focus** holds them back without telling Oyakata; you can allow Oyakata in the settings of that Focus.
+- **Linux:** notifications need libnotify and a notification service, which most desktops have. Look at the notification settings of your desktop too: Oyakata is not told when it holds one back.
+- In Oyakata, check that **when an agent needs you** is set to **System notification**, and that the project is not muted (right-click its heading).
+
+Whether or not they arrive, a session that needs you turns bold, shows in **Your turn** and is counted on the taskbar button or the Dock. [Your phone](phone.md) can be told too.
+
 ## An update does not arrive
 
 1. Open **Settings → General → Updates** and select **Check for updates**. The line beside the version says what happened.
 2. **Could not reach the update server.** means the computer could not connect to GitHub: check the network, then try again.
 3. If it keeps failing, download the latest installer from [Releases](https://github.com/harady/oyakata/releases/latest) and run it over the installed app. Your sessions and settings are kept.
+
+## On a Mac, Restart opens the version from before, or nothing
+
+In 0.3.2 and earlier, this can happen when **Restart** is pressed within a few seconds of another check for updates. The update is not lost.
+
+- **The version from before opens:** wait until **Update … ready · Restart** is there again and press it once more.
+- **Nothing opens:** open Oyakata yourself. The update is in.
+
+Your sessions keep running either way.
+
+If the update still does not go in, let your agents finish what they are doing, quit Oyakata and open it again. Quitting ends the sessions that run.
 
 ## Prepare a problem report
 

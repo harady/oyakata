@@ -18,10 +18,11 @@
 // defensive: a line that cannot be understood is skipped, never fatal.
 
 import { parseAskQuestions, type AskQuestion, type AskSelection } from './agentPrompts.ts'
+import { browserToolAsk, type BrowserCommand } from './browserCommand.ts'
 import { denialMessage, parsePermissionRequest, type ApprovalAnswer, type ApprovalRequest } from './approval.ts'
 import type { AgentHookEvent } from './status.ts'
 import { isValidOptionValue, launchOptionArgv, startLaunchOptions, type LaunchOptions } from './launch.ts'
-import type { ChatItem } from './chat.ts'
+import type { ChatItem, ChatText } from './chat.ts'
 import { acpAgentArgs } from './acpAgents.ts'
 import type { Session } from './index.ts'
 import { isValidVendorSessionId } from './resume.ts'
@@ -59,10 +60,20 @@ export type ClaudeStreamEvent =
   | { kind: 'codex-plan-mode'; enabled: boolean; error?: string }
   /** The app allowed what Codex asked in the turn under way, as full access was chosen in it; off as the next turn starts. */
   | { kind: 'codex-allowed'; on: boolean }
+  /**
+   * A model or permission mode that was chosen is not allowed: by the organization's settings, or
+   * by settings that may be the person's `own`. `used`: the model that takes its place.
+   */
+  | { kind: 'option-refused'; vendor: 'claude' | 'codex'; option: 'model' | 'permission'; asked: string; used?: string; own?: true }
   /** The next message Claude Code predicts the person will send, offered after a turn. */
   | { kind: 'prompt-suggestion'; text: string }
   /** A new reply message started: drop the text shown while the previous one was written. */
-  | { kind: 'message-start'; messageId?: string }
+  | { kind: 'message-start'; messageId?: string; at?: number }
+  /**
+   * The reply being written was cut short, by a message or by Stop, and its conversation's file
+   * will never have it (Codex: Claude Code writes down what there is of one).
+   */
+  | { kind: 'reply-cut'; threadId: string; turnId?: string }
   | { kind: 'text-delta'; index: number; text: string }
   /** Chat input held at the transport until a regular Codex turn can start. */
   | { kind: 'send-queued'; pending: boolean }
@@ -75,7 +86,7 @@ export type ClaudeStreamEvent =
   /** The agent's plan, which the user approves or sends back (ExitPlanMode), asked the same way. */
   | { kind: 'plan'; requestId: string; toolUseId?: string; agentId?: string; input: Record<string, unknown>; plan: string }
   /** Any other tool Claude Code asks to use through `can_use_tool`. */
-  | { kind: 'permission'; requestId: string; toolName: string; toolUseId?: string; agentId?: string; input: Record<string, unknown>; suggestions: unknown[] }
+  | { kind: 'permission'; requestId: string; toolName: string; toolUseId?: string; agentId?: string; input: Record<string, unknown>; suggestions: unknown[]; /** See browserToolAsk. */ browser?: BrowserCommand | { ok: false; message: string } }
   /** Tools Claude ran in the turn are done: their results go back to the model next. */
   | { kind: 'tools-done' }
   /** Claude Code took back something it asked (the turn was stopped, or it was settled elsewhere). */
@@ -138,6 +149,7 @@ export function parseClaudeStreamLine(line: string): ClaudeStreamEvent[] {
     case 'system':
       if (o.subtype === 'compact_boundary') return compactedEvent(o)
       if (o.subtype === 'api_retry') return retryingEvent(o)
+      if (o.subtype === 'informational') return modelRefused(o.model_restriction)
       return o.subtype === 'init' ? initEvent(o) : claudeTaskSystemEvents(o)
     case 'stream_event':
       return o.parent_tool_use_id ? [] : streamEvent(o.event)
@@ -164,6 +176,26 @@ export function parseClaudeStreamLine(line: string): ClaudeStreamEvent[] {
     default:
       return []
   }
+}
+
+/** A model the organization's settings do not allow, as Claude Code says it (checked with 2.1.358). */
+function modelRefused(r: unknown): ClaudeStreamEvent[] {
+  const asked = isRecord(r) ? str(r.requested_model) : undefined
+  const used = isRecord(r) ? str(r.effective_model) : undefined
+  return asked ? [{ kind: 'option-refused', vendor: 'claude', option: 'model', asked, ...(used ? { used } : {}) }] : []
+}
+
+/**
+ * Why Claude Code did not take a change, when settings are why (checked with 2.1.358: "Model "opus"
+ * is restricted by your organization's settings. Using claude-opus-5-6 instead.", "Cannot set
+ * permission mode to auto: auto mode disabled by settings").
+ */
+export function claudeChangeRefused(change: { model: string } | { permission: string }, error: string | undefined): Extract<ClaudeStreamEvent, { kind: 'option-refused' }> | null {
+  if (!error) return null
+  if ('permission' in change) return /disabled by settings/i.test(error) ? { kind: 'option-refused', vendor: 'claude', option: 'permission', asked: change.permission, own: true } : null
+  if (!/restricted by your organization/i.test(error)) return null
+  const used = /\bUsing (\S+) instead/.exec(error)?.[1]
+  return { kind: 'option-refused', vendor: 'claude', option: 'model', asked: change.model, ...(used ? { used } : {}) }
 }
 
 /** Whether a user line hands the turn's own tool results back (not a subagent's). */
@@ -220,7 +252,8 @@ function controlRequest(o: Record<string, unknown>): ClaudeStreamEvent[] {
     if (questions.length) return [{ kind: 'question', requestId, ...from, input, questions }]
   }
   const suggestions = Array.isArray(r.permission_suggestions) ? r.permission_suggestions : []
-  return [{ kind: 'permission', requestId, toolName, ...from, input, suggestions }]
+  const browser = browserToolAsk(r)
+  return [{ kind: 'permission', requestId, toolName, ...from, input, suggestions, ...(browser ? { browser } : {}) }]
 }
 
 export type LiveMcpState = 'connected' | 'failed' | 'needs-auth' | 'pending' | 'disabled' | 'unknown'
@@ -664,6 +697,11 @@ export function claudeQuestionAnswerLine(
   return controlAnswer(event.requestId, { behavior: 'allow', updatedInput: { ...event.input, answers } })
 }
 
+/** Allows one use of a tool, as it was asked. */
+export function claudeAllowLine(requestId: string, input: Record<string, unknown>): string {
+  return controlAnswer(requestId, { behavior: 'allow', updatedInput: input })
+}
+
 /** Declines a question or a tool, with a message Claude Code passes on to the model. */
 export function claudeDenyLine(requestId: string, message: string): string {
   return controlAnswer(requestId, { behavior: 'deny', message })
@@ -679,6 +717,8 @@ export function claudeDenyLine(requestId: string, message: string): string {
 export interface StreamingReply {
   /** The reply's ID (`msg_…`), which its lines in the conversation file carry too. */
   messageId?: string
+  /** When it began (ms), when its agent says. */
+  at?: number
   /** Its text blocks by their index in the reply, in order. */
   blocks: { index: number; text: string }[]
   compactingSince?: number
@@ -713,7 +753,9 @@ export function reduceStreamingReply(prev: StreamingReply, event: ClaudeStreamEv
     case 'compaction-failed':
       return { blocks: prev.blocks, messageId: prev.messageId, compactionError: event.message, ...lasting(prev) }
     case 'message-start':
-      return event.messageId ? { messageId: event.messageId, blocks: [], ...lasting(prev) } : { blocks: [], ...lasting(prev) }
+      return event.messageId ? { messageId: event.messageId, ...(event.at !== undefined ? { at: event.at } : {}), blocks: [], ...lasting(prev) } : { blocks: [], ...lasting(prev) }
+    case 'reply-cut':
+      return prev.blocks.length ? { ...prev, blocks: [] } : prev
     case 'turn-end':
       if (!event.interrupted && !event.isError && prev.messageId && prev.blocks.some((b) => b.text.trim())) return { messageId: prev.messageId, blocks: prev.blocks, ended: true, ...lasting(prev) }
       return prev.allowed ? { blocks: [], allowed: true } : NO_STREAMING_REPLY
@@ -761,6 +803,53 @@ export function streamingReplyText(reply: StreamingReply, items: readonly ChatIt
   if (!shown.length) return []
   const recorded = reply.messageId ? items.flatMap((i) => (i.kind === 'text' && i.messageId === reply.messageId ? [i.text] : [])) : []
   return shown.filter((b) => !recorded.some((t) => t.startsWith(b.text.trimEnd()))).map((b) => b.text)
+}
+
+/** What there was of a reply cut short (see reply-cut), kept by the app to be shown in its place. */
+export interface CutReply {
+  threadId: string
+  turnId?: string
+  /** When the reply began (ms). */
+  at: number
+  item: ChatText
+}
+
+/** Takes what a reply had when it was cut; null when nothing was written yet. */
+export function cutReply(reply: StreamingReply, event: Extract<ClaudeStreamEvent, { kind: 'reply-cut' }>): CutReply | null {
+  const text = reply.blocks.map((b) => b.text).join('\n\n')
+  if (!reply.messageId || reply.at === undefined || !text.trim()) return null
+  return {
+    threadId: event.threadId,
+    ...(event.turnId ? { turnId: event.turnId } : {}),
+    at: reply.at,
+    item: { kind: 'text', id: `cut:${reply.messageId}`, text, messageId: reply.messageId },
+  }
+}
+
+/**
+ * The conversation with the replies cut short put back where they were: before the message that
+ * cut them, or before the word that their turn was interrupted. One the file has after all (by its
+ * ID, or a reply there that begins with the same words) is left out, as is one from before what is
+ * loaded of a long conversation. The message its turn began with is never the one that cut it, though
+ * its time can be the reply's own: the two are told by two clocks when Codex does not say when it began.
+ */
+export function withCutReplies(items: readonly ChatItem[], cuts: readonly CutReply[]): readonly ChatItem[] {
+  let out = items
+  for (const cut of cuts) {
+    if (out.some((i) => i.kind === 'text' && i.messageId === cut.item.messageId)) continue
+    const own = cut.turnId === undefined ? -1 : out.findIndex((i) => i.kind === 'user' && i.codexTurnId === cut.turnId)
+    const next = out.findIndex((i, n) => (i.kind === 'user' && n > own && i.at !== undefined && (own < 0 ? i.at > cut.at : i.at >= cut.at)) || (i.kind === 'notice' && cut.turnId !== undefined && i.id === cut.turnId))
+    if (next === 0 || !out.length) continue
+    let recorded = false
+    for (let i = (next < 0 ? out.length : next) - 1; i >= 0 && !recorded; i--) {
+      const item = out[i]!
+      if (item.kind === 'user') break
+      recorded = item.kind === 'text' && item.text.startsWith(cut.item.text.trimEnd())
+    }
+    if (recorded) continue
+    out = next < 0 ? [...out, cut.item] : [...out.slice(0, next), cut.item, ...out.slice(next)]
+  }
+  return out
 }
 
 /**

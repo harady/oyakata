@@ -1,0 +1,82 @@
+# Touches the app in random orders for a while, on GitHub's own Windows machines, and says what broke
+# (apps/desktop/e2e/random-walk.mjs). It runs only when asked for, never with the other checks:
+#
+#   gh workflow run random-walk.yml --ref <branch>                       four machines, 30 minutes each
+#   gh workflow run random-walk.yml --ref <branch> -f minutes=10 -f seed=12345
+#
+# Each machine walks from a seed of its own (the seed given, plus its number). One that finds a
+# problem writes the seed and the steps, then the fewest steps it found that break it the same way;
+# both are kept with the run for a week, and its summary says them. They are public: the stand-in
+# agents and their folders are made up.
+name: Random walk
+
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: 'How long each machine walks, in minutes'
+        default: '30'
+      seed:
+        description: 'The seed to start from (a number). Empty: one from the time'
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  walk:
+    name: walker ${{ matrix.walker }}
+    strategy:
+      fail-fast: false
+      matrix:
+        walker: [1, 2, 3, 4]
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Fetch Electron
+        working-directory: apps/desktop
+        run: node -e "require('electron')"
+      - run: pnpm build
+        env:
+          OYAKATA_E2E_TURN: '0'
+      - name: Walk
+        working-directory: apps/desktop
+        shell: bash
+        env:
+          MINUTES: ${{ inputs.minutes || '30' }}
+          SEED: ${{ inputs.seed }}
+          WALKER: ${{ matrix.walker }}
+          RUN: ${{ github.run_id }}
+        run: |
+          # As the screen checks do: a temporary folder by its long name, on the faster disk.
+          mkdir -p "$GITHUB_WORKSPACE/../../temp"
+          TEMP="$(cygpath -w "$(cd "$GITHUB_WORKSPACE/../../temp" && pwd)")"
+          export TEMP TMP="$TEMP"
+          case "$MINUTES" in ''|*[!0-9]*) echo "minutes is not a number"; exit 1 ;; esac
+          case "$SEED" in *[!0-9]*) echo "seed is not a number"; exit 1 ;; esac
+          # Each machine its own seed: one taken from the time on each could be the same.
+          start="${SEED:-$(( RUN % 1000000007 ))}"
+          seed=$(( start + WALKER ))
+          set +e
+          node e2e/random-walk.mjs --minutes "$MINUTES" --seed "$seed" --out "$GITHUB_WORKSPACE/.scratch/random-walk" 2>&1 | tee walk.log
+          code=${PIPESTATUS[0]}
+          { echo "### Walker $WALKER, seed $seed"; echo '```'; grep -E '^(FAIL|Nothing broke|Sent |Seed|Fewest|Try )' walk.log | head -40; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+      - name: Keep the steps
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: random-walk-${{ matrix.walker }}
+          path: .scratch/random-walk/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7

@@ -78,7 +78,7 @@ export function startTurn(sessionId: string, now = Date.now(), since = now): boo
   if (!mayStart({ now, lastAt: lastStartAt, room, roomAt, waitedMs })) return false
   lastStartAt = now
   if (waitedMs >= START_WAIT_TOLD_MS) {
-    console.warn(`[start] ${sessionId} starts after waiting ${Math.round(waitedMs / 1000)} s for room (busy ${room ? Math.round(room.busy * 100) : '?'}%, free ${room?.freeMB ?? '?'} MB)`)
+    console.info(`[start] ${sessionId} starts after waiting ${Math.round(waitedMs / 1000)} s for room (busy ${room ? Math.round(room.busy * 100) : '?'}%, free ${room?.freeMB ?? '?'} MB)`)
   }
   if (testRoomFile) appendFileSync(`${testRoomFile}.starts`, `${JSON.stringify({ sessionId, at: now })}\n`)
   return true

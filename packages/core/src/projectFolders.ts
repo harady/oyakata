@@ -20,7 +20,12 @@ type Place = Pick<Session, 'cwd' | 'worktree' | 'addedFolders'>
 function whereItWorks(session: Place, folder: string): string {
   const tree = session.worktree
   if (!tree) return folder
-  const [found] = [...(tree.existing ? [] : [tree]), ...(tree.others ?? [])].filter((o) => isFolderIn(folder, o.root)).sort((a, b) => b.root.length - a.root.length)
+  const trees = [...(tree.existing ? [] : [tree]), ...(tree.others ?? [])]
+  for (const { root, path, links } of trees) {
+    const link = links?.find((l) => isFolderIn(folder, l.folder) && isFolderIn(l.folder, folder))
+    if (link) return sameFolderIn(link.place, root, path)
+  }
+  const [found] = trees.filter((o) => isFolderIn(folder, o.root)).sort((a, b) => b.root.length - a.root.length)
   return found && !isFolderIn(folder, found.path) ? sameFolderIn(folder, found.root, found.path) : folder
 }
 
@@ -37,7 +42,10 @@ export function otherProjectFolders(settings: AppSettings | undefined, session: 
 }
 
 function foldersOf(settings: AppSettings | undefined, session: Place, wanted: (folder: string) => boolean): string[] {
-  const project = (projectPreference(settings, projectFolder(session))?.folders ?? []).filter(wanted).map((folder) => whereItWorks(session, folder))
+  const { openedAt } = session.worktree ?? {}
+  // As the page it was started from had them: by the path the project was opened at.
+  const set = (openedAt ? projectPreference(settings, openedAt) : undefined) ?? projectPreference(settings, projectFolder(session))
+  const project = (set?.folders ?? []).filter(wanted).map((folder) => whereItWorks(session, folder))
   // One added to the session is the folder that was picked, wherever the session's own worktree is.
   const added = (session.addedFolders ?? []).filter(wanted)
   return [...new Set([...project, ...added])].filter((folder) => !isFolderIn(folder, session.cwd))

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mayCheck, nextCheckAfter, onAvailable, onDownloaded, onFailed, onNothingNewer, onPreparing, onProgress, whileChecking } from './main/updateState.ts'
+import { downloadsOnMac, MAC_UNPACK_NONE, onMacUnpack, type MacUnpack, type MacUnpackEvent, mayCheck, nextCheckAfter, onAvailable, onDownloaded, onFailed, onNothingNewer, onPreparing, onProgress, whileChecking } from './main/updateState.ts'
 import type { UpdateStatus } from './shared/api.ts'
 
 test('a newer version than the one downloaded replaces it, the one ready offered meanwhile', () => {
@@ -48,4 +48,42 @@ test('a check that came to nothing is tried again soon, then by the hour', () =>
   const minutes = (failures: number, channel: 'stable' | 'latest'): number => nextCheckAfter(failures, channel) / 60_000
   assert.deepEqual([0, 1, 2, 3, 9].map((n) => minutes(n, 'latest')), [60, 10, 30, 60, 60])
   assert.deepEqual([0, 1, 2, 3, 9].map((n) => minutes(n, 'stable')), [240, 10, 30, 60, 60])
+})
+
+test('on a Mac, the version ready is not downloaded again; another one is', () => {
+  const ready: UpdateStatus = { kind: 'ready', version: '0.0.50' }
+  assert.equal(downloadsOnMac(ready, '0.0.50'), false)
+  assert.equal(downloadsOnMac(ready, undefined), false)
+  assert.equal(downloadsOnMac(ready, '0.0.51'), true)
+  // With nothing ready, what is found is downloaded as before.
+  assert.equal(downloadsOnMac({ kind: 'checking' }, '0.0.50'), true)
+})
+
+/** Goes through the events in turn; says each time whether to restart then. */
+const unpackWay = (events: MacUnpackEvent[]) => {
+  let state: MacUnpack = MAC_UNPACK_NONE
+  return events.map((event) => {
+    const next = onMacUnpack(state, event)
+    state = next.state
+    return next.restartNow
+  })
+}
+
+test('on a Mac, Restart while a newer version downloads installs the one ready at once', () => {
+  assert.deepEqual(unpackWay(['download', 'restart']), [false, true])
+})
+
+test('on a Mac, Restart while Squirrel unpacks waits, and restarts once it is unpacked', () => {
+  assert.deepEqual(unpackWay(['download', 'downloaded', 'restart', 'unpacked']), [false, false, false, true])
+  // Not asked for, none comes when it is unpacked.
+  assert.deepEqual(unpackWay(['download', 'downloaded', 'unpacked']), [false, false, false])
+})
+
+test('on a Mac, a restart asked for is forgotten when the way ends otherwise: none comes later unasked', () => {
+  // Squirrel's error, or no word from it in time, while the restart waits.
+  assert.deepEqual(unpackWay(['download', 'downloaded', 'restart', 'ended', 'download', 'downloaded', 'unpacked']), [false, false, false, false, false, false, false])
+  // A download that fails, then a later one unpacked.
+  assert.deepEqual(unpackWay(['download', 'restart', 'ended', 'download', 'downloaded', 'unpacked']), [false, true, false, false, false, false])
+  // Not unpacked on download (updates do not install on quit): Restart has electron-updater wait for it.
+  assert.deepEqual(unpackWay(['download', 'downloaded-unstaged', 'restart']), [false, false, true])
 })

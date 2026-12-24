@@ -135,7 +135,11 @@ test('reads commands, their output, subagents and whole messages from items', ()
     { kind: 'subagent', threadId: 't-1', agentThreadId: 't-2', name: 'reviewer', activity: 'started' },
   ])
   assert.deepEqual(item('completed', { type: 'subAgentActivity', id: 'c-2', kind: 'interacted', agentThreadId: 't-2', agentPath: '/root/reviewer' }), [])
-  assert.deepEqual(item('completed', { type: 'agentMessage', id: 'm-1', text: 'hello', phase: 'final_answer' }, 't-2'), [{ kind: 'agent-message', threadId: 't-2', text: 'hello' }])
+  assert.deepEqual(item('completed', { type: 'agentMessage', id: 'm-1', text: 'hello', phase: 'final_answer' }, 't-2'), [{ kind: 'reply-end', threadId: 't-2', itemId: 'm-1' }, { kind: 'agent-message', threadId: 't-2', text: 'hello' }])
+  assert.deepEqual(item('started', { type: 'agentMessage', id: 'm-2', text: '', startedAtMs: 1000 }), [{ kind: 'item-start', threadId: 't-1', itemId: 'm-2' }, { kind: 'reply-start', threadId: 't-1', itemId: 'm-2', at: 1000 }])
+  assert.deepEqual(item('completed', { type: 'plan', id: 'p-1', text: 'Do it' }), [{ kind: 'reply-end', threadId: 't-1', itemId: 'p-1' }])
+  assert.deepEqual(item('started', { type: 'userMessage', id: 'w-1', content: [] }), [{ kind: 'item-start', threadId: 't-1', itemId: 'w-1' }, { kind: 'message-taken', threadId: 't-1', turnId: 'u-1' }])
+  assert.deepEqual(item('completed', { type: 'userMessage', id: 'w-1', content: [] }), [])
   assert.deepEqual(item('started', { type: 'agentMessage', id: 'm-1', text: '' }, 't-2'), [{ kind: 'item-start', threadId: 't-2', itemId: 'm-1' }])
   // A request that failed and is tried again, and one that is not.
   assert.deepEqual(one('{"method":"error","params":{"threadId":"t-1","turnId":"u-1","willRetry":true,"error":{"message":"Reconnecting... 2/5"}}}'), { kind: 'retrying', threadId: 't-1', attempt: 2, max: 5 })
@@ -408,6 +412,16 @@ test('a conversation stopped by an error is at rest, as an idle one is', () => {
   assert.equal(codexThreadAtRest({ type: 'notLoaded' }), false)
   assert.equal(codexThreadAtRest(undefined), false)
   assert.equal(codexThreadAtRest('idle'), false)
+})
+
+test('a permission the requirements do not allow is told apart from other warnings', () => {
+  // As codex-cli 0.180.0 says them.
+  const said = 'Configured value for `approval_policy` is disallowed by requirements; falling back to required value OnRequest. Details: …'
+  const read = (method: string, params: object) => parseCodexServerLine(JSON.stringify({ method, params }))
+  assert.deepEqual(read('configWarning', { summary: said, details: null }), [{ kind: 'permission-refused' }])
+  assert.deepEqual(read('warning', { threadId: 't', message: said }), [{ kind: 'permission-refused' }])
+  assert.deepEqual(read('warning', { threadId: 't', message: 'Something else' }), [])
+  assert.deepEqual(read('configWarning', { summary: 'Configured value for `web_search_mode` is disallowed by requirements; …' }), [])
 })
 
 test('a thread whose workspace requests Codex reviews itself is not the preset that asks the person', () => {

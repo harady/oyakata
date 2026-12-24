@@ -13,6 +13,7 @@ import { runsElsewhere, sessionAccountFolder, savedSettings, sessionById, stateN
 import { botOfSession } from './bots'
 import { writeFileInPlaceSync } from './fileInPlace'
 import { readClaudeCompacted, readCodexInfo } from './chatWatch'
+import { sideloadRefused } from './claudeSideload.ts'
 import { claudeSessions, codexSessions, hiddenWindow, lastAgentInfo, ptys, send } from './mainContext'
 import { removeFolderSync } from './removeFolder'
 import { hostHookKeys } from './sessionHost'
@@ -203,7 +204,7 @@ export function codexGuidePointer(cwd: string, home = codexHome()): string | nul
  */
 export function withAgentGuide(command: string, req: SpawnRequest): string {
   if (!command || !hookSetup.cliBinDir) return command
-  if (req.vendor === 'claude' && hookSetup.guidePluginDir) return `${command} --plugin-dir ${quoteShellArg(hookSetup.guidePluginDir, process.platform)}`
+  if (req.vendor === 'claude' && hookSetup.guidePluginDir && !sideloadRefused()) return `${command} --plugin-dir ${quoteShellArg(hookSetup.guidePluginDir, process.platform)}`
   if (req.vendor === 'codex' && codexGuidePointer(req.cwd, userEnv(req.env).CODEX_HOME)) return `${command} -c ${quoteShellArg(codexGuideConfig(), process.platform)}`
   return command
 }
@@ -241,6 +242,10 @@ function commandClaudeSettings(req: SpawnRequest): { text: string; value: unknow
     return null
   }
 }
+
+const OWN_TOOLS_FILE = 'claude-mcp.json'
+/** Whether a Claude Code session was started with the app's own tools. */
+export const givenOwnTools = (sessionId: string): boolean => existsSync(join(sessionHooksDir(sessionId), OWN_TOOLS_FILE))
 
 /**
  * Adds status hooks to a vendor command and says where the status will come
@@ -283,7 +288,7 @@ export function withStatusHooks(req: SpawnRequest): { command: string; statusSou
     if (req.fastMode !== undefined) settings.fastMode = req.fastMode
     // The tools that ask the person for a secret and that show a figure: allowed, as all they do is show a card or a frame.
     // Only for a session shown as a chat: the card is drawn in the chat's input area, so one in a terminal would wait for nothing.
-    const secretServer = hookSetup.cliBinDir && req.stream ? claudeSecretServer(process.execPath, join(hookSetup.cliBinDir, CLI_SCRIPT_NAME)) : null
+    const secretServer = hookSetup.cliBinDir && req.stream && !sideloadRefused() ? claudeSecretServer(process.execPath, join(hookSetup.cliBinDir, CLI_SCRIPT_NAME)) : null
     const allow = [...(secretServer ? [CLAUDE_SECRET_TOOL, CLAUDE_HTML_TOOL] : []), ...(botPermissions?.allow ?? [])]
     if (allow.length || botPermissions?.additionalDirectories.length) {
       settings.permissions = { allow, ...(botPermissions?.additionalDirectories.length ? { additionalDirectories: botPermissions.additionalDirectories } : {}) }
@@ -294,7 +299,8 @@ export function withStatusHooks(req: SpawnRequest): { command: string; statusSou
     let mcpConfigFile: string | undefined
     if (secretServer) {
       // Added to the user's own servers, never in place of them (no --strict-mcp-config).
-      const mcpFile = join(dir, 'claude-mcp.json')
+      // The last --mcp-config holds for a name given twice (2.1.358), so this follows the command's own words.
+      const mcpFile = join(dir, OWN_TOOLS_FILE)
       writeFileSync(mcpFile, JSON.stringify(secretServer, null, 2), 'utf8')
       mcpConfigFile = mcpFile
       command += ` --mcp-config ${quoteShellArg(mcpFile, process.platform)}`

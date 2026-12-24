@@ -120,7 +120,9 @@ import { LaunchOptionFields, SignInNote, useAgentCheck, useAgentUpdate } from '.
 import { CopyTextButton } from './chatMarkdown'
 import type { AppInfo, MemorySnapshot, ProjectTools, UpdateStatus } from '../../shared/api'
 import { dateLocale, t, tAt } from './i18n'
+import { CodexMcpServers } from './codexMcpServers'
 import { McpServers } from './mcpServers'
+import { NotificationTry } from './notificationTry'
 import { InstructionFiles } from './instructionFilesList'
 import { SettingRow, SwitchRow } from './settingRow'
 import { SettingsFileSettings } from './settingsFile'
@@ -513,7 +515,8 @@ function GeneralGroup(props: { state: AppState; settings: AppSettings | undefine
       <SettingRow {...settingTarget('notifications')} name={t('Notifications')}
         note={window.oyakata.platform === 'darwin'
           ? t('Not sent for the session you are viewing while Oyakata is in the foreground. Unread sessions are shown in bold and counted on the Dock.')
-          : t('Not sent for the session you are viewing while Oyakata is in the foreground. Unread sessions are shown in bold and counted on the taskbar.')}>
+          : t('Not sent for the session you are viewing while Oyakata is in the foreground. Unread sessions are shown in bold and counted on the taskbar.')}
+        below={<NotificationTry />}>
         <div className="checks">
           {NOTIFICATION_EVENTS.map(({ key, reason, label }) => (
             <label key={key} className="check">
@@ -1307,8 +1310,10 @@ function ProjectToolsSettings({ state }: { state: AppState }) {
         {tools === null && <p className="hint" role="status">{t('Project tools could not be read.')}</p>}
         {tools && <>
           <p className="hint">{t('Read-only project declarations. The agent determines which entries it loads.')}</p>
-          <h4>{t('MCP servers')}</h4>
+          <h4>{t('MCP servers: {agent}', { agent: 'Claude Code' })}</h4>
           <McpServers folder={folder} declared={tools.servers} />
+          <h4>{t('MCP servers: {agent}', { agent: 'Codex' })}</h4>
+          <CodexMcpServers state={state} folder={folder} />
           <h4>{t('Skills')}</h4>
           {tools.skills.length ? <ul>{tools.skills.map(({ name, source }) => <li key={`${source}/${name}`}>{name} · <code>{source}</code></li>)}</ul>
             : <p className="hint">{t('No project skills found.')}</p>}

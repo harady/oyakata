@@ -10,7 +10,7 @@ import { forgetApprovalAgent, pendingApprovals, releaseSession } from './approva
 import { openScheduleAsks, releaseScheduleHere } from './scheduleHere'
 import { releaseSecrets } from './secrets'
 import { releaseBrowser } from './agentBrowser'
-import { agentsWorkingChanged, appState, isWorkingStatus, noteWorking, savedSettings, sessionAccountFolder, sessionById } from './appState'
+import { agentsWorkingChanged, appState, isWorkingStatus, noteRanOn, noteWorking, savedSettings, sessionAccountFolder, sessionById } from './appState'
 import { notePrompt, noteStatus } from './attention'
 import { botOfSession } from './bots'
 import { claudeWrote } from './chatRead'
@@ -43,6 +43,7 @@ import { machineEnv, machineHelper, machineProgram, machineSystem, putMachineFil
 import { hookEndpoints } from '../host/hookServer'
 import type { Machine } from './machineStart'
 import { mailSessionStopped, mailStatusChanged, mailTakenUp } from './sessionMail'
+import { noteSideloadRefused, saysSideloadRefused, SIDELOAD_WORDS_MAX, sideloadRefused } from './claudeSideload.ts'
 import { AGENT_VENDORS, codexGuidePointer, hookSetup, lastContext, lastStatusLine, onStatusLine, removeHookSettings, sessionEnvWithCli, sessionHooksDir, userEnv, withAgentGuide, withFarCodexHooks, withStatusHooks } from './sessionHooks'
 import { quitState } from './quit'
 import { shellFor, withoutShell } from './shellLaunch'
@@ -53,6 +54,9 @@ import { sameFolder, worktreeForSetup } from './worktrees'
 
 /** Junie's own variable: the folder is trusted for this run. https://junie.jetbrains.com/docs/environment-variables.html */
 const JUNIE_TRUST = 'JUNIE_TRUST_PROJECT'
+
+/** Why an agent left running was not taken up, when nothing is wrong: its page starts it at once, loading its conversation. */
+export const STARTED_AGAIN = 'Started again'
 
 export function stopCodexProcess(p: Terminal): Promise<boolean> {
   return new Promise((done) => {
@@ -117,7 +121,7 @@ export function createSessionRuntime() {
     // it is ended, and the session starts again, loading its conversation, which replays it.
     if (req.stream && acpAgentArgs(req.vendor)) {
       await endLeft(got.terminal)
-      return { ok: false, error: 'Started again' }
+      return { ok: false, error: STARTED_AGAIN }
     }
     // Told to the page again; what the agent was started with stays.
     giveFolders(req, !!req.stream || terminalTakesFolders(req.vendor))
@@ -647,7 +651,7 @@ export function createSessionRuntime() {
       const showThinking = claudeShowsThinking(version)
       // The next message it predicts, unless turned off in Settings (an older one refuses the option).
       const promptSuggestions = suggestsPrompts(savedSettings()) && claudeOffersSuggestions(version)
-      const streamArgs = [...claudeStreamArgs({ ...stream, ...(settingsFile ? { settingsFile } : {}), ...(mcpConfigFile ? { mcpConfigFile } : {}), ...(hookSetup.guidePluginDir && hookSetup.cliBinDir ? { pluginDir: hookSetup.guidePluginDir } : {}), showThinking, promptSuggestions }), ...folderArgs('claude', folders)]
+      const streamArgs = [...claudeStreamArgs({ ...stream, ...(settingsFile ? { settingsFile } : {}), ...(mcpConfigFile ? { mcpConfigFile } : {}), ...(hookSetup.guidePluginDir && hookSetup.cliBinDir && !sideloadRefused() ? { pluginDir: hookSetup.guidePluginDir } : {}), showThinking, promptSuggestions }), ...folderArgs('claude', folders)]
       // Read as it would start: the command's words, then the mode chosen and its settings file
       // (the last --settings and the last mode are the ones that hold).
       if (startForbidden(req, [...commandWords(base), ...streamArgs], req.cwd)) {
@@ -834,19 +838,24 @@ export function createSessionRuntime() {
               (source) => notePrompt(req.sessionId, source),
               retainedCodexThread(req),
             )
-          : streamStarted(req.sessionId, p, page, (payload) => onStatusLine(payload, req.sessionId), req.stream.resume ?? req.stream.sessionId)
+          : streamStarted(req.sessionId, p, page, (payload) => onStatusLine(payload, req.sessionId), req.stream.resume ?? req.stream.sessionId, req.adopt ? undefined : req.stream.options?.permission)
       ptys.set(req.sessionId, p)
       const startedAt = Date.now()
       const stopsAtStart = stops.get(req.sessionId) ?? 0
       exitedSessions.delete(req.sessionId)
       // Started at the page's size; one taken up from the session host is at the size it had.
-      if (req.adopt) terminalSizes.delete(req.sessionId)
+      if (req.adopt) {
+        terminalSizes.delete(req.sessionId)
+        noteRanOn(req.sessionId)
+      }
       else terminalSizes.set(req.sessionId, { cols: Math.max(req.cols, 2), rows: Math.max(req.rows, 2) })
       statusSources.set(req.sessionId, statusSource)
       sessionFolders.set(req.sessionId, req.cwd)
       refreshChatFolders()
       endedAgents.delete(req.sessionId)
       markTails.delete(req.sessionId)
+      /** What a Claude Code just started says first: whether it refuses what the app adds (see claudeSideload.ts). */
+      let firstWords: string | null = req.vendor === 'claude' && !req.adopt && !withoutExtras.has(req) ? '' : null
       let replayClaudeTasks = req.adopt && req.vendor === 'claude'
       let replayCodexAsks = req.adopt && req.vendor === 'codex'
       p.onData((data, again, size) => {
@@ -866,10 +875,12 @@ export function createSessionRuntime() {
           }
           return
         }
+        if (!again && firstWords !== null && firstWords.length < SIDELOAD_WORDS_MAX) firstWords += data
         // The agent's shell says it has ended: kept here until the agent is started again.
         if (!again && req.vendor !== 'shell' && ptys.get(req.sessionId) === p && !endedAgents.has(req.sessionId)) {
           const read = readAgentEndedMark(markTails.get(req.sessionId) ?? '', data)
           if (read.seen) {
+            if (firstWords !== null && saysSideloadRefused(firstWords)) return startWithoutExtras(req)
             endedAgents.add(req.sessionId)
             mailSessionStopped(req.sessionId)
             markTails.delete(req.sessionId)
@@ -909,6 +920,7 @@ export function createSessionRuntime() {
         else if (streamed) streamEnded(req.sessionId, p)
         // A restart may already have replaced this process; only clean up our own.
         if (ptys.get(req.sessionId) !== p) return
+        if (streamed && firstWords !== null && saysSideloadRefused(error ?? '')) return startWithoutExtras(req)
         // An agent that ended without being asked to: kept for when it is asked about later (its
         // pane shows why only while it is open).
         const again = reconnecting(req.sessionId)
@@ -927,6 +939,32 @@ export function createSessionRuntime() {
           win.webContents.send('pty:exit', req.sessionId, exitCode, error, viewers.get(req.sessionId)?.has(pageId) ? tail : undefined)
         }
       })
+  }
+
+  /** The starts made again without what the app adds: not made a third time. */
+  const withoutExtras = new WeakSet<SpawnRequest>()
+
+  /** Claude Code refused what the app adds to its command (see claudeSideload.ts): started again without it. */
+  function startWithoutExtras(asked: SpawnRequest): void {
+    const { sessionId } = asked
+    console.warn(`${sessionId}: an administrator's settings refuse the app's guide and tools (disableSideloadFlags): started again without them`)
+    noteSideloadRefused()
+    const req = { ...asked }
+    withoutExtras.add(req)
+    const start = async (): Promise<SpawnReply> => {
+      // A chat's process has ended by now; a terminal's shell is still open.
+      const ended = req.stream ? killSession(sessionId, true) : stopSession(sessionId, true)
+      const stopped = stops.get(sessionId) ?? 0
+      await ended
+      if ((stops.get(sessionId) ?? 0) !== stopped) return { ok: false, error: 'Stopped before it started' }
+      removeHookSettings(sessionId)
+      const reply = await (req.stream ? startStream(req) : startTerminal(req))
+      if (!reply.ok && (stops.get(sessionId) ?? 0) === stopped) sayEnded(sessionId, reply.error)
+      return reply
+    }
+    const reply = start().catch((err): SpawnReply => ({ ok: false, error: err instanceof Error ? err.message : String(err) }))
+    starting.set(sessionId, reply)
+    void reply.finally(() => starting.get(sessionId) === reply && starting.delete(sessionId))
   }
 
   /**
@@ -970,6 +1008,16 @@ function endedAway({ id, status = 'not-started', source }: AwaySession): void {
   mobileChanged()
 }
 
+/** Tells every window and the phone that a session has ended (`error`: why), when its own exit says nothing. */
+function sayEnded(sessionId: string, error?: string): void {
+  exitedSessions.add(sessionId)
+  send('agent:status', sessionId, 'exited', 'none', false)
+  for (const { win, pageId } of openWindows()) {
+    win.webContents.send('pty:exit', sessionId, null, error, viewers.get(sessionId)?.has(pageId) ? '' : undefined)
+  }
+  mobileChanged()
+}
+
 /**
  * As stopSession, for a session that stays where it is shown (stopped in the Resource manager): once
  * it has ended, however long that took, every window and the phone say so, and it can be started
@@ -979,12 +1027,7 @@ export function endSession(sessionId: string): Promise<boolean> {
   const tell = (): void => {
     // Started again meanwhile.
     if (ptys.has(sessionId) || starting.has(sessionId)) return
-    exitedSessions.add(sessionId)
-    send('agent:status', sessionId, 'exited', 'none', false)
-    for (const { win, pageId } of openWindows()) {
-      win.webContents.send('pty:exit', sessionId, null, undefined, viewers.get(sessionId)?.has(pageId) ? '' : undefined)
-    }
-    mobileChanged()
+    sayEnded(sessionId)
   }
   const p = ptys.get(sessionId)
   p?.onExit(tell)

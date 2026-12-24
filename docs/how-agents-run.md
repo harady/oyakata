@@ -14,6 +14,14 @@ Grok Build's status in a terminal is read from the record it keeps of the conver
 
 Antigravity's status in a terminal is estimated from the terminal itself: **Working** after you press Enter, and **Done** once the output has stopped for a few seconds. An estimated **Done** only means the agent went quiet: it may have finished, or be asking you something. Grok Build sessions use the same estimate until their record says more.
 
+## Settings of your organization
+
+An administrator may decide settings of Claude Code for everyone (managed settings). Oyakata starts Claude Code with them in force and never works around them.
+
+Where they refuse plugins and tool servers given on the command line (`disableSideloadFlags`), Oyakata starts Claude Code again without its own: the guide to the `oyakata` command, and in a chat the card for a secret, figures shown in the chat and the browser tab. The rest works as usual.
+
+When a model or permission mode you chose is not allowed there, Claude Code and Codex use another one, and the chat says in one line which was refused. A terminal shows what the agent itself says.
+
 ## Resume
 
 Claude Code, Codex and Grok Build sessions remember their conversation ID and resume it the next time the app starts (`claude --resume <id>`, `codex resume <id>`, `grok --resume <id>`). For Codex, the ID is read from the session file Codex writes under `~/.codex/sessions` (or `$CODEX_HOME/sessions`). Antigravity resumes by ID too (`agy --conversation <id>`) when the ID is known, and otherwise continues the latest conversation of the folder (`agy --continue`) in the session that worked there last. Other agents start fresh. **New conversation in this session**, in the tab's right-click menu, starts over in the same folder.
