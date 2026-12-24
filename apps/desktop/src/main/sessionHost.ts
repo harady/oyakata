@@ -1009,15 +1009,19 @@ async function connectToNotedHost(info: Partial<HostInfo>, ms: number | null = H
   if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0 || !alive(pid) || typeof pipe !== 'string' || typeof token !== 'string') return null
   hideInLog(token)
   for (;;) {
-    let busy = false
+    let listens = false
     const socket = connect(pipe)
-    socket.once('connect', () => reached?.(pid))
+    // Closed again without an answer: a host held up as it was greeted cuts off whoever it has not read in time.
+    socket.once('connect', () => {
+      listens = true
+      reached?.(pid)
+    })
     // Neither gone nor refused: it has more waiting to connect than it takes.
-    socket.once('error', (err: NodeJS.ErrnoException) => (busy = err.code !== 'ENOENT' && err.code !== 'ECONNREFUSED'))
+    socket.once('error', (err: NodeJS.ErrnoException) => (listens ||= err.code !== 'ENOENT' && err.code !== 'ECONNREFUSED'))
     const hello = await greet(socket, token, ms)
     if (hello?.pid === pid) return { socket, hello }
     socket.destroy()
-    if (ms !== null || !busy || !alive(pid) || hostUnavailable) return null
+    if (ms !== null || hello || !listens || !alive(pid) || hostUnavailable) return null
     await new Promise((done) => setTimeout(done, 1000))
   }
 }
@@ -1573,11 +1577,12 @@ export async function restartSessionHost(ms: number, beforeEnd: (ids: string[]) 
 
 /** Stops the host and waits for it to end (see stopSessionHostAndWait), leaving the app free to start another. */
 function endHost(ms: number): Promise<void> {
-  const proc = hostProcess ?? lastHost ?? notAnswering
+  // One lost before may have ended already, while another is waited for.
+  const proc = [hostProcess, notAnswering, lastHost].find((p) => p?.running())
   const asked = connection && !connection.closed ? connection : null
   connection = null
   hostProcess = null
-  if (!proc || !proc.running()) {
+  if (!proc) {
     asked?.stop()
     return Promise.resolve()
   }

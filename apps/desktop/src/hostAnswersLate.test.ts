@@ -35,19 +35,21 @@ const { HOST_PROTOCOL } = await import('./shared/hostProtocol.ts')
 
 const script = join(dir, 'host.mjs')
 writeFileSync(script, `import { createServer } from 'node:net'
-const [pipe, ms] = process.argv.slice(2)
+const [pipe, ms, cutOff] = process.argv.slice(2)
+let cut = Number(cutOff)
 createServer((socket) => {
   socket.on('error', () => {})
+  if (cut-- > 0) return void setTimeout(() => socket.destroy(), 100)
   if (Number(ms)) socket.once('data', () => setTimeout(() => socket.write(JSON.stringify({ t: 'hello', pid: process.pid, protocol: ${HOST_PROTOCOL}, terminals: [{ id: 's_1', pid: 7 }], keepsStatus: true, reads: true, fingerprint: '' }) + '\\n'), Number(ms)))
 }).listen(pipe, () => console.log('ready'))
 `)
 
-/** A host left running that answers after `ms`, or never (0). */
-async function left(name: string, ms: number): Promise<{ p: ChildProcess; note: string }> {
+/** A host left running that answers after `ms`, or never (0). It closes the first `cutOff` connections unanswered. */
+async function left(name: string, ms: number, cutOff = 0): Promise<{ p: ChildProcess; note: string }> {
   const data = join(dir, name)
   mkdirSync(data)
   const pipe = hostPipePath(`oyakata-late-${process.pid}-${name}`, data)
-  const p = spawn(process.execPath, [script, pipe, String(ms)], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
+  const p = spawn(process.execPath, [script, pipe, String(ms), String(cutOff)], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
   programs.push(p)
   await new Promise((done) => p.stdout!.once('data', done))
   const note = join(data, 'session-host.json')
@@ -60,6 +62,13 @@ const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
 
 test('one that answers late is taken up', async () => {
   const { p } = await left('late', 5000)
+  assert.deepEqual(await prepareSessionHost(), ['s_1'])
+  p.kill()
+  await wait(500)
+})
+
+test('one that closes the connection without an answer, and runs on, is tried again', async () => {
+  const { p } = await left('cut', 10, 2)
   assert.deepEqual(await prepareSessionHost(), ['s_1'])
   p.kill()
   await wait(500)
