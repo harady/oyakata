@@ -112,7 +112,7 @@ if (windows) {
   // Its settings, when asked for them; else what it is given is run here, unless the machine is away.
   writeFileSync(join(root, 'ours', 'ssh'), `#!/bin/sh
 if [ "$1" = -G ]; then printf 'user me\\nhostname dev-box\\nidentityfile ~/.ssh/id_ed25519\\n'; if [ -e '${jumps}' ]; then echo 'proxyjump gate'; fi; exit 0; fi
-echo "\${SSH_ASKPASS_REQUIRE:-asks} $*" | tr '\\n' ' ' | cut -c1-2000 >> '${tries}'
+printf '%s\\n' "$(echo "\${SSH_ASKPASS_REQUIRE:-asks} $*" | tr '\\n' ' ' | cut -c1-2000)" >> '${tries}'
 if [ -e '${refuses}' ]; then cat '${refuses}' >&2; exit 255; fi
 if [ -e '${down}' ]; then echo 'ssh: connect to host dev-box port 22: Network is unreachable' >&2; exit 255; fi
 for last; do :; done
