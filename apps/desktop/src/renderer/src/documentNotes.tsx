@@ -7,6 +7,7 @@ import { Children, createContext, isValidElement, useContext, useMemo, useState,
 import { blockWords, findNoteBlock, markDocument, NOTE_QUOTE_CHARS, placeInDocument, type DiffNote, type DocumentBlock } from '@oyakata/core'
 import { NoteCard, NoteEditor, NotesBar, type NoteTarget } from './diffNotes'
 import { t } from './i18n'
+import { keptWords } from './keptWords'
 
 /** What a document is given to keep notes on it. */
 export interface DocumentNotes {
@@ -71,15 +72,35 @@ export function readBlocks(blocks: DocumentBlock[], linesBefore: number) {
 interface Draft extends Pick<DiffNote, 'line' | 'text' | 'place' | 'quote'> {
   key: number
   body: string
+  /** Written before the app was opened again. */
+  left?: boolean
 }
 /** The new notes being written, by file. (Changes to notes there are: see NoteEditor.) */
 const writing = new Map<string, Draft[]>()
+/** The same over a restart, but for boxes with nothing in them. */
+const unfinished = keptWords('oyakata.documentNoteDrafts')
 let nextDraft = 0
 
 function writingIn(path: string): Draft[] {
-  const now = writing.get(path) ?? []
+  const now = writing.get(path) ?? readUnfinished(unfinished.get(path))
   writing.set(path, now)
   return now
+}
+
+function readUnfinished(text: string | undefined): Draft[] {
+  try {
+    const list = JSON.parse(text ?? '[]') as unknown
+    return (Array.isArray(list) ? (list as Partial<Draft>[]) : []).flatMap((d) =>
+      d && typeof d.body === 'string' && typeof d.text === 'string' && typeof d.line === 'number' ? [{ ...(d as Draft), key: ++nextDraft, left: true }] : [])
+  } catch {
+    return []
+  }
+}
+
+function keepUnfinished(path: string, drafts: readonly Draft[]): void {
+  const written = drafts.filter((d) => d.body.trim()).map(({ key: _key, left: _left, ...d }) => d)
+  if (written.length) unfinished.set(path, JSON.stringify(written))
+  else if (unfinished.has(path)) unfinished.delete(path)
 }
 
 // ---- The pieces --------------------------------------------------------------------------------
@@ -169,6 +190,7 @@ export function DocumentWithNotes({ path, notes, blocks, children, bar }: {
   const drop = (draft: Draft) => {
     const at = drafts.indexOf(draft)
     if (at >= 0) drafts.splice(at, 1)
+    keepUnfinished(path, drafts)
     redraw()
   }
   const lineOf = (note: DiffNote) => {
@@ -180,10 +202,13 @@ export function DocumentWithNotes({ path, notes, blocks, children, bar }: {
       onEdit={(body) => notes.edit(note.id, body)} onResolve={(resolved) => notes.resolve(note.id, resolved)} onRemove={() => notes.remove([note.id])} />
   )
   const box = (draft: Draft) => (
-    <NoteEditor key={draft.key} initial={draft.body} saveLabel={t('Add note')} quote={draft.quote}
-      onChange={(body) => { draft.body = body }}
+    <NoteEditor key={draft.key} initial={draft.body} saveLabel={t('Add note')} quote={draft.quote} left={draft.left === true}
+      onChange={(body) => {
+        draft.body = body
+        keepUnfinished(path, drafts)
+      }}
       onSave={(body) => {
-        const { key: _key, ...note } = draft
+        const { key: _key, left: _left, ...note } = draft
         notes.add({ ...note, body })
         drop(draft)
       }}

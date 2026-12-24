@@ -16,6 +16,7 @@ import {
   watchMessage,
   watchUntil,
   PULL_REQUEST_SIGNALS,
+  WATCH_LONGEST_MS,
   type AutoFixAsk,
   type AutoFixComment,
   type PullRequestEvent,
@@ -65,8 +66,8 @@ export interface WatchDeps {
   online?: () => boolean
   /** Reads the pull requests of one repository, all in one round; a number missing from the answer could not be read. */
   read: (root: string, numbers: number[]) => Promise<Map<number, WatchRead>>
-  /** Wakes the bot with the text; false when it cannot be woken now (it is tried again at the next look). */
-  wake: (by: string, text: string) => boolean | Promise<boolean>
+  /** Wakes the bot with the text; false when it cannot be woken now (it is tried again at the next look, unless this is the `last` it is told). */
+  wake: (by: string, text: string, last?: boolean) => boolean | Promise<boolean>
   /** A watch is over (the pull request ended, or the watch did), after what it had to say was sent. */
   ended?: (watch: StoredWatch, why: WatchEnd) => void
   /** Auto-fix, for the watches of sessions: what they ask is put to the session's agent. */
@@ -86,6 +87,15 @@ const NO_END = Number.MAX_SAFE_INTEGER
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const ints = (v: unknown): number[] => (Array.isArray(v) ? v.filter((n): n is number => Number.isSafeInteger(n)) : [])
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string') : [])
+
+/**
+ * The version of the file. Versions of the app that wrote 1 dropped the watches of tasks at every start:
+ * what theirs remember may be long past.
+ */
+const FILE_VERSION = 2
+
+/** A task that waits for a pull request, as far as its watch goes. */
+export interface WaitingTask { id: string; cwd: string; number: number; signals?: readonly PullRequestSignal[] }
 
 /** One piece of held news as kept, checked. */
 function parseEvent(value: unknown): PullRequestEvent[] {
@@ -136,6 +146,7 @@ export class PullRequestWatches {
   private readonly folds = new Map<string, WakeFold>()
   private timer: ReturnType<typeof setInterval> | null = null
   private looking = false
+  private again = false
   private file: string | null = null
 
   private readonly deps: WatchDeps
@@ -156,10 +167,31 @@ export class PullRequestWatches {
     const kept = isRecord(raw) && Array.isArray(raw.watches) ? raw.watches : []
     this.list = kept.flatMap((w) => {
       const watch = parseWatch(w)
-      return watch && exists(watch.by) ? [watch] : []
+      if (!watch || !exists(watch.by)) return []
+      // One not looked at for who knows how long begins anew: what came meanwhile starts nothing now.
+      if (taskOfWatcher(watch.by) && !(isRecord(raw) && Number(raw.version) >= FILE_VERSION)) {
+        const { held: _old, ...rest } = watch
+        const now = this.deps.now()
+        return [{ ...rest, memory: newWatchMemory(), until: watch.until > now ? watch.until : watchUntil(now, WATCH_LONGEST_MS) }]
+      }
+      return [watch]
     })
     for (const w of this.list) if (w.held) this.folds.set(w.id, { lastWakeAt: 0, held: [...w.held] })
     this.arm()
+  }
+
+  /**
+   * Watches again for the tasks that wait for a pull request with no watch kept: earlier versions of the app
+   * lost them. Each begins with its pull request as it is at the next look, so nothing past starts a run.
+   */
+  async watchTasksAgain(waiting: () => WaitingTask[], rootOf: (folder: string) => Promise<string | null>): Promise<void> {
+    const without = () => waiting().filter((t) => !this.list.some((w) => w.by === taskWatcher(t.id)))
+    for (const task of without()) {
+      const root = await rootOf(task.cwd).catch(() => null)
+      // Changed, removed or watched meanwhile: left as it is.
+      if (!root || !without().some((t) => t.id === task.id && t.cwd === task.cwd && t.number === task.number)) continue
+      this.add({ root, number: task.number, by: taskWatcher(task.id), signals: task.signals, forMs: WATCH_LONGEST_MS })
+    }
   }
 
   all(): readonly StoredWatch[] {
@@ -257,7 +289,14 @@ export class PullRequestWatches {
     } finally {
       this.looking = false
       this.arm()
+      if (this.again) this.lookSoon()
     }
+  }
+
+  /** Looks now, or once more after the look going on. */
+  lookSoon(): void {
+    this.again = this.looking
+    if (!this.looking && this.list.length) void this.look()
   }
 
   /** One look for a session's Auto-fix: what is to be answered goes to its agent when it waits, and only then is it counted. */
@@ -294,6 +333,8 @@ export class PullRequestWatches {
     let events: PullRequestEvent[] = []
     if (!read) {
       end = this.deps.online?.() === false ? undefined : noteReadFailure(w.memory)
+      // A task's that began anew and was not read since is tried until its time is up: to end sooner would start an agent just after an update.
+      if (end && !w.memory.started && taskOfWatcher(w.by)) end = undefined
       if (!end && now >= w.until) end = 'expired'
     } else {
       const look = lookAtWatch(w, w.memory, read.snapshot, now)
@@ -318,7 +359,7 @@ export class PullRequestWatches {
     if (fold.held.length) w.held = [...fold.held]
     else delete w.held
     if (end) {
-      if (end !== 'ended') await Promise.resolve(this.deps.wake(w.by, watchEndMessage(pr, end))).catch(() => false)
+      if (end !== 'ended') await Promise.resolve(this.deps.wake(w.by, watchEndMessage(pr, end), true)).catch(() => false)
       this.list = this.list.filter((x) => x !== w)
       this.folds.delete(w.id)
       try {
@@ -347,7 +388,7 @@ export class PullRequestWatches {
   private keep(): void {
     if (!this.file) return
     try {
-      writeFileInPlaceSync(this.file, JSON.stringify({ version: 1, watches: this.list }))
+      writeFileInPlaceSync(this.file, JSON.stringify({ version: FILE_VERSION, watches: this.list }))
     } catch (err) {
       console.warn('Oyakata could not keep the pull requests watched:', err)
     }

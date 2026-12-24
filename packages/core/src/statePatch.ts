@@ -9,7 +9,7 @@
 // item (by id) and field by field; anything else is a field of the state, set whole.
 
 /** The lists of the state whose items have ids and are patched one by one. */
-const LISTS = ['sessions', 'workbenches', 'diffNotes', 'browserPages', 'pageNotes', 'farConversations'] as const
+const LISTS = ['sessions', 'workbenches', 'diffNotes', 'browserPages', 'pageNotes', 'farConversations', 'archivedWorkbenches'] as const
 type ListName = (typeof LISTS)[number]
 
 /** What changed in one of the state's lists. */
@@ -36,6 +36,7 @@ export interface StatePatch {
   browserPages?: ListPatch
   pageNotes?: ListPatch
   farConversations?: ListPatch
+  archivedWorkbenches?: ListPatch
 }
 
 type Obj = Record<string, unknown>
