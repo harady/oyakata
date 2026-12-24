@@ -56,6 +56,7 @@ export const terminal: Readonly<Record<string, string>> = {
   '{n} sessions are working. Quit anyway? They stop now, and are asked to go on when Oyakata starts again.': '{n} 件のセッションが作業中です。それでも終了しますか？ いったん止まり、次に Oyakata を起動したときに、続きを頼みます。',
   '1 session is working. Restart to update anyway? It stops now, and is asked to go on once Oyakata is back.': '1 件のセッションが作業中です。それでもアップデートのために再起動しますか？ いったん止まり、再起動のあとに、続きを頼みます。',
   '{n} sessions are working. Restart to update anyway? They stop now, and are asked to go on once Oyakata is back.': '{n} 件のセッションが作業中です。それでもアップデートのために再起動しますか？ いったん止まり、再起動のあとに、続きを頼みます。',
+  'process stopped': 'プロセスを停止しました',
   'process exited with code {code}': 'プロセスが終了しました（コード {code}）',
   'resuming the previous conversation': '前の会話を再開中',
   'Oyakata restarted while you were working, so your work stopped partway. Please continue from where you left off.': 'Oyakata が再起動したため、作業が途中で止まりました。止まったところから続けてください。',

@@ -105,6 +105,8 @@ const binHere = join(userData, 'bin')
 mkdirSync(binHere)
 writeFileSync(join(binHere, 'claude-stand-in.mjs'), agent)
 let env = { HOME: userData, USERPROFILE: userData }
+/** What the machine finds its programs by, changed only while the app runs. */
+let usePath = () => {}
 let restore = () => {}
 let home, there, inThere
 /** Ends every connection to the machine, as when the network goes, and the file whose being there has a checkout there wait. */
@@ -132,7 +134,7 @@ if (windowsHost) {
   write(`${tools}/package.json`, '{"type":"module"}')
   const pathBefore = powershell("[Environment]::GetEnvironmentVariable('Path', 'User')")
   const setPath = (path) => powershell(`[Environment]::SetEnvironmentVariable('Path', ${path ? text(path) : '$null'}, 'User')`)
-  setPath(`${tools.replaceAll('/', '\\')};${pathBefore}`)
+  usePath = () => setPath(`${tools.replaceAll('/', '\\')};${pathBefore}`)
   restore = () => setPath(pathBefore)
   git(local, 'bundle', 'create', join(userData, 'first.bundle'), 'main')
   write(`${tools}/first.bundle`, readFileSync(join(userData, 'first.bundle')))
@@ -254,7 +256,7 @@ const launch = () => electron.launch({
 })
 const hereNow = () => JSON.stringify([git(local, 'status', '--porcelain=v2', '--branch'), git(local, 'for-each-ref'), git(local, 'stash', 'list'), readFileSync(recordHere, 'utf8'), readdirSync(join(local, 'part'))])
 
-let app = await launch()
+let app
 let page
 /** Of the window open now: another one after each start. */
 let tab, dialog, go, fetchIt, row
@@ -337,6 +339,8 @@ const reopen = async (meanwhile) => {
   await open()
 }
 try {
+  usePath()
+  app = await launch()
   await open()
   check('a chat there starts, so the machine is reached', await until(() => starts().length === 1, 240_000), await pane())
   await tab.click()
@@ -572,8 +576,11 @@ try {
   check('the check ran to its end', false, String(err?.stack ?? err))
   await captureWindow(app, join(shotsDir, 'move-to-machine-failed.png')).catch(() => {})
 } finally {
-  await closeApp(app)
-  restore()
+  try {
+    if (app) await closeApp(app)
+  } finally {
+    restore()
+  }
 }
 console.log(failed ? `\n${failed} failed` : '\nAll passed')
 process.exit(failed ? 1 : 0)

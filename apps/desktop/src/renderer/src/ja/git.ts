@@ -425,7 +425,7 @@ export const git: Readonly<Record<string, string>> = {
   'What is staged is not what was shown, so nothing was committed. Look at the changes on the computer.': 'ステージされている変更が表示されていたものと違うため、コミットしていません。コンピューターで変更を確認してください。',
   'Origin has no single fetch address that can be checked, so Pull is not available here.': 'origin の取得元 URL を 1 つに特定できないため、ここではプルできません。',
   'Git could not create the commit.': 'Git がコミットを作成できませんでした。変更の内容を確認して、もう一度お試しください。',
-  'Git could not create the commit. A Git hook may have refused it.': 'Git がコミットを作成できませんでした。Git フックが止めた可能性があります。ターミナルで同じコミットをして、フックの出力を確認してください。',
+  'Git could not create the commit. A Git hook may have refused it.': 'Git がコミットを作成できませんでした。Git フックが止めた可能性があります。',
   'Pull': 'プル',
   'Push': 'プッシュ',
   'Pulled the new commits from origin.': 'origin の新しいコミットを取り込みました。',
