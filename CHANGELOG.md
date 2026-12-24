@@ -34,6 +34,7 @@ If you go back to 0.2.7: a chat brought back from another machine, in which noth
 - On the phone, a session on another machine says that its changes, files and pull request are shown on the computer.
 - A plan approved from the phone goes on in one of the two modes its buttons offer.
 - A phone that is unpaired forgets its drafts and the messages waiting in it.
+- On the phone, a message that may not have arrived is shown in full.
 - The tab of another computer loads again by itself once that computer is back.
 - Over SSH, a message whose arrival is not known says so, and can be put back in the box once the connection is lost or after a minute and a half.
 - A worktree on another machine that is being made as the connection is cut is taken away again there.
