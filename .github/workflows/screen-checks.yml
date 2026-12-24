@@ -32,6 +32,9 @@
 # in WSL first, which takes some minutes, as an ordinary user, and runs the checks that need it. The same
 # goes for the session host on a Windows machine reached over SSH (`-f ssh=true`, far-windows).
 #
+# `-f pictures=true` runs no check: it takes the pictures of features for the home page, the README and
+# articles, in English and Japanese, with made-up data.
+#
 # Each group's summary says what failed, and what was unsteady (failed, and passed when run once
 # more). The pictures the checks take are kept with the run for a week. Both are public.
 name: Screen checks
@@ -60,6 +63,9 @@ on:
       expect:
         description: 'fail: each named check is expected to fail (a break made on purpose); green when every one does, red otherwise. Needs 1 to 12 checks'
         default: ''
+      pictures:
+        description: 'Only take the pictures of features, in English and Japanese (true); see apps/desktop/e2e/feature-shots.mjs'
+        default: ''
   pull_request:
     types: [labeled]
 
@@ -68,7 +74,7 @@ permissions:
 
 jobs:
   groups:
-    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'screen-checks'
+    if: (github.event_name == 'workflow_dispatch' && inputs.pictures != 'true') || github.event.label.name == 'screen-checks'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -518,3 +524,44 @@ jobs:
           read -rd '' -a names <<< "$CHECKS" || true
           node e2e/expect-fail.mjs --ssh "${names[@]}"
       - *ssh-pictures
+
+  # The pictures of features (e2e/feature-shots.mjs), and no check. The machine is also the other one
+  # of the pictures of a chat on another machine, reached over SSH as build-server.
+  pictures:
+    if: github.event_name == 'workflow_dispatch' && inputs.pictures == 'true'
+    name: pictures
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - *ssh-server
+      - name: Name it as in the pictures
+        shell: powershell
+        run: |
+          Add-Content -Encoding ascii "$HOME\.ssh\config" "Host build-server", '  HostName 127.0.0.1', "  User `"$env:USERNAME`"", '  IdentityFile ~/.ssh/id_check', '  StrictHostKeyChecking accept-new'
+          & ssh -o BatchMode=yes build-server whoami; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - *ssh-pnpm
+      - *ssh-node
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Get ffmpeg, to make the film
+        continue-on-error: true
+        timeout-minutes: 8
+        run: choco install ffmpeg -y --no-progress
+      - name: Take the pictures
+        working-directory: apps/desktop
+        env:
+          OYAKATA_E2E_TURN: '0'
+          OYAKATA_SHOTS_FAR: build-server
+        run: node --experimental-strip-types e2e/feature-shots.mjs ../../.scratch/features
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: feature-pictures
+          path: .scratch/features/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
