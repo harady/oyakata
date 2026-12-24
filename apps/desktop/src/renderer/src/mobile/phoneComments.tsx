@@ -12,7 +12,7 @@ import { sendPhoneComment } from './bridge'
 interface Draft { text: string; above?: number }
 
 /** What the page forgets when it is paired or unpaired. */
-export const COMMENT_DRAFTS_KEY = 'oyakata-phone-comments'
+const COMMENT_DRAFTS_KEY = 'oyakata-phone-comments'
 const MOST_DRAFTS = 30
 
 const drafts = (): [string, Draft][] => {
