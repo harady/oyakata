@@ -2,7 +2,7 @@
 // exposes an object of this shape as `window.oyakata`.
 
 import type { CodexMcpAdd, CodexMcpServer, LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
-import type { StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, SecretRequest, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, ChatAttachment, ClaudeContextBreakdown, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PastTurn, ChatItem } from '@oyakata/core'
+import type { StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, AgentUpdate, ApprovalAnswer, ApprovalRequest, SecretRequest, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, ChatAttachment, ClaudeContextBreakdown, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PastTurn, ChatItem } from '@oyakata/core'
 import type { TurnEnd, TurnSource, AgentGoal, CodexGoalChange, SavedFileProblem, SystemRoom, UpdateChannel, UpdateMode } from '@oyakata/core'
 import type { ChatFindHit } from './chatFindText'
 import type { ChatOutline } from './chatOutline'
@@ -612,7 +612,7 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
    */
   checkAgent(vendor: VendorId, command: string, force?: boolean, cwd?: string, light?: boolean, account?: string): Promise<AgentCheck>
   /** The newer release of an agent's program than the installed one (its version), or null. */
-  agentUpdate(vendor: VendorId): Promise<string | null>
+  agentUpdate(vendor: VendorId): Promise<AgentUpdate | null>
   /** The person's home folder. */
   homeFolder(): Promise<string>
   /** The permission mode the agent starts in when none is passed to it, in that folder, as its settings set it. */

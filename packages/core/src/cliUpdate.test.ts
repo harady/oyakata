@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { newerVersion, npmTagFor, offersUpdate, setupLine, versionIn } from './index.ts'
+import { newerVersion, npmTagFor, offersUpdate, setupLine, updateStep, versionIn } from './index.ts'
 
 test('the version is the first three-part number a program prints', () => {
   assert.equal(versionIn('2.1.5 (Claude Code)'), '2.1.5')
@@ -29,6 +29,13 @@ test('the agents told of a newer release are those with an update command', () =
   }
   assert.equal(offersUpdate('grok'), false)
   assert.equal(setupLine('grok', 'update', 'linux', 'grok'), null)
+})
+
+test('a Codex with no update command is brought up to date by its installer', () => {
+  assert.equal(updateStep('codex', 'codex-cli 0.125.0'), 'install')
+  assert.equal(updateStep('codex', 'codex-cli 0.126.0'), 'update')
+  assert.equal(updateStep('codex', 'codex-cli 0.180.0'), 'update')
+  assert.equal(updateStep('claude', '2.0.76 (Claude Code)'), 'update')
 })
 
 test('npmTagFor follows Claude Code\'s stable channel only', () => {
