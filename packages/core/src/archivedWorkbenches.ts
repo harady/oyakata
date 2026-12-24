@@ -11,7 +11,7 @@ import { clearSession, isOtherTab, panesOf, tabsOf, type LayoutNode } from './la
 import { removeWorkbench, setActiveWorkbench, type AppState, type Session, type Workbench } from './index.ts'
 import type { PageNote } from './pageNotes.ts'
 import type { ScheduledTask } from './scheduled.ts'
-import { archiveSession, unarchiveSession } from './sessionFlags.ts'
+import { archiveSession, setSessionPinned, setSessionUnread, unarchiveSession } from './sessionFlags.ts'
 import type { SessionStatus } from './status.ts'
 
 /** A workbench put away, as it was, and since when. */
@@ -42,6 +42,18 @@ export function sessionsToArchive(state: AppState, id: string, stay: ReadonlySet
   return state.sessions.filter((s) => here.has(s.id) && !elsewhere.has(s.id) && !stay.has(s.id) && !s.draft && !s.archived)
 }
 
+/** Its layout without the New session pages, which are not kept; null when that leaves nothing to put away. */
+function layoutKept(state: AppState, w: Workbench): LayoutNode | null {
+  const layout = state.sessions.filter((s) => s.draft).reduce((l, s) => clearSession(l, s.id), w.layout)
+  return tabsIn(layout).length ? layout : null
+}
+
+/** Whether a workbench can be put away: not the last one, nor one with nothing in it. */
+export function canArchiveWorkbench(state: AppState, id: string): boolean {
+  const w = state.workbenches.find((x) => x.id === id)
+  return !!w && state.workbenches.length > 1 && !!layoutKept(state, w)
+}
+
 /**
  * Puts a workbench away whole, with the sessions sessionsToArchive names (stopped by the app before).
  * The last one stays, as when removing one, and so does one with nothing in it, which has nothing to keep.
@@ -49,9 +61,9 @@ export function sessionsToArchive(state: AppState, id: string, stay: ReadonlySet
 export function archiveWorkbench(state: AppState, id: string, stay: ReadonlySet<string> = new Set(), now = Date.now()): AppState {
   const w = state.workbenches.find((x) => x.id === id)
   if (!w || state.workbenches.length <= 1) return state
-  const layout = state.sessions.filter((s) => s.draft).reduce((l, s) => clearSession(l, s.id), w.layout)
+  const layout = layoutKept(state, w)
+  if (!layout) return state
   const tabs = tabsIn(layout)
-  if (!tabs.length) return state
   // Asleep, folded and the window it came from are about its place among those in use.
   const { asleep: _asleep, foldedAt: _foldedAt, from: _from, ...kept } = w
   const open = new Set(tabs.filter(isWebTab).map(webTabPage))
@@ -127,6 +139,66 @@ export function restoreWorkbench(state: AppState, id: string, now = Date.now()):
   workbenches.splice(last < 0 ? workbenches.length : last + 1, 0, w)
   const back = tabsIn(layout).reduce(unarchiveSession, forgetArchivedWorkbench(state, id))
   return setActiveWorkbench({ ...back, workbenches, ...(browserPages.length ? { browserPages } : {}), ...(notes.length ? { pageNotes: notes } : {}) }, w.id, now)
+}
+
+/**
+ * A workbench as it stood just before it was put away, to bring it back there with Undo: its place in
+ * the list, whether it was shown, what is not kept of it in the archive, and its sessions' marks. In memory only.
+ */
+export interface WorkbenchBefore {
+  id: string
+  name: string
+  index: number
+  shown: boolean
+  marks: Pick<Workbench, 'asleep' | 'foldedAt' | 'from'>
+  sessions: Session[]
+}
+
+/** The workbench as it stands now, to bring back later (see undoArchivedWorkbench). */
+export function workbenchBefore(state: AppState, id: string, stay: ReadonlySet<string> = new Set()): WorkbenchBefore | null {
+  const index = state.workbenches.findIndex((w) => w.id === id)
+  const w = state.workbenches[index]
+  if (!w) return null
+  const marks = { ...(w.asleep ? { asleep: w.asleep } : {}), ...(w.foldedAt !== undefined ? { foldedAt: w.foldedAt } : {}), ...(w.from ? { from: w.from } : {}) }
+  return { id, name: w.name, index, shown: state.activeWorkbenchId === id, marks, sessions: sessionsToArchive(state, id, stay) }
+}
+
+/** Takes a workbench just put away out of the archive again, as if it had not been: restoreWorkbench, back in its place. */
+export function undoArchivedWorkbench(state: AppState, before: WorkbenchBefore, now = Date.now()): AppState {
+  const restored = restoreWorkbench(state, before.id, now)
+  if (restored === state) return state
+  const w = restored.workbenches.find((x) => !state.workbenches.some((o) => o.id === x.id))
+  if (!w) return restored
+  // Not shown before, it is not now: what is shown, and when each was last used, stay as they are.
+  const usedAt = state.archivedWorkbenches?.find((x) => x.id === before.id)?.usedAt
+  const { usedAt: _usedAt, ...rest } = w
+  const back: Workbench = { ...(before.shown ? w : { ...rest, ...(usedAt !== undefined ? { usedAt } : {}) }), ...before.marks }
+  const workbenches = (before.shown ? restored : state).workbenches.filter((x) => x.id !== w.id)
+  workbenches.splice(Math.min(before.index, workbenches.length), 0, back)
+  const placed: AppState = { ...restored, workbenches, activeWorkbenchId: before.shown ? w.id : state.activeWorkbenchId }
+  return before.sessions.reduce((s, { id, pinned, unread, unreadForAgent, yourTurnAt }) =>
+    setSessionUnread(setSessionPinned(s, id, !!pinned), id, !!unread, !!unreadForAgent, yourTurnAt), placed)
+}
+
+/** Puts a workbench deleted from the archive back in it (its sessions are put back by putSessionBack). */
+export function keepArchivedWorkbench(state: AppState, w: ArchivedWorkbench): AppState {
+  if (state.archivedWorkbenches?.some((x) => x.id === w.id)) return state
+  return { ...state, archivedWorkbenches: [...(state.archivedWorkbenches ?? []), w] }
+}
+
+/**
+ * Brings sessions back to the list on their own. An archived workbench they leave with none of its
+ * sessions, and with no page or file either, has nothing more to bring back: it goes from the archive.
+ */
+export function takeOutOfArchive(state: AppState, ids: readonly string[]): AppState {
+  const next = ids.reduce(unarchiveSession, state)
+  if (next === state) return state
+  const archived = new Set(next.sessions.filter((s) => s.archived).map((s) => s.id))
+  const emptied = (next.archivedWorkbenches ?? []).filter((w) => {
+    const tabs = tabsIn(w.layout)
+    return tabs.some((tab) => ids.includes(tab)) && !tabs.some((tab) => archived.has(tab) || isOtherTab(tab))
+  })
+  return emptied.reduce((s, w) => forgetArchivedWorkbench(s, w.id), next)
 }
 
 /** An archived workbench as the archive lists it: with those of its sessions that are archived now. */

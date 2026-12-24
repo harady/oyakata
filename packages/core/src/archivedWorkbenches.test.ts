@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { archiveConcerns, archivedJobs, archiveWorkbench, everyWorkbench, forgetArchivedWorkbench, restoreWorkbench, sessionsToArchive } from './archivedWorkbenches.ts'
+import { archiveConcerns, archivedJobs, archiveWorkbench, canArchiveWorkbench, everyWorkbench, forgetArchivedWorkbench, keepArchivedWorkbench, restoreWorkbench, sessionsToArchive, takeOutOfArchive, undoArchivedWorkbench, workbenchBefore } from './archivedWorkbenches.ts'
 import { parseState, savedState, type AppState, type Session, type Workbench } from './index.ts'
 import { panesOf, tabsOf, type LayoutNode } from './layout.ts'
 import { removeSession } from './index.ts'
@@ -108,10 +108,50 @@ test('what was removed or brought back on its own since is not listed, nor misse
   assert.equal(reread(removeSession(bare, 'a')).archivedWorkbenches, undefined)
 })
 
-test('one deleted from the archive leaves its sessions, listed on their own', () => {
+test('Undo brings it back to its place, with its marks and what was unread and pinned', () => {
+  const first = start()
+  const before = workbenchBefore(first, 'wb_sale')!
+  const undone = undoArchivedWorkbench(archiveWorkbench(first, 'wb_sale', undefined, 100), before, 200)
+  assert.deepEqual(undone.workbenches.map((w) => w.id), ['wb_main', 'wb_sale', 'wb_shop'])
+  assert.equal(undone.activeWorkbenchId, 'wb_sale')
+  assert.equal(undone.archivedWorkbenches, undefined)
+  assert.deepEqual(undone.sessions, first.sessions)
+  // Put away while another was shown, asleep: that one stays shown, and it is asleep again.
+  const asleep: AppState = { ...first, activeWorkbenchId: 'wb_main', workbenches: first.workbenches.map((w) => (w.id === 'wb_sale' ? { ...w, asleep: true, foldedAt: 7 } : w)) }
+  const back = undoArchivedWorkbench(archiveWorkbench(asleep, 'wb_sale', undefined, 100), workbenchBefore(asleep, 'wb_sale')!, 200)
+  assert.deepEqual(back.workbenches, asleep.workbenches)
+  assert.equal(back.activeWorkbenchId, 'wb_main')
+  // Restored from the archive meanwhile: nothing is left to undo.
+  assert.equal(undoArchivedWorkbench(undone, before), undone)
+})
+
+test('one is offered to be put away only when it can be', () => {
+  const state = start()
+  assert.deepEqual(['wb_main', 'wb_sale', 'wb_shop', 'none'].map((id) => canArchiveWorkbench(state, id)), [true, true, false, false])
+  assert.equal(canArchiveWorkbench({ ...state, workbenches: [state.workbenches[1]!] }, 'wb_sale'), false)
+})
+
+test('the last of its sessions brought back on its own takes the row with it, unless a page or a file is left', () => {
+  const alone = archiveWorkbench({ ...start(), workbenches: [start().workbenches[0]!, { id: 'wb_bare', name: 'Bare', layout: pane('p1', ['a']) }] }, 'wb_bare', undefined, 100)
+  const out = takeOutOfArchive(alone, ['a'])
+  assert.equal(out.archivedWorkbenches, undefined)
+  assert.deepEqual(out.sessions, start().sessions.map((s) => (s.id === 'a' ? session('a') : s)))
+  assert.equal(takeOutOfArchive(alone, ['c']), alone)
+  assert.equal(takeOutOfArchive(archiveWorkbench(start(), 'wb_sale', undefined, 100), ['a', 'b', 'c']).archivedWorkbenches?.length, 1)
+  const two = { ...start(), workbenches: [start().workbenches[0]!, { id: 'wb_1', name: 'One', layout: pane('p1', ['a']) }, { id: 'wb_2', name: 'Two', layout: pane('p2', ['a']) }] }
+  const both = archiveWorkbench(archiveWorkbench(two, 'wb_1', undefined, 100), 'wb_2', undefined, 200)
+  assert.deepEqual(archivedJobs(both).jobs.map((j) => [j.workbench.name, j.sessions.length]), [['Two', 1], ['One', 0]])
+  assert.equal(takeOutOfArchive(both, ['a']).archivedWorkbenches, undefined)
+})
+
+test('one deleted from the archive leaves its sessions, listed on their own, and comes back once', () => {
   const left = forgetArchivedWorkbench(archiveWorkbench(start(), 'wb_sale', undefined, 100), 'wb_sale')
   assert.equal(left.archivedWorkbenches, undefined)
   assert.deepEqual(archivedJobs(left).alone.map((s) => s.id), ['a', 'b', 'c', 'gone'])
+  const put = archiveWorkbench(start(), 'wb_sale', undefined, 100)
+  const back = keepArchivedWorkbench(left, put.archivedWorkbenches![0]!)
+  assert.deepEqual(archivedJobs(back), archivedJobs(put))
+  assert.equal(keepArchivedWorkbench(back, put.archivedWorkbenches![0]!), back)
 })
 
 test('two windows putting away one each lose neither', () => {
