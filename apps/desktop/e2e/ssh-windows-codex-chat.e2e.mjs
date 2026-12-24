@@ -92,15 +92,22 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
       const said = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
       out({ id: m.id, result: { turn: { id: turn, status: 'inProgress' } } })
       out({ method: 'turn/started', params: { threadId, turn: { id: turn, status: 'inProgress' } } })
-      line('event_msg', { type: 'task_started', turn_id: turn })
-      line('turn_context', { turn_id: turn, model: 'stand-in' })
-      line('response_item', { type: 'message', role: 'user', id: 'u-' + turn, content: [{ type: 'input_text', text: said }] })
       const text = 'Got it: ' + said + ' | ' + process.cwd() + ' | ' + process.platform + ' | ' + (process.env.USERNAME ?? '-')
       const item = 'msg_' + process.pid + '_' + n
+      const written = [
+        ['event_msg', { type: 'task_started', turn_id: turn }],
+        ['turn_context', { turn_id: turn, model: 'stand-in' }],
+        ['response_item', { type: 'message', role: 'user', id: 'u-' + turn, content: [{ type: 'input_text', text: said }] }],
+        ['response_item', { type: 'message', role: 'assistant', id: item, content: [{ type: 'output_text', text }] }],
+        ['event_msg', { type: 'task_complete', turn_id: turn }],
+      ]
+      // Codex writes its record as it goes: the first turn of a conversation can be told ended before
+      // it is in the record. Written a moment after, as it may be then.
+      const late = n === 1
+      if (!late) for (const [type, payload] of written) line(type, payload)
       out({ method: 'item/agentMessage/delta', params: { threadId, turnId: turn, itemId: item, delta: text } })
-      line('response_item', { type: 'message', role: 'assistant', id: item, content: [{ type: 'output_text', text }] })
-      line('event_msg', { type: 'task_complete', turn_id: turn })
       out({ method: 'turn/completed', params: { threadId, turn: { id: turn, status: 'completed', error: null } } })
+      if (late) setTimeout(() => { for (const [type, payload] of written) line(type, payload) }, 1500)
       turn = null
     } else out({ id: m.id, result: {} })
   }

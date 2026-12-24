@@ -4,41 +4,47 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { fileTabId, isHere, parsePlace, type ImageFile, type TextFile } from '@oyakata/core'
+import { isHere, parsePlace, type ImageFile, type TextFile } from '@oyakata/core'
 import type * as Monaco from 'monaco-editor/editor/editor.api'
 import { SHOW_IMAGE_EVENT, watchFolder, type ShownImage } from './files'
 import { t } from './i18n'
+import { askForPicture, pictureAsked } from './outsideFiles'
 
 /** Images only shown, never edited. An SVG is text too: the editor shows its picture as a preview. */
 const OUTSIDE_PICTURE = /\.(?:png|jpe?g|gif|webp|svg)$/i
 const PICTURE = /\.(?:png|jpe?g|gif|webp)$/i
+/** Whether a file outside the session's folder is shown as a picture (an SVG too), not as text. */
+export const isOutsidePicture = (path: string): boolean => OUTSIDE_PICTURE.test(path)
 export const isPictureFile = (path: string): boolean => PICTURE.test(path)
 
-export type WhyNotShown = Extract<TextFile, { error: string }>['error'] | 'picture'
+export type WhyNotShown = Extract<TextFile, { error: string }>['error'] | 'picture' | 'hidden'
 
-/** The images outside the sessions' folders shown in this window because the person asked, while their tabs are open. */
-const askedFor = new Set<string>()
-/** A tab closed takes its answer with it: opened again, the image is asked for again. */
-export function forgetClosedImages(openTabs: readonly string[]): void {
-  for (const path of askedFor) if (!openTabs.includes(fileTabId(path))) askedFor.delete(path)
+/** Opens a file of this computer in the app the system picks. */
+export function OpenElsewhere({ path }: { path: string }) {
+  return (
+    <button className="mini" onClick={() => void window.oyakata.openFile(path).then((failed) => { if (failed) alert(t(failed)) })}>
+      {t('Open in another app')}
+    </button>
+  )
 }
 
 /**
  * Why a file is not shown in its tab, with the way to open it elsewhere when there is one. An image
  * outside the session's folder is shown here once the person asks for it: an agent can have its tab
  * opened, not the picture shown. That lasts while the tab is open, and is never saved.
+ * `onShowText`: the same for a text file, shown by the editor.
  */
-export function FileNotShown({ path, why: first }: { path: string; why: WhyNotShown }) {
+export function FileNotShown({ path, why: first, onShowText }: { path: string; why: WhyNotShown; onShowText?: () => void }) {
   const [asked, setAsked] = useState<{ url: string } | { why: WhyNotShown } | null>(null)
   const shown = useRef(true)
   const showHere = async () => {
     const got: ImageFile = await window.oyakata.readOutsideImage(path).catch(() => ({ error: 'unreadable' }))
     if (!shown.current) return
     if ('error' in got) return setAsked({ why: got.error === 'unreadable' ? 'picture' : got.error })
-    askedFor.add(path)
+    askForPicture(path)
     setAsked({ url: got.url ?? '' })
   }
-  const again = first === 'outside' && askedFor.has(path)
+  const again = first === 'outside' && pictureAsked(path)
   useEffect(() => {
     shown.current = true
     if (again) void showHere()
@@ -47,7 +53,7 @@ export function FileNotShown({ path, why: first }: { path: string; why: WhyNotSh
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   const why = asked && 'why' in asked ? asked.why : first
-  const offered = why === 'outside' && isHere(path) && OUTSIDE_PICTURE.test(path)
+  const offered = why === 'outside' && isHere(path) && (!!onShowText || isOutsidePicture(path))
   const machine = parsePlace(path)?.machine?.name ?? ''
   if (asked && 'url' in asked) return <Picture path={path} url={asked.url} />
   if (again && !asked) return <p className="changes-none">{t('Loading…')}</p>
@@ -59,18 +65,15 @@ export function FileNotShown({ path, why: first }: { path: string; why: WhyNotSh
         : why === 'large' ? t('This file is too large to open here.')
         : offered ? t('This file is outside the session’s folder.')
         : why === 'outside' ? t('This file is outside the session’s folder, so it cannot be opened here.')
+        : why === 'hidden' ? t('This file may hold passwords or keys, so it is not shown here.')
         : why === 'picture' ? t('This image cannot be shown.')
         : t('This file cannot be read.')}</p>
       {offered && (
-        <button className="mini" onClick={() => void showHere()}>
+        <button className="mini" onClick={() => (onShowText ? onShowText() : void showHere())}>
           {t('Show here')}
         </button>
       )}
-      {why !== 'unreadable' && isHere(path) && (
-        <button className="mini" onClick={() => void window.oyakata.openFile(path).then((failed) => { if (failed) alert(t(failed)) })}>
-          {t('Open in another app')}
-        </button>
-      )}
+      {why !== 'unreadable' && isHere(path) && <OpenElsewhere path={path} />}
     </div>
   )
 }

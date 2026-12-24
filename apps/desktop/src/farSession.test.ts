@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { loadAsBuilt } from './mainImports.ts'
-import { COPIES_FILE, FAR_FOLDERS_MAX } from './shared/farJobs.ts'
+import { COPIES_FILE, FAR_ANSWER, FAR_FOLDERS_MAX } from './shared/farJobs.ts'
 
 loadAsBuilt()
 const { farAgents, farEnv, farFolders, farProgram, farProgramProblem, keepFarFilesOf, putFarFile, putFarFiles, sessionEnvOf, tidyFar } = await import('./main/farSession.ts')
@@ -225,6 +225,11 @@ test('a file given to an agent there is sent whole, under a name of its own', { 
     await assert.rejects(putFarFile(here(), far, 'two', { path, name: 'cut.bin', bytes: bytes.length + 1 }), /did not come whole/)
     for (const folder of readdirSync(join(data, 'sessions', 'two'))) assert.deepEqual(readdirSync(join(data, 'sessions', 'two', folder)), [])
     await assert.rejects(putFarFile(here(), far, '../out', { path, name: 'a', bytes: 1 }), /Not a file's name/)
+    // An answer that names another place is not taken.
+    const answers = (answer: unknown): StartFar => () => here()([process.execPath, '-e', `process.stdin.resume().on('end', () => console.log(${JSON.stringify(FAR_ANSWER + JSON.stringify(answer))}))`])
+    for (const answer of [path, `${data}/sessions/one/given.bin`, { path }, null]) {
+      await assert.rejects(putFarFile(answers(answer), far, 'one', { path, name: 'given.bin', bytes: bytes.length }), /not put where/)
+    }
     await keepFarFilesOf(here(), far, ['two'])
     assert.equal(existsSync(first), false)
   } finally {

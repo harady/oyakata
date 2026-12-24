@@ -14,7 +14,7 @@ import { programOnPath } from '../hiddenRun'
 import { takeLoginShellEnv } from '../loginShellEnv'
 import { allowRepoSetup, readRepoSetup } from '../repoSetup'
 import { reachForFolder } from '../machineReady'
-import { realPlaces } from '../realPlaces'
+import { realPlaces, tellPlaces } from '../realPlaces'
 import { ending, ptys, starting } from '../mainContext'
 import { mergedPullRequestHeads, viewPullRequest } from '../pullRequests'
 import { isFullPath, isLocalPath } from '../pathChecks'
@@ -91,7 +91,9 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
   ipcMain.handle('worktree:from', read((folder) => startingPoints(folder, preferredWorktreeBase), (folder) => farStartingPoints(folder, savedSettings())))
   // A pull request named by a number, its page or `gh pr checkout`: as GitHub has it, to show before a worktree is made on it.
   ipcMain.handle('worktree:pull-request', (_e, folder: unknown, text: unknown) => viewPullRequest(folder, text))
-  ipcMain.handle('folder:real-places', (_e, folders: unknown) => realPlaces((Array.isArray(folders) ? folders : []).map((folder) => (isLocalPath(folder) ? folder : null))))
+  const onlyLocal = (folders: unknown) => (Array.isArray(folders) ? folders : []).map((folder) => (isLocalPath(folder) ? folder : null))
+  ipcMain.handle('folder:real-places', (_e, folders: unknown) => realPlaces(onlyLocal(folders)))
+  ipcMain.handle('folder:tell-places', (_e, folders: unknown) => tellPlaces(onlyLocal(folders)))
   ipcMain.handle('worktree:of', async (e, folder: unknown) => {
     const found = await read(worktreeOf, farWorktreeOf)(e, folder)
     return found && withWorktreesMadeWith(found, parseState(appState())?.sessions ?? [])
@@ -242,11 +244,12 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
     if (!isLocalPath(root) || !isLocalPath(path)) return false
     return worktreeHasChanges(root, path)
   })
-  ipcMain.handle('worktree:state', async (_e, root: unknown, path: unknown, branch: unknown) => {
+  const foldersOf = (used: unknown) => (Array.isArray(used) ? used.filter((folder) => typeof folder === 'string') : [])
+  ipcMain.handle('worktree:state', async (_e, root: unknown, path: unknown, branch: unknown, used: unknown) => {
     const far = madeFarWorktree(root, path, branch)
     if (far) {
-      const state = await farWorktreeState(far)
-      return state.kept === 'apart' && (await reachForFolder(parsePlace(far.root)!.machine!)) ? farWorktreeState(far) : state
+      const state = await farWorktreeState(far, foldersOf(used))
+      return state.kept === 'apart' && (await reachForFolder(parsePlace(far.root)!.machine!)) ? farWorktreeState(far, foldersOf(used)) : state
     }
     const tree = sessionWorktree(root, path, branch)
     return tree ? worktreeState(tree.root, tree.path, tree.branch) : { changes: [], ignored: [], unmerged: null }
@@ -283,9 +286,9 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
     return { ok: true, ...(empty.length ? { emptySubmodules: empty } : {}) }
   })
   ipcMain.handle('worktree:remove', (_e, root: unknown, path: unknown, branch: unknown, options: unknown) => {
-    const o = (options ?? {}) as { discardChanges?: unknown; dropBranch?: unknown }
+    const o = (options ?? {}) as { discardChanges?: unknown; dropBranch?: unknown; used?: unknown }
     const far = madeFarWorktree(root, path, branch)
-    if (far) return removeFarWorktree(far, { discardChanges: o.discardChanges === true, dropBranch: o.dropBranch === true })
+    if (far) return removeFarWorktree(far, { discardChanges: o.discardChanges === true, dropBranch: o.dropBranch === true }, foldersOf(o.used))
     const tree = sessionWorktree(root, path, branch)
     if (!tree) return { ok: false, reason: 'error', error: 'Not a worktree of a session' }
     // A branch that was there before its worktree is never deleted, whatever the page asks.

@@ -24,6 +24,7 @@ import {
   logTail,
   MERGE_METHODS,
   mergeMethodOf,
+  type MergeMethod,
   parseGitHubBudget,
   COMMENT_MAX,
   commentArrived,
@@ -53,6 +54,7 @@ import {
   PROJECT_PULL_REQUEST_FIELDS,
   PROJECT_PULL_REQUEST_LIMIT,
   pullRequestActivityArgs,
+  githubWorkItem,
   pullRequestAsked,
   pullRequestToMerge,
   reviewerChoices,
@@ -179,24 +181,51 @@ export async function pullRequestsOf(roots: readonly unknown[], links?: unknown)
 
 /** The answer when no such pull request is there: a text the window translates, with its `{number}`. */
 const NOT_IN_REPOSITORY = 'There is no pull request #{number} in this repository.'
+const NEITHER_IN_REPOSITORY = 'There is no issue or pull request #{number} in this repository.'
+
+/** The address of the issue with this number in a repository, or undefined when there is none. */
+async function issueNumbered(root: string, number: number): Promise<string | undefined> {
+  const stand = process.env.OYAKATA_E2E_GITHUB_ISSUES
+  let url: unknown
+  try {
+    if (stand) url = (JSON.parse(readFileSync(stand, 'utf8')) as { number: number; url: string }[]).find((i) => i.number === number)?.url
+    else {
+      const result = await gh(root, ['issue', 'view', String(number), '--json', 'url'])
+      if (!result.failed) url = (JSON.parse(result.out) as { url?: unknown }).url
+    }
+  } catch {
+    return undefined
+  }
+  const item = githubWorkItem(url)
+  return item?.kind === 'issues' ? item.url : undefined
+}
 
 /**
- * A pull request a person names to tie to a session's branch: "#42", "42" or its page's address. The
- * pull request as found in the session's own repository, or why it cannot be tied.
+ * A pull request a person names to tie to a session's branch, or an issue to link to it: "#42", "42"
+ * or its page's address. The pull request as found in the session's own repository, the issue's
+ * address, or why neither can be linked. An issue's address may be of any repository, and is taken as
+ * it is, as on the New session page.
  */
-export async function pullRequestToTie(root: unknown, text: unknown): Promise<{ ok: true; pullRequest: PullRequest } | { ok: false; error: string; number?: number }> {
+export async function pullRequestToTie(root: unknown, text: unknown): Promise<{ ok: true; pullRequest: PullRequest } | { ok: true; issue: string } | { ok: false; error: string; number?: number }> {
+  const issue = githubWorkItem(text)
+  if (issue?.kind === 'issues') return { ok: true, issue: issue.url }
   const asked = pullRequestAsked(text)
-  if (typeof root !== 'string' || !(isFullPath(root) || isFar(root)) || !asked) return { ok: false, error: 'Give a pull request as its number (#42) or the address of its page.' }
+  if (typeof root !== 'string' || !(isFullPath(root) || isFar(root)) || !asked) return { ok: false, error: 'Give an issue or pull request as its number (#42) or the address of its page.' }
   const stand = process.env.OYAKATA_E2E_PULL_REQUESTS
   let pr: PullRequest | undefined
   if (stand) {
     pr = parsePullRequestNumbers(readFileSync(stand, 'utf8'))[asked.number]
   } else {
     const result = await gh(root, ['pr', 'view', String(asked.number), '--json', PULL_REQUEST_FIELDS])
-    if (result.failed) return result.kind === 'failed' ? { ok: false, error: NOT_IN_REPOSITORY, number: asked.number } : { ok: false, error: GITHUB_READ_MESSAGES[result.kind] }
-    pr = parsePullRequestNumbers(`[${result.out}]`)[asked.number]
+    if (result.failed && result.kind !== 'failed') return { ok: false, error: GITHUB_READ_MESSAGES[result.kind] }
+    if (!result.failed) pr = parsePullRequestNumbers(`[${result.out}]`)[asked.number]
   }
-  if (!pr) return { ok: false, error: NOT_IN_REPOSITORY, number: asked.number }
+  if (!pr) {
+    // Issues and pull requests share their numbers: one that is no pull request may be an issue.
+    const numbered = asked.repo ? undefined : await issueNumbered(root, asked.number)
+    if (numbered) return { ok: true, issue: numbered }
+    return { ok: false, error: asked.repo ? NOT_IN_REPOSITORY : NEITHER_IN_REPOSITORY, number: asked.number }
+  }
   // An address names its repository: the same one the number was found in.
   if (asked.repo && !pr.url.toLowerCase().startsWith(`https://github.com/${asked.repo}/pull/`)) return { ok: false, error: 'That pull request is in another repository.' }
   return { ok: true, pullRequest: pr }
@@ -314,6 +343,10 @@ type GhResult = { out: string; failed: false } | { out: string; err: string; kin
 
 /** The commands of gh that find their repository by the folder they run in; the others name it, or need none. */
 const BY_FOLDER = ['pr', 'issue']
+
+/** A write that ended with no answer from GitHub: neither refused by it nor never sent, so it may be done all the same. */
+const noAnswer = (sent: Extract<GhResult, { failed: true }>) =>
+  !['rate-limited', 'missing-cli', 'authentication'].includes(sent.kind) && !/HTTP 4\d\d/.test(sent.err)
 
 /**
  * A rate limit applies across repositories. The budget probe is still available on request. For a
@@ -568,7 +601,7 @@ export async function writePullRequestReviewComment(root: unknown, number: unkno
         1024 * 1024, false, { token, input: JSON.stringify(written ? { body } : { content: reaction }) })
     if (!sent.failed) return { ok: true }
     // Refused, or a reaction (GitHub keeps one of each a person, however often it is sent).
-    if (!written || sent.kind === 'rate-limited' || /HTTP 4\d\d/.test(sent.err)) return { ok: false, error: GITHUB_READ_MESSAGES[sent.kind] }
+    if (!written || !noAnswer(sent)) return { ok: false, error: GITHUB_READ_MESSAGES[sent.kind] }
     // No answer: it may be there all the same.
     await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS))
     const after = await look().catch(() => ({ ok: false }) as const)
@@ -740,6 +773,19 @@ export async function prepareGitHubPullRequest(root: string, repo: string, branc
   }
 }
 
+/** The open pull request of a branch into `base`: null when there is none, undefined when GitHub does not say. */
+async function openPullRequest(root: string, repo: string, branch: string, base: string, token?: string): Promise<{ title?: unknown; html_url?: unknown } | null | undefined> {
+  const query = new URLSearchParams({ state: 'open', head: `${repo.split('/')[0]}:${branch}`, base })
+  const found = await gh(root, ['api', '--hostname', 'github.com', `repos/${repo}/pulls?${query}`], 4 * 1024 * 1024, false, { token })
+  if (found.failed) return undefined
+  try {
+    const list: unknown = JSON.parse(found.out)
+    return Array.isArray(list) ? list[0] ?? null : undefined
+  } catch {
+    return undefined
+  }
+}
+
 export async function createGitHubPullRequest(root: string, repo: string, branch: string, head: string, draft: PullRequestDraft): Promise<PublishResult> {
   if (repo.toLowerCase() !== draft.repository.toLowerCase()) return publishProblem('Origin is another repository now. Reopen this action and try again.')
   try {
@@ -759,8 +805,21 @@ export async function createGitHubPullRequest(root: string, repo: string, branch
       // The REST endpoint creates from the published ref; gh does not push or fork along the way.
       const sent = await gh(root, ['api', '--hostname', 'github.com', '--method', 'POST', `repos/${repo}/pulls`, '--input', '-'],
         1024 * 1024, false, { token, input: JSON.stringify(input) })
-      if (sent.failed) return publishProblem(GITHUB_READ_MESSAGES[sent.kind])
-      url = (JSON.parse(sent.out) as { html_url?: unknown }).html_url
+      if (sent.failed) {
+        const refused = /HTTP 422/.test(sent.err)
+        if (!refused && !noAnswer(sent)) return publishProblem(GITHUB_READ_MESSAGES[sent.kind])
+        // No answer: it may be there all the same. GitHub keeps one open for a branch and its base,
+        // and refuses another.
+        if (!refused) await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS))
+        const there = await openPullRequest(root, repo, branch, context.base, token)
+        if (there && (refused || there.title !== input.title)) return publishProblem('This branch already has an open pull request.')
+        if (!there) {
+          return publishProblem(refused ? GITHUB_READ_MESSAGES[sent.kind]
+            : there === null ? 'GitHub did not answer. Oyakata checked, and the pull request is not there. Try again.'
+              : 'GitHub did not answer, so it is not known whether the pull request was created. Look at GitHub before you try again.')
+        }
+        url = there.html_url
+      } else url = (JSON.parse(sent.out) as { html_url?: unknown }).html_url
     }
     const created = pullRequestAsked(url)
     return typeof url === 'string' && created?.repo === repo.toLowerCase() ? { ok: true, url } : publishProblem(GITHUB_READ_MESSAGES.failed)
@@ -838,6 +897,13 @@ async function ghRead(root: string, resource: string): Promise<{ ok: true; value
   return result.failed ? { ok: false, error: GITHUB_READ_MESSAGES[result.kind] } : { ok: true, value: JSON.parse(result.out) }
 }
 
+/** What GitHub holds of a pull request now, after a write to it: undefined when GitHub does not say. */
+async function pullNow(root: string, pull: string): Promise<{ merged: boolean; autoMerge?: MergeMethod } | undefined> {
+  const read = await ghRead(root, pull).catch(() => undefined)
+  const now = read?.ok ? read.value as { merged?: unknown; auto_merge?: { merge_method?: unknown } | null } | null : undefined
+  return typeof now?.merged === 'boolean' ? { merged: now.merged, autoMerge: mergeMethodOf(now.auto_merge?.merge_method) } : undefined
+}
+
 /** The signed-in account, which merges and asks for reviews. */
 async function ghLogin(root: string, stand: LandFixture | undefined): Promise<{ ok: true; login: string } | { ok: false; error: string }> {
   const user = stand ? { ok: true as const, value: { login: stand.login } } : await ghRead(root, 'user')
@@ -888,11 +954,20 @@ export async function mergePullRequest(root: unknown, branch: unknown, confirmed
     } else {
       const sent = await gh(target.root, ['api', '--hostname', 'github.com', '--method', 'PUT', `${target.pull}/merge`, '--input', '-', '--jq', '.merged'],
         64 * 1024, false, { input: JSON.stringify({ merge_method: method, sha: head }) })
-      if (sent.failed) {
+      const lost = sent.failed ? noAnswer(sent) : sent.out.trim() !== 'true'
+      if (sent.failed && !lost) {
         refused = /HTTP 409/.test(sent.err) ? 'moved' : /HTTP 405/.test(sent.err) ? 'not-ready' : undefined
         if (!refused) return { ok: false, error: GITHUB_READ_MESSAGES[sent.kind] }
-      } else if (sent.out.trim() !== 'true') {
-        return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+      }
+      // With no answer it may be merged all the same; one merged already is refused as not ready.
+      if (lost || refused === 'not-ready') {
+        if (lost) await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS))
+        const now = await pullNow(target.root, target.pull)
+        if (now?.merged) refused = undefined
+        else if (lost) {
+          return { ok: false, error: now ? 'GitHub did not answer. Oyakata checked, and the pull request is not merged. Try again.'
+            : 'GitHub did not answer, so it is not known whether the pull request was merged. Look at GitHub before you try again.' }
+        }
       }
     }
     if (refused === 'moved') return { ok: false, error: 'The pull request has new commits. Open it again to see them before merging.' }
@@ -961,7 +1036,21 @@ export async function autoMergePullRequest(root: unknown, branch: unknown, confi
           : /clean status/i.test(said) ? 'clean'
           : /head (?:oid|sha|ref)|expected.*head/i.test(said) ? 'moved'
           : /GraphQL|"errors"/.test(said) ? 'not-ready' : undefined
-        if (!refused) return { ok: false, error: GITHUB_READ_MESSAGES[sent.kind] }
+        if (!refused && !noAnswer(sent)) return { ok: false, error: GITHUB_READ_MESSAGES[sent.kind] }
+        if (!refused) {
+          await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS))
+          const now = await pullNow(target.root, target.pull)
+          if (now?.merged) {
+            const pullRequest: PullRequest = { ...target.pr, state: 'merged' }
+            found.set(target.root, { ...found.get(target.root), [target.branch]: pullRequest })
+            return { ok: true, pullRequest }
+          }
+          if (!now || now.autoMerge !== (on ? method : undefined)) {
+            return { ok: false, error: now ? 'GitHub did not answer. Oyakata checked, and auto-merge has not changed. Try again.'
+              : 'GitHub did not answer, so it is not known whether auto-merge changed. Look at GitHub before you try again.' }
+          }
+          answer = { data: { x: { pullRequest: { autoMergeRequest: now.autoMerge ? { mergeMethod: now.autoMerge } : null } } } }
+        }
       } else {
         answer = JSON.parse(sent.out)
       }
@@ -1462,7 +1551,7 @@ export async function fixChecksTextOf(root: string, pr: { number: number; title:
 // What a look at the pull requests bots watch reads (see pullRequestWatches.ts): one `gh pr list` for
 // a repository, whatever the number of its watched pull requests. A pull request's comments are read
 // again only when GitHub says it was updated, and the branch only when its head moved.
-const WATCH_LIST_FIELDS = 'number,title,url,state,isDraft,headRefOid,updatedAt,statusCheckRollup'
+const WATCH_LIST_FIELDS = 'number,title,url,state,isDraft,headRefOid,baseRefName,updatedAt,statusCheckRollup,mergeable'
 const watchRead = new Map<string, { updatedAt: string; comments: AutoFixComment[] }>()
 const watchHeads = new Map<string, { head: string; known: boolean }>()
 let watchActor: string | undefined
@@ -1604,6 +1693,8 @@ export async function readWatchedPullRequests(root: string, numbers: number[]): 
         ...(comments && watchActor !== undefined ? { comments } : {}),
         actor: watchActor ?? '',
         ...(headKnown !== undefined ? { headKnown } : {}),
+        ...(row.mergeable === 'CONFLICTING' ? { mergeable: 'conflict' as const } : row.mergeable === 'MERGEABLE' ? { mergeable: 'yes' as const } : row.mergeable === 'UNKNOWN' ? { mergeable: 'checking' as const } : {}),
+        ...(typeof row.baseRefName === 'string' && row.baseRefName ? { baseName: row.baseRefName } : {}),
       } satisfies PullRequestSnapshot,
     })
   }

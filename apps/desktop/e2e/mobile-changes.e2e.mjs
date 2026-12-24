@@ -375,6 +375,24 @@ try {
   check('one line number a line', (await readme.locator('.diff-line.ctx').first().locator('.diff-no:visible').count()) === 1 && (await readme.locator('.diff-line.del').first().locator('.diff-no:visible').innerText()) === '3')
   check('nothing to stage or discard, and the only commit is of all changes at once', (await readme.getByRole('button').allInnerTexts()).concat(await list.getByRole('button').allInnerTexts()).every((b) => !/stage|discard/i.test(b) && (!/commit/i.test(b) || b.trim() === 'Commit all changes')))
   await shot('mobile-changes-3-diff.png')
+  // The computer's Diff colors, chosen while the phone is open: the lines and the counts follow.
+  const colors = () => readme.evaluate((el) => {
+    const of = (selector, what) => getComputedStyle(el.querySelector(selector))[what]
+    return { counts: `${of('.phone-counts .add', 'color')} / ${of('.phone-counts .del', 'color')}`, lines: `${of('.diff-line.add', 'backgroundColor')} / ${of('.diff-line.del', 'backgroundColor')}` }
+  })
+  const usual = await colors()
+  await page.getByRole('button', { name: 'Settings' }).click()
+  const choice = page.locator('.modal.settings').getByLabel('Diff colors')
+  await choice.selectOption('blue-orange')
+  check('blue and orange chosen on the computer reach the open phone', await until(async () => (await colors()).counts === 'rgb(29, 78, 216) / rgb(166, 75, 6)') && (await colors()).lines !== usual.lines, JSON.stringify([usual, await colors()]))
+  await shot('mobile-changes-9-blue-orange.png')
+  await phone.emulateMedia({ colorScheme: 'dark' })
+  check('with their brighter ones on a dark phone', await until(async () => (await colors()).counts === 'rgb(96, 165, 250) / rgb(251, 146, 60)'), JSON.stringify(await colors()))
+  await shot('mobile-changes-10-blue-orange-dark.png')
+  await phone.emulateMedia({ colorScheme: 'light' })
+  await choice.selectOption('')
+  check('and red and green come back', await until(async () => JSON.stringify(await colors()) === JSON.stringify(usual)), JSON.stringify(await colors()))
+  await page.keyboard.press('Escape')
   check('and those of a file\'s changes', (await tooSmall()).length === 0, (await tooSmall()).join(', '))
 
   await phone.goBack().catch(() => {})

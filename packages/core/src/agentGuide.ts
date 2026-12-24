@@ -100,10 +100,14 @@ over (one at work, or with little in it, gets the message as usual).
 ## Start another session
 
     oyakata session new --agent <${SESSION_NEW_AGENT_LIST}> [--cwd <folder>] [--name <name>]
-        [--message <text>] [--view <chat|terminal>] [--worktree <new|name>] [--model <model>]
-        [--effort <level>] [--permission <mode>] [--report]
+        [--message <text>] [--view <chat|terminal>] [--worktree <new|name>]
+        [--worktree-name <name>] [--from <branch>] [--model <model>] [--effort <level>]
+        [--permission <mode>] [--split] [--report]
 
-A tab beside this session, for any agent the new session page offers. With no --model or --effort
+A tab beside this session, for any agent the new session page offers; with --split, a pane beside
+it, for work the person is to watch (a tab when the workbench has no room). With --worktree new,
+--worktree-name names the worktree and its branch, and --from is the branch it starts from; a name
+that is taken, or a branch that is not there, starts nothing. With no --model or --effort
 it starts as the app starts that agent; a name the agent does not have starts nothing, and the
 answer lists the names it has. With --report, it tells
 this session each time it finishes a turn, with its answer. Never looser than this session's own
@@ -133,13 +137,15 @@ It reads files but changes none, and its answer is printed.
 
     oyakata schedule list
     oyakata schedule add --name "<name>" --agent <claude|codex|grok|antigravity|shell> --weekdays 09:00 --prompt "<task>"
+    oyakata schedule edit "<name or ID>" --weekdays 10:00
     oyakata schedule pause|resume|remove|run "<name or ID>"
 
 The same tasks as the app's Scheduled page: an agent started at set times (--hourly, --daily,
 --weekdays, --weekly, --cron or --manual) while the app runs. A task never gets a looser permission
 mode than this session's; a --precheck command, and a task for a shell, are only from
-a session that never asks. The same holds for pausing, resuming, removing or running one that is
-there. Add one only when the person asked for work to be repeated or done later.
+a session that never asks. The same holds for changing, pausing, resuming, removing or running one
+that is there. To change one, use edit with only what changes (it takes the options of add): its
+history stays, which removing and adding it again loses. Add one only when the person asked for work to be repeated or done later.
 
 ## Keep work the person cares about as an item
 
@@ -189,10 +195,12 @@ Lists the file tabs in this session's workbench. Each entry gives only the path,
 tab is selected in its pane (active) and whether it has unsaved edits (unsaved). No file
 contents are returned.
 
-    oyakata open <file>
+    oyakata open <file or folder>
 
 Opens the file in the app as a tab beside this session. What is on screen does not change, and the
-window is not brought forward: the person finds it when they look. The file must exist.
+window is not brought forward: the person finds it when they look. A folder opens the New session page with that folder chosen, in
+the same way: it lists no files, and nothing starts until the person sends a message there. The file
+or folder must exist.
 
     oyakata file diff src/index.ts
     oyakata file diff src/index.ts --staged

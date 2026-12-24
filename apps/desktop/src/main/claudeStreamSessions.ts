@@ -23,6 +23,7 @@ import {
   claudeMcpToggleLine,
   isLiveMcpName,
   claudeDenyLine,
+  claudeBackgroundTaskLine,
   claudeInitializeLine,
   claudeInterruptLine,
   claudePermissionFromHook,
@@ -117,6 +118,7 @@ export function streamStarted(
           case 'task-ended':
           case 'task-agent-text':
           case 'task-shell-file':
+          case 'task-foreground':
             if (tasks.accept(event)) tasksChanged = true
             continue
           case 'control-response':
@@ -217,6 +219,17 @@ export function streamTaskOutput(sessionId: string, id: string) {
 
 export function streamStopTask(sessionId: string, id: string) {
   return sessions.get(sessionId)?.tasks.stop(id) ?? false
+}
+
+/**
+ * Moves the command or subagent a running tool call started to the background, once it has started
+ * (asked before, Claude Code has none to move). Only the person does, with the chat's button.
+ */
+export async function streamBackgroundTask(sessionId: string, toolUseId: string): Promise<boolean> {
+  const s = sessions.get(sessionId)
+  if (!s || !(await s.tasks.foregroundTask(toolUseId, 10_000)) || sessions.get(sessionId) !== s) return false
+  const reply = await askStream(s, 'background', (id) => claudeBackgroundTaskLine(id, toolUseId), 10_000)
+  return reply?.ok === true && reply.backgrounded === true
 }
 
 /**

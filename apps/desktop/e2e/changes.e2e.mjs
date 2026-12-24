@@ -245,6 +245,32 @@ try {
   // feature.ts +3 (committed), README.md +1 −1 and notes.md +2 (not committed).
   check('in lines added and removed over both groups, with how many files', (await chip.textContent()).replace(/\s+/g, ' ').trim() === `${linked ? 4 : 3} files +6 −1`, await chip.textContent())
   check('and how many files, for the pointer and a screen reader', (await chip.getAttribute('aria-label')) === `${linked ? 4 : 3} files changed: 6 lines added, 1 removed`, await chip.getAttribute('aria-label'))
+  // Made wide, the panel takes up to half the window and at most 1000 pixels; as the window narrows, so does
+  // it, and the middle keeps at least 380 pixels (MIDDLE_MIN), with nothing past the window's edge.
+  const columns = () => page.evaluate(() => {
+    const [left, middle, side] = getComputedStyle(document.querySelector('.body')).gridTemplateColumns.split(' ').map((w) => Math.round(parseFloat(w)))
+    return { left, middle, side, window: innerWidth, past: document.documentElement.scrollWidth > innerWidth }
+  })
+  const sizeBefore = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize())
+  const widen = async () => {
+    const edge = await page.locator('.right-side-resizer').boundingBox()
+    await page.mouse.move(edge.x + edge.width / 2, edge.y + edge.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(10, edge.y + edge.height / 2, { steps: 8 })
+    await page.mouse.up()
+  }
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(2400, 900))
+  await until(page, async () => (await columns()).window > 1500)
+  await widen()
+  const wide = await columns()
+  // A screen narrower than the window asked for keeps it smaller: the most is then half of it.
+  const most = Math.min(1000, Math.floor(wide.window / 2), wide.window - wide.left - 380)
+  check('made wide in a wide window, the panel stops at the smaller of 1000 pixels and half the window', wide.side === most && wide.side > 640 && !wide.past, JSON.stringify(wide))
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1100, 900))
+  const narrowed = await until(page, async () => { const c = await columns(); return c.window < 1200 && c.side < 1000 }).then(() => columns())
+  check('as the window narrows, the panel narrows with it, the middle keeps its least, and nothing goes past the edge',
+    narrowed.side <= Math.floor(narrowed.window / 2) && narrowed.middle >= 380 && !narrowed.past, JSON.stringify(narrowed))
+  await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(size[0], size[1]), sizeBefore)
   // The branch at the top of the panel switches the checkout, and makes a branch by name.
   const branchName = frame.locator('.changes-branch button')
   const branchMenu = page.getByRole('menu', { name: 'Switch branch' })

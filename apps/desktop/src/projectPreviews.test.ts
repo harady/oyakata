@@ -5,7 +5,18 @@ import { createServer, Server, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { projectPreviewLaunch, projectPreviews, reservePreviewPort } from './main/projectPreviews.ts'
+import { previewAddress, projectPreviewLaunch, projectPreviews as readPreviews, reservePreviewPort } from './main/projectPreviews.ts'
+import type { StartedPreview } from './shared/api.ts'
+
+/** The previews of a file all of whose configurations have a command. */
+async function projectPreviews(root: string): Promise<StartedPreview[]> {
+  const { entries, problems } = await readPreviews(root)
+  assert.deepEqual(problems, [])
+  return entries.map((entry) => {
+    assert('command' in entry)
+    return entry
+  })
+}
 
 test('project preview configuration is read-only and launches the displayed revision', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oyakata-preview-$&-'))
@@ -54,6 +65,53 @@ test('what a preview runs is told whole, with what a reader would not see spelle
     assert.equal(odd!.folder, 'site')
     assert.equal(plain!.command, 'npm run dev')
     assert.equal(plain!.folder, undefined)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('a url alone is a server to open, and one configuration that cannot be used leaves the others', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oyakata-preview-'))
+  try {
+    await mkdir(join(root, '.claude'))
+    const npm = { runtimeExecutable: 'npm', runtimeArgs: ['run', 'dev'] }
+    await writeFile(join(root, '.claude', 'launch.json'), JSON.stringify({ configurations: [
+      { name: 'Running', url: 'https://app.localhost:3000' },
+      { name: 'Plain', ...npm },
+      { name: 'Secure', ...npm, port: 8443, url: 'https://localhost:8443/' },
+      { name: 'Elsewhere', ...npm, url: 'https://dev.example.test/start?from=here' },
+      { name: 'Nothing' },
+      { name: 'Asks', url: 'http://localhost:3000/stop?now=1' },
+      { name: 'Other port', ...npm, url: 'http://localhost:4000' },
+      { name: 'Signed in', url: 'http://name:word@localhost:3000' },
+      { name: 'File', url: 'file:///etc/hosts' },
+      { name: 'Site', url: 'https://example.test' },
+      { ...npm },
+      { name: 'Words', runtimeExecutable: 'npm', runtimeArgs: 'run dev' },
+      { name: 'Port', ...npm, port: '3000' },
+      'not one',
+    ] }))
+    const { entries, problems } = await readPreviews(root)
+    assert.deepEqual(entries.map((entry) => ('url' in entry ? [entry.name, entry.url] : [entry.name])), [['Running', 'https://app.localhost:3000'], ['Plain'], ['Secure'], ['Elsewhere']])
+    assert.deepEqual(problems, [
+      { name: 'Nothing', place: 5, why: 'It needs a command (runtimeExecutable or program) or a url.' },
+      { name: 'Asks', place: 6, why: 'Its url must be {url} only, without a path or query.', values: { url: 'http://localhost:3000' } },
+      { name: 'Other port', place: 7, why: 'Its url must have the same port as its port setting, {port}.', values: { port: '3000' } },
+      { name: 'Signed in', place: 8, why: 'Its url must be an http or https address without a user name or password.' },
+      { name: 'File', place: 9, why: 'Its url must be an http or https address without a user name or password.' },
+      { name: 'Site', place: 10, why: 'Without a command, its url must be on this computer.' },
+      { place: 11, why: 'It needs a name of up to 120 characters.' },
+      { name: 'Words', place: 12, why: 'Its {field} could not be read.', values: { field: 'runtimeArgs' } },
+      { name: 'Port', place: 13, why: 'Its port must be a number from 1 to 65535.' },
+      { place: 14, why: 'It needs a name of up to 120 characters.' },
+    ])
+    const [running, plain, secure, elsewhere] = entries
+    await assert.rejects(projectPreviewLaunch(root, running!.id), /configuration changed/, 'there is nothing to start for an address')
+    assert.equal(previewAddress(await projectPreviewLaunch(root, plain!.id), 3001), 'http://localhost:3001')
+    const launch = await projectPreviewLaunch(root, secure!.id)
+    assert.equal(previewAddress(launch, 8443), 'https://localhost:8443')
+    assert.equal(previewAddress(launch, 8444), 'https://localhost:8444', 'at the port it was given')
+    assert.equal(previewAddress(await projectPreviewLaunch(root, elsewhere!.id), 3001), 'https://dev.example.test/start?from=here')
   } finally {
     await rm(root, { recursive: true, force: true })
   }

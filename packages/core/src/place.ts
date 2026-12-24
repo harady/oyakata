@@ -44,6 +44,9 @@ export function isHere(place: string): boolean {
   return !HEAD.test(place.trim())
 }
 
+/** Whether a place is on a machine reached over ssh, whose connection can be held up while it counts as open. */
+export const isOverSsh = (place: string): boolean => parsePlace(place)?.machine?.kind === 'ssh'
+
 /**
  * What a place's text says: this computer and the path as it is, or another machine and the path
  * there. Null for a head this version does not know, or a machine's name or path it would not use.
