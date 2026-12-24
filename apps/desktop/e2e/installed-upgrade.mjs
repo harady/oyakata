@@ -2,6 +2,8 @@
 // An older published version is installed and used (a chat, two workbenches, an unsent draft, a setting,
 // a scheduled task, a bot where the version has bots, a paired phone), then a much newer installer is run
 // over it, as winget, apt or a person who skipped many versions would. Everything made must still be there.
+// From 0.3.3 on, the older one is then installed over the newer one, used with what only the newer one
+// knows in its files, and brought up to date again: that must still be there too.
 // The app uses its everyday folders here. CHECK_ROOT holds the two installers: old and new, .exe or .deb.
 import assert from 'node:assert/strict'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -35,7 +37,7 @@ let exe = join(installed, 'Oyakata.exe')
 function install(name, updated) {
   if (windows) return assert.equal(run(join(root, `${name}.exe`), updated ? ['/S', '--updated'] : ['/S']), 0, `The ${name} installer failed`)
   const file = join(root, `${name}.deb`)
-  assert.equal(run('sudo', ['apt-get', 'install', '-y', file]), 0, `The ${name} package did not install`)
+  assert.equal(run('sudo', ['apt-get', 'install', '-y', '--allow-downgrades', file]), 0, `The ${name} package did not install`)
   const files = ask('dpkg', ['-L', ask('dpkg-deb', ['-f', file, 'Package'])]).split('\n')
   exe = files.find((path) => /^\/opt\/[^/]+\/(@oyakata)?oyakata(desktop)?$/i.test(path))
   assert(exe, `No program among: ${files.filter((path) => path.startsWith('/opt/')).slice(0, 40).join(' ')}`)
@@ -226,6 +228,74 @@ await check('the paired phone is saved as it was', () => {
     kept(same, byId(read('mobile-devices.json'), device.id), `phone ${device.name}`)
   }
 })
+
+const text = (name) => existsSync(join(data, name)) ? read(name) : undefined
+if (before.localeCompare('0.3.3', 'en', { numeric: true }) >= 0) {
+  // What the newer version may have saved: a workbench put away whole, items in line, a task in a chat with a
+  // run it skipped for a reason the older one does not know, and a message queued in a chat.
+  const at = Date.now()
+  const chatId = oldState.sessions.find((session) => session.vendor === 'codex').id
+  const now = read('state.json')
+  now.sessions.push({ id: 's_away', vendor: 'shell', title: 'Put away', cwd: work, createdAt: 2, archived: true, archivedAt: at })
+  now.archivedWorkbenches = [{ id: 'wb_away', name: 'Put away whole', layout: { kind: 'pane', id: 'p_9', sessionId: 's_away' }, archivedAt: at }]
+  writeFileSync(join(data, 'state.json'), JSON.stringify(now))
+  const item = (n, more) => ({ n, title: `Item ${n}`, state: 'planned', owner: 'person', links: { sessions: [], urls: [] }, log: [], createdAt: at, updatedAt: at, ...more })
+  writeFileSync(join(data, 'items.json'), JSON.stringify({ lastN: 3, items: [item(1), item(2, { after: 1 }), item(3, { after: 2 })] }))
+  const tasks = read('scheduled-tasks.json')
+  tasks.tasks.push({ id: 'sched-chat', name: 'In a chat', enabled: true, schedule: { kind: 'manual' }, vendor: 'codex', prompt: 'Say hello', createdAt: at, chat: { sessionId: chatId, until: at + 30 * 86_400_000, folder: work } })
+  tasks.runs = { ...tasks.runs, 'sched-kept': [{ taskId: 'sched-kept', dueAt: at, at, status: 'skipped-apart' }] }
+  writeFileSync(join(data, 'scheduled-tasks.json'), JSON.stringify(tasks))
+  writeFileSync(join(data, 'queued-messages.json'), JSON.stringify({ 's_gone': { messages: [{ text: 'Queued', vendor: 'claude' }] } }))
+  const noProblems = async (page) => assert.deepEqual(await page.evaluate(() => window.oyakata.savedFileProblems?.() ?? []), [])
+  const names = ['state.json', 'items.json', 'scheduled-tasks.json', 'queued-messages.json']
+  await visit(async (page) => {
+    await check('the newer version reads what only it knows', async () => {
+      await noProblems(page)
+      assert(JSON.stringify(await page.evaluate(() => window.oyakata.scheduledTasks())).includes('In a chat'))
+      await until(() => page.getByRole('region', { name: 'Archived' }).count(), 'The archive is not listed', 30)
+    })
+    await wait(3000)
+  })
+  const saved = Object.fromEntries(names.map((name) => [name, text(name)]))
+  const same = () => {
+    const { sessions, workbenches, settings, archivedWorkbenches } = text('state.json')
+    for (const session of saved['state.json'].sessions) kept(steady(session), byId(sessions, session.id), `session ${session.title}`)
+    for (const { usedAt: _moves, ...bench } of saved['state.json'].workbenches) kept(bench, byId(workbenches, bench.id), `workbench ${bench.name}`)
+    kept(saved['state.json'].settings, settings, 'settings')
+    kept(saved['state.json'].archivedWorkbenches, archivedWorkbenches, 'the archived workbench')
+    kept(saved['items.json'], text('items.json'), 'items')
+    kept(saved['queued-messages.json'], text('queued-messages.json'), 'queued messages')
+    for (const one of saved['scheduled-tasks.json'].tasks) kept(one, byId(text('scheduled-tasks.json').tasks, one.id), `task ${one.name}`)
+    kept(saved['scheduled-tasks.json'].runs, text('scheduled-tasks.json').runs, 'runs')
+  }
+  install('old', true)
+  await check('the older version can be put back', () => assert.equal(version(), before))
+  await visit(async (page) => {
+    // The bench of the shell was the last one used.
+    await page.locator('.sidebar').getByText('Main', { exact: true }).first().click()
+    await check('back in the older version, the chat shows its answers', () => page.getByText(answer, { exact: true }).first().waitFor({ timeout: 60_000 }))
+    await check('the older version finds no saved file unreadable', () => noProblems(page))
+    // Tasks of a chat came with 0.3.4.
+    if (before.localeCompare('0.3.4', 'en', { numeric: true }) < 0) await check('the older version does not take up the task of a chat, which it does not know', async () => assert(!JSON.stringify(await page.evaluate(() => window.oyakata.scheduledTasks())).includes('In a chat')))
+    // It writes its files: a task and the state, both with what it does not know in them.
+    await page.evaluate((cwd) => window.oyakata.saveScheduledTask({ id: 'sched-back', name: 'Made when back', enabled: true, schedule: { kind: 'manual' }, vendor: 'shell', cwd, prompt: 'echo back', createdAt: Date.now() }), work)
+    await page.locator('.sidebar').getByText('Second bench', { exact: true }).first().click()
+    await page.locator('.chat .composer-box textarea, .pane .xterm').first().waitFor()
+    await wait(3000)
+  })
+  await check('the older version leaves all of it in the files', same)
+  install('new', true)
+  await visit(async (page) => {
+    await check('up to date again, all of it is shown', async () => {
+      await noProblems(page)
+      const listed = JSON.stringify(await page.evaluate(() => window.oyakata.scheduledTasks()))
+      assert(listed.includes('In a chat') && listed.includes('Made when back'), listed.slice(0, 400))
+      await until(() => page.getByRole('region', { name: 'Archived' }).count(), 'The archive is not listed', 30)
+    })
+    await wait(3000)
+  })
+  await check('up to date again, all of it is in the files', same)
+}
 
 // These came after 0.1.32. A copy of ping.exe stands for what is still running.
 const later = windows && after.localeCompare('0.1.32.0', 'en', { numeric: true }) > 0

@@ -1,19 +1,20 @@
 // Run only on a fresh GitHub-hosted Windows runner (.github/workflows/windows-installed.yml).
 // An older published version, with a program running in a shell, updates itself by its Restart button
-// to the newest one, and is then uninstalled as it runs. Unlike windows-installed.mjs, the app uses its
+// to the newest one (or to this branch, built into the folder CANDIDATE names), and is then uninstalled as it runs. Unlike windows-installed.mjs, the app uses its
 // everyday folders here: its session host runs from %LOCALAPPDATA%\Oyakata, which a test run does not touch.
 //
 // The session host goes on with the program, unless the newest version says that hosts as old as that
 // one must be replaced (HOST_RENEWAL in src/shared/hostRenewal.ts): then it is replaced once, and the
 // shell starts anew. Which of the two is to happen is read from the sources of the two versions.
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { basename, join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { chromium } from 'playwright-core'
 import { spawnHidden, spawnSyncHidden } from '../src/shared/hiddenChild.ts'
 
-const { RUNNER_ENVIRONMENT, GITHUB_ACTIONS, CHECK_ROOT: root, APPDATA, LOCALAPPDATA } = process.env
+const { RUNNER_ENVIRONMENT, GITHUB_ACTIONS, CHECK_ROOT: root, CANDIDATE: candidate, APPDATA, LOCALAPPDATA } = process.env
 assert(GITHUB_ACTIONS === 'true' && RUNNER_ENVIRONMENT === 'github-hosted' && process.platform === 'win32' && root)
 const data = join(APPDATA, 'Oyakata')
 const installed = join(LOCALAPPDATA, 'Programs', 'oyakata')
@@ -22,6 +23,17 @@ const work = join(root, 'example')
 assert(!existsSync(installed) && !existsSync(data), 'Expected a clean runner')
 mkdirSync(work)
 const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(oyakata_|node_|github_|gh_|actions_|runner_)/i.test(name)))
+if (candidate) {
+  const server = createServer((request, response) => {
+    const name = basename(new URL(request.url, 'http://127.0.0.1').pathname)
+    const file = join(candidate, name)
+    if (!/^(latest\.yml|Oyakata-Setup-[\w.-]+)$/.test(name) || !existsSync(file)) return response.writeHead(404).end()
+    response.writeHead(200, { 'content-length': statSync(file).size })
+    createReadStream(file).pipe(response)
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  env.OYAKATA_UPDATE_URL = `http://127.0.0.1:${server.address().port}/`
+}
 const run = (file, args) => spawnSyncHidden(file, args, { env, stdio: 'ignore', timeout: 120000 }).status
 const ask = (script) => spawnSyncHidden('pwsh.exe', ['-NoProfile', '-Command', script], { encoding: 'utf8', timeout: 60000 }).stdout.trim()
 const version = () => ask(`(Get-Item -LiteralPath '${exe}' -ErrorAction SilentlyContinue).VersionInfo.ProductVersion`)
@@ -30,13 +42,14 @@ const running = () => ask(`Get-CimInstance Win32_Process | Where-Object { $_.Nam
 const idOf = (name) => running().find((line) => line.startsWith(`${name} `))
 const runKey = () => ask("(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run').'io.github.harady.oyakata'")
 /** The number a version asks of a session host, from its sources; 0 for one from before there was one. */
+const renewalIn = (source) => /export const HOST_RENEWAL = (\d+)/.exec(source)?.[1]
 async function renewalOf(version) {
   const [, tag] = /^(\d+\.\d+\.\d+)/.exec(version) ?? []
   assert(tag, `Not a version: ${version}`)
   const reply = await fetch(`https://raw.githubusercontent.com/harady/oyakata/v${tag}/apps/desktop/src/shared/hostRenewal.ts`)
   if (reply.status === 404) return 0
   assert(reply.ok, `The sources of ${tag} could not be read (${reply.status})`)
-  const [, number] = /export const HOST_RENEWAL = (\d+)/.exec(await reply.text()) ?? []
+  const number = renewalIn(await reply.text())
   assert(number, `${tag} has no HOST_RENEWAL`)
   return Number(number)
 }
@@ -75,7 +88,7 @@ await page.getByRole('button', { name: /Restart/ }).click()
 await until(() => version() && version() !== before && idOf('Oyakata.exe') && idOf('Oyakata.exe') !== app, 'The update was not installed', 120)
 await wait(15000)
 const after = version()
-const [was, asked] = [await renewalOf(before), await renewalOf(after)]
+const [was, asked] = [await renewalOf(before), candidate ? Number(renewalIn(readFileSync(new URL('../src/shared/hostRenewal.ts', import.meta.url), 'utf8'))) : await renewalOf(after)]
 const replaced = was < asked
 if (replaced) {
   const hosts = () => running().filter((line) => line.startsWith('oyakata-host.exe '))
