@@ -3,9 +3,10 @@
 
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { registerHooks, stripTypeScriptTypes } from 'node:module'
+import { registerHooks } from 'node:module'
 import { Duplex } from 'node:stream'
 import { test } from 'node:test'
+import ts from 'typescript'
 import { loadAsBuilt } from './mainImports.ts'
 
 interface Asked {
@@ -52,8 +53,9 @@ loadAsBuilt({
 // Its classes take their fields as parameters, which is more than leaving the types out.
 registerHooks({
   load(url, context, next) {
-    if (!/\/src\/(?:main|shared|host)\/.+\.ts$/.test(url)) return next(url, context)
-    return { format: 'module', source: stripTypeScriptTypes(readFileSync(new URL(url), 'utf8'), { mode: 'transform' }), shortCircuit: true }
+    if (!url.endsWith('/main/sessionHost.ts')) return next(url, context)
+    const { outputText } = ts.transpileModule(readFileSync(new URL(url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ESNext } })
+    return { format: 'module', source: outputText, shortCircuit: true }
   },
 })
 const { adoptOnMachine, connectToMachine } = await import('./main/sessionHost.ts')
