@@ -22,7 +22,7 @@ import { unsentFirstMessage, waitingFirstMessage } from '../firstMessages'
 import { setLanguage, systemLanguage, t } from '../i18n'
 import { loadItem, loadJson, saveItem, saveJson } from '../storage'
 import { COMMENT_DRAFTS_KEY } from './phoneComments'
-import { TurnAnswer } from '../turnAnswer'
+import { forgetTurnAnswerDrafts, TurnAnswer } from '../turnAnswer'
 import { ItemAnswer } from '../itemAnswer'
 import { agoText } from '../usage'
 import { reconnectingWords, useReconnecting } from '../reconnecting'
@@ -72,6 +72,7 @@ function forgetComputer(): void {
   saveItem(COMMENT_DRAFTS_KEY, null)
   forgetPhoneMessages()
   forgetChatDrafts()
+  forgetTurnAnswerDrafts()
 }
 
 /** Trades the pairing code in the address for this phone's token, and takes the code out of the address. */
