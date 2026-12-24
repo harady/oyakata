@@ -107,7 +107,17 @@ export function diffState(from: unknown, to: unknown): StatePatch | null {
       if (list) patch[k] = list
     } else if (!(k in a) || !same(a[k], v)) set[k] = v
   }
-  for (const k of Object.keys(a)) if (!(k in b)) unset.push(k)
+  for (const k of Object.keys(a)) {
+    if (k in b) continue
+    if (!isList(k) || !Array.isArray(a[k])) {
+      unset.push(k)
+      continue
+    }
+    // A list goes with its last item: told by the items taken away, so that one another window
+    // added meanwhile stays. It is left empty, which reads as none.
+    const list = diffList(a[k], [])
+    if (list) patch[k] = list
+  }
   if (Object.keys(set).length) patch.set = set
   if (unset.length) patch.unset = unset
   return Object.keys(patch).length ? patch : null

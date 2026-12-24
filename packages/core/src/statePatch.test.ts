@@ -148,6 +148,28 @@ test('two windows changing at once end up showing the same state as the main pro
   assert.deepEqual(main.state.sessions.map((s) => s.title), ['A was here', 'B was here'])
 })
 
+test('a list that goes with its last item keeps what another window added to it, in either order', () => {
+  type Listed = S & Partial<Record<'diffNotes' | 'browserPages' | 'pageNotes' | 'farConversations' | 'archivedWorkbenches', { id: string }[]>>
+  for (const list of ['diffNotes', 'browserPages', 'pageNotes', 'farConversations', 'archivedWorkbenches'] as const) {
+    const before: Listed = { ...base, [list]: [{ id: 'x1' }] }
+    const last = diffState(before, base)!
+    const added = diffState(before, { ...before, [list]: [{ id: 'x1' }, { id: 'x2' }] })!
+    assert.deepEqual(last, { [list]: { remove: ['x1'] } })
+    assert.equal(isStatePatch(last), true)
+    assert.deepEqual(applyStatePatch(applyStatePatch(before, added), last)[list], [{ id: 'x2' }], list)
+    assert.deepEqual(applyStatePatch(applyStatePatch(before, last), added)[list], [{ id: 'x2' }], list)
+  }
+})
+
+test('a list left empty and none at all are the same: nothing to send', () => {
+  const none = { ...base }
+  const empty = { ...base, browserPages: [] }
+  assert.equal(diffState(empty, none), null)
+  assert.equal(diffState(none, empty), null)
+  // One that is no list is still taken away.
+  assert.deepEqual(diffState({ ...base, browserPages: 5 }, none), { unset: ['browserPages'] })
+})
+
 test('the same field changed by two windows: both show what the main process applied last', () => {
   const main = new Main(base)
   const a = main.open()
