@@ -13,7 +13,7 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { giveCue, tempFolder } from './testData.mjs'
+import { giveCue, programs, runningStill, tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
@@ -119,14 +119,6 @@ const until = async (fn, timeout = 15_000) => {
   for (const end = Date.now() + timeout; Date.now() < end; await sleep(200)) if (await fn()) return true
   return false
 }
-const alive = (pid) => {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch {
-    return false
-  }
-}
 const hostOf = () => {
   try {
     return JSON.parse(readFileSync(join(userData, 'session-host.json'), 'utf8')).pid
@@ -175,6 +167,9 @@ try {
   check('the shell behind starts too', await until(async () => !!(await pids(page))[shell.id], 20_000))
   const before = await pids(page)
   const oldHost = hostOf()
+  // Known by when they began too: a number may be another program's once its own has ended.
+  const old = programs([...Object.values(before), oldHost]) ?? []
+  check('what runs before the restart is known', old.length === 4, JSON.stringify(old.map(({ pid, ppid, began }) => ({ pid, ppid, began }))))
 
   // Lead at work, its input box covered: a message for it is held.
   cue('lead', 'work')
@@ -190,12 +185,12 @@ try {
   await resources.getByRole('button', { name: 'Restart session host' }).click()
   const asked = await page.evaluate(() => globalThis.oyakataTestDialogs.join())
   check('restarting the session host asks first', asked.includes('Restart the session host?'), asked)
-  check('a new session host runs, the old one gone', await until(() => hostOf() > 0 && hostOf() !== oldHost && !alive(oldHost), 40_000), `${oldHost} → ${hostOf()}`)
+  check('a new session host runs, the old one gone', await until(() => hostOf() > 0 && hostOf() !== oldHost && !runningStill(old.filter(({ pid }) => pid === oldHost)).length, 40_000), `${oldHost} → ${hostOf()}`)
   check('the button is offered again once it has', await until(() => resources.getByRole('button', { name: 'Restart session host' }).isEnabled(), 20_000))
   check('and says nothing went wrong', !(await resources.getByRole('alert').count()))
   check('Lead, shown, starts again at once, continuing its conversation', await until(() => runs('lead').length === 2, 20_000) && runs('lead')[1].includes(`--resume ${LEAD_CONVERSATION}`), runs('lead').join(' | '))
   check('Sender, behind, starts again in turn, continuing its conversation', await until(() => runs('sender').length === 2, 30_000) && runs('sender')[1].includes(`--resume ${SENDER_CONVERSATION}`), runs('sender').join(' | '))
-  check('every old process is gone', await until(() => Object.values(before).every((pid) => !alive(pid)), 15_000), JSON.stringify(before))
+  check('every old process is gone', await until(() => !runningStill(old).length, 15_000), JSON.stringify({ ...before, left: runningStill(old) }))
   check('the shell starts again too', await until(async () => {
     const now = (await pids(page))[shell.id]
     return !!now && now !== before[shell.id]
