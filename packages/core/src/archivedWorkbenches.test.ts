@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { archivedJobs, archiveWorkbench, forgetArchivedWorkbench, restoreWorkbench, sessionsToArchive } from './archivedWorkbenches.ts'
+import { archiveConcerns, archivedJobs, archiveWorkbench, forgetArchivedWorkbench, restoreWorkbench, sessionsToArchive } from './archivedWorkbenches.ts'
 import { parseState, savedState, type AppState, type Session, type Workbench } from './index.ts'
 import { panesOf, tabsOf, type LayoutNode } from './layout.ts'
 import { removeSession } from './index.ts'
 import { unarchiveSession } from './sessionFlags.ts'
+import type { SessionStatus } from './status.ts'
 import { applyStatePatch, diffState } from './statePatch.ts'
 
 const session = (id: string, more: Partial<Session> = {}): Session => ({ id, vendor: 'claude', cwd: '/work', title: id, createdAt: 1, ...more })
@@ -76,6 +77,21 @@ test('the last workbench stays, and so does one with nothing in it; a New sessio
   assert.equal(archiveWorkbench(only, 'wb_sale'), only)
   const drafted: AppState = { ...state, sessions: [...state.sessions, session('new', { draft: true })], workbenches: [...state.workbenches, { id: 'wb_new', name: 'New', layout: pane('p7', ['new']) }] }
   assert.equal(archiveWorkbench(drafted, 'wb_new'), drafted)
+})
+
+test('what would stop or be hidden is asked about once, and nothing is asked when there is none', () => {
+  const statuses: Record<string, SessionStatus> = { a: 'working', b: 'waiting', c: 'running', other: 'background' }
+  const of = (id: string) => statuses[id] ?? 'not-started'
+  const chat = (sessionId: string) => ({ sessionId, until: 9 })
+  const tasks = [{ id: 't1', name: 'Morning look', enabled: true, chat: chat('c') }, { id: 't2', name: 'Paused', enabled: false, chat: chat('c') }, { id: 't3', name: 'Elsewhere', enabled: true, chat: chat('other') }, { id: 't4', name: 'In no chat', enabled: true }]
+  const put = sessionsToArchive(start(), 'wb_sale')
+  const said = archiveConcerns(put, of, tasks)
+  assert.ok(said)
+  assert.deepEqual([said.working, said.asking, said.unread].map((l) => l.map((s) => s.id)), [['a'], [], ['b']])
+  assert.deepEqual(said.schedules, [{ id: 't1', name: 'Morning look' }])
+  // One that asks is named for that alone, though it has an answer not read too.
+  assert.deepEqual(archiveConcerns(put.filter((s) => s.id === 'b'), () => 'needs-approval', [])?.unread.length, 0)
+  assert.equal(archiveConcerns(put.filter((s) => s.id !== 'b'), () => 'running', tasks.slice(1)), null)
 })
 
 test('what was removed or brought back on its own since is not listed, nor missed', () => {

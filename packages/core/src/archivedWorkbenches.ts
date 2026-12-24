@@ -10,7 +10,9 @@ import { newId } from './ids.ts'
 import { clearSession, isOtherTab, panesOf, tabsOf, type LayoutNode } from './layout.ts'
 import { removeWorkbench, setActiveWorkbench, type AppState, type Session, type Workbench } from './index.ts'
 import type { PageNote } from './pageNotes.ts'
+import type { ScheduledTask } from './scheduled.ts'
 import { archiveSession, unarchiveSession } from './sessionFlags.ts'
+import type { SessionStatus } from './status.ts'
 
 /** A workbench put away, as it was, and since when. */
 export interface ArchivedWorkbench extends Workbench {
@@ -53,6 +55,36 @@ export function archiveWorkbench(state: AppState, id: string, stay: ReadonlySet<
   const put: ArchivedWorkbench = { ...kept, layout, archivedAt: now, ...(pages.length ? { pages } : {}), ...(pageNotes.length ? { pageNotes } : {}) }
   const next = sessionsToArchive(state, id, stay).reduce((s, { id: sessionId }) => archiveSession(s, sessionId, now), state)
   return forgetClosedPages({ ...removeWorkbench(next, id), archivedWorkbenches: [...(state.archivedWorkbenches ?? []), put] })
+}
+
+/** What putting a workbench away would stop or hide, for the person to be asked about once, before anything stops. */
+export interface ArchiveConcerns {
+  /** At work, in the background too: it stops. */
+  working: Session[]
+  /** Waiting for the person's approval or answer: what it asked is gone with it. */
+  asking: Session[]
+  /** With an answer to the person they have not read: it leaves "Your turn". */
+  unread: Session[]
+  /** Schedules that go on in one of these chats: each is paused at its next time, and stays paused. */
+  schedules: { id: string; name: string }[]
+}
+
+/** The concerns of putting `sessions` away (see sessionsToArchive); null when there is nothing to ask. Each session is named once, for the first of them. */
+export function archiveConcerns(
+  sessions: readonly Session[],
+  statusOf: (sessionId: string) => SessionStatus,
+  tasks: readonly Pick<ScheduledTask, 'id' | 'name' | 'enabled' | 'chat'>[],
+): ArchiveConcerns | null {
+  const concerns: ArchiveConcerns = { working: [], asking: [], unread: [], schedules: [] }
+  for (const s of sessions) {
+    const status = statusOf(s.id)
+    if (status === 'needs-approval') concerns.asking.push(s)
+    else if (status === 'working' || status === 'background') concerns.working.push(s)
+    else if (s.unread && s.personReply && s.vendor !== 'shell') concerns.unread.push(s)
+  }
+  const ids = new Set(sessions.map((s) => s.id))
+  for (const { id, name, enabled, chat } of tasks) if (enabled && chat && ids.has(chat.sessionId)) concerns.schedules.push({ id, name })
+  return Object.values(concerns).some((list: readonly unknown[]) => list.length) ? concerns : null
 }
 
 /** The state without the archived workbench of this ID; its sessions are left as they are. */
