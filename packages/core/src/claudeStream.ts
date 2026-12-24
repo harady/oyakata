@@ -20,7 +20,7 @@
 import { parseAskQuestions, type AskQuestion, type AskSelection } from './agentPrompts.ts'
 import { browserToolAsk, type BrowserCommand } from './browserCommand.ts'
 import { denialMessage, parsePermissionRequest, type ApprovalAnswer, type ApprovalRequest } from './approval.ts'
-import type { AgentHookEvent } from './status.ts'
+import { TURN_GOES_ON, type AgentHookEvent } from './status.ts'
 import { isValidOptionValue, launchOptionArgv, startLaunchOptions, type LaunchOptions } from './launch.ts'
 import type { ChatItem, ChatText } from './chat.ts'
 import { acpAgentArgs } from './acpAgents.ts'
@@ -62,6 +62,8 @@ export type ClaudeStreamEvent =
   | { kind: 'codex-allowed'; on: boolean }
   /** The next message Claude Code predicts the person will send, offered after a turn. */
   | { kind: 'prompt-suggestion'; text: string }
+  /** It sent a request to the model: a turn goes on. A short reply comes whole, long after this. */
+  | { kind: 'requesting' }
   /** A new reply message started: drop the text shown while the previous one was written. */
   | { kind: 'message-start'; messageId?: string; at?: number }
   /**
@@ -144,6 +146,7 @@ export function parseClaudeStreamLine(line: string): ClaudeStreamEvent[] {
     case 'system':
       if (o.subtype === 'compact_boundary') return compactedEvent(o)
       if (o.subtype === 'api_retry') return retryingEvent(o)
+      if (o.subtype === 'status' && o.status === 'requesting' && !o.parent_tool_use_id) return [{ kind: 'requesting' }]
       return o.subtype === 'init' ? initEvent(o) : claudeTaskSystemEvents(o)
     case 'stream_event':
       return o.parent_tool_use_id ? [] : streamEvent(o.event)
@@ -468,15 +471,34 @@ export class JsonLineSplitter {
 }
 
 /**
- * The status event a stream event stands for, in the shape the hooks report. The hooks already
- * report the rest; these are what they leave out: a turn that ends in an error reports no
- * `Stop`, and an interrupted turn reports nothing at all. A finished turn gives a `Stop` that
- * the hook also gives; the status does not change twice.
+ * The status event a stream event stands for, in the shape the hooks report. The hooks leave some
+ * out: a turn that ends in an error reports no `Stop`, and an interrupted turn reports nothing at
+ * all. And an administrator's settings may turn every hook off (`disableAllHooks`,
+ * `allowManagedHooksOnly`), so what tells that a turn goes on, or waits for the person, is read here
+ * too. What the hook also gives does not change the status twice.
  */
 export function claudeStreamStatusEvent(event: ClaudeStreamEvent): AgentHookEvent | null {
   if (event.kind === 'turn-end') return { name: event.interrupted ? 'Interrupt' : event.isError ? 'StopFailure' : 'Stop' }
   if (event.kind === 'question' || event.kind === 'plan') return { name: 'Notification', notificationType: 'elicitation_dialog' }
+  // Not one about the browser tab, which the app may answer itself.
+  if (event.kind === 'permission') return event.toolName.startsWith('mcp__oyakata__browser_') ? null : { name: 'PermissionRequest', ...(event.agentId ? { agentId: event.agentId } : {}) }
+  if (event.kind === 'requesting' || event.kind === 'message-start') return { name: TURN_GOES_ON }
   return null
+}
+
+/**
+ * Reads the status events of one chat, event by event. Claude Code says `init` as each turn begins,
+ * one it starts itself included, and a result as it ends (checked with 2.1.358). What it asks its
+ * model between two turns, as for the next message it predicts, is not a turn: no end would follow.
+ */
+export function claudeStreamStatusReader(): (event: ClaudeStreamEvent) => AgentHookEvent | null {
+  let inTurn = false
+  return (event) => {
+    if (event.kind === 'init') inTurn = true
+    if (event.kind === 'turn-end') inTurn = false
+    const status = claudeStreamStatusEvent(event)
+    return status?.name === TURN_GOES_ON && !inTurn ? null : status
+  }
 }
 
 // --- What the app sends ---

@@ -1,7 +1,7 @@
 // End-to-end check of working in the background: a turn that ends while work the agent started
 // in the background goes on (a command run with run_in_background, as its record of the
 // conversation says) shows as working in the background, not done: nothing says it finished, the
-// computer is kept awake, and it is not asked to go on after a restart (its turn is over). Once that work ends, the agent
+// computer is kept awake, and it is kept as one to tell, should the app go away, that this work stopped. Once that work ends, the agent
 // carries on, and its turn's end is done as ever. A turn that leaves only a monitor is over, and says
 // that the monitor goes on; one that its usage limit or an error ended says which. Drives a build of the app with Playwright.
 //
@@ -162,7 +162,8 @@ try {
   check('it is not said to have finished', !(await notifications()).some((n) => n.sessionId === 's_agent'), JSON.stringify(await notifications()))
   check('nor made unread', !(await page.locator('.sidebar .session.unread', { hasText: 'Agent' }).count()))
   check('the computer is kept awake meanwhile', (await awake()).active === true, JSON.stringify(await awake()))
-  check('and it is not asked to go on if the app restarts meanwhile: its turn is over', !working().includes('s_agent'), JSON.stringify(working()))
+  const left = () => working().some((one) => one.background === 's_agent')
+  check('if the app restarts meanwhile it is told of that work, not asked to go on with its turn', left() && !working().includes('s_agent'), JSON.stringify(working()))
 
   // The command ends: the agent is told and carries on by itself.
   cue('background-done')
@@ -170,6 +171,7 @@ try {
   cue('stop')
   check('its turn then ends as ever: done', await until(async () => (await row()).includes('Done')), await row())
   check('and says it finished', await until(async () => (await notifications()).some((n) => n.sessionId === 's_agent' && n.title.endsWith('finished'))), JSON.stringify(await notifications()))
+  check('nothing of it is lost any more should the app restart', !left(), JSON.stringify(working()))
   check('the computer is let sleep again', await until(async () => (await awake()).active === false), JSON.stringify(await awake()))
 
   // Work its record does not mark, but the end of its turn lists.
@@ -195,6 +197,7 @@ try {
   await ended('monitor', 'In background', 'finished')
   check('its workbench counts it as done', (await workbench()) === '✓ 1', await workbench())
   check('the tab says so too', (await tab()) === 'Working in background', await tab())
+  check('but it is not told after a restart: it only watched', !left(), JSON.stringify(working()))
   check('and the computer may sleep: nothing is at work', (await awake()).active === false, JSON.stringify(await awake()))
   await ended('limit', 'Limit reached', 'reached its limit')
   check('the tab says so too', /^Limit reached\. It resets at \w+ \d+:\d\d [AP]M\.$/.test(await tab()), await tab())

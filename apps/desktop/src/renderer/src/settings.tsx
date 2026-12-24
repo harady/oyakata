@@ -13,6 +13,7 @@ import {
   hasLaunchOptions,
   allowsSkippingPermissions,
   compactsIdleClaude,
+  continuesAfterRestart,
   continuesLimitedChats,
   suggestsPrompts,
   followUpsOf,
@@ -216,6 +217,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'follow-ups': ['Messages sent while an agent works', 'Queue', 'Steer', 'After the turn', 'Into the turn', 'Ctrl+Enter'],
     'compact-idle-claude': ['Compact idle Claude conversations', 'Compact'],
     'continue-limited-chats': ['Continue chats when the usage limit resets', 'Usage limit'],
+    'continue-after-restart': ['Continue interrupted work after a restart', 'Resume'],
     'claude-prompt-suggestions': 'Suggest the next message in Claude Code chats',
     'other-agents': 'Other agents',
     'agent-add': 'Add your own',
@@ -1264,6 +1266,10 @@ function AgentsGroup(props: { state: AppState; settings: AppSettings | undefined
         note={t('When a usage limit stops a Claude Code or Codex chat, its agent is asked to carry on once the limit is lifted, one chat at a time. Chats already stopped when you turn this on are not included.')}
         checked={continuesLimitedChats(props.settings)}
         onChange={(on) => props.update((s) => updateSettings(s, { continueLimitedChats: on }))} />
+      <SwitchRow {...settingTarget('continue-after-restart')} name={t('Continue interrupted work after a restart')}
+        note={t('After Oyakata or the computer restarts, agents that were working, also in the background, are asked to carry on, one at a time. This counts toward your plan. When off, their sessions are marked unread instead.')}
+        checked={continuesAfterRestart(props.settings)}
+        onChange={(on) => props.update((s) => updateSettings(s, { continueAfterRestart: on }))} />
       <SwitchRow {...settingTarget('claude-prompt-suggestions')} name={t('Suggest the next message in Claude Code chats')}
         note={t('Claude Code predicts what you may send next and shows it faintly in the empty message box; Tab or → puts it in the box. It asks for a short extra request after each reply, which counts toward your plan. Applies when a chat starts.')}
         checked={suggestsPrompts(props.settings)}

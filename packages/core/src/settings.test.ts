@@ -32,6 +32,7 @@ import {
   updateChannelOf,
   updateModeOf,
   compactsIdleClaude,
+  continuesAfterRestart,
   continuesLimitedChats,
   suggestsPrompts,
   followUpsOf,
@@ -388,6 +389,15 @@ test('idle Claude Code conversations are compacted unless turned off', () => {
   assert.equal(compactsIdleClaude(parseState(JSON.parse(JSON.stringify(off)))!.settings), false)
   const on = updateSettings(off, { compactIdleClaude: true })
   assert.equal('compactIdleClaude' in on.settings!, false, 'the default is not stored')
+})
+
+test('agents a restart cut off are asked to go on unless turned off', () => {
+  const fresh = createInitialState()
+  assert.equal(continuesAfterRestart(fresh.settings), true)
+  const off = updateSettings(fresh, { continueAfterRestart: false })
+  assert.equal(continuesAfterRestart(parseState(JSON.parse(JSON.stringify(off)))!.settings), false)
+  const on = updateSettings(off, { continueAfterRestart: true })
+  assert.equal('continueAfterRestart' in on.settings!, false, 'the default is not stored')
 })
 
 test('chats a usage limit stopped go on by themselves only when turned on', () => {

@@ -14,7 +14,8 @@ import { stopAllCodexWatches } from './codexSessions'
 import type { DraftAttachments } from './draftAttachments'
 import { stopArchiveCommands } from './archiveCommand'
 import { endPseudoconsoles, stopHiddenRuns } from './hiddenRun'
-import { appState } from './appState'
+import { appState, savedSettings } from './appState'
+import { continuesAfterRestart } from '@oyakata/core'
 import { processHasChild, runningBeyondHooks } from './quitBusy'
 import { stopKeepAwake } from './keepAwake'
 import { allPagesWithDrafts } from './pageLeaving'
@@ -167,7 +168,7 @@ function askHere(): void {
   if (!n) return quitNow()
   if (quitState.asked) return
   quitState.asked = true
-  const message = running.length
+  const message = running.length || !continuesAfterRestart(savedSettings())
     ? say(
       n === 1 ? '1 session is working or running a command. Quit anyway? It stops now.' : `${n} sessions are working or running a command. Quit anyway? They stop now.`,
       `${n} 件のセッションで、作業かコマンドが動いています。それでも終了しますか？いったん止まります。`,
