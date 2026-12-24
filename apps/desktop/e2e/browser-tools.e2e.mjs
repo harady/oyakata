@@ -226,6 +226,9 @@ try {
   await page.locator('.pane .tab.web-tab').first().click({ button: 'middle' })
   await until(async () => (await page.locator('webview').count()) === 0)
 
+  // In a tab that is there: a new one waits for its page as long as a call may take here, and which ends first is chance.
+  const reopened = await call('open', address)
+  check('a tab closed by the person is opened again', reopened.ok === true, JSON.stringify(reopened))
   const never = call('open', `${address}never`)
   await new Promise((r) => setTimeout(r, 500))
   const behind = await call('open', address)
