@@ -187,6 +187,8 @@ try {
   await box.fill('run oyakata')
   await box.press('Enter')
   check('a command it runs there has the oyakata command', await until(() => readThere('cli-plain.txt') !== '', 60_000) && readThere('cli-plain.txt').includes('Codex in WSL') && readThere('cli-plain.txt').endsWith('[0]'), readThere('cli-plain.txt'))
+  // The last it runs, and then its answer: closed before that, the app keeps no answer to this one.
+  await until(async () => readThere('cli-login-var.txt') !== '' && (await said()).includes(answer('run oyakata')), 60_000)
   check('a login shell there finds it by its variable', readThere('cli-login-var.txt').includes('Codex in WSL') && readThere('cli-login-var.txt').endsWith('[0]'), readThere('cli-login-var.txt'))
   // Ubuntu's profile keeps what is first on PATH (some others set PATH anew, and only the variable's way finds it).
   check('and by its name in a login shell there', readThere('cli-login.txt').includes('Codex in WSL') && readThere('cli-login.txt').endsWith('[0]'), readThere('cli-login.txt'))
