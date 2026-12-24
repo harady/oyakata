@@ -337,7 +337,7 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
       </>}
       {state && action === 'pr' && draft && <>
         <p>{t('This will be posted to GitHub as @{login} using gh.', { login: draft.login })}</p>
-        <p>{t('From {branch} into {base} in {repository}', { branch: state.branch, base: draft.base, repository: draft.repository })}</p>
+        <p>{t('From {branch} into {base} in {repository}', { branch: draft.branch, base: draft.base, repository: draft.repository })}</p>
         {draftButton}
         <label>{t('Pull request title')}
           <input autoFocus value={draft.title} disabled={busy || drafting} maxLength={256}

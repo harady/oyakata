@@ -532,6 +532,7 @@ export function pullRequestDraftOf(draft: unknown): PullRequestDraft | null {
   const input = (draft && typeof draft === 'object' ? draft : {}) as Partial<PullRequestDraft>
   return typeof input.login !== 'string' || !/^[\w-]{1,100}$/.test(input.login) ||
     typeof input.base !== 'string' || !input.base || input.base.length > 1000 || typeof input.repository !== 'string' ||
+    typeof input.branch !== 'string' || typeof input.head !== 'string' ||
     typeof input.title !== 'string' || !input.title.trim() || input.title.length > 256 || /[\r\n\0]/.test(input.title) ||
     typeof input.body !== 'string' || input.body.length > 65000 || input.body.includes('\0') ? null : input as PullRequestDraft
 }

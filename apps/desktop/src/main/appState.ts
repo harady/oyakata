@@ -4,6 +4,7 @@ import { mkdir, unlink } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { accountFolders, cleanAccount, draftIds, parseSettings, parseState, savedWorktree, stateVerdict, setCustomAgents, validCustomAgents, cleanProjectFolders, viewableFolders, machineKey, type AppSettings, type AppState, type Session, type SessionStatus } from '@oyakata/core'
 import { attentionMarks, noteState, withAttention } from './attention'
+import { nameCarriedFiles } from './carriedFiles'
 import { setSessionFolders } from './changes'
 import { setFarFolders } from './farFolder'
 import { noteTrustSettings } from './folderTrust'
@@ -69,7 +70,7 @@ export function appState(): unknown {
     try {
       // A file that is not JSON is put aside (not written over by the next save).
       // One a newer version wrote is left as it is (see stateVerdict), for going back to that version.
-      read = readJsonKeepingUnreadable(statePath(), stateVerdict)
+      read = nameCarriedFiles(readJsonKeepingUnreadable(statePath(), stateVerdict), join(app.getPath('userData'), 'carried'))
       pagesFromBefore = draftIds(read)
     } catch {
       // Not readable: none (the page starts afresh, and does not end the host's sessions).
