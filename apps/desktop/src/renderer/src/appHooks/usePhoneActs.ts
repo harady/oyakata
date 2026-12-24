@@ -5,6 +5,7 @@ import { waitingFirstMessage } from '../firstMessages'
 import { startProblem } from '../missingAgent'
 import { takeUp } from '../takeUp'
 import { chooseLimitWait, handedOff, knowLimit } from '../usageLimit'
+import { ANSWER_WAIT_MS } from '../yourTurn'
 import { handOffNow } from './handOffNow'
 
 export function usePhoneActs(stateRef: RefObject<AppState | null>, put: { archive: RefObject<(sessions: Session[]) => void>; update: (fn: (s: AppState) => AppState) => void }) {
@@ -96,6 +97,6 @@ export function usePhoneActs(stateRef: RefObject<AppState | null>, put: { archiv
     if (act.kind === 'mail') return terminals.typeMail(sessionId, act.text, session.vendor, act.midTurn === true, act.checkOnly === true, act.scheduled === true)
     // Its /compact, asked from another session (`oyakata session compact`): only if the agent is at rest now.
     if (act.kind === 'command') return terminals.typeAgentCommand(sessionId, act.text, session.vendor)
-    return terminals.sendMessage(sessionId, act.text, session.vendor, act.attachments ?? [], 'phone')
+    return terminals.sendMessage(sessionId, act.text, session.vendor, act.attachments ?? [], 'phone', act.untilSent ? ANSWER_WAIT_MS : undefined)
   }
 }

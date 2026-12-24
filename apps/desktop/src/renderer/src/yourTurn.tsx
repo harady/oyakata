@@ -206,7 +206,7 @@ export function YourTurn(props: {
 }
 
 /** How long an answer waits for a chat to open its conversation, before it is told as not sent (and is not sent after). */
-const ANSWER_WAIT_MS = 90_000
+export const ANSWER_WAIT_MS = 90_000
 
 /**
  * The person's answer to item n's question, given on the computer: kept on the item, then typed to

@@ -344,14 +344,13 @@ export function startPhone({ phoneTerminal, recentOutput }: {
         if (!kept.ok) return kept
         const status = statuses.get(kept.sessionId)?.status ?? 'not-started'
         const there = !!sessionById(kept.sessionId)
-        // Not running, it is started, and the answer sent once its agent is ready: what is told (here
-        // and in the item's log) is whether it went then, not that it was taken to send.
+        // Not running, it is started, and the answer sent once its agent is ready; running, its chat
+        // may still be opening its conversation. What is told (here and in the item's log) is whether
+        // it went then, not that it was taken to send.
         const starts = there && (status === 'not-started' || status === 'exited')
         if (starts) itemAnswerStarting(n)
-        const act = { kind: 'message' as const, text: kept.message }
-        const sent = there && (starts
-          ? (await actInWindow(kept.sessionId, { ...act, start: true, untilSent: true }, ANSWER_START_MS).catch(() => false)) === true
-          : await phoneAct(kept.sessionId, act).catch(() => false))
+        const act = { kind: 'message' as const, text: kept.message, ...(starts ? { start: true as const } : {}), untilSent: true as const }
+        const sent = there && (await actInWindow(kept.sessionId, act, ANSWER_START_MS).catch(() => false)) === true
         itemAnswerSent(n, sent)
         return { ok: true, sent }
       },
