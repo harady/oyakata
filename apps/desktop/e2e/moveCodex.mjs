@@ -133,7 +133,7 @@ export async function checkCodexMove({ app, page, check, until, title, session, 
   await page.locator('.tab-menu').getByText('Change working location…').click()
   await select.waitFor()
   await select.selectOption(place)
-  check('a Codex there too old to be given a conversation is said before anything starts', await until(async () => (await dialog.innerText()).includes('Codex there is too old'), 90_000) && !(await go.isEnabled()), await dialog.innerText())
+  check('a Codex there too old to be given a conversation is said before anything starts', await until(async () => (await dialog.innerText()).includes('Codex there is too old'), 90_000) && (await dialog.locator('footer .primary').isDisabled()), await dialog.innerText())
   flag('old', false)
   await select.selectOption(place)
   check('a Codex chat can be moved too', await until(() => go.isEnabled(), 90_000), await dialog.innerText())
