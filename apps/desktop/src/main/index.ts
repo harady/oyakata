@@ -704,9 +704,7 @@ app.whenReady().then(async () => {
   onBotRemoved(stopMemoryTidy)
   onWorkStarted(itemsSessionStartedWork)
   // Each page is told when the tasks or their runs change.
-  startScheduledTasks(app.getPath('userData'), async (asked) => {
-    // A chat goes on where it is now: it may have moved to a worktree since.
-    const task = asked.chat ? { ...asked, cwd: sessionById(asked.chat.sessionId)?.cwd ?? asked.cwd } : asked
+  startScheduledTasks(app.getPath('userData'), async (task) => {
     // Going on in a session that runs: what is typed there and not sent is the person's, so the prompt waits for it.
     const running = task.continueSessionId
     if (!running || (isHere(task.cwd) && !existsSync(task.cwd)) || !holdTaskPrompt(task, running)) return startScheduledRun(task)
@@ -716,7 +714,7 @@ app.whenReady().then(async () => {
     send('scheduled:changed')
   }, (botId, taskName, prompt, run) => tellBot(botId, { kind: 'schedule', fromTitle: taskName, text: prompt, run }),
   (taskId) => pullRequestWatchesRemoved(taskWatcher(taskId)), (sessionId) => waitingForTrust.has(sessionId) || taskPromptHeld(sessionId), notifyMissedTasks, dropTaskPrompts,
-  { now: chatNow, held: (taskId) => heldTaskPrompts().some((p) => p.taskId === taskId) })
+  { now: chatNow, folder: (chat) => sessionById(chat.sessionId)?.cwd, held: (taskId) => heldTaskPrompts().some((p) => p.taskId === taskId) })
   // The windows open when the app last went, each where it was, showing its workbench. Opened at
   // login, it starts by its icon instead, its windows as if folded: they open when it is clicked.
   if (closesToTray && openedAtLogin(process.argv)) {

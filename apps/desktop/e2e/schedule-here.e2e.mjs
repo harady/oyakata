@@ -11,7 +11,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
@@ -182,6 +182,14 @@ try {
 
   await closeApp(app)
   await answer
+  // Meanwhile the chat is in another folder here, as after Change working location….
+  const moved = join(userData, 'moved')
+  mkdirSync(moved)
+  const records = (folder) => join(userData, 'claude-config', 'projects', folder.replace(/[^a-zA-Z0-9]/g, '-'))
+  cpSync(records(work), records(moved), { recursive: true })
+  const state = JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
+  state.sessions[0].cwd = moved
+  writeFileSync(join(userData, 'state.json'), JSON.stringify(state))
   app = await launch()
   page = await app.firstWindow()
   box = page.locator('.composer textarea').first()
@@ -193,14 +201,17 @@ try {
   await say('Hello again')
   await until(async () => (await page.locator('.chat').innerText()).includes('Did: Hello again'), 40_000)
   started = JSON.parse(readFileSync(log, 'utf8'))
+  await lookAt(tomorrowAt(9, 0, 20) + 86_400_000)
+  check('the chat in another folder here, it is sent there still', (await until(() => sent() === 2)) && (await until(async () => { const [t] = (await tasks()).tasks; return t.enabled && t.cwd === moved })), JSON.stringify([messages(), await tasks()]))
+  await until(async () => (await page.locator('.chat').innerText()).split(`Did: ${PROMPT}`).length === 3)
   await cardAtRest('Put away')
   await page.locator('.sidebar .session').first().click({ button: 'right' })
   await page.locator('.session-menu .menu-item', { hasText: 'Archive' }).click()
   check('put away, its card and mark go, and nothing is made', !(await answer).ok && (await until(async () => (await card.count()) === 0 && (await page.locator('.st-needs-approval').count()) === 0 && !(await turns()))) && (await tasks()).tasks.length === 1)
   await until(() => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions[0].archived)
-  await lookAt(tomorrowAt(9, 0, 20) + 86_400_000)
+  await lookAt(tomorrowAt(9, 0, 20) + 2 * 86_400_000)
   const after = (await tasks()).tasks[0]
-  check('put away, the task pauses and starts nothing', !after.enabled && after.chat.paused === 'gone' && sent() === 1, JSON.stringify([after, messages()]))
+  check('put away, the task pauses and starts nothing', !after.enabled && after.chat.paused === 'gone' && sent() === 2, JSON.stringify([after, messages()]))
 } catch (err) {
   check('the check ran to its end', false, String(err?.stack ?? err))
   await captureWindow(app, join(shotsDir, 'schedule-here-failed.png')).catch(() => {})

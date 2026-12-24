@@ -61,10 +61,12 @@ const isGoingOn = (sessionId: string) => isWorking(sessionId) || waitsForTrust(s
 let giveBot: (botId: string, taskName: string, prompt: string, run: { taskId: string; at: number }) => boolean = () => false
 export interface ChatParts {
   now(chat: ScheduledChat): ChatNow | Promise<ChatNow>
+  /** The folder the chat is in now. */
+  folder(chat: ScheduledChat): string | undefined
   /** Whether a prompt of this task waits for its chat. */
   held(taskId: string): boolean
 }
-const NO_CHATS: ChatParts = { now: () => 'gone', held: () => false }
+const NO_CHATS: ChatParts = { now: () => 'gone', folder: () => undefined, held: () => false }
 let chats = NO_CHATS
 let changed: () => void = () => {}
 /** Takes back what a task has waiting for the session it goes on in (see holdTaskPrompt); the sessions it was for. */
@@ -403,6 +405,12 @@ async function start(task: ScheduledTask, dueAt: number, check = false, trigger?
     if (now !== 'free') {
       pauseChat(task.id, now)
       return null
+    }
+    // The chat may have moved to another folder here since: the task goes with it.
+    const cwd = chats.folder(task.chat)
+    if (cwd && cwd !== task.cwd) {
+      task = { ...task, cwd }
+      saved.tasks = saved.tasks.map((t) => (t.id === task.id ? { ...t, cwd } : t))
     }
   }
   // A shell task kept in the background has no session: it is started here, and recorded when it ends.

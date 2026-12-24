@@ -21,9 +21,9 @@ async function setup(chat: Record<string, unknown> = {}) {
   const file = join(dir, 'scheduled-tasks.json')
   const minute = new Date(hour).getMinutes()
   writeFileSync(file, JSON.stringify({ tasks: [{ id: 't1', name: 'Morning', enabled: true, schedule: { kind: 'hourly', minute }, vendor: 'claude', prompt: 'Go on', chat: { sessionId: 's1', folder: dir, ...chat }, createdAt: hour - MINUTE }], runs: {}, checkedAt: { t1: hour - MINUTE }, waiting: {} }))
-  const it = { now: 'free' as ChatNow, held: false, dropped: 0, sent: [] as (string | undefined)[], file, dir }
-  startScheduledTasks(dir, async (t) => { it.sent.push(t.continueSessionId); return { ok: true, sessionId: 's1' } }, () => true, () => {}, undefined, undefined, undefined, undefined,
-    () => { it.dropped++; return it.held ? ['s1'] : [] }, { now: () => it.now, held: () => it.held })
+  const it = { now: 'free' as ChatNow, held: false, dropped: 0, sent: [] as (string | undefined)[], folders: [] as string[], folder: dir, file, dir }
+  startScheduledTasks(dir, async (t) => { it.sent.push(t.continueSessionId); it.folders.push(t.cwd); return { ok: true, sessionId: 's1' } }, () => true, () => {}, undefined, undefined, undefined, undefined,
+    () => { it.dropped++; return it.held ? ['s1'] : [] }, { now: () => it.now, folder: () => it.folder, held: () => it.held })
   await new Promise((r) => setTimeout(r, 20))
   return it
 }
@@ -48,6 +48,16 @@ test('while its prompt still waits for the chat, the next time is skipped', asyn
   await lookNow(hour + 120 * MINUTE)
   assert.deepEqual([it.sent.length, statuses()], [2, ['started', 'skipped-running', 'skipped-running', 'started']])
   stopScheduledTasks()
+})
+
+test('a chat that moved to another folder here is followed there', async () => {
+  const it = await setup()
+  await lookNow(hour)
+  it.folder = join(it.dir, 'worktree')
+  await lookNow(hour + 60 * MINUTE)
+  assert.deepEqual([it.folders, task().enabled, task().cwd, statuses()], [[it.dir, it.folder], true, it.folder, ['started', 'started']])
+  stopScheduledTasks()
+  assert.equal(JSON.parse(readFileSync(it.file, 'utf8')).tasks[0].chat.folder, it.folder)
 })
 
 test('at its usage limit it is not sent', async () => {
