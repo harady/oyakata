@@ -271,6 +271,8 @@ if (before.localeCompare('0.3.3', 'en', { numeric: true }) >= 0) {
   install('old', true)
   await check('the older version can be put back', () => assert.equal(version(), before))
   await visit(async (page) => {
+    // The bench of the shell was the last one used.
+    await page.locator('.sidebar').getByText('Main', { exact: true }).first().click()
     await check('back in the older version, the chat shows its answers', () => page.getByText(answer, { exact: true }).first().waitFor({ timeout: 60_000 }))
     await check('the older version finds no saved file unreadable', () => noProblems(page))
     await check('the older version does not start the task of a chat, which it does not know', async () => assert(!JSON.stringify(await page.evaluate(() => window.oyakata.scheduledTasks())).includes('In a chat')))
