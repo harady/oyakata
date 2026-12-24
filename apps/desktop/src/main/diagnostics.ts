@@ -7,7 +7,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { app, dialog, type BrowserWindow } from 'electron'
-import { aboutLines, makeRedactor, makeZip, parseState, vendorById, vendorCommand, type ZipEntry } from '@oyakata/core'
+import { aboutLines, everyWorkbench, makeRedactor, makeZip, parseState, vendorById, vendorCommand, type ZipEntry } from '@oyakata/core'
 import { aboutFacts } from './about'
 import { agentVersion } from './agentCheck'
 import { logsFolder } from './appLog'
@@ -50,7 +50,7 @@ export async function diagnosticFiles(from: DiagnosticSources): Promise<ZipEntry
   const elsewhere = state?.farConversations ?? []
   const hide = makeRedactor({
     sessions: [...sessions, ...elsewhere].map((s) => s.title),
-    workbenches: workbenches.map((w) => w.name),
+    workbenches: everyWorkbench(state).map((w) => w.name),
     folders: [...sessions, ...elsewhere].map((s) => s.cwd),
     user: userInfo().username,
     places: [app.getPath('userData'), homedir()],

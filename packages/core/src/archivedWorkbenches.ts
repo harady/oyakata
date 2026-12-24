@@ -23,6 +23,11 @@ export interface ArchivedWorkbench extends Workbench {
   pageNotes?: PageNote[]
 }
 
+/** The workbenches in use and those put away: what is true of all a person has made (their names to hide, how many there are). */
+export function everyWorkbench(state: Partial<Pick<AppState, 'workbenches' | 'archivedWorkbenches'>> | null | undefined): Workbench[] {
+  return [...(state?.workbenches ?? []), ...(state?.archivedWorkbenches ?? [])]
+}
+
 const tabsIn = (layout: LayoutNode): string[] => panesOf(layout).flatMap(tabsOf)
 
 /**

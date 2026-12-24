@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { archiveConcerns, archivedJobs, archiveWorkbench, forgetArchivedWorkbench, restoreWorkbench, sessionsToArchive } from './archivedWorkbenches.ts'
+import { archiveConcerns, archivedJobs, archiveWorkbench, everyWorkbench, forgetArchivedWorkbench, restoreWorkbench, sessionsToArchive } from './archivedWorkbenches.ts'
 import { parseState, savedState, type AppState, type Session, type Workbench } from './index.ts'
 import { panesOf, tabsOf, type LayoutNode } from './layout.ts'
 import { removeSession } from './index.ts'
@@ -38,6 +38,9 @@ const tabs = (w: Workbench | undefined) => (w ? panesOf(w.layout).map(tabsOf) : 
 test('put away and taken out again, a workbench is as it was, also over a restart', () => {
   const put = reread(archiveWorkbench(start(), 'wb_sale', undefined, 100))
   assert.deepEqual(put.workbenches.map((w) => w.id), ['wb_main', 'wb_shop'])
+  // Put away or not, there are as many: neither makes one.
+  assert.deepEqual(everyWorkbench(put).map((w) => w.name), ['Main', 'Winter sale', 'Autumn sale'])
+  assert.equal(everyWorkbench(restoreWorkbench(put, 'wb_sale')).length, 3)
   assert.equal(put.activeWorkbenchId, 'wb_main')
   assert.deepEqual(put.sessions.filter((s) => s.archived).map((s) => [s.id, s.archivedAt]), [['a', 100], ['b', 100], ['c', 100], ['gone', 3]])
   assert.deepEqual(put.browserPages?.map((p) => p.id), ['w2'])
