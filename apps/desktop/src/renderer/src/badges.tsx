@@ -1,4 +1,4 @@
-import { folderName, isEmojiText, STATUS_LABEL, STATUS_SHORT_LABEL, type PullRequest, type RepositoryPreference, type Session, type SessionStatus } from '@oyakata/core'
+import { attentionOf, folderName, isEmojiText, STATUS_LABEL, STATUS_SHORT_LABEL, type AttentionSummary, type PullRequest, type RepositoryPreference, type Session, type SessionStatus, type ShownStatus } from '@oyakata/core'
 import * as terminals from './terminalPool'
 import { STATUS_ICON } from './agentMark'
 import { t } from './i18n'
@@ -6,14 +6,13 @@ import { useReconnecting } from './reconnecting'
 import { ReconnectingBadge } from './reconnectingBadge'
 import { PULL_REQUEST_STATE_LABEL } from './reviewState'
 import { useWorkingMark } from './spin'
+import { resetTimeText } from './limitBand'
+import { useChatLimitReset } from './usageLimit'
 
 /** On a folded group: a mark when one of its sessions needs the user, so folding never hides that. */
 export function AttentionDot(props: { sessions: Session[]; statuses: Record<string, SessionStatus> }) {
-  const statusOf = (s: Session) => props.statuses[s.id] ?? terminals.statusOf(s.id)
-  const approval = props.sessions.filter((s) => statusOf(s) === 'needs-approval').length
-  const waiting = props.sessions.filter((s) => ['waiting', 'quiet'].includes(statusOf(s))).length
-  const summary = { needsApproval: approval, waiting }
-  return <AttentionBadge summary={summary} />
+  const ends = terminals.useTurnEnds()
+  return <AttentionBadge summary={attentionOf(props.sessions.map((s) => s.id), (id) => props.statuses[id] ?? terminals.statusOf(id), (id) => ends.get(id))} />
 }
 
 export function PinIcon() {
@@ -53,19 +52,28 @@ export function WindowIcon(props: { className?: string; label: string }) {
   )
 }
 
-/** A session's own status, or that it is being reconnected. */
-export function SessionStatusBadge(props: { sessionId: string; status: SessionStatus }) {
-  return useReconnecting(props.sessionId) ? <ReconnectingBadge /> : <StatusBadge status={props.status} short />
+/** What a status's mark says in full: at a limit, when it resets, if that is known and still to come. */
+function useStatusTitle(session: string | undefined, status: ShownStatus): string {
+  const inChat = useChatLimitReset(session)
+  const resetsAt = status === 'limit' && session ? (inChat ?? terminals.limitResetOf(session)) : undefined
+  return resetsAt && resetsAt > Date.now() ? t('Limit reached. It resets at {time}.', { time: resetTimeText(resetsAt) }) : t(STATUS_LABEL[status])
 }
 
-/** Status in words, color and a shape, so it never relies on color alone. */
-export function StatusBadge(props: { status: SessionStatus; short?: boolean }) {
-  const label = (props.short ? STATUS_SHORT_LABEL : STATUS_LABEL)[props.status]
-  const mark = useWorkingMark('turn', props.status === 'working' || props.status === 'background')
+/** A session's own status, or that it is being reconnected. */
+export function SessionStatusBadge(props: { sessionId: string; status: SessionStatus }) {
+  return useReconnecting(props.sessionId) ? <ReconnectingBadge /> : <StatusBadge status={props.status} session={props.sessionId} short />
+}
+
+/** Status in words, color and a shape, so it never relies on color alone. `session`: whose it is, to say too how its last turn ended. */
+export function StatusBadge(props: { status: SessionStatus; session?: string; short?: boolean }) {
+  const status = terminals.useShownStatus(props.session, props.status)
+  const title = useStatusTitle(props.session, status)
+  const label = (props.short ? STATUS_SHORT_LABEL : STATUS_LABEL)[status]
+  const mark = useWorkingMark('turn', status === 'working' || status === 'background')
   return (
-    <span className={`status st-${props.status}`} title={t(STATUS_LABEL[props.status])}>
+    <span className={`status st-${status}`} title={title}>
       <span className="st-icon" aria-hidden="true" ref={mark}>
-        {STATUS_ICON[props.status]}
+        {STATUS_ICON[status]}
       </span>
       {t(label)}
     </span>
@@ -142,32 +150,34 @@ export function PullRequestIcon({ merged }: { merged: boolean }) {
   )
 }
 
-/** Count of sessions in a workbench that need the user. */
-export function AttentionBadge(props: { summary: { needsApproval: number; waiting: number } }) {
-  const { needsApproval, waiting } = props.summary
+/** Count of sessions in a workbench that need the user, with the mark of the worst that ended a turn. */
+export function AttentionBadge(props: { summary: AttentionSummary }) {
+  const { needsApproval, waiting, worst } = props.summary
   const parts: string[] = []
   if (needsApproval) parts.push(needsApproval === 1 ? t('{count} needs approval', { count: needsApproval }) : t('{count} need approval', { count: needsApproval }))
   if (waiting) parts.push(t('{count} waiting', { count: waiting }))
   if (parts.length === 0) return null
+  if (worst) parts.push(t(STATUS_LABEL[worst]))
   const label = parts.join(', ')
   return (
-    <span className={`wb-badge ${needsApproval ? 'needs-approval' : 'waiting'}`} title={label} aria-label={label}>
+    <span className={`wb-badge ${needsApproval ? 'needs-approval' : (worst ?? 'waiting')}`} title={label} aria-label={label}>
       {needsApproval ? `! ${needsApproval}` : ''}
       {needsApproval && waiting ? ' · ' : ''}
-      {waiting ? `✓ ${waiting}` : ''}
+      {waiting ? `${STATUS_ICON[worst ?? 'waiting']} ${waiting}` : ''}
     </span>
   )
 }
 
 /** The status of a tab as a symbol only; the words are in its tooltip and the pane's badge. */
-export function TabStatus(props: { sessionId: string; status: SessionStatus }) {
-  const { status } = props
-  const reconnecting = useReconnecting(props.sessionId)
+export function TabStatus(props: { status: SessionStatus; session: string }) {
+  const status = terminals.useShownStatus(props.session, props.status)
+  const title = useStatusTitle(props.session, status)
+  const reconnecting = useReconnecting(props.session)
   const mark = useWorkingMark('turn', status === 'working' || status === 'background')
   if (reconnecting) return <span className="tab-status ts-exited" title={t('Reconnecting…')} aria-label={t('Reconnecting…')}>↻</span>
   if (status === 'not-started' || status === 'running') return null
   return (
-    <span className={`tab-status ts-${status}`} title={t(STATUS_LABEL[status])} aria-label={t(STATUS_LABEL[status])} ref={mark}>
+    <span className={`tab-status ts-${status}`} title={title} aria-label={title} ref={mark}>
       {STATUS_ICON[status]}
     </span>
   )

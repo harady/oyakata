@@ -57,7 +57,9 @@ import {
   setSessionsParent,
   parentsInList,
   vendorById,
+  addAttention,
   workbenchAttention,
+  type AttentionSummary,
   webTabPage,
   webTabsIn,
   sessionsInLayout,
@@ -390,6 +392,7 @@ function SidebarLists(props: {
     saveListView(view)
   }
   const statusOf = (id: string) => props.statuses[id] ?? terminals.statusOf(id)
+  const turnEnds = terminals.useTurnEnds()
   const items = useItems()
   const botWakes = useBotWakes()
   // Drafts (New session pages) are listed once they start; archived sessions go at the end, folded.
@@ -511,13 +514,10 @@ function SidebarLists(props: {
   /** What waits in a workbench, on the other computers it has in a tab too. */
   const withComputers = (w: Workbench) => webTabsIn(w.layout).reduce((sum, id) => {
     const there = computersWaiting.get(webTabPage(id))
-    return there ? { needsApproval: sum.needsApproval + there.needsApproval, waiting: sum.waiting + there.waiting } : sum
-  }, workbenchAttention(w, statusOf))
+    return there ? addAttention(sum, there) : sum
+  }, workbenchAttention(w, statusOf, (id) => turnEnds.get(id)))
   // What waits in those behind it (also those asleep), said on its row while it is closed.
-  const behindAttention = workbenchOrder.filter(behindWb).reduce((sum, w) => {
-    const a = withComputers(w)
-    return { needsApproval: sum.needsApproval + a.needsApproval, waiting: sum.waiting + a.waiting }
-  }, { needsApproval: 0, waiting: 0 })
+  const behindAttention = workbenchOrder.filter(behindWb).reduce<AttentionSummary>((sum, w) => addAttention(sum, withComputers(w)), { needsApproval: 0, waiting: 0 })
   const sleepingOpen = isFolded('open:wb-asleep')
   // Those awake, then, while it is open, those asleep, and last the "Show more" row (null), so its button is under what it shows.
   // A group's heading, with those in it; closed, only the one a window shows stays under it. The heading with
@@ -838,9 +838,12 @@ function SidebarLists(props: {
           {!isFolded('section:bots') && !props.bots.length && (
             <div className="bots-empty">
               <button type="button" className="bots-new" onClick={props.onNewBot}><PlusIcon /> {t('New bot')}</button>
+              {/* What a bot is, once an agent has been started: before that it is only more to read. */}
+              {props.state.sessions.some((s) => !s.draft && s.vendor !== 'shell') && <>
               <p>{t('A session that keeps its role and what it learns from one conversation to the next.')}</p>
               <button type="button" className="link-button" onClick={() => props.update((s) => updateSettings(s, { hideBotsSection: true }))}
                 title={t('Turn it back on in Settings, under General.')}>{t('Hide this group')}</button>
+              </>}
             </div>
           )}
           {!isFolded('section:bots') && props.bots.length > 0 && (
@@ -966,10 +969,7 @@ function SidebarLists(props: {
                     />
                   </li>
                 )
-                const attention = w.members.reduce((sum, m) => {
-                  const a = withComputers(m)
-                  return { needsApproval: sum.needsApproval + a.needsApproval, waiting: sum.waiting + a.waiting }
-                }, { needsApproval: 0, waiting: 0 })
+                const attention = w.members.reduce<AttentionSummary>((sum, m) => addAttention(sum, withComputers(m)), { needsApproval: 0, waiting: 0 })
                 return (
                   <li key={'group:' + name} className={['wb-group', workbenchDrop === 'group:' + name ? 'project-drop-before' : ''].filter(Boolean).join(' ')}
                     onDragOver={(event) => {

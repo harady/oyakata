@@ -9,12 +9,13 @@
 //
 // A turn that ends with work the agent started in the background still going on is working in
 // the background (see backgroundWork.ts): looked at again every few seconds, until that work
-// ends and the agent carries on by itself.
+// ends and the agent carries on by itself. A turn that failed is over all the same: the person
+// sees that it did.
 
-import { nextStatusState, readAgentEndedMark, type SessionStatus, type StatusEvent } from '@oyakata/core'
+import { nextStatusState, readAgentEndedMark, type SessionStatus, type StatusEvent, type TurnEnd } from '@oyakata/core'
 import type { AgentEvent, StatusSource } from './api'
-import { awakeTimeout } from './awakeTimer'
-import { TranscriptWork, type BackgroundWork } from './backgroundWork'
+import { awakeTimeout } from './awakeTimer.ts'
+import { TranscriptWork, type BackgroundWork } from './backgroundWork.ts'
 
 /** A session's status, and what it is read from. */
 export interface TrackedStatus {
@@ -22,6 +23,10 @@ export interface TrackedStatus {
   source: StatusSource
   /** Only on the transition caused by a failed or interrupted turn. */
   turnFailed?: true
+  /** With `waiting`: what is to be said of the turn beside that it is over. Gone once the next one begins. */
+  end?: TurnEnd
+  /** With the end `limit`: when it resets (ms), when that is known. */
+  resetsAt?: number
 }
 
 /**
@@ -36,19 +41,24 @@ type State = { status: SessionStatus; beforeSubagentAsked?: SessionStatus }
 
 export class StatusTracker {
   private state: State = { status: 'not-started' }
+  private end: TurnEnd | undefined
+  private resetsAt: number | undefined
   private source: StatusSource
   private stopQuiet: (() => void) | null = null
   private backgroundTimer: ReturnType<typeof setInterval> | null = null
+  private readonly changed: (status: TrackedStatus) => void
+  private readonly work: BackgroundWork
   /** The end of the last output, where the mark that the agent ended may have been cut in two. */
   private markTail = ''
 
-  /** `changed` hears each change, never the same status twice; the first once it is `started`. */
-  constructor(
-    source: StatusSource,
-    private readonly changed: (status: TrackedStatus) => void,
-    private readonly work: BackgroundWork = new TranscriptWork(),
-  ) {
+  /**
+   * `changed` hears each change, the first once it is `started`: never the same status twice, unless
+   * more is known of how the turn ended.
+   */
+  constructor(source: StatusSource, changed: (status: TrackedStatus) => void, work: BackgroundWork = new TranscriptWork()) {
     this.source = source
+    this.changed = changed
+    this.work = work
   }
 
   /** Its process started. */
@@ -57,7 +67,7 @@ export class StatusTracker {
   }
 
   current(): TrackedStatus {
-    return { status: this.state.status, source: this.source }
+    return { status: this.state.status, source: this.source, ...(this.end ? { end: this.end } : {}), ...(this.end === 'limit' && this.resetsAt ? { resetsAt: this.resetsAt } : {}) }
   }
 
   /** What the agent reported. Once its hooks report, they replace the activity estimate. */
@@ -66,7 +76,7 @@ export class StatusTracker {
     const events: StatusEvent[] = [{ kind: 'hook', hook: event }]
     // A turn that ended: done, or working in the background (never said as done in between).
     const ended = nextStatusState(this.state, events[0]!).status
-    if (ended === 'waiting' && this.state.status !== 'waiting' && this.work.pending()) events.push({ kind: 'background', pending: true })
+    if (ended === 'waiting' && this.state.status !== 'waiting' && event.name !== 'StopFailure' && this.work.pending()) events.push({ kind: 'background', pending: true })
     if (this.source === 'hooks') {
       this.apply(...events)
       return
@@ -131,14 +141,34 @@ export class StatusTracker {
   private apply(...events: StatusEvent[]): boolean {
     const next = events.reduce<State>((state, event) => nextStatusState(state, event), this.state)
     const changed = next.status !== this.state.status
+    const end = next.status === 'waiting' ? this.endAfter(events, changed) : undefined
+    const resetsAt = end === 'limit' ? (events.map((e) => (e.kind === 'hook' ? e.hook.limitResetsAt : undefined)).find(Boolean) ?? (changed ? undefined : this.resetsAt)) : undefined
+    const more = end !== this.end || resetsAt !== this.resetsAt
     this.state = next
+    this.end = end
+    this.resetsAt = resetsAt
     this.lookAtBackground(next.status === 'background')
     if (changed) {
       const failed = events.some((e) => e.kind === 'user-interrupt' || (e.kind === 'hook' && !e.hook.agentId &&
         ['StopFailure', 'Interrupt', 'StopCancelled'].includes(e.hook.name)))
       this.changed(failed ? { ...this.current(), turnFailed: true } : this.current())
+    } else if (more) this.changed(this.current())
+    return changed || more
+  }
+
+  /**
+   * What is to be said of a turn that is over. An agent run as a chat says its end twice, in its
+   * stream and by its hook, and only one of the two may say why: the most that was said stays.
+   */
+  private endAfter(events: readonly StatusEvent[], began: boolean): TurnEnd | undefined {
+    const before = began ? undefined : this.end
+    for (const event of events) {
+      if (event.kind !== 'hook' || event.hook.agentId) continue
+      if (event.hook.name === 'StopFailure') return event.hook.usageLimit || before === 'limit' ? 'limit' : 'failed'
+      if (event.hook.name === 'SessionEnd') return undefined
+      if (event.hook.name === 'Stop' && !before && this.work.watching?.()) return 'watching'
     }
-    return changed
+    return before
   }
 
   /** While working in the background, it is looked at again every few seconds whether that work goes on. */

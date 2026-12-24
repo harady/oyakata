@@ -79,6 +79,7 @@ import { LoginEndingBar, SignInBar } from './signIn'
 import { UsageLimitBar } from './usageLimit'
 import { WorktreeSetupBar } from './worktreeSetupBar'
 import { WaitingTaskBar } from './waitingTaskBar'
+import { SetupBar } from './setupBar'
 import { AttentionBadge, ClockIcon, ListIcon, PinIcon, PlusIcon, TabStatus } from './badges'
 import type { DraftWorktreeAttempt, JustTrusted } from './newSession'
 import { showsChat } from './appHelpers'
@@ -128,6 +129,8 @@ type PaneProps = {
   onDraftCancel: (session: Session) => void
   /** Opens a terminal with the command that installs the draft's agent, or signs in to it. */
   onDraftSetup: (session: Session, step: SetupStep) => void
+  /** Opens the settings where that agent's command is set. */
+  onAgentSettings: (vendor: VendorId) => void
   /** Opens a terminal of that title with a command typed, not entered, beside a draft. */
   onDraftTerminal: (session: Session, title: string, line: string) => void
   /** Whether a session's folder is not there (its worktree taken away, a folder moved, a drive not connected). */
@@ -220,7 +223,7 @@ type PaneProps = {
 }
 
 /** What a pane needs for the New session page. */
-type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'defaultSessionAgent' | 'otherFoldersOf' | 'onDraftVendor' | 'onSetDefaultAgent' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftAccount' | 'accountsFor' | 'onDraftStart' | 'onDraftStartTogether' | 'onDraftWorktree' | 'onDraftCancel' | 'onDraftSetup' | 'onDraftTerminal' | 'worktreeAttempts' | 'worktreeDraft'>
+type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'defaultSessionAgent' | 'otherFoldersOf' | 'onDraftVendor' | 'onSetDefaultAgent' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftAccount' | 'accountsFor' | 'onDraftStart' | 'onDraftStartTogether' | 'onDraftWorktree' | 'onDraftCancel' | 'onDraftSetup' | 'onAgentSettings' | 'onDraftTerminal' | 'worktreeAttempts' | 'worktreeDraft'>
 
 /** A split lays its children out with draggable borders between them; a pane shows a session. */
 export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: boolean }) {
@@ -887,7 +890,7 @@ export function Pane(props: {
         tabIndex={on ? 0 : -1}
         className={`tab ${on ? 'on' : ''} ${tab.unread ? 'unread' : ''} ${tabDropAt === i ? 'drop-before' : ''} ${props.drag?.sessionId === tab.id ? 'dragging' : ''}`}
         data-vendor={tab.vendor}
-        title={`${tab.draft ? t('New session') : tab.title}\n${vendorById(tab.vendor).label} · ${folderName(tab.cwd)} · ${t(reconnectingTo(tab.id) ? 'Reconnecting…' : STATUS_LABEL[st])}${!tab.draft && hasChatView(tab.vendor) ? `\n${t('Right-click to show it as a chat or as its terminal')}` : ''}${!tab.draft ? `\n${t('Double-click to rename')}` : ''}`}
+        title={`${tab.draft ? t('New session') : tab.title}\n${vendorById(tab.vendor).label} · ${folderName(tab.cwd)} · ${t(reconnectingTo(tab.id) ? 'Reconnecting…' : STATUS_LABEL[terminals.shownStatusOf(tab.id, st)])}${!tab.draft && hasChatView(tab.vendor) ? `\n${t('Right-click to show it as a chat or as its terminal')}` : ''}${!tab.draft ? `\n${t('Double-click to rename')}` : ''}`}
         onContextMenu={(e) => {
           e.preventDefault()
           setTabMenu({ sessionId: tab.id, x: e.clientX, y: e.clientY })
@@ -969,7 +972,7 @@ export function Pane(props: {
         ) : (
           <span className="tab-title">{label}</span>
         )}
-        <TabStatus sessionId={tab.id} status={st} />
+        <TabStatus status={st} session={tab.id} />
         <TabEnd pinned={props.pinnedTabs.includes(tab.id)} title={tab.draft ? t('New session') : tab.title} onClose={() => props.onCloseTab(tab.id)} hint={t('Close this tab (the session keeps running)')} />
       </div>
     )
@@ -1139,6 +1142,7 @@ export function Pane(props: {
               onStartTogether={(others, message, attachments, choice, trusted) => props.draft.onDraftStartTogether(session, others, message, attachments, choice, trusted)}
               onToggleWorktree={(on) => props.draft.onDraftWorktree(session, on)}
               onSetup={(step) => props.draft.onDraftSetup(session, step)}
+              onAgentSettings={() => props.draft.onAgentSettings(session.vendor)}
               onTerminal={(title, line) => props.draft.onDraftTerminal(session, title, line)}
             />
           )}
@@ -1167,6 +1171,7 @@ export function Pane(props: {
               onDismiss={() => props.onSetupSkip(session.id)}
             />
           )}
+          {session.vendor === 'shell' && !gone && <SetupBar sessionId={session.id} tabs={props.tabs} onBack={props.onActivate} />}
           {!isDraft && !gone && <WaitingTaskBar key={`task:${session.id}`} sessionId={session.id} />}
           {!isDraft && !gone && (
             <SignInBar key={`sign-in:${session.id}`} session={session} status={props.status} onSignIn={() => props.onSignIn(session)} onContinue={() => terminals.continueAfterSignIn(session)} />
@@ -1243,6 +1248,7 @@ export function Pane(props: {
                 agentMissing={agent.missing}
                 conversationGone={conversationGone}
                 onContinueInCopy={() => props.onContinueInCopy(session)}
+                onChangeLocation={() => props.onContinueIn(session, 'change-worktree')}
                 commandPreviews={props.commandPreviews}
                 searchRequest={props.searchRequest}
                 onCloseSearch={props.onCloseSearch}

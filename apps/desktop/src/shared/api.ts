@@ -3,7 +3,7 @@
 
 import type { LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
 import type { StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, SecretRequest, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, ChatAttachment, ClaudeContextBreakdown, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PastTurn, ChatItem } from '@oyakata/core'
-import type { TurnSource, AgentGoal, CodexGoalChange, SavedFileProblem, SystemRoom, UpdateChannel, UpdateMode } from '@oyakata/core'
+import type { TurnEnd, TurnSource, AgentGoal, CodexGoalChange, SavedFileProblem, SystemRoom, UpdateChannel, UpdateMode } from '@oyakata/core'
 import type { ChatFindHit } from './chatFindText'
 import type { ChatOutline } from './chatOutline'
 import type { BotsApi } from './api/bots'
@@ -477,7 +477,7 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   /** The workbenches other windows show (each window shows one, and no two the same). */
   workbenchesElsewhere(): Promise<string[]>
   /** Every running session's status (each told as it changes with onAgentStatus). */
-  agentStatuses(): Promise<[string, SessionStatus][]>
+  agentStatuses(): Promise<[string, SessionStatus, TurnEnd?, number?][]>
   sessionResources(): Promise<SessionResourcesSnapshot>
   /** The sessions asked to end that have not; told again each time that changes. */
   notStopped(): Promise<NotStopped[]>
@@ -788,7 +788,7 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   /** What a stream-mode session's output says beyond its conversation file (see claudeStreamSessions.ts). */
   onStreamEvent(listener: (sessionId: string, event: ClaudeStreamEvent) => void): () => void
   /** A session's status, as where its process runs keeps it, on each change. */
-  onAgentStatus(listener: (sessionId: string, status: SessionStatus, source: StatusSource, awaitResult?: boolean) => void): () => void
+  onAgentStatus(listener: (sessionId: string, status: SessionStatus, source: StatusSource, awaitResult?: boolean, end?: TurnEnd, resetsAt?: number) => void): () => void
   onAgentEvent(listener: (event: AgentEvent) => void): () => void
   /** What a subagent that started is doing, read from its record (see core's subagents). */
   onAgentChildDescribed(listener: (sessionId: string, agentId: string, description: string) => void): () => void

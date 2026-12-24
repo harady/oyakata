@@ -57,7 +57,7 @@ import { noteSetup, setupRunOf, setupSessionOf } from './worktreeSetupBar'
 
 import { entries, currentPool, poolElement, settingsSource, sessionsSource, knownVendorSessions, inputFreeAt, entered, composing, firstMessages, startedIn, rememberStartedShell, held, looksAfter, setOwnedTerminals, outputAt, untrusted } from './terminalState'
 import type { Drawing, Entry } from './terminalTypes'
-import { notStarted, setStatus, setStatusElsewhere, forgetDrawnElsewhere, drawnElsewhereHas, tellStatus, statusOf, onStatus } from './terminalStatus'
+import { notStarted, noteTurnEnd, setStatus, setStatusElsewhere, forgetDrawnElsewhere, drawnElsewhereHas, tellStatus, statusOf, onStatus } from './terminalStatus'
 import { wasInterrupted, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince, interruptedStill, noteInterrupted } from './terminalGoOn'
 import { FIRST_MESSAGE_TIMEOUT_MS, sendWhenReady } from './terminalFirstMessage'
 import { sendMessage, SUBMIT_CHECK_MS, unsentInBox, goOnWords } from './terminalSend'
@@ -126,7 +126,8 @@ function wireIpc(): void {
   window.oyakata.onTakenUp((ids) => ids.forEach(drawTakenUp))
   // Each session's status, as where its process runs keeps it: from its agent's hooks, its
   // output and the keys sent to it (see shared/statusTracker.ts). Nothing here decides it.
-  window.oyakata.onAgentStatus((id, status, source, awaitResult) => {
+  window.oyakata.onAgentStatus((id, status, source, awaitResult, end, resetsAt) => {
+    noteTurnEnd(id, end, resetsAt)
     if (awaitResult) noteQueueState(id, 'pending')
     const e = entries.get(id)
     if (!e) return setStatusElsewhere(id, status)
@@ -189,7 +190,10 @@ function wireIpc(): void {
   window.oyakata.onAgentInfo((id, info) => entries.has(id) && !entries.get(id)?.agentEnded && mergeInfo(id, info))
   window.oyakata.onOwnedTerminals((ids) => setOwnedTerminals(ids))
   void window.oyakata.agentStatuses().then((list) => {
-    for (const [id, status] of list) setStatusElsewhere(id, status)
+    for (const [id, status, end, resetsAt] of list) {
+      noteTurnEnd(id, end, resetsAt)
+      setStatusElsewhere(id, status)
+    }
   })
   // Several windows may draw a terminal, each at its own size: the window coming to the front
   // sets the size of those it shows (one at its size already is left as it is).

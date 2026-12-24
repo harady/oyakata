@@ -9,6 +9,9 @@ import {
   parseClaudeHookPayload,
   quoteShellArg,
   workbenchAttention,
+  addAttention,
+  attentionOf,
+  type TurnEnd,
   type SessionStatus,
   type StatusEvent,
   type StatusState,
@@ -114,6 +117,15 @@ test('workbench attention counts each shown session once', () => {
   }
   const summary = workbenchAttention(state.workbenches[0]!, (id) => statuses[id] ?? 'not-started')
   assert.deepEqual(summary, { needsApproval: 1, waiting: 1 })
+})
+
+test('of the sessions that wait, the worst end of a turn is said: failed, then the limit, then done', () => {
+  const ends: Record<string, TurnEnd> = { l: 'limit', f: 'failed', w: 'watching', busy: 'failed' }
+  const of = (...ids: string[]) => attentionOf(ids, (id) => (id === 'busy' ? 'working' : 'waiting'), (id) => ends[id])
+  assert.deepEqual(of('d', 'w'), { needsApproval: 0, waiting: 2 })
+  assert.deepEqual(of('d', 'l', 'busy'), { needsApproval: 0, waiting: 2, worst: 'limit' })
+  assert.deepEqual(of('f', 'l', 'd'), { needsApproval: 0, waiting: 3, worst: 'failed' })
+  assert.deepEqual(addAttention(of('l'), of('f')), { needsApproval: 0, waiting: 2, worst: 'failed' })
 })
 
 test('hook settings post every event to the endpoint', () => {

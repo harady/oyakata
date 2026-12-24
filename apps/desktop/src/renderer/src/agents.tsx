@@ -12,6 +12,7 @@ import {
   effortLabel,
   effortModel,
   findModel,
+  modelNameFromId,
   findRunningModel,
   sameModel,
   hasFastMode,
@@ -29,6 +30,7 @@ import {
   vendorProgram,
   type AgentDefaults,
   type AgentInfo,
+  type CodexTurnOptions,
   type ClaudeContextBreakdown,
   type ContextUsage,
   type LaunchOptions,
@@ -160,9 +162,9 @@ export function useAgentCheck(
   return { check, recheck: useCallback(() => setRound((r) => r + 1), []), reread }
 }
 
-/** A model ID or alias by the vendor's own name for it ("opus" → "Opus 5.5"), or as it is when unknown. */
+/** A model ID or alias by the vendor's own name for it ("opus" → "Opus 5.5"), or by what its ID spells when unknown. */
 function modelName(models: readonly ModelChoice[], id: string): string {
-  return t(findModel(models, id)?.label ?? id)
+  return t(findModel(models, id)?.label ?? modelNameFromId(id))
 }
 
 /** The name of a permission mode the agent's own settings start it in, when they name one. */
@@ -357,7 +359,7 @@ export function SessionOptionsChips(props: {
   const modelId = launch.model ?? (running && !session.draft ? info?.model : undefined) ?? defaults?.model
   const effort = launch.effort ?? (running && !session.draft ? info?.effort : undefined) ?? defaultEffort(findRunningModel(models, modelId), defaults)?.effort
   // A model the lists do not name (one the agent switched to itself) goes by the name the agent gives it.
-  const shownModel = !modelId ? t('Default model') : findModel(models, modelId) ? modelName(models, modelId) : (info?.model === modelId && info.modelName) || modelId
+  const shownModel = !modelId ? t('Default model') : findModel(models, modelId) ? modelName(models, modelId) : (info?.model === modelId && info.modelName) || modelNameFromId(modelId)
   // Not beside a model that runs at standard speed all the same. The default is not taken for one: with
   // fast mode on, Claude Code can start another model than its default, so only what it runs is.
   const fast = hasFastMode(session.vendor) && (launch.fast ?? info?.fast ?? false) &&
@@ -382,6 +384,16 @@ export function SessionOptionsChips(props: {
   const terminalCustom = session.vendor === 'codex' && running && !session.draft && info?.permission === 'custom'
   const queuedPermission = info?.codexNextPermission === undefined ? snapshot?.codexNextPermission : info.codexNextPermission
   const pendingMode = serverRunning && permissionChoices(session.vendor).find((p) => p.id === queuedPermission && p.id !== active)
+  // A running Codex chat takes a model, effort or speed chosen here with its next turn: the chip names
+  // what its turns run with now, and beside it what the next one takes.
+  const turnOptions = info?.codexTurnOptions ?? snapshot?.codexTurnOptions
+  const pendingTurn = serverRunning && turnOptions?.next ? turnOptions : null
+  const optionsLabel = (o: CodexTurnOptions) => [
+    o.model ? (findModel(models, o.model) ? modelName(models, o.model) : o.model) : t('Default model'),
+    o.effort && effortLabel(o.effort),
+    o.speed ? t(speedChoices(models, o.model).find((c) => c.id === o.speed)?.label ?? o.speed) : null,
+  ].filter(Boolean).join(' · ')
+  const nextTurnLabel = pendingTurn?.next ? optionsLabel({ ...pendingTurn.now, ...Object.fromEntries(Object.entries(pendingTurn.next).filter(([, v]) => v)) }) : null
   // Claude Code, once running, names the mode it runs in (its answer to the hello, its screen): the
   // chip shows that, not what was chosen or read from its settings, which its own settings or the
   // flags of its command can override. Until it has said, the chip says it is checking.
@@ -409,7 +421,7 @@ export function SessionOptionsChips(props: {
       {(info?.context || contextRequest > 0) && <ContextChip session={session} status={props.status} context={info?.context} openRequest={contextRequest} />}
       <ChipMenu
         className="model-chip"
-        label={[shownModel, effort && effortLabel(effort), fast ? t('Fast') : null, speedName ?? null].filter(Boolean).join(' · ')}
+        label={pendingTurn ? optionsLabel(pendingTurn.now) : [shownModel, effort && effortLabel(effort), fast ? t('Fast') : null, speedName ?? null].filter(Boolean).join(' · ')}
         title={t('Model and effort')}
         fits
         onOpen={reread}
@@ -421,6 +433,7 @@ export function SessionOptionsChips(props: {
             startWithEffort={byKeys && request.which === 'effort'} info={info} />
         )}
       </ChipMenu>
+      {nextTurnLabel && <span className="chip-note" title={t('To use it now, stop this turn.')}>{t('Next turn: {mode}', { mode: nextTurnLabel })}</span>}
       {permissions.length > 0 && (
         <ChipMenu
           className="permission-chip"
@@ -454,7 +467,7 @@ export function SessionOptionsChips(props: {
           )}
         </ChipMenu>
       )}
-      {pendingMode && <span className="chip-note">{t('Next turn: {mode}', { mode: t(pendingMode.label) })}</span>}
+      {pendingMode && <span className="chip-note" title={t('To use it now, stop this turn.')}>{t('Next turn: {mode}', { mode: t(pendingMode.label) })}</span>}
       {permissions.length > 0 && nextLabel && (
         <span className="chip-note" title={t('It is never started looser than the mode chosen for it')}>
           {t('Next start: {mode}', { mode: nextLabel })}
@@ -874,7 +887,9 @@ function RestartNote(props: { session: Session; running: boolean }) {
     <p className="menu-note">
       {!props.running
         ? t('Used the next time this session starts.')
-        : resumes
+        : usesCodexAppServer(props.session)
+          ? t('Used from its next turn.')
+          : resumes
           ? t('A change restarts the agent and resumes this conversation.')
           : t('A change restarts the agent.')}
     </p>
@@ -942,7 +957,7 @@ function ModelMenu(props: {
   const ownDefault = session.vendor === 'antigravity'
   // A chosen model that is not in the main list (one from Other model, or typed in) is shown there too.
   const chosenElsewhere = checkedModel && check && !models.some((m) => m.id === checkedModel)
-    ? (all.find((m) => m.id === checkedModel)?.label ?? ((!launch.model && props.info?.model === checkedModel && props.info.modelName) || checkedModel)) : null
+    ? (all.find((m) => m.id === checkedModel)?.label ?? ((!launch.model && props.info?.model === checkedModel && props.info.modelName) || modelNameFromId(checkedModel))) : null
   const pickModel = (model: string | undefined) => {
     // Another model may not take the same effort levels; keep the effort only when it does.
     const next = effortModel(session.vendor, all, model, defaults?.model)

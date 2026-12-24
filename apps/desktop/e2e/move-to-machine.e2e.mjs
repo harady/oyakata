@@ -3,7 +3,7 @@
 // goes on there from its record, also when the app was closed before anything was said there, and
 // the folder and the record here stay as they were. Then it comes back, into a new worktree here:
 // with what was done there, shown whole, and with both folders it was in left as they were. A Codex
-// chat goes there as well (moveCodex.mjs).
+// chat goes there and back as well (moveCodex.mjs).
 // Hidden like layout.e2e.mjs.
 //
 // The machine is this one, as in far-acp-chat.e2e.mjs: on Linux with another home folder, behind a
@@ -593,7 +593,7 @@ try {
 
   // On a branch of its own: the one before went on there.
   git(local, 'switch', '-q', '-c', 'tidy-login')
-  await checkCodexMove({ app, page, check, until, title: 'Tidy the login', session: () => session('s_codex'), place, machine, there, inThere, codexHere, codexThere: `${home}/.codex`, record: codexRecord, plain, say, shotsDir, systemThere })
+  await checkCodexMove({ app, page, check, until, title: 'Tidy the login', session: () => session('s_codex'), place, machine, there, inThere, codexHere, codexThere: `${home}/.codex`, record: codexRecord, plain, say, shotsDir, systemThere, userData })
 } catch (err) {
   check('the check ran to its end', false, String(err?.stack ?? err))
   await captureWindow(app, join(shotsDir, 'move-to-machine-failed.png')).catch(() => {})

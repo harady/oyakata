@@ -28,7 +28,7 @@ import { sessionEndedForKeepAwake } from './keepAwake'
 import { botTurnEvent } from './botWakes'
 import { claudeSessions, codexSessions, endedAgents, ending, exitedSessions, lastAgentInfo, markTails, movingSessions, openWindows, ptys, send, sessionFolders, starting, statuses, statusSources, stops, terminalSizes, terminalWindows, unconfirmedCodex, viewers, waitingForTrust } from './mainContext'
 import { mobileChanged } from './mobile'
-import { limitEvent } from './sessionLimits'
+import { limitEvent, limitSeen } from './sessionLimits'
 import { previewProjectRoot } from './pathChecks'
 import { pipeCommand, wordsCommand } from './pipeCommand'
 import { previewAddress, projectPreviewLaunch, reservePreviewPort } from './projectPreviews'
@@ -882,14 +882,18 @@ export function createSessionRuntime() {
         // Only its connection went, and it is being made again: it is shown so, and has not ended.
         if (status.status === 'exited' && reconnecting(req.sessionId)) return send('agent:status', req.sessionId, 'exited', status.source, false)
         const before = statuses.get(req.sessionId)?.status ?? 'not-started'
+        // A chat's stream says which limit it is at before its turn ends, whatever its hook says.
+        if (status.end === 'failed' && limitSeen(req.sessionId)) status = { ...status, end: 'limit' }
         statuses.set(req.sessionId, status)
         // The host reports idle before forwarding the stream result. Its flag covers both
         // failure and interruption: wait for the result to distinguish them.
         const awaitResult = !!(req.stream && req.vendor === 'claude' && status.turnFailed)
-        send('agent:status', req.sessionId, status.status, status.source, awaitResult)
+        send('agent:status', req.sessionId, status.status, status.source, awaitResult, status.end, status.resetsAt)
         mobileChanged()
+        // Only more is known of the turn that ended: it is not over once more.
+        if (before === status.status && status.end) return
         noteWorking(req.sessionId, status.status)
-        noteStatus(req.sessionId, before, status.status)
+        noteStatus(req.sessionId, before, status.status, undefined, status.end)
         // Told once its move is over (see workLocation.ts).
         if (!unconfirmedCodex.has(req.sessionId)) mailStatusChanged(req.sessionId, status.status, status.turnFailed)
       })

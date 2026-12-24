@@ -6,6 +6,7 @@
 // and the commands and tools with what came back. What Codex adds by itself (its instructions, the
 // folder and its AGENTS.md) is left out, as it adds that there anew, and so is all that is sealed.
 
+import type { ChatItem } from './chat.ts'
 import { isCodexInjected } from './codexChat.ts'
 
 type Obj = Record<string, unknown>
@@ -101,8 +102,15 @@ export function codexHandOver(): { line(text: string): void; end(): CodexHandOve
         // Taken back by the person: that many of their messages, with all that came after them.
         for (let n = Number(payload.num_turns) || 0; n > 0; n--) {
           const last = since.findLastIndex((item) => item.role === 'user')
-          if (last < 0) break
-          since = since.slice(0, last)
+          if (last >= 0) {
+            since = since.slice(0, last)
+            continue
+          }
+          // The turn began before the compaction: what came since is of it too.
+          since = []
+          const earlier = before.findLastIndex((item) => item.role === 'user')
+          if (earlier < 0) break
+          before = before.slice(0, earlier)
         }
       } else if (entry.type === 'response_item') {
         const item = itemOf(payload, entry.timestamp)
@@ -116,4 +124,15 @@ export function codexHandOver(): { line(text: string): void; end(): CodexHandOve
       return { items: paired([...before.slice(from), ...since]), compacted, cut: from > 0 }
     },
   }
+}
+
+/**
+ * Whether a conversation that was handed over got no answer where it is now: it was sent something
+ * there, and only errors came back. The model there may refuse what it is asked for. What was handed
+ * over is of no turn there (see ChatUser.codexTurnId).
+ */
+export function unansweredSinceHandOver(items: readonly ChatItem[]): boolean {
+  const first = items.findIndex((item) => item.kind === 'user' && !!item.codexTurnId)
+  const last = items.at(-1)
+  return first >= 0 && last?.kind === 'command-output' && last.isError && !items.slice(first).some((item) => item.kind === 'text' || item.kind === 'tool')
 }

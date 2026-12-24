@@ -80,6 +80,36 @@ test('a conversation and its subagents count as one, each reply once', async () 
   }
 })
 
+test('a copied conversation counts only what was said in it, while the first one is counted', async () => {
+  const h = homes()
+  const [KEEPS, TAKES] = ['22222222-2222-4333-8444-555555555555', '33333333-2222-4333-8444-555555555555']
+  const of = (line: string, ids: object) => JSON.stringify({ ...JSON.parse(line), ...ids }) + '\n'
+  const m1 = reply('m1', '2026-12-20T10:00:00Z')
+  const m2 = reply('m2', '2026-12-20T10:10:00Z')
+  try {
+    const first = join(h.project, SESSION + '.jsonl')
+    writeFileSync(first, of(m1, { sessionId: SESSION }) + of(m2, { sessionId: SESSION }))
+    // The two forms of a copy: the first's ID left on its lines, or the copy's with the first's beside it.
+    writeFileSync(join(h.project, KEEPS + '.jsonl'), of(m1, { sessionId: SESSION }) + of(m2, { sessionId: SESSION }) + of(reply('k', '2026-12-20T11:00:00Z', 3), { sessionId: KEEPS }))
+    writeFileSync(join(h.project, TAKES + '.jsonl'), of(m1, { sessionId: TAKES, requestSessionId: SESSION }) + of(reply('t', '2026-12-20T11:00:00Z', 4), { sessionId: TAKES }))
+    const cache = await readAll(h, emptyUsageCache())
+    assert.deepEqual([SESSION, KEEPS, TAKES].map((s) => outputOf(cache, s)), [20, 3, 4])
+    // What was copied goes into days and out with the rest.
+    tidyUsageCache(cache, NOW + 3 * 24 * 3_600_000)
+    assert.deepEqual([SESSION, KEEPS, TAKES].map((s) => outputOf(cache, s)), [20, 3, 4])
+    // Deleted once it was counted: its count stays, and the copies do not add to it.
+    rmSync(first)
+    assert.deepEqual([SESSION, KEEPS, TAKES].map((s) => outputOf(cache, s)), [20, 3, 4])
+    // Deleted before it was: what a copy holds of it is counted, not lost.
+    const later = await readAll(h, emptyUsageCache())
+    assert.deepEqual([SESSION, KEEPS, TAKES].map((s) => outputOf(later, s)), [undefined, 23, 14])
+    tidyUsageCache(later, NOW + USAGE_KEEP_MS + 24 * 3_600_000)
+    assert.ok(Object.values(later.records).every((r) => !r.copied))
+  } finally {
+    h.done()
+  }
+})
+
 test('a record read before is read on from where it was; a line still being written waits', async () => {
   const h = homes()
   try {
@@ -208,7 +238,7 @@ test('hours become days after two days, and what is older than kept goes', () =>
   assert.equal(new Date(old).getHours(), 0, 'the start of its day')
   const t = [1, 0, 0, 0, 2, 0, 1] as [number, number, number, number, number, number, number]
   const cache: UsageReadCache = {
-    version: 1,
+    version: 2,
     records: {
       a: { vendor: 'claude', session: 's', offset: 1, size: 1, mtimeMs: NOW, used: { [usageBucket(hour(50), hour(50))]: { m: t }, [usageBucket(hour(51), hour(51))]: { m: t }, [usageBucket(hour(1), NOW)]: { m: t } } },
       gone: { vendor: 'claude', session: 'g', offset: 1, size: 1, mtimeMs: NOW - USAGE_KEEP_MS - 1, used: { [NOW - USAGE_KEEP_MS - 1]: { m: t } } },

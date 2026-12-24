@@ -20,6 +20,7 @@ import { readCodexInfo, setCarriedRecords, type ChatVendor, type FromEnd } from 
 import type { ChatRange } from './chatSearch'
 import type { TurnLines } from './chatGlimpse'
 import type { ChatWorkerMessage, ChatWorkerRequest } from './chatWorker'
+import type { CodexOver } from './codexHandOver'
 import { StartsOverAndOver } from './startsOverAndOver'
 import { accountHomes, onAccountHomes } from './vendorHome'
 
@@ -390,9 +391,9 @@ export function claudeWroteOn(machine: Machine, vendorSessionId: string): Promis
   return readerOn(machine).ask<boolean | null>((id) => ({ kind: 'wrote', id, vendorSessionId }), null)
 }
 
-/** How many entries a Codex conversation on `machine` holds, of those that can be handed over; null when that machine does not say. */
-export function codexItemsOn(machine: Machine, vendorSessionId: string): Promise<number | null> {
-  return readerOn(machine).ask<number | null>((id) => ({ kind: 'codex-items', id, vendorSessionId }), null)
+/** What a Codex conversation on `machine` (null: here) holds of what can be handed over; null when there is none, or that machine does not say. Read by the worker: it can be long. */
+export function codexOverOn(machine: Machine | null, vendorSessionId: string, items = false): Promise<CodexOver | null> {
+  return readerOn(machine).ask<CodexOver | null>((id) => ({ kind: 'codex-over', id, vendorSessionId, items }), null)
 }
 
 /**

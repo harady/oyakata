@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { StatePatch, AgentInfo, ApprovalRequest, SecretRequest, AttentionMarks, ChatEntry, ClaudeNames, WindowCliRequest, SessionStatus, ClaudeStreamEvent, ClaudeTask } from '@oyakata/core'
+import type { StatePatch, AgentInfo, ApprovalRequest, SecretRequest, TurnEnd, AttentionMarks, ChatEntry, ClaudeNames, WindowCliRequest, SessionStatus, ClaudeStreamEvent, ClaudeTask } from '@oyakata/core'
 import type { AgentEvent, KeepAwakeStatus, OyakataApi, SessionAnnouncement, StatusSource, TerminalSize, UpdateStatus } from '../shared/api'
 import { botsApi } from './bots'
 import { phoneApi } from './phone'
@@ -366,7 +366,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('stream:event', handler)
   },
   onAgentStatus: (listener) => {
-    const handler = (_e: IpcRendererEvent, sessionId: string, status: SessionStatus, source: StatusSource, awaitResult?: boolean) => listener(sessionId, status, source, awaitResult)
+    const handler = (_e: IpcRendererEvent, sessionId: string, status: SessionStatus, source: StatusSource, awaitResult?: boolean, end?: TurnEnd, resetsAt?: number) => listener(sessionId, status, source, awaitResult, end, resetsAt)
     ipcRenderer.on('agent:status', handler)
     return () => ipcRenderer.removeListener('agent:status', handler)
   },

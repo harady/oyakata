@@ -223,6 +223,7 @@ import { startProblem } from './missingAgent'
 import { BotDialog, botsPausedByFailures, useBots, useBotWakes } from './bots'
 import { OPEN_CHIP_EVENT, setSkippingAllowed } from './agents'
 import { askAside } from './sideQuestion'
+import { noteSetup } from './setupBar'
 import { hasOverlay, useAppShortcuts } from './appMenu'
 import { setShortcutChoices } from './shortcutChoices'
 import { SessionResources } from './sessionResources'
@@ -267,7 +268,7 @@ import { setFollowUps } from './followUpsChoice'
 import { anyFirstMessageWaiting } from './firstMessages'
 import { setSendWithModifierEnter } from './sendKeyChoice'
 import { useArchiveFinishedPullRequests } from './archiveFinished'
-import { askToRemove, canStopCommandPreview, closeFileTabs, countBadge, sessionFolder, showsChat, wakesOnOpen, type CommandPreview } from './appHelpers'
+import { askToRemove, canStopCommandPreview, closeTabsAsking, countBadge, sessionFolder, showsChat, wakesOnOpen, type CommandPreview } from './appHelpers'
 import { loadSidebarWidth, SidebarResizer, TopBar } from './chrome'
 import type { ContinueIn, DragSource, NewTabSearch } from './appTypes'
 import { statusWithCard, useScheduleHereAsks } from './scheduleHereCard'
@@ -376,9 +377,12 @@ export function App() {
   const [showSettings, setShowSettingsRaw] = useState(false)
   // Opened from a project's menu, the settings show that project's repository preferences.
   const [settingsFolder, setSettingsFolder] = useState<string>()
+  /** Opened for an agent that was not found, they show its command. */
+  const [settingsAgent, setSettingsAgent] = useState<VendorId>()
   const setShowSettings = useCallback((show: boolean) => {
     setShowSettingsRaw(show)
     setSettingsFolder(undefined)
+    setSettingsAgent(undefined)
   }, [])
   const bots = useBots()
   const botWakes = useBotWakes()
@@ -949,7 +953,7 @@ export function App() {
     if (wb.from) window.oyakata.tabDragged(null)
   }
   const closeFromLayout = (fn: (layout: LayoutNode) => LayoutNode) => {
-    closeFileTabs(() => stateRef.current, wb.id, () => update((s) => forgetClosedPages(updateLayout(s, wb.id, fn))), fn)
+    closeTabsAsking(() => stateRef.current, wb.id, () => update((s) => forgetClosedPages(updateLayout(s, wb.id, fn))), fn)
   }
   /**
    * Gives the keyboard to a session a key just showed: its chat's message box when it shows
@@ -1473,9 +1477,14 @@ export function App() {
       // The Windows installers are PowerShell commands, whatever shell is set.
       const windowsShell = step === 'install' && onWindows ? ('powershell' as const) : itsShell
       terminals.startShellWithAccount(id, session)
+      if (step !== 'update') noteSetup(id, { vendor: session.vendor, step, page: session.id })
       update((s) => shellBeside(s, session.id, { id, title, cwd, windowsShell, asTab: true })?.state ?? s)
       terminals.typeWhenReady(id, line)
       setTimeout(() => terminals.focusSession(id), 0)
+    },
+    onAgentSettings: (vendor: VendorId) => {
+      setShowSettings(true)
+      setSettingsAgent(vendor)
     },
     // A command to reach another machine, in a terminal tab beside the page: typed, never entered.
     onDraftTerminal: async (session: Session, title: string, line: string) => {
@@ -1970,7 +1979,7 @@ export function App() {
     const target = state.workbenches.find((w) => w.id === id)
     if (!target || state.workbenches.length <= 1 ||
         !confirm(t('Remove the workbench "{name}"? Its sessions keep running.', { name: target.name }))) return
-    closeFileTabs(() => stateRef.current, id, () => update((s) => removeWorkbench(s, id)))
+    closeTabsAsking(() => stateRef.current, id, () => update((s) => removeWorkbench(s, id)))
   }
   const sessionStatus = (id: string) => statuses[id] ?? terminals.statusOf(id)
   /** Starts a bot's conversation anew: the last one is put away, and its role and memory carry on. */
@@ -2022,7 +2031,7 @@ export function App() {
       update((s) => removeWorkbench(s.workbenches.length > 1 ? s : addWorkbench(s, 'Main'), bot.workbenchId))
     }
     // Files with unsaved changes in its workbench are asked about first; kept, nothing of the bot is removed.
-    if (stateRef.current?.workbenches.some((w) => w.id === bot.workbenchId)) closeFileTabs(() => stateRef.current, bot.workbenchId, () => void finish())
+    if (stateRef.current?.workbenches.some((w) => w.id === bot.workbenchId)) closeTabsAsking(() => stateRef.current, bot.workbenchId, () => void finish())
     else void finish()
   }
 
@@ -2183,6 +2192,7 @@ export function App() {
         showSettings={showSettings}
         setShowSettings={setShowSettings}
         settingsFolder={settingsFolder}
+        settingsAgent={settingsAgent}
         workbench={{ name: wb.name, color: wb.color }}
         onNewSession={() => openNew()}
         onJump={() => setOverlay('jump')}

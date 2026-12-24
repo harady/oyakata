@@ -38,6 +38,26 @@ export function findModel(models: readonly ModelChoice[], idOrAlias: string | un
 /** A model's name without what says how large its window is (`opus[1m]`). */
 const withoutWindow = (id: string) => id.replace(/\[\w+\]$/, '')
 
+/** The parts of a Claude model's ID: `claude-<family>-<major>[-<minor>][-<date>]`. */
+const CLAUDE_ID = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/
+
+/**
+ * A model's ID as its vendor writes the name, for one no list names, such as the model of a chat on
+ * another machine: `claude-opus-5-6` is "Opus 5.6" and `gpt-6.2-sol` "GPT-6.2-Sol". An ID of any
+ * other form stays as it is.
+ */
+export function modelNameFromId(id: string): string {
+  const plain = withoutWindow(id)
+  const window = /\[(\d+)m\]$/i.exec(id)
+  const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1)
+  const claude = CLAUDE_ID.exec(plain)
+  const name = claude ? `${capital(claude[1]!)} ${claude[2]}${claude[3] ? `.${claude[3]}` : ''}`
+    : /^gpt-\d[a-z0-9.]*(?:-[a-z0-9.]+)*$/.test(plain) ? `GPT-${plain.slice(4).split('-').map(capital).join('-')}`
+    : undefined
+  if (!name) return id
+  return window ? `${name} (${window[1]}M context)` : plain === id ? name : id
+}
+
 /** The model of the list a running agent's own word for it names, whatever the size of its window. */
 export function findRunningModel(models: readonly ModelChoice[], id: string | undefined): ModelChoice | undefined {
   return findModel(models, id) ?? (id ? findModel(models, withoutWindow(id)) : undefined)
@@ -188,9 +208,9 @@ const IGNORED_DEFAULT_MODELS = new Set(['default', 'inherit', 'opusplan', 'haiku
  */
 const USER_TOP_LEVEL_EFFORT_IGNORED_FROM: Record<string, [number, number]> = { opus: [5, 5], sonnet: [5, 5], haiku: [5, 5], fable: [5, 2] }
 
-/** Whether a model is one of those, by its ID (`claude-<family>-<major>[-<minor>][-<date>]`); a family named later is newer. */
+/** Whether a model is one of those, by its ID; a family named later is newer. */
 function ignoresUserTopLevelEffort(id: string): boolean {
-  const name = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(id)
+  const name = CLAUDE_ID.exec(id)
   if (!name) return false
   const from = USER_TOP_LEVEL_EFFORT_IGNORED_FROM[name[1]!]
   if (!from) return true
