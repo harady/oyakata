@@ -41,8 +41,8 @@ test('the new one has the panes, folders and agents of the other, and none of it
   const panes = panesOf(w.layout)
   assert.equal(byId.get(panes[0]!.sessionId!)?.vendor, 'codex')
   assert.equal(w.focusedPaneId, panes[1]!.id)
-  assert.ok(w.layout.kind === 'split' && w.layout.children[1]!.kind === 'split')
-  assert.deepEqual([w.layout.sizes, w.layout.children[1].sizes], [[0.3, 0.7], [0.6, 0.4]])
+  const sizes = (node: LayoutNode): unknown => (node.kind === 'pane' ? 'pane' : [node.sizes, node.children.map(sizes)])
+  assert.deepEqual(sizes(w.layout), [[0.3, 0.7], ['pane', [[0.6, 0.4], ['pane', 'pane']]]])
   const pages = made.sessions.slice(state.sessions.length)
   assert.ok(pages.every((s) => s.draft && !s.vendorSessionId && !s.worktree))
   // One that had a worktree of its own gets another; the rest work in the folder itself.
