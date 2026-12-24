@@ -1,0 +1,128 @@
+# Claude Code and Codex come out in a new version almost every day, and reach the people who use them by
+# themselves. Twice a day this looks whether there is one not checked yet with the published Oyakata (the
+# stable version, and the newest pre-release), and if so has the two work together on a fresh machine: start a chat, send, answer
+# a permission, stop, go on after opening the app again, and start in a terminal
+# (apps/desktop/e2e/agent-version.mjs). No one is signed in: a stand-in on the machine answers for the model.
+#
+# What passed is kept as a cache named for the versions, and is not checked again. What failed is
+# checked again at the next look, until it passes. To check now, whatever was checked before:
+#
+#   gh workflow run agent-versions.yml -f again=true
+name: Agent versions
+
+on:
+  workflow_dispatch:
+    inputs:
+      again:
+        description: 'Also what passed before'
+        type: boolean
+        default: false
+  schedule:
+    - cron: '40 2,14 * * *'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: agent-versions-${{ github.ref }}
+
+jobs:
+  look:
+    name: What is new
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      cases: ${{ steps.look.outputs.cases }}
+    steps:
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          AGAIN: ${{ inputs.again }}
+        run: |
+          get() { curl -fsSL --retry 3 --max-time 30 "$1"; }
+          claude=$(get https://downloads.claude.ai/claude-code-releases/latest)
+          codex=$(get https://releases.openai.com/codex/channels/latest | jq -r '.tag_name | ltrimstr("rust-v")')
+          releases=$(gh release list -L 50 --exclude-drafts --json tagName,isLatest,isPrerelease)
+          stable=$(jq -r 'map(select(.isLatest))[0].tagName // empty | ltrimstr("v")' <<< "$releases")
+          newest=$(jq -r 'map(select(.isPrerelease))[0].tagName // empty | ltrimstr("v")' <<< "$releases")
+          number='^[0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.-]*$'
+          for one in "$claude" "$codex" "$stable"; do [[ "$one" =~ $number ]] || { echo "::error::Not a version: $one"; exit 1; }; done
+          passed=$(gh cache list -L 100 --key agent-versions- --json key --jq '.[].key')
+          cases='[]'
+          for app in $(printf '%s\n' "$stable" "$newest" | sort -u); do
+            for agent in "claude $claude" "codex $codex"; do
+              read -r id version <<< "$agent"
+              key="agent-versions-windows-$id-$version-oyakata-$app"
+              if [ "$AGAIN" != true ] && grep -qxF "$key" <<< "$passed"; then
+                echo "- $id $version with Oyakata $app: passed before" | tee -a "$GITHUB_STEP_SUMMARY"
+                continue
+              fi
+              cases=$(jq -c --arg agent "$id" --arg version "$version" --arg app "$app" --arg key "$key" '. + [{agent: $agent, version: $version, app: $app, key: $key}]' <<< "$cases")
+            done
+          done
+          echo "$cases"
+          echo "cases=$cases" >> "$GITHUB_OUTPUT"
+  check:
+    needs: look
+    if: needs.look.outputs.cases != '[]'
+    name: ${{ matrix.case.agent }} ${{ matrix.case.version }} with Oyakata ${{ matrix.case.app }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        case: ${{ fromJSON(needs.look.outputs.cases) }}
+    env:
+      AGENT: ${{ matrix.case.agent }}
+      VERSION: ${{ matrix.case.app }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Install Oyakata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          root="${RUNNER_TEMP//\\//}/agent-versions"; mkdir -p "$root"
+          name="Oyakata-Setup-$VERSION.exe"
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --pattern "$name" --dir "$root"
+          want=$(gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json assets --jq ".assets[] | select(.name == \"$name\").digest")
+          [ "sha256:$(sha256sum "$root/$name" | cut -d' ' -f1)" = "$want" ]
+          MSYS_NO_PATHCONV=1 "$root/$name" /S
+          exe="${LOCALAPPDATA//\\//}/Programs/oyakata/Oyakata.exe"
+          [ -x "$exe" ] || { echo "::error::The app is not where its installer puts it"; exit 1; }
+          echo "CHECK_ROOT=$root" >> "$GITHUB_ENV"
+          echo "APP_EXE=$exe" >> "$GITHUB_ENV"
+      - name: Work together
+        id: walk
+        run: |
+          code=0; node --experimental-strip-types --no-warnings apps/desktop/e2e/agent-version.mjs || code=$?
+          echo "maker=$([ $code = 2 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          [ $code = 2 ] || exit $code
+          mkdir -p passed; echo "$AGENT with Oyakata $VERSION" > passed/what
+      - name: The maker's installer
+        if: steps.walk.outputs.maker == 'true'
+        run: echo "It does not work outside Oyakata either. It is tried again at the next look."; exit 1
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: passed
+          key: ${{ matrix.case.key }}
+        # Kept already when it was asked for again.
+        continue-on-error: true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: shots-${{ matrix.case.agent }}-${{ matrix.case.app }}
+          path: ${{ runner.temp }}/agent-versions/shots
+          if-no-files-found: ignore
+          retention-days: 7

@@ -1,0 +1,123 @@
+// Does the newest Claude Code or Codex work in a published Oyakata? The maker's own installer and the released
+// app, on one of GitHub's fresh machines (.github/workflows/agent-versions.yml). No one is signed in: the
+// agent's settings name a stand-in for the model service on this computer (standInModels.mjs).
+// Each step is told by itself, and the ones after a failed one still run where they can.
+//   AGENT=claude|codex  CHECK_ROOT=<a folder for pictures and data>  APP_EXE=<the installed app>
+import assert from 'node:assert/strict'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { setTimeout as wait } from 'node:timers/promises'
+import { agent, home, newSession, outside, root, shots, terminal, until, vendor, windows, withApp, worksOutside } from './installedWalk.mjs'
+import { standInModels } from './standInModels.mjs'
+
+const summary = (line) => { console.log(line); if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, line + '\n') }
+if (!worksOutside()) {
+  console.log('::error::The installer of ' + vendor.label + ' does not work: its maker\'s server, or a change in how it is installed.')
+  process.exit(2)
+}
+const version = /\d+\.\d+\.\d+\S*/.exec(outside((windows ? '' : 'PATH="$HOME/.local/bin:$PATH" ') + vendor.command + ' --version').stdout ?? '')?.[0] ?? '(version not told)'
+
+const models = await standInModels()
+const put = (parts, content) => { mkdirSync(join(home, parts[0]), { recursive: true }); writeFileSync(join(home, ...parts), content) }
+if (agent === 'claude') {
+  put(['.claude', 'settings.json'], JSON.stringify({ env: { ANTHROPIC_BASE_URL: models.url, ANTHROPIC_AUTH_TOKEN: 'stand-in' } }))
+  const file = join(home, '.claude.json')
+  writeFileSync(file, JSON.stringify({ ...(existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}), hasCompletedOnboarding: true, theme: 'dark' }))
+} else {
+  put(['.codex', 'auth.json'], JSON.stringify({ OPENAI_API_KEY: 'stand-in-key' }))
+  put(['.codex', 'config.toml'], `model_provider = "standin"
+
+[model_providers.standin]
+name = "Stand-in"
+base_url = "${models.url}/v1"
+wire_api = "responses"
+experimental_bearer_token = "stand-in"
+`)
+}
+
+const failed = []
+let pictures = 0
+async function step(page, name, run) {
+  try {
+    await run()
+    console.log('ok ' + name)
+  } catch (error) {
+    failed.push(name)
+    console.log('::error::' + name + ': ' + String(error?.message ?? error).split('\n')[0].slice(0, 300))
+  }
+  await page.screenshot({ path: join(shots, String(++pictures).padStart(2, '0') + '-' + name.replace(/\W+/g, '-') + '.png') }).catch(() => {})
+}
+const sent = (message) => models.requests.filter((one) => one.agent === agent && one.texts?.includes(message)).at(-1)
+const pane = (page) => page.locator('.pane .chat:visible').last()
+const stop = (page) => pane(page).getByRole('button', { name: 'Stop', exact: true })
+async function say(page, message) {
+  const box = pane(page).locator('.composer-box textarea')
+  await box.waitFor()
+  await box.fill(message)
+  await box.press('Enter')
+}
+const heard = async (page, message, seconds = 60) => assert(await until(() => pane(page).getByText('Heard: ' + message, { exact: true }).last().isVisible(), seconds), sent(message) ? 'The answer is not shown' : 'The message did not reach the model')
+async function start(page, message, how) {
+  await newSession(page)
+  await page.locator('.new-page .pick-item.more[role=radio]').first().click()
+  await wait(1200)
+  await page.locator('.new-page textarea').fill(message)
+  await page.locator('.new-page').getByRole('button', { name: how }).first().click()
+  // The app's own question about the folder.
+  for (let i = 0; i < 2; i++) {
+    const trust = page.locator('.folder-trust button.primary:visible').first()
+    if (await until(() => trust.isVisible(), 4)) await trust.click()
+  }
+}
+/** Has the agent ask to run a command, and says yes. */
+async function allow(page, command) {
+  await say(page, 'ask: ' + command)
+  const card = page.locator('.composer .approval')
+  const yes = card.getByRole('button', { name: /^(Yes|Allow)/ }).first()
+  assert(await until(() => yes.isVisible(), 40), 'No permission was asked for')
+  await yes.click()
+}
+
+await withApp('chat', async (page) => {
+  await step(page, 'start a chat', async () => {
+    await start(page, 'Paint the boat blue', /^Start chat/)
+    await heard(page, 'Paint the boat blue')
+  })
+  await step(page, 'send a message', async () => {
+    await say(page, 'Paint the mast red')
+    await heard(page, 'Paint the mast red')
+  })
+  await step(page, 'answer a permission', async () => {
+    const before = models.requests.length
+    await allow(page, 'mkdir example-made')
+    assert(await until(() => models.requests.slice(before).some((one) => one.agent === agent && one.result), 40), 'The command did not run after Yes')
+    const state = JSON.parse(readFileSync(join(root, 'data', 'state.json'), 'utf8'))
+    assert(state.sessions.some((one) => one.cwd && existsSync(join(one.cwd, 'example-made'))), 'The command did not do its work')
+  })
+  await step(page, 'stop a turn', async () => {
+    await allow(page, windows ? 'ping -n 90 127.0.0.1' : 'sleep 90')
+    assert(await until(() => stop(page).isVisible(), 20), 'There is no Stop while a command runs')
+    await wait(3000)
+    await stop(page).click()
+    assert(await until(async () => !await stop(page).isVisible(), 20), 'The turn did not stop')
+    await say(page, 'Paint the deck green')
+    await heard(page, 'Paint the deck green')
+  })
+})
+await withApp('opened-again', async (page) => {
+  await step(page, 'go on after opening Oyakata again', async () => {
+    await say(page, 'Name the boat')
+    await heard(page, 'Name the boat')
+    assert(JSON.stringify(sent('Name the boat').body).includes('Paint the boat blue'), 'What was said before is not known')
+  })
+  await step(page, 'start in a terminal', async () => {
+    await start(page, 'Raise the sail', /Start in the terminal/)
+    const reached = await until(() => sent('Raise the sail'), 60)
+    console.log(await terminal(page))
+    assert(reached, 'The message did not reach the model')
+    assert(await until(async () => (await terminal(page)).includes('Heard: Raise the sail'), 30), 'The answer is not shown')
+  })
+})
+models.close()
+summary(`${vendor.label} ${version} with Oyakata ${process.env.VERSION ?? ''} on ${process.platform}: ${failed.length ? 'FAILED at ' + failed.join(', ') : 'works'}`)
+process.exit(failed.length ? 1 : 0)
