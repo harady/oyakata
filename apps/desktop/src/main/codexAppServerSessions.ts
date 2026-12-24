@@ -29,6 +29,7 @@ import {
   codexThreadActive,
   codexThreadAtRest,
   codexTurnNamed,
+  codexNextTurnStill,
   codexOwnWritableRoots,
   codexThreadOptions,
   codexThreadPreset,
@@ -42,6 +43,7 @@ import {
   type ChatAttachment,
   type ClaudeStreamEvent,
   type CodexGoalChange,
+  type CodexNextTurn,
   type LaunchOptions,
   type AgentInfo,
 } from '@oyakata/core'
@@ -98,6 +100,8 @@ interface CodexSession {
    * it starts: Codex takes them with a turn, and keeps them for the turns after.
    */
   nextTurn: Record<string, unknown>
+  /** Keeps it with the session, for the app that takes the chat up after a restart; undefined: nothing waits. */
+  keepNextTurn: (waits: CodexNextTurn | undefined) => void
   /** Folders the user's own Codex settings let it write in, once read: kept when the session is given more. */
   ownRoots: string[]
   /**
@@ -196,7 +200,8 @@ export function codexServerStarted(
   onRateLimits: (rateLimits: unknown) => void,
   onFailed: (message: string) => void,
   submitted: CodexSession['submitted'],
-  retained?: { id: string; cwd: string; far?: true },
+  keepNextTurn: CodexSession['keepNextTurn'],
+  retained?: { id: string; cwd: string; far?: true; nextTurn?: CodexNextTurn; launch?: LaunchOptions },
 ): (data: string, again?: boolean) => void {
   const showQueued = (pending: boolean) => page('stream:event', sessionId, { kind: 'send-queued', pending } satisfies ClaudeStreamEvent)
   const approvalIds = new Map<string | number, string>()
@@ -220,6 +225,7 @@ export function codexServerStarted(
     showQueued,
     replyItem: null,
     nextTurn: {},
+    keepNextTurn,
     ownRoots: [],
     permissions: {},
     reportPermissions: (info) => {
@@ -386,6 +392,16 @@ export function codexServerStarted(
     write(hello!)
     if (!start.beforeTurn) openThread()
   } else if (retained) {
+    if (retained.nextTurn) {
+      const { now, turn } = codexNextTurnStill(retained.nextTurn, retained.launch)
+      s.model = now.model
+      s.effort = now.effort ?? null
+      s.speed = now.speed
+      s.nextTurn = turn
+      reportTurnOptions(s)
+      const permission = overridePermission(turn)
+      if (permission) s.reportPermissions({ codexNextPermission: permission })
+    }
     if (foldersGiven(sessionId).length) readOwnRoots(retained.cwd, () => {})
     let recovering: Promise<void> | undefined
     s.recoverThread = () => recovering ??= readThread(sessionId, s, retained.id, retained.cwd).then((now) => {
@@ -968,7 +984,8 @@ export function codexServerSteer(sessionId: string, text: string, later: (what: 
 }
 
 function startChatTurn(sessionId: string, s: CodexSession, input: ReturnType<typeof codexUserInput>, source: unknown, onRejected?: () => void, onStarted?: () => void): void {
-  const overrides = s.nextTurn
+  const folders = foldersGiven(sessionId)
+  const overrides = withCodexWritableRoots(s.nextTurn, folders.length ? [...new Set([...s.ownRoots, ...folders])] : [])
   const model = typeof overrides.model === 'string' ? overrides.model : s.model
   const effort = typeof overrides.effort === 'string' ? overrides.effort : s.effort
   // The mode's settings take precedence over separate model and effort fields.
@@ -979,6 +996,7 @@ function startChatTurn(sessionId: string, s: CodexSession, input: ReturnType<typ
     s.followUpsClosed = false
     s.reportFollowUps()
   }
+  const chosen = s.nextTurn
   s.nextTurn = {}
   startTurn(sessionId, s, 'turn/start', params, source, (result, error) => {
     if (result === 'started') {
@@ -992,7 +1010,7 @@ function startChatTurn(sessionId: string, s: CodexSession, input: ReturnType<typ
       onStarted?.()
     } else {
       // A rejected start never applied these settings. Preserve choices made while it was pending.
-      s.nextTurn = { ...overrides, ...s.nextTurn }
+      s.nextTurn = { ...chosen, ...s.nextTurn }
       reportTurnOptions(s)
       onRejected?.()
       if (collaborationMode && error) s.report({ kind: 'codex-plan-mode', enabled: s.mode === 'plan', error })
@@ -1071,8 +1089,7 @@ function startTurn(
 export function codexServerSetTurnOptions(sessionId: string, overrides: Record<string, unknown>): boolean {
   const s = sessions.get(sessionId)
   if (!s) return false
-  const folders = foldersGiven(sessionId)
-  s.nextTurn = { ...s.nextTurn, ...withCodexWritableRoots(overrides, folders.length ? [...new Set([...s.ownRoots, ...folders])] : []) }
+  s.nextTurn = { ...s.nextTurn, ...overrides }
   reportTurnOptions(s)
   const next = overridePermission(overrides)
   if (next) {
@@ -1093,6 +1110,7 @@ const STARTING = 'starting'
  */
 function reportTurnOptions(s: CodexSession): void {
   const now = { model: s.model, effort: s.effort ?? undefined, speed: s.speed }
+  s.keepNextTurn(Object.keys(s.nextTurn).length ? { now, turn: s.nextTurn } : undefined)
   const nextOf = (v: unknown, current: string | undefined, standard?: string) => {
     const value = typeof v === 'string' ? v : v === null ? standard : undefined
     return value === undefined || value === (current ?? standard) ? undefined : value

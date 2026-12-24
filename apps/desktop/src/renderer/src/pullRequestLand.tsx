@@ -3,18 +3,10 @@
 // way, and writes nothing until the person presses its button: that press is the confirmation.
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { canAutoMerge, type MergeBlocker, type MergeMethod, type PullRequest } from '@oyakata/core'
+import { canAutoMerge, type MergeMethod, type PullRequest } from '@oyakata/core'
 import type { PullRequestMergeView, PullRequestReviewers } from '../../shared/api'
 import { t } from './i18n'
-
-const METHOD_LABEL: Record<MergeMethod, string> = { squash: 'Squash and merge', merge: 'Create a merge commit', rebase: 'Rebase and merge' }
-const BLOCKER_TEXT: Record<MergeBlocker, string> = {
-  closed: 'It is closed or merged already.',
-  draft: 'It is a draft: mark it ready for review on GitHub first.',
-  conflicts: 'It has conflicts with its base branch. Resolve them first.',
-  blocked: 'GitHub is not letting it merge yet: required reviews or checks are missing.',
-  checking: 'GitHub is still working out whether it can merge. Try again in a moment.',
-}
+import { BLOCKER_TEXT, METHOD_LABEL } from './mergeWords'
 
 interface Target { root: string; branch: string; pr: PullRequest }
 
@@ -120,7 +112,7 @@ export function PullRequestMergeDialog({ root, branch, pr, method, onMethodChang
               <p className="hint">{t('This repository does not allow auto-merge. It can be allowed in its settings on GitHub.')}</p>}
           </div>
           {action === 'auto-on' && <>
-            <p className="hint">{t('With auto-merge, GitHub merges it by itself once they allow.')}</p>
+            <p className="hint">{t('With auto-merge, GitHub merges it by itself once they allow.')} {t('Commits pushed after this are merged with it.')}</p>
             {methods}
             <p className="hint">{t('This will turn on auto-merge on GitHub as @{login} using gh. The branch is kept.', { login: view.login })}</p>
           </>}

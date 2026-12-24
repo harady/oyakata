@@ -6,10 +6,12 @@
 
 import { mobileActivity, mobileChanges, mobileChecks, mobileFileDiff, phonePathHidden, type MobileActivity, type MobileChanges, type MobileChecks, type MobileComment, type MobileFileAsk, type MobileFileDiff, type MobilePull } from '@oyakata/core'
 import { branchChanges, changeDiff, checkedOutBranch, repoOf } from './changes'
+import { phoneUnsent } from './phonePush'
 import { commitStamp } from './phoneStamp'
 import { heldPullRequest, listPullRequestReviewComments, pullRequestActivity, pullRequestReviewActor, resolvedThreads, reviewResource, writePullRequestReviewComment } from './pullRequests'
 
-export type PhoneChangesAnswer = { changes: MobileChanges; pull?: MobilePull; checks?: MobileChecks } | { diff: MobileFileDiff | null }
+/** `unsent`: how many commits are not on origin; `noOrigin`: there is no address to push them to. */
+export type PhoneChangesAnswer = { changes: MobileChanges; pull?: MobilePull; checks?: MobileChecks; unsent?: number; noOrigin?: true } | { diff: MobileFileDiff | null }
 
 /** The description, comments and reviews of the pull request of the branch checked out in a session's folder; null when there is none or it cannot be read. */
 export async function phoneActivity(folder: string | undefined, worktree?: { root: string }): Promise<MobileActivity | null> {
@@ -46,12 +48,13 @@ export async function phoneChanges(folder: string | undefined, file?: MobileFile
     const changes = mobileChanges(await branchChanges(folder))
     const repo = folder && changes.uncommitted.length ? await repoOf(folder) : null
     if (repo) changes.stamp = await commitStamp(repo.top, changes.uncommitted, !!changes.more)
+    const toPush = changes.unread || changes.untrusted ? {} : await phoneUnsent(folder)
     // Of the branch checked out now, which may no longer be the one the worktree was made with.
     const branch = worktree && (await checkedOutBranch(folder))
     const held = worktree && branch ? heldPullRequest(worktree.root, branch) : undefined
-    if (!held) return { changes }
+    if (!held) return { changes, ...toPush }
     const { number, url, title, state, read } = held
-    return { changes, pull: { number, url, ...(title ? { title: title.slice(0, 300) } : {}), state }, ...(read ? { checks: mobileChecks({ number, url, ...read }) } : {}) }
+    return { changes, ...toPush, pull: { number, url, ...(title ? { title: title.slice(0, 300) } : {}), state }, ...(read ? { checks: mobileChecks({ number, url, ...read }) } : {}) }
   }
   if (phonePathHidden(file.path) || (file.oldPath && phonePathHidden(file.oldPath))) return { diff: null }
   const patch = await changeDiff(folder, file.group, file.path, file.oldPath)

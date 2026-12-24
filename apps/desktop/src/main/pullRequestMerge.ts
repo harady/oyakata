@@ -5,7 +5,7 @@
 import { appendFileSync, readFileSync } from 'node:fs'
 import { MERGE_METHODS, isGitHubLogin, mergeMethodOf, pullRequestAsked, pullRequestToMerge, reviewerChoices, type MergeMethod, type PullRequest } from '@oyakata/core'
 import type { PullRequestMergeView, PullRequestReviewers, PullRequestStateReply } from '../shared/api'
-import { GITHUB_READ_MESSAGES, LOOK_AGAIN_MS, changing, checksKey, checksRead, found, gh, ghLogin, ghRead, looking, noAnswer, type LandFixture } from './pullRequests'
+import { GITHUB_READ_MESSAGES, LOOK_AGAIN_MS, changing, checksKey, checksRead, found, gh, ghLogin, ghRead, githubCredential, looking, noAnswer, pullRequestReviewActor, type LandFixture } from './pullRequests'
 
 const CHANGED = 'The pull request changed. Open its menu again.'
 const COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
@@ -35,6 +35,22 @@ async function pullNow(root: string, pull: string): Promise<{ merged: boolean; a
   return typeof now?.merged === 'boolean' ? { merged: now.merged, autoMerge: mergeMethodOf(now.auto_merge?.merge_method) } : undefined
 }
 
+/**
+ * The credential to merge with where the person was shown an account (`login`, on a phone): that
+ * very account's, or why not. On the computer the account is the one gh has.
+ */
+async function credentialOf(root: string, number: number, stand: LandFixture | undefined, login: string | undefined): Promise<{ ok: true; token?: string } | { ok: false; error: string }> {
+  if (!login) return { ok: true }
+  const token = stand ? undefined : (await githubCredential(root)) ?? undefined
+  if (!stand && !token) return { ok: false, error: GITHUB_READ_MESSAGES.authentication }
+  const actor = stand ? await ghLogin(root, stand) : await pullRequestReviewActor(root, number, token)
+  if (!actor.ok) return actor
+  return actor.login.toLowerCase() === login.toLowerCase() ? { ok: true, token } : { ok: false, error: 'The GitHub account changed. Look at it again before merging.' }
+}
+
+/** Whether a pull request of this repository is being changed now. */
+export const pullRequestChanging = (root: string): boolean => changing.has(root)
+
 /** The branch's pull request as it stands for merging: the ways its repository allows, and what is in the way. */
 export async function pullRequestMergeView(root: unknown, branch: unknown, confirmedUrl: unknown): Promise<PullRequestMergeView> {
   try {
@@ -50,6 +66,7 @@ export async function pullRequestMergeView(root: unknown, branch: unknown, confi
     if (!login.ok) return login
     // Without the repository's settings every way is offered, and GitHub refuses one it does not allow.
     const merge = pullRequestToMerge(pull.value, repo.ok ? repo.value : null, target.pr.number)
+    if (merge?.merged && target.pr.state !== 'merged') found.set(target.root, { ...found.get(target.root), [target.branch]: { ...target.pr, state: 'merged' } })
     return merge ? { ok: true, merge, login: login.login } : { ok: false, error: GITHUB_READ_MESSAGES.failed }
   } catch {
     return { ok: false, error: GITHUB_READ_MESSAGES.failed }
@@ -59,8 +76,9 @@ export async function pullRequestMergeView(root: unknown, branch: unknown, confi
 /**
  * Merges the branch's pull request the way the person chose, only while its head is the commit
  * they saw (GitHub refuses it otherwise). The branch is kept: a worktree may still have it out.
+ * `login`: only as this account.
  */
-export async function mergePullRequest(root: unknown, branch: unknown, confirmedUrl: unknown, method: unknown, head: unknown): Promise<PullRequestStateReply> {
+export async function mergePullRequest(root: unknown, branch: unknown, confirmedUrl: unknown, method: unknown, head: unknown, login?: string): Promise<PullRequestStateReply> {
   if (typeof root !== 'string' || !MERGE_METHODS.some((m) => m === method) || typeof head !== 'string' || !COMMIT.test(head)) {
     return { ok: false, error: 'There is no such pull request.' }
   }
@@ -70,13 +88,15 @@ export async function mergePullRequest(root: unknown, branch: unknown, confirmed
     const target = await shownPullRequest(root, branch, confirmedUrl)
     if (!target || (target.pr.state !== 'open' && target.pr.state !== 'draft')) return { ok: false, error: CHANGED }
     const stand = landFixture()
+    const as = await credentialOf(target.root, target.pr.number, stand, login)
+    if (!as.ok) return as
     let refused: 'moved' | 'not-ready' | undefined
     if (stand) {
       appendFileSync(landFixturePath() + '.writes', JSON.stringify({ merge: target.pull, method, head }) + '\n')
       refused = stand.refuse
     } else {
       const sent = await gh(target.root, ['api', '--hostname', 'github.com', '--method', 'PUT', `${target.pull}/merge`, '--input', '-', '--jq', '.merged'],
-        64 * 1024, false, { input: JSON.stringify({ merge_method: method, sha: head }) })
+        64 * 1024, false, { token: as.token, input: JSON.stringify({ merge_method: method, sha: head }) })
       const lost = sent.failed ? noAnswer(sent) : sent.out.trim() !== 'true'
       if (sent.failed && !lost) {
         refused = /HTTP 409/.test(sent.err) ? 'moved' : /HTTP 405/.test(sent.err) ? 'not-ready' : undefined
@@ -88,12 +108,12 @@ export async function mergePullRequest(root: unknown, branch: unknown, confirmed
         const now = await pullNow(target.root, target.pull)
         if (now?.merged) refused = undefined
         else if (lost) {
-          return { ok: false, error: now ? 'GitHub did not answer. Oyakata checked, and the pull request is not merged. Try again.'
-            : 'GitHub did not answer, so it is not known whether the pull request was merged. Look at GitHub before you try again.' }
+          return now ? { ok: false, error: 'GitHub did not answer. Oyakata checked, and the pull request is not merged. Try again.' }
+            : { ok: false, why: 'unknown', error: 'GitHub did not answer, so it is not known whether the pull request was merged. Look at GitHub before you try again.' }
         }
       }
     }
-    if (refused === 'moved') return { ok: false, error: 'The pull request has new commits. Open it again to see them before merging.' }
+    if (refused === 'moved') return { ok: false, why: 'moved', error: 'The pull request has new commits. Open it again to see them before merging.' }
     if (refused === 'not-ready') return { ok: false, error: 'GitHub did not merge it: it is not ready yet (required checks, reviews or conflicts). Its page says what is missing.' }
     const pullRequest: PullRequest = { ...target.pr, state: 'merged' }
     found.set(target.root, { ...found.get(target.root), [target.branch]: pullRequest })
@@ -124,8 +144,9 @@ const AUTO_MERGE_REFUSED: Record<AutoMergeRefusal, string> = {
  * Turns GitHub's auto-merge on for the branch's pull request (it is merged the chosen way once
  * its checks and reviews allow, and only if its head is still the commit the person saw), or off
  * when method is null. Only for the pull request that was shown, while it is open.
+ * `login`: only as this account.
  */
-export async function autoMergePullRequest(root: unknown, branch: unknown, confirmedUrl: unknown, method: unknown, head: unknown): Promise<PullRequestStateReply> {
+export async function autoMergePullRequest(root: unknown, branch: unknown, confirmedUrl: unknown, method: unknown, head: unknown, login?: string): Promise<PullRequestStateReply> {
   const on = method !== null
   if (typeof root !== 'string' || (on && !MERGE_METHODS.some((m) => m === method)) || typeof head !== 'string' || !COMMIT.test(head)) {
     return { ok: false, error: 'There is no such pull request.' }
@@ -136,12 +157,14 @@ export async function autoMergePullRequest(root: unknown, branch: unknown, confi
     const target = await shownPullRequest(root, branch, confirmedUrl)
     if (!target || (target.pr.state !== 'open' && target.pr.state !== 'draft')) return { ok: false, error: CHANGED }
     const stand = landFixture()
+    const as = await credentialOf(target.root, target.pr.number, stand, login)
+    if (!as.ok) return as
     // Named by GitHub's id for it, read again now: the one in the dialog could be another's.
     const pull = stand ? { ok: true as const, value: stand.pull } : await ghRead(target.root, target.pull)
     if (!pull.ok) return pull
     const now = pullRequestToMerge(pull.value, null, target.pr.number)
     if (!now?.node) return { ok: false, error: GITHUB_READ_MESSAGES.failed }
-    if (on && now.head !== head) return { ok: false, error: AUTO_MERGE_REFUSED.moved }
+    if (on && now.head !== head) return { ok: false, why: 'moved', error: AUTO_MERGE_REFUSED.moved }
     let refused: AutoMergeRefusal | undefined
     let answer: unknown
     if (stand) {
@@ -151,7 +174,7 @@ export async function autoMergePullRequest(root: unknown, branch: unknown, confi
     } else {
       const variables = on ? { id: now.node, method: String(method).toUpperCase(), head } : { id: now.node }
       const sent = await gh(target.root, ['api', '--hostname', 'github.com', 'graphql', '--input', '-'],
-        64 * 1024, false, { input: JSON.stringify({ query: on ? AUTO_MERGE_ON : AUTO_MERGE_OFF, variables }) })
+        64 * 1024, false, { token: as.token, input: JSON.stringify({ query: on ? AUTO_MERGE_ON : AUTO_MERGE_OFF, variables }) })
       if (sent.failed) {
         // GitHub answers in words (gh shows them, and prints the answer's errors): the refusals a person can act on.
         const said = `${sent.err}\n${sent.out}`
@@ -169,8 +192,8 @@ export async function autoMergePullRequest(root: unknown, branch: unknown, confi
             return { ok: true, pullRequest }
           }
           if (!now || now.autoMerge !== (on ? method : undefined)) {
-            return { ok: false, error: now ? 'GitHub did not answer. Oyakata checked, and auto-merge has not changed. Try again.'
-              : 'GitHub did not answer, so it is not known whether auto-merge changed. Look at GitHub before you try again.' }
+            return now ? { ok: false, error: 'GitHub did not answer. Oyakata checked, and auto-merge has not changed. Try again.' }
+              : { ok: false, why: 'unknown', error: 'GitHub did not answer, so it is not known whether auto-merge changed. Look at GitHub before you try again.' }
           }
           answer = { data: { x: { pullRequest: { autoMergeRequest: now.autoMerge ? { mergeMethod: now.autoMerge } : null } } } }
         }
@@ -178,7 +201,7 @@ export async function autoMergePullRequest(root: unknown, branch: unknown, confi
         answer = JSON.parse(sent.out)
       }
     }
-    if (refused) return { ok: false, error: AUTO_MERGE_REFUSED[refused] }
+    if (refused) return { ok: false, ...(refused === 'moved' ? { why: 'moved' as const } : {}), error: AUTO_MERGE_REFUSED[refused] }
     const data = (answer as { data?: Record<string, { pullRequest?: { autoMergeRequest?: { mergeMethod?: unknown } | null } } | null> } | null)?.data
     const result = data && Object.values(data)[0]?.pullRequest
     if (!result) return { ok: false, error: GITHUB_READ_MESSAGES.failed }

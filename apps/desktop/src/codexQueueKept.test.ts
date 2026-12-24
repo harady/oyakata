@@ -59,7 +59,7 @@ function process(turn: string | null = null) {
   return {
     /** The app has it: started by it, or taken up as it ran on, with what it printed lately. */
     async attach(how: 'start' | { lately: 'in a turn' | 'completed' | 'failed' | 'nothing' }) {
-      data = codex.codexServerStarted('s', terminal as never, () => {}, how === 'start' ? ({ cwd: '/work', version: '1', resume: undefined } as never) : null, () => {}, () => {}, (m) => assert.fail(m), () => undefined, how === 'start' ? undefined : { id: THREAD, cwd: '/work' })
+      data = codex.codexServerStarted('s', terminal as never, () => {}, how === 'start' ? ({ cwd: '/work', version: '1', resume: undefined } as never) : null, () => {}, () => {}, (m) => assert.fail(m), () => undefined, () => {}, how === 'start' ? undefined : { id: THREAD, cwd: '/work' })
       if (how !== 'start') data([...(how.lately === 'nothing' ? [] : [started]), ...(how.lately === 'completed' || how.lately === 'failed' ? [ended('turn-1', how.lately)] : [])].map((o) => JSON.stringify(o) + '\n').join(''), true)
       await settled()
     },

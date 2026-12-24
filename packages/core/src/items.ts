@@ -15,7 +15,8 @@
 //
 // The person adds items too. One they start a session from is that session's to move (`start`), so
 // that it can say when it is done; they are told then as of one they asked a bot for. An item may
-// come after one other (`after`): it says so while that one is open, and nothing starts by itself.
+// come after one other (`after`): it says so while that one is open, and nothing starts by itself. Once
+// that one is closed, "Your turn" asks the person whether to start it, or leave it for later.
 
 import { unknownKeys } from './unknownKeys.ts'
 
@@ -55,6 +56,10 @@ export interface Item {
   owner: ItemOwner
   /** The item this one comes after (its number): one at most, and never round in a circle. */
   after?: number
+  /** Its turn came, and the person left it for later or started a session for it: it is not asked about again. */
+  later?: true
+  /** Pull requests merged for it (their addresses) that the person said do not make it done. */
+  notDoneBy?: string[]
   /** What it waits for, while waiting; `until`: when to look at it again. */
   waitingFor?: { text: string; until?: number }
   /** The open question, while it needs the person. */
@@ -114,6 +119,10 @@ export type ItemChange =
   | { kind: 'link'; sessions: string[]; urls: string[] }
   /** It comes after item `after`, or after none (null). */
   | { kind: 'after'; after: number | null }
+  /** The person leaves an item whose turn came for later. */
+  | { kind: 'later' }
+  /** The person says it is not done by these pull requests, merged for it. */
+  | { kind: 'not-done-by'; urls: string[] }
   /** The person starts a session from it: linked, and its owner when nobody else has it (`ownerGone`: the session that had it is gone). */
   | { kind: 'start'; session: string; ownerGone?: boolean }
   /** `anyway`: the person's word for it while a session it links to is at work. */
@@ -209,6 +218,62 @@ function mergedLinks(links: Item['links'], add: { sessions: string[]; urls: stri
 export function itemBefore(items: readonly Item[], item: Pick<Item, 'after' | 'state'>): Item | undefined {
   if (item.after === undefined || isClosed(item)) return undefined
   return items.find((i) => i.n === item.after && !isClosed(i))
+}
+
+/** Whether its turn came: planned after an item that is closed (or was moved out of the list since). */
+export function itemTurnCame(items: readonly Item[], item: Item): boolean {
+  return item.state === 'planned' && !item.suggested && item.after !== undefined && !items.some((i) => i.n === item.after && !isClosed(i))
+}
+
+/** An item that ended, as "Your turn" tells of it. */
+export interface ItemEnded {
+  n: number
+  /** None once it was moved out of the list. */
+  title?: string
+  canceled: boolean
+  result?: string
+  at: number
+  /** Done for the person, and not yet seen: when, to mark that ending seen. */
+  unseen?: number
+  /** The items whose turn came with it, for the person to start or leave. */
+  next: Item[]
+}
+
+/**
+ * What ended that "Your turn" tells the person of, the first first: items done for them and not yet
+ * seen, and those another item came after. A bot's own items are not asked about: it goes on itself.
+ */
+export function itemsEnded(items: readonly Item[]): ItemEnded[] {
+  const next = new Map<number, Item[]>()
+  for (const item of items) {
+    if (item.later || (item.owner !== 'person' && 'bot' in item.owner) || !itemTurnCame(items, item)) continue
+    next.set(item.after!, [...(next.get(item.after!) ?? []), item])
+  }
+  const numbers = new Set([...itemsDoneUnseen(items).map((i) => i.n), ...next.keys()])
+  return [...numbers].map((n): ItemEnded => {
+    const item = items.find((i) => i.n === n)
+    const following = (next.get(n) ?? []).sort((a, b) => a.n - b.n)
+    const at = item ? (item.closedAt ?? item.updatedAt) : Math.max(...following.map((i) => i.updatedAt))
+    return {
+      n,
+      ...(item ? { title: item.title } : {}),
+      canceled: item?.state === 'canceled',
+      ...(item?.result ? { result: item.result } : {}),
+      at,
+      ...(item?.doneUnseen ? { unseen: at } : {}),
+      next: following,
+    }
+  }).sort((a, b) => a.at - b.at)
+}
+
+/**
+ * Whether the person is asked if it is done once its pull requests are merged: one under way that
+ * they asked for, or that another item comes after. An agent's own is left to the agent.
+ */
+export function asksWhenMerged(items: readonly Item[], item: Item): boolean {
+  if (item.state !== 'active' && item.state !== 'waiting') return false
+  if (item.owner !== 'person' && 'bot' in item.owner) return false
+  return !!item.fromPerson || items.some((i) => i.after === item.n && i.state === 'planned')
 }
 
 /** Whether item n may come after item `after`; else why not. */
@@ -425,20 +490,29 @@ export function changeItem(items: readonly Item[], n: number, change: ItemChange
     case 'after': {
       if (change.after === null) {
         if (was.after === undefined) return put(was, `Item ${n} comes after no other`)
-        const { after: _after, ...rest } = was
+        const { after: _after, later: _later, ...rest } = was
         return put(logged(rest, actor, 'Comes after no other item', now), `Item ${n} comes after no other now`)
       }
       if (was.state !== 'planned' && was.state !== 'waiting') return refuse(`item ${n} is under way already; only a planned or waiting item comes after another`)
       const cannot = afterRefusal(items, n, change.after)
       if (cannot) return refuse(cannot)
       if (was.after === change.after) return put(was, `Item ${n} comes after item ${change.after} already`)
-      return put(logged({ ...was, after: change.after }, actor, `Comes after #${change.after}`, now), `Item ${n} comes after item ${change.after}`)
+      const { later: _later, ...rest } = was
+      return put(logged({ ...rest, after: change.after }, actor, `Comes after #${change.after}`, now), `Item ${n} comes after item ${change.after}`)
+    }
+    case 'later': {
+      if (actor !== 'person') return refuse('only the person leaves an item for later')
+      return put(itemTurnCame(items, was) ? { ...was, later: true } : was, `Item ${n} is left for later`)
+    }
+    case 'not-done-by': {
+      if (actor !== 'person') return refuse('only the person says so')
+      return put({ ...was, notDoneBy: [...new Set([...(was.notDoneBy ?? []), ...change.urls])].slice(-ITEM_LIMITS.links) }, `Item ${n} is not done yet`)
     }
     case 'start': {
       const links = mergedLinks(was.links, { sessions: [change.session], urls: [] })
       if (!links) return refuse(`an item links to at most ${ITEM_LIMITS.links} sessions and addresses`)
       const takes = startTakesItem(was, !!change.ownerGone)
-      const item: Item = { ...was, links, ...(takes ? { owner: { session: change.session }, fromPerson: true as const } : {}) }
+      const item: Item = { ...was, links, ...(takes ? { owner: { session: change.session }, fromPerson: true as const } : {}), ...(itemTurnCame(items, was) ? { later: true as const } : {}) }
       return put(logged(item, actor, `Linked ${change.session}`, now), `Started a session for item ${n}`)
     }
     case 'done': {
@@ -493,7 +567,7 @@ export function itemListText(items: readonly Item[], options: { all: boolean; js
   return shown
     .map((i) => {
       const before = i.state === 'planned' ? itemBefore(items, i) : undefined
-      const extra = i.suggested ? ' — suggested, not taken up' : before ? ` — after #${before.n}` : i.state === 'waiting' && i.waitingFor ? ` — waits for ${i.waitingFor.text}` : i.state === 'needs-you' && i.ask ? ` — asks: ${i.ask.question.split('\n')[0]}` : ''
+      const extra = i.suggested ? ' — suggested, not taken up' : before ? ` — after #${before.n}` : itemTurnCame(items, i) ? ` — its turn: #${i.after} is closed` : i.state === 'waiting' && i.waitingFor ? ` — waits for ${i.waitingFor.text}` : i.state === 'needs-you' && i.ask ? ` — asks: ${i.ask.question.split('\n')[0]}` : ''
       return `#${i.n}  ${STATE_WORDS[i.state].padEnd(11)}  ${i.title}  (${ownerName(i.owner)})${extra}`
     })
     .join('\n')
@@ -532,7 +606,7 @@ const strings = (v: unknown, max: number): string[] => (Array.isArray(v) ? v.fil
 
 // The keys of an item this version reads: the others are kept as they were (see unknownKeys). Held to
 // the type: one missing fails to compile.
-const ITEM_KEY_LIST = ['n', 'title', 'goal', 'state', 'owner', 'after', 'waitingFor', 'ask', 'answer', 'result', 'links', 'log', 'createdAt', 'updatedAt', 'closedAt', 'fromPerson', 'doneUnseen', 'suggested', 'owed', 'moved'] as const satisfies readonly (keyof Item)[]
+const ITEM_KEY_LIST = ['n', 'title', 'goal', 'state', 'owner', 'after', 'later', 'notDoneBy', 'waitingFor', 'ask', 'answer', 'result', 'links', 'log', 'createdAt', 'updatedAt', 'closedAt', 'fromPerson', 'doneUnseen', 'suggested', 'owed', 'moved'] as const satisfies readonly (keyof Item)[]
 const everyItemKey: Exclude<keyof Item, (typeof ITEM_KEY_LIST)[number]> extends never ? true : never = true
 void everyItemKey
 const ITEM_KEYS: ReadonlySet<string> = new Set(ITEM_KEY_LIST)
@@ -568,6 +642,9 @@ export function parseItem(value: unknown): Item | null {
   const goal = text(value.goal, ITEM_LIMITS.goal)
   if (goal) item.goal = goal
   if (typeof value.after === 'number' && Number.isInteger(value.after) && value.after >= 1 && value.after !== n) item.after = value.after
+  if (value.later === true && item.after !== undefined) item.later = true
+  const notDoneBy = strings(value.notDoneBy, ITEM_LIMITS.links)
+  if (notDoneBy.length) item.notDoneBy = notDoneBy
   const result = text(value.result, ITEM_LIMITS.result)
   if (result) item.result = result
   const closedAt = time(value.closedAt)

@@ -18,7 +18,7 @@ interface PreviewLaunch extends Omit<StartedPreview, 'command' | 'folder'> {
   directory: string
   env: Record<string, string>
   port: number
-  autoPort: boolean
+  autoPort: boolean | undefined
 }
 
 const record = (value: unknown): Record<string, unknown> | undefined =>
@@ -124,7 +124,7 @@ function parseConfiguration(config: Record<string, unknown>, name: string, id: s
     directory,
     env: Object.fromEntries(Object.entries(env).filter(([key]) => !/^(PORT$|OYAKATA_)/i.test(key))) as Record<string, string>,
     port,
-    autoPort: config.autoPort !== false,
+    autoPort: config.autoPort,
   }
 }
 
@@ -216,6 +216,26 @@ function portFromSystem(): Promise<number> {
   })
 }
 
+/** Keeps this port for a server about to start, until released; null when it is not free. */
+export async function takePort(port: number): Promise<{ port: number; release: () => void } | null> {
+  if (reservedPorts.has(port)) return null
+  let held = true
+  const release = () => {
+    if (!held) return
+    held = false
+    reservedPorts.delete(port)
+  }
+  reservedPorts.add(port)
+  try {
+    if (await isFree(port)) return { port, release }
+  } catch (error) {
+    release()
+    throw error
+  }
+  release()
+  return null
+}
+
 const NEAR_PORTS = 100
 
 /**
@@ -226,22 +246,8 @@ const NEAR_PORTS = 100
 export async function reservePreviewPort(preferred: number, autoPort: boolean): Promise<{ port: number; release: () => void }> {
   let port = preferred
   for (let attempt = 0; attempt < (autoPort ? NEAR_PORTS + 10 : 1); attempt++, port = port === 65535 ? 1024 : port + 1) {
-    const candidate = attempt < NEAR_PORTS ? port : await portFromSystem()
-    if (reservedPorts.has(candidate)) continue
-    let held = true
-    const release = () => {
-      if (!held) return
-      held = false
-      reservedPorts.delete(candidate)
-    }
-    reservedPorts.add(candidate)
-    try {
-      if (await isFree(candidate)) return { port: candidate, release }
-    } catch (error) {
-      release()
-      throw error
-    }
-    release()
+    const taken = await takePort(attempt < NEAR_PORTS ? port : await portFromSystem())
+    if (taken) return taken
   }
   throw new Error(autoPort ? 'No free port was found for the preview.' : 'The configured preview port is unavailable.')
 }
