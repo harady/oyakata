@@ -1,12 +1,12 @@
 name: Linux install on several systems
 on: { workflow_dispatch: {} }
-permissions: { contents: read }
+permissions: { contents: read, actions: read }
 jobs:
   desktop:
     runs-on: ubuntu-latest
     strategy: { fail-fast: false, matrix: { desk: [gnome], copy: [1] } }
     timeout-minutes: 45
-    env: { GH_TOKEN: '${{ github.token }}', V: '0.2.4' }
+    env: { GH_TOKEN: '${{ github.token }}', BUILD: '51492237891' }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with: { persist-credentials: false }
@@ -15,10 +15,11 @@ jobs:
         with: { node-version: 22 }
       - run: |
           pnpm install --frozen-lockfile --ignore-scripts
-          gh release download "v$V" --repo harady/oyakata --pattern "Oyakata-$V-amd64.deb" --dir "$RUNNER_TEMP"
+          gh run download "$BUILD" --repo harady/oyakata --name oyakata-linux --dir "$RUNNER_TEMP/built"
+          deb=$(find "$RUNNER_TEMP/built" -name "*-amd64.deb"); ls -l "$deb"; sha256sum "$deb"
           printf 'Acquire::http::Timeout "20";\nAcquire::Retries "5";\nAcquire::Queue-Mode "access";\n' | sudo tee /etc/apt/apt.conf.d/99quick
           sudo apt-get update -qq
-          sudo apt-get install -y -qq $([ ${{ matrix.desk }} = gnome ] && echo gnome-shell ibus ibus-mozc || echo kwin-wayland plasma-workspace kde-cli-tools python3-pil fcitx5 fcitx5-mozc fcitx5-frontend-all plasma-wayland-protocols libwayland-dev libwayland-bin python3-pip python3-dev libffi-dev pkg-config) wl-clipboard fonts-noto-cjk python3-gi xdg-utils dbus-x11 "$RUNNER_TEMP/Oyakata-$V-amd64.deb" >/dev/null
+          sudo apt-get install -y -qq $([ ${{ matrix.desk }} = gnome ] && echo gnome-shell ibus ibus-mozc || echo kwin-wayland plasma-workspace kde-cli-tools python3-pil fcitx5 fcitx5-mozc fcitx5-frontend-all plasma-wayland-protocols libwayland-dev libwayland-bin python3-pip python3-dev libffi-dev pkg-config) wl-clipboard fonts-noto-cjk python3-gi xdg-utils dbus-x11 "$deb" >/dev/null
           dpkg-query -W libnotify4 || echo 'no libnotify4 with the app'; sudo apt-get install -y -qq libnotify-bin >/dev/null
           if [ ${{ matrix.desk }} = kde ]; then
             xml=$(find /usr/share -name "fake-input.xml" | head -1); echo "protocol: $xml"

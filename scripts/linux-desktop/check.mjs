@@ -89,13 +89,6 @@ try {
   const first = page.locator('.new-page textarea').first(); await first.waitFor({ timeout: 20000 }); await press(first)
   console.log('new box at', JSON.stringify(await first.boundingBox()))
   for (const turn of [1, 2]) { await compose('new-' + turn, () => first.inputValue()); await hand('key ctrl+a'); await hand('key back') }
-  throw Error('the end of this trial')
-  await hand('key ' + SWITCH); await wait(1500)
-  await hand('type nihongo'); await wait(600); shot('3-terminal-composing')
-  await hand('key space'); await wait(600); await hand('key space'); await wait(600); shot('4-terminal-candidates')
-  await hand('key enter'); await wait(600)
-  check('Japanese goes into the terminal', /日本|にほんご|ニホンゴ/.test(await text()), JSON.stringify((await text()).slice(-200)))
-  await hand('key ' + SWITCH); await wait(800); await hand('key ctrl+c')
   await press(page.locator('.side-new').first())
   const box = page.locator('.new-page textarea').first(), value = () => box.inputValue()
   await box.waitFor({ timeout: 20000 }); await press(box)
