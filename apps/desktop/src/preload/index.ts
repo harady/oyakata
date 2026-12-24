@@ -385,6 +385,9 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('agent:child-described', handler)
   },
   notify: (note) => ipcRenderer.send('notify:show', note),
+  notificationHealth: () => ipcRenderer.invoke('notify:health'),
+  testNotification: () => ipcRenderer.invoke('notify:test'),
+  openNotificationSettings: () => ipcRenderer.send('notify:settings'),
   playNotificationSound: (sound, volume) => ipcRenderer.send('notify:sound', sound, volume),
   setBadge: (count, overlay, description) => ipcRenderer.send('badge:set', count, overlay, description),
   onFoldAsked: (listener) => {

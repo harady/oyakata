@@ -110,6 +110,18 @@ export const settings: Readonly<Record<string, string>> = {
   Blip: 'ブリップ',
   Bong: 'ボン',
   'Sound volume': '音量',
+  'Send a test notification': 'テスト通知を送信',
+  'Sent. If none appeared, look at the notification settings of this computer: they may be off for Oyakata, or held back by Do not disturb.':
+    '送りました。出なかったときは、このコンピューターの通知の設定をご確認ください。Oyakata の通知がオフか、「応答不可」などで止められていることがあります。',
+  'Windows did not show the last notification from Oyakata, so you may miss an agent that needs you. Turn notifications on for Oyakata in the settings of Windows.':
+    'Oyakata が最後に送った通知を、Windows が表示しませんでした。このままだと、返事を待つエージェントに気づけないことがあります。Windows の設定で、Oyakata の通知をオンにしてください。',
+  'macOS did not show the last notification from Oyakata, so you may miss an agent that needs you. Turn on Allow notifications for Oyakata in System Settings.':
+    'Oyakata が最後に送った通知を、macOS が表示しませんでした。このままだと、返事を待つエージェントに気づけないことがあります。システム設定で、Oyakata の「通知を許可」をオンにしてください。',
+  'Your desktop did not show the last notification from Oyakata, so you may miss an agent that needs you. Look at its notification settings.':
+    'Oyakata が最後に送った通知を、デスクトップが表示しませんでした。このままだと、返事を待つエージェントに気づけないことがあります。通知の設定をご確認ください。',
+  'This computer has nothing that shows notifications, so you may miss an agent that needs you. On Linux, install libnotify and a notification service.':
+    'このコンピューターには、通知を表示する仕組みがありません。このままだと、返事を待つエージェントに気づけないことがあります。Linux では、libnotify と通知のサービスを入れてください。',
+  'Open notification settings': '通知の設定を開く',
   'Play sound': '音を鳴らす',
   'Unread mark only': '未読の印だけ',
   'Not sent for the session you are viewing while Oyakata is in the foreground. Unread sessions are shown in bold and counted on the taskbar.':
