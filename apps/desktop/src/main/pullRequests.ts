@@ -767,7 +767,7 @@ async function pullRequestTarget(root: string, repo: string, branch: string, hea
 export async function prepareGitHubPullRequest(root: string, repo: string, branch: string, head: string): Promise<PullRequestDraftResult> {
   try {
     const context = await pullRequestTarget(root, repo, branch, head, createFixture())
-    return context.ok ? { ok: true, draft: { login: context.login, base: context.base, repository: repo, title: branch.slice(0, 256), body: '' } } : context
+    return context.ok ? { ok: true, draft: { login: context.login, base: context.base, repository: repo, branch, head, title: branch.slice(0, 256), body: '' } } : context
   } catch {
     return publishProblem(GITHUB_READ_MESSAGES.failed)
   }
@@ -1551,7 +1551,7 @@ export async function fixChecksTextOf(root: string, pr: { number: number; title:
 // What a look at the pull requests bots watch reads (see pullRequestWatches.ts): one `gh pr list` for
 // a repository, whatever the number of its watched pull requests. A pull request's comments are read
 // again only when GitHub says it was updated, and the branch only when its head moved.
-const WATCH_LIST_FIELDS = 'number,title,url,state,isDraft,headRefOid,updatedAt,statusCheckRollup'
+const WATCH_LIST_FIELDS = 'number,title,url,state,isDraft,headRefOid,baseRefName,updatedAt,statusCheckRollup,mergeable'
 const watchRead = new Map<string, { updatedAt: string; comments: AutoFixComment[] }>()
 const watchHeads = new Map<string, { head: string; known: boolean }>()
 let watchActor: string | undefined
@@ -1693,6 +1693,8 @@ export async function readWatchedPullRequests(root: string, numbers: number[]): 
         ...(comments && watchActor !== undefined ? { comments } : {}),
         actor: watchActor ?? '',
         ...(headKnown !== undefined ? { headKnown } : {}),
+        ...(row.mergeable === 'CONFLICTING' ? { mergeable: 'conflict' as const } : row.mergeable === 'MERGEABLE' ? { mergeable: 'yes' as const } : row.mergeable === 'UNKNOWN' ? { mergeable: 'checking' as const } : {}),
+        ...(typeof row.baseRefName === 'string' && row.baseRefName ? { baseName: row.baseRefName } : {}),
       } satisfies PullRequestSnapshot,
     })
   }

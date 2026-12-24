@@ -250,6 +250,25 @@ try {
   }
   await say('hello from the notebook')
   check('a message is sent and answered', await until(async () => (await text()).includes('Echo: hello from the notebook'), 30_000), (await text()).slice(-300))
+  // A link in it opens in the usual browser when it is clicked, and once.
+  const outside = () => book.evaluate(() => globalThis.oyakataTestOpened ?? null)
+  await new Promise((r) => setTimeout(r, 5_500))
+  await inTab("void window.open('https://example.com/by-itself')")
+  await new Promise((r) => setTimeout(r, 500))
+  check('nothing opens in the usual browser with no click', (await outside()) === null, JSON.stringify(await outside()))
+  // A click of the person's on a link to `to` in the tab, which then asks for `second` too.
+  const clickOut = async (to, second) => {
+    await inTab(`{ const a = Object.assign(document.createElement('a'), { id: 'way-out', href: '${to}', target: '_blank', textContent: 'out' }); a.style.cssText = 'position:fixed;top:0;left:0;width:90px;height:40px;z-index:99999'; ${second ? `a.addEventListener('click', () => setTimeout(() => window.open('${second}'), 50));` : ''} document.body.append(a) }`)
+    await book.evaluate(({ webContents, session }) => {
+      const guest = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.session !== session.fromPartition('persist:oyakata-browser'))
+      for (const type of ['mouseMove', 'mouseDown', 'mouseUp']) guest.sendInputEvent({ type, x: 30, y: 20, button: 'left', clickCount: 1 })
+    })
+  }
+  await clickOut('https://example.com/clicked', 'https://example.com/second')
+  check('a link clicked does', await until(async () => (await outside()) === 'https://example.com/clicked', 10_000), JSON.stringify(await outside()))
+  await new Promise((r) => setTimeout(r, 500))
+  check('and only that one', (await outside()) === 'https://example.com/clicked', JSON.stringify(await outside()))
+  await inTab("document.getElementById('way-out').remove()")
   // At home nobody looks at that session: what is done there is news.
   await homePage.getByRole('button', { name: 'New workbench' }).click()
   await say('write notes.txt')
@@ -348,7 +367,7 @@ try {
   check('not even when the app loads one in it', reached.length === 0, String(reached))
   await page.evaluate((to) => document.querySelector('webview').loadURL(to).catch(() => {}), `${origin}/`)
   check('loaded again, it is still paired', await until(async () => (await inTab("document.querySelectorAll('.phone-session, .phone-chat').length")) > 0, 20_000), (await text()).slice(0, 300))
-  await inTab(`void window.open('${away}/outside')`)
+  await clickOut(`${away}/outside`)
   check('a link out opens in the usual browser', await until(async () => String(await book.evaluate(() => globalThis.oyakataTestOpened)).includes('/outside')) && (await page.locator('webview').count()) === 1)
   const partition = await page.evaluate(() => document.querySelector('webview').getAttribute('partition'))
   const attachWith = (src) => page.evaluate(async ({ partition, src }) => {

@@ -52,7 +52,16 @@ const wanted = (there: number): number => (there < FIRST_FREE_PORT ? there + 800
 /** The helper's next answer; null when it ends, or gives none in time. */
 function answers(command: MachineCommand): (ms: number) => Promise<unknown> {
   let heard: ((value: unknown) => void) | null = null
-  command.output.on('data', eachLine((line) => line.startsWith(FAR_ANSWER) && heard?.(JSON.parse(line.slice(FAR_ANSWER.length)))))
+  command.output.on('data', eachLine((line) => {
+    if (!line.startsWith(FAR_ANSWER)) return
+    let value: unknown = null
+    try {
+      value = JSON.parse(line.slice(FAR_ANSWER.length))
+    } catch {
+      // Cut short, say: taken for no answer.
+    }
+    heard?.(value)
+  }))
   void command.ended.then(() => heard?.(null))
   return (ms) => new Promise((done) => {
     const timer = setTimeout(() => heard?.(null), ms)
