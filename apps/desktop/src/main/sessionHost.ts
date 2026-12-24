@@ -625,17 +625,20 @@ class HostConnection {
   }
 }
 
-/** Sends a last message on a socket and closes it once it has gone out (or after `ms`). */
+/**
+ * Sends a last message on a socket and closes it once it has gone out (or after `ms`): what the host has
+ * not read yet stays for it. Not ended politely: on Windows that waits for the host to read it all, and an
+ * app that goes would not be gone before a host held up is there again.
+ */
 function endWith(socket: Duplex, message: ToHost, ms: number): Promise<void> {
   return new Promise((done) => {
-    const timer = setTimeout(() => {
+    const close = () => {
+      clearTimeout(timer)
       socket.destroy()
       done()
-    }, ms)
-    socket.end(messageLine(message), () => {
-      clearTimeout(timer)
-      done()
-    })
+    }
+    const timer = setTimeout(close, ms)
+    socket.write(messageLine(message), close)
   })
 }
 
