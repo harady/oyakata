@@ -10,7 +10,7 @@
 // as before: whatever writes it (the window, or this when no window does), they are written as
 // they are kept here (`withAttention`).
 
-import { attentionFrom, type CodexGoalChange, DelegatedTurns, folderToTrust, notificationDelivery, parseRepositoryPreferences, projectMuted, savedWorktree, vendorById, withAttentionMarks, type AppSettings, type AppState, type Attention, type AttentionMarks, type Session, type SessionStatus, type TurnEnd, type TurnSource, type VendorId } from '@oyakata/core'
+import { attentionFrom, type CodexGoalChange, DelegatedTurns, folderToTrust, notificationDelivery, parsePlace, parseRepositoryPreferences, projectMuted, savedWorktree, vendorById, withAttentionMarks, type AppSettings, type AppState, type Attention, type AttentionMarks, type Session, type SessionStatus, type TurnEnd, type TurnSource, type VendorId } from '@oyakata/core'
 import { basename } from 'node:path'
 import type { SessionAnnouncement } from '../shared/api'
 import { messagesFrom } from './messagesFrom.ts'
@@ -298,6 +298,38 @@ export function notifyMissedTasks(tasks: readonly { name: string; cwd: string }[
       ? `${told[0]!.name} - ${ja ? '実行されませんでした' : 'did not run'}`
       : ja ? `${told.length} 件のスケジュールが実行されませんでした` : `${told.length} scheduled tasks did not run`,
     body: ja ? 'Oyakata が止まっていたか、コンピューターがスリープしていました' : 'Oyakata was not running, or the computer slept',
+  })
+}
+
+/** The id the notification about one scheduled task carries: clicked, it opens that task. */
+export const taskNoteId = (taskId: string): string => `scheduled:task:${taskId}`
+
+/** A scheduled task came due, and the machine its folder is on could not be reached: its run waits for it. */
+export function notifyTaskApart(task: { id: string; name: string; cwd: string }, dueAt: number): void {
+  const delivery = notificationDelivery(settings, 'needs-you')
+  const machine = parsePlace(task.cwd)?.machine?.name
+  if (!hooks || !machine || delivery === 'unread' || projectMuted(settings, task, process.platform, knownPlace)) return
+  if (delivery === 'sound') return hooks.sound()
+  const ja = hooks.language() === 'ja'
+  const time = new Date(dueAt).toLocaleTimeString(ja ? 'ja-JP' : 'en-US', { hour: 'numeric', minute: '2-digit' })
+  hooks.notify({
+    sessionId: taskNoteId(task.id),
+    title: `${task.name} - ${ja ? `${machine} に接続できません` : `could not connect to ${machine}`}`,
+    body: ja ? `${time} の実行は、つながりしだい始めます` : `Its ${time} run starts once ${machine} is connected`,
+  })
+}
+
+/** A scheduled task on another machine was not started, as its folder there is not trusted now: the person may have taken that back, or another machine has the name. */
+export function notifyTaskUntrusted(task: { id: string; name: string; cwd: string }): void {
+  const delivery = notificationDelivery(settings, 'needs-you')
+  const machine = parsePlace(task.cwd)?.machine?.name
+  if (!hooks || !machine || delivery === 'unread' || projectMuted(settings, task, process.platform, knownPlace)) return
+  if (delivery === 'sound') return hooks.sound()
+  const ja = hooks.language() === 'ja'
+  hooks.notify({
+    sessionId: taskNoteId(task.id),
+    title: `${task.name} - ${ja ? '実行されませんでした' : 'did not run'}`,
+    body: ja ? `${machine} のフォルダーを信頼するか、確認が必要です。スケジュールを保存すると確認できます` : `Its folder on ${machine} is not trusted now. Save the task to be asked about it`,
   })
 }
 

@@ -119,6 +119,7 @@ const STOPPED_THERE: Record<FarStop, string> = {
   unknown: 'That agent or folder is not available.',
   connect: 'Connect to {machine} from the New session page of Oyakata on your computer first. Nothing was started.',
   apart: 'Could not connect to {machine}. Nothing was started.',
+  trust: 'That agent or folder is not available.',
   folder: 'That folder could not be opened on {machine}. Nothing was started.',
   agent: 'That agent was not found on {machine}. Nothing was started.',
 }
