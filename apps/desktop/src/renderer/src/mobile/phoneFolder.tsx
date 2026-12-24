@@ -34,7 +34,7 @@ function useRead<T>(path: string, pick: (answer: Record<string, unknown>) => T |
 
 /** The line above a session's chat that opens its folder. */
 export function PhoneFiles(props: { session: MobileSession }) {
-  const { id, title } = props.session
+  const { id, title, machine } = props.session
   const [open, setOpen] = useState(false)
   const [trail, setTrail] = useState<string[]>([])
   const [file, setFile] = useState<string | null>(null)
@@ -55,7 +55,7 @@ export function PhoneFiles(props: { session: MobileSession }) {
         setFile(null)
         setOpen(true)
       }}>
-        <span>{t('Files')}</span>
+        <span>{machine ? t('Files on {machine}', { machine }) : t('Files')}</span>
         <span className="phone-changes-open" aria-hidden="true">›</span>
       </button>
       {open && (
@@ -76,14 +76,16 @@ function Folder(props: { sessionId: string; title: string; trail: readonly strin
   const { sessionId, trail } = props
   const [again, setAgain] = useState(0)
   const path = join(trail)
-  const { value: folder, failed } = useRead<MobileFolder | null>(mobileFilesPath(sessionId, 'folder', path), (a) => ('folder' in a ? (a.folder as MobileFolder | null) : undefined), again)
+  const { value: read, failed } = useRead<MobileFolder | 'apart' | null>(mobileFilesPath(sessionId, 'folder', path), (a) => (a.apart === true ? 'apart' : 'folder' in a ? (a.folder as MobileFolder | null) : undefined), again)
+  const folder = read === 'apart' ? undefined : read
   return (
     <Over title={trail.at(-1) ?? t('Files')} detail={path || props.title} inert={props.inert} right={
       <button type="button" className="phone-new" onClick={() => setAgain((n) => n + 1)}>{t('Refresh')}</button>
     }>
       <div className="phone-files">
         {failed && <p className="phone-note" role="status">{t('The folder could not be read from the computer.')}</p>}
-        {folder === undefined && !failed && <p className="phone-note" role="status">{t('Loading…')}</p>}
+        {read === 'apart' && <p className="phone-note" role="status">{t('That machine is not connected.')}</p>}
+        {read === undefined && !failed && <p className="phone-note" role="status">{t('Loading…')}</p>}
         {folder === null && <p className="phone-note">{t('This folder could not be opened.')}</p>}
         {folder && !folder.entries.length && <p className="phone-note">{t('This folder is empty.')}</p>}
         {folder && !!folder.entries.length && (
@@ -107,6 +109,8 @@ function Folder(props: { sessionId: string; title: string; trail: readonly strin
 function noneWords(why: Extract<MobileFile, { kind: 'none' }>['why']): string {
   if (why === 'hidden') return t('This file is kept from the phone.')
   if (why === 'binary') return t('This file cannot be shown as text.')
+  if (why === 'apart') return t('That machine is not connected.')
+  if (why === 'unread') return t('The file could not be read from the computer.')
   if (why === 'large') return t('This file is too large to show.')
   return t('This file is not there any more.')
 }

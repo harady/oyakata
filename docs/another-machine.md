@@ -171,7 +171,7 @@ On Linux and in WSL, the agent a terminal runs has the command, and the commands
 - Only Claude Code and Codex report their status through hooks there: Claude Code in a chat or a terminal, Codex in a terminal. For other agents in a terminal there, the status comes from what they do and print.
 - `oyakata session new` starts a session there when a session on this computer runs it (see [cli.md](cli.md)). Schedules and bots start sessions on this computer only. So a folder in WSL chosen for one is refused, as it is for a session whose folder is gone.
 - A phone starts a session only in a folder there that you trusted and used before, and not in a new worktree. If the computer cannot be reached then, nothing is started and the phone says so.
-- The changes, the files and the pull request of a session there are not shown on a phone, nor in the tab of [another computer](phone.md#open-it-on-another-computer). A line above the chat says so; see them on the computer Oyakata runs on.
+- On a phone, and in the tab of [another computer](phone.md#open-it-on-another-computer), the changes and files of a session there can be read while that machine is connected. Its pull request is not shown there, and nothing can be committed: use the computer Oyakata runs on.
 - The Changes panel does not open a file there, so **Compare and resolve** is not offered for a merge conflict. **Ask agent to resolve conflicts** is there. To open a file, use the **Files** panel.
 - **Inline Git blame** in the editor.
 - A chat waiting for a usage limit goes on at the reset time. When the limit is lifted sooner, only chats on this computer go on early.
