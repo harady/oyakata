@@ -376,6 +376,25 @@ try {
   await page.keyboard.press('Enter')
   check('and back the same way', await until(() => saved().activeWorkbenchId === 'wb_main' && mainPane().sessionId === 's_claude'))
 
+  // Behind "Show more", then asleep, where the list of the sidebar does not show it.
+  const docs = () => saved().workbenches.find((w) => w.id === 'wb_docs')
+  for (const [put, there] of [['Move to “Show more”', () => docs().foldedAt !== undefined], ['Sleep', () => docs().asleep === true]]) {
+    const row = page.locator('.workbench-list li .workbench', { hasText: 'Docs' })
+    if (!await row.count()) await page.locator('.workbench-list').getByRole('button', { name: /^Show more/ }).click()
+    await row.click({ button: 'right' })
+    await page.locator('.workbench-menu .menu-item', { hasText: put }).click()
+    check(`"${put}" takes it out of the sidebar's list`, await until(there), JSON.stringify(docs()))
+    await page.keyboard.press(command('Control+Shift+KeyJ'))
+    await palette.locator('input').fill('docs')
+    if (put === 'Sleep') check('its row says it sleeps', (await palette.getByRole('option').first().innerText()).includes('Sleeping'))
+    await page.keyboard.press('Enter')
+    check('and choosing it by its name goes there, awake', await until(() => saved().activeWorkbenchId === 'wb_docs' && !docs().asleep) && await page.locator('.pane .tab.on', { hasText: 'Shell gamma' }).isVisible(), JSON.stringify(docs()))
+    await page.keyboard.press(command('Control+Shift+KeyJ'))
+    await palette.locator('input').fill('Main')
+    await page.keyboard.press('Enter')
+    await until(() => saved().activeWorkbenchId === 'wb_main')
+  }
+
   // The tab menu: close the pane's other tabs.
   await page.locator('.pane .tab.on').click({ button: 'right' })
   const items = await page.locator('.tab-menu .menu-item .mi-label').allInnerTexts()
