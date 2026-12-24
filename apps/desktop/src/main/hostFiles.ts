@@ -27,6 +27,7 @@
 import { randomBytes } from 'node:crypto'
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { copyFile, cp, link, mkdir, open, readdir, rename, rm, writeFile } from 'node:fs/promises'
+import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { execFileHidden } from '../shared/hiddenChild.ts'
@@ -260,6 +261,39 @@ export function hostPipePath(name: string, dataDir: string, platform: NodeJS.Pla
   if (platform === 'win32') return `\\\\.\\pipe\\${name}`
   const inData = join(dataDir, `${name}.sock`)
   return Buffer.byteLength(inData) < (platform === 'darwin' ? 104 : 108) ? inData : join(temp, `${name}.sock`)
+}
+
+const PIPES = '\\\\.\\pipe\\'
+
+/**
+ * Whether some session host may still listen, for when the note that says where cannot be read. By what
+ * is open now, not by any time: a clock set right meanwhile would make a host that runs look long gone.
+ * On Windows another data folder's host counts too, as the names do not tell them apart. True when it cannot be told.
+ */
+export async function hostMayListen(dataDir: string, platform: NodeJS.Platform = process.platform, temp: string = tmpdir(), pipes: () => Promise<string[]> = () => readdir(PIPES)): Promise<boolean> {
+  try {
+    if (platform === 'win32') return (await pipes()).some((name) => name.startsWith('oyakata-host-'))
+    for (const folder of new Set([dataDir, temp])) {
+      for (const name of await readdir(folder)) {
+        if (/^oyakata-host-[0-9a-f]{16}\.sock$/.test(name) && (await listensAt(join(folder, name)))) return true
+      }
+    }
+    return false
+  } catch {
+    return true
+  }
+}
+
+/** Whether anything listens on a socket: the file stays behind a program that was ended. */
+function listensAt(path: string): Promise<boolean> {
+  return new Promise((done) => {
+    const socket = connect(path)
+    socket.once('connect', () => {
+      socket.destroy()
+      done(true)
+    })
+    socket.once('error', (err: NodeJS.ErrnoException) => done(err.code !== 'ECONNREFUSED' && err.code !== 'ENOENT'))
+  })
 }
 
 /**

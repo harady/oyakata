@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { createServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -73,18 +73,32 @@ test('the host left running is found, however long its note is held, with the ap
   assert.ok(stood < 500, `the app stood still for ${Math.round(stood)} ms`)
 })
 
-test('a note that cannot be read starts nothing and says why, unless it is from before the computer started', async () => {
+test('a note that cannot be read starts nothing and says why, while some host listens', async () => {
   const { initSessionHost, prepareSessionHost, spawnPipe } = await import('./main/sessionHost.ts')
+  const { hostMayListen, hostPipePath } = await import('./main/hostFiles.ts')
   const { HOST_NOT_KNOWN } = await import('./shared/api.ts')
   const data = join(dir, 'no-right')
   const note = join(data, 'session-host.json')
   // A folder in the file's place: there, and not readable as a file, on every system.
   mkdirSync(note, { recursive: true })
+  const server = createServer((socket) => socket.on('error', () => {}))
+  await new Promise<void>((done) => server.listen(hostPipePath(`oyakata-host-${'0'.repeat(16)}`, data), done))
+  assert.equal(await hostMayListen(data), true)
   initSessionHost({ dataDir: data, script: join(dir, 'none.js'), runtime: null, home: '', ptyDir: dir, linkRuntime: false, installed: false })
   await assert.rejects(prepareSessionHost(), { message: HOST_NOT_KNOWN })
   await assert.rejects(spawnPipe('s_1', {} as Parameters<typeof spawnPipe>[1]), { message: HOST_NOT_KNOWN })
-  utimesSync(note, 1, 1)
-  assert.deepEqual(await prepareSessionHost(), [])
+  await new Promise((done) => server.close(done))
+})
+
+test('whether a host listens is told by what is open, whatever a host of before left behind', async () => {
+  const { hostMayListen } = await import('./main/hostFiles.ts')
+  const data = join(dir, 'left')
+  mkdirSync(data)
+  writeFileSync(join(data, `oyakata-host-${'1'.repeat(16)}.sock`), '')
+  if (process.platform !== 'win32') assert.equal(await hostMayListen(data, 'linux', data), false)
+  assert.equal(await hostMayListen(data, 'win32', data, async () => ['other', 'oyakata-host-2']), true)
+  assert.equal(await hostMayListen(data, 'win32', data, async () => ['other']), false)
+  assert.equal(await hostMayListen(data, 'win32', data, () => Promise.reject(new Error('refused'))), true)
 })
 
 test('what a terminal printed before is there', { skip }, async () => {

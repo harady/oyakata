@@ -21,9 +21,8 @@ import type { ChildProcess } from 'node:child_process'
 import { spawnHidden } from '../shared/hiddenChild'
 import { awakeTimeout } from '../shared/awakeTimer'
 import { randomBytes } from 'node:crypto'
-import { readFileSync, rmSync, statSync } from 'node:fs'
+import { readFileSync, rmSync } from 'node:fs'
 import { connect, type Socket } from 'node:net'
-import { uptime } from 'node:os'
 import type { Duplex } from 'node:stream'
 import { dirname, join, relative, sep } from 'node:path'
 import * as pty from 'node-pty'
@@ -35,7 +34,7 @@ import { whyReplaced } from '../shared/hostRenewal'
 import { openMachineHost, type Replacing } from './machineHost'
 import type { Machine, startOn } from './machineStart'
 import { holdOpen } from './wslHold'
-import { copyHostFiles, copyOf, hostPipePath, pruneHostFiles, pruneHostSockets, runtimeFolder, type HostRuntime } from './hostFiles'
+import { copyHostFiles, copyOf, hostMayListen, hostPipePath, pruneHostFiles, pruneHostSockets, runtimeFolder, type HostRuntime } from './hostFiles'
 import { hideInLog } from './appLog'
 import { readWhenFree } from './fileInPlace'
 import { endAsked, endedNow, endingHostCame, endingHostGone, titleToKeep } from './notStopped'
@@ -1045,7 +1044,7 @@ export async function stopSessionHostForUninstall(folder: string, copies: string
  * its sessions on with nobody to see them, and they would be started a second time. Whatever is to be
  * started waits meanwhile, and the windows say so (see noteSlow). It ends when the app quits.
  * One that cannot be read for another reason (no right to) is not waited for: nothing is started, and
- * the sessions say why. Null when there is no host: no note, or one from before the computer started.
+ * the sessions say why. Null when there is no host: no note, or none that listens.
  */
 async function noteOnceFree(): Promise<string | null> {
   for (let said = false; ; said = true) {
@@ -1055,21 +1054,12 @@ async function noteOnceFree(): Promise<string | null> {
       const { code } = err as NodeJS.ErrnoException
       if (code === 'ENOENT' || hostUnavailable) return null
       if (code !== 'EBUSY') {
-        if (noteFromBefore()) return null
+        if (!(await hostMayListen(dataDir))) return null
         console.warn(`${HOST_INFO_FILE} could not be read (${code}): no session is started, as some may still run`)
         throw new Error(HOST_NOT_KNOWN)
       }
       if (!said) console.warn(`${HOST_INFO_FILE} is held by another program: no session is started until it can be read`)
     }
-  }
-}
-
-/** Whether the note was written before the computer started: its host went with it. A minute is left for the clock. */
-function noteFromBefore(): boolean {
-  try {
-    return statSync(infoFile()).mtimeMs < Date.now() - (uptime() + 60) * 1000
-  } catch {
-    return false
   }
 }
 
