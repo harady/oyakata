@@ -73,14 +73,16 @@ export function judge(rounds) {
   const same = difference(computers, ['previous'], ['again'])
   const sincePrevious = difference(computers, ['previous', 'again'], ['candidate'])
   const sinceFixed = difference(computers, ['fixed'], ['candidate'])
-  const verdict = same.low > 0 || same.high < 0 ? 'measure-again' : [sincePrevious, sinceFixed].some(({ low }) => low > LOOK_AT) ? 'look' : 'fine'
+  const low = Math.max(sincePrevious.low, sinceFixed.low)
+  const verdict = same.low > 0 || same.high < 0 ? 'measure-again' : low > LOOK_AT ? 'look' : low > 0 ? 'grew' : 'fine'
   return { same, sincePrevious, sinceFixed, verdict }
 }
 
 const WORDS = {
   'measure-again': '**Measure again.** The same version measured twice differs by more than chance, so the other lines say nothing. Measure all of it again from the start; do not add to it.',
   look: `**Stop and look.** Even the low end of a range is above +${LOOK_AT}%.`,
-  fine: `**No growth found.** The low end of neither range is above +${LOOK_AT}%.`,
+  grew: `**Grew a little.** The low end of a range is above 0, but of none above +${LOOK_AT}%. This does not hold up a release; look for the cause after.`,
+  fine: '**No growth found.** The low end of neither range is above 0.',
 }
 
 export function reportLines(rounds, versions) {

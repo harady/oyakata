@@ -46,7 +46,15 @@ test('the rounds of a computer count as one reading, their average', () => {
 
 test('no growth is found where versions differ by chance', () => {
   assert.equal(judge(rounds()).verdict, 'fine')
-  assert.equal(judge(rounds({ candidate: 4.12 })).verdict, 'fine')
+  assert.equal(judge(rounds({ candidate: 4.02 })).verdict, 'fine')
+  assert.equal(judge(rounds({ candidate: 3.6 })).verdict, 'fine')
+})
+
+test('growth that is certain but small is said, and does not count as none', () => {
+  const small = judge(rounds({ candidate: 4.16 }))
+  assert.ok(small.sinceFixed.low > 0 && small.sinceFixed.low < 3)
+  assert.equal(small.verdict, 'grew')
+  assert.match(reportLines(rounds({ candidate: 4.16 }), { previous: 'v1.1.0', candidate: 'v1.2.0', fixed: 'v1.0.0' }).join('\n'), /Grew a little/)
 })
 
 test('growth since the previous version is looked into, and so is growth that added up', () => {

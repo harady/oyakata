@@ -71,7 +71,8 @@ The CPU of growing conversations differs from run to run by more than a release 
 
 - **Measure again**: the same version measured twice differs by more than chance (the 95% range of the difference leaves out 0). The other numbers say nothing then. Start it anew, and never add runs to a comparison made.
 - **Stop and look**: the low end of the 95% range is above +3%, since the previous release or since the one that stays the same.
-- **No growth found**: neither is.
+- **Grew a little**: the low end of one of them is above 0, but not above +3%. It does not hold up a release; its cause is looked for after.
+- **No growth found**: neither is above 0.
 
 ## Layout
 
