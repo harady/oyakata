@@ -135,6 +135,7 @@ try {
     const shown = () => app.page.evaluate(() => document.querySelector('.pane')?.textContent ?? '')
     check(`the session says why it does not start (${language})`, await until(async () => (await shown()).includes('session-host.json')), (await shown()).slice(0, 300))
     await app.page.screenshot({ path: join(shots, `host-note-refused-${language}.png`), timeout: 10_000 }).catch((err) => console.log(`no picture: ${err.message}`))
+    if (language === 'en') check('and nothing else to try', !(await shown()).includes('To try again'))
     check(`and no agent is started (${language})`, starts().length === 1, `starts ${starts()}`)
     await quit(app)
     app = null

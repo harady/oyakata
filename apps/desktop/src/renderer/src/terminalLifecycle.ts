@@ -64,7 +64,7 @@ import { notStarted, noteTurnEnd, setStatus, setStatusElsewhere, forgetDrawnElse
 import { wasInterrupted, asksToGoOn, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince, interruptedStill, noteInterrupted } from './terminalGoOn'
 import { firstMessageNotSent, waitingFirstMessage } from './firstMessages'
 import { FIRST_MESSAGE_TIMEOUT_MS, sendWhenReady } from './terminalFirstMessage'
-import { hostSlow, hostSlowWords, setHostSlow } from './hostSlow'
+import { hostSlow, hostSlowWords, setHostSlow, wantsHost } from './hostSlow'
 import { dropGoOnWaiting, machineOf, sendMessage, SUBMIT_CHECK_MS, unsentInBox, goOnWords } from './terminalSend'
 import { NO_CHILDREN, setChildren, childrenOf, infoOf, mergeInfo, clearInfo, forgetInfo, noteStoppedSkipping } from './terminalStores'
 import { clearHoveredFor } from './terminalLinks'
@@ -553,8 +553,9 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     if (res.error === SKIPPING_NOT_ALLOWED) noteStoppedSkipping(session.id)
     d.term.write(`\x1b[31m${t('Could not start: {error}', { error: whyNotStarted(res.error ?? '', t) })}\x1b[0m\r\n`)
     // What to do next. A folder that is not there has its own page, without Restart; a start that
-    // was stopped or replaced needs nothing, and a preview that changed says it is chosen again.
-    if (!refusedForFolder.has(session.id) && res.error !== AGENT_REMOVED && !/^(Stopped before it started|Started again|The preview configuration changed)/.test(res.error ?? '')) {
+    // was stopped or replaced needs nothing, a preview that changed says it is chosen again, and a
+    // session host that is wanting says itself what to do.
+    if (!refusedForFolder.has(session.id) && !wantsHost(res.error) && res.error !== AGENT_REMOVED && !/^(Stopped before it started|Started again|The preview configuration changed)/.test(res.error ?? '')) {
       d.term.write(`${preview ? t('To try again, press Restart above.') : t('To try again, press Restart above. If it still does not start, check the command in Settings → Agents.')}\r\n`)
     }
     notStarted(session.id)
