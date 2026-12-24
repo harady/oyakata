@@ -95,11 +95,12 @@ export function autoFixOff(sessionId: string): boolean {
  * Takes up again what was kept in `file`, for the bots and tasks that still exist. `tell` puts the news in a
  * bot's inbox; a task is woken as `tasks` says.
  */
-export function startPullRequestWatches(file: string, botExists: (botId: string) => boolean, tell: (botId: string, text: string) => boolean, tasks: TaskWatching, sessions: SessionWatching): void {
+export function startPullRequestWatches(file: string, botExists: (botId: string) => boolean, tell: (botId: string, text: string) => boolean, tasks: TaskWatching, sessions: SessionWatching, online: () => boolean): void {
   watching?.stop()
   tellAsks = sessions.asks
   watching = new PullRequestWatches({
     now: Date.now,
+    online,
     read: readWatchedPullRequests,
     wake: (by, text) => {
       const task = taskOfWatcher(by)

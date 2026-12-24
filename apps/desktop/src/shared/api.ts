@@ -29,6 +29,56 @@ export type * from './api/machines'
 export type * from './api/phone'
 export type * from './api/bots'
 
+/** What the shell made for a new worktree's setup command starts with, in place of a shell. */
+export interface SetupShell {
+  file: string
+  args: string[]
+  worktree: SessionWorktree
+  command?: string
+}
+
+/** How the setup command of a session's new worktree goes, kept beyond the page the session waits in. */
+export interface KeptSetup {
+  /**
+   * 'looking': whether its repository asks for one; 'asking': the person, whether to run that one;
+   * 'closed': Oyakata was closed as it ran, and how it ended is not known.
+   */
+  state: 'looking' | 'asking' | 'running' | 'failed' | 'closed'
+  /** The shell session running the command; '' before there is one. */
+  shellId: string
+  /** The session's agent waits for it. */
+  waiting: boolean
+  /** With `shellId`: what the shell runs. */
+  launch?: SetupShell
+  /** Before that: the worktree, and the folder the session was asked to work in, to look and ask again. */
+  tree?: SessionWorktree
+  from?: string
+}
+
+/** A message a chat keeps until its agent's turn ends. */
+export interface QueuedMessage {
+  text: string
+  vendor: string
+  /**
+   * Files sent with it, as copies the agent can still read when it is handed over. Kept with the
+   * message, so one with files waits its turn too: going at once, it went before those typed first.
+   */
+  attachments?: readonly ChatAttachment[]
+  /** The first message of a session, waiting for its agent to be ready: not one of the queue. */
+  first?: true
+}
+
+/** Why a session's queued messages wait for the person (Resume), or for the next turn: the last one failed, or the app was closed. */
+export type QueuePause = 'failed' | 'closed'
+
+/** The queued messages a window now gone kept for a session. */
+export interface LeftQueue {
+  messages: readonly QueuedMessage[]
+  pause?: QueuePause
+  /** Files attached to them that are there no more. */
+  missing?: readonly string[]
+}
+
 /** Part of a conversation, from where a line starts to the end of its last whole line. */
 export interface ChatPart {
   entries: ChatEntry[]
@@ -157,6 +207,9 @@ export interface ProjectPreviews {
 
 /** Why a session on another machine ended: the connection to the session host there went (the machine stopped, the network went). */
 export const MACHINE_CONNECTION_LOST = 'The connection to its machine was lost'
+
+/** Why a chat does not start in this run of the app: its session host could not be started. Starting the chat again does not help. */
+export const HOST_NOT_STARTED = 'Oyakata could not finish getting ready, so chats cannot start. Quit Oyakata completely and open it again.'
 
 /** Why a session's connection is not made again by itself: how ssh gets to its machine, that it is a distribution of WSL, or how the tries ended. */
 export type NotReconnected = 'jump' | 'proxy' | 'key' | 'agent' | 'wsl' | 'given-up' | 'sign-in' | 'host-key'
@@ -523,6 +576,9 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
    * and those that waited for work they had left in the background, to tell that it stopped.
    */
   onHostRestarted(listener: (sessionIds: string[], working: string[], background: string[]) => void): () => void
+  /** Whether the session host takes long to start: the sessions that wait for it say so. */
+  hostSlow(): Promise<boolean>
+  onHostSlow(listener: (slow: boolean) => void): () => void
   /** The sessions whose connection to their machine went, those being reconnected and those left to the person. */
   reconnecting(): Promise<Record<string, CutSession>>
   onReconnecting(listener: (sessions: Record<string, CutSession>) => void): () => void
@@ -545,6 +601,14 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
    * terminal unasked is done by one window only. Told when it changes.
    */
   onOwnedTerminals(listener: (sessionIds: string[]) => void): () => void
+  /** Keeps how the setup of a session's new worktree goes beyond this page; null: nothing to keep. */
+  keepSetup(sessionId: string, setup: KeptSetup | null): void
+  /** What a window now gone kept so, this one's from now on; 'elsewhere' while the session waits for it in another window. */
+  takeSetup(sessionId: string): Promise<KeptSetup | 'elsewhere' | null>
+  /** The messages this window keeps for a session until its agent's turn ends (see main/queuedMessages.ts). */
+  keepQueued(sessionId: string, messages: readonly QueuedMessage[], pause?: QueuePause): void
+  /** What windows now gone kept for these sessions, this one's from now on. `anew`: this page has just loaded. */
+  takeQueued(sessionIds: string[], anew: boolean): Promise<Record<string, LeftQueue>>
   pickFolder(): Promise<string | null>
   /** Where a folder of this computer really is, its links followed; null when that cannot be said, or is on another. */
   realFolder(folder: string): Promise<string | null>

@@ -2,7 +2,7 @@
 // With nothing typed it lists the few sessions most worth going to: those
 // waiting on the user first, then those done, then those working, then idle.
 
-import { vendorById, vendorProgram, type AppState, type Session } from './index.ts'
+import { listedWorkbenches, vendorById, vendorProgram, type AppState, type Session, type Workbench } from './index.ts'
 import { sessionsInLayout } from './layout.ts'
 import type { SessionStatus } from './status.ts'
 import { projectFolder } from './worktrees.ts'
@@ -28,6 +28,15 @@ function urgency(status: SessionStatus): number {
   if (status === 'working') return 2
   if (status === 'running') return 3
   return 4
+}
+
+/** The workbenches whose name has what is typed, as the sidebar lists them, the one in view last. Bots' own are left out: a bot is found by its session. */
+export function jumpWorkbenches(state: AppState, query: string, bots: ReadonlySet<string>): Workbench[] {
+  const q = query.trim().normalize('NFC').toLowerCase()
+  if (!q) return []
+  return listedWorkbenches(state)
+    .filter((w) => !bots.has(w.id) && w.name.normalize('NFC').toLowerCase().includes(q))
+    .sort((a, b) => Number(a.id === state.activeWorkbenchId) - Number(b.id === state.activeWorkbenchId))
 }
 
 function folderName(path: string): string {

@@ -1398,6 +1398,24 @@ await page.evaluate(() => {
   check('the next answer is given under the ones before', (await until(async () => (await sidePanel.innerText().catch(() => '')).includes('Side answer: and the other one?'))) && (await sidePanel.innerText()).includes('Side answer: which file was it?'), await sidePanel.innerText().catch(() => 'no panel'))
   check('by the same copy', launches().filter((a) => a.includes('--no-session-persistence')).length === 1)
   check('each answer can be copied', (await sidePanel.getByRole('button', { name: 'Copy answer' }).count()) === 3)
+  // What is typed first and quoted after can be too long together: it says so, and nothing is lost.
+  const typedFirst = 'long '.repeat(1500).trim()
+  await sideBox.fill(typedFirst)
+  await page.evaluate((quote) => window.dispatchEvent(new CustomEvent('oyakata:side-question', { detail: { sessionId: 's_chat', quote } })), longQuote)
+  await quoteRow.waitFor()
+  await sideBox.press('Enter')
+  check('one too long with its quote is told as that, and stays in the box',
+    (await until(async () => (await sidePanel.getByRole('alert').innerText().catch(() => '')).startsWith('A side question can have up to 8,000 characters'))) && (await sideBox.inputValue()) === typedFirst && (await quoteRow.count()) === 1, await sidePanel.getByRole('alert').innerText().catch(() => 'nothing said'))
+  // Text that long fills the box: the words are in sight over it, not under the end of the list.
+  const inSight = await sidePanel.getByRole('alert').evaluate((el) => {
+    const words = el.getBoundingClientRect()
+    const list = el.parentElement.getBoundingClientRect()
+    return words.height > 0 && words.top >= list.top - 1 && words.bottom <= list.bottom + 1
+  }).catch(() => false)
+  check('and those words are in sight', inSight)
+  await captureWindow(app, join(shotsDir, 'side-chat-too-long.png'))
+  await quoteRow.getByRole('button', { name: 'Remove quote' }).click()
+  await sideBox.fill('')
   await messageBox.fill('')
   await sidePanel.getByRole('button', { name: 'Put in the message box' }).first().click()
   check('Put in the message box quotes the question and answer in the box', (await until(async () => (await messageBox.inputValue()).startsWith('> which file was it?'))) && (await messageBox.inputValue()).includes('Side answer: which file was it?'), await messageBox.inputValue())
