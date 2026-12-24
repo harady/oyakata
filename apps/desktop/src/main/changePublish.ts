@@ -26,10 +26,28 @@ const detailOf = (output: string): { detail?: string } => {
 /** Commands that take files from disk through their filters, or put them there. */
 const FILTERS_FILES = new Set(['add', 'commit', 'merge', 'switch'])
 
-async function writeGit(repo: Repo, args: string[], input?: string, timeout = 120_000): Promise<GitResult> {
+async function writeGit(repo: Repo, args: string[], input?: string, timeout = 120_000, started?: (stop: () => void) => void): Promise<GitResult> {
   // Left out, a filter would have the wrong text committed: nothing is written until the folder is trusted.
   if (FILTERS_FILES.has(args[0]!) && await ownFiltersBeforeTrust(repo.top)) return { ok: false, out: '', err: TRUST_FIRST }
-  return git(repo.top, [`--git-dir=${repo.gitDir}`, `--work-tree=${repo.top}`, ...args], timeout, input, { optional: true })
+  return git(repo.top, [`--git-dir=${repo.gitDir}`, `--work-tree=${repo.top}`, ...args], timeout, input, { optional: true, ...(started ? { started } : {}) })
+}
+
+/**
+ * A push may wait this long. Its hooks (a repository's tests) can take minutes, so it is not cut
+ * off at the two minutes of other writes; the person can stop it (stopChangesPush).
+ */
+const PUSH_MS = 30 * 60_000
+/** How to stop the push under way in each repository, by its Git folder. */
+const pushes = new Map<string, () => void>()
+const pushKey = (repo: Repo) => (process.platform === 'win32' ? repo.gitDir.toLowerCase() : repo.gitDir)
+
+/** Stops the push under way in a session's folder, with its hooks. False when none runs there. */
+export async function stopChangesPush(folder: unknown): Promise<boolean> {
+  const repo = folderOk(folder) ? await repoOf(folder) : null
+  const stop = repo && pushes.get(pushKey(repo))
+  if (!stop) return false
+  stop()
+  return true
 }
 
 async function headOf(repo: Repo): Promise<{ branch: string; oid: string } | null> {
@@ -352,15 +370,31 @@ export function pushChangesBranch(folder: unknown, revision: unknown): Promise<P
 async function pushTip(repo: Repo, head: Snapshot['head'], expected?: string): Promise<PublishResult> {
   const ref = `refs/heads/${head.branch}`
   const mode = expected ? `--force-with-lease=${ref}:${expected}` : '--no-force'
-  const result = await writeGit(repo, ['-c', 'protocol.ext.allow=never', '-c', 'remote.origin.mirror=false',
-    'push', mode, '--no-follow-tags', '--recurse-submodules=no', '--', 'origin', `${head.oid}:${ref}`])
+  const key = pushKey(repo)
+  let result: GitResult
+  try {
+    result = await writeGit(repo, ['-c', 'protocol.ext.allow=never', '-c', 'remote.origin.mirror=false',
+      'push', mode, '--no-follow-tags', '--recurse-submodules=no', '--', 'origin', `${head.oid}:${ref}`], undefined, PUSH_MS, (stop) => pushes.set(key, stop))
+  } finally {
+    pushes.delete(key)
+  }
   if (result.ok) return { ok: true }
+  if (result.stopped) return afterStoppedPush(repo, ref, head.oid)
   if (/\[rejected\].*\((non-fast-forward|fetch first|stale info)\)/i.test(result.err)) {
     return expected ? stale() : failed('Origin has different commits. Integrate them before pushing.')
   }
   // A local hook may give its reason on standard output.
   const detail = gitFailureLines(`${result.out}\n${result.err}`)
   return { ...failed('Git could not push the branch to origin. Check the connection, permissions, and Git hooks.'), ...(detail ? { detail } : {}) }
+}
+
+/** A push stopped part way may or may not have reached origin: origin is asked which. */
+async function afterStoppedPush(repo: Repo, ref: string, oid: string): Promise<PublishResult> {
+  const there = await gitIn(repo, ['-c', 'protocol.ext.allow=never', 'ls-remote', '--', 'origin', ref])
+  if (!there.ok) return failed('The push was stopped. Whether origin took it could not be read: look at the branch again before you push.')
+  return there.out.split(/\s/, 1)[0] === oid
+    ? failed('The push was stopped, but origin had already taken it: the branch is on origin.')
+    : failed('The push was stopped. Origin does not have this commit.')
 }
 
 async function fetchOrigin(repo: Repo, branch: string): Promise<PublishResult> {

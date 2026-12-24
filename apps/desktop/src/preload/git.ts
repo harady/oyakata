@@ -35,6 +35,7 @@ export const gitApi: GitApi = {
   commitStagedChanges: (folder, revision, message) => ipcRenderer.invoke('changes:commit', folder, revision, message),
   commitAllChanges: (folder, revision, message) => ipcRenderer.invoke('changes:commit-all', folder, revision, message),
   pushChangesBranch: (folder, revision) => ipcRenderer.invoke('changes:push', folder, revision),
+  stopChangesPush: (folder) => ipcRenderer.invoke('changes:stop-push', folder),
   pullChangesBranch: (folder, revision) => ipcRenderer.invoke('changes:pull', folder, revision),
   previewChangesPullRequest: (folder, revision) => ipcRenderer.invoke('changes:preview-pr', folder, revision),
   publishChangesPullRequest: (folder, revision, draft) => ipcRenderer.invoke('changes:create-pr', folder, revision, draft),

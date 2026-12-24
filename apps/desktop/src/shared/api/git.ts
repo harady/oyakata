@@ -166,6 +166,8 @@ export interface GitApi {
   commitAllChanges(folder: string, revision: string, message: string): Promise<PublishResult>
   /** Push the checked-out branch to origin, if the checkout still matches the confirmed revision. */
   pushChangesBranch(folder: string, revision: string): Promise<PublishResult>
+  /** Stops the push under way in a folder, with the hooks it runs. False when none runs there. */
+  stopChangesPush(folder: string): Promise<boolean>
   /** Bring origin's new commits on the checked-out branch in by a fast-forward only, if the checkout still matches the confirmed revision. */
   pullChangesBranch(folder: string, revision: string): Promise<PublishResult>
   /** The account, base and default title a new pull request would use. */

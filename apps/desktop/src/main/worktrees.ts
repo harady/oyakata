@@ -14,7 +14,8 @@
 // repository are listed for the New session page, made by git, by another
 // tool or for another session.
 
-import { execFileHidden } from '../shared/hiddenChild'
+import { killTree } from '../shared/childEnd'
+import { execFileHidden, spawnHidden } from '../shared/hiddenChild'
 import { BASE_FETCH_MS } from '../shared/worktreeWaits'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { access, copyFile, lstat, mkdir, opendir, readdir, rm, rmdir } from 'node:fs/promises'
@@ -39,6 +40,8 @@ export interface GitResult {
   code?: number
   /** Files of a submodule were left out, as the folder is not trusted yet (see repoFilters.ts). */
   partial?: true
+  /** It was stopped (see GitRun.started), or ran out of time, before it ended by itself. */
+  stopped?: true
 }
 
 /**
@@ -100,6 +103,11 @@ export interface GitRun {
   localObjectsOnly?: boolean
   /** More variables for this one command. */
   env?: NodeJS.ProcessEnv
+  /**
+   * Given a way to stop it as it starts: a git the person may stop (a push, whose hooks can run long).
+   * Stopped, or out of time, it ends with what it started, its hooks among them.
+   */
+  started?: (stop: () => void) => void
 }
 
 /**
@@ -126,6 +134,7 @@ export async function git(cwd: string, args: string[], timeout = 20_000, input?:
 }
 
 function runGit(cwd: string, args: string[], timeout: number, input: string | undefined, run: GitRun): Promise<GitResult> {
+  if (run.started) return runStoppableGit(cwd, args, timeout, input, run, run.started)
   return new Promise<GitResult>((done) => {
     const child = execFileHidden(
       'git',
@@ -140,6 +149,58 @@ function runGit(cwd: string, args: string[], timeout: number, input: string | un
       },
       (err, stdout, stderr) => done({ ok: !err, out: String(stdout), err: String(stderr || err?.message || ''), ...(typeof err?.code === 'number' ? { code: err.code } : {}) }),
     )
+    child.stdin?.end(input ?? '')
+  })
+}
+
+/** What is kept of a stoppable git's output, from its end. */
+const STOPPABLE_OUTPUT_MAX = 1024 * 1024
+/** Ends those still running when the app ends: elsewhere than Windows each leads a group of its own. */
+const stoppableGits = new Set<() => void>()
+let endsWithApp = false
+
+/**
+ * Git with a way to stop it. Elsewhere than Windows it leads a process group of its own, so that
+ * the hooks it runs end with it: ending git alone leaves a hook (tests that take minutes) running.
+ */
+function runStoppableGit(cwd: string, args: string[], timeout: number, input: string | undefined, run: GitRun, started: (stop: () => void) => void): Promise<GitResult> {
+  return new Promise<GitResult>((done) => {
+    const group = process.platform !== 'win32'
+    const child = spawnHidden('git', [...SAFE_GIT, ...args], {
+      cwd,
+      detached: group,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', ...run.env },
+    })
+    let out = ''
+    let err = ''
+    let stopped = false
+    let ended = false
+    child.stdout?.setEncoding('utf8').on('data', (d: string) => (out = (out + d).slice(-STOPPABLE_OUTPUT_MAX)))
+    child.stderr?.setEncoding('utf8').on('data', (d: string) => (err = (err + d).slice(-STOPPABLE_OUTPUT_MAX)))
+    const stop = () => {
+      if (stopped || ended) return
+      stopped = true
+      killTree(child, { group })
+    }
+    const timer = setTimeout(stop, timeout)
+    stoppableGits.add(stop)
+    if (group && !endsWithApp) {
+      endsWithApp = true
+      process.once('exit', () => { for (const end of stoppableGits) end() })
+    }
+    const finish = (result: GitResult) => {
+      if (ended) return
+      ended = true
+      clearTimeout(timer)
+      stoppableGits.delete(stop)
+      done(result)
+    }
+    child.on('error', (e) => finish({ ok: false, out, err: e.message }))
+    child.on('close', (code) => finish(stopped
+      ? { ok: false, out, err, stopped: true }
+      : { ok: code === 0, out, err, ...(typeof code === 'number' && code !== 0 ? { code } : {}) }))
+    started(stop)
     child.stdin?.end(input ?? '')
   })
 }
