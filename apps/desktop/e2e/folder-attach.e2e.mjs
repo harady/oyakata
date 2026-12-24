@@ -140,7 +140,10 @@ try {
   const start = page.locator('.new-page')
   await start.locator('textarea').first().waitFor()
   await drop(start.locator('textarea').first(), [docs])
-  check('a New session page marks a folder too', await until(async () => (await start.locator(`.attachment${marked} .attachment-name`).allInnerTexts()).join() === 'docs'), await start.innerText())
+  // Opened from that session, it is set to run in its folder.
+  check('a New session page set to run there takes none either', await until(async () => (await start.innerText()).includes(why)) && (await start.locator('.attachment').count()) === 0, await start.innerText())
+  await start.getByText(work, { exact: true }).click()
+  check('set to run here, it has the folder, marked', await until(async () => (await start.locator(`.attachment${marked} .attachment-name`).allInnerTexts()).join() === 'docs' && !(await start.innerText()).includes(why)), await start.innerText())
 } catch (error) {
   check('the check ran to its end', false, String(error?.message ?? error))
 } finally {
