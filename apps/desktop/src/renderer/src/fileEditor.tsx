@@ -18,6 +18,7 @@ import { chosenShortcutKeys } from './shortcutChoices'
 import { DiffView } from './chatDiff'
 import type { ChangePatch } from '../../shared/api'
 
+import type { DocumentNotes } from './documentNotes'
 const DocumentPreview = lazy(() => import('./documentPreview'))
 
 type MonacoApi = typeof Monaco
@@ -282,6 +283,8 @@ export function FileEditor(props: {
   tools: HTMLElement | null
   onEdited: () => void
   onReference?: FileReference
+  /** Notes on the file, shown as a document. */
+  notes?: DocumentNotes
 }) {
   const { path, folder } = props
   // Settings that change how an agent runs are shown to read, not to change.
@@ -747,7 +750,7 @@ export function FileEditor(props: {
       )}
       {preview && doc && (
         <Suspense fallback={<p className="changes-none">{t('Loading…')}</p>}>
-          {svg ? <SvgPreview model={doc.model} path={path} /> : <DocumentPreview model={doc.model} path={path} editable={!readOnly} showOutline={outline} findRequest={findRequest} onCloseFind={() => setFindRequest(null)} onQuote={props.onReference ? (text) => props.onReference?.(0, 0, text) : undefined} />}
+          {svg ? <SvgPreview model={doc.model} path={path} /> : <DocumentPreview model={doc.model} path={path} editable={!readOnly} showOutline={outline} findRequest={findRequest} onCloseFind={() => setFindRequest(null)} onQuote={props.onReference ? (text) => props.onReference?.(0, 0, text) : undefined} notes={markdown ? props.notes : undefined} />}
         </Suspense>
       )}
       {showChanges && <EditorChanges path={path} folder={folder} />}

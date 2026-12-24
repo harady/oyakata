@@ -500,6 +500,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
       return false
     }
   })
+  ipcMain.handle('file:is-folder', async (_e, path: unknown) => isFullPath(path) && stat(path).then((found) => found.isDirectory(), () => false))
   // An image the chat names, to show in the app: a data URL, or null when it is not there,
   // not an image the app shows, or too large (it is then opened as any other file).
   ipcMain.handle('file:image', (_e, path: unknown, cwd: unknown) => {
@@ -580,7 +581,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
         () => `${editor.label} could not be opened`,
       )
     }
-    const onlyShow = found.isFile() && localFileRunsWhenOpened(full, found.mode)
+    // A program on macOS is a folder, which starts when opened.
+    const onlyShow = found.isFile() ? localFileRunsWhenOpened(full, found.mode) : process.platform === 'darwin' && /\.app$/i.test(full)
     if (onlyShow) {
       revealPath(full)
       return ''

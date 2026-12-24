@@ -17,7 +17,8 @@ export interface MobileFolder {
   more?: true
 }
 
-export type MobileFileNone = 'hidden' | 'binary' | 'large' | 'missing'
+/** `apart`: it is on another machine, which is not connected. `unread`: that machine did not give it. */
+export type MobileFileNone = 'hidden' | 'binary' | 'large' | 'missing' | 'apart' | 'unread'
 
 export type MobileFile =
   /** `cut`: only the start of it is here; `size` is its whole size in bytes. */

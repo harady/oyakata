@@ -43,7 +43,7 @@ export function noteDraftOpen(key: string): boolean {
   return noteDrafts.has(key)
 }
 
-export function NoteEditor(props: { initial?: string; draftKey?: string; saveLabel: string; label?: string; placeholder?: string; onChange?: (body: string) => void; onSave: (body: string) => void; onCancel: () => void }) {
+export function NoteEditor(props: { initial?: string; quote?: string; draftKey?: string; saveLabel: string; label?: string; placeholder?: string; onChange?: (body: string) => void; onSave: (body: string) => void; onCancel: () => void }) {
   const { draftKey } = props
   const [body, setBody] = useState(() => (draftKey !== undefined ? noteDrafts.get(draftKey) : undefined) ?? props.initial ?? '')
   useEffect(() => {
@@ -75,6 +75,7 @@ export function NoteEditor(props: { initial?: string; draftKey?: string; saveLab
   }
   return (
     <span className="diff-note editing">
+      {props.quote && <span className="diff-note-quote">{props.quote}</span>}
       <textarea ref={ref} value={body} rows={3} placeholder={props.placeholder ?? t('A note for the agent')} aria-label={props.label ?? t('Note')} onChange={(e) => {
         setBody(e.target.value)
         if (draftKey !== undefined) noteDrafts.set(draftKey, e.target.value)
@@ -98,8 +99,11 @@ export function NoteEditor(props: { initial?: string; draftKey?: string; saveLab
   )
 }
 
-/** A note as it shows under its line: what it says, whether it was sent; to edit or take away. */
-export function NoteCard(props: { note: DiffNote; showLine?: boolean; onEdit: (body: string) => void; onResolve: (resolved: boolean) => void; onRemove: () => void }) {
+/**
+ * A note as it shows under its line: what it says, whether it was sent; to edit or take away.
+ * `gone`: its text is no longer there, so its line is the one it was written on.
+ */
+export function NoteCard(props: { note: DiffNote; showLine?: boolean; gone?: boolean; onEdit: (body: string) => void; onResolve: (resolved: boolean) => void; onRemove: () => void }) {
   const { note } = props
   const draftKey = 'edit:' + note.id
   const [editing, setEditing] = useState(() => noteDraftOpen(draftKey))
@@ -114,6 +118,7 @@ export function NoteCard(props: { note: DiffNote; showLine?: boolean; onEdit: (b
     return (
       <NoteEditor
         initial={note.body}
+        quote={note.quote}
         draftKey={draftKey}
         saveLabel={t('Save')}
         onSave={(body) => {
@@ -126,7 +131,7 @@ export function NoteCard(props: { note: DiffNote; showLine?: boolean; onEdit: (b
   return (
     <span className={`diff-note${note.sentAt ? ' sent' : ''}`}>
       <span className="diff-note-head">
-        {props.showLine && <span className="diff-note-line">{t('Line {n}', { n: note.line })}</span>}
+        {props.showLine && <span className="diff-note-line">{t(props.gone ? 'Line {n} (when written)' : 'Line {n}', { n: note.line })}</span>}
         {note.sentAt !== undefined && <span className="diff-note-sent">{t('Sent')}</span>}
         <span className="diff-note-tools">
           <button type="button" className="mini" onClick={() => setEditing(true)}>
@@ -138,7 +143,7 @@ export function NoteCard(props: { note: DiffNote; showLine?: boolean; onEdit: (b
           </button>
         </span>
       </span>
-      {props.showLine && note.text.trim() && <span className="diff-note-quote">{note.text.trim()}</span>}
+      {(note.quote ?? (props.showLine && note.text.trim())) && <span className="diff-note-quote">{note.quote ?? note.text.trim()}</span>}
       <span className="diff-note-body">{note.body}</span>
     </span>
   )
@@ -149,7 +154,7 @@ export function NoteCard(props: { note: DiffNote; showLine?: boolean; onEdit: (b
  * them in one message to a session working in the folder (its menu lists those sessions, then
  * copying the notes and deleting them).
  */
-export function NotesBar(props: { notes: ChangesNotes }) {
+export function NotesBar(props: { notes: Pick<ChangesNotes, 'notes' | 'targets' | 'send' | 'copy' | 'remove'> }) {
   const { notes, targets } = props.notes
   const open = notes.filter(canSendDiffNote)
   const unsent = open.filter((n) => n.sentAt === undefined)

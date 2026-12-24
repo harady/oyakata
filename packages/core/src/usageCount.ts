@@ -412,12 +412,13 @@ export function usageBreakdown(conversations: readonly UsageConversation[], by: 
 }
 
 /** How far the reading of the records has got. */
+/** How far reading has got for the time asked about: records older than it are read after, and not in this. */
 export interface UsageReadProgress {
   /** Records read of those to read, in this pass. */
   done: number
   total: number
   reading: boolean
-  /** When a pass last read all there was to read; 0 before one has. */
+  /** When all there was to read had been read; 0 before that. */
   readAt: number
 }
 

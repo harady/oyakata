@@ -21,6 +21,7 @@ import {
   recordCwd,
   type CodexCounterState,
   type UsageCountedVendor,
+  type UsageReadProgress,
   type UsageRequest,
   type UsageTokens,
 } from '@oyakata/core'
@@ -147,6 +148,27 @@ export async function listUsageRecords(homes: { claude: readonly string[]; codex
 /** Whether a record is to be read (again): new, grown or changed since it was read. */
 export function usageRecordChanged(file: UsageRecordFile, read: UsageRecordRead | undefined): boolean {
   return !read || read.size !== file.size || read.mtimeMs !== file.mtimeMs
+}
+
+/** One pass over the records that are to be read, newest first. */
+export interface UsagePass {
+  listedAt: number
+  /** When each was last written to. */
+  changedAt: number[]
+  /** When each was read, of those read so far. */
+  readAt: number[]
+}
+
+/**
+ * How far a pass has got for the time from `from` on. A record not written to since then holds nothing
+ * of it, and those come last: the time is counted before they are read. No pass: not even listed yet.
+ */
+export function usageProgress(pass: UsagePass | null, from: number): UsageReadProgress {
+  if (!pass) return { done: 0, total: 0, reading: true, readAt: 0 }
+  const older = pass.changedAt.findIndex((at) => at < from)
+  const total = older === -1 ? pass.changedAt.length : older
+  const done = Math.min(pass.readAt.length, total)
+  return { done, total, reading: done < total, readAt: done < total ? 0 : (pass.readAt[total - 1] ?? pass.listedAt) }
 }
 
 /** The start of the hour `at` is in, or of its day (here) once older than USAGE_HOURS_MS. */
