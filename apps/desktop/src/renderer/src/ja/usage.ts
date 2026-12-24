@@ -43,6 +43,11 @@ export const usage: Readonly<Record<string, string>> = {
     'このコンピューターの会話の記録から数えています。ほかのコンピューターや Web で使った分は入らず、エージェントの表示より少なくなることがあります。',
   "From the conversation records on this computer. Use in WSL, on other computers or on the web is not in it, and it can be lower than the agents' own figures.":
     'このコンピューターの会話の記録から数えています。WSL の中、ほかのコンピューター、Web で使った分は入らず、エージェントの表示より少なくなることがあります。',
+  "From the conversation records on this computer and on the machines your sessions run on. Use on other computers or on the web is not in it, and it can be lower than the agents' own figures.":
+    'このコンピューターと、セッションを動かしている接続先の会話の記録から数えています。それ以外のコンピューターや Web で使った分は入らず、エージェントの表示より少なくなることがあります。',
+  '{machine}: counting…': '{machine}：集計中…',
+  '{machine}: counted {ago}': '{machine}：{ago}に集計',
+  '{machine}: not counted yet': '{machine}：未集計',
   'Updated {ago}.': '{ago}に更新。',
   'Reading the records… {done} of {total}': '記録を読み込み中… {done} / {total}',
   'Reading the records…': '記録を読み込み中…',

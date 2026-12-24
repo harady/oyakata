@@ -11,12 +11,12 @@ import { readFileSync } from 'node:fs'
 import { machineKey, parsePlace, placePlatform, placeText, projectKey, type AppSettings, type Machine, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
 import type { CreateWorktreeResult, MakeWorktreeAgainResult, RemoveWorktreeResult, StartingPoints, WorktreeList, WorktreeState } from '../shared/api'
 import type { ArchiveRunning } from './archiveRun'
-import type { Bases, MarkedTree, PullRequestThere, worktreeCalls } from './farCalls/worktrees'
+import type { Bases, MarkedTree, PullRequestThere, SourceThere, worktreeCalls } from './farCalls/worktrees'
 import { askMachine, type FarAnswer } from './farFolder'
 import { renameSyncInTime, writeWholeSync } from './fileInPlace'
 import { fetchPacked } from './moveBack'
 import type { PackAsked, Packed, SendsAsked, SendsOut } from './moveOut'
-import type { MoveSource, SourceLook } from './moveSource'
+import type { MoveSource } from './moveSource'
 import type { MoveIn, MoveTarget } from './moveTarget'
 import type { CleanupKeptReason, WorktreeOptions } from './worktrees'
 
@@ -148,7 +148,7 @@ export async function takeBackFar(path: string, given: Pick<MoveIn, 'branch' | '
 }
 
 /** What a conversation there would come back with (see moveOut.ts); null when it could not be looked at. */
-export const farMoveSource = (folder: string, conversation: string, carried?: string): Promise<{ look: SourceLook; recordBytes: number | null; entered: boolean } | null> => ask(folder, 'worktrees:move-source', conversation, carried)
+export const farMoveSource = (folder: string, conversation: string, carried?: string, codex = false): Promise<SourceThere | null> => ask<SourceThere>(folder, 'worktrees:move-source', conversation, carried, codex)
 
 /** Which commits of it would come (see sendsOut in moveOut.ts); null when that could not be told. */
 export const farMoveSends = (folder: string, asked: SendsAsked): Promise<SendsOut | null> => ask<SendsOut>(folder, 'worktrees:move-sends', asked)

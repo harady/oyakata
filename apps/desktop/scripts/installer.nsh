@@ -126,6 +126,16 @@
   FunctionEnd
 !endif
 
+!macro customInstall
+  # Links that open the New session page with a message (oyakata://new?...), for this user only. The
+  # link is the only argument, with no "--" before it: the program then refuses to start when something
+  # that looks like a switch comes after the link.
+  WriteRegStr HKCU "Software\Classes\oyakata" "" "URL:${PRODUCT_NAME}"
+  WriteRegStr HKCU "Software\Classes\oyakata" "URL Protocol" ""
+  WriteRegStr HKCU "Software\Classes\oyakata\DefaultIcon" "" "$INSTDIR\${APP_EXECUTABLE_FILENAME},0"
+  WriteRegStr HKCU "Software\Classes\oyakata\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "%1"'
+!macroend
+
 !macro customUnInit
   # The builder has closed the app by this point. Ask only this installation's host to stop.
   ${IfNot} ${isUpdated}
@@ -225,6 +235,13 @@ sessionHostReady:
     # sign-in, named by its app ID, and the mark Task Manager keeps of whether it is turned on.
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APP_ID}"
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${APP_ID}"
+    # Links to the app, if they are this installation's.
+    Push $0
+    ReadRegStr $0 HKCU "Software\Classes\oyakata\shell\open\command" ""
+    ${If} $0 == '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "%1"'
+      DeleteRegKey HKCU "Software\Classes\oyakata"
+    ${EndIf}
+    Pop $0
     ClearErrors
   ${EndIf}
 !macroend

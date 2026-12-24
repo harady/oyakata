@@ -101,4 +101,5 @@ export const browser: Readonly<Record<string, string>> = {
   '{agent} asks to use a browser tab': '{agent} がブラウザーのタブを求めています',
   'It can open pages, read them, press and fill things in that tab, and take pictures of it. The tab is signed in to the same sites as the other tabs of the browser. It never fills a password, and stops when you use the tab.': 'そのタブでページを開く・読む・押す・入力する・スクリーンショットを撮ることができます。タブは、ブラウザーのほかのタブと同じサイトにサインインした状態です。パスワードは入力せず、あなたがタブを触ると止まります。',
   'Allow in this chat': 'このチャットで許可',
+  'Leave {pages}? Changes you made may not be saved.': '{pages} を離れますか？変更が保存されない可能性があります。',
 }

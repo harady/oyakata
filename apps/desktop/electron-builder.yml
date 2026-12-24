@@ -15,6 +15,13 @@ extraMetadata:
   homepage: https://github.com/harady/oyakata
 directories:
   output: dist
+# Links that open the New session page with a message (packages/core/src/sessionLink.ts). This is for
+# macOS and the Linux packages; on Windows the installer writes it (scripts/installer.nsh). An app run
+# from source is registered nowhere.
+protocols:
+  - name: Oyakata
+    role: Viewer
+    schemes: [oyakata]
 # Chromium's translations of its own screens (menus, spell-check marks, dialogs). The app has English
 # and Japanese only (src/renderer/src/i18n*.ts), so the other ~50 are left out (about 49 MB).
 # A system in another language falls back to en-US.

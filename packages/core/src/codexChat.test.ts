@@ -127,8 +127,12 @@ test('a failed turn says why in Codex\'s words; a finished one adds nothing', ()
     JSON.stringify({ type: 'event_msg', payload: { type: 'task_complete', turn_id: 't1', last_agent_message: null, error: { message: limit, codex_error_info: 'usage_limit_exceeded' } } }),
     JSON.stringify({ type: 'event_msg', payload: { type: 'task_complete', turn_id: 't2', last_agent_message: 'done', error: null } }),
     JSON.stringify({ type: 'event_msg', payload: { type: 'task_complete', turn_id: 't3', error: { message: '  ' } } }),
+    JSON.stringify({ type: 'event_msg', payload: { type: 'task_complete', turn_id: 't4', error: { message: '{"error":{"message":"Not with this account.","type":"invalid_request_error"}}' } } }),
+    JSON.stringify({ type: 'event_msg', payload: { type: 'task_complete', turn_id: 't5', error: { message: '{ not JSON' } } }),
   )
-  assert.deepEqual(items, [{ kind: 'command-output', id: 't1:error', text: limit, isError: true }])
+  const failed = (id: string, text: string) => ({ kind: 'command-output', id: `${id}:error`, text, isError: true })
+  // The service's own answer is JSON: only its sentence is shown.
+  assert.deepEqual(items, [failed('t1', limit), failed('t4', 'Not with this account.'), failed('t5', '{ not JSON')])
 })
 
 test('a line read twice is shown once, and broken lines are skipped', () => {

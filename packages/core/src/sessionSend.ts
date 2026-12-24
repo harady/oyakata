@@ -8,7 +8,7 @@ import { allVendors, vendorById, type AppState, type Session, type VendorId } fr
 import { firstValues, readFlags } from './flags.ts'
 import { vendorsWith } from './vendorAbilities.ts'
 import { isBotId } from './bots.ts'
-import { STATUS_LABEL, type SessionStatus } from './status.ts'
+import { STATUS_LABEL, type SessionStatus, type TurnEnd } from './status.ts'
 import type { PastTurn } from './history.ts'
 import { sessionsInLayout } from './layout.ts'
 
@@ -436,13 +436,14 @@ export function lastAnswerOf(turns: readonly PastTurn[]): string | undefined {
 }
 
 /** `oyakata session list --json`: the same sessions as an array, for a script. */
-export function sessionListJson(state: AppState, callerId: string, statusOf: (sessionId: string) => SessionStatus | undefined): string {
+export function sessionListJson(state: AppState, callerId: string, statusOf: (sessionId: string) => SessionStatus | undefined, endOf: (sessionId: string) => TurnEnd | undefined = () => undefined): string {
   return JSON.stringify(
     listed(state).map((s) => ({
       id: s.id,
       name: s.title,
       agent: s.vendor,
       status: statusOf(s.id) ?? 'not-started',
+      ...(statusOf(s.id) === 'waiting' && endOf(s.id) ? { turnEnd: endOf(s.id) } : {}),
       folder: s.cwd,
       ...(s.note ? { note: s.note } : {}),
       self: s.id === callerId,
@@ -485,13 +486,21 @@ export function appStatusText(state: AppState, statusOf: (sessionId: string) => 
   return `Oyakata is running: ${sessions.length} session${sessions.length === 1 ? '' : 's'}${by.length ? ` (${by.join(', ')})` : ''} in ${state.workbenches.length} workbench${state.workbenches.length === 1 ? '' : 'es'}`
 }
 
+/** What a list adds of a turn that is over; its status stays the word it was, as scripts read it. */
+const TURN_END_NOTE: Record<TurnEnd, string> = {
+  limit: 'stopped at its usage limit',
+  failed: 'its last turn failed',
+  watching: 'a monitor goes on in the background',
+}
+
 /** `oyakata session list`: each session to send to, by name, with its agent, status and folder. */
-export function sessionListText(state: AppState, callerId: string, statusOf: (sessionId: string) => SessionStatus | undefined): string {
+export function sessionListText(state: AppState, callerId: string, statusOf: (sessionId: string) => SessionStatus | undefined, endOf: (sessionId: string) => TurnEnd | undefined = () => undefined): string {
   const sessions = listed(state)
   const folder = (cwd: string) => cwd.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || cwd
   const lines = sessions.map((s) => {
     const status = statusOf(s.id) ?? 'not-started'
-    const notes = [s.id === callerId ? 'this session' : '', s.vendor === 'shell' ? 'a shell: cannot be sent to' : ''].filter(Boolean)
+    const end = status === 'waiting' ? endOf(s.id) : undefined
+    const notes = [end ? TURN_END_NOTE[end] : '', s.id === callerId ? 'this session' : '', s.vendor === 'shell' ? 'a shell: cannot be sent to' : ''].filter(Boolean)
     const line = `${s.id === callerId ? '*' : ' '} ${JSON.stringify(s.title)}  ${vendorById(s.vendor).label}  ${STATUS_LABEL[status]}  ${folder(s.cwd)}  ${s.id}${notes.length ? `  (${notes.join('; ')})` : ''}`
     // What it is doing now, as it said (oyakata session note), under it.
     return s.note ? [line, ...s.note.split('\n').map((l) => `      ${l}`)].join('\n') : line

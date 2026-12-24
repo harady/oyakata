@@ -295,3 +295,17 @@ test('an item\'s question is told the way a session that needs the person is, an
   notifyItemAsk({ n: 7, title: 'Docs', question: 'Merge?' })
   assert.deepEqual(told.splice(0), [], 'switched off')
 })
+
+test('a turn its limit or an error ended is told as such, not as finished', () => {
+  const told: string[] = []
+  let language: 'en' | 'ja' = 'en'
+  startAttention({ looking: () => false, changed: () => {}, language: () => language, notify: (note) => told.push(note.title), sound: () => {} })
+  const ids = ['e_limit', 'e_failed', 'e_watching', 'j_limit', 'j_failed']
+  noteState({ sessions: ids.map((id) => ({ id, vendor: 'claude', title: 'T', cwd: '/code/loud' })) })
+  for (const id of ids) {
+    language = id.startsWith('j') ? 'ja' : 'en'
+    notePrompt(id, 'composer')
+    noteStatus(id, 'working', 'waiting', undefined, id.slice(2) as 'limit' | 'failed' | 'watching')
+  }
+  assert.deepEqual(told, ['T - Claude reached its limit', 'T - Claude failed', 'T - Claude finished', 'T - Claude が上限で停止しました', 'T - Claude が失敗しました'])
+})

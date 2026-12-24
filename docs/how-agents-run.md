@@ -35,3 +35,19 @@ Give the Oyakata program a folder, and the **New session** page opens with that 
 - Oyakata adds nothing to the right-click menu of Explorer or Finder.
 
 Inside a session, `oyakata open <folder>` does the same: see [The `oyakata` command](cli.md#files-and-checkouts).
+
+## Links that open a new session
+
+A link on a web page, in a README or in a chat can open the **New session** page with a message already written. For example:
+
+    oyakata://new?repo=owner/name&prompt=Set%20this%20project%20up%20and%20run%20its%20tests
+
+**A message from a link was written by someone else. Read all of it before you start.** Nothing is sent until you choose **Start chat**, and the page says that the message came from a link.
+
+- `prompt` is the message, up to 5,000 characters, percent-encoded. One that starts with `/` or `!`, which would run a command, is refused.
+- `repo` is a repository on GitHub, as `owner/name`. Its folder is chosen when you have used it in Oyakata on this computer and trust it. Otherwise you choose a folder yourself; a link never downloads anything.
+- Nothing else in a link is read: it cannot choose the agent, the model, a folder or how much the agent may do.
+- The page starts in the agent's mode that asks each time, even if you usually let it work without asking. You can choose another mode on the page.
+- Files the message would have the agent read (`@path`) are listed above it, and characters that cannot be seen are taken out.
+
+Links work with the installed app: on Windows and macOS, and on Linux with the `.deb` and `.rpm` packages. The AppImage does not add itself to the system, so links do not open it. Your browser may ask first whether to open Oyakata. Uninstalling Oyakata removes this too.

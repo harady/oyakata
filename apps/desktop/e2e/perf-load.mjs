@@ -6,7 +6,7 @@
 // The page must not redo all of a conversation for each line added to it: with thousands of
 // items, that is a pass over all of them several times a second, for each chat shown.
 //
-//   pnpm build && node e2e/perf-load.mjs [--save]
+//   pnpm build && node e2e/perf-load.mjs [--save] [--seconds <number>]
 
 import { _electron as electron } from 'playwright-core'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -20,6 +20,10 @@ const baselineFile = join(appDir, 'e2e', 'perf-load-baseline.json')
 const save = process.argv.includes('--save')
 const sample = process.argv.includes('--sample')
 if (sample && save) throw new Error('A comparison sample cannot save a baseline.')
+/** How long the conversations are watched as they grow: longer readings differ less (see perf-growing.mjs). */
+const SECONDS = process.argv.includes('--seconds') ? Number(process.argv[process.argv.indexOf('--seconds') + 1]) : 15
+if (!(SECONDS > 0)) throw new Error('--seconds must be a number above zero.')
+if (save && SECONDS !== 15) throw new Error('A baseline is measured over 15 seconds.')
 const MB = 40
 const CHATS = 4
 
@@ -86,7 +90,7 @@ try {
   await page.waitForTimeout(3000)
   const before = await metrics()
   const started = Date.now()
-  await page.waitForTimeout(15_000)
+  await page.waitForTimeout(SECONDS * 1000)
   const after = await metrics()
   const secs = (Date.now() - started) / 1000
   result.growingCpu =

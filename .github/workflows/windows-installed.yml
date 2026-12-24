@@ -21,7 +21,7 @@ on:
         description: Older published version that updates itself to the newest, and is uninstalled as it runs
         default: '0.1.16'
       candidate:
-        description: Build this branch as the newer version (one patch above the one in package.json) and update the older one to it, instead of downloading a published newer installer
+        description: Build this branch as the newer version (one patch above the one in package.json) and update the older one to it, instead of downloading a published newer installer; and have each system open links with it
         type: boolean
         default: false
 
@@ -230,3 +230,54 @@ jobs:
           cp apps/desktop/dist/Oyakata-*-amd64.deb "$CHECK_ROOT/new.deb"
       - name: Use the older version, install the newer one over it, and look for what was made
         run: xvfb-run -a node --experimental-strip-types apps/desktop/e2e/installed-upgrade.mjs
+
+  links:
+    # Built from this branch on each system, and opened by that system with a link.
+    if: ${{ inputs.candidate }}
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [windows-latest, ubuntu-latest, macos-latest]
+    env:
+      OYAKATA_HIDDEN: '1'
+      OYAKATA_LANGUAGE: en
+      DO_NOT_TRACK: '1'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      - name: Prepare a display
+        if: ${{ runner.os == 'Linux' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xdg-utils
+          # Chromium's sandbox needs; this machine is made for the run and thrown away after it.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          # node-pty has no prebuilt binary for Linux; a release builds it the same way.
+          (cd apps/desktop/node_modules/node-pty && npx --yes node-gyp@11 rebuild)
+      # What the system starts by itself does not get this job's environment.
+      - name: Hide the window and turn usage counts off for every program of this user
+        if: ${{ runner.os == 'macOS' }}
+        run: for one in OYAKATA_HIDDEN OYAKATA_LANGUAGE DO_NOT_TRACK; do launchctl setenv "$one" "${!one}"; done
+      - name: Build this branch
+        working-directory: apps/desktop
+        run: |
+          pnpm exec electron-vite build
+          case "$RUNNER_OS" in
+            Windows) pnpm exec electron-builder --win --publish never; app="$(ls dist/Oyakata-Setup-*.exe | head -1)" ;;
+            Linux) pnpm exec electron-builder --linux deb --publish never; app="$(ls dist/Oyakata-*-amd64.deb)" ;;
+            macOS) CSC_IDENTITY_AUTO_DISCOVERY=false pnpm exec electron-builder --mac dir --arm64 --publish never; app="$(ls -d dist/mac*/Oyakata.app)" ;;
+          esac
+          echo "APP=$(node -p 'require("node:path").resolve(process.argv[1])' "$app")" >> "$GITHUB_ENV"
+      - name: Have the system open links
+        run: $([ "$RUNNER_OS" = Linux ] && echo xvfb-run -a) node --experimental-strip-types apps/desktop/e2e/installed-links.mjs

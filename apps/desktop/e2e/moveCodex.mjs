@@ -2,13 +2,14 @@
 // starts with, and what must hold as it goes on on the other machine. No real agent is started: the
 // stand-in answers the app-server's requests, and keeps its records, as Codex does.
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { captureWindow } from './captureWindow.mjs'
 
 export const CODEX_THREAD = '0a0b0c0d-5555-4555-8555-955566677788'
 
-/** A file of this name in its data folder there: `old`, it does not know how to be given a conversation; `refuses`, it takes none. */
+/** A file of this name in its data folder there: `old`, it does not know how to be given a conversation; `refuses`, it takes none; `declines`, its model refuses each message, once `declines-now` is there too. */
 export const codexStandIn = `import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
@@ -25,7 +26,6 @@ const line = (id, type, payload) => appendFileSync(recordOf(id), JSON.stringify(
 const text = (type, said) => [{ type, text: said }]
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
 let thread = null
-let turns = 0
 let rest = ''
 process.stdin.setEncoding('utf8').on('data', (d) => {
   rest += d
@@ -65,7 +65,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     } else if (method === 'thread/read') answer({ thread: { id: params.threadId, cwd: process.cwd(), status: { type: 'idle' } } })
     else if (method === 'config/read') answer({ config: {} })
     else if (method === 'turn/start') {
-      const turn = 'turn-' + process.pid + '-' + ++turns
+      const turn = randomUUID()
       const said = params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
       const known = readFileSync(recordOf(thread), 'utf8')
       const got = 'Codex got: ' + said + ' on ' + process.platform + (known.includes('Codex answered before') ? ', knowing what was said before' : '') + (known.includes('printed before') ? ' and run' : '')
@@ -73,6 +73,16 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
       out({ method: 'turn/started', params: { threadId: thread, turn: { id: turn, status: 'inProgress' } } })
       line(thread, 'event_msg', { type: 'task_started', turn_id: turn })
       line(thread, 'response_item', { type: 'message', role: 'user', id: 'u-' + turn, content: text('input_text', said) })
+      if (existsSync(join(home, 'declines'))) {
+        const error = { message: JSON.stringify({ error: { message: 'This model is not for this account.' } }) }
+        const waiting = setInterval(() => {
+          if (!existsSync(join(home, 'declines-now'))) return
+          clearInterval(waiting)
+          line(thread, 'event_msg', { type: 'task_complete', turn_id: turn, error })
+          out({ method: 'turn/completed', params: { threadId: thread, turn: { id: turn, status: 'failed', error } } })
+        }, 100)
+        continue
+      }
       line(thread, 'response_item', { type: 'message', role: 'assistant', id: 'a-' + turn, content: text('output_text', got) })
       line(thread, 'event_msg', { type: 'task_complete', turn_id: turn })
       out({ method: 'item/agentMessage/delta', params: { threadId: thread, turnId: turn, itemId: 'a-' + turn, delta: got } })
@@ -102,10 +112,10 @@ export function writeCodexRecord(home, cwd) {
 }
 
 /**
- * Moves the chat of `sessionId`, whose tab says `title`, to `place`. `codexHere` and `codexThere`:
+ * Moves the chat whose tab says `title` to `place`, and back. `codexHere` and `codexThere`:
  * Codex's data folders; the rest is of move-to-machine.e2e.mjs.
  */
-export async function checkCodexMove({ app, page, check, until, title, session, place, machine, there, inThere, codexHere, codexThere, record, plain, say, shotsDir, systemThere }) {
+export async function checkCodexMove({ app, page, check, until, title, session, place, machine, there, inThere, codexHere, codexThere, record, plain, say, shotsDir, systemThere, userData }) {
   const dialog = page.locator('.work-location')
   const go = dialog.getByRole('button', { name: 'Send and move' })
   const select = dialog.locator('select')
@@ -166,8 +176,71 @@ export async function checkCodexMove({ app, page, check, until, title, session, 
   check('it holds what was said and run, with nothing of this account or folder', held.includes('asked of Codex before') && held.includes('printed before') && !held.includes('only this account reads it') && !held.includes(JSON.stringify(cwd).slice(1, -1)), held)
   check('what was said before shows there', await until(async () => (await chat()).includes('asked of Codex before') && (await chat()).includes('Codex answered before'), 60_000), await pane())
   await atRest()
+
+  // A model there may answer nothing: why is in the chat, and the way back above the message box.
+  const wayBack = page.locator('.composer-note', { hasText: 'there has not answered yet' })
+  check('nothing leads back before anything was asked there', (await wayBack.count()) === 0)
+  flag('declines', true)
+  await say('is anyone there')
+  check('nor while the answer is waited for', await until(async () => (await chat()).includes('is anyone there') && (await page.locator('.composer .stop').count()) === 1, 60_000), await pane())
+  await page.waitForTimeout(3000)
+  check('however long that takes', (await page.locator('.composer .stop').count()) === 1 && (await wayBack.count()) === 0, await pane())
+  flag('declines-now', true)
+  check('a model there that answers nothing says why', await until(async () => (await chat()).includes('This model is not for this account.'), 60_000) && !(await chat()).includes('{"error"'), await pane())
+  check('and a line leads back', await until(async () => (await wayBack.count()) === 1, 30_000), await pane())
+  await captureWindow(app, join(shotsDir, 'move-codex-declined.png')).catch(() => {})
+  await wayBack.getByRole('button', { name: 'Change working location…' }).click()
+  check('to the choice of coming back', await until(() => dialog.getByRole('button', { name: 'Fetch and move' }).isEnabled(), 90_000), await dialog.innerText().catch(() => ''))
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await until(async () => (await dialog.count()) === 0)
+  flag('declines', false)
+  flag('declines-now', false)
+  await atRest()
   await say('hello there')
   check('and Codex there goes on from it', await until(async () => (await chat()).includes(`Codex got: hello there on ${systemThere}, knowing what was said before and run`), 60_000), await pane())
+  check('once it answered, nothing leads back', await until(async () => (await wayBack.count()) === 0, 30_000))
   await captureWindow(app, join(shotsDir, 'move-codex-there.png')).catch(() => {})
-  check('the conversation here is as it was', readFileSync(record, 'utf8') === before && readdirSync(join(codexHere, 'sessions', '2026', '01', '01')).length === 1)
+  const recordsHere = () => readdirSync(join(codexHere, 'sessions', '2026', '01', '01'))
+  check('the conversation here is as it was', readFileSync(record, 'utf8') === before && recordsHere().length === 1)
+
+  // And back.
+  const fetchIt = dialog.getByRole('button', { name: 'Fetch and move' })
+  const thereNow = () => inThere(['cat', made[0]])
+  await atRest()
+  const leftThere = thereNow()
+  await tab.click({ button: 'right' })
+  await page.locator('.tab-menu').getByText('Change working location…').click()
+  check('it can come back', await until(() => fetchIt.isEnabled(), 90_000), await dialog.innerText())
+  check('what comes of it is listed', (await dialog.innerText()).includes('What was said and run in this conversation ('), await dialog.innerText())
+  await captureWindow(app, join(shotsDir, 'move-codex-back-dialog.png')).catch(() => {})
+
+  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true })
+  const treesHere = () => git('worktree', 'list') + git('for-each-ref', '--format=%(refname) %(objectname)')
+  const treesHereBefore = treesHere()
+  writeFileSync(join(codexHere, 'refuses'), '')
+  await fetchIt.click()
+  check('one that Codex here does not take says so', await until(async () => (await dialog.getByRole('alert').allInnerTexts()).join().includes('Codex here did not take the conversation'), 120_000), await dialog.innerText())
+  check('its worktree, its branch and the conversation begun here are taken back', treesHere() === treesHereBefore && recordsHere().length === 1, `${treesHere()}\n${recordsHere().join('\n')}`)
+  check('and the chat goes on there', session().cwd === now.cwd && session().vendorSessionId === now.vendorSessionId && !!session().movedFrom && thereNow() === leftThere, JSON.stringify(session()))
+  rmSync(join(codexHere, 'refuses'))
+  await atRest()
+  await until(() => fetchIt.isEnabled(), 90_000)
+  // As on the way there: it is started again after the move that failed.
+  for (const end = Date.now() + 60_000; ; ) {
+    await fetchIt.click()
+    await page.waitForTimeout(500)
+    const refused = (await fetchIt.count()) === 1 && (await dialog.getByRole('alert').allInnerTexts()).some((text) => text.includes('Wait for Codex to finish'))
+    if (!refused || Date.now() > end) break
+  }
+  check('once back, the Codex chat says so', await until(async () => (await dialog.innerText()).includes('The chat is back on this computer'), 120_000), await dialog.innerText().catch(() => ''))
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  const back = session()
+  check('it is in a new worktree here, in a conversation of its own again', !back.cwd.startsWith(machine) && back.cwd !== cwd && !back.movedFrom && !back.carried && ![CODEX_THREAD, now.vendorSessionId].includes(back.vendorSessionId) && back.earlierVendorSessionIds?.at(-1) === now.vendorSessionId, JSON.stringify(back))
+  check('one conversation was begun here for it', recordsHere().length === 2 && recordsHere().some((name) => name.includes(back.vendorSessionId)), recordsHere().join())
+  check('and nothing else of the move is left here', !existsSync(join(userData, 'carried')) || !readdirSync(join(userData, 'carried')).length || !readdirSync(join(userData, 'carried')).includes(back.vendorSessionId))
+  check('all that was said shows', await until(async () => (await chat()).includes('asked of Codex before') && (await chat()).includes(`Codex got: hello there on ${systemThere}`), 60_000), await pane())
+  await atRest()
+  await say('home again')
+  check('and Codex here goes on from it', await until(async () => (await chat()).includes(`Codex got: home again on ${process.platform}, knowing what was said before and run`), 60_000), await pane())
+  check('the conversation there is as it was', thereNow() === leftThere)
 }

@@ -1,0 +1,94 @@
+// The CPU of growing conversations (see perf-load.mjs), four versions side by side on one computer:
+// the previous one twice, the candidate, and one that stays the same from release to release, so
+// that growth too small to show in one release is noticed as it adds up. What the numbers say is
+// in perf-growing-report.mjs.
+//
+// One computer's readings differ by more than a release does, so a GitHub workflow runs this on
+// several (growing-cpu.yml). It runs only in a workflow: on a computer someone uses, their work
+// would be in the numbers, and it keeps the processors busy for half an hour.
+//
+//   node e2e/perf-growing.mjs --previous v1.2.3 --candidate <tag or commit> --fixed v1.0.0
+//     --out <file> [--computer <number>] [--wait-for-quiet]
+
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
+import { watchOtherLoad } from './other-load.mjs'
+import { ORDERS, ROUNDS, SECONDS } from './perf-growing-report.mjs'
+
+if (!process.env.GITHUB_ACTIONS) throw new Error('This runs in a GitHub workflow only (growing-cpu.yml), not on a computer someone uses.')
+const here = dirname(fileURLToPath(import.meta.url))
+const { values } = parseArgs({
+  options: {
+    previous: { type: 'string' },
+    candidate: { type: 'string' },
+    fixed: { type: 'string' },
+    out: { type: 'string' },
+    computer: { type: 'string', default: '0' },
+    'wait-for-quiet': { type: 'boolean', default: false },
+  },
+})
+const versions = { previous: values.previous, candidate: values.candidate, fixed: values.fixed }
+for (const [name, ref] of Object.entries(versions)) {
+  if (!/^(v\d+\.\d+\.\d+|[0-9a-f]{40})$/.test(ref ?? '')) throw new Error(`--${name}: expected a release tag like v1.2.3, or a whole commit.`)
+}
+if (!values.out) throw new Error('--out: expected the file for the readings.')
+
+const run = (command, args, cwd) => {
+  const r = spawnSync(command, args, { cwd, encoding: 'utf8', windowsHide: true, shell: command === 'pnpm', maxBuffer: 1e9 })
+  if (r.error || r.status !== 0) throw new Error(`${command} ${args.join(' ')}: ${r.error?.message ?? r.status}\n${(r.stdout ?? '').slice(-2500)}\n${(r.stderr ?? '').slice(-2500)}`)
+  return r.stdout.trim()
+}
+const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'oyakata-growing-')))
+process.on('exit', () => {
+  try {
+    rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 })
+  } catch (error) {
+    console.log(`Left behind: ${error.message}`)
+  }
+})
+
+/** Each version is built once, though it is measured under two names. */
+const built = new Map()
+for (const ref of new Set(Object.values(versions))) {
+  const folder = join(scratch, `v${built.size}`)
+  run('git', ['init', '-q', folder], scratch)
+  run('git', ['fetch', '-q', '--no-tags', '--depth', '1', 'https://github.com/harady/oyakata.git', ref.startsWith('v') ? `refs/tags/${ref}` : ref], folder)
+  run('git', ['checkout', '-q', '--detach', 'FETCH_HEAD'], folder)
+  console.log(`Preparing ${ref} (${run('git', ['rev-parse', '--short', 'HEAD'], folder)})`)
+  run('pnpm', ['install', '--frozen-lockfile'], folder)
+  run('pnpm', ['build'], folder)
+  const app = join(folder, 'apps', 'desktop')
+  run('node', ['-e', "require('electron')"], app)
+  if (!existsSync(join(app, 'out'))) throw new Error(`${ref} was not built.`)
+  built.set(ref, app)
+}
+
+const measure = (app) => {
+  const r = spawnSync(process.execPath, [join(here, 'perf-load.mjs'), '--sample', '--seconds', String(SECONDS)], {
+    cwd: here, env: { ...process.env, OYAKATA_PERF_APP_DIR: app }, encoding: 'utf8', windowsHide: true, timeout: 300_000, maxBuffer: 1e8,
+  })
+  const sample = /^PERF-LOAD-SAMPLE\t(.*)$/m.exec(r.stdout ?? '')
+  if (r.error || r.status !== 0 || !sample) throw new Error(`Measuring failed: ${r.error?.message ?? r.status}\n${(r.stdout ?? '').slice(-2500)}\n${(r.stderr ?? '').slice(-2500)}`)
+  return JSON.parse(sample[1]).growingCpu
+}
+
+const monitor = values['wait-for-quiet'] ? watchOtherLoad() : null
+const readings = []
+try {
+  for (let round = 0; round < ROUNDS; round++) {
+    for (const name of ORDERS[round]) {
+      if (monitor && !(await monitor.quiet(180_000))) console.log('Measuring without a quiet moment from other programs')
+      const cpu = measure(built.get(versions[name === 'again' ? 'previous' : name]))
+      readings.push({ computer: Number(values.computer), round, name, cpu })
+      console.log(`Round ${round + 1}/${ROUNDS} ${name}: ${cpu.toFixed(2)}% of one core`)
+    }
+  }
+} finally {
+  monitor?.stop()
+}
+writeFileSync(values.out, JSON.stringify({ versions, readings }, null, 2) + '\n')
+process.exit(0)

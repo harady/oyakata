@@ -4,6 +4,7 @@ import { savedSettings } from '../appState'
 import { clearBrowserStorage, clearBrowserSiteData, forgetBrowserProfile, forgetComputer, picturePart } from '../browser'
 import { agentUsesGuest, tabOpened } from '../agentBrowser'
 import { browserPageInUse, idleBrowserPosition } from '../browserMemory'
+import { leavePage, pagesWithDrafts } from '../pageLeaving'
 import { pdfReadingPlace } from '../pdfView'
 import { actOnBrowserDownload, browserDownloads } from '../browserDownloads'
 
@@ -22,6 +23,8 @@ export function registerBrowserIpc(ipcMain: IpcMain): void {
   })
   ipcMain.on('agentbrowser:opened', (_e, id: unknown, guestId: unknown) => tabOpened(id, guestId))
   ipcMain.handle('browser:idle-position', (e, id: unknown, url: unknown) => idleBrowserPosition(e.sender, id, url, agentUsesGuest))
+  ipcMain.handle('browser:leave-page', (e, id: unknown, again: unknown) => leavePage(e.sender, id, again))
+  ipcMain.handle('browser:pages-with-drafts', (e, ids: unknown) => pagesWithDrafts(e.sender, ids))
   ipcMain.handle('browser:in-use', (e, id: unknown) => browserPageInUse(e.sender, id, agentUsesGuest))
   ipcMain.handle('browser:pdf-view', (e, id: unknown) => pdfReadingPlace(e.sender, id))
   ipcMain.handle('browser:downloads', (e, guestId: unknown) => browserDownloads(e.sender, guestId))
