@@ -3,7 +3,9 @@
 // They are asked once the app is back: those that ran on in the session host meanwhile, and those
 // that have to be resumed. The one asked before is not asked again. One with a message on its way as it
 // comes back gets that message, not the words to go on in its place; one at rest is never kept as waiting. Turned off in the settings, none is asked: neither those waiting
-// for their turn then, nor any after a later restart; their sessions are marked unread.
+// for their turn then, nor any after a later restart; their sessions are marked unread. One whose turn
+// was over, and that waited for work it left in the background, is told in its turn that this stopped,
+// unless it gets to work before that.
 import assert from 'node:assert/strict'
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
@@ -22,7 +24,7 @@ const until = async (fn, timeout = 30_000) => {
   return false
 }
 
-for (const how of ['runs on', 'resumed', 'turned off']) {
+for (const how of ['runs on', 'resumed', 'turned off', 'background']) {
   const runsOn = how === 'runs on'
   const userData = tempFolder('go-on-again-')
   const roomFile = join(userData, 'room.json')
@@ -83,7 +85,7 @@ if (kind === 'claude' && !args.includes('auth')) {
     settings: { shell: "node '" + script + "' shell", commands: { claude: `node "${script}" claude` } },
   }))
   const cutOff = join(userData, 'working-sessions.json')
-  writeFileSync(cutOff, JSON.stringify(['shown', 'terminal', 'chat', 'told']))
+  writeFileSync(cutOff, JSON.stringify(['shown', ...['terminal', 'chat', 'told'].map((id) => (how === 'background' ? { background: id } : id))]))
   const lines = (id, file) => (existsSync(join(userData, id, file)) ? readFileSync(join(userData, id, file), 'utf8').trim().split('\n') : [])
   const asked = (id) => lines(id, 'submitted').filter((line) => line.includes('Please continue')).length
   const start = async (keep) => {
@@ -114,6 +116,24 @@ if (kind === 'claude' && !args.includes('auth')) {
     // One that was not cut off asks for the same turns (a chat waiting for its usage limit does): it is not kept as cut off.
     assert.equal(await app.windows()[0].evaluate(() => window.oyakata.goOnTurn('resting', false)), false)
     assert(!readFileSync(cutOff, 'utf8').includes('resting'), 'one not cut off should not be kept as waiting')
+    if (how === 'background') {
+      const left = () => JSON.parse(readFileSync(cutOff, 'utf8')).filter((one) => one.background && one.waits).map((one) => one.background).sort().join()
+      assert(await until(() => left() === 'chat,terminal,told'), `they should be kept as waiting to be told: ${readFileSync(cutOff, 'utf8')}`)
+      const stopped = (id) => lines(id, 'submitted').filter((line) => line.includes('the work you had left running in the background stopped')).length
+      assert.equal(stopped('chat') + stopped('told') + stopped('terminal'), 0, 'none should have been told yet')
+      // The page hears that the one in a terminal gets to work, and ends its turn.
+      await app.evaluate(({ BrowserWindow }) => {
+        const page = BrowserWindow.getAllWindows()[0].webContents
+        for (const status of ['working', 'waiting']) page.send('agent:status', 'terminal', status, 'hooks', false)
+      })
+      await advanceMainTime(app, GAP_MS)
+      assert(await until(() => stopped('chat') + stopped('told') === 1), 'one should be told')
+      await advanceMainTime(app, GAP_MS)
+      assert(await until(() => stopped('chat') === 1 && stopped('told') === 1), 'the other should be told after it')
+      await noneAsked(app, 'those told of their work in the background')
+      assert.deepEqual([stopped('chat'), stopped('told'), stopped('terminal'), stopped('resting'), stopped('shown')], [1, 1, 0, 0, 0], 'each is told once, but for the one that got to work')
+      console.log('PASS those that waited for work in the background are told that it stopped')
+    }
     if (how === 'turned off') {
       const page = app.windows()[0]
       await page.getByRole('button', { name: 'Settings' }).click()
@@ -128,6 +148,7 @@ if (kind === 'claude' && !args.includes('auth')) {
     await closeApp(app, 'first', 30_000, { leaves: runsOn })
   }
 
+  if (how === 'background') continue
   if (how === 'turned off') {
     const { sessions: kept, ...rest } = saved()
     writeFileSync(join(userData, 'state.json'), JSON.stringify({ ...rest, sessions: kept.map(({ unread: _, ...one }) => one) }))

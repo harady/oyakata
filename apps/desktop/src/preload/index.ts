@@ -119,7 +119,7 @@ const api: OyakataApi = {
   sessionUsage: (pids) => ipcRenderer.invoke('session:usage', pids),
   restartSessionHost: () => ipcRenderer.invoke('host:restart'),
   onHostRestarted: (listener) => {
-    const handler = (_e: IpcRendererEvent, sessionIds: string[], working: string[]) => listener(sessionIds, working)
+    const handler = (_e: IpcRendererEvent, sessionIds: string[], working: string[], background: string[]) => listener(sessionIds, working, background)
     ipcRenderer.on('host:restarted', handler)
     return () => ipcRenderer.removeListener('host:restarted', handler)
   },

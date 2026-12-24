@@ -63,6 +63,8 @@ export const terminal: Readonly<Record<string, string>> = {
   'resuming the previous conversation': '前の会話を再開中',
   'Oyakata restarted while you were working, so your work stopped partway. Please continue from where you left off.': 'Oyakata が再起動したため、作業が途中で止まりました。止まったところから続けてください。',
   "Oyakata's session host was restarted while you were working, so your work stopped partway. Please continue from where you left off.": 'Oyakata のセッションホストを再起動したため、作業が途中で止まりました。止まったところから続けてください。',
+  'Oyakata restarted, so the work you had left running in the background stopped, and will not report back. Check how far it got, then start again what you still need.': 'Oyakata が再起動したため、バックグラウンドで動いていた作業も止まりました。終わったという知らせは届きません。どこまで進んだかを確かめて、まだ必要なものを始め直してください。',
+  "Oyakata's session host was restarted, so the work you had left running in the background stopped, and will not report back. Check how far it got, then start again what you still need.": 'Oyakata のセッションホストを再起動したため、バックグラウンドで動いていた作業も止まりました。終わったという知らせは届きません。どこまで進んだかを確かめて、まだ必要なものを始め直してください。',
   'This agent runs as a chat on this computer only. Start it in a terminal there instead.': 'このエージェントのチャットは、このコンピューターでしか使えません。接続先では、ターミナルで開始してください。',
   'Its last run has not ended yet. Try again in a moment.': '前の実行がまだ終わっていません。少し待ってから、もう一度お試しください。',
   '{machine}: another machine answers to this name now, so the setup command was not run.': '{machine}：この名前で別のコンピューターが応答しているため、準備のコマンドは実行していません。',
