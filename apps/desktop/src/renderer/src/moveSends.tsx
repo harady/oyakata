@@ -1,14 +1,17 @@
 // What goes to another machine with a conversation, or comes back with it, shown before it does (see workLocation.tsx).
 
 import type { ReactNode } from 'react'
-import { folderName, parsePlace, type VendorId } from '@oyakata/core'
+import { folderName, parsePlace, type Machine, type VendorId } from '@oyakata/core'
 import type { MoveProblem, MoveSends, WorkLocationPlan } from '../../shared/api'
 import { t } from './i18n'
+
+/** A machine's name, and how it is reached. */
+export const machineLabel = (machine: Machine): string => `${machine.name} (${machine.kind === 'wsl' ? 'WSL' : 'SSH'})`
 
 /** The other machine a folder is on, by its name and how it is reached; null for one of this computer. */
 export function machineOf(folder: string): { name: string; label: string } | null {
   const machine = parsePlace(folder)?.machine
-  return machine ? { name: machine.name, label: `${machine.name} (${machine.kind === 'wsl' ? 'WSL' : 'SSH'})` } : null
+  return machine ? { name: machine.name, label: machineLabel(machine) } : null
 }
 
 /** A project there as the list of destinations names it. */

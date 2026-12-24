@@ -28,6 +28,7 @@ import { forgetRepositoriesOn, startFarRepositories } from './farRepositories'
 import { startFarWorktrees } from './farWorktrees'
 import { startMachineIdentities } from './machineIdentity'
 import { forgetCommandsOn } from './repoSetup'
+import { forgetUsageOn, startUsageElsewhere } from './usageElsewhere'
 import { startMadeWorktrees, worktreeOf } from './worktrees'
 import { agentEndedHere, runsHere } from './sessionRuntime'
 import { farSessionCurrent } from './machineIdentity'
@@ -327,9 +328,11 @@ app.whenReady().then(async () => {
   startMadeWorktrees(join(app.getPath('userData'), 'worktrees-made.json'))
   startFarWorktrees(join(app.getPath('userData'), 'worktrees-made-elsewhere.json'))
   startFarRepositories(join(app.getPath('userData'), 'repositories-agreed.json'))
+  startUsageElsewhere(join(app.getPath('userData'), 'usage-elsewhere.json'))
   startMachineIdentities(join(app.getPath('userData'), 'machines-known.json'), (name) => {
     forgetRepositoriesOn(name)
     forgetCommandsOn(name)
+    forgetUsageOn(name)
     // Before the settings: what a page still holds of its own goes too, also when nothing was saved.
     send('machines:replaced', name)
     const before = appState() as AppState | null

@@ -299,11 +299,53 @@ export function tidyUsageCache(cache: UsageReadCache, now: number): UsageReadCac
   return cache
 }
 
+/** What one conversation used, by time: its record and its subagents' as one. */
+export type ConversationUse = Pick<UsageRecordRead, 'vendor' | 'session' | 'cwd' | 'lastAt' | 'used' | 'copied'>
+
+function addUsed(to: UsedByTime, more: UsedByTime): void {
+  for (const [start, models] of Object.entries(more)) {
+    const bucket = (to[start] ??= {})
+    for (const [model, k] of Object.entries(models)) bucket[model] = bucket[model] ? keep(addTokens(keptTokens(bucket[model]), keptTokens(k))) : k
+  }
+}
+
+/** What each conversation used, of all that is kept from `from` on. */
+export function usageByConversation(cache: UsageReadCache, from = 0): ConversationUse[] {
+  const all = new Map<string, ConversationUse>()
+  const since = (used: UsedByTime): UsedByTime => (from ? Object.fromEntries(Object.entries(used).filter(([start]) => Number(start) >= from)) : used)
+  for (const read of Object.values(cache.records)) {
+    const key = `${read.vendor}:${read.session}`
+    let c = all.get(key)
+    if (!c) all.set(key, (c = { vendor: read.vendor, session: read.session, used: {} }))
+    c.cwd ??= read.cwd
+    if (read.lastAt && (!c.lastAt || read.lastAt > c.lastAt)) c.lastAt = read.lastAt
+    addUsed(c.used, since(read.used))
+    for (const [of, used] of Object.entries(read.copied ?? {})) addUsed(((c.copied ??= {})[of] ??= {}), since(used))
+  }
+  return [...all.values()]
+}
+
+const VENDORS: readonly unknown[] = ['claude', 'codex', 'antigravity'] satisfies UsageVendor[]
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+const isUsed = (v: unknown): v is UsedByTime =>
+  isRecord(v) && Object.values(v).every((models) => isRecord(models) && Object.values(models).every((k) => Array.isArray(k) && k.length === 7 && k.every((n) => typeof n === 'number' && Number.isFinite(n) && n >= 0)))
+
+/** What another machine said its conversations used: of what it is given, only what has that form. */
+export function conversationsUsed(said: unknown): ConversationUse[] {
+  return (Array.isArray(said) ? (said as unknown[]) : []).flatMap((c) => {
+    if (!isRecord(c) || !VENDORS.includes(c.vendor) || typeof c.session !== 'string' || !isUsed(c.used)) return []
+    const copied = isRecord(c.copied) && Object.values(c.copied).every(isUsed) ? (c.copied as Record<string, UsedByTime>) : undefined
+    return [{ vendor: c.vendor as UsageVendor, session: c.session, used: c.used, ...(typeof c.cwd === 'string' ? { cwd: c.cwd } : {}), ...(typeof c.lastAt === 'number' ? { lastAt: c.lastAt } : {}), ...(copied ? { copied } : {}) }]
+  })
+}
+
 /** What one conversation used in a time. */
 export interface SessionUsage {
   vendor: UsageVendor
   /** The conversation's ID with its agent. */
   session: string
+  /** The machine it is on, by its name (see machineName); unset for this computer. */
+  machine?: string
   cwd?: string
   lastAt?: number
   /** Model (and how it was priced) → tokens. */
@@ -315,22 +357,27 @@ export interface SessionUsage {
  * two days, only whole days are known, so a time longer than that is to start at the start of a day.
  * What a conversation was copied with counts for the one it came from; for the copy only when that
  * one was never read (deleted before, say).
+ * `elsewhere`: what other machines counted, by their names. The same conversation on two of them (one
+ * machine under two names, or folders they share) counts once, where it was used last.
  */
-export function usageBySession(cache: UsageReadCache, from: number): SessionUsage[] {
-  const sessions = new Map<string, SessionUsage>()
-  const reads = Object.values(cache.records)
-  const claude = new Set(reads.flatMap((read) => (read.vendor === 'claude' ? [read.session] : [])))
-  for (const read of reads) {
-    const copied = Object.entries(read.copied ?? {}).flatMap(([from, used]) => (claude.has(from) ? [] : Object.entries(used)))
-    for (const [start, models] of [...Object.entries(read.used), ...copied]) {
-      if (Number(start) < from) continue
-      const key = `${read.vendor}:${read.session}`
-      let s = sessions.get(key)
-      if (!s) sessions.set(key, (s = { vendor: read.vendor, session: read.session, models: {} }))
-      s.cwd ??= read.cwd
-      if (read.lastAt && (!s.lastAt || read.lastAt > s.lastAt)) s.lastAt = read.lastAt
-      for (const [model, k] of Object.entries(models)) s.models[model] = addTokens(s.models[model] ?? noTokens(), keptTokens(k))
+export function usageBySession(cache: UsageReadCache, from: number, elsewhere: Record<string, readonly ConversationUse[]> = {}): SessionUsage[] {
+  const all = new Map<string, ConversationUse & { machine?: string }>()
+  for (const c of usageByConversation(cache)) all.set(`${c.vendor}:${c.session}`, c)
+  for (const [machine, conversations] of Object.entries(elsewhere)) {
+    for (const c of conversations) {
+      const known = all.get(`${c.vendor}:${c.session}`)
+      if (!known || (c.lastAt ?? 0) > (known.lastAt ?? 0)) all.set(`${c.vendor}:${c.session}`, { ...c, machine })
     }
   }
-  return [...sessions.values()]
+  const sessions: SessionUsage[] = []
+  for (const c of all.values()) {
+    const models: SessionUsage['models'] = {}
+    const copied = Object.entries(c.copied ?? {}).flatMap(([of, used]) => (all.has(`claude:${of}`) ? [] : Object.entries(used)))
+    for (const [start, used] of [...Object.entries(c.used), ...copied]) {
+      if (Number(start) < from) continue
+      for (const [model, k] of Object.entries(used)) models[model] = addTokens(models[model] ?? noTokens(), keptTokens(k))
+    }
+    if (Object.keys(models).length) sessions.push({ vendor: c.vendor, session: c.session, ...(c.machine === undefined ? {} : { machine: c.machine }), cwd: c.cwd, lastAt: c.lastAt, models })
+  }
+  return sessions
 }
