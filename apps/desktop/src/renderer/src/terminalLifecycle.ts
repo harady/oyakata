@@ -554,8 +554,9 @@ function goOnInTurn(session: Session, e: Entry, cut: GoOnCause): void {
   const timer = setInterval(() => {
     const now = entries.get(session.id)
     if (now === e && now.status !== 'exited' && !atWork) {
-      if (!goOnNow(session.id, () => clearInterval(timer))) return
-      sendMessage(session.id, goOnWords(cut), session.vendor, [], 'restart')
+      const turn = goOnNow(session.id, () => clearInterval(timer))
+      if (!turn) return
+      if (turn === true) sendMessage(session.id, goOnWords(cut), session.vendor, [], 'restart')
     }
     clearInterval(timer)
   }, GO_ON_LOOK_MS)
