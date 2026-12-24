@@ -1,0 +1,89 @@
+// What the app must find again as it starts is read though another program holds the file for a moment.
+// Only Windows refuses the reading then, so it is checked there.
+
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { registerHooks } from 'node:module'
+import { createServer, type Socket } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+import ts from 'typescript'
+import { createInitialState, type AppState } from '@oyakata/core'
+import { loadAsBuilt } from './mainImports.ts'
+
+const dir = mkdtempSync(join(tmpdir(), 'oyakata-free-'))
+after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
+loadAsBuilt({
+  electron: `export const app = { getPath: () => ${JSON.stringify(dir)}, getVersion: () => '0', isPackaged: false, on() {} }; export const BrowserWindow = {}`,
+  'node-pty': 'export const spawn = () => {}',
+  './mobile': 'export const mobileChanged = () => {}',
+  './telemetry': 'export const noteAgentsWorking = () => {}',
+  './keepAwake': 'export const setWorkingForKeepAwake = () => {}',
+  './farPorts': 'export const keepPortsTo = () => {}',
+})
+// Its classes take their fields as parameters, which is more than leaving the types out.
+registerHooks({
+  load(url, context, next) {
+    if (!url.endsWith('/main/sessionHost.ts')) return next(url, context)
+    const { outputText } = ts.transpileModule(readFileSync(new URL(url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ESNext } })
+    return { format: 'module', source: outputText, shortCircuit: true }
+  },
+})
+
+const skip = process.platform !== 'win32' && 'a file held by another program is read all the same'
+
+/** Another program has the file open, and shares it with none, for `ms`; resolves once it has. */
+async function hold(file: string, ms: number): Promise<void> {
+  const p = spawn('powershell.exe', ['-NoProfile', '-Command', `$s=[IO.File]::Open('${file}','Open','Read','None');[Console]::Out.WriteLine('held');Start-Sleep -Milliseconds ${ms};$s.Close()`], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+  await new Promise((done) => p.stdout.once('data', done))
+}
+
+test('the host left running is found, not taken for gone', { skip }, async () => {
+  const { initSessionHost, prepareSessionHost } = await import('./main/sessionHost.ts')
+  const { HOST_PROTOCOL } = await import('./shared/hostProtocol.ts')
+  const pipe = `\\\\.\\pipe\\oyakata-test-${process.pid}`
+  const sockets: Socket[] = []
+  const server = createServer((socket) => {
+    sockets.push(socket)
+    socket.on('error', () => {})
+    socket.once('data', () => socket.write(`${JSON.stringify({ t: 'hello', pid: process.pid, protocol: HOST_PROTOCOL, terminals: [{ id: 's_1', pid: 7 }], keepsStatus: true, reads: true, fingerprint: '' })}\n`))
+  })
+  await new Promise<void>((done) => server.listen(pipe, done))
+  const note = join(dir, 'session-host.json')
+  writeFileSync(note, JSON.stringify({ pid: process.pid, pipe, protocol: HOST_PROTOCOL, token: 'a'.repeat(64) }))
+  // No script to start another one with.
+  initSessionHost({ dataDir: dir, script: join(dir, 'none.js'), runtime: null, home: '', ptyDir: dir, linkRuntime: false, installed: false })
+  await hold(note, 500)
+  const found = await prepareSessionHost()
+  for (const socket of sockets) socket.destroy()
+  server.close()
+  assert.deepEqual({ greeted: sockets.length, found }, { greeted: 1, found: ['s_1'] })
+})
+
+test('what a terminal printed before is there', { skip }, async () => {
+  const { takeTerminalHistory } = await import('./main/terminalHistory.ts')
+  const { keepState } = await import('./main/appState.ts')
+  keepState({ ...createInitialState(), sessions: [{ id: 's_1', title: 'One', vendor: 'shell', cwd: dir, createdAt: 1 }] } as AppState)
+  const file = join(dir, 'terminal-history', 's_1.json')
+  mkdirSync(join(dir, 'terminal-history'))
+  writeFileSync(file, JSON.stringify({ text: 'said earlier', savedAt: 1 }))
+  await hold(file, 400)
+  assert.equal(takeTerminalHistory('s_1', 24)?.text, 'said earlier')
+})
+
+test("this app's name on other machines stays", { skip }, async () => {
+  const { farId } = await import('./main/farParts.ts')
+  const id = farId(dir)
+  await hold(join(dir, 'far-id'), 400)
+  assert.equal(farId(dir), id)
+})
+
+test("this app's name is not made anew over one that cannot be read", async () => {
+  const { farId } = await import('./main/farParts.ts')
+  const data = join(dir, 'unread')
+  // A folder in the file's place: there, and not readable as a file, on every system.
+  mkdirSync(join(data, 'far-id'), { recursive: true })
+  assert.throws(() => farId(data), /could not be read/)
+})

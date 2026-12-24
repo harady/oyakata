@@ -36,6 +36,7 @@ import type { Machine, startOn } from './machineStart'
 import { holdOpen } from './wslHold'
 import { copyHostFiles, copyOf, hostPipePath, pruneHostFiles, pruneHostSockets, runtimeFolder, type HostRuntime } from './hostFiles'
 import { hideInLog } from './appLog'
+import { readWhenFree } from './fileInPlace'
 import { endAsked, endedNow, endingHostCame, endingHostGone, titleToKeep } from './notStopped'
 import { StatusTracker, type TrackedStatus } from '../shared/statusTracker'
 import { startAsSession } from '../shared/sessionPriority'
@@ -1048,7 +1049,8 @@ export async function stopSessionHostForUninstall(folder: string, copies: string
 async function findHost(): Promise<HostConnection | null> {
   let info: Partial<HostInfo>
   try {
-    info = (JSON.parse(readFileSync(infoFile(), 'utf8')) as Partial<HostInfo> | null) ?? {}
+    // Held by another program for a moment, it is waited for: a host not found runs its sessions on with nobody to see them, and they are started a second time.
+    info = (JSON.parse(await readWhenFree(infoFile())) as Partial<HostInfo> | null) ?? {}
   } catch {
     return null
   }

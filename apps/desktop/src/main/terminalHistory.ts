@@ -3,13 +3,14 @@
 // now and then, and as the app quits, never on each piece. A chat with no terminal is not kept.
 
 import { app } from 'electron'
-import { mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { rename, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isPlainSessionId, TERMINAL_MODES_RESET, terminalHistoryRoom, terminalHistoryText, terminalScrollback } from '@oyakata/core'
 import type { TerminalSize } from '../shared/api'
 import { OutputTail } from '../shared/hostProtocol'
 import { savedSettings, sessionById, stateNamingSessions } from './appState'
+import { readInTime } from './fileInPlace'
 import { terminalSizes } from './mainContext'
 
 /** How often what changed is written, and what is kept for sessions that are gone removed (ms). */
@@ -79,7 +80,7 @@ export function takeTerminalHistory(sessionId: unknown, rows: unknown): Terminal
   asked.add(sessionId)
   let saved: TerminalHistory
   try {
-    saved = JSON.parse(readFileSync(fileOf(sessionId), 'utf8')) as TerminalHistory
+    saved = JSON.parse(readInTime(fileOf(sessionId))) as TerminalHistory
   } catch {
     return null
   }
