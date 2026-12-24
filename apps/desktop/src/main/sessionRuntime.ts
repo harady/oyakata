@@ -35,7 +35,7 @@ import { adoptOnMachine, adoptTerminal, endFound, foundTerminal, hostHookKeys, m
 import { madeFarWorktree, missingFarFolders, pathsThere } from './farWorktrees'
 import { farClaudeSettings, farCliEnv, farCliFiles, machinePlace, machineTerminal, machineWindowsTerminal, withFarCliCommand, withFarCliPath } from './machineSessions'
 import { machineName } from './farConversations'
-import { farSessionCurrent, meantFor, noteStartedThere, timesReplaced } from './machineIdentity'
+import { farSessionCurrent, meantFor, noteStartedThere, noteTakenUpThere, timesReplaced } from './machineIdentity'
 import { machineEnv, machineHelper, machineProgram, machineSaidWho, machineSystem, putMachineFiles, readyMachine } from './machineReady'
 import { hookEndpoints } from '../host/hookServer'
 import type { Machine } from './machineStart'
@@ -274,7 +274,8 @@ export function createSessionRuntime() {
       // Its hooks' permission questions are held as a Codex session's are, once it is known to start.
       if (codexHooked) codexSessions.add(req.sessionId)
       const p = found ?? (await spawnOnMachine(far.machine, req.sessionId, spawn))
-      if (!found) {
+      if (found) noteTakenUpThere(req.sessionId)
+      else {
         noteStartedThere(req.sessionId, replacedBefore, onTrust)
         // Cut off on the machine before: it is not asked to go on on this one, nor after another start of the app.
         if (meantFor(req.sessionId, machineName(far.machine), 0, true) === 'another') noteGoOnTurn(req.sessionId, true)
@@ -402,6 +403,7 @@ export function createSessionRuntime() {
           found.kill()
           return { ok: false, error: 'Stopped before it started' }
         }
+        noteTakenUpThere(req.sessionId)
         runTerminal({ ...req, adopt: true }, found, 'hooks')
         return { ok: true, statusSource: 'hooks' }
       }
@@ -478,12 +480,14 @@ export function createSessionRuntime() {
       // One added in the settings is looked for on any system: the page cannot say before that it is not there.
       const program = await machineProgram(far.machine, commandWords(line.command), own)
       if (stoppedMeanwhile()) return { ok: false, error: 'Stopped before it started' }
+      const replacedBefore = timesReplaced(machineName(far.machine))
       const p = await spawnOnMachine(
         far.machine,
         req.sessionId,
         { file: program.file, args: [...program.args, ...line.args], cols: 0, rows: 0, cwd: far.path, env: { ...env, ...line.env, ...userEnv(req.env) }, statusSource: 'hooks', protocol: 'acp' },
         'pipe',
       )
+      noteStartedThere(req.sessionId, replacedBefore)
       if (stoppedMeanwhile()) {
         p.kill()
         return { ok: false, error: 'Stopped before it started' }

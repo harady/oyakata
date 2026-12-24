@@ -32,7 +32,7 @@ import { startMadeWorktrees, worktreeOf } from './worktrees'
 import { agentEndedHere, runsHere } from './sessionRuntime'
 import { farSessionCurrent } from './machineIdentity'
 import { machineSaidWho } from './machineReady'
-import { waitedFor } from './waitedForMachine'
+import { sessionsLeftOn, waitedFor } from './waitedForMachine'
 import { whenStarted } from './cliWhenStarted'
 import { cliTokensDir, contextOf, forgetEndedCliTokens, hookSetup, hooksDir, onStatusLine, removeOldGrokHooks, removeQuietly, sessionHooksDir } from './sessionHooks'
 import { HTML_SCHEME } from './htmlPreview'
@@ -337,7 +337,7 @@ app.whenReady().then(async () => {
     keepState(next)
     writeStateNow()
     sendStatePatch({ set: { settings: next.settings } })
-  })
+  }, sessionsLeftOn)
   startMadeFolders(join(app.getPath('userData'), 'folders-made.json'))
   protocol.registerSource(APP_SCHEME, {
     routes: [{ match: { host: APP_HOST }, source: { type: 'directory', root: join(__dirname, '../renderer'), index: '' } }],

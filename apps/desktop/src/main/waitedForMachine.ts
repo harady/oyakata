@@ -1,12 +1,17 @@
 // What waits for a session on another machine (a message held for it, a word to go on) is for the
 // machine it waited for: not for another that answers to its name when the session starts again.
 
-import { parsePlace } from '@oyakata/core'
-import { noteGoOnTurn, sessionById } from './appState'
+import { type AppState, isOnMachine, parsePlace } from '@oyakata/core'
+import { appState, noteGoOnTurn, sessionById } from './appState'
 import { machineName } from './farConversations'
 import { goOnTurn } from './goOnTurns'
 import { meantFor } from './machineIdentity'
 import { machineHasSaidWho } from './machineReady'
+import { ptys } from './mainContext'
+
+/** The sessions on the machine of this name (see machineName) that were on the one before: those that do not run there by now. */
+export const sessionsLeftOn = (name: string): string[] =>
+  ((appState() as AppState | null)?.sessions ?? []).filter((s) => isOnMachine(s.cwd, name) && !ptys.has(s.id)).map((s) => s.id)
 
 /** Which machine what has waited since `since` for session `id` was meant for (see meantFor). */
 export function waitedFor(id: string, since: number): 'this' | 'another' | 'unknown' {

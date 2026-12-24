@@ -53,3 +53,14 @@ test('one cut off on another machine is asked there once, waits on till then, an
   assert.deepEqual(kept(), ['s_silent waits', 's_later waits'])
   assert.deepEqual([cutOffNow(), waitsToGoOn('s_other'), waitsToGoOn('s_later')], [['s_silent', 's_later'], false, true])
 })
+
+test('one not opened as another machine took the name is not asked there after another start of the app', () => {
+  const at = join(dir, 'machines-known.json')
+  startMachineIdentities(at, () => {}, () => ['s_later'])
+  noteMachineIdentity('ssh:s_later', 'two')
+  startMachineIdentities(at, () => {})
+  const since = Date.now() - 1000
+  noteStartedThere('s_later', 0, false)
+  assert.equal(turnToGoOn('s_later', false, since), 'never')
+  assert.deepEqual(cutOffNow(), ['s_silent'])
+})
