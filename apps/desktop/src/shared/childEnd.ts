@@ -43,6 +43,22 @@ export function killTree(child: ChildProcess, options: KillTreeOptions = {}): vo
   }
 }
 
+/** Set once `taskkill` was refused here: it takes five seconds to say so, each time. */
+let taskkillRefused = false
+
+/**
+ * Asks ahead, on Windows, whether `taskkill` is refused to this person, so that the first program
+ * to end need not wait for that. It names a number no program has: those are multiples of four.
+ */
+export function askWhetherTaskkillIsRefused(): void {
+  if (process.platform !== 'win32') return
+  const asked = spawnHidden('taskkill', ['/PID', '3'], { stdio: 'ignore' })
+  asked.on('error', () => {})
+  // 128: there is no such program, which is an answer.
+  asked.on('exit', (code) => (taskkillRefused ||= !!code && code !== 128))
+  asked.unref()
+}
+
 /**
  * Ends the programs with these numbers and everything they started, waiting for it (up to 30
  * seconds on Windows). Only for the session host, a process of its own: in the main process the
@@ -51,6 +67,7 @@ export function killTree(child: ChildProcess, options: KillTreeOptions = {}): vo
 export function killTreesSync(pids: readonly number[]): boolean {
   if (!pids.length) return true
   if (process.platform === 'win32') {
+    if (taskkillRefused && endTreesWithoutTaskkill(pids)) return true
     // Given time to finish: cut short, it would leave an agent running with no app (a busy
     // computer can take long to end a whole tree).
     const ended = spawnSyncHidden('taskkill', ['/F', '/T', ...pids.flatMap((pid) => ['/PID', String(pid)])], { stdio: 'ignore', timeout: 30_000 })
@@ -72,54 +89,49 @@ export function killTreesSync(pids: readonly number[]): boolean {
 }
 
 /**
- * Ends the programs given and those they started, by handle. A number can be another program's by
- * the time it is used, so each is looked at first: those given were started by the program that
- * asks, the rest by one already found and not before it, and each ran when the list was read. One
- * found is held open until the end, which keeps its number its own. The list is read again until it
- * shows no more: one that is ending can have started another meanwhile.
+ * Ends the programs given and those they started. A number can be another program's by the time it
+ * is used, so each program is opened first, and which one started it, and when, is read from what
+ * was opened, which is also what is ended: those given were started by the program that asks, the
+ * rest by one already found and not before it. It looks again until it finds no more: one that is
+ * ending can have started another meanwhile. What it asks of Windows is declared without Add-Type,
+ * whose compiler takes a while; one that may not be opened is another person's, and passed over.
  */
 const END_TREES = `$ErrorActionPreference = 'Stop'
-Add-Type -TypeDefinition @'
-using System; using System.Collections.Generic; using System.Runtime.InteropServices;
-public static class Programs {
-  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-  struct Entry { public uint size, usage, id; public IntPtr heap; public uint module, threads, parent; public int priority; public uint flags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string name; }
-  [DllImport("kernel32.dll")] static extern IntPtr CreateToolhelp32Snapshot(uint what, uint id);
-  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32FirstW(IntPtr of, ref Entry entry);
-  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32NextW(IntPtr of, ref Entry entry);
-  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
-  [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, int id);
-  [DllImport("kernel32.dll")] static extern bool GetProcessTimes(IntPtr of, out long started, out long ended, out long kernel, out long user);
-  [DllImport("kernel32.dll")] static extern bool TerminateProcess(IntPtr of, uint code);
-  static bool Started(IntPtr of, out long at) { long a, b, c; at = 0; return of != IntPtr.Zero && GetProcessTimes(of, out at, out a, out b, out c); }
-  public static void End(int asks, int[] given) {
-    long since; if (!Started(OpenProcess(0x1000, false, asks), out since)) throw new Exception("The one that asks is not there");
-    var found = new Dictionary<int, long>();
-    for (int round = 0; round < 20; round++) {
-      long now = DateTime.UtcNow.ToFileTimeUtc();
-      var all = new List<int[]>(); var entry = new Entry(); entry.size = (uint)Marshal.SizeOf(typeof(Entry));
-      IntPtr of = CreateToolhelp32Snapshot(2, 0);
-      for (bool more = Process32FirstW(of, ref entry); more; more = Process32NextW(of, ref entry)) all.Add(new int[] { (int)entry.id, (int)entry.parent });
-      CloseHandle(of);
-      bool any = false;
-      for (bool again = true; again;) {
-        again = false;
-        foreach (var one in all) {
-          long after;
-          if (found.ContainsKey(one[0]) || one[0] == asks) continue;
-          if (Array.IndexOf(given, one[0]) >= 0) { if (one[1] != asks) continue; after = since; }
-          else if (!found.TryGetValue(one[1], out after)) continue;
-          long at; IntPtr held = OpenProcess(0x1001, false, one[0]);
-          if (!Started(held, out at) || at < after || at > now) { if (held != IntPtr.Zero) CloseHandle(held); continue; }
-          found.Add(one[0], at); TerminateProcess(held, 1); again = any = true;
-        }
-      }
-      if (!any) return;
-    }
-  }
+$type = [AppDomain]::CurrentDomain.DefineDynamicAssembly((New-Object Reflection.AssemblyName 'Windows'), 'Run').DefineDynamicModule('Windows').DefineType('Windows', 'Public,Class')
+foreach ($call in @(
+  @('OpenProcess', 'kernel32.dll', [IntPtr], @([int], [bool], [int])),
+  @('TerminateProcess', 'kernel32.dll', [bool], @([IntPtr], [int])),
+  @('GetProcessTimes', 'kernel32.dll', [bool], @([IntPtr], [long[]], [long[]], [long[]], [long[]])),
+  @('NtQueryInformationProcess', 'ntdll.dll', [int], @([IntPtr], [int], [long[]], [int], [IntPtr]))
+)) { $type.DefinePInvokeMethod($call[0], $call[1], 'Public,Static,PinvokeImpl', 'Standard', $call[2], [Type[]]$call[3], 'Winapi', 'Auto').SetImplementationFlags('PreserveSig') }
+$windows = $type.CreateType()
+$seen = @{}
+function Open-Program($id, $access) {
+  $held = $windows::OpenProcess($access, $false, $id)
+  if ($held -eq [IntPtr]::Zero) { return }
+  $at = New-Object 'long[]' 1
+  $rest = New-Object 'long[]' 1
+  $about = New-Object 'long[]' 6
+  if ($windows::GetProcessTimes($held, $at, $rest, $rest, $rest) -and $windows::NtQueryInformationProcess($held, 0, $about, 48, [IntPtr]::Zero) -eq 0) { @{ held = $held; by = $about[5]; at = $at[0]; found = $false } }
 }
-'@
-[Programs]::End(ASKS, @(GIVEN))`
+$since = (Open-Program ASKS 0x1000).at
+$given = @(GIVEN)
+do {
+  $any = $false
+  foreach ($id in [Diagnostics.Process]::GetProcesses().Id) { if ($id -ne ASKS -and -not $seen.ContainsKey($id)) { $seen[$id] = Open-Program $id 0x1001 } }
+  do {
+    $more = $false
+    foreach ($id in @($seen.Keys)) {
+      $one = $seen[$id]
+      if (-not $one -or $one.found) { continue }
+      $by = $seen[[int]$one.by]
+      $after = if ($given -contains $id) { if ($one.by -eq ASKS) { $since } } elseif ($by -and $by.found) { $by.at }
+      if ($null -eq $after -or $one.at -lt $after) { continue }
+      $one.found = $more = $any = $true
+      [void]$windows::TerminateProcess($one.held, 1)
+    }
+  } while ($more)
+} while ($any)`
 
 /**
  * The same where `taskkill` is refused: it asks Windows' management service, which turns away a
@@ -129,7 +141,7 @@ public static class Programs {
 export function endTreesWithoutTaskkill(pids: readonly number[]): boolean {
   const left = pids.filter((pid) => !ended(pid))
   if (!left.length) return true
-  const script = END_TREES.replace('ASKS', String(process.pid)).replace('GIVEN', left.join(', '))
+  const script = END_TREES.replaceAll('ASKS', String(process.pid)).replace('GIVEN', left.join(', '))
   const did = spawnSyncHidden('powershell', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { stdio: 'ignore', timeout: 30_000 })
   return did.status === 0
 }

@@ -125,21 +125,30 @@ try {
   const stays = runs('s_stays')[0] ?? []
   const first = runs('s_ends')[0] ?? []
 
+  // By then the host there knows whether Windows refuses it `taskkill`, which takes five seconds to say.
+  await page.waitForTimeout(8000)
   const asked = Date.now()
   const stopped = await page.evaluate(() => window.oyakata.stopProcess('s_ends'))
   check(`stopped, it says that it ended (${Date.now() - asked} ms)`, stopped === true)
   check('and it has, with what it started', await until(() => !first.some(alive), 10_000), said(first))
   check('the other session runs on', allRun(stays), said(stays))
 
-  const pane = page.locator('.pane').filter({ hasText: 'Ends' }).first()
-  await pane.getByRole('button', { name: 'Restart', exact: true }).first().click({ timeout: 30_000 })
+  // The page, loaded again, starts what does not run.
+  await page.reload()
   check('it starts again', await until(() => runs('s_ends').length === 2 && allRun(runs('s_ends')[1]), 60_000), await shown())
   const second = runs('s_ends')[1] ?? []
+  // As a restart does: ended and started at once, not waited for.
+  await page.evaluate(() => window.oyakata.kill('s_ends', true))
+  await page.reload()
+  check('restarted, a new one runs', await until(() => runs('s_ends').length === 3 && allRun(runs('s_ends')[2]), 60_000), await shown())
+  check('and the one before ended, with what it started', await until(() => second.length === 2 && !second.some(alive), 20_000), said(second))
+  check('the other session was not started again', runs('s_stays').length === 1 && allRun(stays), said(stays))
+  const third = runs('s_ends')[2] ?? []
 
   await page.locator('.sidebar .session[data-session-id="s_ends"]').first().click({ button: 'right' })
   await page.locator('.menu-item', { hasText: 'Remove…' }).click()
   check('removed, it leaves the list', await until(async () => (await page.locator('.sidebar .session[data-session-id="s_ends"]').count()) === 0), await shown())
-  check('and it ended there, with what it started', await until(() => second.length === 2 && !second.some(alive), 20_000), said(second))
+  check('and it ended there, with what it started', await until(() => third.length === 2 && !third.some(alive), 20_000), said(third))
   check('the other session still runs', allRun(stays), said(stays))
   const box = page.locator('.composer textarea').first()
   await until(() => box.isEnabled(), 30_000)

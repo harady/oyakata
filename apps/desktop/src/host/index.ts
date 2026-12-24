@@ -41,7 +41,7 @@ import { startHookServer, type HookKeys } from './hookServer'
 import { hostFingerprint, ptyVersion, runtimeLabel } from '../shared/hostFingerprint'
 import { HOST_RENEWAL } from '../shared/hostRenewal'
 import { StatusTracker } from '../shared/statusTracker'
-import { killSessionMembersSync, killTreesSync } from '../shared/childEnd'
+import { askWhetherTaskkillIsRefused, killSessionMembersSync, killTreesSync } from '../shared/childEnd'
 import { spawnHidden } from '../shared/hiddenChild'
 import { changeTrees, coresForSessions, everyCore, keepToCores, setSessionsBelowNormal, startAsSession } from '../shared/sessionPriority'
 import {
@@ -709,5 +709,7 @@ void startHooks().then(() =>
     writeFileSync(tmp, JSON.stringify(info), { encoding: 'utf8', mode: 0o600 })
     renameSync(tmp, infoFile)
     process.stdout.write('ready\n')
+    // Started over SSH (see startAway in connect.ts), where it can be.
+    if (process.argv[3] === 'away') askWhetherTaskkillIsRefused()
   }),
 )
