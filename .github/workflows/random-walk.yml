@@ -3,6 +3,11 @@
 #
 #   gh workflow run random-walk.yml --ref <branch>                       four machines, 30 minutes each
 #   gh workflow run random-walk.yml --ref <branch> -f minutes=10 -f seed=12345
+#   gh workflow run random-walk.yml --ref <branch> -f merge="1117 1119"  with these pull requests in the app
+#
+# `merge` builds the app with those pull requests merged into the branch, the walk staying the
+# branch's own: run once without and once with them, and the walk should find in the first what
+# they fix.
 #
 # Each machine walks from a seed of its own (the seed given, plus its number). One that finds a
 # problem writes the seed and the steps, then the fewest steps it found that break it the same way;
@@ -18,6 +23,9 @@ on:
         default: '30'
       seed:
         description: 'The seed to start from (a number). Empty: one from the time'
+        default: ''
+      merge:
+        description: 'Pull requests to merge into the app first, by number (1117 1119). Empty: none'
         default: ''
 
 permissions:
@@ -36,6 +44,23 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          # A merge of pull requests needs the history they share with the branch.
+          fetch-depth: ${{ inputs.merge != '' && '0' || '1' }}
+      - name: Merge the pull requests into the app
+        if: inputs.merge != ''
+        shell: bash
+        env:
+          MERGE: ${{ inputs.merge }}
+        run: |
+          read -ra numbers <<< "$MERGE"
+          base=$(git rev-parse HEAD)
+          for n in "${numbers[@]}"; do
+            case "$n" in ''|*[!0-9]*) echo "$n is not a pull request number"; exit 1 ;; esac
+            git fetch --no-tags origin "pull/$n/head:pr-$n"
+            git -c user.name=walk -c user.email=walk@localhost merge --no-edit "pr-$n"
+          done
+          # The walk stays this branch's own.
+          git checkout "$base" -- apps/desktop/e2e/random-walk.mjs
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:

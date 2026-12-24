@@ -102,7 +102,11 @@ const record = (type, content) => {
   last = uuid
 }
 const send = (o) => process.stdout.write(JSON.stringify({ session_id: id, ...o }) + '\\n')
-send({ type: 'system', subtype: 'init', model: 'stand-in', permissionMode: 'default', slash_commands: [] })
+// It says it runs the model and mode it was started with, or changed to, as Claude Code does: one
+// it made up would read as a chat that lost what was chosen for it.
+let model = value('--model') ?? 'stand-in'
+let mode = value('--permission-mode') ?? 'default'
+send({ type: 'system', subtype: 'init', model, permissionMode: mode, slash_commands: [] })
 process.stdin.setEncoding('utf8')
 process.stdin.on('end', () => process.exit(0))
 let rest = ''
@@ -116,6 +120,8 @@ process.stdin.on('data', async (d) => {
     rest = rest.slice(i + 1)
     if (m.type === 'control_request') {
       if (m.request?.subtype === 'interrupt') stopped = true
+      if (m.request?.subtype === 'set_model' && typeof m.request.model === 'string') model = m.request.model
+      if (m.request?.subtype === 'set_permission_mode' && typeof m.request.mode === 'string') mode = m.request.mode
       send({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } })
     }
     if (m.type !== 'user') continue
@@ -133,7 +139,7 @@ process.stdin.on('data', async (d) => {
       await new Promise((r) => setTimeout(r, 400))
     }
     record('assistant', [{ type: 'text', text: answer }])
-    send({ type: 'assistant', parent_tool_use_id: null, message: { id: mid, model: 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text: answer }], usage: { input_tokens: 2, output_tokens: 9 } } })
+    send({ type: 'assistant', parent_tool_use_id: null, message: { id: mid, model, role: 'assistant', content: [{ type: 'text', text: answer }], usage: { input_tokens: 2, output_tokens: 9 } } })
     send({ type: 'result', subtype: stopped ? 'error_during_execution' : 'success', is_error: false, terminal_reason: 'completed' })
   }
 })
