@@ -1,0 +1,123 @@
+// Sessions cut off mid-turn are asked to go on one at a time, a while apart, so some still wait when
+// the app goes away again soon after, as for an update installed just after the computer restarted.
+// They are asked once the app is back: those that ran on in the session host meanwhile, and those
+// that have to be resumed. The one asked before is not asked again.
+import assert from 'node:assert/strict'
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { advanceMainTime } from './testClock.mjs'
+import { closeApp, rootArgs, tempFolder } from './testData.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+// The least time between two asked (GO_ON_GAP_MS in packages/core/src/goOn.ts).
+const GAP_MS = 30_000
+const until = async (fn, timeout = 30_000) => {
+  for (const end = Date.now() + timeout; Date.now() < end; await new Promise((done) => setTimeout(done, 100))) if (await fn()) return true
+  return false
+}
+
+for (const runsOn of [true, false]) {
+  const userData = tempFolder('go-on-again-')
+  const roomFile = join(userData, 'room.json')
+  writeFileSync(roomFile, JSON.stringify({ freeMB: 20_000, totalMB: 60_000, busy: 0.1 }))
+  const session = (id, conversation, more = {}) => ({ id, title: id, cwd: join(userData, id), vendor: 'claude', view: 'terminal', vendorSessionId: conversation, lastActiveAt: 1, ...more })
+  const sessions = [
+    session('shown', '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d'),
+    session('terminal', '3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f'),
+    session('chat', '5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b1a', { view: 'chat', chatOnly: true }),
+    // At rest when the app went away.
+    session('resting', '7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2918'),
+  ]
+  for (const { cwd } of sessions) mkdirSync(cwd)
+  const script = join(userData, 'stand-in.mjs')
+  writeFileSync(script, String.raw`
+import { appendFileSync } from 'node:fs'
+
+const [kind, ...args] = process.argv.slice(2)
+if (args.includes('--version')) {
+  console.log('2.1.334 (Claude Code)')
+  process.exit(0)
+}
+process.stdin.resume()
+if (kind === 'claude' && !args.includes('auth')) {
+  appendFileSync('runs', 'run\n')
+  let input = ''
+  if (args.includes('-p')) {
+    process.stdin.on('data', (chunk) => {
+      input += chunk
+      const lines = input.split('\n')
+      input = lines.pop()
+      for (const line of lines) if (JSON.parse(line).type === 'user') appendFileSync('submitted', line + '\n')
+    })
+  } else {
+    const rule = '─'.repeat(process.stdout.columns || 80)
+    process.stdout.write('\x1b[2J\x1b[H\x1b[?2004hReceiver ready\r\n' + rule + '\r\n❯ \r\n' + rule + '\r\n  [model]\r\n')
+    process.stdin.setRawMode?.(true)
+    process.stdin.on('data', (chunk) => {
+      input += chunk.toString().replace(/\x1b\[20[01]~/g, '')
+      const end = input.indexOf('\r')
+      if (end < 0) return
+      if (end) appendFileSync('submitted', input.slice(0, end) + '\n')
+      input = input.slice(end + 1)
+    })
+  }
+}
+`)
+  const pane = (id) => ({ kind: 'pane', id: 'p-' + id, sessionId: id })
+  writeFileSync(join(userData, 'state.json'), JSON.stringify({
+    version: 2, chosenPermissions: true, activeWorkbenchId: 'wb-front',
+    workbenches: [
+      { id: 'wb-front', name: 'Front', layout: pane('shown') },
+      { id: 'wb-behind', name: 'Behind', layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [1, 1, 1], children: [pane('terminal'), pane('chat'), pane('resting')] } },
+    ],
+    sessions: sessions.map((s, i) => ({ ...s, createdAt: i + 1 })),
+    settings: { shell: "node '" + script + "' shell", commands: { claude: `node "${script}" claude` } },
+  }))
+  const cutOff = join(userData, 'working-sessions.json')
+  writeFileSync(cutOff, JSON.stringify(['shown', 'terminal', 'chat']))
+  const lines = (id, file) => (existsSync(join(userData, id, file)) ? readFileSync(join(userData, id, file), 'utf8').trim().split('\n') : [])
+  const asked = (id) => lines(id, 'submitted').filter((line) => line.includes('Please continue')).length
+  const start = async () => {
+    const app = await electron.launch({ executablePath: electronPath, args: [...rootArgs, appDir], env: {
+      ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en',
+      OYAKATA_CLI_URL: '', OYAKATA_SESSION_ID: '', CLAUDE_CONFIG_DIR: join(userData, 'fake-config'),
+      OYAKATA_TEST_SYSTEM_ROOM: roomFile, OYAKATA_KEEP_SESSIONS: runsOn ? '1' : '0',
+    } })
+    await app.firstWindow()
+    return app
+  }
+
+  let app = await start()
+  try {
+    assert(await until(() => asked('shown') === 1), 'the one shown should be asked first')
+    assert(await until(() => ['terminal', 'chat', 'resting'].every((id) => lines(id, 'runs').length === 1)), 'the others should have started')
+    // Both wait for their turn, and are kept as waiting for it.
+    const waits = () => JSON.parse(readFileSync(cutOff, 'utf8')).map((one) => one.waits).filter(Boolean).sort().join()
+    if (runsOn) assert(await until(() => waits() === 'chat,terminal'), `both should be kept as waiting: ${readFileSync(cutOff, 'utf8')}`)
+    assert.equal(asked('terminal') + asked('chat'), 0, 'neither should have been asked yet')
+  } finally {
+    await closeApp(app)
+  }
+
+  app = await start()
+  try {
+    assert(await until(() => asked('terminal') + asked('chat') === 1), `one that waited should be asked once the app is back (sessions ran on: ${runsOn})`)
+    await advanceMainTime(app, GAP_MS)
+    assert(await until(() => asked('terminal') === 1 && asked('chat') === 1), `the other should be asked after it (${asked('terminal')} ${asked('chat')}, sessions ran on: ${runsOn})`)
+    // Time enough for one asked wrongly to show.
+    await advanceMainTime(app, GAP_MS)
+    await new Promise((done) => setTimeout(done, 3000))
+    assert.deepEqual(sessions.map(({ id }) => asked(id)), [1, 1, 1, 0], 'each cut off is asked once, the one at rest never')
+    assert.equal(lines('terminal', 'runs').length, runsOn ? 1 : 2, 'one that ran on is not started again')
+    assert(!/terminal|chat/.test(JSON.stringify(JSON.parse(readFileSync(cutOff, 'utf8')).filter((one) => one.waits))), 'none is kept as waiting any more')
+    console.log(`PASS those still waiting are asked after another restart (${runsOn ? 'they ran on in the session host' : 'they were resumed'})`)
+  } finally {
+    // Its host goes with it now: nothing is left running.
+    await app.evaluate(() => { process.env.OYAKATA_KEEP_SESSIONS = '0' }).catch(() => {})
+    await closeApp(app)
+  }
+}

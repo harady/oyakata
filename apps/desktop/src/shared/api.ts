@@ -633,6 +633,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
    * while apart, with room on the computer, one a window shows first).
    */
   goOnTurn(sessionId: string, shown: boolean, since?: number): Promise<boolean>
+  /** Whether a session the session host ran on with was waiting for that turn when the app went away, and waits for it still. */
+  waitsToGoOn(sessionId: string): Promise<boolean>
   /**
    * Asked again and again before the next agent of those started in turn starts (`since`: when
    * the window began to wait): true lets it start, decided for every window together (one at a

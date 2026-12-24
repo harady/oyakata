@@ -13,7 +13,7 @@ import { answerSecret, pendingSecrets } from '../secrets'
 import { answerBrowserAccess, pendingBrowserAccess } from '../agentBrowser'
 import { folderTrusted, placeToKeep, previewTrusted, setPlaceKeeper, terminalAsksAbout, TRUST_FIRST } from '../folderTrust'
 import { makeFolder } from '../madeFolders'
-import { appState, keepState, newPagesFromBefore, savedSettings, sessionById, stateNamingSessions, statePath } from '../appState'
+import { appState, cutOffNow, keepState, newPagesFromBefore, noteGoOnTurn, savedSettings, sessionById, stateNamingSessions, statePath, waitsToGoOn } from '../appState'
 import { lastAnswer } from '../sessionRead'
 import { saveAttachment } from '../attachments'
 import { clearUnread, notePrompt, noteStatus, setUnread, turnEndedAt } from '../attention'
@@ -376,19 +376,15 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.on('browser:shortcut-keys', (_e, raw: unknown) => setMenuBar(validShortcutKeyChoices(raw) ?? {}))
   // The sessions whose agent is in the middle of a turn, written at once on every change, so
   // the list outlives a quit or a crash. The list found at start is what the window asks for.
-  const workingFile = join(app.getPath('userData'), 'working-sessions.json')
-  const workingAtStart = ((): string[] => {
-    try {
-      const list: unknown = JSON.parse(readFileSync(workingFile, 'utf8'))
-      return Array.isArray(list) ? list.filter((s): s is string => typeof s === 'string') : []
-    } catch {
-      return []
-    }
-  })()
-  ipcMain.handle('working:atStart', () => workingAtStart)
+  ipcMain.handle('working:atStart', () => cutOffNow())
+  ipcMain.handle('go-on:waits', (_e, sessionId: unknown): boolean => typeof sessionId === 'string' && waitsToGoOn(sessionId))
   // Whose turn it is to be asked to go on, for every window together (see goOnTurns.ts).
-  ipcMain.handle('go-on:turn', (_e, sessionId: unknown, shown: unknown, since: unknown): boolean =>
-    typeof sessionId === 'string' && goOnTurn(sessionId, shown === true, Date.now(), typeof since === 'number' ? since : undefined))
+  ipcMain.handle('go-on:turn', (_e, sessionId: unknown, shown: unknown, since: unknown): boolean => {
+    if (typeof sessionId !== 'string') return false
+    const given = goOnTurn(sessionId, shown === true, Date.now(), typeof since === 'number' ? since : undefined)
+    noteGoOnTurn(sessionId, given)
+    return given
+  })
   // Whose turn it is to start, among the agents started in turn, for every window together (see goOnTurns.ts).
   ipcMain.handle('start:turn', (_e, sessionId: unknown, since: unknown): boolean =>
     typeof sessionId === 'string' && startTurn(sessionId, Date.now(), typeof since === 'number' ? since : undefined))

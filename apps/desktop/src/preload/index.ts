@@ -189,6 +189,7 @@ const api: OyakataApi = {
   copyFile: (path) => ipcRenderer.invoke('clipboard:file', path),
   saveCopy: (path, cwd) => ipcRenderer.invoke('file:save-copy', path, cwd),
   workingAtStart: () => ipcRenderer.invoke('working:atStart'),
+  waitsToGoOn: (sessionId: string) => ipcRenderer.invoke('go-on:waits', sessionId),
   goOnTurn: (sessionId: string, shown: boolean, since?: number) => ipcRenderer.invoke('go-on:turn', sessionId, shown, since),
   startTurn: (sessionId: string, since: number) => ipcRenderer.invoke('start:turn', sessionId, since),
   previousPageStorage: () => ipcRenderer.invoke('page-storage:previous'),
