@@ -138,7 +138,7 @@ export function WorkLocationDialog({ session, projects, there, sentTo, onSent, o
     if (result.ok && !result.stays) return onClose()
     setMoving(false)
     if (result.ok) return setReturned({ cwd: result.cwd, stays: result.stays!, left: result.left })
-    setError(result.left ? `${worktreeProblem(result.error, t)} ${result.left}` : result.error)
+    setError(!result.left ? result.error : fresh ? t('{why} The new worktree was kept, as something else was written in it: {folder}', { why: worktreeProblem(result.error, t), folder: result.left }) : `${worktreeProblem(result.error, t)} ${result.left}`)
     setRefresh((n) => n + 1)
     setPlan(null)
   }
@@ -149,7 +149,7 @@ export function WorkLocationDialog({ session, projects, there, sentTo, onSent, o
         <header className="modal-head"><h1 id="work-location-title">{t('The chat is in a new worktree')}</h1></header>
         <dl>
           <div><dt>{t('Current location')}</dt><dd>{moved.cwd}</dd></div>
-          <div><dt>{t('The uncommitted changes are still in this folder')}</dt><dd>{moved.left}</dd></div>
+          <div><dt>{t(takes === 'changes' ? 'The uncommitted changes are also still in this folder' : 'The uncommitted changes are still in this folder')}</dt><dd>{moved.left}</dd></div>
         </dl>
         <footer><button className="primary" autoFocus onClick={onClose}>{t('Close')}</button></footer>
       </dialog>
