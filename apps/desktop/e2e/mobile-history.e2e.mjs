@@ -110,6 +110,7 @@ try {
     void w.loadURL(url)
   }, `${base}/#pair=${code}`)
   const phone = await opened
+  await phone.waitForLoadState('domcontentloaded')
   phone.on('pageerror', (e) => check('no error on the page', false, String(e).slice(0, 300)))
   const text = async () => (await phone.locator('.phone').innerText()).replace(/\s+/g, ' ')
   const says = (words, ms) => until(async () => (await text()).includes(words), ms)
@@ -203,9 +204,13 @@ try {
   // English, on a narrow phone.
   /** As wide as this to the page: a window's own edges may take some of what it is given. */
   const wide = async (width) => {
-    const now = await phone.evaluate(() => innerWidth)
-    await inPhone((w, by) => w.setSize(w.getSize()[0] + by, 844), width - now)
-    return until(async () => (await phone.evaluate(() => innerWidth)) === width)
+    for (let i = 0; i < 10; i++) {
+      const by = width - (await phone.evaluate(() => innerWidth))
+      if (!by) return true
+      await inPhone((w, more) => w.setSize(w.getSize()[0] + more, 844), by)
+      await new Promise((r) => setTimeout(r, 300))
+    }
+    return false
   }
   check('the phone is 360 px wide', await wide(360), String(await phone.evaluate(() => innerWidth)))
   let head = await headAsLaidOut()
@@ -223,7 +228,7 @@ try {
   // One open already: its chat, and no other session of it.
   await row('Filter the stock list').click()
   await phone.getByRole('button', { name: 'Show', exact: true }).click()
-  check('one open already leads to its chat', await says('The filter is there.') && (await holding(records.stock.id)) === 1, await text())
+  check('one open already leads to its chat', await until(async () => (await phone.locator('.phone-chat .chat').innerText()).includes('The filter is there.')) && (await holding(records.stock.id)) === 1, await text())
   await phone.goBack()
   await row('Filter the stock list').waitFor()
   check('and back from it to the list of sessions', (await phone.locator('.phone-past').count()) === 0)

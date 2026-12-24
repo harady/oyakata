@@ -163,6 +163,9 @@ function PastDetails({ c, connected, onOpen }: { c: MobilePastConversation; conn
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const pressed = useRef(false)
+  // Left before the computer answered: the person went elsewhere, and is not taken from there.
+  const left = useRef(false)
+  useEffect(() => { left.current = false; return () => { left.current = true } }, [])
   useEffect(() => {
     if (!connected || details !== undefined) return
     const abort = new AbortController()
@@ -181,6 +184,7 @@ function PastDetails({ c, connected, onOpen }: { c: MobilePastConversation; conn
     setBusy(true)
     setError('')
     const done = await resumePast(c.vendor, c.id)
+    if (left.current) return
     pressed.current = false
     setBusy(false)
     if (done.ok) onOpen(done.sessionId)
