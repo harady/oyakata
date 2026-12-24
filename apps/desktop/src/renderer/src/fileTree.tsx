@@ -7,6 +7,7 @@
 // written over (see copyIntoFolder).
 
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react'
+import { DRAG_OUT, dragOutOf } from './dragOut'
 import { FILE_PATH_DRAG, markFor, parseFileMarks, type FileLinkPosition, type FileMark, type FileMarks, type FolderListing, parsePlace } from '@oyakata/core'
 import { openFile, watchFolder } from './files'
 import { matchAppShortcut } from './shortcutChoices'
@@ -318,6 +319,9 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
             onDragStart={(e) => {
               // To a terminal, which writes the path in (see the pane in App.tsx).
               e.dataTransfer.setData(FILE_PATH_DRAG, pathThere(joinPath(folder, row.path)))
+              // To another program, which is given a copy. A link may lead to a folder, or to nothing.
+              const out = row.folder || row.link ? null : dragOutOf(joinPath(folder, row.path))
+              if (out) e.dataTransfer.setData(DRAG_OUT, out)
               e.dataTransfer.effectAllowed = 'copy'
             }}
             onClick={() => choose(row)}
