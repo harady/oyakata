@@ -15,7 +15,7 @@ import { makeFresh, type MadeFresh, planFresh, type PlanFresh } from './moveToNe
 import { isLocalPath } from './pathChecks'
 import { mailNotStartedAgain, mailSessionStopped, mailStatusChanged } from './sessionMail'
 import { runsHere, type SessionRuntime, stopCodexProcess, stopSession } from './sessionRuntime'
-import { workLocationPlan, sameFolder } from './worktrees'
+import { openedByLink, workLocationPlan, sameFolder, toWhereOpened } from './worktrees'
 
 const onMachine = (target: unknown): target is string => typeof target === 'string' && !isHere(target) && !!parsePlace(target)?.machine
 
@@ -87,8 +87,9 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
       const plan = await planThere(session, target)
       return !plan || plan.blocked || folderTrustedHere(savedSettings(), plan.root) ? plan : { ...plan, trust: plan.root }
     }
-    const plan = await workLocationPlan(session.cwd, target)
-    if (!plan) return null
+    const found = await workLocationPlan(session.cwd, target)
+    if (!found) return null
+    const plan = await toWhereOpened(session, found)
     // A bot works in the folder that is its own, and what is in that folder is listed as the bot's.
     const isBots = botSessionTest(listBots(), process.platform)
     if (plan.elsewhere && (isBots(session) || isBots({ id: session.id, cwd: plan.to.cwd }))) return null
@@ -112,9 +113,11 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
    */
   async function keepMoved(id: string, plan: WorkLocationPlan): Promise<boolean> {
     const toLocal = sameFolder(plan.root, plan.to.path)
+    const session = sessionById(id)
+    const openedAt = session && !plan.elsewhere ? openedByLink(session, plan.root) : undefined
     return keep(
       id,
-      { cwd: plan.to.cwd, ...(!toLocal ? { existingWorktree: { root: plan.root, path: plan.to.path, branch: plan.to.branch ?? '' } } : {}) },
+      { cwd: plan.to.cwd, ...(!toLocal ? { existingWorktree: { root: plan.root, path: plan.to.path, branch: plan.to.branch ?? '', ...(openedAt ? { openedAt } : {}) } } : {}) },
       ['worktree', 'worktreeOnBranch', ...(toLocal ? ['existingWorktree'] : [])],
     )
   }
@@ -191,6 +194,8 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
     // Looked at again with nothing running there: a last change stays with the folder it was made in.
     const plan = await changed()
     const restart = running ? { restart: true as const } : {}
+    // Its trust may be gone meanwhile too, as where another machine answers to its name now.
+    if (plan?.trust && plan.trust !== trusted) return { ok: false, error: TRUST_FIRST, ...restart }
     if (plan?.there || plan?.here) {
       const kept = (set: Record<string, unknown>, unset: string[]) => keep(id, set, unset)
       const moved = plan.there ? await moveThere(original, plan, plan.there, kept) : await moveHere(original, plan, plan.here!, kept)

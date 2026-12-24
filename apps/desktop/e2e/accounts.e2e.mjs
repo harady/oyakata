@@ -70,7 +70,7 @@ if (args[0] === 'app-server') {
 if (told === 'terminal' && ${JSON.stringify(name)} === 'claude') {
   const settings = JSON.parse(readFileSync(args[args.indexOf('--settings') + 1], 'utf8'))
   const script = /'([^']+)'/.exec(settings.statusLine?.command ?? '')?.[1]
-  const endpoint = script ? /'(http:[^']+)'/.exec(readFileSync(script, 'utf8'))?.[1] : undefined
+  const endpoint = script ? /["'](http:[^"']+)["']/.exec((readFileSync(script, 'utf8') + (existsSync(script.replace(/[.](sh|cmd)$/, '.curl')) ? readFileSync(script.replace(/[.](sh|cmd)$/, '.curl'), 'utf8') : '')))?.[1] : undefined
   const used = existsSync(join(home, 'used')) ? Number(readFileSync(join(home, 'used'), 'utf8')) : 0
   const resets = Math.floor(Date.now() / 1000) + 3600
   if (endpoint) await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session_id: 'x', model: { id: 'claude-opus-5-5', display_name: 'Opus 5.5' }, rate_limits: { five_hour: { used_percentage: used, resets_at: resets }, seven_day: { used_percentage: used, resets_at: resets } } }) })

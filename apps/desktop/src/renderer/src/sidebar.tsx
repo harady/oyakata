@@ -34,6 +34,9 @@ import {
   projectMuted,
   setProjectMuted,
   shelfAsListed,
+  archivedJobs,
+  botConversationIds,
+  shapedSessions,
   archiveProject,
   shelfKeysOf,
   unarchiveProject,
@@ -61,6 +64,7 @@ import {
   workbenchAttention,
   type AttentionSummary,
   webTabPage,
+  computerPagesKept,
   webTabsIn,
   sessionsInLayout,
   setWorkbenchColor,
@@ -83,9 +87,12 @@ import {
   vendorCommand,
 } from '@oyakata/core'
 import { useComputersWaiting } from './browser'
+import { ComputerSessions } from './computerSessions'
 import * as terminals from './terminalPool'
 import { AgentMark, BranchIcon } from './agentMark'
 import { ArchivedView } from './archivedView'
+import { ArchivedWorkbenches } from './archivedWorkbenches'
+import { archivableSessions } from './appHooks/workbenchArchive'
 import { t } from './i18n'
 import { itemsOf, useItems } from './items'
 import { ChecksMark, PullRequestActivityDialog } from './checks'
@@ -217,6 +224,12 @@ function SidebarLists(props: {
   /** Removes several sessions (a selection), each asking about its own worktree. */
   onRemoveMany: (ids: readonly string[]) => void
   onRemoveWorkbench: (id: string) => void
+  /** Puts a workbench away whole; brings it back as it was; deletes it from the archive with its sessions. */
+  onArchiveWorkbench: (id: string) => void
+  onRestoreWorkbench: (id: string) => void
+  /** Makes a new workbench with the panes, folders and agents of this one. */
+  onWorkbenchLike: (id: string) => void
+  onRemoveArchivedWorkbench: (id: string) => void
   /** Puts a session away (it stops), or brings it back to the list. */
   onArchive: (ids: readonly string[]) => void
   onUnarchive: (ids: readonly string[]) => void
@@ -231,6 +244,8 @@ function SidebarLists(props: {
   /** Shows a session in a workbench holding it (its window, when another window shows it). */
   onGoTo: (sessionId: string, workbenchId: string) => void
   onDropFiles: (sessionId: string, files: File[], workbenchId?: string) => void
+  /** Opens a session of another computer in that computer's tab. */
+  onOpenComputerChat: (pageId: string, sessionId: string) => void
 }) {
   // The subagents running under each session: listed under it.
   useSyncExternalStore(terminals.onChildren, terminals.childrenVersion)
@@ -644,7 +659,12 @@ function SidebarLists(props: {
   const projectKeys = listView.groupBy === 'folder' ? groups.filter((g) => g.label !== '').map((g) => g.key) : []
   const allFolded = projectKeys.every(isFolded)
   const visibleSessionRows = groupRows.flatMap((rows) => rows.flatMap((row) => 'session' in row ? [row.session.id] : []))
-  const visibleArchived = isFolded('open:archived') ? archived : []
+  // The workbenches put away whole, each with its sessions under it, before the sessions put away on their own.
+  const { jobs, alone } = archivedJobs(props.state)
+  const aloneIds = new Set(alone.map((s) => s.id))
+  const archivedAlone = jobs.length ? archived.filter((s) => aloneIds.has(s.id)) : archived
+  const visibleAlone = isFolded('open:archived') ? archivedAlone : []
+  const visibleArchived = isFolded('open:archived') ? [...jobs.flatMap((j) => (isFolded(`open:awb:${j.workbench.id}`) ? j.sessions : [])), ...archivedAlone] : []
   for (const s of visibleArchived) visibleSessionRows.push(s.id)
   const selected = new Set(selectedSessionRows)
   const selectedHere = visibleSessionRows.filter((id) => selected.has(id))
@@ -733,6 +753,26 @@ function SidebarLists(props: {
   const menuFrom = rowMenu?.keyboardFrom ?? rowMenu?.from
   const bulkMenu = !!menuSession && !!menuFrom && selectedHere.length > 1 && selectedHere.includes(menuSession.id) &&
     sessionList.current?.contains(menuFrom)
+  /** An archived session's row: opened to be read, with its menu. */
+  const archivedRow = (s: Session, mark: boolean) => (
+    <li key={s.id}>
+      <button
+        className="session"
+        data-vendor={s.vendor}
+        title={t('Click to read it. Unarchive brings it back.')}
+        aria-pressed={selected.has(s.id)}
+        onClick={(e) => clickSession(e, s)}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY, from: e.currentTarget })
+        }}
+      >
+        {mark && <AgentMark vendor={s.vendor} size={14} />}
+        <span className="s-title">{s.title}</span>
+      </button>
+    </li>
+  )
+  const archiveOf = menuWorkbench && archivableSessions(props.state, menuWorkbench.id, props.bots)
   const selectedArchived = bulkMenu ? visibleArchived.filter((s) => selected.has(s.id)).length : 0
   const menuProject = projectMenu ? groups.find((g) => g.key === projectMenu.key) : undefined
   /** Archives a project, unless a session of it runs: those are told, and nothing is stopped. */
@@ -1166,6 +1206,16 @@ function SidebarLists(props: {
         </ul>
       )}
 
+      {/* The sessions of other computers open in a tab, under a heading for each. */}
+      <ComputerSessions
+        pages={computerPagesKept(props.state, props.elsewhere)}
+        waiting={computersWaiting}
+        nameOf={(computer) => props.state.settings?.otherComputers?.find((c) => c.id === computer)?.name ?? computer}
+        isFolded={isFolded}
+        toggleFolded={toggleFolded}
+        onOpen={props.onOpenComputerChat}
+      />
+
       {/* Sessions, grouped by project by default. */}
       <section className="side-section" aria-label={t('Sessions')} ref={sessionList}
         onPointerEnter={() => setSessionsPointerOver(true)}
@@ -1512,11 +1562,11 @@ function SidebarLists(props: {
                 </section>
               )
             })}
-            {(archived.length > 0 || archivedProjects.length > 0) && (
+            {(archivedAlone.length > 0 || jobs.length > 0 || archivedProjects.length > 0) && (
               <section className="project archived" aria-label={t('Archived')}>
                 <div className="project-head">
                   <button className="project-toggle" aria-expanded={isFolded('open:archived')} onClick={() => toggleFolded('open:archived')}>
-                    <span className="project-name">{t('Archived ({n})', { n: archived.length + archivedProjects.length })}</span>
+                    <span className="project-name">{t('Archived ({n})', { n: jobs.length + archivedAlone.length + archivedProjects.length })}</span>
                     <span className="chevron" aria-hidden="true">
                       {isFolded('open:archived') ? '⌄' : '›'}
                     </span>
@@ -1537,28 +1587,17 @@ function SidebarLists(props: {
                     ))}
                   </ul>
                 )}
-                {visibleArchived.length > 0 && (
-                  <ul className="sessions">
-                    {visibleArchived.map((s) => (
-                      <li key={s.id}>
-                        <button
-                          className="session"
-                          data-vendor={s.vendor}
-                          title={t('Click to read it. Unarchive brings it back.')}
-                          aria-pressed={selected.has(s.id)}
-                          onClick={(e) => clickSession(e, s)}
-                          onContextMenu={(e) => {
-                            e.preventDefault()
-                            setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY, from: e.currentTarget })
-                          }}
-                        >
-                          <AgentMark vendor={s.vendor} size={14} />
-                          <span className="s-title">{s.title}</span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
+                {isFolded('open:archived') && jobs.length > 0 && (
+                  <ArchivedWorkbenches
+                    jobs={jobs}
+                    isOpen={(id) => isFolded(`open:awb:${id}`)}
+                    onToggle={(id) => toggleFolded(`open:awb:${id}`)}
+                    row={(s) => archivedRow(s, false)}
+                    onRestore={props.onRestoreWorkbench}
+                    onRemove={props.onRemoveArchivedWorkbench}
+                  />
                 )}
+                {visibleAlone.length > 0 && <ul className="sessions">{visibleAlone.map((s) => archivedRow(s, true))}</ul>}
               </section>
             )}
           </>
@@ -1583,6 +1622,8 @@ function SidebarLists(props: {
           elsewhere={props.elsewhere.has(menuWorkbench.id)}
           canRemove={props.state.workbenches.length > 1}
           asleep={menuWorkbench.asleep === true}
+          onSameShape={shapedSessions(props.state, menuWorkbench.id, botConversationIds(props.bots)).length ? () => props.onWorkbenchLike(menuWorkbench.id) : undefined}
+          archive={typeof archiveOf === 'number' ? { sessions: archiveOf, run: () => props.onArchiveWorkbench(menuWorkbench.id) } : undefined}
           onSleep={() => {
             const ids = sessionsToSleep(props.state, menuWorkbench.id)
             props.update((s) => sleepWorkbench(s, menuWorkbench.id))

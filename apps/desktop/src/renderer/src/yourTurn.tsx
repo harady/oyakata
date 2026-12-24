@@ -202,7 +202,7 @@ export function YourTurn(props: {
                     status={item.status}
                     since={item.since}
                     autoFocus
-                    send={async (text) => (await takeUp(session)) && (await terminals.sendMessage(session.id, text, session.vendor, [], 'answer'))}
+                    send={async (text) => (await takeUp(session)) && (await terminals.sendMessage(session.id, text, session.vendor, [], 'answer', ANSWER_WAIT_MS))}
                     ready={() => void takeUp(session)}
                     // A chat with no terminal has none to show; its row's Open goes to it.
                     onShowTerminal={runsChatOnly(session) ? undefined : () => props.onOpen(item)}
@@ -221,6 +221,9 @@ export function YourTurn(props: {
     </Overlay>
   )
 }
+
+/** How long an answer waits for a chat to open its conversation, before it is told as not sent (and is not sent after). */
+const ANSWER_WAIT_MS = 90_000
 
 /** The items to come after one that ended, each to start or leave for later. */
 function NextItems(props: { items: readonly Item[]; canceled: boolean; onStart: (item: Item) => void }) {
@@ -252,16 +255,23 @@ function MergedRow(props: { of: ItemMerged; ago: string; expanded: boolean; onPi
   const { item, pullRequests } = props.of
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const settle = async (e: { currentTarget: HTMLElement }, change: () => Promise<string | null>) => {
+  /** `change` gives undefined when the person said no to what it asked them: the row stays as it is. */
+  const settle = async (e: { currentTarget: HTMLElement }, change: () => Promise<string | null | undefined>) => {
     if (busy) return
     e.currentTarget.closest<HTMLElement>('[role="dialog"]')?.focus()
     setBusy(true)
     const why = await change()
     setBusy(false)
     setError(why ? t(why) : '')
-    if (!why) props.onSettled()
+    if (why === null) props.onSettled()
   }
   const notYet = () => window.oyakata.itemNotDoneBy(item.n, pullRequests.map((pr) => pr.url)).then((said) => (said.ok ? null : said.error), () => 'It could not be saved.')
+  // Once it is done the question is answered: opened again later, the item is not asked about for the same ones.
+  const done = async () => {
+    const why = await finishItem(item.n)
+    if (why === null) await notYet()
+    return why
+  }
   return (
     <li className={props.expanded ? 'open' : ''}>
       <div className="turn-row">
@@ -276,7 +286,7 @@ function MergedRow(props: { of: ItemMerged; ago: string; expanded: boolean; onPi
           <p className="turn-merged">{t('Merged: {pullRequests}. Is this item done?', { pullRequests: pullRequests.map((pr) => [`#${pr.number}`, pr.title].filter(Boolean).join(' ')).join(', ') })}</p>
           <div className="turn-merged-acts items-actions">
             <button type="button" className="mini" disabled={busy} onClick={(e) => void settle(e, notYet)}>{t('Not yet')}</button>
-            <button type="button" className="primary" disabled={busy} onClick={(e) => void settle(e, () => finishItem(item.n))}>{t('Mark as done')}</button>
+            <button type="button" className="primary" disabled={busy} onClick={(e) => void settle(e, done)}>{t('Mark as done')}</button>
           </div>
           {error && <p role="alert" className="turn-merged item-note error">{error}</p>}
         </>
@@ -292,7 +302,7 @@ function MergedRow(props: { of: ItemMerged; ago: string; expanded: boolean; onPi
 export async function answerOnComputer(n: number, askedAt: number, asker: Session | undefined, given: ItemAnswerGiven): Promise<ItemAnswerDone> {
   const kept = await window.oyakata.answerItem(n, given, askedAt)
   if (!kept.ok) return kept
-  const sent = asker ? await (async () => (await takeUp(asker)) && (await terminals.sendMessage(asker.id, kept.message, asker.vendor, [], 'answer')))().catch(() => false) : false
+  const sent = asker ? await (async () => (await takeUp(asker)) && (await terminals.sendMessage(asker.id, kept.message, asker.vendor, [], 'answer', ANSWER_WAIT_MS)))().catch(() => false) : false
   window.oyakata.itemAnswerSent(n, sent)
   return { ok: true, sent }
 }

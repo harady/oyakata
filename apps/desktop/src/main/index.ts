@@ -12,7 +12,7 @@ import { MEDIA_SCHEME } from './mediaPreview'
 import { keepOffOtherComputers } from './otherComputerFiles'
 import { appendFileSync, existsSync, readdirSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
-import { applyStatePatch, createInitialState, diffState, forgetTrustOn, hasChatView, paneHolding, resumePastConversation, savedState, sessionOfConversation, parseState, newId, usesCodexAppServer, type MailNotNow, type AppState, type WindowCliRequest, type Session, conversationIdFromHook, devDataFolderName, installsUpdatesOnQuit, isBrowserToolName, updateChannelOf, updateModeOf, compactsIdleClaude, isHere, isNetworkPath, keepAwakeMode, machineKey, placeText, isWorkbenchColor, sessionsInLayout, readSessionLink, sessionLinkInArgs, argsBesideLink } from '@oyakata/core'
+import { applyStatePatch, createInitialState, diffState, hasChatView, paneHolding, resumePastConversation, savedState, sessionOfConversation, parseState, newId, usesCodexAppServer, type MailNotNow, type AppState, type WindowCliRequest, type Session, conversationIdFromHook, devDataFolderName, installsUpdatesOnQuit, isBrowserToolName, updateChannelOf, updateModeOf, compactsIdleClaude, isHere, isNetworkPath, keepAwakeMode, machineKey, placeText, isWorkbenchColor, sessionsInLayout, readSessionLink, sessionLinkInArgs, argsBesideLink } from '@oyakata/core'
 import { noteSubagentRecord } from './subagentRecords'
 import { logsFolder, startLog } from './appLog'
 import { watchMainThread } from './mainThreadWatch'
@@ -24,12 +24,12 @@ import { forgetApprovalAgent, holdApproval, noteApprovalAgent, onApprovals, rele
 import { holdSecret, secretFolderName, setupSecrets, sweepSecrets } from './secrets'
 import { askForUse, browserCommand, requestTab, setupAgentBrowser, browserFolderName, sweepBrowserPictures } from './agentBrowser'
 import { startMadeFolders } from './madeFolders'
-import { forgetRepositoriesOn, startFarRepositories } from './farRepositories'
+import { startFarRepositories } from './farRepositories'
 import { startFarWorktrees } from './farWorktrees'
 import { startMachineIdentities } from './machineIdentity'
+import { machineReplaced } from './machineReplaced'
 import { onMachineKnown } from './machineReady'
-import { forgetCommandsOn } from './repoSetup'
-import { forgetUsageOn, startUsageElsewhere } from './usageElsewhere'
+import { startUsageElsewhere } from './usageElsewhere'
 import { startMadeWorktrees, worktreeOf } from './worktrees'
 import { agentEndedHere, runsHere } from './sessionRuntime'
 import { farSessionCurrent } from './machineIdentity'
@@ -60,20 +60,20 @@ import { agentWaits, dropTaskPrompts, heldTaskPrompts, holdTaskPrompt, sendAppWo
 import { watchClaudeNames } from './claudeNames'
 import { watchCodexNames } from './codexNames'
 import { codexTurnEnded, startUsage, usageOf } from './usage'
-import { chatNow } from './scheduledChats'
+import { chatNow, reusedLooser } from './scheduledChats'
 import { setupScheduleHere } from './scheduleHere'
 import { botRunFailed, endPullRequestWait, scheduledMachineReached, scheduledTaskExists, startScheduledTasks, taskPromptNotSent, tasksWaitingForPullRequest, wakeTaskForPullRequest } from './scheduledTasks'
 import { allItems, cancelBotItems, itemsSessionStartedWork, keptItemsGiven, onItemsChanged, startItems } from './items'
 import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBotLooking } from './bots'
 import { botTurnHook, botWakesRemoved, startBotWakes, tellBot } from './botWakes'
 import { pullRequestWatchesRemoved, startPullRequestWatches } from './pullRequestWatching'
-import { personStopped } from './personStopped'
+import { personStopped, startPersonStopped } from './personStopped'
 import { startWorktreeSetups } from './worktreeSetups'
 import { queuedFile, startQueuedMessages } from './queuedMessages'
 import { taskWatcher } from './pullRequestWatches'
 import { lookAroundOnce, stopLookAround } from './lookAround'
 import { stopMemoryTidy, tidyMemoryOnce } from './memoryTidy'
-import { mobileApproval, mobileChanged, mobilePush } from './mobile'
+import { mobileApproval, mobileChanged, mobilePush, unserveMobile } from './mobile'
 import { bringWindowsIntoReach, keepWindowsAway, keepWindowsReachable, windowsToOpen } from './windowPlace'
 import { OPENED_AT_LOGIN_ARG, openedAtLogin } from './openAtLogin'
 import { startTray } from './tray'
@@ -90,7 +90,7 @@ import {
   codexServerTurnUnderWay,
   isCodexServerSession,
 } from './codexAppServerSessions'
-import { claudeSessions, codexSessions, leadWindow, movingSessions, exitedSessions, openWindows, ptys, send, sendStatePatch, sessionFolders, starting, statuses, unconfirmedCodex, isDevBuild, productName, baseWindowTitle, hiddenWindow, closesToTray, PHONE_ACT_MS, say, ui, waitingForTrust } from './mainContext'
+import { claudeSessions, codexSessions, leadWindow, movingSessions, exitedSessions, openWindows, ptys, send, sendStatePatch, sessionFolders, starting, statuses, unconfirmedCodex, isDevBuild, productName, baseWindowTitle, hiddenWindow, closesToTray, PHONE_ACT_MS, say, ui, waitingForTrust, mobilePort } from './mainContext'
 import { inFront, sessionLookedAt, turnInFront } from './viewers'
 import { playChosenSound } from './notificationSound'
 import { createWindow, showNotification, showSessionWhenUp, showWindow } from './windowManager'
@@ -104,7 +104,6 @@ import {
   noteWorking,
   onWorkStarted,
   savedSettings,
-  writeStateNow,
   sessionById,
   workingNow,
   sessionAccountFolder,
@@ -366,7 +365,11 @@ app.on('second-instance', (_event, args, _cwd, data) => {
 app.whenReady().then(async () => {
   if (!isFirstInstance) return
   if (uninstalling) {
+    // What Tailscale serves of the phone's page goes with the app (only what goes to its page). The
+    // installer asks this only to uninstall, never to update or install over it (installer.nsh).
+    const unserving = unserveMobile(mobilePort())
     const stopped = await stopSessionHostForUninstall(app.getPath('userData'), hostHome()).catch(() => false)
+    await unserving
     app.exit(stopped ? 0 : 1)
     return
   }
@@ -380,19 +383,7 @@ app.whenReady().then(async () => {
   startFarWorktrees(join(app.getPath('userData'), 'worktrees-made-elsewhere.json'))
   startFarRepositories(join(app.getPath('userData'), 'repositories-agreed.json'))
   startUsageElsewhere(join(app.getPath('userData'), 'usage-elsewhere.json'))
-  startMachineIdentities(join(app.getPath('userData'), 'machines-known.json'), (name) => {
-    forgetRepositoriesOn(name)
-    forgetCommandsOn(name)
-    forgetUsageOn(name)
-    // Before the settings: what a page still holds of its own goes too, also when nothing was saved.
-    send('machines:replaced', name)
-    const before = appState() as AppState | null
-    const next = before && forgetTrustOn(before, name)
-    if (!next || next === before) return
-    keepState(next)
-    writeStateNow()
-    sendStatePatch({ set: { settings: next.settings } })
-  }, sessionsLeftOn)
+  startMachineIdentities(join(app.getPath('userData'), 'machines-known.json'), machineReplaced, sessionsLeftOn)
   startMadeFolders(join(app.getPath('userData'), 'folders-made.json'))
   startFarDownloads(join(app.getPath('userData'), 'downloads-unfinished.json'))
   protocol.registerSource(APP_SCHEME, {
@@ -776,25 +767,27 @@ app.whenReady().then(async () => {
   })
   onBotRemoved(botWakesRemoved)
   restoreBotWatches(join(app.getPath('userData'), 'bot-watches.json'))
-  const sessionsNamed = stateNamingSessions()?.sessions
-  startWorktreeSetups(join(app.getPath('userData'), 'worktree-setups.json'), (id) => !webContents.fromId(id) || webContents.fromId(id)!.isCrashed(), sessionsNamed ? new Set(sessionsNamed.map((s) => s.id)) : null)
+  const stateNaming = stateNamingSessions()?.sessions
+  const sessionsNamed = stateNaming ? new Set(stateNaming.map((s) => s.id)) : null
+  startWorktreeSetups(join(app.getPath('userData'), 'worktree-setups.json'), (id) => !webContents.fromId(id) || webContents.fromId(id)!.isCrashed(), sessionsNamed)
   onBotRemoved(botWatchesRemoved)
+  startPersonStopped(join(app.getPath('userData'), 'stopped-sessions.json'), sessionsNamed)
   onBotRemoved(pullRequestWatchesRemoved)
   onBotRemoved(stopLookAround)
   onBotRemoved(stopMemoryTidy)
   onWorkStarted(itemsSessionStartedWork)
   // Each page is told when the tasks or their runs change.
-  startScheduledTasks(app.getPath('userData'), async (task) => {
+  startScheduledTasks(app.getPath('userData'), async (task, replacedSeen) => {
     // Going on in a session that runs: what is typed there and not sent is the person's, so the prompt waits for it.
     const running = task.continueSessionId
-    if (!running || (isHere(task.cwd) && !existsSync(task.cwd)) || !holdTaskPrompt(task, running)) return startScheduledRun(task)
+    if (!running || (isHere(task.cwd) && !existsSync(task.cwd)) || !holdTaskPrompt(task, running)) return startScheduledRun(task, replacedSeen)
     setUnread(running, true, true)
     return { ok: true, sessionId: running }
   }, (sessionId) => workingNow.has(sessionId), () => {
     send('scheduled:changed')
   }, (botId, taskName, prompt, run) => tellBot(botId, { kind: 'schedule', fromTitle: taskName, text: prompt, run }),
   (taskId) => pullRequestWatchesRemoved(taskWatcher(taskId)), (sessionId) => waitingForTrust.has(sessionId) || taskPromptHeld(sessionId), notifyMissedTasks, dropTaskPrompts,
-  { now: chatNow, folder: (chat) => sessionById(chat.sessionId)?.cwd, held: (taskId) => heldTaskPrompts().some((p) => p.taskId === taskId) },
+  { now: chatNow, folder: (chat) => sessionById(chat.sessionId)?.cwd, held: (taskId) => heldTaskPrompts().some((p) => p.taskId === taskId), looser: reusedLooser },
   farTaskParts)
   // The pull requests bots asked to be woken for are looked at while there are any (see pullRequestWatches.ts).
   // After the tasks: the watch of a task not loaded yet would be dropped.

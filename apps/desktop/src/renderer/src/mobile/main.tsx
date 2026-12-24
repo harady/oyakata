@@ -23,7 +23,7 @@ import { unsentFirstMessage, waitingFirstMessage } from '../firstMessages'
 import { setLanguage, systemLanguage, t } from '../i18n'
 import { loadItem, loadJson, saveItem, saveJson } from '../storage'
 import { forgetTheComputers, TOKEN_KEY, UNHEARD_KEY } from './phoneKeeps'
-import { TurnAnswer } from '../turnAnswer'
+import { forgetTurnAnswerDrafts, TurnAnswer } from '../turnAnswer'
 import { ItemAnswer } from '../itemAnswer'
 import { agoText } from '../usage'
 import { reconnectingWords, useReconnecting } from '../reconnecting'
@@ -75,6 +75,7 @@ window.addEventListener('storage', (e) => {
 function forgetComputer(): void {
   forgetPhoneMessages()
   forgetChatDrafts()
+  forgetTurnAnswerDrafts()
   forgetTheComputers()
 }
 
@@ -322,7 +323,7 @@ function App() {
   }
 
   const sessions = phase.kind === 'live' ? (phase.snapshot?.sessions ?? []) : []
-  useEffect(() => tellComputerList(phase.kind === 'live' && phase.connected, phase.kind === 'live' ? (phase.snapshot?.sessions ?? []) : []), [phase])
+  useEffect(() => tellComputerList(phase.kind === 'live' && phase.connected, phase.kind === 'live' ? (phase.snapshot?.sessions ?? []) : [], phase.kind === 'unpaired'), [phase])
   const turns = phoneTurns(sessions).filter((s) => answered.get(s.id) !== s.since)
   // Items' questions, from a computer that has items (an older one sends none).
   const asks = phase.kind === 'live' && phoneHas('items') ? (phase.snapshot?.asks ?? []) : []

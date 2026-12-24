@@ -15,6 +15,8 @@ export interface Draft {
   /** Of a review (phoneReview.tsx): what it says, and that it was sent before with no answer. */
   verdict?: ReviewVerdict
   again?: true
+  /** Of a pull request not made yet (phoneNewPull.tsx), whose description is the text. */
+  title?: string
 }
 
 /** What the page forgets when it is paired or unpaired. */
@@ -30,7 +32,7 @@ export const draftOf = (key: string): Draft | undefined => drafts().find(([k]) =
 
 export function keepDraft(key: string, draft: Draft | null): void {
   const others = drafts().filter(([k]) => k !== key)
-  saveJson(COMMENT_DRAFTS_KEY, [...others, ...(draft && (draft.text.trim() || draft.again) ? [[key, draft]] : [])].slice(-MOST_DRAFTS))
+  saveJson(COMMENT_DRAFTS_KEY, [...others, ...(draft && (draft.text.trim() || draft.again || draft.title?.trim()) ? [[key, draft]] : [])].slice(-MOST_DRAFTS))
 }
 
 /** A button that opens the box to write in; open from the start when words are left in it. */

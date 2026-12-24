@@ -15,6 +15,7 @@ import {
   type Session,
 } from '@oyakata/core'
 import { t } from './i18n'
+import type { WhileOpening } from '../../shared/api'
 import { noteSignIn, signInStateOf } from './signIn'
 import { forgetUsageLimit } from './usageLimit'
 
@@ -33,8 +34,8 @@ export { LINK_MENU_EVENT, PREVIEW_HTML_LINK_EVENT, type TerminalLink, openWebLin
 export { clearSearch, onSearchResults, type FindOptions } from './terminalFind'
 export { screenLines } from './terminalScreen'
 export { typedPath, pasteWithoutSending } from './terminalSend'
-export function sendMessage(id: string, text: string, vendor = '', attachments: readonly ChatAttachment[] = [], source: TurnSource = 'composer') {
-  return sendToAgent(id, text, vendor, attachments, source)
+export function sendMessage(id: string, text: string, vendor = '', attachments: readonly ChatAttachment[] = [], source: TurnSource = 'composer', whileOpening?: WhileOpening) {
+  return sendToAgent(id, text, vendor, attachments, source, undefined, undefined, false, whileOpening)
 }
 export { statusOf, onStatus, limitResetOf, shownStatusOf, useShownStatus, useTurnEnds } from './terminalStatus'
 export { noteShownSessions } from './terminalGoOn'
@@ -98,7 +99,7 @@ export function copyRecentOutput(sessionId: string): void {
 export function typeAgentCommand(sessionId: string, command: string, vendor: string): boolean | Promise<boolean> {
   if (mailNotNow(sessionId, vendor)) return false
   // Enter is held back only if someone starts typing there meanwhile (the command is in the box by then).
-  return entries.get(sessionId)?.stream ? sendMessage(sessionId, command, vendor, [], 'mail') : sendCommand(sessionId, command, () => true)
+  return entries.get(sessionId)?.stream ? sendMessage(sessionId, command, vendor, [], 'mail', 'refuse') : sendCommand(sessionId, command, () => true)
 }
 
 /** How long a sign-in is waited for, its screen looked at, before it is let be. */

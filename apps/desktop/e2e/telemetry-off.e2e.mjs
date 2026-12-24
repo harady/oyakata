@@ -5,7 +5,7 @@
 //   pnpm build && node e2e/telemetry-off.e2e.mjs      (on a CI runner only; see below)
 //
 // A test run (OYAKATA_HIDDEN, OYAKATA_USER_DATA) never collects, so it cannot show that turning
-// collection off matters. This one runs a copy of the build that carries a stand-in project token,
+// collection off matters. This one makes a build that carries a stand-in project token and runs it
 // as a packaged app (ELECTRON_FORCE_IS_PACKAGED), in a data folder given as --user-data-dir. Its
 // requests are caught in the main process before they leave: a small preload replaces `fetch` and
 // Electron's `net.fetch` to the receiver with a recorder that answers "taken" and writes what it was given to a file.
@@ -14,6 +14,7 @@
 // computer: a CI runner, or OYAKATA_E2E_SHOWS_WINDOWS=1 to say so.
 
 import { _electron as electron } from 'playwright-core'
+import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { hostname, userInfo } from 'node:os'
@@ -42,19 +43,23 @@ const until = async (test, ms = 15_000) => {
   return false
 }
 
-// A copy of the build whose project token is the stand-in. It sits inside the app's folder so it
-// finds the same node_modules; it is removed at the end.
+// A build of its own that is given the stand-in as its project token, the way a release is given the
+// real one. It sits inside the app's folder so it finds the same node_modules; it is removed at the end.
 const copy = join(appDir, `.e2e-telemetry-${process.pid}`)
 rmSync(copy, { recursive: true, force: true })
 mkdirSync(copy)
-cpSync(join(appDir, 'out'), join(copy, 'out'), { recursive: true })
 cpSync(join(appDir, 'package.json'), join(copy, 'package.json'))
+const built = spawnSync(process.execPath, [join(appDir, 'node_modules', 'electron-vite', 'bin', 'electron-vite.js'), 'build', '--outDir', join(copy, 'out')], {
+  cwd: appDir, env: { ...process.env, OYAKATA_POSTHOG_PROJECT_TOKEN: TOKEN }, encoding: 'utf8', timeout: 300_000,
+})
 const main = join(copy, 'out', 'main', 'index.js')
-const source = readFileSync(main, 'utf8')
-const slots = source.match(/const token = "";/g) ?? []
-check('the build has one place for the project token', slots.length === 1, String(slots.length))
-writeFileSync(main, source.replace('const token = "";', `const token = "${TOKEN}";`))
-
+const carries = built.status === 0 && existsSync(main) && readFileSync(main, 'utf8').includes(TOKEN)
+check('a build carries the project token it is given', carries, carries ? '' : `${built.error ?? ''} ${built.stderr ?? ''}`.trim().slice(-600))
+if (!carries) {
+  // Without it nothing is ever sent, so the checks that nothing is sent would pass for no reason.
+  rmSync(copy, { recursive: true, force: true })
+  process.exit(1)
+}
 // Records what is sent to the receiver and answers it as taken; anything else goes on as it was.
 const hook = join(root, 'record-sends.cjs')
 writeFileSync(hook, `

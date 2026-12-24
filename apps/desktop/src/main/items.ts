@@ -143,7 +143,7 @@ export function seeKeptItem(n: unknown, closedAt: unknown): boolean {
 export function cancelBotItems(botId: string): void {
   for (const item of saved.items) {
     if (isClosed(item) || item.owner === 'person' || !('bot' in item.owner) || item.owner.bot !== botId) continue
-    changeKeptItem(item.n, { kind: 'cancel', reason: 'the bot was removed' }, 'person')
+    changeKeptItem(item.n, { kind: 'cancel', reason: 'the bot was removed', botRemoved: true }, 'person')
   }
 }
 

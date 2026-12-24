@@ -12,8 +12,8 @@ export interface WaitingMessage {
 }
 
 const waiting = new Map<string, WaitingMessage>()
-/** First messages given up on, on the phone's page: back in the message box, with a word that they were not sent. */
-const unsent = new Map<string, string>()
+/** First messages that did not go: back in the message box, with a word that they were not sent. `why`: the app was closed before, or its session put away: nothing failed. */
+const unsent = new Map<string, { text: string; why: 'closed' | 'away' | undefined }>()
 const listeners = createListeners()
 const tell = listeners.tell
 
@@ -29,10 +29,10 @@ export function firstMessageDone(sessionId: string): void {
   if (waiting.delete(sessionId)) tell()
 }
 
-/** It did not go: no longer waiting, and the chat says so until the next one is sent. */
-export function firstMessageNotSent(sessionId: string, text: string): void {
+/** It did not go: no longer waiting, and the chat says so until the next one is sent. `why`: the app was closed, or its session put away, before it could. */
+export function firstMessageNotSent(sessionId: string, text: string, why?: 'closed' | 'away'): void {
   waiting.delete(sessionId)
-  unsent.set(sessionId, text)
+  unsent.set(sessionId, { text, why })
   tell()
 }
 
@@ -43,7 +43,13 @@ export function forgetUnsent(sessionId: string): void {
 
 /** The first message of a session that did not go (firstMessageNotSent); null when there is none. */
 export function unsentFirstMessage(sessionId: string): string | null {
-  return unsent.get(sessionId) ?? null
+  return unsent.get(sessionId)?.text ?? null
+}
+
+/** What the chat says of it where nothing failed, and it can be sent at once; undefined for one that failed. */
+export function unsentWords(sessionId: string): string | undefined {
+  const why = unsent.get(sessionId)?.why
+  return why && (why === 'closed' ? 'Not sent yet, because Oyakata was closed. Send it when you are ready.' : 'Not sent yet. Send it when you are ready.')
 }
 
 /** The first message waiting for a session's agent; null when none waits. */

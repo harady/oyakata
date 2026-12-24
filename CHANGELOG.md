@@ -4,8 +4,47 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-25
+
+### Added
+- Phone: push a session's commits, create its pull request, review it and merge it, or turn auto-merge on or off. Each screen shows what it will do, and as which GitHub account, before you press.
+- **+ Also send** on the New session page: the same first message to up to six agents, each in a worktree of its own.
+- Side chats go on at the right, for more than one question.
+- A Claude Code chat can open a page in a tab of its own, read it, press and fill things, once you allow the site.
+- An agent can ask to go on in its chat at set times. Nothing is made until you choose **Create schedule**.
+- Notes on a previewed Markdown document, sent together to the agent.
+- A diff's lines before and after side by side.
+- Items: add your own, put them in order, mark them done, and be asked about the next one.
+- Codex's MCP servers can be added, turned off and removed in the settings.
+- Move a chat to a new worktree with a copy of its uncommitted changes.
+- Links that open the New session page with a message written in it.
+- The month's use of GitHub Copilot CLI on the usage bar.
+- On another machine (beta): connecting again by itself, a Mac as the other machine, Codex chats that move there and back, scheduled tasks in a folder there, files to download, and changes to read from the phone.
+- **Collapse all projects**, and workbenches in the list Ctrl+J opens.
+- A setting for continuing interrupted work after a restart.
+
+### Changed
+- Queued messages, a first message that waits for its agent, and what was chosen for a Codex chat's next turn are kept over a restart.
+- A turn that did not finish says **Limit reached** or **Failed**.
+- When the computer refuses notifications, the window says so once.
+- History searches every past conversation.
+- Commit and push wait for long hooks and can be stopped.
+- A page with unsaved changes asks before it is left or closed.
+- **Write a draft** is now **Generate with AI**.
+
 ### Fixed
 - Sessions that a restart cut off, and that were still waiting to go on when Oyakata closed once more, go on after that restart too.
+- Scheduled tasks that wait for news of a pull request keep waiting after a restart. In 0.1.34 to 0.3.3 they stopped at a restart. After the update they are watched again by themselves, for a week from then.
+- Unread answers stay in **Your turn** after the computer was off.
+- What Codex had written is kept when a reply is cut short.
+- Previews find a port past the ranges Windows keeps for itself.
+- Bots and pull request watches wait while the computer has no network.
+
+### Security
+- What goes to another machine waits for it to say which one it is. When a different one answers to its name, nothing is started.
+- A scheduled task that goes on in its last session pauses, and says why, when that session may do more than the task starts with.
+- The phone's page is served through Tailscale while Oyakata has it open. What a phone asked for is done only while it is paired.
+- The lists of known machines, agreed repositories and allowed commands are read from the copy before when their file cannot be read.
 
 ## [0.3.3] - 2026-12-24
 

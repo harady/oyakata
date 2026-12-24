@@ -1,8 +1,9 @@
 // End-to-end check that the first message of a session in a terminal, waiting for its agent to be ready
 // (here for the folder to be trusted, which the agent asks), is not lost as the app closes. The agent
 // ran on: it goes once the question is answered, as it would have. The agent was closed too: it is
-// put in the agent's box for the person to send, and never sent by itself. One kept for a chat no pane
-// had shown is put in the chat's box likewise.
+// put in the agent's box for the person to send, and never sent by itself, also when its workbench
+// sleeps before that, or is archived and restored. One kept for a chat no pane had shown is put in the
+// chat's box likewise.
 //
 //   pnpm build && node e2e/first-message-kept.e2e.mjs
 //
@@ -102,8 +103,9 @@ const makeData = () => {
   writeFileSync(join(data, 'state.json'), JSON.stringify({
     version: 2,
     chosenPermissions: true,
-    sessions: [{ id: 's_shell', vendor: 'shell', title: 'Shell', cwd: join(data, 'work'), createdAt: 1 }],
-    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_0', sessionId: 's_shell' } }],
+    sessions: ['s_shell', 's_other'].map((id) => ({ id, vendor: 'shell', title: 'Shell', cwd: join(data, 'work'), createdAt: 1 })),
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_0', sessionId: 's_shell' } },
+      { id: 'wb_other', name: 'Other', layout: { kind: 'pane', id: 'p_1', sessionId: 's_other' } }],
     activeWorkbenchId: 'wb_main',
     settings: { commands: { claude: `node '${join(data, 'stand-in.mjs')}'` }, defaultSessionView: 'terminal' },
   }))
@@ -125,9 +127,45 @@ const startFirst = async (page, data) => {
   await sleep(2500)
   check('and the message waits, kept', keys(data) === '' && kept(data).includes(MESSAGE), `${JSON.stringify(keys(data))} ${kept(data)}`)
 }
+const row = (page, name) => page.locator('.workbench-list li', { has: page.locator('.wb-name', { hasText: name }) })
+/** The workbench shown is left, put to sleep, and opened again. */
+const sleepAndWake = async (page) => {
+  await row(page, 'Other').locator('.workbench').click()
+  await until(async () => !(await screen(page)).includes('Do you trust the files'))
+  await row(page, 'Main').locator('.workbench').click({ button: 'right' })
+  await page.locator('.workbench-menu .menu-item', { hasText: /^Sleep/ }).click()
+  await page.locator('.workbench-list .more-sessions button').click()
+  await row(page, 'Main').locator('.wb-asleep').waitFor()
+  await sleep(1500)
+  await row(page, 'Main').locator('.workbench').click()
+}
 const trust = async (page) => {
   await page.locator('.pane .xterm-helper-textarea').first().focus()
   await page.keyboard.press('Enter')
+}
+
+/** The workbench shown is archived whole, and restored from there. */
+const archiveAndRestore = async (page) => {
+  await row(page, 'Main').locator('.workbench').click({ button: 'right' })
+  await page.locator('.workbench-menu .menu-item', { hasText: /^Archive workbench/ }).click()
+  await page.locator('.archive-undo').waitFor()
+  await page.getByRole('region', { name: 'Archived' }).locator('.project-toggle').click()
+  const archived = page.locator('.archived-workbenches .workbench', { has: page.locator('.wb-name', { hasText: 'Main' }) })
+  await archived.waitFor()
+  await sleep(1500)
+  check('archived, its agent is gone', !(await screen(page)).includes('Do you trust the files'), await screen(page))
+  await archived.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Restore workbench' }).click()
+}
+/** The question answered, the message is the person's to send. */
+const inBoxToSend = async (page, data) => {
+  await trust(page)
+  check('answered, the message is in the box', await until(async () => (await screen(page)).replace(/\u00a0/g, ' ').includes(MESSAGE)), await screen(page))
+  await sleep(4000)
+  check('and is not sent by itself', keys(data).split('\r').length === 2 && !keys(data).endsWith('\r'), JSON.stringify(keys(data)))
+  check('nor kept any more', !kept(data).includes(MESSAGE), kept(data))
+  await trust(page)
+  check('Enter sends it', await until(() => keys(data).endsWith('\r') && keys(data).split(MESSAGE).length === 2), JSON.stringify(keys(data)))
 }
 
 // ---- The session runs on while the app restarts ------------------------------------------------
@@ -188,21 +226,46 @@ const quit = async ({ proc, browser, page }) => {
   let { app, page } = await start()
   try {
     await startFirst(page, data)
+    // The window goes a while after the agent has ended, as when hosts on other machines are waited for.
+    await app.evaluate(({ app: main, BrowserWindow }) => {
+      for (const w of BrowserWindow.getAllWindows()) {
+        w.once('close', (e) => {
+          e.preventDefault()
+          setTimeout(() => main.quit(), 2000)
+        })
+      }
+    })
   } finally {
     await closeApp(app)
   }
+  check('closed after its agent ended, the app keeps the message', kept(data).includes(MESSAGE), kept(data))
   ;({ app, page } = await start())
   try {
     check('started again, the agent asks once more', await asks(page), await screen(page))
     await sleep(2500)
     check('and the message is kept still', keys(data) === '' && kept(data).includes(MESSAGE), `${JSON.stringify(keys(data))} ${kept(data)}`)
-    await trust(page)
-    check('answered, the message is in the box', await until(async () => (await screen(page)).replace(/\u00a0/g, ' ').includes(MESSAGE)), await screen(page))
-    await sleep(4000)
-    check('and is not sent by itself', keys(data).split('\r').length === 2 && !keys(data).endsWith('\r'), JSON.stringify(keys(data)))
-    check('nor kept any more', !kept(data).includes(MESSAGE), kept(data))
-    await trust(page)
-    check('Enter sends it', await until(() => keys(data).endsWith('\r') && keys(data).split(MESSAGE).length === 2), JSON.stringify(keys(data)))
+    await sleepAndWake(page)
+    check('its workbench put to sleep and woken, the agent asks again', await asks(page), await screen(page))
+    await sleep(2500)
+    check('and the message is kept through it', keys(data) === '' && kept(data).includes(MESSAGE), `${JSON.stringify(keys(data))} ${kept(data)}`)
+    await inBoxToSend(page, data)
+  } finally {
+    await closeApp(app)
+  }
+}
+
+// ---- Its workbench is archived while it waits, and restored ------------------------------------
+{
+  const data = makeData()
+  const app = await electron.launch({ executablePath: electronPath, args: [...rootArgs, appDir], env: envOf(data, { OYAKATA_KEEP_SESSIONS: '0' }) })
+  try {
+    const page = await app.firstWindow()
+    await startFirst(page, data)
+    await archiveAndRestore(page)
+    check('restored, the agent asks again', await asks(page), await screen(page))
+    await sleep(2500)
+    check('and the message is kept through it', keys(data) === '' && kept(data).includes(MESSAGE), `${JSON.stringify(keys(data))} ${kept(data)}`)
+    await inBoxToSend(page, data)
   } finally {
     await closeApp(app)
   }
@@ -228,6 +291,7 @@ const quit = async ({ proc, browser, page }) => {
     const page = await app.firstWindow()
     const box = page.locator('.chat .composer-box textarea')
     check('in a chat, the message is in its box', await until(async () => (await box.inputValue({ timeout: 1000 })) === MESSAGE, 40_000), await box.inputValue({ timeout: 1000 }).catch((err) => String(err)))
+    check('which says why it did not go', await until(async () => (await page.locator('.chat .composer').innerText()).includes('Not sent yet, because Oyakata was closed.')), await page.locator('.chat .composer').innerText())
     check('and its agent runs', await until(() => read(data, 'started.log') !== ''))
     await sleep(3000)
     check('which is not sent it by itself', read(data, 'received.log') === '' && !kept(data).includes(MESSAGE), `${read(data, 'received.log')} ${kept(data)}`)
