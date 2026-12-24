@@ -61,6 +61,7 @@
 .chat-mail-from.link { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; text-decoration-color: var(--line);  color: var(--ink); }
 .chat-mail-from.link:hover { text-decoration-color: currentColor; }
 .chat-mail-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-mail-about { margin: 0; padding-left: 18px; overflow-wrap: anywhere; }
 .chat-mail-more { align-self: flex-start; }
 /* Rewind to here: under a message the user typed, shown while the pointer is on it (or its menu is open). */
 .chat-rewind { position: relative; display: flex; justify-content: flex-end; height: 18px; margin-top: -4px; }
