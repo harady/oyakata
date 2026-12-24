@@ -3,7 +3,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react'
 import {
-  archivesFinishedPullRequests, CHAT_TEXT_CHOICES, CHAT_WIDTH_CHOICES, chatTextSize, chatWidth, compactsIdleClaude, continuesLimitedChats,
+  archivesFinishedPullRequests, CHAT_TEXT_CHOICES, CHAT_WIDTH_CHOICES, chatTextSize, chatWidth, compactsIdleClaude, continuesAfterRestart, continuesLimitedChats,
   DEFAULT_BROWSER_IDLE_HOURS, DEFAULT_BRANCH_PREFIX, defaultSessionView, defaultVendor, editorWordWrap, effortLabel, FOLLOW_UP_CHOICES, followUpsOf,
   hidesBotsSection, hidesDetachedWorktrees, installsUpdatesOnQuit, KEEP_AWAKE_CHOICES, keepAwakeMode, keepsProcessorsFree, keysForPlatform,
   LANGUAGE_CHOICES, languageSetting, lowersAgentPriority, NOTIFICATION_SOUNDS, notificationDelivery, planSettingsFile, sendsWithModifierEnter,
@@ -82,6 +82,7 @@ const WORDS: Record<SettingsFileKey, { name: () => string; say: (s: AppSettings)
   sendWithModifierEnter: { name: () => t('Send messages with'), say: (s) => keysForPlatform(sendsWithModifierEnter(s) ? 'Ctrl+Enter' : 'Enter') },
   compactIdleClaude: { name: () => t('Compact idle Claude conversations'), say: (s) => onOff(compactsIdleClaude(s)) },
   continueLimitedChats: { name: () => t('Continue chats when the usage limit resets'), say: (s) => onOff(continuesLimitedChats(s)) },
+  continueAfterRestart: { name: () => t('Continue work a restart cut off'), say: (s) => onOff(continuesAfterRestart(s)) },
   claudePromptSuggestions: { name: () => t('Suggest the next message in Claude Code chats'), say: (s) => onOff(suggestsPrompts(s)) },
   agentStatusHooks: { name: () => t('Agent status hooks'), say: (s) => onOff(s.agentStatusHooks !== false) },
   browserLinksInApp: { name: () => t('Open web links in'), say: (s) => (s.browserLinksInApp ? t('Built-in browser') : t('System browser')) },

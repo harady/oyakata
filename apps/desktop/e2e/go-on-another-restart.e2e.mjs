@@ -2,7 +2,8 @@
 // the app goes away again soon after, as for an update installed just after the computer restarted.
 // They are asked once the app is back: those that ran on in the session host meanwhile, and those
 // that have to be resumed. The one asked before is not asked again. One with a message on its way as it
-// comes back gets that message, not the words to go on in its place; one at rest is never kept as waiting.
+// comes back gets that message, not the words to go on in its place; one at rest is never kept as waiting. Turned off in the settings, none is asked: neither those waiting
+// for their turn then, nor any after a later restart; their sessions are marked unread.
 import assert from 'node:assert/strict'
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
@@ -21,7 +22,8 @@ const until = async (fn, timeout = 30_000) => {
   return false
 }
 
-for (const runsOn of [true, false]) {
+for (const how of ['runs on', 'resumed', 'turned off']) {
+  const runsOn = how === 'runs on'
   const userData = tempFolder('go-on-again-')
   const roomFile = join(userData, 'room.json')
   writeFileSync(roomFile, JSON.stringify({ freeMB: 20_000, totalMB: 60_000, busy: 0.1 }))
@@ -94,6 +96,13 @@ if (kind === 'claude' && !args.includes('auth')) {
     return app
   }
 
+  const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
+  const unread = () => saved().sessions.filter((s) => s.unread).map((s) => s.id).sort().join()
+  const noneAsked = async (app, who) => {
+    for (let i = 0; i < 2; i++) await advanceMainTime(app, GAP_MS)
+    await new Promise((done) => setTimeout(done, 3000))
+    assert.equal(asked('terminal') + asked('chat') + asked('told'), 0, `${who} should not be asked`)
+  }
   let app = await start(runsOn)
   try {
     assert(await until(() => asked('shown') === 1, 60_000), `the one shown should be asked first: ${sessions.map(({ id }) => `${id} ${lines(id, 'runs').length} ${lines(id, 'submitted').join('|')}`).join(', ')}; ${readFileSync(cutOff, 'utf8')}; ${(await app.windows()[0].locator('.pane').first().innerText()).slice(0, 400)}`)
@@ -105,8 +114,35 @@ if (kind === 'claude' && !args.includes('auth')) {
     // One that was not cut off asks for the same turns (a chat waiting for its usage limit does): it is not kept as cut off.
     assert.equal(await app.windows()[0].evaluate(() => window.oyakata.goOnTurn('resting', false)), false)
     assert(!readFileSync(cutOff, 'utf8').includes('resting'), 'one not cut off should not be kept as waiting')
+    if (how === 'turned off') {
+      const page = app.windows()[0]
+      await page.getByRole('button', { name: 'Settings' }).click()
+      await page.locator('.modal').getByRole('button', { name: 'Agents', exact: true }).click()
+      await page.locator('.modal').getByRole('checkbox', { name: 'Continue work a restart cut off' }).uncheck()
+      assert(await until(() => saved().settings?.continueAfterRestart === false), 'the choice should be kept')
+      assert(await until(() => unread() === 'chat,terminal,told'), `those still waiting should be marked unread: ${unread()}`)
+      await noneAsked(app, 'those waiting as it was turned off')
+      assert.equal(readFileSync(cutOff, 'utf8'), '[]', 'none is kept as waiting any more')
+    }
   } finally {
     await closeApp(app, 'first', 30_000, { leaves: runsOn })
+  }
+
+  if (how === 'turned off') {
+    const { sessions: kept, ...rest } = saved()
+    writeFileSync(join(userData, 'state.json'), JSON.stringify({ ...rest, sessions: kept.map(({ unread: _, ...one }) => one) }))
+    writeFileSync(cutOff, JSON.stringify(['terminal', { waits: 'chat' }]))
+    app = await start(false)
+    try {
+      assert(await until(() => ['terminal', 'chat'].every((id) => lines(id, 'runs').length === 2), 60_000), 'they should have been resumed')
+      assert(await until(() => unread() === 'chat,terminal'), `those cut off should be marked unread: ${unread()}`)
+      await noneAsked(app, 'those cut off with it turned off')
+      assert.equal(readFileSync(cutOff, 'utf8'), '[]', 'none is kept to be asked later')
+      console.log('PASS turned off, none is asked and those cut off are marked unread')
+    } finally {
+      await closeApp(app, 'second')
+    }
+    continue
   }
 
   // No room to start or ask any: the message is there before its session's turn comes.
