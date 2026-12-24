@@ -4,6 +4,59 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-24
+
+If you go back to 0.2.7: a chat brought back from another machine, in which nothing was said here since, shows no conversation there. It is back once you update again.
+
+### Added
+- **Bring a chat back from another machine** (beta): **Change working location…** on a Claude Code chat you moved there offers a new worktree on this computer. What comes back is listed first: the conversation, its commits and its uncommitted changes. The folders it was in stay as they are.
+- **Hand off…** where a chat says that a usage limit stopped it: it lists the other agents installed there, with how much of their limit is used where that is known.
+- Phone: a chat that a usage limit stopped says so, with **Continue when it resets** and **Hand off…**.
+- **Run in background** on a running command or subagent of a Claude Code chat on this computer. The turn goes on, and stopping the turn leaves it running.
+- **Resource manager**: the memory and the CPU each session takes with everything it started, and **Stop** for one session alone.
+- Read a text file outside the session's folder in a **Read-only** tab, by pressing its name in a chat. One whose name says it may hold passwords or keys is not shown there.
+- Open a folder from outside the window: start Oyakata with the folder, or run `oyakata open <folder>` in a session. It shows the **New session** page; nothing starts and nothing is trusted by it.
+- Link an issue to a session after it has started, by **Link an issue or pull request…** in its menu.
+- **Auto-fix** asks the agent to resolve a conflict with the base branch too, once for each head commit.
+- **Commit** with nothing staged lists every change and offers **Stage all and commit**.
+- One notification says when scheduled tasks did not run because Oyakata was not running or the computer slept.
+- `oyakata schedule edit` changes a scheduled task and keeps its history.
+- `oyakata session new` takes `--worktree-name`, `--from` and `--split` (a pane beside the caller).
+- A conversation on another machine stays in **History** after its session is removed, and can be resumed from there (beta).
+- A preview in `.claude/launch.json` can be only a `url` on this computer: it opens the server you already run.
+
+### Changed
+- A `.env` file pasted into an agent's environment variables is read as such files are (`export`, quotes, comments), and the box says which lines it does not use.
+- A CSV file separated by semicolons or tabs is shown as a table.
+- The right sidebar can be as wide as half the window, up to 1000 pixels.
+- Dates and times are in the language of the app.
+- Oyakata for Linux is no longer a beta.
+- The phone's page follows **Diff colors**.
+- On the phone, a session on another machine says that its changes, files and pull request are shown on the computer.
+- A plan approved from the phone goes on in one of the two modes its buttons offer.
+- A phone that is unpaired forgets its drafts and the messages waiting in it.
+- On the phone, a message that may not have arrived is shown in full.
+- The tab of another computer loads again by itself once that computer is back.
+- Over SSH, a message whose arrival is not known says so, and can be put back in the box once the connection is lost or after a minute and a half.
+- A worktree on another machine that is being made as the connection is cut is taken away again there.
+- One preview that cannot be used is left out with the reason; the others still work.
+- A folder in WSL chosen for a schedule, a bot or a session whose folder is gone is refused, with the reason.
+- What starts on another machine has the environment variables as they are there at the last connection.
+- The sessions taken up from another machine are those kept on that machine.
+- A pull request is made of the branch and commit the dialog shows, also for a folder on another machine; when they have changed, you are asked to look again.
+- A link in the tab of another computer opens in your usual browser once for each click.
+
+### Fixed
+- A worktree that another session opened through a link is kept when a session is removed, also on another machine.
+- When GitHub's answer to creating or merging a pull request is lost, Oyakata looks at the pull request again and says how it stands.
+- A Codex chat shows its model also when its record is written a little after the turn ends.
+- A chat moved to another machine starts there from what the move itself says.
+- A tab closed while its file is being opened stays closed.
+- A session stopped in the **Resource manager** says that it has ended, and can be started again where it is shown, or from the phone.
+- When a port of another machine could not be opened, the click says so, and the next one tries again.
+- On Linux, the note about sessions that run on after the last window is closed names the menu that stops them as it is shown.
+- On a Windows machine over SSH, stopping or removing a chat ends its agent also for a user who is not an administrator. While sessions started before the update still run there, this begins once they have ended or that machine has restarted.
+
 ## [0.2.7] - 2026-12-24
 
 ### Added
