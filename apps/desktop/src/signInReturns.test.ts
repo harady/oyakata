@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { loadAsBuilt } from './mainImports.ts'
+import { quietPort } from './quietPort.ts'
 
 loadAsBuilt()
 const { endReturnsOf, leadReturn } = await import('./main/signInReturns.ts')
@@ -61,13 +62,6 @@ const heldAt = async (port: number, at?: string): Promise<Server> => {
   await new Promise<void>((done) => server.listen(port, at, done))
   return server
 }
-/** A number that is free here. */
-const free = async (): Promise<number> => {
-  const probe = await heldAt(0, '127.0.0.1')
-  const { port } = probe.address() as AddressInfo
-  await new Promise((done) => servers.pop()!.close(done))
-  return port
-}
 /** A command there that waits for the browser at a number free here; what it was asked for. */
 async function command(o: { how?: string; answerAfter?: number } = {}) {
   const got: string[] = []
@@ -90,7 +84,7 @@ async function command(o: { how?: string; answerAfter?: number } = {}) {
       }, forward)
     },
   }
-  return { port: await free(), on, asked, got }
+  return { port: await quietPort(), on, asked, got }
 }
 const back = async (port: number, path = '/auth/callback?code=x') => (await fetch(`http://127.0.0.1:${port}${path}`)).text()
 const gone = (port: number, ms?: number) => until(async () => !(await listens(port)), ms)
