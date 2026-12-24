@@ -213,7 +213,7 @@ try {
   // Out of reach until the phone asks, so that the app does not find it out before.
   writeFileSync(down, '')
   ;({ app, page, phone, form, folder } = await open())
-  await phone.goBack()
+  await phone.locator('.phone-back').click()
   await phone.locator('.phone-session', { hasText: 'Claude' }).click()
   await phone.locator('.phone-changes').click()
   const cut = phone.locator('.phone-over')
