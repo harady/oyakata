@@ -50,6 +50,7 @@ const turn = (text) => {
   appendFileSync(${JSON.stringify(log)}, process.env.OYAKATA_SESSION_ID + ' ' + text + '\\n')
   keep('user', text)
   void hook('UserPromptSubmit', { prompt: text })
+  if (text.startsWith('Take long')) return
   setTimeout(async () => {
     const content = [{ type: 'text', text: 'Answer to: ' + text }]
     keep('assistant', content)
@@ -190,6 +191,20 @@ try {
   await page.keyboard.press('Escape')
   check('marked as read, the other is at rest', await until(async () => (await statusOf('s_term')) === 'Idle'), String(await statusOf('s_term')))
   check('and the new answer waits', await until(async () => (await count()) === 1 && (await badge()) === '1'), `${await count()} ${await badge()}`)
+
+  // Answered, and cut off at that as the app quits: it is asked to go on, and what comes then is for the person.
+  await page.locator('.side-turn').click()
+  await turns.locator('.turn-pick', { hasText: 'A chat' }).click()
+  await turns.locator('textarea').first().fill('Take long over it')
+  await turns.locator('textarea').first().press('Enter')
+  await until(() => heard().includes('s_chat Take long over it'))
+  await page.keyboard.press('Escape')
+  await until(async () => (await count()) === 0)
+  await closeApp(app)
+  ;({ app, page } = await start())
+  check('what comes once it went on waits for the person', await until(async () => heard().includes('s_chat Oyakata restarted') && (await count()) === 1, 60_000), `${await count()} ${heard()}`)
+  await page.locator('.side-turn').click()
+  check('and is what is shown', await until(async () => (await turns.innerText()).includes('A chat') && (await turns.innerText()).includes('Answer to: Oyakata restarted')), await turns.innerText())
 } finally {
   await closeApp(app)
 }
