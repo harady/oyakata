@@ -57,6 +57,11 @@ export interface ComputerListSession {
 
 /** The most sessions taken from one computer. */
 export const COMPUTER_LIST_MAX = 200
+/**
+ * The most characters the page's answer may have: the most sessions, each of the most a row holds
+ * (its text one line of at most 200 characters, a quote or a backslash in it written twice), with room.
+ */
+export const COMPUTER_LIST_TEXT_MAX = 256 * 1024
 const LIST_REV = /^[a-z0-9]{1,16}:\d{1,12}$/
 const LIST_ID = /^[A-Za-z0-9_-]{1,80}$/
 const LIST_VENDOR = /^[a-z0-9][a-z0-9-]{0,39}$/
@@ -74,6 +79,37 @@ function listText(value: unknown, max: number): string | null {
   return text ? [...text].slice(0, max).join('') : null
 }
 
+/** A session as a row takes it, or null for one that is not a session. */
+function listRow(s: unknown): ComputerListSession | null {
+  if (!s || typeof s !== 'object') return null
+  const { id, title, projectName, vendor, status, unread, since } = s as Record<string, unknown>
+  if (typeof id !== 'string' || !LIST_ID.test(id) || typeof vendor !== 'string' || !LIST_VENDOR.test(vendor)) return null
+  const project = listText(projectName, LIST_TEXT_MAX)
+  return {
+    id,
+    title: listText(title, LIST_TEXT_MAX) ?? '',
+    ...(project ? { projectName: project } : {}),
+    vendor,
+    ...(typeof status === 'string' && Object.hasOwn(STATUSES, status) ? { status: status as SessionStatus } : {}),
+    unread: unread === true,
+    since: typeof since === 'number' && Number.isFinite(since) && since > 0 ? since : 0,
+  }
+}
+
+/** Rows of sessions, each once, at most so many. */
+function listRows(sessions: readonly unknown[], most: number): ComputerListSession[] {
+  const seen = new Set<string>()
+  const list: ComputerListSession[] = []
+  for (const s of sessions) {
+    if (list.length === most) break
+    const row = listRow(s)
+    if (!row || seen.has(row.id)) continue
+    seen.add(row.id)
+    list.push(row)
+  }
+  return list
+}
+
 /**
  * A list another computer's page told, as this app takes it: it comes from another computer, so its
  * shape is checked, its text made one line without what cannot be seen, and its length held. Null
@@ -83,34 +119,47 @@ export function readComputerList(value: unknown): ComputerList | null {
   if (!value || typeof value !== 'object') return null
   const { rev, live, sessions } = value as Record<string, unknown>
   if (typeof rev !== 'string' || !LIST_REV.test(rev) || typeof live !== 'boolean' || !Array.isArray(sessions)) return null
-  const seen = new Set<string>()
-  const list: ComputerListSession[] = []
-  for (const s of sessions.slice(0, COMPUTER_LIST_MAX)) {
-    if (!s || typeof s !== 'object') continue
-    const { id, title, projectName, vendor, status, unread, since } = s as Record<string, unknown>
-    if (typeof id !== 'string' || !LIST_ID.test(id) || seen.has(id) || typeof vendor !== 'string' || !LIST_VENDOR.test(vendor)) continue
-    seen.add(id)
-    const project = listText(projectName, LIST_TEXT_MAX)
-    list.push({
-      id,
-      title: listText(title, LIST_TEXT_MAX) ?? '',
-      ...(project ? { projectName: project } : {}),
-      vendor,
-      ...(typeof status === 'string' && Object.hasOwn(STATUSES, status) ? { status: status as SessionStatus } : {}),
-      unread: unread === true,
-      since: typeof since === 'number' && Number.isFinite(since) && since > 0 ? since : 0,
-    })
+  return { rev, live, sessions: listRows(sessions.slice(0, COMPUTER_LIST_MAX), COMPUTER_LIST_MAX) }
+}
+
+/** The page's answer, as text no longer than it may be (see computerListAsk), read as a list; null when it is none. */
+export function readComputerListText(text: unknown): ComputerList | null {
+  if (typeof text !== 'string' || !text || text.length > COMPUTER_LIST_TEXT_MAX) return null
+  try {
+    return readComputerList(JSON.parse(text))
+  } catch {
+    return null
   }
-  return { rev, live, sessions: list }
+}
+
+/** Waits for the person: asks, or has finished and is not seen yet. */
+const waitsForYou = (s: ComputerListSession) => s.status === 'needs-approval' || (s.unread && s.status !== 'working' && s.status !== 'background')
+
+/** A computer's sessions as its rows go: those waiting for the person first, the longest waiting at the top; then the rest, the latest first. */
+export function computerListRows(sessions: readonly ComputerListSession[]): ComputerListSession[] {
+  const waiting = sessions.filter(waitsForYou).sort((a, b) => a.since - b.since)
+  const rest = sessions.filter((s) => !waitsForYou(s)).sort((a, b) => b.since - a.since)
+  return [...waiting, ...rest]
+}
+
+/**
+ * What a page tells the app of its sessions (see mobile/pageList.ts): only what a row shows, its text
+ * as the app takes it, those that go first in the rows when there are more than may be told.
+ */
+export function computerListText(rev: string, live: boolean, sessions: readonly unknown[]): string {
+  const rows = computerListRows(listRows(sessions, Infinity)).slice(0, COMPUTER_LIST_MAX)
+  return JSON.stringify({ rev, live, sessions: rows })
 }
 
 /**
  * The one thing the app runs in another computer's page: ask for its list, answered at once when it
  * has another than `rev` (none yet: any), else once it has. Null from a page that tells none (an older one).
+ * The answer is taken as text, and only up to so long, before it leaves the page: the length of a
+ * string is not the page's to make up, so a larger answer never reaches the app ('' in its place).
  */
 export function computerListAsk(rev: string | null): string {
   const since = rev !== null && LIST_REV.test(rev) ? rev : ''
-  return `typeof window.oyakataList === 'function' ? window.oyakataList(${JSON.stringify(since)}) : null`
+  return `typeof window.oyakataList !== 'function' ? null : (async () => { try { const said = await window.oyakataList(${JSON.stringify(since)}); return typeof said === 'string' && said.length <= ${COMPUTER_LIST_TEXT_MAX} ? said : '' } catch { return '' } })()`
 }
 
 // The scheme, the host and the port, then the computer's own ID where a relay stands between

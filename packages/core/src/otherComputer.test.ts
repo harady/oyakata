@@ -3,6 +3,9 @@ import assert from 'node:assert/strict'
 import {
   COMPUTER_LIST_MAX,
   computerListAsk,
+  computerListText,
+  COMPUTER_LIST_TEXT_MAX,
+  readComputerListText,
   readComputerList,
   addWorkbench,
   closedTabs,
@@ -184,8 +187,46 @@ test('a computer tells at most so many sessions', () => {
   assert.equal(readComputerList({ rev: 'a:1', live: true, sessions })!.sessions.length, COMPUTER_LIST_MAX)
 })
 
-test('what the app runs in the page names no more than a telling it had', () => {
-  assert.equal(computerListAsk(null), `typeof window.oyakataList === 'function' ? window.oyakataList("") : null`)
-  assert.equal(computerListAsk('k3x:12'), `typeof window.oyakataList === 'function' ? window.oyakataList("k3x:12") : null`)
-  assert.equal(computerListAsk('"); alert(1); ("'), computerListAsk(null), 'anything else asks from the start')
+/** Runs what the app runs in a page, in a page whose oyakataList is `list`. */
+async function askIn(list: unknown, rev: string | null = null): Promise<unknown> {
+  const g = globalThis as { window?: unknown }
+  g.window = { oyakataList: list }
+  try {
+    return await (0, eval)(computerListAsk(rev))
+  } finally {
+    delete g.window
+  }
+}
+
+test('what the app runs in the page names no more than a telling it had', async () => {
+  const asked: unknown[] = []
+  await askIn((rev: unknown) => (asked.push(rev), ''), 'k3x:12')
+  await askIn((rev: unknown) => (asked.push(rev), ''))
+  await askIn((rev: unknown) => (asked.push(rev), ''), '"); alert(1); ("')
+  assert.deepEqual(asked, ['k3x:12', '', ''], 'anything else asks from the start')
+})
+
+test('the answer leaves the page only as text no longer than it may be', async () => {
+  const told = computerListText('k3x:1', true, [{ id: 's1', title: 'Build', vendor: 'claude', unread: false, since: 1 }])
+  assert.equal(await askIn(() => told), told)
+  assert.equal(await askIn(async () => told), told, 'once there is another')
+  assert.equal(await askIn(() => 'x'.repeat(COMPUTER_LIST_TEXT_MAX + 1)), '', 'a longer one is not')
+  assert.equal(await askIn(() => ({ rev: 'k3x:1', live: true, sessions: [] })), '', 'nor what is not text')
+  assert.equal(await askIn(() => { throw new Error('no') }), '')
+  assert.equal(await askIn(undefined), null, 'a page that tells none')
+  assert.deepEqual(readComputerListText(told)?.sessions.map((s) => s.title), ['Build'])
+  assert.equal(readComputerListText(''), null)
+  assert.equal(readComputerListText('{'), null)
+})
+
+test('a page tells those that go first, as much as is taken, within the length', () => {
+  const sessions = Array.from({ length: COMPUTER_LIST_MAX + 50 }, (_, n) => ({
+    id: `s${n}`, title: `"\\${'\u0007'.repeat(10)}`.repeat(400), projectName: '"'.repeat(1000), vendor: 'claude', unread: n === 230, since: n + 1,
+  }))
+  const text = computerListText('k3x:1', true, sessions)
+  assert.ok(text.length <= COMPUTER_LIST_TEXT_MAX, `${text.length}`)
+  const list = readComputerListText(text)!
+  assert.equal(list.sessions.length, COMPUTER_LIST_MAX)
+  assert.equal(list.sessions[0]!.id, 's230', 'one waiting for the person first')
+  assert.equal(list.sessions[1]!.id, 's249', 'then the latest')
 })
