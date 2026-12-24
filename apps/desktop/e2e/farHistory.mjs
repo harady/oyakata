@@ -33,7 +33,7 @@ export async function checkHistoryThere(page, check, until, chat) {
     check('it is removed, and its folder there moved away', await remove())
     chat.moveFolder(true)
     await resume()
-    check('with its folder not there, resuming it says so', await until(async () => (await pane()).includes('folder is not there'), 60_000), (await pane().catch(() => '')).slice(-600))
+    check('with its folder not there, resuming it says so', await until(async () => (await pane()).includes('The folder is not there'), 60_000), (await pane().catch(() => '')).slice(-600))
     chat.moveFolder(false)
   }
 
