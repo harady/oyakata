@@ -1,6 +1,6 @@
-// What a session on another machine does when the host there runs it still (src/main/sessionRuntime.ts):
+// What a session on another machine does when the host there runs it still (src/main/startOnMachine.ts):
 // taken up, once that machine has said who it is. The machine and its host are stand-ins, as is all
-// else the module names that this does not go by.
+// else the modules that start it name that this does not go by.
 
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -24,14 +24,19 @@ const there = {
 const dir = mkdtempSync(join(tmpdir(), 'oyakata-taken-up-'))
 after(() => rmSync(dir, { recursive: true, force: true }))
 
-/** Each module it imports here, with nothing done by what it names. */
-const REAL = ['./machineIdentity', './machineSessions', './farConversations', './mainContext']
-const source = readFileSync(new URL('./main/sessionRuntime.ts', import.meta.url), 'utf8')
-const idle = Object.fromEntries(
-  [...source.matchAll(/^import \{ (.+) \} from '(\.[^']+)'$/gm)]
-    .filter(([, , from]) => !REAL.includes(from!))
-    .map(([, names, from]) => [from!, names!.split(', ').filter((name) => !name.startsWith('type ')).map((name) => `export const ${name} = () => {}`).join('\n')]),
-)
+/** Each module they import here, with nothing done by what they name of it. */
+const REAL = ['./startOnMachine', './startParts', './machineIdentity', './machineSessions', './farConversations', './mainContext']
+const named = new Map<string, Set<string>>()
+for (const file of ['sessionRuntime', 'startOnMachine', 'startParts']) {
+  const source = readFileSync(new URL(`./main/${file}.ts`, import.meta.url), 'utf8')
+  for (const [, names, from] of source.matchAll(/^import \{ (.+) \} from '(\.[^']+)'$/gm)) {
+    if (REAL.includes(from!)) continue
+    const all = named.get(from!) ?? new Set()
+    for (const name of names!.split(', ')) if (!name.startsWith('type ')) all.add(name)
+    named.set(from!, all)
+  }
+}
+const idle = Object.fromEntries([...named].map(([from, names]) => [from, [...names].map((name) => `export const ${name} = () => {}`).join('\n')]))
 const besides = (from: string, own: Record<string, string>): string =>
   Object.entries(own).reduce((all, [name, is]) => all.replace(`export const ${name} = () => {}`, `export const ${name} = ${is}`), idle[from]!)
 const terminal = `(name) => {
