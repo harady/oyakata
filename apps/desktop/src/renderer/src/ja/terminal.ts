@@ -68,6 +68,7 @@ export const terminal: Readonly<Record<string, string>> = {
   'This agent runs as a chat on this computer only. Start it in a terminal there instead.': 'このエージェントのチャットは、このコンピューターでしか使えません。接続先では、ターミナルで開始してください。',
   'Its last run has not ended yet. Try again in a moment.': '前の実行がまだ終わっていません。少し待ってから、もう一度お試しください。',
   '{machine}: another machine answers to this name now, so the setup command was not run.': '{machine}：この名前で別のコンピューターが応答しているため、準備のコマンドは実行していません。',
+  '{machine}: another machine answers to this name now, so nothing was started.': '{machine}：この名前で別のコンピューターが応答しているため、何も開始していません。',
   'The session host on {machine} must be replaced first, which ends its {count} sessions: its sessions cannot go on with this version ({versions})': '先に {machine} のセッションホストを入れ替える必要があります。入れ替えると、そこで動いている {count} 件のセッションが終了します。いまのバージョンでは、そのセッションを続けられません（{versions}）',
   'Its session host did not answer': 'セッションホストが応答しませんでした。もう一度お試しください。',
   'nodejs.org does not answer': 'nodejs.org が応答しません。ネットワークの接続を確認してください。',

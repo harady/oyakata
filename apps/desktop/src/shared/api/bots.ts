@@ -39,7 +39,7 @@ export interface BotsApi {
    * Scheduled tasks' runs this window is to start (see startScheduledRun in the main process), and
    * bots' wakes (what came in, for their work conversations: see startBotWork), taken once.
    */
-  scheduledStarts(): Promise<({ n: number; task: ScheduledTask } | { n: number; bot: BotWorkStart })[]>
+  scheduledStarts(): Promise<({ n: number; task: ScheduledTask; replacedSeen?: number } | { n: number; bot: BotWorkStart })[]>
   /**
    * One of them started (or why not); for a bot's wake, whether what it was given went, or that the
    * work conversation to be replaced is in use, so nothing was changed (`inUse`).
