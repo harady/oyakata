@@ -1,0 +1,198 @@
+// End-to-end check that messages queued in a Codex chat are not lost when the app goes. Restarted
+// while the chat runs on (an update, or OYAKATA_KEEP_SESSIONS=1): they go as the turn ends, in order
+// and once. Closed with its sessions: they are there, say why they wait, and go when the person says
+// so. Hidden like layout.e2e.mjs; no real agent is started: the Codex command is a stand-in.
+//
+//   pnpm build && node e2e/codex-queue-kept.e2e.mjs
+
+import { chromium } from 'playwright-core'
+import { spawn } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { alive, rootArgs, tempFolder } from './testData.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail && !ok ? ` (${detail})` : ''}`)
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const until = async (test, ms = 20_000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(150)) if (await test()) return true
+  return false
+}
+const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'CLAUDECODE' && !k.startsWith('CLAUDE_CODE_')))
+// Started here and driven over its debugging port: the driver that starts an app ends what the app
+// started with it when it goes, the host among them.
+let nextPort = 9900 + Math.floor(Math.random() * 400)
+const launch = async (data, extra = {}) => {
+  const port = nextPort++
+  const proc = spawn(electronPath, [appDir, ...rootArgs, `--remote-debugging-port=${port}`], {
+    env: { ...env, CLAUDE_CONFIG_DIR: join(data, 'claude-home'), CODEX_HOME: join(data, 'codex-home'), OYAKATA_E2E_DIR: data, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', ...extra },
+    stdio: 'ignore',
+  })
+  let browser = null
+  await until(async () => !!(browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => null)), 30_000)
+  let page = null
+  await until(() => (page = browser?.contexts()[0]?.pages().find((p) => !p.url().endsWith('previous.html')) ?? null))
+  return { proc, browser, page }
+}
+const quit = async ({ proc, browser, page }) => {
+  void page.evaluate(() => window.oyakata.menuAction('quit')).catch(() => {})
+  const exited = await until(() => proc.exitCode !== null || proc.signalCode !== null)
+  void browser.close().catch(() => {})
+  if (!exited) throw new Error(`App ${proc.pid} did not quit`)
+}
+const read = (...path) => {
+  try {
+    return readFileSync(join(...path), 'utf8')
+  } catch {
+    return ''
+  }
+}
+
+
+const THREAD = '0a0b0c0d-1111-7222-8333-944455566691'
+const data = tempFolder()
+for (const dir of ['work', 'codex-home']) mkdirSync(join(data, dir))
+const model = (slug, name, priority) => ({ slug, display_name: name, visibility: 'list', priority, supported_reasoning_levels: [{ effort: 'low' }, { effort: 'medium' }, { effort: 'high' }], default_reasoning_level: 'medium', service_tiers: [] })
+const models = [model('plain-model', 'Plain Model', 0), model('quick-model', 'Quick Model', 1)]
+// A turn "slow" goes on until the file finish is there.
+writeFileSync(join(data, 'codex-stand-in.mjs'), `import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+const args = process.argv.slice(2)
+if (args.join(' ') === 'login status') { console.log('Logged in using ChatGPT'); process.exit(0) }
+if (args.join(' ') === 'debug models') { console.log(JSON.stringify({ models: ${JSON.stringify(models)} })); process.exit(0) }
+if (!args.includes('app-server')) { console.log('stand-in 1.2.3'); process.exit(0) }
+const data = process.env.OYAKATA_E2E_DIR
+const dir = join(process.env.CODEX_HOME, 'sessions', '2026', '12', '24')
+mkdirSync(dir, { recursive: true })
+const file = join(dir, 'rollout-2026-12-24T09-00-00-${THREAD}.jsonl')
+const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
+const record = (type, payload) => appendFileSync(file, JSON.stringify({ timestamp: new Date().toISOString(), type, payload }) + '\\n')
+const threadId = '${THREAD}'
+let turn = null
+let n = process.pid
+const finish = () => {
+  const id = turn
+  turn = null
+  out({ method: 'item/completed', params: { threadId, turnId: id, item: { type: 'agentMessage', id: 'm-' + id, text: 'Finished ' + id, phase: 'final_answer' } } })
+  record('response_item', { type: 'message', role: 'assistant', id: 'm-' + id, content: [{ type: 'output_text', text: 'Finished ' + id }] })
+  record('event_msg', { type: 'task_complete', turn_id: id })
+  out({ method: 'turn/completed', params: { threadId, turn: { id, status: 'completed', error: null } } })
+}
+let rest = ''
+process.stdin.setEncoding('utf8').on('data', (d) => {
+  rest += d
+  for (let i; (i = rest.indexOf('\\n')) >= 0; rest = rest.slice(i + 1)) {
+    const m = JSON.parse(rest.slice(0, i))
+    if (process.env.OYAKATA_SESSION_ID) appendFileSync(join(data, 'sent.log'), JSON.stringify(m) + '\\n')
+    if (m.method === 'initialize') out({ id: m.id, result: { userAgent: 'stand-in/0.173.0 (fixtures)' } })
+    else if (m.method === 'thread/start' || m.method === 'thread/resume') {
+      record('session_meta', { id: threadId, cwd: m.params.cwd })
+      out({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd }, model: 'plain-model', reasoningEffort: 'medium', sandbox: { type: 'workspaceWrite' }, approvalPolicy: 'on-request' } })
+    } else if (m.method === 'thread/read') out({ id: m.id, result: { thread: { id: m.params.threadId, cwd: process.cwd(), status: { type: turn ? 'active' : 'idle' } } } })
+    else if (m.method === 'turn/start') {
+      turn = 'turn-' + ++n
+      const text = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
+      out({ id: m.id, result: { turn: { id: turn, status: 'inProgress' } } })
+      out({ method: 'turn/started', params: { threadId, turn: { id: turn, status: 'inProgress' } } })
+      record('event_msg', { type: 'task_started', turn_id: turn })
+      record('response_item', { type: 'message', role: 'user', id: 'u-' + turn, content: [{ type: 'input_text', text }] })
+      if (!text.startsWith('slow')) setTimeout(finish, 50)
+      else {
+        const waits = setInterval(() => {
+          if (!existsSync(join(data, 'finish'))) return
+          clearInterval(waits)
+          finish()
+        }, 50)
+      }
+    } else if (m.id !== undefined && m.method) out({ id: m.id, result: {} })
+  }
+})
+`)
+writeFileSync(join(data, 'state.json'), JSON.stringify({
+  version: 2,
+  chosenPermissions: true,
+  sessions: [{ id: 's_codex', vendor: 'codex', title: 'Codex chat', view: 'chat', chatOnly: true, cwd: join(data, 'work'), createdAt: 1, launch: { model: 'plain-model', effort: 'medium' } }],
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_0', sessionId: 's_codex' } }],
+  activeWorkbenchId: 'wb_main',
+  settings: { commands: { codex: process.platform === 'win32' ? `node "${join(data, 'codex-stand-in.mjs')}"` : `node '${join(data, 'codex-stand-in.mjs')}'` }, trustedFolders: [join(data, 'work')], continueAfterRestart: false },
+}))
+const turns = () => read(data, 'sent.log').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((m) => m.method === 'turn/start').map((m) => m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join(''))
+const last = (n) => turns().slice(-n).join()
+const queued = async (page) => (await page.locator('.codex-follow-ups .chat-sent-text').allInnerTexts()).map((t) => t.trim()).join()
+const PAUSED = 'Queue paused because Oyakata was closed.'
+const says = async (page) => (await page.locator('.composer').innerText()).includes(PAUSED)
+const idle = (page) => until(async () => (await page.locator('.composer .stop').count()) === 0)
+const queueTwo = async (page, slow) => {
+  rmSync(join(data, 'finish'), { force: true })
+  const box = page.locator('.composer textarea')
+  await until(() => box.isEnabled())
+  await box.fill(slow)
+  await box.press('Enter')
+  check(`a turn is under way: "${slow}"`, await until(() => turns().includes(slow)) && await until(() => page.locator('.composer .stop').isVisible()), turns().join(' | '))
+  for (const text of ['then this', 'and this']) {
+    await box.fill(text)
+    await box.press('Control+Enter')
+    await until(async () => (await queued(page)).endsWith(text))
+  }
+  check('two messages wait in the queue', (await queued(page)) === 'then this,and this', await queued(page))
+}
+
+const hosts = new Set()
+const hostNow = () => hosts.add(JSON.parse(read(data, 'session-host.json')).pid)
+const apps = []
+const open = async (keeps) => {
+  const app = await launch(data, { OYAKATA_KEEP_SESSIONS: keeps })
+  apps.push(app)
+  return app
+}
+try {
+  // ---- The chat runs on while the app restarts ----
+  let app = await open('1')
+  await queueTwo(app.page, 'slow one')
+  hostNow()
+  await quit(app)
+  app = await open('1')
+  check('after a restart, they wait there still', await until(async () => (await queued(app.page)) === 'then this,and this'), await queued(app.page))
+  await sleep(1500)
+  check('with nothing for the person to do, and nothing sent', !(await says(app.page)) && last(1) === 'slow one', turns().join(' | '))
+  writeFileSync(join(data, 'finish'), '')
+  check('they go as the turn ends, in order', await until(() => last(3) === 'slow one,then this,and this'), turns().join(' | '))
+  await sleep(1500)
+  check('once each', turns().length === 3 && (await queued(app.page)) === '', turns().join(' | '))
+  await idle(app.page)
+  await quit(app)
+
+  // ---- The app is closed, and the chat with it ----
+  app = await open('0')
+  await queueTwo(app.page, 'slow two')
+  hostNow()
+  await quit(app)
+  app = await open('0')
+  check('after the app was closed, they are there', await until(async () => (await queued(app.page)) === 'then this,and this'), await queued(app.page))
+  check('and say why they wait', await until(() => says(app.page)), await app.page.locator('.composer').innerText())
+  await sleep(2500)
+  check('nothing goes to the agent unasked', last(1) === 'slow two', turns().join(' | '))
+  const resume = app.page.getByRole('button', { name: 'Resume' })
+  await until(() => resume.isEnabled())
+  await resume.click()
+  check('Resume sends them, in order', await until(() => last(3) === 'slow two,then this,and this'), turns().join(' | '))
+  check('and nothing waits any more', await until(async () => (await queued(app.page)) === '' && !(await says(app.page))))
+  hostNow()
+  await idle(app.page)
+  await quit(app)
+} catch (err) {
+  check('the check ran to its end', false, String(err))
+} finally {
+  await sleep(1000)
+  for (const pid of [...apps.map((a) => a.proc.pid), ...hosts]) if (pid && alive(pid)) process.kill(pid)
+}
+console.log(failed ? `${failed} failed` : 'codex-queue-kept: ok')
+process.exit(failed ? 1 : 0)

@@ -1,0 +1,193 @@
+// What is queued in a Codex chat outlives its process and the app. The chat's code
+// (main/codexAppServerSessions.ts) and what keeps the queue are the real ones; Codex is a stand-in
+// that answers what it is asked, and is told here when a turn ends.
+
+import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, beforeEach, test } from 'node:test'
+import { loadAsBuilt } from './mainImports.ts'
+
+loadAsBuilt({
+  './bots': `export const botOfSession = () => undefined`,
+  './givenFolders': `export const givenFoldersOf = () => []`,
+  './worktrees': `export const sameFolder = (a, b) => a === b`,
+})
+const codex = await import('./main/codexAppServerSessions.ts')
+const queues = await import('./main/queuedMessages.ts')
+
+const dir = mkdtempSync(join(tmpdir(), 'oyakata-codex-queue-'))
+const file = join(dir, 'queued-messages.json')
+after(() => rmSync(dir, { recursive: true, force: true }))
+const kept = () => (JSON.parse(readFileSync(file, 'utf8'))['codex:s'] as { messages: { text: string }[] } | undefined)?.messages.map((m) => m.text)
+const settled = () => new Promise((done) => setTimeout(done, 5))
+
+const THREAD = 'thread-1'
+/** What the conversation's turns were started with, by whichever process. */
+const turns: string[] = []
+beforeEach(() => {
+  turns.length = 0
+  rmSync(file, { force: true })
+  queues.startQueuedMessages(file, () => true)
+})
+
+/** A Codex process, and the app that has it. `turn`: the one it is in. */
+function process(turn: string | null = null) {
+  let n = turn ? 1 : 0
+  let data: (line: string, again?: boolean) => void = () => {}
+  const say = (o: unknown) => data(JSON.stringify(o) + '\n')
+  const terminal = {
+    write(line: string) {
+      const m = JSON.parse(line)
+      queueMicrotask(() => {
+        if (m.method === 'initialize') say({ id: m.id, result: { userAgent: 'stand-in/0.173.0' } })
+        else if (m.method === 'thread/start' || m.method === 'thread/resume') say({ id: m.id, result: { thread: { id: THREAD, cwd: '/work' }, model: 'plain' } })
+        else if (m.method === 'thread/read') say({ id: m.id, result: { thread: { id: THREAD, cwd: '/work', status: { type: turn ? 'active' : 'idle' } } } })
+        else if (m.method === 'turn/start') {
+          turns.push(m.params.input.map((x: { text?: string; path?: string }) => x.text ?? x.path).join(' '))
+          turn = `turn-${++n}`
+          say({ id: m.id, result: { turn: { id: turn, status: 'inProgress' } } })
+          say({ method: 'turn/started', params: { threadId: THREAD, turn: { id: turn, status: 'inProgress' } } })
+        } else if (m.id !== undefined && m.method) say({ id: m.id, result: {} })
+      })
+    },
+    approvalAnswered() {},
+  }
+  const started = { method: 'turn/started', params: { threadId: THREAD, turn: { id: 'turn-1', status: 'inProgress' } } }
+  const ended = (id: string | null, status: string) => ({ method: 'turn/completed', params: { threadId: THREAD, turn: { id, status, error: null } } })
+  return {
+    /** The app has it: started by it, or taken up as it ran on, with what it printed lately. */
+    async attach(how: 'start' | { lately: 'in a turn' | 'completed' | 'failed' | 'nothing' }) {
+      data = codex.codexServerStarted('s', terminal as never, () => {}, how === 'start' ? ({ cwd: '/work', version: '1', resume: undefined } as never) : null, () => {}, () => {}, (m) => assert.fail(m), () => undefined, how === 'start' ? undefined : { id: THREAD, cwd: '/work' })
+      if (how !== 'start') data([...(how.lately === 'nothing' ? [] : [started]), ...(how.lately === 'completed' || how.lately === 'failed' ? [ended('turn-1', how.lately)] : [])].map((o) => JSON.stringify(o) + '\n').join(''), true)
+      await settled()
+    },
+    async endTurn(status = 'completed') {
+      const id = turn
+      turn = null
+      say(ended(id, status))
+      await settled()
+    },
+    end: () => codex.codexServerEnded('s', terminal as never),
+  }
+}
+const add = (text: string, attachments: { path: string; image: boolean }[] = []) => codex.editCodexFollowUp('s', { kind: 'add', text, attachments })
+const shown = () => codex.codexFollowUps('s')
+/** The app is closed and opened again: what it knows is what the file has. */
+const appAgain = () => queues.startQueuedMessages(file, () => true)
+
+/** A chat in a turn, with two queued. */
+async function inTurn() {
+  const p = process()
+  await p.attach('start')
+  codex.codexServerSend('s', 'first', [], 'composer')
+  await settled()
+  assert.ok(add('then this'))
+  assert.ok(add('and this'))
+  assert.deepEqual([turns, kept()], [['first'], ['then this', 'and this']])
+  return p
+}
+
+test('closed with its sessions, the app has them wait for the person, and sends the rest as each turn ends', async () => {
+  const before = await inTurn()
+  before.end()
+  assert.deepEqual(kept(), ['then this', 'and this'])
+  appAgain()
+  const p = process()
+  await p.attach('start')
+  assert.deepEqual(shown().map((f) => [f.text, f.closed]), [['then this', true], ['and this', true]])
+  assert.deepEqual(turns, ['first'])
+  assert.ok(codex.editCodexFollowUp('s', { kind: 'send', id: shown()[0]!.id }))
+  await settled()
+  assert.deepEqual([turns.slice(1), shown().map((f) => [f.text, f.closed]), kept()], [['then this'], [['and this', undefined]], ['and this']])
+  await p.endTurn()
+  assert.deepEqual([turns.slice(1), kept()], [['then this', 'and this'], undefined])
+  p.end()
+})
+
+test('they go after the next turn the person has, too', async () => {
+  ;(await inTurn()).end()
+  appAgain()
+  const p = process()
+  await p.attach('start')
+  codex.codexServerSend('s', 'go on', [], 'composer')
+  await settled()
+  assert.ok(shown().length === 2 && shown().every((f) => !f.closed))
+  await p.endTurn()
+  await p.endTurn()
+  assert.deepEqual(turns.slice(1), ['go on', 'then this', 'and this'])
+  p.end()
+})
+
+test('a chat that ran on in its turn has them go as it ends', async () => {
+  await inTurn()
+  appAgain()
+  const p = process('turn-1')
+  await p.attach({ lately: 'in a turn' })
+  assert.ok(shown().length === 2 && shown().every((f) => !f.closed))
+  assert.deepEqual(turns, ['first'])
+  await p.endTurn()
+  await p.endTurn()
+  assert.deepEqual(turns, ['first', 'then this', 'and this'])
+  p.end()
+})
+
+test('a turn that ended well while the app was away has them go at once; any other end waits for the person', async () => {
+  for (const [lately, sent] of [['completed', 1], ['failed', 0], ['nothing', 0]] as const) {
+    turns.length = 0
+    await inTurn()
+    appAgain()
+    const p = process()
+    await p.attach({ lately })
+    assert.equal(turns.length - 1, sent, lately)
+    assert.equal(shown().every((f) => f.closed), !sent, lately)
+    assert.deepEqual(kept(), sent ? ['and this'] : ['then this', 'and this'])
+    for (const f of shown()) codex.editCodexFollowUp('s', { kind: 'delete', id: f.id })
+    p.end()
+  }
+})
+
+test('a chat started again in the same app has them still, with none sent unasked', async () => {
+  ;(await inTurn()).end()
+  const p = process()
+  await p.attach('start')
+  assert.deepEqual(shown().map((f) => [f.text, f.closed]), [['then this', undefined], ['and this', undefined]])
+  assert.deepEqual(turns, ['first'])
+  p.end()
+})
+
+test('one whose file is gone keeps them all back, and goes without it when the person says so', async () => {
+  const [here, away] = [join(dir, 'here.png'), join(dir, 'away.png')]
+  for (const f of [here, away]) writeFileSync(f, 'x')
+  const before = process()
+  await before.attach('start')
+  codex.codexServerSend('s', 'first', [], 'composer')
+  await settled()
+  add('', [{ path: away, image: true }])
+  add('look', [{ path: here, image: true }, { path: away, image: true }])
+  assert.ok(queues.queuedFile(away))
+  rmSync(away)
+  appAgain()
+  const p = process('turn-1')
+  await p.attach({ lately: 'in a turn' })
+  assert.deepEqual(shown().map((f) => f.gone), [[away], [away]])
+  await p.endTurn()
+  assert.deepEqual(turns, ['first'])
+  assert.ok(codex.editCodexFollowUp('s', { kind: 'send', id: shown()[0]!.id }))
+  await settled()
+  assert.equal(turns.length, 2)
+  assert.ok(turns[1]!.includes('look') && turns[1]!.includes('here.png') && !turns[1]!.includes('away.png'), turns[1])
+  assert.equal(kept(), undefined)
+  p.end()
+})
+
+test('nothing is kept of a session that is removed, and no page takes what a Codex chat waits with', async () => {
+  queues.queuedSessionsListed(['s'])
+  const p = await inTurn()
+  p.end()
+  appAgain()
+  assert.deepEqual(queues.takeQueued(['s'], 1, true), {})
+  queues.queuedSessionsListed([])
+  assert.equal(kept(), undefined)
+})

@@ -285,6 +285,10 @@ export interface CodexFollowUp {
   id: number
   text: string
   attachments: readonly ChatAttachment[]
+  /** Its files that are there no more: it goes only when the person says so, without them. */
+  gone?: readonly string[]
+  /** It was queued before the app was closed, and waits for the person or the end of the next turn. */
+  closed?: true
 }
 
 export type CodexFollowUpEdit =
