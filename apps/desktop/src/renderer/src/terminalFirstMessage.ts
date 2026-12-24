@@ -2,7 +2,7 @@ import { claudeInputEmpty, codexInputEmpty, selectorOpen, type ChatAttachment, t
 import { t } from './i18n'
 import { firstMessageDone, firstMessageWaiting } from './firstMessages'
 import { keepFirstMessage, layFirstAside } from './heldMessages'
-import { entries, firstMessages, lastInputAt, mailHolds, isHeld, inputWithin, outputAt, untrusted } from './terminalState'
+import { entries, firstMessages, lastInputAt, mailHolds, hostRestarting, isHeld, inputWithin, outputAt, untrusted } from './terminalState'
 import type { Entry, FirstMessage } from './terminalTypes'
 import { replaying, screenLines } from './terminalScreen'
 import { hostSlow } from './hostSlow'
@@ -49,6 +49,18 @@ function drawnAt(sessionId: string, e: Entry): number {
 }
 
 /**
+ * The session host was restarted, and this session is not started again for it (its Restart was pressed
+ * meanwhile, say): its first message waits for that no more. It goes to the agent that runs, which may have
+ * drawn all it does by now, or is told as not sent where none does.
+ */
+export function hostRestartOver(sessionId: string): void {
+  if (!hostRestarting.delete(sessionId)) return
+  const e = entries.get(sessionId)
+  const first = firstMessages.get(sessionId)
+  if (first && e && !e.starting && e.status !== 'exited' && e.status !== 'not-started') first.takenUp = true
+}
+
+/**
  * Sends a session's first message (a handoff brief, or what was written on the New session
  * page, with its attached files) once its agent has started and drawn its prompt: the
  * terminal has printed something and then stayed still for a moment. With `turnCome`, only once
@@ -83,6 +95,8 @@ export function sendWhenReady(
   const kept = !onDone && !turnCome && (files.source === 'composer' || files.source === 'session-new')
   if (kept) {
     keepFirstMessage(sessionId, { text, vendor: files.vendor, ...(files.attachments.length ? { attachments: files.attachments } : {}) })
+    // Put in the box for the person to send: so it is for a page after this one too.
+    if (left === 'box') layFirstAside(sessionId)
   }
   const old = firstMessages.get(sessionId)
   if (old) clearInterval(old.timer)
@@ -99,8 +113,13 @@ export function sendWhenReady(
         layFirstAside(sessionId)
         return firstMessageDone(sessionId)
       }
-      const running = !!e && e.status !== 'not-started' && e.status !== 'exited' && (!turnCome || turnCome() === true)
       const now = Date.now()
+      // Its agent ends with the session host, and starts again on the new one: it waits for that.
+      if (!turnCome && hostRestarting.has(sessionId)) {
+        since = tick = now
+        return
+      }
+      const running = !!e && e.status !== 'not-started' && e.status !== 'exited' && (!turnCome || turnCome() === true)
       // Time this look came late does not count (see above).
       if (sleptThrough(now - tick)) since += now - tick
       tick = now
@@ -138,6 +157,13 @@ export function sendWhenReady(
       }
       const d = e?.drawing
       const now = Date.now()
+      // Its agent ends with the session host, and starts again on the new one: ready only once that draws.
+      if (!turnCome && hostRestarting.has(sessionId)) {
+        m.since = tick = now
+        m.lastOutputAt = 0
+        m.toldWaiting = m.takenUp = m.selectorClosedAt = undefined
+        return
+      }
       // Time this look came late does not count (see above).
       if (sleptThrough(now - tick)) m.since += now - tick
       tick = now

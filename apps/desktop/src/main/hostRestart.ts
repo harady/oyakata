@@ -20,6 +20,27 @@ export function restartHostFromApp(): Promise<HostRestartReply> {
   return restarting
 }
 
+/**
+ * Each is started again by the window that looks after its terminal; one no window drew (a tab
+ * behind another since the app opened, a workbench not shown) by the first window, so no two
+ * windows start the same one.
+ */
+function byWindow(ids: string[]): Map<number, string[]> {
+  const first = openWindows()[0]?.pageId
+  const byPage = new Map<number, string[]>()
+  for (const id of ids) {
+    const page = ownerOf(id) ?? first
+    if (page !== undefined) byPage.set(page, [...(byPage.get(page) ?? []), id])
+  }
+  return byPage
+}
+
+/** Each window is told which of its sessions end with the host, before they do: what waits to be sent to one waits on (none: they do not start again). */
+function tellRestarting(ids: string[]): void {
+  const byPage = byWindow(ids)
+  for (const w of openWindows()) if (!w.win.isDestroyed()) w.win.webContents.send('host:restarting', byPage.get(w.pageId) ?? [])
+}
+
 async function restart(): Promise<HostRestartReply> {
   let working = new Set<string>()
   let background = new Set<string>()
@@ -27,20 +48,17 @@ async function restart(): Promise<HostRestartReply> {
     working = new Set(running.filter((id) => workingNow.has(id)))
     background = new Set(running.filter((id) => backgroundNow.has(id)))
     mailHostRestarting(running)
+    tellRestarting(running)
+  }).catch((err: unknown) => {
+    tellRestarting([])
+    throw err
   }).finally(mailHostRestarted)
   if (!ids) return { ok: false, error: 'Sessions run inside the app, with no session host to restart.' }
-  // Each is started again by the window that looks after its terminal; one no window drew (a tab
-  // behind another since the app opened, a workbench not shown) by the first window, so no two
-  // windows start the same one.
-  const windows = openWindows()
-  const byPage = new Map<number, string[]>()
-  for (const id of ids) {
-    const page = ownerOf(id) ?? windows[0]?.pageId
-    if (page !== undefined) byPage.set(page, [...(byPage.get(page) ?? []), id])
-  }
-  for (const w of windows) {
-    const mine = byPage.get(w.pageId)
-    if (mine && !w.win.isDestroyed()) w.win.webContents.send('host:restarted', mine, mine.filter((id) => working.has(id)), mine.filter((id) => background.has(id)))
+  const byPage = byWindow(ids)
+  for (const w of openWindows()) {
+    // Also one with none to start, so nothing waits on there.
+    const mine = byPage.get(w.pageId) ?? []
+    if (!w.win.isDestroyed()) w.win.webContents.send('host:restarted', mine, mine.filter((id) => working.has(id)), mine.filter((id) => background.has(id)))
   }
   return { ok: true, sessions: ids.length }
 }

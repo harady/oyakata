@@ -381,8 +381,9 @@ export function ChatView(props: {
     setSent((list) => [...list, { id, text, files, ...(paths?.length ? { paths } : {}), before, order }])
   }
   /** Shows each kept message as sent in queue order; one that does not go shows as not delivered. */
-  const showReleased = async (batch: readonly HeldMessage[]) => {
+  const showReleased = async (batch: readonly HeldMessage[], goes: (m: HeldMessage) => void) => {
     for (const m of batch) {
+      goes(m)
       let accepted = false
       try {
         accepted = (await chatTerminal().sendMessage(session.id, m.text, m.vendor, m.attachments ?? [])) !== false
@@ -404,7 +405,7 @@ export function ChatView(props: {
   }), [session.id])
   const showReleasedRef = useRef(showReleased)
   showReleasedRef.current = showReleased
-  useEffect(() => setReleaser(session.id, (batch) => showReleasedRef.current(batch)), [session.id])
+  useEffect(() => setReleaser(session.id, (batch, goes) => showReleasedRef.current(batch, goes)), [session.id])
   // The turn ended (the app also watches this where no chat is on the page).
   useEffect(() => {
     if (held.length) releaseHeld(session.id, status)

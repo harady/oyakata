@@ -591,6 +591,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
    * on a new one, its conversation continued (see onHostRestarted). Resolves once the new one runs.
    */
   restartSessionHost(): Promise<HostRestartReply>
+  /** The session host is about to be restarted: those of this window's sessions that end with it, to start again after. None when it could not be. */
+  onHostRestarting(listener: (sessionIds: string[]) => void): () => void
   /**
    * The session host was restarted: the sessions this window is to start again (those whose
    * terminal it looked after), and of them those cut off in the middle of a turn, to ask to go on,
